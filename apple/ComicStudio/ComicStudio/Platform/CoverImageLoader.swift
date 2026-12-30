@@ -50,14 +50,45 @@ final class CoverImageLoader {
     private var untraced: Set<URL> = []
     /// The sizes each picture has been drawn at, the largest last.
     private var drawn: [String: [CoverRequest]] = [:]
+    /// What the screens still held when the covers were let go. It keeps none of them.
+    private var inUse: [CoverRequest: Held] = [:]
+
+    private struct Held {
+        weak var image: UIImage?
+    }
 
     private init() {
         memory.totalCostLimit = 96 * 1_024 * 1_024
+        _ = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification,
+                                                   object: nil, queue: .main) { _ in
+            Task { @MainActor in CoverImageLoader.shared.letGo() }
+        }
+    }
+
+    /// The app is in the background: the system leaves it alone for longer when it holds little. The covers are read from
+    /// their files again, and the ones on the screen stay with their views. One that has no file here stays too: it would
+    /// have to be downloaded again.
+    private func letGo() {
+        var held: [CoverRequest: Held] = [:]
+        var withoutFile: [CoverRequest: UIImage] = [:]
+        for request in drawn.values.joined() {
+            guard let image = ready(request) else { continue }
+            held[request] = Held(image: image)
+            if let url = request.url, untraced.contains(url) { withoutFile[request] = image }
+        }
+        inUse = held
+        memory.removeAllObjects()
+        for (request, image) in withoutFile { hold(image, for: request) }
+    }
+
+    private func hold(_ image: UIImage, for request: CoverRequest) {
+        let pixels = image.size.width * image.scale * image.size.height * image.scale
+        memory.setObject(image, forKey: request.key, cost: Int(pixels) * 4)
     }
 
     /// The cover if it is ready now, so a shelf that comes back draws it in its first frame.
     func ready(_ request: CoverRequest) -> UIImage? {
-        memory.object(forKey: request.key)
+        memory.object(forKey: request.key) ?? inUse[request]?.image
     }
 
     /// The comic's cover at the largest size that is in memory: for a share sheet, which never waits for one, and for a
@@ -88,8 +119,7 @@ final class CoverImageLoader {
         loading[request] = nil
         switch outcome {
         case .image(let image):
-            let pixels = image.size.width * image.scale * image.size.height * image.scale
-            memory.setObject(image, forKey: request.key, cost: Int(pixels) * 4)
+            hold(image, for: request)
             if drawn[request.picture]?.contains(request) != true {
                 drawn[request.picture] = (drawn[request.picture, default: []] + [request]).sorted { $0.pixels < $1.pixels }
             }

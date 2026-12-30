@@ -271,11 +271,8 @@ struct ReaderPages: View {
         // The comic has changed since: its pages may be others.
         .onChange(of: pages.map(\.id)) { offered = nil }
         .onChange(of: preparation, initial: true) { _, wanted in prepare(wanted) }
-        .task(id: ahead) {
-            // Pages turned quickly go first: only the place where the reader stays is prepared further.
-            guard !ahead.isEmpty, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
-            await content.keepAhead(ahead)
-        }
+        .keepsAhead(pages, at: position, showing: visible, images: images, connection: connection, isLowPower: isLowPower,
+                    comic: keptComic, isGlancing: isGlancing, isReadingAloud: isReadingAloud)
         .task(id: letsTipShow ? position : nil) {
             guard letsTipShow else { return tips.putAway() }
             // The comic first: a tip comes only once the reader has stayed on a page for a while.
@@ -858,13 +855,6 @@ struct ReaderPages: View {
     private var isKept: Bool {
         guard connection == .lowData, let keptComic else { return false }
         return OfflineLibrary.shared.state(of: keptComic) == .kept
-    }
-
-    /// The next pages' files, which are kept on this device without being decoded, so reading goes on when the connection
-    /// goes away. Only where that costs nothing.
-    private var ahead: [URL] {
-        guard connection == .unmetered, !isLowPower, !visible.isEmpty else { return [] }
-        return pages[visible.upperBound...].prefix(4).flatMap(\.files)
     }
 
     private func prepare(_ wanted: Preparation) {

@@ -55,6 +55,8 @@ final class KeepOfflineTests: XCTestCase {
         let kept = app.buttons["downloads.comic." + slug]
         XCTAssertTrue(kept.waitToExist(timeout: 15))
         attachDesignScreenshot(app, named: "downloads")
+        try auditControls(["downloads.remove." + slug, "downloads.removeAll", "downloads.wifiOnly", "downloads.limit"],
+                          of: app)
         kept.tap()
         // Close is there from the start; the page buttons come only with the comic's pages.
         XCTAssertTrue(app.buttons["reader.nextPage"].waitToExist(timeout: 15),

@@ -249,10 +249,20 @@ struct PublishedComicClient {
         return data
     }
 
-    static func artworkData(at url: URL) async throws -> Data {
+    /// `isAhead` for a page that is not shown yet: it goes behind everything else, and never over a connection that costs
+    /// by the byte, not even when the device has changed to one a moment ago.
+    static func artworkData(at url: URL, isAhead: Bool = false) async throws -> Data {
         guard PublicAsset.artwork.accepts(url) else { throw PublishedComicError.unavailable }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.httpShouldHandleCookies = false
+        if isAhead {
+            request.networkServiceType = .background
+            request.allowsCellularAccess = false
+            #if !canImport(FoundationNetworking)
+            request.allowsExpensiveNetworkAccess = false
+            request.allowsConstrainedNetworkAccess = false
+            #endif
+        }
         let (data, response) = try await send(request)
         guard response.url == url, response.statusCode == 200,
               ["image/webp", "image/png", "image/jpeg", "application/octet-stream"].contains(response.mimeType) else {

@@ -10,11 +10,13 @@ import SwiftUI
 final class OfflineAsk {
     enum Prompt {
         case question(OfflineSnapshot, bytes: Int?)
+        case several(Several)
         case notice(OfflineWords.Notice)
 
         var title: String {
             switch self {
             case .question(let snapshot, _): return OfflineWords.question(snapshot.title)
+            case .several(let several): return several.title
             case .notice(let notice): return notice.title
             }
         }
@@ -25,13 +27,24 @@ final class OfflineAsk {
                 return OfflineWords.questionDetail(bytes: bytes, isAccount: OfflineLibrary.shared.isAccount,
                                                    lettersOnline: snapshot.lettersOnline,
                                                    device: OnDeviceWords.deviceName)
+            case .several(let several): return several.detail
             case .notice(let notice): return notice.message(device: OnDeviceWords.deviceName)
             }
         }
     }
 
+    /// The comics of a series that one yes would keep.
+    struct Several {
+        let title: String
+        let detail: String
+        let snapshots: [OfflineSnapshot]
+        let batch: OfflineBatch
+    }
+
     /// The comic whose size is being asked for.
     private(set) var checking: String?
+    /// The series all of whose sizes are.
+    private(set) var checkingAll: String?
     /// It stays while the question closes, so its words do not change under it.
     private(set) var prompt: Prompt?
     var isAsking = false
@@ -39,6 +52,9 @@ final class OfflineAsk {
     private(set) var note: String?
     @ObservationIgnored private var noteEnd: Task<Void, Never>?
     @ObservationIgnored private var asksFromMenu = false
+    @ObservationIgnored private var measuring: Task<Void, Never>?
+    /// The app is in front, so somebody hears what this screen says.
+    @ObservationIgnored private var isActive = false
     /// The name under which links wait for the question.
     let key = "offline." + UUID().uuidString
     /// The window's layers, any of which can come over this screen before the question does.
@@ -46,18 +62,20 @@ final class OfflineAsk {
     @ObservationIgnored private var room = QuestionRoom()
     @ObservationIgnored private var waiting: Waiting?
 
+    /// What of a series can be kept, as it is when it is asked: the page can change while the sizes are looked up or the
+    /// question waits.
+    typealias SeriesNow = @MainActor () -> OfflineSeveral
+
     /// What found no room, for when the screen can be seen again.
     private enum Waiting {
         case keep(slug: String, fromMenu: Bool)
+        case keepAll(SeriesNow)
         case notice(OfflineWords.Notice)
     }
 
     func keep(_ slug: String, fromMenu: Bool) {
         guard checking == nil else { return }
-        // Whoever asks sees this screen, and no question is up: it could not be tapped then.
-        room.asked(under: topLayer)
-        isAsking = false
-        waiting = nil
+        begins()
         checking = slug
         if fromMenu { show("Checking the size…", for: 12) }
         Task {
@@ -80,6 +98,124 @@ final class OfflineAsk {
         }
     }
 
+    deinit {
+        // The screen has closed for good, and nobody would see the question.
+        measuring?.cancel()
+    }
+
+    /// All of a series that is not here yet, with one question. `list` must not hold on to this.
+    func keepAll(_ list: @escaping SeriesNow) {
+        let series = list()
+        guard checking == nil, checkingAll == nil, !series.comics.isEmpty else { return }
+        begins()
+        checkingAll = series.id
+        // As long as it takes: a long series is asked for a few comics at a time.
+        show(OfflineSeveral.checkingTitle, for: 300)
+        measuring = Task { [weak self] in
+            let offers = await OfflineLibrary.shared.offers(for: series.comics)
+            guard let self else { return }
+            let hasRoom = await self.hasRoom()
+            guard !Task.isCancelled else { return }
+            self.checkingAll = nil
+            self.note = nil
+            self.answer(Array(zip(series.comics, offers)), about: list, hasRoom: hasRoom)
+        }
+    }
+
+    private func answer(_ offers: [(slug: String, offer: OfflineLibrary.Offer)], about list: @escaping SeriesNow,
+                        hasRoom: Bool) {
+        let series = list()
+        var snapshots: [OfflineSnapshot] = []
+        var answers: [OfflineSeveral.Answer] = []
+        var refusal: OfflineWords.Notice?
+        // One that was hidden meanwhile, or kept by itself, is not asked about any more.
+        for (slug, offer) in offers where series.comics.contains(slug) {
+            switch offer {
+            case .ready(let snapshot, let bytes):
+                snapshots.append(snapshot)
+                answers.append(.ready(bytes: bytes, lettersOnline: snapshot.lettersOnline))
+            case .refused(let notice):
+                refusal = refusal ?? notice
+                answers.append(.refused)
+            }
+        }
+        guard !answers.isEmpty else { return }
+        let words = series.question(answers, device: OnDeviceWords.deviceName)
+        let several = Several(title: words.title, detail: words.detail, snapshots: snapshots,
+                              batch: OfflineBatch(id: series.id, isCollection: series.isCollection,
+                                                  comics: snapshots.map(\.slug), refused: answers.count - snapshots.count))
+        let hasSomeToFetch = answers.contains { $0 != .refused && !$0.isHere }
+        if !snapshots.isEmpty, !hasSomeToFetch {
+            // Everything has been read already. The note at the end says it.
+            Task { await start(several) }
+        } else if !hasRoom {
+            waiting = .keepAll(list)
+        } else if snapshots.isEmpty, let refusal {
+            ask(.notice(refusal))
+        } else {
+            ask(.several(several))
+        }
+    }
+
+    func confirm(_ several: Several) {
+        room.moved(now: Date())
+        Task {
+            guard await start(several) else { return }
+            show(OfflineSeveral.started(several.snapshots.count, isCollection: several.batch.isCollection), for: 3)
+        }
+    }
+
+    /// True when they are on their way.
+    @discardableResult
+    private func start(_ several: Several) async -> Bool {
+        guard let notice = await OfflineLibrary.shared.keep(several.snapshots, as: several.batch, in: presentations) else {
+            return true
+        }
+        await say(notice)
+        return false
+    }
+
+    /// Whoever asks sees this screen, and no question is up: it could not be tapped then. The newest request counts.
+    private func begins() {
+        room.asked(under: topLayer)
+        isAsking = false
+        waiting = nil
+        measuring?.cancel()
+        guard checkingAll != nil else { return }
+        checkingAll = nil
+        note = nil
+    }
+
+    func app(isActive: Bool) {
+        self.isActive = isActive
+        tellEnd()
+    }
+
+    /// Everything of a series has ended. One screen says so, once: this one, if it can be seen. What it says already is
+    /// read to its end first.
+    func tellEnd() {
+        let library = OfflineLibrary.shared
+        guard isActive, !isAsking, note == nil, let batch = library.endedBatch, !isCovered,
+              library.isTold(batch, in: presentations) else { return }
+        Task {
+            guard await hasRoom(), isActive, !isAsking, note == nil, let words = await library.end(batch) else { return }
+            show(words, for: Self.endStay)
+        }
+    }
+
+    private static var endStay: Double {
+        #if DEBUG && targetEnvironment(simulator)
+        // One look at the screen can take a busy CI simulator longer than the note stays.
+        if DebugLaunchRoute.isUITestLaunch { return 120 }
+        #endif
+        return 5
+    }
+
+    func screenCame(in layer: UUID?) {
+        room.stands(in: layer)
+        screen(isShown: true)
+    }
+
     func screen(isShown: Bool) {
         room.isOnScreen = isShown
         screenMoved()
@@ -94,12 +230,14 @@ final class OfflineAsk {
     /// back, by then perhaps with less to download.
     func screenMoved() {
         room.moved(now: Date())
+        tellEnd()
         guard waiting != nil, !isCovered else { return }
         Task {
             guard await hasRoom(), let next = waiting else { return }
             waiting = nil
             switch next {
             case .keep(let slug, let fromMenu): keep(slug, fromMenu: fromMenu)
+            case .keepAll(let list): keepAll(list)
             case .notice(let notice): ask(.notice(notice))
             }
         }
@@ -114,13 +252,17 @@ final class OfflineAsk {
 
     private func start(_ snapshot: OfflineSnapshot, fromMenu: Bool) async {
         if let notice = await OfflineLibrary.shared.keep(snapshot) {
-            let hasRoom = await hasRoom()
-            // Asked for again meanwhile: that answer says it.
-            guard checking == nil, !isAsking else { return }
-            if hasRoom { ask(.notice(notice)) } else { waiting = .notice(notice) }
+            await say(notice)
         } else if fromMenu {
             show("Keeping “\(snapshot.title)” offline", for: 3)
         }
+    }
+
+    private func say(_ notice: OfflineWords.Notice) async {
+        let hasRoom = await hasRoom()
+        // Asked for again meanwhile: that answer says it.
+        guard checking == nil, checkingAll == nil, !isAsking else { return }
+        if hasRoom { ask(.notice(notice)) } else { waiting = .notice(notice) }
     }
 
     private func ask(_ next: Prompt) {
@@ -153,9 +295,9 @@ final class OfflineAsk {
         note = text
         AccessibilityNotification.Announcement(text).post()
         noteEnd?.cancel()
-        noteEnd = Task {
+        noteEnd = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
-            if !Task.isCancelled { note = nil }
+            if !Task.isCancelled { self?.note = nil }
         }
     }
 }
@@ -163,13 +305,19 @@ final class OfflineAsk {
 extension View {
     /// Lets this screen's menus offer Keep offline (`KeepOfflineAction`). `showsModal` is true while the screen has a
     /// sheet or a question of its own up, which this one has to wait for.
-    func keepsOffline(showsModal: Bool = false) -> some View { modifier(OfflineAsking(showsModal: showsModal)) }
+    func keepsOffline(showsModal: Bool = false) -> some View {
+        modifier(OfflineAsking(showsModal: showsModal, isScreen: true))
+    }
 }
 
 private struct OfflineAsking: ViewModifier {
     let showsModal: Bool
+    /// False for a single control, which has no room for a note.
+    let isScreen: Bool
     @State private var ask = OfflineAsk()
     @Environment(PresentationStack.self) private var presentations
+    @Environment(\.presentedLayer) private var layer
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -184,6 +332,9 @@ private struct OfflineAsking: ViewModifier {
                 case .question(let snapshot, _):
                     Button("Keep offline") { ask.confirm(snapshot) }
                     Button("Cancel", role: .cancel) {}
+                case .several(let several):
+                    Button("Keep offline") { ask.confirm(several) }
+                    Button("Cancel", role: .cancel) {}
                 case .notice:
                     Button("OK", role: .cancel) {}
                 }
@@ -192,11 +343,16 @@ private struct OfflineAsking: ViewModifier {
             }
             .onAppear {
                 ask.presentations = presentations
-                ask.screen(isShown: true)
+                ask.screenCame(in: layer)
             }
             .onDisappear { ask.screen(isShown: false) }
             .onChange(of: showsModal, initial: true) { _, shows in ask.screen(showsModal: shows) }
             .onChange(of: presentations.layers) { ask.screenMoved() }
+            .onChange(of: scenePhase, initial: true) { _, phase in ask.app(isActive: isScreen && phase == .active) }
+            .onChange(of: OfflineLibrary.shared.endedBatch) { ask.tellEnd() }
+            // What ended while a question or another note was up is said once that has gone.
+            .onChange(of: ask.isAsking) { _, asks in if !asks { ask.screenMoved() } }
+            .onChange(of: ask.note == nil) { _, isQuiet in if isQuiet { ask.tellEnd() } }
             .holdsLinks(while: ask.isAsking, key: ask.key)
     }
 }
@@ -254,7 +410,7 @@ struct KeepOfflineControl: View {
 
     var body: some View {
         KeepOfflineButton(slug: comic.id)
-            .keepsOffline()
+            .modifier(OfflineAsking(showsModal: false, isScreen: false))
     }
 }
 
@@ -357,9 +513,11 @@ private struct KeepOfflineButton: View {
     }
 }
 
-/// How far a download is: a ring that fills around the sign for Stop. It grows with the words beside it.
-private struct DownloadRing: View {
+/// How far a download is: a ring that fills, around the sign for Stop where a tap stops it. It grows with the words
+/// beside it.
+struct DownloadRing: View {
     let fraction: Double
+    var showsStop = true
     @ScaledMetric(relativeTo: .subheadline) private var side: CGFloat = 16
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -371,9 +529,11 @@ private struct DownloadRing: View {
                 .stroke(DSColor.ink, lineWidth: 2)
                 .rotationEffect(.degrees(-90))
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: fraction)
-            RoundedRectangle(cornerRadius: 1, style: .continuous)
-                .fill(DSColor.ink)
-                .frame(width: side * 0.34, height: side * 0.34)
+            if showsStop {
+                RoundedRectangle(cornerRadius: 1, style: .continuous)
+                    .fill(DSColor.ink)
+                    .frame(width: side * 0.34, height: side * 0.34)
+            }
         }
         .frame(width: side, height: side)
     }

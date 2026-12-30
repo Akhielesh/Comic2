@@ -29,6 +29,13 @@ final class HeldComics {
                                                    object: nil, queue: .main) { _ in
             Task { @MainActor in HeldComics.shared.forgetAll() }
         }
+        _ = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification,
+                                                   object: nil, queue: .main) { _ in
+            Task { @MainActor in
+                // Elsewhere reading them again would cost, or not work at all. They end by themselves soon.
+                if ReadingConnection.now == .unmetered { HeldComics.shared.forgetAll() }
+            }
+        }
     }
 
     // MARK: The book
@@ -119,7 +126,7 @@ final class HeldComics {
         hold.forget(slug)
     }
 
-    /// Memory is short, or somebody signed in or out.
+    /// Memory is short, the app has gone to the background, or somebody signed in or out.
     func forgetAll() {
         hold.forgetAll()
         // Its time still ends later: a page that was waiting may start it again. So may a reader that is open.

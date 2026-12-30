@@ -2,14 +2,20 @@ import SwiftUI
 
 /// The page of a series or a collection, in the reader's own screen (EXPERIENCE § 2.7): what it is about, one button for
 /// where the person goes on, and its issues or stories with how far they are in each (`SeriesPlan`). A comic opens in a
-/// reader over this page, so Close comes back to it.
+/// reader over this page, so Close comes back to it. A long press on one offers what its cover in the Library does
+/// (`SetIssueActions`), and More keeps all of them offline (`SetKeepAllItem`).
 struct PublishedSetPage: View {
     let page: PublishedSet
     let link: PublishedComicLink
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PresentationStack.self) private var presentations
+    @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
     @State private var now = ReleaseClock.now
     @State private var blockAsk = BlockAsk()
+    @State private var notice = ShortNotice()
+    /// The issue that was hidden or whose creator was blocked last, while Undo is offered for it.
+    @State private var justHidden: HiddenComics.Entry?
 
     private var kind: String { page.isCollection ? "collection" : "series" }
 
@@ -68,8 +74,10 @@ struct PublishedSetPage: View {
             }
         }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { moreMenu }
+            ToolbarItem(placement: .primaryAction) { moreMenu(plan.rows) }
         }
+        .modifier(SetIssuesHeard(rows: plan.rows))
+        .overlay(alignment: .bottom) { notes }
         .blocksCreators(blockAsk, showsModal: false)
         .awaitsRelease(page.issues.compactMap(\.arrives).filter { $0 > now }.min(), now: $now)
     }
@@ -79,9 +87,52 @@ struct PublishedSetPage: View {
                             count: library.rowColumns(isAccessibilitySize: typeSize.isAccessibilitySize))
         return LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
             ForEach(rows) { row in
-                SetIssueRow(row: row, coverWidth: min(120, library.rowCoverWidth)) { open(row.issue) }
+                SetIssueRow(row: row, coverWidth: min(120, library.rowCoverWidth), leavesNoTrace: page.leavesNoTrace,
+                            actions: actions(for: row)) { open(row.issue) }
             }
         }
+    }
+
+    /// Nil for one that is still to come: there is nothing to do with it yet.
+    private func actions(for row: SeriesPlan.Row) -> SetIssueActions? {
+        let issue = row.issue
+        guard !row.isUpcoming, let comic = LibraryStore.shared.comic(issue.slug) ?? issue.comic else { return nil }
+        return SetIssueActions(comic: comic, leavesNoTrace: page.leavesNoTrace, presentations: presentations,
+                               offlineAsk: offlineAsk, blockAsk: blockAsk, read: { open(issue) },
+                               copied: { notice.show("Link copied") }, hide: { hide(issue) },
+                               blocked: { showBlocked(issue) })
+    }
+
+    private func hide(_ issue: SetIssue) {
+        let entry = HiddenComics.Entry(id: issue.slug, title: issue.title)
+        withAnimation(reduceMotion ? nil : .default) {
+            HiddenComicsStore.shared.hide(entry)
+            justHidden = entry
+        }
+        HiddenComicNotice.announce(entry)
+    }
+
+    /// Its creator is blocked, and every issue has left with them.
+    private func showBlocked(_ issue: SetIssue) {
+        withAnimation(reduceMotion ? nil : .default) {
+            justHidden = HiddenComics.Entry(id: issue.slug, title: issue.title)
+        }
+        HiddenComicNotice.announceBlocked()
+    }
+
+    private var notes: some View {
+        VStack(spacing: 8) {
+            if let words = notice.words { NoticeCapsule(words: words) }
+            if let justHidden, HiddenComicsStore.shared.isHidden(justHidden.id) {
+                HiddenComicNotice(comic: justHidden) { self.justHidden = nil }
+                    .transition(.opacity)
+            }
+            // The place of what `keepsOffline` says over this page, so that neither covers the other.
+            if let words = offlineAsk?.note { NoticeCapsule(words: words).hidden() }
+        }
+        .padding(16)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: notice.words)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: justHidden)
     }
 
     private func words(from note: PublishedSet.Note) -> some View {
@@ -113,8 +164,11 @@ struct PublishedSetPage: View {
         }
     }
 
-    private var moreMenu: some View {
+    private func moreMenu(_ rows: [SeriesPlan.Row]) -> some View {
         Menu {
+            if !page.leavesNoTrace {
+                SetKeepAllItem(page: page, issues: rows.map(\.issue), now: now, ask: offlineAsk)
+            }
             PublishedPageShare(slug: page.slug, title: page.title, cover: page.cover, link: link) {
                 Label("Share", systemImage: "square.and.arrow.up")
             }
@@ -134,23 +188,44 @@ struct PublishedSetPage: View {
         } label: {
             Label("More", systemImage: DSSymbol.more)
         }
-        .accessibilityHint("Share or report this \(kind).")
+        .accessibilityHint(page.leavesNoTrace ? "Share or report this \(kind)."
+                               : "Keep offline, share or report this \(kind).")
         .accessibilityIdentifier("set.more")
     }
 }
 
-/// An issue or a story: its cover, which one it is, its title, and how far the person is in it or when it arrives.
+/// An issue or a story: its cover, which one it is, its title, how far the person is in it or when it arrives, and
+/// whether it is kept offline.
 private struct SetIssueRow: View {
     let row: SeriesPlan.Row
     let coverWidth: CGFloat
+    let leavesNoTrace: Bool
+    let actions: SetIssueActions?
     let open: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    /// Nothing is said about an issue of which nothing may stay here.
+    private var offline: OfflineState { leavesNoTrace ? .notKept : OfflineLibrary.shared.state(of: row.id) }
+
     var body: some View {
+        if let actions {
+            button
+                .accessibilityActions { actions.spoken }
+                .contextMenu {
+                    actions.menu
+                } preview: {
+                    LibraryCoverPreview(comic: PublishedPageCard(row.issue).comic, showsCoverOnly: true)
+                }
+        } else {
+            button
+        }
+    }
+
+    private var button: some View {
         let layout = typeSize >= .accessibility3
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
-        Button(action: open) {
+        return Button(action: open) {
             layout {
                 LibraryCoverArt(comic: PublishedPageCard(row.issue).comic, longEdge: coverWidth * 1.5,
                                 alignment: .topLeading)
@@ -164,7 +239,7 @@ private struct SetIssueRow: View {
                             .font(.system(.headline, design: .serif, weight: .bold))
                             .foregroundStyle(DSColor.ink)
                     }
-                    state
+                    markedState
                         .font(.subheadline)
                         .foregroundStyle(DSColor.muted)
                 }
@@ -188,6 +263,32 @@ private struct SetIssueRow: View {
     /// One without a title of its own is named by its number alone.
     private var hasTitle: Bool { row.issue.title != row.label }
 
+    /// The mark stands before the words, and at the accessibility text sizes under them.
+    @ViewBuilder private var markedState: some View {
+        if typeSize.isAccessibilitySize {
+            state
+            offlineMark
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                offlineMark
+                state
+            }
+        }
+    }
+
+    /// The Library's mark for a comic that is kept; before that how much of it has come, or that it waits.
+    @ViewBuilder private var offlineMark: some View {
+        switch offline {
+        case .notKept, .unfinished: EmptyView()
+        case .kept: Image(systemName: "arrow.down.circle.fill").foregroundStyle(DSColor.ink)
+        case .downloading(let done, let total, .allowed):
+            DownloadRing(fraction: Double(done) / Double(max(1, total)), showsStop: false)
+                // It stands on the line as the marks do.
+                .alignmentGuide(.firstTextBaseline) { $0.height * 0.83 }
+        case .downloading: Image(systemName: "clock").foregroundStyle(DSColor.ink)
+        }
+    }
+
     @ViewBuilder private var state: some View {
         switch row.state {
         case .unread: if let facts = row.issue.facts { Text(facts) }
@@ -208,7 +309,8 @@ private struct SetIssueRow: View {
         case .begun(let place): state = place
         case .upcoming(let release): state = release.map { ReleaseWords($0).spokenArrival } ?? Self.undated
         }
-        return [row.label, hasTitle ? row.issue.title : nil, state].compactMap { $0 }.joined(separator: ", ")
+        return [row.label, hasTitle ? row.issue.title : nil, state, OfflineWords.spokenMark(offline)]
+            .compactMap { $0 }.joined(separator: ", ")
     }
 }
 
