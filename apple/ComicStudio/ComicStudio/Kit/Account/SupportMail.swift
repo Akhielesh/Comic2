@@ -24,7 +24,11 @@ public enum SupportMail {
         parts.path = address
         let fields = [("subject", subject), ("body", body?.replacingOccurrences(of: "\n", with: "\r\n"))]
         let items = fields.compactMap { name, value in value.map { URLQueryItem(name: name, value: $0) } }
-        if !items.isEmpty { parts.queryItems = items }
+        if !items.isEmpty {
+            parts.queryItems = items
+            // It is left as it is, and some mail apps read it as a space: an address would arrive as another one.
+            parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
         guard let url = parts.url else { preconditionFailure("The support address is a valid mail link.") }
         return url
     }

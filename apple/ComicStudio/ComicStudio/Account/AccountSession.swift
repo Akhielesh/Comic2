@@ -379,8 +379,8 @@ final class AccountSession {
         let answer = try? await api.deletion()
         guard user?.id == person else { return }
         guard let status = answer else {
-            // What an earlier answer said stays.
-            if deletionOffer == nil { deletionOffer = .unknown }
+            // What an earlier answer said stays. A sheet that was closed too soon has heard nothing.
+            if deletionOffer == nil, !Task.isCancelled { deletionOffer = .unknown }
             return
         }
         // What a deletion asked for here came to, once its sheet is closed.

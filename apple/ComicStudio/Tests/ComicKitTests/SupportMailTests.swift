@@ -22,6 +22,7 @@ final class SupportMailTests: XCTestCase {
         let items = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
         XCTAssertEqual(items.first?.value, "Delete my account")
         XCTAssertEqual(items.last?.value, "Please delete my DreamStream account. I sign in with mira+comics@example.com.")
+        XCTAssertFalse(url.absoluteString.contains("+"), "A mail app may read it as a space.")
         XCTAssertTrue(SupportMail.deletion(of: nil).absoluteString.hasSuffix("I%20sign%20in%20with%20"))
     }
 }
