@@ -40,8 +40,8 @@ struct ReaderColumn: UIViewControllerRepresentable {
     /// The person has gone to another page, and how. What the reading or the reader around the column asked for is not
     /// said back.
     let onPage: (ReaderPosition, ReaderTurnSource) -> Void
-    /// The column lies still again, whoever has moved it.
-    let onRest: (ColumnPlan.Rest) -> Void
+    /// The column lies still again, and whether the person has moved it since it did last.
+    let onRest: (ColumnPlan.Rest, _ isByHand: Bool) -> Void
     /// Other pages are in sight.
     let onSight: (Range<Int>) -> Void
     let onScroll: () -> Void
@@ -124,6 +124,8 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
     private var inSight: Range<Int>?
     private var isSightDue = false
     private var isRestDue = false
+    /// The person has moved the column since it lay still last.
+    private var isMovedByHand = false
     private weak var leaving: UIView?
 
     private var sideTaps = EdgeTaps()
@@ -456,6 +458,11 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
         restSoon()
     }
 
+    /// The system has brought a button into sight for the keyboard.
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        restSoon()
+    }
+
     /// Once what moves the column has finished, and unless something else moves it by then.
     private func restSoon(after delay: TimeInterval = 0) {
         guard !isRestDue else { return }
@@ -470,7 +477,9 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
                 if self.isArriving { self.restSoon(after: 0.05) }
                 return
             }
-            self.column.onRest(plan.rest(at: self.y, scale: self.scale))
+            let isByHand = self.isMovedByHand
+            self.isMovedByHand = false
+            self.column.onRest(plan.rest(at: self.y, scale: self.scale), isByHand)
         }
     }
 
@@ -490,6 +499,7 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
     }
 
     private func personTakes() {
+        isMovedByHand = true
         called = nil
         guide.personMoved()
     }
@@ -546,6 +556,7 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
         guard !isArranging else { return }
         isTapZooming = false
+        isMovedByHand = true
         offset = scroll.contentOffset
         // Almost back is back.
         if scale <= 1.01 { endZoom() }

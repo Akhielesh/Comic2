@@ -48,6 +48,9 @@ struct ReadToMeColumn {
     let place: () -> ColumnPlan.Spot?
     /// Where it lies still, as it said last.
     let rest: ColumnPlan.Rest?
+    /// How often the person has scrolled it and let it come to rest, which can be in the same place twice. The reading
+    /// moves for nothing else: not for a phone that is turned, nor for words that open beside the pages.
+    let restsByHand: Int
     /// The place the person has just gone back to.
     let wentBackTo: ColumnPlan.Spot?
     /// The first line that is not off the top there, on the picture that shows.
@@ -218,7 +221,7 @@ private struct ReadToMeLifecycle: ViewModifier {
             }
             .onChange(of: Shown(pages: context.pages, index: context.index, language: context.language)) { follow() }
             .onChange(of: skipsSoundEffects) { follow() }
-            .onChange(of: context.column?.rest) { settle() }
+            .onChange(of: context.column?.restsByHand) { settle() }
             .onChange(of: voices) { narrator.voicesChanged() }
             .onChange(of: InstalledVoices.shared.changes) { narrator.voicesChanged() }
             // Reader settings lists the voices, so they are looked up before it can be opened.
@@ -254,8 +257,16 @@ private struct ReadToMeLifecycle: ViewModifier {
 
     /// The column lies still. Whether the reading goes along depends on what is in sight there.
     private func settle() {
-        guard narrator.queue.isActive, let column = context.column, let rest = column.rest else { return }
-        narrator.settle(on: rest.spot.position.page, inSight: rest.inSight,
+        guard narrator.queue.isActive else { return }
+        guard let column = context.column else {
+            // VoiceOver has come on, and the pages are turned one by one: only this one is in sight now.
+            return narrator.settle(on: context.index, inSight: context.index..<context.index + 1, reader: context.index,
+                                   line: nil)
+        }
+        guard let rest = column.rest else { return }
+        // A page reached in the last moment is heard of first, whichever change SwiftUI tells of first.
+        follow()
+        narrator.settle(on: rest.spot.position.page, inSight: rest.inSight, reader: context.index,
                         line: column.line(rest.spot, narrator.queue.script))
     }
 }

@@ -102,8 +102,9 @@ struct ReaderPages: View {
     @State private var hand = ReaderColumnHand()
     /// The pages of a column that show, once it has said so.
     @State private var inSight: Range<Int>?
-    /// Where a column lay still last.
+    /// Where a column lay still last, and how often the person's hand has brought it to rest.
     @State private var rest: ColumnPlan.Rest?
+    @State private var restsByHand = 0
     /// How high the transcript's sheet stands. It keeps that while it steps aside.
     @State private var transcriptDetent = PresentationDetent.medium
     @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -487,7 +488,10 @@ struct ReaderPages: View {
                 movingForward = target.isAtEnd || target.page > position.page
                 pass(to: target, by: source)
             },
-            onRest: { rest = $0 },
+            onRest: { place, isByHand in
+                rest = place
+                if isByHand { restsByHand += 1 }
+            },
             onSight: { pages in
                 if let inSight, pages != inSight { movingForward = pages.lowerBound >= inSight.lowerBound }
                 inSight = pages
@@ -506,7 +510,8 @@ struct ReaderPages: View {
     /// What Read to me needs to know of the column: the voice keeps its line while its page is in sight, and a reading
     /// begins where the person looks.
     private var readToMeColumn: ReadToMeColumn {
-        ReadToMeColumn(place: { hand.place }, rest: rest, wentBackTo: wentBackNow) { spot, script in
+        ReadToMeColumn(place: { hand.place }, rest: rest, restsByHand: restsByHand,
+                       wentBackTo: wentBackNow) { spot, script in
             guard !spot.position.isAtEnd, pages.indices.contains(spot.position.page) else { return nil }
             let places = images.places(of: pages[spot.position.page])
             return script.line(of: spot.position.page, above: spot.above, place: places.place(of:))?.id

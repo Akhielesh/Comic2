@@ -152,9 +152,10 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         }
     }
 
-    /// A column lies still, with this page at the reading line and these in sight.
-    func settle(on page: Int, inSight: Range<Int>, line: String?) {
-        send { $0.settled(on: page, inSight: inSight, line: line) }
+    /// The person has let a column come to rest, with this page at the reading line and these in sight. `reader` is the
+    /// page the reader is on now.
+    func settle(on page: Int, inSight: Range<Int>, reader: Int, line: String?) {
+        send { $0.settled(on: page, inSight: inSight, reader: reader, line: line) }
     }
 
     /// A sheet covers the pages (true), or they show again.
