@@ -34,6 +34,7 @@ struct ReaderScreen: View {
     @Environment(\.presentedLayer) private var layer
     @AppStorage(ReaderPreferenceKey.room) private var room = ReaderRoom.system
     @AppStorage(ReaderPreferenceKey.keepsScreenOn) private var keepsScreenOn = true
+    @AppStorage(ReaderPreferenceKey.keepsButtons) private var keepsButtons = false
 
     @State private var input: String
     @State private var lookup: Lookup?
@@ -46,6 +47,7 @@ struct ReaderScreen: View {
     /// What brought the reader to that page.
     @State private var turnedBy = ReaderTurnSource.controls
     @State private var chrome = ReaderChromeState()
+    @State private var light = ReaderScreenLight()
     @State private var images = ReaderPageImages()
     @State private var editions = ReaderEditionPages()
     @State private var connection = ReaderConnection()
@@ -225,6 +227,10 @@ struct ReaderScreen: View {
             if case .ready = phase, let renewed, renewed.slug == lookup?.comic.slug { refresh() }
         }
         .onChange(of: isDone, initial: true) { _, isDone in doneChanged?(isDone) }
+        .onChange(of: keepsButtons) { _, keepsThem in
+            // Meanwhile turns have put them away without anybody seeing it.
+            if !keepsThem { withAnimation(chromeMotion) { chrome.show() } }
+        }
     }
 
     /// Nothing is left to read here: the End card shows, or the comic will not open.
@@ -413,12 +419,13 @@ struct ReaderScreen: View {
     }
 
     /// The bars hide only while a book is read, and never while VoiceOver or Switch Control needs them to move
-    /// around the screen.
+    /// around the screen, or the person wants their buttons to stay.
     private var showsChrome: Bool {
         guard case .ready = phase else { return true }
-        return chrome.isShown || barsStay
+        return chrome.isShown || barsStay || keepsButtons
     }
 
+    /// For VoiceOver and Switch Control, with which a vertical comic is turned page by page as well.
     private var barsStay: Bool { voiceOverIsOn || switchControlIsOn }
 
     private var chromeMotion: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.2) }
@@ -533,8 +540,8 @@ struct ReaderScreen: View {
         }
     }
 
-    /// The person taps Read now: one request. The words for the page when the comic did not open.
-    private func readReleased(_ link: PublishedComicLink) async -> String? {
+    /// The person taps Read now: one request. The answer for the page when the comic did not open.
+    private func readReleased(_ link: PublishedComicLink) async -> ReleaseAnswer? {
         let target = lookup
         do {
             let book = try await content.loadBook(link)
@@ -546,15 +553,15 @@ struct ReaderScreen: View {
             if let instead = error as? PublishedInstead {
                 show(instead, for: link)
                 guard case .comingSoon(let teaser) = instead, teaser.releaseAt <= ReleaseClock.now else { return nil }
-                return "It isn’t out just yet. Try again in a moment."
+                return .notYet(teaser.releaseAt)
             }
             let problem = PublishedComicError(loading: error)
             guard !problem.closesComic else {
                 fail(problem, comic: target.comic)
                 return nil
             }
-            return connection.kind == .offline ? "You’re offline. Try again once you’re back online."
-                : problem.localizedDescription
+            return .problem(connection.kind == .offline ? "You’re offline. Try again once you’re back online."
+                            : problem.localizedDescription)
         }
         return nil
     }
@@ -802,7 +809,8 @@ struct ReaderScreen: View {
                 }
                 .sheet(isPresented: $showsSettings) {
                     ReaderSettingsPage(creatorTurn: ReaderBookFacts(book, slug: comic.slug).creatorTurn,
-                                       language: language)
+                                       language: language,
+                                       manner: ReadingManner(kind: book.kind, turnsOneByOne: barsStay))
                 }
                 .overlay(alignment: .topTrailing) {
                     // On iPad the list is a popover: it points to the menus at the top, not to the middle of the page.
@@ -821,7 +829,7 @@ struct ReaderScreen: View {
                 // The End card has no words to show.
                 .focusedSceneValue(\.transcriptCommand,
                                    isOnTop && !endCardStands ? ScreenCommand { showsTranscript.toggle() } : nil)
-                .readerKeepsScreenOn(keepsScreenOn && scenePhase == .active && isOnTop)
+                .readerKeepsScreenOn(keepsScreenOn && scenePhase == .active && isOnTop, light: light)
                 .onChange(of: book.webURL(page: pages[0].number, language: language), initial: true) { _, shown in
                     if let shown { linkChanged?(shown) }
                 }
@@ -858,7 +866,7 @@ struct ReaderScreen: View {
             pages: pages, position: ReaderPosition(page: index, isAtEnd: isAtEnd), turnedBy: turnedBy, language: language,
             images: images, connection: connection.kind, renewals: own?.renewals ?? 0, nextStory: offeredStory,
             palette: palette, colorScheme: roomScheme, isReading: isReading, showsChrome: showsChrome,
-            keptComic: keptComic(book, of: comic), isGlancing: isGlancing, barsStay: barsStay,
+            keptComic: keptComic(book, of: comic), isGlancing: isGlancing, barsStay: barsStay, keepsButtons: keepsButtons,
             transcriptPlace: transcriptPlace, showsTranscript: $showsTranscript, transcriptGivesWay: transcriptGivesWay,
             endCardStands: $endCardStands, justHidden: $justHidden,
             chosenPage: $chosenPage,
@@ -1000,6 +1008,7 @@ struct ReaderScreen: View {
         pageNumber = page.place
         isAtEnd = target.isAtEnd
         turnedBy = source
+        light.turned(by: source)
         if source.turnsPage { isGlancing = false }
         withAnimation(chromeMotion) { chrome.turned(by: source, isAtEnd: target.isAtEnd) }
         if target.isAtEnd {

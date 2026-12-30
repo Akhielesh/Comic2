@@ -1,7 +1,7 @@
 import XCTest
 
 /// Turning pages by hand in a right-to-left comic: a tap at the edge and a swipe turn the page and hide the bars, and a
-/// tap in the middle brings them back.
+/// tap in the middle brings them back. The bars stay for a person who wants their buttons on screen.
 final class ReaderTurningTests: XCTestCase {
     private static let wait: TimeInterval = 15
 
@@ -27,8 +27,85 @@ final class ReaderTurningTests: XCTestCase {
         waitForDismissal(of: next)
     }
 
+    /// The switch is in Reader settings, which lead to the page about turning and zooming as well.
+    @MainActor
+    func testTheButtonsStayForAPersonWhoWantsThem() throws {
+        continueAfterFailure = false
+        let app = launchReader(link: "https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?p=1&lang=hi",
+                               publication: try pictureFixture(), artwork: twoPanelArtwork())
+        XCTAssertTrue(artwork(of: 1, in: app).waitToExist(timeout: 30))
+        openSettings(in: app)
+        let keeps = app.switches["reader.settings.keepsButtons"], gestures = app.buttons["reader.settings.gestures"]
+        scroll(app, to: keeps)
+        XCTAssertEqual(keeps.value as? String, "0", "The bars go by themselves until a person wants them to stay.")
+        // The row's element may be as wide as the list, and only the control at its end answers a tap.
+        keeps.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -36, dy: 0)).tap()
+        XCTAssertTrue(comesTrue(within: Self.wait) { keeps.value as? String == "1" })
+        attachDesignScreenshot(app, named: "reader-settings")
+        try auditControls(["reader.settings.pageTurn", "reader.settings.room", "reader.settings.keepScreenOn",
+                           "reader.settings.keepsButtons"], of: app)
+        scroll(app, to: gestures)
+        attachDesignScreenshot(app, named: "reader-settings-end")
+        gestures.tap()
+        let page = app.navigationBars["How to turn and zoom"]
+        XCTAssertTrue(page.waitToExist(timeout: Self.wait))
+        XCTAssertTrue(app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "Swipe, or tap a side of the page, to turn it.")).first
+            .waitToExist(timeout: Self.wait), "The first line says how a page is turned.")
+        attachDesignScreenshot(app, named: "reader-gestures")
+        try auditAccessibility(of: app) { $0.isListRowMovedOffScreen }
+        page.buttons.first.tap()
+        let done = app.buttons["reader.settings.done"]
+        XCTAssertTrue(waitUntil(done, isHittable: true))
+        done.tap()
+        waitForDismissal(of: done)
+
+        // The book reads right to left, so its left edge goes on.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.07, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Page 2"].waitToExist(timeout: Self.wait))
+        let next = app.buttons["reader.nextPage"]
+        XCTAssertTrue(waitUntil(next, isHittable: true), "The bars stay when the page turns.")
+        XCTAssertTrue(artwork(of: 2, in: app).waitToExist(timeout: Self.wait))
+        XCTAssertLessThanOrEqual(artwork(of: 2, in: app).frame.maxY, next.frame.minY + 1, "The page ends above the bar.")
+        attachDesignScreenshot(app, named: "reader-buttons-stay")
+
+        // A tap in the middle changes nothing.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.swipeLeft()
+        XCTAssertTrue(app.buttons["Page 1"].waitToExist(timeout: Self.wait))
+        XCTAssertTrue(waitUntil(next, isHittable: true))
+    }
+
+    /// They open at half the height, where a swipe in the middle of the screen can miss them: pulled up, they fill it.
+    @MainActor
+    private func openSettings(in app: XCUIApplication) {
+        let more = app.buttons["reader.more"], settings = app.buttons["Reader settings"]
+        XCTAssertTrue(waitUntil(more, isHittable: true))
+        more.tap()
+        XCTAssertTrue(settings.waitToExist(timeout: Self.wait))
+        settings.tap()
+        let bar = app.navigationBars["Reader settings"]
+        XCTAssertTrue(waitUntil(app.buttons["reader.settings.done"], isHittable: true))
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)))
+        XCTAssertTrue(comesTrue(within: Self.wait) { bar.frame.minY < app.frame.height * 0.25 })
+    }
+
     @MainActor
     private func artwork(of page: Int, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: "Page \(page) artwork").first
+    }
+
+    /// The bilingual fixture with its words in the pictures, so a page is its picture and nothing else.
+    private func pictureFixture() throws -> String {
+        let data = Data(try bilingualStoryFixture().utf8)
+        var fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var document = try XCTUnwrap(fixture["doc"] as? [String: Any])
+        document["pageDesign"] = nil
+        var format = try XCTUnwrap(document["format"] as? [String: Any])
+        format["lettering"] = "in_art"
+        document["format"] = format
+        fixture["doc"] = document
+        return String(decoding: try JSONSerialization.data(withJSONObject: fixture), as: UTF8.self)
     }
 }

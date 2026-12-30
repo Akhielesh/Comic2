@@ -26,7 +26,7 @@ struct ReaderWayBack: View {
             .padding(.vertical, 10)
             .frame(minHeight: 44)
             .background(palette.paper, in: shape)
-            .overlay { shape.strokeBorder(palette.ink.opacity(0.25), lineWidth: 1) }
+            .overlay { shape.strokeBorder(palette.controlEdge, lineWidth: 1) }
             .contentShape([.interaction, .hoverEffect], shape)
             .hoverEffect(.highlight)
         }

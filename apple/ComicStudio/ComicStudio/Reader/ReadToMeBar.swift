@@ -170,6 +170,7 @@ private struct ReadToMeLifecycle: ViewModifier {
     @Environment(\.publicationContent) private var source
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.presentedLayer) private var layer
+    @Environment(\.readerScreenLight) private var light
     @Environment(PresentationStack.self) private var presentations
 
     /// What the reader shows, as one value: a new edition can change the pages and the page's position together.
@@ -206,8 +207,11 @@ private struct ReadToMeLifecycle: ViewModifier {
             .onChange(of: Standing(showsBar: showsBar, hasBegun: queue.hasBegun)) { _, now in
                 changed(now.showsBar, now.hasBegun, narrator.isPlaying)
             }
-            // The voice does not read under the End card: its page comes back first, whatever started it there.
-            .onChange(of: narrator.isPlaying) { _, isPlaying in if isPlaying { context.turn(context.page) } }
+            .onChange(of: narrator.isPlaying) { _, isPlaying in
+                light?.reads(isPlaying, isStoppedByHand: narrator.queue.holds.contains(.person))
+                // The voice does not read under the End card: its page comes back first, whatever started it there.
+                if isPlaying { context.turn(context.page) }
+            }
             // Before a reading that was asked for, which then plays on from the line.
             .onAppear { narrator.comeBack(context.reading, source: source, fromAnyPage: context.column != nil) }
             .background {
@@ -229,7 +233,10 @@ private struct ReadToMeLifecycle: ViewModifier {
             .onChange(of: context.isReading) { narrator.cover(!context.isReading) }
             .readToMeOnRequest(context, narrator: narrator)
             .modifier(ReadToMeWithComic(context: context, narrator: narrator))
-            .onDisappear { narrator.stop() }
+            .onDisappear {
+                narrator.stop()
+                light?.reads(false)
+            }
             .alert(narrator.problem?.title ?? "", isPresented: Binding(
                 get: { narrator.problem != nil },
                 set: { if !$0 { narrator.problem = nil } }

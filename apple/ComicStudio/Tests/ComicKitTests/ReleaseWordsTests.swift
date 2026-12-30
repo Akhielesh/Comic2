@@ -61,8 +61,27 @@ final class ReleaseWordsTests: XCTestCase {
     }
 
     func testTheHeadingNamesTheIssue() {
-        XCTAssertEqual(ReleaseWords.heading(isOut: false, issue: 3, of: "Moon Pirates"), "Coming soon · Issue 3 of Moon Pirates")
-        XCTAssertEqual(ReleaseWords.heading(isOut: true, issue: 3, of: "Moon Pirates"), "Out now · Issue 3 of Moon Pirates")
-        XCTAssertEqual(ReleaseWords.heading(isOut: false, issue: nil, of: nil), "Coming soon")
+        func heading(_ stage: ReleaseWords.Stage) -> String { ReleaseWords.heading(stage, issue: 3, of: "Moon Pirates") }
+        XCTAssertEqual(heading(.comingSoon), "Coming soon · Issue 3 of Moon Pirates")
+        XCTAssertEqual(heading(.almostHere), "Almost here · Issue 3 of Moon Pirates")
+        XCTAssertEqual(heading(.outNow), "Out now · Issue 3 of Moon Pirates")
+    }
+
+    func testAComicTheServerHoldsBackIsAlmostHereUntilItHasAnotherDate() {
+        let release = Date(timeIntervalSince1970: 1_800_000_000)
+        func stage(at now: Date, heldBack: Date?) -> ReleaseWords.Stage {
+            ReleaseWords.Stage(release: release, now: now, heldBack: heldBack)
+        }
+        XCTAssertEqual(stage(at: release - 1, heldBack: nil), .comingSoon)
+        XCTAssertEqual(stage(at: release, heldBack: nil), .outNow)
+        XCTAssertEqual(stage(at: release + 60, heldBack: release), .almostHere)
+        XCTAssertEqual(stage(at: release + 60, heldBack: release - 3_600), .outNow, "That was said of the date before.")
+        XCTAssertEqual(stage(at: release - 1, heldBack: release), .comingSoon, "The device's clock was set back.")
+    }
+
+    func testAComicThatIsNoIssueHasTheWordsAlone() {
+        XCTAssertEqual(ReleaseWords.Stage.allCases.map { ReleaseWords.heading($0, issue: nil, of: nil) },
+                       ["Coming soon", "Almost here", "Out now"])
+        XCTAssertEqual(ReleaseWords.heading(.almostHere, issue: 3, of: nil), "Almost here", "Half of it names nothing.")
     }
 }

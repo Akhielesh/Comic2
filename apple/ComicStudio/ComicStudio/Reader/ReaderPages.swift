@@ -7,7 +7,7 @@ import UIKit
 /// pages are kept decoded (`PagePrefetchWindow`) and how a turn looks (`PageTurnRendering`); `ReaderPager` turns them.
 /// A vertical comic is one column instead (`isColumn`), which `ReaderColumn` scrolls.
 /// The page never moves when the bars come and go: it is laid out in the window's own safe area. When they never go
-/// (VoiceOver, Switch Control) it is laid out between them, so nothing on it stays covered.
+/// (`barsHaveRoom`) it is laid out between them, so nothing on it stays covered.
 ///
 /// Read to me gets one `ReadToMeContext` (the book, the pages, the current page, the edition and a way to turn the
 /// page); its player, control and lifetime are in `ReadToMeBar`.
@@ -36,8 +36,10 @@ struct ReaderPages: View {
     let keptComic: String?
     /// Opened from Look inside, and no page turned yet.
     let isGlancing: Bool
-    /// The bars never hide.
+    /// The bars never hide, for VoiceOver or Switch Control, and every comic is turned page by page.
     let barsStay: Bool
+    /// The person wants the buttons to stay. Everything else is as without it: a vertical comic is one column.
+    let keepsButtons: Bool
     let transcriptPlace: TranscriptPlace
     /// The person has the transcript open, also while it steps aside for the End card or another sheet.
     @Binding var showsTranscript: Bool
@@ -115,6 +117,7 @@ struct ReaderPages: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.readerScreenLight) private var light
     @ScaledMetric(relativeTo: .body) private var minimumWidth: CGFloat = 244
     @ScaledMetric(relativeTo: .callout) private var captionLine: CGFloat = 21
 
@@ -128,7 +131,10 @@ struct ReaderPages: View {
 
     /// A vertical comic is read as one column. With VoiceOver or Switch Control it is turned page by page like any other:
     /// a column would be one element without an end.
-    private var isColumn: Bool { PageManner(kind: book.kind).isVertical && !barsStay }
+    private var isColumn: Bool { ReadingManner(kind: book.kind, turnsOneByOne: barsStay) == .column }
+
+    /// The bars never go, so the pages have the room between them.
+    private var barsHaveRoom: Bool { barsStay || keepsButtons }
 
     /// All the pages on the screen. A column shows the ends of others beside the page being read.
     private var shown: Range<Int> {
@@ -471,10 +477,11 @@ struct ReaderPages: View {
         return ReaderColumn(
             pages: pages.map(\.id), shapes: pages.map { page in page.picture.flatMap { images.shapes[$0] } },
             position: position, spot: wentBackNow, screen: screen,
+            // A bar that stays covers the foot of the screen as well.
             covered: Double(max(0, max(layout.surface.height - layout.area.maxY, sheetCovers(layout.surface.height))
-                                - insets.bottom)),
+                                - (barsHaveRoom ? 0 : insets.bottom))),
             colorScheme: colorScheme, paper: palette.surround, hand: hand,
-            hidesBars: showsChrome && !position.isAtEnd,
+            hidesBars: showsChrome && !barsHaveRoom && !position.isAtEnd,
             page: { index, needs in
                 AnyView(ReaderColumnPage(page: pages[index], layout: layout, left: screen.left, width: screen.columnWidth,
                                          images: images, palette: palette, lastNumber: pages.last?.number ?? 0,
@@ -489,7 +496,10 @@ struct ReaderPages: View {
             },
             onRest: { place, isByHand in
                 rest = place
-                if isByHand { restsByHand += 1 }
+                guard isByHand else { return }
+                restsByHand += 1
+                // Scrolling with a trackpad is no touch.
+                light?.sign()
             },
             onSight: { pages in
                 if let inSight, pages != inSight { movingForward = pages.lowerBound >= inSight.lowerBound }
@@ -524,10 +534,10 @@ struct ReaderPages: View {
         // With the transcript open the page ends at its panel, not at the edge of the screen.
         let trailing = isTranscriptBeside ? 0 : insets.trailing
         // The navigation bar and the bottom bar take their room from the page only when they never hide.
-        let top = barsStay ? max(insets.top, geometry.safeAreaInsets.top) : insets.top
+        let top = barsHaveRoom ? max(insets.top, geometry.safeAreaInsets.top) : insets.top
         // Read to me's bar takes its room from the page, so it never covers the art.
         let bottom = (isTranscriptBelow ? 0 : max(insets.bottom, geometry.safeAreaInsets.bottom))
-            + (barsStay ? controlsHeight : 0)
+            + (barsHaveRoom ? controlsHeight : 0)
         let area = CGRect(x: insets.leading, y: top,
                           width: max(1, size.width - insets.leading - trailing),
                           height: max(1, size.height - top - bottom))
@@ -540,19 +550,19 @@ struct ReaderPages: View {
                                        allowsSpreads: manner.pairs && fits && !typeSize.isAccessibilitySize)
         // Bars that stay have their room from the area already. The others count also while they are hidden, so the
         // panel Read to me has brought closer stays clear of them, and still, when they come back.
-        let covered = EdgeInsets(top: area.minY + (barsStay ? 0 : 52), leading: 0,
-                                 bottom: max(size.height - area.maxY + (barsStay ? 0 : controlsHeight),
+        let covered = EdgeInsets(top: area.minY + (barsHaveRoom ? 0 : 52), leading: 0,
+                                 bottom: max(size.height - area.maxY + (barsHaveRoom ? 0 : controlsHeight),
                                              sheetCovers(size.height)), trailing: 0)
         // What the page would have without the transcript under it and Read to me's bar.
         let tallest = (isTranscriptBelow ? size.height / (1 - Self.transcriptShare) : size.height)
-            - top - insets.bottom - (barsStay ? controlsHeight : 0)
+            - top - insets.bottom - (barsHaveRoom ? controlsHeight : 0)
         let alone = PageRoom(width: Double(regions.single.width),
                              height: Double(regions.single.height + max(0, tallest - area.height)), manner: manner,
                              isColumn: isColumn)
         // Words in a column scroll out from under the bars by themselves.
         return ReaderLeafLayout(surface: size, area: area, regions: regions,
-                                roomAbove: isColumn ? 12 : barsStay ? 0 : 52,
-                                roomBelow: isColumn || barsStay ? 12 : max(72, controlsHeight + 12), covered: covered,
+                                roomAbove: isColumn ? 12 : barsHaveRoom ? 0 : 52,
+                                roomBelow: isColumn || barsHaveRoom ? 12 : max(72, controlsHeight + 12), covered: covered,
                                 alone: alone)
     }
 
@@ -647,6 +657,7 @@ struct ReaderPages: View {
     }
 
     private func perform(_ key: ReaderMove, byPanel: Bool) {
+        light?.sign()
         switch key {
         case .next, .previous:
             if byPanel && tour != nil {
@@ -676,6 +687,7 @@ struct ReaderPages: View {
     }
 
     private func tappedMiddle() {
+        guard !keepsButtons else { return }
         tips.learned(.middleTap)
         toggleChrome()
     }
@@ -733,7 +745,7 @@ struct ReaderPages: View {
             content.noticed(.asksForPage)
             show(PanelTour(stop: stop, forward: forward, on: leaf))
             // Going on by hand puts the bars away, as a turn does.
-            if source == .edgeTap, showsChrome, !barsStay { toggleChrome() }
+            if source == .edgeTap, showsChrome, !barsHaveRoom { toggleChrome() }
         case .wholePage:
             endTour()
         case .turn:
@@ -808,7 +820,7 @@ struct ReaderPages: View {
             guard !images.needsOriginal(page), let picture = page.picture else { return false }
             return images.page(picture).picture != nil
         }
-        return ReaderHints.Moment(showsControls: showsChrome, controlsStay: barsStay,
+        return ReaderHints.Moment(showsControls: showsChrome, controlsStay: barsHaveRoom,
                                   isCovered: !isReading || showsTranscriptNow, isReadingAloud: hasReadToMeBar,
                                   showsArt: showsArt,
                                   comesCloser: tip == .doubleTap && (isColumn ? !isZoomed : hasCloserPanel)).suits(tip)

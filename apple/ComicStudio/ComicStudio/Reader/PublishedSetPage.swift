@@ -354,8 +354,8 @@ struct PublishedPageShare<Label: View>: View {
 }
 
 /// A page of the reader's screen that is no comic, laid out as a comic's own page in the Library: the cover on a band of
-/// its colours, the words under it or beside it, and the rest below. The bar takes over the title once the heading has
-/// scrolled away.
+/// its colours, under it or beside it the title, what can be done and the words about it, and the rest below. The bar
+/// takes over the title once the heading has scrolled away.
 struct PublishedPageFrame<Controls: View, Below: View>: View {
     let card: PublishedPageCard
     var overline: String?
@@ -427,13 +427,15 @@ struct PublishedPageFrame<Controls: View, Below: View>: View {
                 .frame(maxWidth: layout.isCentred ? .infinity : nil)
             VStack(alignment: edge, spacing: 20) {
                 title(layout, edge)
+                VStack(alignment: edge, spacing: 10) { controls() }
+                    .frame(maxWidth: layout.isSideBySide ? controlsWidth : .infinity,
+                           alignment: layout.isCentred ? .center : .leading)
+                // At the largest text they would push the button off the screen.
+                if typeSize.isAccessibilitySize { factLines(layout, edge) }
                 if let about {
                     ComicSynopsis(text: about, mayCut: layout.isCentred)
                         .libraryReadableWidth()
                 }
-                VStack(alignment: edge, spacing: 10) { controls() }
-                    .frame(maxWidth: layout.isSideBySide ? controlsWidth : .infinity,
-                           alignment: layout.isCentred ? .center : .leading)
             }
             .frame(maxWidth: .infinity, alignment: layout.isCentred ? .center : .leading)
         }
@@ -457,14 +459,23 @@ struct PublishedPageFrame<Controls: View, Below: View>: View {
                 } action: { isGone in
                     titleIsGone = isGone
                 }
+            if !typeSize.isAccessibilitySize { factLines(layout, edge) }
+        }
+        .multilineTextAlignment(layout.isCentred ? .center : .leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private func factLines(_ layout: ComicPageMetrics, _ edge: HorizontalAlignment) -> some View {
+        if facts != nil || more != nil {
             VStack(alignment: edge, spacing: 2) {
                 if let facts { Text(facts).accessibilityIdentifier("publishedPage.facts") }
                 if let more { Text(more) }
             }
             .font(.subheadline)
             .foregroundStyle(DSColor.muted)
+            .multilineTextAlignment(layout.isCentred ? .center : .leading)
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .multilineTextAlignment(layout.isCentred ? .center : .leading)
-        .fixedSize(horizontal: false, vertical: true)
     }
 }

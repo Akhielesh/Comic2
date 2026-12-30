@@ -3,11 +3,12 @@ import SwiftUI
 // The reader's bars (§ 5.1): the bottom bar over the page, the More menu in the navigation bar and the page chooser.
 // Close and the edition menu sit beside More in ReaderScreen's navigation bar.
 
-/// The bottom bar, one row in the book's reading direction: Previous, the page control, Read to me, the transcript and
-/// Next. The page control opens every page when it is tapped and becomes a scrubber as wide as the row under a finger
-/// that drags along it; a wide row keeps that track open. While Read to me's bar shows the row lies on it, and the bar has
-/// the buttons for everything but the page and the transcript. At accessibility text sizes the reading tools move to a row
-/// of their own, except on a phone on its side, where a second row would leave the page almost no height.
+/// The bottom bar, one row in the same order for every book: the arrow to the left, the page control, Read to me, the
+/// transcript and the arrow to the right. Only what the arrows do, the track and the finger on it follow the book's
+/// reading direction. The page control opens every page when it is tapped and becomes a scrubber as wide as the row under
+/// a finger that drags along it; a wide row keeps that track open. While Read to me's bar shows the row lies on it, and
+/// the bar has the buttons for everything but the page and the transcript. At accessibility text sizes the reading tools
+/// move to a row of their own, except on a phone on its side, where a second row would leave the page almost no height.
 @MainActor
 struct ReaderPageControls: View {
     let book: PublishedBook
@@ -72,7 +73,8 @@ struct ReaderPageControls: View {
                 Divider()
             }
         }
-        .environment(\.layoutDirection, book.isRightToLeft ? .rightToLeft : .leftToRight)
+        // The track draws its own direction, so its places are measured and drawn from the left in every book.
+        .environment(\.layoutDirection, .leftToRight)
         .onChange(of: isDragging) { _, dragging in
             // Only once `onEnded` has had its turn: it needs the page the finger was on, and SwiftUI does not say
             // which of the two comes first.
@@ -87,7 +89,7 @@ struct ReaderPageControls: View {
 
     private func pageRow(@ViewBuilder tools: () -> some View) -> some View {
         HStack(spacing: 2) {
-            turnButton(forward: false)
+            turnButton(forward: book.isRightToLeft)
             if isWide {
                 pageButton.fixedSize(horizontal: true, vertical: false).padding(.horizontal, 8)
                 openTrack
@@ -95,15 +97,12 @@ struct ReaderPageControls: View {
                 pageButton
             }
             tools().opacity(isTakenOver ? 0 : 1)
-            turnButton(forward: true)
+            turnButton(forward: !book.isRightToLeft)
         }
-        // The track draws its own direction, so its places are measured and drawn from the left in every book.
-        .environment(\.layoutDirection, book.isRightToLeft ? .rightToLeft : .leftToRight)
         .overlay {
             if hasTrack && slot.width > 0 { scrubber }
         }
         .coordinateSpace(.named(readerRow))
-        .environment(\.layoutDirection, .leftToRight)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isTakenOver)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
     }
@@ -132,6 +131,7 @@ struct ReaderPageControls: View {
     // MARK: The page
 
     private var pageButton: some View {
+        let hasTrackUnderIt = hasTrack && !isWide
         let label = position.isAtEnd ? book.endLabel : pages[position.page].readerLabel
         let count = PageCount.text(number: pages[position.page].number, lastNumber: pages.last?.number ?? 0,
                                    isAtEnd: position.isAtEnd)
@@ -140,24 +140,29 @@ struct ReaderPageControls: View {
             // Lifting the finger from the track is no tap.
             if dragged == nil { choosePage() }
         } label: {
-            VStack(spacing: 5) {
-                pageText(label, full: rating.map { label + " · " + $0 } ?? count.map { label + " " + $0 } ?? label)
-                if hasTrack && !isWide {
-                    Color.clear
-                        .frame(height: ReaderPageTrack.restingHeight)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(readerRow)) } action: { slot = $0 }
+            pageText(label, full: rating.map { label + " · " + $0 } ?? count.map { label + " " + $0 } ?? label)
+                // No minimum width: the row would take it as leave to press the number that small.
+                .frame(maxWidth: hasReadToMeBar || isWide ? nil : .infinity)
+                .overlay(alignment: .bottom) {
+                    // The track takes no room, so the words stand in the middle of the row, level with the arrows.
+                    if hasTrackUnderIt {
+                        Color.clear
+                            .frame(height: ReaderPageTrack.restingHeight)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(readerRow)) } action: { slot = $0 }
+                            .offset(y: 8)
+                    }
                 }
-            }
-            .padding(.horizontal, hasTrack && !isWide ? 6 : 0)
-            // No minimum width: the row would take it as leave to press the number that small.
-            .frame(maxWidth: hasReadToMeBar || isWide ? nil : .infinity, minHeight: 44)
-            .opacity(isTakenOver ? 0 : 1)
-            .contentShape(Rectangle())
+                .padding(.horizontal, hasTrackUnderIt ? 6 : 0)
+                .padding(.vertical, hasTrackUnderIt ? 8 : 0)
+                .frame(minHeight: 44)
+                .opacity(isTakenOver ? 0 : 1)
+                .contentShape(Rectangle())
         }
         .buttonStyle(ReaderBarButtonStyle())
         .contentShape(Rectangle())
-        .highPriorityGesture(scrubbing(from: CGFloat(PageScrubber.reach)), including: hasTrack && !isWide ? .all : .subviews)
+        .highPriorityGesture(scrubbing(from: CGFloat(PageScrubber.reach)), including: hasTrackUnderIt ? .all : .subviews)
         .accessibilityLabel(label)
+        .accessibilityInputLabels(["Pages", label])
         .accessibilityValue(rating ?? count ?? "")
         .accessibilityHint("Shows every page.")
         .modifier(PageAdjusting(isOn: voiceOverIsOn || switchControlIsOn, turn: turn, showPages: choosePage))
@@ -205,7 +210,7 @@ struct ReaderPageControls: View {
             ReaderPageTrack(place: isTakenOver ? trackInUse(height: height) : slot, share: share,
                             marks: chapters.starts.map(trackShare(of:)),
                             rightToLeft: book.isRightToLeft, knobScale: dragged != nil ? 1 : isWide ? 0.75 : 0,
-                            ink: palette.ink)
+                            palette: palette)
                 // Only when the page changes from elsewhere: under the finger the knob is where the finger is.
                 .animation(reduceMotion || dragged != nil ? nil : .easeOut(duration: 0.2), value: position)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: dragged != nil)
@@ -292,6 +297,7 @@ struct ReaderPageControls: View {
             }
             .buttonStyle(ReaderBarButtonStyle())
             .accessibilityLabel("Transcript")
+            .accessibilityInputLabels(["Transcript", "Words"])
             .accessibilityHint("Shows the words on this page.")
         }
     }
@@ -348,7 +354,7 @@ private struct ReaderPageTrack: View {
     let marks: [CGFloat]
     let rightToLeft: Bool
     let knobScale: CGFloat
-    let ink: Color
+    let palette: ReaderPalette
 
     static let knob: CGFloat = 18
     static let restingHeight: CGFloat = 3
@@ -360,9 +366,10 @@ private struct ReaderPageTrack: View {
         let height = hasKnob ? 4 : Self.restingHeight
         let travel = max(0, place.width - Self.knob)
         let read = rightToLeft ? 1 - share : share
+        let ink = palette.ink
         ZStack(alignment: .leading) {
             Capsule()
-                .fill(ink.opacity(0.22))
+                .fill(palette.controlEdge)
                 .frame(height: height)
             Capsule()
                 .fill(ink)
@@ -577,6 +584,8 @@ struct ReaderPageChooser: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .environment(\.layoutDirection, chapter.direction)
             .padding(.top, 10)
+            // As far in as the frame around the pages under it.
+            .padding(.horizontal, 4)
             .foregroundStyle(DSColor.ink)
             .accessibilityAddTraits(.isHeader)
     }
