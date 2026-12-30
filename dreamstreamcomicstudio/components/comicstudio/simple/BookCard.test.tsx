@@ -72,6 +72,9 @@ const cardOf = (plan: WorkPlan): WorkPlanCardData => ({
   steps: plan.steps
 });
 const friend = (id: string, name: string, tier: Character['tier']): Character => ({ ...makeSampleDoc().cast[0], id, name, tier, refs: [] });
+/** The sample comic's Style with no drawn looks waiting (one that is still being drawn would hold the card back). */
+const sampleStyle = (): ComicDoc['style'] => ({ ...makeSampleDoc().style, options: [] });
+/** A new comic: a story, its cast and a look, no page written yet. */
 const docWith = (plan: WorkPlan | undefined, over: Partial<ComicDoc> = {}): ComicDoc => {
   const base = makeSampleDoc();
   return {
@@ -82,8 +85,10 @@ const docWith = (plan: WorkPlan | undefined, over: Partial<ComicDoc> = {}): Comi
       logline: 'Bo builds a kite that flies to the moon.'
     },
     format: { ...base.format, pageCount: 4 },
-    style: { ...base.style, presetId: 'watercolor-storybook', refs: [], options: [] },
+    style: { ...sampleStyle(), presetId: 'watercolor-storybook', refs: [] },
     cast: [friend('c_bo', 'Bo', 'lead'), friend('c_pip', 'Pip', 'support')],
+    pages: [],
+    planStatus: 'none',
     workPlan: plan,
     ...over
   };
@@ -159,7 +164,7 @@ describe('Book card', () => {
     expect(within(card).getByText('Bo and the Moon Kite')).toBeInTheDocument();
     // The story is told in the chat, never again here.
     expect(within(card).queryByText('Bo builds a kite that flies to the moon.')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Look: Watercolor Storybook. Change' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Look: Storybook watercolor. Change' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Length: 4 pages. Change' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Characters: Bo + 1. Change' })).toBeInTheDocument();
     expect(card.querySelector('[data-book-look-art]')).toHaveAttribute('aria-hidden');
@@ -170,7 +175,7 @@ describe('Book card', () => {
     expect(within(card).queryByText(/total/i)).toBeNull();
     // Under it, one small line: the look it is drawn in and what is left. It describes the button.
     const facts = screen.getByTestId('book-facts');
-    expect(facts).toHaveTextContent('Drawn in Watercolor Storybook · $4.20 left on your key.');
+    expect(facts).toHaveTextContent('Drawn in Storybook watercolor · $4.20 left on your key.');
     expect(make).toHaveAttribute('aria-describedby', facts.id);
     // Six controls: Look, Length, Characters, Change, the Approve and Not now.
     expect(within(card).getAllByRole('button')).toHaveLength(6);
@@ -191,7 +196,7 @@ describe('Book card', () => {
 
   it('while a look or a question is still open the card is one line without a price or a button, and comes back by itself', () => {
     const looks = docWith(bookOf(), {
-      conversation: [{ id: 'm1', role: 'assistant', text: '', at: 1, cards: [{ type: 'style_choices', id: 'sc1', options: [{ id: 'o1' }, { id: 'o2' }] } as never] }]
+      conversation: [{ id: 'm1', role: 'assistant', text: '', at: 1, cards: [{ type: 'style_presets', id: 'sp1', presetIds: ['noir-ink', 'watercolor-storybook'] }] }]
     });
     const studio = makeFakeStudio({ doc: looks, byok: true, caps: SIMPLE });
     const view = render(<WorkPlanCard card={cardOf(bookOf())} studio={studio} />);
@@ -202,12 +207,12 @@ describe('Book card', () => {
     // The strip's "next" never lands on a card that has nothing to approve.
     expect(card).not.toHaveAttribute('data-approval-open');
     view.rerender(<WorkPlanCard card={cardOf(bookOf())} studio={{ ...studio, doc: docWith(bookOf()) }} />);
-    expect(screen.getByRole('button', { name: /^Make it! · / })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Approve · / })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Your book' })).toHaveAttribute('data-approval-open');
   });
 
   it('while the pages are being written the card says so, without a price', () => {
-    const doc = docWith(bookOf(), { directorDraft: { status: 'planning', turnId: 't1', at: 1 } as never });
+    const doc = docWith(bookOf(), { directorDraft: { status: 'planning', idea: 'Bo builds a kite.' } });
     render(<BookCard plan={bookOf()} studio={makeFakeStudio({ doc, byok: true, caps: SIMPLE })} />);
     expect(screen.getByRole('region', { name: 'Your book' })).toHaveTextContent(/writing the pages/);
     expect(screen.queryByRole('button')).toBeNull();
@@ -354,7 +359,7 @@ describe('Book card', () => {
     cleanup();
     const drawn = docWith(bookOf(), {
       style: {
-        ...makeSampleDoc().style,
+        ...sampleStyle(),
         presetId: undefined,
         refs: [drawingRef]
       }
@@ -391,7 +396,7 @@ describe('Book card', () => {
   it('"Your drawing" is a real pick: it takes the sample look away (the drawings stay), with its own Undo', async () => {
     const seen: { doc?: ComicDoc } = {};
     const start = docWith(bookOf(), {
-      style: { ...makeSampleDoc().style, status: 'drafted', presetId: 'watercolor-storybook', name: 'Watercolor', spec: 'Soft washes', refs: [drawingRef] }
+      style: { ...sampleStyle(), status: 'drafted', presetId: 'watercolor-storybook', name: 'Watercolor', spec: 'Soft washes', refs: [drawingRef] }
     });
     render(<LiveBook start={start} caps={SIMPLE} seen={seen} />);
     fireEvent.click(screen.getByRole('button', { name: /^Look: / }));
@@ -415,7 +420,7 @@ describe('Book card', () => {
     const ON = { ...SIMPLE, styleSamples: true } as StudioCaps;
     // As the Simple start leaves it: the drawing in Style, leading, the look drafted (no preset).
     const start = docWith(bookOf(), {
-      style: { ...makeSampleDoc().style, status: 'drafted', presetId: undefined, name: undefined, spec: '', board: undefined, refs: [drawingRef], lead: 'samples', strength: 'exact' }
+      style: { ...sampleStyle(), status: 'drafted', presetId: undefined, name: undefined, spec: '', board: undefined, refs: [drawingRef], lead: 'samples', strength: 'exact' }
     });
     render(<LiveBook start={start} caps={ON} seen={seen} />);
     expect(screen.getByRole('button', { name: 'Look: Like your drawing. Change' })).toBeInTheDocument();
@@ -463,7 +468,7 @@ describe('Book card', () => {
       }) as never;
     // As the create route leaves it (styleSource): the kit's crops in Style, leading at Inspired, no preset.
     const start = docWith(bookOf(), {
-      style: { ...makeSampleDoc().style, status: 'drafted', presetId: undefined, name: undefined, spec: '', board: undefined, refs: [crop(1), crop(2)], lead: 'samples', strength: 'inspired' }
+      style: { ...sampleStyle(), status: 'drafted', presetId: undefined, name: undefined, spec: '', board: undefined, refs: [crop(1), crop(2)], lead: 'samples', strength: 'inspired' }
     });
     render(<LiveBook start={start} caps={ON} seen={seen} />);
     const tile = screen.getByRole('button', { name: 'Look: West of the Glass Hills. Change' });
@@ -606,7 +611,7 @@ describe('Book card', () => {
     unmount();
     // The card moved into a newer reply: the choice stays with the comic.
     render(<BookCard plan={bookOf({ id: 'wp_moved' })} studio={{ ...studio, doc: { ...doc, workPlan: bookOf({ id: 'wp_moved' }) } }} />);
-    fireEvent.click(screen.getByRole('button', { name: /^Make it! · / }));
+    fireEvent.click(screen.getByRole('button', { name: /^Approve · / }));
     await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'approve_work_plan', planId: 'wp_moved', quotedUsd: 0.5, checkpoints: ['b_sheets'] }));
   });
 

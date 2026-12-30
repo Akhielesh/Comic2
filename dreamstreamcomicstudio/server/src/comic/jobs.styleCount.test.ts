@@ -137,7 +137,7 @@ describe('gate copy', () => {
   it('count only: "Draw 3 looks picked for your story?"', async () => {
     const gate = await gateOf({ type: 'render_style_options', count: 3 });
     expect(gate.title).toBe('Draw 3 looks picked for your story?');
-    expect(gate.summary.startsWith('3 looks picked for your story on ')).toBe(true);
+    expect(gate.summary.startsWith('3 looks picked for your story · ')).toBe(true);
     expect((await gateOf({ type: 'render_style_options' })).title).toBe('Draw 3 looks picked for your story?');
   });
 
@@ -151,7 +151,7 @@ describe('gate copy', () => {
       ]
     });
     expect(gate.title).toBe('Draw 3 looks of your comic?');
-    expect(gate.summary.startsWith('3 looks: Ink wash, Riso and Noir ink on ')).toBe(true);
+    expect(gate.summary.startsWith('3 looks: Ink wash, Riso and Noir ink · ')).toBe(true);
     expect((await gateOf({ type: 'render_style_options', presetIds: ['woodcut'] })).title).toBe('Draw 1 look of your comic?');
   });
 });
