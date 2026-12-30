@@ -76,6 +76,7 @@ import { panelBudgetSentence } from '../../../shared/comic/pagePlanCheck.js';
 import { OFF_PANEL_SHOTS, PANEL_LIMITS, panelCountNote } from '../../../shared/comic/panelRules.js';
 import { STORY_SHAPES, STORY_SHAPE_IDS } from '../../../shared/comic/storyShape.js';
 import { planFlagOn } from './planFlags.js';
+import { bookHasCover } from '../../../shared/comic/book.js';
 import { coverNeedsDraw, pageTargets as drawablePages } from '../../../shared/comic/plan.js';
 import { sheetRefsChanged } from '../../../shared/comic/refRanking.js';
 import { STYLE_PRESETS, getStylePreset } from '../../../shared/comic/stylePresets.js';
@@ -132,7 +133,7 @@ import { EFFECT_HINT_RE } from '../../../shared/comic/assets/effects.js';
 import { DIRECT_HINT_RE } from '../../../shared/comic/direct/hint.js';
 import { RESHAPE_HINT_RE } from '../../../shared/comic/reshapeHint.js';
 import { pictureVisualOf } from '../../../shared/comic/direct/pictures.js';
-import { LANGUAGE_HINT_RE } from './tools/languageAsk.js';
+import { LANGUAGE_HINT_RE, isLanguageAsk } from './tools/languageAsk.js';
 import { PRICE_QUESTION_RE, SKIP_REVIEW_RE, detectNamedIp, joinList, layoutAskRefusal, materialGaps, nothingNextSteps } from './replies.js';
 import { conflictGuardOn, styleSamplesOn } from '../../../shared/comic/capabilities.js';
 import { handSamplesOf, samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
@@ -2053,7 +2054,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
     define(
       'render_cover',
       'paid',
-      'Draw the cover. Title/tagline edits on a textless cover are FREE. textless:true = one-time re-render with an editable title.',
+      'Draw the cover. Title/tagline edits on a textless cover are FREE. textless:true = one-time re-render with an editable title. A name, a date or an issue line is lettered on top, free (set_cover_words), never part of the picture.',
       schema({
         title: S('Default: the comic title.'),
         tagline: { type: 'string' },
@@ -2064,6 +2065,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
       (args) => {
         const d = doc();
         const cover = d.cover;
+        if (!bookHasCover(d)) return 'Not drawn: this book has no cover, their own choice. If they want one now, set_book {noCover:false} brings it back (free); then draw it.';
         const patch: Record<string, string> = {};
         const title = text(args.title, 200);
         const tagline = text(args.tagline, 300);
@@ -3010,7 +3012,8 @@ export const MAX_TOOL_LOADS = 2;
 const LOADABLE_GROUPS: Partial<Record<ToolGroup['id'], { what: string; can(doc: ComicDoc): boolean }>> = {
   layout: { what: 'layouts for the whole book, fixing one drawn panel, page design', can: (d) => !d.handmade && d.pages.length > 0 },
   direct: { what: "one panel's camera, light, pose or face", can: (d) => !d.handmade && d.pages.length > 0 },
-  timeline: { what: 'page order, copies, deleted pages, earlier versions, title and back cover', can: (d) => d.pages.length > 0 },
+  timeline: { what: 'page order, copies, deleted pages, earlier versions', can: (d) => d.pages.length > 0 },
+  book: { what: "page numbers, the maker's name, The End, back cover, title page, the words on the cover", can: () => true },
   lettering: { what: 'fonts, balloons and captions', can: (d) => d.pages.length > 0 && d.format.lettering === 'overlay' },
   effects: { what: 'rain, speed lines, sound words', can: (d) => d.pages.some((p) => !!p.render.asset?.path) },
   breakdown: { what: 'showing the pages, prices', can: (d) => d.pages.length > 0 },
@@ -3055,7 +3058,10 @@ const PAGE_ACTION = String.raw`\b(?:move|swap|switch|put|drag|delete|remove|inse
  */
 export const GROUP_HINTS: Partial<Record<ToolGroup['id'], RegExp>> = {
   lettering: new RegExp(String.raw`\b(?:${LETTERING_WORDS})\b|^(?![\s\S]*${PAGE_OBJECT})[\s\S]*\b(?:top|bottom|corners?)\b`, 'i'),
-  timeline: /\b(move|swap|switch|insert|add (?:an?|one|another)(?: [\w-]+){0,2} page|delete|remove (?:page|it)|duplicate|copy|versions?|undo|restore|earlier|previous|original|fit|square|book|back cover|title page)\b/i,
+  timeline: /\b(move|swap|switch|insert|add (?:an?|one|another)(?: [\w-]+){0,2} page|delete|remove (?:page|it)|duplicate|copy|versions?|undo|restore|earlier|previous|original|fit|square|book)\b/i,
+  // The parts of the book and the words on its cover (tools/bookWords.ts). "At the end" is a place in the story, and
+  // drawing a cover is not about its words.
+  book: /\b(?:(?:square|printed|real|whole|finished|proper) books?|(?:back|no) cover|without (?:a|the) cover|title page|to be continued|credits?|page numbers?|number (?:the|my|all(?: the)?) pages|(?:my|our|pen|first) names?|by ?line|sign(?:ed)?(?= (?:it|by|my))|tagline|badge|blurb|dedication|issue (?:number|no)|author)\b|(?<!\b(?:at|in|by|to|until|till|near|towards?|from|before) )\bthe end\b|\bcover\b[^.?!\n]{0,30}\b(?:words?|text|names?|dates?|title|says?)\b|\b(?:words?|text|names?|dates?|title)\b[^.?!\n]{0,30}\bcover\b/i,
   // "Undo that", "go back to how it was": undo_last keeps its seat first.
   history: /\b(?:undo|revert|go back|(?:put|take|change) (?:it|that|this) back|(?:how|what) it was)\b/i,
   publish: /\b(publish|share|link|unpublish|public|unlisted|readers?|post it|send (?:it|the link)|whats ?app|instagram)\b/i,
@@ -3154,6 +3160,8 @@ export const styleTurnRelevant = (turn: Pick<DirectorTurn, 'userText'>, doc: Pic
 
 const groupRelevant = (g: ToolGroup, turn: DirectorTurn, doc: ComicDoc): boolean => {
   const hint = GROUP_HINTS[g.id];
+  // "Translate the credits into Hindi" is the language tools' turn, like a page named in one is (tools/timeline.ts).
+  if (g.id === 'book' && isLanguageAsk(turn.userText || '')) return false;
   if (g.id === 'style') return styleTurnRelevant(turn, doc);
   // dr-eye: a turn asking how a named (or open) page looks seats the look group first, like any group its words name.
   if (g.id === 'look') return isLookTurn(turn.userText || '', { focusPage: !!turn.focus?.pageId });
@@ -3177,12 +3185,13 @@ const groupFailed = (ctx: StudioContext, id: string, stage: string, err: unknown
 /**
  * Seats that follow the book, not the words: with pages on the board, changing the panels, laying a page out, directing a
  * panel and undoing are always there ("I hate this page" names none of them), and so are the image model's own facts and
- * prices. structure keeps its one seat even before the groups the words name; the others come right after those.
+ * prices. structure keeps its one seat even before the groups the words name; the others come right after those. A group
+ * whose line and rule hold without a seat (ToolGroup.always) comes last, so it never costs another group its own.
  */
 const STATE_SEATS: ReadonlySet<ToolGroup['id']> = new Set(['layout', 'direct', 'history', 'models']);
 
 const seatRank = (g: ToolGroup, ctx: StudioContext, turn: DirectorTurn): number =>
-  turn.loadedGroups?.includes(g.id) ? 0 : g.id === 'structure' ? 1 : groupRelevant(g, turn, ctx.session.doc) ? 2 : STATE_SEATS.has(g.id) ? 3 : 4;
+  turn.loadedGroups?.includes(g.id) ? 0 : g.id === 'structure' ? 1 : groupRelevant(g, turn, ctx.session.doc) ? 2 : STATE_SEATS.has(g.id) ? 3 : g.always ? 5 : 4;
 
 /** The name the model gives a group in more_tools: the group's id, but words for the one that is not a word. */
 const LOAD_NAMES: Partial<Record<ToolGroup['id'], string>> = { i18n: 'languages', direct: 'camera', timeline: 'pages_and_versions', breakdown: 'prices' };
@@ -3257,7 +3266,7 @@ export function buildTurnToolset(
       groupFailed(ctx, g.id, 'tools', err);
       continue;
     }
-    if (tools.length + offered.length > max - (rank === 4 ? spare : 0)) {
+    if (tools.length + offered.length > max - (rank >= 4 ? spare : 0)) {
       logger.info('comic_tool_group_trimmed', { projectId: ctx.projectId, group: g.id, tools: offered.length, offered: tools.length });
       // The rating rules hold on every turn, with or without a seat for the tools that change the rating.
       if (g.id === 'safety') {
@@ -3265,6 +3274,15 @@ export function buildTurnToolset(
           const rules = g.promptRules?.(doc, ctx)?.split('\n').filter((l) => !/\b(?:set_content_rating|request_safety_review)\b/.test(l)).join('\n').trim();
           if (rules) out.promptRules.push(rules);
           out.summaryLines.push(...(g.summaryLines?.(doc, turn) ?? []).slice(0, 1));
+        } catch (err) {
+          groupFailed(ctx, g.id, 'prompt', err);
+        }
+      } else if (g.always) {
+        // The book's parts are the Director's to look after on every turn; more_tools brings the tools themselves.
+        try {
+          const rules = g.promptRules?.(doc, ctx)?.trim();
+          if (rules) out.promptRules.push(rules);
+          out.summaryLines.push(...(g.summaryLines?.(doc, turn) ?? []).map((l) => l.trim()).filter(Boolean));
         } catch (err) {
           groupFailed(ctx, g.id, 'prompt', err);
         }

@@ -153,14 +153,15 @@ describe('GROUP_HINTS (0a)', () => {
 });
 
 describe('page actions on a drawn book (lettering yields)', () => {
-  it('the page tools are the group; versions, the title page and the trash join on their own words, or when loaded', () => {
+  it('the page tools are the group; versions and the trash join on their own words, or when loaded', () => {
     const ctx = testContext(newSession(lockedLakeDoc()));
     const timeline = toolGroups().find((g) => g.id === 'timeline')!;
     const names = (turn: ReturnType<typeof createDirectorTurn>) => timeline.tools(ctx, turn).map((t) => t.spec.function.name);
     expect(names(createDirectorTurn({ userText: 'x' }))).toEqual(TIMELINE_PAGE_TOOLS);
     expect(names(createDirectorTurn({ userText: 'use the earlier version of page 2' }))).toEqual([...TIMELINE_PAGE_TOOLS, 'list_versions', 'use_version']);
-    expect(names(createDirectorTurn({ userText: 'add a back cover' }))).toEqual([...TIMELINE_PAGE_TOOLS, 'set_book']);
-    expect(names({ ...createDirectorTurn({ userText: 'x' }), loadedGroups: ['timeline'] })).toEqual([...TIMELINE_PAGE_TOOLS, 'list_versions', 'use_version', 'set_book']);
+    // The parts of the book are a group of their own (tools/bookWords.ts), offered from the first turn.
+    expect(names(createDirectorTurn({ userText: 'add a back cover' }))).toEqual(TIMELINE_PAGE_TOOLS);
+    expect(names({ ...createDirectorTurn({ userText: 'x' }), loadedGroups: ['timeline'] })).toEqual([...TIMELINE_PAGE_TOOLS, 'list_versions', 'use_version']);
   });
 
   // "top / bottom" here are about the book, not a balloon (PAGE_OBJECT).
