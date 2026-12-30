@@ -144,7 +144,7 @@ export const PlateEditor: React.FC<{
       <div className="min-w-0 space-y-3 text-[13px] text-[var(--ds-ink)]">
         {kind === 'title' && (
           <>
-            <p className="text-[var(--ds-muted)]">The title page shows the cover title and tagline (or the comic’s title and logline). Edit them where they live — free.</p>
+            <p className="text-[var(--ds-muted)]">The title page shows the cover title and tagline (or the comic’s title and logline), and your name once the book has it. Change the words on the Cover tab, free.</p>
             <button type="button" onClick={onEditCover} className={`tap-target h-9 rounded-xl border border-[var(--ds-hairline)] px-3 font-medium hover:bg-[var(--ds-hover)] ${FOCUS_RING}`}>
               Edit cover text
             </button>

@@ -1873,6 +1873,8 @@ const BoardPagesShowcase = React.lazy(() => import('../comicstudio/board/BoardPa
 const ReceiptShowcase = React.lazy(() => import('../comicstudio/conversation/ReceiptGallery'));
 /** The right book: Shape tiles (Length, Kind, More options) at 320, sideways, a tablet and a desktop, and the picture starters (synthetic formats only). */
 const ShapeShowcase = React.lazy(() => import('../comicstudio/simple/ShapeGallery'));
+/** In your book: the row of tiny pages, its Change button and the parts panel, before and after the pages are written, and a child's (synthetic comic only). */
+const BookPartsShowcase = React.lazy(() => import('../comicstudio/simple/BookPartsGallery'));
 /** New comic: the one screen a comic starts from, its chips filled in from the words, and a start that failed on a phone (synthetic words only). */
 const StartShowcase = React.lazy(() => import('../comicstudio/start/StartGallery'));
 /** Typing help: a box right after a pause fixed three slips, the "Fixed 3 words · Undo" row, the list (sheet, popover, right to left), turned off, and a Try it box (synthetic words; Try it loads the real list on focus). */
@@ -2064,6 +2066,14 @@ export const ComicStudioGallerySection: React.FC = () => (
     <ShowcaseBoundary>
       <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the right book showcase" />}>
         <ShapeShowcase />
+      </React.Suspense>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      In your book: every part of the comic as tiny pages and in words, and the panel that switches them (page numbers, The End, the back cover, your name).
+    </p>
+    <ShowcaseBoundary>
+      <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the In your book showcase" />}>
+        <BookPartsShowcase />
       </React.Suspense>
     </ShowcaseBoundary>
     <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">

@@ -216,20 +216,20 @@ export const FinishingCardBody: React.FC<{ card: FinishingCardData; doc: ComicDo
               label="Title page"
               description="The title and tagline on a page of their own"
               checked={book.titlePage}
-              onChange={(on) => setBook({ titlePage: on }, on ? 'Title page added — made by software' : 'Title page hidden')}
+              onChange={(on) => setBook({ titlePage: on }, on ? 'Title page added' : 'Title page hidden')}
             />
             <SwitchRow
               label="Meet the cast"
               description={castReady ? 'Your cast’s pictures with their names' : 'Shows once a cast member has a drawn sheet'}
               checked={!!book.castPage}
               disabled={!castReady && !book.castPage}
-              onChange={(on) => setBook({ castPage: on }, on ? 'Meet the cast added — made by software' : 'Meet the cast hidden')}
+              onChange={(on) => setBook({ castPage: on }, on ? 'Meet the cast added' : 'Meet the cast hidden')}
             />
             <SwitchRow
               label={`“${closingWords(doc)}” page`}
               description="A closing page with your credits"
               checked={book.endPage}
-              onChange={(on) => setBook({ endPage: on }, on ? '“The End” added — made by software' : '“The End” hidden')}
+              onChange={(on) => setBook({ endPage: on }, `“${closingWords(doc)}” ${on ? 'added' : 'hidden'}`)}
             />
             <SwitchRow
               label="Back cover"
@@ -238,7 +238,7 @@ export const FinishingCardBody: React.FC<{ card: FinishingCardData; doc: ComicDo
               onChange={(on) =>
                 setBook(
                   on ? { backCover: 'auto', ...(blurb && !squash(book.blurb) ? { blurb } : {}) } : { backCover: 'none' },
-                  on ? 'Back cover added — made by software' : 'Back cover hidden'
+                  on ? 'Back cover added' : 'Back cover hidden'
                 )
               }
             />

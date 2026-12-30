@@ -9,7 +9,7 @@
 
 import { castPlateMembers } from '../../../shared/comic/finish';
 import { previouslyText, seriesOf } from '../../../shared/comic/release/set';
-import { aspectMismatch, bookSequence, continuityHint, versionList as sharedVersionList, type BookSlot, type BookSlotKind } from '../../../shared/comic/book';
+import { aspectMismatch, bookSequence, closingWords, continuityHint, versionList as sharedVersionList, type BookSlot, type BookSlotKind } from '../../../shared/comic/book';
 import {
   archiveOf,
   bookOf,
@@ -298,7 +298,7 @@ export function ghostPlates(doc: ComicDoc): GhostPlate[] {
   else if (seriesOf(doc) && !previouslyText(doc)) out.push({ kind: 'previously', label: 'Previously…', patch: {}, write: true });
   // Meet the cast is offered once a cast member has a sheet to show (shared/comic/finish.ts).
   if (!b.castPage && castPlateMembers(doc).length) out.push({ kind: 'cast', label: 'Meet the cast', patch: { castPage: true } });
-  if (!b.endPage) out.push({ kind: 'end', label: '“The End”', patch: { endPage: true } });
+  if (!b.endPage) out.push({ kind: 'end', label: `“${closingWords(doc)}”`, patch: { endPage: true } });
   if (b.backCover === 'none') out.push({ kind: 'back_cover', label: 'Back cover', patch: { backCover: 'auto' } });
   return out;
 }

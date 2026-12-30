@@ -879,11 +879,35 @@ describe('PagesTab', () => {
     const studio = makeStudio();
     render(<PagesTab studio={studio} doc={studio.doc!} />);
     const book = screen.getByRole('region', { name: 'Book pages' });
-    expect(book).toHaveTextContent('Free — made by the editor, no AI cost');
+    expect(book).toHaveTextContent('Free, made by the editor');
     fireEvent.click(within(book).getByRole('switch', { name: 'Title page' }));
     expect(studio.patch).toHaveBeenCalledWith([{ op: 'book', patch: { titlePage: true } }], { label: 'Change book pages' });
     fireEvent.click(within(book).getByRole('switch', { name: 'Back cover' }));
     expect(studio.patch).toHaveBeenCalledWith([{ op: 'book', patch: { backCover: 'auto' } }], { label: 'Change book pages' });
+  });
+
+  it('the Book section holds the page numbers, the maker’s name, the last page’s words and No cover', () => {
+    const studio = makeStudio();
+    render(<PagesTab studio={studio} doc={studio.doc!} />);
+    const book = screen.getByRole('region', { name: 'Book pages' });
+    const sent = (patch: object) => expect(studio.patch).toHaveBeenLastCalledWith([{ op: 'book', patch }], { label: 'Change book pages' });
+    fireEvent.click(within(book).getByRole('switch', { name: 'Page numbers' }));
+    sent({ pageNumbers: true });
+    fireEvent.click(within(book).getByRole('switch', { name: 'No cover' }));
+    sent({ cover: 'none' });
+    fireEvent.click(within(book).getByRole('radio', { name: 'To be continued' }));
+    sent({ closing: 'to_be_continued' });
+    const name = within(book).getByLabelText('Your name');
+    fireEvent.change(name, { target: { value: '  Mina   Vale ' } });
+    fireEvent.blur(name);
+    sent({ author: 'Mina Vale' });
+    expect(within(book).queryByText(/A shared link does not show it/)).toBeNull();
+  });
+
+  it('a child reads what a shared link does with a name', () => {
+    const doc = makeSampleDoc();
+    render(<PagesTab studio={makeStudio(doc, { caps: { ...DEFAULT_CAPS, youngCreator: true } })} doc={doc} />);
+    expect(screen.getByLabelText('Your name')).toHaveAccessibleDescription('First name or a pen name. It prints in your book. A shared link does not show it.');
   });
 
   it('offers nothing to draw once every page is drawn (Read is in the studio header)', () => {

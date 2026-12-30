@@ -21,13 +21,14 @@ import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { trayMayShow } from '../../../shared/comic/direct/trayGate';
 import { createPortal } from 'react-dom';
 import { BookOpen, CheckSquare, ChevronDown, CircleAlert, CircleCheck, Crop, Image as ImageIcon, LayoutGrid, LayoutTemplate, MoreHorizontal, PenLine, RotateCcw, ScanSearch, ScrollText, SquareMousePointer } from 'lucide-react';
-import { artModeOf, bookOf, newId, type BookSettings, type ComicDoc, type Page, type RenderTarget, type WorkPlanStatus } from '../../../shared/comic/doc';
+import { artModeOf, bookOf, newId, type ComicDoc, type Page, type RenderTarget, type WorkPlanStatus } from '../../../shared/comic/doc';
 import { composedLayoutsOn, isComposed } from '../../../shared/comic/composition/family';
 import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from './cellsModel';
 import { CellsSweep } from './CellsSweep';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience';
 import { layoutCaptionOf } from '../../../shared/comic/composition/change';
-import { aspectMismatch } from '../../../shared/comic/book';
+import { aspectMismatch, closingWords } from '../../../shared/comic/book';
+import type { BookPatch } from '../../../shared/comic/ops';
 import { planUsd } from '../../../shared/comic/priceBook';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
 import { coverNeedsDraw, quoteRenderPages } from '../../../shared/comic/plan';
@@ -63,10 +64,11 @@ import { useStudioPrices } from '../usage/useStudioPrices';
 import { OVERLINE, STATUS_INK, TONE_TEXT, TWO_LINE_TEXT } from '../../chat/studioDesign';
 import { SWITCH_HIT_AREA } from '../../ds/Switch';
 import { keepRefusedInComposer } from '../conversation/composerBus';
-import { proEditorV2On, styleSamplesOn } from '../../../shared/comic/capabilities';
+import { proEditorV2On, styleSamplesOn, youngCreatorOf } from '../../../shared/comic/capabilities';
 import { COVER_CARD_ID, pageCardId } from './cardIds';
 import { DRAWINGS_COPY, pageDrawingsCount } from '../style/drawingsModel';
 import { SAME_HAND_COPY, tileStyleView, type TileStyleView } from '../style/sameHandModel';
+import { BookNameField, ClosingField, NoCoverRow, PageNumbersRow } from './BookFields';
 import { BookLayoutRow, BookRhythm } from './BookLayoutRow';
 import { PageDesignRow } from './PageDesignEntry';
 import { PlanProgress } from './PlanProgress';
@@ -976,7 +978,7 @@ export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; ed
   const [plate, setPlate] = useState<PlateKind | null>(null);
   const castReady = castPlateMembers(doc).length > 0;
   const castShown = !!book.castPage && castReady;
-  const set = (patch: Partial<BookSettings>, message: string) => edit.commit([{ op: 'book', patch }], message, { label: 'Change book pages' });
+  const set = (patch: BookPatch, message: string) => edit.commit([{ op: 'book', patch }], message, { label: 'Change book pages' });
   const thumb = (kind: PlateKind) => (
     <span className="block w-9 shrink-0 overflow-hidden rounded-md border border-[var(--ds-hairline)]" aria-hidden>
       <PlateView doc={doc} kind={kind} urlFor={(p) => studio.urlFor(p, { width: 120 })} decorative />
@@ -989,7 +991,7 @@ export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; ed
   );
   return (
     <Surface className="p-3 sm:p-4" aria-label="Book pages">
-      <SectionTitle icon={<BookOpen className="h-3.5 w-3.5" />} right={<span className="text-[11px] font-medium normal-case tracking-normal text-[var(--ds-muted)]">Free — made by the editor, no AI cost</span>}>
+      <SectionTitle icon={<BookOpen className="h-3.5 w-3.5" />} right={<span className="text-[11px] font-medium normal-case tracking-normal text-[var(--ds-muted)]">Free, made by the editor</span>}>
         Book
       </SectionTitle>
       <div className="grid gap-1 md:grid-cols-2">
@@ -998,9 +1000,9 @@ export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; ed
           <SwitchRow
             className="min-w-0 flex-1"
             label="Title page"
-            description="The cover title and tagline on a page of their own"
+            description="The title, the tagline and your name on a page of their own"
             checked={book.titlePage}
-            onChange={(on) => set({ titlePage: on }, on ? 'Title page added — made by software' : 'Title page hidden')}
+            onChange={(on) => set({ titlePage: on }, on ? 'Title page added' : 'Title page hidden')}
             after={book.titlePage ? editBtn('title', 'Preview') : undefined}
           />
         </div>
@@ -1012,7 +1014,7 @@ export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; ed
             description={castReady ? 'Your cast’s sheet pictures with their names, after the title page' : 'Shows once a cast member has a drawn sheet'}
             checked={!!book.castPage}
             disabled={!castReady && !book.castPage}
-            onChange={(on) => set({ castPage: on }, on ? 'Meet the cast added — made by software' : 'Meet the cast hidden')}
+            onChange={(on) => set({ castPage: on }, on ? 'Meet the cast added' : 'Meet the cast hidden')}
             after={castShown ? editBtn('cast', 'Preview') : undefined}
           />
         </div>
@@ -1020,10 +1022,10 @@ export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; ed
           {book.endPage && thumb('end')}
           <SwitchRow
             className="min-w-0 flex-1"
-            label="“The End” page"
+            label={`“${closingWords(doc)}” page`}
             description="A closing page with your credits"
             checked={book.endPage}
-            onChange={(on) => set({ endPage: on }, on ? '“The End” added — made by software' : '“The End” hidden')}
+            onChange={(on) => set({ endPage: on }, `“${closingWords(doc)}” ${on ? 'added' : 'hidden'}`)}
             after={book.endPage ? editBtn('end', 'Credits') : undefined}
           />
         </div>
@@ -1034,10 +1036,12 @@ export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; ed
             label="Back cover"
             description="Your blurb on the back (defaults to the logline)"
             checked={book.backCover === 'auto'}
-            onChange={(on) => set({ backCover: on ? 'auto' : 'none' }, on ? 'Back cover added — made by software' : 'Back cover hidden')}
+            onChange={(on) => set({ backCover: on ? 'auto' : 'none' }, on ? 'Back cover added' : 'Back cover hidden')}
             after={book.backCover === 'auto' ? editBtn('back_cover', 'Blurb') : undefined}
           />
         </div>
+        <PageNumbersRow doc={doc} commit={set} />
+        <NoCoverRow doc={doc} commit={set} />
         <SwitchRow
           label="Page 1 on the right"
           description="How two-page spreads pair up, like a printed book"
@@ -1050,6 +1054,10 @@ export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; ed
           checked={book.uniformTrim}
           onChange={(on) => set({ uniformTrim: on }, on ? 'Exports use one trim size' : 'Exports keep each image’s own shape')}
         />
+      </div>
+      <div className="mt-3 grid gap-3 px-2 md:grid-cols-2">
+        <BookNameField doc={doc} commit={set} young={youngCreatorOf(studio.caps)} />
+        <ClosingField doc={doc} commit={set} />
       </div>
       <TimelineDialog open={!!plate} onClose={() => setPlate(null)} title={plate ? PLATE_LABEL[plate] : ''}>
         {plate && (

@@ -5,7 +5,8 @@
 // and gives way to the approval above while that approval already covers the cover.
 
 import React, { Suspense, lazy } from 'react';
-import type { ComicDoc } from '../../../shared/comic/doc';
+import { BOOK_NAME_MAX, bookName, type ComicDoc } from '../../../shared/comic/doc';
+import { bookHasCover } from '../../../shared/comic/book';
 import { quoteRenderPages } from '../../../shared/comic/plan';
 import { effectiveRating } from '../../../shared/comic/safety';
 import { ART_PLACEHOLDER } from '../../chat/studioDesign';
@@ -20,7 +21,7 @@ import { estimateOne, hasImage, isBusy, jobModel, openPageRenderGate, renderMode
 import { COVER_CARD_ID } from './cardIds';
 import { useCostFormat } from './costFormat';
 import { ImageFrame, VIEW_MAX_W, frameSources } from './ImageFrame';
-import { InlineField, RenderOverlay, StatusChip, cx, useClickGuard, useElementSize } from './ui';
+import { GhostButton, InlineField, RenderOverlay, StatusChip, cx, useClickGuard, useElementSize } from './ui';
 
 const CoverDesigner = lazy(() => import('../publish/CoverDesigner'));
 
@@ -36,6 +37,8 @@ const coverWaits = (doc: ComicDoc): boolean => {
 };
 
 export const CoverTab: React.FC<{ studio: StudioController }> = ({ studio }) => (studio.doc ? <Cover studio={studio} doc={studio.doc} /> : null);
+
+const MONTH_YEAR = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric' });
 
 const Cover: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, doc }) => {
   const cost = useCostFormat(studio.caps);
@@ -55,6 +58,8 @@ const Cover: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, 
   const draw = (safe = false) => fire('cover', () => studio.act({ type: 'render_cover', ...(safe ? { safe: true } : {}), quotedUsd: safe ? saferUsd : price }));
   const title = doc.cover.title || doc.brief.title;
   const set = (patch: Partial<Pick<ComicDoc['cover'], 'title' | 'tagline' | 'direction'>>) => void studio.patch([{ op: 'cover', patch }]);
+  // The line for a name and a date (free: lettered over the picture, never painted into it). Empty takes it off.
+  const setByline = (v: string) => void studio.patch([{ op: 'cover', patch: { byline: bookName(v) ?? null } as never }]);
   const versions = versionCount(doc, { kind: 'cover' });
   const [grid, { width }] = useElementSize<HTMLDivElement>();
 
@@ -112,6 +117,14 @@ const Cover: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, 
         </div>
 
         <div className="min-w-0 space-y-6">
+          {!bookHasCover(doc) && (
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-[var(--ds-hairline)] px-3 py-2">
+              <p className="m-0 min-w-0 flex-1 text-[12.5px] leading-snug text-[var(--ds-ink)]">Your book has no cover. {drawn ? 'This one is kept, and left out of the book.' : 'It starts with page 1.'}</p>
+              <GhostButton size="sm" onClick={() => void studio.patch([{ op: 'book', patch: { cover: null } }], { label: 'Put the cover back' })}>
+                Put the cover back
+              </GhostButton>
+            </div>
+          )}
           <section aria-label="Words on the cover" className="min-w-0 space-y-2">
             <BoardHead title="Cover">{status !== 'planned' && status !== 'ready' && <StatusChip status={status} />}</BoardHead>
             <FactList>
@@ -131,6 +144,17 @@ const Cover: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, 
               <Fact label="Tagline">
                 <InlineField label="Tagline" multiline rows={1} submitOnEnter value={doc.cover.tagline || ''} placeholder="A short line under the title" maxLength={200} onCommit={(v) => set({ tagline: v })} />
               </Fact>
+              {!doc.handmade && (
+                <Fact label="Name and date">
+                  <InlineField
+                    label="Name and date on the cover"
+                    value={doc.cover.byline || ''}
+                    placeholder={`${doc.book?.author || 'Your name'} · ${MONTH_YEAR.format(new Date())}`}
+                    maxLength={BOOK_NAME_MAX}
+                    onCommit={setByline}
+                  />
+                </Fact>
+              )}
               <Fact label="It shows">
                 <InlineField
                   label="Cover direction"
