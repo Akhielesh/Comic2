@@ -666,7 +666,7 @@ struct ReaderScreen: View {
             pages: pages, position: ReaderPosition(page: index, isAtEnd: isAtEnd), language: language,
             images: images, connection: connection.kind, renewals: own?.renewals ?? 0, nextStory: offeredStory,
             palette: palette, colorScheme: roomScheme, isReading: isReading, showsChrome: showsChrome,
-            keptComic: keptComic(book, of: comic), barsStay: barsStay,
+            keptComic: keptComic(book, of: comic), isGlancing: isGlancing, barsStay: barsStay,
             transcriptPlace: transcriptPlace, showsTranscript: $showsTranscript, justHidden: $justHidden,
             move: { move(to: $0, by: $1, in: book, of: comic) },
             rememberPlace: { rememberPlace(in: comic) },

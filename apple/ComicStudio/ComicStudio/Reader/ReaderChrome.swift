@@ -5,8 +5,8 @@ import SwiftUI
 
 /// The bottom bar, one row in the book's reading direction: Previous, the page control, Read to me, the transcript and
 /// Next. The page control opens every page when it is tapped and becomes a scrubber as wide as the row under a finger
-/// that drags along it; a wide row keeps that track open. While Read to me is on the row lies on its bar, which has the
-/// buttons for everything but the page and the transcript. At accessibility text sizes the reading tools move to a row
+/// that drags along it; a wide row keeps that track open. While Read to me's bar shows the row lies on it, and the bar has
+/// the buttons for everything but the page and the transcript. At accessibility text sizes the reading tools move to a row
 /// of their own, except on a phone on its side, where a second row would leave the page almost no height.
 @MainActor
 struct ReaderPageControls: View {
@@ -39,12 +39,12 @@ struct ReaderPageControls: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverIsOn
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlIsOn
-    @Environment(\.isReadingAloud) private var isReadingAloud
+    @Environment(\.hasReadToMeBar) private var hasReadToMeBar
     @Environment(\.readToMeNarrator) private var narrator
 
     var body: some View {
         VStack(spacing: 0) {
-            if isReadingAloud {
+            if hasReadToMeBar {
                 HStack(spacing: 4) {
                     pageButton
                         // In line with the words in Read to me's bar.
@@ -108,7 +108,7 @@ struct ReaderPageControls: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
     }
 
-    private var hasTrack: Bool { pages.count > 1 && !isReadingAloud }
+    private var hasTrack: Bool { pages.count > 1 && !hasReadToMeBar }
     /// The track lies open beside the page's number.
     private var isWide: Bool { hasTrack && rowWidth >= CGFloat(PageScrubber.openFrom) }
     /// The track has grown over the whole row, and everything else in it steps aside.
@@ -150,7 +150,7 @@ struct ReaderPageControls: View {
             }
             .padding(.horizontal, hasTrack && !isWide ? 6 : 0)
             // No minimum width: the row would take it as leave to press the number that small.
-            .frame(maxWidth: isReadingAloud || isWide ? nil : .infinity, minHeight: 44)
+            .frame(maxWidth: hasReadToMeBar || isWide ? nil : .infinity, minHeight: 44)
             .opacity(isTakenOver ? 0 : 1)
             .contentShape(Rectangle())
         }

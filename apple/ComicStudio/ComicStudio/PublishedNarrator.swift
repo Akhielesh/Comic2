@@ -89,6 +89,18 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         if !queue.isActive { closeReading() }
     }
 
+    /// The bar opens with the comic, on the first line of the page shown. Until Play nothing is fetched or kept, and the
+    /// sound and the lock screen stay with whoever has them.
+    func makeReady(_ reading: NarrationReading, source: PublicationContentSource) {
+        guard !queue.isActive else { return }
+        open(reading, source: source)
+        send { queue in
+            queue.makeReady(reading.script, page: reading.page)
+            return []
+        }
+        if !queue.isActive { closeReading() }
+    }
+
     private func open(_ reading: NarrationReading, source: PublicationContentSource) {
         stop()
         problem = nil
@@ -119,7 +131,7 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
     }
 
     private func keepLine() {
-        guard let comic = reading?.comic, let line = queue.line?.id, line != keptLine else { return }
+        guard queue.hasBegun, let comic = reading?.comic, let line = queue.line?.id, line != keptLine else { return }
         keptLine = line
         Self.keeper.keep(line: line, edition: queue.script.edition, of: comic, now: Date())
     }

@@ -168,8 +168,8 @@ private struct TranscriptReadLine: View {
     let line: PageTranscript.Line
 
     var body: some View {
-        TranscriptLine(line: line, isBeingRead: narrator.queue.line?.id == line.narrationID,
-                       isReadingOn: narrator.queue.isActive)
+        let isOn = narrator.queue.hasBegun
+        TranscriptLine(line: line, isBeingRead: isOn && narrator.queue.line?.id == line.narrationID, isReadingOn: isOn)
     }
 }
 
