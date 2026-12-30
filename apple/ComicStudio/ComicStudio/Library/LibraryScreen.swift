@@ -343,6 +343,8 @@ struct LibraryComicLink<Content: View>: View {
     let comic: LibraryComic
     let place: String
     var shelf: LibraryShelf.Kind?
+    /// What a series goes on with opens at its start.
+    var isNext = false
     @ViewBuilder let label: () -> Content
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(LibraryScreen.self) private var screen
@@ -388,7 +390,9 @@ struct LibraryComicLink<Content: View>: View {
 
     private var opensReader: Bool { shelf?.opensReader == true }
 
-    private var hint: String { opensReader ? "Opens the reader." : "Shows the comic’s page." }
+    private var hint: String {
+        isNext ? "Opens the comic." : opensReader ? "Opens the reader." : "Shows the comic’s page."
+    }
 
     private var actions: LibraryComicActions {
         LibraryComicActions(comic: comic, place: place, screen: screen, open: open, presentations: presentations,

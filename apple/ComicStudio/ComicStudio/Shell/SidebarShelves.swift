@@ -9,8 +9,8 @@ struct SidebarShelves: View {
 
     var body: some View {
         let store = LibraryStore.shared
-        let shelves = LibraryShelves.sidebar(store.catalog, reading: store.reading, featured: store.featured?.id,
-                                             filter: filter, now: Date())
+        let shelves = LibraryShelves.sidebar(store.catalog, reading: store.reading, finishedAt: store.finishedAt,
+                                             featured: store.featured?.id, filter: filter, now: Date())
         if !shelves.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Shelves")

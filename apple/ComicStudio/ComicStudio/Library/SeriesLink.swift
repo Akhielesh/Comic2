@@ -8,6 +8,8 @@ struct SeriesLink<Label: View>: View {
     /// What VoiceOver reads for it, and whether it is one of stories without numbers.
     let spoken: String
     let isCollection: Bool
+    /// Before the series' own page comes up over the screen, which stays where it is.
+    var onOpen: () -> Void = {}
     /// Told whether it leads anywhere.
     @ViewBuilder let label: (_ leads: Bool) -> Label
     @Environment(PresentationStack.self) private var presentations
@@ -15,7 +17,10 @@ struct SeriesLink<Label: View>: View {
     var body: some View {
         switch SeriesWays.way(to: series, filter: filter, over: presentations) {
         case .page:
-            named(Button { presentations.showSeries(series) } label: { target })
+            named(Button {
+                onOpen()
+                presentations.showSeries(series)
+            } label: { target })
         case .grid:
             named(NavigationLink(value: LibraryRoute.shelf(.series(series), filter)) { target })
         case nil:

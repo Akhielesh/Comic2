@@ -33,6 +33,8 @@ final class LibraryStore {
     /// The comics read to their end, here or on the person's other devices, and not started again since. It is worked
     /// out when a place changes, so a cover's mark, a comic's page and a menu only look it up here.
     private(set) var read: Set<String> = []
+    /// When they were: what Continue reading offers next goes by it (`NextIssue`).
+    private(set) var finishedAt: [String: Date] = [:]
 
     @ObservationIgnored private let files: LibraryFiles
     @ObservationIgnored private var refreshing: Task<Void, Never>?
@@ -351,9 +353,12 @@ final class LibraryStore {
         if next != everyPlace { everyPlace = next }
         let nextRead = next.read(account: account, records: records) { comic($0) }
         if nextRead != read { read = nextRead }
+        let finishes = NextIssue.finishes(account: account, records: records)
+        if finishes != finishedAt { finishedAt = finishes }
     }
 
-    /// Remove from Continue reading. The comic's place stays, and reading on brings it back.
+    /// Remove from Continue reading. The comic's place stays, and reading on brings it back; what a series goes on with
+    /// is offered again once an issue of it is finished later.
     func removeFromContinueReading(_ id: String) {
         var next = readingLog
         next.remove(id, now: Date())

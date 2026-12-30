@@ -4,8 +4,9 @@ import UIKit
 
 /// R23, EXPERIENCE § 4.6.2: Search. Before typing it offers the last searches, the Studio Originals and the Library's
 /// art styles, each with a cover. While typing, the comics already on the device answer at once (title, creator, style
-/// and synopsis, `Kit/Library/LibrarySearch.swift`), and after a short pause the catalog adds titles from further down
-/// the Library. All of it keeps to the Library's one filter, and a line says so while that is on.
+/// and synopsis, `Kit/Library/LibrarySearch.swift`), with the series of that name over them, and after a short pause the
+/// catalog adds titles from further down the Library. All of it keeps to the Library's one filter, and a line says so
+/// while that is on.
 /// Somebody signed in can search their own comics instead (`MyComicsSearch`), which no filter touches.
 struct SearchTab: View {
     /// Set by ⌘F and by a second tap on the tab; the tab focuses its field and clears the request.
@@ -253,40 +254,14 @@ struct SearchTab: View {
         }
     }
 
-    private static let styleCover = CGSize(width: 44, height: 66)
-
     /// A style with one comic opens that comic; a list of one would only be in the way.
     private func styleRow(_ style: LibraryShelves.Style) -> some View {
         NavigationLink(value: route(for: style)) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 14) {
-                    // From the comics already here; nothing is asked for it.
-                    if let comic = style.newest {
-                        LibraryCoverArt(comic: comic, longEdge: Self.styleCover.height, alignment: .center)
-                            .frame(width: Self.styleCover.width, height: Self.styleCover.height)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(style.name)
-                            .font(.system(.headline, design: .serif, weight: .bold))
-                            .foregroundStyle(DSColor.ink)
-                        Text(style.comics.count == 1 ? style.comics[0].title : LibraryComic.comicCount(style.comics.count))
-                            .font(.subheadline)
-                            .foregroundStyle(DSColor.muted)
-                    }
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(DSColor.muted)
-                        .accessibilityHidden(true)
-                }
-                .padding(.vertical, 10)
-                Divider()
-            }
-            .frame(minHeight: 44)
-            .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .hoverEffect(.highlight)
+            SearchRow(title: style.name,
+                      facts: style.comics.count == 1 ? style.comics[0].title : LibraryComic.comicCount(style.comics.count),
+                      cover: style.newest)
+                .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .hoverEffect(.highlight)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -343,15 +318,21 @@ struct SearchTab: View {
         AccessibilityNotification.Announcement(outcome).post()
     }
 
-    /// What there is for the words typed, as far as the comics on the device and the catalog's answer go.
+    /// What there is for the words typed, as far as the comics on the device and the catalog's answer go. The series are
+    /// those of the device alone, so the answer moves none of them.
     private var answer: LibraryAnswer {
-        LibraryAnswer(words: words, in: store.searchable, filter: filter, titleLimit: PublicCatalog.pageSize)
+        let series = LibrarySearch.series(for: words, in: store.catalog, filter: filter) { series in
+            SeriesWays.way(to: series.id, filter: filter, over: presentations)
+        }
+        return LibraryAnswer(words: words, in: store.searchable, series: series, filter: filter,
+                             titleLimit: PublicCatalog.pageSize)
     }
 
     /// The same for VoiceOver, once the catalog has answered or failed to.
     private var outcome: String {
         let answer = answer
-        return answer.comics.isEmpty && trouble == .unavailable ? Self.unavailable : answer.spoken
+        guard answer.comics.isEmpty, trouble == .unavailable else { return answer.spoken }
+        return answer.series.isEmpty ? Self.unavailable : answer.spoken + ". " + Self.unavailable
     }
 
     private static let unavailable = "Search isn’t available right now."
@@ -363,6 +344,12 @@ struct SearchTab: View {
             LibraryOfflineLine(text: "Offline — searching the comics you had")
                 .padding(.horizontal, metrics.margin)
         }
+        if !answer.series.isEmpty {
+            LazyVGrid(columns: columns(metrics, alignment: .top), alignment: .leading, spacing: 0) {
+                ForEach(answer.series) { series in seriesRow(series) }
+            }
+            .padding(.horizontal, metrics.margin)
+        }
         if !answer.comics.isEmpty {
             VStack(alignment: .leading, spacing: 18) {
                 Text(answer.count)
@@ -370,15 +357,16 @@ struct SearchTab: View {
                     .foregroundStyle(DSColor.muted)
                     .accessibilityIdentifier("search.count")
                 LazyVGrid(columns: columns(metrics, alignment: .topLeading), alignment: .leading, spacing: 22) {
-                    ForEach(answer.comics) { comic in
-                        LibraryListRow(item: .init(comic: comic), place: "search/results/" + comic.id,
+                    ForEach(LibraryShelves.items(answer.comics, in: store.catalog)) { item in
+                        LibraryListRow(item: item, place: "search/results/" + item.id,
                                        coverWidth: metrics.isWide ? 96 : metrics.contentWidth * 0.24)
                     }
                 }
             }
             .padding(.horizontal, metrics.margin)
         } else if answered == words && trouble != .unavailable {
-            nothingFound(answer)
+            // A series of that name stands alone.
+            if answer.nothing != nil { nothingFound(answer) }
         } else if trouble == nil {
             // Quiet for the first moments: the answer is usually here before the words would be read.
             SearchingLine()
@@ -388,6 +376,18 @@ struct SearchTab: View {
             LibraryTroubleNote(message: Self.unavailable) { attempt += 1 }
                 .padding(.horizontal, metrics.margin)
         }
+    }
+
+    /// It leads where the series' name does everywhere. Its own page comes up over this screen, which does not leave
+    /// then, so the search is kept from here.
+    private func seriesRow(_ series: SeriesFind) -> some View {
+        SeriesLink(series: series.id, filter: filter, spoken: series.spoken, isCollection: series.isCollection,
+                   onOpen: keepSearch) { _ in
+            SearchRow(title: series.title, facts: series.facts, cover: series.cover,
+                      stacks: typeSize >= .accessibility3)
+        }
+        .accessibilityInputLabels([series.title])
+        .accessibilityIdentifier("search.series." + series.id)
     }
 
     private func nothingFound(_ answer: LibraryAnswer) -> some View {
@@ -414,8 +414,70 @@ struct SearchTab: View {
 
     /// A search that led somewhere is kept when the person moves on to a result, not only when they press Search.
     private func keepSearch() {
-        guard !searchesMyComics, !words.isEmpty, !answer.comics.isEmpty else { return }
+        guard !searchesMyComics, !words.isEmpty else { return }
+        let answer = answer
+        guard !answer.comics.isEmpty || !answer.series.isEmpty else { return }
         store.remember(search: words)
+    }
+}
+
+/// A name with a small cover beside it, or over it where the text is too large for that, and a line under the name: an
+/// art style, or a series that was found.
+private struct SearchRow: View {
+    let title: String
+    let facts: String
+    /// From the comics already here; nothing is asked for it.
+    let cover: LibraryComic?
+    var stacks = false
+
+    private static let coverSize = CGSize(width: 44, height: 66)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Group {
+                if stacks {
+                    VStack(alignment: .leading, spacing: 12) {
+                        art
+                        words
+                    }
+                } else {
+                    HStack(spacing: 14) {
+                        art
+                        words
+                    }
+                }
+            }
+            .padding(.vertical, 10)
+            Divider()
+        }
+        .frame(minHeight: 44)
+    }
+
+    @ViewBuilder private var art: some View {
+        if let cover {
+            LibraryCoverArt(comic: cover, longEdge: Self.coverSize.height, alignment: .center)
+                .frame(width: Self.coverSize.width, height: Self.coverSize.height)
+        }
+    }
+
+    private var words: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(.headline, design: .serif, weight: .bold))
+                    .foregroundStyle(DSColor.ink)
+                Text(facts)
+                    .font(.subheadline)
+                    .foregroundStyle(DSColor.muted)
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(DSColor.muted)
+                .accessibilityHidden(true)
+        }
     }
 }
 

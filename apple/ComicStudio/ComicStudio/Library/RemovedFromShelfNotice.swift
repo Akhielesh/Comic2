@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Says that a comic was taken off Continue reading, with Undo. Its page is kept, so after this it comes back by being
-/// read on.
+/// read on, and an issue that was only offered there once another of its series is finished.
 struct RemovedFromShelfNotice: View {
     let comic: LibraryComic
     let close: () -> Void

@@ -14,8 +14,8 @@ enum LibraryFirstPictures {
         let traits = window.traitCollection
         let store = LibraryStore.shared
         let featured = store.featured
-        let shelves = LibraryShelves.home(store.catalog, reading: store.reading, featured: featured?.id,
-                                          filter: LibraryFilterStore.shared.filter, now: Date())
+        let shelves = LibraryShelves.home(store.catalog, reading: store.reading, finishedAt: store.finishedAt,
+                                          featured: featured?.id, filter: LibraryFilterStore.shared.filter, now: Date())
         let screen = LibraryFirstScreen(
             metrics: LibraryMetrics(width: size.width),
             // About what the clock and the tab bar take, which are not there to ask yet.
