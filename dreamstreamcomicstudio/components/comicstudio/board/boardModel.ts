@@ -161,10 +161,11 @@ export const estimateOne = (doc: ComicDoc, kind: ImageJobKind, byok: boolean, co
  * The same quote the server gate makes for `render_style_options` (jobs.ts estimateSpendAction): the style boards on
  * the comic's locked model (else its tier/override), plus the writer call that proposes directions when none are
  * passed — both at the person's PriceBook when given (the studio's price sheet). Shown on the buttons (the Style tab's
- * Explore and Retry, the style panel, the style card) and sent as quotedUsd.
+ * Draw and Try again, the look card) and sent as quotedUsd. `kind`: a page's looks are that page, drawn on the comic's
+ * own page model at its size ('page'); small samples are the quick kind.
  */
-export const quoteStyleOptions = (doc: ComicDoc, count: number, byok: boolean, withDirections = false, prices?: PriceBook): number => {
-  const est = estimateDocJobs(doc, [{ kind: 'style_option', count, label: 'style options' }], { byok, ...(prices ? { prices } : {}) });
+export const quoteStyleOptions = (doc: ComicDoc, count: number, byok: boolean, withDirections = false, prices?: PriceBook, kind: 'style_option' | 'page' = 'style_option'): number => {
+  const est = estimateDocJobs(doc, [{ kind, count, label: 'looks' }], { byok, ...(prices ? { prices } : {}) });
   const text = withDirections ? 0 : styleDirectionsQuoteUsd(byok, prices);
   return Math.round((est.usd + text) * 10000) / 10000;
 };
@@ -224,7 +225,7 @@ export const KIND_LABEL: Record<ComicKind, string> = {
 export const SPEND_KIND_LABEL: Record<SpendKind, string> = {
   chat: 'Director',
   plan: 'Page plans',
-  style: 'Style boards',
+  style: 'Looks',
   sheet: 'Character sheets',
   page: 'Pages',
   edit: 'Page edits',
@@ -319,7 +320,8 @@ export const presetOps = (doc: ComicDoc, preset: StylePreset): DocOp[] => {
     spec: preset.spec,
     palette: preset.palette,
     linework: preset.linework,
-    avoid: preset.avoid
+    avoid: preset.avoid,
+    chosen: true
   };
   // null clears it on the server (undefined would not survive JSON).
   if (doc.style.board) patch.board = null;

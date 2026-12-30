@@ -159,7 +159,7 @@ describe('presets', () => {
   it('drafts the preset, drops a board from another look, and syncs color mode', () => {
     const doc = makeSampleDoc();
     const ops = presetOps(doc, getStylePreset('noir-ink')!);
-    expect(ops[0]).toMatchObject({ op: 'style', patch: { status: 'drafted', presetId: 'noir-ink', board: null } });
+    expect(ops[0]).toMatchObject({ op: 'style', patch: { status: 'drafted', presetId: 'noir-ink', board: null, chosen: true } });
     expect(ops[1]).toEqual({ op: 'format', patch: { colorMode: 'bw' } });
   });
 

@@ -111,7 +111,7 @@ describe('words being typed', () => {
   const fields: [StudioTab, string][] = [
     ['story', 'Logline'],
     ['cast', 'Role'],
-    ['style', 'Art direction'],
+    ['style', 'How it is drawn'],
     ['cover', 'Tagline']
   ];
   it.each(fields)('on %s: work landing elsewhere waits, and leaving the field saves them', async (tab, label) => {

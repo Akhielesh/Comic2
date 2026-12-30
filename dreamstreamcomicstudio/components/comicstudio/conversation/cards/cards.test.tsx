@@ -9,9 +9,7 @@ import { gateBreakdownCard, gateModelName, gateReasonCopy, messageHasGateBreakdo
 import { OptionsCard, joinChoices } from './OptionsCard';
 import { PlanList, estimatePlanRender, pagesToDraw, sheetsNeededFor } from './PlanCard';
 import { failureSummary, retryAllFailed } from './RendersCard';
-import { lockedOptionId } from './StyleChoiceCard';
 import { RenderThumb } from './renderTile';
-import { quoteStyleOptions } from '../panels/StylePanel';
 import { castStatusLine } from './CastCard';
 import { castRoleLabel } from './castVisual';
 import { recapRows } from './recap';
@@ -196,93 +194,6 @@ describe('OptionsCard', () => {
       expect(label.className).toMatch(/line-clamp-2/);
       expect(label.className).toMatch(/overflow-wrap:anywhere/);
     });
-  });
-});
-
-describe('StyleChoiceCard', () => {
-  const card: Card = { type: 'style_choice', id: 'card_s' };
-
-  it('shows each option with its live status; tapping a ready one picks it', () => {
-    const studio = renderCard(card);
-    expect(screen.getByText('Drawing 1 of 3…')).toBeInTheDocument();
-    expect(screen.getByAltText('Inky noir')).toHaveAttribute('src', 'https://cdn.test/u/x/p/opt_a.webp');
-    // The fixture's board began drawing long before the test clock: it reads stuck, not "Drawing…" (PF-2).
-    expect(screen.getByText('Still drawing')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Use the Inky noir style' }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'opt_a' });
-  });
-
-  it('a failed option reads calm: when + why, details on tap, retry the same direction', () => {
-    // While another option is still drawing, Retry waits (the server draws one batch at a time).
-    const busy = renderCard(card);
-    expect(screen.getByRole('button', { name: 'Retry Retro' })).toBeDisabled();
-    busy.container.remove();
-    const doc = makeSampleDoc();
-    doc.style.options = doc.style.options.map((o) => (o.id === 'opt_b' ? { ...o, render: { ...o.render, status: 'ready', asset: { path: 'u/x/p/opt_b.webp', source: 'generated', at: 1 } } } : o));
-    const studio = renderCard(card, doc);
-    // no red wall of text: the provider's words are behind "Details"
-    expect(screen.getAllByText(/failed .*· the model declined/).length).toBeGreaterThan(0);
-    const frame = document.querySelector('[data-failed]')!;
-    expect(frame.className).toMatch(/justify-\[safe_center\]/);
-    expect(frame.className).not.toMatch(/red-/);
-    // small 4:5 tiles keep only icon + Retry in the frame (visualqa P1-5); the reason is in the caption
-    expect(Array.from(frame.querySelectorAll('span:not(.sr-only)')).map((n) => n.textContent).join('')).not.toMatch(/declined/);
-    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
-    expect(screen.getAllByText(/The model refused this one\./).length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Retry Retro' }));
-    // the same direction is redrawn in place, with its own quote (no writer call: directions are passed)
-    expect(studio.act).toHaveBeenCalledWith({
-      type: 'render_style_options',
-      directions: [{ name: 'Retro', spec: 'Halftone' }],
-      quotedUsd: quoteStyleOptions(makeSampleDoc(), 1, false, true)
-    });
-  });
-
-  it('retries every failed style option at once (the 2026-10-22 outage case)', async () => {
-    const doc = makeSampleDoc();
-    doc.style.options = doc.style.options.map((o) =>
-      o.id === 'opt_b' ? { ...o, render: { status: 'failed', history: [], error: 'busy (rate limited) 429', updatedAt: Date.now() } } : o
-    );
-    const studio = renderCard(card, doc);
-    const usd = estimateJobs([{ kind: 'style_option', count: 2 }], 'standard', { byok: false }).usd;
-    fireEvent.click(screen.getByRole('button', { name: /Retry 2 failed styles/ }));
-    await waitFor(() => expect(studio.act).toHaveBeenCalledTimes(1));
-    expect(studio.act).toHaveBeenCalledWith({
-      type: 'render_style_options',
-      directions: [
-        { name: 'Pastel', spec: 'Soft pastel' },
-        { name: 'Retro', spec: 'Halftone' }
-      ],
-      quotedUsd: usd
-    });
-    expect(screen.getByText(/2 images didn’t finish/)).toBeInTheDocument();
-  });
-
-  it('marks the locked option and offers more options when idle', async () => {
-    const doc = makeSampleDoc();
-    doc.style = {
-      ...doc.style,
-      status: 'locked',
-      board: { path: 'u/x/p/opt_a.webp', source: 'generated', at: 1 },
-      options: doc.style.options.filter((o) => o.id !== 'opt_b')
-    };
-    expect(lockedOptionId(doc)).toBe('opt_a');
-    const studio = renderCard(card, doc);
-    expect(screen.getByText('Locked: Noir ink')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Use the Inky noir style' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /More options/ }));
-    // the quote includes the writer call that proposes fresh directions, like the server gate
-    const usd = quoteStyleOptions(doc, 3, false);
-    expect(usd).toBeGreaterThan(estimateJobs([{ kind: 'style_option', count: 3 }], 'standard', { byok: false }).usd);
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_style_options', quotedUsd: usd });
-    expect(screen.getByRole('button', { name: /More options/ })).toHaveTextContent(formatUsd(usd));
-  });
-
-  it('explains when the options were replaced', () => {
-    const doc = makeSampleDoc();
-    doc.style = { ...doc.style, options: [] };
-    renderCard(card, doc);
-    expect(screen.getByText(/were replaced/)).toBeInTheDocument();
   });
 });
 

@@ -141,8 +141,8 @@ describe('conversation surfaces for a governed user', () => {
     expect(document.body.textContent).not.toMatch(NO_DOLLARS);
     unmount();
 
-    // (No style options drawing, so the "Draw 3 looks" quote shows.)
-    const idle = { ...doc, style: { ...doc.style, options: doc.style.options.filter((o) => o.render.status !== 'rendering') } };
+    // (Page 1 is written and nothing is drawn, so its four looks show their price.)
+    const idle = { ...doc, pages: doc.pages.map((p) => ({ ...p, render: { status: 'none' as const, history: [] } })), style: { ...doc.style, options: [] } };
     for (const panel of [
       <FormatPanel key="f" doc={doc} patch={() => undefined} caps={DEFAULT_CAPS} />,
       <StylePanel key="s" doc={idle} patch={() => undefined} act={() => undefined} onDescribeOwn={() => undefined} onDone={() => undefined} caps={DEFAULT_CAPS} />,

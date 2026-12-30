@@ -521,11 +521,11 @@ export function collectMedia(doc: ComicDoc): MediaItem[] {
     addVersions({ kind: 'place', id: p.id }, 'place', 'places', `${p.name.toUpperCase()} (place)`);
     addRefs(p.refs, 'places', `${p.name.toUpperCase()} references`);
   }
-  for (const o of doc.style.options) addVersions({ kind: 'style_option', id: o.id }, 'style_option', 'style', `Style option “${o.name}”`);
+  for (const o of doc.style.options) addVersions({ kind: 'style_option', id: o.id }, 'style_option', 'style', `Look “${o.name}”`);
   if (doc.style.board) {
     add(
-      { role: 'style_board', group: 'style', owner: { key: 'style_board', label: 'Style board', order: ownerOrder++ }, current: true, archived: false, starred: false, canStar: false, stale: false, asset: doc.style.board },
-      'Style board'
+      { role: 'style_board', group: 'style', owner: { key: 'style_board', label: 'Look picture', order: ownerOrder++ }, current: true, archived: false, starred: false, canStar: false, stale: false, asset: doc.style.board },
+      'Look picture'
     );
   }
   addRefs(doc.style.refs, 'style', 'Style references');

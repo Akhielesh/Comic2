@@ -238,7 +238,7 @@ describe('StudioComposer — the comic’s options', () => {
     expect(chip).toHaveAccessibleName(expect.stringContaining(', locked for this comic'));
   });
 
-  it('Style panel: a preset drafts the style; exploring directions runs the spend action', () => {
+  it('Style panel: a look is used after the one question while pages are drawn', () => {
     const doc = makeSampleDoc();
     doc.style = { ...doc.style, options: [] };
     const studio = makeFakeStudio({ doc });
@@ -248,6 +248,7 @@ describe('StudioComposer — the comic’s options', () => {
     fireEvent.click(row);
     const panel = screen.getByRole('dialog', { name: 'Style' });
     expect(within(panel).getByRole('radio', { name: /Noir ink/ })).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(within(panel).getByRole('button', { name: 'All looks' }));
     fireEvent.click(within(panel).getByRole('radio', { name: /^Manga/ }));
     // Pages are drawn: it says what changes first.
     expect(studio.patch).not.toHaveBeenCalled();
@@ -255,20 +256,27 @@ describe('StudioComposer — the comic’s options', () => {
     const ops = studio.patch.mock.calls[0][0];
     expect(ops[0]).toMatchObject({ op: 'style', patch: { status: 'drafted', presetId: 'manga-screentone', name: 'Manga' } });
     expect(ops[1]).toEqual({ op: 'format', patch: { colorMode: 'bw' } });
+  });
 
-    fireEvent.click(within(panel).getByRole('button', { name: /Draw 3 looks from your story/ }));
-    // The action carries the quote the user saw (P1-CONVERSATION's StylePanel).
-    expect(studio.act).toHaveBeenCalledWith(expect.objectContaining({ type: 'render_style_options' }));
+  it('Style panel: page 1 in four looks opens the approval and closes the panel', () => {
+    const doc = makeSampleDoc();
+    doc.pages = doc.pages.map((p) => ({ ...p, render: { status: 'none', history: [] } }));
+    doc.style = { ...doc.style, options: [] };
+    const studio = makeFakeStudio({ doc });
+    render(<StudioComposer studio={studio} />);
+    pickFromPlus(/^Art style/);
+    fireEvent.click(screen.getByRole('button', { name: /^See page 1 in 4 looks/ }));
+    expect(studio.act).toHaveBeenCalledWith(expect.objectContaining({ type: 'render_style_options', pageId: doc.pages[0].id, quotedUsd: 0 }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('exploring is disabled while style options are still drawing', () => {
+  it('nothing new can be drawn while looks are still drawing', () => {
     render(<StudioComposer studio={makeFakeStudio()} />);
     pickFromPlus(/^Art style/);
     expect(screen.getByRole('button', { name: /Drawing looks/ })).toBeDisabled();
   });
 
-  it('a locked style asks before a preset replaces it', () => {
+  it('a look chosen before asks before another replaces it', () => {
     const doc = makeSampleDoc();
     doc.style = { ...doc.style, status: 'locked', board: { path: 'u/x/board.webp', source: 'generated', at: 1 } };
     const studio = makeFakeStudio({ doc });

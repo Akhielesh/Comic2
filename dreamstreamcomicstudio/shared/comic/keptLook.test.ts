@@ -1,7 +1,8 @@
 // "Page 1 in 4 looks": what makes a look's picture that page (pageSigOf), whether a page is a look's own picture, and
 // whether a set of looks still waits for the person (docs/features/comic-studio-v4.md § Choosing a look).
 import { describe, expect, it } from 'vitest';
-import { createEmptyDoc, emptyRender, type ComicDoc, type Msg, type Page, type RenderState, type StyleOption } from './doc.js';
+import { createEmptyDoc, emptyRender, normalizeDoc, type ComicDoc, type Msg, type Page, type RenderState, type StyleOption } from './doc.js';
+import { applyOps } from './ops.js';
 import { chosenLookId, isKeptLook, lookChoiceOpen, lookRetries, looksWaiting, newestLooks, pageSigOf } from './keptLook.js';
 
 const drawn = (path: string): RenderState => ({ ...emptyRender(), status: 'ready', asset: { path, source: 'generated', at: 1 } });
@@ -111,6 +112,18 @@ describe('looks waiting for a choice', () => {
     doc.style.chosen = false;
     doc.style.options = [look('a', { render: { ...emptyRender(), status: 'failed', error: 'busy' } })];
     expect(looksWaiting(doc)).toBe(false);
+  });
+
+  it('what was chosen, and the page each look shows, survive saving and opening again; an older comic gains neither', () => {
+    const doc = tinyDoc();
+    const saved = applyOps(doc, [
+      { op: 'style_option', id: 'o1', patch: { name: 'Noir ink', spec: 'Heavy blacks', pageId: 'pg_1', pageSig: sig(doc) } },
+      { op: 'style', patch: { chosen: false } }
+    ]);
+    const opened = normalizeDoc(JSON.parse(JSON.stringify(saved)));
+    expect(opened.style.options[0]).toMatchObject({ id: 'o1', pageId: 'pg_1', pageSig: sig(doc) });
+    expect(opened.style.chosen).toBe(false);
+    expect('chosen' in normalizeDoc(JSON.parse(JSON.stringify(doc))).style).toBe(false);
   });
 
   it('the next message closes the choice, so nothing waits on it for ever', () => {

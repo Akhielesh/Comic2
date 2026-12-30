@@ -941,7 +941,7 @@ const targetLink = (doc: ComicDoc, target: unknown): SettledLink => {
   }
   if (isObject(target) && target.kind === 'cover') return BOARD_LINK;
   if (isObject(target) && target.kind === 'sheet') return { label: 'Open the cast', client: { type: 'open_tab', tab: 'cast' } };
-  if (isObject(target) && target.kind === 'style_option') return { label: 'Open the style', client: { type: 'open_tab', tab: 'style' } };
+  if (isObject(target) && target.kind === 'style_option') return { label: 'See the looks', client: { type: 'open_tab', tab: 'style' } };
   return ASSETS_LINK;
 };
 
@@ -992,7 +992,7 @@ const targetTally = (targets: readonly RenderTarget[]): string[] => {
     n('cover') ? 'the cover' : '',
     n('sheet') ? plural(n('sheet'), 'character sheet') : '',
     n('place') ? plural(n('place'), 'place') : '',
-    n('style_option') ? plural(n('style_option'), 'style option') : ''
+    n('style_option') ? plural(n('style_option'), 'look') : ''
   ].filter(Boolean);
 };
 
@@ -1256,7 +1256,7 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
       return { text: 'Share link', tone: 'plain' };
     case 'style_check': {
       // Words only, never an amount: what the person chose, or that a newer check replaced it.
-      const link: SettledLink = { label: 'Open the style', client: { type: 'open_tab', tab: 'style' } };
+      const link: SettledLink = { label: 'See your look', client: { type: 'open_tab', tab: 'style' } };
       if (settle.outcome === 'newer') return { text: 'Closed — a newer Style check replaced it', tone: 'quiet', link };
       if (settle.outcome === 'picked') return { text: 'Style check · you kept page 1 and the rest carried on', tone: 'done', link };
       if (settle.outcome === 'done') return { text: 'Style check · page 1 now matches your drawings', tone: 'done', link };
@@ -1266,7 +1266,7 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     case 'look': {
       // The look as it stands (the person may have renamed it since), never a trait or an amount.
       const profile = doc.style?.profile;
-      const link: SettledLink = { label: 'Open the style', client: { type: 'open_tab', tab: 'style' } };
+      const link: SettledLink = { label: 'See your look', client: { type: 'open_tab', tab: 'style' } };
       if (settle.outcome === 'newer') return { text: 'Closed — a newer Look card replaced it', tone: 'quiet', link };
       return hasRead(profile) ? { text: `What I learned · ${clip(lookName(profile), 40)}`, tone: 'plain', link } : { text: 'Your drawings', tone: 'plain', link };
     }
@@ -1297,7 +1297,7 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     }
     case 'source_note':
       // The reason, as the card said it (the looks it offered are not repeated).
-      return { text: clip(sourceWords(card.code, card.limit).replace(/\s*These have a similar feel:$/, ''), 200), tone: 'quiet', link: { label: 'Open the style', client: { type: 'open_tab', tab: 'style' } } };
+      return { text: clip(sourceWords(card.code, card.limit).replace(/\s*These have a similar feel:$/, ''), 200), tone: 'quiet', link: { label: 'See your look', client: { type: 'open_tab', tab: 'style' } } };
     case 'next_issue':
       // PUB-2: the series card's one tap, in its own words.
       return { text: card.mode === 'series' ? 'Series · make it a series' : `Series · ${nextIssueCardLabel(card).toLowerCase()}`, tone: 'plain' };

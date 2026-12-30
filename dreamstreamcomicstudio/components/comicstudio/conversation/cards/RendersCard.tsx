@@ -31,6 +31,7 @@ import React, { useId, useState } from 'react';
 import { Check, ChevronDown, CircleAlert, EyeOff, ImageIcon, ImageOff, RotateCcw } from 'lucide-react';
 import type { Card, ComicDoc, RenderState, RenderTarget } from '../../../../shared/comic/doc';
 import type { SpendAction } from '../../../../shared/comic/ops';
+import { lookRetries } from '../../../../shared/comic/keptLook';
 import { estimateDocJobs, quoteRenderPages } from '../../../../shared/comic/plan';
 import { canServeToOwner } from '../../../../shared/comic/safety';
 import { cn } from '../../../../lib/utils';
@@ -114,14 +115,13 @@ export const retryAllFailed = (
     usd += est.usd;
   }
 
-  const directions = failed
+  const looks = failed
     .filter((f) => f.target.kind === 'style_option')
     .map((f) => doc.style.options.find((o) => o.id === (f.target as { id: string }).id))
-    .filter((o): o is NonNullable<typeof o> => !!o)
-    .map((o) => ({ name: o.name, spec: o.spec }));
-  if (directions.length) {
-    const est = estimateDocJobs(doc, [{ kind: 'style_option', count: directions.length }], { byok, tier, modelOverride: override, ...priced });
-    actions.push({ type: 'render_style_options', directions, quotedUsd: est.usd });
+    .filter((o): o is NonNullable<typeof o> => !!o);
+  for (const retry of lookRetries(looks)) {
+    const est = estimateDocJobs(doc, [{ kind: retry.kind, count: retry.count }], { byok, tier, modelOverride: override, ...priced });
+    actions.push({ ...retry.action, quotedUsd: est.usd });
     usd += est.usd;
   }
 
@@ -196,7 +196,7 @@ const viewFor = (studio: ComicStudioController, p: RunProgress): { run: () => vo
     case 'cast':
       return { run: () => studio.setTab('cast'), label: 'View the cast' };
     case 'styles':
-      return { run: () => studio.setTab('style'), label: 'View the style options' };
+      return { run: () => studio.setTab('style'), label: 'See the looks' };
     default:
       return { run: () => studio.setTab('pages'), label: 'View the pages' };
   }

@@ -241,7 +241,7 @@ const mergePlace = (cur: Place, ver: Place, ctx: Ctx, doc: ComicDoc): Place => {
 };
 
 const mergeOption = (cur: StyleOption, ver: StyleOption, ctx: Ctx): StyleOption => {
-  const render = mergeRender(cur.render, ver.render, ctx, { key: renderTargetKey({ kind: 'style_option', id: cur.id }), label: 'Style option' });
+  const render = mergeRender(cur.render, ver.render, ctx, { key: renderTargetKey({ kind: 'style_option', id: cur.id }), label: 'Look' });
   return { ...ver, id: cur.id, render };
 };
 
@@ -706,7 +706,7 @@ const pathHomes = (doc: ComicDoc): Map<string, { asset: AssetRef; key: string; l
     r.history.forEach((v) => add(v, key, label));
   };
   doc.style.options.forEach((o) => render(o.render, { kind: 'style_option', id: o.id }));
-  add(doc.style.board, 'style_board', 'Style board');
+  add(doc.style.board, 'style_board', 'Look picture');
   doc.style.refs.forEach((r) => add(r, 'ref:style', 'Style reference'));
   doc.cast.forEach((c) => {
     render(c.sheet, { kind: 'sheet', id: c.id });

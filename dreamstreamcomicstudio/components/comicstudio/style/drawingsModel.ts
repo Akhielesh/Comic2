@@ -72,7 +72,7 @@ export const DRAWINGS_COPY = {
   lookOff: (title: string, mineLead: boolean) => `The look of ${title} is off.${mineLead ? ' Your drawings lead.' : ''}`,
   nowLead: 'Your drawings lead the look.',
   wordsLead: 'The style words lead again. Your drawings are kept in Style.',
-  nowUsing: (name: string) => `Now using “${name}”. Your drawings are kept in Style.`,
+  nowUsing: (name: string) => `Your book now uses “${name}”. Your drawings are kept in Style.`,
   stripName: 'Your drawings in Style',
   nudge: 'Draw my comic like these drawings?',
   nudgeUse: 'Use my drawings',

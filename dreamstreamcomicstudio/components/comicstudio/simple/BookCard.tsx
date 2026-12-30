@@ -47,6 +47,7 @@ import { useAction } from '../conversation/cards/useAction';
 import { leftText, spendButtonName, stepPriceText } from '../conversation/cards/workPlanWords';
 import { LookArt } from '../library/LookArt';
 import { KitArt } from '../library/KitArt';
+import { chosenLookUrl, drawnLookTiles } from './drawnLookTiles';
 import { PicturePicker, PickerTiles, type PickerTile } from './PicturePicker';
 
 type Studio = Pick<ComicStudioController, 'act' | 'doc' | 'byok' | 'caps' | 'patch' | 'undo' | 'canUndo' | 'urlFor'>;
@@ -390,7 +391,9 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
     pick(`Changed the look to ${kit.title}`, () => studio.patch(ops, { label: `look: ${kit.title}` }));
   };
 
+  const lookUrl = drawingLook || kitLook ? undefined : chosenLookUrl(doc, studio.urlFor);
   const lookTiles: PickerTile[] = [
+    ...drawnLookTiles(doc, studio, pick, () => setPicker(null)),
     ...(kit
       ? [
           {
@@ -471,8 +474,8 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
                       <KitArt kitKey={kit.key} alt="" />
                     ) : presetId ? (
                       <LookArt presetId={presetId} size="tile" alt="" />
-                    ) : drawingUrl ? (
-                      <img src={drawingUrl} alt="" className="h-full w-full object-cover" draggable={false} />
+                    ) : lookUrl || drawingUrl ? (
+                      <img src={lookUrl ?? drawingUrl} alt="" className="h-full w-full object-cover" draggable={false} />
                     ) : null
                   }
                 />

@@ -27,7 +27,7 @@ export const NOTE_COPY = {
   looksLabel: 'Looks with a similar feel',
   use: (name: string) => `Use the ${name} look`,
   useOriginal: (title: string) => `Use the look of ${title}`,
-  using: (name: string) => `Now using ${name}.`,
+  using: (name: string) => `Your book now uses ${name}.`,
   pickCharacter: 'Which character?',
   failed: "That didn't change the look. Try again."
 } as const;

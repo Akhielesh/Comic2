@@ -192,14 +192,14 @@ describe('MediaBin', () => {
     expect(studio.patch.mock.calls[0][0]).toEqual([{ op: 'version_star', path: 'u/x/p/p1-v1.webp', starred: true }]);
   });
 
-  it('a new style board says which drawn pages go out of date before it is set', () => {
+  it('a new picture for the look says which drawn pages keep the old one before it is set', () => {
     const { studio } = setup();
     fireEvent.click(tile(/^Page 1, v2/));
     const dialog = screen.getByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Set as style board' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Match the look to this picture' }));
     expect(studio.patch).not.toHaveBeenCalled();
-    expect(within(dialog).getByRole('alert').textContent).toMatch(/marks the drawn page out of date/);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Set it anyway · Free' }));
+    expect(within(dialog).getByRole('alert').textContent).toMatch(/The drawn page keeps its old look and reads as out of date/);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Match it' }));
     expect(studio.patch.mock.calls[0][0]).toEqual([{ op: 'style', patch: { board: expect.objectContaining({ path: 'u/x/p/p1-v2.webp' }) } }]);
   });
 
@@ -257,7 +257,7 @@ describe('MediaPreview — page/cover use follows the server’s render_use rule
     expect(within(dialog).getByTestId('page-art-refusal')).toHaveTextContent(OLDER_COMIC_LINE);
     // Everything else about it still works: a reference elsewhere, the style board, download.
     expect(within(dialog).getByLabelText('Use as a reference for')).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Set as style board' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Match the look to this picture' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Download' })).toBeInTheDocument();
     expect(studio.patch).not.toHaveBeenCalled();
   });
@@ -371,7 +371,7 @@ describe('MediaPreview — a panel picture or overlay a restore archived is not 
     expect(within(dialog).queryByLabelText('Page to put this image on')).toBeNull();
     expect(within(dialog).queryByRole('button', { name: /Compare with current/ })).toBeNull();
     // Nor the style board: every later drawing would follow an overlay (the calm line names only what is offered).
-    expect(within(dialog).queryByRole('button', { name: 'Set as style board' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Match the look to this picture' })).toBeNull();
     expect(within(dialog).getByTestId('page-art-refusal')).toHaveTextContent(OVERLAY_LINE);
     expect(OVERLAY_LINE).toMatch(/use it as a reference, star it or download it\.$/);
     expect(PANEL_PICTURE_LINE).toMatch(/use it as a reference, star it or download it\.$/);
@@ -391,7 +391,7 @@ describe('MediaPreview — a panel picture or overlay a restore archived is not 
     setup(withPanelSources());
     fireEvent.click(tile(/^Page 2, Page 2 panel picture/));
     expect(within(screen.getByRole('dialog')).getByTestId('page-art-refusal')).toHaveTextContent(PANEL_PICTURE_LINE);
-    expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Set as style board' })).toBeNull();
+    expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Match the look to this picture' })).toBeNull();
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
     fireEvent.click(tile(/^Deleted page 4, Deleted page 4 overlay/));
     const dialog = screen.getByRole('dialog', { name: 'Deleted page 4' });

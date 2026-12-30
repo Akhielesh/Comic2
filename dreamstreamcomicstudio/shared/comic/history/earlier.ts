@@ -85,7 +85,7 @@ export interface EarlierOwner {
    */
   key: string;
   kind: EarlierOwnerKind;
-  /** Group title: "Page 3", "Cover", "MAYA sheet", "MARKET (place)", "Style option “Ink”", "Deleted page 7". */
+  /** Group title: "Page 3", "Cover", "MAYA sheet", "MARKET (place)", "Look “Ink”", "Deleted page 7". */
   label: string;
   /** Book order (stable tie-break): book, cover, pages by number, sheets, places, style options, style board,
    *  deleted pages, removed owners. */
@@ -471,12 +471,12 @@ export const earlierMoments = (doc: ComicDoc, opts: EarlierOptions = {}): Earlie
   }
   for (const o of doc.style?.options || []) {
     const target: RenderTarget = { kind: 'style_option', id: o.id };
-    addTarget(target, { key: `style_option:${o.id}`, kind: 'style_option', label: `Style option “${nameOf(o.name, 'Style')}”`, order: order++, target });
+    addTarget(target, { key: `style_option:${o.id}`, kind: 'style_option', label: `Look “${nameOf(o.name, 'Style')}”`, order: order++, target });
     owned.add(`style_option:${o.id}`);
   }
 
   // The style board: the live one plus boards a restore archived ('style_board').
-  const boardOwner: EarlierOwner = { key: 'style_board', kind: 'style_board', label: 'Style board', order: order++ };
+  const boardOwner: EarlierOwner = { key: 'style_board', kind: 'style_board', label: 'Look picture', order: order++ };
   for (const held of numbered([
     ...(doc.style?.board ? [{ version: doc.style.board, current: true, archived: false }] : []),
     ...archive.filter((a) => a.targetKey === 'style_board').map((version) => ({ version, current: false, archived: true }))

@@ -362,12 +362,12 @@ describe('drawing tiles (styles M4)', () => {
     expect(live?.textContent).toContain(nickname);
   });
 
-  it('style boards drawing in the style card show the same progress', () => {
+  it('looks drawing in the look card show the same progress, without the model’s name', () => {
     const doc = makeSampleDoc(); // opt_b is rendering since its updatedAt
     const options = doc.style.options.map((o) => (o.id === 'opt_b' ? { ...o, render: { ...o.render, updatedAt: T0 - 7_000 } } : o));
     render(<CardRenderer card={{ type: 'style_choice', id: 'sc' }} studio={makeFakeStudio({ doc: { ...doc, style: { ...doc.style, options } }, urlFor: signer() })} />);
     expect(screen.getByText('7s · usually ~25s')).toBeInTheDocument();
-    expect(screen.getByText(jobModel(doc, 'style_option').nickname)).toBeInTheDocument();
+    expect(screen.queryByText(jobModel(doc, 'style_option').nickname)).toBeNull();
   });
 
   it('governed users read time and model, never dollars', () => {
@@ -561,7 +561,7 @@ describe('one live pulse per view (declutter C9)', () => {
     expect(tileOf(container.querySelector('.ds-live-dot'))).toContain(`Page ${doc.pages[1].n}`);
   });
 
-  it('two renders cards drawing at once, and a style board drawing beside them, still show one ping between them', () => {
+  it('two renders cards drawing at once, and a look drawing beside them, still show one ping between them', () => {
     const doc = drawing(3);
     const studio = makeFakeStudio({ doc, urlFor: signer() });
     const { container } = render(
@@ -572,7 +572,7 @@ describe('one live pulse per view (declutter C9)', () => {
       </>
     );
     expect(container.querySelectorAll('.ds-live-dot')).toHaveLength(1);
-    // Each card is ONE progress card (no tile per page): the other card and the board keep a still dot.
+    // Each card is ONE progress card (no tile per page): the other card and the look keep a still dot.
     expect(container.querySelectorAll('[data-renders-progress]')).toHaveLength(2);
     expect(container.querySelectorAll('[data-still-dot]')).toHaveLength(2);
   });
@@ -595,7 +595,7 @@ describe('cards load small files only (perf F2)', () => {
     Object.defineProperty(window, 'devicePixelRatio', { value: 1, configurable: true });
   });
 
-  it.each([1, 2, 3])('every style board in the style card is a lazy 480w variant at DPR %i, never an original', (dpr) => {
+  it.each([1, 2, 3])('every picture in the looks card is a lazy 480w variant at DPR %i, never an original', (dpr) => {
     Object.defineProperty(window, 'devicePixelRatio', { value: dpr, configurable: true });
     const base = makeSampleDoc();
     const options = ['Ink', 'Pastel', 'Retro'].map((name, i) => ({

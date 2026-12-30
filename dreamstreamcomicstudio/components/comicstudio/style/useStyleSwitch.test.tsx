@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 // A preset or drawn look picked while the person's drawings lead (style-from-drawings.md), through the Style tab and the
-// Style panel: it applies with "Now using “…”. Your drawings are kept in Style." and Undo; the drawn look asks the server
+// Style panel: it applies with "Your book now uses “…”. Your drawings are kept in Style." and Undo; the drawn look asks the server
 // with switchFrom 'samples'. With pages already drawn the switch is asked about once first. Without drawings leading, a
 // preset is the same free patch with its own Undo toast. Synthetic comics only.
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComicDoc, RefAsset } from '../../../shared/comic/doc';
+import type { DocOp } from '../../../shared/comic/ops';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities';
 import { getStylePreset } from '../../../shared/comic/stylePresets';
 import { makeSampleDoc, makeStudio } from '../board/__fixtures__/sampleDoc';
@@ -53,7 +54,7 @@ describe('useStyleSwitch in the Style tab', () => {
     const ops = presetOps(doc, preset);
     expect(ops.at(-1)).toEqual({ op: 'style_lead', lead: null });
     expect(studio.patch).toHaveBeenCalledWith(ops, { label: `look: ${preset.name}` });
-    expect(screen.getByText(`Now using “${preset.name}”. Your drawings are kept in Style.`)).toBeInTheDocument();
+    expect(screen.getByText(`Your book now uses “${preset.name}”. Your drawings are kept in Style.`)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect((studio.patch as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0]).toContainEqual({ op: 'style_lead', lead: 'samples', strength: 'inspired' });
   });
@@ -64,13 +65,40 @@ describe('useStyleSwitch in the Style tab', () => {
     render(<StyleTab studio={studio} doc={doc} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
     const heroic = screen.getAllByTestId('style-option')[0];
-    fireEvent.click(within(heroic).getByRole('button', { name: 'Use Heroic' }));
+    fireEvent.click(within(heroic).getByRole('button', { name: 'Use the Heroic look' }));
     expect(studio.act).not.toHaveBeenCalled();
     sayYes();
     expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'so_a', switchFrom: 'samples' });
-    expect(await screen.findByText('Now using “Heroic”. Your drawings are kept in Style.')).toBeInTheDocument();
+    expect(await screen.findByText('Your book now uses “Heroic”. Your drawings are kept in Style.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(studio.patch).toHaveBeenCalledWith([{ op: 'style_lead', lead: 'samples', strength: 'inspired' }], { label: 'Draw like your drawings' }));
+  });
+
+  it('a drawn look with nothing drawn applies at once; its Undo is the studio’s own, and shows only while it would take that look back', async () => {
+    const doc = makeSampleDoc((d) => ((d.style.status = 'empty'), (d.style.board = undefined), (d.pages = []), (d.cover.render = { status: 'none', history: [] })));
+    let entries: { forward: DocOp[]; inverse: DocOp[]; label: string }[] = [];
+    const act = vi.fn(async () => {
+      entries = [{ forward: [{ op: 'style', patch: { status: 'locked', name: 'Heroic', chosen: true } }], inverse: [], label: 'look: Heroic' }];
+      return { ok: true, gated: false, aborted: false, retryable: false };
+    });
+    const studio = makeStudio(doc, { caps: ON, act: act as never, undoEntries: () => entries });
+    const view = render(<StyleTab studio={studio} doc={doc} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
+    fireEvent.click(within(screen.getAllByTestId('style-option')[0]).getByRole('button', { name: 'Use the Heroic look' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'so_a' });
+    expect(await screen.findByText('Your book now uses “Heroic”.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(studio.undo).toHaveBeenCalledTimes(1);
+    expect(studio.patch).not.toHaveBeenCalled();
+    view.unmount();
+    // The server named no Undo for it: nothing is offered that would take back something else.
+    const none = makeStudio(doc, { caps: ON, act: vi.fn(async () => ({ ok: true, gated: false, aborted: false, retryable: false })) as never, undoEntries: () => [] });
+    render(<StyleTab studio={none} doc={doc} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
+    fireEvent.click(within(screen.getAllByTestId('style-option')[0]).getByRole('button', { name: 'Use the Heroic look' }));
+    await waitFor(() => expect(none.act).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 
   it('not led, nothing drawn: a preset applies at once, with its own Undo toast', () => {
@@ -79,7 +107,7 @@ describe('useStyleSwitch in the Style tab', () => {
     render(<StyleTab studio={studio} doc={doc} />);
     fireEvent.click(screen.getByRole('button', { name: /^Webtoon/ }));
     expect(studio.patch).toHaveBeenCalledWith(presetOps(doc, getStylePreset('webtoon-cel')!), { label: 'look: Webtoon' });
-    expect(screen.getByText('Now using “Webtoon”.')).toBeInTheDocument();
+    expect(screen.getByText('Your book now uses “Webtoon”.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
   });
 });
@@ -95,20 +123,22 @@ describe('useStyleSwitch in the Style panel', () => {
     const doc = led();
     const studio = panel(doc);
     expect(screen.getByRole('heading', { name: 'Led by your drawings (2)' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'All looks' }));
     fireEvent.click(screen.getByRole('radio', { name: /Webtoon/ }));
     sayYes();
     const preset = getStylePreset('webtoon-cel')!;
     expect(studio.patch).toHaveBeenCalledWith(presetOps(doc, preset), { label: `look: ${preset.name}` });
-    expect(screen.getByText(`Now using “${preset.name}”. Your drawings are kept in Style.`)).toBeInTheDocument();
+    expect(screen.getByText(`Your book now uses “${preset.name}”. Your drawings are kept in Style.`)).toBeInTheDocument();
   });
 
   it('flag off: no tile, and a preset is the plain patch with Undo', () => {
     const doc = led();
     const studio = panel(doc, DEFAULT_CAPS);
     expect(screen.queryByRole('heading', { name: /your drawings/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'All looks' }));
     fireEvent.click(screen.getByRole('radio', { name: /Webtoon/ }));
     sayYes();
     expect(studio.patch).toHaveBeenCalledWith(presetOps(doc, getStylePreset('webtoon-cel')!), { label: 'look: Webtoon' });
-    expect(screen.getByText('Now using “Webtoon”.')).toBeInTheDocument();
+    expect(screen.getByText('Your book now uses “Webtoon”.')).toBeInTheDocument();
   });
 });

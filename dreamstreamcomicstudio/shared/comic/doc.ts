@@ -4780,7 +4780,7 @@ export const targetLabel = (doc: ComicDoc, target: RenderTarget): string => {
       return p ? p.name.toUpperCase() : 'Place';
     }
     default:
-      return 'Style option';
+      return 'Look';
   }
 };
 

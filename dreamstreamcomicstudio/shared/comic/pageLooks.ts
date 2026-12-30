@@ -43,6 +43,13 @@ export const otherPageLooksOf = (doc: ComicDoc, pageId: string): PageLooks | nul
   return presetIds.length > 1 ? { type: 'render_style_options', pageId, presetIds } : null;
 };
 
+/** What a look panel offers next: page 1 in four looks, or, once it was shown in some, in the ones it was not. */
+export const nextPageLooksOf = (doc: ComicDoc): PageLooks | null => {
+  const page = lookPageOf(doc);
+  if (!page) return null;
+  return doc.style.options.some((o) => o.pageId === page.id) ? otherPageLooksOf(doc, page.id) : pageLooksOf(doc);
+};
+
 /** Another look for one of an offered set: the next best fit that is not in it. */
 export const swapLook = (doc: Pick<ComicDoc, 'brief' | 'format' | 'style'>, presetIds: readonly string[], out: string, into: string): string[] =>
   getStylePreset(into) && !presetIds.includes(into) ? presetIds.map((id) => (id === out ? into : id)) : [...presetIds];
