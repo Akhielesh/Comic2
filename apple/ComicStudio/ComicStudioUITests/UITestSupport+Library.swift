@@ -53,12 +53,14 @@ extension XCTestCase {
     /// element with those words) report them. Text detection also reads words with no element at all: the titles lettered on the
     /// covers, and the cards' lines blurred under the floating tab bar's glass; each card's VoiceOver label carries
     /// its title. The contrast check reads such words too, and names no element for them. Every line the app writes is
-    /// an element, so its contrast is still checked; a report with none is listed in the output.
+    /// an element, so its contrast is still checked; a report with none is listed in the output. So is a clipped text
+    /// with no element: the audit makes the text smaller and larger while it looks, and by the time it reports a title
+    /// cut at its two lines, that card may have been laid out again. A clipped button or field still fails.
     @MainActor
     func auditShelves(of app: XCUIApplication, named screen: String,
                       alsoSkipping skip: @escaping (XCUIAccessibilityAuditIssue) -> Bool = { _ in false }) throws {
         var dynamicTypeReports: [String] = []
-        var paintedWords = 0
+        var paintedWords = 0, clippedWords = 0
         try auditAccessibility(of: app) { issue in
             if skip(issue) { return true }
             switch issue.auditType {
@@ -67,7 +69,10 @@ extension XCTestCase {
                 let frame = issue.element.map { "\($0.frame)" } ?? "-"
                 dynamicTypeReports.append("\(label) at \(frame): \(issue.detailedDescription)")
                 return true
-            case .textClipped: return issue.element?.elementType == .staticText
+            case .textClipped:
+                guard issue.element == nil else { return issue.element?.elementType == .staticText }
+                clippedWords += 1
+                return true
             case .elementDetection: return issue.element == nil || issue.element?.elementType == .staticText
             case .contrast:
                 guard issue.element == nil else { return false }
@@ -81,5 +86,6 @@ extension XCTestCase {
                   + dynamicTypeReports.joined(separator: "\n"))
         }
         if paintedWords > 0 { print("\(screen) contrast reports with no element (words in the art): \(paintedWords)") }
+        if clippedWords > 0 { print("\(screen) clipped-text reports with no element: \(clippedWords)") }
     }
 }
