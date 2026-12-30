@@ -137,7 +137,8 @@ grant execute on function public.comic_blocked_creators(), public.comic_block_cr
   to authenticated;
 
 -- ── Like notifications between the two ────────────────────────────────────────────────────────────────────────
--- Left out here and not in the page that sends them: that page is the liker's, and must not learn of a block.
+-- Left out here and not in the page that sends them: that page is the liker's, and is not told of a block. The row is taken
+-- back in the transaction that added it: the table's own rules have answered by then, the same with and without a block.
 create or replace function public.comic_blocked_like_notification()
 returns trigger
 language plpgsql
@@ -149,14 +150,14 @@ begin
     select 1 from public.comic_creator_blocks b
      where (b.blocker_id = new.user_id and b.blocked_id = new.actor_id)
         or (b.blocker_id = new.actor_id and b.blocked_id = new.user_id)) then
-    return null;
+    delete from public.notifications n where n.id = new.id;
   end if;
-  return new;
+  return null;
 end;
 $$;
 revoke all on function public.comic_blocked_like_notification() from public, anon, authenticated, service_role;
 drop trigger if exists comic_blocked_like_notification on public.notifications;
-create trigger comic_blocked_like_notification before insert on public.notifications
+create trigger comic_blocked_like_notification after insert on public.notifications
   for each row when (new.type = 'like' and new.user_id is not null and new.actor_id is not null)
   execute function public.comic_blocked_like_notification();
 

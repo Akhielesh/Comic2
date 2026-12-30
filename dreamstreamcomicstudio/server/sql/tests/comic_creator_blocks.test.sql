@@ -7,6 +7,7 @@
 --   * no answer holds an account or a name, and `slugs` are the comics public at that moment;
 --   * a second block changes nothing, only the person's own blocks can be taken back;
 --   * no like notification between the two in either direction, every other one as before, and again after an unblock;
+--   * the notifications table answers an insert the same with and without a block, whoever asks;
 --   * deleting an account removes the blocks it made and those made of it.
 \set ON_ERROR_STOP 1
 set client_min_messages = warning;
@@ -172,6 +173,24 @@ do $$ begin
     (pg_temp.member(1),pg_temp.member(2),'like','a'),(pg_temp.member(1),pg_temp.member(2),'comment','b'),
     (pg_temp.member(1),pg_temp.member(2),'follow','c'),(pg_temp.member(4),pg_temp.member(2),'like','d');
 end $$;
+-- The table answers the same with and without a block: the liker's insert counts as one row whether it is kept or not, and
+-- a row in somebody else's name is refused in the same words.
+do $$ declare n int; blocked text; other text; begin
+  insert into public.notifications(user_id,actor_id,type,entity_id) values (pg_temp.member(1),pg_temp.member(2),'like','a');
+  get diagnostics n = row_count;
+  assert n=1, 'the insert counts as no row';
+  begin insert into public.notifications(user_id,actor_id,type,entity_id) values (pg_temp.member(1),pg_temp.member(3),'like','x'); assert false, 'a row in another name'; exception when insufficient_privilege then blocked := sqlerrm; end;
+  begin insert into public.notifications(user_id,actor_id,type,entity_id) values (pg_temp.member(4),pg_temp.member(3),'like','x'); assert false; exception when insufficient_privilege then other := sqlerrm; end;
+  assert blocked=other, blocked;
+end $$;
+set role anon;
+select set_config('request.jwt.claims','{"role":"anon"}',false);
+do $$ declare blocked text; other text; begin
+  begin insert into public.notifications(user_id,actor_id,type,entity_id) values (pg_temp.member(1),pg_temp.member(2),'like','x'); assert false, 'a row from somebody signed out'; exception when insufficient_privilege then blocked := sqlerrm; end;
+  begin insert into public.notifications(user_id,actor_id,type,entity_id) values (pg_temp.member(4),pg_temp.member(2),'like','x'); assert false; exception when insufficient_privilege then other := sqlerrm; end;
+  assert blocked=other, blocked;
+end $$;
+set role authenticated;
 -- Ada likes one of his from an old link.
 select set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}',false);
 insert into public.notifications(user_id,actor_id,type,entity_id) values (pg_temp.member(2),pg_temp.member(1),'like','e'),(pg_temp.member(4),pg_temp.member(1),'like','f');
