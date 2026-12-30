@@ -1207,7 +1207,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
 
     return (
         <div className="min-h-screen bg-[var(--ds-sidebar)] pb-20 text-[var(--ds-ink)]">
-            <div className={STICKY_HEADER} data-scrolled={headerScrolled ? 'true' : 'false'}>
+            <div className={STICKY_HEADER} data-slot="settings-header" data-scrolled={headerScrolled ? 'true' : 'false'}>
                 <div aria-hidden="true" className={HEADER_GLASS} />
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">

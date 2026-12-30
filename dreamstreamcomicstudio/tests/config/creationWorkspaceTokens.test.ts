@@ -135,6 +135,15 @@ describe('comicCreationWorkspace.css: the studio’s frame', () => {
     expect(baseDecls('.comic-workspace-drawer').get('padding-left')).toBe('var(--sa-left, 0px)');
   });
 
+  it('inside the iPhone app the header, or the docked column, leaves the corner to the app’s Close', () => {
+    // Close: 20 px in from the left safe area, 44 px wide and 45 px down from the top one (EXPERIENCE.md § 2.4).
+    expect(baseDecls('html[data-ds-app] .comic-workspace-header').get('padding-left')).toBe(norm('calc(68px + var(--workspace-inset-left))'));
+    expect(baseDecls('html[data-ds-app] aside.comic-workspace-sidebar').get('padding-top')).toBe(norm('calc(var(--sa-top, 0px) + 52px)'));
+    expect(baseDecls('html[data-ds-app] .comic-workspace-sidebar + .comic-workspace-body .comic-workspace-header').get('padding-left')).toBe(
+      norm('calc(12px + var(--workspace-inset-left))')
+    );
+  });
+
   it('the header row is the studio’s own height: 48 px on the workspace, 44 px where the studio takes its phone layouts', () => {
     // ComicStudio sets --header-h on its root from phoneChromeVars(layout): 'split' 48 px; 'single' (under
     // SPLIT_MIN_WIDTH wide) and 'single-rail' (under COMPACT_HEIGHT tall) PHONE_HEADER_PX. The frame restates them.
