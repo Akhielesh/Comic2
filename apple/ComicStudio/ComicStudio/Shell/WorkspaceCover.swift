@@ -210,15 +210,28 @@ struct WorkspaceCover: View {
         .dsGlassButtonStyle()
         .buttonBorderShape(.circle)
         .tint(DSColor.ink)
-        .accessibilityLabel("Close Studio")
+        // The circle does not grow, so the cross in it stops where a bar's buttons do; a long press shows it large.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .accessibilityLabel(Self.closeTitle)
         .accessibilityHint(origin.returnHint)
-        .accessibilityInputLabels(["Close Studio", "Close"])
+        .accessibilityInputLabels([Self.closeTitle, "Close"])
+        .accessibilityShowsLargeContentViewer { Label(Self.closeTitle, systemImage: "xmark") }
         .accessibilityIdentifier("workspace.close")
         .accessibilitySortPriority(1)
+        // The system draws the circle as large as it likes: a touch just beside it counts too.
+        .background {
+            Color.clear
+                .frame(minWidth: 48, minHeight: 48)
+                .contentShape(Rectangle())
+                .onTapGesture { leave() }
+                .accessibilityHidden(true)
+        }
         .padding(.leading, 20)
         .padding(.top, 1)
         .dsClearOfWindowControls()
     }
+
+    private static let closeTitle = "Close Studio"
 }
 
 /// What stands in the studio's place until its page is there: the comic itself, or what is about to open, on an empty
