@@ -62,6 +62,14 @@ public struct TranscriptStanding: Equatable, Sendable {
     /// The End card has the screen to itself. A sheet makes room for another one; beside the page or under it the words
     /// are part of the page, and a sheet covers both.
     public var shows: Bool { isOpen && !isAtEnd && (place != .sheet || givesWay == .no) }
+
+    /// Whether the End card has its place. In a column that is so once it lies still there, or the words would come and go
+    /// while a finger moves it. `stood` is what this said last: words that come back beside the pages make them shorter,
+    /// and a card that has come up with that, and not by the person's doing, does not send them away again.
+    public static func endCardStands(_ stood: Bool, at position: ReaderPosition, rest: ColumnPlan.Rest?) -> Bool {
+        guard let rest else { return position.isAtEnd }
+        return rest.spot.position.isAtEnd && (stood || position.isAtEnd)
+    }
 }
 
 /// The transcript's sheet while something else shows over the pages, such as the list of pages or a report. One sheet

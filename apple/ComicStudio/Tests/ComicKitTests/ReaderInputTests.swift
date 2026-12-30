@@ -221,6 +221,28 @@ final class ReaderInputTests: XCTestCase {
         XCTAssertFalse(TranscriptStanding(isOpen: false, place: .sheet, isAtEnd: false, givesWay: .no).shows)
     }
 
+    func testInAColumnTheEndCardStandsOnceItLiesStill() {
+        let plan = ColumnPlan(screen: ColumnPlan.Screen(width: 700, height: 1_000, top: 0, left: 0, room: 700, scale: 1),
+                              pages: [ColumnPlan.Page(aspect: 0.5, words: nil), ColumnPlan.Page(aspect: 0.5, words: nil)],
+                              end: 1_000)
+        let end = ReaderPosition(page: 1, isAtEnd: true), last = page(1)
+        let onThePage = plan.rest(at: plan.offset(of: last)), atTheEnd = plan.rest(at: plan.offset(of: end))
+        func stands(_ stood: Bool, at position: ReaderPosition, rest: ColumnPlan.Rest?) -> Bool {
+            TranscriptStanding.endCardStands(stood, at: position, rest: rest)
+        }
+        // Turned pages have no rest to wait for.
+        XCTAssertTrue(stands(false, at: end, rest: nil))
+        XCTAssertFalse(stands(true, at: last, rest: nil))
+        // A finger brings the card up, and it comes to rest there.
+        XCTAssertFalse(stands(false, at: end, rest: onThePage))
+        XCTAssertTrue(stands(false, at: end, rest: atTheEnd))
+        // The finger goes back up, and lets go.
+        XCTAssertTrue(stands(true, at: last, rest: atTheEnd))
+        XCTAssertFalse(stands(true, at: last, rest: onThePage))
+        // The words are back beside the pages, which are shorter now, so the card fills more than half of the screen.
+        XCTAssertFalse(stands(false, at: last, rest: atTheEnd))
+    }
+
     /// What is kept is the person's own choice, so a comic that comes back after a launch comes back with its words.
     func testStepsAsideAreNoReasonToForgetTheTranscript() {
         var kept = KeptTranscript()

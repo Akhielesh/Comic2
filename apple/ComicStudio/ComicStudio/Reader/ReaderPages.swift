@@ -145,11 +145,8 @@ struct ReaderPages: View {
     /// Read to me's bar goes on under a transcript beside the page, where the row does not.
     private var rowJoinsPlayer: Bool { hasReadToMeBar && showsChrome && !isTranscriptBeside }
 
-    /// The End card has its place. In a column that is so once it lies still, or the transcript would come and go while a
-    /// finger moves it.
     private var isEndCardStanding: Bool {
-        guard isColumn, let rest else { return position.isAtEnd }
-        return rest.spot.position.isAtEnd
+        TranscriptStanding.endCardStands(endCardStands, at: position, rest: isColumn ? rest : nil)
     }
 
     private var showsTranscriptNow: Bool {
