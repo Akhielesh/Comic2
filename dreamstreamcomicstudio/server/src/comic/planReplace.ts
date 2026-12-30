@@ -39,16 +39,23 @@ export const pagesWord = (pages: readonly Page[], verb: readonly [string, string
 /** A page with words of its own (a blank page added by hand has nothing to lose). */
 export const isWritten = (p: Page): boolean => !!p.summary?.trim() || p.panels.some((x) => !!x.action?.trim() || x.lines.length > 0);
 
-/** Its only pictures are looks tried on it: they stay in Style, so the page itself is still to be drawn. */
-export const onlyLookPictures = (doc: Pick<ComicDoc, 'style'>, page: Page): boolean => {
+const showsOnlyLooks = (doc: Pick<ComicDoc, 'style'>, page: Page): boolean => {
   const own = versionsOf(page.render).map((v) => v.path);
   if (!own.length) return false;
-  const looks = new Set(doc.style.options.flatMap((o) => versionsOf(o.render).map((v) => v.path)));
+  // The look in use counts too: its own option may be gone from the list by now.
+  const looks = new Set([...doc.style.options.flatMap((o) => versionsOf(o.render).map((v) => v.path)), ...(doc.style.board ? [doc.style.board.path] : [])]);
   return own.every((path) => looks.has(path));
 };
 
+/**
+ * Its only pictures are looks tried on it, and the book has no other: they stay in Look, so the page itself is still to
+ * be drawn. Once another page is drawn, the look it shows is that page's picture in a book under way, kept like the rest.
+ */
+export const onlyLookPictures = (doc: Pick<ComicDoc, 'pages' | 'style'>, page: Page): boolean =>
+  showsOnlyLooks(doc, page) && !doc.pages.some((p) => versionsOf(p.render).length > 0 && !showsOnlyLooks(doc, p));
+
 /** A page with a picture of its own, now or before. */
-export const isDrawnPage = (doc: Pick<ComicDoc, 'style'>, page: Page): boolean => versionsOf(page.render).length > 0 && !onlyLookPictures(doc, page);
+export const isDrawnPage = (doc: Pick<ComicDoc, 'pages' | 'style'>, page: Page): boolean => versionsOf(page.render).length > 0 && !onlyLookPictures(doc, page);
 
 // ── The one question ─────────────────────────────────────────────────────────
 

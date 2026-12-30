@@ -194,7 +194,7 @@ describe('nothing writes the pages over without the tap on its button', () => {
   it('a request for looks is sent to the looks tool, never to the writer', async () => {
     const ctx = start(book(6));
     const t = director(ctx, 'show me 4 different styles for page 1');
-    expect(await t.call('plan_pages', {})).toMatch(/^Error: The user asked to see drawn looks\. Call propose_styles with count 4/);
+    expect(await t.call('plan_pages', {})).toMatch(/^Error: The user asked to see drawn looks of page 1\. Call propose_styles with page 1 and count 4/);
     expect(await t.call('set_format', { pageCount: 4 })).toMatch(/^Error: The user asked to see drawn looks/);
     expect(t.turn.cards).toEqual([]);
     expect(ctx.session.doc.format.pageCount).toBe(6);
@@ -405,6 +405,21 @@ describe('a page that only shows a look', () => {
     expect(after.pages[0].id).not.toBe('pg_1');
     expect(after.style.options[0].render.asset?.path).toBe('looks/ink.webp');
     expect(after.trash ?? []).toEqual([]);
+  });
+});
+
+describe('a look on page 1 of a book that is being drawn', () => {
+  const pic = (path: string) => ({ path, source: 'generated' as const, at: 4 });
+  const drawnOn = (doc: ComicDoc, id: string, path: string): ComicDoc => applyOps(doc, [{ op: 'render', target: { kind: 'page', id }, patch: { status: 'ready', asset: pic(path) } }]);
+
+  it('still counts as a look when its option left the list, and as a finished page once another page is drawn', () => {
+    const plan = book(12);
+    const doc = drawnOn({ ...plan, style: { ...plan.style, options: [], board: pic('looks/ink.webp') } as ComicDoc['style'] }, 'pg_1', 'looks/ink.webp');
+    expect(isDrawnPage(doc, doc.pages[0])).toBe(false);
+    const later = drawnOn(doc, 'pg_2', 'pages/two.webp');
+    expect(isDrawnPage(later, later.pages[0])).toBe(true);
+    // Writing page 1 again is one page of a book under way, not the book again.
+    expect(rewritesBook(later, ['pg_1'])).toBe(false);
   });
 });
 
