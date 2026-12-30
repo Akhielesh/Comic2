@@ -50,6 +50,11 @@ describe('the chips a start sends', () => {
     expect(start('A funny 12-page manga about a goose.\n\nFormat: 4-page comic.').doc.format).toMatchObject({ kind: 'comic', pageCount: 4, readingDirection: 'ltr' });
   });
 
+  it('a written range comes to its middle, and the length the person settled on wins over the words', () => {
+    expect(start('A goose who guards a lighthouse, 15-20 pages').doc.format.pageCount).toBe(18);
+    expect(start('A goose who guards a lighthouse, 15-20 pages.\n\nFormat: 8 pages.').doc.format.pageCount).toBe(8);
+  });
+
   it('left to the studio, a grown-up’s comic keeps its format and gets the look that fits the feel', () => {
     const { doc, out } = start('A lighthouse keeper finds a map.');
     expect(doc.format).toMatchObject({ kind: 'comic', pageCount: 6 });
@@ -137,5 +142,11 @@ describe('a young creator', () => {
     expect(doc.format).toMatchObject({ kind: 'webtoon', pageCount: 12 });
     expect(doc.brief.audience).toBe('Kids');
     expect(doc.letterStyle?.presetId).toBe('storybook');
+  });
+
+  it('gets the length its words ask for: a range’s middle and a script’s own pages, inside twelve', () => {
+    expect(start('A dragon who makes pancakes, 4 to 8 pages', YOUNG).doc.format.pageCount).toBe(6);
+    expect(start('A dragon who makes pancakes, 15-20 pages', YOUNG).doc.format.pageCount).toBe(12);
+    expect(start('PAGE 1\nA dragon yawns.\nPAGE 2\nPancakes!\nPAGE 3\nMore pancakes!', YOUNG).doc.format.pageCount).toBe(3);
   });
 });
