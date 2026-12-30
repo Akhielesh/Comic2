@@ -258,6 +258,52 @@ final class LibraryCatalogTests: XCTestCase {
         XCTAssertEqual(Set(catalog.issues.map(\.id)), Set([101, 103].map(LibrarySamples.slug)))
     }
 
+    func testAnIssueNewerComicsPushOffThePageStaysWithItsSeries() throws {
+        // A page of three; issue 4 is its last one.
+        let first = [LibrarySamples.comic(8), LibrarySamples.comic(9), LibrarySamples.comic(104)]
+        var catalog = serial(members: first)
+        catalog.takeIssues([LibrarySamples.comic(103)], asked: catalog.missingIssues())
+        let shelf = { (catalog: LibraryCatalog) in
+            LibraryShelves.shelf(.series(LibrarySamples.slug(500)), in: catalog, reading: ReadingLog(), filter: .all,
+                                 now: self.now)?.items.map(\.id)
+        }
+        let both = [103, 104].map(LibrarySamples.slug)
+        XCTAssertEqual(shelf(catalog), both)
+
+        catalog.replaceMembers([LibrarySamples.comic(7)] + first.prefix(2), nextOffset: 48)
+        XCTAssertFalse(catalog.members.contains { $0.id == LibrarySamples.slug(104) })
+        XCTAssertEqual(shelf(catalog), both, "The answer about the older issues may be slow, or not come.")
+        XCTAssertEqual(LibraryCatalog(kept: try XCTUnwrap(catalog.keptCopy())).flatMap(shelf), both)
+        XCTAssertTrue(catalog.missingIssues().contains(LibrarySamples.slug(104)), "It is asked for like the others.")
+
+        // A comic missing from the middle of the page, or from the whole list, was withdrawn.
+        catalog = serial(members: [LibrarySamples.comic(8), LibrarySamples.comic(104), LibrarySamples.comic(9)])
+        catalog.replaceMembers([LibrarySamples.comic(8), LibrarySamples.comic(9)], nextOffset: 48)
+        XCTAssertTrue(catalog.issues.isEmpty)
+        catalog = serial(members: first)
+        catalog.replaceMembers(Array(first.prefix(2)), nextOffset: nil)
+        XCTAssertTrue(catalog.issues.isEmpty)
+    }
+
+    func testAnIssueThatIsNotAskedForAgainIsNotHeld() throws {
+        // One series more than the Library has shelves for.
+        let series = (1...LibraryShelves.seriesLimit + 1).map { number in
+            LibrarySeries(id: LibrarySamples.slug(500 + number), title: "Night Market", isCollection: false,
+                          issues: [.init(comic: LibrarySamples.slug(100 + number), number: 1)])
+        }
+        let last = LibrarySamples.comic(101 + LibraryShelves.seriesLimit)
+        var catalog = LibraryCatalog(members: comics(1...60) + [last], series: series)
+        XCTAssertNil(try XCTUnwrap(LibraryCatalog(kept: XCTUnwrap(catalog.keptCopy()))).comic(last.id),
+                     "It could be withdrawn, and the copy would never know.")
+        catalog = LibraryCatalog(members: comics(1...3), series: series)
+        catalog.takeIssues([LibrarySamples.comic(101)], asked: catalog.missingIssues())
+        XCTAssertEqual(catalog.issues.map(\.id), [LibrarySamples.slug(101)])
+        // A newer series comes first, and the one of this issue is not among the first any more.
+        catalog.series = [series.last!] + series.dropFirst().dropLast() + [series[0]]
+        catalog.takeIssues([], asked: [])
+        XCTAssertTrue(catalog.issues.isEmpty)
+    }
+
     func testTheKeptCopyHasTheWholeSeries() throws {
         // Issue 4 is far down the pages that were loaded, and the copy keeps only the first of them.
         var catalog = serial(members: comics(2...60) + [LibrarySamples.comic(104)])

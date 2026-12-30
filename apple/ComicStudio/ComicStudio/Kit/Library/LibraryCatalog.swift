@@ -114,8 +114,9 @@ public struct LibraryCatalog: Codable, Equatable, Sendable {
         keepIssues(issues.filter { !asked.contains($0.id) } + listed.filter { asked.contains($0.id) })
     }
 
+    /// Only those of the series that `missingIssues` asks for: nobody would find out that another had been withdrawn.
     private mutating func keepIssues(_ comics: [LibraryComic]) {
-        let named = Set(series.flatMap(\.issues).map(\.comic))
+        let named = Set(series.prefix(LibraryShelves.seriesLimit).flatMap(\.issues).map(\.comic))
         let inLists = Set((originals + members).map(\.id))
         let kept = Self.unique(comics).filter { named.contains($0.id) && !inLists.contains($0.id) }
         older = kept.isEmpty ? nil : kept
@@ -125,10 +126,18 @@ public struct LibraryCatalog: Codable, Equatable, Sendable {
     /// withdrawn from a later page leaves the Library too.
     public var reach: Int { nextOffset ?? members.count }
 
-    /// The members' comics, read again from the newest.
+    /// The members' comics, read again from the newest. An issue that newer comics pushed off the end stays with its
+    /// series, until it is asked for by its address.
     public mutating func replaceMembers(_ comics: [LibraryComic], nextOffset next: Int?) {
-        members = Self.unique(comics)
+        let fresh = Self.unique(comics)
+        var pushed: ArraySlice<LibraryComic> = []
+        // What is missing before the last one was withdrawn. At the end of the list nothing is pushed off.
+        if next != nil, let last = fresh.last, let end = members.lastIndex(where: { $0.id == last.id }) {
+            pushed = members[(end + 1)...]
+        }
+        members = fresh
         nextOffset = next
+        keepIssues(issues + pushed)
     }
 
     /// A fresh first page when the later ones could not be read again. Where it overlaps the pages already loaded, the
