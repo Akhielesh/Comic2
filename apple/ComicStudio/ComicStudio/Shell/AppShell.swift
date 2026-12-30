@@ -490,7 +490,8 @@ struct AppShell: View {
         switch next {
         case .newComic: showNewComic()
         case .studio(let path, let staysOver): openStudio(at: path, staysOver: staysOver)
-        case .link(let path): openLinked(path)
+        // The sheet has only begun to leave: another one, or the Studio, cannot come up in its place yet.
+        case .link(let path): linkCheck.afterSheet { openLinked(path) }
         }
     }
 

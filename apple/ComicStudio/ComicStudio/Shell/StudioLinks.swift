@@ -50,6 +50,20 @@ final class StudioLinkCheck {
         }
     }
 
+    /// Goes on with a link once the sheet that was closed a moment ago has left the screen: SwiftUI drops what is shown
+    /// before that. A newer link stops this too.
+    func afterSheet(_ go: @escaping @MainActor () -> Void) {
+        stop()
+        isUnderWay = true
+        task = Task {
+            try? await Task.sleep(for: .seconds(QuestionRoom.leaving))
+            guard !Task.isCancelled else { return }
+            task = nil
+            isUnderWay = false
+            go()
+        }
+    }
+
     /// The answer opens nothing any more.
     func stop() {
         task?.cancel()
