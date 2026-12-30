@@ -5,7 +5,8 @@
 // somewhere else: on the receipt with its Undo, on the Book card, or one chip away (shared/comic/replyShape.ts).
 
 import { formatUsd } from '../../../shared/comic/models.js';
-import type { Card, ComicDoc, DocOp, NextStep } from '../../../shared/comic/doc.js';
+import type { Card, ComicDoc, NextStep } from '../../../shared/comic/doc.js';
+import type { DocOp } from '../../../shared/comic/ops.js';
 import type { Receipt } from '../../../shared/comic/receipt.js';
 import { isBlockingCard } from '../../../shared/comic/chipPolicy.js';
 import { foldedStep, placeInReply, SEE_YOUR_BOOK, shapeCards, type ReplyView } from '../../../shared/comic/replyShape.js';

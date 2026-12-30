@@ -13,7 +13,7 @@ import { approvalPrices, shapeTurn, withoutApprovalPrice, withQuietSteps } from 
 
 const T0 = 1_700_000_000_000;
 const SIMPLE: StudioCaps = { ...DEFAULT_CAPS, simple: true };
-const GOVERNED: StudioCaps = { ...DEFAULT_CAPS, billing: { enforced: true } };
+const GOVERNED: StudioCaps = { ...DEFAULT_CAPS, usage: { governed: true, pctLeft: 50, exhausted: false, pctPerStandardPage: 1 } };
 const call = (name: string, args: unknown, i = 0): ScriptStep => ({ text: '', toolCalls: [{ id: `t${i}`, name, arguments: JSON.stringify(args) }] });
 const lastReply = (doc: ComicDoc): Msg => [...doc.conversation].reverse().find((m) => m.role === 'assistant')!;
 const cardTypes = (doc: ComicDoc) => (lastReply(doc).cards ?? []).map((c) => c.type);
@@ -84,7 +84,7 @@ describe('the price is on the card, once', () => {
     expect(dollars).toEqual(['$0.98']);
     expect(withoutApprovalPrice('The ferry leaves at midnight. It costs about $0.98 to draw. Ada waits.', dollars)).toBe('The ferry leaves at midnight. Ada waits.');
     const share = approvalPrices([bookCard], doc, costFormatterFor({ caps: GOVERNED }));
-    expect(share.length).toBeGreaterThan(0);
+    expect(share.some((p) => /% of your usage$/.test(p))).toBe(true);
     for (const price of share.filter((p) => !p.startsWith('$'))) {
       expect(withoutApprovalPrice(`The ferry leaves at midnight. It takes about ${price}.`, share)).toBe('The ferry leaves at midnight.');
     }
