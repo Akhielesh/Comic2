@@ -1,10 +1,12 @@
 import Foundation
 
-/// A published comic as the server sent it, for the lettering engine, which reads the document itself.
+/// A comic as the server sent it, for the lettering engine, which reads the document itself.
 public final class LetterBook: Hashable, Sendable {
     public let answer: Data
     /// Made once: a page's picture is looked up by its book many times while it is read, and an answer can be large.
     private let digest: Int
+    /// The server's own name for what is in it; nil where only the bytes tell.
+    private let version: String?
 
     /// Far more than a comic of 500 pages takes. Beyond it nothing is planned.
     public static let largest = 24 * 1024 * 1024
@@ -15,11 +17,21 @@ public final class LetterBook: Hashable, Sendable {
         // All of it. The hash of a Data looks only at how it begins.
         answer.withUnsafeBytes { hasher.combine(bytes: $0) }
         digest = hasher.finalize()
+        version = nil
+    }
+
+    /// An answer whose links are new each time, though the comic in it is the same: its version says which it is.
+    public init(answer: Data, version: String) {
+        self.answer = answer
+        self.version = version
+        digest = version.hashValue
     }
 
     /// The same comic asked for again is the same book, as long as nothing in it changed.
     public static func == (one: LetterBook, other: LetterBook) -> Bool {
-        one === other || (one.answer.count == other.answer.count && one.digest == other.digest)
+        if one === other { return true }
+        guard one.version == other.version, one.digest == other.digest else { return false }
+        return one.version != nil || one.answer.count == other.answer.count
     }
 
     public func hash(into hasher: inout Hasher) {
@@ -59,24 +71,40 @@ public struct LetterPlace: Equatable, Sendable {
     public let isClose: Bool
     /// The pages on the screen together, which share the memory.
     public let pages: Int
+    /// What decides whether a page scrolls here (`PageFit`); nil where all of it always shows.
+    public let alone: PageRoom?
 
-    public init(width: Double, height: Double, scale: Double, isClose: Bool = false, pages: Int = 1) {
+    public init(width: Double, height: Double, scale: Double, isClose: Bool = false, pages: Int = 1,
+                alone: PageRoom? = nil) {
         self.width = width
         self.height = height
         self.scale = scale
         self.isClose = isClose
         self.pages = pages
+        self.alone = alone
     }
 
     /// A page's own size here from close by, or not.
     public func looking(close: Bool) -> LetterPlace {
-        LetterPlace(width: width, height: height, scale: scale, isClose: close, pages: pages)
+        LetterPlace(width: width, height: height, scale: scale, isClose: close, pages: pages, alone: alone)
+    }
+
+    /// The room for a page whose shape is not known yet: a phone's width where nothing has been laid out.
+    public var room: (width: Double, height: Double) {
+        width > 0 && height > 0 ? (width, height) : (390, 100_000)
+    }
+
+    /// The room for a page of this shape. One that scrolls is as tall as it wants to be, and no wider than it is shown.
+    public func room(aspect: Double) -> (width: Double, height: Double) {
+        guard aspect > 0, aspect.isFinite, width > 0, height > 0, alone?.fit(aspect: aspect) == .width else { return room }
+        return (min(width, PageFit.widest), 100_000)
     }
 
     /// The width in points of a whole page of this shape.
     public func shownWidth(aspect: Double) -> Int {
         guard aspect > 0, aspect.isFinite, width > 0, height > 0 else { return 390 }
-        return max(1, Int(min(width, height * aspect).rounded()))
+        let room = room(aspect: aspect)
+        return max(1, Int(min(room.width, room.height * aspect).rounded()))
     }
 
     /// 36 MB for what is on screen from close by, and 24 MB for any other page. A phone's page takes 9.

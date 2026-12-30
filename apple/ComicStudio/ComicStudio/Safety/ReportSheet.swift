@@ -1,21 +1,25 @@
 import SwiftUI
 import UIKit
 
-/// EXPERIENCE § 4.6.10: reporting a published comic, over the reader or over the tabs.
+/// EXPERIENCE § 4.6.10: reporting a published comic, over the reader or over the tabs, or one picture of the person's own
+/// comic, over the reader.
 struct ReportLayer: Presentable {
     let subject: ReportSubject
+    /// What the button said that opened it.
+    var title = ComicSafetyItems.reportTitle
 
     var style: PresentationStyle { .formSheet }
     /// A link that arrives meanwhile opens once the sheet has closed, so it never takes away what was typed.
     var linkPolicy: PresentationLinkPolicy { .hold }
 
     func makeContent() -> some View {
-        ReportSheet(subject: subject)
+        ReportSheet(subject: subject, title: title)
     }
 }
 
 /// What is wrong, which page, a few words if the person has them, and Send: the web's report dialog as a sheet.
 struct ReportSheet: View {
+    private let title: String
     @State private var model: ReportModel
     @State private var network = NetworkStatus.shared
     @FocusState private var isWriting: Bool
@@ -31,7 +35,8 @@ struct ReportSheet: View {
         case note, check, problem, thanks
     }
 
-    init(subject: ReportSubject) {
+    init(subject: ReportSubject, title: String = ComicSafetyItems.reportTitle) {
+        self.title = title
         _model = State(initialValue: ReportModel(subject: subject))
     }
 
@@ -45,7 +50,7 @@ struct ReportSheet: View {
                 }
             }
             .background(DSColor.paper.ignoresSafeArea())
-            .navigationTitle("Report this comic")
+            .navigationTitle(model.subject.picture == nil ? title : ComicSafetyItems.reportPictureTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if model.step != .sent {
@@ -71,10 +76,17 @@ struct ReportSheet: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    Text(model.subject.title)
-                        .font(.system(.title3, design: .serif, weight: .bold))
-                        .foregroundStyle(DSColor.ink)
-                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(model.subject.title)
+                            .font(.system(.title3, design: .serif, weight: .bold))
+                            .foregroundStyle(DSColor.ink)
+                        if let picture = model.subject.picture {
+                            Text(verbatim: picture.name)
+                                .foregroundStyle(DSColor.muted)
+                                .accessibilityIdentifier("report.picture")
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                     Group {
                         reasons
                         if let page = model.subject.page {
@@ -268,6 +280,12 @@ struct ReportSheet: View {
 
     // MARK: Sent
 
+    private var privacy: String {
+        if model.subject.picture != nil { return "Your comic stays as it is." }
+        return model.subject.isOriginal ? "Reports are private."
+            : "Reports are private. The creator isn’t told who sent them."
+    }
+
     private var thanks: some View {
         ScrollView {
             VStack(spacing: 14) {
@@ -275,15 +293,14 @@ struct ReportSheet: View {
                     .font(.largeTitle)
                     .foregroundStyle(DSColor.ink)
                     .accessibilityHidden(true)
-                Text("Thanks — we’ll take a look.")
+                Text(model.subject.picture == nil ? "Thanks — we’ll take a look." : "Thanks. We’ll look at it.")
                     .font(.system(.title2, design: .serif, weight: .bold))
                     .foregroundStyle(DSColor.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityFocused($spoken, equals: .thanks)
                     .accessibilityIdentifier("report.thanks")
-                Text(model.subject.isOriginal ? "Reports are private."
-                     : "Reports are private. The creator isn’t told who sent them.")
+                Text(privacy)
                     .foregroundStyle(DSColor.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }

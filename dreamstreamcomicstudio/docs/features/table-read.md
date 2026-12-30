@@ -114,8 +114,8 @@ Recordings live in the private bucket at `u/<user>/p/<project>/audio/<id>.wav` (
 `isAudioPath`, `AssetStore.saveAudio`). They are owner-only: `collectAssetPaths` lists them (GC keeps them; the owner's
 `/urls` signs them for 5 minutes), they are never in the public snapshot (built by construction) and History never
 rewinds them (`TOP_LEVEL_SECTIONS.tableRead: 'excluded'`). **SQL**: `server/sql/comic_private_audio.sql` (test:
-`server/sql/tests/comic_private_audio.test.sql`) adds `audio/wav` to the private bucket's allowed types. Until it is
-applied, the run says "The Table read can't save its recordings yet" before any paid call.
+`server/sql/tests/comic_private_audio.test.sql`) adds `audio/wav` to the private bucket's allowed types. It is
+applied (2026-12-30); on a database without it the run says "The Table read can't save its recordings yet" before any paid call.
 
 ## Listening
 

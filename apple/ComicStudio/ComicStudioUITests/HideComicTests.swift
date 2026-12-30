@@ -23,7 +23,7 @@ final class HideComicTests: XCTestCase {
         waitForDismissal(of: app.buttons.matching(identifier: parrot).first)
         // Scrolling down shrinks the tab bar; back up, it has all its tabs again.
         app.swipeDown(velocity: .slow)
-        app.tab("Search").tap()
+        show(app.tab("Search"))
         let field = app.searchFields.first
         XCTAssertTrue(field.waitToExist(timeout: 15))
         field.tapToType()

@@ -9,12 +9,13 @@ public struct ReadingHistory {
         self.defaults = defaults
     }
 
-    public var isEmpty: Bool { slugs.isEmpty }
+    public var isEmpty: Bool { slugs.isEmpty && ClosedReadings(defaults: defaults).isEmpty }
 
     public func clear() {
         let places = ReadingPlaceStore(defaults: defaults)
         for slug in slugs { places.forget(slug) }
         ReadingKeeper(defaults: defaults).forget()
+        ClosedReadings(defaults: defaults).forget()
     }
 
     public var slugs: Set<String> {

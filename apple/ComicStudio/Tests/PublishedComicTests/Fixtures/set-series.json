@@ -1,0 +1,152 @@
+{
+ "publication": {
+  "slug": "Mp4SeriesPage0001",
+  "visibility": "public",
+  "languages": [
+   "en"
+  ],
+  "defaultLang": "en",
+  "startPage": null,
+  "allowDownload": false,
+  "allowEmbed": true,
+  "publishedAt": 10,
+  "updatedAt": 11,
+  "card": {
+   "v": 1,
+   "title": "Moon Pirates",
+   "description": "A crew of three sails the night sky.",
+   "kindLabel": "Series",
+   "pageCount": 0,
+   "aspect": "2:3",
+   "og": {},
+   "i18n": {},
+   "coverUrl": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/pub/S1234567890abcdefghijk/m/000000000001-a1b2c3d4e5f1.webp"
+  },
+  "rating": "PG"
+ },
+ "doc": {
+  "v": 1,
+  "id": "publication",
+  "createdAt": 10,
+  "updatedAt": 10,
+  "rev": 1,
+  "brief": {
+   "title": "Moon Pirates",
+   "logline": "A crew of three sails the night sky.",
+   "notes": []
+  },
+  "format": {
+   "kind": "comic",
+   "pageCount": 6,
+   "pageAspect": "2:3",
+   "panelsPerPage": "auto",
+   "readingDirection": "ltr",
+   "lettering": "overlay",
+   "colorMode": "color",
+   "language": "en"
+  },
+  "source": {},
+  "style": {
+   "status": "empty",
+   "refs": [],
+   "options": []
+  },
+  "cast": [],
+  "places": [],
+  "pages": [],
+  "cover": {
+   "title": "Moon Pirates",
+   "render": {
+    "status": "ready",
+    "asset": {
+     "path": "pub/S1234567890abcdefghijk/m/000000000001-a1b2c3d4e5f1.webp",
+     "source": "derived",
+     "at": 10,
+     "w": 1080,
+     "h": 1620
+    },
+    "history": []
+   }
+  },
+  "planStatus": "none",
+  "settings": {
+   "quality": "standard",
+   "confirm": "big",
+   "bigSpendUsd": 0.5,
+   "reviewFirstRender": true
+  },
+  "spend": {
+   "totalUsd": 0,
+   "byKind": {},
+   "entries": []
+  },
+  "gate": null,
+  "conversation": [],
+  "series": {
+   "kind": "series",
+   "count": 4,
+   "members": [
+    {
+     "slug": "Mp4Issue000000001",
+     "n": 1,
+     "title": "The Lantern Tide",
+     "pageCount": 11,
+     "aspect": "2:3",
+     "rating": "PG",
+     "cover": {
+      "path": "pub/S1234567890abcdefghijk/m/000000000001-a1b2c3d4e5f1.webp",
+      "w": 1080,
+      "h": 1620
+     },
+     "description": "A lamp goes out at sea."
+    },
+    {
+     "slug": "Mp4Issue000000002",
+     "n": 2,
+     "title": "Salt and Stars",
+     "pageCount": 12,
+     "aspect": "2:3",
+     "rating": "G",
+     "cover": {
+      "path": "pub/S1234567890abcdefghijk/m/000000000002-a1b2c3d4e5f2.webp",
+      "w": 1080,
+      "h": 1620
+     }
+    },
+    {
+     "slug": "Mp4Issue000000003",
+     "n": 3,
+     "title": "The Quiet Fleet",
+     "pageCount": 13,
+     "aspect": "2:3",
+     "rating": "PG",
+     "cover": {
+      "path": "pub/S1234567890abcdefghijk/m/000000000003-a1b2c3d4e5f3.webp",
+      "w": 1080,
+      "h": 1620
+     }
+    },
+    {
+     "slug": "Mp4Issue000000004",
+     "n": 4,
+     "title": "Home by Moonrise",
+     "pageCount": 14,
+     "aspect": "2:3",
+     "rating": "PG",
+     "cover": {
+      "path": "pub/S1234567890abcdefghijk/m/000000000004-a1b2c3d4e5f4.webp",
+      "w": 1080,
+      "h": 1620
+     },
+     "releaseAt": 1797616800000
+    }
+   ]
+  }
+ },
+ "urls": {
+  "pub/S1234567890abcdefghijk/m/000000000001-a1b2c3d4e5f1.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/pub/S1234567890abcdefghijk/m/000000000001-a1b2c3d4e5f1.webp",
+  "pub/S1234567890abcdefghijk/m/000000000002-a1b2c3d4e5f2.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/pub/S1234567890abcdefghijk/m/000000000002-a1b2c3d4e5f2.webp",
+  "pub/S1234567890abcdefghijk/m/000000000003-a1b2c3d4e5f3.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/pub/S1234567890abcdefghijk/m/000000000003-a1b2c3d4e5f3.webp",
+  "pub/S1234567890abcdefghijk/m/000000000004-a1b2c3d4e5f4.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/pub/S1234567890abcdefghijk/m/000000000004-a1b2c3d4e5f4.webp"
+ }
+}

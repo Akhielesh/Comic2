@@ -117,6 +117,24 @@ public struct PresentationLayers<ID: Hashable & Sendable>: Sendable, Equatable {
         entries.contains { $0.style == .gate }
     }
 
+    /// Whether a new layer can be presented over the topmost one now: no gate, no replacement under way, and no modal
+    /// shown outside the stack (the Studio's Safari sheet, say), over which SwiftUI would refuse to present it.
+    public var acceptsPresentation: Bool {
+        !isGateShown && waiting == nil && outsideModals.isEmpty
+    }
+
+    /// The topmost layer, while another can come up over it. An answer that was waited for in a layer is shown only when
+    /// this is still the same one: the layer may have closed meanwhile, or lie under something else.
+    public var front: ID? {
+        acceptsPresentation ? entries.last?.id : nil
+    }
+
+    /// Whether nothing lies over this layer, not even another of its kind, as when a series' page opens over one of its
+    /// comics. For a screen that is in no layer (nil), whether none is shown.
+    public func isInFront(_ id: ID?) -> Bool {
+        entries.last?.id == id
+    }
+
     /// Whether a shown layer, or a modal shown outside the stack, keeps arriving links waiting (R33).
     public var holdsLinks: Bool {
         !outsideModals.isEmpty || entries.contains { $0.linkPolicy != .closeThenRoute }

@@ -4,7 +4,7 @@ This is the living plan for Comic Studio's current programme of work. It is upda
 production (`Dreamstrream-v1`), so a new session can pick the work up from here. The repository is public: this page
 holds no keys, no security details and no one's personal data.
 
-Last updated: 2026-12-29, with the sixth and seventh waves of the native iPhone and iPad app.
+Last updated: 2026-12-30, with the eighth and ninth waves of the native iPhone and iPad app.
 
 ## How work ships
 
@@ -48,7 +48,7 @@ Last updated: 2026-12-29, with the sixth and seventh waves of the native iPhone 
 | #335 | Customization release 3, your drawings lead: a person's own drawings can set the look of their comic and go with every page; one small paid read turns them into words on a Look card corrected with taps; every page is measured for the same hand, page 1 first; any picture from your own comics can become the look, a character or a place; the nine Studio Originals offer "Use this look" and "Start a comic like this". No SQL. |
 | #338 | Customization release 4, Originals-grade layouts: tap a drawn panel to fix only that panel; every page laid out for its moment from a catalog modelled on the Studio Originals, free to change with Undo; pages drawn into their planned frames and checked honestly; Layout mode to shape gutters, slants, edges and shadows by hand; page designs (paper, margins, running heads, page numbers); the Originals' page designs one tap away. No SQL. |
 | #341 | Read, languages and coming back: a real Table read, a cast of AI voices made only after the person sees its cost and taps Approve, with "Readers hear the cast" for shared and public links when the author turns it on; the app and every reader stay in English while a comic's lettering changes language, and readers still choose the edition; coming back to a tab or the phone app is one quiet catch-up that reattaches running work. SQL waiting to be applied, in order: `server/sql/comic_private_audio.sql`, then `server/sql/comic_public_audio.sql`. |
-| #343 | Accounts for the App Store: Delete my account (typed confirmation, signed out and hidden at once, a 30-day grace that signing in cancels, removed after it ends) and Sign in with Apple on the web and for the iPhone app, each hidden until its SQL and keys are in. SQL waiting to be applied, in order: `server/sql/apple_login.sql` (before the Apple keys), then `server/sql/account_deletion.sql`. |
+| #343 | Accounts for the App Store: Delete my account (typed confirmation, signed out and hidden at once, a 30-day grace that signing in cancels, removed after it ends) and Sign in with Apple on the web and for the iPhone app, each hidden until its SQL and keys are in. `server/sql/account_deletion.sql` was applied on 2026-12-30; `server/sql/apple_login.sql` waits for the Apple keys, and goes on before them. |
 | #345 | The iPhone and iPad experience plan (`docs/ios/EXPERIENCE.md`, docs only): the bar every screen meets, the navigation map, sign-in with Apple, Google and email, every journey's states, the native reader, the embedded studio and its bridge, payments, accessibility, the App Review checklist, and the web packages IOS-2 to IOS-12. |
 | #347 | Studio Originals' artwork back: no cleanup deletes files that a published edition (live or withdrawn) still uses, and a cleanup that cannot read that list stops instead of guessing; the "Publish Studio Originals" run restored all nine books' missing files from the copies kept in this repo, with no edition, card or link changed. |
 | #348 | Customization release 5, direct it with pictures: free effects and sound words on any drawn page; one Panel sheet that directs any panel with picture tiles for the camera, light and mood, each person and quick fixes; Redraw your changes, which redraws only what changed after Approve and shows a before and after with Undo; the Director takes the same asks from a sentence, and when asked looks at a drawn page and says plainly what it noticed. |
@@ -63,8 +63,37 @@ Last updated: 2026-12-29, with the sixth and seventh waves of the native iPhone 
 | #365 | The app's fourth wave (below): reading offline, Report and Hide, the account's pages, and Continue with Google in the copy a Mac installs. |
 | #366 | The app's fifth wave (below): a first visit, Read to me that follows the panels, Spotlight and Siri, the whole iPad, talking to the Studio and scanning a handmade book. |
 | #367 | The app's sixth and seventh waves (below): every screen looked at again, balloons drawn by the app itself, the reading place on every device, and what was half there works to the end. |
+| #371 | Report this picture on a page or the cover of one's own comic, and a studio at home inside the iPhone app: headers clear of the app's Close, the device's look from the first paint, Privacy and Terms with a Back. |
+| #372 | The app's eighth and ninth waves (below): a person's own comics open in the app's reader, every page is drawn by the app itself, series and comics to come have pages, and a creator can be blocked. |
 
-## In #367 (the native iPhone and iPad app, wave 7)
+## In #372 (the native iPhone and iPad app, wave 9)
+
+Every link has an answer in the app, and a comic says more about itself. **Series and collections** have a page in the
+reader: one button for where the person goes on, the issues with how far they are in each and when the next one arrives;
+an issue names its series in the bar and leads to the next one at its end. **A comic that is not out yet** has a page with
+the time in the person's own zone, Add to Calendar, and Read now once it is out. **The End card** has the author's credits
+and the cast. **Chapters** head the list of pages and mark the track. **Read to me**'s bar is ready, and silent, in a
+picture book. **A vertical comic** fills the width of an iPad. **The Studio** opens in the device's look, says when it
+takes long and offers Try again, and one load never takes more than twenty seconds. **Block this creator** is in every
+menu that has Hide, with Undo and a page in Account, and **Report this picture** in the reader of one's own comic: both
+show only where the server has said that it can (#371; Block's SQL, `server/sql/comic_creator_blocks.sql`, was applied on
+2026-12-30). **Delete my account** is always there for somebody signed in, and says what is possible.
+
+## In #372 (the native iPhone and iPad app, wave 8)
+
+A person's own comics are read where every other comic is. **Your own comics in the reader**: Read in My comics and in
+Search opens the app's reader, also while only some pages are drawn, and the last leaf says how many are; its recordings
+play through Read to me with the screen locked, and lines without one have the device's voice; Read full screen and
+Listen in the Studio open the same reader over it, at the page and in the edition on screen. Nothing of such a comic is
+written to the device, handed to another one or shared, and what the app cannot show opens in the Studio's own reader.
+**Every page, drawn by the app**: panel frames with their own pictures, page designs, story pages, pictures and shapes
+over a page, the page about the cast and an issue's story so far are planned by the web's own engine and painted by the
+app, so such pages no longer leave the reader; they can be kept offline, read panel by panel and seen in Look inside. A
+page only the web can draw shows its drawing and the way there, and the other pages do not mind. **A Library that
+remembers**: a comic read to its end has a check mark, says Read again and leaves Continue reading; without a connection,
+what is kept offline comes first. No SQL and no change to the web app; it reads through the route of #368.
+
+## Shipped in #367 (the native iPhone and iPad app, wave 7)
 
 What was half there works to the end. **The Studio**: a PDF, a picture or any other file it makes comes out in the
 system's share sheet, with a line when it takes a while and plain words when it cannot be written; the swipe from the
@@ -79,7 +108,7 @@ and a copy installed from the person's own Mac says until when it opens. **Small
 Paste button, a second tap on Search is ready to type, shelves load small covers when they are near, and on a small
 iPhone New comic keeps its stories in sight. No SQL and no change to the web app or the server.
 
-## In #367 (the native iPhone and iPad app, wave 6)
+## Shipped in #367 (the native iPhone and iPad app, wave 6)
 
 Every screen looked at again as a person meets it, and the lettering drawn by the app itself. **The Library** opens
 higher on the screen, with another Studio Original each day on a stage in its cover's own colours, shelves of covers
@@ -170,7 +199,7 @@ given step, and can never send, spend or share. No SQL.
   Apple sign-in).
 
 The owner's reading (IOS-3): the server gives the app a person's own comic in a published comic's shape, for its owner alone
-and without writing anything ([contract](../ios/README.md#21-the-owners-reading-ios-3)); the app's reader for it follows.
+and without writing anything ([contract](../ios/README.md#21-the-owners-reading-ios-3)); the app's reader for it is in #372.
 A panel with a picture of its own is sent with the part that shows, so no reader presses the whole picture into the frame,
 and a chapter that opens on a page not drawn yet keeps its name. A published comic gets the first of these with its next publish.
 

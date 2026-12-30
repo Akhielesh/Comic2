@@ -13,8 +13,8 @@ public enum OfflineWords {
 
     public static func question(_ title: String) -> String { "Keep “\(title)” offline?" }
 
-    /// For a comic whose lettering only the web's layout draws: its art and its words are kept, the balloons are not.
-    static let lettering = "Its lettering needs a connection; the words are in the transcript."
+    /// For a comic with pages that only the web's layout puts together: their drawings and their words are kept.
+    static let lettering = "Some pages need a connection; their words are in the transcript."
 
     /// Under the question. Without a size from the server it says so; it never guesses. An account's copies also go when
     /// it signs out.
@@ -77,6 +77,12 @@ public enum OfflineWords {
         guard copy.keptPageCount < copy.pageCount else { return lettering }
         let saved = "\(copy.keptPageCount) of \(LibraryComic.pageCount(copy.pageCount)) saved on this \(device)."
         return [saved, lettering].compactMap { $0 }.joined(separator: " ")
+    }
+
+    /// "6 of 12 pages here", under its cover while there is no connection; nil when every page is.
+    static func pagesHere(_ copy: OfflineCopy) -> String? {
+        guard copy.keptPageCount < copy.pageCount else { return nil }
+        return "\(copy.keptPageCount) of \(LibraryComic.pageCount(copy.pageCount)) here"
     }
 
     public static func percent(_ done: Int, of total: Int) -> Int {

@@ -24,6 +24,9 @@ final class ReportComicTests: XCTestCase {
         more.tap()
         let report = app.comicMenuItem("comic.report", named: "Report this comic")
         XCTAssertTrue(report.waitToExist(timeout: 15))
+        for name in ["Block this creator", "Sign in to block a creator"] {
+            XCTAssertFalse(app.buttons[name].exists, "A server that cannot block offers nothing: \(name)")
+        }
         report.tap()
 
         let send = app.buttons["report.send"]

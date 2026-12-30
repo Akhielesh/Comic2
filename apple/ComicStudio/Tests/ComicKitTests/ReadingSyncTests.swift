@@ -426,6 +426,18 @@ final class ReadingSyncTests: XCTestCase {
         XCTAssertEqual(sync.reading?.places.map(\.comic), [other])
     }
 
+    func testAPageStillOnItsWayDoesNotBringAComicBackThatIsGone() throws {
+        for answer in [PlaceSave.Answer.saved(revision: 8), .refused, .unknown] {
+            var sync = sync(place(other, page: 2, revision: 7))
+            let save = try XCTUnwrap(read(4, in: &sync))
+            sync.forget(comic)
+            XCTAssertFalse(sync.isBusy)
+            XCTAssertNil(sync.answered(save, answer))
+            XCTAssertEqual(sync.reading?.places.map(\.comic), [other])
+            XCTAssertFalse(sync.isBusy)
+        }
+    }
+
     // MARK: When to ask
 
     func testTheAccountIsReadAgainAfterFiveMinutes() {

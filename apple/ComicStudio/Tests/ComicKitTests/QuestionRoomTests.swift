@@ -25,6 +25,15 @@ final class QuestionRoomTests: XCTestCase {
         XCTAssertTrue(room.isCovered(under: nil), "Its own layer is on its way out.")
     }
 
+    /// A screen that nobody asked anything on yet can say what another one could not.
+    func testAScreenKnowsItsLayerBeforeAnybodyAsks() {
+        var room = QuestionRoom()
+        XCTAssertTrue(room.isCovered(under: reader))
+        room.stands(in: reader)
+        XCTAssertFalse(room.isCovered(under: reader))
+        XCTAssertTrue(room.isCovered(under: report))
+    }
+
     func testASheetOfItsOwnAndAnotherScreenCoverIt() {
         var room = QuestionRoom()
         room.asked(under: reader)

@@ -20,6 +20,8 @@ public struct PanelTour: Equatable, Sendable {
             self.panels = panels
             self.room = room
         }
+
+        var showsPanels: Bool { room != nil && !panels.isEmpty }
     }
 
     /// What one tap shows.
@@ -50,9 +52,18 @@ public struct PanelTour: Equatable, Sendable {
     static let reach = 24.0
 
     public let stop: Stop
+    /// Which way it came to a page that showed no panels then: a page the app draws has them only once it is drawn.
+    private let waitsGoingForward: Bool?
 
     public init(stop: Stop) {
         self.stop = stop
+        waitsGoingForward = nil
+    }
+
+    /// After a tap at the side: it has come to `stop`, on `leaf`, going `forward` or back.
+    public init(stop: Stop, forward: Bool, on leaf: [Page]) {
+        self.stop = stop
+        waitsGoingForward = leaf.contains { $0.index == stop.page && $0.showsPanels } ? nil : forward
     }
 
     /// The panel under a finger at `point` of the artwork, both in points: the smallest that holds it, as an inset lies
@@ -84,9 +95,13 @@ public struct PanelTour: Equatable, Sendable {
     }
 
     /// The same panel once the screen has another shape, where it may come closer, or not any more. It stays the one the
-    /// reader was on, also among several that show as one whole page, so turning the phone back leads back to it.
+    /// reader was on, also among several that show as one whole page, so turning the phone back leads back to it. On a
+    /// page whose panels are known only now the tour begins as if it had just come to it.
     public func refitted(on leaf: [Page]) -> Stop {
         guard let page = leaf.first(where: { $0.index == stop.page }) else { return stop }
+        if let waitsGoingForward, page.showsPanels {
+            return Self.arriving(forward: waitsGoingForward, on: [page]) ?? stop
+        }
         var isCloser = false
         if let room = page.room, page.panels.indices.contains(stop.panel) {
             isCloser = PanelGuide.comesCloser(page.panels[stop.panel], on: room)

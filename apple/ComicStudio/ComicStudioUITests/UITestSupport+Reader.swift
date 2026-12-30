@@ -22,6 +22,16 @@ extension XCTestCase {
             .descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).first
     }
 
+    /// The Seventh Parrot fixture (one page, numbered 2) with changes to its document.
+    func parrotBook(_ change: (inout [String: Any]) -> Void) throws -> String {
+        let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "OriginalParrotPage", withExtension: "json"))
+        var book = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        var document = try XCTUnwrap(book["doc"] as? [String: Any])
+        change(&document)
+        book["doc"] = document
+        return String(decoding: try JSONSerialization.data(withJSONObject: book), as: UTF8.self)
+    }
+
     /// Two panels over an empty lower half, so a screenshot shows where the page is.
     func twoPanelArtwork() -> Data {
         UIGraphicsImageRenderer(size: CGSize(width: 400, height: 600)).pngData { draw in

@@ -32,6 +32,9 @@ public struct HiddenComics: Equatable, Sendable {
 
     public var ids: Set<String> { Set(entries.map(\.id)) }
 
+    /// Every comic the app leaves out: the ones hidden here by hand, and those of the creators the person has blocked.
+    public func ids(with blocking: CreatorBlocking) -> Set<String> { ids.union(blocking.ids) }
+
     public mutating func hide(_ comic: Entry) {
         guard LibraryComic.isSlug(comic.id), !comic.title.isEmpty else { return }
         entries.removeAll { $0.id == comic.id }
@@ -59,7 +62,7 @@ extension ReadingLog {
     /// from its link still says where the person stopped.
     public func without(_ hidden: Set<String>) -> ReadingLog {
         guard !hidden.isEmpty else { return self }
-        return ReadingLog(places: places, cards: cards.filter { !hidden.contains($0.id) })
+        return ReadingLog(places: places, cards: cards.filter { !hidden.contains($0.id) }, removed: removed)
     }
 }
 

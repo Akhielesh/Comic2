@@ -9,7 +9,7 @@ final class StudioWaitTests: XCTestCase {
         XCTAssertEqual(wait.title, "Night Market")
         XCTAssertEqual(wait.standing, "Open to see, 2 of 4 pages drawn")
         XCTAssertEqual(wait.announcement, "Opening Night Market")
-        XCTAssertEqual(wait.longWait, "Still opening. Your comic is as you left it.")
+        XCTAssertEqual(wait.line(at: .long), "Still opening. Your comic is as you left it.")
     }
 
     func testAComicBeingWorkedOnWaitsWithoutTheListsCount() throws {
@@ -31,7 +31,16 @@ final class StudioWaitTests: XCTestCase {
         XCTAssertEqual(StudioWait.studio.announcement, "Opening the studio")
         for wait in [StudioWait.newComic, .studio] {
             XCTAssertNil(wait.standing)
-            XCTAssertEqual(wait.longWait, "Still opening.")
+            XCTAssertEqual(wait.line(at: .long), "Still opening.")
+        }
+    }
+
+    func testAWaitSaysMoreTheLongerItTakes() {
+        XCTAssertEqual(StudioWait.Stage.allCases.map(\.startsAfter), [0, 8, 20])
+        XCTAssertEqual(StudioWait.Stage.allCases.map(\.offersTryAgain), [false, false, true])
+        for wait in [StudioWait.comic(title: "Night Market", standing: "Drawing"), .newComic, .studio] {
+            XCTAssertEqual(wait.line(at: .opening), "Opening…")
+            XCTAssertEqual(wait.line(at: .slow), "This is taking longer than usual. Check your connection.")
         }
     }
 

@@ -60,17 +60,89 @@ final class PublishedCopyTests: XCTestCase {
         return error as? PublishedComicError
     }
 
-    func testBalloonsNeedNoConnectionButAPageOfTheWebsLayoutDoes() throws {
-        let balloons = try XCTUnwrap(try read(200, answer(), link: link()).copy)
-        XCTAssertFalse(balloons.lettersOnline)
-        let framed = try answer { root in
-            edit(&root, "doc") { doc in
+    /// Gives the pages frames that show the comic's other pictures, each named by its page and its panel.
+    private func frame(_ pictures: [(page: Int, panel: Int, name: String)], in root: inout [String: Any]) {
+        edit(&root, "urls") { urls in
+            for picture in pictures { urls[key + picture.name] = storage + key + picture.name }
+        }
+        edit(&root, "doc") { doc in
+            guard var pages = doc["pages"] as? [[String: Any]] else { return }
+            for picture in pictures {
+                pages[picture.page]["artMode"] = "panels"
+                guard var panels = pages[picture.page]["panels"] as? [[String: Any]] else { return }
+                panels[picture.panel]["frame"] = ["box": ["x": 0.1, "y": 0.1, "w": 0.4, "h": 0.4],
+                                                  "src": ["path": key + picture.name]] as [String: Any]
+                pages[picture.page]["panels"] = panels
+            }
+            doc["pages"] = pages
+        }
+    }
+
+    func testOnlyAPageOfTheWebsLayoutNeedsAConnection() throws {
+        XCTAssertFalse(try XCTUnwrap(read(200, answer(), link: link()).copy).lettersOnline)
+        let framed = try answer { self.frame([(0, 0, "take-2.webp")], in: &$0) }
+        XCTAssertFalse(try XCTUnwrap(read(200, framed, link: link()).copy).lettersOnline)
+        let moving = try answer { root in
+            self.edit(&root, "doc") { doc in
                 guard var pages = doc["pages"] as? [[String: Any]] else { return }
-                pages[0]["artMode"] = "panels"
+                pages[0]["motion"] = ["id": "m"]
                 doc["pages"] = pages
             }
         }
-        XCTAssertTrue(try XCTUnwrap(try read(200, framed, link: link()).copy).lettersOnline)
+        XCTAssertTrue(try XCTUnwrap(read(200, moving, link: link()).copy).lettersOnline)
+    }
+
+    func testAComicInFramesIsKeptWithEveryPictureItShows() throws {
+        let data = try answer { self.frame([(0, 0, "take-2.webp"), (1, 0, "take-2.webp")], in: &$0) }
+        let copy = try XCTUnwrap(read(200, data, link: link()).copy)
+        XCTAssertEqual(copy.files.map(\.lastPathComponent).filter { !$0.hasSuffix(".wav") },
+                       ["cover-0123456789ab.webp", "page-0123456789ab.webp", "take-2.webp"],
+                       "the second page's one frame has its own picture, so its drawing is not shown")
+        let names = { (files: [String]) in files.map { "K1234567890abcdefghijk_" + $0 } }
+        XCTAssertEqual(copy.pageFiles, [names(["page-0123456789ab.webp", "take-2.webp"]), names(["take-2.webp"])])
+    }
+
+    func testTheCastsPicturesAreKeptAndItsPageIsNotCounted() throws {
+        let data = try answer { root in
+            self.edit(&root, "urls") { $0[self.key + "cast-maya.webp"] = self.storage + self.key + "cast-maya.webp" }
+            self.edit(&root, "doc") { doc in
+                let asset: [String: Any] = ["path": self.key + "cast-maya.webp", "source": "generated", "at": 0, "w": 600, "h": 800]
+                doc["book"] = ["castPage": true]
+                doc["cast"] = [["id": "c_1", "name": "Maya", "tier": "lead", "sheet": ["status": "ready", "history": [], "asset": asset]]]
+            }
+        }
+        let answer = try read(200, data, link: link())
+        let copy = try XCTUnwrap(answer.copy)
+        XCTAssertEqual(copy.files.map(\.lastPathComponent).filter { !$0.hasSuffix(".wav") },
+                       ["cover-0123456789ab.webp", "cast-maya.webp", "page-0123456789ab.webp", "p2-0123456789ab.webp"])
+        var shelf = OfflineShelf()
+        _ = shelf.take(copy, now: Date(timeIntervalSince1970: 0))
+        let names = copy.files.compactMap(OfflineFile.name(of:)), cast = try XCTUnwrap(names.first { $0.contains("cast-maya") })
+        for name in names where name != cast { shelf.stored(name, bytes: 1_000_000, of: copy.slug) }
+        var kept = try XCTUnwrap(shelf[copy.slug])
+        XCTAssertEqual([kept.pageCount, kept.keptPageCount], [2, 2], "as many as the comic's card and the reader say")
+        XCTAssertEqual(try answer.book.get().preview.pageCount, 2)
+        XCTAssertTrue(OfflineWords.facts(of: kept, state: .notKept).hasSuffix(" · 2 pages"))
+        XCTAssertFalse(kept.isWhole, "it is not kept offline before the cast's picture is here")
+        shelf.stored(cast, bytes: 1_000_000, of: copy.slug)
+        kept = try XCTUnwrap(shelf[copy.slug])
+        XCTAssertEqual([kept.pageCount, kept.keptPageCount], [2, 2])
+        XCTAssertTrue(kept.isWhole)
+    }
+
+    func testAPictureOfAWithheldPageStaysWhereAShownPageHasItToo() throws {
+        let data = try answer {
+            self.frame([(0, 0, "take-2.webp"), (0, 1, "take-3.webp"), (1, 0, "take-2.webp")], in: &$0)
+            self.withhold(page: 0, in: &$0)
+        }
+        let copy = try XCTUnwrap(read(200, data, link: link()).copy)
+        XCTAssertEqual(copy.files.map(\.lastPathComponent).filter { !$0.hasSuffix(".wav") },
+                       ["cover-0123456789ab.webp", "take-2.webp"])
+        let text = String(decoding: copy.data, as: UTF8.self)
+        XCTAssertFalse(text.contains("take-3.webp"))
+        XCTAssertFalse(text.contains("page-0123456789ab.webp"))
+        XCTAssertEqual(try PublishedBook(data: copy.data, for: link()).pages(in: "en").last?.files.map(\.lastPathComponent),
+                       ["take-2.webp"])
     }
 
     func testAComicInTheLibraryIsKeptWithItsPicturesInReadingOrder() throws {

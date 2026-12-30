@@ -13,6 +13,24 @@ public enum StudioWait: Sendable, Equatable {
         self = .comic(title: comic.title, standing: comic.isWorking ? comic.word : comic.standing)
     }
 
+    /// How long it has taken since the person asked.
+    public enum Stage: Sendable, CaseIterable {
+        case opening
+        case long
+        /// Longer than one load may take: the person may want to do something about it.
+        case slow
+
+        public var startsAfter: TimeInterval {
+            switch self {
+            case .opening: return 0
+            case .long: return StudioWait.isLongAfter
+            case .slow: return StudioRecovery.loadLimit
+            }
+        }
+
+        public var offersTryAgain: Bool { self == .slow }
+    }
+
     /// A page that comes quickly needs no sign that something is happening.
     public static let showsProgressAfter: TimeInterval = 2
     public static let isLongAfter: TimeInterval = 8
@@ -38,10 +56,17 @@ public enum StudioWait: Sendable, Equatable {
         }
     }
 
-    /// Said instead of "Opening…" once it takes long.
-    public var longWait: String {
-        guard case .comic = self else { return "Still opening." }
-        return "Still opening. Your comic is as you left it."
+    /// The line under the name.
+    public func line(at stage: Stage) -> String {
+        switch stage {
+        case .opening:
+            return "Opening…"
+        case .long:
+            guard case .comic = self else { return "Still opening." }
+            return "Still opening. Your comic is as you left it."
+        case .slow:
+            return "This is taking longer than usual. Check your connection."
+        }
     }
 }
 

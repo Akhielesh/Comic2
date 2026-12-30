@@ -1,0 +1,334 @@
+{
+ "v": 1,
+ "version": "820bee1832ad8ece",
+ "comic": {
+  "id": "proj-fx",
+  "title": "The Lantern Tide",
+  "description": "A lamp goes out at sea.",
+  "aspect": "2:3",
+  "pageCount": 3,
+  "drawnPages": 3,
+  "languages": [
+   "en"
+  ],
+  "defaultLang": "en",
+  "webOnly": false
+ },
+ "doc": {
+  "v": 1,
+  "id": "publication",
+  "createdAt": 0,
+  "updatedAt": 0,
+  "rev": 0,
+  "brief": {
+   "title": "The Lantern Tide",
+   "notes": [],
+   "logline": "A lamp goes out at sea."
+  },
+  "format": {
+   "kind": "storybook",
+   "pageCount": 3,
+   "pageAspect": "2:3",
+   "panelsPerPage": "auto",
+   "readingDirection": "ltr",
+   "lettering": "overlay",
+   "colorMode": "color",
+   "language": "en"
+  },
+  "source": {},
+  "style": {
+   "status": "locked",
+   "refs": [],
+   "options": [],
+   "name": "Ligne claire"
+  },
+  "cast": [
+   {
+    "id": "c_bo",
+    "name": "Bo",
+    "tier": "support",
+    "look": {
+     "summary": ""
+    },
+    "refs": [],
+    "sheet": {
+     "status": "none",
+     "history": []
+    }
+   },
+   {
+    "id": "c_crowd",
+    "name": "Harbour crowd",
+    "tier": "extra",
+    "look": {
+     "summary": ""
+    },
+    "refs": [],
+    "sheet": {
+     "status": "none",
+     "history": []
+    }
+   },
+   {
+    "id": "c_mira",
+    "name": "Mira",
+    "tier": "lead",
+    "look": {
+     "summary": ""
+    },
+    "refs": [],
+    "sheet": {
+     "status": "none",
+     "history": []
+    }
+   },
+   {
+    "id": "c_tara",
+    "name": "Tara",
+    "tier": "support",
+    "look": {
+     "summary": ""
+    },
+    "refs": [],
+    "sheet": {
+     "status": "none",
+     "history": []
+    }
+   }
+  ],
+  "places": [],
+  "pages": [
+   {
+    "id": "pg_1",
+    "n": 1,
+    "summary": "",
+    "layout": "Row 1: one wide panel. Row 2: two equal panels.",
+    "panels": [
+     {
+      "id": "pn_1",
+      "n": 1,
+      "size": "wide",
+      "shot": "medium",
+      "action": "",
+      "castIds": [
+       "c_mira"
+      ],
+      "lines": [
+       {
+        "id": "ln_1",
+        "kind": "speech",
+        "text": "Line 1",
+        "speakerId": "c_mira"
+       }
+      ]
+     }
+    ],
+    "balloons": [],
+    "render": {
+     "status": "ready",
+     "asset": {
+      "path": "pub/own82fe6e306d02f261378/page-d6a2f7ec9763.webp",
+      "source": "generated",
+      "at": 0,
+      "w": 1024,
+      "h": 1536,
+      "variants": [
+       {
+        "path": "pub/own82fe6e306d02f261378/page-d6a2f7ec9763-w480.webp",
+        "w": 480,
+        "h": 720
+       },
+       {
+        "path": "pub/own82fe6e306d02f261378/page-d6a2f7ec9763-w1080.webp",
+        "w": 1080,
+        "h": 1620
+       }
+      ]
+     },
+     "history": []
+    },
+    "chapterTitle": "The harbour"
+   },
+   {
+    "id": "pg_2",
+    "n": 2,
+    "summary": "",
+    "layout": "Row 1: one wide panel. Row 2: two equal panels.",
+    "panels": [
+     {
+      "id": "pn_2",
+      "n": 1,
+      "size": "wide",
+      "shot": "medium",
+      "action": "",
+      "castIds": [
+       "c_mira"
+      ],
+      "lines": [
+       {
+        "id": "ln_2",
+        "kind": "speech",
+        "text": "Line 2",
+        "speakerId": "c_mira"
+       }
+      ]
+     }
+    ],
+    "balloons": [],
+    "render": {
+     "status": "ready",
+     "asset": {
+      "path": "pub/own82fe6e306d02f261378/page-b97a255be673.webp",
+      "source": "generated",
+      "at": 0,
+      "w": 1024,
+      "h": 1536,
+      "variants": [
+       {
+        "path": "pub/own82fe6e306d02f261378/page-b97a255be673-w480.webp",
+        "w": 480,
+        "h": 720
+       },
+       {
+        "path": "pub/own82fe6e306d02f261378/page-b97a255be673-w1080.webp",
+        "w": 1080,
+        "h": 1620
+       }
+      ]
+     },
+     "history": []
+    }
+   },
+   {
+    "id": "pg_3",
+    "n": 3,
+    "summary": "",
+    "layout": "Row 1: one wide panel. Row 2: two equal panels.",
+    "panels": [
+     {
+      "id": "pn_3",
+      "n": 1,
+      "size": "wide",
+      "shot": "medium",
+      "action": "",
+      "castIds": [
+       "c_mira"
+      ],
+      "lines": [
+       {
+        "id": "ln_3",
+        "kind": "speech",
+        "text": "Line 3",
+        "speakerId": "c_mira"
+       }
+      ]
+     }
+    ],
+    "balloons": [],
+    "render": {
+     "status": "ready",
+     "asset": {
+      "path": "pub/own82fe6e306d02f261378/page-f3d47bec67ad.webp",
+      "source": "generated",
+      "at": 0,
+      "w": 1024,
+      "h": 1536,
+      "variants": [
+       {
+        "path": "pub/own82fe6e306d02f261378/page-f3d47bec67ad-w480.webp",
+        "w": 480,
+        "h": 720
+       },
+       {
+        "path": "pub/own82fe6e306d02f261378/page-f3d47bec67ad-w1080.webp",
+        "w": 1080,
+        "h": 1620
+       }
+      ]
+     },
+     "history": []
+    },
+    "chapterTitle": "Out at sea"
+   }
+  ],
+  "cover": {
+   "render": {
+    "status": "ready",
+    "asset": {
+     "path": "pub/own82fe6e306d02f261378/cover-e9b87b39ee7a.webp",
+     "source": "generated",
+     "at": 0,
+     "w": 1024,
+     "h": 1536,
+     "variants": [
+      {
+       "path": "pub/own82fe6e306d02f261378/cover-e9b87b39ee7a-w480.webp",
+       "w": 480,
+       "h": 720
+      },
+      {
+       "path": "pub/own82fe6e306d02f261378/cover-e9b87b39ee7a-w1080.webp",
+       "w": 1080,
+       "h": 1620
+      }
+     ]
+    },
+    "history": []
+   },
+   "title": "The Lantern Tide",
+   "tagline": "Hold the light"
+  },
+  "planStatus": "approved",
+  "settings": {
+   "quality": "standard",
+   "confirm": "big",
+   "bigSpendUsd": 0.5,
+   "reviewFirstRender": true
+  },
+  "spend": {
+   "totalUsd": 0,
+   "byKind": {},
+   "entries": []
+  },
+  "gate": null,
+  "conversation": [],
+  "letterStyle": {
+   "presetId": "classic",
+   "auto": true
+  },
+  "book": {
+   "titlePage": false,
+   "endPage": false,
+   "backCover": "none",
+   "firstPageRight": true,
+   "uniformTrim": true
+  },
+  "reader": {
+   "turn": "paper",
+   "guidedOverview": true,
+   "paperTexture": true,
+   "ambient": true,
+   "credits": "Words and pictures by the Rao family",
+   "readAloud": false
+  },
+  "i18n": {
+   "editions": {},
+   "glossary": []
+  }
+ },
+ "urls": {
+  "pub/own82fe6e306d02f261378/cover-e9b87b39ee7a.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/sign/comic-assets/cover-e9b87b39ee7a.webp?token=example",
+  "pub/own82fe6e306d02f261378/cover-e9b87b39ee7a-w480.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/sign/comic-assets/cover-e9b87b39ee7a-w480.webp?token=example",
+  "pub/own82fe6e306d02f261378/cover-e9b87b39ee7a-w1080.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/sign/comic-assets/cover-e9b87b39ee7a-w1080.webp?token=example",
+  "pub/own82fe6e306d02f261378/page-d6a2f7ec9763.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/sign/comic-assets/page-d6a2f7ec9763.webp?token=example",
+  "pub/own82fe6e306d02f261378/page-d6a2f7ec9763-w480.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/sign/comic-assets/page-d6a2f7ec9763-w480.webp?token=example",
+  "pub/own82fe6e306d02f261378/page-d6a2f7ec9763-w1080.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/sign/comic-assets/page-d6a2f7ec9763-w1080.webp?token=example",
+  "pub/own82fe6e306d02f261378/page-b97a255be673.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/sign/comic-assets/page-b97a255be673.webp?token=example",
+  "pub/own82fe6e306d02f261378/page-b97a255be673-w480.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/sign/comic-assets/page-b97a255be673-w480.webp?token=example",
+  "pub/own82fe6e306d02f261378/page-b97a255be673-w1080.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/sign/comic-assets/page-b97a255be673-w1080.webp?token=example",
+  "pub/own82fe6e306d02f261378/page-f3d47bec67ad.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/sign/comic-assets/page-f3d47bec67ad.webp?token=example",
+  "pub/own82fe6e306d02f261378/page-f3d47bec67ad-w480.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/sign/comic-assets/page-f3d47bec67ad-w480.webp?token=example",
+  "pub/own82fe6e306d02f261378/page-f3d47bec67ad-w1080.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/sign/comic-assets/page-f3d47bec67ad-w1080.webp?token=example"
+ },
+ "linksLastSec": 150
+}

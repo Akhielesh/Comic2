@@ -8,6 +8,8 @@ struct NarrationReading {
     let title: String
     /// The byline, when the author shows it.
     let creator: String?
+    /// What is heard, under the title: Read to me, or the Table read of the person's own comic.
+    let album: String
     /// In its 1080-pixel copy where there is one: the lock screen shows no more.
     let coverURL: URL?
     let script: NarrationScript
@@ -85,13 +87,17 @@ extension ReadToMeContext {
     var hasWords: Bool { pages.contains(where: \.hasWordsToRead) }
 
     var reading: NarrationReading {
-        NarrationReading(
+        // The lock screen is anybody's to see: of the person's own comic it says no more than that it is one.
+        let isOwn = book.own != nil
+        let script = NarrationScript(edition: language, pages: pages.map(\.narrationSource),
+                                     skipsSoundEffects: ReadToMePreferences.skipsSoundEffects)
+        return NarrationReading(
             comic: keptComic,
-            title: book.title(in: language),
-            creator: creator ?? book.creator,
-            coverURL: pages.lazy.compactMap(\.picture).first?.url(of: .medium),
-            script: NarrationScript(edition: language, pages: pages.map(\.narrationSource),
-                                    skipsSoundEffects: ReadToMePreferences.skipsSoundEffects),
+            title: isOwn ? "Your comic" : book.title(in: language),
+            creator: isOwn ? nil : creator ?? book.creator,
+            album: isOwn && script.hasRecordings ? "Table read" : "Read to me",
+            coverURL: isOwn ? nil : pages.lazy.compactMap(\.picture).first?.url(of: .medium),
+            script: script,
             page: index,
             turn: { position, isAnnounced in
                 guard pages.indices.contains(position) else { return }

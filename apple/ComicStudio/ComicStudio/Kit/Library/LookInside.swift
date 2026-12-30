@@ -11,18 +11,24 @@ public enum LookInside {
     public struct Page: Hashable, Identifiable, Sendable {
         /// The number `?p=` uses.
         public let number: Int
-        public let picture: URL
+        /// Every picture it is made of.
+        public let files: [URL]
         /// The letters the app paints over the picture, where it has none of its own.
         public let letters: LetterSource?
+        /// The page as the app draws it whole, where it does.
+        public let sheet: PageSheet?
         public var id: Int { number }
 
         /// Nil for a page that has nothing to show here: the cover, which is on the page already, one the studio
         /// withholds, one that only the web's layout draws whole, and one without a picture.
-        public init?(number: Int, picture: URL?, letters: LetterSource? = nil, isWithheld: Bool, needsWebRenderer: Bool) {
-            guard number > 0, let picture, !isWithheld, !needsWebRenderer else { return nil }
+        public init?(number: Int, picture: URL?, letters: LetterSource? = nil, sheet: PageSheet? = nil, isWithheld: Bool,
+                     needsWebRenderer: Bool) {
+            let files = sheet?.pictures.map(\.url) ?? [picture].compactMap { $0 }
+            guard number > 0, !files.isEmpty, !isWithheld, !needsWebRenderer else { return nil }
             self.number = number
-            self.picture = picture
+            self.files = files
             self.letters = letters
+            self.sheet = sheet
         }
     }
 
@@ -52,8 +58,8 @@ public enum LookInside {
 }
 
 extension OfflineCopy {
-    /// Whether this device has the file at `url`.
-    public func holds(_ url: URL) -> Bool {
-        OfflineFile.name(of: url).map { files[$0] != nil } ?? false
+    /// Whether this device has every picture of the page.
+    public func holds(_ page: LookInside.Page) -> Bool {
+        page.files.allSatisfy { url in OfflineFile.name(of: url).map { files[$0] != nil } ?? false }
     }
 }

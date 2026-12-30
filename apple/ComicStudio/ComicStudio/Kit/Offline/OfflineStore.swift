@@ -285,7 +285,8 @@ public actor OfflineStore {
         }
         // The usual answer: nothing has changed since.
         if let copy = shelf[snapshot.slug], copy.wanted == snapshot.files.compactMap(OfflineFile.name(of:)),
-           copy.snapshotBytes == snapshot.data.count, copy.lettersOnline == snapshot.lettersOnline,
+           copy.pageFiles == snapshot.pageFiles, copy.snapshotBytes == snapshot.data.count,
+           copy.lettersOnline == snapshot.lettersOnline,
            (try? Data(contentsOf: file)) == snapshot.data { return true }
         do {
             try Self.makeFolder(folder)

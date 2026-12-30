@@ -1,15 +1,16 @@
 #!/usr/bin/env node
-// Proves that the engine's commands draw the web's lettering: every case of comics.ts, drawn in Chromium by the web's own
-// renderer and from the commands, compared pixel by pixel.
+// Proves that the engine's commands draw the web's page: every case of comics.ts (letters) and pages.ts (whole pages), drawn
+// in Chromium by the web's own renderers and from the commands, compared pixel by pixel.
 //
 //   node apple/ComicStudio/lettering/proof/prove.mjs [folder with node_modules] [folder for the pictures] [folder for fixtures]
 //
-// The app's tests read five of the fixtures (Tests/ComicKitTests/Fixtures/letters-….json and, for a Mac, the web's
-// pictures of them in Tests/LetteringTests/Pictures): copy those again after a change.
+// ONLY_WHOLE=1 leaves the letters out. The app's tests read five of the letter fixtures and six of the whole pages
+// (Tests/ComicKitTests/Fixtures/letters-….json and pages-….json and, for a Mac, the web's pictures of them and what is on
+// them in Tests/LetteringTests/Pictures): copy those again after a change.
 //
 // It needs esbuild and Playwright's Chromium (CHROMIUM names another browser). It runs the engine and the typefaces as
 // the app ships them. A page fails when more than 1 in 5 000 of its pixels are more than 16 of 255 off: the smoothing of
-// an edge may differ by a hair, a balloon or a letter may not.
+// an edge may differ by a hair, a balloon or a letter may not. pages.ts names the four pages that may differ in more edges.
 
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -69,7 +70,11 @@ try {
   });
   await page.goto('http://proof.test/');
   for (const folder of [pictures, fixtures]) if (folder) mkdirSync(folder, { recursive: true });
-  for (const name of await page.evaluate(() => Proof.names)) {
+  const save = (folder, name, url) =>
+    writeFileSync(join(folder, `${name}.${/^data:image\/(\w+)/.exec(url)[1]}`), Buffer.from(url.split(',')[1], 'base64'));
+  const letters = process.env.ONLY_WHOLE ? [] : await page.evaluate(() => Proof.names);
+  const wholes = await page.evaluate(() => Proof.wholeNames);
+  for (const name of letters) {
     for (const width of [1206, 640]) {
       const got = await page.evaluate(([n, w, p]) => Proof.compare(n, w, p), [name, width, !!pictures && width === 1206]);
       const bad = got.far > got.pixels / 5_000 || !got.inked;
@@ -78,12 +83,33 @@ try {
         `${bad ? 'FAIL' : 'ok  '} ${name} ${width}px: ${got.differ} of ${got.pixels} differ (${got.inked} lettered), ${got.far} by more than 16, most ${got.most}; ` +
           `${Object.entries(got.kinds).map(([k, n]) => `${n} ${k}`).join(', ')}; ${got.bytes} bytes`
       );
-      if (got.web) for (const which of ['web', 'mine']) writeFileSync(join(pictures, `${name}.${which}.png`), Buffer.from(got[which].split(',')[1], 'base64'));
+      if (got.web) for (const which of ['web', 'mine']) save(pictures, `${name}.${which}`, got[which]);
     }
   }
-  for (const name of fixtures ? await page.evaluate(() => Proof.names) : []) {
-    writeFileSync(join(fixtures, `${name}.json`), JSON.stringify(await page.evaluate((n) => Proof.answerOf(n), name)));
-    writeFileSync(join(fixtures, `${name}.png`), Buffer.from((await page.evaluate((n) => Proof.pictureOf(n), name)).split(',')[1], 'base64'));
+  for (const { name, limit } of wholes) {
+    for (const width of [1206, 640]) {
+      const got = await page.evaluate(([n, w, p]) => Proof.compareWhole(n, w, p), [name, width, !!pictures && width === 1206]);
+      const pixels = got.width * got.height;
+      const bad = got.far > pixels * limit || got.height !== got.asked;
+      failed += bad ? 1 : 0;
+      console.log(
+        `${bad ? 'FAIL' : 'ok  '} ${name} ${got.width}x${got.height}: ${got.differ} of ${pixels} differ, ${got.far} by more than 16` +
+          `${limit > 1 / 5_000 ? ' (its edges may)' : ''}, most ${got.most}${got.height === got.asked ? '' : `; the engine says ${got.asked} high`}`
+      );
+      if (got.web) for (const which of ['web', 'mine']) save(pictures, `${name}.${which}`, got[which]);
+    }
+  }
+  if (fixtures) {
+    for (const name of letters) {
+      writeFileSync(join(fixtures, `${name}.json`), JSON.stringify(await page.evaluate((n) => Proof.answerOf(n), name)));
+      save(fixtures, name, await page.evaluate((n) => Proof.pictureOf(n), name));
+    }
+    for (const { name } of wholes) {
+      const { json, picture } = await page.evaluate((n) => Proof.wholeFixture(n), name);
+      writeFileSync(join(fixtures, `pages-${name}.json`), JSON.stringify(json));
+      save(fixtures, `pages-${name}`, picture);
+    }
+    for (const [name, url] of Object.entries(await page.evaluate(() => Proof.wholeFixturePictures()))) save(fixtures, `picture-${name}`, url);
   }
 } finally {
   await browser.close();

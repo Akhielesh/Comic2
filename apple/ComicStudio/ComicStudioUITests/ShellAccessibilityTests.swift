@@ -13,13 +13,13 @@ final class ShellAccessibilityTests: XCTestCase {
         XCTAssertTrue(app.buttons["library.featured"].waitToExist(timeout: 15))
         try auditShelves(of: app, named: "Library")
 
-        app.tab("My comics").tap()
+        show(app.tab("My comics"))
         XCTAssertTrue(app.buttons["myComics.signIn"].waitToExist(timeout: 15))
         XCTAssertTrue(app.buttons["myComics.original"].exists, "Signed out, there is a comic to look into.")
         // A cover shows here too, with its title lettered on it.
         try auditShelves(of: app, named: "My comics")
 
-        app.tab("Search").tap()
+        show(app.tab("Search"))
         XCTAssertTrue(app.searchFields.first.waitToExist(timeout: 15))
         // Before typing, Search shows the same covers and titles as the Library.
         XCTAssertTrue(app.staticTexts["Browse by style"].waitToExist(timeout: 15))
@@ -53,7 +53,7 @@ final class ShellAccessibilityTests: XCTestCase {
         XCTAssertLessThan(create.frame.maxY, app.frame.height * 0.45, "The first cover starts above the middle.")
         attachDesignScreenshot(app, named: "library-ax5")
 
-        app.tab("My comics").tap()
+        show(app.tab("My comics"))
         let signIn = app.buttons["myComics.signIn"]
         XCTAssertTrue(signIn.waitToExist(timeout: 15))
         XCTAssertTrue(app.staticTexts["myComics.signedOut"].exists)
@@ -62,7 +62,7 @@ final class ShellAccessibilityTests: XCTestCase {
         XCTAssertGreaterThan(app.staticTexts["myComics.masthead"].frame.height, 72, "The name over it grows with the text.")
         attachDesignScreenshot(app, named: "my-comics-ax5")
 
-        app.tab("Search").tap()
+        show(app.tab("Search"))
         XCTAssertTrue(app.searchFields.first.waitToExist(timeout: 15))
         let styles = app.staticTexts["Browse by style"]
         XCTAssertTrue(styles.waitToExist(timeout: 15))
@@ -71,7 +71,7 @@ final class ShellAccessibilityTests: XCTestCase {
         // Last, as scrolling the Library down shrinks the iOS 26 tab bar to the shown tab: a shelf card's lines, which
         // the audit above leaves out, grow with the text at AX5. The fox's card is the first shelf book of 15 pages.
         // Slow swipes carry no momentum, so none carries a line past the screen.
-        app.tab("Library").tap()
+        show(app.tab("Library"))
         XCTAssertTrue(app.buttons["library.toolbar.openShared"].waitToExist(timeout: 15))
         let title = app.staticTexts.matching(identifier: "The Fox Who Borrowed Tomorrow").first
         let metadata = app.staticTexts.matching(identifier: "15 pages · Rated PG").first

@@ -9,7 +9,7 @@ final class LocalStudioTests: XCTestCase {
         let app = launchApp()
         let myComics = app.tab("My comics")
         XCTAssertTrue(myComics.waitToExist(timeout: 15))
-        myComics.tap()
+        show(myComics)
 
         let newDraft = app.buttons["myComics.newDraft"]
         XCTAssertTrue(newDraft.waitToExist(timeout: 15))

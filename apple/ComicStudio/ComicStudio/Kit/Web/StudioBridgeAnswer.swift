@@ -92,11 +92,15 @@ public struct StudioBridgeBuild: Sendable, Equatable {
     public var signsIn: Bool
     /// The app can show its Account sheet over the Studio, with Sign out in it: the Studio then hides its own.
     public var opensAccount: Bool
+    /// The app can read one of the person's own comics over the Studio.
+    public var opensReader: Bool
 
-    public init(handsOffSignIn: Bool = false, signsIn: Bool = false, opensAccount: Bool = false) {
+    public init(handsOffSignIn: Bool = false, signsIn: Bool = false, opensAccount: Bool = false,
+                opensReader: Bool = false) {
         self.handsOffSignIn = handsOffSignIn
         self.signsIn = signsIn
         self.opensAccount = opensAccount
+        self.opensReader = opensReader
     }
 
     public func serves(_ action: StudioBridgeAction) -> Bool {
@@ -112,8 +116,9 @@ public struct StudioBridgeBuild: Sendable, Equatable {
         // Signing in is only half the way: without the hand-off after it the Studio would still be signed out.
         case .signIn: return signsIn && handsOffSignIn
         case .account: return opensAccount
-        // Notifications need the server's push route; the owner's reader is not native yet.
-        case .askToNotify, .openReader: return false
+        case .openReader: return opensReader
+        // Notifications need the server's push route.
+        case .askToNotify: return false
         }
     }
 

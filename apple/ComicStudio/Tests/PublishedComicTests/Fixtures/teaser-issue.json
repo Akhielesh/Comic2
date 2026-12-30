@@ -1,0 +1,37 @@
+{
+ "publication": {
+  "slug": "Mp4Issue000000004",
+  "visibility": "public",
+  "languages": [
+   "en"
+  ],
+  "defaultLang": "en",
+  "startPage": null,
+  "allowDownload": false,
+  "allowEmbed": true,
+  "publishedAt": 10,
+  "updatedAt": 11,
+  "card": {
+   "v": 1,
+   "title": "Home by Moonrise",
+   "description": "The fleet turns for home.",
+   "kindLabel": "Comic",
+   "pageCount": 14,
+   "aspect": "2:3",
+   "coverUrl": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/pub/S1234567890abcdefghijk/cover-0f1e2d3c4b5a-w1080.webp",
+   "creator": "The Rao family",
+   "og": {},
+   "i18n": {},
+   "releaseAt": 1797616800000
+  },
+  "releaseAt": 1797616800000,
+  "rating": "PG"
+ },
+ "teaser": true,
+ "issueOf": {
+  "slug": "Mp4SeriesPage0001",
+  "title": "Moon Pirates",
+  "n": 4,
+  "count": 4
+ }
+}

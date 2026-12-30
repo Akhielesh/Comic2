@@ -41,6 +41,8 @@ export interface DeletionStatus {
   keptPrivate?: number;
   /** Keep my account's answer only: the plan's period ran out during the 30 days, so it ended (it is not back). */
   planEnded?: true;
+  /** Keep my account's answer only: the plan's renewal could not be turned back on, so it still ends by itself. */
+  planEnding?: true;
   details?: DeletionDetails;
 }
 
@@ -63,6 +65,8 @@ export function parseDeletionStatus(raw: unknown): DeletionStatus | null {
     if (state === 'scheduled' && count(v.keptPrivate)) out.keptPrivate = count(v.keptPrivate);
   } else if (v.planEnded === true) {
     out.planEnded = true;
+  } else if (v.planEnding === true) {
+    out.planEnding = true;
   }
   const d = v.details as Record<string, unknown> | undefined;
   if (d && typeof d === 'object') {
@@ -81,9 +85,15 @@ export function deletionDateLabel(iso: string): string {
   return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(t));
 }
 
-/** When the purge becomes due, counted from the request. */
-export const purgeAfterFor = (requestedAtMs: number): string =>
-  new Date(requestedAtMs + DELETION_GRACE_DAYS * 86_400_000).toISOString();
+/**
+ * When the purge becomes due, counted from the request: 30 days, and never before noon UTC of that day. The person is
+ * told the day by name ("sign back in before January 30"), and west of UTC the day before is still going on until then.
+ * account_deletion_request (server/sql/account_deletion.sql) has the same rule and is the one that counts.
+ */
+export const purgeAfterFor = (requestedAtMs: number): string => {
+  const due = requestedAtMs + DELETION_GRACE_DAYS * 86_400_000;
+  return new Date(Math.max(due, Math.floor(due / 86_400_000) * 86_400_000 + 12 * 3_600_000)).toISOString();
+};
 
 export interface DeletionCopy {
   title: string;
@@ -150,7 +160,7 @@ export function deletionCopy(opts: { young: boolean; purgeDate: string; details?
   }
   return {
     title: 'Delete your account?',
-    goesLead: 'Deleting your account removes everything in it:',
+    goesLead: 'Deleting your account removes everything in it, in every studio:',
     goes: [
       'Every comic, drawing, photo and upload',
       'Your chats and the Director’s history',
@@ -158,9 +168,9 @@ export function deletionCopy(opts: { young: boolean; purgeDate: string; details?
       'Your usage history and whatever is left of your allowance or credit'
     ],
     also,
-    kept: 'We keep only what the law or payments require: receipts held by our payment processor, and safety records that no longer name you. Neither holds your comics or anything you wrote.',
+    kept: 'We keep only what the law or payments require: receipts held by our payment processor, safety records that no longer name you, and your address if you unsubscribed from our emails, so we never write to it again. None of it holds your comics or anything you wrote.',
     atOnce: 'You’ll be signed out everywhere, and your public comics and share links stop working right away.',
-    grace: `Sign back in within ${DELETION_GRACE_DAYS} days to cancel. On ${purgeDate} the account is deleted for good and can’t be brought back.`,
+    grace: `To cancel, sign back in within ${DELETION_GRACE_DAYS} days and choose Keep my account. On ${purgeDate} the account is deleted for good and can’t be brought back.`,
     confirmLabel: `Type ${DELETION_CONFIRM_WORD} to confirm`,
     confirm: 'Delete my account',
     keep: 'Keep my account'
@@ -191,12 +201,14 @@ export function welcomeBackCopy(purgeDate: string, state: DeletionState, opts: {
   };
 }
 
-/** The toast after Keep my account. A plan that ended during the 30 days is said plainly, with no amounts. */
-export function keepAccountCopy(status: Pick<DeletionStatus, 'planEnded'>): { title: string; message: string } {
+/** The toast after Keep my account. A plan that ended or still ends is said plainly, with no amounts. */
+export function keepAccountCopy(status: Pick<DeletionStatus, 'planEnded' | 'planEnding'>): { title: string; message: string } {
   return {
     title: 'Your account is staying',
     message: status.planEnded
       ? 'Your comics, share links and Library listings are back as they were. Your plan ended while your account was set to be deleted; you can choose a plan again any time.'
-      : 'Your comics, share links and Library listings are back as they were.'
+      : status.planEnding
+        ? 'Your comics, share links and Library listings are back as they were. Your plan is still set to end: turn its renewal back on in Settings › Billing.'
+        : 'Your comics, share links and Library listings are back as they were.'
   };
 }

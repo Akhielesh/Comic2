@@ -56,6 +56,8 @@ final class LetterFaces: @unchecked Sendable {
         if let language = LetterFaceList.language(ofFamily: text.family) {
             whole.addAttribute(Self.languageKey, value: language, range: all)
         }
+        // As a canvas does: the letters keep their pairs, and none of them join.
+        if text.gap != 0 { whole.addAttribute(Self.trackingKey, value: text.gap, range: all) }
         return CTLineCreateWithAttributedString(whole)
     }
 
@@ -66,6 +68,7 @@ final class LetterFaces: @unchecked Sendable {
     private static let fontKey = NSAttributedString.Key(kCTFontAttributeName as String)
     private static let paragraphKey = NSAttributedString.Key(kCTParagraphStyleAttributeName as String)
     private static let languageKey = NSAttributedString.Key(kCTLanguageAttributeName as String)
+    private static let trackingKey = NSAttributedString.Key(kCTTrackingAttributeName as String)
 
     private static func paragraph(isRightToLeft: Bool) -> CTParagraphStyle {
         var direction = isRightToLeft ? CTWritingDirection.rightToLeft : .leftToRight

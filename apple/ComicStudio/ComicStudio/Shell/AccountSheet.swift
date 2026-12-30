@@ -19,12 +19,16 @@ struct AccountSheet: View {
     @State private var webPage: SafariSheet.Link?
     @State private var asksToSignOut = false
     @State private var isSigningOut = false
+    @State private var saysNotYet = false
+    @State private var showsAddress = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openStudioPath) private var openStudioPath
+    @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @Environment(PresentationStack.self) private var presentations
 
     private static let version = AppVersion(Bundle.main.infoDictionary)
+    private static let needsConnection = "Needs a connection"
     private static let whySignIn = "Make comics, and keep them on every device. Reading is free without an account."
 
     var body: some View {
@@ -56,15 +60,38 @@ struct AccountSheet: View {
         }
         .tint(DSColor.ink)
         .safariSheet(item: $webPage, url: \.url)
-        .holdsLinks(while: webPage != nil || asksToSignOut, key: "account.sheet")
+        .alert(DeletionOffer.notYetTitle, isPresented: $saysNotYet) {
+            Button("Contact support") { contactSupport() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(DeletionOffer.notYetDetail)
+        }
+        .supportAddressAlert(isPresented: $showsAddress)
+        .holdsLinks(while: webPage != nil || asksToSignOut || saysNotYet || showsAddress, key: "account.sheet")
         // The question hangs on a row that goes when the session ends. Left on, it would keep links waiting, and come
         // back with the next sign-in.
-        .onChange(of: session.phase) { _, _ in asksToSignOut = false }
+        .onChange(of: session.phase) { _, _ in
+            asksToSignOut = false
+            saysNotYet = false
+        }
         .task(id: session.user?.id) {
             guard session.phase == .signedIn else { return }
-            await session.readPublicProfile()
+            async let profile: Void = session.readPublicProfile()
             await session.readDeletionOffer()
+            await profile
         }
+        .onChange(of: network.isOffline) { _, isOffline in
+            if !isOffline { askAgainAboutDeletion() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { askAgainAboutDeletion() }
+        }
+    }
+
+    /// The server did not say whether the account can be deleted, and may do so now.
+    private func askAgainAboutDeletion() {
+        guard session.phase == .signedIn, session.deletionOffer == .unknown else { return }
+        Task { await session.readDeletionOffer() }
     }
 
     // MARK: Who
@@ -126,9 +153,11 @@ struct AccountSheet: View {
 
     // MARK: Pages
 
-    /// The comics the person reads: their places, the copies kept here and the ones they hid.
+    /// The comics the person reads: their places, the copies kept here, the ones they hid and the creators they blocked.
     private var comics: some View {
         let hidden = HiddenComicsStore.shared.list.entries.count
+        let blocking = BlockedCreatorsStore.shared.blocking
+        let blocked = blocking.list?.entries.count ?? 0
         return Section {
             AccountPageRow(title: "Reading", id: "account.reading") { AccountReadingPage() }
             AccountPageRow(title: "Downloads", value: OfflineLibrary.shared.summary, id: "account.downloads") {
@@ -136,6 +165,12 @@ struct AccountSheet: View {
             }
             AccountPageRow(title: "Hidden comics", value: hidden > 0 ? String(hidden) : nil, id: "account.hidden") {
                 HiddenComicsPage()
+            }
+            if session.phase == .signedIn, blocking.hasPage {
+                AccountPageRow(title: "Blocked creators", value: blocked > 0 ? String(blocked) : nil,
+                               id: "account.blocked") {
+                    BlockedCreatorsPage()
+                }
             }
         }
     }
@@ -155,7 +190,7 @@ struct AccountSheet: View {
     }
 
     private func webRow(_ title: String, url: URL, id: String) -> some View {
-        row(title, note: network.isOffline ? "Needs a connection" : nil, opensOutside: true, id: id) {
+        row(title, note: network.isOffline ? Self.needsConnection : nil, opensOutside: true, id: id) {
             webPage = SafariSheet.Link(url: url)
         }
         .disabled(network.isOffline)
@@ -175,10 +210,24 @@ struct AccountSheet: View {
                     if let note = OfflineLibrary.shared.signOutNote { Text(note) }
                 }
         }
-        if session.canDeleteAccount {
-            Section {
-                row(DeletionWords.confirm, id: "account.delete") { presentations.present(DeleteAccountLayer()) }
-                    .accessibilityHint("Says what is removed, and asks first.")
+        Section {
+            // Off, and without a reason yet, while the server is asked for the first time.
+            let offer = network.isOffline ? .unknown : session.deletionOffer
+            row(DeletionWords.confirm, note: offer == .unknown ? Self.needsConnection : nil, id: "account.delete") {
+                if offer == .ready { presentations.present(DeleteAccountLayer()) } else { saysNotYet = true }
+            }
+            .disabled(offer == nil || offer == .unknown)
+            .accessibilityHint(offer == .ready ? "Says what is removed, and asks first." : "")
+        }
+    }
+
+    private func contactSupport() {
+        openURL(SupportMail.deletion(of: session.user?.email)) { accepted in
+            guard !accepted else { return }
+            Task {
+                // Not before the question has gone: the screen shows one at a time.
+                try? await Task.sleep(for: .seconds(QuestionRoom.leaving))
+                showsAddress = true
             }
         }
     }

@@ -13,7 +13,7 @@ struct MyComicCard: View {
     var isOffline = false
     /// Opens it in the studio, on one of its steps when one is named.
     let onOpen: (StudioPath.Task?) -> Void
-    let onRead: (URL) -> Void
+    let onRead: (ComicReading) -> Void
     @State private var asksToDelete = false
     @Environment(ShortNotice.self) private var notice: ShortNotice?
     @Environment(ComicDeletion.self) private var deletion: ComicDeletion?
@@ -45,7 +45,7 @@ struct MyComicCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             openButton
-            if comic.nextStep != nil || comic.showsRead {
+            if comic.nextStep != nil || comic.reading != nil {
                 buttons
                     .padding([.horizontal, .bottom], 12)
                     // The card has them as actions, so a swipe goes from comic to comic.
@@ -114,7 +114,7 @@ struct MyComicCard: View {
 
     @ViewBuilder
     private var actions: some View {
-        if comic.showsRead, let reading = comic.reading {
+        if let reading = comic.reading {
             Button("Read") { read(reading) }
         }
         if let step = comic.nextStep {
@@ -159,11 +159,11 @@ struct MyComicCard: View {
     @ViewBuilder
     private func bothButtons(isRow: Bool) -> some View {
         if let step = comic.nextStep { nextButton(step) }
-        if comic.showsRead, let reading = comic.reading { readButton(reading, isRow: isRow) }
+        if let reading = comic.reading { readButton(reading, isRow: isRow) }
     }
 
     private var isStepOff: Bool { isOffline && comic.nextStep != nil }
-    private var isReadOff: Bool { comic.showsRead && !canRead }
+    private var isReadOff: Bool { comic.reading != nil && !canRead }
 
     /// Without a connection only a published comic that is kept on this device opens.
     private var canRead: Bool {
@@ -217,13 +217,11 @@ struct MyComicCard: View {
     private func read(_ reading: ComicReading) {
         guard canRead else { return sayNeedsConnection() }
         guard !isGoing else { return }
-        switch reading {
-        case .published(let link):
-            // It comes first on Continue reading, also when they stop on the same page.
-            if let slug = comic.slug, let known = LibraryStore.shared.comic(slug) { LibraryStore.shared.opened(known) }
-            onRead(link)
-        case .studio: open(on: .read)
+        // It comes first on Continue reading, also when they stop on the same page.
+        if case .published = reading, let slug = comic.slug, let known = LibraryStore.shared.comic(slug) {
+            LibraryStore.shared.opened(known)
         }
+        onRead(reading)
     }
 
     private func sayNeedsConnection() {

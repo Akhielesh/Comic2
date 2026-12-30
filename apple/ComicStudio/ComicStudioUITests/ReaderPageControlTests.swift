@@ -1,7 +1,7 @@
 import XCTest
 
 /// The page control of a longer comic: a finger that drags along the reader's row scrubs through the book, and a tap on
-/// it shows every page.
+/// it shows every page, chapter by chapter.
 final class ReaderPageControlTests: XCTestCase {
     private static let wait: TimeInterval = 15
 
@@ -46,10 +46,19 @@ final class ReaderPageControlTests: XCTestCase {
         let other = app.buttons["Page 7"]
         XCTAssertTrue(waitUntil(other, isHittable: true))
         XCTAssertTrue(showsMagenta(other), "A page in the list shows its small copy.")
+
+        let chapter = app.staticTexts["The night train"]
+        XCTAssertTrue(chapter.exists, "A chapter's name stands over its pages.")
+        XCTAssertTrue(app.staticTexts["Before the rain"].exists)
+        attachDesignScreenshot(app, named: "reader-pages-chapters")
+        other.tap()
+        waitForDismissal(of: chapter)
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "Page 7 artwork").first
+            .waitToExist(timeout: Self.wait), "A page under a heading opens as any other.")
     }
 
-    /// The bilingual fixture as plain artwork that reads from the left, with nine pages. With small copies, each of its
-    /// pages has a picture of its own.
+    /// The bilingual fixture as plain artwork that reads from the left, with nine pages and a chapter from page 3 and from
+    /// page 6. With small copies, each of its pages has a picture of its own.
     private func ninePageFixture(hasSmallCopies: Bool = false) throws -> String {
         let data = Data(try bilingualStoryFixture().utf8)
         var fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -62,6 +71,7 @@ final class ReaderPageControlTests: XCTestCase {
             var page = last
             page["id"] = "pg_\(number)"
             page["n"] = number
+            page["chapterTitle"] = [3: "Before the rain", 6: "The night train"][number]
             pages.append(page)
         }
         if hasSmallCopies {

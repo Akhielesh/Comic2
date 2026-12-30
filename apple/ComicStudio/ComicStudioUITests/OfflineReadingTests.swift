@@ -1,6 +1,7 @@
 import XCTest
 
-/// A comic that was read stays readable without a connection, until the server says that it is gone. Each launch goes on
+/// A comic that was read stays readable without a connection, from its link and from the Library, whose first shelf it
+/// is on then, until the server says that it is gone. Each launch goes on
 /// with the copies of the one before it (COMIC_UI_TEST_OFFLINE_COPIES), and COMIC_UI_TEST_NETWORK `none` has no
 /// connection; both are Debug simulator seams. The comic is the Seventh Parrot fixture.
 final class OfflineReadingTests: XCTestCase {
@@ -31,6 +32,22 @@ final class OfflineReadingTests: XCTestCase {
         assertReaderTitle(title, in: app, timeout: 15)
         XCTAssertTrue(artwork(in: app).waitToExist(timeout: 15), "The page that was read is there offline.")
         attachDesignScreenshot(app, named: "offline-reader")
+        quitApp(app)
+
+        app = launchApp(environment: [
+            "COMIC_UI_TEST_OFFLINE_COPIES": "keep", "COMIC_UI_TEST_NETWORK": "none",
+            "COMIC_UI_TEST_SCENARIO": try libraryScenario()
+        ])
+        let kept = app.staticTexts["Kept offline"], originals = app.staticTexts["Studio Originals"]
+        XCTAssertTrue(kept.waitToExist(timeout: 15), "What can be read now has a shelf of its own.")
+        XCTAssertTrue(originals.waitToExist(timeout: 15))
+        XCTAssertLessThan(kept.frame.minY, originals.frame.minY, "It is the first shelf.")
+        let cover = app.buttons.matching(identifier: "library.comic.DSOriginalBird001").first
+        XCTAssertTrue(waitUntil(cover, isHittable: true))
+        attachDesignScreenshot(app, named: "library-kept-offline")
+        cover.tap()
+        assertReaderTitle(title, in: app, timeout: 15)
+        XCTAssertTrue(artwork(in: app).waitToExist(timeout: 15), "A cover there opens the reader.")
         quitApp(app)
 
         app = open(["COMIC_UI_TEST_OFFLINE_COPIES": "keep", "COMIC_UI_TEST_PUBLICATION": "gone"])
