@@ -40,8 +40,13 @@ public struct BlockedCreators: Equatable, Sendable {
         var seen = Set<String>()
         self.entries = entries.compactMap { entry in
             guard !entry.id.isEmpty, seen.insert(entry.id).inserted else { return nil }
-            return Entry(id: entry.id, title: Self.cleaned(entry.title), slugs: entry.slugs.filter(LibraryComic.isSlug))
+            return Entry(id: entry.id, title: Self.cleaned(entry.title), slugs: entry.slugs.filter(Self.canLeave))
         }
+    }
+
+    /// A Studio Original is nobody's to block, so no list takes one away: its own menu has no way to bring it back.
+    private static func canLeave(_ slug: String) -> Bool {
+        LibraryComic.isSlug(slug) && !ReportSubject(slug: slug, title: "").isOriginal
     }
 
     /// One entry that cannot be read costs none of the others, and nothing else the answer may hold is taken from it.
@@ -171,6 +176,9 @@ public enum BlockOutcome: Equatable, Sendable {
     case done
     /// Nothing was sent.
     case needsConnection
+    /// The server will not block this comic's creator, however often it is asked: the comic is the person's own, or it is
+    /// not public any more.
+    case refused
     /// Nothing has changed.
     case failed
 }
@@ -185,6 +193,7 @@ public enum BlockWords {
     public static let unblocked = "Creator unblocked"
     public static let empty = "You haven’t blocked anyone."
     public static let notLoaded = "Couldn’t load blocked creators."
+    public static let notLoadedOffline = "You’re offline. Blocked creators show here once you connect."
 
     public static func detail(_ title: String) -> String {
         "You won’t see comics from the creator of \(title) again. They aren’t told."
@@ -196,6 +205,7 @@ public enum BlockWords {
         case (.done, _): return nil
         case (.needsConnection, .block): return "Blocking needs a connection."
         case (.needsConnection, .unblock): return "Unblocking needs a connection."
+        case (.refused, _): return "You can’t block the creator of this comic."
         case (.failed, _): return "That didn’t go through. Try again."
         }
     }

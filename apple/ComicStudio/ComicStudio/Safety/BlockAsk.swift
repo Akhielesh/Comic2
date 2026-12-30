@@ -32,8 +32,6 @@ final class BlockAsk {
     /// The window's layers, any of which can come over this screen before the answer does.
     @ObservationIgnored weak var presentations: PresentationStack?
     @ObservationIgnored private var room = QuestionRoom()
-    /// What went wrong while something lay over the screen, for when it can be seen again.
-    @ObservationIgnored private var untold: String?
 
     /// Asks first. `blocked` runs once the account has said yes.
     func block(_ slug: String, title: String, blocked: @escaping () -> Void) {
@@ -41,7 +39,7 @@ final class BlockAsk {
         // Whoever asks sees this screen, and no question is up: it could not be tapped then.
         room.asked(under: topLayer)
         isAsking = false
-        untold = nil
+        UntoldProblem.shared.drop(in: presentations)
         Task {
             // A question that nobody can see is not asked.
             guard await hasRoom(), !isWorking else { return }
@@ -64,7 +62,7 @@ final class BlockAsk {
     private func send(_ wish: BlockWish, saying words: String) {
         guard !isWorking else { return }
         isWorking = true
-        untold = nil
+        UntoldProblem.shared.drop(in: presentations)
         show(words)
         let blocked = blocked
         self.blocked = nil
@@ -72,6 +70,8 @@ final class BlockAsk {
             let outcome = await BlockedCreatorsStore.shared.change(wish)
             isWorking = false
             note = nil
+            // Nobody waits for it any more.
+            guard let outcome else { return }
             if let problem = BlockWords.problem(outcome, with: wish) {
                 await tell(problem)
             } else if case .unblock = wish {
@@ -83,7 +83,20 @@ final class BlockAsk {
     }
 
     private func tell(_ problem: String) async {
-        if await hasRoom() { ask(.problem(problem)) } else { untold = problem }
+        if await hasRoom() {
+            ask(.problem(problem))
+        } else {
+            UntoldProblem.shared.keep(problem, in: presentations)
+        }
+    }
+
+    /// Says what no screen could say when it happened, once this one can.
+    func tellUntold() {
+        guard !isAsking, !isCovered, UntoldProblem.shared.isWaiting(in: presentations) else { return }
+        Task {
+            guard await hasRoom(), !isAsking, let problem = UntoldProblem.shared.take(in: presentations) else { return }
+            ask(.problem(problem))
+        }
     }
 
     private func ask(_ next: Prompt) {
@@ -94,8 +107,11 @@ final class BlockAsk {
     // MARK: Room for the alert
 
     func screen(isShown: Bool) {
-        // A question that went with its screen does not come back with the next one, which may show another comic.
-        if !isShown && isAsking { isAsking = false }
+        if !isShown && isAsking {
+            // A question that went with its screen does not come back with the next one, which may show another comic.
+            isAsking = false
+            if case .problem(let words) = prompt { UntoldProblem.shared.keep(words, in: presentations) }
+        }
         room.isOnScreen = isShown
         screenMoved()
     }
@@ -108,12 +124,7 @@ final class BlockAsk {
     /// Something came over this screen or left it.
     func screenMoved() {
         room.moved(now: Date())
-        guard untold != nil, !isCovered else { return }
-        Task {
-            guard await hasRoom(), let problem = untold else { return }
-            untold = nil
-            ask(.problem(problem))
-        }
+        tellUntold()
     }
 
     /// Whether an alert can show now. What is still leaving the screen gets the time to go first.
@@ -147,6 +158,42 @@ final class BlockAsk {
                 if !Task.isCancelled { note = nil }
             }
         }
+    }
+}
+
+/// What went wrong while the screen that asked was covered or had gone: a person can leave a comic's page before the
+/// account answers, and still has to hear that nothing was blocked. The first screen of that window with room for it
+/// says it, and only to the person who asked.
+@MainActor
+@Observable
+private final class UntoldProblem {
+    static let shared = UntoldProblem()
+
+    /// Another one each time something is kept.
+    private(set) var mark: UUID?
+    @ObservationIgnored private var words = ""
+    @ObservationIgnored private var person: String?
+    @ObservationIgnored private weak var window: PresentationStack?
+
+    func keep(_ words: String, in window: PresentationStack?) {
+        self.words = words
+        self.window = window
+        person = AccountSession.shared.user?.id
+        mark = UUID()
+    }
+
+    func isWaiting(in window: PresentationStack?) -> Bool {
+        mark != nil && window != nil && self.window === window && person == AccountSession.shared.user?.id
+    }
+
+    func take(in window: PresentationStack?) -> String? {
+        guard isWaiting(in: window) else { return nil }
+        mark = nil
+        return words
+    }
+
+    func drop(in window: PresentationStack?) {
+        if mark != nil, self.window === window { mark = nil }
     }
 }
 
@@ -200,6 +247,7 @@ private struct BlockAsking: ViewModifier {
             .onDisappear { ask.screen(isShown: false) }
             .onChange(of: showsModal, initial: true) { _, shows in ask.screen(showsModal: shows) }
             .onChange(of: presentations.layers) { ask.screenMoved() }
+            .onChange(of: UntoldProblem.shared.mark) { ask.tellUntold() }
             .holdsLinks(while: ask.isAsking, key: ask.key)
     }
 }

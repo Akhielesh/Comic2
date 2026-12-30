@@ -11,6 +11,8 @@ extension SignedInAPI {
     private struct Block: Encodable { let p_id: String }
 
     static let blockedCreatorsPath = "rpc/comic_blocked_creators"
+    /// The database's code for a comic whose creator cannot be blocked.
+    private static let refusal = "22023"
 
     public func blockedCreators(of person: String, policy: RequestPolicy = .safe) async throws -> BlockedCreators {
         try BlockedCreators(answer: try await ask(Self.blockedCreatorsPath, NoWords(), for: person, policy: policy))
@@ -36,6 +38,7 @@ extension SignedInAPI {
             throw ending
         } catch {
             if LibraryTrouble(error) == .offline { return (blocking, .needsConnection) }
+            if (error as? APIFailure)?.code == Self.refusal { return (blocking, .refused) }
         }
         do {
             next.took(try await blockedCreators(of: person, policy: .once))

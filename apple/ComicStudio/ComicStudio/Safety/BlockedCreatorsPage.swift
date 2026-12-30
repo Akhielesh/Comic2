@@ -11,7 +11,7 @@ struct BlockedCreatorsPage: View {
             Group {
                 if let creators = store.blocking.list?.entries {
                     if creators.isEmpty { nobody } else { list(creators) }
-                } else if store.hasFailed {
+                } else if store.hasFailed || network.isOffline {
                     notLoaded
                 } else {
                     ProgressView("Loading")
@@ -52,13 +52,15 @@ struct BlockedCreatorsPage: View {
     private var notLoaded: some View {
         List {
             VStack(alignment: .leading, spacing: 12) {
-                Text(BlockWords.notLoaded)
+                Text(network.isOffline ? BlockWords.notLoadedOffline : BlockWords.notLoaded)
                     .foregroundStyle(DSColor.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("blocked.problem")
-                Button("Try again") { store.refresh() }
-                    .buttonStyle(OutlineButtonStyle())
-                    .accessibilityIdentifier("blocked.retry")
+                if !network.isOffline {
+                    Button("Try again") { store.refresh() }
+                        .buttonStyle(OutlineButtonStyle())
+                        .accessibilityIdentifier("blocked.retry")
+                }
             }
             .padding(.vertical, 4)
         }

@@ -64,6 +64,12 @@ final class BlockedCreatorsTests: XCTestCase {
         XCTAssertEqual(hidden.ids(with: blocking), [spice, tide], "What was hidden by hand stays hidden.")
     }
 
+    func testNoListTakesAStudioOriginalAway() throws {
+        let known = try list(#"[{"id":"b1","title":"Spice Market","slugs":["DSOriginalFox0001","\#(spice)"]}]"#)
+        XCTAssertEqual(known.ids, [spice])
+        XCTAssertNil(known.entry(over: "DSOriginalFox0001"))
+    }
+
     // MARK: What is offered
 
     func testNothingIsOfferedBeforeTheServerSaysItCan() throws {
@@ -199,6 +205,18 @@ final class BlockedCreatorsTests: XCTestCase {
         let (without, answer) = try await change(block, over: gone)
         XCTAssertEqual(answer, .failed)
         XCTAssertFalse(without.isOffered, "The server cannot do it any more, so the menus stop offering it.")
+    }
+
+    /// The person's own comic, before My comics has been read, or one that is not public any more.
+    func testACreatorWhoCannotBeBlockedIsNotToBeTriedAgain() async throws {
+        let refusal = #"{"code":"22023","message":"The creator of this comic cannot be blocked."}"#
+        let transport = KeptRequestsTransport([route("comic_block_creator", .respond(400, json: refusal))])
+        let before = CreatorBlocking(isOffered: true, list: BlockedCreators([spiceEntry]))
+        let (blocking, outcome) = try await change(.block(slug: tide, title: "A Quiet Tide"), in: before, over: transport)
+        XCTAssertEqual(outcome, .refused)
+        XCTAssertEqual(blocking, before)
+        XCTAssertEqual(functions(transport), ["comic_block_creator"])
+        XCTAssertEqual(BlockWords.problem(outcome, with: block), "You can’t block the creator of this comic.")
     }
 
     func testWithoutAConnectionNothingIsSentAndNothingChanges() async throws {

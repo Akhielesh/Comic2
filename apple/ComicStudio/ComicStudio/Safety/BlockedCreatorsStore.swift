@@ -110,6 +110,8 @@ final class BlockedCreatorsStore {
     /// One read serves everybody who wants one now.
     func read() async {
         if let reading { return await reading.value }
+        // The page that has nothing to show waits for this answer, not for the last one.
+        if hasFailed { hasFailed = false }
         let visit = visit
         let task = Task {
             if let person { await readList(of: person) } else { await askWhetherOffered() }
@@ -157,14 +159,14 @@ final class BlockedCreatorsStore {
 
     // MARK: Changing
 
-    /// Blocks or unblocks, one after the other. Until the account has said that it is done, nothing changes here.
-    func change(_ wish: BlockWish) async -> BlockOutcome {
+    /// Blocks or unblocks, one after the other. Until the account has said that it is done, nothing changes here. Nil when
+    /// whoever asked has signed out meanwhile: it is never done for the next person, nor told to them.
+    func change(_ wish: BlockWish) async -> BlockOutcome? {
         let visit = visit
         while let changing { await changing.value }
-        // What somebody asked for is never done for the next person.
-        guard let person, visit == self.visit else { return .failed }
+        guard let person, visit == self.visit else { return nil }
         guard !NetworkStatus.shared.isOffline else { return .needsConnection }
-        var outcome = BlockOutcome.failed
+        var outcome: BlockOutcome?
         var hasEnded = false
         changes += 1
         let task = Task {
@@ -174,11 +176,14 @@ final class BlockedCreatorsStore {
             changes += 1
             // It throws only when the session is over.
             guard let answer else {
+                outcome = .failed
                 hasEnded = true
                 return
             }
             outcome = answer.outcome
             keep(answer.blocking)
+            // A read that this change outdated has said nothing to a page that waits for it.
+            if blocking.list == nil { hasFailed = true }
         }
         changing = task
         await task.value
