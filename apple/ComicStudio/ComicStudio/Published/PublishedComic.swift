@@ -385,6 +385,8 @@ struct PublishedBookPage: Identifiable, Equatable, Sendable {
     /// The picture's smaller copies, for a first look and for few bytes; nil where the publication has none.
     var smallImageURL: URL?
     var mediumImageURL: URL?
+    /// The chapter that starts on this page, as the transcript names it; nil on every other page.
+    var chapter: String?
 
     var isRecap: Bool { id == RecapPage.id }
     var isCast: Bool { id == CastPage.id }
@@ -396,6 +398,38 @@ struct PublishedBookPage: Identifiable, Equatable, Sendable {
     var files: [URL] {
         isWithheld ? [] : sheet?.pictures.map(\.url) ?? [imageURL].compactMap { $0 }
     }
+}
+
+/// Where an issue stands in its series, and the slug of the series' own page: `issueOf` in a published answer, with the
+/// web's rules for it (readPublicPointer in shared/comic/release/set.ts).
+struct PublishedSeriesPointer: Decodable, Equatable, Sendable {
+    let slug: String
+    let title: String
+    /// The issue's number.
+    let n: Int
+    /// How many issues the series has, never fewer than `n`.
+    let count: Int
+
+    private enum CodingKeys: String, CodingKey { case slug, title, n, count }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        let numbers = 1...100
+        slug = try fields.decode(String.self, forKey: .slug)
+        n = try fields.decode(Int.self, forKey: .n)
+        guard numbers.contains(n), slug.range(of: #"^[A-Za-z0-9]{17}\z"#, options: .regularExpression) != nil else {
+            throw PublishedComicError.unavailable
+        }
+        title = oneLine(try? fields.decode(String.self, forKey: .title), most: 120) ?? "Series"
+        let known = (try? fields.decode(Int.self, forKey: .count)).flatMap { numbers.contains($0) ? $0 : nil }
+        count = max(known ?? n, n)
+    }
+}
+
+/// An author's words as one line, no longer than the web keeps them; nil when there are none.
+private func oneLine(_ text: String?, most limit: Int) -> String? {
+    let line = (text ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(limit)
+    return line.isEmpty ? nil : String(line)
 }
 
 /// The public reader consumes only the frozen response, without any account credentials or project ID. The person's own
@@ -429,6 +463,20 @@ struct PublishedBook: Sendable {
         let name = publication.card.creator?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return name.isEmpty ? nil : name
     }
+    /// What the document calls it: "comic", "manga", "webtoon", "strip" or "storybook". Nil where it does not say.
+    var kind: String? { doc.format?.kind?.value }
+    /// The line the author wrote for the end of the comic, in the comic's own language.
+    var credits: String? { oneLine(doc.reader?.credits, most: 140) }
+    /// The names of the lead and supporting cast in the document's order, six at most, as the web's End card has them.
+    var leads: [String] {
+        let stars = (doc.cast ?? []).filter { ["lead", "support"].contains($0.tier?.value ?? "support") }
+        return Array(stars.compactMap { oneLine($0.name, most: 80) }.prefix(6))
+    }
+    /// Read to me is ready when the comic opens: the author's choice, else only in a picture book (the web's readAloudOf).
+    var opensReadAloud: Bool { doc.reader?.readAloud ?? (kind == "storybook") }
+    /// The series this is an issue of. The server names it only in a published comic, and only where the series is at
+    /// least as public.
+    var series: PublishedSeriesPointer? { doc.issueOf?.value }
 
     var needsWebRenderer: Bool { pages(in: selectedLanguage).contains(where: \.needsWebRenderer) }
 
@@ -677,7 +725,8 @@ struct PublishedBook: Sendable {
                                             sheet: sheet,
                                             panelNames: Dictionary(places.map { ($0.name, $0.place) }) { first, _ in first },
                                             isFramed: page.isFramed,
-                                            smallImageURL: picture?.small, mediumImageURL: picture?.medium))
+                                            smallImageURL: picture?.small, mediumImageURL: picture?.medium,
+                                            chapter: page.chapter))
         }
         return output
     }
@@ -807,27 +856,41 @@ private struct Artwork: Sendable {
 }
 
 private struct Snapshot: Decodable, Sendable {
-    struct Format: Decodable { let language, readingDirection, lettering, kind: String? }
+    struct Format: Decodable { let language, readingDirection, lettering: String?; let kind: Candidate<String>? }
     struct Book: Decodable {
         struct Previously: Decodable { let on: Bool?; let text: String? }
         let castPage, firstPageRight: Bool?
         let previously: Candidate<Previously>?
     }
     struct Design: Decodable { let id: String }
-    struct Reader: Decodable { let turn: String?; let turnChosen: Bool? }
+    struct Reader: Decodable {
+        let turn, credits: String?
+        let turnChosen, readAloud: Bool?
+        private enum CodingKeys: String, CodingKey { case turn, credits, turnChosen, readAloud }
+
+        // The comic is there without a setting that cannot be read.
+        init(from decoder: Decoder) {
+            let fields = try? decoder.container(keyedBy: CodingKeys.self)
+            turn = try? fields?.decode(String.self, forKey: .turn)
+            credits = try? fields?.decode(String.self, forKey: .credits)
+            turnChosen = try? fields?.decode(Bool.self, forKey: .turnChosen)
+            readAloud = try? fields?.decode(Bool.self, forKey: .readAloud)
+        }
+    }
     struct Brief: Decodable { let title, logline: String? }
     struct Character: Decodable {
         /// The picture of somebody in the cast: a cut figure in a publication, the whole model sheet in a comic of one's
         /// own. Which part shows is the engine's to say.
         struct Sheet: Decodable { let status: String?; let asset: Asset? }
         let id, name: String
-        let tier, kind: String?
+        let tier: Candidate<String>?
+        let kind: String?
         let sheet: Candidate<Sheet>?
 
         var member: CastPage.Member {
             let sheet = sheet?.value, asset = sheet?.asset
             let isShown = ["ready", "stale"].contains(sheet?.status) && asset?.hasSize == true && asset?.path.isEmpty == false
-            return CastPage.Member(name: name, tier: tier, kind: kind, picture: isShown ? asset?.path : nil)
+            return CastPage.Member(name: name, tier: tier?.value, kind: kind, picture: isShown ? asset?.path : nil)
         }
     }
     struct Asset: Decodable {
@@ -995,12 +1058,17 @@ private struct Snapshot: Decodable, Sendable {
     struct Page: Decodable {
         let id: String
         let n: Int
-        let readerAlt, chapterTitle, summary, artMode: String?
+        let readerAlt, summary, artMode: String?
+        let chapterTitle: Candidate<String>?
         let render: Render?
         let panels: [Panel]?
         let layers: [Overlay]?
         let motion: ComposedElement?
 
+        var chapter: String? {
+            let title = chapterTitle?.value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return title.isEmpty ? nil : title
+        }
         var isFramed: Bool { artMode == "panels" }
         var overlays: [Overlay] { (layers ?? []).filter(\.isPrinted) }
         /// Frames that each have a picture of their own show nothing of the page's drawing.
@@ -1041,7 +1109,7 @@ private struct Snapshot: Decodable, Sendable {
                 guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
                 return PageTranscript.Line(id: id, kind: kind, text: text, language: source)
             }
-            let about = [line("chapter", .chapter, chapterTitle), line("picture", .picture, description)]
+            let about = [line("chapter", .chapter, chapter), line("picture", .picture, description)]
             return PageTranscript(page: about.compactMap { $0 }, panels: orderedPanels(rtl: rtl).enumerated().map { number, ordered in
                 [line("panel \(number)", .picture, ordered.0.action)].compactMap { $0 }
                     + (ordered.0.lines ?? []).compactMap { line -> PageTranscript.Line? in
@@ -1059,7 +1127,7 @@ private struct Snapshot: Decodable, Sendable {
 
         func transcript(edition: Edition?, names: [String: String], rtl: Bool,
                         source: String, language: String) -> [PublishedTranscriptRun] {
-            let descriptions = [chapterTitle, description].compactMap { $0 }.filter { !$0.isEmpty }
+            let descriptions = [chapter, description].compactMap { $0 }.filter { !$0.isEmpty }
             var paragraphs = descriptions.map { [PublishedTranscriptRun($0, source)] }
             for (i, (panel, _)) in orderedPanels(rtl: rtl).enumerated() {
                 var words = [[PublishedTranscriptRun("Panel \(i + 1).", "en")]]
@@ -1111,6 +1179,7 @@ private struct Snapshot: Decodable, Sendable {
     let handmade: ComposedElement?
     let i18n: Translations?
     let castAudio: CastAudio?
+    let issueOf: Candidate<PublishedSeriesPointer>?
     let pages: [Page]
 
     /// Few enough, each with a name and a number of its own. Numbers may leave gaps.
@@ -1121,7 +1190,7 @@ private struct Snapshot: Decodable, Sendable {
     }
     /// The book's pages have a design of their own around their drawings.
     var isDesigned: Bool {
-        pageDesign.map { $0.id != "classic" } ?? false && handmade == nil && format?.kind != "webtoon"
+        pageDesign.map { $0.id != "classic" } ?? false && handmade == nil && format?.kind?.value != "webtoon"
     }
     /// The page with the story so far, where the book has one.
     var recapPage: RecapPage? {
