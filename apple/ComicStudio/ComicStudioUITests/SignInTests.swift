@@ -167,6 +167,34 @@ final class SignInTests: XCTestCase {
     }
 
     @MainActor
+    func testACheckThatCannotRunSaysSoOverTheButton() throws {
+        continueAfterFailure = false
+        let app = launchApp(environment: [
+            AccountScenario.accountKey: "owesCode",
+            AccountScenario.personCheckKey: "fails"
+        ])
+        useADifferentSignIn(in: app)
+        let email = app.textFields["signIn.email"]
+        email.tapToType()
+        email.typeText("mira@example.com")
+        let password = app.secureTextFields["signIn.password"]
+        let empty = password.value as? String
+        password.tapToType()
+        password.typeText("mira's password")
+        // Return would send the keyboard away by itself; a tap on the button leaves it up.
+        let submit = app.buttons["signIn.submit"]
+        XCTAssertTrue(waitUntil(submit, isHittable: true))
+        submit.tap()
+        // The check is tried again quietly, a few seconds apart, before anything is said.
+        let retry = app.buttons["signIn.check.retry"]
+        XCTAssertTrue(comesTrue(within: 90) {
+            retry.exists && self.keyboardTop(in: app) == nil && retry.frame.maxY <= submit.frame.minY
+        }, "The line and its Try again are not under the keyboard or the bar.")
+        XCTAssertNotEqual(password.value as? String, empty, "The password stays for the next try.")
+        attachDesignScreenshot(app, named: "sign-in-check-failed")
+    }
+
+    @MainActor
     func testAtTheLargestTextSizeTheButtonIsInThePage() throws {
         continueAfterFailure = false
         addTeardownBlock { MainActor.assumeIsolated { XCUIDevice.shared.appearance = .light } }

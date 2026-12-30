@@ -4,7 +4,8 @@ import Foundation
 /// D6: the account in UI tests, in Debug simulator builds only. A launch with any `COMIC_UI_TEST_` key keeps its session
 /// in memory, so a test never reads or leaves one in the simulator's Keychain.
 /// - `COMIC_UI_TEST_ACCOUNT`: `signedIn` starts as an invented person; `owesCode` starts with their two-step code due.
-/// - `COMIC_UI_TEST_PERSON_CHECK`: `passes` answers the person check with a made-up token instead of loading its page.
+/// - `COMIC_UI_TEST_PERSON_CHECK`: `passes` answers the person check with a made-up token instead of loading its page;
+///   `fails` answers that it could not run.
 /// - `COMIC_UI_TEST_PHOTO`: a picture in base64, for the file of every profile photo and for what the photo picker, which
 ///   a test cannot drive, would have given. A photo saved in such a test always has the same name.
 enum AccountUITestSeam {
@@ -14,13 +15,18 @@ enum AccountUITestSeam {
         return MemoryStore(kind == nil ? nil : tokens(owesCode: kind == "owesCode"))
     }
 
-    /// A page that posts one token, in place of the check's own.
+    /// A page that posts one answer, in place of the check's own.
     static var personCheckPage: String? {
-        guard ProcessInfo.processInfo.environment["COMIC_UI_TEST_PERSON_CHECK"] == "passes" else { return nil }
+        let answer: String
+        switch ProcessInfo.processInfo.environment["COMIC_UI_TEST_PERSON_CHECK"] {
+        case "passes": answer = #"token: "ui-test-check""#
+        case "fails": answer = #"error: "failed""#
+        default: return nil
+        }
         return """
         <!doctype html><title>Check</title><script>
         window.webkit.messageHandlers.dsTurnstile.postMessage(
-          {v: 1, t: "turnstile", action: "native_signin", token: "ui-test-check"});
+          {v: 1, t: "turnstile", action: "native_signin", \(answer)});
         </script>
         """
     }

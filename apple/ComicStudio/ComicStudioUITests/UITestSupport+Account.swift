@@ -5,7 +5,7 @@ import XCTest
 enum AccountScenario {
     /// A session that starts signed in, or with the two-step code still due (Account/AccountUITestSeam.swift).
     static let accountKey = "COMIC_UI_TEST_ACCOUNT"
-    /// Answers the person check with a made-up token.
+    /// `passes` answers the person check with a made-up token, `fails` that it could not run.
     static let personCheckKey = "COMIC_UI_TEST_PERSON_CHECK"
 
     static let marketID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"

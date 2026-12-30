@@ -186,8 +186,10 @@ struct SignInSheet: View {
         return model.problem(on: nil) == nil ? nil : .buttons
     }
 
+    /// The check's own line stands over the buttons too. One that failed before Sign in needed it moves nothing.
     private func bringIntoSight(_ proxy: ScrollViewProxy) {
-        guard let place = placeToSee else { return }
+        let hasCheckFailed = model.step == .email && model.check.state == .failed && !network.isOffline
+        guard let place = placeToSee ?? (hasCheckFailed ? .buttons : nil) else { return }
         withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(place, anchor: .bottom) }
     }
 
@@ -401,6 +403,8 @@ struct SignInSheet: View {
     private func tellProblem() {
         guard let problem = model.problem else {
             UIAccessibility.post(notification: .announcement, argument: PersonCheckArea.failedLine)
+            // The keyboard would cover the check's line. Going away, it could cut VoiceOver short.
+            if !voiceOverIsOn { focus = nil }
             return
         }
         if let field = model.fieldToFix {
