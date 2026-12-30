@@ -13,6 +13,7 @@ struct OwnReaderLayer: Presentable {
     func makeContent() -> some View {
         OwnReaderView(source: source, origin: origin)
             .environment(\.publicationContent, source.content)
+            .tellsOfRuns()
     }
 }
 
