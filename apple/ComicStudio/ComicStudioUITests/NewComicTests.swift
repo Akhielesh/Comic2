@@ -39,7 +39,7 @@ final class NewComicTests: XCTestCase {
         let app = launchApp()
         let myComics = app.tab("My comics")
         XCTAssertTrue(myComics.waitToExist(timeout: Self.wait))
-        myComics.tap()
+        show(myComics)
         let newComic = app.buttons["myComics.newComic"]
         XCTAssertTrue(newComic.waitToExist(timeout: Self.wait))
         newComic.tap()

@@ -17,13 +17,12 @@ final class ShellSmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["shell.account"].exists, "The Library's top bar carries the account avatar.")
 
         let myComics = app.tab("My comics")
-        myComics.tap()
-        XCTAssertTrue(isShown(myComics))
+        show(myComics)
         XCTAssertTrue(app.buttons["myComics.signIn"].waitToExist(timeout: 15))
         XCTAssertTrue(app.buttons["shell.account"].exists, "My comics' top bar carries the account avatar.")
         XCTAssertFalse((myComics.value as? String ?? "").contains(where: \.isNumber), "Signed out, nothing waits.")
 
-        app.tab("Search").tap()
+        show(app.tab("Search"))
         XCTAssertTrue(app.searchFields.first.waitToExist(timeout: 15), "The Search tab shows its field.")
 
         XCTAssertFalse(app.tabBars.buttons["Studio"].exists, "The studio is a workspace, not a tab.")
@@ -39,7 +38,7 @@ final class ShellSmokeTests: XCTestCase {
         ])
         let myComics = app.tab("My comics")
         XCTAssertTrue(myComics.waitToExist(timeout: 15))
-        myComics.tap()
+        show(myComics)
         let newComic = app.buttons["myComics.newComic"]
         XCTAssertTrue(newComic.waitToExist(timeout: 15))
         newComic.tap()
