@@ -97,7 +97,8 @@ const renderConditionals = (input: string, vars: TemplateVars): string => {
 export const renderTemplate = (template: string | undefined, vars: TemplateVars): string => {
   if (!template) return '';
   const withConditionals = renderConditionals(template, vars);
-  return withConditionals.replace(/\{\{\s*([\s\S]*?)\s*\}\}/g, (_full, expr) =>
+  // No `\s*` around the group: the text is trimmed anyway.
+  return withConditionals.replace(/\{\{([\s\S]*?)\}\}/g, (_full, expr) =>
     resolveExpression(String(expr).trim(), vars)
   );
 };

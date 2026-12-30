@@ -48,6 +48,18 @@ describe('buildAttachmentsBlock', () => {
     );
     expect(block).toContain('report.pdf');
     expect(block).not.toContain('run_python');
+    // Nothing of it was read, so the model is told to say so instead of the opposite.
+    expect(block).toContain('NOT read this file');
+    expect(block).not.toContain("NEVER tell the user you can't");
+  });
+
+  it('says a long text file was only read in part when Python is unavailable', () => {
+    const block = buildAttachmentsBlock(
+      [{ name: 'long.txt', mimeType: 'text/plain', dataUri: `data:text/plain;base64,${Buffer.from('x'.repeat(20_000)).toString('base64')}` }],
+      { canRunPython: false }
+    );
+    expect(block).toContain('say which part you read');
+    expect(block).not.toContain('run_python');
   });
 
   it('truncates very large text files and notes where the rest lives', () => {
