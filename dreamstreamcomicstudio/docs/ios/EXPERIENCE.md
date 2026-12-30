@@ -1697,7 +1697,8 @@ a low-power device. No haptic on a normal turn.
 "The End", the title and who made it, then the next story: the next issue when the comic belongs to a series, the next
 story of its collection, or else one from the same shelf. It is never rated above the comic just read and never a hidden
 one; a next issue that was read before is still the next. A comic that names its series asks that series' page once, near
-its last page, so the next issue is there also when the Library does not know it. Under it, quietly: **Read again** and **Share**, **Like**
+its last page, so the next issue is there also when the Library does not know it; a story opened from its collection's
+page leads to the next one there. Under it, quietly: **Read again** and **Share**, **Like**
 (signed in), **More from the Library**, **Start a comic like this** when the look may be borrowed (the web's rules;
 signed out, the sign-in comes first), and last **Report or hide**. Nothing on it spends. A comic of the person's own that
 is not published says how far it is drawn ("4 of 12 pages are drawn"; "The End" once all are) over **Read again** and

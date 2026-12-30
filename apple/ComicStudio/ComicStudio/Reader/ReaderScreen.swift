@@ -70,6 +70,8 @@ struct ReaderScreen: View {
     @State private var justHidden: HiddenComics.Entry?
     /// The reader opened on the link form, so there the person can enter another link.
     private let opensLinkForm: Bool
+    /// The collection whose page this reader was opened from.
+    private let collection: PublishedSet?
     /// The person's own comic; nil for a published one.
     private let own: OwnComicSource?
     /// The Studio at the own comic's Read tab.
@@ -88,7 +90,7 @@ struct ReaderScreen: View {
         case stopped(OwnReaderStop)
     }
 
-    init(initialURL: URL? = nil) {
+    init(initialURL: URL? = nil, from collection: PublishedSet? = nil) {
         let text = initialURL?.absoluteString ?? ""
         let initial = PublishedComicLink(text).map { Lookup(comic: .published($0)) }
         _input = State(initialValue: text)
@@ -96,6 +98,7 @@ struct ReaderScreen: View {
         _phase = State(initialValue: initial == nil ? .form : .loading)
         _isGlancing = State(initialValue: ReadingGlance.isGlance(initialURL))
         opensLinkForm = initial == nil
+        self.collection = collection
         own = nil
         openStudio = nil
     }
@@ -106,6 +109,7 @@ struct ReaderScreen: View {
         _phase = State(initialValue: .loading)
         _isGlancing = State(initialValue: false)
         opensLinkForm = false
+        collection = nil
         own = source
         self.openStudio = openStudio
     }
@@ -808,7 +812,7 @@ struct ReaderScreen: View {
                     let found = await ReaderNextStory.find(after: search.slug, rating: book.preview.rating,
                                                            isOffline: search.isOffline,
                                                            series: comic.link?.isEmbed == false ? book.series : nil,
-                                                           from: content)
+                                                           collection: collection, from: content)
                     guard !Task.isCancelled, lookup?.comic.slug == search.slug else { return }
                     missesSeries = found.missesSeries
                     nextLeavesNoTrace = found.leavesNoTrace

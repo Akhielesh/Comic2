@@ -19,11 +19,12 @@ enum ReaderNextStory: Equatable {
         let leavesNoTrace: Bool
     }
 
-    /// Asks the public catalog, and the series the comic names, which the catalog may not know. When nobody answers, what
-    /// the Library knows has to do; offline that is only the comics kept on this device, because no other would open.
+    /// Asks the public catalog, and the series the comic names, which the catalog may not know. It may not know the
+    /// `collection` either whose page the comic was opened from. When nobody answers, what the Library knows has to do;
+    /// offline that is only the comics kept on this device, because no other would open.
     @MainActor
     static func find(after slug: String, rating: String?, isOffline: Bool, series pointer: PublishedSeriesPointer?,
-                     from content: PublicationContentSource) async -> Found {
+                     collection: PublishedSet?, from content: PublicationContentSource) async -> Found {
         let library = LibraryStore.shared.catalog
         let transport = AppTransport.shared
         var originals = library.originals
@@ -41,14 +42,16 @@ enum ReaderNextStory: Equatable {
             sets = await freshSets ?? sets
         }
         var untraced: Set<String> = []
-        if let named {
-            let own = named.library(now: ReleaseClock.now)
-            // The series' own page is newer than what the catalog says of it.
+        for page in [collection, named].compactMap({ $0 }) {
+            let own = page.library(now: ReleaseClock.now)
+            // The set's own page is newer than what the catalog says of it.
             sets.removeAll { $0.id == own.set.id }
             sets.insert(own.set, at: 0)
-            others = own.comics
-            if named.leavesNoTrace {
-                untraced = Set(others.map(\.id)).subtracting((originals + members).map(\.id))
+            others += own.comics
+            if page.leavesNoTrace {
+                untraced.formUnion(Set(own.comics.map(\.id)).subtracting((originals + members).map(\.id)))
+            } else {
+                untraced.subtract(own.comics.map(\.id))
             }
         }
         if !isOffline {

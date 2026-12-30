@@ -94,7 +94,9 @@ struct PublishedSetPage: View {
         guard let url = DreamStreamHosts.publicComicLink(issue.slug) else { return }
         // The issue's own way back here, and its next issue, need no other read of the series.
         HeldSets.shared.keep(page, for: link)
-        if !presentations.closeReader(backTo: issue.slug, isReading: true) { presentations.present(ReaderLayer(url: url)) }
+        if !presentations.closeReader(backTo: issue.slug, isReading: true) {
+            presentations.present(ReaderLayer(url: url, collection: page.isCollection ? page : nil))
+        }
     }
 
     private var moreMenu: some View {

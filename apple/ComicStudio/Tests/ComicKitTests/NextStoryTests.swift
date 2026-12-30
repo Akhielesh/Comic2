@@ -148,6 +148,24 @@ final class NextStoryTests: XCTestCase {
         XCTAssertEqual(next(4)?.comic.id, LibrarySamples.slug(7), "the last issue")
     }
 
+    /// A story opened from its collection's page leads to the next one there, whatever the catalog knows of it.
+    func testAStoryLeadsOnInTheCollectionItWasOpenedFrom() {
+        let now = Date(timeIntervalSince1970: 1_797_000_000)
+        let stories = (1...4).map { number in
+            SetIssue(slug: LibrarySamples.slug(number), number: number, title: "Story \(number)", pages: 9,
+                     rating: number == 2 ? "PG-13" : "G", arrives: number == 4 ? now.addingTimeInterval(60) : nil)
+        }
+        let page = SeriesPlan.librarySeries(id: LibrarySamples.slug(91), title: "Night Shelf", isCollection: true,
+                                            issues: stories, now: now)
+        func next(_ number: Int) -> NextStoryOffer? {
+            NextStory.offer(after: LibrarySamples.slug(number), rating: "PG", originals: [],
+                            members: [LibrarySamples.comic(7)], others: page.comics, sets: [page.set], hidden: []) { _ in false }
+        }
+        XCTAssertEqual(next(1)?.label, "Next: Story 3", "The second is rated too high, and each stands alone.")
+        XCTAssertNil(next(1)?.issue)
+        XCTAssertEqual(next(3)?.comic.id, LibrarySamples.slug(7), "The fourth is not out yet.")
+    }
+
     func testTheWordsForTheNextStory() {
         let comic = LibrarySamples.comic(2, "The Second Tide")
         XCTAssertEqual(NextStoryOffer(comic: comic).label, "Next: The Second Tide")
