@@ -85,8 +85,8 @@ let lastReadyAt = Number.NEGATIVE_INFINITY;
 let appHaptic: ((style?: 'selection') => boolean) | null = null;
 
 /**
- * Inside the iOS app: its haptic engine plays the moment (Studio bridge `haptics.play`; the web sends only `selection`,
- * the contract's one style). True when the app takes it; false outside the app, or once the app said it cannot.
+ * Inside the iOS app: its haptic engine plays the moment (Studio bridge `haptics.play`, always `selection`; `success` is
+ * for an approval that started, live/appRuns.ts). True when the app takes it; false outside the app, or once the app said it cannot.
  */
 const playInApp = (): boolean => {
   if (!inAppWebView()) return false;

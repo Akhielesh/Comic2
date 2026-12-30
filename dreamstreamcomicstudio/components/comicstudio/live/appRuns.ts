@@ -1,5 +1,6 @@
 // The studio's runs, told to the DreamStream iPhone app (bridge v2 `run.state`, docs/ios/README.md § 3.4;
-// docs/features/ios-app-bridge.md § 7), and its one notification ask after the first approved run (`notify.ask`).
+// docs/features/ios-app-bridge.md § 7), its one notification ask after the first approved run (`notify.ask`), and the
+// app's success haptic when an approval has really started work (`haptics.play`).
 //
 // One source of truth: the comic as the studio already holds it (the doc every stream, reload, catch-up and other tab
 // converges on), plus the translate stream it has open. Nothing here opens a stream, reads the comic or sets a timer:
@@ -29,8 +30,9 @@ import { needsYouOf } from '../../../shared/comic/attention';
 import { progressState } from '../../../shared/comic/renderOutcome';
 import { editionProgress } from '../../../shared/comic/i18n';
 import { isPaidStep } from '../../../shared/comic/workPlan';
-import { askAppToNotify, tellRunState, useAppBridge, type RunKind } from '../../../services/appBridge';
-import type { StreamInfo, StudioState } from '../studioReducer';
+import { askAppToNotify, playHapticFromApp, tellRunState, useAppBridge, type RunKind } from '../../../services/appBridge';
+import { hapticsAllowed } from '../mobile/feedback';
+import { ATTACH_ACTION, type StreamInfo, type StudioState } from '../studioReducer';
 
 /** One live run as the app hears it (the comic and the phase are added when it is told). */
 export interface RunView {
@@ -426,30 +428,39 @@ export const askToNotifyOnce = async (account: string, ask: () => Promise<string
   }
 };
 
+/** The person's own request is still open here: work found running on a return (a re-attached stream) is not a moment. */
+const askedHere = (streams: Record<string, StreamInfo>): boolean =>
+  Object.values(streams).some((s) => !!s && s.kind !== 'patch' && s.actionType !== ATTACH_ACTION);
+
 // ── The studio's hook ────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
  * Called once in useStudio with its state. Inside a v2 app that offers `run.state` it tells the app about this comic's
- * runs; one that offers `notify.ask` gets the ask after the person's first approved run. Only fresh states count: not
- * while the first read is pending (a recalled snapshot may be on screen) or a catch-up revalidates with no stream open.
+ * runs; one that offers `notify.ask` gets the ask after the person's first approved run; one that offers `haptics.play`
+ * plays one success for each approval that started work, under the studio's own Haptics switch. Only fresh states
+ * count: not while the first read is pending (a recalled snapshot may be on screen) or a catch-up revalidates with no
+ * stream open.
  * Outside the app and with a v1 app it does nothing (useAppBridge is a constant there).
  */
 export function useAppRuns(projectId: string, accountId: string, state: Pick<StudioState, 'doc' | 'streams' | 'loading' | 'refreshing'>): void {
   const bridge = useAppBridge();
   const runs = bridge.version === 2 && bridge.actions.has('run.state');
   const ask = bridge.version === 2 && bridge.actions.has('notify.ask');
+  const haptic = bridge.version === 2 && bridge.actions.has('haptics.play');
   const watch = useRef<ApprovalWatch>(createApprovalWatch());
   const { doc, streams, loading, refreshing } = state;
   useEffect(() => {
-    if (!runs && !ask) return;
+    if (!runs && !ask && !haptic) return;
     const open = Object.values(streams).some((s) => !!s && s.kind !== 'patch');
     if (!doc || doc.id !== projectId || loading || (refreshing && !open)) return;
     const now = Date.now();
     if (runs) reportRuns(projectId, doc, streams, now);
-    if (!ask) return;
+    if (!ask && !haptic) return;
     const translations = translationsLive(doc, streams, memoryOf(projectId)).map((r) => r.runId);
-    if (approvedRunStarted(watch.current, doc, { now, streams, translations })) void askToNotifyOnce(accountId);
-  }, [runs, ask, projectId, accountId, doc, streams, loading, refreshing]);
+    if (!approvedRunStarted(watch.current, doc, { now, streams, translations })) return;
+    if (haptic && hapticsAllowed() && askedHere(streams)) playHapticFromApp('success');
+    if (ask) void askToNotifyOnce(accountId);
+  }, [runs, ask, haptic, projectId, accountId, doc, streams, loading, refreshing]);
 }
 
 /** Tests only: forget every comic's runs and the ask in flight. */
