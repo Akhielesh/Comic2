@@ -3,7 +3,7 @@ import XCTest
 /// My comics while signed in (EXPERIENCE § 2.2, § 4.6.19), with an invented person and a scripted list: what needs them
 /// comes first and is counted on the tab, a card opens the studio, "…" opens what a long press opens, Read opens what is
 /// there to read, a published comic is offered to be kept offline, one is deleted after a question, without a connection
-/// a tap keeps the list, and a list that is slow or cannot be read says so.
+/// a tap keeps the list and New comic keeps the story, and a list that is slow or cannot be read says so.
 final class MyComicsTests: XCTestCase {
     @MainActor
     func testTheListShowsWhatNeedsThePersonFirst() throws {
@@ -153,6 +153,16 @@ final class MyComicsTests: XCTestCase {
         XCTAssertTrue(open.waitToExist(timeout: 15), "Open keeps its place.\n" + app.debugDescription)
         XCTAssertFalse(open.isEnabled, "And cannot be chosen.")
         attachDesignScreenshot(app, named: "my-comics-more-offline")
+        tapBeside(app)
+        waitForDismissal(of: open)
+
+        app.buttons["myComics.newComic"].tap()
+        let line = app.staticTexts["newComic.line"]
+        XCTAssertTrue(line.waitToExist(timeout: 15), "A story can still be written.")
+        XCTAssertEqual(line.label, "You’re offline. Your story stays here until you’re back.")
+        XCTAssertFalse(app.buttons["newComic.continue"].isEnabled)
+        XCTAssertFalse(app.buttons["newComic.openStudio"].isEnabled, "This way needs a connection too.")
+        attachDesignScreenshot(app, named: "new-comic-offline")
     }
 
     /// Read on the card: a published comic in the reader, and one of their own in the studio while the server does not
