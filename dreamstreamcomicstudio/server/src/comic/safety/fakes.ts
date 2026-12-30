@@ -2,7 +2,7 @@
 // Tests only: never spends, never touches Supabase or the network.
 
 import type { LlmClient, LlmRequest, LlmResult } from '../types.js';
-import type { CaseKind, OpenCaseInput, PublicationRef, SafetyCase, SafetyEventInput, SafetyStore } from './store.js';
+import { isPictureReport, type CaseKind, type OpenCaseInput, type PublicationRef, type SafetyCase, type SafetyEventInput, type SafetyStore } from './store.js';
 
 export interface FakeSafetyStore extends SafetyStore {
   events: SafetyEventInput[];
@@ -129,9 +129,9 @@ export function fakeSafetyStore(opts: { now?: () => number } = {}): FakeSafetySt
     async appealsSince(userId, sinceMs) {
       return store.cases.filter((c) => c.kind === ('appeal' as CaseKind) && c.ownerUserId === userId && c.createdAt >= sinceMs).length;
     },
-    async openCaseCounts() {
+    async openCaseCounts(_limit, projectId) {
       const out: Record<string, number> = {};
-      for (const c of store.cases) if (c.status === 'open') out[c.projectId] = (out[c.projectId] || 0) + 1;
+      for (const c of store.cases) if (c.status === 'open' && (projectId === undefined || (c.projectId === projectId && !isPictureReport(c)))) out[c.projectId] = (out[c.projectId] || 0) + 1;
       return out;
     },
     async publicationBySlug(slug) {

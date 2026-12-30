@@ -243,7 +243,7 @@ the studio drew.
 | 403 | `FORBIDDEN` | A suspended account |
 | 404 | `NOT_FOUND` | No such comic for this person, whoever's it is. A 404 **without** this code is a server without the route |
 | 429 | `RATE_LIMIT`, `RATE_LIMITED` | 20 reports a day, or the studio's text limit |
-| 503 | `NOT_AVAILABLE` | It could not be kept just now. Nothing was sent; the person can send it again |
+| 503 | `NOT_AVAILABLE`, `INTERNAL` | It could not be kept, or the comic could not be opened, just now. Nothing was sent; the person can send it again |
 
 **Block this creator** is asked of the database directly, like reading sync (`rpc/comic_reader_library`), so it never
 wakes the backend: `POST <Supabase URL>/rest/v1/rpc/<function>` with the public key and the person's access token. The
