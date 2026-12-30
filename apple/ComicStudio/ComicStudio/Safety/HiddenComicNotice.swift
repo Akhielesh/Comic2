@@ -35,9 +35,11 @@ struct HiddenComicNotice: View {
 }
 
 extension HiddenComicsStore {
-    /// The person asked for the comic back: it returns to its places, and VoiceOver says so.
+    /// The person asked for the comic back: it returns to its places, unless its creator is blocked, and VoiceOver says
+    /// which.
     func showAgain(_ comic: HiddenComics.Entry) {
         withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .default) { show(comic.id) }
-        UIAccessibility.post(notification: .announcement, argument: "“\(comic.title)” is back in the Library.")
+        let words = isHidden(comic.id) ? "isn’t hidden any more, but its creator is blocked." : "is back in the Library."
+        UIAccessibility.post(notification: .announcement, argument: "“\(comic.title)” \(words)")
     }
 }
