@@ -14,7 +14,7 @@ struct RunAccessory: View {
         Button(action: onOpen) {
             HStack(spacing: 12) {
                 if textSize <= .accessibility3 {
-                    MyComicCover(comic: comic ?? unread, width: 28)
+                    MyComicCover(comic: comic ?? .unread(line.comicID), width: 28)
                         // The symbol of a comic without a cover stays inside it.
                         .dynamicTypeSize(.large)
                 }
@@ -48,10 +48,12 @@ struct RunAccessory: View {
             .minimumScaleFactor(textSize.isAccessibilitySize ? 0.6 : 0.8)
             .contentTransition(reduceMotion ? .identity : .numericText())
     }
+}
 
+extension MyComic {
     /// A comic made a moment ago, before My comics has read it: the cover's own empty place.
-    private var unread: MyComic {
-        MyComic(id: line.comicID.uuidString.lowercased(), name: "", updatedAt: .distantPast)
+    static func unread(_ id: UUID) -> MyComic {
+        MyComic(id: id.uuidString.lowercased(), name: "", updatedAt: .distantPast)
     }
 }
 
@@ -96,7 +98,10 @@ private struct RunAccessoryHost: ViewModifier {
             .onChange(of: needsYou, initial: true) { _, count in
                 if badges.myComicsNeedsYou != count { badges.myComicsNeedsYou = count }
             }
-            // The ten seconds run while the person can see the line, not under the reader or in another app.
+            // Every window has this host, also while a reader covers its tabs.
+            .background { WindowFinder { WindowInFront.shared.follow($0) }.accessibilityHidden(true) }
+            // The ten seconds run while the person can see the line, not under the reader, which tells the end itself
+            // (`RunNotice`), or in another app.
             .task(id: Sight(line: line?.standing == .working ? nil : line, isInFront: isInFront)) {
                 guard isInFront, let line, line.standing != .working else { return }
                 follower.announce(line)

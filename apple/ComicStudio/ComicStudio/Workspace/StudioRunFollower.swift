@@ -15,6 +15,8 @@ final class StudioRunFollower {
     static let shared = StudioRunFollower()
 
     private var line: RunLine?
+    /// The end the person has closed over the reader. It may still wait for them over the tabs.
+    private var closedOverReader: RunLine?
     private var isStudioOpen = false
     /// The comic being followed.
     @ObservationIgnored private var watch: RunWatch?
@@ -56,6 +58,12 @@ final class StudioRunFollower {
     /// What the tabs show now; nil for nothing.
     var shownLine: RunLine? {
         guard !isStudioOpen, !NetworkStatus.shared.isOffline, AccountSession.shared.phase == .signedIn else { return nil }
+        return line
+    }
+
+    /// The end that a reader has to tell, in the line's place; nil while the work goes on and once it was closed there.
+    var newsForReader: RunLine? {
+        guard let line = shownLine, line.standing != .working, line != closedOverReader else { return nil }
         return line
     }
 
@@ -103,6 +111,12 @@ final class StudioRunFollower {
         guard line == self.line, line.standing == .settled else { return }
         self.line = nil
         listen()
+    }
+
+    /// The person closed the notice over the reader, or went where it leads. What needs them stays over the tabs.
+    func closedOverReader(_ line: RunLine) {
+        guard line == self.line else { return }
+        if line.standing == .settled { wasSeen(line) } else { closedOverReader = line }
     }
 
     /// My comics has a new list. A comic that no longer waits was seen to elsewhere, or is gone.
@@ -202,6 +216,7 @@ final class StudioRunFollower {
     func forget() {
         stop()
         line = nil
+        closedOverReader = nil
         announced = nil
         quiet = nil
         lookedThrough = nil
@@ -304,6 +319,7 @@ final class StudioRunFollower {
         guard new != line else { return }
         line = new
         announced = nil
+        closedOverReader = nil
     }
 
     /// Nothing runs in the comic any more. One read of My comics says what came of it, and whether it needs the person.

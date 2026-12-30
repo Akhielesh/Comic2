@@ -404,6 +404,83 @@ final class RunWatchTests: XCTestCase {
         XCTAssertTrue(waits.path(studioIsAt: nil, comic: comic).contains(id))
     }
 
+    // MARK: Told over the reader
+
+    private typealias Moment = RunNoticeTiming.Moment
+    private let atRest = Moment(isInSight: true)
+
+    private func end(needsYou: Bool = false) throws -> RunLine {
+        RunLine.ended(RunWatch(run(done: 8, of: 8)), comic: try comic(pages: 8, drawn: 8, needsYou: needsYou),
+                      title: "Night Market")
+    }
+
+    func testAnEndShowsOverTheReaderForTenSecondsAndOnce() throws {
+        let drawn = try end()
+        var notice = RunNoticeTiming()
+        XCTAssertEqual(notice.pass(0, line: nil, at: atRest), [])
+        XCTAssertNil(notice.shown)
+        let working = RunLine.working(RunWatch(run(done: 2, of: 8)), title: "Night Market")
+        XCTAssertEqual(notice.pass(0, line: working, at: atRest), [])
+        XCTAssertNil(notice.shown, "Work that goes on is no news.")
+
+        XCTAssertEqual(notice.pass(1, line: drawn, at: atRest), [.announce(drawn)])
+        XCTAssertEqual(notice.shown, drawn)
+        XCTAssertEqual(notice.pass(9, line: drawn, at: atRest), [], "Said once.")
+        XCTAssertEqual(notice.shown, drawn)
+        XCTAssertEqual(notice.pass(1, line: drawn, at: atRest), [.seen(drawn)])
+        XCTAssertNil(notice.shown)
+        // The next end is news again, also when it reads the same.
+        XCTAssertEqual(notice.pass(1, line: nil, at: atRest), [])
+        XCTAssertEqual(notice.pass(1, line: drawn, at: atRest), [.announce(drawn)])
+    }
+
+    func testAnEndWaitsForAMomentAtRest() throws {
+        let drawn = try end()
+        var notice = RunNoticeTiming()
+        for moment in [Moment(isInSight: false), Moment(isInSight: true, isZoomed: true),
+                       Moment(isInSight: true, isMoving: true)] {
+            XCTAssertEqual(notice.pass(60, line: drawn, at: moment), [])
+            XCTAssertNil(notice.shown)
+        }
+        XCTAssertEqual(notice.pass(1, line: drawn, at: atRest), [.announce(drawn)])
+        XCTAssertEqual(notice.pass(6, line: drawn, at: Moment(isInSight: true, isMoving: true)), [])
+        XCTAssertEqual(notice.shown, drawn, "It stays while pages turn.")
+
+        // Under a sheet, and while the page is closer, it steps aside and its time stands still.
+        XCTAssertEqual(notice.pass(1, line: drawn, at: Moment(isInSight: true, isZoomed: true)), [])
+        XCTAssertNil(notice.shown)
+        XCTAssertEqual(notice.pass(60, line: drawn, at: Moment(isInSight: false)), [])
+        XCTAssertNil(notice.shown)
+        XCTAssertEqual(notice.pass(60, line: drawn, at: atRest), [], "Not said again.")
+        XCTAssertEqual(notice.shown, drawn)
+        XCTAssertEqual(notice.pass(2, line: drawn, at: atRest), [])
+        XCTAssertEqual(notice.pass(1, line: drawn, at: atRest), [.seen(drawn)])
+    }
+
+    func testAComicThatNeedsThePersonStaysUntilItIsClosed() throws {
+        let waits = try end(needsYou: true)
+        var notice = RunNoticeTiming()
+        XCTAssertEqual(notice.pass(1, line: waits, at: atRest), [.announce(waits)])
+        XCTAssertEqual(notice.pass(600, line: waits, at: atRest), [])
+        XCTAssertEqual(notice.shown, waits)
+        // Closed, there is nothing left to tell here.
+        XCTAssertEqual(notice.pass(1, line: nil, at: atRest), [])
+        XCTAssertNil(notice.shown)
+    }
+
+    func testWithVoiceOverItWaitsForQuietAndStaysUntilClosed() throws {
+        let drawn = try end()
+        var notice = RunNoticeTiming()
+        let reading = Moment(isInSight: true, isReadAloud: true, staysUntilClosed: true)
+        XCTAssertEqual(notice.pass(1, line: drawn, at: reading), [], "Read to me is not talked over.")
+        XCTAssertEqual(notice.shown, drawn)
+        XCTAssertEqual(notice.pass(30, line: drawn, at: reading), [])
+        let quiet = Moment(isInSight: true, staysUntilClosed: true)
+        XCTAssertEqual(notice.pass(1, line: drawn, at: quiet), [.announce(drawn)])
+        XCTAssertEqual(notice.pass(600, line: drawn, at: quiet), [])
+        XCTAssertEqual(notice.shown, drawn)
+    }
+
     // MARK: Asking again
 
     func testTwoFailedTriesAreTheEnd() {

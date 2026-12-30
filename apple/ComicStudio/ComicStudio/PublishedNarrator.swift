@@ -13,7 +13,7 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
 
     /// The reading that has the sound. Every window's reader has a narrator of its own, but they share the audio session
     /// and the lock screen, so a new reading ends the one before it.
-    private static weak var current: PublishedNarrator?
+    private(set) static weak var current: PublishedNarrator?
     /// The line, kept while the reading lasts, so that an app the system ended comes back to it (§ 2.8).
     private static let keeper = ReadingKeeper(bringsBack: bringsReadingsBack)
 

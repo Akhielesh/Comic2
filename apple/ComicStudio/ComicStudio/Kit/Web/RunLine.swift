@@ -1,7 +1,8 @@
 import Foundation
 
 /// The one line over the tabs while a comic is being worked on and the studio is closed (EXPERIENCE.md § 2.5 and
-/// § 4.6.22). No price and nothing to press but the line itself.
+/// § 4.6.22). No price and nothing to press but the line itself. Its end is told over the reader instead while the person
+/// reads (`RunNoticeTiming`).
 public struct RunLine: Sendable, Equatable {
     public enum Standing: Sendable, Equatable {
         case working
@@ -103,5 +104,76 @@ public struct RunLine: Sendable, Equatable {
         let read = words.replacingOccurrences(of: " — ", with: ", ").replacingOccurrences(of: "…", with: "")
         self.init(watch, standing, words: words, shortWords: short ?? words,
                   spoken: (title ?? "Your comic") + ", " + read.prefix(1).lowercased() + read.dropFirst(), part: part)
+    }
+}
+
+/// When an end is told over the reader (EXPERIENCE.md § 2.5). Whoever reads hears of it there, once: it waits for a moment
+/// at rest, a finished one goes after ten seconds in sight, and one that needs the person stays until they close it. The
+/// view asks at every short step what to show; this holds what has happened so far.
+public struct RunNoticeTiming: Sendable, Equatable {
+    /// How the reader is now.
+    public struct Moment: Sendable, Equatable {
+        /// The reader is in the window in front, with nothing over it.
+        public let isInSight: Bool
+        /// The person has brought the page closer.
+        public let isZoomed: Bool
+        /// A finger moves the page, or it still moves on.
+        public let isMoving: Bool
+        /// Read to me speaks.
+        public let isReadAloud: Bool
+        /// With VoiceOver or Switch Control, reaching a button takes as long as it takes.
+        public let staysUntilClosed: Bool
+
+        public init(isInSight: Bool, isZoomed: Bool = false, isMoving: Bool = false, isReadAloud: Bool = false,
+                    staysUntilClosed: Bool = false) {
+            self.isInSight = isInSight
+            self.isZoomed = isZoomed
+            self.isMoving = isMoving
+            self.isReadAloud = isReadAloud
+            self.staysUntilClosed = staysUntilClosed
+        }
+    }
+
+    public enum Event: Sendable, Equatable {
+        /// VoiceOver may say it now: nobody else is speaking.
+        case announce(RunLine)
+        /// It was in sight for long enough and is not told again.
+        case seen(RunLine)
+    }
+
+    /// What the reader shows now.
+    public private(set) var shown: RunLine?
+    private var news: RunLine?
+    private var hasComeUp = false
+    private var isAnnounced = false
+    private var timeInSight: TimeInterval = 0
+    private let stay: TimeInterval
+
+    public init(stay: TimeInterval = RunLine.settledStay) {
+        self.stay = stay
+    }
+
+    /// `seconds` have passed since the last step. `line` is what there is to tell; work that goes on is no news.
+    public mutating func pass(_ seconds: TimeInterval, line: RunLine?, at moment: Moment) -> [Event] {
+        let line = line?.standing == .working ? nil : line
+        if line != news { self = RunNoticeTiming(stay: stay) }
+        news = line
+        guard let line else { return [] }
+        if shown != nil { timeInSight += seconds }
+        // It does not come up under a moving finger. Once there, it stays while pages turn, and steps aside for a closer
+        // look or a sheet.
+        guard moment.isInSight, !moment.isZoomed, hasComeUp || !moment.isMoving else {
+            shown = nil
+            return []
+        }
+        if line.standing == .settled, !moment.staysUntilClosed, timeInSight >= stay {
+            shown = nil
+            return [.seen(line)]
+        }
+        shown = line
+        hasComeUp = true
+        guard !isAnnounced, !moment.isReadAloud else { return [] }
+        isAnnounced = true
+        return [.announce(line)]
     }
 }
