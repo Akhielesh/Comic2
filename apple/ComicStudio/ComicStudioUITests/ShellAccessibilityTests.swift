@@ -35,7 +35,7 @@ final class ShellAccessibilityTests: XCTestCase {
         XCTAssertTrue(library.waitToExist(timeout: 15))
         library.tap()
         let filter = app.buttons["library.filter"], create = app.buttons["library.create"]
-        let account = app.buttons["shell.account"]
+        let account = app.buttons.matching(identifier: "shell.account").first
         XCTAssertTrue(waitUntil(filter, isHittable: true), "The filter stays reachable at AX5.")
         XCTAssertEqual(filter.value as? String, "All comics")
         XCTAssertTrue(create.exists && create.isHittable, "New comic stays reachable at AX5.")

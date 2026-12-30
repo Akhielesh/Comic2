@@ -51,7 +51,7 @@ final class LibraryiPadTests: XCTestCase {
     func testTheAccountSheetAndAComicsMenuOpenAndClose() throws {
         continueAfterFailure = false
         let app = try launchLibrary()
-        let account = app.buttons["shell.account"]
+        let account = app.buttons.matching(identifier: "shell.account").first
         XCTAssertTrue(waitUntil(account, isHittable: true))
         account.tap()
         let done = app.buttons["account.done"]
@@ -83,7 +83,7 @@ final class LibraryiPadTests: XCTestCase {
         // The Library is at its top, so what is above its name is the bar: iPadOS's own tabs and sidebar button, and
         // three buttons of ours, which are looked at.
         let ours: Set = ["library.filter", "library.create", "shell.account"]
-        for name in ours { XCTAssertTrue(app.buttons[name].isHittable, name) }
+        for name in ours { XCTAssertTrue(app.buttons.matching(identifier: name).first.isHittable, name) }
         let name = app.staticTexts["library.title"].frame.minY
         try auditShelves(of: app, named: "Library on iPad", alsoSkipping: { issue in
             guard let element = issue.element else { return false }
