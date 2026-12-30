@@ -5,6 +5,7 @@ import UIKit
 /// The open book: the pager on the whole screen, the bottom bar over it and the transcript beside it where there is
 /// room. Kit/Reading decides which pages make a leaf and where they sit (`ReaderLeaves`, `ComicReadingArea`), which
 /// pages are kept decoded (`PagePrefetchWindow`) and how a turn looks (`PageTurnRendering`); `ReaderPager` turns them.
+/// A vertical comic is one column instead (`isColumn`), which `ReaderColumn` scrolls.
 /// The page never moves when the bars come and go: it is laid out in the window's own safe area. When they never go
 /// (VoiceOver, Switch Control) it is laid out between them, so nothing on it stays covered.
 ///
@@ -84,6 +85,9 @@ struct ReaderPages: View {
     @State private var movingForward = true
     @State private var paperCommits = 0
     @State private var tips = ReaderTips()
+    @State private var hand = ReaderColumnHand()
+    /// The pages of a column that show, once it has said so.
+    @State private var inSight: Range<Int>?
     @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @AppStorage(ReaderPreferenceKey.pageTurn) private var pageTurn = ""
     @Environment(\.publicationContent) private var content
@@ -102,6 +106,18 @@ struct ReaderPages: View {
 
     private var leaves: ReaderLeaves { ReaderLeaves(pageCount: pages.count, usesSpreads: usesSpreads, alone: book.pagesAlone) }
     private var visible: Range<Int> { leaves.pages(at: leaves.index(of: position)) }
+
+    /// A vertical comic is read as one column. With VoiceOver or Switch Control it is turned page by page like any other:
+    /// a column would be one element without an end.
+    private var isColumn: Bool { PageManner(kind: book.kind).isVertical && !barsStay }
+
+    /// All the pages on the screen. A column shows the ends of others beside the page being read.
+    private var shown: Range<Int> {
+        guard isColumn, let inSight else { return visible }
+        let pages = inSight.clamped(to: pages.indices)
+        // It is on its way to a page that was asked for.
+        return position.isAtEnd || pages.contains(position.page) ? pages : visible
+    }
 
     private var rendering: PageTurnRendering {
         let style = PageTurnStyle.resolved(readerPick: PageTurnStyle(rawValue: pageTurn), creator: facts.creatorTurn)
@@ -146,7 +162,7 @@ struct ReaderPages: View {
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { noteHeight = $0 }
                                 .transition(.opacity)
                         } else {
-                            ReaderTipPlace(tips: tips, palette: palette)
+                            ReaderTipPlace(tips: tips, isColumn: isColumn, palette: palette)
                         }
                         ReaderPageControls(book: book, pages: pages, position: position, leaves: leaves, images: images,
                                            palette: palette, readToMe: readToMe, joinsPlayer: rowJoinsPlayer,
@@ -180,7 +196,7 @@ struct ReaderPages: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .background { WindowInsetsReader(insets: $insets).allowsHitTesting(false) }
         .background {
-            ReaderKeyboard(rightToLeft: book.isRightToLeft) { perform($0, byPanel: $1) }
+            ReaderKeyboard(rightToLeft: book.isRightToLeft, scrolls: isColumn) { perform($0, byPanel: $1) }
                 .disabled(!isReading)
         }
         .focusedSceneValue(\.wholePageCommand, tour != nil && panelAskedFor != nil && isReading
@@ -203,6 +219,11 @@ struct ReaderPages: View {
             showWholePage()
         }
         .onChange(of: tourLeaf) { refitTour() }
+        .onChange(of: isColumn) {
+            // The page is whole again on the other surface.
+            isZoomed = false
+            inSight = nil
+        }
         .onChange(of: preparation, initial: true) { _, wanted in prepare(wanted) }
         .task(id: ahead) {
             // Pages turned quickly go first: only the place where the reader stays is prepared further.
@@ -264,9 +285,10 @@ struct ReaderPages: View {
         let bar = ReadToMePlayerBar.height(line: captionLine, isAccessibilitySize: typeSize.isAccessibilitySize,
                                            isCompact: heightClass == .compact)
         // At the accessibility sizes a phone has no room for the bar and the transcript under the page together.
-        let hasRoom = transcriptPlace != .below && ReadyReading.leavesRoom(
+        // It takes nothing from the width of a column.
+        let hasRoom = transcriptPlace != .below && (isColumn || ReadyReading.leavesRoom(
             width: laidOut.alone.width, height: laidOut.alone.height, bar: Double(bar),
-            pageAspect: images.pageAspect ?? 2.0 / 3.0)
+            pageAspect: images.pageAspect ?? 2.0 / 3.0))
         return ReadyReading(isMeantForIt: book.opensReadAloud, hasWords: pages.contains(where: \.hasWordsToRead),
                             usesVoiceOverOrSwitchControl: barsStay, isGlance: isGlancing, hasRoom: hasRoom)
     }
@@ -288,7 +310,6 @@ struct ReaderPages: View {
     private func surface(_ geometry: GeometryProxy) -> some View {
         let layout = layout(in: geometry)
         let leaves = ReaderLeaves(pageCount: pages.count, usesSpreads: layout.regions.hasSpread, alone: book.pagesAlone)
-        let index = leaves.index(of: position)
         let actions = ReaderPageActions(
             turn: { turn(forward: $0, by: .controls) },
             tap: { tapped($0) },
@@ -307,8 +328,31 @@ struct ReaderPages: View {
                 UIAccessibility.post(notification: .announcement, argument: "Whole page")
             }
         )
-        return ReaderPager(
-            leaves: leaves, index: index, position: position, rendering: rendering, rightToLeft: book.isRightToLeft,
+        return Group {
+            // The one place where the two part. No other comic runs any of the column.
+            if isColumn {
+                column(leaves: leaves, layout: layout, actions: actions)
+            } else {
+                pager(leaves: leaves, layout: layout, actions: actions)
+            }
+        }
+        // By the page, not the leaf: opening the fold makes leaves of two pages, which gives the same page another leaf.
+        .foldPageTurning(page: position.isAtEnd ? pages.count : position.page,
+                         canAdvance: leaves.turning(forward: true, from: position) != nil,
+                         isReading: isReading && !isZoomed, showsOption: false) {
+            turn(forward: true, by: .fold)
+        }
+        .onChange(of: layout.regions.hasSpread, initial: true) { _, spread in usesSpreads = spread }
+        .onChange(of: (layout.regions.hasSpread ? layout.regions.leading : layout.regions.single).size, initial: true) { _, room in
+            pageRoom = room
+        }
+        .onChange(of: layout, initial: true) { _, layout in laidOut = layout }
+    }
+
+    private func pager(leaves: ReaderLeaves, layout: ReaderLeafLayout, actions: ReaderPageActions) -> ReaderPager {
+        ReaderPager(
+            leaves: leaves, index: leaves.index(of: position), position: position, rendering: rendering,
+            rightToLeft: book.isRightToLeft,
             colorScheme: colorScheme, paper: palette.surround,
             leaf: { leaf(at: $0, in: leaves, layout: layout, actions: actions) },
             hasControls: { leaf in
@@ -344,17 +388,41 @@ struct ReaderPages: View {
             onPaperCommit: { paperCommits += 1 },
             onEscape: close
         )
-        // By the page, not the leaf: opening the fold makes leaves of two pages, which gives the same page another leaf.
-        .foldPageTurning(page: position.isAtEnd ? pages.count : position.page,
-                         canAdvance: leaves.turning(forward: true, from: position) != nil,
-                         isReading: isReading && !isZoomed, showsOption: false) {
-            turn(forward: true, by: .fold)
-        }
-        .onChange(of: layout.regions.hasSpread, initial: true) { _, spread in usesSpreads = spread }
-        .onChange(of: (layout.regions.hasSpread ? layout.regions.leading : layout.regions.single).size, initial: true) { _, room in
-            pageRoom = room
-        }
-        .onChange(of: layout, initial: true) { _, layout in laidOut = layout }
+    }
+
+    private func column(leaves: ReaderLeaves, layout: ReaderLeafLayout, actions: ReaderPageActions) -> ReaderColumn {
+        let screen = ColumnPlan.Screen(width: Double(layout.surface.width), height: Double(layout.surface.height),
+                                       top: Double(layout.area.minY), left: Double(layout.area.minX),
+                                       room: Double(layout.area.width), scale: Double(displayScale))
+        return ReaderColumn(
+            pages: pages.map(\.id), shapes: pages.map { page in page.picture.flatMap { images.shapes[$0] } },
+            position: position, screen: screen, colorScheme: colorScheme, paper: palette.surround, hand: hand,
+            hidesBars: showsChrome && !position.isAtEnd,
+            page: { index, needs in
+                AnyView(ReaderColumnPage(page: pages[index], layout: layout, left: screen.left, width: screen.columnWidth,
+                                         images: images, palette: palette, lastNumber: pages.last?.number ?? 0,
+                                         actions: actions, needs: needs))
+            },
+            end: { leaf(at: leaves.count - 1, in: leaves, layout: layout, actions: actions) },
+            hasControls: { pages[$0].hasReaderControls(images: images) },
+            onPage: { target in
+                // Not through `go`, which knows the position of the last update: the finger may have been on two pages since.
+                movingForward = target.isAtEnd || target.page > position.page
+                move(target, .swipe)
+            },
+            onSight: { pages in
+                if let inSight, pages != inSight { movingForward = pages.lowerBound >= inSight.lowerBound }
+                inSight = pages
+            },
+            onScroll: toggleChrome,
+            onMiddleTap: { tappedMiddle() },
+            onDoubleTap: { tips.learned(.doubleTap) },
+            wayBack: { wayBack(to: $0) },
+            onZoomChange: { zoomed in
+                if zoomed { content.noticed(.asksForPage) }
+                isZoomed = zoomed
+            }
+        )
     }
 
     private func layout(in geometry: GeometryProxy) -> ReaderLeafLayout {
@@ -384,9 +452,12 @@ struct ReaderPages: View {
         let tallest = (isTranscriptBelow ? size.height / (1 - Self.transcriptShare) : size.height)
             - top - insets.bottom - (barsStay ? controlsHeight : 0)
         let alone = PageRoom(width: Double(regions.single.width),
-                             height: Double(regions.single.height + max(0, tallest - area.height)), manner: manner)
-        return ReaderLeafLayout(surface: size, area: area, regions: regions, roomAbove: barsStay ? 0 : 52,
-                                roomBelow: barsStay ? 12 : max(72, controlsHeight + 12), covered: covered,
+                             height: Double(regions.single.height + max(0, tallest - area.height)), manner: manner,
+                             isColumn: isColumn)
+        // Words in a column scroll out from under the bars by themselves.
+        return ReaderLeafLayout(surface: size, area: area, regions: regions,
+                                roomAbove: isColumn ? 12 : barsStay ? 0 : 52,
+                                roomBelow: isColumn || barsStay ? 12 : max(72, controlsHeight + 12), covered: covered,
                                 alone: alone)
     }
 
@@ -469,6 +540,7 @@ struct ReaderPages: View {
             }
         case .first: select(0, by: .keyboard)
         case .last: select(pages.count - 1, by: .keyboard)
+        case .scroll(let step): hand.step(step)
         }
     }
 
@@ -477,6 +549,9 @@ struct ReaderPages: View {
         let zone = isZoomed ? .middle : zone
         if zone == .middle {
             tappedMiddle()
+        } else if isColumn {
+            // Either side goes on: back up is where the thumb scrolls anyway.
+            hand.step(.screen)
         } else if tour != nil {
             step(forward: zone == .next, by: .edgeTap)
         } else {
@@ -609,8 +684,7 @@ struct ReaderPages: View {
 
     private var letsTipShow: Bool {
         // The note about a hidden comic stands in the tip's place.
-        guard tips.isDue || tips.shown != nil, hidden == nil else { return false }
-        if tips.current == .doubleTap, !hasCloserPanel { return false }
+        guard tips.isDue || tips.shown != nil, hidden == nil, let tip = tips.current else { return false }
         let showsArt = !visible.isEmpty && visible.allSatisfy { position in
             let page = pages[position]
             guard !images.needsOriginal(page), let picture = page.picture else { return false }
@@ -618,7 +692,8 @@ struct ReaderPages: View {
         }
         return ReaderHints.Moment(showsControls: showsChrome, controlsStay: barsStay,
                                   isCovered: !isReading || showsTranscript, isReadingAloud: hasReadToMeBar,
-                                  showsArt: showsArt).isCalm
+                                  showsArt: showsArt,
+                                  comesCloser: tip == .doubleTap && (isColumn ? !isZoomed : hasCloserPanel)).suits(tip)
     }
 
     // MARK: Keeping pages ready
@@ -636,17 +711,22 @@ struct ReaderPages: View {
 
     private var preparation: Preparation {
         let isCloser = isZoomed || tour != nil || visible.contains { pages[$0].id == panelAskedFor?.page }
-        let window = PagePrefetchWindow(leaves: leaves, current: leaves.index(of: position), connection: connection,
-                                        movingForward: movingForward, isCloser: isCloser || isKept,
-                                        keepsOnlyNext: book.own != nil)
+        let window = isColumn
+            ? PagePrefetchWindow(inSight: shown, count: pages.count, connection: connection, movingForward: movingForward,
+                                 isCloser: isCloser || isKept, keepsOnlyNext: book.own != nil)
+            : PagePrefetchWindow(leaves: leaves, current: leaves.index(of: position), connection: connection,
+                                 movingForward: movingForward, isCloser: isCloser || isKept,
+                                 keepsOnlyNext: book.own != nil)
         func pictures(_ positions: some Sequence<Int>) -> [ReaderPicture] {
             positions.compactMap { pages[$0].picture }
         }
-        // Letters are drawn sharper for somebody who comes closer, and Read to me goes from panel to panel.
-        let isClose = isCloser || isReadingAloud
+        // Letters are drawn sharper for somebody who comes closer, and Read to me goes from panel to panel. In a column it
+        // only scrolls there.
+        let isClose = isCloser || isReadingAloud && !isColumn
+        // How many pages of a column show changes all the time, so its pages are always drawn for two.
         let place = LetterPlace(width: pageRoom.width, height: pageRoom.height, scale: displayScale, isClose: isClose,
-                                pages: visible.count, alone: laidOut?.alone)
-        return Preparation(decoded: pictures(window.decoded), visible: Set(pictures(visible)),
+                                pages: isColumn ? 2 : visible.count, alone: laidOut?.alone)
+        return Preparation(decoded: pictures(window.decoded), visible: Set(pictures(shown)),
                            mayFetch: Set(pictures(window.mayFetch)),
                            visibleFile: window.visibleFile, neighbourFile: window.neighbourFile,
                            fetchesFramesAhead: window.fetchesFramesAhead,
