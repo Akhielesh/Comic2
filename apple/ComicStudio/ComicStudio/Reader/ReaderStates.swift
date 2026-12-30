@@ -94,9 +94,11 @@ struct ReaderLinkForm: View {
                 isLeft = !isTyping
                 if isLeft { tell() }
             }
-            .onChange(of: input) { _, _ in
+            .onChange(of: input) { _, input in
                 // The comic asked about is no longer the one in the field.
                 check?.stop()
+                // In an empty field the same link is a new one, and is told again.
+                if input.isEmpty { told = nil }
             }
     }
 
