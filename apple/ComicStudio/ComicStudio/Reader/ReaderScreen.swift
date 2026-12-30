@@ -6,7 +6,8 @@ typealias PublishedReaderView = ReaderScreen
 
 /// The published reader (EXPERIENCE § 5). The screen owns the link, the loaded book, the edition, the place in it and
 /// where that is kept, whether the bars show, and the sheets; the rest of `Reader/` draws it: `ReaderStates` (the link
-/// form, loading, failure and no-pages states), `ReaderPages` (the pager and what lies over it),
+/// form, loading, failure and no-pages states), `PublishedSetPage` and `ComingSoonPage` (a link to a series, a collection
+/// or a comic that is not out yet), `ReaderPages` (the pager and what lies over it),
 /// `ReaderLeafView` (a page or a spread), `ReaderEndCard`, `ReaderChrome` (the bottom bar, the More menu and the page
 /// chooser), `EditionMenu`, `TranscriptPanel`, `ReaderSettingsPage`, and `ReadToMeBar` and `NarrationHighlight`.
 ///
@@ -76,6 +77,8 @@ struct ReaderScreen: View {
 
     private enum Phase {
         case form, loading, ready(PublishedBook), failed(PublishedComicError)
+        /// The link opens no comic, but the page of a series or a collection, or of a comic that is not out yet.
+        case set(PublishedSet), comingSoon(PublishedTeaser)
         /// The person's own comic.
         case stopped(OwnReaderStop)
     }
@@ -160,7 +163,14 @@ struct ReaderScreen: View {
         .task(id: activeLookup) {
             guard let activeLookup else { return }
             if let own { return await load(own, for: activeLookup) }
-            if case .failed(let problem) = phase, problem.closesComic { return }
+            switch phase {
+            case .failed(let problem) where problem.closesComic: return
+            // Only the person asks whether it is out. The page looks at the clock by itself.
+            case .comingSoon: return
+            // Coming back to a page that was just read asks for nothing.
+            case .set: if let link = activeLookup.comic.link, HeldSets.shared.set(for: link) != nil { return }
+            default: break
+            }
             await load(activeLookup)
         }
         .onChange(of: own?.version) {
@@ -188,7 +198,8 @@ struct ReaderScreen: View {
         }
         .onChange(of: OfflineLibrary.shared.withdrawal) { _, gone in
             // The answer came after the copy had been opened.
-            if let gone, let comic = lookup?.comic, gone.slug == comic.slug { fail(.inactive, comic: comic) }
+            guard let gone, let comic = lookup?.comic, let link = comic.link, gone.slug == comic.slug else { return }
+            if let instead = gone.instead { show(instead, for: link) } else { fail(.inactive, comic: comic) }
         }
         .onChange(of: OfflineLibrary.shared.renewal) { _, renewed in
             // So did this one: the comic shows other pages now, and one may have been taken out.
@@ -203,6 +214,7 @@ struct ReaderScreen: View {
         case .ready: return isAtEnd
         case .failed(let problem): return problem.closesComic
         case .stopped(let reason): return reason == .gone
+        case .set, .comingSoon: return true
         case .form, .loading: return false
         }
     }
@@ -223,7 +235,25 @@ struct ReaderScreen: View {
                                       close: { dismiss() }))
         case .ready(let book):
             if let lookup { reader(book, of: lookup.comic) }
+        case .set(let set):
+            if let link = lookup?.comic.link {
+                page(of: link, leavesNoTrace: set.leavesNoTrace) { PublishedSetPage(page: set, link: link) }
+            }
+        case .comingSoon(let teaser):
+            if let link = lookup?.comic.link {
+                page(of: link, leavesNoTrace: teaser.leavesNoTrace) {
+                    ComingSoonPage(teaser: teaser, link: link) { await readReleased(link) }
+                }
+            }
         }
+    }
+
+    /// A page on the app's own paper. It goes along to the person's other devices only when anybody can find it.
+    private func page(of link: PublishedComicLink, leavesNoTrace: Bool, @ViewBuilder _ page: () -> some View) -> some View {
+        page()
+            .publishedComicActivity(leavesNoTrace ? nil : link.url)
+            .onChange(of: link.url, initial: true) { _, shown in linkChanged?(shown) }
+            .id(link.slug)
     }
 
     /// The reader's own paper and light, from the moment it opens.
@@ -263,6 +293,8 @@ struct ReaderScreen: View {
         case .ready(let book): return book.title(in: language)
         case .form: return "Open shared link"
         case .loading: return knownComic?.title ?? ownCard?.title ?? ""
+        case .set(let set): return set.title
+        case .comingSoon(let teaser): return teaser.title
         case .failed, .stopped: return ""
         }
     }
@@ -281,19 +313,74 @@ struct ReaderScreen: View {
     // MARK: The bars
 
     /// The bar's buttons, on the reader's own paper once a comic is opening.
-    private var barInk: Color {
-        if case .form = phase { return DSColor.ink }
-        return palette.ink
+    private var barInk: Color { isOnAppPaper ? DSColor.ink : palette.ink }
+
+    /// The form and the pages that are no comic. Their bar is the app's, and they say their title themselves.
+    private var isOnAppPaper: Bool {
+        switch phase {
+        case .form, .set, .comingSoon: return true
+        case .loading, .ready, .failed, .stopped: return false
+        }
     }
 
-    private var showsComicTitle: Bool {
-        if case .form = phase { return false }
-        return !navigationTitle.isEmpty
+    private var showsComicTitle: Bool { !isOnAppPaper && !navigationTitle.isEmpty }
+
+    @ViewBuilder
+    private var comicTitle: some View {
+        if case .ready(let book) = phase, let series = book.series, lookup?.comic.link?.isEmbed == false {
+            seriesTitle(series)
+        } else {
+            plainTitle
+        }
+    }
+
+    /// An issue's title, and under it which one of its series it is: the way to the others.
+    private func seriesTitle(_ series: PublishedSeriesPointer) -> some View {
+        let isLow = heightClass == .compact
+        let layout = isLow ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 1))
+        let position = SeriesPlan.position(series.n, of: series.count)
+        let title = navigationTitle
+        return Button { overPages { openSeries(series.slug) } } label: {
+            layout {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                HStack(spacing: 3) {
+                    Text(position)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                    Image(systemName: "chevron.forward")
+                        .imageScale(.small)
+                        .fontWeight(.semibold)
+                }
+                .font(.caption)
+                .fixedSize()
+            }
+            .foregroundStyle(palette.ink)
+            .frame(minWidth: 44, minHeight: isLow ? 32 : 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .environment(\.colorScheme, roomScheme)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .accessibilityLabel([title, series.title == title ? nil : series.title, position].compactMap { $0 }
+            .joined(separator: ", "))
+        .accessibilityHint("Shows all issues.")
+        .accessibilityInputLabels([title, "All issues", position])
+        .accessibilityShowsLargeContentViewer { Text("\(title), \(position)") }
+        .accessibilityIdentifier("reader.series")
+    }
+
+    /// Two series pages never pile up: when this comic was opened from one, the reader goes back to it.
+    private func openSeries(_ slug: String) {
+        guard !presentations.closeReader(backTo: slug), let url = DreamStreamHosts.publicComicLink(slug) else { return }
+        presentations.present(ReaderLayer(url: url))
     }
 
     /// The whole title on two lines, where the system's own would cut it after a few words. The bar does not grow, so at
     /// the largest text sizes a long press shows it large, as it does the bar's buttons.
-    private var comicTitle: some View {
+    private var plainTitle: some View {
         Text(navigationTitle)
             .font(.subheadline.weight(.semibold))
             .lineLimit(heightClass == .compact ? 1 : 2)
@@ -368,8 +455,13 @@ struct ReaderScreen: View {
            let held = HeldComics.shared.book(for: link) {
             show(held, link: link)
         }
+        // Another page has just read this series.
+        if case .loading = phase, let held = HeldSets.shared.set(for: link) { return show(.set(held), for: link) }
         var policy = RequestPolicy.safe
-        if case .ready = phase { policy = .once }
+        switch phase {
+        case .ready, .set: policy = .once
+        default: break
+        }
         let content = content
         let connection = connection
         do {
@@ -385,8 +477,58 @@ struct ReaderScreen: View {
             show(book, link: link)
         } catch {
             guard !Task.isCancelled, lookup == target, !PageLoadProblem.isCancellation(error) else { return }
+            if let instead = error as? PublishedInstead { return show(instead, for: link) }
             fail(PublishedComicError(loading: error), comic: target.comic)
         }
+    }
+
+    // MARK: A link that opens no comic
+
+    private func show(_ instead: PublishedInstead, for link: PublishedComicLink) {
+        putAwayWhatIsOver()
+        images.clear()
+        switch instead {
+        case .set(let set):
+            set.keepsItsCoversPrivate()
+            HeldSets.shared.keep(set, for: link)
+            phase = .set(set)
+        case .comingSoon(let teaser):
+            if let cover = teaser.cover, teaser.leavesNoTrace { CoverImageLoader.shared.keepsNoFile(of: [cover]) }
+            // It may have been out before: what was kept of it goes, as with a comic that is gone.
+            HeldComics.shared.forget(link.slug)
+            ReadingPlaceStore().forget(link.slug)
+            ReadingSyncStore.shared.forget(link.slug)
+            language = ""
+            pageNumber = nil
+            isAtEnd = false
+            phase = .comingSoon(teaser)
+        }
+    }
+
+    /// The person taps Read now: one request. The words for the page when the comic did not open.
+    private func readReleased(_ link: PublishedComicLink) async -> String? {
+        let target = lookup
+        do {
+            let book = try await content.loadBook(link)
+            guard !Task.isCancelled, lookup == target else { return nil }
+            show(book, link: link)
+        } catch {
+            guard !Task.isCancelled, lookup == target, let target,
+                  !PageLoadProblem.isCancellation(error) else { return nil }
+            if let instead = error as? PublishedInstead {
+                show(instead, for: link)
+                guard case .comingSoon(let teaser) = instead, teaser.releaseAt <= ReleaseClock.now else { return nil }
+                return "It isn’t out just yet. Try again in a moment."
+            }
+            let problem = PublishedComicError(loading: error)
+            guard !problem.closesComic else {
+                fail(problem, comic: target.comic)
+                return nil
+            }
+            return connection.kind == .offline ? "You’re offline. Try again once you’re back online."
+                : problem.localizedDescription
+        }
+        return nil
     }
 
     /// A book that has just loaded, for the first time or again on returning to the app; the second time the place on
@@ -443,10 +585,14 @@ struct ReaderScreen: View {
 
     private func fail(_ problem: PublishedComicError, comic: ReaderComic) {
         // Pages on screen stay unless the comic is gone, and nothing is said about it.
-        if case .ready = phase, !problem.closesComic { return }
+        switch phase {
+        case .ready, .set: if !problem.closesComic { return }
+        default: break
+        }
         if problem.closesComic {
             if let slug = comic.slug {
                 HeldComics.shared.forget(slug)
+                HeldSets.shared.forget(slug)
                 ReadingPlaceStore().forget(slug)
                 ReadingSyncStore.shared.forget(slug)
             }

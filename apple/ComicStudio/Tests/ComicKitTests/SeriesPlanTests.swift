@@ -121,6 +121,11 @@ final class SeriesPlanTests: XCTestCase {
         XCTAssertEqual(plan.rows.prefix(3).map(\.state), [.unread, .unread, .unread])
     }
 
+    func testWhichIssueItIs() {
+        XCTAssertEqual(SeriesPlan.position(2, of: 4), "Issue 2 of 4")
+        XCTAssertEqual(SeriesPlan.position(5, of: 4), "Issue 5", "The count was written before issue 5 was out.")
+    }
+
     func testTheLineUnderTheTitle() {
         XCTAssertEqual(SeriesPlan.facts(isCollection: false, count: 4, rating: "PG"), "Series · 4 issues · Rated PG")
         XCTAssertEqual(SeriesPlan.facts(isCollection: true, count: 1, rating: nil), "Collection · 1 story")

@@ -31,8 +31,11 @@ final class ReleaseWordsTests: XCTestCase {
         XCTAssertEqual(plain(try words(release, "Europe/London", "en_US@hours=h23").arrives), "Arrives Fri 18 Dec")
     }
 
-    /// Clocks in London went back on 25 October 2026 at 01:00 UTC.
+    /// Clocks in London went back on 25 October 2026 at 01:00 UTC, and go forward on 28 March 2027 at the same hour.
     func testTheHourFollowsSummerTime() throws {
+        let spring = Date(timeIntervalSince1970: 1_806_195_540)
+        XCTAssertEqual(plain(try words(spring, "Europe/London").out), "Out Sunday 28 March, 00:59")
+        XCTAssertEqual(plain(try words(spring.addingTimeInterval(120), "Europe/London").out), "Out Sunday 28 March, 02:01")
         let before = Date(timeIntervalSince1970: 1_792_889_940), after = before.addingTimeInterval(120)
         XCTAssertEqual(plain(try words(before, "Europe/London").out), "Out Sunday 25 October, 01:59")
         XCTAssertEqual(plain(try words(after, "Europe/London").out), "Out Sunday 25 October, 01:01")

@@ -154,6 +154,11 @@ public struct SeriesPlan: Equatable, Sendable {
         return .begun(pages.map { "Page \(mark.page) of \($0)" } ?? "Page \(mark.page)")
     }
 
+    /// "Issue 2 of 4", under the comic's title. An issue can be known before the count is written again.
+    public static func position(_ issue: Int, of count: Int) -> String {
+        issue <= count ? "Issue \(issue) of \(count)" : "Issue \(issue)"
+    }
+
     /// "Series · 4 issues · Rated PG", or "Collection · 4 stories · Rated PG". Nothing is counted while nothing is out.
     public static func facts(isCollection: Bool, count: Int, rating: String?) -> String {
         let one = isCollection ? "story" : "issue", many = isCollection ? "stories" : "issues"
