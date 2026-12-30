@@ -190,6 +190,8 @@ final class SeriesLinkTests: XCTestCase {
         let shelf = app.seriesShelfTitle
         XCTAssertEqual(shelf.label, "Moon Pirates, series, see all issues")
         try auditControls([shelf.identifier], of: app)
+        // The audit tries every text size, which can move the list.
+        comeDown(to: shelf, in: app)
         attachDesignScreenshot(app, named: "series-shelf")
         let place = shelf.frame.minY
         shelf.tap()

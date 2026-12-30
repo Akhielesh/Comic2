@@ -45,6 +45,8 @@ final class SeriesLinkiPadTests: XCTestCase {
         XCTAssertTrue(app.libraryCover(SeriesScript.first).waitToExist(timeout: 15), "The shelf has the older issue.")
         comeDown(to: shelf, in: app)
         try auditControls([shelf.identifier], of: app)
+        // The audit tries every text size, which can move the list.
+        comeDown(to: shelf, in: app)
         attachDesignScreenshot(app, named: "ipad-series-shelf")
         shelf.tap()
         let start = app.buttons["set.start"]

@@ -270,6 +270,8 @@ extension XCTestCase {
                     if contrast >= 4.5 { return true }
                 }
                 if element.elementType == .searchField { return true }
+                // The system's own button in that field, there once something is typed.
+                if element.elementType == .button && element.label == "Clear text" { return true }
                 if !tabBarFrame.isNull && tabBarFrame.contains(element.frame) { return true }
                 let readsPixels = issue.auditType == .contrast || issue.auditType == .elementDetection
                     || issue.auditType == .textClipped
@@ -293,10 +295,13 @@ extension XCTestCase {
 
 extension XCUIElement {
     /// Whether these are the words on a cover without a picture (`PaperCover`): their frame is the cover's, which is 0.77
-    /// as wide as it is tall. A line of text is never that tall for its width.
+    /// (My comics) or two thirds (the Library) as wide as it is tall. A line of text is never that tall for its width.
     @MainActor
     var isTitleOnPaperCover: Bool {
-        elementType == .staticText && frame.width >= 60 && abs(frame.width / max(frame.height, 1) - 0.77) < 0.02
+        let cover = frame
+        let shape = cover.width / max(cover.height, 1)
+        return elementType == .staticText && cover.width >= 40
+            && (abs(shape - 0.77) < 0.02 || abs(shape - 2.0 / 3.0) < 0.02)
     }
 
     /// `waitForExistence` with the last look `comesTrue` gives every wait: a busy CI Mac does not end it halfway.
