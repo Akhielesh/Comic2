@@ -5,10 +5,10 @@ import SwiftUI
 
 /// The bottom bar, one row in the same order for every book: the arrow to the left, the page control, Read to me, the
 /// transcript and the arrow to the right. Only what the arrows do, the track and the finger on it follow the book's
-/// reading direction. The page control opens every page when it is tapped and becomes a scrubber as wide as the row
-/// under a finger that drags along it; a wide row keeps that track open. While Read to me's bar shows the row lies on it, and the bar has
-/// the buttons for everything but the page and the transcript. At accessibility text sizes the reading tools move to a row
-/// of their own, except on a phone on its side, where a second row would leave the page almost no height.
+/// reading direction. The page control opens every page when it is tapped and becomes a scrubber as wide as the row under
+/// a finger that drags along it; a wide row keeps that track open. While Read to me's bar shows the row lies on it, and
+/// the bar has the buttons for everything but the page and the transcript. At accessibility text sizes the reading tools
+/// move to a row of their own, except on a phone on its side, where a second row would leave the page almost no height.
 @MainActor
 struct ReaderPageControls: View {
     let book: PublishedBook
