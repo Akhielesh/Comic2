@@ -304,7 +304,7 @@ struct SearchTab: View {
     /// "Show all comics" changes the Library's filter, so the Library shows them all too, in every window. The button
     /// goes with its line: what came of it is spoken once VoiceOver has moved on from there.
     private func showAll() {
-        LibraryFilterStore.shared.filter = .all
+        LibraryFilterStore.shared.showAll()
         let words = words
         // Words the catalog has not answered yet are spoken of when it has.
         guard words.isEmpty || words == answered else { return }
