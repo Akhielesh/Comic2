@@ -66,6 +66,19 @@ Last updated: 2026-12-30, with the eighth and ninth waves of the native iPhone a
 | #371 | Report this picture on a page or the cover of one's own comic, and a studio at home inside the iPhone app: headers clear of the app's Close, the device's look from the first paint, Privacy and Terms with a Back. |
 | #372 | The app's eighth and ninth waves (below): a person's own comics open in the app's reader, every page is drawn by the app itself, series and comics to come have pages, and a creator can be blocked. |
 
+## Next after #372 (the native iPhone and iPad app, wave 10)
+
+Built and joined, goes up once #372 is out. **A vertical comic is one continuous scroll**, from the cover to the end, on
+iPhone and iPad: the page control, links and Read to me go to the right place in it, a pinch or a double tap looks
+closer, and a page that cannot load says so in its own place while the others scroll on. **A series is whole**: its shelf
+has every issue that is out, however old, also without a connection; its title and "Issue 2 of 4" on a comic's page open
+the series; and after the last issue that is out the reader says when the next one arrives and offers it to the calendar.
+**Search** keeps to the Library's Kids-friendly choice, says so, and shows all comics again with one tap; My comics shows
+the latest ones before anything is typed. **No scanned page is lost**: the pages of a handmade book that do not fit are
+kept on the device for a day and offered first the next time. **While you read**, a small notice says when a comic's
+pages are ready or it needs you, and one tap goes to it and back to the page. **Sign in** stands right above the
+keyboard. No SQL, no change to the web app or the server.
+
 ## In #372 (the native iPhone and iPad app, wave 9)
 
 Every link has an answer in the app, and a comic says more about itself. **Series and collections** have a page in the
