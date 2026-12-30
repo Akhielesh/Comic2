@@ -221,11 +221,12 @@ final class LibrarySearchTests: XCTestCase {
         for words in ["", "night"] {
             XCTAssertEqual(own(words, nil), .unknown)
             XCTAssertEqual(own(words, nil, isReading: true), .unknown)
-            XCTAssertEqual(own(words, [], isReading: true), .unknown, "The newer list may have one.")
             XCTAssertNil(own(words, nil).spoken(for: words))
             XCTAssertEqual(own(words, []), .noComics, "There is nothing to match before the first comic.")
             XCTAssertTrue(own(words, []).comics.isEmpty)
         }
+        XCTAssertEqual(own("", [], isReading: true), .noComics, "Nothing blinks while the list is read again.")
+        XCTAssertEqual(own("night", [], isReading: true), .unknown, "The newer list may have one.")
         XCTAssertEqual(own("night", []).spoken(for: "night"), "No comics yet.")
         let kept = [mine("a", "Harbor")]
         XCTAssertEqual(own("", kept, isReading: true), .latest(kept), "The kept list shows at once.")

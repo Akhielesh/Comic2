@@ -234,7 +234,7 @@ public struct LibraryAnswer: Equatable, Sendable {
 /// What Search has of the person's own comics: before anything is typed their latest ones, then those whose title
 /// matches.
 public enum OwnComicsAnswer: Equatable, Sendable {
-    /// Not known yet: there is no list, or the kept one has nothing to show and a newer one is on its way.
+    /// Not known yet: there is no list, or the kept one has no match and a newer one is on its way.
     case unknown
     /// They have not made a comic yet.
     case noComics
@@ -246,16 +246,15 @@ public enum OwnComicsAnswer: Equatable, Sendable {
     public static let latestLimit = 6
 
     public init(words: String, in comics: [MyComic]?, isReading: Bool) {
-        guard let comics, !(comics.isEmpty && isReading) else {
+        guard let comics else {
             self = .unknown
             return
         }
-        if comics.isEmpty {
-            self = .noComics
-        } else if words.isEmpty {
-            self = .latest(Self.latest(of: comics))
+        // Before typing the kept list shows as it is, as on the My comics tab, so nothing blinks at each read.
+        if words.isEmpty {
+            self = comics.isEmpty ? .noComics : .latest(Self.latest(of: comics))
         } else if let found = LibrarySearch.titles(for: words, in: comics, isReading: isReading) {
-            self = found.isEmpty ? .noMatch : .matches(found)
+            self = !found.isEmpty ? .matches(found) : comics.isEmpty ? .noComics : .noMatch
         } else {
             self = .unknown
         }
@@ -279,14 +278,12 @@ public enum OwnComicsAnswer: Equatable, Sendable {
         }
     }
 
-    public static let noComicsTitle = "No comics yet."
-
     /// What VoiceOver says once the typing of `words` pauses; nil while there is nothing to say.
     public func spoken(for words: String) -> String? {
         guard !words.isEmpty else { return nil }
         switch self {
         case .unknown, .latest: return nil
-        case .noComics: return Self.noComicsTitle
+        case .noComics: return MyComicsFilter.all.nothing
         case .matches(let comics): return LibraryComic.comicCount(comics.count)
         case .noMatch: return LibrarySearch.noMatch(for: words)
         }

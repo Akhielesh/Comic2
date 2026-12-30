@@ -5,8 +5,8 @@ import UIKit
 /// R23, EXPERIENCE § 4.6.2: Search. Before typing it offers the last searches, the Studio Originals and the Library's
 /// art styles, each with a cover. While typing, the comics already on the device answer at once (title, creator, style
 /// and synopsis, `Kit/Library/LibrarySearch.swift`), and after a short pause the catalog adds titles from further down
-/// the Library.
-/// Somebody signed in can search their own comics instead (`MyComicsSearch`).
+/// the Library. All of it keeps to the Library's one filter, and a line says so while that is on.
+/// Somebody signed in can search their own comics instead (`MyComicsSearch`), which no filter touches.
 struct SearchTab: View {
     /// Set by ⌘F and by a second tap on the tab; the tab focuses its field and clears the request.
     @Binding var focusRequested: Bool
@@ -38,6 +38,9 @@ struct SearchTab: View {
     private var words: String { LibrarySearch.tidy(query) }
     private var isSignedIn: Bool { AccountSession.shared.phase == .signedIn }
     private var searchesMyComics: Bool { isSignedIn && place == .myComics }
+    private var filter: LibraryFilter { LibraryFilterStore.shared.filter }
+    /// Some comics are left out of what shows here.
+    private var isFiltered: Bool { filter != .all && !searchesMyComics }
 
     var body: some View {
         GeometryReader { geometry in
@@ -45,9 +48,13 @@ struct SearchTab: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 32) {
-                        if isSignedIn {
-                            SearchPlacePicker(place: $place)
-                                .padding(.horizontal, metrics.margin)
+                        if isSignedIn || isFiltered {
+                            VStack(alignment: .leading, spacing: 8) {
+                                if isSignedIn { SearchPlacePicker(place: $place) }
+                                // Its button is taller than its words, which would leave a gap under them.
+                                if isFiltered { SearchFilterLine(onShowAll: showAll).padding(.bottom, -12) }
+                            }
+                            .padding(.horizontal, metrics.margin)
                         }
                         if searchesMyComics {
                             MyComicsSearch(words: words) { query = "" }
@@ -85,7 +92,7 @@ struct SearchTab: View {
             // Recent stays on the device when the person signs out, so their own titles are not kept in it.
             if !searchesMyComics { store.remember(search: words) }
         }
-        .libraryScreens(screen) { url in _ = presentations.present(ReaderLayer(url: url)) }
+        .libraryScreens(screen, filter: filter) { url in _ = presentations.present(ReaderLayer(url: url)) }
         .task(id: Lookup(words: words, attempt: attempt, isInLibrary: !searchesMyComics)) { await askCatalog() }
         .onAppear {
             isShown = true
@@ -161,8 +168,8 @@ struct SearchTab: View {
     private func beforeTyping(_ metrics: LibraryMetrics) -> some View {
         // More may be kept from an earlier version.
         let recent = Array(store.recent.queries.prefix(RecentSearches.limit))
-        let styles = LibraryShelves.styles(in: store.catalog.comics)
-        if recent.isEmpty && store.catalog.isEmpty {
+        let start = SearchStart(store.catalog, filter: filter)
+        if recent.isEmpty && start.isEmpty {
             ContentUnavailableView {
                 Label("Search the Library", systemImage: "magnifyingglass")
             } description: {
@@ -175,20 +182,18 @@ struct SearchTab: View {
                 .libraryReadableWidth()
                 .padding(.horizontal, metrics.margin)
         }
-        if !store.catalog.originals.isEmpty {
-            LibraryShelfRow(shelf: LibraryShelf(kind: .originals, title: "Studio Originals",
-                                                items: store.catalog.originals.map { .init(comic: $0) }),
-                            metrics: metrics, place: "search/originals")
+        if let originals = start.originals {
+            LibraryShelfRow(shelf: originals, metrics: metrics, filter: filter, place: "search/originals")
         }
-        if !styles.isEmpty {
-            styleList(styles, metrics)
+        if !start.styles.isEmpty {
+            styleList(start.styles, metrics)
                 .padding(.horizontal, metrics.margin)
         }
     }
 
     private func recentSearches(_ queries: [String]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            heading("Recent")
+            SearchHeading(title: "Recent")
             ForEach(queries, id: \.self) { past in
                 HStack(spacing: 0) {
                     Button { query = past } label: {
@@ -241,7 +246,7 @@ struct SearchTab: View {
 
     private func styleList(_ styles: [LibraryShelves.Style], _ metrics: LibraryMetrics) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            heading("Browse by style")
+            SearchHeading(title: "Browse by style")
             LazyVGrid(columns: columns(metrics, alignment: .top), alignment: .leading, spacing: 0) {
                 ForEach(styles) { style in styleRow(style) }
             }
@@ -285,19 +290,29 @@ struct SearchTab: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
+        .accessibilityInputLabels([style.name])
+        .accessibilityIdentifier("search.style." + style.name)
     }
 
     private func route(for style: LibraryShelves.Style) -> LibraryRoute {
         style.comics.count == 1 ? .comic(style.comics[0].id, place: "search/style/" + style.comics[0].id)
-            : .shelf(.style(style.name), .all)
+            : .shelf(.style(style.name), filter)
     }
 
-    private func heading(_ title: String) -> some View {
-        Text(title)
-            .font(.system(.title2, design: .serif, weight: .bold))
-            .foregroundStyle(DSColor.ink)
-            .padding(.bottom, 6)
-            .accessibilityAddTraits(.isHeader)
+    // MARK: The filter
+
+    /// "Show all comics" changes the Library's filter, so the Library shows them all too, in every window. The button
+    /// goes with its line: what came of it is spoken once VoiceOver has moved on from there.
+    private func showAll() {
+        LibraryFilterStore.shared.filter = .all
+        let words = words
+        // Words the catalog has not answered yet are spoken of when it has.
+        guard words.isEmpty || words == answered else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard isShown, words == self.words else { return }
+            AccessibilityNotification.Announcement(words.isEmpty ? "Showing all comics" : outcome).post()
+        }
     }
 
     // MARK: Results
@@ -325,27 +340,37 @@ struct SearchTab: View {
         guard !Task.isCancelled else { return }
         trouble = problem
         answered = words
-        let count = LibrarySearch.results(for: words, in: store.searchable).count
-        AccessibilityNotification.Announcement(count == 0 ? noMatch : LibraryComic.comicCount(count)).post()
+        AccessibilityNotification.Announcement(outcome).post()
     }
 
-    private var noMatch: String { "No comics match “\(words)”." }
+    /// What there is for the words typed, as far as the comics on the device and the catalog's answer go.
+    private var answer: LibraryAnswer {
+        LibraryAnswer(words: words, in: store.searchable, filter: filter, titleLimit: PublicCatalog.pageSize)
+    }
+
+    /// The same for VoiceOver, once the catalog has answered or failed to.
+    private var outcome: String {
+        let answer = answer
+        return answer.comics.isEmpty && trouble == .unavailable ? Self.unavailable : answer.spoken
+    }
+
+    private static let unavailable = "Search isn’t available right now."
 
     @ViewBuilder
     private func results(_ metrics: LibraryMetrics) -> some View {
-        let comics = LibrarySearch.results(for: words, in: store.searchable)
+        let answer = answer
         if trouble == .offline {
             LibraryOfflineLine(text: "Offline — searching the comics you had")
                 .padding(.horizontal, metrics.margin)
         }
-        if !comics.isEmpty {
+        if !answer.comics.isEmpty {
             VStack(alignment: .leading, spacing: 18) {
-                Text(LibraryComic.comicCount(comics.count))
+                Text(answer.count)
                     .font(.subheadline)
                     .foregroundStyle(DSColor.muted)
                     .accessibilityIdentifier("search.count")
                 LazyVGrid(columns: columns(metrics, alignment: .topLeading), alignment: .leading, spacing: 22) {
-                    ForEach(comics) { comic in
+                    ForEach(answer.comics) { comic in
                         LibraryListRow(item: .init(comic: comic), place: "search/results/" + comic.id,
                                        coverWidth: metrics.isWide ? 96 : metrics.contentWidth * 0.24)
                     }
@@ -353,46 +378,120 @@ struct SearchTab: View {
             }
             .padding(.horizontal, metrics.margin)
         } else if answered == words && trouble != .unavailable {
-            nothingFound
+            nothingFound(answer)
         } else if trouble == nil {
             // Quiet for the first moments: the answer is usually here before the words would be read.
             SearchingLine()
                 .padding(.horizontal, metrics.margin)
         }
         if trouble == .unavailable {
-            LibraryTroubleNote(message: "Search isn’t available right now.") { attempt += 1 }
+            LibraryTroubleNote(message: Self.unavailable) { attempt += 1 }
                 .padding(.horizontal, metrics.margin)
         }
     }
 
-    private var nothingFound: some View {
+    private func nothingFound(_ answer: LibraryAnswer) -> some View {
         ContentUnavailableView {
-            Label(noMatch, systemImage: "magnifyingglass")
+            Label(answer.title, systemImage: "magnifyingglass")
         } description: {
-            Text("Try a title, a style, or a word from the story.")
+            Text(answer.advice)
         } actions: {
             Button { query = "" } label: { LibrarySecondaryLabel(title: "Clear search", systemImage: nil) }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("search.clear")
-            Button(action: onBrowseLibrary) { LibrarySecondaryLabel(title: "Go to the Library", systemImage: nil) }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("search.browseLibrary")
+            if answer.nothing == .noMatch {
+                Button(action: onBrowseLibrary) { LibrarySecondaryLabel(title: "Go to the Library", systemImage: nil) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("search.browseLibrary")
+            } else {
+                Button(action: showAll) { LibrarySecondaryLabel(title: SearchFilterLine.showAll, systemImage: nil) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("search.showAll")
+            }
         }
     }
 
     /// A search that led somewhere is kept when the person moves on to a result, not only when they press Search.
     private func keepSearch() {
-        guard !searchesMyComics, !words.isEmpty,
-              !LibrarySearch.results(for: words, in: store.searchable).isEmpty else { return }
+        guard !searchesMyComics, !words.isEmpty, !answer.comics.isEmpty else { return }
         store.remember(search: words)
     }
 }
 
+/// The name of a list on this tab.
+struct SearchHeading: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.system(.title2, design: .serif, weight: .bold))
+            .foregroundStyle(DSColor.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.bottom, 6)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Why some comics are missing here, and the way to them. The filter is a taste and keeps nobody from anything, so the
+/// words say no more than what is shown.
+private struct SearchFilterLine: View {
+    static let showAll = "Show all comics"
+    let onShowAll: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            stacked
+        } else {
+            // Side by side they stay together, also in a wide window.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) {
+                    words
+                    button
+                }
+                stacked
+            }
+        }
+    }
+
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            words
+            button
+        }
+    }
+
+    private var words: some View {
+        Text("Kids-friendly comics only")
+            .font(.subheadline)
+            .foregroundStyle(DSColor.muted)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("search.filter")
+    }
+
+    private var button: some View {
+        Button(action: onShowAll) {
+            Text(Self.showAll)
+                .font(.subheadline.weight(.semibold))
+                .underline()
+                .foregroundStyle(DSColor.ink)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                .hoverEffect(.highlight)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("search.filter.showAll")
+    }
+}
+
 struct SearchingLine: View {
+    var words = "Searching…"
     @State private var isShown = false
 
     var body: some View {
-        ProgressView("Searching…")
+        ProgressView(words)
             .frame(maxWidth: .infinity, minHeight: 120)
             .opacity(isShown ? 1 : 0)
             .task {
