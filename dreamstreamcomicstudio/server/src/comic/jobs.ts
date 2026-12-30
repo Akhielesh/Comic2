@@ -2390,7 +2390,7 @@ export async function offerDirectorDraftBook(ctx: StudioContext, assertActive: (
   // Its card is up and on its way: nothing to offer twice.
   if (last?.status === 'running' || last?.status === 'paused') return;
   const offer = await proposeWorkPlan(ctx, offerKindOf(ctx.session.doc), { origin: 'director', minSteps: 1, ...(last ? { prior: last.steps } : {}) });
-  if (offer.ok || offer.raced) return;
+  if (offer.ok !== false || offer.raced) return;
   const text = offer.over ? 'Everything is drawn. Nothing was spent.' : offer.reason;
   deliver(ctx, { confirmed: false }, text, offer.cards ?? [noticeCard('info', text)]);
 }

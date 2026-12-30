@@ -714,9 +714,10 @@ drawings all stay. Two taps in a row make one comic.
 ### The set-up turn
 
 A turn is a Simple start when the voices are on, the comic is new (no pages, nothing planned, no plan of work, not a
-handmade book), and the message came from the Simple start (`hint.start`), or is a young or simple voice's first ask
-with a story in it (three words or a drawing), or is a young or simple "make me a comic" on a new comic (the route sends
-it here instead of the draft offer: the Book card is the offer).
+handmade book), and the message came from the Simple start (`hint.start`), or is the comic's first ask with a story in it,
+in any voice (three words or a drawing for the young and simple ones), or is "make me a comic" on a new comic (the route
+sends it here instead of the draft offer: the Book card is the offer). A comic that already has a Director draft, or its
+offer still waiting in the chat, stays on that way in the other voices.
 
 Before the model reads the comic, the studio sets the book up, free, as one step on the reply's receipt with its Undo
 ("Set up your book"): the format, length and feel the lines or the words ask for, else §14's book shape; then the look
@@ -750,6 +751,10 @@ What happens to the card (`server/src/comic/workPlan.ts`):
 | "approve", "draw everything" or "how much will it cost?" typed | The card comes under the message at once, for free (`answerWithBook`). Typed words never spend; the button is the Approve |
 | Drawing started another way (an older card, one page from the board) | The card covers only what is left; every page drawn, or nothing paid left, closes it |
 | "Not now" | The card folds to "Your book · not now" with one free button, **Show my book** (`offer_book`), which brings a new card, priced now. No reply brings it back by itself until the person asks or pages are written |
+
+With no card up, words that ask for the drawing do what the person set: where it would start without asking ("Never ask", or
+pages already approved that cost less than the amount they are asked about), the Director's draw starts it and says its
+price. An account that cannot spend is offered no card.
 
 Rules the code keeps:
 

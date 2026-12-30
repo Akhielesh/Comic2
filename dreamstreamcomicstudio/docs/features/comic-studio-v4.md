@@ -200,7 +200,10 @@ approves. It starts two ways, and **only an explicit tap ever starts the writer*
 
 - **The Drafting mode sheet** (`conversation/DirectorDraftControl.tsx`) → Draft page plan.
 - **Typing "you decide" in chat** (`delegatesComic`: "U decide", "you pick", "take it from here", "make the whole comic
-  for me"…). With no pages yet this never runs anything: the studio answers, free and with no model call, "Draft the
+  for me"…). On a new comic, with the voices on, this is a Simple start and ends on the one Book card
+  (docs/features/simple-creation.md § One offer; `simpleStart.ts simpleDelegationOf`). The draft offer below is what it
+  brings with the voices off, and what a comic that already went this way keeps (a draft begun, stopped or handed back,
+  or its offer still waiting). With no pages yet this never runs anything: the studio answers, free and with no model call, "Draft the
   whole comic for you? … Planning uses ≈2% of your usage for 6 pages (up to … if the writer has to repair the plan)."
   — priced by the server's cost formatter (governed people read a share of their usage, never $) — with a
   `draft_offer` card: **Draft the whole comic** (ink) and **Not now**. The tap sends `start_director_draft` with the

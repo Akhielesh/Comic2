@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import { createEmptyDoc, emptyRender, type Card, type ComicDoc, type Gate, type WorkPlan, type WorkPlanCard } from '../../../shared/comic/doc.js';
+import type { DocOp } from '../../../shared/comic/ops.js';
 import { comicStage } from '../../../shared/comic/stage.js';
 import { needsYouOf } from '../../../shared/comic/attention.js';
 import { OFFER_WAIT_WORDS, offerOpen, offerWaits, planTotalUsd } from '../../../shared/comic/workPlan.js';
@@ -312,7 +313,12 @@ describe('beside an open offer', () => {
     const session = newSession(plannedDoc());
     const ctx = testContext(session);
     const plan = await offered(ctx);
-    session.commit([...session.doc.pages.map((p) => ({ op: 'page' as const, id: p.id, patch: { render: READY() } })), ...session.doc.cast.map((c) => ({ op: 'character' as const, id: c.id, patch: { sheet: READY() } })), { op: 'cover', patch: { render: READY() } }], { origin: 'job' });
+    const drawn: DocOp[] = [
+      ...session.doc.pages.map((p): DocOp => ({ op: 'render', target: { kind: 'page', id: p.id }, patch: READY() })),
+      ...session.doc.cast.map((c): DocOp => ({ op: 'render', target: { kind: 'sheet', id: c.id }, patch: READY() })),
+      { op: 'render', target: { kind: 'cover' }, patch: READY() }
+    ];
+    session.commit(drawn, { origin: 'job' });
     expect(offerOpen(session.doc)).toBe(false);
     expect(comicStage(session.doc).next.key).not.toBe('review_work_plan');
     expect(await refreshOfferedBook(ctx)).toMatchObject({ changed: true, closed: true });

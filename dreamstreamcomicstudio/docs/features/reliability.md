@@ -158,7 +158,8 @@ a closed tab ran nothing later. Now:
   A quick free edit never tries one (its stream would be held open by a run). Arming and answering an approval
   (`approve_gate`, `approve_work_plan`) try it **after** their own action has started, everything else before. Per waiting
   card, oldest first: past a day (`OUTAGE_WAIT_MAX_MS`) it expires; a comic that now draws that work on another model
-  refuses it; **while the person has an approval to answer** (an open gate, a plan of work waiting for its Approve) it keeps
+  refuses it; **while the person has an approval to answer** (an open gate, a plan of work waiting for its Approve; not the
+  Book card, which stays up until the comic is drawn and only waits beside a question) it keeps
   waiting with no health read, because a retry that re-gates would take the one gate slot and close theirs ("a newer
   approval replaced it", and their Approve would fail); otherwise **one health read** per model. `ok` or `unknown` (nothing says it is still in trouble; the preflight lets both through too) claims it
   on the card (`started`) and runs the blocked action through `startAction` as the person's own confirmed tap, with the

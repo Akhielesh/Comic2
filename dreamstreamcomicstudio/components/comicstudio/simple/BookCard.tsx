@@ -335,7 +335,8 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
   // Pages whose words don't fit yet are left out of the price: named here, with the free fix.
   const heldIds = useMemo(() => (written ? splitHeldBack(doc, pageTargets(doc).map((p) => p.id)).heldBack.map((h) => h.pageId) : []), [doc, written]);
 
-  const wait = offerWaits(doc);
+  // A whole draft being planned writes the pages: its price is not one to approve yet.
+  const wait = offerWaits(doc, { planning: !written && doc.directorDraft?.status === 'planning' });
   if (wait) {
     return (
       <CardShell aria-label="Your book" className="min-w-0 max-w-full !py-3">

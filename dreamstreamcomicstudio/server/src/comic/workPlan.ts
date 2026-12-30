@@ -85,6 +85,7 @@ import {
   type StepNeed
 } from '../../../shared/comic/workPlan.js';
 import { logger } from '../lib/logger.js';
+import { spendBlockedOf } from './actions/outageWait.js';
 import { isFirstStartApprove, logSimpleStart, questionCardsIn } from './counters.js';
 import { drawnPages } from './publication/snapshot.js';
 import { creditBudgetFor, fitsBudget, shortCreditText, textPayerOf, type CreditBudget } from './creditCheck.js';
@@ -653,7 +654,7 @@ export async function answerWithBook(ctx: StudioContext, text: string): Promise<
   const last = doc.workPlan;
   if (!saysBook(doc, text) || !hasStory(doc) || last?.status === 'running' || last?.status === 'paused') return false;
   if (doc.gate?.status === 'open' && !openPlanGate(doc)) return false;
-  if (ctx.spendBlocked) return false;
+  if (spendBlockedOf(ctx)) return false;
   let offer: PreparedOffer | NoOffer;
   try {
     if (!offerOpen(doc) && (await startsAtOnce(ctx, text))) return false;
@@ -732,7 +733,7 @@ export async function offerForReply(ctx: StudioContext, facts: ReplyFacts): Prom
       // Pages written before anything is drawn, or a comic that grew or shrank: never each small rewrite of a comic whose
       // drawing was already approved (its changed pages are redrawn one by one).
       const written = !!facts.planned && !bookComplete(start) && ((untouched && start.planStatus === 'draft') || start.pages.length !== facts.before.pages.length);
-      if (asks || ctx.spendBlocked || !(facts.wanted || written || first)) return NO_REPLY_OFFER;
+      if (asks || spendBlockedOf(ctx) || !(facts.wanted || written || first)) return NO_REPLY_OFFER;
     }
     if (open?.kind === 'book' && bookComplete(start)) return { ...NO_REPLY_OFFER, changed: true, ops: closeOps(start, open), state: 'closed' };
     const kind = offerKindOf(start);
@@ -803,7 +804,7 @@ export async function offerBookAgain(ctx: StudioContext, opts: RunActionOptions)
   if (last?.status === 'running' || last?.status === 'paused') return finished({ status: 'done', message: 'Your comic is being made.' });
   const kind = offerKindOf(ctx.session.doc);
   const offer = await proposeWorkPlan(ctx, kind, { origin: 'job', minSteps: 1, ...(last ? { prior: last.steps } : {}), ...(opts.runAt !== undefined ? { runAt: opts.runAt } : {}) });
-  if (offer.ok) return finished({ status: 'done', message: offeredText(kind) });
+  if (offer.ok !== false) return finished({ status: 'done', message: offeredText(kind) });
   if (offer.raced) return finished({ status: 'done', message: 'Your book is up. Nothing is spent until you approve.' });
   const text = offer.over ? 'Everything is drawn. Nothing was spent.' : (offer.cards?.[0] as { text?: string } | undefined)?.text ?? 'There is nothing to draw right now. Nothing was spent.';
   commitWithMessage(ctx, { ...opts, origin: 'job' }, [], text, offer.cards ?? [noticeCard('info', text)]);

@@ -214,9 +214,9 @@ describe('Book card', () => {
   });
 
   it('a card a reply moved says how the price moved, once; a card that did not move says nothing about it', () => {
-    const moved = bookOf({ was: { usd: 0.3, pages: 3 } });
+    const moved = bookOf({ was: { usd: 0.3, reason: 'pages', n: 4 } });
     const { unmount } = render(<BookCard plan={moved} studio={makeFakeStudio({ doc: docWith(moved), byok: true, caps: SIMPLE })} />);
-    expect(document.querySelector('[data-book-moved]')).toHaveTextContent(/\$0\.30/);
+    expect(document.querySelector('[data-book-moved]')).toHaveTextContent(/^4 pages now, so it went from .*\$0\.30 to .*\$0\.50\.$/);
     unmount();
     render(<BookCard plan={bookOf()} studio={makeFakeStudio({ doc: docWith(bookOf()), byok: true, caps: SIMPLE })} />);
     expect(document.querySelector('[data-book-moved]')).toBeNull();
@@ -224,7 +224,7 @@ describe('Book card', () => {
 
   it('a person on their included usage never reads a dollar anywhere on the card, the parts and the step prices included', async () => {
     showUsagePrices();
-    const plan = bookOf({ left: { pct: 40 }, was: { usd: 0.3, pages: 3 } });
+    const plan = bookOf({ left: { pct: 40 }, was: { usd: 0.3, reason: 'pages', n: 4 } });
     render(<BookCard plan={plan} studio={makeFakeStudio({ doc: docWith(plan), caps: null })} pickerPresentation="popover" />);
     expect(document.body.textContent).not.toMatch(NO_DOLLARS);
     fireEvent.click(screen.getByRole('button', { name: 'Change what is in your book' }));
