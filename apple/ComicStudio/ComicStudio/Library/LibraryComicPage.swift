@@ -29,8 +29,8 @@ struct LibraryComicPage: View {
     /// The series the Library knew when the page opened: its line under the title is there from the first moment, or it
     /// does not come. What is learned later stands at the end of the facts.
     @State private var seriesUnderTitle: SeriesPlace?
-    /// What the series goes on with, as it was known when the page came on screen: the buttons are laid out once, and
-    /// one that is learned of later changes none of them under a finger.
+    /// What the series goes on with after this issue, if it had been read to its end by the time the page came on screen:
+    /// the buttons are laid out once, and what another device tells later changes none of them under a finger.
     @State private var following: NextStoryOffer?
     @State private var hasAppeared = false
 
@@ -90,8 +90,13 @@ struct LibraryComicPage: View {
             seriesUnderTitle = SeriesPlace(of: id, in: store.catalog)
             lookAhead()
         }
-        // Back from the reader, which may have come to the end.
-        .onChange(of: presentations.showsLayers) { _, shows in if !shows { lookAhead() } }
+        // Back from the reader, which may have come to the end. Its place is taken here first: the screen under this page
+        // takes it too, but nothing says which of the two is told first.
+        .onChange(of: presentations.showsLayers) { _, shows in
+            guard !shows else { return }
+            store.noteReading()
+            lookAhead()
+        }
         .task(id: attempt) { await read() }
         .onDisappear {
             reading?.cancel()
@@ -375,7 +380,7 @@ struct LibraryComicPage: View {
     }
 
     private func lookAhead() {
-        following = comic.flatMap { NextIssue.following($0, in: store.catalog, filter: filter) }
+        following = isRead ? comic.flatMap { NextIssue.following($0, in: store.catalog, filter: filter) } : nil
     }
 
     /// The issue to read now that this one was read to its end; nil once it was begun, too.
