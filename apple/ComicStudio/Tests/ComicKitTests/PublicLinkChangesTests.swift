@@ -71,6 +71,19 @@ final class PublicLinkChangesTests: XCTestCase {
                        changes(from: [comic("a", 1)], to: [comic("b", 2)]), "After a launch it is the list that was kept.")
     }
 
+    /// The kept list of an earlier version knows that a comic is public, and not its link. None of them was published now.
+    func testAKeptListWithoutTheNamesOfItsLinksTellsOfNoNewOnes() {
+        let kept = [comic("a", nil), comic("b", nil), comic("c", nil, isPublic: false)]
+        XCTAssertFalse(changes(from: kept, to: [comic("a", 1), comic("b", 2), comic("c", nil, isPublic: false)]).areAny)
+
+        var memory = nobody
+        memory.open(for: "ada", kept: kept)
+        let found = memory.read([comic("a", 1), comic("b", 2, isPublic: false), comic("c", 3)], of: "ada")
+        XCTAssertEqual(found.new, slugs(3), "This one is.")
+        XCTAssertEqual(found.gone, Set(slugs(2)), "Private since then.")
+        XCTAssertEqual(memory.read([comic("a", 4), comic("c", 3)], of: "ada").new, slugs(4), "From now on the names are known.")
+    }
+
     func testSomebodyElsesListIsNeverCompared() {
         var memory = nobody
         memory.open(for: "ada", kept: [comic("a", 1)])

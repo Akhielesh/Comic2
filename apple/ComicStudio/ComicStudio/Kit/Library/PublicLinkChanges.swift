@@ -14,6 +14,8 @@ public struct PublicLinkChanges: Equatable, Sendable {
     public struct Memory: Equatable, Sendable {
         private var person: String?
         private var links: Set<String>?
+        /// The comics that were public in a copy that does not say under which name, as an earlier version kept it.
+        private var unnamed: Set<String> = []
 
         public init() {}
 
@@ -21,6 +23,7 @@ public struct PublicLinkChanges: Equatable, Sendable {
         public mutating func open(for person: String, kept: [MyComic]?) {
             self.person = person
             links = kept.map(Self.links)
+            unnamed = Set((kept ?? []).filter { $0.isPublic && $0.slug == nil }.map(\.id))
         }
 
         /// `list` was read for `person`; nil when the read failed, which says nothing and is not remembered. A first list
@@ -30,14 +33,23 @@ public struct PublicLinkChanges: Equatable, Sendable {
             guard let list else { return PublicLinkChanges(new: [], gone: [], areAny: false) }
             if self.person != person { open(for: person, kept: nil) }
             let now = Self.links(of: list)
-            defer { links = now }
-            guard let before = links else { return PublicLinkChanges(new: [], gone: [], areAny: false) }
+            defer {
+                links = now
+                unnamed = []
+            }
+            guard var before = links else { return PublicLinkChanges(new: [], gone: [], areAny: false) }
+            // The name is new to this device only.
+            before.formUnion(Self.names(of: list.filter { unnamed.contains($0.id) }))
             let new = list.filter { $0.link != nil }.compactMap(\.slug).filter { !before.contains($0) }
             return PublicLinkChanges(new: new, gone: before.subtracting(now), areAny: before != now)
         }
 
         private static func links(of list: [MyComic]) -> Set<String> {
-            Set(list.filter { $0.isPublic && LibraryComic.isSlug($0.slug ?? "") }.compactMap(\.slug))
+            names(of: list.filter(\.isPublic))
+        }
+
+        private static func names(of list: [MyComic]) -> Set<String> {
+            Set(list.compactMap(\.slug).filter(LibraryComic.isSlug))
         }
     }
 }
