@@ -136,3 +136,19 @@ public enum PageFit: Equatable, Sendable {
         if min(width, height * pageAspect) < min(width, Self.widest) * Self.smallestShare { self = .width }
     }
 }
+
+/// The room of a page that stands alone, and what the comic's kind says about its pages.
+public struct PageRoom: Equatable, Sendable {
+    public let width, height: Double
+    public let manner: PageManner
+
+    public init(width: Double, height: Double, manner: PageManner) {
+        self.width = width
+        self.height = height
+        self.manner = manner
+    }
+
+    public func fit(aspect: Double) -> PageFit {
+        PageFit(pageAspect: aspect, manner: manner, width: width, height: height)
+    }
+}

@@ -14,13 +14,10 @@ struct ReaderLeafLayout: Equatable {
     /// What covers the top and the bottom of the surface while the bars show.
     let covered: EdgeInsets
     /// The room of a page that stands alone, without what Read to me's bar or a transcript under it takes from it.
-    let room: CGSize
-    let manner: PageManner
+    let alone: PageRoom
 
     /// How a page of this shape lies: every view asks here. Read to me's bar coming or going never changes it.
-    func fit(aspect: Double) -> PageFit {
-        PageFit(pageAspect: aspect, manner: manner, width: Double(room.width), height: Double(room.height))
-    }
+    func fit(aspect: Double) -> PageFit { alone.fit(aspect: aspect) }
 
     /// The page's place on the surface.
     func region(for position: Int, in visible: Range<Int>, rightToLeft: Bool) -> CGRect {
@@ -196,7 +193,7 @@ private struct ReaderPageView: View {
         let image = images.page(picture)
         guard let size = (image.picture ?? image.standIn)?.size, size.height > 0 else {
             // A page of a vertical comic is as wide as the others while it is on its way.
-            return layout.manner.isVertical ? images.pageAspect ?? 0 : 0
+            return layout.alone.manner.isVertical ? images.pageAspect ?? 0 : 0
         }
         return Double(size.width / size.height)
     }

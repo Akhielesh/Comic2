@@ -71,18 +71,22 @@ public struct LetterPlace: Equatable, Sendable {
     public let isClose: Bool
     /// The pages on the screen together, which share the memory.
     public let pages: Int
+    /// What decides whether a page scrolls here (`PageFit`); nil where all of it always shows.
+    public let alone: PageRoom?
 
-    public init(width: Double, height: Double, scale: Double, isClose: Bool = false, pages: Int = 1) {
+    public init(width: Double, height: Double, scale: Double, isClose: Bool = false, pages: Int = 1,
+                alone: PageRoom? = nil) {
         self.width = width
         self.height = height
         self.scale = scale
         self.isClose = isClose
         self.pages = pages
+        self.alone = alone
     }
 
     /// A page's own size here from close by, or not.
     public func looking(close: Bool) -> LetterPlace {
-        LetterPlace(width: width, height: height, scale: scale, isClose: close, pages: pages)
+        LetterPlace(width: width, height: height, scale: scale, isClose: close, pages: pages, alone: alone)
     }
 
     /// The room for a page whose shape is not known yet: a phone's width where nothing has been laid out.
@@ -90,10 +94,17 @@ public struct LetterPlace: Equatable, Sendable {
         width > 0 && height > 0 ? (width, height) : (390, 100_000)
     }
 
+    /// The room for a page of this shape. One that scrolls is as tall as it wants to be, and no wider than it is shown.
+    public func room(aspect: Double) -> (width: Double, height: Double) {
+        guard aspect > 0, aspect.isFinite, width > 0, height > 0, alone?.fit(aspect: aspect) == .width else { return room }
+        return (min(width, PageFit.widest), 100_000)
+    }
+
     /// The width in points of a whole page of this shape.
     public func shownWidth(aspect: Double) -> Int {
         guard aspect > 0, aspect.isFinite, width > 0, height > 0 else { return 390 }
-        return max(1, Int(min(width, height * aspect).rounded()))
+        let room = room(aspect: aspect)
+        return max(1, Int(min(room.width, room.height * aspect).rounded()))
     }
 
     /// 36 MB for what is on screen from close by, and 24 MB for any other page. A phone's page takes 9.

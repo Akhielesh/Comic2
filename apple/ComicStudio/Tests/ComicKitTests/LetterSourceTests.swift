@@ -48,6 +48,29 @@ final class LetterSourceTests: XCTestCase {
         XCTAssertEqual(phone.shownWidth(aspect: .nan), 390)
     }
 
+    /// Read to me's bar takes height from the page, but what decides whether it scrolls is the room without the bar.
+    func testAPageThatScrollsIsDrawnAsWideAsItIsShown() {
+        func place(_ width: Double, _ height: Double, _ kind: String, bar: Double = 0) -> LetterPlace {
+            LetterPlace(width: width, height: height - bar, scale: 2,
+                        alone: PageRoom(width: width, height: height, manner: PageManner(kind: kind)))
+        }
+        let cover = 9.0 / 16, long = 0.25
+        let onItsSide = place(1_180, 776, "webtoon"), upright = place(820, 1_136, "webtoon")
+        XCTAssertEqual(onItsSide.shownWidth(aspect: cover), 700)
+        XCTAssertEqual(onItsSide.shownWidth(aspect: long), 700)
+        XCTAssertEqual(upright.shownWidth(aspect: cover), 639, "all of the cover shows")
+        XCTAssertEqual(upright.shownWidth(aspect: long), 700, "and the long pages after it scroll")
+        XCTAssertEqual(place(393, 759, "comic").shownWidth(aspect: long), 393, "in any comic")
+        XCTAssertEqual(place(1_180, 776, "comic").shownWidth(aspect: shape), 517, "any other page is whole")
+        XCTAssertEqual(place(820, 1_136, "webtoon", bar: 300).shownWidth(aspect: cover), 470, "still whole, over the bar")
+
+        XCTAssertTrue(onItsSide.room(aspect: cover) == (700, 100_000))
+        XCTAssertTrue(upright.room(aspect: cover) == upright.room)
+        XCTAssertTrue(upright.room(aspect: .nan) == upright.room)
+        XCTAssertEqual(phone.shownWidth(aspect: long), 219, "where every page shows whole, as in a preview")
+        XCTAssertEqual(upright.looking(close: true).shownWidth(aspect: long), 700)
+    }
+
     func testAPageHasThePixelsOfTheScreen() {
         XCTAssertTrue(phone.pixels(aspect: shape) == (1_206, 1_809))
         XCTAssertTrue(phone.looking(close: true).pixels(aspect: shape) == (2_449, 3_674), "as close as the memory lets it")
@@ -65,6 +88,10 @@ final class LetterSourceTests: XCTestCase {
                     XCTAssertLessThan(Double(far.width * far.height), LetterPlace.mostPixels * 1.01)
                     XCTAssertLessThan(Double(near.width * near.height * pages), LetterPlace.mostPixelsClose * 1.01)
                     XCTAssertEqual(Double(far.width) / Double(far.height), aspect, accuracy: aspect * 0.05)
+                    let scrolls = LetterPlace(width: width, height: height, scale: 2, isClose: true, pages: pages,
+                                              alone: PageRoom(width: width, height: height, manner: PageManner(kind: "webtoon")))
+                        .pixels(aspect: aspect)
+                    XCTAssertLessThan(Double(scrolls.width * scrolls.height * pages), LetterPlace.mostPixelsClose * 1.01)
                 }
             }
         }

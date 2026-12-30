@@ -265,7 +265,7 @@ struct ReaderPages: View {
                                            isCompact: heightClass == .compact)
         // At the accessibility sizes a phone has no room for the bar and the transcript under the page together.
         let hasRoom = transcriptPlace != .below && ReadyReading.leavesRoom(
-            width: Double(laidOut.room.width), height: Double(laidOut.room.height), bar: Double(bar),
+            width: laidOut.alone.width, height: laidOut.alone.height, bar: Double(bar),
             pageAspect: images.pageAspect ?? 2.0 / 3.0)
         return ReadyReading(isMeantForIt: book.opensReadAloud, hasWords: pages.contains(where: \.hasWordsToRead),
                             usesVoiceOverOrSwitchControl: barsStay, isGlance: isGlancing, hasRoom: hasRoom)
@@ -383,10 +383,11 @@ struct ReaderPages: View {
         // What the page would have without the transcript under it and Read to me's bar.
         let tallest = (isTranscriptBelow ? size.height / (1 - Self.transcriptShare) : size.height)
             - top - insets.bottom - (barsStay ? controlsHeight : 0)
-        let room = CGSize(width: regions.single.width, height: regions.single.height + max(0, tallest - area.height))
+        let alone = PageRoom(width: Double(regions.single.width),
+                             height: Double(regions.single.height + max(0, tallest - area.height)), manner: manner)
         return ReaderLeafLayout(surface: size, area: area, regions: regions, roomAbove: barsStay ? 0 : 52,
                                 roomBelow: barsStay ? 12 : max(72, controlsHeight + 12), covered: covered,
-                                room: room, manner: manner)
+                                alone: alone)
     }
 
     private func leaf(at index: Int, in leaves: ReaderLeaves, layout: ReaderLeafLayout,
@@ -643,20 +644,13 @@ struct ReaderPages: View {
         }
         // Letters are drawn sharper for somebody who comes closer, and Read to me goes from panel to panel.
         let isClose = isCloser || isReadingAloud
-        let place = LetterPlace(width: letterRoom.width, height: letterRoom.height, scale: displayScale, isClose: isClose,
-                                pages: visible.count)
+        let place = LetterPlace(width: pageRoom.width, height: pageRoom.height, scale: displayScale, isClose: isClose,
+                                pages: visible.count, alone: laidOut?.alone)
         return Preparation(decoded: pictures(window.decoded), visible: Set(pictures(visible)),
                            mayFetch: Set(pictures(window.mayFetch)),
                            visibleFile: window.visibleFile, neighbourFile: window.neighbourFile,
                            fetchesFramesAhead: window.fetchesFramesAhead,
                            longestSide: max(size.width, size.height) * displayScale, place: place)
-    }
-
-    /// A page of a vertical comic that fills the width is as tall as it wants to be, so its letters are drawn for that.
-    private var letterRoom: CGSize {
-        guard let laidOut, laidOut.manner.isVertical, let aspect = images.pageAspect,
-              laidOut.fit(aspect: aspect) == .width else { return pageRoom }
-        return CGSize(width: min(pageRoom.width, PageFit.widest), height: 100_000)
     }
 
     /// Low Data Mode does not make the pages of a comic that is kept offline any smaller: they are here.
