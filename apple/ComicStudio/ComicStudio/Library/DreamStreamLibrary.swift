@@ -21,6 +21,8 @@ struct DreamStreamLibrary: View {
     /// Whether what is kept offline comes first. Each window has its own, for one that comes on screen moves nothing in
     /// another.
     @State private var offlineShelf = OfflineShelfChoice()
+    /// Where the first-run card stands, for as long as it does.
+    @State private var firstRunStands: FirstRunPlace?
 
     /// An inline bar's height, on every iPhone.
     private static let barHeight: CGFloat = 44
@@ -29,8 +31,12 @@ struct DreamStreamLibrary: View {
     private var firstRun: FirstRunCardStore { .shared }
     private var session: AccountSession { .shared }
     private var filter: LibraryFilter { filters.filter }
-    /// The first-run card asks for a sign-in too, and one of them at a time is enough.
-    private var showsFirstRun: Bool { firstRun.isShown && session.signedOutNotice == nil }
+    private var firstRunPlace: FirstRunPlace? {
+        // The card asks for a sign-in as the notice does, and one of them at a time is enough.
+        let isShown = firstRun.isShown && session.signedOutNotice == nil
+        return FirstRunPlace(isShown: isShown, hasFeatured: isShown && store.featured != nil,
+                             hasAnswered: store.hasAnswered, now: firstRunStands)
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -56,12 +62,7 @@ struct DreamStreamLibrary: View {
                         // The first comic stands closer to the masthead than the shelves do to one another.
                         .padding(.bottom, -16)
                         .id(LibraryPlace.top)
-                        if showsFirstRun {
-                            FirstRunCard(metrics: metrics, onStart: getStarted, onDismiss: endFirstRun)
-                                .padding(.horizontal, metrics.margin)
-                                .transition(.opacity)
-                                .id(LibraryPlace.firstRun)
-                        }
+                        if firstRunPlace == .first { firstRunCard(metrics) }
                         catalog(metrics, height: geometry.size.height)
                     }
                     .scrollTargetLayout()
@@ -105,6 +106,16 @@ struct DreamStreamLibrary: View {
             decideOfflineShelf { $0.learns(isOffline: isOffline) }
         }
         .onChange(of: session.phase, initial: true) { _, phase in firstRun.meet(phase) }
+        .onChange(of: firstRunPlace, initial: true) { _, place in
+            if firstRunStands != place { firstRunStands = place }
+        }
+    }
+
+    private func firstRunCard(_ metrics: LibraryMetrics) -> some View {
+        FirstRunCard(metrics: metrics, onStart: getStarted, onDismiss: endFirstRun)
+            .padding(.horizontal, metrics.margin)
+            .transition(.opacity)
+            .id(LibraryPlace.firstRun)
     }
 
     private func endFirstRun() {
@@ -163,12 +174,13 @@ struct DreamStreamLibrary: View {
         // Library features (EXPERIENCE § 2.2).
         ForEach(shelves.filter(\.kind.opensReader), id: \.place) { shelf in row(shelf, metrics, height) }
         if let featured {
-            LibraryHero(comic: featured, metrics: metrics, hasFilledControl: !showsFirstRun,
+            LibraryHero(comic: featured, metrics: metrics,
                         // The bar is a part of the room between the clock and the tab bar.
                         isShort: LibraryMetrics.isShort(height: height + Self.barHeight))
                 .padding(.horizontal, metrics.margin)
                 .id(LibraryPlace.featured)
         }
+        if firstRunPlace == .underFeatured { firstRunCard(metrics) }
         // What is said about the Originals follows them.
         ForEach(shelves.filter { $0.kind == .originals }, id: \.place) { shelf in row(shelf, metrics, height) }
         if let trouble = store.originalsTrouble, !store.showsKeptCopyOffline {
@@ -232,7 +244,10 @@ struct DreamStreamLibrary: View {
 
     @ViewBuilder
     private var nothingToShow: some View {
-        if filter == .kidsFriendly && !store.catalog.isEmpty {
+        if filter == .kidsFriendly && !store.catalog.isEmpty && store.catalog.nextOffset != nil {
+            // Load more comics stands right under it (`membersEnd`).
+            ContentUnavailableView("None among the newest comics.", systemImage: "books.vertical")
+        } else if filter == .kidsFriendly && !store.catalog.isEmpty {
             ContentUnavailableView {
                 Label("No kids-friendly comics yet.", systemImage: "books.vertical")
             } actions: {

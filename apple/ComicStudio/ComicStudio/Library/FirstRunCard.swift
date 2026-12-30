@@ -62,13 +62,15 @@ final class FirstRunCardStore {
     }
 }
 
-/// Make your own comic: one quiet card above the shelves on the first runs, for a person who is not signed in
-/// (EXPERIENCE § 3.1 and 4.6.34). Get started is the Library's one filled control while it shows.
+/// Make your own comic: one quiet card on the first runs, for a person who is not signed in (EXPERIENCE § 3.1 and
+/// 4.6.34). It stands under the comic of the day (`FirstRunPlace`), whose Read is the one filled button on the screen.
 struct FirstRunCard: View {
     let metrics: LibraryMetrics
     let onStart: () -> Void
     let onDismiss: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    private static let inset: CGFloat = 16
 
     private var isInOneLine: Bool { metrics.isWide && !typeSize.isAccessibilitySize }
 
@@ -89,8 +91,9 @@ struct FirstRunCard: View {
                         words
                         startButton
                     }
-                    .padding(16)
-                    dismissButton
+                    .padding(Self.inset)
+                    // At the large sizes the cross is as large as the words, so it keeps the same room around it.
+                    dismissButton.padding(typeSize.isAccessibilitySize ? Self.inset : 0)
                 }
             }
         }
@@ -107,7 +110,7 @@ struct FirstRunCard: View {
                 .foregroundStyle(DSColor.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 // Beside the cross, not under it.
-                .padding(.trailing, isInOneLine ? 0 : 32)
+                .padding(.trailing, isInOneLine ? 0 : typeSize.isAccessibilitySize ? 48 : 32)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityAction(named: "Dismiss", onDismiss)
                 .accessibilitySortPriority(4)
@@ -122,14 +125,12 @@ struct FirstRunCard: View {
     }
 
     private var startButton: some View {
-        Button(action: onStart) {
-            LibraryPrimaryLabel(title: "Get started", fillsWidth: typeSize.isAccessibilitySize)
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("Asks you to sign in.")
-        .accessibilityAction(named: "Dismiss", onDismiss)
-        .accessibilitySortPriority(2)
-        .accessibilityIdentifier("library.firstRun.start")
+        Button("Get started", action: onStart)
+            .buttonStyle(OutlineButtonStyle(fillsWidth: typeSize.isAccessibilitySize))
+            .accessibilityHint("Asks you to sign in.")
+            .accessibilityAction(named: "Dismiss", onDismiss)
+            .accessibilitySortPriority(2)
+            .accessibilityIdentifier("library.firstRun.start")
     }
 
     private var dismissButton: some View {

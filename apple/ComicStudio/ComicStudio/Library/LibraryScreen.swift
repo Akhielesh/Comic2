@@ -438,11 +438,10 @@ struct LibraryCoverButtonStyle: ButtonStyle {
     }
 }
 
-/// The one filled control on a screen. While something else there is filled, it is outlined at the same size.
+/// The one filled control on a screen.
 struct LibraryPrimaryLabel: View {
     let title: String
     var systemImage: String?
-    var isFilled = true
     var fillsWidth = false
 
     var body: some View {
@@ -451,15 +450,11 @@ struct LibraryPrimaryLabel: View {
             Text(title).multilineTextAlignment(.leading)
         }
         .font(.headline)
-        .foregroundStyle(isFilled ? DSColor.onInk : DSColor.ink)
+        .foregroundStyle(DSColor.onInk)
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
         .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: 48)
-        .background(isFilled ? DSColor.ink : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(isFilled ? Color.clear : DSColor.controlEdge, lineWidth: 1)
-        }
+        .background(DSColor.ink, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))
         .hoverEffect(.highlight)
     }

@@ -1,11 +1,10 @@
 import SwiftUI
 
-/// The comic the Library opens with: its cover large, its name, Read, and how its story begins.
+/// The comic the Library opens with: its cover large, its name, Read, and how its story begins. Read is the Library's one
+/// filled control.
 struct LibraryHero: View {
     let comic: LibraryComic
     let metrics: LibraryMetrics
-    /// False while the first-run card has the Library's one filled control.
-    var hasFilledControl = true
     /// A window as short as an iPhone SE's.
     var isShort = false
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -138,7 +137,7 @@ struct LibraryHero: View {
 
     private var readButton: some View {
         Button { actions.read() } label: {
-            LibraryPrimaryLabel(title: readTitle, systemImage: "book", isFilled: hasFilledControl)
+            LibraryPrimaryLabel(title: readTitle, systemImage: "book")
         }
         .buttonStyle(.plain)
         .accessibilityLabel(readName)
