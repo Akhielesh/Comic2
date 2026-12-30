@@ -23,10 +23,17 @@ struct SignInSheet: View {
     @State private var model = SignInModel()
     @State private var webPage: WebPage?
     @State private var network = NetworkStatus.shared
+    @State private var isOpen = false
+    /// What the keyboard and the bar with Sign in leave of the page.
+    @State private var space: CGFloat = 0
     @FocusState private var focus: SignInModel.Field?
     @AccessibilityFocusState private var isProblemFocused: Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var height
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverIsOn
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlIsOn
     @Environment(\.scenePhase) private var scenePhase
     @Environment(PresentationStack.self) private var presentations
 
@@ -37,6 +44,10 @@ struct SignInSheet: View {
         var id: Kind { kind }
 
         var url: URL {
+            #if DEBUG && targetEnvironment(simulator)
+            // A UI test never opens the real site.
+            if DebugLaunchRoute.isUITestLaunch { return URL(string: "https://example.com/")! }
+            #endif
             switch kind {
             case .signUp: return URL(string: "https://comics.dreamstreamstudio.ai/?view=auth&mode=signup")!
             case .reset: return URL(string: "https://comics.dreamstreamstudio.ai/?view=auth&mode=reset")!
@@ -46,30 +57,33 @@ struct SignInSheet: View {
         }
     }
 
+    private enum Place: Hashable {
+        case top, field(SignInModel.Field), check, buttons
+    }
+
+    private static let margin: CGFloat = 24
+    private static let pageWidth: CGFloat = 480
+
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    switch model.step {
-                    case .choose: chooser
-                    case .email: emailStep
-                    case .code: SignInCodeStep(model: model, focus: $focus, problemFocus: $isProblemFocused)
-                    case .profile:
-                        FinishSignupStep(model: model, focus: $focus, problemFocus: $isProblemFocused,
-                                         onTerms: { show(.terms) })
-                    }
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 16)
-                .frame(maxWidth: 480, alignment: .leading)
-                .frame(maxWidth: .infinity)
-                .disabled(network.isOffline)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .background(DSColor.paper.ignoresSafeArea())
-            .navigationTitle("Sign in")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { leaveButton } }
+            page
+                .background(DSColor.paper.ignoresSafeArea())
+                .navigationTitle("Sign in")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { leaveButton } }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            guard !isOpen, height > 0 else { return }
+            isOpen = true
+            startTyping()
+        }
+        .onChange(of: model.step) { old, step in
+            // The fields have to be on screen before one can take the focus.
+            if old == .choose && step == .email { Task { @MainActor in startTyping() } }
+        }
+        .onChange(of: waitsForPerson) { _, waits in
+            // A small iPhone has no room for the check and the keyboard.
+            if waits { focus = nil }
         }
         .interactiveDismissDisabled(model.step == .code || model.step == .profile)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.step)
@@ -104,6 +118,83 @@ struct SignInSheet: View {
             model.returnedFromWeb(afterSignUp: closed == .signUp)
             focus = model.email.isEmpty ? .email : .password
         }
+    }
+
+    private var page: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    switch model.step {
+                    case .choose: chooser
+                    case .email: emailStep
+                    case .code: SignInCodeStep(model: model, focus: $focus, problemFocus: $isProblemFocused)
+                    case .profile:
+                        FinishSignupStep(model: model, focus: $focus, problemFocus: $isProblemFocused,
+                                         onTerms: { show(.terms) })
+                    }
+                }
+                .id(Place.top)
+                .padding(.horizontal, Self.margin)
+                .padding(.vertical, 16)
+                .frame(maxWidth: Self.pageWidth, alignment: .leading)
+                .frame(maxWidth: .infinity)
+                .disabled(network.isOffline)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height - $0.safeAreaInsets.bottom } action: { space = $0 }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if model.step == .email && keepsButtonInSight {
+                    // As wide as the fields over it.
+                    signInButton
+                        .frame(maxWidth: Self.pageWidth - 2 * Self.margin)
+                        .bottomBar()
+                }
+            }
+            .onChange(of: model.step) { _, step in
+                // At a large text size the step before may have been scrolled.
+                if step == .email { proxy.scrollTo(Place.top, anchor: .top) }
+            }
+            .onChange(of: placeToSee) { _, _ in bringIntoSight(proxy) }
+            .onChange(of: model.problems) { _, _ in bringIntoSight(proxy) }
+            .onChange(of: space) { old, new in
+                // A keyboard the person drags away moves nothing.
+                if new < old || focus == nil { bringIntoSight(proxy) }
+            }
+        }
+    }
+
+    /// The button stays in sight over the keyboard where there is room for it: at the largest text sizes, or on an
+    /// iPhone held sideways, it would leave none for the fields. With VoiceOver or Switch Control it is in the page too,
+    /// where it comes after the password and before Create account.
+    private var keepsButtonInSight: Bool {
+        !typeSize.isAccessibilitySize && height != .compact && !goesInOrder
+    }
+
+    private var goesInOrder: Bool { voiceOverIsOn || switchControlIsOn }
+
+    /// Sign in was tapped and the check needs the person first.
+    private var waitsForPerson: Bool {
+        model.step == .email && model.work == .email && model.check.state == .needsPerson
+    }
+
+    /// What has to be clear of the bar and the keyboard: the field with what is wrong with it, for the system brings up
+    /// only the field and leaves it half under the bar; without a keyboard the check, or the line over the buttons.
+    private var placeToSee: Place? {
+        guard model.step == .email else { return nil }
+        if let focus { return .field(focus) }
+        if model.check.state == .needsPerson { return .check }
+        return model.problem(on: nil) == nil ? nil : .buttons
+    }
+
+    private func bringIntoSight(_ proxy: ScrollViewProxy) {
+        guard let place = placeToSee else { return }
+        withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(place, anchor: .bottom) }
+    }
+
+    /// The keyboard comes up with the form. With VoiceOver or Switch Control it waits, so the first line is read first.
+    private func startTyping() {
+        guard model.step == .email, model.problem == nil, webPage == nil, !goesInOrder, !network.isOffline else { return }
+        focus = model.email.isEmpty ? .email : .password
     }
 
     // MARK: The ways in
@@ -166,6 +257,7 @@ struct SignInSheet: View {
                     .onSubmit { focus = .password }
                     .accessibilityIdentifier("signIn.email")
             }
+            .scrollPlace(Place.field(.email))
             VStack(alignment: .leading, spacing: 4) {
                 SignInFieldBox(title: "Password", field: .password, model: model, focus: $focus) {
                     passwordField
@@ -179,6 +271,7 @@ struct SignInSheet: View {
                 } accessory: {
                     eye
                 }
+                .scrollPlace(Place.field(.password))
                 if !model.canGoBack {
                     // Nothing else on this screen says why no password works for such an account.
                     Text("Joined with Google? Choose Forgot password to make a password for this app.")
@@ -192,18 +285,25 @@ struct SignInSheet: View {
                     .accessibilityHint("Opens a secure web page.")
             }
             PersonCheckArea(check: model.check)
+                .scrollPlace(Place.check)
             SignInStepProblem(model: model, focus: $isProblemFocused)
             VStack(spacing: 12) {
-                SignInPrimaryButton(title: "Sign in", isWorking: model.work == .email) { model.signIn() }
-                    .disabled(model.work != nil)
-                    .accessibilityIdentifier("signIn.submit")
+                if !keepsButtonInSight { signInButton }
                 Button("Create account") { show(.signUp) }
                     .buttonStyle(OutlineButtonStyle(fillsWidth: true))
                     .accessibilityHint("Opens a secure web page.")
                     .accessibilityIdentifier("signIn.create")
             }
+            .scrollPlace(Place.buttons)
             if !model.canGoBack { legalLinks }
         }
+    }
+
+    /// In the bar at the bottom of the sheet, or in the page under the password.
+    private var signInButton: some View {
+        SignInPrimaryButton(title: "Sign in", isWorking: model.work == .email) { model.signIn() }
+            .disabled(model.work != nil || network.isOffline)
+            .accessibilityIdentifier("signIn.submit")
     }
 
     /// Inside the password's box, at its end.
@@ -316,6 +416,13 @@ struct SignInSheet: View {
 
 // MARK: Shared pieces
 
+private extension View {
+    /// A place the sheet scrolls to, with some room between it and the bar or the keyboard.
+    func scrollPlace(_ place: some Hashable) -> some View {
+        padding(.bottom, 12).id(place).padding(.bottom, -12)
+    }
+}
+
 enum AccountLinks {
     static let terms = URL(string: "https://dreamstreamstudio.ai/?view=terms")!
     static let privacy = URL(string: "https://dreamstreamstudio.ai/?view=privacy")!
@@ -361,7 +468,7 @@ private struct SignInProblemLine: View {
     }
 }
 
-/// What no field on the step fixes, and being offline: right above the step's button, where it is seen.
+/// What no field on the step fixes, and being offline: right above the step's buttons, where it is seen.
 struct SignInStepProblem: View {
     let model: SignInModel
     let focus: AccessibilityFocusState<Bool>.Binding
