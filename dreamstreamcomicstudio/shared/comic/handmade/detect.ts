@@ -401,6 +401,9 @@ interface Reach {
   to: number;
 }
 
+/** Most of this side of the page lies on the picture's border. */
+const mostlyOnBorder = (fit: SideFit | null): boolean => !!fit && fit.onBorder > fit.assigned * 0.5;
+
 const isAcross = (side: Side) => side === 'top' || side === 'bottom';
 
 /** Where the page's paper lies on the picture's border on one side (of a split page, up to its spine), or null when table shows there. */
@@ -562,7 +565,7 @@ export async function detectPage(img: Rgba, tick?: YieldFn): Promise<DetectResul
       const fit = f.fits[s];
       const spineSide = (f.spine === 'left' && s === 3) || (f.spine === 'right' && s === 1);
       if (spineSide) return null;
-      if (fit && fit.onBorder > fit.assigned * 0.5) return null;
+      if (mostlyOnBorder(fit)) return null;
       const a0 = q[s];
       const b0 = q[(s + 1) % 4];
       const mid = lerpPt(a0, b0, 0.5);
@@ -610,15 +613,15 @@ export async function detectPage(img: Rgba, tick?: YieldFn): Promise<DetectResul
   const confidence = clamp(confSum / Math.max(1, pages.length), 0, 1);
   if (confidence < LOW_CONFIDENCE) flags.add('corners');
 
-  // Cut sides. One side of the paper on the picture's border and table on the others: the photo missed that side.
-  // Several: the picture was cropped to the page (a scan is), so only a side its writing runs off is cut.
+  // Cut sides. Most of one side of the paper on the picture's border and table on the others: the photo missed that side.
+  // Otherwise (a scan, a photo cropped to the page, a corner just out of the picture) only a side its writing runs off.
   const reaches = found.map((f) => SIDES.map((side) => reachOf(mask, f.label ?? main.label, f, side)));
   const touched = SIDES.filter((_, s) => reaches.some((r) => r[s]));
-  const strokes = Object.fromEntries(SIDES.map((side) => [side, touched.length > 1 ? strokesAt(img, side) : []])) as unknown as Record<Side, number[]>;
+  const strokes = Object.fromEntries(SIDES.map((side) => [side, touched.length ? strokesAt(img, side) : []])) as unknown as Record<Side, number[]>;
   pages.forEach((page, i) => {
     page.cutSides = SIDES.filter((side, s) => {
       const reach = reaches[i][s];
-      return !!reach && (touched.length === 1 || runsOff(img, strokes, side, reach));
+      return !!reach && ((touched.length === 1 && mostlyOnBorder(found[i].fits[s])) || runsOff(img, strokes, side, reach));
     });
   });
   const cut = SIDES.filter((side) => pages.some((page) => page.cutSides.includes(side)));

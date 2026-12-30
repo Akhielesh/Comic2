@@ -69,7 +69,7 @@ Problems are said in words with their choices:
 | A finger over the drawing | A finger covers part of the drawing. Hold the page by its edge. | Retake / Keep it |
 | Too dark, too blurry | Too dark to read well. / Too blurry to read well. | Retake / Keep it |
 | Two pages in one photo | Two pages in this photo. Keep both? | Yes (default: the right page is sent as its own photo) / Just this one (the right page is never sent, or leaves the book again if it was already on its way) |
-| Words run off an edge | Words run off the right side. | Retake / Keep it; the reader will guess them |
+| Words run off an edge | Words run off the right side. / Some words may be cut off at the edge. (when the side is not known, as after a reload) | Retake / Keep it; the reader will guess them |
 | A duplicate | You already added this page. (Never for the two pages of one photo, which share their pixels, nor for the photo a retake replaces.) | Keep both / Remove (asked first) |
 | A HEIC the browser can't read | The usual HEIC help, on that tile only | Remove |
 | Not sent (offline, a failure) | Not sent. | Try again (also on the `online` event, never a timer) |
@@ -527,10 +527,10 @@ No OpenCV, no model.
   on the sides between the diagonal extremes, a trimmed line per side, so a thumb over a corner is an outlier; each
   edge refined at full resolution in a 1.5 % window), a 0-1 confidence and the flags `corners`, `cut_edge`,
   `two_pages`, `dark`, `blurry`. The cut sides are each page's own (`cutSides`, `pageFlags`; a spread's spine never is
-  one). With table on three sides, the fourth is cut when the paper lies on the picture's border there. When it lies on
-  several (a scan, or a photo cropped to the page), a side is cut only where at least two pen strokes (three at the top
-  and bottom) run off the paper; lines ruled right across, fingertips and a rim of table don't count. There, very faint
-  writing or a single cut line goes unreported. Only the flag is stored, so after a reload the bench names the side
+  one). With table on three sides, the fourth is cut when most of it lies on the picture's border. Otherwise (a scan, a
+  photo cropped to the page, a corner just out of the picture) a side is cut only where at least two pen strokes (three
+  at the top and bottom) run off the paper; lines ruled right across, fingertips and a rim of table don't count. There,
+  very faint writing, a single cut line and a side mostly covered by colour or thick marker go unreported. Only the flag is stored, so after a reload the bench names the side
   only when the corners leave no doubt. Also `paperScore` (the composer nudge) and `coverScore` (the cover choice).
 - `cleanup.ts`: one resample of the original through the homography (the page's aspect from a pinhole camera at the
   photo's centre, snapped within 3 % to letter or A4), the quarter-turn, a deskew from the rules' projection profile

@@ -182,6 +182,24 @@ describe('page detection', () => {
     }
   }, SLOW);
 
+  it('a tilted page on a table with one blank corner just out of the photo is not called cut', async () => {
+    const corners: Quad[] = [
+      [[0.13, -0.006], [0.9, 0.04], [0.86, 0.86], [0.08, 0.81]],
+      [[0.22, 0.1], [0.98, 0.07], [1.008, 0.86], [0.25, 0.89]],
+      [[0.1, 0.2], [0.87, 0.16], [0.9, 0.965], [0.13, 1.006]]
+    ];
+    for (const quad of corners) {
+      const found = await detectPage(synthNotebook({ kind: 'cover', seed: 1, quad, hand: false, facing: false }).photo);
+      expect({ quad, sides: found.cutSides, flagged: found.flags.includes('cut_edge') }).toEqual({ quad, sides: [], flagged: false });
+    }
+  }, SLOW);
+
+  it('one mark at the side of a scan is a speck or a crease; two are cut words', async () => {
+    const { page } = synthNotebook({ kind: 'cover', seed: 1 }).truth;
+    expect((await detectPage(inked(page, [[0.96, 0.4, 1, 0.404]]))).cutSides).toEqual([]);
+    expect((await detectPage(inked(page, [[0.96, 0.4, 1, 0.404], [0.95, 0.45, 1, 0.454]]))).cutSides).toEqual(['right']);
+  }, SLOW);
+
   it('panels ruled right across the page and fingertips of any skin at its side are not cut words', async () => {
     const { page } = synthNotebook({ kind: 'cover', seed: 1 }).truth;
     const panels = inked(page, [[0, 0.33, 1, 0.334], [0, 0.66, 1, 0.664], [0.5, 0, 0.504, 1]]);
