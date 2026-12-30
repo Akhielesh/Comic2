@@ -1,0 +1,235 @@
+// What the public Library shows on its shelves (components/PublicGallery.tsx; docs/features/public-library.md § The
+// shelves). Pure: comics in, rows out, decided from what the page has already loaded.
+//
+// The one idea: a row earns its place by showing something. Every comic is in All comics, so each cover is on the page
+// at least once more than its shelf; a shelf that would only repeat the rows above it is left out, one that partly
+// repeats them starts with what they have not shown, and a small Library has no topic shelves at all. The numbers are
+// the constants below.
+import type { LibraryRead } from './libraryDiscovery';
+import type { LibraryLayout, LibrarySectionId } from './libraryLayout';
+import { isShown } from './libraryLayout';
+
+/** Fewer comics than this and All comics is one short row that already shows each of them large: none is featured. */
+export const FEATURED_MIN = 5;
+/** Fewer comics than this (two rows of covers on a desktop) and All comics alone shows the Library best. */
+export const SHELVES_MIN = 8;
+/** With this many comics or fewer each one is a wide card that says where the reader is, so no Continue reading row. */
+export const READING_MIN = 3;
+/** The fewest covers that look like a shelf. */
+export const SHELF_MIN = 3;
+/** A topic shelf brings at least this many comics that no row above it shows. */
+export const SHELF_NEW_MIN = 2;
+/** A comic already in this many rows above is left off the next one. */
+export const SHOWN_MAX = 2;
+/** The most covers in one shelf; See all has the rest. */
+export const SHELF_MAX = 12;
+/** New comics: the ones that came out last (as in the iPhone app). */
+export const NEW_MAX = 10;
+export const KIDS_MIN = 4;
+/** An art style with this many comics gets a shelf, for at most this many styles (liked ones first). */
+export const STYLE_MIN = 3;
+export const STYLE_SHELVES_MAX = 4;
+/** Browse by style: this many styles, and at least one of them with more than one comic to browse. */
+export const BROWSE_MIN = 3;
+/** The comics "My choice" offers. */
+export const FEATURED_CHOICES_MAX = 12;
+
+/** One comic as the shelves see it; `card` is whatever the page draws it from. */
+export interface ShelfComic<C = unknown> {
+  key: string;
+  slug?: string;
+  original: boolean;
+  kids: boolean;
+  /** A style the app knows (libraryStyles.ts knownStyle): the only kind that can be a heading. */
+  style?: string;
+  hasCover: boolean;
+  publishedAt: number;
+  card: C;
+}
+
+// ── The featured comic ──────────────────────────────────────────────────────────────────────────────────────────────
+
+const DAY = 86_400_000;
+/** The day's number, the same everywhere in the world. */
+export const dayNumber = (now: number): number => Math.floor(now / DAY);
+
+const newestFirst = (a: ShelfComic, b: ShelfComic): number => b.publishedAt - a.publishedAt || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+
+/** The comics the day's pick goes round: the Studio Originals, or without them every comic with a cover, newest first. */
+function rotation<C>(comics: readonly ShelfComic<C>[]): ShelfComic<C>[] {
+  const covered = comics.filter((comic) => comic.hasCover);
+  const originals = covered.filter((comic) => comic.original);
+  return originals.length ? originals : covered.sort(newestFirst);
+}
+
+/**
+ * The featured comic: the person's own choice while it is on the page, else the day's. The day's is the same for
+ * everybody (the day number round the list, never at random), and a comic somebody is reading does not take its place;
+ * when it happens to be one, its button continues it.
+ */
+export function featuredComic<C>(comics: readonly ShelfComic<C>[], layout: LibraryLayout, day: number): ShelfComic<C> | undefined {
+  if (layout.featured.mode === 'off' || comics.length < FEATURED_MIN) return undefined;
+  const mine = layout.featured.mode === 'mine' ? comics.find((comic) => comic.slug === layout.featured.slug && comic.hasCover) : undefined;
+  if (mine) return mine;
+  const list = rotation(comics);
+  return list.length ? list[((day % list.length) + list.length) % list.length] : undefined;
+}
+
+/** The short list "My choice" offers: the Originals, then the newest comics; the one chosen is always on it. */
+export function featuredChoices<C>(comics: readonly ShelfComic<C>[], chosen: string | null): ShelfComic<C>[] {
+  const able = comics.filter((comic) => comic.slug && comic.hasCover);
+  const list = [...able.filter((comic) => comic.original), ...able.filter((comic) => !comic.original).sort(newestFirst)];
+  const short = list.slice(0, FEATURED_CHOICES_MAX);
+  const missing = chosen ? list.slice(FEATURED_CHOICES_MAX).find((comic) => comic.slug === chosen) : undefined;
+  return missing ? [...short.slice(0, -1), missing] : short;
+}
+
+// ── Continue reading ────────────────────────────────────────────────────────────────────────────────────────────────
+
+export interface ReadingItem<C = unknown> {
+  comic: ShelfComic<C>;
+  page: number;
+  pages: number;
+}
+export const isFinished = (read: Pick<LibraryRead, 'page' | 'lastPage'>): boolean => read.page >= read.lastPage;
+
+/** The comics with a saved place, the one read last first. Places in comics the page does not list are left out. */
+export function readingRow<C>(comics: readonly ShelfComic<C>[], reads: readonly LibraryRead[]): ReadingItem<C>[] {
+  const bySlug = new Map(comics.filter((comic) => comic.slug).map((comic) => [comic.slug!, comic]));
+  return [...reads]
+    .sort((a, b) => b.at - a.at)
+    .flatMap((read) => {
+      const comic = bySlug.get(read.slug);
+      return comic && !isFinished(read) ? [{ comic, page: read.page, pages: read.lastPage }] : [];
+    });
+}
+
+// ── The topic shelves ───────────────────────────────────────────────────────────────────────────────────────────────
+
+/** One style and how many comics it has. `cover` is the one its tile shows. */
+export interface StyleTile<C = unknown> {
+  name: string;
+  count: number;
+  cover: ShelfComic<C>;
+}
+export interface TopicShelf<C = unknown> {
+  comics: ShelfComic<C>[];
+  /** How many the topic has in all; more than the shelf shows gives it a See all. */
+  total: number;
+}
+export interface ShelfPlan<C = unknown> {
+  picks: ShelfComic<C>[];
+  new?: TopicShelf<C>;
+  originals?: TopicShelf<C>;
+  kids?: TopicShelf<C>;
+  browse: StyleTile<C>[];
+  styles: (TopicShelf<C> & { name: string })[];
+}
+
+/** The styles on the page: the liked ones first in their own order, then the ones with the most comics. */
+export function stylesOf<C>(comics: readonly ShelfComic<C>[], liked: readonly string[] = []): StyleTile<C>[] {
+  const styles = new Map<string, ShelfComic<C>[]>();
+  for (const comic of comics) if (comic.style) styles.set(comic.style, [...(styles.get(comic.style) ?? []), comic]);
+  const rank = (name: string): number => (liked.includes(name) ? liked.indexOf(name) : liked.length);
+  return [...styles]
+    .map(([name, list]) => ({ name, count: list.length, cover: list.find((comic) => comic.hasCover) ?? list[0] }))
+    .sort((a, b) => rank(a.name) - rank(b.name) || b.count - a.count || (a.name < b.name ? -1 : 1));
+}
+
+export interface ShelfInput<C = unknown> {
+  /** Every comic the page lists, in its own order (already filtered: Kids-friendly, finished). */
+  comics: readonly ShelfComic<C>[];
+  layout: LibraryLayout;
+  featured?: ShelfComic<C>;
+  reading: readonly ReadingItem<C>[];
+  /** Today's picks (libraryDiscovery.ts libraryPicks). */
+  picks: readonly ShelfComic<C>[];
+  /** The Kids-friendly filter is on, so every shelf is already that one. */
+  kidsOnly: boolean;
+}
+
+/**
+ * The rows, decided in the order the person sees them: moving or hiding a section changes what the ones below it have
+ * left to show. All comics is not counted (it shows everything, wherever it is).
+ */
+export function planShelves<C>({ comics, layout, featured, reading, picks, kidsOnly }: ShelfInput<C>): ShelfPlan<C> {
+  const plan: ShelfPlan<C> = { picks: [], browse: [], styles: [] };
+  const shown = new Map<string, number>();
+  const times = (comic: ShelfComic<C>): number => shown.get(comic.key) ?? 0;
+  const show = (list: readonly ShelfComic<C>[]): void => list.forEach((comic) => shown.set(comic.key, times(comic) + 1));
+  const topics = comics.length >= SHELVES_MIN;
+  const others = comics.filter((comic) => comic.key !== featured?.key);
+
+  /** The topic's comics worth showing here; unless its order means something, the ones no row has shown come first. */
+  const shelf = (topic: readonly ShelfComic<C>[], { min = SHELF_MIN, max = SHELF_MAX, inOrder = false } = {}): TopicShelf<C> | undefined => {
+    const able = topic.filter((comic) => times(comic) < SHOWN_MAX);
+    if (able.length < min || able.filter((comic) => times(comic) === 0).length < SHELF_NEW_MIN) return undefined;
+    const list = (inOrder ? able : [...able].sort((a, b) => times(a) - times(b))).slice(0, max);
+    show(list);
+    return { comics: list, total: topic.length };
+  };
+
+  const build: Partial<Record<LibrarySectionId, () => void>> = {
+    featured: () => featured && show([featured]),
+    reading: () => show(reading.map((item) => item.comic)),
+    picks: () => {
+      plan.picks = picks.filter((comic) => comic.key !== featured?.key);
+      show(plan.picks);
+    },
+    new: () => {
+      plan.new = shelf(others.filter((comic) => !comic.original).sort(newestFirst), { max: NEW_MAX, inOrder: true });
+    },
+    originals: () => {
+      plan.originals = shelf(others.filter((comic) => comic.original));
+    },
+    kids: () => {
+      const kids = others.filter((comic) => comic.kids);
+      if (!kidsOnly && kids.length < others.length) plan.kids = shelf(kids, { min: KIDS_MIN });
+    },
+    styles: () => {
+      const styles = stylesOf(comics, layout.styles);
+      if (styles.length >= BROWSE_MIN && styles.some((style) => style.count > 1)) plan.browse = styles;
+      for (const { name } of styles) {
+        if (plan.styles.length === STYLE_SHELVES_MAX) break;
+        const topic = others.filter((comic) => comic.style === name);
+        const found = topic.length >= STYLE_MIN && topic.length < others.length ? shelf(topic) : undefined;
+        if (found) plan.styles.push({ name, ...found });
+      }
+    }
+  };
+  for (const id of layout.order) {
+    if (!isShown(layout, id)) continue;
+    if (topics || id === 'featured' || id === 'reading') build[id]?.();
+  }
+  return plan;
+}
+
+// ── Words ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const OPENING_MIN = 25;
+export const OPENING_MAX = 160;
+/** "Dr." and its like end no sentence. */
+const SHORT_FORM = /(?:^|[\s("“‘'])(?:dr|mr|mrs|ms|mx|prof|st|jr|sr|mt|vs)\.$/i;
+/** Where a sentence can end: after its mark and any quotes that close with it, before a space and no small letter. */
+const SENTENCE_END = /[.!?…]["'”’»)\]]*(?=\s+[^\p{Ll}\s]|$)|[。！？｡।॥۔؟][”’」』）]*/gu;
+
+/**
+ * The opening of a published overview, for the featured comic: its first whole sentence (and the next one while that
+ * says too little alone), cut between words when it is long. The same rule as the iPhone app's.
+ */
+export function openingWords(overview: string): string {
+  const text = overview.replace(/\s+/g, ' ').trim();
+  let end = text.length;
+  for (const match of text.matchAll(SENTENCE_END)) {
+    const at = match.index + match[0].length;
+    if (match[0].startsWith('.') && SHORT_FORM.test(text.slice(0, match.index + 1))) continue;
+    if (at < OPENING_MIN) continue;
+    end = at;
+    break;
+  }
+  const sentence = text.slice(0, end).trim();
+  if ([...sentence].length <= OPENING_MAX) return sentence;
+  const cut = [...sentence].slice(0, OPENING_MAX - 1).join('');
+  const space = cut.lastIndexOf(' ');
+  return cut.slice(0, space > OPENING_MIN ? space : undefined).replace(/[\s,;:–-]+$/, '') + '…';
+}
