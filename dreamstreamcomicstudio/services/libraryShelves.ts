@@ -6,8 +6,7 @@
 // repeats them starts with what they have not shown, and a small Library has no topic shelves at all. The numbers are
 // the constants below.
 import type { LibraryRead } from './libraryDiscovery';
-import type { LibraryLayout, LibrarySectionId } from './libraryLayout';
-import { isShown } from './libraryLayout';
+import { isShown, type LibraryLayout, type LibrarySectionId } from './libraryLayout';
 
 /** Fewer comics than this and All comics is one short row that already shows each of them large: none is featured. */
 export const FEATURED_MIN = 5;
@@ -126,14 +125,19 @@ export interface ShelfPlan<C = unknown> {
   styles: (TopicShelf<C> & { name: string })[];
 }
 
+/** Where a style stands among the liked ones, which come first; every other style, and no style, stands after them. */
+export const likedRank = (liked: readonly string[], style: string | undefined): number => {
+  const at = style ? liked.indexOf(style) : -1;
+  return at < 0 ? liked.length : at;
+};
+
 /** The styles on the page: the liked ones first in their own order, then the ones with the most comics. */
 export function stylesOf<C>(comics: readonly ShelfComic<C>[], liked: readonly string[] = []): StyleTile<C>[] {
   const styles = new Map<string, ShelfComic<C>[]>();
   for (const comic of comics) if (comic.style) styles.set(comic.style, [...(styles.get(comic.style) ?? []), comic]);
-  const rank = (name: string): number => (liked.includes(name) ? liked.indexOf(name) : liked.length);
   return [...styles]
     .map(([name, list]) => ({ name, count: list.length, cover: list.find((comic) => comic.hasCover) ?? list[0] }))
-    .sort((a, b) => rank(a.name) - rank(b.name) || b.count - a.count || (a.name < b.name ? -1 : 1));
+    .sort((a, b) => likedRank(liked, a.name) - likedRank(liked, b.name) || b.count - a.count || (a.name < b.name ? -1 : 1));
 }
 
 export interface ShelfInput<C = unknown> {
@@ -149,8 +153,9 @@ export interface ShelfInput<C = unknown> {
 }
 
 /**
- * The rows, decided in the order the person sees them: moving or hiding a section changes what the ones below it have
- * left to show. All comics is not counted (it shows everything, wherever it is).
+ * The rows, decided in the page's own order wherever the person has put them: a section that is moved only moves, and no
+ * row comes, goes or changes with it. One that is hidden counts for nothing, so the others may have more to show. All
+ * comics is not counted (it shows everything).
  */
 export function planShelves<C>({ comics, layout, featured, reading, picks, kidsOnly }: ShelfInput<C>): ShelfPlan<C> {
   const plan: ShelfPlan<C> = { picks: [], browse: [], styles: [] };
@@ -160,47 +165,54 @@ export function planShelves<C>({ comics, layout, featured, reading, picks, kidsO
   const topics = comics.length >= SHELVES_MIN;
   const others = comics.filter((comic) => comic.key !== featured?.key);
 
-  /** The topic's comics worth showing here; unless its order means something, the ones no row has shown come first. */
+  /**
+   * The topic's comics worth showing here. Unless its order means something, liked styles come first, and after them the
+   * comics no row has shown yet.
+   */
   const shelf = (topic: readonly ShelfComic<C>[], { min = SHELF_MIN, max = SHELF_MAX, inOrder = false } = {}): TopicShelf<C> | undefined => {
     const able = topic.filter((comic) => times(comic) < SHOWN_MAX);
-    if (able.length < min || able.filter((comic) => times(comic) === 0).length < SHELF_NEW_MIN) return undefined;
-    const list = (inOrder ? able : [...able].sort((a, b) => times(a) - times(b))).slice(0, max);
+    if (!topics || able.length < min || able.filter((comic) => times(comic) === 0).length < SHELF_NEW_MIN) return undefined;
+    const list = (inOrder ? able : [...able].sort((a, b) => likedRank(layout.styles, a.style) - likedRank(layout.styles, b.style) || times(a) - times(b))).slice(0, max);
     show(list);
     return { comics: list, total: topic.length };
   };
 
-  const build: Partial<Record<LibrarySectionId, () => void>> = {
-    featured: () => featured && show([featured]),
-    reading: () => show(reading.map((item) => item.comic)),
-    picks: () => {
-      plan.picks = picks.filter((comic) => comic.key !== featured?.key);
-      show(plan.picks);
-    },
-    new: () => {
-      plan.new = shelf(others.filter((comic) => !comic.original).sort(newestFirst), { max: NEW_MAX, inOrder: true });
-    },
-    originals: () => {
-      plan.originals = shelf(others.filter((comic) => comic.original));
-    },
-    kids: () => {
-      const kids = others.filter((comic) => comic.kids);
-      if (!kidsOnly && kids.length < others.length) plan.kids = shelf(kids, { min: KIDS_MIN });
-    },
-    styles: () => {
-      const styles = stylesOf(comics, layout.styles);
-      if (styles.length >= BROWSE_MIN && styles.some((style) => style.count > 1)) plan.browse = styles;
-      for (const { name } of styles) {
-        if (plan.styles.length === STYLE_SHELVES_MAX) break;
-        const topic = others.filter((comic) => comic.style === name);
-        const found = topic.length >= STYLE_MIN && topic.length < others.length ? shelf(topic) : undefined;
-        if (found) plan.styles.push({ name, ...found });
-      }
+  const styles = stylesOf(comics, layout.styles);
+  const styleShelves = (names: readonly string[]): void => {
+    for (const name of names) {
+      if (plan.styles.length === STYLE_SHELVES_MAX) return;
+      const topic = others.filter((comic) => comic.style === name);
+      const found = topic.length >= STYLE_MIN && topic.length < others.length ? shelf(topic) : undefined;
+      if (found) plan.styles.push({ name, ...found });
     }
   };
-  for (const id of layout.order) {
-    if (!isShown(layout, id)) continue;
-    if (topics || id === 'featured' || id === 'reading') build[id]?.();
-  }
+
+  const steps: readonly (readonly [LibrarySectionId, () => void])[] = [
+    ['featured', () => featured && show([featured])],
+    ['reading', () => show(reading.map((item) => item.comic))],
+    ['picks', () => {
+      if (!topics) return;
+      plan.picks = picks.filter((comic) => comic.key !== featured?.key);
+      show(plan.picks);
+    }],
+    ['new', () => {
+      plan.new = shelf(others.filter((comic) => !comic.original).sort(newestFirst), { max: NEW_MAX, inOrder: true });
+    }],
+    // A liked style has its shelf before the rows that begin with it have shown all of it.
+    ['styles', () => styleShelves(styles.map((style) => style.name).filter((name) => layout.styles.includes(name)))],
+    ['originals', () => {
+      plan.originals = shelf(others.filter((comic) => comic.original));
+    }],
+    ['kids', () => {
+      const kids = others.filter((comic) => comic.kids);
+      if (!kidsOnly && kids.length < others.length) plan.kids = shelf(kids, { min: KIDS_MIN });
+    }],
+    ['styles', () => {
+      if (topics && styles.length >= BROWSE_MIN && styles.some((style) => style.count > 1)) plan.browse = styles;
+      styleShelves(styles.map((style) => style.name).filter((name) => !layout.styles.includes(name)));
+    }]
+  ];
+  for (const [id, decide] of steps) if (isShown(layout, id)) decide();
   return plan;
 }
 

@@ -150,11 +150,15 @@ describe('the shelves of a full Library', () => {
   });
 });
 
-describe('the person’s own order', () => {
+describe('the person’s own arrangement', () => {
   const list = comics(20, (i) => ({ kids: i < 9 }));
-  it('decides what a row above has already shown', () => {
-    const p = plan(list, { layout: moveSectionTo(DEFAULT_LAYOUT, 'kids', 0) });
-    expect(keys(p.kids?.comics)).toEqual(Array.from({ length: 9 }, (_, i) => `c${i}`));
+  it('a section that is moved only moves: no row comes, goes or changes with it', () => {
+    const styled = [...originals(9), ...comics(24, (i) => ({ kids: i % 2 === 0, style: ['Manga', 'Webtoon', 'Noir ink'][i % 3] }))];
+    const before = plan(styled, { picks: styled.slice(0, 3) });
+    expect(rows(before).length).toBeGreaterThan(4);
+    for (const id of LIBRARY_SECTION_IDS) for (const to of [0, LIBRARY_SECTION_IDS.length - 1]) {
+      expect(plan(styled, { picks: styled.slice(0, 3), layout: moveSectionTo(DEFAULT_LAYOUT, id, to) })).toEqual(before);
+    }
   });
 
   it('a hidden section shows nothing and counts for nothing', () => {

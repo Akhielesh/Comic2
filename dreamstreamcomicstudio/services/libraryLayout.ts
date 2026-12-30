@@ -51,7 +51,7 @@ export interface LibraryLayout {
   kids: boolean;
 }
 
-export const DEFAULT_LAYOUT: LibraryLayout = Object.freeze({
+export const DEFAULT_LAYOUT: LibraryLayout = Object.freeze<LibraryLayout>({
   order: LIBRARY_SECTION_IDS,
   hidden: [],
   covers: 'medium',
