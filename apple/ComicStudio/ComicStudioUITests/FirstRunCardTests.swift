@@ -52,7 +52,8 @@ final class FirstRunCardTests: XCTestCase {
         let password = app.secureTextFields["signIn.password"]
         password.tapToType()
         password.typeText("mira's password\n")
-        XCTAssertTrue(app.buttons["newComic.continue"].waitToExist(timeout: 30), "Signed in, New comic opens.")
+        // The person check starts a process for its page, which a busy Mac can take half a minute over.
+        XCTAssertTrue(app.buttons["newComic.continue"].waitToExist(timeout: 90), "Signed in, New comic opens.")
     }
 
     @MainActor

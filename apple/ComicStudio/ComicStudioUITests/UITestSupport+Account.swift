@@ -113,6 +113,12 @@ enum AccountScenario {
         ["method": method, "host": service, "path": "/rest/v1/\(name)", "steps": steps]
     }
 
+    /// What My comics reads of the table, answer by answer. The Library reads the community's comics at the same address,
+    /// and would take one of them.
+    static func ownTable(_ name: String, steps: [[String: Any]]) -> [String: Any] {
+        table(name, method: "GET", steps: steps).merging(["query": "user_id=eq."]) { _, new in new }
+    }
+
     static func table(_ name: String, status: Int) -> [String: Any] {
         table(name, method: "GET", steps: [["status": status, "body": [String: Any]()]])
     }

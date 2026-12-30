@@ -70,7 +70,7 @@ final class StudioFilesTests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: "studio.file." + name).first
     }
 
-    /// The share sheet's own Close, or a drag down from its top edge where a system version has none.
+    /// The share sheet's own Close, or a tap beside it where a system version has none.
     @MainActor
     private func close(_ sheet: XCUIElement, in app: XCUIApplication) {
         let button = app.buttons["Close"]
@@ -78,8 +78,8 @@ final class StudioFilesTests: XCTestCase {
             button.tap()
             if comesTrue(within: 10, { !sheet.exists }) { return }
         }
-        let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
-        sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)).press(forDuration: 0.2, thenDragTo: bottom)
+        // Between the page's heading and the workspace's Close, where the page itself has nothing to tap.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
         waitForDismissal(of: sheet)
     }
 }

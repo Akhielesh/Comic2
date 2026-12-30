@@ -16,7 +16,8 @@ import FoundationNetworking
 ///                            {"fail": "networkConnectionLost"},
 ///                            {"status": 200, "body": {"ok": true}}]}]}
 ///
-/// - A route matches on method, host (any case) and percent-encoded path; the query is ignored. The first match wins.
+/// - A route matches on method, host (any case) and percent-encoded path; the query is ignored, unless the route has a
+///   `query`: then it is for the requests whose query, decoded, contains that text. The first match wins.
 ///   A picture's smaller copy (`…-w480.webp`) without a route of its own is answered by the one of its larger copy
 ///   (`…-w1080.webp`), as a published picture has both.
 /// - Each request takes the route's next step. A step with only `delayMs` waits, then the same request goes on to the
@@ -100,12 +101,14 @@ public actor ScriptedTransport: HTTPTransport, EventStreamTransport {
         public var method: String
         public var host: String
         public var path: String
+        public var query: String?
         public var steps: [Step]
 
-        public init(method: String = "GET", host: String, path: String, steps: [Step]) {
+        public init(method: String = "GET", host: String, path: String, query: String? = nil, steps: [Step]) {
             self.method = method.uppercased()
             self.host = host.lowercased()
             self.path = path
+            self.query = query
             self.steps = steps
         }
     }
@@ -194,7 +197,10 @@ public actor ScriptedTransport: HTTPTransport, EventStreamTransport {
         let host = (parts.host ?? "").lowercased()
         let path = parts.percentEncodedPath.isEmpty ? "/" : parts.percentEncodedPath
         func route(to path: String) -> Int? {
-            routes.firstIndex { $0.method == method && $0.host == host && $0.path == path }
+            routes.firstIndex {
+                $0.method == method && $0.host == host && $0.path == path
+                    && ($0.query.map { parts.query?.contains($0) == true } ?? true)
+            }
         }
         let index = route(to: path) ?? Self.largerCopy(of: path).flatMap(route)
         log.append(Record(method: method, host: host, path: path,
@@ -249,10 +255,17 @@ public actor ScriptedTransport: HTTPTransport, EventStreamTransport {
                 }
                 method = value
             }
+            var query: String?
+            if let rawQuery = route["query"] {
+                guard let value = rawQuery as? String, !value.isEmpty else {
+                    throw ScenarioError(description: "\(label): query must be the text to look for.")
+                }
+                query = value
+            }
             let steps = try rawSteps.enumerated().map { stepIndex, rawStep in
                 try step(from: rawStep, label: "\(label), step \(stepIndex + 1)")
             }
-            return Route(method: method, host: host, path: path, steps: steps)
+            return Route(method: method, host: host, path: path, query: query, steps: steps)
         }
     }
 
