@@ -135,6 +135,8 @@ given step, and can never send, spend or share. No SQL.
 
 The owner's reading (IOS-3): the server gives the app a person's own comic in a published comic's shape, for its owner alone
 and without writing anything ([contract](../ios/README.md#21-the-owners-reading-ios-3)); the app's reader for it follows.
+A panel with a picture of its own is sent with the part that shows, so no reader presses the whole picture into the frame,
+and a chapter that opens on a page not drawn yet keeps its name. A published comic gets the first of these with its next publish.
 
 Next for the iPhone app's web side, from `docs/ios/EXPERIENCE.md` § 11: Report and Block (IOS-4), App Store readiness (IOS-6) and a grown-up's permission for young creators (IOS-12),
 then push notifications (IOS-5).
