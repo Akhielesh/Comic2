@@ -74,7 +74,7 @@ struct PublishedSet: Equatable, Sendable {
     let rating: String?
     let cover: URL?
     let isLandscape: Bool
-    /// In their order, also the ones that are still to come.
+    /// In their order, also the ones that are still to come, and never more than the web lets a set have.
     let issues: [SetIssue]
     /// Whether the page names the issues that are still to come.
     let showsUpcoming: Bool
@@ -109,7 +109,7 @@ struct PublishedSet: Equatable, Sendable {
         isLandscape = picture?.isLandscape ?? SetAnswer.isLandscape(doc.format?.value?.pageAspect?.value)
         var folder = key
         var seen: Set<String> = []
-        issues = list.members.compactMap(\.value).filter { seen.insert($0.slug).inserted }.map { member in
+        issues = list.members.compactMap(\.value).filter { seen.insert($0.slug).inserted }.prefix(100).map { member in
             var cover = SetCover(member.cover?.value?.path, in: urls)
             if let found = cover, let folder, found.key != folder { cover = nil }
             folder = folder ?? cover?.key

@@ -197,6 +197,22 @@ final class PublishedSetTests: XCTestCase {
         XCTAssertEqual(twice.issues.map(\.number), [1, 3, 4])
     }
 
+    func testAListLongerThanASetCanBeIsCut() throws {
+        let set = try set("set-series") {
+            editMembers(&$0) { members in
+                let one = members[0]
+                members = (0..<5_000).map { place in
+                    var member = one
+                    member["slug"] = "Mp4Many" + String(format: "%010d", place)
+                    member["n"] = place % 100 + 1
+                    return member
+                }
+            }
+        }
+        XCTAssertEqual(set.issues.count, 100)
+        XCTAssertEqual(set.issues.last?.number, 100)
+    }
+
     func testFieldsOfTheWrongTypeCountAsMissing() throws {
         let set = try set("set-series") {
             editMembers(&$0) {

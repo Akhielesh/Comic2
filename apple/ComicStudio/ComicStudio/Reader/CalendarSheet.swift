@@ -27,6 +27,8 @@ struct CalendarSheet: UIViewControllerRepresentable {
         event.title = "Out now: \(entry.title)"
         event.startDate = entry.release
         event.endDate = entry.release.addingTimeInterval(30 * 60)
+        // Without a zone the event would keep its hour, and not its moment, when the person travels.
+        event.timeZone = .current
         event.url = entry.link
         event.notes = "Read it: \(entry.link.absoluteString)"
         event.addAlarm(EKAlarm(relativeOffset: 0))
