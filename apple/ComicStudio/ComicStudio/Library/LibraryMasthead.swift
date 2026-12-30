@@ -59,6 +59,7 @@ struct LibraryBar: ViewModifier {
                     newComicButton
                     // Last, so it stays in the corner whatever stands beside it.
                     AccountAvatarButton()
+                        .accessibilityShowsLargeContentViewer { Label("Account", systemImage: "person.crop.circle") }
                 }
             }
     }
