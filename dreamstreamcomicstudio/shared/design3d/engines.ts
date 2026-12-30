@@ -1,10 +1,11 @@
 // Engines: the knowledge the 3D design language can be asked.
 //
-// An engine is one topic (how it stands, whether it floats, whether the battery lasts, whether it flies, how hot
-// it runs). Each reads the same solved design, uses what the parts say about themselves (DesignPartSpecs), and
-// returns the same kind of report: a headline, a few numbers, checks in plain words, and what it had to assume.
-// The chat model gets the reports back after every change, so it can reason and fix; the card shows them to the
-// person. Engines are pure functions with no network and no state.
+// An engine is one topic (how it stands, whether the battery lasts, whether it hovers, how it flies on a wing,
+// whether it is strong enough, whether it floats, how hot it runs). Each reads the same solved design, uses
+// what the parts say about themselves (DesignPartSpecs), and returns the same kind of report: a headline, a few
+// numbers, checks in plain words, and what it had to assume. The chat model gets the reports back after every
+// change, so it can reason and fix; the card shows them to the person. Engines are pure functions with no
+// network and no state.
 //
 // To add a topic: write a module that exports a DesignEngineModule and register it in engines/index.ts.
 // Nothing else changes: the tool's guide, the model's feedback and the card's analysis all read the registry.

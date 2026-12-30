@@ -1,8 +1,9 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
-import type { SolvedDesign } from '../../../../shared/design3d/solve';
+import { tidyNumber, type SolvedDesign } from '../../../../shared/design3d/solve';
 import { cn } from '../../../../lib/utils';
 import { OVERLAY } from '../../studioDesign';
-import { DesignEngine, type ViewMode, type ViewPreset } from './engine';
+import { DesignEngine, type StageBuild, type StageMeasure, type StageSection, type StageTool, type StageView, type Verdict, type ViewMode, type ViewPreset } from './engine';
+import type { Quality } from './fxPost';
 import { readStageColors } from './stageColors';
 
 // The live 3D stage: a canvas run by the engine, and a layer of labels that follow parts on screen. This file
@@ -15,6 +16,11 @@ export interface StageHandle {
   exportStl: () => Promise<Blob>;
   exportGlb: () => Promise<Blob>;
   snapshot: () => string;
+  /** Assemble the design part by part, in order, then hold the finished design. */
+  playBuild: () => void;
+  /** Stop and show everything. */
+  stopBuild: () => void;
+  clearMeasure: () => void;
 }
 
 export interface StageLabel {
@@ -29,6 +35,8 @@ export interface StageSizes {
   depth: string;
   height: string;
 }
+
+export type { StageBuild, StageMeasure, StageSection, StageTool, StageView, Verdict };
 
 interface StageProps {
   solved: SolvedDesign;
@@ -46,21 +54,47 @@ interface StageProps {
   /** The overall sizes, shown on the measure lines of the blueprint. */
   sizes?: StageSizes;
   label: string;
+  /** Parts that are filtered out: drawn faint, not pickable. */
+  ghost?: ReadonlySet<string>;
+  /** Colour parts by a check's verdict; absent means their own colours. */
+  tints?: ReadonlyMap<string, Verdict>;
+  /**
+   * A cut-away: everything on one side of a plane is hidden, and the cut faces are hatched. `at` is 0 to 1
+   * across the design along the axis. The hidden side is the one towards the usual eye point (the right for x,
+   * the front for y, the top for z); `flip` hides the other.
+   */
+  section?: StageSection | null;
+  /** `measure`: two clicks on the model give a distance, drawn as a line with its length. */
+  tool?: StageTool;
+  /** A finished measurement in millimetres, in the design's axes; null when it is cleared or begun again. */
+  onMeasure?: (m: StageMeasure | null) => void;
+  /**
+   * Where the eye is: `azimuth` in degrees around the design (0 from the front, 90 from the right, 180 from
+   * behind), `elevation` in degrees above the ground, `scale` in millimetres per screen pixel at the centre of
+   * view. Called at most about ten times a second and only when it changed.
+   */
+  onView?: (v: StageView) => void;
+  /** Progress of the assembly animation, 0 to 1, with the id of the part being placed. */
+  onBuild?: (b: StageBuild) => void;
+  /** Hold the picture quality (2 full, 1 lighter, 0 plain) instead of following the device's speed. For test pages. */
+  quality?: Quality | 'auto';
   onSelect: (id: string | null) => void;
   onHover: (id: string | null) => void;
   onUse: () => void;
-  /** The browser could not start a 3D view. */
+  /** The browser could not start a 3D view, or the view broke. */
   onFail: () => void;
 }
 
 const LABEL = cn('absolute left-0 top-0 max-w-[14rem] px-2 py-1 text-[11px] font-medium leading-4 [overflow-wrap:anywhere]', OVERLAY);
+const DOT = 'absolute left-0 top-0 size-2 rounded-full border border-[var(--ds-raised)] bg-[var(--ds-ink)]';
 
 const Design3DStage = forwardRef<StageHandle, StageProps>(function Design3DStage(props, ref) {
-  const { solved, changed, mode, explode, hidden, selected, live, motion, autoRotate, labels, sizes, label } = props;
+  const { solved, changed, mode, explode, hidden, selected, live, motion, autoRotate, labels, sizes, label, ghost, tints, section, tool, quality } = props;
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const engine = useRef<DesignEngine | null>(null);
   const els = useRef(new Map<string, HTMLElement>());
+  const rule = useRef<SVGSVGElement>(null);
   const latest = useRef(props);
   latest.current = props;
 
@@ -90,9 +124,33 @@ const Design3DStage = forwardRef<StageHandle, StageProps>(function Design3DStage
       taken.push({ x0: x, x1: x + w, y0: y, y1: y + h });
       el.style.transform = `translate(${x}px, ${y}px)`;
     };
+    // The measurement first: its length keeps its place and the part labels step around it.
+    const m = e.measureState();
+    const from = m ? e.projectPoint(m.from) : null;
+    const to = m?.to ? e.projectPoint(m.to) : null;
+    const length = els.current.get('measure:length');
+    if (length && m?.to) length.textContent = `${tidyNumber(m.distance)} mm`;
+    // The measured line is drawn over the canvas as well as in it: a one-pixel line in the picture is easy to lose.
+    if (rule.current) {
+      rule.current.style.visibility = from && to ? 'visible' : 'hidden';
+      if (from && to) {
+        for (const line of Array.from(rule.current.querySelectorAll('line'))) {
+          line.setAttribute('x1', String(from.x));
+          line.setAttribute('y1', String(from.y));
+          line.setAttribute('x2', String(to.x));
+          line.setAttribute('y2', String(to.y));
+        }
+      }
+    }
+    put(undefined, from, els.current.get('measure:from'));
+    put(undefined, to, els.current.get('measure:to'));
+    put(length, from && to ? { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 } : null);
     for (const l of latest.current.labels) put(els.current.get(`part:${l.part}`), e.projectPart(l.part), els.current.get(`dot:${l.part}`));
     const anchors = latest.current.mode === 'blueprint' && latest.current.sizes ? e.dimensionAnchors() : null;
-    for (const key of ['width', 'depth', 'height'] as const) put(els.current.get(`size:${key}`), anchors ? e.projectPoint(anchors[key]) : null);
+    for (const key of ['width', 'depth', 'height'] as const) {
+      const at = anchors?.[key];
+      put(els.current.get(`size:${key}`), at ? e.projectPoint(at) : null);
+    }
   };
 
   useEffect(() => {
@@ -105,6 +163,10 @@ const Design3DStage = forwardRef<StageHandle, StageProps>(function Design3DStage
         onSelect: (id) => latest.current.onSelect(id),
         onHover: (id) => latest.current.onHover(id),
         onUse: () => latest.current.onUse(),
+        onMeasure: (m) => latest.current.onMeasure?.(m),
+        onView: (v) => latest.current.onView?.(v),
+        onBuild: (b) => latest.current.onBuild?.(b),
+        onError: () => latest.current.onFail(),
         onFrame: place
       });
     } catch {
@@ -142,6 +204,14 @@ const Design3DStage = forwardRef<StageHandle, StageProps>(function Design3DStage
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // A set, a map or a plane that says the same as last time is not sent to the engine again.
+  const ghostKey = ghost ? [...ghost].sort().join('\n') : '';
+  const tintKey = tints ? [...tints].map(([id, verdict]) => `${id}=${verdict}`).sort().join('\n') : '';
+  const sectionKey = section ? `${section.axis}|${section.at}|${section.flip ? 1 : 0}` : '';
+
+  useEffect(() => {
+    if (quality !== undefined) engine.current?.setQuality(quality);
+  }, [quality]);
   useEffect(() => {
     engine.current?.setMotion(motion);
   }, [motion]);
@@ -160,6 +230,21 @@ const Design3DStage = forwardRef<StageHandle, StageProps>(function Design3DStage
     engine.current?.setHidden(hidden);
   }, [hidden]);
   useEffect(() => {
+    engine.current?.setGhost(ghost);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ghostKey]);
+  useEffect(() => {
+    engine.current?.setTints(tints);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tintKey]);
+  useEffect(() => {
+    engine.current?.setSection(section);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sectionKey]);
+  useEffect(() => {
+    engine.current?.setTool(tool);
+  }, [tool]);
+  useEffect(() => {
     engine.current?.setSelected(selected);
   }, [selected]);
   useEffect(() => {
@@ -177,7 +262,10 @@ const Design3DStage = forwardRef<StageHandle, StageProps>(function Design3DStage
       setView: (preset) => engine.current?.setView(preset),
       exportStl: () => (engine.current ? engine.current.exportStl() : Promise.reject(new Error('The 3D view is not open.'))),
       exportGlb: () => (engine.current ? engine.current.exportGlb() : Promise.reject(new Error('The 3D view is not open.'))),
-      snapshot: () => engine.current?.snapshot() ?? ''
+      snapshot: () => engine.current?.snapshot() ?? '',
+      playBuild: () => engine.current?.playBuild(),
+      stopBuild: () => engine.current?.stopBuild(),
+      clearMeasure: () => engine.current?.clearMeasure()
     }),
     []
   );
@@ -193,7 +281,7 @@ const Design3DStage = forwardRef<StageHandle, StageProps>(function Design3DStage
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
         {labels.map((l) => (
           <React.Fragment key={l.part}>
-            <span ref={keep(`dot:${l.part}`)} className="absolute left-0 top-0 size-2 rounded-full border border-[var(--ds-raised)] bg-[var(--ds-ink)]" style={{ visibility: 'hidden' }} />
+            <span ref={keep(`dot:${l.part}`)} className={DOT} style={{ visibility: 'hidden' }} />
             <span ref={keep(`part:${l.part}`)} className={cn(LABEL, l.picked && 'font-semibold')} style={{ visibility: 'hidden' }}>
               {l.text}
             </span>
@@ -206,6 +294,13 @@ const Design3DStage = forwardRef<StageHandle, StageProps>(function Design3DStage
               {sizes[key]}
             </span>
           ))}
+        <svg ref={rule} className="absolute inset-0 h-full w-full" style={{ visibility: 'hidden' }}>
+          <line className="stroke-[var(--ds-raised)]" strokeWidth={3.5} strokeLinecap="round" />
+          <line className="stroke-[var(--ds-ink)]" strokeWidth={1.25} strokeLinecap="round" />
+        </svg>
+        <span ref={keep('measure:from')} className={DOT} style={{ visibility: 'hidden' }} />
+        <span ref={keep('measure:to')} className={DOT} style={{ visibility: 'hidden' }} />
+        <span ref={keep('measure:length')} className={cn(LABEL, 'font-semibold tabular-nums')} style={{ visibility: 'hidden' }} />
       </div>
     </div>
   );

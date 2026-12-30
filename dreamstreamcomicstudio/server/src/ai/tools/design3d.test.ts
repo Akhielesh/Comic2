@@ -157,7 +157,7 @@ describe('the CHAT_3D_DESIGN switch (off | admins | all)', () => {
     }
   });
 
-  it('is all in production vars, and its one matrix row names the stages and the way back', () => {
+  it('is admins first in production vars, and its one matrix row names the stages and the way back', () => {
     const read = (file: string) => readFileSync(fileURLToPath(new URL(`../../../../${file}`, import.meta.url)), 'utf8');
     // The backend vars of api-proxy/wrangler.jsonc: its comments are whole lines.
     const vars = (
@@ -169,14 +169,14 @@ describe('the CHAT_3D_DESIGN switch (off | admins | all)', () => {
           .replace(/,(\s*[}\]])/g, '$1')
       ) as { vars: Record<string, string> }
     ).vars;
-    expect(vars.CHAT_3D_DESIGN).toBe('all');
-    expect(design3DStage(vars)).toBe('all');
+    expect(vars.CHAT_3D_DESIGN).toBe('admins');
+    expect(design3DStage(vars)).toBe('admins');
     const rows = read('docs/infrastructure/ENV_MATRIX.md')
       .split('\n')
       .filter((l) => l.startsWith('| `CHAT_3D_DESIGN` |'));
     expect(rows).toHaveLength(1);
     for (const stage of ['`off`', '`admins`', '`all`']) expect(rows[0]).toContain(stage);
-    expect(rows[0]).toContain('**Production: `all`**');
+    expect(rows[0]).toContain('**Production: `admins`**');
     expect(rows[0]).toContain('Kill switch');
     expect(rows[0]).toContain('no model call');
   });

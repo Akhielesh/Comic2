@@ -1,10 +1,14 @@
 import type { DesignEngineModule, EngineCheck } from '../engines.js';
 import { massWords, tidyNumber } from '../solve.js';
 import { USABLE_ENERGY, powerPicture, timeWords } from './power.js';
+import { liftingSurfaces } from './aero.js';
+import { lifters } from './thrust.js';
 
-// Whether it lifts off, how it handles, and how long it stays up. Thrust against weight decides the first two.
-// Hover power follows from the rule that a propeller's power grows with its thrust to the power 1.5, so a craft
-// with twice the thrust it needs hovers on about a third of full power.
+// Whether it lifts off, how it handles, and how long it stays up, for a craft held up by thrust alone. Thrust
+// against weight decides the first two. Hover power follows from the rule that a propeller's power grows with
+// its thrust to the power 1.5, so a craft with twice the thrust it needs hovers on about a third of full power.
+// A craft with a lifting wing does not hover: the aerodynamics engine reports its thrust. Nor does one whose
+// thrust all points along the ground (a boat, a car).
 
 /** Real propellers and motors lose more at part throttle than the ideal rule says. */
 const PART_THROTTLE_LOSS = 1.35;
@@ -12,23 +16,20 @@ const PART_THROTTLE_LOSS = 1.35;
 export const flightEngine: DesignEngineModule = {
   id: 'flight',
   label: 'Flight',
-  about: 'whether it lifts off, how it handles and how long it hovers',
-  inputs: 'on each motor or thruster: specs {thrustG (most thrust in grams-force), powerW at full throttle}; plus a battery with the Electricity specs for hover time.',
-  applies: ({ solved }) => solved.parts.some((p) => p.part.specs?.thrustG),
+  about: 'for a craft held up by thrust alone: whether it lifts off, how it handles and how long it hovers',
+  inputs: 'on each motor or thruster, its axis pointing the way it pushes: specs {thrustG (most thrust in grams-force), powerW at full throttle}; plus a battery with the Electricity specs for hover time.',
+  applies: ({ solved }) => lifters(solved).length > 0 && liftingSurfaces(solved).length === 0,
   run: ({ solved }) => {
-    const lifters = solved.parts.filter((p) => p.part.specs?.thrustG);
+    const lifting = lifters(solved);
     let thrust = 0;
     let tx = 0;
     let ty = 0;
     const points: [number, number][] = [];
-    for (const p of lifters) {
-      for (const i of p.instances) {
-        const t = p.part.specs?.thrustG ?? 0;
-        thrust += t;
-        tx += t * i.center[0];
-        ty += t * i.center[1];
-        points.push([i.center[0], i.center[1]]);
-      }
+    for (const l of lifting) {
+      thrust += l.thrust;
+      tx += l.thrust * l.x;
+      ty += l.thrust * l.y;
+      points.push([l.x, l.y]);
     }
     const ratio = solved.mass > 0 ? thrust / solved.mass : 0;
     const checks: EngineCheck[] = [];
@@ -57,8 +58,10 @@ export const flightEngine: DesignEngineModule = {
       if (off > spread * 0.05) checks.push({ level: 'warn', text: `Its balance point is ${tidyNumber(off)} mm from the centre of lift, so some motors work harder to keep it level. Move the battery to centre it.` });
     }
 
+    // Hover power is the power of the thrusters that hold it up; one that pushes it along is off in a hover.
     const pic = powerPicture(solved);
-    const liftW = pic.loads.filter((l) => l.thrust).reduce((sum, l) => sum + l.watts * l.count, 0);
+    const up = new Set(lifting.map((l) => l.part.part.id));
+    const liftW = pic.loads.filter((l) => l.thrust && up.has(l.id)).reduce((sum, l) => sum + l.watts * l.count, 0);
     const otherW = pic.loads.filter((l) => !l.thrust).reduce((sum, l) => sum + l.typical * l.count, 0);
     if (ratio >= 1 && liftW > 0) {
       const hoverW = liftW * (1 / ratio) ** 1.5 * PART_THROTTLE_LOSS + otherW;
@@ -78,6 +81,8 @@ export const flightEngine: DesignEngineModule = {
       metrics,
       checks,
       assumptions: [
+        'Only thrust that points up holds it up: each motor pushes along its own axis, and one leaning more than 60° from upright is left out.',
+        ...(solved.parts.some((p) => p.part.kind === 'wing') ? ['Its wing-shaped parts are taken as blades, fins or fairings: they do not carry it.'] : []),
         'Hover power is full-throttle power × (weight ÷ thrust) to the power 1.5, raised by 35% for part-throttle losses, plus the other loads.',
         `Hover time uses ${Math.round(USABLE_ENERGY * 100)}% of the battery, in still air with no manoeuvres.`
       ]

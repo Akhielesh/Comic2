@@ -2,8 +2,9 @@ import type { StageColors } from './engine';
 
 // WebGL cannot read CSS variables, so the 3D stage resolves the theme's tokens to plain colours here and
 // reads them again whenever the theme changes. Every colour on the stage comes from a token: the hologram's
-// light is the sky hue, a picked part the orange hue, lines the ink, and the hologram's stage the darker of
-// ink and canvas (ink on the light theme, canvas on the dark one).
+// light is the sky hue, a picked part and a measurement the orange hue, lines the ink, a check's verdicts the
+// status colours, and the hologram's stage the darker of ink and canvas (ink on the light theme, canvas on
+// the dark one). A part's own colour is the design's, not the theme's.
 
 const hex = (n: number): string => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
 
@@ -39,7 +40,10 @@ export const readStageColors = (el: HTMLElement): StageColors => {
     ink: read('--ds-ink', 'black'),
     line: read('--ds-muted', 'gray'),
     stage: read(dark ? '--ds-canvas' : '--ds-ink', 'black'),
-    paper: read('--ds-surface', 'white')
+    paper: read('--ds-surface', 'white'),
+    ok: read('--ds-success', 'green'),
+    warn: read('--ds-warning', 'orange'),
+    fail: read('--ds-danger', 'red')
   };
   probe.remove();
   return colors;

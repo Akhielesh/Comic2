@@ -169,13 +169,14 @@ export const partVolume = (p: DesignPart): number => {
       return sum;
     }
     case 'wing': {
-      // Slices along the span, each the average of the section at its two ends.
+      // Slices along the span. A section shrinks in both chord and thickness towards the tip, so each slice is a
+      // tapered solid: (h / 3)(A₁ + A₂ + √(A₁A₂)). Averaging the two ends would count a delta half as heavy again.
       let sum = 0;
       for (const half of wingHalves(p)) {
         for (let i = 1; i < half.length; i += 1) {
           const a = outlineArea(half[i - 1].points.map(([, y, z]) => [y, z] as [number, number]));
           const b = outlineArea(half[i].points.map(([, y, z]) => [y, z] as [number, number]));
-          sum += ((a + b) / 2) * Math.abs(half[i].x - half[i - 1].x);
+          sum += ((a + b + Math.sqrt(a * b)) / 3) * Math.abs(half[i].x - half[i - 1].x);
         }
       }
       return sum;

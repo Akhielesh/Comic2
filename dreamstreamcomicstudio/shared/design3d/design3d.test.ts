@@ -312,7 +312,7 @@ describe('the engines', () => {
 
   it('runs every engine the demo has figures for, and none it does not', () => {
     const reports = runDesignEngines(scene, solved);
-    expect(reports.map((r) => r.id)).toEqual(['mechanics', 'power', 'flight', 'heat']);
+    expect(reports.map((r) => r.id)).toEqual(['mechanics', 'power', 'flight', 'structure', 'heat']);
     expect(report(reports, 'mechanics').headline).toMatch(/stands steady/);
     expect(metric(report(reports, 'power'), 'Supply')).toBe('22.2 V, 28.9 Wh');
     expect(metric(report(reports, 'power'), 'Main leads')).toMatch(/AWG or thicker/);
@@ -404,7 +404,7 @@ describe('the engines', () => {
   });
 
   it('takes a new engine with one registration: the guide and the reports both gain it', () => {
-    expect(designEngines().map((e) => e.id)).toEqual(['mechanics', 'power', 'flight', 'buoyancy', 'heat']);
+    expect(designEngines().map((e) => e.id)).toEqual(['mechanics', 'power', 'flight', 'aero', 'structure', 'buoyancy', 'heat']);
     registerDesignEngine({
       id: 'count',
       label: 'Part count',
@@ -442,7 +442,10 @@ describe('wings and cuts', () => {
     expect(s.bounds.max[1]).toBeCloseTo(-210 + 450 * Math.tan((52 * Math.PI) / 180) + 40, 0);
     expect(s.size[2]).toBeGreaterThan(20);
     expect(s.size[2]).toBeLessThan(45);
-    expect(partVolume(delta)).toBeGreaterThan(0);
+    // A tapered solid, not the average of its ends: the root section's area is about 0.685 x thickness x chord².
+    const rootArea = 0.685 * 0.08 * 420 * 420;
+    const tipArea = 0.685 * 0.08 * 40 * 40;
+    expect(partVolume(delta) / (2 * (450 / 3) * (rootArea + tipArea + Math.sqrt(rootArea * tipArea)))).toBeCloseTo(1, 1);
     expect(buildPreview(s).faces.length).toBeGreaterThan(20);
   });
 
@@ -485,5 +488,17 @@ describe('wings and cuts', () => {
     const loose = solveDesign({ parts: [plate, { ...hole, parent: undefined, position: [0, 0, 0] }] });
     expect(loose.warnings.join(' ')).toMatch(/Hole is a cut that does not sit on the part it cuts/);
     expect(loose.parts[0].cuts).toBeUndefined();
+  });
+});
+
+import { DESIGN_REFUSALS } from './index';
+
+describe('what the tool never designs', () => {
+  it('says so in the guide every model reads, with a safe way on', () => {
+    expect(designToolGuide()).toContain(DESIGN_REFUSALS);
+    for (const word of ['weapons', 'firearms', 'armed', 'explosive', 'jammers', 'chemical, biological, radiological or nuclear', 'meant to hurt someone']) {
+      expect(DESIGN_REFUSALS).toContain(word);
+    }
+    expect(DESIGN_REFUSALS).toMatch(/offer the safe part of the idea/);
   });
 });
