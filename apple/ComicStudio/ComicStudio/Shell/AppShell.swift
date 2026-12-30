@@ -21,6 +21,8 @@ struct AppShell: View {
     @State private var paths: [AppSection: NavigationPath] = [:]
     @State private var scrollToTopRequests: [AppSection: Int] = [:]
     @State private var searchFocusRequested = false
+    /// How many new comics were begun in this window, for My comics, which has each in sight once the studio closes.
+    @State private var newComics = 0
     @State private var restored = false
     /// A tab asked for from outside the app while a screen that has to finish first is up.
     @State private var waitingTab: AppSection?
@@ -158,7 +160,7 @@ struct AppShell: View {
                     onGetStarted: { startComic() }
                 )
             case .myComics:
-                MyComicsView(onNewComic: { startComic() })
+                MyComicsView(onNewComic: { startComic() }, newComics: newComics)
             case .search:
                 SearchTab(focusRequested: $searchFocusRequested, onBrowseLibrary: { show(.library) })
             }
@@ -462,22 +464,31 @@ struct AppShell: View {
     }
 
     /// The Studio at `path`: in the place of what is shown, or over it. There is one Studio, so while it is on screen it
-    /// goes there in place. Closing one of their own comics comes back to My comics.
+    /// goes there in place, and closing it comes back to where it was opened. Otherwise closing one of their own comics, or
+    /// a new one, comes back to My comics, where it is.
     private func openStudio(at path: StudioPath, staysOver: Bool = false) {
-        let section = path.comicID == nil ? selection : .myComics
         guard let level = presentations.workspaceLevel else {
-            var workspace = WorkspaceLayer(origin: section, destination: .path(path.string))
             if staysOver {
-                presentations.presentWhenFree(workspace)
+                let section = path.comicID == nil ? selection : .myComics
+                presentations.presentWhenFree(WorkspaceLayer(origin: section, destination: .path(path.string)))
             } else {
-                workspace.changesTab = section != selection
-                presentations.route(workspace)
+                let section = path.isOverMyComics ? .myComics : selection
+                presentations.route(WorkspaceLayer(origin: section, destination: .path(path.string),
+                                                   changesTab: section != selection))
                 show(section)
+                if path.beginsComic { makeRoomForNewComic() }
             }
             return
         }
+        if path.beginsComic, level == 0, selection == .myComics { makeRoomForNewComic() }
         presentations.dismiss(from: level + 1)
         if !StudioSession.shared.web.isShowing(path) { StudioSession.shared.web.open(path.url) }
+    }
+
+    /// My comics at its root, where a new comic shows among the others as soon as it is there.
+    private func makeRoomForNewComic() {
+        if paths[.myComics]?.isEmpty == false { paths[.myComics] = NavigationPath() }
+        newComics += 1
     }
 
     /// Goes on with what waited for a sign-in. While that sheet is still up, a new layer is kept and opens once it has

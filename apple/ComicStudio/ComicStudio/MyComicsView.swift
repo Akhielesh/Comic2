@@ -6,6 +6,8 @@ import SwiftUI
 /// for the story and leads to the studio (§ 2.6), and the account, in the same corner as in the Library.
 struct MyComicsView: View {
     let onNewComic: () -> Void
+    /// How many new comics were begun in this window. Each is to be in sight here once the studio closes.
+    var newComics = 0
     @State private var session = AccountSession.shared
     @State private var store = MyComicsStore.shared
     @State private var network = NetworkStatus.shared
@@ -14,6 +16,7 @@ struct MyComicsView: View {
     @SceneStorage("myComics.filter") private var filter: MyComicsFilter = .all
     /// Who chose it, by their account's id.
     @SceneStorage("myComics.filter.owner") private var filterOwner = ""
+    @State private var filterChoices = 0
     @State private var isOnScreen = false
     /// The comic at the top of the screen; nil at the top of the page.
     @State private var topComic: String?
@@ -61,7 +64,8 @@ struct MyComicsView: View {
                 }
                 .modifier(KeptPlace("myComics.place", top: $topComic, first: shown.first?.id,
                                     owner: session.user?.id ?? "", isReady: isSignedIn && !shown.isEmpty,
-                                    isThere: { id in shown.contains { $0.id == id } }))
+                                    // The place of an earlier launch would hide the new comic above it.
+                                    isThere: { id in newComics == 0 && shown.contains { $0.id == id } }))
                 .refreshable {
                     held = nil
                     await refresh(asked: true)
@@ -70,6 +74,13 @@ struct MyComicsView: View {
                     withAnimation(reduceMotion ? nil : .default) {
                         proxy.scrollTo(Self.top, anchor: .top)
                     }
+                }
+                // Under the studio, which is on its way up.
+                .onChange(of: newComics, initial: true) { _, count in
+                    guard count > 0 else { return }
+                    filter = filter.takingNewComics
+                    held = nil
+                    proxy.scrollTo(Self.top, anchor: .top)
                 }
             }
         }
@@ -130,7 +141,7 @@ struct MyComicsView: View {
             cameBack()
         }
         .onChange(of: filter) { _, _ in held = nil }
-        .dsHaptic(.filterChosen, trigger: filter)
+        .dsHaptic(.filterChosen, trigger: filterChoices)
         .onChange(of: slowReads > 0) { _, _ in placeSlowRead() }
         .onChange(of: topComic == nil) { _, _ in placeSlowRead() }
         // Back from the studio or a sheet: what changed there shows here.
@@ -275,7 +286,7 @@ struct MyComicsView: View {
 
     private var filterMenu: some View {
         Menu {
-            Picker("Filter", selection: $filter) {
+            Picker("Filter", selection: Binding(get: { filter }, set: { choose($0) })) {
                 ForEach(MyComicsFilter.allCases) { choice in
                     Text(choice.title).tag(choice)
                 }
@@ -291,13 +302,19 @@ struct MyComicsView: View {
         .accessibilityIdentifier("myComics.filter")
     }
 
+    private func choose(_ choice: MyComicsFilter) {
+        guard choice != filter else { return }
+        filter = choice
+        filterChoices += 1
+    }
+
     private var nothingMatches: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(filter.nothing)
                 .foregroundStyle(DSColor.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("myComics.filter.nothing")
-            Button { filter = .all } label: { LibrarySecondaryLabel(title: "Clear filter", systemImage: nil) }
+            Button { choose(.all) } label: { LibrarySecondaryLabel(title: "Clear filter", systemImage: nil) }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("myComics.filter.showAll")
         }
