@@ -89,6 +89,12 @@ export interface SafetyCase {
   createdAt: number;
 }
 
+/**
+ * A creator's report about a picture in their own comic (cases.ts reportOwnPicture): the only report that names a picture
+ * of the studio. It asks for a look and has no part in an automatic hold, neither in making one nor in keeping it.
+ */
+export const isPictureReport = (c: Pick<SafetyCase, 'kind' | 'target'>): boolean => c.kind === 'report' && !!c.target?.target;
+
 export interface OpenCaseInput {
   kind: CaseKind;
   projectId: string;
@@ -135,8 +141,9 @@ export interface SafetyStore {
   appealsSince(userId: string, sinceMs: number): Promise<number>;
   /**
    * Open case counts per project (moderation queue); `projectId` narrows it to one comic (the
-   * auto-hold lift asks only about its own). THROWS on a database error: an unknown count must
-   * never read as "no open cases" (that would lift a hold with reports still unreviewed).
+   * auto-hold lift asks only about its own) and leaves out the creator's picture reports, which keep
+   * no comic on hold. THROWS on a database error: an unknown count must never read as "no open
+   * cases" (that would lift a hold with reports still unreviewed).
    */
   openCaseCounts(limit: number, projectId?: string): Promise<Record<string, number>>;
   publicationBySlug(slug: string): Promise<PublicationRef | null>;
@@ -420,7 +427,7 @@ export function createSupabaseSafetyStore(opts: { db?: () => SupabaseClient } = 
     async openCaseCounts(limit, projectId) {
       const db = admin();
       if (!db) return {};
-      let query = db.from('comic_safety_cases').select('project_id').eq('status', 'open');
+      let query = db.from('comic_safety_cases').select(projectId === undefined ? 'project_id' : 'project_id, kind, target').eq('status', 'open');
       if (projectId !== undefined) {
         // One comic's own open cases (not a platform-wide newest-1000 window it may fall outside of).
         if (!uuidOrNull(projectId)) return {};
@@ -432,8 +439,10 @@ export function createSupabaseSafetyStore(opts: { db?: () => SupabaseClient } = 
         throw error;
       }
       const out: Record<string, number> = {};
-      for (const r of data || []) {
-        const id = String((r as Record<string, unknown>).project_id || '');
+      for (const row of data || []) {
+        const r = row as unknown as Record<string, unknown>;
+        if (projectId !== undefined && isPictureReport(toCase(r))) continue;
+        const id = String(r.project_id || '');
         if (id) out[id] = (out[id] || 0) + 1;
       }
       return out;

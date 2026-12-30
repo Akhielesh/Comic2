@@ -1591,6 +1591,13 @@ const App: React.FC = () => {
     onNewComic: handleStartCreating, onImages: () => handleNavigate('images'), onChat: () => handleNavigate('chat'), onLibrary: handleBrowseComicsLibrary,
     onOpenProject: handleOpenProject };
 
+  // Back on a legal page inside the app: to Settings, which opened it, or to where these pages belong when nothing did.
+  const leaveLegalPage = () => {
+    if (appHistory?.navMetaOf(window.history.state).below) window.history.back();
+    else if (user) setCurrentView('dashboard');
+    else goToAuth('signin');
+  };
+
   const goToStayUpdated = () => {
     setCurrentView('home');
     // Wait for the home view to mount before scrolling to the capture form.
@@ -1650,6 +1657,7 @@ const App: React.FC = () => {
             onRequestAccess={() => goToAuth('signup')}
             onOpenComics={() => handleNavigate('dashboard')}
             onBrowseGallery={handleBrowseComicsLibrary}
+            onBack={inAppWebView() && (effectiveView === 'privacy' || effectiveView === 'terms') ? leaveLegalPage : undefined}
           />
         )}
 

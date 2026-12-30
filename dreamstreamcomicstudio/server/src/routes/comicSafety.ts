@@ -2,6 +2,8 @@
 //
 //   owner      POST /api/comic/projects/:id/safety-review   {target, note?} — appeal (= safety_recheck);
 //                                                           5/day (inside the safety module)
+//              POST /api/comic/projects/:id/report-picture  {target, reason, note?} — the creator reports a page or the
+//                                                           cover of their own comic; 202, a case and nothing else
 //   report     POST /api/comic/public/s/:slug/report        optional auth + Turnstile; ALWAYS 202 (even
 //                                                           for an unknown slug — the work runs after the
 //                                                           answer, so timing says nothing); 5/h per IP or user
@@ -15,14 +17,14 @@
 
 import crypto from 'node:crypto';
 import { Router, type NextFunction, type Request, type Response } from 'express';
-import type { RenderTarget } from '../../../shared/comic/doc.js';
+import type { ComicDoc, RenderTarget } from '../../../shared/comic/doc.js';
 import { effectiveRating, isContentRating, type AssessedRating } from '../../../shared/comic/safety.js';
 import { clientIpFromReq } from '../ai/clientGeo.js';
 import { studioCapsFor } from '../comic/access.js';
 import { createStudioContext } from '../comic/context.js';
 import { spendIsByok } from '../comic/jobs.js';
 import { studioKeysFromRequest } from '../comic/keys.js';
-import { appealAndTell, recordReport, requireActiveUser } from '../comic/safety/index.js';
+import { appealAndTell, recordReport, reportOwnPicture, requireActiveUser } from '../comic/safety/index.js';
 import { RESOLVE_ACTIONS, caseAssetUrl, caseView, normalizeReportReason, resolveCase, type ResolveAction } from '../comic/safety/cases.js';
 import { errorFacts, safetyDeps } from '../comic/safety/deps.js';
 import { getStudioSession } from '../comic/session.js';
@@ -30,8 +32,10 @@ import { createSupabaseDocStore } from '../comic/store.js';
 import { StudioError, type StudioContext } from '../comic/types.js';
 import { logger } from '../lib/logger.js';
 import { verifyTurnstile } from '../services/turnstile.js';
+import { ownDoc } from './comicReading.js';
 
-export const SAFETY_OWNER_PATHS = ['/projects/:id/safety-review'];
+export const SAFETY_OWNER_PATHS = ['/projects/:id/safety-review', '/projects/:id/report-picture'];
+const [APPEAL_PATH, REPORT_PICTURE_PATH] = SAFETY_OWNER_PATHS;
 
 const PROJECT_ID = /^[A-Za-z0-9-]{1,64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -65,11 +69,13 @@ export const parseTarget = (raw: unknown): RenderTarget | null => {
   return null;
 };
 
-// ── Owner: appeals ───────────────────────────────────────────────────────────
+// ── Owner: appeals and picture reports ───────────────────────────────────────
 
 export interface ComicSafetyRouterDeps {
   /** Owner-scoped context for a project (throws NOT_FOUND for anyone else). */
   contextFor?(req: Request, projectId: string): Promise<StudioContext>;
+  /** The comic as this person has it (throws NOT_FOUND for anyone else). It opens no session and writes nothing. */
+  docFor?(projectId: string, userId: string): Promise<ComicDoc>;
   /** Moderation-status gate (suspended accounts get 403); defaults to requireActiveUser(). */
   requireActive?: (req: Request, res: Response, next: NextFunction) => void;
 }
@@ -83,17 +89,19 @@ const defaultContextFor = async (req: Request, projectId: string): Promise<Studi
   return createStudioContext({ req, session, caps, rating });
 };
 
-/** Owner appeal route (mounted on /api/comic). */
+const notFound = () => new StudioError('NOT_FOUND', "This comic doesn't exist or you don't have access to it.", { status: 404 });
+
+/** Owner appeal and picture report routes (mounted on /api/comic). */
 export function createComicSafetyRouter(deps: ComicSafetyRouterDeps = {}): Router {
   const router = Router();
   // A suspended account cannot spend platform checks (the mount adds no requireActive here).
   router.post(SAFETY_OWNER_PATHS, deps.requireActive ?? requireActiveUser());
   router.post(
-    SAFETY_OWNER_PATHS,
+    APPEAL_PATH,
     handle(async (req, res) => {
       userOf(req);
       const projectId = String(req.params.id || '');
-      if (!PROJECT_ID.test(projectId)) throw new StudioError('NOT_FOUND', "This comic doesn't exist or you don't have access to it.", { status: 404 });
+      if (!PROJECT_ID.test(projectId)) throw notFound();
       const body = isObject(req.body) ? req.body : {};
       const target = parseTarget(body.target);
       if (!target) throw new StudioError('BAD_REQUEST', 'Pick the page, cover or sheet to check again.', { status: 400 });
@@ -101,6 +109,24 @@ export function createComicSafetyRouter(deps: ComicSafetyRouterDeps = {}): Route
       const ctx = await (deps.contextFor || defaultContextFor)(req, projectId);
       const result = await appealAndTell(ctx, target, note);
       res.json({ status: result.status, message: result.message, ...(result.rating ? { rating: result.rating } : {}), rev: ctx.session.doc.rev });
+    })
+  );
+  router.post(
+    REPORT_PICTURE_PATH,
+    handle(async (req, res) => {
+      const userId = userOf(req);
+      // As in the owner's reading: the database finds a comic by its id in any case, its open session has it as stored.
+      const projectId = String(req.params.id || '').toLowerCase();
+      if (!PROJECT_ID.test(projectId)) throw notFound();
+      const body = isObject(req.body) ? req.body : {};
+      const target = parseTarget(body.target);
+      if (target?.kind !== 'page' && target?.kind !== 'cover') throw new StudioError('BAD_REQUEST', 'Pick the page or the cover to report.', { status: 400 });
+      const reason = normalizeReportReason(body.reason);
+      if (!reason) throw new StudioError('BAD_REQUEST', 'Pick a reason for the report.', { status: 400 });
+      const note = typeof body.note === 'string' ? body.note : undefined;
+      const doc = await (deps.docFor ?? ((id, user) => ownDoc(createSupabaseDocStore(), id, user)))(projectId, userId);
+      await reportOwnPicture({ projectId, ownerUserId: userId, doc, target, reason, ...(note ? { note } : {}) });
+      res.status(202).json({ ok: true });
     })
   );
   return router;

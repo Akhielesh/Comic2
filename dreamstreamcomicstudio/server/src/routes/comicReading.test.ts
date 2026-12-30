@@ -110,7 +110,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-type Reading = { v: number; version: string; comic: Record<string, unknown>; doc: ComicDoc; urls: Record<string, string>; linksLastSec: number };
+type Reading = { v: number; version: string; comic: Record<string, unknown>; doc: ComicDoc; urls: Record<string, string>; linksLastSec: number; reports: boolean };
 const ask = async (path: string, opts: { user?: string | null; method?: string; headers?: Record<string, string> } = {}) => {
   const user = opts.user === undefined ? OWNER : opts.user;
   const res = await fetch(`${base}/api/comic/projects/${path}`, { method: opts.method ?? 'GET', headers: { ...(user ? { 'x-user': user } : {}), ...opts.headers } });
@@ -132,7 +132,8 @@ describe('the owner’s reading', () => {
     expectPrivate(headers);
     expect(headers.get('content-type')).toMatch(/^application\/json/);
     expect(headers.get('etag')).toBeNull(); // the body holds fresh links
-    expect(Object.keys(body)).toEqual(['v', 'version', 'comic', 'doc', 'urls', 'linksLastSec']);
+    expect(Object.keys(body)).toEqual(['v', 'version', 'comic', 'doc', 'urls', 'linksLastSec', 'reports']);
+    expect(body.reports).toBe(true); // a reader may offer Report this picture
     expect(body.comic).toMatchObject({ id: 'spice-run', title: 'Spice Run', pageCount: 2, drawnPages: 2, languages: ['en'], webOnly: false });
     const pictures = [body.doc.cover, ...body.doc.pages].flatMap((p) => [p.render.asset!.path, ...p.render.asset!.variants!.map((v) => v.path)]);
     expect(Object.keys(body.urls).sort()).toEqual([...pictures].sort());

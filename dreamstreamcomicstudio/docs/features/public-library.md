@@ -260,7 +260,9 @@ every copy, and a second tap undoes the like instead of repeating it. A comic th
 back as one card, liked. A partly read comic that is not among the recent likes asks for its own like state. Fetched
 pages refresh the record, except for a comic whose like is still in flight; that comic's heart stays busy until its like
 settles, across a new sort or filter too. A record belongs to one account: an answer that arrives after the account
-changed is dropped. The like notification to the comic's owner is best effort and the heart never waits for it.
+changed is dropped. The like notification to the comic's owner is best effort and the heart never waits for it. Once
+`server/sql/comic_creator_blocks.sql` is applied, the database keeps no like notification between two people of whom one
+has blocked the other ([contract](../ios/README.md#22-report-this-picture-and-block-this-creator-ios-4)); the like stands.
 
 ## When something does not load
 

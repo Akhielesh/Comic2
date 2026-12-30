@@ -95,7 +95,7 @@ a moment once per key in a visit (the Change card's take). Undo and redo take th
 (`StudioController.undo(at?)` / `redo(at?)`): the page editor passes its page (`data-moment-stage`), the timeline the
 focused clip. Safari on an iPhone has no web vibration, so the moment reads on screen there. Inside the DreamStream iOS
 app, `feel()` hands every moment to the app's own haptic instead (Studio bridge `haptics.play`, IOS-1;
-`ios-app-bridge.md`): the contract's one `selection` tick for each moment, `ready` included and throttled the same way,
+`ios-app-bridge.md`): one `selection` tick for each moment, `ready` included and throttled the same way,
 and the page never vibrates. An app build that does not offer `haptics.play` falls back to the on-screen moment alone.
 
 **Off states.** The vibration needs motion allowed (no OS reduced motion, no Save-Data) and the **Haptics** preference on.

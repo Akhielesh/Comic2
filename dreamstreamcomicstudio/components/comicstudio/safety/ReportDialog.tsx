@@ -1,7 +1,8 @@
 // Reader report (safety.md §3.4, sharing.md §8; owner P1-SAFETY). Reason chips, the current page
 // (optional), a short note and Turnstile, then POST /api/comic/public/s/:slug/report. The server
 // always answers 202, so the thank-you is the same whatever happens next. Hidden for the owner
-// (the reader chrome decides; P2-READER-PUBLIC mounts it).
+// (the reader chrome decides; P2-READER-PUBLIC mounts it). In the studio the same form reports a creator's own picture
+// (ReportPicture.tsx).
 
 import React, { useEffect, useId, useState } from 'react';
 import { Check } from 'lucide-react';
@@ -67,6 +68,8 @@ export interface ReportDialogProps {
    * words it is English; the form says so (lang, dir) wherever it is mounted.
    */
   title?: string;
+  /** A creator reports a picture in their own comic (ReportPicture): signed in, so without the quick check. */
+  own?: boolean;
 }
 
 const errorText = (err: unknown): string => {
@@ -78,7 +81,7 @@ const errorText = (err: unknown): string => {
   return "Couldn't send the report — check your connection and try again.";
 };
 
-export const ReportDialog: React.FC<ReportDialogProps> = ({ slug, open, onClose, page, submit, anchorRef, title = 'Report this comic' }) => {
+export const ReportDialog: React.FC<ReportDialogProps> = ({ slug, open, onClose, page, submit, anchorRef, title = 'Report this comic', own = false }) => {
   const [reason, setReason] = useState<ReportReason | null>(null);
   const [aboutPage, setAboutPage] = useState(true);
   const [note, setNote] = useState('');
@@ -99,7 +102,7 @@ export const ReportDialog: React.FC<ReportDialogProps> = ({ slug, open, onClose,
     setError(null);
   }, [open]);
 
-  const needsToken = turnstileEnabled();
+  const needsToken = !own && turnstileEnabled();
   const canSend = !!reason && state !== 'sending' && (!needsToken || !!token);
 
   const send = async () => {
@@ -119,7 +122,7 @@ export const ReportDialog: React.FC<ReportDialogProps> = ({ slug, open, onClose,
       setState('idle');
       setError(errorText(err));
       setToken(undefined);
-      resetTurnstile();
+      if (needsToken) resetTurnstile();
     }
   };
 
@@ -129,7 +132,9 @@ export const ReportDialog: React.FC<ReportDialogProps> = ({ slug, open, onClose,
         {state === 'sent' ? (
           <div role="status" aria-live="polite" className="py-4 text-center">
             <p className="text-[15px] font-semibold">Thanks — we&apos;ll take a look.</p>
-            <p className="mt-1 text-[13px] text-[var(--ds-muted)]">Reports are private. The creator isn&apos;t told who sent them.</p>
+            <p className="mt-1 text-[13px] text-[var(--ds-muted)]">
+              {own ? 'Your comic stays as it is, and you can keep working on it.' : <>Reports are private. The creator isn&apos;t told who sent them.</>}
+            </p>
             <button
               type="button"
               onClick={onClose}

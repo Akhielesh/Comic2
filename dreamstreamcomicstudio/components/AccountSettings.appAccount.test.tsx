@@ -1,7 +1,8 @@
 // Settings inside an iOS app that owns the account (bridge v2 `embedded` + `nav.account`; docs/features/ios-app-bridge.md
 // § 7): Profile, Security (Delete my account is on Profile) and Sign out give way to one Account row that opens the
 // app's own Account sheet; if the app cannot, Profile opens here and everything comes back. A v1 app and the browser
-// see Settings exactly as before. Synthetic data only.
+// keep every account control. Any app: no Tester access, the person's own keys last, "in this app". Everywhere: Legal
+// opens the two real pages. Synthetic data only.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -11,6 +12,7 @@ const h = vi.hoisted(() => ({
   getReferral: vi.fn(),
   changePassword: vi.fn(async (_value: string) => ({ success: true, message: 'Password updated successfully.' })),
   avatarUrl: '',
+  comicsHost: false,
   adminAccess: vi.fn(async () => ({ isAdmin: false, isModerator: false })),
   saveAvatarImage: vi.fn(async () => 'avatars/new.png')
 }));
@@ -52,9 +54,10 @@ vi.mock('../services/deviceSessions', () => ({
 vi.mock('../services/studioAccessApi', () => ({ fetchAccountAccess: vi.fn(async () => null) }));
 vi.mock('../services/memberReferrals', () => ({ getMemberReferral: h.getReferral }));
 vi.mock('./admin/AdminConsole', () => ({ AdminConsole: () => null }));
-vi.mock('./ApiConfiguration', () => ({ ApiConfiguration: () => null }));
+vi.mock('../services/productHost', async (orig) => ({ ...(await orig<object>()), isComicsHost: () => h.comicsHost }));
+vi.mock('./ApiConfiguration', () => ({ ApiConfiguration: () => 'Your own keys' }));
 vi.mock('./account/StudiosAccess', () => ({ StudiosAccess: () => null }));
-vi.mock('./RedeemInvite', () => ({ RedeemInvite: () => null }));
+vi.mock('./RedeemInvite', () => ({ RedeemInvite: () => 'Tester access' }));
 // The server can delete accounts, so Delete my account shows wherever Profile is allowed to hold it.
 vi.mock('../services/accountDeletion', () => ({ fetchDeletionStatus: vi.fn(async () => ({ available: true, status: 'active' })) }));
 
@@ -84,6 +87,7 @@ beforeEach(() => {
   h.user = { id: '11111111-2222-3333-4444-555555555555', email: 'reader.one@dreamstream.test' };
   h.getReferral.mockResolvedValue({ url: 'https://dreamstream.test/join/r-abc', verifiedSignups: 0 });
   h.adminAccess.mockResolvedValue({ isAdmin: false, isModerator: false });
+  h.comicsHost = false;
   window.history.replaceState({}, '', '/');
   window.sessionStorage.clear();
   resetAppBridgeForTests();
@@ -94,8 +98,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const open = async (tab: 'profile' | 'settings' = 'profile') => {
-  render(<AccountSettings onClose={() => undefined} initialTab={tab} />);
+const open = async (tab: 'profile' | 'settings' | 'preferences' | 'legal' = 'profile', onNavigate?: (view: string) => void) => {
+  render(<AccountSettings onClose={() => undefined} initialTab={tab} onNavigate={onNavigate} />);
   await waitFor(() => expect(screen.getByRole('heading', { level: 2 })).toBeInTheDocument());
 };
 
@@ -191,7 +195,7 @@ describe('Settings in an app that owns the account', () => {
     for (const gone of ['Profile', 'Sign Out']) expect(names, gone).not.toContain(gone);
   });
 
-  it('a v1 app, a v2 app that is not embedded, and the browser see Settings as before', async () => {
+  it('a v1 app, a v2 app that is not embedded, and the browser keep every account control', async () => {
     for (const setup of [() => installApp(1, { embedded: true }), () => installApp(2, { embedded: false }), () => undefined]) {
       resetAppBridgeForTests();
       delete (window as unknown as { webkit?: unknown }).webkit;
@@ -208,5 +212,64 @@ describe('Settings in an app that owns the account', () => {
       view.unmount();
     }
     expect(sent.filter((m) => m.type === 'nav.account')).toHaveLength(0);
+  });
+});
+
+describe('Settings inside any app, and in the browser', () => {
+  it('has no Tester access in the app, and the person’s own keys are the last section', async () => {
+    for (const setup of [() => installApp(1, {}), () => installApp(2, { embedded: true })]) {
+      resetAppBridgeForTests();
+      setup();
+      await act(async () => {
+        await startAppBridge();
+      });
+      const view = render(<AccountSettings onClose={() => undefined} initialTab="settings" />);
+      await screen.findByText('Your own keys');
+      expect(screen.queryByText(/Tester access/)).toBeNull();
+      expect(navNames().filter((name) => name !== 'Sign Out').slice(-3)).toEqual(['Contact', 'Legal', 'API & Models']);
+      view.unmount();
+    }
+  });
+
+  it('is unchanged in the browser: Tester access first, API & Models before Contact', async () => {
+    await open('settings');
+    expect(await screen.findByText(/Tester access/)).toHaveTextContent('Tester accessYour own keys');
+    expect(navNames()).toEqual(['Profile', 'Security', 'Preferences', 'API & Models', 'Contact', 'Legal', 'Sign Out']);
+  });
+
+  it('says where the look and the alerts are kept: this app, or this browser', async () => {
+    h.comicsHost = true;
+    for (const place of ['app', 'browser'] as const) {
+      if (place === 'app') installApp(2, { embedded: true });
+      else delete (window as unknown as { webkit?: unknown }).webkit;
+      const view = render(<AccountSettings onClose={() => undefined} initialTab="preferences" />);
+      expect(await screen.findByText(`Light, Dark, Paper or System (follows your device), for Comic Studio in this ${place}.`)).toBeInTheDocument();
+      expect(screen.getByText(`Saved in this ${place}.`)).toBeInTheDocument();
+      // With nothing chosen the app's studio follows the device, and the control says so.
+      expect(screen.getByRole('radio', { name: place === 'app' ? 'System' : 'Light' })).toHaveAttribute('aria-checked', 'true');
+      view.unmount();
+    }
+  });
+});
+
+describe('Legal', () => {
+  it('is two rows that open the real pages; no text of its own', async () => {
+    const onNavigate = vi.fn();
+    await open('legal', onNavigate);
+    const rows = screen.getAllByRole('link');
+    expect(rows.map((row) => [row.textContent, row.getAttribute('href')])).toEqual([
+      ['Privacy Policy', '/?view=privacy'],
+      ['Terms of Service', '/?view=terms']
+    ]);
+    expect(document.body).not.toHaveTextContent(/Feb 11, 2026|Last Updated|Effective Date/i);
+    for (const row of rows) fireEvent.click(row);
+    expect(onNavigate.mock.calls).toEqual([['privacy'], ['terms']]);
+    // A click for a new tab is the browser's own.
+    onNavigate.mockClear();
+    const own = (e: Event) => e.preventDefault();
+    window.addEventListener('click', own);
+    fireEvent.click(rows[0], { metaKey: true });
+    window.removeEventListener('click', own);
+    expect(onNavigate).not.toHaveBeenCalled();
   });
 });
