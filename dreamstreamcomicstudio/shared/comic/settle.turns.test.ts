@@ -35,6 +35,8 @@ const infoOnly = (id = 'a_info'): Msg => {
   const text = 'Version archive is full (40): removed 2 oldest unstarred versions that nothing uses.';
   return { id, role: 'assistant', text, at: 30, cards: [{ type: 'notice', id: `${id}_n`, tone: 'info', text }] };
 };
+/** The message a run of pages posts when it starts. */
+const drawingStarts = (id = 'a_draw', extra: Partial<Msg> = {}): Msg => reply(id, [{ type: 'renders', id: `${id}_r`, targets: [{ kind: 'page', id: 'pg_any' }], label: 'Drawing 1 page' }], 30, extra);
 const reload = (doc: ComicDoc): ComicDoc => JSON.parse(JSON.stringify(doc)) as ComicDoc;
 
 const settleIn = (doc: ComicDoc, cardId: string): CardSettle => {
@@ -74,6 +76,8 @@ interface KindCase {
   /** Doc overrides the card needs to render (and to read as not running). */
   doc?: Partial<ComicDoc>;
   /** (a) The stored result of a tap. `card` replaces the stored card; `after` follows its message; `doc` patches it. */
+  /** The later studio message that settles it, when any later turn would not (looks stay open until drawing starts). */
+  moves?: Msg;
   tap?: { card?: Card; after?: Msg[]; doc?: Partial<ComicDoc>; expect: Partial<CardSettle> };
   /** The card is still the newest ask with nothing after it. */
   fresh: CardSettle['state'];
@@ -96,7 +100,8 @@ const KINDS: KindCase[] = [
   },
   { type: 'plan', card: { type: 'plan', id: 'k_plan' }, fresh: 'live', tap: { after: [reply('a_progress', [{ type: 'renders', id: 'k_plan_r', targets: [{ kind: 'page', id: p1.id }], label: 'Drawing 1 page' }], 30)], expect: { state: 'settled', outcome: 'passed' } } },
   { type: 'breakdown', card: { type: 'breakdown', id: 'k_bd', view: 'plan' }, fresh: 'live', tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } } },
-  { type: 'style_choice', card: { type: 'style_choice', id: 'k_sc' }, fresh: 'live', tap: { after: [laterTurn()], doc: { style: { ...base.style, status: 'locked', name: 'Inky noir' } }, expect: { state: 'settled', outcome: 'passed' } } },
+  // The looks stay open to compare until the person's next message or until drawing starts: a pick posts nothing.
+  { type: 'style_choice', card: { type: 'style_choice', id: 'k_sc' }, fresh: 'live', moves: drawingStarts(), tap: { after: [drawingStarts()], doc: { style: { ...base.style, status: 'locked', name: 'Inky noir' } }, expect: { state: 'settled', outcome: 'passed' } } },
   {
     type: 'style_presets',
     card: { type: 'style_presets', id: 'k_sp', presetIds: ['noir-ink', 'watercolor'] },
@@ -256,7 +261,7 @@ describe('every card kind, from stored message sequences (Q-SETTLE)', () => {
       });
 
       it('(c) settles when a later assistant turn starts with no user message, and stays settled after a reload', () => {
-        const doc = docOf(k, [...asked, laterTurn()]);
+        const doc = docOf(k, [...asked, k.moves ?? laterTurn()]);
         expect(settleIn(doc, k.card.id).state).toBe('settled');
         // (d) The same stored doc read again agrees, and so does the index the pane builds.
         const again = reload(doc);
@@ -272,6 +277,32 @@ describe('every card kind, from stored message sequences (Q-SETTLE)', () => {
 });
 
 describe('what stays live on purpose', () => {
+  it('drawn looks stay open after later studio turns and a pick; the next message, the one being sent, new looks or drawing settle them', () => {
+    const card: Card = { type: 'style_choice', id: 'k_sc' };
+    const asked = [user('u0', 'show me page 1 in 4 looks'), reply('a1', [card])];
+    const picked = { ...base, style: { ...base.style, status: 'locked' as const, name: 'Inky noir', chosen: true } };
+    expect(settleIn({ ...picked, conversation: [...asked, laterTurn()] }, 'k_sc')).toEqual({ state: 'live' });
+    // More small samples are drawing: the card they belong to replaces it when it arrives, not before.
+    const looksAgain = reply('a2', [{ type: 'renders', id: 'k_lr', targets: [{ kind: 'style_option', id: 'so_9' }], label: 'Drawing 1 look' }], 30);
+    expect(settleIn({ ...picked, conversation: [...asked, looksAgain] }, 'k_sc')).toEqual({ state: 'live' });
+    expect(settleIn({ ...picked, conversation: [...asked, looksAgain, reply('a3', [{ type: 'style_choice', id: 'k_sc2' }], 40)] }, 'k_sc')).toEqual({ state: 'settled', outcome: 'newer' });
+    // A run that was already going when the looks arrived is not "drawing starts".
+    expect(settleIn({ ...picked, conversation: [...asked, drawingStarts('a_old', { runAt: 5 })] }, 'k_sc')).toEqual({ state: 'live' });
+    const over = { ...picked, conversation: [...asked, drawingStarts()] };
+    expect(settleIn(over, 'k_sc')).toEqual({ state: 'settled', outcome: 'passed' });
+    expect(summaryOf(card, over, settleIn(over, 'k_sc'), DOLLARS)).toEqual({ text: 'Your book uses Inky noir', tone: 'done', link: { label: 'See the looks', client: { type: 'open_tab', tab: 'style' } } });
+    const sending = { ...picked, conversation: asked };
+    expect(buildSettleIndex(sending, { pending: { text: 'draw it', status: 'sending' } }).get(settleKey('a1', 'k_sc'))).toMatchObject({ state: 'settled' });
+  });
+
+  it('a picked free look keeps its card, marked, until the chat moves on; then it is one line', () => {
+    const card: Card = { type: 'style_presets', id: 'k_sp', presetIds: ['noir-ink', 'retro-pop'], picked: 'noir-ink' };
+    const asked = [user('u0', 'which look fits?'), reply('a1', [card])];
+    expect(settleIn({ ...base, conversation: asked }, 'k_sp')).toEqual({ state: 'live' });
+    const passed = { ...base, conversation: [...asked, user('u1', 'great, write the pages')] };
+    expect(summaryOf(card, passed, settleIn(passed, 'k_sp'), DOLLARS)).toEqual({ text: 'You picked Noir ink', tone: 'done' });
+  });
+
   it('a change to a drawn page waits for its answer after a later turn; Not now, or a newer proposal, settles it', () => {
     const later = [user('u1', 'make it rain'), laterTurn()];
     const doc = { ...base, conversation: [reply('a1', [proposal]), ...later] };

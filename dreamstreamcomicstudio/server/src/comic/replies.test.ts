@@ -422,7 +422,7 @@ describe('honest run outcomes (production bug 2026-10-22: "kicked off" after the
     expect(runOutcome(after, turn)).toMatchObject({ failed: runs, busy: [], ready: [] });
     const text = reconcileReply("Love the vibe! I've kicked off 3 style tests — tap one when they land. Want a cast next?", { after, turn });
     expect(text).toBe(
-      "3 style tests didn't come through — the image service is busy right now (rate limited). Nothing new was drawn — tap Try again or ask me to retry. Love the vibe! Want a cast next?"
+      "3 looks didn't come through — the image service is busy right now (rate limited). Nothing new was drawn — tap Try again or ask me to retry. Love the vibe! Want a cast next?"
     );
     expect(text).not.toMatch(/kicked off/);
     // A reply that already says so honestly is kept as written (no double failure line).
@@ -448,7 +448,7 @@ describe('honest run outcomes (production bug 2026-10-22: "kicked off" after the
     const out = runOutcome(after, turn);
     expect(out.ready).toEqual([runs[0]]);
     expect(out.failed).toEqual([runs[1], runs[2]]);
-    expect(reconcileReply('On their way!', { after, turn })).toMatch(/^The style test is ready, but 2 style tests didn't come through/);
+    expect(reconcileReply('On their way!', { after, turn })).toMatch(/^The look is ready, but 2 looks didn't come through/);
   });
 
   it('a long early-turn recap never pushes the failure line out of the word budget', () => {
@@ -456,7 +456,7 @@ describe('honest run outcomes (production bug 2026-10-22: "kicked off" after the
     const after = withUserTurns(lakeBriefDoc(), 1);
     after.style.options = failedStyles().style.options;
     const text = composeTurnReply({ before, after, turn: turnOf({ runs, outcome: 'started', question: 'Which style should we try next?' }), userText: 'baby by a lake with other animals' });
-    expect(text).toContain("3 style tests didn't come through");
+    expect(text).toContain("3 looks didn't come through");
     expect(text).toContain('tap Try again');
     expect(text.endsWith('Which style should we try next?')).toBe(true);
     expect(text).not.toContain('I picked those companions'); // the least important clause went first
@@ -465,7 +465,7 @@ describe('honest run outcomes (production bug 2026-10-22: "kicked off" after the
   it('a silent model after failed runs still gets the honest line', () => {
     const after = failedStyles();
     const text = composeTurnReply({ before: after, after, turn: turnOf({ runs, outcome: 'started' }), userText: 'show me styles' });
-    expect(text).toMatch(/^3 style tests didn't come through/);
+    expect(text).toMatch(/^3 looks didn't come through/);
   });
 
   it('background failure with no queued target (style directions) is reported too', () => {

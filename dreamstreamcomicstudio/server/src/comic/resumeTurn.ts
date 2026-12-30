@@ -36,7 +36,7 @@ export const targetWords = (doc: ComicDoc, target: RenderTarget): string => {
       return where ? `the ${where.name} sheet` : 'a place sheet';
     }
     default:
-      return 'a style option';
+      return 'a look';
   }
 };
 

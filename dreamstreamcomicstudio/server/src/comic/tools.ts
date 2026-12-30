@@ -78,7 +78,8 @@ import { STORY_SHAPES, STORY_SHAPE_IDS } from '../../../shared/comic/storyShape.
 import { planFlagOn } from './planFlags.js';
 import { coverNeedsDraw, pageTargets as drawablePages } from '../../../shared/comic/plan.js';
 import { sheetRefsChanged } from '../../../shared/comic/refRanking.js';
-import { STYLE_PRESETS, getStylePreset } from '../../../shared/comic/stylePresets.js';
+import { looksWaiting } from '../../../shared/comic/keptLook.js';
+import { STYLE_PRESETS, getStylePreset, pageLookPresets } from '../../../shared/comic/stylePresets.js';
 import { LIBRARY_IP_BLOCKLIST } from '../../../shared/comic/library.js';
 import { AXIS_LABEL, foldAccents, hasRead, STYLE_NAME_RE, TRAIT_AXES, TRAIT_CUSTOM_MAX, traitValue } from '../../../shared/comic/style/traits.js';
 import { HELD_TITLES, KIT_KEYS, ORIGINAL_STYLE_KITS, isKitKey, kitTitleIn, withoutKitTitles } from '../../../shared/comic/originalStyles.js';
@@ -138,7 +139,7 @@ import { conflictGuardOn, styleSamplesOn } from '../../../shared/comic/capabilit
 import { handSamplesOf, samplesLed, styleSamplesOf } from '../../../shared/comic/style/sampleSet.js';
 import { measureInBackground } from './style/measure.js';
 import { personWords } from './style/read.js';
-import { DEFAULT_LOOKS, MAX_LOOKS, MIN_LOOKS, drawnLooksRedirect, styleLooksAsk } from './styleAsk.js';
+import { DEFAULT_LOOKS, DEFAULT_PAGE_LOOKS, MAX_LOOKS, MIN_LOOKS, drawnLooksRedirect, namesLook, styleLooksAsk } from './styleAsk.js';
 import { StudioError, type StudioContext } from './types.js';
 import { analyzeSource } from './writer.js';
 import { remainingSteps, runStepsFor } from '../../../shared/comic/workPlan.js';
@@ -743,6 +744,37 @@ export const priceOf = (ctx: StudioContext, kind: 'page' | 'cover' | 'sheet', co
   const lock = lockOfDoc(doc);
   return estimateJobs([{ kind, count }], doc.settings.quality, { override: doc.settings.imageModelOverride, byok: imageQuoteIsByok(ctx, kind), ...(lock ? { lock } : {}) }).usd;
 };
+
+/** What a change of look says instead of happening when it would make drawn pages or the cover out of date; '' when nothing would. */
+function lookStales(ctx: StudioContext, before: ComicDoc, ops: DocOp[], cost: Pick<CostFormatter, 'approx'>): string {
+  const after = applyOps(before, ops);
+  const pages = before.pages.filter((p) => p.render.status === 'ready' && !isPageStale(before, p) && isPageStale(after, p)).length;
+  const cover = before.cover.render.status === 'ready' && !isTargetStale(before, { kind: 'cover' }) && isTargetStale(after, { kind: 'cover' });
+  if (!pages && !cover) return '';
+  const usd = (pages ? priceOf(ctx, 'page', pages) : 0) + (cover ? priceOf(ctx, 'cover') : 0);
+  const what = [pages ? `${pages} drawn page${pages === 1 ? '' : 's'}` : '', cover ? 'the cover' : ''].filter(Boolean).join(' and ');
+  return `Not changed yet: this makes ${what} out of date (redrawing ${cost.approx(usd)}). Tell the user and ask; call again with confirm:true to apply (their drawings stay as they are until they are drawn again).`;
+}
+
+/**
+ * The page a set of looks draws: the one asked for (by the tool, else in the person's own words), else page 1 once the
+ * pages are written and nothing is drawn, so the look they use is already page 1. Undefined: small samples of the story.
+ */
+function lookPageFor(doc: ComicDoc, asked: number | undefined, userText: string): Page | undefined {
+  if (asked === 0) return undefined;
+  const wanted = asked ?? styleLooksAsk(userText)?.page;
+  if (wanted !== undefined) {
+    const page = pageByNumber(doc, wanted);
+    if (page?.panels.length) return page;
+    throw argError(
+      doc.pages.length
+        ? `There is no written page ${wanted} (the comic has ${doc.pages.length}). Use one of its pages, or page 0 for small samples.`
+        : 'The pages are not written yet, so no page can be drawn. Say so in one line and offer to write the pages first, or small samples (page 0).'
+    );
+  }
+  const first = pageByNumber(doc, 1);
+  return first?.panels.length && !doc.handmade && !doc.pages.some((p) => p.render.asset?.path) ? first : undefined;
+}
 
 const pageWord = (pages: Page[]) => (pages.length === 1 ? `Page ${pages[0].n}` : `Pages ${joinList(pages.map((p) => String(p.n)))}`);
 
@@ -1405,6 +1437,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         linework: S('Linework description.'),
         avoid: A({ type: 'string' }, 'Things the art must never do.'),
         lock: B('Lock this style for every render.'),
+        confirm: B('Apply although drawn pages go out of date (only after they said yes).'),
         attachmentRefs: A({ type: 'integer' }, 'Image numbers to use as style references.'),
         ...(samplesOn ? { drawings: B('Their drawings lead (attached ones join Style).'), switchFrom: S('Only when they ask to replace the look their drawings lead.', { enum: ['samples'] }) } : {})
       }),
@@ -1419,6 +1452,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           const ops: DocOp[] = [{ op: 'style_lead', lead: 'samples', strength: now.style.strength ?? 'exact' }];
           // No style words are written: the drawings are the style. An empty style counts as drafted, so nothing drafts one.
           if (now.style.status === 'empty') ops.unshift({ op: 'style', patch: { status: 'drafted' } });
+          const wait = args.confirm === true ? '' : lookStales(ctx, now, ops, cost);
+          if (wait) return `${wait}${refNote}`;
           commit(ops, 'Your drawings lead');
           measureInBackground(ctx);
           const n = styleSamplesOf(doc()).filter((r) => !r.hidden).length;
@@ -1478,6 +1513,11 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         if (Object.keys(patch).length) ops.unshift({ op: 'style', patch });
         // Switching away from the drawings: the words lead again; the drawings are kept in Style (Undo brings them back).
         if (ledNow && (patch.spec !== undefined || patch.presetId !== undefined)) ops.push({ op: 'style_lead', lead: null });
+        // Tell BEFORE staling paid art, as set_format does: count the drawn pages this look would make out of date.
+        const wait = args.confirm === true ? '' : lookStales(ctx, d, ops, cost);
+        if (wait) return wait;
+        // A look they asked for by name, or one that answers the looks drawn for them, is their choice: no chip asks again.
+        if (patch.spec !== undefined && (looksWaiting(d) || namesLook(state.userText, label))) patch.chosen = true;
         if (ops.length) commit(ops, 'Style');
         const refNote = refs.length ? ` ${await attachRefs(ctx, { kind: 'style' }, refs)}` : '';
         const s = doc().style;
@@ -1549,7 +1589,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
       // the default are said once, on count).
       'Draw N looks of THIS comic; waits for Approve. count alone = your picks; directions/presetIds = looks the user named.',
       schema({
-        count: I(`${MIN_LOOKS}–${MAX_LOOKS}, default ${DEFAULT_LOOKS}`),
+        count: I(`${MIN_LOOKS}–${MAX_LOOKS}, default ${DEFAULT_LOOKS} (${DEFAULT_PAGE_LOOKS} of a page)`),
+        page: I('That page in each look; the one they use becomes it. Default 1 once pages are written; 0 = small samples.'),
         directions: { type: 'array', items: { type: 'object', properties: { name: S('2–4 words.'), spec: S('Technique, 35–80 words.') }, required: ['name', 'spec'] } },
         presetIds: { type: 'array', items: { type: 'string' } }
       }),
@@ -1574,6 +1615,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         if (directions.some((x) => namesArtistOrBrand(x.name, x.spec))) {
           throw argError('Describe the technique, not the artist, studio or brand (for example "soft watercolour washes, loose ink lines") and call propose_styles again.');
         }
+        const page = lookPageFor(d, int(args.page), state.userText);
         const names = [...presetIds.map((id) => getStylePreset(id)!.name), ...directions.map((x) => x.name)].map((n) => n.trim().toLowerCase());
         if (new Set(names).size !== names.length) throw argError('Give each look its own name (two looks share one) and call propose_styles again.');
         const named = presetIds.length + directions.length;
@@ -1582,20 +1624,22 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         const asked = int(args.count);
         let count: number | undefined;
         if (!named) {
-          count = Math.min(MAX_LOOKS, Math.max(MIN_LOOKS, asked ?? DEFAULT_LOOKS));
+          count = Math.min(MAX_LOOKS, Math.max(MIN_LOOKS, asked ?? (page ? DEFAULT_PAGE_LOOKS : DEFAULT_LOOKS)));
           if (asked !== undefined && asked > MAX_LOOKS) notes.push(`${MAX_LOOKS} looks is the most in one go (asked for ${asked}).`);
           else if (asked !== undefined && asked < MIN_LOOKS) notes.push(`A set is at least ${MIN_LOOKS} looks.`);
         } else if (asked !== undefined && asked !== Math.min(named, MAX_LOOKS)) {
           const n = Math.min(named, MAX_LOOKS);
           notes.push(`count ignored: it draws the ${n} look${n === 1 ? '' : 's'} named.`);
         }
-        const kept = presetIds.slice(0, MAX_LOOKS);
+        // A page's looks are named before they are drawn, so the approval shows them and each can be swapped.
+        const kept = page && count !== undefined ? pageLookPresets(d, count) : presetIds.slice(0, MAX_LOOKS);
         const keptDirections = directions.slice(0, Math.max(0, MAX_LOOKS - kept.length));
         const action: SpendAction = {
           type: 'render_style_options',
+          ...(page ? { pageId: page.id } : {}),
           ...(kept.length ? { presetIds: kept } : {}),
           ...(keptDirections.length ? { directions: keptDirections } : {}),
-          ...(count !== undefined ? { count } : {})
+          ...(count !== undefined && !kept.length ? { count } : {})
         };
         return spend(ctx, state, action, gateReason(d, 'style')).then((out) => (notes.length ? `${out} ${notes.join(' ')}` : out));
       }

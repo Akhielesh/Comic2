@@ -209,10 +209,10 @@ describe('estimateSpendAction', () => {
     const imagesOnly = estimateJobs([{ kind: 'style_option', count: 3 }], 'standard', { byok: false });
     const proposed = estimateSpendAction(doc, { type: 'render_style_options' }, false);
     expect(proposed.usd).toBeGreaterThan(imagesOnly.usd);
-    expect(proposed.lines.some((l) => l.label === 'style directions')).toBe(true);
+    expect(proposed.lines.some((l) => l.label === 'choosing the looks')).toBe(true);
     // Directions supplied: no writer call, so the image-only quote stands.
     const given = estimateSpendAction(doc, { type: 'render_style_options', directions: [{ name: 'a', spec: 'b' }, { name: 'c', spec: 'd' }] }, false);
-    expect(given.lines.some((l) => l.label === 'style directions')).toBe(false);
+    expect(given.lines.some((l) => l.label === 'choosing the looks')).toBe(false);
   });
 });
 
@@ -807,7 +807,7 @@ describe('style options and doc actions', () => {
     });
     await runAction(ctx, { type: 'render_style_options' }, { confirmed: true });
     expect(session.doc.style.options).toHaveLength(3);
-    expect(session.doc.spend.entries.map((e) => e.label)).toContain('Style directions');
+    expect(session.doc.spend.entries.map((e) => e.label)).toContain('Choosing the looks');
     expect(ctx.billingFake.reserves[0]).toMatchObject({ operation: 'comic.text.writer', stage: 'style' });
   });
 
@@ -970,7 +970,10 @@ describe('suggestNextSteps', () => {
     const draft = plannedDoc();
     expect(suggestNextSteps(draft)).toContain('Approve & draw all');
     const noStyle = { ...draft, style: { status: 'empty' as const, refs: [], options: [] } };
-    expect(suggestNextSteps(noStyle)[0]).toBe('Show me 3 styles');
+    // The pages are written: the look is offered on page 1 itself, after the way to draw them all.
+    expect(suggestNextSteps(noStyle).slice(0, 2)).toEqual(['Approve & draw all', 'See page 1 in 4 looks']);
+    // Before that it is the free picker.
+    expect(suggestNextSteps({ ...noStyle, pages: [], planStatus: 'none' as const })[0]).toBe('Pick a look');
     const done = plannedDoc();
     done.planStatus = 'approved';
     done.pages = done.pages.map((p, i) => readyPage(p, `p${i}.webp`));

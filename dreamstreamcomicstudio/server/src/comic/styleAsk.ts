@@ -21,6 +21,9 @@
 //  - near spellings of look, style, image, sample and reference (one slip in the word).
 // Not a count: a number of something else ("4 panels in this style", "4 pages in a noir style").
 
+import { PAGE_LOOKS } from '../../../shared/comic/pageLooks.js';
+import { foldAccents } from '../../../shared/comic/style/traits.js';
+
 export interface StyleLooksAsk {
   /** Looks to draw, 2–6. */
   count: number;
@@ -36,7 +39,7 @@ export const MIN_LOOKS = 2;
 export const MAX_LOOKS = 6;
 export const DEFAULT_LOOKS = 3;
 /** One page in several looks: the set drawn when no number is named. */
-export const DEFAULT_PAGE_LOOKS = 4;
+export const DEFAULT_PAGE_LOOKS = PAGE_LOOKS;
 
 /** Longer text is cut before matching (the noun scan is linear, this keeps it cheap on a pasted script). */
 const MAX_CHARS = 2000;
@@ -390,3 +393,11 @@ export function styleLooksAsk(text: string): StyleLooksAsk | null {
 /** The tool result that sends an ask to see drawn looks to propose_styles (the free preset tools refuse with it). */
 export const drawnLooksRedirect = (ask: StyleLooksAsk): string =>
   `The user asked to see drawn looks${ask.page ? ` of page ${ask.page}` : ''}. Call propose_styles with ${ask.page ? `page ${ask.page} and ` : ''}count ${ask.count} (and presetIds or directions only for looks they named${ask.named ? `: ${ask.named.join(', ')}` : ''}). It shows the price and waits for their Approve.`;
+
+// ── The name of a look ──
+
+/** Whether the person's message names this look ("make it noir" names Noir ink). */
+export const namesLook = (userText: string, name: string): boolean => {
+  const said = foldAccents(userText).toLowerCase();
+  return (foldAccents(name).toLowerCase().match(/\p{L}{4,}/gu) ?? []).some((w) => said.includes(w));
+};

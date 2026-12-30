@@ -328,13 +328,13 @@ const settingsLabel = (before: ComicDoc, after: ComicDoc): string => {
 
 const styleLabel = (entries: readonly Entry[], before: ComicDoc, after: ComicDoc): string => {
   const options = entries.filter((e) => e.op.op === 'style_option' && !e.before.style.options.some((o) => o.id === (e.op as { id: string }).id)).length;
-  if (options) return `Prepared ${plural(options, 'style option')}`;
-  if (after.style.name && after.style.name !== before.style.name) return `Style is now ${quote(after.style.name)}`;
-  if (after.style.status === 'locked' && before.style.status !== 'locked') return 'Locked the style';
+  if (options) return `Drew ${plural(options, 'look')}`;
+  if (after.style.name && after.style.name !== before.style.name) return `Look is now ${quote(after.style.name)}`;
+  if (after.style.status === 'locked' && before.style.status !== 'locked') return 'Chose the look';
   const refs = after.style.refs.length - before.style.refs.length;
   if (refs > 0) return `Added ${plural(refs, 'style photo')}`;
-  if (entries.some((e) => e.op.op === 'style_options_clear')) return 'Cleared the style options';
-  return 'Updated the style';
+  if (entries.some((e) => e.op.op === 'style_options_clear')) return 'Cleared the looks';
+  return 'Updated the look';
 };
 
 const refsChange = (before: { refs?: unknown[] } | undefined, after: { refs?: unknown[] } | undefined): number =>
@@ -680,7 +680,7 @@ const oneTargetWords = (doc: ComicDoc, t: RenderTarget): string => {
       return name ? `the ${keep(name)} place sheet` : 'a place sheet';
     }
     default:
-      return 'a style option';
+      return 'a look';
   }
 };
 

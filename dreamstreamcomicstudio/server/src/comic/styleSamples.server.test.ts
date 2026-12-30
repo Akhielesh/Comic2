@@ -223,16 +223,17 @@ describe('use_preset and the library tools while the drawings lead', () => {
     expect(session.doc.style.presetId).toBe('noir-ink');
   });
 
-  it('suggest_presets / use_preset are not offered over the drawings, and no "Show me 3 styles" chip', () => {
+  it('suggest_presets / use_preset are not offered over the drawings, and no look chip', () => {
     const led = styleDoc();
     led.style.status = 'drafted';
     led.style.spec = '';
     expect(libraryToolGroup.when!(testContext(newSession(led), { caps: ON }), createDirectorTurn({ userText: 'hi' }))).toBe(false);
     expect(libraryToolGroup.when!(testContext(newSession(led), { caps: OFF }), createDirectorTurn({ userText: 'hi' }))).toBe(true);
-    expect(nextStepsFor(led).map((s) => s.label)).not.toContain('Show me 3 styles');
+    const look = (d: Parameters<typeof nextStepsFor>[0]) => nextStepsFor(d).filter((s) => /\blooks?\b/i.test(s.label));
+    expect(look(led)).toEqual([]);
     const notLed = styleDoc(false);
     notLed.style.spec = '';
-    expect(nextStepsFor(notLed).map((s) => s.label)).toContain('Show me 3 styles');
+    expect(look(notLed)).toHaveLength(1);
   });
 });
 

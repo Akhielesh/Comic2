@@ -33,6 +33,7 @@ import type { StudioFocus } from '../../../shared/comic/events.js';
 import { isLayoutQuestion, isLayoutTurn } from '../../../shared/comic/composition/hint.js';
 import { parseDialogue, resolveLineRef, whichLineChoices } from '../../../shared/comic/dialogue/index.js';
 import type { LineRef } from '../../../shared/comic/dialogue/types.js';
+import { lookRetries } from '../../../shared/comic/keptLook.js';
 import { LANGUAGES } from '../../../shared/comic/languages.js';
 import { LETTERING_PRESETS, PRO_LETTERING_PRESETS, type LetteringPresetId, type ProLetteringPresetId } from '../../../shared/comic/lettering/style.js';
 import { PRO_EDIT_OPS_PATCHABLE } from '../../../shared/comic/ops.js';
@@ -819,12 +820,12 @@ export function runOutcome(after: ComicDoc, turn: Pick<DirectorTurn, 'runs' | 's
   return out;
 }
 
-/** "3 style tests" / "page 2" / "the cover" / "2 character sheets". */
+/** "3 looks" / "page 2" / "the cover" / "2 character sheets". */
 export function describeTargets(doc: ComicDoc, targets: RenderTarget[]): string {
   const by = (kind: RenderTarget['kind']) => targets.filter((t) => t.kind === kind);
   const parts: string[] = [];
   const styles = by('style_option').length;
-  if (styles) parts.push(styles === 1 ? 'the style test' : `${styles} style tests`);
+  if (styles) parts.push(styles === 1 ? 'the look' : `${styles} looks`);
   const pages = by('page');
   if (pages.length === 1) parts.push(targetLabel(doc, pages[0]).toLowerCase());
   else if (pages.length) parts.push(plural(pages.length, 'page'));
@@ -897,10 +898,9 @@ export function nothingNextSteps(doc: ComicDoc, byok = false): NextStep[] {
 /** "Try again" chips for failed targets: a tap is the user's confirmation; quotedUsd re-gates a grown price. */
 export function retryNextSteps(doc: ComicDoc, failed: RenderTarget[], byok = false): NextStep[] {
   const steps: NextStep[] = [];
-  const styles = doc.style.options.filter((o) => failed.some((t) => t.kind === 'style_option' && t.id === o.id) && o.name && o.spec);
-  if (styles.length) {
-    const usd = estimateOf(doc, 'style_option', styles.length, byok);
-    steps.push({ label: 'Try again', action: { type: 'render_style_options', directions: styles.map((o) => ({ name: o.name, spec: o.spec })), quotedUsd: usd }, usd });
+  for (const retry of lookRetries(doc.style.options.filter((o) => failed.some((t) => t.kind === 'style_option' && t.id === o.id)))) {
+    const usd = estimateOf(doc, retry.kind, retry.count, byok);
+    steps.push({ label: 'Try again', action: { ...retry.action, quotedUsd: usd }, usd });
   }
   const pageIds = failed.filter((t) => t.kind === 'page').map((t) => (t as { id: string }).id);
   if (pageIds.length) {

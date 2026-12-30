@@ -3,7 +3,7 @@
 // verb, typos included) versus a WHICH-look question, an ask to browse the free presets, words about looks already
 // there, a lettering style, or words about other things.
 import { describe, expect, it } from 'vitest';
-import { drawnLooksRedirect, styleLooksAsk } from './styleAsk.js';
+import { drawnLooksRedirect, namesLook, styleLooksAsk } from './styleAsk.js';
 
 describe('styleLooksAsk', () => {
   it.each([
@@ -141,5 +141,19 @@ describe('styleLooksAsk', () => {
   it('is total on odd input', () => {
     expect(styleLooksAsk(undefined as unknown as string)).toBeNull();
     expect(styleLooksAsk('looks '.repeat(5000))).toBeNull();
+  });
+});
+
+describe('namesLook', () => {
+  it.each([
+    ['make it noir', 'Noir ink', true],
+    ['I like the Watercolour one', 'Storybook watercolour', true],
+    ['a manga look please', 'Manga screentone', true],
+    ['en acuarela, porfavor', 'Acuárela suave', true],
+    ['surprise me', 'Noir ink', false],
+    ['more ink on her hands', 'Noir ink', false],
+    ['', 'Noir ink', false]
+  ])('%s, %s → %s', (text, name, yes) => {
+    expect(namesLook(text, name)).toBe(yes);
   });
 });
