@@ -68,10 +68,11 @@ final class ReaderTurningTests: XCTestCase {
         let next = app.buttons["reader.nextPage"]
         XCTAssertTrue(waitUntil(next, isHittable: true), "The bars stay when the page turns.")
         XCTAssertTrue(artwork(of: 2, in: app).waitToExist(timeout: Self.wait))
-        // The page's element is all the room it has, so the foot of its picture is looked for on the screen.
+        // The page's element is all the room it has, so the ends of its picture are looked for on the screen.
         XCTAssertTrue(comesTrue(within: Self.wait) {
             self.share(of: app) { $0 > 150 && $1 < 90 && $2 > 130 } > 0.02
         }, "The page ends above the bar.")
+        XCTAssertGreaterThan(share(of: app) { $0 < 90 && $1 > 120 && $2 < 110 }, 0.02, "It begins under the navigation bar.")
         attachDesignScreenshot(app, named: "reader-buttons-stay")
 
         // A tap in the middle changes nothing.
@@ -110,8 +111,8 @@ final class ReaderTurningTests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: "Page \(page) artwork").first
     }
 
-    /// Two panels over an empty half and a magenta foot, nearly in the shape of a phone's screen: were the bar to lie over
-    /// the page, it would cover the foot.
+    /// Two panels between a green head and a magenta foot, nearly in the shape of a phone's screen: were a bar to lie over
+    /// the page, it would cover one of them.
     private func footedArtwork() -> Data {
         UIGraphicsImageRenderer(size: CGSize(width: 400, height: 760)).pngData { draw in
             UIColor.white.setFill()
@@ -121,6 +122,8 @@ final class ReaderTurningTests: XCTestCase {
             draw.fill(CGRect(x: 208, y: 0, width: 192, height: 240))
             UIColor(red: 0.85, green: 0, blue: 0.75, alpha: 1).setFill()
             draw.fill(CGRect(x: 0, y: 730, width: 400, height: 30))
+            UIColor(red: 0, green: 0.6, blue: 0.25, alpha: 1).setFill()
+            draw.fill(CGRect(x: 0, y: 0, width: 400, height: 30))
         }
     }
 

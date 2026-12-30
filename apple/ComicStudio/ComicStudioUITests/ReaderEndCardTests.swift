@@ -161,7 +161,9 @@ final class ReaderEndCardTests: XCTestCase {
         XCTAssertEqual(play.label, "Play", "A reading can begin here.")
         XCTAssertFalse(app.buttons["reader.transcript.previous"].isEnabled, "Nothing comes before the first page.")
         attachDesignScreenshot(app, named: "transcript-head")
+        // The audit goes through the text sizes. At the largest the words stand under the page, and then in a sheet again.
         try auditControls(["reader.transcript.next", "reader.transcript.play", "reader.transcript.done"], of: app)
+        XCTAssertTrue(waitUntil(done, isHittable: true), "Another text size does not close the transcript.")
         readToTheEnd(of: app)
         XCTAssertTrue(waitUntil(app.buttons["reader.end.readAgain"], isHittable: true), "The card is free to use.")
         app.buttons["reader.previousPage"].tap()

@@ -15,6 +15,9 @@ struct ReaderLeafLayout: Equatable {
     let covered: EdgeInsets
     /// The room of a page that stands alone, without what Read to me's bar or a transcript under it takes from it.
     let alone: PageRoom
+    /// The room a page's letters are drawn for: one side of a spread where the book has them. Read to me's bar takes
+    /// nothing from it, so no page is drawn again when the bar comes or goes.
+    let letterRoom: CGSize
 
     /// How a page of this shape lies: every view asks here. Read to me's bar coming or going never changes it.
     func fit(aspect: Double) -> PageFit { alone.fit(aspect: aspect) }

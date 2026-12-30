@@ -1759,6 +1759,9 @@ The bar asks for the small things too. Each is an option; the column says what i
   With **Keep the buttons on screen** the two arrows stay in it as well, where the bar has no page buttons of its own.
   The bars hide when the reading starts and are back when it ends; with VoiceOver, Switch Control or Keep the buttons
   on screen they stay, and so they do while the bar only waits for Play (§ 5.9).
+- Read to me's bar takes its room from the page and never lies over it: a page shown whole moves up, and gets smaller
+  only where it has to. Whether two pages stand side by side, and whether a page scrolls, does not change for the bar.
+  Bars that always stay take their room in the same way, the navigation bar at the top too.
 - Night and Day rooms follow the system appearance by default; **Background** in Reader settings can fix one.
 
 ### 5.2 Turning pages
@@ -1870,7 +1873,8 @@ a low-power device. No haptic on a normal turn.
   End card the transcript steps aside by itself, as a sheet, beside the page or under it, and it is back in the size it
   had on the way back to a page; in a vertical comic both happen once the column lies still. The list of pages,
   settings, a report and the reader's other sheets only step in front of it. The choice to have it open changes only
-  when the person closes it or opens it. The Transcript button, tapped while the sheet has stepped aside for another
+  when the person closes it or opens it: turning the phone or choosing another text size can put the words in another
+  place, and they stay open there. The Transcript button, tapped while the sheet has stepped aside for another
   one, keeps it open. In a vertical comic a sheet at half height counts as covered: a tap or a key goes on by the part
   that can be seen, and Read to me brings the panel into that part. No page changes its size for it.
 

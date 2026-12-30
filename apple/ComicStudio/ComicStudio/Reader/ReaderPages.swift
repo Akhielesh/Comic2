@@ -109,6 +109,8 @@ struct ReaderPages: View {
     @State private var restsByHand = 0
     /// How high the transcript's sheet stands. It keeps that while it steps aside.
     @State private var transcriptDetent = PresentationDetent.medium
+    /// How often the transcript has changed its place: a sheet, beside the page or under it.
+    @State private var transcriptMoves = 0
     @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @AppStorage(ReaderPreferenceKey.pageTurn) private var pageTurn = ""
     @Environment(\.publicationContent) private var content
@@ -177,8 +179,12 @@ struct ReaderPages: View {
         hasReadToMeBar && transcriptPlace == .below && typeSize.isAccessibilitySize
     }
 
+    /// A sheet that goes because the words have moved beside the page or under it says so once it has gone, a moment later
+    /// and by what was true while it stood. Nobody has closed the transcript then.
     private var transcriptSheet: Binding<Bool> {
-        Binding(get: { showsTranscriptNow && transcriptPlace == .sheet }, set: { if !$0 { closesTranscriptSheet() } })
+        let moves = transcriptMoves
+        return Binding(get: { showsTranscriptNow && transcriptPlace == .sheet },
+                       set: { if !$0, moves == transcriptMoves { closesTranscriptSheet() } })
     }
 
     /// In parts that keep their order: as one expression this is more than the compiler solves in the time it has.
@@ -217,8 +223,13 @@ struct ReaderPages: View {
             : AnyLayout(VStackLayout(spacing: 0))
         return arrangement {
             ZStack(alignment: .bottom) {
-                GeometryReader { geometry in surface(geometry) }
-                    .ignoresSafeArea()
+                // What the bars take is asked for out here: a view that ignores the safe area is told of none.
+                GeometryReader { place in
+                    GeometryReader { geometry in surface(geometry, bars: place.safeAreaInsets) }
+                        .ignoresSafeArea()
+                }
+                // The keyboard of a sheet over the reader takes nothing from the page.
+                .ignoresSafeArea(.keyboard)
                 if showsChrome {
                     VStack(spacing: 0) {
                         VStack(spacing: 0) { note }
@@ -263,6 +274,7 @@ struct ReaderPages: View {
         }
         .focusedSceneValue(\.wholePageCommand, tour != nil && panelAskedFor != nil && isReading
                            ? ScreenCommand { endTour() } : nil)
+        .onChange(of: transcriptPlace) { transcriptMoves += 1 }
         .sheet(isPresented: transcriptSheet, onDismiss: transcriptClosed) {
             transcript
                 .presentationDetents([.medium, .large], selection: $transcriptDetent)
@@ -415,8 +427,8 @@ struct ReaderPages: View {
 
     // MARK: The surface
 
-    private func surface(_ geometry: GeometryProxy) -> some View {
-        let layout = layout(in: geometry)
+    private func surface(_ geometry: GeometryProxy, bars: EdgeInsets) -> some View {
+        let layout = layout(in: geometry, bars: bars)
         let leaves = ReaderLeaves(pageCount: pages.count, usesSpreads: layout.regions.hasSpread, alone: book.pagesAlone)
         let actions = ReaderPageActions(
             turn: { turn(forward: $0, by: .controls) },
@@ -451,9 +463,7 @@ struct ReaderPages: View {
             turn(forward: true, by: .fold)
         }
         .onChange(of: layout.regions.hasSpread, initial: true) { _, spread in usesSpreads = spread }
-        .onChange(of: (layout.regions.hasSpread ? layout.regions.leading : layout.regions.single).size, initial: true) { _, room in
-            pageRoom = room
-        }
+        .onChange(of: layout.letterRoom, initial: true) { _, room in pageRoom = room }
         .onChange(of: layout, initial: true) { _, layout in laidOut = layout }
     }
 
@@ -557,25 +567,32 @@ struct ReaderPages: View {
 
     private var wentBackNow: ColumnPlan.Spot? { turnedBy == .wayBack ? wentBackTo : nil }
 
-    private func layout(in geometry: GeometryProxy) -> ReaderLeafLayout {
+    /// `bars` is the safe area the reader stands in: the navigation bar and Read to me's bar are part of it.
+    private func layout(in geometry: GeometryProxy, bars: EdgeInsets) -> ReaderLeafLayout {
         let size = geometry.size
         // With the transcript open the page ends at its panel, not at the edge of the screen.
         let trailing = isTranscriptBeside ? 0 : insets.trailing
         // The navigation bar and the bottom bar take their room from the page only when they never hide.
-        let top = barsHaveRoom ? max(insets.top, geometry.safeAreaInsets.top) : insets.top
+        let top = barsHaveRoom ? max(insets.top, bars.top) : insets.top
         // Read to me's bar takes its room from the page, so it never covers the art.
-        let bottom = (isTranscriptBelow ? 0 : max(insets.bottom, geometry.safeAreaInsets.bottom))
-            + (barsHaveRoom ? controlsHeight : 0)
+        let player = isTranscriptBelow ? 0 : max(0, bars.bottom - insets.bottom)
+        let bottom = (isTranscriptBelow ? 0 : insets.bottom) + player + (barsHaveRoom ? controlsHeight : 0)
         let area = CGRect(x: insets.leading, y: top,
                           width: max(1, size.width - insets.leading - trailing),
                           height: max(1, size.height - top - bottom))
         let fold = activeDivision(in: geometry)?.offsetBy(dx: -area.minX, dy: -area.minY)
         let manner = PageManner(kind: book.kind)
+        // Whether pages stand side by side, whether one scrolls and what its letters are drawn for is decided as if that
+        // bar were away, because it comes and goes.
+        let height = area.height + player
         let fits = fold != nil ? widthClass != .compact : SpreadReadability.prefersSpread(
-            width: Double(area.width), height: Double(area.height), pageAspect: images.pageAspect ?? 2.0 / 3.0,
+            width: Double(area.width), height: Double(height), pageAspect: images.pageAspect ?? 2.0 / 3.0,
             minimumPageWidth: Double(minimumWidth))
-        let regions = ComicReadingArea(size: area.size, division: fold, minimumPageWidth: minimumWidth,
-                                       allowsSpreads: manner.pairs && fits && !typeSize.isAccessibilitySize)
+        func regions(height: CGFloat) -> ComicReadingArea {
+            ComicReadingArea(size: CGSize(width: area.width, height: height), division: fold, minimumPageWidth: minimumWidth,
+                             allowsSpreads: manner.pairs && fits && !typeSize.isAccessibilitySize)
+        }
+        let calm = regions(height: height)
         // Bars that stay have their room from the area already. The others count also while they are hidden, so the
         // panel Read to me has brought closer stays clear of them, and still, when they come back.
         let covered = EdgeInsets(top: area.minY + (barsHaveRoom ? 0 : 52), leading: 0,
@@ -584,14 +601,14 @@ struct ReaderPages: View {
         // What the page would have without the transcript under it and Read to me's bar.
         let tallest = (isTranscriptBelow ? size.height / (1 - Self.transcriptShare) : size.height)
             - top - insets.bottom - (barsHaveRoom ? controlsHeight : 0)
-        let alone = PageRoom(width: Double(regions.single.width),
-                             height: Double(regions.single.height + max(0, tallest - area.height)), manner: manner,
+        let alone = PageRoom(width: Double(calm.single.width),
+                             height: Double(calm.single.height + max(0, tallest - height)), manner: manner,
                              isColumn: isColumn)
         // Words in a column scroll out from under the bars by themselves.
-        return ReaderLeafLayout(surface: size, area: area, regions: regions,
+        return ReaderLeafLayout(surface: size, area: area, regions: regions(height: area.height),
                                 roomAbove: isColumn ? 12 : barsHaveRoom ? 0 : 52,
                                 roomBelow: isColumn || barsHaveRoom ? 12 : max(72, controlsHeight + 12), covered: covered,
-                                alone: alone)
+                                alone: alone, letterRoom: (calm.hasSpread ? calm.leading : calm.single).size)
     }
 
     private func leaf(at index: Int, in leaves: ReaderLeaves, layout: ReaderLeafLayout,
