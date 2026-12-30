@@ -21,6 +21,14 @@ enum FilteredSearch {
     }
 }
 
+extension XCUIApplication {
+    /// The row of a series Search found.
+    @MainActor
+    func foundSeries(_ slug: String) -> XCUIElement {
+        descendants(matching: .any).matching(identifier: "search.series." + slug).first
+    }
+}
+
 extension XCTestCase {
     func filteredSearchScenario() throws -> String {
         let catalog = try JSONSerialization.jsonObject(with: Data(try libraryScenario().utf8)) as? [String: Any]
