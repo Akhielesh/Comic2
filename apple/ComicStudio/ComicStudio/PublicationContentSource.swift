@@ -29,7 +29,8 @@ struct PublicationNetwork: Sendable {
     /// COMIC_UI_TEST_PUBLICATIONS holds answers by slug instead (`{"<slug>": [<answer>, "gone"]}`): each request takes the
     /// next one and the last one stays, so a test sees how often a link was asked for. A slug without any is gone.
     /// COMIC_UI_TEST_ARTWORK and COMIC_UI_TEST_AUDIO every page's and every line's file. With COMIC_UI_TEST_ARTWORK_ONLY
-    /// `small` only the pages' small copies are answered. COMIC_UI_TEST_NETWORK `none` has no connection at all.
+    /// `small` only the pages' small copies are answered. COMIC_UI_TEST_ARTWORK_FAILS (`<part of a name>:6`) refuses the
+    /// files with that name the first six times they are asked for. COMIC_UI_TEST_NETWORK `none` has no connection at all.
     static var simulator: Self {
         let environment = ProcessInfo.processInfo.environment
         if environment["COMIC_UI_TEST_NETWORK"] == "none" { return .none }
@@ -51,7 +52,8 @@ struct PublicationNetwork: Sendable {
                 }
             },
             artwork: { url in
-                guard let artwork, !onlySmall || url.path.hasSuffix("-w480.webp") else {
+                guard let artwork, !onlySmall || url.path.hasSuffix("-w480.webp"),
+                      FailingArtwork.shared?.fails(url) != true else {
                     throw PublishedComicError.unavailable
                 }
                 return artwork
@@ -62,6 +64,32 @@ struct PublicationNetwork: Sendable {
             },
             size: { url in url.pathExtension == "wav" ? audio?.count : artwork?.count }
         )
+    }
+
+    /// A page whose picture does not come until it has been asked for often enough.
+    private final class FailingArtwork: @unchecked Sendable {
+        static let shared = ProcessInfo.processInfo.environment["COMIC_UI_TEST_ARTWORK_FAILS"].map(FailingArtwork.init)
+        private let lock = NSLock()
+        private let name: String
+        private var left: Int
+
+        init(_ rule: String) {
+            let parts = rule.split(separator: ":").map(String.init)
+            guard parts.count == 2, let times = Int(parts[1]) else {
+                fatalError("COMIC_UI_TEST_ARTWORK_FAILS is not a part of a name and a number.")
+            }
+            name = parts[0]
+            left = times
+        }
+
+        func fails(_ url: URL) -> Bool {
+            guard url.lastPathComponent.contains(name) else { return false }
+            return lock.withLock {
+                guard left > 0 else { return false }
+                left -= 1
+                return true
+            }
+        }
     }
 
     /// The answers by slug, for as long as the app runs.
