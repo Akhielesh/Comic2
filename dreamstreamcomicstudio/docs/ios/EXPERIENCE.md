@@ -1769,7 +1769,7 @@ screen stays as it was, and the arrows and Space turn pages. The bar does not op
 tenth of its width to it and be small (a phone on its side), on a phone at the accessibility text sizes, in Look inside,
 with VoiceOver or Switch Control on, in a comic without words, or where a reading was asked for or came back. The End
 card shows without it. Somebody who closes it in a comic is not shown it there again: a Library comic keeps that on this
-device until the reading history is cleared, any other until the app ends.
+device until the reading history is cleared or the comic is withdrawn or unlisted, any other until the app ends.
 
 **One audio pipeline** (Recommended): synthesize device speech to audio buffers with
 `AVSpeechSynthesizer.write(_:toBufferCallback:)` and play them, and the cast's clips, through one `AVAudioEngine` player.

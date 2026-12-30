@@ -77,5 +77,12 @@ public final class ClosedReadings {
         defaults?.removeObject(forKey: Self.key)
     }
 
+    /// This comic leaves nothing behind on this device.
+    func forget(_ comic: String) {
+        let others = kept.filter { $0 != comic }
+        guard others.count < kept.count else { return }
+        if others.isEmpty { defaults?.removeObject(forKey: Self.key) } else { defaults?.set(others, forKey: Self.key) }
+    }
+
     private var kept: [String] { defaults?.stringArray(forKey: Self.key) ?? [] }
 }

@@ -90,6 +90,31 @@ final class ReadyReadingTests: XCTestCase {
         XCTAssertFalse(ClosedReadings(defaults: nil).contains(LibrarySamples.slug(1)))
     }
 
+    /// A comic that was withdrawn, or shows only to people with its link now, leaves nothing behind.
+    func testAComicThatIsForgottenTakesItsClosedBarWithIt() throws {
+        let gone = LibrarySamples.slug(1), stays = LibrarySamples.slug(2)
+        let places = ReadingPlaceStore(defaults: defaults), closed = ClosedReadings(defaults: defaults)
+        closed.note(gone, isKept: true)
+        closed.note(stays, isKept: true)
+
+        places.forget(gone)
+        XCTAssertFalse(closed.contains(gone))
+        XCTAssertTrue(closed.contains(stays))
+        XCTAssertFalse(defaults.dictionaryRepresentation().values.contains { ($0 as? [String])?.contains(gone) == true })
+
+        places.forget(stays)
+        XCTAssertTrue(closed.isEmpty)
+        XCTAssertNil(defaults.object(forKey: ClosedReadings.key))
+    }
+
+    func testATurnTakenBackLeavesTheBarClosed() {
+        let lantern = LibrarySamples.slug(1)
+        let places = ReadingPlaceStore(defaults: defaults), closed = ClosedReadings(defaults: defaults)
+        closed.note(lantern, isKept: true)
+        places.putBack(places.kept(of: lantern), of: lantern)
+        XCTAssertTrue(closed.contains(lantern))
+    }
+
     func testClearingTheReadingHistoryForgetsThemToo() {
         ClosedReadings(defaults: defaults).note(LibrarySamples.slug(1), isKept: true)
         let history = ReadingHistory(defaults: defaults)
