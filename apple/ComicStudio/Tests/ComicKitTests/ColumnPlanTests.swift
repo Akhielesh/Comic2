@@ -167,6 +167,44 @@ final class ColumnPlanTests: XCTestCase {
         XCTAssertEqual(longer.correction(from: long, at: middle), 1_965, accuracy: 0.01)
     }
 
+    /// On a slow connection somebody scrolls on to a page that is still blank, and its picture is longer than the blank.
+    func testAPageThatWasStillBlankBeginsAtItsTop() {
+        let old = plan([2.0 / 3, nil, nil]), new = plan([2.0 / 3, 0.2, nil])
+        for below in [1, 60, 150] {
+            // Its top has just gone off the screen, and all the rest of the blank is on it.
+            let offset = old.top(of: 1) + Double(below)
+            XCTAssertEqual(old.position(at: offset), page(1))
+            XCTAssertLessThan(old.top(of: 2) - offset, phone.height)
+            XCTAssertEqual(new.correction(from: old, at: offset), 0, "\(below) points down")
+            XCTAssertEqual(new.correction(from: old, at: 2 * old.top(of: 1) + Double(below), scale: 2), 0, "and closer")
+            // Somebody who comes up to it looks at its end, and at the page after it.
+            XCTAssertEqual(new.correction(from: old, at: offset, fromBelow: true), new.top(of: 2) - old.top(of: 2),
+                           accuracy: 0.001)
+        }
+        // On an iPad the blank is taller than the screen.
+        let wide = plan([2.0 / 3, nil, 0.5], on: pad), known = plan([2.0 / 3, 0.2, 0.5], on: pad)
+        XCTAssertGreaterThan(wide.height(of: 1), pad.height + 200)
+        XCTAssertEqual(known.correction(from: wide, at: wide.top(of: 1) + 200), 0)
+        // The page after it has most of the screen, and stays.
+        let up = old.top(of: 2) - 300
+        XCTAssertEqual(old.position(at: up), page(1))
+        XCTAssertEqual(new.correction(from: old, at: up), new.top(of: 2) - old.top(of: 2), accuracy: 0.001)
+    }
+
+    /// Try again under the words that stood in a long page's place.
+    func testALongPageThatComesAfterAllBeginsAtItsTop() {
+        func plan(_ words: Double?) -> ColumnPlan {
+            ColumnPlan(screen: phone, pages: [.init(aspect: 0.5), .init(aspect: 0.1, words: words), .init(aspect: 0.5)])
+        }
+        let failed = plan(260), back = plan(nil)
+        let offset = failed.top(of: 1) + 20
+        XCTAssertEqual(back.correction(from: failed, at: offset), 0)
+        XCTAssertEqual(back.position(at: offset), page(1))
+        // The other way the end stays: what comes after the page is on the screen already.
+        let end = back.top(of: 2) - 600
+        XCTAssertEqual(failed.correction(from: back, at: end), failed.top(of: 2) - back.top(of: 2), accuracy: 0.001)
+    }
+
     /// Somebody flings upwards from a page deep in a comic of 80, and every page above turns out to be longer or shorter
     /// than it was thought to be, a moment after it has come into sight.
     func testNothingJumpsWhilePagesArriveDuringAFling() {
@@ -424,6 +462,24 @@ final class ColumnPlanTests: XCTestCase {
         short.reader = page(0)
         short.update()
         XCTAssertEqual(short.offset, 0)
+    }
+
+    func testThePlaceKnowsFromWhichSideThePageWasReached() {
+        var place = ColumnPlace(page(4))
+        XCTAssertFalse(place.isFromBelow, "a comic opens at the top of its page")
+        XCTAssertTrue(place.reached(page(3)))
+        XCTAssertTrue(place.isFromBelow)
+        XCTAssertFalse(place.hears(page(3)))
+        XCTAssertTrue(place.isFromBelow, "the answer to its own report changes nothing")
+        XCTAssertTrue(place.reached(page(4)))
+        XCTAssertFalse(place.isFromBelow)
+        XCTAssertTrue(place.reached(ReaderPosition(page: 4, isAtEnd: true)))
+        XCTAssertFalse(place.isFromBelow)
+        XCTAssertTrue(place.reached(page(4)))
+        XCTAssertTrue(place.isFromBelow, "up from the End card")
+        XCTAssertFalse(place.hears(page(4)), "the reader never knew of the way there and back")
+        XCTAssertTrue(place.hears(page(1)))
+        XCTAssertFalse(place.isFromBelow, "a page that is asked for begins at its top")
     }
 
     func testATurnThatIsTakenBackIsNoRequest() {

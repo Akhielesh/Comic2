@@ -163,7 +163,10 @@ public struct ColumnPlan: Equatable, Sendable {
     /// How much further to scroll because heights have changed since `old`, so that the words being read stay where they
     /// are. What changed above the reading line counts in full and what changed below it not at all. In the page at the
     /// line itself the edge in sight stays, because the page beyond it may be the one that is read.
-    public func correction(from old: ColumnPlan, at offset: Double, scale: Double = 1) -> Double {
+    ///
+    /// A page that becomes longer had its picture still to come. Where that page has most of the screen and has only just
+    /// begun, its top stays, or its beginning would be skipped; not so for somebody who came to it `fromBelow`.
+    public func correction(from old: ColumnPlan, at offset: Double, scale: Double = 1, fromBelow: Bool = false) -> Double {
         guard old.count == count, old.screen == screen else { return 0 }
         let row = old.row(at: (offset + screen.line) / scale)
         let above = tops[row] - old.tops[row]
@@ -171,6 +174,8 @@ public struct ColumnPlan: Equatable, Sendable {
         let top = old.tops[row] * scale
         guard growth != 0, row < count, top < offset else { return above * scale }
         let bottom = top + old.height(of: row) * scale
+        let hasJustBegun = bottom > offset + screen.height / 2 && top > offset - screen.height
+        guard growth < 0 || fromBelow || !hasJustBegun else { return above * scale }
         let share = bottom <= offset + screen.height ? 1 : (offset + screen.line - top) / (bottom - top)
         return (above + growth * share) * scale
     }
@@ -235,6 +240,8 @@ public enum ColumnStep: CaseIterable, Sendable {
 public struct ColumnPlace: Equatable, Sendable {
     /// The page the reader and the column agree on.
     public private(set) var here: ReaderPosition
+    /// The person has scrolled back up to it, and so comes to its end first.
+    public private(set) var isFromBelow = false
     /// What the reader said last. It says the same again with every other thing that changes.
     private var heard: ReaderPosition
 
@@ -246,6 +253,7 @@ public struct ColumnPlace: Equatable, Sendable {
     /// The person has scrolled, and this is at the reading line. Whether it is news for the reader.
     public mutating func reached(_ position: ReaderPosition) -> Bool {
         guard !Self.same(position, here) else { return false }
+        isFromBelow = here.isAtEnd || position.page < here.page
         here = position
         return true
     }
@@ -255,6 +263,7 @@ public struct ColumnPlace: Equatable, Sendable {
         guard position != heard else { return false }
         heard = position
         guard !Self.same(position, here) else { return false }
+        isFromBelow = false
         here = position
         return true
     }

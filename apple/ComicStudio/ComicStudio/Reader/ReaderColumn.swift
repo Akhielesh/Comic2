@@ -65,7 +65,7 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
     private struct SideTap {
         let point: CGPoint
         /// Where the column was before it, and how the reader is there again.
-        let offset: CGFloat
+        var offset: CGFloat
         let position: ReaderPosition
         let goBack: () -> Void
     }
@@ -231,11 +231,15 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
         // Where it is, or is on its way to: that page has been reported already.
         let there = guide.isCalled ? guide.destination : y
         if let old = plan, old.screen == new.screen, old.count == new.count {
-            let correction = new.correction(from: old, at: y, scale: scale)
-            let end = goal.map(new.offset(of:)) ?? guide.destination + new.correction(from: old, at: guide.destination, scale: scale)
+            func correction(at offset: Double) -> Double {
+                new.correction(from: old, at: offset, scale: scale, fromBelow: place.isFromBelow)
+            }
+            let shift = correction(at: y)
+            let end = goal.map(new.offset(of:)) ?? guide.destination + correction(at: guide.destination)
+            if let first = sideTap?.offset { sideTap?.offset += CGFloat(correction(at: Double(first))) }
             plan = new
-            lay(at: y + correction)
-            guide.shift(by: correction, to: end)
+            lay(at: y + shift)
+            guide.shift(by: shift, to: end)
             return
         }
         // At first, or on another screen: the page that was on its way, or the one being read and how far down it.
