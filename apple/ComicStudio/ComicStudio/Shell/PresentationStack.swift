@@ -381,6 +381,7 @@ private struct PresentedLayerView: View {
         styled(layer.content())
             .presentsLayers(of: stack, from: level + 1)
             .environment(stack)
+            .environment(\.presentedLayer, layer.id)
             .environment(\.readerLinkChanged, { url in stack.reader(in: layer.id, shows: url) })
             .environment(\.readerDoneChanged, { isDone in stack.reader(in: layer.id, isDone: isDone) })
             // The shell's commands (⌘W, Escape, ⌘⇧O) stay available while this layer has the keyboard focus.
@@ -402,6 +403,18 @@ private struct PresentedLayerView: View {
         case .gate:
             content.interactiveDismissDisabled()
         }
+    }
+}
+
+private struct PresentedLayerKey: EnvironmentKey {
+    static let defaultValue: UUID? = nil
+}
+
+extension EnvironmentValues {
+    /// The layer of the presentation stack a view is in; nil in the tabs.
+    var presentedLayer: UUID? {
+        get { self[PresentedLayerKey.self] }
+        set { self[PresentedLayerKey.self] = newValue }
     }
 }
 

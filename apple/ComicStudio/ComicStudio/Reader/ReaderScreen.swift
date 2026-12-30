@@ -31,6 +31,7 @@ struct ReaderScreen: View {
     @Environment(\.openStudioPath) private var openStudioPath
     @Environment(\.startComicLike) private var startComicLike
     @Environment(PresentationStack.self) private var presentations
+    @Environment(\.presentedLayer) private var layer
     @AppStorage(ReaderPreferenceKey.room) private var room = ReaderRoom.system
     @AppStorage(ReaderPreferenceKey.keepsScreenOn) private var keepsScreenOn = true
 
@@ -252,10 +253,11 @@ struct ReaderScreen: View {
         }
     }
 
-    /// A page on the app's own paper. It goes along to the person's other devices only when anybody can find it.
+    /// A page on the app's own paper. It goes along to the person's other devices only when anybody can find it, and not
+    /// while a comic lies over it.
     private func page(of link: PublishedComicLink, leavesNoTrace: Bool, @ViewBuilder _ page: () -> some View) -> some View {
         page()
-            .publishedComicActivity(leavesNoTrace ? nil : link.url)
+            .publishedComicActivity(leavesNoTrace || !isOnTop ? nil : link.url)
             .onChange(of: link.url, initial: true) { _, shown in linkChanged?(shown) }
             .id(link.slug)
     }
@@ -792,14 +794,15 @@ struct ReaderScreen: View {
                         }
                 }
             sheets
-                .focusedSceneValue(\.editionCommand, book.languages.count > 1
+                .focusedSceneValue(\.editionCommand, isOnTop && book.languages.count > 1
                                    ? ScreenCommand { overPages { choosingEdition = true } } : nil)
-                .focusedSceneValue(\.transcriptCommand, ScreenCommand { showsTranscript.toggle() })
-                .readerKeepsScreenOn(keepsScreenOn && scenePhase == .active)
+                .focusedSceneValue(\.transcriptCommand, isOnTop ? ScreenCommand { showsTranscript.toggle() } : nil)
+                .readerKeepsScreenOn(keepsScreenOn && scenePhase == .active && isOnTop)
                 .onChange(of: book.webURL(page: pages[0].number, language: language), initial: true) { _, shown in
                     if let shown { linkChanged?(shown) }
                 }
-                .publishedComicActivity(book.isUnlisted || comic.link?.isEmbed != false || browser != nil ? nil : url)
+                .publishedComicActivity(book.isUnlisted || comic.link?.isEmbed != false || browser != nil || !isOnTop
+                                        ? nil : url)
                 .task(id: search(for: comic.slug, at: index, of: pages.count)) {
                     guard let search = search(for: comic.slug, at: index, of: pages.count) else { return }
                     let found = await ReaderNextStory.find(after: search.slug, rating: book.preview.rating,
@@ -911,10 +914,10 @@ struct ReaderScreen: View {
     private var palette: ReaderPalette { ReaderPalette(colorScheme: roomScheme) }
 
     /// Nothing covers the pages: Read to me stops, and the keys and the fold rest, under a sheet, whether it is the
-    /// reader's own or a layer over it, such as a report.
+    /// reader's own or a layer over it, such as a report or the page of the comic's series.
     private var isReading: Bool { !showsModal && isOnTop }
 
-    private var isOnTop: Bool { presentations.layers.entries.last?.style.isFullScreen != false }
+    private var isOnTop: Bool { presentations.layers.isInFront(layer) }
 
     /// Something of the reader's own covers the pages, or is about to. The transcript does not: it goes along with them.
     private var showsModal: Bool { showsSheet || editionOffer != nil }

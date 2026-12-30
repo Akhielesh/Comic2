@@ -50,6 +50,22 @@ final class PresentationLayersTests: XCTestCase {
         XCTAssertNil(layers.front)
     }
 
+    /// A series' page over one of its comics: two readers, and only the upper one is read.
+    func testALayerUnderAnotherOfItsKindIsNotInFront() {
+        var layers = Layers()
+        XCTAssertTrue(layers.isInFront(nil), "Nothing lies over the tabs.")
+        layers.present(layer("issue", .cover))
+        XCTAssertTrue(layers.isInFront("issue"))
+        XCTAssertFalse(layers.isInFront(nil))
+        layers.present(layer("series", .cover))
+        XCTAssertFalse(layers.isInFront("issue"))
+        XCTAssertTrue(layers.isInFront("series"))
+        layers.present(layer("report", .sheet))
+        XCTAssertFalse(layers.isInFront("series"))
+        layers.dismiss(from: 1)
+        XCTAssertTrue(layers.isInFront("issue"))
+    }
+
     func testClosingALayerClosesEverythingAboveIt() {
         var layers = Layers()
         layers.present(layer("workspace", .cover))

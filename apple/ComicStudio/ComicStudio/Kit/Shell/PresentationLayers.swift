@@ -129,6 +129,12 @@ public struct PresentationLayers<ID: Hashable & Sendable>: Sendable, Equatable {
         acceptsPresentation ? entries.last?.id : nil
     }
 
+    /// Whether nothing lies over this layer, not even another of its kind, as when a series' page opens over one of its
+    /// comics. For a screen that is in no layer (nil), whether none is shown.
+    public func isInFront(_ id: ID?) -> Bool {
+        entries.last?.id == id
+    }
+
     /// Whether a shown layer, or a modal shown outside the stack, keeps arriving links waiting (R33).
     public var holdsLinks: Bool {
         !outsideModals.isEmpty || entries.contains { $0.linkPolicy != .closeThenRoute }
