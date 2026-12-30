@@ -1119,7 +1119,7 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Buttons; Collections (the next story) |
-| VoiceOver | 1. **The End** (header). 2. **Next: The Lantern Thief**, in a series **Next: Issue 3, The Lantern Thief** · — · "Opens the next story." (when there is one). 3. **Read the next one to me** (when Read to me brought the card). 4. **Read again**. 5. **Share** · — · "Shares a link to Spice Market." 6. **Like** · "Not liked" or "Liked". 7. **More from the Library**. 8. **Start a comic like this** (when the look may be borrowed). 9. **Report or hide** · — · "Report this comic, or hide it on this iPhone." |
+| VoiceOver | 1. **The End** (header), the title, the credits, the cast. 2. **Next: The Lantern Thief**, in a series **Next: Issue 3, The Lantern Thief** · — · "Opens the next story." (when there is one). 3. **Read the next one to me** (when Read to me brought the card). 4. **Read again**. 5. **Share** · — · "Shares a link to Spice Market." 6. **Like** · "Not liked" or "Liked". 7. **More from the Library**. 8. **Start a comic like this** (when the look may be borrowed). 9. **Report or hide** · — · "Report this comic, or hide it on this iPhone." |
 | Rotors and actions | Headings; on the card: Report, Block this creator |
 | AX5 | One column; buttons full width; the next story's cover hidden above AX3 |
 | Voice Control | "Next", "Read to me", "Read again", "Share", "Like", "More", "Report", "Hide", "Start a comic" |
@@ -1610,8 +1610,14 @@ The bar asks for the small things too. Each is an option; the column says what i
   transcript and Next, laid out in the book's reading direction. A tap on the page control shows every page; a finger
   that drags along it scrubs, with the track as wide as the row and the page under the finger above it. A row of 700 pt
   or more keeps that track open. At the ends of the book Previous or Next stays, faint.
-- While Read to me is on, the row lies on its bar as one panel, with only the page control and the transcript in it. The
-  bars hide when the reading starts and are back when it ends; with VoiceOver or Switch Control they stay.
+- In a book with two chapters or more, the list of pages has each chapter's name over its pages (a heading for
+  VoiceOver), the track in use has a small ink mark where each one starts, and the page above the finger says its
+  chapter.
+- On a published comic's cover the page control says the rating, "Cover · Rated PG-13", and "Cover" alone where the
+  words do not fit. VoiceOver says both.
+- While Read to me's bar shows, the row lies on it as one panel, with only the page control and the transcript in it. The
+  bars hide when the reading starts and are back when it ends; with VoiceOver or Switch Control they stay, and so they do
+  while the bar only waits for Play (§ 5.9).
 - Night and Day rooms follow the system appearance by default; Reader settings can fix one.
 
 ### 5.2 Turning pages
@@ -1666,7 +1672,10 @@ a low-power device. No haptic on a normal turn.
   respected, an unpaired last page). A book with a page design pairs as its page numbers do: page 1 stands alone after
   the cover, or the cast's page (§ 5.8) in its stead, and Previously… goes beside that page. Back to one page keeps the
   exact page.
-- Vertical (webtoon) comics scroll and keep their own position.
+- Vertical (webtoon) comics never pair, and neither do strips. A vertical comic's page shows whole where that leaves it
+  three quarters of the width it could have, as on an iPhone held upright, where zoom and panel by panel work as on any
+  page. Elsewhere, as on an iPad on its side, it fills the width up to 700 pt and scrolls, and a swipe goes on to the next
+  page. Such a page is large already: it still zooms at the finger, and has no panel by panel.
 - iPhone Duo partly folded: lettering and controls stay out of the folding region; book pose shows facing pages;
   tabletop pose shows the art above and the transcript or Read to me bar below.
 
@@ -1683,17 +1692,19 @@ a low-power device. No haptic on a normal turn.
 
 ### 5.7 The End card
 
-"The End", the title and who made it, then the next story: the next issue when the comic belongs to a series, the next
-story of its collection, or else one from the same shelf. It is never rated above the comic just read and never a hidden
-one; a next issue that was read before is still the next. Under it, quietly: **Read again** and **Share**, **Like**
-(signed in), **More from the Library**, **Start a comic like this** when the look may be borrowed (the web's rules;
-signed out, the sign-in comes first), and last **Report or hide**. Nothing on it spends. A comic of the person's own that
-is not published says how far it is drawn ("4 of 12 pages are drawn"; "The End" once all are) over **Read again** and
-**Close**.
+"The End", the title and who made it: the author's own credits where the comic has them, else "By …". Under that
+"Starring Mira, Tara and Bo", the lead and supporting cast, six at most. Then the next story: the next issue when the
+comic belongs to a series, the next story of its collection, or else one from the same shelf. It is never rated above
+the comic just read and never a hidden one; a next issue that was read before is still the next. Under it, quietly:
+**Read again** and **Share**, **Like** (signed in), **More from the Library**, **Start a comic like this** when the look
+may be borrowed (the web's rules; signed out, the sign-in comes first), and last **Report or hide**. Nothing on it
+spends. A comic of the person's own that is not published says how far it is drawn ("4 of 12 pages are drawn"; "The End"
+once all are) over **Read again** and **Close**.
 
 The card fits a common iPhone without scrolling at the default text size: the next story's cover takes the room the
-words and buttons leave. "Hidden on this iPhone" stands above the bottom bar, where the tips stand, and a tip gives way
-to it.
+words and buttons leave, down to 96 pt; after that the cast's line goes, and the credits stay. At the accessibility
+sizes everything shows and the card scrolls. "Hidden on this iPhone" stands above the bottom bar, where the tips stand,
+and a tip gives way to it.
 
 ### 5.8 Composed pages
 
@@ -1751,6 +1762,14 @@ still reads the transcript.
 - A line longer than its place in the bar moves along with the voice by whole rows, the row being read on top. A finger
   that scrolls it stops that until the next line, or until the edition changes, which starts the line at its top again.
   With VoiceOver on it stays at its top.
+
+**A picture book opens with the bar ready**, and so does any comic whose author chose it: on the first line of the page
+shown, silent, with the reader's bars up. Until Play nothing is read or fetched, other apps' sound goes on, the lock
+screen stays as it was, and the arrows and Space turn pages. The bar does not open where the page would lose more than a
+tenth of its width to it and be small (a phone on its side), on a phone at the accessibility text sizes, in Look inside,
+with VoiceOver or Switch Control on, in a comic without words, or where a reading was asked for or came back. The End
+card shows without it. Somebody who closes it in a comic is not shown it there again: a Library comic keeps that on this
+device until the reading history is cleared, any other until the app ends.
 
 **One audio pipeline** (Recommended): synthesize device speech to audio buffers with
 `AVSpeechSynthesizer.write(_:toBufferCallback:)` and play them, and the cast's clips, through one `AVAudioEngine` player.
