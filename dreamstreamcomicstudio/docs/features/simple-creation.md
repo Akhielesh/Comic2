@@ -84,8 +84,12 @@ The surface (phone, tablet or desktop, from the hint) changes lengths only.
 |---|---|---|---|---|---|---|
 | young | 2 | 25 | 40 | 2 | no | kid words |
 | simple | 2 | 35 | 60 | 2 | no | plain |
-| balanced | 3 (2 on a phone) | 80 | 220 desktop, 150 tablet, 80 phone | 3 | yes | plain |
-| detailed | 3 (2 on a phone) | 100 | 220 (120 on a phone) | 4 | yes | craft |
+| balanced | 3 (2 on a phone) | 80 | 220 desktop, 150 tablet, 80 phone | 2 | yes | plain |
+| detailed | 3 (2 on a phone) | 100 | 220 (120 on a phone) | 2 | yes | craft |
+
+**The first answer** of a comic says back the story it heard, so that story is never folded behind More: two sentences for
+young and simple, three for balanced and detailed (`storySentences`, `storyWords`), then the studio's own sentence. The
+count of the person's messages decides it (`shownFor`), so the reply folds the same way while it streams and once it lands.
 
 Young and simple ask no question before an Approve: the Director chooses and says so. Balanced and detailed ask one
 question at a time.
@@ -141,6 +145,7 @@ ready, the turn reply's clauses, phase lines, refusal, run out, run short, model
 - "Library unavailable" (`library_unavailable`) is what `library_save`, `library_use` and `import_classic_cast` say
   until the Library ships: the characters and the style stay in this comic and can be reused on any page. The young
   line never names the Library;
+- no line has a long dash, a run of exclamation marks or a workshop word (sheet, render, gate, breakdown, token);
 - the young pool is held to grade 3.5 or lower, with at most 18 words a sentence, no banned words, no model names and
   no two openings alike (`server/src/comic/voice.test.ts`).
 
@@ -188,7 +193,11 @@ answer a fact. On a side turn:
 
 **What never waits behind More** (`mustShow`):
 - a sentence with a price, a failure or a safety change: the shown part runs through the last such sentence;
-- a question to the person.
+- a question to the person;
+- a sentence that says what to tap.
+
+**A short rest stays:** fewer than 20 words are never folded (`MORE_MIN_WORDS`): a tap to read one more line costs more than
+the line.
 
 **Nothing is lost:** the shown part, a space and More read as the whole reply (`fullReplyText`). The model's history
 reads both parts.
@@ -206,7 +215,8 @@ reads both parts.
 
 `chipPolicy` (`shared/comic/chipPolicy.ts`), on the server's suggestions and on whatever the studio would show (next
 steps, then suggestions, then the fallback):
-- **The cap:** young 2, simple 2, balanced 3, detailed 4. A quiet **Make another** (the `new_comic` client action, the
+- **The cap:** two for every voice: one main step and one quiet other. The first chip is the main step (ink); the second is
+  quiet (`data-step` on the chip), and beside an open Approve every chip is. A quiet **Make another** (the `new_comic` client action, the
   last chip on a finished comic) never counts toward it (`isQuietStep`; the client passes `stepOf` for its chip models).
 - **No chips at all while the reply carries an open blocking card:**
   - an unanswered options question;
@@ -244,9 +254,10 @@ steps, then suggestions, then the fallback):
 
 ## 7. The recap
 
-The early recap line and the recap card show for balanced and detailed only. A reply carries one recap at most: the
-card shows only when the words have none (the model's own "Got it — …", the studio's early recap line, or the
-composed reply's recap). The studio hides older recap cards for young and simple (`RecapCard` reads `useVoice`).
+The early recap line opens a reply for balanced and detailed only, and never beside a Simple start's own story. The recap
+card is no longer posted by itself: it comes when the person asks what is set so far ("what have you got?"), for balanced
+and detailed. The receipt and the comic's own tabs tell the rest. The studio hides older recap cards for young and simple
+(`RecapCard` reads `useVoice`).
 
 ## 8. The hint
 

@@ -90,22 +90,21 @@ describe('routeIntent phrase table (40+ phrasings)', () => {
     const doc = /everything|finish/.test(text) ? sixPageDrawnDoc() : lakeDrawnDoc();
     const r = routeIntent(doc, text);
     expect(r?.kind).toBe('nothing_to_draw');
-    expect(r!.reply).toMatch(/^(Everything is already drawn and up to date — 6 pages and the cover\.|The page is already drawn and up to date — nothing was spent\. The cover isn’t drawn yet — want it\?)/);
-    expect(r!.reply).toMatch(/nothing was spent/i);
-    expect(r!.reply).not.toMatch(/^Everything.*cover isn’t drawn/); // never "everything" while the cover is missing
+    expect(r!.reply).toMatch(/^(It is all drawn already: 6 pages and the cover\.|The page is drawn already\. The cover is not drawn yet\.)/);
+    expect(r!.reply).not.toMatch(/all drawn.*not drawn/); // never "all" while the cover is missing
     expect(r!.nextSteps.map((s) => s.label)).toContain('Read it');
   });
 
   it('draw-all with real work goes to the director (it quotes); the cover counts only for "everything"', () => {
     expect(routeIntent(lakePlannedDoc(), 'generate all pages')).toBeNull();
     expect(routeIntent(lakeDrawnDoc(), 'draw everything')).toBeNull(); // the cover is missing → a real quote
-    expect(routeIntent(lakeDrawnDoc(), 'generate all pages')?.reply).toContain('The cover isn’t drawn yet — want it?');
+    expect(routeIntent(lakeDrawnDoc(), 'generate all pages')?.reply).toContain('The cover is not drawn yet.');
   });
 
   it('pages still drawing: nothing new to start', () => {
     const doc = lakeDrawnDoc();
     doc.pages[0].render = { ...emptyRender(), status: 'rendering' };
-    expect(routeIntent(doc, 'draw all pages')?.reply).toBe('Everything is either drawn or already drawing — nothing new to start, and nothing was spent.');
+    expect(routeIntent(doc, 'draw all pages')?.reply).toBe('It is all drawn, or being drawn right now.');
   });
 
   const NEAR_MISSES = [

@@ -233,7 +233,7 @@ describe('the conflict card in a director reply', () => {
     const studio = makeFakeStudio({ caps: ON, doc: makeSampleDoc({ conversation: [msg] }) });
     const { container } = render(<AssistantMessage msg={msg} studio={studio} />);
     expect(container.textContent).not.toMatch(/This card couldn’t be shown/);
-    expect(screen.queryByText('Done — the board shows the latest.')).toBeNull();
+    expect(screen.queryByText('Done. The board shows the latest.')).toBeNull();
     const section = screen.getByRole('region', { name: 'Conflict' });
     expect(within(section).getByText('We have to go')).toBeTruthy();
     // And directly through the renderer.

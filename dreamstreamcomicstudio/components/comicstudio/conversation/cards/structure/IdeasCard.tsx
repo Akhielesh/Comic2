@@ -1,5 +1,6 @@
 // "ideas" card: what the Director would change (docs/features/comic-studio-v4.md § What the Director would change), each
-// with its reason, the pages before and after, Apply and Not now. Up to three; a young creator sees one.
+// with its reason, the pages before and after, Apply and Not now. Up to three; a young creator sees one. Ideas are
+// optional, so every button here is a quiet one: the strong Approve belongs to the one thing the chat is waiting for.
 //
 //   Apply     free on pages with no drawing, with Undo right there. A drawn page shows its price on the button. An idea
 //             that needs new words is sent to the Director as a message. Undo stays while it takes back the idea and
@@ -16,7 +17,7 @@ import { cn } from '../../../../../lib/utils';
 import { MUTED, WRAP_TEXT } from '../../../../chat/studioDesign';
 import type { CardProps } from '../../../extensions';
 import type { StudioController } from '../../../types';
-import { CardShell, GhostButton, PrimaryButton } from '../../ui';
+import { CardShell, GhostButton } from '../../ui';
 import { changeThenDraw, drawAnswered, UNDO_WORDS, useEdits, useMadeChange } from './edits';
 import { PageStage, STAGE_ART_WIDTH } from './PageStage';
 
@@ -88,9 +89,9 @@ const Idea: React.FC<{ idea: IdeaRow; studio: StudioController; doc: ComicDoc }>
       <div className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 coarse:min-h-11">
         {!over &&
           (price ? (
-            <PrimaryButton size="sm" busy={busy} disabled={busy || studio.busy} onClick={() => void apply()} aria-label={`Approve, ${spoken}: ${idea.title}`} data-testid="idea-apply">
-              Approve · {price}
-            </PrimaryButton>
+            <GhostButton size="sm" busy={busy} disabled={busy || studio.busy} onClick={() => void apply()} aria-label={`Apply, ${spoken}: ${idea.title}`} data-testid="idea-apply">
+              Apply · {price}
+            </GhostButton>
           ) : (
             <GhostButton size="sm" busy={busy} disabled={busy} onClick={() => void apply()} aria-label={`Apply: ${idea.title}`} data-testid="idea-apply">
               Apply
@@ -107,7 +108,7 @@ const Idea: React.FC<{ idea: IdeaRow; studio: StudioController; doc: ComicDoc }>
           </GhostButton>
         )}
         <p role="status" className={cn('m-0 min-w-0 text-[12.5px] leading-snug', MUTED, WRAP_TEXT)}>
-          {status || (price ? 'Draws the page again. The drawing you have stays in Versions.' : idea.edits ? 'Free' : 'The Director rewrites it')}
+          {status || (price ? `Draws the page again for ${price}. The drawing you have stays in Versions.` : idea.edits ? 'Free' : 'The Director rewrites it')}
         </p>
       </div>
     </li>

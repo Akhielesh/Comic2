@@ -488,8 +488,8 @@ plan card's request; none on a fully drawn book), `confidence/storyboardOwnerOnl
 
 The moment a book is finished, and the pages that make it feel like one. The pure rules live in one home,
 `shared/comic/finish.ts` (title ideas, who is on the cast page and which part of their sheet, when the premiere plays),
-so the studio, the exports, the server and the public snapshot agree. The "While it draws" card that offers these
-finishing touches while the pages draw is in `docs/features/settled-cards.md` § While it draws.
+so the studio, the exports, the server and the public snapshot agree. The "While it draws" card, which offers these
+finishing touches when the person asks for title ideas, is in `docs/features/settled-cards.md` § While it draws.
 
 ### The whole book in the readers
 

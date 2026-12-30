@@ -757,11 +757,13 @@ card the creator approves once; the server then runs every step itself, one afte
     work paused when the studio restarted…"), dated to the run.
 - **Done:** "Your plan of work is done". Pages the plan-fit check held back (too many words for their panels) were never
   drawn: the message names them and their free fixes instead of calling the comic ready to publish.
-- **Live status:** the one ActivityLine (no second line component) leads with "Step 3 of 4 · Drawing pages…" (what is
-  drawing right now when the server says so). It shows the run under it: a slim ink bar on phones (`single`,
+- **Live status:** the one ActivityLine (no second line component) leads with how many are done while a step draws several
+  pictures ("5 of 12 pages drawn", `conversation/runNews.ts`, read from the stored doc) and with "Step 1 of 4 · Planning the
+  pages…" on the other steps. The count is not read out page by page: the start and the end of a run are each said once
+  (`RunAnnouncer.tsx`). It shows the run under it: a slim ink bar on phones (`single`,
   `single-rail`), a stepper of the rows on tablets and desktops. The line names the running row's own work (a drawing
   for a drawing row, the writer for the plan row); a Director edit beside the run waits behind "+1". Its Stop pauses
-  the plan ("Pausing the plan…") when no Director turn is running; during a turn the composer's Stop is the turn's own
+  the plan ("Pausing. What is being drawn now finishes and is kept…") when no Director turn is running; during a turn the composer's Stop is the turn's own
   and stops only the turn, so the line offers none. Every step runs under the plan's own Stop (the Approve or Resume
   request's controller; `RunActionOptions.signal`, ag-queue), never the session's abort as it is when the step starts:
   before, a note sent while the plan drew, once its turn was stopped, left the next step to start under that stopped
@@ -959,7 +961,8 @@ Full contract: `docs/features/work-receipts.md`.
   list pinned to the latest, not the phone's board in its place) the docked line leaves the Director's steps and its
   "Thinking…" to it (`turnInView`) and shows only other work beside the turn (a plan's run, renders landing), else
   nothing. Scrolled up, the docked line reads as before.
-- **The steps land in the receipt.** Once the reply commits, its row reads "Changed 4 things · Details". Details list
+- **The steps land in the receipt.** Once the reply commits, its row reads "Changed 4 things · Details" (one or two changes
+  are the line itself, each with its Undo). Details list
   each change with its own Undo, the drawings the turn started ("Keep the previous version" once a redraw lands), and
   the steps, each Done or Couldn’t finish. The row sits under the reply, its More, its cards and its chips, and shares
   its line with the rating.

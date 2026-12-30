@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHIP_CAPS, chipPolicy, isBlockingCard } from './chipPolicy.js';
+import { CHIP_CAPS, chipPolicy, FIX_A_PAGE, isBlockingCard, isOwnNoteStep, WHAT_WOULD_YOU_CHANGE } from './chipPolicy.js';
 import type { Card, Gate, NextStep, WorkPlan } from './doc.js';
 
 const chips = ['a', 'b', 'c', 'd', 'e', 'f'];
@@ -18,19 +18,19 @@ const gate = (status: Gate['status']): Gate => ({
 const plan = (status: WorkPlan['status']): WorkPlan => ({ id: 'wp1', kind: 'run', status, steps: [], createdAt: 1 });
 
 describe('chipPolicy', () => {
-  it('caps chips by voice, order kept', () => {
-    expect(CHIP_CAPS).toEqual({ young: 2, simple: 2, balanced: 3, detailed: 4 });
+  it('one main step and one quiet other in every voice, order kept', () => {
+    expect(CHIP_CAPS).toEqual({ young: 2, simple: 2, balanced: 2, detailed: 2 });
     expect(chipPolicy(chips, { voice: 'young' })).toEqual(['a', 'b']);
     expect(chipPolicy(chips, { voice: 'simple' })).toEqual(['a', 'b']);
-    expect(chipPolicy(chips, { voice: 'balanced' })).toEqual(['a', 'b', 'c']);
-    expect(chipPolicy(chips, { voice: 'detailed' })).toEqual(['a', 'b', 'c', 'd']);
+    expect(chipPolicy(chips, { voice: 'balanced' })).toEqual(['a', 'b']);
+    expect(chipPolicy(chips, { voice: 'detailed' })).toEqual(['a', 'b']);
     expect(chipPolicy([], { voice: 'detailed' })).toEqual([]);
   });
 
   it('no chips under an open question', () => {
     const open: Card = { type: 'options', id: 'c1', question: 'Which?', choices: [{ id: 'o1', label: 'A' }] };
     expect(chipPolicy(chips, { voice: 'balanced', cards: [open] })).toEqual([]);
-    expect(chipPolicy(chips, { voice: 'balanced', cards: [{ ...open, answered: ['o1'] }] })).toEqual(['a', 'b', 'c']);
+    expect(chipPolicy(chips, { voice: 'balanced', cards: [{ ...open, answered: ['o1'] }] })).toEqual(['a', 'b']);
   });
 
   it('beside the Approve of new pages only the way back to the plan they replaced (and Update the plan) shows', () => {
@@ -55,15 +55,15 @@ describe('chipPolicy', () => {
   it('no chips under an open Approve; a closed gate blocks nothing', () => {
     const card: Card = { type: 'gate', id: 'c2', gateId: 'g1' };
     expect(chipPolicy(chips, { voice: 'balanced', cards: [card], doc: { gate: gate('open') } })).toEqual([]);
-    expect(chipPolicy(chips, { voice: 'balanced', cards: [card], doc: { gate: gate('approved') } })).toHaveLength(3);
-    expect(chipPolicy(chips, { voice: 'balanced', cards: [card], doc: { gate: null } })).toHaveLength(3);
+    expect(chipPolicy(chips, { voice: 'balanced', cards: [card], doc: { gate: gate('approved') } })).toHaveLength(2);
+    expect(chipPolicy(chips, { voice: 'balanced', cards: [card], doc: { gate: null } })).toHaveLength(2);
   });
 
   it('no chips under a plan of work waiting for its Approve', () => {
     const card: Card = { type: 'work_plan', id: 'c3', planId: 'wp1', kind: 'run', steps: [] };
     expect(chipPolicy(chips, { voice: 'detailed', cards: [card], doc: { gate: null, workPlan: plan('proposed') } })).toEqual([]);
-    expect(chipPolicy(chips, { voice: 'detailed', cards: [card], doc: { gate: null, workPlan: plan('running') } })).toHaveLength(4);
-    expect(chipPolicy(chips, { voice: 'detailed', cards: [{ ...card, closed: 'replaced' }], doc: { gate: null, workPlan: plan('proposed') } })).toHaveLength(4);
+    expect(chipPolicy(chips, { voice: 'detailed', cards: [card], doc: { gate: null, workPlan: plan('running') } })).toHaveLength(2);
+    expect(chipPolicy(chips, { voice: 'detailed', cards: [{ ...card, closed: 'replaced' }], doc: { gate: null, workPlan: plan('proposed') } })).toHaveLength(2);
   });
 
   it('draft offers and conflicts block until answered', () => {
@@ -73,5 +73,36 @@ describe('chipPolicy', () => {
     expect(isBlockingCard(conflict, null)).toBe(true);
     expect(isBlockingCard({ type: 'recap', id: 'r' }, null)).toBe(false);
     expect(isBlockingCard(null, null)).toBe(false);
+  });
+});
+
+describe('what stays beside a card that waits', () => {
+  const open: Card = { type: 'gate', id: 'c2', gateId: 'g1' };
+  const doc = { gate: gate('open') };
+  const steps = [{ label: 'Draw page 2', say: 'Draw page 2' }, WHAT_WOULD_YOU_CHANGE, { label: 'Send my note', say: 'make it rain' }];
+
+  it('beside an Approve: only the free “What would you change?” and the person’s own notes', () => {
+    expect(chipPolicy(steps, { voice: 'balanced', cards: [open], doc }).map((s) => s.label)).toEqual(['What would you change?', 'Send my note']);
+  });
+
+  it('beside a question: only the person’s own notes', () => {
+    const question: Card = { type: 'options', id: 'c1', question: 'Which?', choices: [{ id: 'o1', label: 'A' }] };
+    expect(chipPolicy(steps, { voice: 'young', cards: [question], doc }).map((s) => s.label)).toEqual(['Send my note']);
+    expect(chipPolicy(steps, { voice: 'young', cards: [question, open], doc }).map((s) => s.label)).toEqual(['Send my note']);
+  });
+
+  it('a paid step that borrows the words is not the free chip', () => {
+    const paid = [{ ...WHAT_WOULD_YOU_CHANGE, action: { type: 'render_pages', pageIds: 'all' } as never }];
+    expect(chipPolicy(paid, { voice: 'balanced', cards: [open], doc })).toEqual([]);
+  });
+
+  it('own notes never count toward the two chips', () => {
+    const many = [{ label: 'Send note 1', say: 'a' }, { label: 'Send note 2', say: 'b' }, { label: 'Read it', client: { type: 'open_reader' as const } }, { label: 'Make the cover', say: 'cover' }, { label: 'More', say: 'more' }];
+    expect(chipPolicy(many, { voice: 'simple' }).map((s) => s.label)).toEqual(['Send note 1', 'Send note 2', 'Read it', 'Make the cover']);
+    expect(isOwnNoteStep({ label: 'Send my notes', say: 'x', action: { type: 'render_cover' } as never })).toBe(false);
+  });
+
+  it('“Fix a page” opens the pages for free', () => {
+    expect(FIX_A_PAGE).toEqual({ label: 'Fix a page', client: { type: 'open_tab', tab: 'pages' } });
   });
 });

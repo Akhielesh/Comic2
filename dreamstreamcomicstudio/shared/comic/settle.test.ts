@@ -131,7 +131,7 @@ describe('the heist-12p conversation (the QA studio scene)', () => {
     expect(kindKeyOf(find(doc, 'cp1').card)).toBe('book');
     expect(kindKeyOf(find(doc, 'bd1').card)).toBe('book');
     expect(settleById(doc, 'cp1')).toEqual({ state: 'settled', outcome: 'newer' });
-    expect(summaryById(doc, 'cp1')).toEqual({ text: 'Closed — a newer plan replaced it', tone: 'quiet' });
+    expect(summaryById(doc, 'cp1')).toEqual({ text: 'Closed · a newer plan replaced it', tone: 'quiet' });
     // The latest book card on the last reply is live.
     expect(settleById(doc, 'bd1')).toEqual({ state: 'live' });
     // A gate's own breakdown is not a book view: it never replaces the plan card, and folds into the gate line.
@@ -371,20 +371,20 @@ describe('gate cards', () => {
     const at = 5;
     const stamped = (status: Parameters<typeof gateClosedFor>[1], by: 'user' | 'system') =>
       withConv([reply('a1', [{ ...card, closed: gateClosedFor(gate, status, by, at) } as Card])], { gate: { ...gate, id: 'g9' } });
-    expect(summaryById(stamped('approved', 'user'), 'cg', DOLLARS)).toEqual({ text: 'Approved · ≈ $0.42 · 6 images', tone: 'done' });
+    expect(summaryById(stamped('approved', 'user'), 'cg', DOLLARS)).toEqual({ text: 'Approved · ≈ $0.42 · 6 pictures', tone: 'done' });
     const governed = summaryById(stamped('approved', 'user'), 'cg', GOVERNED)!.text;
-    expect(governed).toMatch(/^Approved · .*of your usage · 6 images$/);
+    expect(governed).toMatch(/^Approved · .*of your usage · 6 pictures$/);
     expect(governed).not.toMatch(/[$¢]/);
     // No formatter: no amount at all.
-    expect(summaryById(stamped('approved', 'user'), 'cg')!.text).toBe('Approved · 6 images');
-    expect(summaryById(stamped('declined', 'user'), 'cg')!.text).toBe('Not now — nothing spent');
+    expect(summaryById(stamped('approved', 'user'), 'cg')!.text).toBe('Approved · 6 pictures');
+    expect(summaryById(stamped('declined', 'user'), 'cg')!.text).toBe('Not now · nothing spent');
     // B3: a close the studio made never reads as the user's "Not now".
     for (const [status, text] of [
-      ['nothing_to_draw', 'Nothing left to draw — nothing spent'],
-      ['replaced', 'Closed — a newer approval replaced it'],
-      ['superseded', 'Closed — a newer request covered it'],
-      ['expired', 'Closed after a day — nothing spent'],
-      ['declined', 'Closed — nothing spent']
+      ['nothing_to_draw', 'Nothing left to draw · nothing spent'],
+      ['replaced', 'Closed · a newer price replaced it'],
+      ['superseded', 'Closed · a newer request covered it'],
+      ['expired', 'Closed after a day · nothing spent'],
+      ['declined', 'Closed · nothing spent']
     ] as const) {
       const line = summaryById(stamped(status, 'system'), 'cg')!.text;
       expect(line).toBe(text);
@@ -393,10 +393,10 @@ describe('gate cards', () => {
   });
 
   it('the current gate without a stamp (legacy): approved reads its quote; an unknown decline is never "Not now"', () => {
-    expect(summaryById(withConv([reply('a1', [card])], { gate: { ...gate, status: 'approved' } }), 'cg', DOLLARS)!.text).toBe('Approved · ≈ $0.42 · 6 images');
-    expect(summaryById(withConv([reply('a1', [card])], { gate: { ...gate, status: 'declined' } }), 'cg')!.text).toBe('Closed — nothing spent');
+    expect(summaryById(withConv([reply('a1', [card])], { gate: { ...gate, status: 'approved' } }), 'cg', DOLLARS)!.text).toBe('Approved · ≈ $0.42 · 6 pictures');
+    expect(summaryById(withConv([reply('a1', [card])], { gate: { ...gate, status: 'declined' } }), 'cg')!.text).toBe('Closed · nothing spent');
     expect(summaryById(withConv([reply('a1', [card])], { gate: { ...gate, status: 'declined', closedReason: 'nothing_to_draw' } }), 'cg')!.text).toBe(
-      'Nothing left to draw — nothing spent'
+      'Nothing left to draw · nothing spent'
     );
   });
 

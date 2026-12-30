@@ -1,9 +1,10 @@
 // How many next-step chips a reply offers, and when it offers none (docs/features/simple-creation.md § Chips).
 // Chips never stack under an open question, an open Approve or a plan of work waiting for its Approve: the card is the
-// one thing to answer. Otherwise the voice caps them (young 2, simple 2, balanced 3, detailed 4); a quiet "Make another"
-// never counts toward the cap. The one exception under an Approve is the way back to the plan these pages replaced
-// (comic-studio-v4.md § Writing again). Pure; the server runs a reply's suggestions through it and the client runs whatever it
-// would show.
+// one thing to answer. What stays beside a card: "What would you change?" beside an Approve (free, it asks), the way back
+// to the plan these pages replaced (comic-studio-v4.md § Writing again), and the person's own notes the Director never
+// read (nothing they wrote is dropped without a way to send it). Otherwise a reply offers one main step and one quiet
+// other, in every voice; a quiet "Make another" and those notes never count toward the cap. Pure; the server runs a
+// reply's suggestions through it and the client runs whatever it would show.
 
 import { isPageStale, type Card, type ComicDoc, type NextStep } from './doc.js';
 import { looksWaiting } from './keptLook.js';
@@ -54,6 +55,31 @@ export interface ChipPolicyInput<T = unknown> {
   stepOf?: (chip: T) => NextStep | null | undefined;
 }
 
+/** Asks for the Director's own view of the pages (IDEAS_ASK_RE answers it with the ideas card). Free. */
+export const WHAT_WOULD_YOU_CHANGE: NextStep = { label: 'What would you change?', say: 'What would you change?' };
+const asksForChange = (s: NextStep | null | undefined): boolean => !!s && s.say === WHAT_WOULD_YOU_CHANGE.say && !s.action;
+
+/** "Fix a page": opens the pages (free). The quiet other beside the next step once a run has drawn. */
+export const FIX_A_PAGE: NextStep = { label: 'Fix a page', client: { type: 'open_tab', tab: 'pages' } };
+const isFixStep = (s: NextStep): boolean => s.label === FIX_A_PAGE.label && s.client?.type === 'open_tab';
+
+/** "Keep it": the picture just drawn again stays. The chat answers it on this device (nothing is sent, nothing is spent)
+ *  and shows the comic's own next step; an app that does not know it sends the words. */
+export const KEEP_IT: NextStep = { label: 'Keep it', say: 'Keep it' };
+/** A chip that only makes sense while the picture is still being decided on: Try again, or Go back after an edit. */
+const isOtherTake = (s: NextStep): boolean => !!s.action && /^(?:try again|go back)$/i.test(s.label.trim());
+/** The chips once the picture is decided (kept, or the earlier one is back): the comic's own next steps come up. */
+export const stepsOnceDecided = <T,>(chips: readonly T[], stepOf: (chip: T) => NextStep): T[] => {
+  const at = chips.findIndex((c) => isKeepStep(stepOf(c)));
+  if (at < 0) return [...chips];
+  const next = chips[at + 1];
+  return chips.filter((_c, i) => i !== at && !(i === at + 1 && isOtherTake(stepOf(next))));
+};
+export const isKeepStep = (s: NextStep | null | undefined): boolean => !!s && s.label === KEEP_IT.label && (s.say === undefined || s.say === KEEP_IT.say) && !s.action && !s.client;
+
+/** A note the person wrote while the Director was working, waiting to be sent ("Send my note", "Send note 2"). */
+export const isOwnNoteStep = (s: NextStep | null | undefined): boolean => !!s && !!s.say && !s.action && /^send (?:my notes?|note \d+)$/i.test(s.label.trim());
+
 /** A quiet chip ("Make another"): it sits at the end of a finished comic's chips and never counts toward the cap. */
 export const isQuietStep = (s: NextStep | null | undefined): boolean => !!s && s.client?.type === 'new_comic';
 
@@ -66,18 +92,20 @@ const asStep = (chip: unknown): NextStep | undefined =>
  */
 const isPlanStep = (s: NextStep | null | undefined): boolean => s?.action?.type === 'restore_plan' || (s?.action?.type === 'plan_pages' && s.action.replaces === true);
 
-/**
- * The chips a reply may show: under a blocking card only those about the plan it came with, else the voice's cap (order
- * kept; quiet chips are free).
- */
+/** The chips a reply may show: under a blocking card only what stays beside it, else the voice's cap (order kept). */
 export const chipPolicy = <T>(chips: readonly T[], input: ChipPolicyInput<T>): T[] => {
   if (!Array.isArray(chips) || !chips.length) return [];
   const stepOf = input.stepOf ?? asStep;
-  if ((input.cards || []).some((c) => isBlockingCard(c, input.doc))) return chips.filter((chip) => isPlanStep(stepOf(chip)));
+  const blocking = (input.cards || []).filter((c) => isBlockingCard(c, input.doc));
+  if (blocking.length) {
+    const approval = blocking.every((c) => c!.type === 'gate' || c!.type === 'work_plan');
+    const change = approval ? chips.find((c) => asksForChange(stepOf(c))) : undefined;
+    return chips.filter((c) => c === change || isPlanStep(stepOf(c)) || isOwnNoteStep(stepOf(c)));
+  }
   const cap = CHIP_CAPS[input.voice] ?? CHIP_CAPS.balanced;
   let counted = 0;
   return chips.filter((chip) => {
-    if (isQuietStep(stepOf(chip))) return true;
+    if (isQuietStep(stepOf(chip)) || isOwnNoteStep(stepOf(chip))) return true;
     counted += 1;
     return counted <= cap;
   });
@@ -136,7 +164,7 @@ export const isReadToMeStep = (s: NextStep | null | undefined): boolean =>
   !!s && ((s.client?.type === 'open_reader' && s.client.readAloud === true) || (!s.client && !s.action && /^read to me$/i.test(s.label.trim())));
 const isReadStep = (s: NextStep): boolean => !isReadToMeStep(s) && (s.client?.type === 'open_reader' || /^read it$/i.test(s.label.trim()));
 /** The finished comic's own doc-state chips that "Read it · Make another" stand in for (sharing, updating the copy). */
-const isDoneStateStep = (s: NextStep): boolean => isReadStep(s) || isReadToMeStep(s) || s.client?.type === 'open_share' || s.client?.type === 'new_comic';
+const isDoneStateStep = (s: NextStep): boolean => isFixStep(s) || isReadStep(s) || isReadToMeStep(s) || s.client?.type === 'open_share' || s.client?.type === 'new_comic';
 /** A free studio step that arrived as words only (a reply's legacy text suggestions): it runs as the step, not as a message. */
 const knownStep = (s: NextStep): NextStep | undefined =>
   s.action || s.client ? undefined : [PICK_A_LOOK, MAKE_ANOTHER, READ_IT, READ_TO_ME].find((k) => k.label.toLowerCase() === s.label.trim().toLowerCase());

@@ -205,7 +205,7 @@ describe('the chat\'s Cast card names the book\'s price and sends it as the quot
     resetUsageStatus();
   });
 
-  it('Draw 1 sheet: the label and quotedUsd are the book\'s figure, not the registry list', async () => {
+  it('Draw 1 character: the label and quotedUsd are the book\'s figure, not the registry list', async () => {
     const doc = makeConversationDoc();
     const job = resolveImageJob('sheet', doc.settings.quality, doc.settings.imageModelOverride);
     const sheet = priceSheetOf({ rows: [], observed: [{ modelId: job.spec.id, kind: 'sheet', res: job.resolution, n: 8, medianUsd: 0.35, minUsd: 0.3, maxUsd: 0.4, scope: 'you' }], qc: null }, SAMPLE_NOW);
@@ -216,7 +216,7 @@ describe('the chat\'s Cast card names the book\'s price and sends it as the quot
     expect(real).toBeGreaterThan(registry);
     const studio = makeFakeStudio({ doc });
     render(<CastCard card={{ type: 'cast', id: 'card_c', characterIds: ['c_maya', 'c_arjun'] }} studio={studio} />);
-    const button = screen.getByRole('button', { name: /Draw 1 sheet/ });
+    const button = screen.getByRole('button', { name: /Draw 1 character/ });
     expect(button.textContent).toContain(costFormat(DOLLAR_CONTEXT).approx(real));
     fireEvent.click(button);
     await waitFor(() => expect(studio.act).toHaveBeenCalledWith(expect.objectContaining({ type: 'render_sheets', characterIds: ['c_arjun'], quotedUsd: real })));

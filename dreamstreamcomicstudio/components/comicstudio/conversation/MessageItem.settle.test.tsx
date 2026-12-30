@@ -67,7 +67,7 @@ describe('the heist-12p conversation with settled cards on', () => {
       expect(s!.querySelectorAll('a').length, `card ${id} keeps at most one link`).toBeLessThanOrEqual(1);
     }
     expect(slot(container, 'o1')!.textContent).toMatch(/^You moved on/);
-    expect(slot(container, 'cp1')!.textContent).toBe('Closed — a newer plan replaced it');
+    expect(slot(container, 'cp1')!.textContent).toBe('Closed · a newer plan replaced it');
   });
 
   it('a non-admin sees the same (R00 SF-1, settled cards for everyone): o1, answered by nobody, is one quiet line', () => {
@@ -76,7 +76,7 @@ describe('the heist-12p conversation with settled cards on', () => {
     expect(DEFAULT_CAPS.admin).not.toBe(true);
     expect(slot(container, 'o1')!.querySelectorAll(ENABLED_CONTROLS)).toHaveLength(0);
     expect(slot(container, 'o1')!.textContent).toMatch(/^You moved on/);
-    expect(slot(container, 'cp1')!.textContent).toBe('Closed — a newer plan replaced it');
+    expect(slot(container, 'cp1')!.textContent).toBe('Closed · a newer plan replaced it');
   });
 
   it('a long chat: every old card is a line; the open gate and the running renders stay live however old', () => {
@@ -96,7 +96,7 @@ describe('the heist-12p conversation with settled cards on', () => {
     // The last reply's question is open.
     expect(within(slot(container, 'ds_cover')!).getByRole('button', { name: /Back to back in the rain/ })).toBeEnabled();
     // The stamped approval reads its outcome, the answered question its answer, the conflict what was kept.
-    expect(slot(container, 'ds_gate_old')!.textContent).toBe('Approved · ≈ $0.42 · 6 images');
+    expect(slot(container, 'ds_gate_old')!.textContent).toBe('Approved · ≈ $0.42 · 6 pictures');
     expect(slot(container, 'ds_end')!.textContent).toMatch(/^You chose They team up/);
     expect(slot(container, 'card_qa_conflict')!.textContent).toBe('Kept yours (1) · used the director’s (1)');
     expect(within(slot(container, 'ds_renders')!).getByRole('link', { name: 'Open the pages' })).toBeInTheDocument();
@@ -111,7 +111,7 @@ describe('the heist-12p conversation with settled cards on', () => {
       expect(s.querySelectorAll(ENABLED_CONTROLS), `card ${s.getAttribute('data-card-slot')} has no control`).toHaveLength(0);
     }
     expect(container.querySelectorAll('img')).toHaveLength(0);
-    expect(container.querySelector('[data-card-slot="cg1"]')!.textContent).toMatch(/^Approved · ≈ \$[\d.]+ · \d+ images$/);
+    expect(container.querySelector('[data-card-slot="cg1"]')!.textContent).toMatch(/^Approved · ≈ \$[\d.]+ · \d+ pictures$/);
     expect(container.querySelector('[data-card-slot="ds_cover"]')!.textContent).toMatch(/^You chose Back to back in the rain/);
     expect(container.querySelector('[data-card-slot="cr1"]')!.textContent).toMatch(/^Drew \d+ pages, the cover/);
   });

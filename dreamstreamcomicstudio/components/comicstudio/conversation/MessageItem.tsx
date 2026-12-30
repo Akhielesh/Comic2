@@ -1,7 +1,7 @@
 // Conversation messages: the user's bubbles (right, with attachment thumbnails) and the
 // director's replies (left, avatar mark, markdown text that streams with a caret, then its
-// live cards, then acting next-step chips under the latest reply — priced, "Free" when $0,
-// run directly when they can be, so a tap rarely costs a director call).
+// live cards, then its next steps under the latest reply: one main, one quiet, priced when they
+// cost, run directly when they can be, so a tap rarely costs a director call).
 //
 // Sent photos say where they went: "→ MAYA" (found by path on the cast, places or style), or —
 // when nobody filed them yet — "Who's in this photo? · Assign", which opens the quick-assign
@@ -25,7 +25,7 @@
 
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Feather, FileText, ImageOff, Pencil, RotateCcw, UserRound, X } from 'lucide-react';
-import { newId, refInboxOf, resolveCharacter, type AssetRef, type Card, type ComicDoc, type Msg, type NextStep, type RefAsset, type RefOwner } from '../../../shared/comic/doc';
+import { newId, refInboxOf, getRender, resolveCharacter, type AssetRef, type Card, type ComicDoc, type Msg, type NextStep, type RefAsset, type RefOwner } from '../../../shared/comic/doc';
 import { isHiddenSettle, settleOf, type CardSettle, type SettleIndex } from '../../../shared/comic/settle';
 import type { DocOp } from '../../../shared/comic/ops';
 import type { AttachmentTarget } from '../../../shared/comic/events';
@@ -48,8 +48,10 @@ import { ART_PLACEHOLDER, DENSITY, FOCUS_RING, INK_TILE, RADIUS_CONTROL, RISE_IN
 import { cx } from './ui';
 import { Button } from '../../ds/Button';
 import { Collapse } from '../../ds/Collapse';
-import { readBackOf, shapeReply, sourceTailOf } from '../../../shared/comic/voice';
-import { chipPolicy, isReadToMeStep, voiceChips } from '../../../shared/comic/chipPolicy';
+import { readBackOf, shapeReply, shownFor, sourceTailOf } from '../../../shared/comic/voice';
+import { chipPolicy, isBlockingCard, isKeepStep, isReadToMeStep, stepsOnceDecided, voiceChips } from '../../../shared/comic/chipPolicy';
+import { hidesOnScreen } from '../../../shared/comic/replyShape';
+import { keepTake, useTakeKept } from './keptTakes';
 import { useHasVoice } from '../../../services/speech';
 import { useVoice } from '../voice/useVoice';
 // Where these rows render, for the DOM ids they build from a message id: '' in the chat pane, 'sheet-' in the phone's ask
@@ -339,7 +341,7 @@ export const UserBubble: React.FC<UserBubbleProps> = ({ text, attachments = [], 
                       setAssigning([i]);
                     }}
                     aria-haspopup="menu"
-                    aria-label={`${name} is unassigned — assign it`}
+                    aria-label={`${name} is unassigned. Assign it`}
                     className={`block rounded-xl ${FOCUS_RING}`}
                   >
                     {img}
@@ -410,7 +412,7 @@ export const UserBubble: React.FC<UserBubbleProps> = ({ text, attachments = [], 
         <div role="alert" className="flex max-w-full flex-col items-end gap-1 text-[12px]">
           <span className={cx('inline-flex max-w-[92%] items-start gap-1 text-right', TONE_TEXT.danger)}>
             <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
-            Not sent{error ? ` — ${error}` : ''}
+            Not sent{error ? `. ${error}` : ''}
           </span>
           {(onRetry || onEdit || onDismiss) && (
             <span className="inline-flex items-center gap-1">
@@ -603,6 +605,35 @@ const onBookCard = (step: NextStep, doc: ComicDoc | null | undefined): boolean =
   (step.client?.type === 'open_tab' && step.client.tab === 'pages') ||
   ((step.client?.type === 'open_reader' && !step.client.readAloud) || (step.client?.type === 'open_tab' && step.client.tab === 'read')) && !!doc && doc.pages.length > 0 && [...doc.pages, doc.cover].every((p) => p.render.status === 'ready');
 
+/**
+ * The one picture a reply drew again, while its chips ask "Keep it" about it: the file it asks about and, after an edit,
+ * the one Go back brings back. null for every other reply.
+ */
+const takeInQuestion = (msg: Msg, doc: ComicDoc | null | undefined): { path: string; earlier?: string } | null => {
+  const at = msg.nextSteps?.findIndex(isKeepStep) ?? -1;
+  if (!doc || at < 0) return null;
+  const change = msg.cards?.find((c) => c.type === 'change');
+  if (change?.type === 'change') return { path: change.path, earlier: change.parentPath };
+  const run = msg.cards?.find((c) => c.type === 'renders');
+  const target = run?.type === 'renders' && run.targets?.length === 1 ? run.targets[0] : undefined;
+  const path = target ? getRender(doc, target)?.asset?.path : undefined;
+  if (!path) return null;
+  const back = msg.nextSteps?.[at + 1]?.action;
+  return { path, ...(back?.type === 'restore_render' ? { earlier: back.path } : {}) };
+};
+
+/** The file now shown where that picture is (null once its page is gone). */
+const currentPathOf = (msg: Msg, doc: ComicDoc): string | null => {
+  const change = msg.cards?.find((c) => c.type === 'change');
+  if (change?.type === 'change') return doc.pages.find((p) => p.id === change.pageId)?.render.asset?.path ?? null;
+  const run = msg.cards?.find((c) => c.type === 'renders');
+  const target = run?.type === 'renders' ? run.targets?.[0] : undefined;
+  return (target && getRender(doc, target)?.asset?.path) || null;
+};
+
+/** How many messages the person has sent. */
+const userTurns = (doc: ComicDoc | null | undefined): number => (doc?.conversation ?? []).filter((m) => m.role === 'user').length;
+
 /** The next steps a translation card already carries as its own buttons (Review, Publish): never said twice. */
 const onTranslationCard = (step: NextStep): boolean => step.client?.type === 'open_share' || (step.client?.type === 'open_tab' && step.client.tab === 'languages');
 
@@ -610,13 +641,20 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
   const sv = useVoice(studio);
   const idScope = useContext(MessageIdScope);
   const full = stripMarkdownImages(draft ?? msg.text ?? '');
-  const folded = foldReply(full, msg.more ? stripMarkdownImages(msg.more) : undefined, { streaming: streaming || draft !== undefined, shown: sv.profile.shown });
+  // The first answer of a comic retells the story: it folds later, exactly as the server will (voice.ts shownFor).
+  const landing = streaming || draft !== undefined;
+  const folded = foldReply(full, msg.more ? stripMarkdownImages(msg.more) : undefined, { streaming: landing, shown: landing ? shownFor(sv.profile, userTurns(studio.doc)) : sv.profile.shown });
   const text = folded.text;
   const cards = Array.isArray(msg.cards) ? msg.cards : [];
   const settleFor = (card: Card): CardSettle | undefined => (settles && card && typeof card.id === 'string' ? settleOf(settles, msg, card) : undefined);
   // Q-SETTLE: a settled card that shows nothing takes no room at all — a gate's own breakdown (folded into the gate's
   // line), a question the chat moved past with nothing chosen, looks nobody picked.
-  const hidden = (card: Card): boolean => isHiddenSettle(card, settleFor(card));
+  const replyWords = [text, folded.more].filter(Boolean).join('\n\n');
+  const waiting = cards.some((c) => !!c && settleFor(c)?.state !== 'settled' && isBlockingCard(c, studio.doc));
+  // A reply shows one thing at a time (shared/comic/replyShape.ts): a live card that only repeats these words, or a recap
+  // or ideas card beside an open question or Approve, steps aside. It never hides a card that must be seen.
+  const repeats = (card: Card): boolean => settleFor(card)?.state !== 'settled' && hidesOnScreen(card, { text: replyWords, waiting });
+  const hidden = (card: Card): boolean => isHiddenSettle(card, settleFor(card)) || repeats(card);
   const shown = knownCards(msg).filter((c) => !hidden(c));
   // The latest reply always offers a next move: its own nextSteps, else old suggestions, else a free client-side step
   // ("See the pages" / "Read it") so the conversation never dead-ends — except under a card still waiting for an answer
@@ -628,12 +666,19 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
   const canReadAloud = useHasVoice(studio.doc ? studio.doc.format?.language || 'en' : null);
   // Listen reads the reply itself, so the young and simple voices' Listen-first asks for a voice in the reply's own
   // language (ReadReplyAloud's replyReadingOf: the language Listen will speak), not the comic's.
-  const replyWords = [text, folded.more].filter(Boolean).join('\n\n');
   const replyReading = useMemo(() => (replyWords ? replyReadingOf(replyWords) : null), [replyWords]);
   const canListen = useHasVoice(replyReading?.lang ?? null, replyReading?.confident ?? true);
-  const chips = showSuggestions
+  // A picture drawn again asks one thing first: Keep it, or the other take. Decided (kept here or on the Change card, or
+  // the earlier one brought back), the comic's own next steps come up. The Change card's own buttons ask it by themselves.
+  const take = takeInQuestion(msg, studio.doc);
+  const kept = useTakeKept(studio.doc?.id, take?.path);
+  const wentBack = !!take?.earlier && !!studio.doc && currentPathOf(msg, studio.doc) === take.earlier;
+  const decided = !!take && (kept || wentBack);
+  const askedByCard = !!take && !decided && liveCards.some((c) => c.type === 'change');
+  const offered = chipsFor(msg, studio.doc, { fallback: true });
+  const chips = showSuggestions && !askedByCard
     ? chipPolicy(
-        voiceChips(chipsFor(msg, studio.doc, { fallback: true }), sv.voice, studio.doc, (c) => c.step, (step) => ({ step })).filter((c) => canReadAloud || !isReadToMeStep(c.step)),
+        voiceChips(decided ? stepsOnceDecided(offered, (c) => c.step) : offered, sv.voice, studio.doc, (c) => c.step, (step) => ({ step })).filter((c) => canReadAloud || !isReadToMeStep(c.step)),
         { voice: sv.voice, cards: liveCards, doc: studio.doc, stepOf: (c) => c.step }
       )
         .filter((c) => !(liveCards.some((card) => card.type === 'translation') && onTranslationCard(c.step)))
@@ -686,7 +731,7 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
       listen || ratingRow
     );
   return (
-    <div className="group/reply relative min-w-0" data-role="assistant">
+    <div className="group/reply relative min-w-0" data-role="assistant" data-reply={msg.id}>
       <GutterMark />
       {/* Every block sits on the words' measure; a card of pictures may grow past it (measure.ts). Consecutive settled
           rows sit 4 px apart (a compact log); everything else keeps the reply's 12 px. */}
@@ -699,11 +744,11 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
         )}
         {listenFirst}
         {folded.more && <ReplyMore id={`reply-more-${idScope}${msg.id}`} text={folded.more} phone={sv.surface === 'phone'} />}
-        {silent && <p className="text-[13.5px] leading-relaxed text-[var(--ds-muted)]">Done — the board shows the latest.</p>}
+        {silent && <p className="text-[13.5px] leading-relaxed text-[var(--ds-muted)]">Done. The board shows the latest.</p>}
         {cards.map((card) => {
           if (!card) return null;
           const settle = settleFor(card);
-          if (isHiddenSettle(card, settle)) return null;
+          if (hidden(card)) return null;
           const settled = settle?.state === 'settled';
           return (
             <div key={card.id} className="min-w-0" data-card-slot={card.id} {...(settled ? { 'data-settled-slot': '' } : isPictureCard(card.type) ? { 'data-picture-card': '' } : {})}>
@@ -711,7 +756,15 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
             </div>
           );
         })}
-        {chips.length > 0 && <NextStepChips chips={chips} studio={studio} />}
+        {(chips.length > 0 || (showSuggestions && decided)) && (
+          <NextStepChips
+            chips={chips}
+            studio={studio}
+            quiet={liveCards.some((c) => isBlockingCard(c, studio.doc))}
+            {...(take && !decided && studio.doc ? { onKeep: () => keepTake(studio.doc!.id, take.path) } : {})}
+            {...(decided ? { note: wentBack ? 'The earlier picture is back.' : 'Kept.' } : {})}
+          />
+        )}
         {/* The work receipt (work-receipts.md) sits under the reply, its More and its cards, sharing a row with the rating. */}
         {onReceiptLine && msg.receipt ? (
           <ReceiptRow msg={{ id: msg.id, receipt: msg.receipt }} studio={studio} voice={sv.voice} phone={sv.surface === 'phone'} aside={actionRow} />

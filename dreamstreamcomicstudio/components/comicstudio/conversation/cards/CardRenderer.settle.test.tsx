@@ -248,7 +248,7 @@ describe('settled gate, options and the rest', () => {
   it('a gate the studio closed reads its stamp, never "Not now", and has no Approve', () => {
     const gate: GateCardStamped = { type: 'gate', id: 'cg', gateId: 'g_old', closed: { status: 'declined', by: 'system', at: 1 } };
     const { container } = render(<CardRenderer card={gate} studio={makeFakeStudio({ doc: docWith(gate) })} settle={{ state: 'settled', outcome: 'closed' }} />);
-    expect(container.textContent).toBe('Closed — nothing spent');
+    expect(container.textContent).toBe('Closed · nothing spent');
     expect(container.textContent).not.toMatch(/Not now/);
     expect(container.querySelectorAll(CONTROLS)).toHaveLength(0);
   });
@@ -257,7 +257,7 @@ describe('settled gate, options and the rest', () => {
     showUsagePrices(2);
     const gate: GateCardStamped = { type: 'gate', id: 'cg', gateId: 'g_old', closed: gateClosedFor({ estimateUsd: 0.42, imageCount: 6, model: 'Nano Banana 2.1' }, 'approved', 'user', 1) };
     const { container } = render(<CardRenderer card={gate} studio={makeFakeStudio({ doc: docWith(gate) })} settle={{ state: 'settled', outcome: 'closed' }} />);
-    expect(container.textContent).toMatch(/^Approved · .*of your usage · 6 images$/);
+    expect(container.textContent).toMatch(/^Approved · .*of your usage · 6 pictures$/);
     expect(container.textContent).not.toMatch(/[$¢]/);
     expect(container.querySelector('[data-settle-mark="done"] svg')).not.toBeNull();
   });

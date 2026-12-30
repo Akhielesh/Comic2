@@ -140,10 +140,10 @@ describe.each([1, 2, 3])('the f8312c86-shaped chat at device pixel ratio %i', (d
   const bytesOf = (paths: string[]) => paths.reduce((sum, p) => sum + (BYTES.get(p) ?? Number.POSITIVE_INFINITY), 0);
 
   it('every tile and avatar requests the 480w variant, lazily, never an original', () => {
-    // Finished: the runs are one line each (no picture); the cast card shows its 4 sheets (tiles and avatars).
+    // Finished: each run shows its pictures in one strip; the cast card shows its 4 characters (tiles and avatars).
     const done = openChat();
     expect(done.container.querySelectorAll('[data-renders-done]')).toHaveLength(2);
-    expect(allSmall(done.container).length).toBeGreaterThanOrEqual(4);
+    expect(allSmall(done.container).length).toBeGreaterThanOrEqual(14);
     done.unmount();
     // Mid-run: the pages strip fills in with the 9 drawn pages, the cover still drawing.
     const live = openChat(midRun());
@@ -153,7 +153,7 @@ describe.each([1, 2, 3])('the f8312c86-shaped chat at device pixel ratio %i', (d
   it('loads ≤ 0.6 MB of images (was ≈ 4.6 MB of originals)', () => {
     const done = openChat();
     const doneUnique = [...new Set(fetched(done.container))];
-    expect(doneUnique).toHaveLength(4);
+    expect(doneUnique).toHaveLength(14); // 9 pages, the cover and 4 characters, each once
     expect(bytesOf(doneUnique)).toBeLessThanOrEqual(0.6 * 1000 * KB);
     done.unmount();
 

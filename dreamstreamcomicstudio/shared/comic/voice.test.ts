@@ -5,16 +5,20 @@ import {
   fullReplyText,
   jargonIn,
   latestStatedAge,
+  firstAnswerOf,
   mustShow,
   plainCopy,
   readingGrade,
   sentencesOf,
   shapeReply,
+  shownFor,
+  wordCount,
   statedYoungAge,
   turnIntentOf,
   voicePhraseChoice,
   voiceProfile,
   writingSignals,
+  VOICES,
   type Voice,
   type VoiceInputs
 } from './voice.js';
@@ -88,14 +92,29 @@ describe('voiceProfile', () => {
   it('lengths by voice and screen', () => {
     expect(voiceProfile('young', 'phone')).toMatchObject({ shown: 2, actWords: 25, chips: 2, questions: 0, recap: false, words: 'kid' });
     expect(voiceProfile('simple', 'desktop')).toMatchObject({ shown: 2, actWords: 35, chips: 2, questions: 0, recap: false });
-    expect(voiceProfile('balanced', 'desktop')).toMatchObject({ shown: 3, actWords: 80, discussWords: 220, chips: 3, recap: true });
+    expect(voiceProfile('balanced', 'desktop')).toMatchObject({ shown: 3, actWords: 80, discussWords: 220, chips: 2, recap: true });
     expect(voiceProfile('balanced', 'tablet').discussWords).toBe(150);
     expect(voiceProfile('balanced', 'phone')).toMatchObject({ shown: 2, discussWords: 80, options: 4 });
     // A question shows 4 options on a phone, 5 elsewhere, for detailed too (live-agent.md § Asking).
     expect(voiceProfile('detailed', 'phone').options).toBe(4);
     expect(voiceProfile('detailed', 'tablet').options).toBe(5);
-    expect(voiceProfile('detailed', 'desktop')).toMatchObject({ shown: 3, discussWords: 220, chips: 4, words: 'craft' });
+    expect(voiceProfile('detailed', 'desktop')).toMatchObject({ shown: 3, discussWords: 220, chips: 2, words: 'craft' });
     expect(voiceProfile('detailed', 'phone').shown).toBe(2);
+  });
+
+  it('the first answer may retell the story: two sentences and 40 words for young and simple, three for the others', () => {
+    expect(firstAnswerOf(voiceProfile('young', 'phone'))).toMatchObject({ shown: 2, actWords: 40 });
+    expect(firstAnswerOf(voiceProfile('simple'))).toMatchObject({ shown: 2, actWords: 40 });
+    expect(firstAnswerOf(voiceProfile('balanced', 'phone'))).toMatchObject({ shown: 3, actWords: 80 });
+    expect(firstAnswerOf(voiceProfile('detailed'))).toMatchObject({ shown: 3, actWords: 100 });
+    // Only the first message: after it, every voice folds as it always did.
+    for (const voice of VOICES) {
+      const p = voiceProfile(voice, 'phone');
+      expect(shownFor(p, 2)).toBe(p.shown);
+      expect(shownFor(p, 1)).toBeGreaterThan(p.storySentences);
+      const story = 'Maya finds a lost robot on the beach at dawn and takes it home on her old red bike. They rebuild its broken wing with kite string and a bent spoon while the storm rolls in over the harbor. By night it lights the way for the fishing boats and the whole town comes out to cheer.';
+      expect(shapeReply(story, shownFor(p, 1)).more).toBeUndefined();
+    }
   });
 });
 
@@ -190,7 +209,8 @@ describe('readingGrade', () => {
 
 describe('sentencesOf and shapeReply', () => {
   const reply =
-    'Done — Maya now wears a red scarf. The harbour scene opens page 2. I kept the dawn light from your notes. Next, the gulls get a beat of their own. The cover can wait.';
+    'Maya now wears a red scarf. The harbor scene opens page 2. I kept the dawn light from your notes. Next, the gulls get a beat of their own above the boats. The cover can wait until you like the pages.';
+  const REST = 'After that the gulls get a beat of their own above the boats, and the last page ends on the quiet pier.';
 
   it('splits sentences, keeping prices together', () => {
     expect(sentencesOf('That costs $0.12. Approve to start!')).toEqual(['That costs $0.12.', 'Approve to start!']);
@@ -199,31 +219,49 @@ describe('sentencesOf and shapeReply', () => {
 
   it('shows the first N sentences and folds the rest; shown + more is the reply', () => {
     const shaped = shapeReply(reply, 2);
-    expect(shaped.text).toBe('Done — Maya now wears a red scarf. The harbour scene opens page 2.');
-    expect(shaped.more).toBe('I kept the dawn light from your notes. Next, the gulls get a beat of their own. The cover can wait.');
+    expect(shaped.text).toBe('Maya now wears a red scarf. The harbor scene opens page 2.');
+    expect(shaped.more).toBe('I kept the dawn light from your notes. Next, the gulls get a beat of their own above the boats. The cover can wait until you like the pages.');
     expect(fullReplyText(shaped).replace(/\s+/g, ' ')).toBe(reply);
   });
 
   it('never folds a price, a failure or a safety change', () => {
-    const priced = 'Got it. Page 2 is planned. The sky turns pink. Drawing it costs ≈ $0.07 — tap Approve. Then the cover.';
+    const priced = `Got it. Page 2 is planned. The sky turns pink. Drawing it costs ≈ $0.07. ${REST}`;
     const shaped = shapeReply(priced, 2);
     expect(shaped.text).toContain('$0.07');
-    expect(shaped.more).toBe('Then the cover.');
+    expect(shaped.more).toBe(REST);
     const failed = shapeReply('Okay. Two pages drew. One more thing. Page 3 failed to draw, nothing was charged.', 1);
     expect(failed.text).toContain('Page 3 failed');
     expect(failed.more).toBeUndefined();
-    const safe = shapeReply('Here it is. Nice! A detail. I toned it down to keep it PG. More words here.', 2);
+    const safe = shapeReply('Here it is. Nice! A detail. I toned it down to keep it PG. ' + REST, 2);
     expect(safe.text).toContain('toned it down');
-    expect(safe.more).toBe('More words here.');
+    expect(safe.more).toBe(REST);
     const usage = shapeReply('Yes. Okay. That uses ≈2% of your usage. Fine.', 1);
     expect(usage.text).toContain('of your usage');
   });
 
   it('never folds a question the person has to answer', () => {
-    const asked = shapeReply('Done. Maya is in. The dog gets a hat. Want me to plan the pages? The cover can wait.', 2);
+    const asked = shapeReply('Done. Maya is in. The dog gets a hat. Want me to plan the pages? ' + REST, 2);
     expect(asked.text).toBe('Done. Maya is in. The dog gets a hat. Want me to plan the pages?');
-    expect(asked.more).toBe('The cover can wait.');
+    expect(asked.more).toBe(REST);
     expect(shapeReply('Done. Maya is in. The dog gets a hat. Should the dog say “woof?”', 1).more).toBeUndefined();
+  });
+
+  it('never folds what the person can do next', () => {
+    for (const next of ['Tap Make it! when you are ready.', 'Say draw to begin.', '**Press** the button below.', 'Pick a look first.', 'Approve it to start.']) {
+      expect(mustShow(next), next).toBe(true);
+      expect(shapeReply(`Three pages. Two friends. One storm. ${next} ${REST}`, 1).text, next).toContain(next);
+    }
+    expect(mustShow('They say hello.')).toBe(false);
+    expect(mustShow('Picking berries takes all day.')).toBe(false);
+  });
+
+  it('never hides fewer than twenty words, counted in scripts without spaces too', () => {
+    expect(shapeReply('One is here. Two is here. Three is here.', 1)).toEqual({ text: 'One is here. Two is here. Three is here.' });
+    expect(shapeReply(`One is here. ${REST}`, 1)).toEqual({ text: 'One is here.', more: REST });
+    expect(wordCount('two words')).toBe(2);
+    expect(wordCount('海辺でロボットを見つけた')).toBe(6);
+    const long = '海辺でロボットを見つけたマヤは、赤い自転車に乗せて家まで連れて帰り、嵐が来る前に壊れた翼を直しました.';
+    expect(shapeReply(`マヤです. ${long}`, 1).more).toBe(long);
   });
 
   it('leaves short replies whole', () => {

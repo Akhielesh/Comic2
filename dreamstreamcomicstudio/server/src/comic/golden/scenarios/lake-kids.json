@@ -22,7 +22,7 @@
         { "text": "" }
       ],
       "expect": {
-        "replyStartsWith": "Got it — a 1-page storybook for kids 2–6",
+        "replyStartsWith": "Here is what I understood: a 1-page storybook for kids 2–6",
         "cards": ["options"],
         "picked": { "about": "style", "label": "Watercolor storybook", "tiles": ["Watercolor storybook", "Bright cartoon", "Soft chalk"] },
         "stylePreset": "watercolor-storybook",
@@ -64,7 +64,7 @@
           }
         }
       ],
-      "expect": { "replyIncludes": "Here's the plan — 1 page, 3 panels", "cards": ["breakdown", "gate"], "imageCalls": 0, "newSpendUsd": 0 }
+      "expect": { "replyIncludes": "The plan is 1 page: ", "cards": ["breakdown", "gate"], "imageCalls": 0, "newSpendUsd": 0 }
     },
     {
       "action": { "type": "render_pages" },
@@ -75,7 +75,7 @@
       "routeIntent": "nothing_to_draw",
       "expectTools": ["render_pages"],
       "director": [{ "toolCalls": [{ "name": "render_pages", "args": { "pages": [1] } }] }, { "text": "" }],
-      "expect": { "replyIncludes": "The page is already drawn and up to date — nothing was spent.", "outcome": "nothing", "newImageCalls": 0, "newSpendUsd": 0, "nextSteps": ["Read it", "Make the cover"] }
+      "expect": { "replyIncludes": "The page is drawn already.", "outcome": "nothing", "newImageCalls": 0, "newSpendUsd": 0, "nextSteps": ["Read it", "Make the cover"] }
     }
   ]
 }

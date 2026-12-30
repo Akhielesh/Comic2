@@ -918,14 +918,14 @@ const targetWords = (doc: ComicDoc, target: unknown): string => {
       return 'the cover';
     case 'sheet': {
       const c = (doc.cast || []).find((x) => x.id === target.id);
-      return c ? `${c.name}’s sheet` : 'a character sheet';
+      return c ? `${c.name}’s picture` : 'a character picture';
     }
     case 'place': {
       const p = (doc.places || []).find((x) => x.id === target.id);
       return p ? p.name : 'a place';
     }
     case 'style_option':
-      return 'a style option';
+      return 'a look';
     default:
       return 'this picture';
   }
@@ -967,31 +967,31 @@ function gateSummary(card: GateCard, doc: ComicDoc, cost?: SettleCost | null): S
     case 'approved': {
       const parts = ['Approved'];
       if (cost && typeof out.usd === 'number') parts.push(cost.approx(out.usd));
-      if (typeof out.imageCount === 'number' && out.imageCount > 0) parts.push(plural(out.imageCount, 'image'));
+      if (typeof out.imageCount === 'number' && out.imageCount > 0) parts.push(plural(out.imageCount, 'picture'));
       return { text: parts.join(' · '), tone: 'done' };
     }
     case 'declined':
-      return { text: out.by === 'user' ? 'Not now — nothing spent' : 'Closed — nothing spent', tone: 'quiet' };
+      return { text: out.by === 'user' ? 'Not now · nothing spent' : 'Closed · nothing spent', tone: 'quiet' };
     case 'nothing_to_draw':
-      return { text: 'Nothing left to draw — nothing spent', tone: 'quiet' };
+      return { text: 'Nothing left to draw · nothing spent', tone: 'quiet' };
     case 'replaced':
-      return { text: 'Closed — a newer approval replaced it', tone: 'quiet' };
+      return { text: 'Closed · a newer price replaced it', tone: 'quiet' };
     case 'superseded':
-      return { text: 'Closed — a newer request covered it', tone: 'quiet' };
+      return { text: 'Closed · a newer request covered it', tone: 'quiet' };
     case 'expired':
-      return { text: 'Closed after a day — nothing spent', tone: 'quiet' };
+      return { text: 'Closed after a day · nothing spent', tone: 'quiet' };
     default:
       return { text: 'An earlier approval', tone: 'quiet' };
   }
 }
 
-/** "6 pages", "the cover", "2 character sheets", … for a set of render targets. */
+/** "6 pages", "the cover", "2 character pictures", … for a set of render targets. */
 const targetTally = (targets: readonly RenderTarget[]): string[] => {
   const n = (kind: RenderTarget['kind']) => targets.filter((t) => t.kind === kind).length;
   return [
     n('page') ? plural(n('page'), 'page') : '',
     n('cover') ? 'the cover' : '',
-    n('sheet') ? plural(n('sheet'), 'character sheet') : '',
+    n('sheet') ? plural(n('sheet'), 'character picture') : '',
     n('place') ? plural(n('place'), 'place') : '',
     n('style_option') ? plural(n('style_option'), 'look') : ''
   ].filter(Boolean);
@@ -1152,7 +1152,7 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
       if (card.gateId) return { text: '', tone: 'plain', folded: true };
     // falls through: a book view
     case 'plan': {
-      if (settle.outcome === 'newer') return { text: 'Closed — a newer plan replaced it', tone: 'quiet' };
+      if (settle.outcome === 'newer') return { text: 'Closed · a newer plan replaced it', tone: 'quiet' };
       const counts = planCountsOf(card);
       // A look at the pages as they were drawn, or an old card about a book that is drawn now, is not a plan.
       if ((card.type === 'breakdown' && card.view === 'status') || (!counts && bookIsDrawn(doc)))
@@ -1162,7 +1162,7 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
         : { text: 'An earlier page plan', tone: 'plain' };
     }
     case 'handmade_plan': {
-      if (settle.outcome === 'newer') return { text: 'Closed — a newer plan replaced it', tone: 'quiet' };
+      if (settle.outcome === 'newer') return { text: 'Closed · a newer plan replaced it', tone: 'quiet' };
       return { text: handmadePlanSummary(card), tone: 'plain' };
     }
     case 'style_choice': {
@@ -1260,7 +1260,7 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     case 'style_check': {
       // Words only, never an amount: what the person chose, or that a newer check replaced it.
       const link: SettledLink = { label: 'See your look', client: { type: 'open_tab', tab: 'style' } };
-      if (settle.outcome === 'newer') return { text: 'Closed — a newer Style check replaced it', tone: 'quiet', link };
+      if (settle.outcome === 'newer') return { text: 'Closed · a newer Style check replaced it', tone: 'quiet', link };
       if (settle.outcome === 'picked') return { text: 'Style check · you kept page 1 and the rest carried on', tone: 'done', link };
       if (settle.outcome === 'done') return { text: 'Style check · page 1 now matches your drawings', tone: 'done', link };
       if (settle.outcome === 'closed') return { text: 'Style check · closed when the plan of work ended', tone: 'quiet', link };
@@ -1270,7 +1270,7 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
       // The look as it stands (the person may have renamed it since), never a trait or an amount.
       const profile = doc.style?.profile;
       const link: SettledLink = { label: 'See your look', client: { type: 'open_tab', tab: 'style' } };
-      if (settle.outcome === 'newer') return { text: 'Closed — a newer Look card replaced it', tone: 'quiet', link };
+      if (settle.outcome === 'newer') return { text: 'Closed · a newer Look card replaced it', tone: 'quiet', link };
       return hasRead(profile) ? { text: `What I learned · ${clip(lookName(profile), 40)}`, tone: 'plain', link } : { text: 'Your drawings', tone: 'plain', link };
     }
     case 'finishing': {

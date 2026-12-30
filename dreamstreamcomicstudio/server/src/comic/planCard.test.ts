@@ -142,7 +142,9 @@ describe('the one plan card', () => {
     expect(summarizeComicWork(ctx.session.doc).finished.map((f) => f.kind)).toContain('plan');
     const said = ctx.session.doc.conversation.at(-1)!;
     expect(said.text).toMatch(/3 pages/);
-    expect(said.text).toMatch(/\$\d+\.\d\d/);
+    // The price is on the card and its button, never said a second time in the words.
+    expect(said.text).not.toMatch(/\$\d/);
+    expect(ctx.session.doc.gate!.estimateUsd).toBeGreaterThan(0);
     expect((said.nextSteps ?? []).every((s) => !s.action || s.action.type === 'patch')).toBe(true);
   });
 
