@@ -27,7 +27,8 @@ struct WorkspaceLayer: Presentable {
 }
 
 /// The workspace's native frame. A placeholder (`StudioWaitView`) sits under the web view, so it shows until the studio's
-/// page is there; VoiceOver hears "Opening" and the same name once instead. Close floats at the top leading corner inside
+/// page is there; VoiceOver hears "Opening" and the same name once instead. A wait that has something to tap comes above
+/// the web view, as Close does, and goes back under it with the page. Close floats at the top leading corner inside
 /// the safe area, where the reader's own first button stands, in the system glass style, first in VoiceOver order; it
 /// steps aside only where the studio shows a header with its own way out. A swipe from the left edge at the Studio's start
 /// takes the whole page along (`SwipedWorkspace`).
@@ -42,8 +43,9 @@ struct WorkspaceCover: View {
     /// workspace there again (R27). Holds a comic's id at most.
     @SceneStorage("workspace.path") private var savedPath = ""
     @ObservedObject private var web = StudioSession.shared.web
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showsProgress = false
-    @State private var takesLong = false
+    @State private var stage = StudioWait.Stage.opening
     /// The last place VoiceOver has been told of, or was already at.
     @State private var announced: String?
     @State private var swipe = WorkspaceSwipe()
@@ -51,6 +53,8 @@ struct WorkspaceCover: View {
     /// A place on its way to the screen, or there.
     private struct Opening: Equatable {
         let place: StudioPath?
+        /// Try again, and coming back to a page that is not there yet, are a new wait for the same place.
+        let ask: Int
         /// On its way, with nothing of the page or of a failure over the placeholder.
         let isWaiting: Bool
     }
@@ -64,7 +68,10 @@ struct WorkspaceCover: View {
 
     private var page: some View {
         ZStack {
-            StudioWaitView(wait: wait, comic: comic, showsProgress: showsProgress, takesLong: takesLong)
+            StudioWaitView(wait: wait, comic: comic, showsProgress: showsProgress, stage: stage,
+                           onTryAgain: offersTryAgain ? tryAgain : nil)
+                .allowsHitTesting(offersTryAgain && !swipe.isMoving)
+                .zIndex(offersTryAgain ? 1 : 0)
             // The Studio's own header has its way out in the corner where a window's controls are.
             WebStudioView(destination: opening, onOpenPublication: openReader, onLeave: leave)
                 .dsClearOfWindowControls(.top, sizeToFit: true)
@@ -90,29 +97,63 @@ struct WorkspaceCover: View {
             // The words are in the studio now, which keeps them from here on.
             if isPainted, let path = web.opening { NewComicDrafts.shared.studioOpened(with: path) }
         }
-        .task(id: Opening(place: session.place, isWaiting: !web.painted && web.failure == nil)) { await waitForPage() }
+        .task(id: Opening(place: session.place, ask: web.asks, isWaiting: isWaiting)) { await waitForPage() }
     }
 
     private var session: StudioSession { .shared }
 
-    /// What says that the studio is on its way: a sign of it after 2 s, and other words after 8 s, spoken once.
+    private var isWaiting: Bool { !web.painted && web.failure == nil }
+
+    private var offersTryAgain: Bool { isWaiting && stage.offersTryAgain }
+
+    private func tryAgain() {
+        // The button goes as it is tapped: what happens now is said again.
+        announced = nil
+        web.retry()
+    }
+
+    /// What says that the studio is on its way: a sign of it after 2 s, and other words the longer it takes, each spoken
+    /// once.
     private func waitForPage() async {
-        showsProgress = false
-        takesLong = false
         let wait = wait
         let isNew = wait.announcement != announced
         announced = wait.announcement
-        guard !web.painted, web.failure == nil else { return }
+        guard isWaiting else {
+            // The words stay as they are while the page fades in over them.
+            guard await pause(0.3) else { return }
+            showsProgress = false
+            show(.opening)
+            return
+        }
+        showsProgress = false
+        show(.opening)
         // A page that comes back by itself at the same place is not announced again.
         if isNew { UIAccessibility.post(notification: .announcement, argument: wait.announcement) }
-        guard (try? await Task.sleep(for: .seconds(StudioWait.showsProgressAfter))) != nil else { return }
+        guard await pause(StudioWait.showsProgressAfter) else { return }
         showsProgress = true
-        let rest = StudioWait.isLongAfter - StudioWait.showsProgressAfter
-        guard (try? await Task.sleep(for: .seconds(rest))) != nil else { return }
-        takesLong = true
-        var spoken = AttributedString(wait.longWait)
-        spoken.accessibilitySpeechAnnouncementPriority = .low
-        AccessibilityNotification.Announcement(spoken).post()
+        var waited = StudioWait.showsProgressAfter
+        for next in [StudioWait.Stage.long, .slow] {
+            guard await pause(next.startsAfter - waited) else { return }
+            waited = next.startsAfter
+            show(next)
+            var spoken = AttributedString(wait.line(at: next))
+            spoken.accessibilitySpeechAnnouncementPriority = .low
+            AccessibilityNotification.Announcement(spoken).post()
+        }
+    }
+
+    /// What stands there moves only to make room for the button, or to take it back.
+    private func show(_ next: StudioWait.Stage) {
+        let moves = next.offersTryAgain != stage.offersTryAgain && !reduceMotion
+        withAnimation(moves ? .easeOut(duration: 0.2) : nil) { stage = next }
+    }
+
+    /// False when the wait is over before its time.
+    private func pause(_ seconds: TimeInterval) async -> Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        let seconds = StudioTestPage.wait(seconds)
+        #endif
+        return (try? await Task.sleep(for: .seconds(seconds))) != nil
     }
 
     private var place: StudioPath? { session.place ?? opening.studioPath }
@@ -181,12 +222,14 @@ struct WorkspaceCover: View {
 }
 
 /// What stands in the studio's place until its page is there: the comic itself, or what is about to open, on an empty
-/// page. Only seen; VoiceOver is told by the workspace.
+/// page. Only seen, and VoiceOver is told by the workspace, until there is something to tap.
 private struct StudioWaitView: View {
     let wait: StudioWait
     let comic: MyComic?
     let showsProgress: Bool
-    let takesLong: Bool
+    let stage: StudioWait.Stage
+    /// Nil while there is nothing to do but wait.
+    let onTryAgain: (() -> Void)?
 
     var body: some View {
         // In a low window, or at the largest text sizes, the picture gives way before the words do.
@@ -194,11 +237,14 @@ private struct StudioWaitView: View {
             content(pictureWidth: 160)
             content(pictureWidth: 96)
             content(pictureWidth: nil)
+            // Clear of Close, which stands over its top corner.
+            ScrollView { content(pictureWidth: nil).frame(maxWidth: .infinity) }
+                .padding(.top, 32)
         }
         .multilineTextAlignment(.center)
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityHidden(true)
+        .accessibilityHidden(onTryAgain == nil)
     }
 
     private func content(pictureWidth: CGFloat?) -> some View {
@@ -223,14 +269,21 @@ private struct StudioWaitView: View {
                     .font(.subheadline)
                     .padding(.top, 6)
             }
-            Text(takesLong ? wait.longWait : "Opening…")
+            Text(wait.line(at: stage))
                 .font(.footnote)
                 .padding(.top, 6)
             // Its room is kept, so nothing moves when it comes.
             ProgressView()
                 .tint(DSColor.ink)
                 .opacity(showsProgress ? 1 : 0)
+                .accessibilityHidden(true)
                 .padding(.top, 14)
+            if stage.offersTryAgain {
+                Button("Try again") { onTryAgain?() }
+                    .buttonStyle(OutlineButtonStyle())
+                    .accessibilityIdentifier("workspace.tryAgain")
+                    .padding(.top, 20)
+            }
         }
         .foregroundStyle(DSColor.muted)
     }

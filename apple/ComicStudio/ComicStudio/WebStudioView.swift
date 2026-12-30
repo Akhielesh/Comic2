@@ -55,6 +55,7 @@ struct WebStudioView: View {
     @StateObject private var web: StudioWebController
     /// The workspace's, for the swipe that takes it away.
     @Environment(WorkspaceSwipe.self) private var swipe: WorkspaceSwipe?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showsProgress = false
     @State private var showsAddingPhotos = false
     @State private var showsPreparingFile = false
@@ -84,6 +85,10 @@ struct WebStudioView: View {
             status
         }
         .onAppear(perform: open)
+        // The session knows for its own web view whether anybody waits.
+        .onChange(of: scenePhase == .background) { _, isInBackground in
+            if !isStudio { web.isShown = !isInBackground }
+        }
         .task(id: web.loading) {
             showsProgress = false
             guard web.loading else { return }
@@ -105,6 +110,7 @@ struct WebStudioView: View {
         .dsHaptic(.failureShown, trigger: isStudio ? session.downloads.failures : 0)
         .dsHaptic(.pageChosen, trigger: isStudio ? session.selectionHaptics : 0)
         .dsHaptic(.paperTurnCommitted, trigger: isStudio ? session.impactHaptics : 0)
+        .dsHaptic(.runAccepted, trigger: isStudio ? session.acceptedRuns : 0)
         .safariSheet(item: $web.safariLink, url: \.url)
         // The Safari sheet, the photo picker, the camera and the share sheets are modals outside the stack; in the
         // workspace they come from the controller that presents the next layer. While one is up, links wait for it to

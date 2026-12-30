@@ -273,25 +273,78 @@ final class StudioSessionRulesTests: XCTestCase {
 
     // MARK: Coming back
 
+    private let asked = Date(timeIntervalSince1970: 1_000_000)
+
     func testAWakingServerIsTriedAgainQuietly() {
         var recovery = StudioRecovery()
-        for wait in QuietRetry.delays { XCTAssertEqual(recovery.loadFailed(.passing), .loadAgain(after: wait)) }
-        XCTAssertEqual(recovery.loadFailed(.passing), .show(.unavailable))
+        recovery.startOver(at: asked)
+        var now = asked
+        for wait in QuietRetry.delays {
+            XCTAssertEqual(recovery.loadFailed(.passing, at: now), .loadAgain(after: wait))
+            now += wait
+        }
+        XCTAssertEqual(recovery.loadFailed(.passing, at: now), .show(.unavailable), "Five quiet tries are enough.")
         recovery.pageLoaded()
-        XCTAssertEqual(recovery.loadFailed(.passing), .loadAgain(after: 1))
-        XCTAssertEqual(recovery.loadFailed(.offline), .show(.offline))
-        XCTAssertEqual(recovery.loadFailed(.lasting), .show(.unavailable))
+        XCTAssertEqual(recovery.loadFailed(.passing, at: now), .loadAgain(after: 1))
+        XCTAssertEqual(recovery.loadFailed(.offline, at: now), .show(.offline), "That is said at once.")
+        XCTAssertEqual(recovery.loadFailed(.lasting, at: now), .show(.unavailable))
+    }
+
+    func testALoadNobodyAnswersIsTriedAgainForAMinute() {
+        var recovery = StudioRecovery()
+        recovery.startOver(at: asked)
+        var now = asked + StudioRecovery.loadLimit
+        XCTAssertEqual(recovery.loadTookTooLong(at: now), .loadAgain(after: 1), "As good as a dropped connection.")
+        now += 1 + StudioRecovery.loadLimit
+        XCTAssertEqual(recovery.loadTookTooLong(at: now), .loadAgain(after: 2))
+        now += 2 + StudioRecovery.loadLimit
+        XCTAssertEqual(now.timeIntervalSince(asked), 63)
+        XCTAssertEqual(recovery.loadTookTooLong(at: now), .show(.unavailable), "The minute is over.")
+    }
+
+    func testNoQuietTryBeginsAfterTheMinute() {
+        var recovery = StudioRecovery()
+        recovery.startOver(at: asked)
+        XCTAssertEqual(recovery.loadFailed(.passing, at: asked + 58), .loadAgain(after: 1))
+        var other = StudioRecovery()
+        other.startOver(at: asked)
+        XCTAssertEqual(other.loadFailed(.passing, at: asked + 59), .show(.unavailable),
+                       "Its wait would end when the minute does.")
+    }
+
+    func testTryAgainAndComingBackStartANewMinute() {
+        var recovery = StudioRecovery()
+        recovery.startOver(at: asked)
+        XCTAssertEqual(recovery.loadFailed(.passing, at: asked + 70), .show(.unavailable))
+        recovery.startOver(at: asked + 80)
+        XCTAssertEqual(recovery.loadFailed(.passing, at: asked + 130), .loadAgain(after: 1))
+        recovery.cameBack(at: asked + 600)
+        XCTAssertEqual(recovery.loadFailed(.passing, at: asked + 650), .loadAgain(after: 1))
+        XCTAssertEqual(recovery.loadFailed(.passing, at: asked + 659), .show(.unavailable))
+    }
+
+    func testAPageThatIsThereEndsTheMinute() {
+        var shown = StudioRecovery()
+        shown.startOver(at: asked)
+        shown.pageShown()
+        XCTAssertEqual(shown.processEnded(at: asked + 600), .loadAgain(after: 0))
+        XCTAssertEqual(shown.loadFailed(.passing, at: asked + 620), .loadAgain(after: 1), "Counted from the end.")
+        var loaded = StudioRecovery()
+        loaded.startOver(at: asked)
+        loaded.pageLoaded()
+        XCTAssertEqual(loaded.loadFailed(.passing, at: asked + 600), .loadAgain(after: 1))
+        XCTAssertEqual(loaded.loadFailed(.passing, at: asked + 659), .show(.unavailable))
     }
 
     func testAPageThatEndsTwiceInAMomentIsAFailure() {
-        let start = Date(timeIntervalSince1970: 1_000_000)
         var recovery = StudioRecovery()
-        XCTAssertEqual(recovery.processEnded(at: start), .loadAgain(after: 0))
+        XCTAssertEqual(recovery.processEnded(at: asked), .loadAgain(after: 0))
         recovery.pageLoaded()
-        XCTAssertEqual(recovery.processEnded(at: start.addingTimeInterval(5)), .show(.unavailable))
-        XCTAssertEqual(recovery.processEnded(at: start.addingTimeInterval(600)), .loadAgain(after: 0))
-        recovery.startOver()
-        XCTAssertEqual(recovery.processEnded(at: start.addingTimeInterval(601)), .loadAgain(after: 0))
+        recovery.cameBack(at: asked + 2)
+        XCTAssertEqual(recovery.processEnded(at: asked + 5), .show(.unavailable), "Also for somebody who came back.")
+        XCTAssertEqual(recovery.processEnded(at: asked + 600), .loadAgain(after: 0))
+        recovery.startOver(at: asked + 600)
+        XCTAssertEqual(recovery.processEnded(at: asked + 601), .loadAgain(after: 0))
     }
 
     func testWhatCountsAsAProblem() {

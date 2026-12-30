@@ -6,9 +6,21 @@ import SwiftUI
 /// dashboard) at the comics origin, instead of the network, so the tests drive the real navigation rules and panels
 /// offline. A UI test that names no page gets a quiet one: the real site answers when it likes, and asks for the
 /// sign-in sheet over whatever the test is doing. With `COMIC_UI_TEST_STUDIO_SHEET=1` the page loads in a sheet over the
-/// studio instead, the way a web view sits in any presented sheet or cover. Release builds hold none of this; the
-/// `release` check asserts that no `COMIC_UI_TEST_` key is in the binary.
+/// studio instead, the way a web view sits in any presented sheet or cover. With `COMIC_UI_TEST_STUDIO_SILENT` nothing
+/// answers for the page until somebody taps Try again; the value is how many times sooner the words of that wait come.
+/// Release builds hold none of this; the `release` check asserts that no `COMIC_UI_TEST_` key is in the binary.
+@MainActor
 enum StudioTestPage {
+    /// Nothing answers for the page.
+    static var isSilent = silence != nil
+
+    private static var silence: Double? {
+        ProcessInfo.processInfo.environment["COMIC_UI_TEST_STUDIO_SILENT"].flatMap(Double.init)
+    }
+
+    /// A time of the wait for the studio, as this launch keeps it.
+    static func wait(_ seconds: TimeInterval) -> TimeInterval { seconds / max(silence ?? 1, 1) }
+
     /// The HTML a first-party web view loads instead of its destination, or nil to load the destination.
     static func html(inSheet: Bool) -> String? {
         guard let page = ProcessInfo.processInfo.environment["COMIC_UI_TEST_STUDIO_PAGE"] else {
