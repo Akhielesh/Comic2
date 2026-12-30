@@ -121,9 +121,37 @@ describe('is3DDesignIntent: a message that asks for a physical thing in 3D', () 
       'I want a holographic view, like in the movies',
       'show an exploded view',
       'I need a CAD model of this',
-      'can you do this in CAD?'
+      'can you do this in CAD?',
+      // Named as what is wanted, with no verb at all.
+      '3D model of a drone',
+      'exploded view of a gearbox',
+      'a delta-wing drone in 3D',
+      'what would this look like in 3D?',
+      // A question that is still a request.
+      'How do I make a 3D model of my house?'
     ]) {
       expect(is3DDesignIntent(text), text).toBe(true);
+    }
+  });
+
+  it('the words alone are not a request: a question about the subject stays an ordinary turn', () => {
+    for (const text of [
+      'How does 3D printing work?',
+      'what is the best 3D printer under 300 dollars',
+      'which 3D movies are out this week',
+      'is Avatar better in 3D?',
+      'How do holograms work?',
+      'Can you explain how holograms work?',
+      'who invented the hologram',
+      'what is an exploded view?',
+      'what does CAD stand for?',
+      'what is 3D design?',
+      'I want to learn 3D modelling',
+      'recommend a CAD program for beginners',
+      'show me how 3D rendering works',
+      '3D'
+    ]) {
+      expect(is3DDesignIntent(text), text).toBe(false);
     }
   });
 

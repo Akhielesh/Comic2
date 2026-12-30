@@ -34,7 +34,7 @@ const Body: React.FC<{ data: Design3DArtifact; compact: boolean }> = ({ data, co
   const summary = useDesignSummary(data);
   const header = (
     <span className="flex min-w-0 items-center gap-2">
-      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--ds-well-strong)] text-[var(--ds-ink)]">
+      <span className={cn('flex h-7 w-7 shrink-0 items-center justify-center bg-[var(--ds-well-strong)] text-[var(--ds-ink)]', RADIUS_CONTROL)}>
         <Box className="h-4 w-4" aria-hidden />
       </span>
       <span className="min-w-0">

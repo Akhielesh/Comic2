@@ -93,6 +93,10 @@ registry, so nothing else changes. `shared/design3d/design3d.test.ts` pins the o
 - **When it is offered.** The tool is forced onto the turn's tool list when the request carries a design or the last
   message asks for one (`is3DDesignIntent`); the catalogue's keywords route the rest. Such a turn is kept off the
   fast lane, so it leads with the stronger model. The tool is free and stays on free turns.
+- **The words alone are not a request.** "3D", "hologram" or "CAD" make a design turn only where the message also
+  asks for something to be made or shown ("show this in 3D", "3D model of a drone"). A question about the subject
+  ("how does 3D printing work?", "what does CAD stand for?") stays an ordinary turn on the fast lane, so it does
+  not take more of a person's allowance than it needs.
 - **The switch.** `CHAT_3D_DESIGN=off` removes the tool and ignores a design in the request; `admins` offers it to
   admin accounts only; `all` is the default.
 
