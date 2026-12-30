@@ -25,6 +25,8 @@ public actor OfflineStore {
     private static let publication = "publication.json"
     /// Reading the same comic for a while is written down once a minute.
     private static let readingInterval: TimeInterval = 60
+    /// Shorter than the wait before a download is tried again (`OfflineLibrary`), so one that fails twice does stop.
+    private static let sharedRoom: TimeInterval = 1.5
 
     private let root: URL?
     private let now: @Sendable () -> Date
@@ -35,6 +37,8 @@ public actor OfflineStore {
     /// Comics that were opened but of which no page has been shown yet. Their page in the Library asks for them too,
     /// and looking at that is not reading.
     private var offered: [OfflineSnapshot] = []
+    /// When pages that were only fetched ahead last went for a device without room.
+    private var roomMadeAt: Date?
 
     /// Without a `root` nothing is kept.
     public init(root: URL?, limit: Int = OfflineLimit.standard.bytes, now: @escaping @Sendable () -> Date = { Date() },
@@ -217,14 +221,19 @@ public actor OfflineStore {
         return .kept
     }
 
-    /// Everything that was only fetched ahead goes: the device itself has no room. True when there was any.
+    /// Everything that was only fetched ahead goes: the device itself has no room. True when there was any, also a moment
+    /// ago: several downloads run at a time and find the device full together, and the room is for all of them.
     @discardableResult
     public func dropAhead(for owner: OfflineOwner) -> Bool {
         guard self.owner == owner else { return false }
         let files = shelf.aheadFiles
+        guard !files.isEmpty else {
+            return roomMadeAt.map { (0..<Self.sharedRoom).contains(now().timeIntervalSince($0)) } == true
+        }
+        roomMadeAt = now()
         discard([], files)
         save()
-        return !files.isEmpty
+        return true
     }
 
     /// Removes what has to go for it. False when the comic alone would be over the limit.

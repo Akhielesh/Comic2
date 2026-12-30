@@ -379,7 +379,7 @@ final class OfflineLibrary {
         let access = await access()
         guard let missing = await access.store.ask(snapshot, for: access.owner) else { return .noRoom }
         outOfRoom.remove(snapshot.slug)
-        if !missing.isEmpty { download(missing, of: snapshot.slug) }
+        fetch(missing, of: snapshot.slug)
         return nil
     }
 
@@ -394,7 +394,7 @@ final class OfflineLibrary {
         guard access.owner == owner else { return nil }
         for (slug, missing) in asked {
             outOfRoom.remove(slug)
-            if !missing.isEmpty { download(missing, of: slug) }
+            fetch(missing, of: slug)
         }
         return asked.count < snapshots.count ? .noRoom : nil
     }
@@ -480,6 +480,12 @@ final class OfflineLibrary {
     }
 
     // MARK: Downloads
+
+    /// What the person has just said yes to. Two windows can ask the same: what is on its way comes once.
+    private func fetch(_ missing: [URL], of slug: String) {
+        let new = missing.filter { pending[slug]?.contains($0) != true }
+        if !new.isEmpty { download(new, of: slug) }
+    }
 
     private func download(_ urls: [URL], of slug: String) {
         guard let folder = owner.folder, let fetcher = readyFetcher() else { return }

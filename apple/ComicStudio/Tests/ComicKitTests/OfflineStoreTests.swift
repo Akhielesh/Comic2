@@ -223,6 +223,13 @@ final class OfflineStoreTests: XCTestCase {
         _ = await fetchAhead(1, in: store)
         let went = await store.dropAhead(for: .reader)
         XCTAssertTrue(went)
+        // Another download found no room at the same moment. The one that finds none later has to stop.
+        clock.pass(1)
+        let isShared = await store.dropAhead(for: .reader)
+        XCTAssertTrue(isShared)
+        clock.pass(1)
+        let isStillFull = await store.dropAhead(for: .reader)
+        XCTAssertFalse(isStillFull)
         let shelf = await store.shelf(for: .reader)
         XCTAssertEqual(shelf?[OfflineFixture.slugs[0]]?.keptPageCount, 1)
         XCTAssertFalse(paths().contains { $0.hasSuffix("page-1.webp") })
