@@ -201,7 +201,9 @@ struct ReaderPages: View {
                                                endTour()
                                                choosePage()
                                            },
-                                           showTranscript: leavesOutTranscript ? nil : { showsTranscript.toggle() },
+                                           // One that has stepped aside is on its way back: asked for then, it stays open.
+                                           showTranscript: leavesOutTranscript ? nil
+                                               : { showsTranscript = !showsTranscriptNow },
                                            close: close)
                             // Without the tip, which comes and goes: the page never moves for it.
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
