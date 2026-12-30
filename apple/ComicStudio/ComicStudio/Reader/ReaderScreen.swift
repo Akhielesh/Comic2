@@ -626,6 +626,7 @@ struct ReaderScreen: View {
         showsTranscript = false
         afterTranscript = nil
         browser = nil
+        calendarEntry = nil
     }
 
     // MARK: The person's own comic
