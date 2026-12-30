@@ -42,7 +42,7 @@ final class VerticalComicTests: XCTestCase {
         let end = app.descendants(matching: .any).matching(identifier: "reader.end").first
         XCTAssertTrue(end.waitToExist(timeout: Self.wait))
         attachDesignScreenshot(app, named: "vertical-comic-end")
-        XCTAssertTrue(push(app, down: true) { end.frame.minY > app.frame.height * 0.55 })
+        XCTAssertTrue(push(app, down: true) { !isAtTheEnd() })
         showReaderBars(on: "Page 6", in: app)
         XCTAssertTrue(push(app, until: isAtTheEnd))
 

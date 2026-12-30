@@ -103,13 +103,19 @@ final class ReaderEndCardTests: XCTestCase {
         XCTAssertTrue(waitUntil(series, isHittable: true), "Cancel comes back to the End card.")
         series.tap()
         let third = app.buttons["set.issue.3"]
-        XCTAssertTrue(third.waitToExist(timeout: 30), "The series' own page has the issue that is still to come.")
+        // The series' own page has the issue that is still to come.
+        scroll(app, to: third)
         app.navigationBars["Moon Pirates"].buttons["sharedLink.close"].tap()
         waitForDismissal(of: third)
         XCTAssertTrue(waitUntil(calendar, isHittable: true), "Close comes back to the End card.")
 
         // The card at the largest text size, in the dark: it scrolls, and no word is cut.
         let large = launchApp(environment: environment.inTheDark, arguments: UITestLaunch.largestTextArguments)
+        // At this size the words open with the comic, under the page, and would take the swipes.
+        let done = large.buttons["reader.transcript.done"]
+        XCTAssertTrue(waitUntil(done, isHittable: true, timeout: 30))
+        done.tap()
+        waitForDismissal(of: done)
         turnToTheEnd(of: large)
         let words = large.staticTexts["reader.end.arrives"]
         comeDown(to: words, in: large)

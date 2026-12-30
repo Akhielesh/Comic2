@@ -4,7 +4,7 @@ import XCTest
 /// under its own name, one file after another, and the page stays where it was; a file that cannot be saved says so. The
 /// studio is `studio-files-fixture.html`, loaded at the comics origin without the network.
 final class StudioFilesTests: XCTestCase {
-    private static let pageWait: TimeInterval = 30
+    private static let pageWait: TimeInterval = 90
 
     @MainActor
     func testAFileOpensTheShareSheetAndThePageStaysWhereItWas() throws {

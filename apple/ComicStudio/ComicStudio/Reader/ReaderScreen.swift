@@ -815,6 +815,8 @@ struct ReaderScreen: View {
                     // With the block taken back, the creator's next story is a better offer than what stood in for it.
                     if !before.isSubset(of: now) { nextStory = .looking }
                 }
+                // Another window, or Search in it, can change what the Library shows while the End card stands here.
+                .onChange(of: LibraryFilterStore.shared.filter) { nextStory = .looking }
                 // The next issue's minute can come while the End card says when it will.
                 .awaitsRelease(nextStory.coming?.release, now: $releaseTime)
                 .calendarSheet($calendarEntry)

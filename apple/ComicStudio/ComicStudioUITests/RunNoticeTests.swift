@@ -15,8 +15,7 @@ final class RunNoticeTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(open.frame.height, 44)
         XCTAssertGreaterThanOrEqual(min(close.frame.width, close.frame.height), 44)
         attachDesignScreenshot(app, named: "run-notice")
-        // The page under it has its own audits.
-        try auditAccessibility(of: app) { $0.element?.identifier.hasPrefix("run.notice") != true }
+        try auditRunNotice(in: app)
 
         showReaderBars(on: "Page 1", in: app)
         XCTAssertTrue(app.buttons["sharedLink.close"].isHittable, "The notice covers none of the reader's controls.")
@@ -44,6 +43,7 @@ final class RunNoticeTests: XCTestCase {
         let notice = waitForRunNotice("Night Market, 2 pages drawn", in: app)
         let open = app.buttons["run.notice.open"].frame, close = app.buttons["run.notice.close"].frame
         attachDesignScreenshot(app, named: "run-notice-ax5-dark")
+        XCTAssertGreaterThan(notice.frame.height, 60, "The words grow.")
         XCTAssertGreaterThanOrEqual(min(open.height, close.height, close.width), 44)
         XCTAssertGreaterThanOrEqual(open.minX, 0)
         XCTAssertLessThanOrEqual(close.maxX, app.frame.maxX, "It stays inside the screen at AX5.")

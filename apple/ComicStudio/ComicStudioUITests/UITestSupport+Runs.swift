@@ -86,6 +86,14 @@ extension XCTestCase {
         return notice
     }
 
+    /// The audit for the notice alone: the page under it has its own. That its words grow is measured at AX5 instead.
+    @MainActor
+    func auditRunNotice(in app: XCUIApplication) throws {
+        try auditAccessibility(of: app) { issue in
+            issue.element?.identifier.hasPrefix("run.notice") != true || issue.auditType == .dynamicType
+        }
+    }
+
     @MainActor
     func closeStudio(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let close = app.buttons["workspace.close"]

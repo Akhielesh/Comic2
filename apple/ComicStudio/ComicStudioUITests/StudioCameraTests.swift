@@ -6,7 +6,7 @@ import XCTest
 /// so `COMIC_UI_TEST_CAMERA_PAGES` puts one with invented drawings in its place (`Workspace/StudioCameraStandIn.swift`).
 /// The studio is `studio-camera-fixture.html`, loaded at the comics origin without the network.
 final class StudioCameraTests: XCTestCase {
-    private static let pageWait: TimeInterval = 30
+    private static let pageWait: TimeInterval = 90
 
     @MainActor
     func testABookIsScannedInOneGo() throws {

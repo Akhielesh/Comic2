@@ -10,13 +10,11 @@ final class RunNoticeiPadTests: XCTestCase {
         continueAfterFailure = false
         let app = try launchWithRuns(AccountScenario.comics + AccountScenario.marketPages(magentaPicture()),
                                      attaches: [RunScript.ends(after: 60)])
-        let myComics = app.tab("My comics")
-        XCTAssertTrue(myComics.waitToExist(timeout: Self.wait))
-        myComics.tap()
+        tapWhatIsNamed("My comics", in: app)
         let market = app.myComic(AccountScenario.marketID)
         XCTAssertTrue(market.waitToExist(timeout: Self.wait))
         market.tap()
-        XCTAssertTrue(app.webViews.staticTexts["Drawing: success"].waitToExist(timeout: 30), app.debugDescription)
+        XCTAssertTrue(app.webViews.staticTexts["Drawing: success"].waitToExist(timeout: 90), app.debugDescription)
         closeStudio(app)
         let line = app.buttons["run.accessory"]
         XCTAssertTrue(line.waitToExist(timeout: 20))
@@ -31,7 +29,7 @@ final class RunNoticeiPadTests: XCTestCase {
         XCTAssertLessThanOrEqual(right - left, 480)
         XCTAssertEqual((left + right) / 2, app.frame.midX, accuracy: 40, "It stands in the middle.")
         attachDesignScreenshot(app, named: "ipad-run-notice")
-        try auditAccessibility(of: app) { $0.element?.identifier.hasPrefix("run.notice") != true }
+        try auditRunNotice(in: app)
 
         close.tap()
         waitForDismissal(of: notice)

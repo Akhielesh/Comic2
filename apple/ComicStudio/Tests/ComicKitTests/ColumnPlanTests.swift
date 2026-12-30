@@ -279,12 +279,22 @@ final class ColumnPlanTests: XCTestCase {
         XCTAssertLessThan(plan.offset(after: .line, from: 0), once / 2)
         XCTAssertEqual(plan.offset(after: .screen, from: plan.furthest(), scale: 2), plan.furthest() + 0.8 * 793,
                        accuracy: 0.001, "closer, the column is longer")
+        XCTAssertEqual(plan.offset(after: .screen, from: 0, covered: 120), 0.8 * 673, accuracy: 0.001)
         var offset = 0.0, steps = 0
         while !plan.position(at: offset).isAtEnd {
             offset = plan.offset(after: .screen, from: offset)
             steps += 1
         }
         XCTAssertLessThan(steps, 12, "Space alone reads the comic to its end")
+    }
+
+    func testAStepPassesOverNothingThatLayUnderReadToMe() {
+        // An iPhone on its side, and one upright at larger text sizes: height, top, the bar and the home indicator.
+        for (height, top, bar, home) in [(393.0, 0.0, 70.0, 21.0), (852, 59, 120, 34), (852, 59, 210, 34), (852, 59, 260, 34)] {
+            let screen = ColumnPlan.Screen(width: 393, height: height, top: top, left: 0, room: 393, scale: 3)
+            let step = plan(6, on: screen).offset(after: .screen, from: 0, covered: bar)
+            XCTAssertLessThanOrEqual(top + step, height - bar - home, "\(height), \(bar)")
+        }
     }
 
     // MARK: What is near

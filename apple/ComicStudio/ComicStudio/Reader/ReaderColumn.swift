@@ -20,6 +20,8 @@ struct ReaderColumn: UIViewControllerRepresentable {
     let shapes: [Double?]
     let position: ReaderPosition
     let screen: ColumnPlan.Screen
+    /// What Read to me's bar covers of it at the bottom.
+    let covered: Double
     let colorScheme: ColorScheme
     let paper: UIColor
     let hand: ReaderColumnHand
@@ -445,7 +447,8 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
     func step(_ step: ColumnStep) {
         guard let plan, !isInHand, !scroll.isZooming, !isTapZooming else { return }
         // Several taps go as far as they say, also while the first is still on its way.
-        let target = plan.offset(after: step, from: guide.isCalled ? guide.destination : y, scale: scale)
+        let target = plan.offset(after: step, from: guide.isCalled ? guide.destination : y, covered: column.covered,
+                                 scale: scale)
         stopCoasting()
         personMoves()
         let position = plan.position(at: target, scale: scale)
@@ -468,8 +471,9 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
     // MARK: Zoom
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? {
-        // The End card is words and buttons. A column that is still a little closer can always go back.
-        place.here.isAtEnd && scroll.zoomScale == 1 ? nil : content
+        // The End card is words and buttons. A column that is still a little closer can always go back. The scale is the
+        // view's own: the scroll view asks here whenever its `zoomScale` is read, so reading that here would never end.
+        place.here.isAtEnd && content.transform.a == 1 ? nil : content
     }
 
     func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {

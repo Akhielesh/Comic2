@@ -397,7 +397,9 @@ struct ReaderPages: View {
                                        room: Double(layout.area.width), scale: Double(displayScale))
         return ReaderColumn(
             pages: pages.map(\.id), shapes: pages.map { page in page.picture.flatMap { images.shapes[$0] } },
-            position: position, screen: screen, colorScheme: colorScheme, paper: palette.surround, hand: hand,
+            position: position, screen: screen,
+            covered: Double(max(0, layout.surface.height - layout.area.maxY - insets.bottom)),
+            colorScheme: colorScheme, paper: palette.surround, hand: hand,
             hidesBars: showsChrome && !position.isAtEnd,
             page: { index, needs in
                 AnyView(ReaderColumnPage(page: pages[index], layout: layout, left: screen.left, width: screen.columnWidth,

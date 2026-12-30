@@ -147,9 +147,10 @@ public struct ColumnPlan: Equatable, Sendable {
         clamped(position.isAtEnd || count == 0 ? tops[count] : tops[min(max(0, position.page), count - 1)] - screen.top)
     }
 
-    /// Where a key or a tap at the side leads.
-    public func offset(after step: ColumnStep, from offset: Double, scale: Double = 1) -> Double {
-        clamped(offset + step.share * screen.room, scale: scale)
+    /// Where a key or a tap at the side leads, with so much of the screen's bottom `covered` by Read to me's bar: nothing
+    /// that was under it is passed over.
+    public func offset(after step: ColumnStep, from offset: Double, covered: Double = 0, scale: Double = 1) -> Double {
+        clamped(offset + step.share * max(1, screen.room - covered), scale: scale)
     }
 
     /// Where the column lies at its own size once somebody who had come closer goes back: what was in the middle of the

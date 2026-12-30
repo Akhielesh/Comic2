@@ -1726,7 +1726,8 @@ a low-power device. No haptic on a normal turn.
 - In a vertical comic the pages in sight, one behind and two ahead are prepared, also on cellular and in Low Data Mode,
   where the neighbours are 480-pixel stand-ins. Pages further away give up their pictures and keep their place. A long
   page is decoded as wide as it is shown, within 24 MB. Where the app draws the words itself, a page looked at from
-  close by is drawn again, within 36 MB. A page that fails says so in its own place, and the others still scroll.
+  close by is drawn again where that makes it sharper, within 18 MB. A page that fails says so in its own place, and the
+  others still scroll.
 - Images are downsampled with ImageIO to the screen's pixel size; a window of three decoded pages.
 
 ### 5.5 Spreads, orientation and webtoons

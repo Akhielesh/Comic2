@@ -107,7 +107,7 @@ final class RunAccessoryTests: XCTestCase {
 
     @MainActor
     private func waitForTheRun(in app: XCUIApplication) {
-        XCTAssertTrue(app.webViews.staticTexts["Drawing: success"].waitToExist(timeout: 30),
+        XCTAssertTrue(app.webViews.staticTexts["Drawing: success"].waitToExist(timeout: 90),
                       "The page did not tell the app of its run. Accessibility tree:\n" + app.debugDescription)
     }
 

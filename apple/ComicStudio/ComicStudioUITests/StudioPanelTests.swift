@@ -11,7 +11,7 @@ import XCTest
 final class StudioPanelTests: XCTestCase {
     /// How long the page and the alerts it raises may take: the page runs in WebKit's own process, which a busy CI
     /// simulator can leave seconds behind. A wait ends as soon as what it waits for shows.
-    private static let pageWait: TimeInterval = 30
+    private static let pageWait: TimeInterval = 90
 
     @MainActor
     func testAlertConfirmAndPromptAnswersReachThePage() throws {
@@ -128,7 +128,7 @@ final class StudioPanelTests: XCTestCase {
         app.openStudioWorkspace()
         // The page reads Ready once its script has given every button its answer; a tap before that does nothing,
         // which a slow simulator showed as an alert that never came.
-        XCTAssertTrue(app.webViews.staticTexts["Ready"].waitToExist(timeout: 30),
+        XCTAssertTrue(app.webViews.staticTexts["Ready"].waitToExist(timeout: Self.pageWait),
                       "The studio test page did not load. Accessibility tree:\n" + app.debugDescription)
         return app
     }
