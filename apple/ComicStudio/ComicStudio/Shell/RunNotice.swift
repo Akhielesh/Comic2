@@ -194,13 +194,15 @@ private struct RunNoticeHost: ViewModifier {
 
     /// The Studio opens over the reader. The notice goes at once: the news is where it leads.
     private func open(_ line: RunLine) {
+        // A second tap, while it fades, would open one more.
+        guard shown != nil else { return }
         let path = follower.path(for: line)
         close(line)
         openStudioPath?(path)
     }
 }
 
-/// Whether the person has the reader's page in hand, from the scroll views and drags on the screen `place` is on.
+/// Whether the person has the reader's page in hand, from the scroll views, drags and fields on the screen `place` is on.
 @MainActor
 private struct PageUnderHand {
     private(set) var isZoomed = false
@@ -220,6 +222,8 @@ private struct PageUnderHand {
             let isLed = (scroll as? ReaderLeafScrollView)?.guide.isLeading == true && PublishedNarrator.current != nil
             if scroll.zoomScale > 1.01, !isLed { isZoomed = true }
         }
+        // The form for a link: the notice would lie on the words being typed.
+        if (view as? UITextField)?.isEditing == true { isMoving = true }
         for gesture in view.gestureRecognizers ?? [] where gesture is UIPanGestureRecognizer || gesture is UIPinchGestureRecognizer {
             if gesture.state == .began || gesture.state == .changed { isMoving = true }
         }

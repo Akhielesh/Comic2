@@ -66,6 +66,7 @@ private struct OwnReaderView: View {
     @State private var appeared: ContinuousClock.Instant?
     @State private var isLeaving = false
     @Environment(PresentationStack.self) private var presentations
+    @Environment(\.presentedLayer) private var layer
 
     /// SwiftUI drops what is presented while the reader itself is still coming up.
     private static let arrival = Duration.milliseconds(700)
@@ -88,8 +89,9 @@ private struct OwnReaderView: View {
             }
     }
 
+    /// This reader's own place: from the notice over it the Studio can open, and one more of the person's comics over that.
     private var level: Int? {
-        presentations.layers.entries.indices.first { presentations.shows(OwnReaderLayer.self, at: $0) }
+        presentations.layers.entries.firstIndex { $0.id == layer }
     }
 
     /// Nothing of the comic stays: the pages and the voice go before the screen does.

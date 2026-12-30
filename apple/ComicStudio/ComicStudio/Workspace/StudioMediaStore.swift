@@ -98,6 +98,15 @@ final class StudioMediaStore {
             kept.append(item)
         }
         guard !kept.isEmpty else { return false }
+        // Without its list a picture is a stray after the next launch. A full device can have room for the pages and none
+        // for the list, so that is written before the earlier pages go and the person is told that these are kept.
+        var next = ledger
+        _ = next.keepRest(kept, of: person)
+        lists += 1
+        guard let list = next.saved, await files.save(list, as: lists), signOuts == self.signOuts else {
+            await files.remove(kept.map(\.id))
+            return false
+        }
         drop(ledger.keepRest(kept, of: person), saves: true)
         return true
     }
@@ -144,7 +153,7 @@ final class StudioMediaStore {
         let task = reading ?? Task { [files] in await files.open(isUnlocked: isUnlocked) }
         reading = task
         let kept = await task.value
-        reading = nil
+        if reading == task { reading = nil }
         guard !isRead else { return true }
         guard let kept else { return false }
         ledger = kept
@@ -186,11 +195,19 @@ private actor StudioMediaFiles {
         return ledger
     }
 
-    func save(_ data: Data, as number: Int) {
-        guard number > newest else { return }
+    /// False when it could not be written; the list that was there before stays then.
+    @discardableResult
+    func save(_ data: Data, as number: Int) -> Bool {
+        // A newer list is there already.
+        guard number > newest else { return true }
         newest = number
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? data.write(to: list, options: [.atomic, .completeFileProtection])
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try data.write(to: list, options: [.atomic, .completeFileProtection])
+            return true
+        } catch {
+            return false
+        }
     }
 
     func write(_ data: Data, id: String) -> Bool {
