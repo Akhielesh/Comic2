@@ -30,8 +30,8 @@ struct RunAccessory: View {
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(reduceMotion ? nil : .default, value: line)
-                Spacer(minLength: 0)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
