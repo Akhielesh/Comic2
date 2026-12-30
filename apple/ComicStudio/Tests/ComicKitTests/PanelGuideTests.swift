@@ -259,6 +259,13 @@ final class PanelGuideTests: XCTestCase {
         XCTAssertEqual(offset(ReadingPlace(panel: small, isInSecondHalf: true)), offset(ReadingPlace(panel: small)))
     }
 
+    func testABoxThatIsNoPanelDoesNotLeadToTheEndOfThePage() throws {
+        // Its lines are half read, not the page's.
+        let sliver = try XCTUnwrap(place(0, 0.02, 1, 0.01))
+        XCTAssertNil(offset(ReadingPlace(panel: sliver, isInSecondHalf: true), on: tall))
+        XCTAssertNotNil(offset(ReadingPlace(panel: place(0, 0, 1, 1), isInSecondHalf: true), on: tall))
+    }
+
     func testInAColumnThePageThatIsReadStaysAtTheReadingLine() throws {
         // The second page of a vertical comic, between two others.
         var page = tall
@@ -279,6 +286,18 @@ final class PanelGuideTests: XCTestCase {
         // A first page shorter than the way to the line leaves the column at its top.
         page.art = CGRect(x: 0, y: 59, width: 393, height: 150)
         XCTAssertNil(offset(ReadingPlace(balloon: place(0.1, 0.4, 0.5, 0.2), isInSecondHalf: true), on: page))
+    }
+
+    func testAShortPageInAColumnStaysWhereItWasAskedFor() throws {
+        // It begins under the camera and ends above the reading line, and its balloon is in sight.
+        var page = tall
+        page.art = CGRect(x: 0, y: 1_000, width: 393, height: 150)
+        page.length = 6_000
+        page.line = 257
+        let whole = try XCTUnwrap(place(0, 0, 1, 1)), balloon = try XCTUnwrap(place(0.1, 0.5, 0.5, 0.2))
+        for reading in [ReadingPlace(), ReadingPlace(panel: whole), ReadingPlace(panel: whole, balloon: balloon)] {
+            XCTAssertNil(offset(reading, on: page, from: 941))
+        }
     }
 
     func testABalloonDoesNotMoveAPageShownWhole() throws {

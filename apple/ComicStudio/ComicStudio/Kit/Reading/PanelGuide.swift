@@ -170,8 +170,9 @@ public enum PanelGuide {
         if let panel, Double(panel.height) <= room || (reading.balloon == nil && !reading.isInSecondHalf) {
             y = PanelScroll.offset(panel: Double(panel.minY)...Double(panel.maxY), current: y, screen: screen,
                                    above: page.above, below: page.below, page: page.length) ?? y
-        } else if reading.balloon == nil, reading.isInSecondHalf {
-            // Nothing says where the words are. The rest comes into sight once, for the rest of the lines.
+        } else if reading.balloon == nil, reading.isInSecondHalf, panel != nil || reading.panel?.isWholePage != false {
+            // Nothing says where the words are. The rest comes into sight once, for the rest of the lines. A box that is
+            // no panel says nothing of the page's.
             let end = Double((panel ?? page.art).maxY)
             y = PanelScroll.reveal(end...end, current: y, screen: screen, above: page.above, below: page.below,
                                    page: page.length) ?? y
@@ -181,6 +182,7 @@ public enum PanelGuide {
             y = PanelScroll.reveal(Double(box.minY)...Double(box.maxY), current: y, screen: screen, above: page.above,
                                    below: page.below, page: page.length) ?? y
         }
+        guard abs(y - current) >= 1 else { return nil }
         if let line = page.line {
             // The page that is read stays at the reading line, or the next touch would report the one before it.
             y = max(0, min(max(y, Double(page.art.minY) - line), Double(page.art.maxY) - line - 1))
