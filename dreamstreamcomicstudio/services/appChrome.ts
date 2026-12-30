@@ -7,7 +7,9 @@
 // callout and no page zoom from a double tap or a pinch that starts there; fields keep selection and callouts; the
 // conversation's words, the reader and the art are not chrome and keep everything (the reader's own pinch included).
 // Every rule is wrapped in :where(), so it weighs nothing: any component that sets its own touch-action or selection
-// keeps it.
+// keeps it. The one thing the page makes room for is the app's own Close (EXPERIENCE.md § 2.4), which floats in the top
+// corner over every page but the studio's (whose header has its own way out): there a page's header starts below the
+// clock and past Close, so nothing of it lies under either.
 //
 // Text size (EXPERIENCE.md § 6.4). A v2 app passes its Dynamic Type as `textScale`; the studio holds it to the range its
 // chrome is built for (STUDIO_TYPE_MIN–STUDIO_TYPE_MAX) and sets it as `--ds-type-scale` on <html>. Each stylesheet with
@@ -63,6 +65,10 @@ const CHROME = [
 ].join(',');
 const FIELDS = 'input,textarea,select,[contenteditable]:not([contenteditable="false"])';
 
+/** The width the app's Close takes from the left safe area: 20 px in, 44 px wide. */
+const CLOSE_ROOM = '64px';
+const PAGE_HEADERS = '[data-slot="app-header"],[data-slot="app-header-skeleton"],[data-slot="settings-header"]';
+
 /** The in-app chrome stylesheet (zero specificity throughout, see the header). */
 export const APP_CHROME_CSS = [
   `:where(html[${APP_CHROME_ATTR}]){-webkit-tap-highlight-color:transparent}`,
@@ -70,7 +76,10 @@ export const APP_CHROME_CSS = [
   `:where(html[${APP_CHROME_ATTR}]) :where(body){touch-action:manipulation}`,
   `:where(html[${APP_CHROME_ATTR}]) :where(${CHROME}){-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:pan-x pan-y}`,
   // After the chrome rule: a field inside a header or a label keeps selection, its callout and typing.
-  `:where(html[${APP_CHROME_ATTR}]) :where(${FIELDS}){-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}`
+  `:where(html[${APP_CHROME_ATTR}]) :where(${FIELDS}){-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}`,
+  // (The comics column inside AppHeader keeps the side safe area itself; Settings' row does not.)
+  `:where(html[${APP_CHROME_ATTR}]) :where(${PAGE_HEADERS}){padding-top:var(--sa-top,0px);padding-left:${CLOSE_ROOM}}`,
+  `:where(html[${APP_CHROME_ATTR}]) :where([data-slot="settings-header"]){padding-left:calc(${CLOSE_ROOM} + var(--sa-left,0px))}`
 ].join('\n');
 
 /** The studio's bars: fixed rows that keep their type at its own size (see the header). */

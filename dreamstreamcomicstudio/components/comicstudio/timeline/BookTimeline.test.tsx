@@ -278,6 +278,7 @@ describe('BookTimeline', () => {
       'Insert blank page afterFree',
       'Move earlierAlt+←',
       'Move laterAlt+→',
+      'Report this picture',
       'Delete pageUndo'
     ]);
     expect(within(menu).getByRole('menuitem', { name: /Move earlier/ })).toBeDisabled();

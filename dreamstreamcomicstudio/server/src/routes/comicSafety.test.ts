@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyRender } from '../../../shared/comic/doc.js';
 import { fakeAssetStore, newSession, plannedDoc, testContext } from '../comic/orchestrator.fakes.js';
 import { installSafetyFakes, resetSafety, type SafetyFakes } from '../comic/safety/testkit.js';
+import { createMemoryDocStore, type MemoryDocStore } from '../comic/store.js';
+import { ownDoc } from './comicReading.js';
 import { createComicModerationRouter, createComicReportRouter, createComicSafetyRouter, parseTarget, reporterFingerprint } from './comicSafety.js';
 
 let fakes: SafetyFakes;
@@ -142,6 +144,82 @@ describe('POST /api/comic/projects/:id/safety-review (owner appeal)', () => {
     expect(parseTarget({ kind: 'sheet', id: 'c_maya' })).toEqual({ kind: 'sheet', id: 'c_maya' });
     expect(parseTarget({ kind: 'page', id: 'a/b' })).toBeNull();
     expect(parseTarget({ kind: 'text' })).toBeNull();
+  });
+});
+
+describe('POST /api/comic/projects/:id/report-picture (the creator, their own comic)', () => {
+  const OWNER = 'user-1';
+  const PATH = 'u/user-1/p/proj-1/img/p1.webp';
+  let store: MemoryDocStore;
+  beforeEach(async () => {
+    store = createMemoryDocStore();
+    const doc = plannedDoc();
+    doc.pages[0].render = { ...emptyRender(), status: 'ready', asset: { path: PATH, source: 'generated', at: 1 } };
+    await store.create({ projectId: 'proj-1', userId: OWNER, doc });
+  });
+  const app = (user?: string) => {
+    const contextFor = vi.fn();
+    const a = express();
+    a.use(express.json());
+    a.use(asUser(user));
+    a.use('/api/comic', createComicSafetyRouter({ contextFor, docFor: (id, who) => ownDoc(store, id, who) }));
+    return { a, contextFor };
+  };
+  const page = { target: { kind: 'page', id: 'pg_1' }, reason: 'violent' };
+  const NOT_FOUND = { error: { code: 'NOT_FOUND', message: "This comic doesn't exist or you don't have access to it." } };
+
+  it('takes a report about a page: 202, one case, and the comic as it was', async () => {
+    const before = JSON.stringify([...store.rows.entries()]);
+    const { a, contextFor } = app(OWNER);
+    await serve(a, async (base) => {
+      const res = await post(`${base}/api/comic/projects/proj-1/report-picture`, { ...page, note: 'x'.repeat(900) });
+      expect([res.status, await res.json()]).toEqual([202, { ok: true }]);
+      // Again on the same day, and with the id in capitals as an iPhone writes it: the same answer, no second case.
+      expect((await post(`${base}/api/comic/projects/PROJ-1/report-picture`, page)).status).toBe(202);
+    });
+    expect(fakes.store.cases).toHaveLength(1);
+    expect(fakes.store.cases[0]).toMatchObject({ kind: 'report', projectId: 'proj-1', reporterId: OWNER, target: { target: { kind: 'page', id: 'pg_1' }, path: PATH } });
+    expect(fakes.store.cases[0].note).toHaveLength(300);
+    expect(JSON.stringify([...store.rows.entries()])).toBe(before);
+    // No studio context, so nothing that could draw, check or charge.
+    expect(contextFor).not.toHaveBeenCalled();
+    expect(fakes.llm.calls).toHaveLength(0);
+  });
+
+  it('anybody else gets the 404 of a comic that is not there', async () => {
+    await serve(app('reader-2').a, async (base) => {
+      for (const id of ['proj-1', 'proj-none', 'a%20b']) {
+        const res = await post(`${base}/api/comic/projects/${id}/report-picture`, page);
+        expect([res.status, await res.json()], id).toEqual([404, NOT_FOUND]);
+      }
+    });
+    expect(fakes.store.cases).toEqual([]);
+  });
+
+  it('needs a person who is signed in and whose account is active', async () => {
+    await serve(app().a, async (base) => expect((await post(`${base}/api/comic/projects/proj-1/report-picture`, page)).status).toBe(401));
+    fakes.store.statuses.set(OWNER, 'suspended');
+    await serve(app(OWNER).a, async (base) => expect((await post(`${base}/api/comic/projects/proj-1/report-picture`, page)).status).toBe(403));
+    expect(fakes.store.cases).toEqual([]);
+  });
+
+  it('takes only a page or the cover, with a reason, and only where there is a picture', async () => {
+    await serve(app(OWNER).a, async (base) => {
+      for (const body of [
+        { ...page, target: { kind: 'sheet', id: 'c_maya' } },
+        { ...page, target: { kind: 'page', id: '../../etc' } },
+        { ...page, target: 'cover' },
+        { ...page, reason: 'because' },
+        { target: page.target },
+        { ...page, target: { kind: 'cover' } }, // not drawn yet
+        { ...page, target: { kind: 'page', id: 'pg_none' } }
+      ]) {
+        const res = await post(`${base}/api/comic/projects/proj-1/report-picture`, body);
+        expect(res.status, JSON.stringify(body)).toBe(400);
+        expect((await res.json()).error, JSON.stringify(body)).toMatchObject({ code: 'BAD_REQUEST', message: expect.any(String) });
+      }
+    });
+    expect(fakes.store.cases).toEqual([]);
   });
 });
 

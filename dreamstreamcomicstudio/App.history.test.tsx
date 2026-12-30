@@ -72,12 +72,15 @@ const hostState = vi.hoisted(() => ({ comics: true }));
 vi.mock('./components/comicshost/useComicsHost', () => ({
   useComicsHost: () => ({ active: hostState.comics, leaving: false, ownsChrome: () => false })
 }));
-// Settings is its own screen with its own tests: a stand-in with its Back.
+// Settings is its own screen with its own tests: a stand-in with its Back and a legal page's row.
 vi.mock('./components/AccountSettings', () => ({
-  AccountSettings: ({ onClose }: { onClose: () => void }) => (
+  AccountSettings: ({ onClose, onNavigate }: { onClose: () => void; onNavigate?: (view: string) => void }) => (
     <div data-testid="settings">
       <button type="button" onClick={onClose}>
         Back
+      </button>
+      <button type="button" onClick={() => onNavigate?.('privacy')}>
+        Privacy Policy
       </button>
     </div>
   )
@@ -461,6 +464,42 @@ describe('App: system Back from a comic', { timeout: 40_000 }, () => {
     await systemBack();
     expect(await screen.findByRole('heading', { name: 'Privacy Policy' }, SLOW)).toBeInTheDocument();
     expect(search()).toBe('?view=privacy');
+  });
+
+  it('a legal page has a Back of its own inside the app: to the Settings that opened it, or to My comics', async () => {
+    (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage: () => new Promise(() => undefined) } } };
+    try {
+      goTo('?view=dashboard');
+      render(<App />);
+      await findMyComics();
+      act(() => requestAccountSettings('legal'));
+      fireEvent.click(within(await screen.findByTestId('settings', undefined, SLOW)).getByRole('button', { name: 'Privacy Policy' }));
+      expect(await screen.findByRole('heading', { name: 'Privacy Policy' }, SLOW)).toBeInTheDocument();
+      await waitFor(() => expect(search()).toBe('?view=privacy'));
+      expect(screen.queryByRole('button', { name: 'DreamStream Comic Studio, home' })).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      fireEvent.click(within(await screen.findByTestId('settings', undefined, SLOW)).getByRole('button', { name: 'Back' }));
+      await waitFor(() => expect(screen.queryByTestId('settings')).toBeNull());
+      await findMyComics();
+      await waitFor(() => expect(search()).toBe('?view=dashboard'));
+
+      // Opened at its address: nothing of ours is under it.
+      cleanup();
+      goTo('?view=privacy');
+      render(<App />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Back' }, SLOW));
+      await waitFor(() => expect(search()).toBe('?view=dashboard'), SLOW);
+    } finally {
+      delete (window as unknown as { webkit?: unknown }).webkit;
+    }
+  });
+
+  it('in a browser, which has its own Back, a legal page keeps the lockup', async () => {
+    goTo('?view=privacy');
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'DreamStream Comic Studio, home' }, SLOW)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
   });
 
   it('Images’ way back to My comics goes back over Images’ entry: the next Back never reopens Images', async () => {

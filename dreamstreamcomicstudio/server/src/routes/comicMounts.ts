@@ -11,7 +11,7 @@
 //     /api/moderation/comic-cases moderator queue         — before /api/moderation
 //     /api/comic/models/lab       Model Lab (W-M)         — requireAdmin + admin rate limit, before the owner model routes
 //     /api/comic/models/*         model status + catalog  — W-M routers, text rate limit on their exact paths only
-//     /api/comic                  feature owner routers (publication, the owner's reading, refs, i18n, safety appeal, models,
+//     /api/comic                  feature owner routers (publication, the owner's reading, refs, i18n, safety appeal, picture report, models,
 //                                 model status, lab, classic history before history — so "legacy" is never a version id)
 //     /api/comic                  the studio (existing, text rate limit; also serves the static GET /models)
 //
@@ -94,7 +94,7 @@ const EARLY_REFUSALS: ReadonlySet<number> = new Set([401, 429]);
 /** Path segments that are routes, never ids (kept verbatim in the logged pattern). */
 const STATIC_SEGMENTS: ReadonlySet<string> = new Set([
   'api', 'comic', 'moderation', 'comic-cases', 'public', 'library', 's', 'report', 'admin', 'storage', 'migrate-refs', 'projects',
-  'stream', 'publication', 'reading', 'regenerate', 'next-issue', 'sets', 'set', 'members', 'leave-sets', 'refs', 'inbox', 'crop', 'translation-quote', 'safety-review', 'urls', 'cancel', 'runs',
+  'stream', 'publication', 'reading', 'regenerate', 'next-issue', 'sets', 'set', 'members', 'leave-sets', 'refs', 'inbox', 'crop', 'translation-quote', 'safety-review', 'report-picture', 'urls', 'cancel', 'runs',
   'step', 'quote', 'assets', 'reject', 'publish', 'manifest', 'appeal', 'og', 'embed', 'tail', 'steer',
   'models', 'catalog', 'trends', 'status', 'lab',
   // --- history ---
@@ -222,6 +222,7 @@ export function mountComicOwnerRoutes(app: Express, deps: ComicOwnerMountDeps): 
   }
   app.use('/api/comic/projects/:id/translation-quote', deps.textRateLimit, ...deps.limits.translateQuote);
   app.use('/api/comic/projects/:id/safety-review', deps.textRateLimit);
+  app.use('/api/comic/projects/:id/report-picture', deps.textRateLimit);
   // W-M model routes. The Model Lab is admin-only (its guards sit on the exact prefix, before anything else can
   // answer); status, catalog, trends and :id take the text limiter on their exact paths. The bare /models path is
   // the studio router's static list and keeps the studio's own limiter, so no request is ever counted twice.

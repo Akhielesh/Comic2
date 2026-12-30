@@ -227,4 +227,11 @@ describe('no browser feel', () => {
     // A double tap never zooms the page; a pinch still reaches what allows it (the reader's page).
     expect(APP_CHROME_CSS).toContain(':where(body){touch-action:manipulation}');
   });
+
+  it('a page outside the studio starts its header below the clock and past the app’s Close', () => {
+    // The app draws Close 20 px in from the left safe area, 44 px wide (EXPERIENCE.md § 2.4).
+    expect(APP_CHROME_CSS).toContain('[data-slot="settings-header"]){padding-top:var(--sa-top,0px);padding-left:64px}');
+    expect(APP_CHROME_CSS).toContain(':where([data-slot="settings-header"]){padding-left:calc(64px + var(--sa-left,0px))}');
+    expect(APP_CHROME_CSS).toContain('[data-slot="app-header"],');
+  });
 });

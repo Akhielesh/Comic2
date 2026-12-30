@@ -47,7 +47,7 @@ import {
 import { SUPPORT_EMAIL } from './legal/contacts';
 import { ApiConfiguration } from './ApiConfiguration';
 import { motion } from 'framer-motion';
-import { AlertTriangle, Bell, Loader2, CheckCircle2, ChevronLeft, FileText, KeyRound, LifeBuoy, LogOut, Mail, Monitor, Save, Shield, ShieldCheck, Trash2, Upload, User as UserIcon, X } from 'lucide-react';
+import { AlertTriangle, Bell, Loader2, CheckCircle2, ChevronLeft, ChevronRight, FileText, KeyRound, LifeBuoy, LogOut, Mail, Monitor, Save, Shield, ShieldCheck, Trash2, Upload, User as UserIcon, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { patchUrlParams, persistUiState, resolveInitialUiState } from '../services/viewState';
 import { listDevices, removeDevice, currentDeviceId, type UserDevice } from '../services/deviceSessions';
@@ -79,13 +79,14 @@ import { AlertSettingsCard } from './alerts/AlertSettingsCard';
 import { DeleteAccountRow } from './account/DeleteAccount';
 import { APP_ACCOUNT_TABS } from './account/accountNav';
 import { openAppAccount, useAppOwnsAccount } from '../services/appBridge';
+import { inAppWebView, thisPlace } from '../services/appHost';
 
 // Admins only, and it brings the studio's admin sections with it: fetched when that tab opens.
 const AdminConsole = lazyImportWithRetry(() => import('./admin/AdminConsole').then((module) => ({ default: module.AdminConsole })));
 
-// The photo button fills a round overflow-hidden frame, so the shared ring (drawn 2 px outside the element) would be
-// clipped away entirely. This one is drawn 4 px inside the button, where the frame cannot clip it.
-const AVATAR_FOCUS_RING = FOCUS_RING.replace('focus-visible:outline-offset-2', 'focus-visible:outline-offset-[-4px]');
+// The photo button fills a round overflow-hidden frame, and the legal rows an overflow-hidden card, so the shared ring
+// (drawn 2 px outside the element) would be clipped away. This one is drawn 4 px inside, where the frame cannot clip it.
+const INSET_FOCUS_RING = FOCUS_RING.replace('focus-visible:outline-offset-2', 'focus-visible:outline-offset-[-4px]');
 
 // The Atlas settings language: opaque section cards (SECTION_CARD), body-face semibold titles, labelled fields on the
 // FIELD recipe, and status in the one vocabulary (STATUS_*), always with its icon and its words.
@@ -94,6 +95,11 @@ const CARD_HEADING = SECTION_TITLE;
 const LABEL = cn('block', FIELD_LABEL);
 const HINT = cn('mt-1 text-[length:var(--ds-text-sm)]', MUTED, WRAP_TEXT);
 const NOTE = cn('flex items-start gap-2 border px-3 py-2 text-[length:var(--ds-text-base)]', RADIUS_CONTROL, WRAP_TEXT);
+/** The legal pages, each with one text of its own (PrivacyPolicy.tsx, TermsOfService.tsx). */
+const LEGAL_PAGES = [
+    { view: 'privacy', title: 'Privacy Policy' },
+    { view: 'terms', title: 'Terms of Service' }
+] as const;
 /** A plain text button (Send another, Refresh): ink, underlined, 44 px under a coarse pointer, the focus ring. */
 const TEXT_BUTTON = cn('inline-flex items-center px-1 text-[length:var(--ds-text-base)] font-medium text-[var(--ds-ink)] underline underline-offset-2 disabled:opacity-50', RADIUS_CONTROL, DENSITY.coarse, FOCUS_RING);
 
@@ -233,6 +239,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
     // and Sign out live in the app's Account sheet: the section on screen is Preferences, and one Account row opens the
     // sheet (`nav.account`). If the app cannot, Profile opens here and every section comes back for the rest of the page.
     const appAccount = useAppOwnsAccount();
+    const inApp = inAppWebView();
     // Two flows the app's sheet cannot finish keep their section here all the same, for the rest of this visit: adding a
     // date of birth (App opens Profile for it; the sheet has none, and the young-creator protections need it) and a
     // password recovery link (Security's new password form). Delete my account and Sign out stay in the app's sheet.
@@ -702,7 +709,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                                 type="button"
                                 onClick={() => setPreviewAvatar(avatarUrl)}
                                 aria-label="View profile photo"
-                                className={`block w-full h-full cursor-zoom-in ${AVATAR_FOCUS_RING}`}
+                                className={`block w-full h-full cursor-zoom-in ${INSET_FOCUS_RING}`}
                             >
                                 <img src={avatarUrl} alt="" className="w-full h-full object-cover" />
                             </button>
@@ -824,7 +831,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
             <div className={CARD}>
                 <h3 className={CARD_HEADING}>Appearance</h3>
                 <p className={cn('text-[length:var(--ds-text-base)]', MUTED)}>
-                    {isComicsHost() ? 'Light, Dark, Paper or System (follows your device), for Comic Studio in this browser.' : 'Light, Dark or System (follows your device), in this browser.'}
+                    {isComicsHost() ? `Light, Dark, Paper or System (follows your device), for Comic Studio in ${thisPlace()}.` : 'Light, Dark or System (follows your device), in this browser.'}
                 </p>
                 <AppearanceSegmented paper={isComicsHost()} />
             </div>
@@ -1098,47 +1105,44 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
     };
 
     const renderLegal = () => (
-        <div className={cn('max-w-3xl space-y-6', FADE_IN)}>
-            <div className={cn('h-[400px] overflow-y-auto border border-[var(--ds-hairline)] bg-[var(--ds-canvas)] p-6 text-[length:var(--ds-text-sm)] leading-relaxed text-[var(--ds-ink)]', RADIUS_PANEL, WRAP_TEXT)}>
-                <h3 className={cn(CARD_HEADING, 'mb-4')}>Privacy Policy</h3>
-                <p><strong>Last Updated: Feb 11, 2026</strong></p>
-                <p className="mt-2">DreamStream processes account, project, and operational data to run comic generation and community features.</p>
-                <p className="mt-4 font-bold">1. Data We Process</p>
-                <p>Account/profile data, consent values, project scripts/prompts/images, artifacts/logs, comments/follows/reviews, token usage ledger events, and support messages.</p>
-                <p className="mt-4 font-bold">2. Where Data Is Processed</p>
-                <p>Supabase (auth/db/storage), Google Gemini APIs (text/image/vision), Pixazo Flux endpoint (image generation), and Stripe for subscriptions, credit packs, and payment methods.</p>
-                <p className="mt-4 font-bold">3. Device Storage</p>
-                <p>LocalStorage/IndexedDB may keep key settings, guest projects, test runs/images, reader state, and local notifications.</p>
-                <p className="mt-4 font-bold">4. Visibility and Retention</p>
-                <p>Projects remain private unless you publish them. We retain operational/security records as needed for legal and service integrity.</p>
-
-                <hr className="my-6 border-[var(--ds-hairline)]" />
-
-                <h3 className={cn(CARD_HEADING, 'mb-4')}>Terms of Service</h3>
-                <p><strong>Effective Date: Feb 11, 2026</strong></p>
-                <p className="mt-4 font-bold">1. Your Responsibilities</p>
-                <p>You are responsible for account security, key handling, rights clearance, and lawful use of generated output.</p>
-                <p className="mt-4 font-bold">2. Plans and BYOK</p>
-                <p>Token-based limits apply by plan tier. If you supply your own provider key, provider-side charges remain your responsibility.</p>
-                <p className="mt-4 font-bold">3. Prohibited Use</p>
-                <p>No unlawful, abusive, infringing, deceptive, or infrastructure-harmful activity.</p>
-                <p className="mt-4 font-bold">4. Enforcement and Availability</p>
-                <p>We may remove content or suspend accounts for policy/legal/security reasons. Features and integrations may change over time.</p>
-                <p className="mt-4 font-bold">5. Disclaimers</p>
-                <p>Service and AI output are provided as-is; outputs are not guaranteed accurate/original and must be reviewed before publication.</p>
-            </div>
-        </div>
+        <ul className={cn(SECTION_CARD, 'max-w-2xl divide-y divide-[var(--ds-hairline)]', FADE_IN)}>
+            {LEGAL_PAGES.map(({ view, title }) => (
+                <li key={view}>
+                    <a
+                        href={`/?view=${view}`}
+                        onClick={(e) => {
+                            // A new tab or window (a modified click) stays the browser's own.
+                            if (!onNavigate || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                            e.preventDefault();
+                            onNavigate(view);
+                        }}
+                        className={cn('flex min-h-14 items-center justify-between gap-3 px-5 py-3 text-[length:var(--ds-text-base)] font-medium text-[var(--ds-ink)] transition-colors duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] hover:bg-[var(--ds-hover)]', INSET_FOCUS_RING, WRAP_TEXT)}
+                    >
+                        {title}
+                        <ChevronRight size={17} className={cn('shrink-0', MUTED)} aria-hidden="true" />
+                    </a>
+                </li>
+            ))}
+        </ul>
     );
 
     const renderSettings = () => (
         <div className="space-y-6 max-w-3xl">
-            <RedeemInvite />
+            {/* Invite codes are for the website: the app has nothing to redeem. */}
+            {!inApp && <RedeemInvite />}
             <ApiConfiguration admin={isAdmin} />
         </div>
     );
 
     const showAdminChip = isAdmin || isModerator;
-    const navGroups: Array<{ label: string; items: Array<{ id: SettingsTab; label: string; icon: React.ReactNode; show?: boolean }> }> = [
+    type NavGroup = { label: string; items: Array<{ id: SettingsTab; label: string; icon: React.ReactNode; show?: boolean }> };
+    const workspaceGroup: NavGroup = {
+        label: 'Workspace',
+        items: [
+            { id: 'settings', label: 'API & Models', icon: <KeyRound size={17} /> }
+        ]
+    };
+    const navGroups: NavGroup[] = [
         {
             label: 'Account',
             items: [
@@ -1147,12 +1151,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                 { id: 'preferences', label: 'Preferences', icon: <Bell size={17} /> }
             ]
         },
-        {
-            label: 'Workspace',
-            items: [
-                { id: 'settings', label: 'API & Models', icon: <KeyRound size={17} /> }
-            ]
-        },
+        ...(inApp ? [] : [workspaceGroup]),
         {
             label: 'Support',
             items: [
@@ -1165,7 +1164,9 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
             items: [
                 { id: 'admin', label: 'Admin Console', icon: <Shield size={17} />, show: showAdminChip }
             ]
-        }
+        },
+        // Inside the app most people have nothing to do with keys of their own: still here, after everything else.
+        ...(inApp ? [workspaceGroup] : [])
     ];
 
     const tabMeta: Record<SettingsTab, { title: string; description: string }> = {
@@ -1206,7 +1207,7 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
 
     return (
         <div className="min-h-screen bg-[var(--ds-sidebar)] pb-20 text-[var(--ds-ink)]">
-            <div className={STICKY_HEADER} data-scrolled={headerScrolled ? 'true' : 'false'}>
+            <div className={STICKY_HEADER} data-slot="settings-header" data-scrolled={headerScrolled ? 'true' : 'false'}>
                 <div aria-hidden="true" className={HEADER_GLASS} />
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
