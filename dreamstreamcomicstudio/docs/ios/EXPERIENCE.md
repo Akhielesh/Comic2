@@ -717,7 +717,7 @@ In order:
    Live Activity at once with no final content. The person is back at the tab they opened the studio from, and nothing
    asks them to sign in.
 5. Unregister this device's notification token (IOS-5), forget the Keychain copy of it, and clear the badge.
-6. Keep public reading places, public offline copies and a queued Report (reporting works signed out): they are not
+6. Keep public reading places, public offline copies and, once C7 is built, a queued Report: they are not
    personal to the account.
 
 After a 401 the signed-out Library shows one line: "You were signed out. Sign in to keep going." Under it is **Sign in**.
@@ -2806,7 +2806,7 @@ Each has a recommended answer. Answers go in COORDINATION.md; contract changes g
 | C4 | Notification first ask: soft ask or provisional | Soft ask after the first approved run |
 | C5 | Agree the `app.context` fields, the v2 messages and the `/app/return` path | Yes, as § 6.3 and § 2.7 |
 | C6 | The Mac Catalyst target | Keep building it; leave the Mac off the 1.0 release |
-| C7 | Report while offline | Keep it on the device and send it at the next return; the sheet says so |
+| C7 | Report while offline | Keep it on the device and send it at the next return; the sheet says so. Not built: the sheet says that nothing was sent (§ 4.4) |
 | C8 | Dictation inside the studio (§ 6.6) | A: the `dictate` action on Apple's on-device recognition |
 | C9 | The sign-in sheet's layout (§ 3.2) | B: three equal rows, then an email step; the one-tap request on open |
 | C10 | The In-App Purchase screen (§ 8.7) | A custom ink list over `Product`, not `StoreView` |
