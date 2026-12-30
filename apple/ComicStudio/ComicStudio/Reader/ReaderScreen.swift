@@ -47,6 +47,10 @@ struct ReaderScreen: View {
     @State private var editions = ReaderEditionPages()
     @State private var connection = ReaderConnection()
     @State private var nextStory = ReaderNextStory.looking
+    /// The comic names its series, which could not be read when the next story was looked for.
+    @State private var missesSeries = false
+    /// The next story opens from its link alone.
+    @State private var nextLeavesNoTrace = false
     @State private var browser: BrowserPage?
     @State private var choosingPage = false
     @State private var choosingEdition = false
@@ -434,6 +438,8 @@ struct ReaderScreen: View {
         pageNumber = nil
         isAtEnd = false
         nextStory = .looking
+        missesSeries = false
+        nextLeavesNoTrace = false
         editionOffer = nil
         // Not the person's doing, so nothing is kept of it: the next comic opens its words once its edition is settled.
         showsTranscript = false
@@ -796,10 +802,14 @@ struct ReaderScreen: View {
                 .publishedComicActivity(book.isUnlisted || comic.link?.isEmbed != false || browser != nil ? nil : url)
                 .task(id: search(for: comic.slug, at: index, of: pages.count)) {
                     guard let search = search(for: comic.slug, at: index, of: pages.count) else { return }
-                    let next = await ReaderNextStory.find(after: search.slug, rating: book.preview.rating,
-                                                          isOffline: search.isOffline)
+                    let found = await ReaderNextStory.find(after: search.slug, rating: book.preview.rating,
+                                                           isOffline: search.isOffline,
+                                                           series: comic.link?.isEmbed == false ? book.series : nil,
+                                                           from: content)
                     guard !Task.isCancelled, lookup?.comic.slug == search.slug else { return }
-                    nextStory = next.map { .story($0) } ?? .nothing
+                    missesSeries = found.missesSeries
+                    nextLeavesNoTrace = found.leavesNoTrace
+                    nextStory = found.offer.map { .story($0) } ?? .nothing
                 }
         }
     }
@@ -838,7 +848,8 @@ struct ReaderScreen: View {
             openWeb: { page in book.webURL(page: page.number, language: language).map(openBrowser) },
             openNext: { story, aloud in
                 guard let next = PublishedComicLink(story.link.absoluteString) else { return }
-                LibraryStore.shared.opened(story)
+                // One that opens from its link alone is not put on Continue reading.
+                if !nextLeavesNoTrace { LibraryStore.shared.opened(story) }
                 if aloud { ReadToMeRequest.shared.ask(for: next.slug, in: presentations) }
                 open(next)
             },
@@ -1009,7 +1020,8 @@ struct ReaderScreen: View {
 
     // MARK: The next story
 
-    /// One look for the next story; the connection coming back is a reason for another.
+    /// One look for the next story; the connection coming back is a reason for another, and so is coming back to the end
+    /// of an issue whose series did not answer.
     private struct StorySearch: Hashable {
         let slug: String
         let isOffline: Bool
@@ -1017,7 +1029,7 @@ struct ReaderScreen: View {
 
     /// The last pages are near, so the End card is ready when it comes. Nil when there is nothing to look for.
     private func search(for slug: String?, at index: Int, of count: Int) -> StorySearch? {
-        guard let slug, offeredStory.offer == nil, isAtEnd || index >= count - 2 else { return nil }
+        guard let slug, offeredStory.offer == nil || missesSeries, isAtEnd || index >= count - 2 else { return nil }
         return StorySearch(slug: slug, isOffline: connection.kind == .offline)
     }
 
