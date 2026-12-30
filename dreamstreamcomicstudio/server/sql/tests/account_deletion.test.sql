@@ -2,14 +2,22 @@
 --   * the file applies twice (idempotent);
 --   * a request hides the account's live publications, listed projects, active share links and active ventures in
 --     one step, records exactly what it hid, and a second request changes nothing;
---   * a cancel restores exactly that (never a comic moderation suspended or forced private), then forgets the request;
+--   * the day the person is told has begun everywhere before the purge may start (never due before noon UTC of it);
+--   * while the request stands nothing of the account can go live or be listed, and no share link opens, however it is
+--     written;
+--   * a cancel restores exactly that (never a comic moderation suspended, forced private or acted on meanwhile, even
+--     when the hold was lifted since), then forgets the request;
 --   * with the classic publish gate applied, a cancel still succeeds: a listed classic comic stays private (it is never
 --     made public again), and a listing any other guard refuses stays unlisted without rolling the cancel back;
 --   * the purge claim takes only due rows, leases them, and takes a row back once its lease runs out; fewest attempts
 --     first, so accounts whose purge keeps failing never take every slot, and a backed-off lease is waited out;
 --   * a cancel is refused once purging began; purge_rows runs only for a purging row and clears the account's rows;
 --   * safety records keep nothing of the account: its quarantine map goes, a report it made about someone else's comic
---     stays without its note, and cases about its own comics go with them;
+--     stays without its note, and cases about its own comics go with them; two accounts that reported the same page on
+--     the same day can both go;
+--   * what it left with other people goes (comments, likes, follows, the notifications it caused), theirs stays, and no
+--     older foreign key without ON DELETE refuses the last step: the stand-ins below point the way production's do;
+--   * what is kept by address goes too (a coupon it used stays, without the address; email_suppressions stays);
 --   * deleting the auth user removes the request row; a table this database lacks is skipped;
 --   * neither the table nor any function is reachable by anon or authenticated.
 \set ON_ERROR_STOP 1
@@ -21,7 +29,8 @@ alter default privileges in schema public grant all on tables to anon, authentic
 create table public.projects (
   id uuid primary key default gen_random_uuid(),
   user_id uuid,
-  name text,
+  name text not null,
+  state jsonb not null default '{}',
   is_public boolean default false,
   is_forced_private boolean default false
 );
@@ -53,10 +62,27 @@ create table public.ventures (
 create table public.comic_safety_cases (
   id uuid primary key default gen_random_uuid(),
   project_id uuid not null references public.projects(id) on delete cascade,
+  kind text not null default 'report',
   reporter_id uuid references auth.users(id) on delete set null,
+  reporter_fingerprint text check (reporter_fingerprint is null or reporter_fingerprint ~ '^[0-9a-f]{16,64}$'),
+  report_day date default current_date,
+  target jsonb,
   reason text not null default 'other',
   note text
 );
+-- As comic_safety.sql has it: one report per person, page and day.
+create unique index comic_safety_cases_dedupe on public.comic_safety_cases
+  (project_id, coalesce(reporter_id::text, reporter_fingerprint, ''), coalesce(target->>'path', ''), report_day) where kind = 'report';
+create table public.project_moderation_actions (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid references public.projects(id) on delete cascade,
+  owner_user_id uuid references auth.users(id) on delete set null,
+  action text not null,
+  metadata jsonb not null default '{}',
+  created_at timestamptz not null default now()
+);
+create table public.telemetry_events (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users(id) on delete set null, event_type text not null, ip text, user_agent text);
+create table public.access_invite_sends (id uuid primary key default gen_random_uuid(), to_email text not null);
 create table public.comic_quarantine (
   path text primary key,
   quarantine_path text not null,
@@ -67,6 +93,20 @@ create table public.waitlist_signups (id uuid primary key default gen_random_uui
 -- Tables the app writes that predate any SQL file (no foreign key at all here).
 create table public.chat_sync (key text primary key, user_id uuid not null, body jsonb);
 create table public.coupon_definitions (id uuid primary key default gen_random_uuid(), code text, first_redeemed_by uuid references auth.users(id), last_redeemed_by uuid references auth.users(id));
+
+-- The older social and coupon tables: their foreign keys have no ON DELETE in production (social_foundation.sql says
+-- cascade, but the tables were there before it), so any row left behind refuses the delete of the auth user.
+alter table public.profiles add constraint profiles_id_fkey foreign key (id) references auth.users(id);
+create table public.comments (id uuid primary key default gen_random_uuid(), project_id uuid not null references public.projects(id) on delete cascade, user_id uuid not null references auth.users(id), text text not null);
+create table public.comment_likes (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id), comment_id uuid not null references public.comments(id) on delete cascade);
+create table public.follows (follower_id uuid not null references auth.users(id), following_id uuid not null references auth.users(id), primary key (follower_id, following_id));
+create table public.notifications (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id), actor_id uuid references public.profiles(id), type text not null);
+create table public.coupons (code text primary key, is_redeemed boolean default false, redeemed_by uuid references auth.users(id));
+create table public.coupon_assignments (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users(id) on delete cascade, email text, redeemed_by uuid references auth.users(id), revoked_by uuid references auth.users(id));
+create table public.coupon_redemption_events (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users(id) on delete set null, email text, coupon_code text not null);
+create table public.email_log (id uuid primary key default gen_random_uuid(), to_email text not null, user_id uuid);
+create table public.email_suppressions (email text primary key);
+create table public.user_billing_prefs (user_id uuid primary key);
 
 \ir ../user_space_docs.sql
 \ir ../account_deletion.sql
@@ -91,6 +131,7 @@ insert into public.projects (id, user_id, name, is_public, is_forced_private) va
   ('00000000-0000-4000-8000-000000000105', '00000000-0000-4000-8000-0000000000a1', 'Old classic', true, false),
   ('00000000-0000-4000-8000-000000000106', '00000000-0000-4000-8000-0000000000a1', 'Guarded', true, false),
   ('00000000-0000-4000-8000-000000000201', '00000000-0000-4000-8000-0000000000b2', 'Bens', true, false);
+update public.projects set state = '{"title": "Harbor"}' where id = '00000000-0000-4000-8000-000000000101';
 insert into public.comic_docs (project_id, user_id) values
   ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-0000000000a1'),
   ('00000000-0000-4000-8000-000000000102', '00000000-0000-4000-8000-0000000000a1'),
@@ -131,13 +172,17 @@ declare
 begin
   -- Request: everything public goes at once, and only Ada's.
   select * into r from public.account_deletion_request(ada);
-  assert r.created and r.status = 'scheduled', 'the first request is recorded';
-  assert r.purge_after = r.requested_at + interval '30 days', 'the grace is 30 days';
+  assert r.created and (r.deletion).status = 'scheduled', 'the first request is recorded';
+  assert (r.deletion).notice_due and (r.deletion).renewal_due, 'the email and the plan are still owed';
+  assert (r.deletion).purge_after >= (r.deletion).requested_at + interval '30 days'
+    and (r.deletion).purge_after < (r.deletion).requested_at + interval '30 days 12 hours', 'the grace is 30 days, and the rest of the night before';
+  assert ((r.deletion).purge_after at time zone 'utc')::date = (((r.deletion).requested_at + interval '30 days') at time zone 'utc')::date, 'the day the person is told stays the same';
+  assert extract(hour from (r.deletion).purge_after at time zone 'utc') >= 12, 'due once that day has begun everywhere';
   assert (select status from public.comic_publications where id = '00000000-0000-4000-8000-000000000301') = 'suspended', 'live publication hidden';
   assert (select status from public.comic_publications where id = '00000000-0000-4000-8000-000000000304') = 'live', 'another account is untouched';
   assert not (select is_public from public.projects where id = '00000000-0000-4000-8000-000000000101'), 'gallery listing hidden';
   assert (select is_public from public.projects where id = '00000000-0000-4000-8000-000000000201'), 'another listing is untouched';
-  assert (select revoked_at from public.comic_shares where id = '00000000-0000-4000-8000-000000000401') = r.requested_at, 'active link revoked at the request instant';
+  assert (select revoked_at from public.comic_shares where id = '00000000-0000-4000-8000-000000000401') = (r.deletion).requested_at, 'active link revoked at the request instant';
   assert (select revoked_at from public.comic_shares where id = '00000000-0000-4000-8000-000000000403') is null, 'another link is untouched';
   assert (select status from public.ventures where id = '00000000-0000-4000-8000-000000000501') = 'paused', 'active venture paused';
   assert (select status from public.ventures where id = '00000000-0000-4000-8000-000000000502') = 'draft', 'a draft venture is left alone';
@@ -153,6 +198,40 @@ begin
   assert not r.created, 'a second request returns the first';
   assert (select count(*) from public.account_deletions) = 1, 'still one row';
 
+  -- A publish that was under way when she asked, or any later one, can't put anything back; Ben still can.
+  begin
+    update public.comic_publications set status = 'live' where id = '00000000-0000-4000-8000-000000000301';
+    assert false, 'a publication went live during the grace';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into public.comic_publications (project_id, user_id, status) values ('00000000-0000-4000-8000-000000000103', ada, 'live');
+    assert false, 'a first publish went live during the grace';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.projects set is_public = true where id = '00000000-0000-4000-8000-000000000101';
+    assert false, 'a comic was listed during the grace';
+  exception when insufficient_privilege then null;
+  end;
+  -- Nor can a share link be made or opened again. Ben's still can.
+  begin
+    insert into public.comic_shares (project_id, owner_id) values ('00000000-0000-4000-8000-000000000105', ada);
+    assert false, 'a share link was made during the grace';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.comic_shares set revoked_at = null where id = '00000000-0000-4000-8000-000000000401';
+    assert false, 'a share link was opened again during the grace';
+  exception when insufficient_privilege then null;
+  end;
+  update public.comic_shares set revoked_at = now() where id = '00000000-0000-4000-8000-000000000403';
+  update public.comic_shares set revoked_at = null where id = '00000000-0000-4000-8000-000000000403';
+  -- A save meanwhile writes the draft into the row, as it does for any private comic.
+  update public.projects set name = 'Harbor, a draft', state = '{"title": "Harbor, a draft"}' where id = '00000000-0000-4000-8000-000000000101';
+  update public.comic_publications set status = 'unpublished' where id = '00000000-0000-4000-8000-000000000304';
+  update public.comic_publications set status = 'live' where id = '00000000-0000-4000-8000-000000000304';
+
   -- Meanwhile moderation forces Tram private: the cancel must not bring it back.
   update public.projects set is_forced_private = true where id = '00000000-0000-4000-8000-000000000102';
 
@@ -164,6 +243,7 @@ begin
   assert (select status from public.comic_publications where id = '00000000-0000-4000-8000-000000000302') = 'suspended', 'a forced-private comic stays hidden';
   assert (select status from public.comic_publications where id = '00000000-0000-4000-8000-000000000303') = 'suspended', 'a moderation suspension is never lifted';
   assert (select is_public from public.projects where id = '00000000-0000-4000-8000-000000000101'), 'Harbor listed again';
+  assert (select name = 'Harbor' and state = '{"title": "Harbor"}'::jsonb from public.projects where id = '00000000-0000-4000-8000-000000000101'), 'the listing says what it said, not what the draft says';
   assert not (select is_public from public.projects where id = '00000000-0000-4000-8000-000000000102'), 'a forced-private listing stays off';
   assert not (select is_public from public.projects where id = '00000000-0000-4000-8000-000000000103'), 'a private comic stays private';
   assert (select revoked_at from public.comic_shares where id = '00000000-0000-4000-8000-000000000401') is null, 'the link works again';
@@ -172,6 +252,37 @@ begin
   assert not exists (select 1 from public.account_deletions where user_id = ada), 'the request is forgotten';
   select * into r from public.account_deletion_cancel(ada);
   assert r.cancelled, 'a cancel with nothing to cancel is a no-op';
+
+  -- A hold that came and was lifted inside the grace: like anybody's comic after a hold, its owner publishes it again.
+  perform public.account_deletion_request(ada);
+  insert into public.project_moderation_actions (project_id, owner_user_id, action) values
+    ('00000000-0000-4000-8000-000000000101', ada, 'force_private'), ('00000000-0000-4000-8000-000000000101', ada, 'approve_republish');
+  perform public.account_deletion_cancel(ada);
+  assert (select status from public.comic_publications where id = '00000000-0000-4000-8000-000000000301') = 'suspended', 'a comic moderation acted on is not put back by a cancel';
+  assert not (select is_public from public.projects where id = '00000000-0000-4000-8000-000000000101'), 'nor listed again';
+  delete from public.project_moderation_actions;
+  update public.comic_publications set status = 'live' where id = '00000000-0000-4000-8000-000000000301';
+  update public.projects set is_public = true where id = '00000000-0000-4000-8000-000000000101';
+  assert (select status from public.comic_publications where id = '00000000-0000-4000-8000-000000000301') = 'live', 'the owner publishes again once the account is kept';
+
+  -- What takes nothing down keeps nothing down: a closed appeal, a restored page, a refused publish, a page withheld from
+  -- the draft alone. A withheld page whose public copy went does.
+  perform public.account_deletion_request(ada);
+  insert into public.project_moderation_actions (project_id, owner_user_id, action, metadata)
+    select '00000000-0000-4000-8000-000000000101', ada, x, '{"effects": ["verdict_x", "quarantined"]}'
+      from unnest(array['appeal', 'appeal_resolved', 'restore_page', 'publish_blocked', 'withhold_page']) x;
+  perform public.account_deletion_cancel(ada);
+  assert (select status from public.comic_publications where id = '00000000-0000-4000-8000-000000000301') = 'live', 'a record that took nothing down does not keep the comic hidden';
+  assert (select is_public from public.projects where id = '00000000-0000-4000-8000-000000000101'), 'nor unlisted';
+  delete from public.project_moderation_actions;
+  perform public.account_deletion_request(ada);
+  insert into public.project_moderation_actions (project_id, owner_user_id, action, metadata) values
+    ('00000000-0000-4000-8000-000000000101', ada, 'withhold_page', '{"effects": ["verdict_x", "public_copy_removed", "paused"]}');
+  perform public.account_deletion_cancel(ada);
+  assert (select status from public.comic_publications where id = '00000000-0000-4000-8000-000000000301') = 'suspended', 'a comic with a page taken down stays hidden';
+  delete from public.project_moderation_actions;
+  update public.comic_publications set status = 'live' where id = '00000000-0000-4000-8000-000000000301';
+  update public.projects set is_public = true where id = '00000000-0000-4000-8000-000000000101';
 
   -- Claim: nothing is due inside the grace.
   perform public.account_deletion_request(ada);
@@ -197,13 +308,20 @@ begin
   end;
 end $$;
 
--- Safety records: Ada reported Ben's comic (with a note); Ben reported Ada's; both had images held.
+-- Safety records: Ada and Cy reported the same page of Ben's comic (Ada with a note); Ben reported Ada's; both had
+-- images held.
+insert into public.comic_safety_cases (project_id, reporter_id, target, note) values
+  ('00000000-0000-4000-8000-000000000201', '00000000-0000-4000-8000-0000000000a1', '{"path":"page/3"}', 'synthetic report note'),
+  ('00000000-0000-4000-8000-000000000201', '00000000-0000-4000-8000-0000000000c3', '{"path":"page/3"}', null);
 insert into public.comic_safety_cases (project_id, reporter_id, note) values
-  ('00000000-0000-4000-8000-000000000201', '00000000-0000-4000-8000-0000000000a1', 'synthetic report note'),
   ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-0000000000b2', 'another synthetic note');
 insert into public.comic_quarantine (path, quarantine_path, user_id) values
   ('u/00000000-0000-4000-8000-0000000000a1/p/x/img/1.webp', 'q/00000000-0000-4000-8000-0000000000a1/x/1.webp', '00000000-0000-4000-8000-0000000000a1'),
   ('u/00000000-0000-4000-8000-0000000000b2/p/y/img/2.webp', 'q/00000000-0000-4000-8000-0000000000b2/y/2.webp', '00000000-0000-4000-8000-0000000000b2');
+insert into public.telemetry_events (user_id, event_type, ip, user_agent) values
+  ('00000000-0000-4000-8000-0000000000a1', 'view', '192.0.2.1', 'synthetic browser'),
+  ('00000000-0000-4000-8000-0000000000b2', 'view', '192.0.2.2', 'synthetic browser');
+insert into public.access_invite_sends (to_email) values ('Ada@example.test'), ('ben@example.test');
 insert into public.user_feedback (user_id, comment) values ('00000000-0000-4000-8000-0000000000a1', 'synthetic note');
 insert into public.chat_sync (key, user_id) values ('session:1', '00000000-0000-4000-8000-0000000000a1'), ('session:2', '00000000-0000-4000-8000-0000000000b2');
 insert into public.user_space_docs (user_id, doc_id, kind, encrypted_data, iv) values
@@ -211,6 +329,36 @@ insert into public.user_space_docs (user_id, doc_id, kind, encrypted_data, iv) v
 insert into public.waitlist_signups (email) values ('ADA@example.test'), ('ben@example.test');
 insert into public.coupon_definitions (code, first_redeemed_by, last_redeemed_by)
   values ('SYNTH', '00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000b2');
+
+-- What Ada and Ben left with each other.
+insert into public.profiles (id) values ('00000000-0000-4000-8000-0000000000a1'), ('00000000-0000-4000-8000-0000000000b2') on conflict do nothing;
+insert into public.comments (id, project_id, user_id, text) values
+  ('00000000-0000-4000-8000-000000000601', '00000000-0000-4000-8000-000000000201', '00000000-0000-4000-8000-0000000000a1', 'from Ada'),
+  ('00000000-0000-4000-8000-000000000602', '00000000-0000-4000-8000-000000000201', '00000000-0000-4000-8000-0000000000b2', 'from Ben'),
+  ('00000000-0000-4000-8000-000000000603', '00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-0000000000b2', 'Ben on Harbor');
+insert into public.comment_likes (user_id, comment_id) values
+  ('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-000000000602'),
+  ('00000000-0000-4000-8000-0000000000b2', '00000000-0000-4000-8000-000000000602'),
+  ('00000000-0000-4000-8000-0000000000b2', '00000000-0000-4000-8000-000000000601');
+insert into public.follows (follower_id, following_id) values
+  ('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000b2'),
+  ('00000000-0000-4000-8000-0000000000b2', '00000000-0000-4000-8000-0000000000a1'),
+  ('00000000-0000-4000-8000-0000000000b2', '00000000-0000-4000-8000-0000000000c3');
+insert into public.notifications (user_id, actor_id, type) values
+  ('00000000-0000-4000-8000-0000000000b2', '00000000-0000-4000-8000-0000000000a1', 'like'),
+  ('00000000-0000-4000-8000-0000000000b2', null, 'system'),
+  ('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000b2', 'follow');
+insert into public.coupons (code, is_redeemed, redeemed_by) values ('OLD', true, '00000000-0000-4000-8000-0000000000a1');
+insert into public.coupon_assignments (user_id, email, redeemed_by, revoked_by) values
+  ('00000000-0000-4000-8000-0000000000b2', null, '00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a1'),
+  (null, 'Ada@example.test', null, null),
+  (null, 'ben@example.test', null, null);
+insert into public.coupon_redemption_events (user_id, email, coupon_code) values
+  ('00000000-0000-4000-8000-0000000000a1', 'ada@example.test', 'OLD'), ('00000000-0000-4000-8000-0000000000b2', 'ben@example.test', 'OLD');
+insert into public.email_log (to_email, user_id) values
+  ('ada@example.test', '00000000-0000-4000-8000-0000000000a1'), ('ADA@example.test', null), ('ben@example.test', null);
+insert into public.email_suppressions values ('ada@example.test');
+insert into public.user_billing_prefs values ('00000000-0000-4000-8000-0000000000a1'), ('00000000-0000-4000-8000-0000000000b2');
 
 do $$
 declare
@@ -230,17 +378,46 @@ begin
   assert (select first_redeemed_by from public.coupon_definitions where code = 'SYNTH') is null, 'Ada leaves the coupon record';
   assert (select last_redeemed_by from public.coupon_definitions where code = 'SYNTH') is not null, 'Ben stays on it';
   assert exists (select 1 from public.projects where user_id = '00000000-0000-4000-8000-0000000000b2'), 'Ben keeps his comic';
-  assert (select note from public.comic_safety_cases where reporter_id = ada) is null, 'Ada''s report on Ben''s comic stays, without her note';
-  assert (select count(*) from public.comic_safety_cases) = 1, 'the case about Ada''s own comic went with it';
+  assert (select count(*) from public.comic_safety_cases) = 2, 'both reports on Ben''s comic stay, the case about Ada''s own comic went with it';
+  assert not exists (select 1 from public.comic_safety_cases where reporter_id = ada or note is not null), 'Ada''s report stays without her name and her note';
+  assert (select count(*) from public.telemetry_events) = 2 and (select count(*) from public.telemetry_events where ip is not null or user_agent is not null) = 1, 'her events stay as counts, without where they came from';
+  assert (select count(*) from public.access_invite_sends) = 1, 'invitations sent to her address go';
   assert not exists (select 1 from public.comic_quarantine where user_id = ada), 'Ada''s quarantine map goes with her held images';
   assert exists (select 1 from public.comic_quarantine where user_id = '00000000-0000-4000-8000-0000000000b2'), 'Ben''s stays';
   assert (select purge_step from public.account_deletions where user_id = ada) = 'rows', 'progress recorded';
+  assert (select count(*) from public.comments) = 1 and (select text from public.comments) = 'from Ben', 'only Ben''s comment on his own comic is left';
+  assert (select count(*) from public.comment_likes) = 1, 'Ada''s like and the likes on her comment are gone, Ben''s stays';
+  assert (select count(*) from public.follows) = 1 and not exists (select 1 from public.follows where ada in (follower_id, following_id)), 'nobody follows her, she follows nobody';
+  assert (select count(*) from public.notifications) = 1 and (select type from public.notifications) = 'system', 'the notifications she caused and got are gone';
+  assert (select is_redeemed and redeemed_by is null from public.coupons where code = 'OLD'), 'the old coupon stays used, by nobody';
+  assert (select count(*) from public.coupon_assignments) = 2 and not exists (select 1 from public.coupon_assignments where redeemed_by = ada or revoked_by = ada), 'the coupon offered to her address goes, the others stay';
+  assert (select count(*) from public.coupon_redemption_events) = 2 and not exists (select 1 from public.coupon_redemption_events where email ilike 'ada@%'), 'the record of use stays without her address';
+  assert (select count(*) from public.email_log) = 1 and (select to_email from public.email_log) = 'ben@example.test', 'mail logged to her address goes, with or without the account';
+  assert (select count(*) from public.email_suppressions) = 1, 'nobody writes to her address again';
+  assert (select count(*) from public.user_billing_prefs) = 1 and not exists (select 1 from public.user_billing_prefs where user_id = ada), 'only her billing choices go';
   -- Running it again is harmless (a crash after the rows, before the auth user).
   perform public.account_deletion_purge_rows(ada);
 
   -- The auth user goes last and takes the request row with it.
   delete from auth.users where id = ada;
   assert not exists (select 1 from public.account_deletions where user_id = ada), 'the request row went with the account';
+
+  -- Cy, who reported the same page on the same day, can go as well.
+  insert into public.account_deletions (user_id, status, requested_at, purge_after) values
+    ('00000000-0000-4000-8000-0000000000c3', 'purging', now() - interval '31 days', now() - interval '1 day');
+  perform public.account_deletion_purge_rows('00000000-0000-4000-8000-0000000000c3');
+  delete from auth.users where id = '00000000-0000-4000-8000-0000000000c3';
+  assert (select count(*) from public.comic_safety_cases where reporter_id is null) = 2, 'both reports still count as two';
+end $$;
+
+-- An evening in Los Angeles: the day named in the email is not over before it has begun there.
+do $$
+declare v_due timestamptz;
+begin
+  v_due := greatest(timestamptz '2026-12-31 03:00+00' + interval '30 days',
+    date_trunc('day', (timestamptz '2026-12-31 03:00+00' + interval '30 days') at time zone 'utc') at time zone 'utc' + interval '12 hours');
+  assert v_due = timestamptz '2027-01-30 12:00+00' and v_due at time zone 'America/Los_Angeles' > timestamp '2027-01-30 00:00'
+    and v_due at time zone 'Pacific/Honolulu' > timestamp '2027-01-30 00:00', 'due only after January 30 has begun there';
 end $$;
 
 -- Fairness: two accounts whose purge keeps failing never hold every slot, and a backed-off lease is waited out.
@@ -270,9 +447,9 @@ drop table public.ventures;
 do $$
 declare r record;
 begin
-  select * into r from public.account_deletion_request('00000000-0000-4000-8000-0000000000c3');
+  select * into r from public.account_deletion_request('00000000-0000-4000-8000-0000000000d4');
   assert r.created, 'a missing table is skipped';
-  assert (select hidden->'ventures' from public.account_deletions where user_id = '00000000-0000-4000-8000-0000000000c3') = '[]'::jsonb, 'nothing recorded for it';
+  assert (select hidden->'ventures' from public.account_deletions where user_id = '00000000-0000-4000-8000-0000000000d4') = '[]'::jsonb, 'nothing recorded for it';
 end $$;
 
 -- Nobody but the server.
@@ -287,6 +464,8 @@ begin
   end loop;
   assert has_table_privilege('service_role', 'public.account_deletions', 'update'), 'service_role can work the queue';
   assert (select relrowsecurity from pg_class where oid = 'public.account_deletions'::regclass), 'RLS is on';
+  assert not has_function_privilege('authenticated', 'public.account_deletion_guard()', 'execute')
+    and not has_function_privilege('anon', 'public.account_deletion_guard()', 'execute'), 'the guard is not callable';
   foreach fn in array array['public.account_deletion_request(uuid,integer)', 'public.account_deletion_cancel(uuid)',
       'public.account_deletion_claim(integer,integer)', 'public.account_deletion_purge_rows(uuid)'] loop
     assert not has_function_privilege('anon', fn, 'execute'), format('anon can run %s', fn);
@@ -294,5 +473,41 @@ begin
     assert has_function_privilege('service_role', fn, 'execute'), format('service_role cannot run %s', fn);
   end loop;
 end $$;
+
+-- Dee is still leaving. Eve, signed in, tries to list a comic in Dee's name: refused by the table's own rules, in the same
+-- words as for anybody else. Dee, who may know, is told why; and her private comics still save.
+-- (The classic gate refuses some of this first, for everybody alike; it is out of the way here.)
+drop trigger projects_guard_classic_publish on public.projects;
+alter table public.projects enable row level security;
+create policy "own projects" on public.projects for all using (auth.uid() = user_id);
+set role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000e5","role":"authenticated"}', false);
+do $$
+declare
+  said text;
+  dee constant uuid := '00000000-0000-4000-8000-0000000000d4';
+  ben constant uuid := '00000000-0000-4000-8000-0000000000b2';
+  who uuid;
+begin
+  foreach who in array array[dee, ben] loop
+    begin
+      insert into public.projects (user_id, name, is_public) values (who, 'Not mine', true);
+      assert false, 'a comic was made in somebody else''s name';
+    exception when insufficient_privilege then
+      get stacked diagnostics said = message_text;
+      assert said like 'new row violates row-level security policy%', format('a stranger learns something: %s', said);
+    end;
+  end loop;
+  perform set_config('request.jwt.claims', json_build_object('sub', dee, 'role', 'authenticated')::text, false);
+  begin
+    insert into public.projects (user_id, name, is_public) values (dee, 'Mine', true);
+    assert false, 'an account that is leaving listed a comic';
+  exception when insufficient_privilege then
+    get stacked diagnostics said = message_text;
+    assert said like 'This account is set to be deleted%', said;
+  end;
+  insert into public.projects (user_id, name) values (dee, 'Mine');
+end $$;
+reset role;
 
 \echo ACCOUNT_DELETION_OK

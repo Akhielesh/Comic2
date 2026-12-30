@@ -1414,6 +1414,17 @@ describe('L11: a moderation hold takes the pub/ copies down', () => {
     expect(removed).toEqual([`pub/${key}/`]);
   });
 
+  it('the sweep leaves the pictures of an account that asked to be deleted: Keep my account brings them back', async () => {
+    useAssets();
+    await publish(ctx, { visibility: 'public' });
+    store.rows.set('proj-1', { ...store.rows.get('proj-1')!, status: 'suspended', updatedAt: clock });
+    store.leaving.add(ctx.userId);
+    clock += 2 * 86_400_000 + SWEEP_GRACE_MS;
+    const removed: string[] = [];
+    await sweepOrphanPublications({ removePrefix: async (p) => (removed.push(p), 1) });
+    expect(removed).toEqual([]);
+  });
+
   // A hold lands (projects trigger + the takedown F4 runs right after it) while a publication write
   // is still checking or copying: the write must not leave a LIVE row on a held comic.
   const holdNow = async () => {

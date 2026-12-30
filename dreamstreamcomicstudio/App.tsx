@@ -2003,7 +2003,7 @@ const App: React.FC = () => {
 
         {user && (
           <Suspense fallback={null}>
-            <AccountDeletionGate key={user.id} view={effectiveView} />
+            <AccountDeletionGate key={user.id} view={effectiveView} onKept={() => void reloadProjects()} />
           </Suspense>
         )}
 

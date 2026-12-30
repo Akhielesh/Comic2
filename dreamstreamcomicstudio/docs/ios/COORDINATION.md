@@ -8,7 +8,6 @@ Questions only the owner can answer are marked **Owner**.
 ## Open questions
 
 - **Owner:** the experience plan's owner questions O1 to O20 ([EXPERIENCE.md § 12](EXPERIENCE.md#12-open-questions)); until answered, its recommended answers stand.
-- **Owner:** the yes for Block this creator's table (`server/sql/comic_creator_blocks.sql`, [README § 2.2](README.md#22-report-this-picture-and-block-this-creator-ios-4)). Until it is applied the app offers no Block.
 - **Owner:** the Apple Team ID for universal links and the `apple-app-site-association` file.
 
 ## Latest handoff
