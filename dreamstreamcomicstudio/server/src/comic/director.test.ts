@@ -813,7 +813,8 @@ describe('runDirectorTurn — never silent (contract §12.2)', () => {
     await runDirectorTurn(ctxRef, { text: 'show me some styles', attachments: [] });
     const assistant = session.doc.conversation.filter((m) => m.role === 'assistant');
     expect(assistant.some((m) => /kicked off/.test(m.text))).toBe(false);
-    const reply = assistant.find((m) => /^3 looks could not be drawn/.test(m.text))!;
+    // The run's own result may land first here (the tests wait only a moment for the turn): the reply is the newest one.
+    const reply = assistant.filter((m) => /^3 looks could not be drawn/.test(m.text)).at(-1)!;
     expect(reply.text).toBe('3 looks could not be drawn. The image service had a problem. Tap Try again.');
     expect(reply.nextSteps?.[0]).toMatchObject({ label: 'Try again', action: { type: 'render_style_options' } });
     await ctxRef.settled();

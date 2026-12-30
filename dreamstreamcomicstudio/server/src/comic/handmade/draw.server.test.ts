@@ -312,7 +312,7 @@ describe('page 1 first never moves', () => {
     expect(gate).toMatchObject({ kind: 'rest', pageIds: ['pg1'] });
     expect(gate.gate.title).toBe('Draw page 1?');
     // The chat says what is still to draw (the storyboard is not new).
-    expect(session.doc.conversation.at(-1)?.text).toMatch(/^Here's what's still to draw: /);
+    expect(session.doc.conversation.at(-1)?.text).toMatch(/^Still to draw: page 1\./);
   });
 });
 

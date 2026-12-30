@@ -3,7 +3,7 @@
 // failed), and a paused plan's card carries Resume and End plan. Synthetic docs and fakes only: no network, no paid call.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
-import { emptyRender, type ComicDoc, type Line, type Page, type SpendEntry, type WorkPlan, type WorkPlanCard } from '../../../shared/comic/doc.js';
+import { emptyRender, type Card, type ComicDoc, type Line, type Page, type SpendEntry, type WorkPlan, type WorkPlanCard } from '../../../shared/comic/doc.js';
 import { goldenBook } from '../../../shared/comic/handmade/__fixtures__/synthStory.js';
 import { planMaxUsd, planTotalUsd, remainingSteps } from '../../../shared/comic/workPlan.js';
 import { startAction, type RunActionOptions } from './jobs.js';
@@ -217,7 +217,11 @@ describe('approve: one Approve runs every step', () => {
     expect(after.spend.totalUsd).toBeLessThanOrEqual(after.workPlan!.ceiling!);
     expect(findWorkPlanCard(after, plan.id)?.card.closed).toBe('done');
     const last = after.conversation.at(-1)!;
-    expect(last.text).toMatch(/^Your plan of work is done \(4 steps/);
+    // One approval, one message: what each step drew, the pages and the cover in one row, then the line that closes it.
+    expect(last.text).toMatch(/^2 character pictures are drawn\. .*\n\nAll 3 pages are drawn\. .*\n\nThe cover is drawn\. .*\n\nYour plan of work is done \(4 steps/s);
+    expect(last.cards!.map((c) => c.type)).toEqual(['renders']);
+    expect((last.cards![0] as Extract<Card, { type: 'renders' }>).targets.map((t) => t.kind)).toEqual(['page', 'page', 'page', 'cover']);
+    expect(after.conversation.filter((m) => m.runAt === runAt)).toHaveLength(1);
     expect(last.runAt).toBe(runAt);
     // No gate was ever opened: the plan's Approve was the approval.
     expect(after.gate?.status === 'open').toBe(false);
@@ -541,7 +545,7 @@ describe('stops', () => {
     const drawnBefore = ctx.imagesFake.calls.length;
     expect(drawnBefore).toBeLessThanOrEqual(2);
     const last = session.doc.conversation.at(-1)!;
-    expect(last.text).toMatch(/^Paused.*press Resume on the plan’s card\.$/);
+    expect(last.text).toMatch(/\n\nPaused.*press Resume on the plan’s card\.$/);
     // No chip: a chip vanishes once anything else is posted. The card, live while the plan is paused, carries Resume.
     expect(last.nextSteps ?? []).toEqual([]);
     expect(findWorkPlanCard(session.doc, plan.id)?.card.closed).toBeUndefined();
@@ -740,7 +744,7 @@ describe('done', () => {
     expect(session.doc.workPlan).toMatchObject({ id: plan.id, status: 'done' });
     expect(session.doc.pages.find((p) => p.id === 'pg_3')?.render.status).not.toBe('ready');
     const last = session.doc.conversation.at(-1)!;
-    expect(last.text).toMatch(/^Your plan of work is done/);
+    expect(last.text).toMatch(/\n\nYour plan of work is done/);
     expect(last.text).toContain("Page 3 isn't drawn yet");
     expect(last.text).not.toMatch(/ready to read and publish/);
   });

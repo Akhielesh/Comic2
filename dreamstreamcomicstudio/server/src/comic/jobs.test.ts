@@ -261,7 +261,7 @@ describe('runAction render_pages', () => {
     expect(urlEvents).toHaveLength(5);
     // UI-started run: the progress message (still the last one) is rewritten in place with the real outcome.
     const progress = doc.conversation.find((m) => m.cards?.some((c) => c.type === 'renders'));
-    expect(progress?.text).toMatch(/^Pages 1–3 and 2 sheets are ready \(\$0\.\d\d\)\./);
+    expect(progress?.text).toMatch(/^All 3 pages and 2 character pictures are drawn\. That cost \$0\.\d\d\.$/);
     expect(doc.conversation.at(-1)?.id).toBe(progress?.id);
     expect(progress?.nextSteps?.length).toBeGreaterThan(0);
     // The card carries when the run queued its targets: every picture this run drew is stored at or after it.
@@ -338,8 +338,9 @@ describe('runAction render_pages', () => {
     expect(p3.render.status).toBe('ready');
     expect(ctx.billingFake.released).toHaveLength(1);
     const progress = session.doc.conversation.find((m) => m.cards?.some((c) => c.type === 'renders'));
-    expect(progress?.text).toContain('Page 2 failed — The safety filter blocked this page.');
-    expect(progress?.text).toContain('2 of 3 pages are ready');
+    expect(progress?.text).toMatch(/^2 of 3 pages are drawn: pages 1 and 3\. That cost \$0\.\d\d\. Page 2 could not be drawn\. The safety filter blocked this page\. Tap Try again\.$/);
+    // Marked on the result's own picture row, never on a card of its own.
+    expect(progress?.cards).toEqual([expect.objectContaining({ type: 'renders', attention: [{ pageId: 'pg_2', why: 'failed' }] })]);
   });
 
   it('records money spent on a failed attempt as an estimated spend line', async () => {
@@ -411,7 +412,7 @@ describe('runAction render_pages', () => {
     expect(p3.render).toMatchObject({ status: 'ready', asset: { path: 'old-p3.webp' } });
     expect(ctx.imagesFake.calls).toHaveLength(1);
     const progress = session.doc.conversation.find((m) => m.cards?.some((c) => c.type === 'renders'));
-    expect(progress?.text).toContain('Stopped before');
+    expect(progress?.text).toMatch(/^1 of 3 pages is drawn: page 1\. That cost \$0\.\d\d\. I stopped before pages 2 and 3\.$/);
   });
 
   it('drops a reference that cannot be loaded and recompiles so labels stay aligned', async () => {
@@ -519,7 +520,9 @@ describe('runAction render_pages', () => {
     const ctx = testContext(session);
     await runAction(ctx, { type: 'render_sheets' }, { confirmed: true });
     expect(session.doc.style).toMatchObject({ status: 'drafted', presetId: pickDefaultPreset(doc).id });
-    expect(cardsOf(session.doc).some((c) => c.type === 'notice' && c.text.includes('No style was chosen'))).toBe(true);
+    // Said once, in the words of the result: no card of its own.
+    expect(session.doc.conversation.at(-1)!.text).toMatch(/ I picked the look “[^”]+”\. You can change it any time\.$/);
+    expect(cardsOf(session.doc).some((c) => c.type === 'notice')).toBe(false);
   });
 });
 
@@ -613,7 +616,7 @@ describe('spend gating', () => {
     const gate = session.doc.gate!;
     expect(gate.id).not.toBe(first.id);
     expect(gate).toMatchObject({ status: 'open', reason: 'policy', model: 'Nano Banana Pro', estimateUsd: proUsd });
-    expect(session.doc.conversation.at(-1)!.text).toContain(`The price changed since that button was shown: the cover is now ≈ $${proUsd.toFixed(2)} (was $${first.estimateUsd.toFixed(2)})`);
+    expect(session.doc.conversation.at(-1)!.text).toContain(`Drawing the cover now costs ≈ $${proUsd.toFixed(2)}, not $${first.estimateUsd.toFixed(2)}. Approve to go ahead.`);
     expect(cardsOf(session.doc)).toContainEqual(expect.objectContaining({ type: 'gate', gateId: gate.id }));
   });
 
@@ -710,9 +713,9 @@ describe('spend gating', () => {
     doc.cast.forEach((c) => (c.sheet = { ...emptyRender(), status: 'ready', asset: { path: `${c.id}.webp`, source: 'generated', at: 1 } }));
     const session = newSession(doc);
     const started = await startAction(testContext(session), { type: 'render_sheets' }, { confirmed: false });
-    expect(started.outcome).toMatchObject({ status: 'nothing', message: expect.stringContaining('All character sheets are already drawn') });
+    expect(started.outcome).toMatchObject({ status: 'nothing', message: 'Every character picture is drawn already.' });
     expect(session.doc.gate).toBeNull();
-    expect(session.doc.conversation.at(-1)?.text).toContain('nothing was spent');
+    expect(session.doc.conversation.at(-1)?.text).toBe('Every character picture is drawn already.');
   });
 });
 
@@ -749,7 +752,11 @@ describe('edit_page', () => {
     const ctx = testContext(session, { images: fakeImages(() => new StudioError('SAFETY_BLOCKED', 'Blocked by the safety filter.')) });
     await runAction(ctx, { type: 'edit_page', pageId: 'pg_1', instruction: 'Add a dragon' }, { confirmed: true });
     expect(session.doc.pages[0].render).toMatchObject({ status: 'ready', asset: { path: 'page1.webp' }, error: 'Blocked by the safety filter.' });
-    expect(cardsOf(session.doc).some((c) => c.type === 'notice' && c.text.includes("Edit page 1 didn't work"))).toBe(true);
+    // One sentence and one priced way on: the picture is still there, so there is no failed row and no notice card.
+    const last = session.doc.conversation.at(-1)!;
+    expect(last.text).toBe('Page 1 could not be drawn. Blocked by the safety filter. Tap Try again.');
+    expect(last.cards!.map((c) => c.type)).toEqual(['renders']);
+    expect(last.nextSteps![0]).toMatchObject({ label: 'Try again', usd: expect.any(Number), action: { type: 'edit_page', pageId: 'pg_1', instruction: 'Add a dragon', quotedUsd: expect.any(Number) } });
   });
 
   it('rejects an edit of an undrawn page', async () => {
@@ -1038,7 +1045,7 @@ const startTracked = async (ctx: TestContext, action: SpendAction, opts: RunActi
 // ── Message ordering ─────────────────────────────────────────────────────────
 
 describe('message ordering (director.md §3.7)', () => {
-  it('a director-started run: [user, reply with the live renders card, completion appended after it]', async () => {
+  it('a director-started run: the reply that started it becomes the result, with the new time and the next step', async () => {
     const doc = onePage(plannedDoc());
     readySheets(doc);
     doc.planStatus = 'approved';
@@ -1050,17 +1057,16 @@ describe('message ordering (director.md §3.7)', () => {
       return 'Page 1 is on its way.';
     });
     const conv = session.doc.conversation;
-    expect(conv.map((m) => m.role)).toEqual(['user', 'assistant', 'assistant']);
+    expect(conv.map((m) => m.role)).toEqual(['user', 'assistant']);
     expect(conv[1].id).toBe(replyId);
-    // The first page drawing also brings the free "While it draws" card (fn-premiere), after the live progress card.
-    expect(conv[1].cards?.map((c) => c.type)).toEqual(['renders', 'finishing']);
-    expect(conv[2].text).toMatch(/^Page 1 is ready \(\$0\.\d\d\)\./);
-    expect(conv[2].at).toBeGreaterThanOrEqual(conv[1].at);
-    expect((conv[2].cards || []).some((c) => c.type === 'renders')).toBe(false);
-    // Next steps are computed AFTER the run: page 1 is drawn, so the cover is next.
-    expect(conv[2].text).toContain('Want the cover next?');
-    expect(labelsOf(conv[2].nextSteps)).toContain('Make the cover');
-    expect(conv[2].nextSteps!.find((s) => s.label === 'Make the cover')).toMatchObject({ action: { type: 'render_cover', quotedUsd: expect.any(Number) }, usd: expect.any(Number) });
+    expect(conv[1].text).toMatch(/^Page 1 is on its way\.\n\nPage 1 is drawn\. That cost \$0\.\d\d\.$/);
+    expect(conv[1].cards?.map((c) => c.type)).toEqual(['renders']);
+    // It is still the Director's reply (its thumbs, its receipt), so it carries no run stamp; its time is the result's.
+    expect(conv[1].runAt).toBeUndefined();
+    expect(conv[1].at).toBeGreaterThanOrEqual(session.doc.pages[0].render.asset!.at);
+    // Next steps are computed AFTER the run: page 1 is drawn, so the cover is next, and "Fix a page" is the quiet other.
+    expect(labelsOf(conv[1].nextSteps).slice(0, 2)).toEqual(['Make the cover', 'Fix a page']);
+    expect(conv[1].nextSteps!.find((s) => s.label === 'Make the cover')).toMatchObject({ action: { type: 'render_cover', quotedUsd: expect.any(Number) }, usd: expect.any(Number) });
   });
 
   it.each([
@@ -1110,9 +1116,13 @@ describe('message ordering (director.md §3.7)', () => {
     await run;
     const conv = session.doc.conversation;
     const progress = conv.find((m) => m.cards?.some((c) => c.type === 'renders'))!;
-    expect(progress.text).toMatch(/finished \(\$0\.\d\d\); see below\.$/);
+    expect(progress.text).toBe('Drawn. The pictures are below.');
     expect(conv.map((m) => m.id).indexOf('later')).toBe(conv.indexOf(progress) + 1);
-    expect(conv.at(-1)!.text).toMatch(/^Page 1 is ready/);
+    expect(conv.at(-1)!.text).toMatch(/^Page 1 is drawn\. That cost/);
+    // The pictures come down with the result; the card further up settles to its one line.
+    expect(conv.at(-1)!.cards).toEqual([expect.objectContaining({ type: 'renders', targets: [{ kind: 'page', id: 'pg_1' }] })]);
+    expect(conv.at(-1)!.cards![0].id).not.toBe(progress.cards![0].id);
+    expect(cardSettle(session.doc, conv.indexOf(progress), progress.cards![0]).state).toBe('settled');
     expect(conv.at(-1)!.nextSteps?.length).toBeGreaterThan(0);
   });
 
@@ -1211,9 +1221,9 @@ describe('ready pages and redraws', () => {
     const steps: NextStep[] = [];
     const started = await startAction(ctx, { type: 'render_pages', pageIds: ['pg_1'] }, { confirmed: false, collectCard: (c) => cards.push(c), collectNextSteps: (s) => steps.push(...s) });
     expect(started.outcome.status).toBe('nothing');
-    expect(started.outcome.message).toContain('Page 1 is already drawn and up to date');
+    expect(started.outcome.message).toContain('Page 1 is drawn already.');
     expect(started.outcome.message).toContain("The cover isn't drawn yet");
-    expect(started.outcome.message).toContain('Nothing was spent');
+    expect(started.outcome.message).not.toMatch(/spent/);
     expect(cards).toEqual([expect.objectContaining({ type: 'breakdown', view: 'status', pageIds: ['pg_1'] })]);
     expect(labelsOf(steps)).toEqual(expect.arrayContaining(['Make the cover', 'Read it', 'New take of page 1']));
     expect(steps.find((s) => s.label === 'New take of page 1')).toMatchObject({ action: { type: 'render_pages', pageIds: ['pg_1'], force: true } });
@@ -1291,7 +1301,7 @@ describe('director guards (softwarefirst.md §1.5)', () => {
     expect(stale.outcome.status).toBe('gated');
     expect(session.doc.gate).toMatchObject({ reason: 'policy', action: { type: 'render_cover' } });
     expect('quotedUsd' in session.doc.gate!.action).toBe(false);
-    expect(session.doc.conversation.at(-1)!.text).toContain('The price changed since that button was shown');
+    expect(session.doc.conversation.at(-1)!.text).toMatch(/^Drawing the cover now costs ≈ \$0\.\d\d, not \$0\.01\./);
     expect(ctx.imagesFake.calls).toHaveLength(0);
     const quote = estimateSpendAction(session.doc, { type: 'render_cover' }, false).usd;
     await runAction(ctx, { type: 'render_cover', quotedUsd: quote }, { confirmed: true });
@@ -1318,7 +1328,7 @@ describe('director guards (softwarefirst.md §1.5)', () => {
 // ── Aspect ───────────────────────────────────────────────────────────────────
 
 describe('aspect (bug: a 4:5 page came back 1:1)', () => {
-  it('detects, logs, records the requested aspect, adds a notice and Fit (Free) · Keep · Redraw chips — no retry, no auto-fit', async () => {
+  it('detects, logs, records the requested aspect, says it once and offers Fit (Free) · Redraw · Keep: no retry, no auto-fit, no card of its own', async () => {
     const session = newSession({ ...lakeDoc(), planStatus: 'approved' });
     const ctx = testContext(session);
     ctx.assetsFake.generatedSize = (n) => (n === 1 ? { w: 2528, h: 1696 } : { w: 2048, h: 2048 });
@@ -1332,9 +1342,9 @@ describe('aspect (bug: a 4:5 page came back 1:1)', () => {
     expect(ctx.assetsFake.fits).toHaveLength(0);
     expect(info).toHaveBeenCalledWith('comic_aspect_mismatch', expect.objectContaining({ target: 'page:pg_lake_1', want: '4:5', w: 2048, h: 2048 }));
     const last = session.doc.conversation.at(-1)!;
-    expect(last.text).toContain('Page 1 came back 1:1 instead of 4:5.');
-    expect(last.cards?.some((c) => c.type === 'notice' && c.text.includes('came back 1:1 instead of 4:5'))).toBe(true);
-    expect(labelsOf(last.nextSteps)).toEqual(expect.arrayContaining(['Fit to 4:5 (Free)', 'Keep square', 'Redraw at 4:5']));
+    expect(last.text).toContain('Page 1 came back 1:1 instead of 4:5. Fit it for free, keep it, or redraw it.');
+    expect(last.cards?.map((c) => c.type)).toEqual(['renders']);
+    expect(labelsOf(last.nextSteps).slice(0, 3)).toEqual(['Fit to 4:5 (Free)', 'Redraw at 4:5', 'Keep square']);
     expect(last.nextSteps!.find((s) => s.label === 'Fit to 4:5 (Free)')).toMatchObject({ usd: 0, action: { type: 'fit_render', target: { kind: 'page', id: 'pg_lake_1' } } });
     const redraw = last.nextSteps!.find((s) => s.label === 'Redraw at 4:5')!;
     expect(redraw.action).toMatchObject({ type: 'render_pages', pageIds: ['pg_lake_1'], force: true, quotedUsd: redraw.usd });
@@ -1425,7 +1435,7 @@ describe('version meta, includeCover and the textless cover', () => {
     const starts = ctx.events.filter((e) => e.type === 'activity' && e.phase === 'start').map((e) => (e as { label: string }).label);
     expect(starts.indexOf('Drawing the cover')).toBeGreaterThan(starts.indexOf('Drawing page 1'));
     expect(session.doc.cover.render).toMatchObject({ status: 'ready', specHash: coverSpecHash(session.doc) });
-    expect(session.doc.conversation.at(-1)!.text).toMatch(/^Pages 1–3 and the cover are ready/);
+    expect(session.doc.conversation.at(-1)!.text).toMatch(/^All 3 pages and the cover are drawn\./);
   });
 
   it('render_cover {textless}: asks for no lettering in words and turns the cover title into editable overlay text', async () => {
@@ -1467,7 +1477,7 @@ describe('software reuse with savedUsd (decisions-final #6)', () => {
     expect(session.doc.spend.savedUsd).toBe(entry.savedUsd);
     expect(session.doc.spend.totalUsd).toBe(0);
     const last = session.doc.conversation.at(-1)!;
-    expect(last.text).toContain('Page 1 is back from an earlier version drawn from exactly this script — free');
+    expect(last.text).toContain('Page 1 is back from an earlier version, so it was free.');
     expect(labelsOf(last.nextSteps)).toContain('Fresh take of page 1');
   });
 
@@ -1527,7 +1537,7 @@ describe('software reuse with savedUsd (decisions-final #6)', () => {
     expect(ctx.imagesFake.calls).toHaveLength(0);
     expect(session.doc.pages[0].render).toMatchObject({ status: 'ready', origin: 'reused', jobHash, costUsd: 0, asset: { path: 'identical.webp' } });
     expect(session.doc.spend.entries[0]).toMatchObject({ usd: 0, savedUsd: expect.any(Number) });
-    expect(session.doc.conversation.at(-1)!.text).toContain('Page 1 reused an identical earlier drawing — free');
+    expect(session.doc.conversation.at(-1)!.text).toContain('Page 1 is the same as an earlier drawing, so it was free.');
 
     // A copied picture in the wrong frame is not silently passed off: same notice and free Fit chip as a fresh draw.
     const squareDoc = make();
@@ -1792,9 +1802,8 @@ describe('provider rate limits', () => {
     expect(session.doc.pages[0].render.errorDetail!.text).toMatch(/^OpenRouter · 429 · upstream Google · \d\d:\d\d UTC$/);
     // The message is the calm §3.6 G copy (never the raw error), with what was already tried.
     const text = session.doc.conversation.at(-1)!.text;
-    expect(text).toMatch(/^Google is rate-limiting Nano Banana 3 right now \(OpenRouter · 429 · upstream Google\)\. Page 1 wasn't drawn, and you weren't charged for it\. Your comic stays on Nano Banana 3 so every page matches\./);
-    expect(text).toContain('I already waited for the provider and tried it once more.');
-    expect(text).not.toMatch(/sk-|Bearer|failed —/);
+    expect(text).toBe("The picture service is very busy right now. Page 1 wasn't drawn, and you weren't charged for it. I waited and tried once more.");
+    expect(text).not.toMatch(/sk-|Bearer|Google|Nano|OpenRouter|429/);
   });
 
   it('cancelling while waiting for the provider stops honestly (not failed, nothing left queued)', async () => {
@@ -1809,7 +1818,7 @@ describe('provider rate limits', () => {
     session.abort.abort();
     await run;
     expect(session.doc.pages[0].render.status).toBe('none');
-    expect(session.doc.conversation.at(-1)!.text).toContain('Stopped before page 1');
+    expect(session.doc.conversation.at(-1)!.text).toBe('I stopped before page 1.');
   });
 });
 
@@ -1970,7 +1979,9 @@ describe('feature spend handlers, caps and adoption', () => {
     const gated = await runFeatureAction(ctx, handler, { type: 'translate', languages: ['te'] }, { confirmed: false });
     expect(gated.outcome.status).toBe('gated');
     expect(session.doc.gate).toMatchObject({ reason: 'policy', estimateUsd: 0.4, model: 'Sonnet 5.5', action: { type: 'translate', languages: ['te'] } });
-    expect(session.doc.conversation.at(-1)!.text).toContain('≈ $0.40');
+    // The price is on the card, once.
+    expect(session.doc.conversation.at(-1)!.text).not.toMatch(/\$/);
+    expect(cardsOf(session.doc).find((c) => c.type === 'gate')).toMatchObject({ gateId: session.doc.gate!.id });
     expect(run).not.toHaveBeenCalled();
     const ran = await runFeatureAction(ctx, handler, { type: 'translate', languages: ['te'], quotedUsd: 0.4 }, { confirmed: true });
     expect(ran.outcome.status).toBe('done');
@@ -2082,10 +2093,10 @@ describe("acceptance: the owner's lake session replayed with fakes", () => {
     expect(session.doc.spend.totalUsd).toBe(spent);
     const reply2 = session.doc.conversation.find((m) => m.id === t2.replyId)!;
     expect(reply2.cards?.map((c) => c.type)).toEqual(['breakdown']);
-    expect(reply2.text).toContain('Page 1 is already drawn and up to date');
+    expect(reply2.text).toContain('Page 1 is drawn already.');
     expect(labelsOf(reply2.nextSteps)).toEqual(expect.arrayContaining(['Make the cover', 'New take of page 1']));
 
-    // 13:02 "make the cover" — the reply (with the live card) comes first, the completion after it.
+    // 13:02 "make the cover": the reply holds the live card, and becomes the result.
     const t3 = await directorTurn(ctx, 'make the cover', async ({ opts }) => {
       const started = await startTracked(ctx, { type: 'render_cover' }, opts);
       expect(started.outcome.status).toBe('started');
@@ -2095,8 +2106,8 @@ describe("acceptance: the owner's lake session replayed with fakes", () => {
     const i3 = conv.findIndex((m) => m.id === t3.replyId);
     expect(conv[i3 - 1]).toMatchObject({ role: 'user', text: 'make the cover' });
     expect(conv[i3].cards?.map((c) => c.type)).toEqual(['renders']);
-    expect(conv[i3 + 1].text).toMatch(/^The cover is ready \(\$0\.\d\d\)\./);
-    expect(conv).toHaveLength(i3 + 2);
+    expect(conv[i3].text).toMatch(/^The cover is on its way\.\n\nThe cover is drawn\. That cost \$0\.\d\d\.$/);
+    expect(conv).toHaveLength(i3 + 1);
     expect(session.doc.cover.render).toMatchObject({ status: 'ready', aspect: '4:5' });
 
     // Never silent: every assistant message without a live progress card has text.

@@ -2,7 +2,7 @@
 // (shared/comic/ideas/doctor.ts) put into a turn, and on a card when the person asks. A plan that just landed leaves one
 // chip that asks. Free: no model reads the pages, and nothing runs on a timer.
 
-import { newId, type Card, type ComicDoc } from '../../../shared/comic/doc.js';
+import { newId, type Card } from '../../../shared/comic/doc.js';
 import { IDEA_TITLE_RE, IDEAS_ASK_RE, ideasCard, ideasFor, pageDoctor, PLAN_CARD_SAYS, type Idea } from '../../../shared/comic/ideas/doctor.js';
 import { WHAT_WOULD_YOU_CHANGE } from '../../../shared/comic/chipPolicy.js';
 import type { Voice } from '../../../shared/comic/voice.js';
@@ -10,7 +10,6 @@ import { logger } from '../lib/logger.js';
 import type { DirectorTurn } from './tools.js';
 import { runPlacedEdits, structureOptions } from './tools/structure.js';
 import type { StudioContext } from './types.js';
-import { turnVoiceOf } from './voice.js';
 
 /**
  * Today's ideas for this comic (young: one). `besidePlan`: a plan card stands right above them, so what it says itself is
@@ -64,24 +63,4 @@ export async function takeIdeaByName(ctx: StudioContext, turn: DirectorTurn, tex
 /** The card of a turn that asked, or whose plan just landed, read again on the pages as the turn left them. */
 export function ideasTurnCard(ctx: StudioContext, voice?: Voice, besidePlan = false): Card | null {
   return ideasCard(newId('card'), ideasNow(ctx, voice, besidePlan));
-}
-
-/**
- * A drawing run reached a milestone: the first page of a comic with pages still to draw (only ideas that cost no
- * drawing), or the last one. `drew`: the pages this run drew. Null otherwise, so a redraw never brings ideas.
- */
-export function milestoneIdeasCard(ctx: StudioContext, drew: readonly string[]): Card | null {
-  const doc: ComicDoc = ctx.session.doc;
-  if (!drew.length || doc.handmade) return null;
-  const pages = doc.pages.filter((p) => p.panels.length);
-  const ready = pages.filter((p) => p.render.status === 'ready' && p.render.asset?.path);
-  const now = new Set(drew);
-  // A page with an earlier drawing was drawn before this run.
-  const news = ready.filter((p) => now.has(p.id) && !p.render.history?.length);
-  if (!news.length) return null;
-  const all = ready.length === pages.length;
-  const first = !all && news.length === ready.length;
-  if (!all && !first) return null;
-  const ideas = ideasNow(ctx, turnVoiceOf(ctx, doc).voice).filter((i) => all || i.cost !== 'drawing');
-  return ideasCard(newId('card'), ideas);
 }

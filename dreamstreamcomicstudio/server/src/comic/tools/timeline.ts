@@ -626,8 +626,7 @@ export const timelineToolGroup: ToolGroup = {
     if (part.versions && hasVersions(doc)) tools.push(listVersionsTool(ctx, turn), useVersionTool(ctx));
     if (part.book && doc.pages.length) tools.push(setBookTool(ctx));
     if (part.shape && offShape(doc).length) tools.push(fitRenderTool(ctx, turn));
-    // "While it draws" (fn-premiere): title ideas and a blurb on the free finishing card, on a turn that draws new
-    // pages or asks for title ideas.
+    // Title ideas and a blurb on the free finishing card, when the person asks for them (fn-premiere).
     if (finishingOffered(doc, turn)) tools.push(offerFinishingTool(ctx, turn));
     return tools;
   },

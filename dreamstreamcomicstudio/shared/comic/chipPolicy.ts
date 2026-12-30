@@ -52,6 +52,20 @@ const asksForChange = (s: NextStep | null | undefined): boolean => !!s && s.say 
 export const FIX_A_PAGE: NextStep = { label: 'Fix a page', client: { type: 'open_tab', tab: 'pages' } };
 const isFixStep = (s: NextStep): boolean => s.label === FIX_A_PAGE.label && s.client?.type === 'open_tab';
 
+/** "Keep it": the picture just drawn again stays. The chat answers it on this device (nothing is sent, nothing is spent)
+ *  and shows the comic's own next step; an app that does not know it sends the words. */
+export const KEEP_IT: NextStep = { label: 'Keep it', say: 'Keep it' };
+/** A chip that only makes sense while the picture is still being decided on: Try again, or Go back after an edit. */
+const isOtherTake = (s: NextStep): boolean => !!s.action && /^(?:try again|go back)$/i.test(s.label.trim());
+/** The chips once the picture is decided (kept, or the earlier one is back): the comic's own next steps come up. */
+export const stepsOnceDecided = <T,>(chips: readonly T[], stepOf: (chip: T) => NextStep): T[] => {
+  const at = chips.findIndex((c) => isKeepStep(stepOf(c)));
+  if (at < 0) return [...chips];
+  const next = chips[at + 1];
+  return chips.filter((_c, i) => i !== at && !(i === at + 1 && isOtherTake(stepOf(next))));
+};
+export const isKeepStep = (s: NextStep | null | undefined): boolean => !!s && s.label === KEEP_IT.label && (s.say === undefined || s.say === KEEP_IT.say) && !s.action && !s.client;
+
 /** A note the person wrote while the Director was working, waiting to be sent ("Send my note", "Send note 2"). */
 export const isOwnNoteStep = (s: NextStep | null | undefined): boolean => !!s && !!s.say && !s.action && /^send (?:my notes?|note \d+)$/i.test(s.label.trim());
 
