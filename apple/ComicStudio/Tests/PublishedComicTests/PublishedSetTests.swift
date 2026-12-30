@@ -258,6 +258,16 @@ final class PublishedSetTests: XCTestCase {
         XCTAssertNil(answer.copy)
     }
 
+    /// What the reader gets in place of the comic, also when a kept copy goes with this answer.
+    func testATeaserIsPassedOnAsOne() throws {
+        let scheduled = try read(answer("teaser-issue"))
+        guard case .comingSoon(let teaser)? = scheduled.instead else { return XCTFail("It is a teaser.") }
+        XCTAssertEqual(teaser.slug, "Mp4Issue000000004")
+        XCTAssertNil(try read(answer("series-issue")).instead)
+        // A place that can only show a comic says that this is none, and not that it is gone.
+        XCTAssertEqual(PublishedComicError(loading: PublishedInstead.comingSoon(teaser)), .unavailable)
+    }
+
     func testATeaserThatStandsAloneHasNoSeriesAndNoCover() throws {
         let teaser = try teaser("teaser-alone")
         XCTAssertNil(teaser.series)

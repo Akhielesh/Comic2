@@ -11,6 +11,12 @@ struct PublishedAnswer: Sendable {
     /// The comic as it may be kept; nil when it is not in the Library.
     let copy: OfflineSnapshot?
 
+    /// What the link opens when that is no comic.
+    var instead: PublishedInstead? {
+        if case .failure(let error) = book { return error as? PublishedInstead }
+        return nil
+    }
+
     /// Nobody answered.
     init(failure: any Error) {
         book = .failure(failure)

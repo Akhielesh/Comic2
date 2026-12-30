@@ -32,7 +32,8 @@ struct OfflineReading: Sendable {
     private func ask(_ link: PublishedComicLink, _ access: OfflineAccess) async -> Settled {
         let answer = await network.answer(link)
         let removed = await OfflineLibrary.shared.settle(answer, for: link.slug, access)
-        return Settled(book: removed ? .failure(PublishedComicError.inactive) : answer.book,
+        // A comic that is to come out again loses its copy too, but its reader says when it comes.
+        return Settled(book: removed ? .failure(answer.instead ?? PublishedComicError.inactive) : answer.book,
                        keepsCopy: answer.verdict.keepsCopy)
     }
 
