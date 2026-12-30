@@ -106,6 +106,11 @@ final class BlockAsk {
 
     // MARK: Room for the alert
 
+    func screenCame(in layer: UUID?) {
+        room.stands(in: layer)
+        screen(isShown: true)
+    }
+
     func screen(isShown: Bool) {
         if !isShown && isAsking {
             // A question that went with its screen does not come back with the next one, which may show another comic.
@@ -220,6 +225,7 @@ private struct BlockAsking: ViewModifier {
     @Bindable var ask: BlockAsk
     let showsModal: Bool
     @Environment(PresentationStack.self) private var presentations
+    @Environment(\.presentedLayer) private var layer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -242,7 +248,7 @@ private struct BlockAsking: ViewModifier {
             }
             .onAppear {
                 ask.presentations = presentations
-                ask.screen(isShown: true)
+                ask.screenCame(in: layer)
             }
             .onDisappear { ask.screen(isShown: false) }
             .onChange(of: showsModal, initial: true) { _, shows in ask.screen(showsModal: shows) }

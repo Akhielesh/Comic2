@@ -9,8 +9,16 @@ struct PublishedSetPage: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(PresentationStack.self) private var presentations
     @State private var now = ReleaseClock.now
+    @State private var blockAsk = BlockAsk()
 
     private var kind: String { page.isCollection ? "collection" : "series" }
+
+    /// What tells that the creator is blocked: everything in a set is of one creator, and an unlisted set is not in the
+    /// block's own list.
+    private var blockedSlug: String? {
+        let blocked = BlockedCreatorsStore.shared.blocking.ids
+        return ([page.slug] + page.issues.map(\.slug)).first(where: blocked.contains)
+    }
 
     private var plan: SeriesPlan {
         // The reader over this page writes the places down; the page looks at them again when that reader has gone, and
@@ -20,7 +28,7 @@ struct PublishedSetPage: View {
         let places = ReadingPlaceStore()
         let account = ReadingSyncStore.shared
         return SeriesPlan(page.issues, isCollection: page.isCollection, showsUpcoming: page.showsUpcoming,
-                          hidden: HiddenComicsStore.shared.ids, now: now) { issue in
+                          hidden: HiddenComicsStore.shared.ids, isBlocked: blockedSlug != nil, now: now) { issue in
             guard !page.leavesNoTrace else { return nil }
             return ReadingMark(record: places.record(for: issue.slug), earlierPage: places.plainPage(for: issue.slug),
                                account: account.place(in: issue.slug), lastPage: issue.pages)
@@ -62,6 +70,7 @@ struct PublishedSetPage: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) { moreMenu }
         }
+        .blocksCreators(blockAsk, showsModal: false)
         .awaitsRelease(page.issues.compactMap(\.arrives).filter { $0 > now }.min(), now: $now)
     }
 
@@ -117,6 +126,11 @@ struct PublishedSetPage: View {
             }
             .accessibilityHint("Tells DreamStream what’s wrong with it.")
             .accessibilityIdentifier("set.report")
+            // Each of its comics offers Block; once they are out of sight only this page is left to take it back.
+            if let blockedSlug, let action = BlockAction(slug: blockedSlug, title: page.title, ask: blockAsk,
+                                                         presentations: presentations, blocked: {}), action.isUnblock {
+                BlockMenuItem(action: action)
+            }
         } label: {
             Label("More", systemImage: DSSymbol.more)
         }

@@ -107,11 +107,13 @@ public struct SeriesPlan: Equatable, Sendable {
 
     /// `hidden` are the comics the person does not want to see here, and `mark` how far they are in the others. An
     /// unlisted set has no marks: nothing of it is remembered. A collection lists only the stories that are out.
+    /// `isBlocked` says that its creator is blocked: nothing is listed then, nor what is still to come, which no list of
+    /// blocked comics has yet.
     public init(_ issues: [SetIssue], isCollection: Bool, showsUpcoming: Bool = true, hidden: Set<String> = [],
-                now: Date, mark: (SetIssue) -> ReadingMark?) {
+                isBlocked: Bool = false, now: Date, mark: (SetIssue) -> ReadingMark?) {
         let all = issues.sorted { $0.number < $1.number }
         let out = all.filter { $0.isOut(at: now) }
-        let listed = (isCollection || !showsUpcoming ? out : all).filter { !hidden.contains($0.slug) }
+        let listed = isBlocked ? [] : (isCollection || !showsUpcoming ? out : all).filter { !hidden.contains($0.slug) }
         var marks: [String: ReadingMark] = [:]
         for issue in listed where issue.isOut(at: now) { marks[issue.slug] = mark(issue) }
         count = out.count
@@ -123,7 +125,8 @@ public struct SeriesPlan: Equatable, Sendable {
         let open = listed.filter { $0.isOut(at: now) }
         start = isCollection ? open.first.map { Start(issue: $0, title: "Start reading") } : Self.start(open, marks)
         let word = isCollection ? "stories" : "issues"
-        nothingToRead = start != nil ? nil : out.isEmpty ? "No \(word) are out yet." : "You’ve hidden the \(word) that are out."
+        nothingToRead = isBlocked ? "You’ve blocked the creator of this \(isCollection ? "collection" : "series")."
+            : start != nil ? nil : out.isEmpty ? "No \(word) are out yet." : "You’ve hidden the \(word) that are out."
     }
 
     /// Where the person read last, or, when they finished that issue, the next one that is out.

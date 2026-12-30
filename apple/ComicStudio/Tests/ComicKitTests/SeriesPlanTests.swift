@@ -114,6 +114,19 @@ final class SeriesPlanTests: XCTestCase {
         XCTAssertEqual(all.nothingToRead, "You’ve hidden the issues that are out.")
     }
 
+    func testABlockedCreatorsSeriesListsNothing() {
+        // The block's own list has the issues that are out, and not the one still to come.
+        let out = Set([slug(1), slug(2), slug(3)])
+        for (isCollection, words) in [(false, "You’ve blocked the creator of this series."),
+                                      (true, "You’ve blocked the creator of this collection.")] {
+            let plan = SeriesPlan(issues(), isCollection: isCollection, hidden: out, isBlocked: true, now: now) { _ in nil }
+            XCTAssertEqual(plan.rows, [])
+            XCTAssertNil(plan.start)
+            XCTAssertEqual(plan.nothingToRead, words)
+            XCTAssertEqual(plan.count, 3)
+        }
+    }
+
     func testAnUnlistedSeriesHasNoMarks() {
         // The page passes none, because nothing of it is remembered.
         let plan = SeriesPlan(issues(), isCollection: false, now: now) { _ in nil }

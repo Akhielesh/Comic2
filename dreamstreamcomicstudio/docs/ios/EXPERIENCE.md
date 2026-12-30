@@ -943,7 +943,8 @@ history clears the marks, and what was taken off the shelf.
   Never for a Studio Original or the person's own comic, and nowhere before the server has said that it can block. The
   question: "You won't see comics from the creator of <title> again. They aren't told." **Block** / **Cancel**. Nothing is
   hidden until the server has said yes; then "Creator blocked" with **Undo**. A comic opened from a link offers
-  **Unblock this creator**.
+  **Unblock this creator**, and so does the ⋯ of the page of one of their series or collections, which lists nothing and
+  says "You've blocked the creator of this series."
 - The server resolves the publication's owner itself, so listings keep carrying no owner (the Library's privacy rule).
   It hides that owner's comics from the person's Library, Search, Discover, End card next story, series shelves, and
   stops like notifications between them.

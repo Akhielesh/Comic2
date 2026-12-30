@@ -11,11 +11,14 @@ public struct QuestionRoom: Equatable, Sendable {
     public var isOnScreen = true
     /// A sheet or a question of the screen's own is up.
     public var showsModal = false
-    /// The layer of the presentation stack that was on top at the tap, so the screen's own; nil in a tab.
+    /// The layer of the presentation stack the screen is in; nil in a tab.
     private var layer: UUID?
     private var movedAt: Date?
 
     public init() {}
+
+    /// The screen has come up, in this layer.
+    public mutating func stands(in own: UUID?) { layer = own }
 
     /// Whoever asks for something sees the screen, whatever was reported about it before.
     public mutating func asked(under top: UUID?) {
