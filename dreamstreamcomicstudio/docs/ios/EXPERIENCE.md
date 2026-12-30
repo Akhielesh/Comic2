@@ -358,6 +358,7 @@ supplies the Team ID (IOS-6).
 | Link | Opens | Notes |
 | --- | --- | --- |
 | `https://comics.dreamstreamstudio.ai/c/<slug>` with `?p=` and `?lang=` | The native reader at that page and edition | Decided. `?p=0` for a cover or plate |
+| The same address when it is a series, a collection or a comic that is not out yet | Its page, in the reader's own screen (below) | An unlisted one leaves nothing on the device: no place, no cover, no Handoff |
 | The read-only share link | The native reader, read-only | Open: the web names the exact path for the association file (§ 12, W1). Never offered to Handoff or Spotlight |
 | `/?view=studio&id=<id>&task=<task>` | The workspace at that comic and step | Matched with the association file's query `components` (`"?": {"view": "studio"}`). Signed out: the sign-in sheet first ("Sign in to open this comic."), then the workspace at that step. Signed in: the app checks the id against its own My comics cards; an id it does not hold gets one owner read (the person's tap caused it); a refusal shows "This comic belongs to another account." with **Go to the Library**, never the workspace and never an alert |
 | A link to the person's own private comic in the reader (the owner's reader, M1 under § 11.1 option A) | The owner's native reader | Signed out: the sign-in sheet with "Sign in to open this comic.", then the comic. Never the unavailable state, which is only for a definite answer that a comic is gone |
@@ -367,6 +368,16 @@ supplies the Team ID (IOS-6).
 
 - A link that does not resolve (a withdrawn comic, a revoked share) opens the reader's "This comic isn't available any
   more." state with **Go to the Library**, never an alert.
+- **A series or a collection** shows its cover, what it is ("Series · 4 issues · Rated PG"), its line, one filled button
+  and its issues. The button is **Start with Issue 1**, **Continue Issue 3, page 5** from the newest place on this device
+  or in the account, or **Read Issue 2** after issue 1; a collection has **Start reading**, its issue line and its note.
+  A row says how far the person is ("Page 5 of 12", or the Library's check mark), and an issue to come "Arrives Fri 18
+  Dec" and opens its own page. A comic opens over this page, so Close comes back to it. More has Share and **Report this
+  series**. In an issue the bar's title has "Issue 2 of 4" under it, and a tap on it shows the series.
+- **A comic that is not out yet** shows its cover, its words and "Out Friday 18 December, 6:00 pm" in the person's own time,
+  with **Add to Calendar** (the system's own sheet, which needs no permission) and **Share**. Once the device's clock
+  says it is out, the same page has **Read now**. The app asks nothing by itself: that tap is one request, and the server
+  decides. A kept copy of a comic that is to come out again goes, and its reader shows this page.
 - The custom scheme `ai.dreamstreamstudio.comicstudio:` is used for exactly one thing, Google's return (GOOG-1). It never
   carries content links, which must also work for people without the app.
 - A member's referral link that opened the app is held in memory and sent with the profile step (`referralCode`), as the
@@ -1685,7 +1696,8 @@ a low-power device. No haptic on a normal turn.
 
 "The End", the title and who made it, then the next story: the next issue when the comic belongs to a series, the next
 story of its collection, or else one from the same shelf. It is never rated above the comic just read and never a hidden
-one; a next issue that was read before is still the next. Under it, quietly: **Read again** and **Share**, **Like**
+one; a next issue that was read before is still the next. A comic that names its series asks that series' page once, near
+its last page, so the next issue is there also when the Library does not know it. Under it, quietly: **Read again** and **Share**, **Like**
 (signed in), **More from the Library**, **Start a comic like this** when the look may be borrowed (the web's rules;
 signed out, the sign-in comes first), and last **Report or hide**. Nothing on it spends. A comic of the person's own that
 is not published says how far it is drawn ("4 of 12 pages are drawn"; "The End" once all are) over **Read again** and
