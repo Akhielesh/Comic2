@@ -26,6 +26,10 @@ struct LibraryComicPage: View {
     @State private var scroll = ComicPageScroll()
     @State private var titleIsGone = false
     @State private var readIsGone = false
+    /// The series the Library knew when the page opened: its line under the title is there from the first moment, or it
+    /// does not come. What is learned later stands at the end of the facts.
+    @State private var seriesUnderTitle: SeriesPlace?
+    @State private var hasAppeared = false
 
     private var store: LibraryStore { .shared }
     private var place: String { "page/" + id }
@@ -77,6 +81,11 @@ struct LibraryComicPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar { bar }
+        .onAppear {
+            guard !hasAppeared else { return }
+            hasAppeared = true
+            seriesUnderTitle = SeriesPlace(of: id, in: store.catalog)
+        }
         .task(id: attempt) { await read() }
         .onDisappear {
             reading?.cancel()
@@ -293,6 +302,7 @@ struct LibraryComicPage: View {
                 } action: { isGone in
                     titleIsGone = isGone
                 }
+            if let seriesUnderTitle { seriesLine(seriesUnderTitle) }
             VStack(alignment: edge, spacing: 2) {
                 Text(ComicPageFacts.line(comic))
                     .accessibilityIdentifier("comic.facts")
@@ -303,6 +313,29 @@ struct LibraryComicPage: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .multilineTextAlignment(layout.isCentred ? .center : .leading)
+    }
+
+    /// "Issue 2 of 4 · Night Market", the way to the others.
+    private func seriesLine(_ place: SeriesPlace) -> some View {
+        // The place for the finger is larger than the words, which stand as close to the title as the facts do.
+        let around: CGFloat = 12
+        return SeriesLink(series: place.id, filter: filter, spoken: place.spoken, isCollection: place.isCollection) { leads in
+            seriesWords(place, leads: leads)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(DSColor.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, around)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityInputLabels([place.line, place.title, "Series"])
+        .accessibilityIdentifier("comic.series")
+        .padding(.vertical, -around)
+    }
+
+    /// The mark goes along with the last word, however the line wraps.
+    private func seriesWords(_ place: SeriesPlace, leads: Bool) -> Text {
+        guard leads else { return Text(place.line) }
+        return Text(place.line) + Text("\u{00A0}") + Text(Image(systemName: "chevron.right")).font(.caption.weight(.semibold))
     }
 
     // MARK: The controls
@@ -472,27 +505,42 @@ struct LibraryComicPage: View {
                                        isWaiting: isWaiting)
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(rows) { row in
-                let layout = typeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 16))
-                VStack(alignment: .leading, spacing: 0) {
-                    Divider().overlay(DSColor.controlEdge.opacity(0.5))
-                    layout {
-                        Text(row.name)
-                            .foregroundStyle(DSColor.muted)
-                            .frame(minWidth: 96, alignment: .leading)
-                        Text(row.value ?? " ")
-                            .foregroundStyle(DSColor.ink)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .font(.subheadline)
-                    .padding(.vertical, 10)
-                }
-                // Its place is held until the comic has answered.
-                .opacity(row.value == nil ? 0 : 1)
-                .accessibilityElement(children: .combine)
-                .accessibilityHidden(row.value == nil)
+                fact(row.name, Text(row.value ?? " "))
+                    // Its place is held until the comic has answered.
+                    .opacity(row.value == nil ? 0 : 1)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHidden(row.value == nil)
             }
+            if let place = details?.series, place.id != seriesUnderTitle?.id {
+                let row = ComicPageFacts.row(place)
+                SeriesLink(series: place.id, filter: filter, spoken: row.name + ", " + place.spoken,
+                           isCollection: place.isCollection) { leads in
+                    fact(row.name, seriesWords(place, leads: leads))
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+                .accessibilityInputLabels([row.name, place.line, place.title])
+                .accessibilityIdentifier("comic.seriesFact")
+            }
+        }
+    }
+
+    private func fact(_ name: String, _ value: Text) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 16))
+        return VStack(alignment: .leading, spacing: 0) {
+            Divider().overlay(DSColor.controlEdge.opacity(0.5))
+            layout {
+                Text(name)
+                    .foregroundStyle(DSColor.muted)
+                    .frame(minWidth: 96, alignment: .leading)
+                value
+                    .foregroundStyle(DSColor.ink)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.subheadline)
+            .padding(.vertical, 10)
         }
     }
 

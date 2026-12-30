@@ -226,9 +226,15 @@ final class NextStoryTests: XCTestCase {
         }
         XCTAssertEqual(after(3, arrives: friday, rating: "PG-13", ratings: [4: "PG-13"], filter: .kidsFriendly), shelf,
                        "The Library shows only kids-friendly comics.")
-        guard case .coming = after(3, arrives: friday, filter: .kidsFriendly) else {
+        guard case .coming(let next) = after(3, arrives: friday, filter: .kidsFriendly),
+              case .coming(let last) = after(3, arrives: friday, rating: "PG-13", ratings: [1: "PG-13"],
+                                             filter: .kidsFriendly),
+              case .coming(let any) = after(3, arrives: friday, rating: "PG-13", ratings: [1: "PG-13"]) else {
             return XCTFail("It is kids-friendly itself.")
         }
+        XCTAssertTrue(next.opensSeries)
+        XCTAssertFalse(last.opensSeries, "The series' page would show issue 1, which the filter leaves out.")
+        XCTAssertTrue(any.opensSeries)
     }
 
     func testTheNextStoryKeepsToTheLibrarysFilter() {

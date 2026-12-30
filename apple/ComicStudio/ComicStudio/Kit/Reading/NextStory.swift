@@ -34,11 +34,14 @@ public struct UpcomingIssue: Equatable, Sendable {
     /// The slug and the title of the series.
     public let series: String
     public let seriesTitle: String
+    /// Whether to lead to the series' page: it lists every issue, also one the Library's filter leaves out.
+    public let opensSeries: Bool
 
-    public init(issue: SetIssue, series: String, seriesTitle: String) {
+    public init(issue: SetIssue, series: String, seriesTitle: String, opensSeries: Bool = true) {
         self.issue = issue
         self.series = series
         self.seriesTitle = seriesTitle
+        self.opensSeries = opensSeries
     }
 
     /// Nil when the series does not say when.
@@ -122,7 +125,8 @@ public enum NextStory {
               let next = issues.filter({ $0.number > read.number }).min(by: { $0.number < $1.number }),
               !next.isOut(at: now), !hidden.contains(next.slug), let grade = next.rating, suits(grade, after: rating),
               let comic = next.comic, filter.includes(comic) else { return nil }
-        return UpcomingIssue(issue: next, series: series.id, seriesTitle: series.title)
+        return UpcomingIssue(issue: next, series: series.id, seriesTitle: series.title,
+                             opensSeries: filter == .all || issues.allSatisfy { $0.comic.map(filter.includes) == true })
     }
 
     /// The comics after `slug` in every set that has it, the nearest first and a series before a collection. They may

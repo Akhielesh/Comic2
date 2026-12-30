@@ -1,9 +1,12 @@
 import SwiftUI
 
-/// See all: everything on one shelf, in even columns.
+/// See all: everything on one shelf, in even columns. For a series it is what a tap opens while the series' own page
+/// cannot be shown, and from the sidebar, so the way to that page is in the bar.
 struct LibraryShelfPage: View {
     let kind: LibraryShelf.Kind
     let filter: LibraryFilter
+
+    @Environment(PresentationStack.self) private var presentations
 
     private var store: LibraryStore { .shared }
 
@@ -41,5 +44,15 @@ struct LibraryShelfPage: View {
         .navigationTitle(shelf?.title ?? (isKnown ? "Library" : LibraryShelves.offlineTitle))
         .navigationBarTitleDisplayMode(.large)
         .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            if let shelf, let series = shelf.series,
+               SeriesWays.way(to: series, filter: filter, over: presentations) == .page {
+                ToolbarItem(placement: .primaryAction) {
+                    Button(shelf.isCollection ? "Collection page" : "Series page") { presentations.showSeries(series) }
+                        .accessibilityHint(shelf.isCollection ? "Shows all stories." : "Shows all issues.")
+                        .accessibilityIdentifier("shelf.seriesPage")
+                }
+            }
+        }
     }
 }

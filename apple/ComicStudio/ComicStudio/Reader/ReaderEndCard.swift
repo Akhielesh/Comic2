@@ -185,6 +185,7 @@ struct ReaderEndCard: View {
                         .frame(minHeight: isBeside ? 44 : tallest, idealHeight: isBeside ? 64 : tallest,
                                maxHeight: isBeside ? tallest - comingLine : tallest)
                 }
+                .disabled(!next.opensSeries)
                 .accessibilityHidden(true)
             }
             Text(next.words())
@@ -202,17 +203,19 @@ struct ReaderEndCard: View {
                     .accessibilityInputLabels(["Add to Calendar", "Calendar"])
                     .accessibilityIdentifier("reader.end.calendar")
                 }
-                Button { seriesWaysOn?.openSeries(next.series) } label: {
-                    // The one filled button of the card, when there is no day for the calendar.
-                    if next.release == nil {
-                        ReaderPrimaryLabel(title: "See the series", palette: palette)
-                    } else {
-                        label("See the series", symbol: "books.vertical", fillsHeight: isBeside)
+                if next.opensSeries {
+                    Button { seriesWaysOn?.openSeries(next.series) } label: {
+                        // The one filled button of the card, when there is no day for the calendar.
+                        if next.release == nil {
+                            ReaderPrimaryLabel(title: "See the series", palette: palette)
+                        } else {
+                            label("See the series", symbol: "books.vertical", fillsHeight: isBeside)
+                        }
                     }
+                    .accessibilityHint("Shows all issues.")
+                    .accessibilityInputLabels(["See the series", "Series", "All issues"])
+                    .accessibilityIdentifier("reader.end.series")
                 }
-                .accessibilityHint("Shows all issues.")
-                .accessibilityInputLabels(["See the series", "Series", "All issues"])
-                .accessibilityIdentifier("reader.end.series")
             }
             .fixedSize(horizontal: false, vertical: true)
         }

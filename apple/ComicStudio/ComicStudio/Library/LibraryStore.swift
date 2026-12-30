@@ -527,6 +527,8 @@ struct ComicDetails: Equatable, Sendable {
     let lookInside: [LookInside.Page]
     /// The width of a page over its height, when it is known before a picture is here.
     let pageShape: Double?
+    /// Which issue it is, for a comic whose series the Library may not know.
+    let series: SeriesPlace?
 
     /// The editions' names, in English as everywhere in the app.
     var languages: [String] { editions.map(ReaderEditionMenu.name(of:)) }
@@ -547,6 +549,7 @@ struct ComicDetails: Equatable, Sendable {
                             isWithheld: $0.isWithheld, needsWebRenderer: $0.needsWebRenderer)
         })
         pageShape = book.pageShape
+        series = book.series.map { SeriesPlace(series: $0.slug, title: $0.title, number: $0.n, count: $0.count) }
     }
 
     /// Reads the published comic. With `policy` `.safe` a waking studio or a dropped connection is asked again quietly,
