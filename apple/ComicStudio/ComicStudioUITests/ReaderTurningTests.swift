@@ -76,6 +76,7 @@ final class ReaderTurningTests: XCTestCase {
         XCTAssertTrue(waitUntil(next, isHittable: true))
     }
 
+    /// They open at half the height, where a swipe in the middle of the screen can miss them: pulled up, they fill it.
     @MainActor
     private func openSettings(in app: XCUIApplication) {
         let more = app.buttons["reader.more"], settings = app.buttons["Reader settings"]
@@ -83,6 +84,11 @@ final class ReaderTurningTests: XCTestCase {
         more.tap()
         XCTAssertTrue(settings.waitToExist(timeout: Self.wait))
         settings.tap()
+        let bar = app.navigationBars["Reader settings"]
+        XCTAssertTrue(waitUntil(app.buttons["reader.settings.done"], isHittable: true))
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)))
+        XCTAssertTrue(comesTrue(within: Self.wait) { bar.frame.minY < app.frame.height * 0.25 })
     }
 
     @MainActor
