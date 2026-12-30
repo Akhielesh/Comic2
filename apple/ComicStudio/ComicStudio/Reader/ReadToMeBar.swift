@@ -190,39 +190,46 @@ private struct ReadToMeLifecycle: ViewModifier {
         let queue = narrator.queue
         // One that nobody has played leaves the End card to itself, and is back on the pages.
         let showsBar = queue.isActive && !(queue.isReady && context.isAtEnd)
-        content
-            .environment(\.readToMeNarrator, narrator)
-            .environment(\.isReadingAloud, queue.hasBegun)
-            .environment(\.hasReadToMeBar, showsBar)
-            .environment(\.readToMeActions, context.hasWords ? actions : nil)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if showsBar {
-                    ReadToMePlayerBar(narrator: narrator, skipsSoundEffects: $skipsSoundEffects,
-                                      isRightToLeft: context.book.isRightToLeft, palette: palette,
-                                      showsProgress: !joinsRow, close: { narrator.close(context) })
-                        .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
+        followsReader(
+            content
+                .environment(\.readToMeNarrator, narrator)
+                .environment(\.isReadingAloud, queue.hasBegun)
+                .environment(\.hasReadToMeBar, showsBar)
+                .environment(\.readToMeActions, context.hasWords ? actions : nil)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if showsBar {
+                        ReadToMePlayerBar(narrator: narrator, skipsSoundEffects: $skipsSoundEffects,
+                                          isRightToLeft: context.book.isRightToLeft, palette: palette,
+                                          showsProgress: !joinsRow, close: { narrator.close(context) })
+                            .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
+                    }
                 }
-            }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsBar)
-            .onChange(of: Standing(showsBar: showsBar, hasBegun: queue.hasBegun)) { _, now in
-                changed(now.showsBar, now.hasBegun, narrator.isPlaying)
-            }
-            .onChange(of: narrator.isPlaying) { _, isPlaying in
-                light?.reads(isPlaying, isStoppedByHand: narrator.queue.holds.contains(.person))
-                // The voice does not read under the End card: its page comes back first, whatever started it there.
-                if isPlaying { context.turn(context.page) }
-            }
-            // Before a reading that was asked for, which then plays on from the line.
-            .onAppear { narrator.comeBack(context.reading, source: source, fromAnyPage: context.column != nil) }
-            .background {
-                // Offered only while there is something to read, so ⌘R is not a command that does nothing, and never by a
-                // reader that lies under another.
-                if context.hasWords, presentations.layers.isInFront(layer) {
-                    Color.clear
-                        .focusedSceneValue(\.readToMeCommand, ScreenCommand { narrator.toggle(context, source: source) })
-                        .accessibilityHidden(true)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsBar)
+                .onChange(of: Standing(showsBar: showsBar, hasBegun: queue.hasBegun)) { _, now in
+                    changed(now.showsBar, now.hasBegun, narrator.isPlaying)
                 }
-            }
+                .onChange(of: narrator.isPlaying) { _, isPlaying in
+                    light?.reads(isPlaying, isStoppedByHand: narrator.queue.holds.contains(.person))
+                    // The voice does not read under the End card: its page comes back first, whatever started it there.
+                    if isPlaying { context.turn(context.page) }
+                }
+                // Before a reading that was asked for, which then plays on from the line.
+                .onAppear { narrator.comeBack(context.reading, source: source, fromAnyPage: context.column != nil) }
+                .background {
+                    // Offered only while there is something to read, so ⌘R is not a command that does nothing, and never by a
+                    // reader that lies under another.
+                    if context.hasWords, presentations.layers.isInFront(layer) {
+                        Color.clear
+                            .focusedSceneValue(\.readToMeCommand, ScreenCommand { narrator.toggle(context, source: source) })
+                            .accessibilityHidden(true)
+                    }
+                }
+        )
+    }
+
+    /// What the reader shows and which voices there are; and the end of it.
+    private func followsReader(_ view: some View) -> some View {
+        view
             .onChange(of: Shown(pages: context.pages, index: context.index, language: context.language)) { follow() }
             .onChange(of: skipsSoundEffects) { follow() }
             .onChange(of: context.column?.restsByHand) { settle() }

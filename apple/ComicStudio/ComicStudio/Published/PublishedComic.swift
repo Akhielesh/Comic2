@@ -934,7 +934,7 @@ private struct Snapshot: Decodable, Sendable {
         func narration(brief: Brief?, edition: Edition?, source: String, language: String, clips: [String: URL]) -> [PublishedNarrationLine] {
             guard render?.withheld != "safety" else { return [] }
             // Cover words take precedence over the brief, as in the web narration script.
-            let fields = [
+            let fields: [(key: String, original: [String?], localized: [String?])] = [
                 ("title", [title, brief?.title], [edition?.cover?.title?.text ?? title, edition?.brief?.title?.text ?? brief?.title]),
                 ("tagline", [tagline, brief?.logline], [edition?.cover?.tagline?.text ?? tagline, edition?.brief?.logline?.text ?? brief?.logline])
             ]

@@ -53,112 +53,124 @@ struct SearchTab: View {
     private var isFiltered: Bool { filter != .all && !searchesMyComics }
 
     var body: some View {
-        GeometryReader { geometry in
-            let metrics = LibraryMetrics(width: geometry.size.width, isUnderTitle: true)
-            let isAddress = entry.link != nil
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 32) {
-                        if isSignedIn || (isFiltered && !isAddress) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                if isSignedIn { SearchPlacePicker(place: $place) }
-                                // Its button is taller than its words, which would leave a gap under them.
-                                if isFiltered && !isAddress { SearchFilterLine(onShowAll: showAll).padding(.bottom, -12) }
+        comesBack(followsWords(
+            GeometryReader { geometry in
+                let metrics = LibraryMetrics(width: geometry.size.width, isUnderTitle: true)
+                let isAddress = entry.link != nil
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 32) {
+                            if isSignedIn || (isFiltered && !isAddress) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    if isSignedIn { SearchPlacePicker(place: $place) }
+                                    // Its button is taller than its words, which would leave a gap under them.
+                                    if isFiltered && !isAddress { SearchFilterLine(onShowAll: showAll).padding(.bottom, -12) }
+                                }
+                                .padding(.horizontal, metrics.margin)
                             }
-                            .padding(.horizontal, metrics.margin)
+                            if isAddress {
+                                address
+                                    .padding(.horizontal, metrics.margin)
+                            } else if searchesMyComics {
+                                MyComicsSearch(words: words) { query = "" }
+                                    .padding(.horizontal, metrics.margin)
+                            } else if words.isEmpty {
+                                beforeTyping(metrics)
+                            } else {
+                                results(metrics)
+                            }
                         }
-                        if isAddress {
-                            address
-                                .padding(.horizontal, metrics.margin)
-                        } else if searchesMyComics {
-                            MyComicsSearch(words: words) { query = "" }
-                                .padding(.horizontal, metrics.margin)
-                        } else if words.isEmpty {
-                            beforeTyping(metrics)
-                        } else {
-                            results(metrics)
-                        }
+                        // The bar leaves 12 points under the field already.
+                        .padding(.top, 4)
+                        .padding(.bottom, 32)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .id(Self.top)
                     }
-                    // The bar leaves 12 points under the field already.
-                    .padding(.top, 4)
-                    .padding(.bottom, 32)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .id(Self.top)
-                }
-                .scrollDismissesKeyboard(.immediately)
-                .onChange(of: scrollToTopRequests) { _, _ in
-                    withAnimation(reduceMotion ? nil : .default) {
-                        proxy.scrollTo(Self.top, anchor: .top)
+                    .scrollDismissesKeyboard(.immediately)
+                    .onChange(of: scrollToTopRequests) { _, _ in
+                        withAnimation(reduceMotion ? nil : .default) {
+                            proxy.scrollTo(Self.top, anchor: .top)
+                        }
                     }
                 }
             }
-        }
-        .background(DSColor.paper.ignoresSafeArea())
-        .tint(DSColor.ink)
-        .navigationTitle("Search")
-        // Under a field that always shows, iOS opens a large title collapsed and drops the whole screen by a line at the
-        // next change of layout. In the bar the title takes no line, and the covers start higher.
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, isPresented: $isSearching, placement: fieldPlacement, prompt: "Search comics")
-        .dsSearchFocused($isTyping)
-        .autocorrectionDisabled()
-        .onSubmit(of: .search) {
-            guard entry.link == nil else { return follow() }
-            // Recent stays on the device when the person signs out, so their own titles are not kept in it.
-            if !searchesMyComics { store.remember(search: words) }
-        }
-        .libraryScreens(screen, filter: filter) { url in _ = presentations.present(ReaderLayer(url: url)) }
-        .task(id: Lookup(words: words, attempt: attempt, isInLibrary: !searchesMyComics)) { await askCatalog() }
-        .task(id: spokenLink) { await tellOfLink() }
-        .onAppear {
-            isShown = true
-            bringBackWords()
-            focusIfRequested()
-            comeBack()
-        }
-        .onDisappear {
-            isShown = false
-            keepSearch()
-            // A late answer opens nothing for somebody who has gone on.
-            if isChecking { linkCheck?.stop() }
-        }
-        .onChange(of: query) { before, _ in
-            // The comic asked about is no longer the one in the field.
-            if SearchEntry(before).leadsToStudio { linkCheck?.stop() }
-        }
-        // The studio has opened: the link has done what it was for.
-        .onChange(of: presentations.workspaceLevel != nil) { _, isOpen in
-            if isOpen && entry.link != nil { query = "" }
-        }
-        .onChange(of: words) { _, words in
-            if !searchesMyComics { keptWords = words }
-        }
-        // The same words, now looked for in the Library.
-        .onChange(of: place) { _, _ in
-            if isSignedIn, !searchesMyComics { keptWords = words }
-        }
-        // While a comic's page still covers the field, the request waits for the root to come back.
-        .onChange(of: focusRequested) { _, _ in
-            if isShown { focusIfRequested() }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { comeBack() }
-        }
-        // The connection is back, which counts as a return: one more try. Coming back to this screen tries by itself.
-        .onChange(of: NetworkStatus.shared.isOffline) { _, isOffline in
-            if !isOffline && isShown && trouble != nil { attempt += 1 }
-        }
-        // Signed out, or somebody else: the titles the last person was looking for go with them.
-        .onChange(of: AccountSession.shared.user?.id) { _, _ in
-            if place == .myComics {
-                place = .library
-                query = ""
+            .background(DSColor.paper.ignoresSafeArea())
+            .tint(DSColor.ink)
+            .navigationTitle("Search")
+            // Under a field that always shows, iOS opens a large title collapsed and drops the whole screen by a line at the
+            // next change of layout. In the bar the title takes no line, and the covers start higher.
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, isPresented: $isSearching, placement: fieldPlacement, prompt: "Search comics")
+            .dsSearchFocused($isTyping)
+            .autocorrectionDisabled()
+            .onSubmit(of: .search) {
+                guard entry.link == nil else { return follow() }
+                // Recent stays on the device when the person signs out, so their own titles are not kept in it.
+                if !searchesMyComics { store.remember(search: words) }
             }
-        }
-        .onChange(of: presentations.showsLayers) { _, showsLayers in
-            // The reader has closed: a comic's page says where it stopped.
-            if !showsLayers { store.noteReading() }
-        }
+            .libraryScreens(screen, filter: filter) { url in _ = presentations.present(ReaderLayer(url: url)) }
+            .task(id: Lookup(words: words, attempt: attempt, isInLibrary: !searchesMyComics)) { await askCatalog() }
+            .task(id: spokenLink) { await tellOfLink() }
+            .onAppear {
+                isShown = true
+                bringBackWords()
+                focusIfRequested()
+                comeBack()
+            }
+            .onDisappear {
+                isShown = false
+                keepSearch()
+                // A late answer opens nothing for somebody who has gone on.
+                if isChecking { linkCheck?.stop() }
+            }
+        ))
+    }
+
+    /// What is typed, and where it is looked for.
+    private func followsWords(_ view: some View) -> some View {
+        view
+            .onChange(of: query) { before, _ in
+                // The comic asked about is no longer the one in the field.
+                if SearchEntry(before).leadsToStudio { linkCheck?.stop() }
+            }
+            // The studio has opened: the link has done what it was for.
+            .onChange(of: presentations.workspaceLevel != nil) { _, isOpen in
+                if isOpen && entry.link != nil { query = "" }
+            }
+            .onChange(of: words) { _, words in
+                if !searchesMyComics { keptWords = words }
+            }
+            // The same words, now looked for in the Library.
+            .onChange(of: place) { _, _ in
+                if isSignedIn, !searchesMyComics { keptWords = words }
+            }
+    }
+
+    /// The tab, the connection, the person or a comic that was open: what is behind the screen has changed.
+    private func comesBack(_ view: some View) -> some View {
+        view
+            // While a comic's page still covers the field, the request waits for the root to come back.
+            .onChange(of: focusRequested) { _, _ in
+                if isShown { focusIfRequested() }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { comeBack() }
+            }
+            // The connection is back, which counts as a return: one more try. Coming back to this screen tries by itself.
+            .onChange(of: NetworkStatus.shared.isOffline) { _, isOffline in
+                if !isOffline && isShown && trouble != nil { attempt += 1 }
+            }
+            // Signed out, or somebody else: the titles the last person was looking for go with them.
+            .onChange(of: AccountSession.shared.user?.id) { _, _ in
+                if place == .myComics {
+                    place = .library
+                    query = ""
+                }
+            }
+            .onChange(of: presentations.showsLayers) { _, showsLayers in
+                // The reader has closed: a comic's page says where it stopped.
+                if !showsLayers { store.noteReading() }
+            }
     }
 
     /// Over a list that scrolls, iPhone keeps the field out of sight until the list is pulled down. Here the field is

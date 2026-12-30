@@ -42,110 +42,117 @@ struct MyComicsView: View {
     private var isSignedIn: Bool { session.phase == .signedIn }
 
     var body: some View {
-        GeometryReader { geometry in
-            let metrics = LibraryMetrics(width: geometry.size.width)
-            // The masthead has gone when it is above this: the lower edge of the bar.
-            let edge = geometry.frame(in: .global).minY
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 32) {
-                        VStack(alignment: .leading, spacing: 16) {
-                            masthead(edge: edge)
-                            if isSignedIn { signedIn } else { signedOutPanel.libraryReadableWidth() }
+        followsChanges(
+            GeometryReader { geometry in
+                let metrics = LibraryMetrics(width: geometry.size.width)
+                // The masthead has gone when it is above this: the lower edge of the bar.
+                let edge = geometry.frame(in: .global).minY
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 32) {
+                            VStack(alignment: .leading, spacing: 16) {
+                                masthead(edge: edge)
+                                if isSignedIn { signedIn } else { signedOutPanel.libraryReadableWidth() }
+                            }
+                            .id(Self.top)
+                            OnThisDeviceSection()
                         }
-                        .id(Self.top)
-                        OnThisDeviceSection()
+                        .padding(.horizontal, metrics.margin)
+                        .padding(.top, 4)
+                        .padding(.bottom, 32)
+                        // Under the title at every width: more cards fit side by side in a wider window.
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(.horizontal, metrics.margin)
-                    .padding(.top, 4)
-                    .padding(.bottom, 32)
-                    // Under the title at every width: more cards fit side by side in a wider window.
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .modifier(KeptPlace("myComics.place", top: $topComic, first: shown.first?.id,
-                                    owner: session.user?.id ?? "", isReady: isSignedIn && !shown.isEmpty,
-                                    // The place of an earlier launch would hide the new comic above it.
-                                    isThere: { id in newComics == 0 && shown.contains { $0.id == id } }))
-                .refreshable {
-                    held = nil
-                    await refresh(asked: true)
-                }
-                .onChange(of: scrollToTopRequests) { _, _ in
-                    withAnimation(reduceMotion ? nil : .default) {
+                    .modifier(KeptPlace("myComics.place", top: $topComic, first: shown.first?.id,
+                                        owner: session.user?.id ?? "", isReady: isSignedIn && !shown.isEmpty,
+                                        // The place of an earlier launch would hide the new comic above it.
+                                        isThere: { id in newComics == 0 && shown.contains { $0.id == id } }))
+                    .refreshable {
+                        held = nil
+                        await refresh(asked: true)
+                    }
+                    .onChange(of: scrollToTopRequests) { _, _ in
+                        withAnimation(reduceMotion ? nil : .default) {
+                            proxy.scrollTo(Self.top, anchor: .top)
+                        }
+                    }
+                    // Under the studio, which is on its way up.
+                    .onChange(of: newComics, initial: true) { _, count in
+                        guard count > 0 else { return }
+                        filter = filter.takingNewComics
+                        held = nil
                         proxy.scrollTo(Self.top, anchor: .top)
                     }
                 }
-                // Under the studio, which is on its way up.
-                .onChange(of: newComics, initial: true) { _, count in
-                    guard count > 0 else { return }
-                    filter = filter.takingNewComics
-                    held = nil
-                    proxy.scrollTo(Self.top, anchor: .top)
+            }
+            .background(DSColor.paper.ignoresSafeArea())
+            .showsNotices(notice)
+            .deletesComics()
+            .keepsOffline()
+            .navigationTitle(Self.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                // The masthead says it until it has scrolled away.
+                ToolbarItem(placement: .principal) {
+                    Text(Self.title)
+                        .font(.headline)
+                        .foregroundStyle(DSColor.ink)
+                        .opacity(showsBarTitle ? 1 : 0)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: showsBarTitle)
+                        .accessibilityHidden(true)
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if isSignedIn, filter.isOffered(count: store.comics?.count ?? 0) { filterMenu }
+                    Button(action: onNewComic) {
+                        Image(systemName: "plus")
+                            .imageScale(.large)
+                    }
+                    .accessibilityLabel("New comic")
+                    .accessibilityHint("Asks what your story is about.")
+                    .accessibilityInputLabels(["New comic", "Plus", "Add"])
+                    .accessibilityIdentifier("myComics.newComic")
+                    // Last, so it stays in the corner whatever stands beside it.
+                    AccountAvatarButton()
                 }
             }
-        }
-        .background(DSColor.paper.ignoresSafeArea())
-        .showsNotices(notice)
-        .deletesComics()
-        .keepsOffline()
-        .navigationTitle(Self.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            // The masthead says it until it has scrolled away.
-            ToolbarItem(placement: .principal) {
-                Text(Self.title)
-                    .font(.headline)
-                    .foregroundStyle(DSColor.ink)
-                    .opacity(showsBarTitle ? 1 : 0)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: showsBarTitle)
-                    .accessibilityHidden(true)
+            .navigationDestination(for: OnDeviceComicRoute.self) { route in
+                ReaderView(comicID: route.id)
             }
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if isSignedIn, filter.isOffered(count: store.comics?.count ?? 0) { filterMenu }
-                Button(action: onNewComic) {
-                    Image(systemName: "plus")
-                        .imageScale(.large)
+            .onAppear {
+                isOnScreen = true
+                cameBack()
+            }
+            .onDisappear {
+                isOnScreen = false
+                // The studio over the list is not a way out of it.
+                if !presentations.showsLayers { held = nil }
+            }
+        )
+    }
+
+    /// The person, the connection and the filter change, or the list comes back into sight.
+    private func followsChanges(_ view: some View) -> some View {
+        view
+            .onChange(of: scenePhase) { _, phase in if phase == .active { cameBack() } }
+            .onChange(of: session.user?.id) { _, person in
+                held = nil
+                if person == nil {
+                    filter = .all
+                    filterOwner = ""
                 }
-                .accessibilityLabel("New comic")
-                .accessibilityHint("Asks what your story is about.")
-                .accessibilityInputLabels(["New comic", "Plus", "Add"])
-                .accessibilityIdentifier("myComics.newComic")
-                // Last, so it stays in the corner whatever stands beside it.
-                AccountAvatarButton()
+                cameBack()
             }
-        }
-        .navigationDestination(for: OnDeviceComicRoute.self) { route in
-            ReaderView(comicID: route.id)
-        }
-        .onAppear {
-            isOnScreen = true
-            cameBack()
-        }
-        .onDisappear {
-            isOnScreen = false
-            // The studio over the list is not a way out of it.
-            if !presentations.showsLayers { held = nil }
-        }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { cameBack() } }
-        .onChange(of: session.user?.id) { _, person in
-            held = nil
-            if person == nil {
-                filter = .all
-                filterOwner = ""
+            .onChange(of: network.isOffline) { _, offline in
+                guard !offline else { return }
+                store.retryCovers()
+                cameBack()
             }
-            cameBack()
-        }
-        .onChange(of: network.isOffline) { _, offline in
-            guard !offline else { return }
-            store.retryCovers()
-            cameBack()
-        }
-        .onChange(of: filter) { _, _ in held = nil }
-        .dsHaptic(.filterChosen, trigger: filterChoices)
-        .onChange(of: slowReads > 0) { _, _ in placeSlowRead() }
-        .onChange(of: topComic == nil) { _, _ in placeSlowRead() }
-        // Back from the studio or a sheet: what changed there shows here.
-        .onChange(of: presentations.showsLayers) { _, shows in if !shows { cameBack() } }
+            .onChange(of: filter) { _, _ in held = nil }
+            .dsHaptic(.filterChosen, trigger: filterChoices)
+            .onChange(of: slowReads > 0) { _, _ in placeSlowRead() }
+            .onChange(of: topComic == nil) { _, _ in placeSlowRead() }
+            // Back from the studio or a sheet: what changed there shows here.
+            .onChange(of: presentations.showsLayers) { _, shows in if !shows { cameBack() } }
     }
 
     // MARK: Reading

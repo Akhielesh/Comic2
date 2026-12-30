@@ -61,8 +61,9 @@ public struct LibraryComic: Codable, Hashable, Identifiable, Sendable {
     /// catalog has them. A day that is still to come is none.
     public static func dayOut(published: Double?, released: Double?, now: Date) -> Date? {
         let latest = now.timeIntervalSince1970 * 1_000
-        return [published, released].compactMap { $0 }.filter { $0 > 0 && $0 <= latest }.max()
-            .map { Date(timeIntervalSince1970: $0 / 1_000) }
+        let days: [Double] = [published, released].compactMap { $0 }
+        guard let last = days.filter({ $0 > 0 && $0 <= latest }).max() else { return nil }
+        return Date(timeIntervalSince1970: last / 1_000)
     }
 
     /// The ratings a public surface may show.

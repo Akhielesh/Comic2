@@ -65,59 +65,66 @@ struct SignInSheet: View {
     private static let pageWidth: CGFloat = 480
 
     var body: some View {
-        NavigationStack {
-            page
-                .background(DSColor.paper.ignoresSafeArea())
-                .navigationTitle("Sign in")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { leaveButton } }
-        }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-            guard !isOpen, height > 0 else { return }
-            isOpen = true
-            startTyping()
-        }
-        .onChange(of: model.step) { old, step in
-            // The fields have to be on screen before one can take the focus.
-            if old == .choose && step == .email { Task { @MainActor in startTyping() } }
-        }
-        .onChange(of: waitsForPerson) { _, waits in
-            // A small iPhone has no room for the check and the keyboard.
-            if waits { focus = nil }
-        }
-        .interactiveDismissDisabled(model.step == .code || model.step == .profile)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.step)
-        .safariSheet(item: $webPage, url: \.url)
-        .holdsLinks(while: webPage != nil, key: "signIn.web")
-        .dsHaptic(.failureShown, trigger: model.problems)
-        .dsHaptic(.signedIn, trigger: model.isDone)
-        .task { await model.opened() }
-        .onAppear { model.appeared() }
-        .onDisappear {
-            // The welcome-back screen over this one is not the end of it.
-            if !presentations.layers.isGateShown { model.closed() }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .background { model.wentAway() }
-            if phase == .active { model.cameBack() }
-        }
-        .onChange(of: model.problems) { _, _ in tellProblem() }
-        .onChange(of: model.note) { _, note in
-            if let note { UIAccessibility.post(notification: .announcement, argument: note) }
-        }
-        .onChange(of: model.isDone) { _, done in if done { signedIn() } }
-        .onChange(of: AccountSession.shared.phase) { _, phase in
-            // Signed in from another window's sheet: nothing is left to ask here.
-            if phase == .signedIn && model.work == nil && !model.isDone { dismiss() }
-        }
-        .onChange(of: network.isOffline) { _, offline in
-            if !offline { Task { await model.connectionReturned() } }
-        }
-        .onChange(of: webPage?.id) { closed, shown in
-            guard shown == nil, let closed, closed == .signUp || closed == .reset else { return }
-            model.returnedFromWeb(afterSignUp: closed == .signUp)
-            focus = model.email.isEmpty ? .email : .password
-        }
+        followsModel(
+            NavigationStack {
+                page
+                    .background(DSColor.paper.ignoresSafeArea())
+                    .navigationTitle("Sign in")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { leaveButton } }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                guard !isOpen, height > 0 else { return }
+                isOpen = true
+                startTyping()
+            }
+            .onChange(of: model.step) { old, step in
+                // The fields have to be on screen before one can take the focus.
+                if old == .choose && step == .email { Task { @MainActor in startTyping() } }
+            }
+            .onChange(of: waitsForPerson) { _, waits in
+                // A small iPhone has no room for the check and the keyboard.
+                if waits { focus = nil }
+            }
+            .interactiveDismissDisabled(model.step == .code || model.step == .profile)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.step)
+            .safariSheet(item: $webPage, url: \.url)
+            .holdsLinks(while: webPage != nil, key: "signIn.web")
+            .dsHaptic(.failureShown, trigger: model.problems)
+            .dsHaptic(.signedIn, trigger: model.isDone)
+            .task { await model.opened() }
+            .onAppear { model.appeared() }
+            .onDisappear {
+                // The welcome-back screen over this one is not the end of it.
+                if !presentations.layers.isGateShown { model.closed() }
+            }
+        )
+    }
+
+    /// What signing in has come to, and coming back from another app or page.
+    private func followsModel(_ view: some View) -> some View {
+        view
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background { model.wentAway() }
+                if phase == .active { model.cameBack() }
+            }
+            .onChange(of: model.problems) { _, _ in tellProblem() }
+            .onChange(of: model.note) { _, note in
+                if let note { UIAccessibility.post(notification: .announcement, argument: note) }
+            }
+            .onChange(of: model.isDone) { _, done in if done { signedIn() } }
+            .onChange(of: AccountSession.shared.phase) { _, phase in
+                // Signed in from another window's sheet: nothing is left to ask here.
+                if phase == .signedIn && model.work == nil && !model.isDone { dismiss() }
+            }
+            .onChange(of: network.isOffline) { _, offline in
+                if !offline { Task { await model.connectionReturned() } }
+            }
+            .onChange(of: webPage?.id) { closed, shown in
+                guard shown == nil, let closed, closed == .signUp || closed == .reset else { return }
+                model.returnedFromWeb(afterSignUp: closed == .signUp)
+                focus = model.email.isEmpty ? .email : .password
+            }
     }
 
     private var page: some View {

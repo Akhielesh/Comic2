@@ -181,17 +181,41 @@ struct ReaderPages: View {
         Binding(get: { showsTranscriptNow && transcriptPlace == .sheet }, set: { if !$0 { closesTranscriptSheet() } })
     }
 
+    /// In parts that keep their order: as one expression this is more than the compiler solves in the time it has.
     var body: some View {
+        let readToMe = self.readToMe
+        followsDevice(keepsPagesReady(followsPlace(
+            arranged(with: readToMe)
+                .onChange(of: isEndCardStanding, initial: true) { _, stands in endCardStands = stands }
+                .onChange(of: showsTranscript) { _, isOpen in
+                    // Opened again, it starts at half the height.
+                    if !isOpen { transcriptDetent = .medium }
+                }
+                .dsHaptic(.paperTurnCommitted, trigger: paperCommits)
+                .readToMeLifecycle(readToMe, palette: palette, joinsRow: rowJoinsPlayer) { showsBar, hasBegun, isPlaying in
+                    hasReadToMeBar = showsBar
+                    isReadingAloud = hasBegun
+                    if hasBegun { endTour() }
+                    readingChanged(showsBar, isPlaying)
+                }
+        )))
+    }
+
+    private var readToMe: ReadToMeContext {
         // Read to me turns pages through the reader's own page selection, as the Next button does.
-        let readToMe = ReadToMeContext(book: book, pages: pages, index: position.page, language: language,
-                                       isReading: isReading && !position.isAtEnd,
-                                       turn: { page in turn(to: page, by: .narration) },
-                                       creator: facts.creator, keptComic: keptComic,
-                                       finished: { finishReading() }, isAtEnd: position.isAtEnd, ready: ready,
-                                       turnedBy: turnedBy, column: isColumn ? readToMeColumn : nil)
+        ReadToMeContext(book: book, pages: pages, index: position.page, language: language,
+                        isReading: isReading && !position.isAtEnd,
+                        turn: { page in turn(to: page, by: .narration) },
+                        creator: facts.creator, keptComic: keptComic,
+                        finished: { finishReading() }, isAtEnd: position.isAtEnd, ready: ready,
+                        turnedBy: turnedBy, column: isColumn ? readToMeColumn : nil)
+    }
+
+    /// The page, the bars over it and the transcript beside or under it.
+    private func arranged(with readToMe: ReadToMeContext) -> some View {
         let arrangement = transcriptPlace == .beside ? AnyLayout(HStackLayout(spacing: 0))
             : AnyLayout(VStackLayout(spacing: 0))
-        arrangement {
+        return arrangement {
             ZStack(alignment: .bottom) {
                 GeometryReader { geometry in surface(geometry) }
                     .ignoresSafeArea()
@@ -244,82 +268,85 @@ struct ReaderPages: View {
                 .presentationDetents([.medium, .large], selection: $transcriptDetent)
                 .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
-        .onChange(of: isEndCardStanding, initial: true) { _, stands in endCardStands = stands }
-        .onChange(of: showsTranscript) { _, isOpen in
-            // Opened again, it starts at half the height.
-            if !isOpen { transcriptDetent = .medium }
-        }
-        .dsHaptic(.paperTurnCommitted, trigger: paperCommits)
-        .readToMeLifecycle(readToMe, palette: palette, joinsRow: rowJoinsPlayer) { showsBar, hasBegun, isPlaying in
-            hasReadToMeBar = showsBar
-            isReadingAloud = hasBegun
-            if hasBegun { endTour() }
-            readingChanged(showsBar, isPlaying)
-        }
-        .onChange(of: position) {
-            // The tour goes on where it has turned the page itself.
-            if let tour, visible.contains(tour.stop.page) { return }
-            showWholePage()
-        }
-        .onChange(of: tourLeaf) { refitTour() }
-        .onChange(of: isColumn) {
-            // The page is whole again on the other surface.
-            showWholePage()
-            isZoomed = false
-            inSight = nil
-            rest = nil
-        }
-        .onChange(of: chosenPage) { _, page in
-            guard let page else { return }
-            chosenPage = nil
-            if pages.indices.contains(page) { select(page, by: .controls) }
-        }
-        .onChange(of: language) { offered = nil }
-        // The comic has changed since: its pages may be others.
-        .onChange(of: pages.map(\.id)) { offered = nil }
-        .onChange(of: preparation, initial: true) { _, wanted in prepare(wanted) }
-        .keepsAhead(pages, at: position, showing: visible, images: images, connection: connection, isLowPower: isLowPower,
-                    comic: keptComic, isGlancing: isGlancing, isReadingAloud: isReadingAloud)
-        .task(id: letsTipShow ? position : nil) {
-            guard letsTipShow else { return tips.putAway() }
-            // The comic first: a tip comes only once the reader has stayed on a page for a while.
-            guard tips.isDue, (try? await Task.sleep(for: .seconds(1.5))) != nil else { return }
-            tips.offer()
-        }
-        .task(id: nextStory.offer?.comic) {
-            // The End card arrives with the cover on it.
-            guard let comic = nextStory.offer?.comic, size.width > 0 else { return }
-            _ = await CoverImageLoader.shared.image(for: CoverRequest(
-                comic: comic, longEdge: ReaderEndCard.longEdge(of: comic, on: size), displayScale: displayScale))
-        }
-        .onChange(of: position.isAtEnd) { _, isAtEnd in
-            if !isAtEnd { endedByVoice = false }
-        }
-        .onChange(of: placeBesideLastPage, initial: true) { _, place in
-            if place != nil { sawLastPage() }
-        }
-        .onChange(of: connection) { old, new in
-            guard old == .offline && new != .offline else { return }
-            // The pages are asked for in the files this connection gets.
-            prepare(preparation)
-            images.retryMissing()
-        }
-        .onChange(of: renewals) {
-            // A page that was to be ready could not come with the old links. The next turn would wait for it again.
-            let wanted = preparation
-            for picture in wanted.decoded where wanted.mayFetch.contains(picture) && images.page(picture).problem != nil {
-                images.retry(picture)
+    }
+
+    /// What a change of the page, or of the pages, asks for.
+    private func followsPlace(_ view: some View) -> some View {
+        view
+            .onChange(of: position) {
+                // The tour goes on where it has turned the page itself.
+                if let tour, visible.contains(tour.stop.page) { return }
+                showWholePage()
             }
-            images.resume()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
-            .receive(on: DispatchQueue.main)) { _ in
-            isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
-            images.trim()
-            content.noticed(.isShortOfMemory)
-        }
+            .onChange(of: tourLeaf) { refitTour() }
+            .onChange(of: isColumn) {
+                // The page is whole again on the other surface.
+                showWholePage()
+                isZoomed = false
+                inSight = nil
+                rest = nil
+            }
+            .onChange(of: chosenPage) { _, page in
+                guard let page else { return }
+                chosenPage = nil
+                if pages.indices.contains(page) { select(page, by: .controls) }
+            }
+            .onChange(of: language) { offered = nil }
+            // The comic has changed since: its pages may be others.
+            .onChange(of: pages.map(\.id)) { offered = nil }
+    }
+
+    /// What is fetched and offered while a page is read.
+    private func keepsPagesReady(_ view: some View) -> some View {
+        view
+            .onChange(of: preparation, initial: true) { _, wanted in prepare(wanted) }
+            .keepsAhead(pages, at: position, showing: visible, images: images, connection: connection, isLowPower: isLowPower,
+                        comic: keptComic, isGlancing: isGlancing, isReadingAloud: isReadingAloud)
+            .task(id: letsTipShow ? position : nil) {
+                guard letsTipShow else { return tips.putAway() }
+                // The comic first: a tip comes only once the reader has stayed on a page for a while.
+                guard tips.isDue, (try? await Task.sleep(for: .seconds(1.5))) != nil else { return }
+                tips.offer()
+            }
+            .task(id: nextStory.offer?.comic) {
+                // The End card arrives with the cover on it.
+                guard let comic = nextStory.offer?.comic, size.width > 0 else { return }
+                _ = await CoverImageLoader.shared.image(for: CoverRequest(
+                    comic: comic, longEdge: ReaderEndCard.longEdge(of: comic, on: size), displayScale: displayScale))
+            }
+            .onChange(of: position.isAtEnd) { _, isAtEnd in
+                if !isAtEnd { endedByVoice = false }
+            }
+            .onChange(of: placeBesideLastPage, initial: true) { _, place in
+                if place != nil { sawLastPage() }
+            }
+    }
+
+    /// The connection, the links to the pictures, Low Power Mode and memory.
+    private func followsDevice(_ view: some View) -> some View {
+        view
+            .onChange(of: connection) { old, new in
+                guard old == .offline && new != .offline else { return }
+                // The pages are asked for in the files this connection gets.
+                prepare(preparation)
+                images.retryMissing()
+            }
+            .onChange(of: renewals) {
+                // A page that was to be ready could not come with the old links. The next turn would wait for it again.
+                let wanted = preparation
+                for picture in wanted.decoded where wanted.mayFetch.contains(picture) && images.page(picture).problem != nil {
+                    images.retry(picture)
+                }
+                images.resume()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
+                .receive(on: DispatchQueue.main)) { _ in
+                isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                images.trim()
+                content.noticed(.isShortOfMemory)
+            }
     }
 
     private var transcript: some View {
