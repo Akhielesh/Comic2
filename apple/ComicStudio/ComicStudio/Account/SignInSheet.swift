@@ -277,6 +277,7 @@ struct SignInSheet: View {
 
     private func show(_ kind: WebPage.Kind) {
         focus = nil
+        if kind == .signUp || kind == .reset { model.forgetRefusedPassword() }
         webPage = WebPage(kind: kind)
     }
 
@@ -284,6 +285,8 @@ struct SignInSheet: View {
         Task {
             // Closing at the code step is "use a different sign-in": the half-finished one ends first.
             await model.giveUpCode()
+            // Before the sheet goes, while the field can still take it in.
+            model.forgetRefusedPassword()
             dismiss()
         }
     }

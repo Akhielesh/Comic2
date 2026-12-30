@@ -73,6 +73,8 @@ final class SignInModel {
     @ObservationIgnored private var leftDuringWork = false
     @ObservationIgnored private var appleNonce: Redacted<String>?
     @ObservationIgnored private var codeTries = CodeTries()
+    /// A password from this form was refused, and none has been right since.
+    @ObservationIgnored private var passwordWasRefused = false
 
     init() {
         if AccountSession.shared.phase == .owesCode {
@@ -123,6 +125,7 @@ final class SignInModel {
 
     func goBack() {
         cancelWork()
+        forgetRefusedPassword()
         clearProblem()
         note = nil
         step = .choose
@@ -147,6 +150,7 @@ final class SignInModel {
     /// The sheet left the screen: nothing more is sent, and whoever asked for the sign-in hears how it ended.
     func closed() {
         cancelWork()
+        forgetRefusedPassword()
         check.stop()
         guard isOpen else { return }
         isOpen = false
@@ -166,7 +170,7 @@ final class SignInModel {
         codeTries = CodeTries()
         recoveryCode = ""
         usesRecoveryCode = false
-        password = ""
+        emptyPassword()
         newPerson = nil
         step = mayChoose ? .choose : .email
         if step == .email { check.renew() }
@@ -180,11 +184,24 @@ final class SignInModel {
 
     /// The web's sign-up or reset page was closed.
     func returnedFromWeb(afterSignUp: Bool) {
+        // The answer to a try may have come while the page was up.
+        forgetRefusedPassword()
         clearProblem()
         note = afterSignUp ? "Confirm your email, then sign in here." : "Once your password is changed, sign in here."
     }
 
     // MARK: Email
+
+    /// The person leaves the form, for good or for a web page. After a refused password nothing stays in the field, so
+    /// the system has no wrong one to offer to save. One that is being tried may be the right one, and stays.
+    func forgetRefusedPassword() {
+        if passwordWasRefused && work != .email { emptyPassword() }
+    }
+
+    private func emptyPassword() {
+        password = ""
+        passwordWasRefused = false
+    }
 
     func signIn() {
         guard SignInForm.looksLikeEmail(email) else {
@@ -326,7 +343,7 @@ final class SignInModel {
     // MARK: One attempt at a time
 
     private func afterSession() async {
-        password = ""
+        emptyPassword()
         code = ""
         guard session.phase == .signedIn else {
             check.stop()
@@ -376,6 +393,7 @@ final class SignInModel {
             // The check says so itself, beside its own Try again.
             problems += 1
         case .wrongPassword:
+            passwordWasRefused = true
             show(problem.message, fix: .password)
         case .wrongCode, .codeExpired:
             codeTries.wasRefused()
