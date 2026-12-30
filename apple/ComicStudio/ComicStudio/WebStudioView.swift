@@ -105,6 +105,7 @@ struct WebStudioView: View {
         .dsHaptic(.failureShown, trigger: isStudio ? session.downloads.failures : 0)
         .dsHaptic(.pageChosen, trigger: isStudio ? session.selectionHaptics : 0)
         .dsHaptic(.paperTurnCommitted, trigger: isStudio ? session.impactHaptics : 0)
+        .dsHaptic(.runAccepted, trigger: isStudio ? session.acceptedRuns : 0)
         .safariSheet(item: $web.safariLink, url: \.url)
         // The Safari sheet, the photo picker, the camera and the share sheets are modals outside the stack; in the
         // workspace they come from the controller that presents the next layer. While one is up, links wait for it to

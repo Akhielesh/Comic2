@@ -95,9 +95,11 @@ public struct StudioShareRequest: Sendable, Equatable {
     }
 }
 
-/// `haptics.play`: the web's three names. A name the app does not know plays nothing.
+/// `haptics.play`: the web's names. A name the app does not know plays nothing.
 public enum StudioHaptic: String, Sendable, CaseIterable {
     case selection, light, medium
+    /// Work the person approved has started.
+    case success
 }
 
 /// `reader.open`: the person's own comic in the native reader.

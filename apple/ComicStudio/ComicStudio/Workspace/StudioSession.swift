@@ -23,6 +23,8 @@ final class StudioSession {
     private(set) var isAddingPhotos = false
     private(set) var selectionHaptics = 0
     private(set) var impactHaptics = 0
+    /// Runs the person approved in the Studio that have started.
+    private(set) var acceptedRuns = 0
     private var agreement: StudioBridgeAgreement?
     private var navState: StudioNavState?
     private var showsStudioHeader = false
@@ -416,6 +418,7 @@ final class StudioSession {
         switch style {
         case .selection?: selectionHaptics += 1
         case .light?, .medium?: impactHaptics += 1
+        case .success?: acceptedRuns += 1
         case nil: return .cancelled
         }
         return .success

@@ -118,6 +118,7 @@ final class StudioBridgeMessageTests: XCTestCase {
         assertReads("haptics.play", ["style": "selection"], as: .playHaptic(.selection))
         assertReads("haptics.play", ["style": "light"], as: .playHaptic(.light))
         assertReads("haptics.play", ["style": "medium"], as: .playHaptic(.medium))
+        assertReads("haptics.play", ["style": "success"], as: .playHaptic(.success))
         assertReads("haptics.play", ["style": "drum-roll"], as: .playHaptic(nil))
         assertRefuses("haptics.play")
         assertRefuses("haptics.play", ["style": 1])
