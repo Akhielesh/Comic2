@@ -221,6 +221,7 @@ struct ReaderPages: View {
         .onChange(of: tourLeaf) { refitTour() }
         .onChange(of: isColumn) {
             // The page is whole again on the other surface.
+            showWholePage()
             isZoomed = false
             inSight = nil
         }

@@ -392,7 +392,11 @@ final class ReaderPageImages {
             return (try await LetteredPicture.make(from: file, letters: letters, place: place), kind)
         }
         var side = pixels
-        if place.alone?.isColumn == true { side = try place.longestSide(aspect: ArtSource(file).aspect, usual: pixels) }
+        if place.alone?.isColumn == true {
+            // A fling through a comic that is on the device passes pages faster than they are decoded.
+            try Task.checkCancellation()
+            side = try place.longestSide(aspect: ArtSource(file).aspect, usual: pixels)
+        }
         // A sheet that the app could not draw shows its art, and says so.
         return (try await LetteredPicture.art(from: file, pixels: side, isPage: picture.sheet == nil), kind)
     }

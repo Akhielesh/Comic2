@@ -80,6 +80,8 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
     private var plan: ColumnPlan?
     /// The pages near the screen, and the End card under the number after the last one.
     private var rows: [Int: UIHostingController<AnyView>] = [:]
+    /// The shapes of the pages. In another edition a page keeps the one it had until its new picture is there.
+    private var shapes: [Int: Double] = [:]
     /// How tall the words are that stand in a page's place. A page keeps that also while it is away.
     private var words: [Int: Double] = [:]
     private var endHeight = 0.0
@@ -196,6 +198,7 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
     /// The edition has other pages: the column begins anew, at the page the reader is on.
     private func forget() {
         for row in Array(rows.keys) { unmount(row) }
+        shapes = [:]
         words = [:]
         sideTap = nil
         guide.left()
@@ -216,7 +219,8 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
     }
 
     private func planNow() -> ColumnPlan {
-        let pages = column.pages.indices.map { ColumnPlan.Page(aspect: column.shapes[$0], words: words[$0]) }
+        for (row, shape) in column.shapes.enumerated() where shape != nil { shapes[row] = shape }
+        let pages = column.pages.indices.map { ColumnPlan.Page(aspect: shapes[$0], words: words[$0]) }
         return ColumnPlan(screen: column.screen, pages: pages, end: endHeight)
     }
 
@@ -464,8 +468,8 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
     // MARK: Zoom
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? {
-        // The End card is words and buttons.
-        place.here.isAtEnd && !isZoomed ? nil : content
+        // The End card is words and buttons. A column that is still a little closer can always go back.
+        place.here.isAtEnd && scroll.zoomScale == 1 ? nil : content
     }
 
     func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
