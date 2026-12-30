@@ -25,6 +25,7 @@ import { randomUUID } from 'node:crypto';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { DEFAULT_CAPS, sanitizeStudioUsage, steerOn, withHistoryCaps, type StudioCaps, type StudioUsage } from '../../../shared/comic/capabilities.js';
 import {
+  BOOK_AUTO_PARTS,
   CAST_KINDS,
   collectAssetPaths,
   createEmptyDoc,
@@ -1385,11 +1386,12 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
         if (body.start !== 'handmade' || idea || importFrom) throw new StudioError('BAD_REQUEST', 'Invalid creation request. Open the new comic form again.', { status: 400 });
         doc = applyOps(doc, handmadeStartOps(doc));
       }
-      // A storybook starts with its free title and "The End" plates (timeline §2: create only).
       const kind = typeof body.kind === 'string' && (COMIC_KINDS as readonly string[]).includes(body.kind) ? (body.kind as ComicKind) : undefined;
       if (kind) {
         const kindOps: DocOp[] = [{ op: 'format', patch: { kind } }];
-        if (kind === 'storybook') kindOps.push({ op: 'book', patch: { titlePage: true, endPage: true } });
+        // An imported storybook starts with its free title and "The End" plates (timeline §2: create only). A new one
+        // gets them with every other part of its book, below.
+        if (kind === 'storybook' && importFrom) kindOps.push({ op: 'book', patch: { titlePage: true, endPage: true } });
         doc = applyOps(doc, kindOps);
       }
       const { byok, contextDeps, keys } = keysFor(req);
@@ -1404,6 +1406,12 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       // layout family by kind and audience, so the Director lays out each page for its moment. Off, it stays Classic
       // exactly as before. An import or a handmade book keeps its own rows (no family).
       if (!importFrom && body.start === undefined) {
+        // A new comic starts as a whole book: The End with its credits, a back cover, page numbers (and a title page for
+        // a storybook). The parts stay automatic (`auto`): bookOf works them out from the kind and the page count each
+        // time, so a two-page strip gets none and nothing is written again when either changes. The plain values beside
+        // the list are what an older running copy, which does not know it, reads. This is the only place that marks a
+        // comic: an older one, an import and a handmade book stay exactly as they were.
+        doc = applyOps(doc, [{ op: 'book', patch: { titlePage: false, endPage: true, backCover: 'auto', pageNumbers: true, auto: [...BOOK_AUTO_PARTS] } }]);
         const base = await baseP;
         if (composedLayoutsOn(base)) {
           const kids = layoutAudienceOf(doc, base);

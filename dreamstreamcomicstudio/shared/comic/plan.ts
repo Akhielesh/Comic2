@@ -105,8 +105,10 @@ export function missingSheetsFor(doc: ComicDoc, pages: Page[]): Character[] {
   return doc.cast.filter((c) => ids.has(c.id) && sheetWanted(c));
 }
 
-/** The cover has no art, failed, or was drawn from an older title/style/cast (never while busy). */
+/** The cover has no art, failed, or was drawn from an older title/style/cast (never while busy). A book the person wants
+ *  without a cover ("No cover") needs none. */
 export function coverNeedsDraw(doc: ComicDoc): boolean {
+  if (doc.book?.cover === 'none') return false;
   const r = doc.cover.render;
   if (isBusy(r)) return false;
   if (r.status !== 'ready') return true;
