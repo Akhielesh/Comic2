@@ -67,7 +67,8 @@ The app registers `dsBridge` as a `WKScriptMessageHandlerWithReply`. The page po
   bench ask the app (`pickImagesFromApp`), each for no more photos than it can take now: the room left in the message
   (a full one says so and opens nothing), the tray or the book, and one for a missing page, a retake or a drawing to
   snap (`handmade/bookPhotos.ts`). An app that offers Scan pages for a camera request with room for more than one photo
-  therefore offers it on Take photos. The photos it returns go through exactly the same checks and preparation as picked files. A photo the Studio cannot take
+  therefore offers it on Take photos. The bench's requests also say the size a book keeps its originals at
+  (`longEdge: 3072`, v2 only), the same as for a photo picked in the browser. The photos it returns go through exactly the same checks and preparation as picked files. A photo the Studio cannot take
   (over 15 MB, or not a JPEG, PNG or WebP it can read) is never dropped in silence: the composer's notice line, the
   tray's line and the bench's line say so ("That photo is over 15 MB — choose a smaller one.", "That photo couldn’t be opened — choose a JPG,
   PNG or WebP.", or "N photos couldn’t come along — …" for several; `pickRefusedLine`), and the others still come.

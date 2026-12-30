@@ -305,6 +305,20 @@ describe('pendingMedia', () => {
     expect(pendingMediaPlace()).toBeNull();
   });
 
+  it('the size a control has a use for goes with the request, to a v2 app only and only when asked for', async () => {
+    const v2 = app(2, ['media.pick'], { 'media.pick': reply('cancelled') });
+    await startAppBridge();
+    await pickImagesFromApp({ source: 'library', max: 1, longEdge: 3072 });
+    await pickImagesFromApp({ source: 'library', max: 1 });
+    expect(ofType(v2.sent, 'media.pick').map((m) => m.longEdge)).toEqual([3072, undefined]);
+    expect(ofType(v2.sent, 'media.pick')[1]).not.toHaveProperty('longEdge');
+    resetAppBridgeForTests();
+    const v1 = app(1, ['media.pick'], { 'media.pick': reply('cancelled') });
+    await startAppBridge();
+    await pickImagesFromApp({ source: 'library', max: 1, longEdge: 3072 });
+    expect(ofType(v1.sent, 'media.pick')[0]).not.toHaveProperty('longEdge');
+  });
+
   it('a scan that outlasts the wait keeps its place: the app answers cancelled just before, then starts the page again', async () => {
     let answer: () => void = () => undefined;
     app(2, ['media.pick'], { 'media.pick': (m) => new Promise((resolve) => (answer = () => resolve(reply('cancelled')(m)))) as never });

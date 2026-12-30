@@ -35,8 +35,8 @@ const QUAD: Quad = [
   [0.9, 0.9],
   [0.1, 0.9]
 ];
-const page = (half?: 'left' | 'right') => ({ recipe: { ...defaultRecipe('text', QUAD), ...(half ? { half } : {}) }, quad: QUAD });
-const looked = (...pages: ReturnType<typeof page>[]) => ({ pages, confidence: 0.9, flags: [], cutSides: [], coverScore: 0.1 });
+const page = (half?: 'left' | 'right') => ({ recipe: { ...defaultRecipe('text', QUAD), ...(half ? { half } : {}) }, quad: QUAD, flags: [], cutSides: [] });
+const looked = (...pages: ReturnType<typeof page>[]) => ({ pages, confidence: 0.9, coverScore: 0.1 });
 
 /** What the server answers for a photo it stored. */
 const stored = { ref: { path: 'u/u1/p/d1/ref/new.webp', source: 'upload' as const, at: 9 } };
@@ -105,8 +105,8 @@ describe('the bench’s photo buttons inside the iPhone app', () => {
     expect(await screen.findByRole('button', { name: 'Take the next photo' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Choose photos' }));
     await waitFor(() => expect(studio.uploadRef).toHaveBeenCalledTimes(2));
-    expect(app.picks()[0]).toMatchObject({ source: 'camera', max: 5 });
-    expect(app.picks()[1]).toMatchObject({ source: 'library' });
+    expect(app.picks()[0]).toMatchObject({ source: 'camera', max: 5, longEdge: 3072 });
+    expect(app.picks()[1]).toMatchObject({ source: 'library', longEdge: 3072 });
     expect(click).not.toHaveBeenCalled();
   });
 

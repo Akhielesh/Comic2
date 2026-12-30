@@ -133,7 +133,7 @@ describe('the Book bench', () => {
   it('Fix corners on a photo picked here loads it once, however often the bench redraws', async () => {
     const doc = bookDoc(1, (d) => [{ op: 'handmade_photo', photoId: d.handmade!.photos[0].id, patch: { recipe: defaultRecipe('text', QUAD), cleanup: { confidence: 0.9, flags: [] } } }]);
     const p = doc.handmade!.photos[0];
-    worker.analyze.mockImplementation(async () => ({ pages: [{ recipe: defaultRecipe('text', QUAD), quad: QUAD }], confidence: 0.9, flags: [], cutSides: [], coverScore: 0.1 }));
+    worker.analyze.mockImplementation(async () => ({ pages: [{ recipe: defaultRecipe('text', QUAD), quad: QUAD, flags: [], cutSides: [] }], confidence: 0.9, coverScore: 0.1 }));
     const { studio } = renderBench(doc, ff(820, 1180, true));
     vi.mocked(studio.uploadRef).mockResolvedValue({ photoId: p.id });
     const picker = document.querySelector('input[type="file"][multiple]:not([webkitdirectory])') as HTMLInputElement;
@@ -241,7 +241,8 @@ const pick = (name = 'page.jpg') => {
   return file;
 };
 const halfRecipe = (half: 'left' | 'right') => ({ ...defaultRecipe('text', QUAD), half });
-const spread = { pages: [{ recipe: halfRecipe('left'), quad: QUAD }, { recipe: halfRecipe('right'), quad: QUAD }], confidence: 0.9, flags: [], cutSides: [], coverScore: 0.1 };
+const spreadPage = (half: 'left' | 'right') => ({ recipe: halfRecipe(half), quad: QUAD, flags: [] as string[], cutSides: [] as string[] });
+const spread = { pages: [spreadPage('left'), spreadPage('right')], confidence: 0.9, coverScore: 0.1 };
 const hang = () => new Promise<never>(() => undefined);
 
 describe('nothing picked is lost', () => {
@@ -263,7 +264,7 @@ describe('nothing picked is lost', () => {
     fireEvent.click(done);
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Done' })).toBeNull());
     expect(worker.terminate).not.toHaveBeenCalled();
-    await act(async () => finish({ pages: [{ recipe: defaultRecipe('text', QUAD), quad: QUAD }], confidence: 0.9, flags: [], cutSides: [], coverScore: 0.1 }));
+    await act(async () => finish({ pages: [{ recipe: defaultRecipe('text', QUAD), quad: QUAD, flags: [], cutSides: [] }], confidence: 0.9, coverScore: 0.1 }));
     await waitFor(() => expect(studio.uploadRef).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(worker.terminate).toHaveBeenCalled());
   });
@@ -286,6 +287,23 @@ describe('nothing picked is lost', () => {
     const sent = vi.mocked(studio.uploadRef).mock.calls.map((c) => (c[2] as { handmade: { recipe: { half?: string } } }).handmade.recipe.half);
     expect(sent).toEqual(['left', 'right', 'right']);
     expect(worker.analyze).toHaveBeenCalledTimes(1);
+  });
+
+  it('when words run off the right page of a two-page photo, only that page is sent with the finding', async () => {
+    const doc = bookDoc(1);
+    const right = { ...spreadPage('right'), flags: ['cut_edge'], cutSides: ['right'] };
+    worker.analyze.mockResolvedValue({ ...spread, pages: [spreadPage('left'), right] });
+    const studio = makeFakeStudio({ doc });
+    studio.act.mockImplementation(hang);
+    render(
+      <FormFactorProvider value={ff(1440, 900, false)}>
+        <HandmadeBench studio={studio} open onClose={vi.fn()} />
+      </FormFactorProvider>
+    );
+    pick();
+    await waitFor(() => expect(studio.uploadRef).toHaveBeenCalledTimes(2));
+    const sent = vi.mocked(studio.uploadRef).mock.calls.map((c) => (c[2] as { handmade: { flags: string[] } }).handmade.flags);
+    expect(sent).toEqual([[], ['cut_edge']]);
   });
 
   it('“Just this one” keeps the right page of the photo out of the book, even when it was already on its way', async () => {

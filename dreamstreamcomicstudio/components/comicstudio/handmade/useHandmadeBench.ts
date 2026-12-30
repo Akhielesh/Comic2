@@ -277,10 +277,10 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
             const page = analysis.pages[0];
             const previewUrl = analysis.preview ? URL.createObjectURL(analysis.preview) : undefined;
             const done = await prepareImageFile(file, {}, { maxEdge: HANDMADE_EDGE, alwaysReencode: true, captureTime: true });
-            const shared = { confidence: analysis.confidence, flags: analysis.flags, cutSides: analysis.cutSides, coverScore: analysis.coverScore };
+            const shared = { confidence: analysis.confidence, coverScore: analysis.coverScore };
             const found: Partial<LocalPhoto> = {
               ...(previewUrl ? { previewUrl } : {}),
-              analysis: { ...shared, recipe: page.recipe, quad: page.quad },
+              analysis: { ...shared, ...page },
               ...(analysis.pages.length > 1 ? { half: 'left' as const } : {})
             };
             update(local.key, found);
@@ -297,7 +297,7 @@ export function useHandmadeBench(studio: StudioController, open: boolean): Handm
                 progress: 0,
                 half: 'right',
                 addedAt: local.addedAt + 0.5,
-                analysis: { ...shared, recipe: right.recipe, quad: right.quad }
+                analysis: { ...shared, ...right }
               };
               setLocals((list) => [...list, twin]);
               localsRef.current = [...localsRef.current, twin];

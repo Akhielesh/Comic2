@@ -970,8 +970,10 @@ export const pendingMediaPlace = (): AppPickPlace | null => pendingPlace;
  * written before the app is asked: iOS may end this page behind the camera, or a long scan may outlast the wait, and the
  * photos kept then are the ones that most need their place. Nothing taken puts the earlier place back, unless the wait
  * was nearly over: the app then keeps the photos, answers `cancelled` and starts this page again to offer them.
+ * `longEdge` (v2): the largest long edge, in pixels, the control has a use for; an app that does not know it sends its
+ * usual size.
  */
-export const pickImagesFromApp = async (opts: { source: 'library' | 'camera' | 'pending'; max: number; place?: AppPickPlace }): Promise<PickOutcome> => {
+export const pickImagesFromApp = async (opts: { source: 'library' | 'camera' | 'pending'; max: number; place?: AppPickPlace; longEdge?: number }): Promise<PickOutcome> => {
   const max = Math.max(1, Math.min(20, Math.floor(opts.max)));
   const withId = state.version === 2;
   const keepsPlace = withId && !!opts.place && opts.source !== 'pending' && bridgeOffers('media.pick');
@@ -983,7 +985,7 @@ export const pickImagesFromApp = async (opts: { source: 'library' | 'camera' | '
     if (keepsPlace && !waitNearlyOver) rememberPickPlace(earlierPlace);
     return { status: 'none' };
   };
-  const reply = await bridgeRequest('media.pick', { source: opts.source, max, accept: [...PICK_TYPES] });
+  const reply = await bridgeRequest('media.pick', { source: opts.source, max, accept: [...PICK_TYPES], ...(withId && opts.longEdge ? { longEdge: opts.longEdge } : {}) });
   if (reply.status === 'cancelled' || reply.status === 'denied') return nothingTaken();
   if (reply.status !== 'success') {
     giveUp('media.pick');

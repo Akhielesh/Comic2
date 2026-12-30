@@ -20,7 +20,7 @@ import { photoById } from '../../../../shared/comic/handmade/book.js';
 import { maskByline } from '../../../../shared/comic/handmade/mask.js';
 import { maskPlanOf, planIsMade, publicCoverState, type PublicCoverState } from '../../../../shared/comic/handmade/publicCover.js';
 import { cleanupPage, type CleanupResult } from '../../../../shared/comic/handmade/cleanup.js';
-import { detectPage } from '../../../../shared/comic/handmade/detect.js';
+import { detectPage, pageFlags } from '../../../../shared/comic/handmade/detect.js';
 import type { Rgba } from '../../../../shared/comic/handmade/image.js';
 import { paletteOf } from '../../../../shared/comic/handmade/palette.js';
 import { defaultRecipe, parseRecipe, recipeHashOf } from '../../../../shared/comic/handmade/recipe.js';
@@ -178,7 +178,7 @@ export async function detectStored(
   const page = found.pages[0];
   const recipe: CleanupRecipe = { ...defaultRecipe(mode, page.quad), ...(page.half ? { half: page.half } : {}) };
   const small = await cleanupPage(src, recipe, { long: 384, tick: yieldTick });
-  return { recipe, confidence: found.confidence, flags: found.flags, preview: small.image };
+  return { recipe, confidence: found.confidence, flags: pageFlags(found, page), preview: small.image };
 }
 
 // ── The cover with the artist's name hidden ─────────────────────────────────

@@ -526,7 +526,12 @@ No OpenCV, no model.
   valley in the rectified column shading, which also cuts off a sliver of a facing page), the quad (boundary pixels
   on the sides between the diagonal extremes, a trimmed line per side, so a thumb over a corner is an outlier; each
   edge refined at full resolution in a 1.5 % window), a 0-1 confidence and the flags `corners`, `cut_edge`,
-  `two_pages`, `dark`, `blurry`. Also `paperScore` (the composer nudge) and `coverScore` (the cover choice).
+  `two_pages`, `dark`, `blurry`. The cut sides are each page's own (`cutSides`, `pageFlags`; a spread's spine never is
+  one). With table on three sides, the fourth is cut when the paper lies on the picture's border there. When it lies on
+  several (a scan, or a photo cropped to the page), a side is cut only where at least two pen strokes (three at the top
+  and bottom) run off the paper; lines ruled right across, fingertips and a rim of table don't count. There, very faint
+  writing or a single cut line goes unreported. Only the flag is stored, so after a reload the bench names the side
+  only when the corners leave no doubt. Also `paperScore` (the composer nudge) and `coverScore` (the cover choice).
 - `cleanup.ts`: one resample of the original through the homography (the page's aspect from a pinhole camera at the
   photo's centre, snapped within 3 % to letter or A4), the quarter-turn, a deskew from the rules' projection profile
   and the rules straightened by at most 2 % of the page height; then light flattening (the brightest paper in 8 px

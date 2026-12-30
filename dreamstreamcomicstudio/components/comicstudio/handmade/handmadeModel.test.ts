@@ -101,6 +101,11 @@ describe('problems, in words, one at a time', () => {
     const cut = photoWith(['cut_edge']);
     cut.recipe = defaultRecipe('text', [[0.1, 0.1], [1, 0.1], [1, 0.9], [0.1, 0.9]]);
     expect(problemOf(cut, undefined, { dismissed: none, flattenFailed: false })).toMatchObject({ kind: 'cut_edge', message: 'Words run off the right side.' });
+    // A page that fills its picture lies on all four edges: without this device's own finding no side is named.
+    cut.recipe = defaultRecipe('text', [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    expect(problemOf(cut, undefined, { dismissed: none, flattenFailed: false })).toMatchObject({ kind: 'cut_edge', message: 'Some words may be cut off at the edge.' });
+    const found = local({ analysis: { recipe: cut.recipe, confidence: 0.9, flags: ['cut_edge'], cutSides: ['left'], coverScore: 0, quad: cut.recipe.quad } });
+    expect(problemOf(cut, found, { dismissed: none, flattenFailed: false })?.message).toBe('Words run off the left side.');
     expect(problemOf(photoWith(['corners'], {}, 0.4), undefined, { dismissed: none, flattenFailed: false })).toMatchObject({ kind: 'corners', message: 'Check the corners' });
     expect(problemOf(undefined, local({ half: 'left' }), { dismissed: none, flattenFailed: false })).toMatchObject({ kind: 'two_pages', message: 'Two pages in this photo. Keep both?' });
     expect(problemOf(undefined, local({ duplicateOf: 'x' }), { dismissed: none, flattenFailed: false })).toMatchObject({ kind: 'duplicate', message: 'You already added this page.' });

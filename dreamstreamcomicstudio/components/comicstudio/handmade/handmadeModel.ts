@@ -105,15 +105,17 @@ export const MESSAGES = {
   notSent: 'Not sent.',
   flattenFailed: 'Couldn’t straighten this one.',
   corners: 'Check the corners',
+  cutSomewhere: 'Some words may be cut off at the edge.',
   limit: `That's ${REF_LIMITS.handmade} photos, the most one book can hold.`,
   coach: 'Cover first, then each page. Any order works.',
   noCover: 'No cover? Use a drawing from a page, or leave it for later.'
 } as const;
 
 const SIDE_WORD: Record<string, string> = { top: 'top', right: 'right side', bottom: 'bottom', left: 'left side' };
-export const cutMessage = (sides: string[]): string => `Words run off the ${SIDE_WORD[sides[0] ?? 'right'] ?? 'right side'}.`;
+/** Names the side only when it is known. */
+export const cutMessage = (sides: string[]): string => (SIDE_WORD[sides[0]] ? `Words run off the ${SIDE_WORD[sides[0]]}.` : MESSAGES.cutSomewhere);
 
-/** The side a cut page runs off, from its corners (the one nearest the photo's edge). */
+/** The sides of a page that lie on the photo's edge, from its corners. */
 export const cutSidesOf = (quad: Quad): ('top' | 'right' | 'bottom' | 'left')[] => {
   const near = 0.01;
   const out: ('top' | 'right' | 'bottom' | 'left')[] = [];
@@ -155,7 +157,10 @@ export const problemOf = (photo: HandmadePhoto | undefined, local: LocalPhoto | 
   if ((flags.has('blurry') || quality?.blurry) && !seen('blurry')) return { kind: 'blurry', message: MESSAGES.blurry, actions: [RETAKE, KEEP] };
   if (flags.has('cut_edge') && !seen('cut_edge')) {
     const quad = recipe?.quad;
-    const sides = local?.analysis?.cutSides?.length ? local.analysis.cutSides : quad ? cutSidesOf(quad) : [];
+    // Only the flag is stored. After a reload the corners tell the side when just one lies on the photo's edge; on a
+    // page that fills its picture all four do.
+    const onEdge = quad ? cutSidesOf(quad) : [];
+    const sides = local?.analysis?.cutSides?.length ? local.analysis.cutSides : onEdge.length === 1 ? onEdge : [];
     return { kind: 'cut_edge', message: cutMessage(sides), actions: [RETAKE, { action: 'keep', label: 'Keep it; the reader will guess them' }] };
   }
   const confidence = photo ? photo.cleanup.confidence : local?.analysis?.confidence;

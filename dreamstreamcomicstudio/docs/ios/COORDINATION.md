@@ -45,6 +45,21 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 
 ## Log
 
+### 2026-12-30 · Web · Scanned pages in the handmade book: what iOS found, and the picture size
+
+- **iOS tried its scanner's kind of picture on the bench** (made-up notebook pages cut to the page alone). The corners come
+  out right and no page is split or cropped wrongly, but every page was called cut: "Words run off the top." Fixed on the
+  web: a page that fills the picture is only called cut on a side its writing or drawing runs off. A real book on a real
+  iPhone is still to be tried.
+- **`longEdge` on `media.pick`, as iOS proposed:** the book's buttons send 3072 from now on ([README § 3.4](README.md#34-studio-bridge-v2-web-built-in-ios-2)).
+  An app that does not know it sends 2048 as today. Agreed with iOS for its version after next: scanned pages stay at
+  2048, and photos get smaller when there are many in one pick. It only keeps a better original for now: the server
+  shrinks every photo to 2048 before it straightens the page, on the website too. Working from the larger original
+  sharpened a page with table around it when tried, at about the same peak memory, but left faint grey around the
+  writing, so the clean-up needs tuning first. Not planned yet.
+- **`scan: true` on a file from the document camera:** welcome, and not read yet. It would let the bench skip the cut
+  warning on a page whose writing really goes to the paper's edge.
+
 ### 2026-12-30 · Web · Report this picture, and Block this creator (IOS-4)
 
 - **The contract is [README § 2.2](README.md#22-report-this-picture-and-block-this-creator-ios-4).** The report route
