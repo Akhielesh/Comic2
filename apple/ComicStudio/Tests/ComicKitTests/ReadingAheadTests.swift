@@ -26,13 +26,17 @@ final class ReadingAheadTests: XCTestCase {
         XCTAssertFalse(isAllowed { $0.isInFront = false }, "in the background, or under another comic")
     }
 
-    func testInTheBackgroundOnlyWhatCanBeReadAgainIsGivenUp() {
+    func testInTheBackgroundOnlyWhatCanBeReadAgainAtNoCostIsGivenUp() {
         func givesUp(isPlaying: Bool = false, isKeepable: Bool = true, _ connection: ReadingConnection) -> Bool {
             ReadingAhead.givesUpPages(isPlaying: isPlaying, isKeepable: isKeepable, connection: connection)
         }
         XCTAssertTrue(givesUp(.unmetered))
+        XCTAssertTrue(givesUp(.cellular))
         XCTAssertTrue(givesUp(.offline), "its pages are files on this device")
-        XCTAssertTrue(givesUp(isKeepable: false, .cellular))
+        XCTAssertFalse(givesUp(.lowData), "the smaller files are never kept")
+        XCTAssertTrue(givesUp(isKeepable: false, .unmetered))
+        XCTAssertFalse(givesUp(isKeepable: false, .cellular), "each look at another app would download them again")
+        XCTAssertFalse(givesUp(isKeepable: false, .lowData))
         XCTAssertFalse(givesUp(isKeepable: false, .offline), "the person's own comic, on a plane")
         XCTAssertFalse(givesUp(isPlaying: true, .unmetered))
     }
@@ -112,10 +116,15 @@ final class ReadingAheadTests: XCTestCase {
         files.ended(url(1), .notNow)
         XCTAssertTrue(files.isOver && files.isWorthATurn)
 
-        // Pages that are not there are passed over, however many.
+        // Pages that are not there are passed over, but not a whole comic of them.
         files = FilesAhead()
-        for page in 0..<6 { files.ended(url(page), .failed) }
+        for page in 0..<7 { files.ended(url(page), .failed) }
         XCTAssertFalse(files.isOver)
+        files.ended(url(7), .here)
+        for page in 8..<15 { files.ended(url(page), .failed) }
+        XCTAssertFalse(files.isOver)
+        files.ended(url(15), .failed)
+        XCTAssertTrue(files.isOver && files.isWorthATurn)
         // Nobody answers.
         files = FilesAhead()
         files.ended(url(0), .unanswered)

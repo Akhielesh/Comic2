@@ -49,10 +49,15 @@ public struct ReadingAhead: Equatable, Sendable {
     public init() {}
 
     /// Whether the reader gives up the pages that are not on the screen when the app goes to the background. Not while
-    /// the voice reads on, and not a comic that leaves nothing on this device while there is no connection: its pages
-    /// could not be read again.
+    /// the voice reads on, and only what can be read again at no cost: a comic that leaves nothing on this device has to
+    /// be downloaded for it, and so do the smaller files of Low Data Mode, which are never kept.
     public static func givesUpPages(isPlaying: Bool, isKeepable: Bool, connection: ReadingConnection) -> Bool {
-        !isPlaying && (isKeepable || connection != .offline)
+        guard !isPlaying else { return false }
+        switch connection {
+        case .unmetered: return true
+        case .cellular, .offline: return isKeepable
+        case .lowData: return false
+        }
     }
 
     /// Another edition or another comic: it has to be read first, like any other.
@@ -99,7 +104,7 @@ public struct FilesAhead: Equatable, Sendable {
     public enum Outcome: Equatable, Sendable {
         /// It is on this device, now or before.
         case here
-        /// The answer was not the file.
+        /// The answer was not the file. After many of them in a row it is not about the files.
         case failed
         /// There was no answer. After a few of them there is no use in asking for the others.
         case unanswered
@@ -112,10 +117,13 @@ public struct FilesAhead: Equatable, Sendable {
     }
 
     private static let unansweredLimit = 3
+    private static let failedLimit = 8
 
     private var settled: Set<URL> = []
     private var failed: Set<URL> = []
+    /// In a row, up to now.
     private var unanswered = 0
+    private var failures = 0
     /// Nothing more is asked for in this try.
     public private(set) var isOver = false
     /// Another try, once a page is turned, may do better.
@@ -133,11 +141,12 @@ public struct FilesAhead: Equatable, Sendable {
         switch outcome {
         case .here:
             settled.insert(url)
-            unanswered = 0
+            (unanswered, failures) = (0, 0)
         case .failed, .unanswered:
             if !failed.insert(url).inserted { settled.insert(url) }
+            failures += 1
             unanswered = outcome == .unanswered ? unanswered + 1 : 0
-            if unanswered >= Self.unansweredLimit { stop(isWorthATurn: true) }
+            if unanswered >= Self.unansweredLimit || failures >= Self.failedLimit { stop(isWorthATurn: true) }
         case .gaveWay:
             break
         case .notNow:

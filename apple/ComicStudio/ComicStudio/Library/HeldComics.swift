@@ -32,8 +32,8 @@ final class HeldComics {
         _ = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification,
                                                    object: nil, queue: .main) { _ in
             Task { @MainActor in
-                // Without a connection there is nowhere to read them again.
-                if ReadingConnection.now != .offline { HeldComics.shared.forgetAll() }
+                // Elsewhere reading them again would cost, or not work at all. They end by themselves soon.
+                if ReadingConnection.now == .unmetered { HeldComics.shared.forgetAll() }
             }
         }
     }

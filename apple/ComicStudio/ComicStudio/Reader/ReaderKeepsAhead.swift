@@ -43,8 +43,8 @@ final class ReaderAheadWork {
 
 extension View {
     /// Pages of the open comic come onto this device before they are shown (`ReadingAhead`): never for a comic that
-    /// leaves nothing here (`comic` is nil) and never from the background. There the reader also gives up the pages that
-    /// are not on the screen (`givesUpPages`), and has them ready again when the app comes back.
+    /// leaves nothing here (`comic` is nil) or that is hidden here, and never from the background. There the reader also
+    /// gives up the pages that are not on the screen (`givesUpPages`), and has them ready again when the app comes back.
     @MainActor
     func keepsAhead(_ pages: [PublishedBookPage], at position: ReaderPosition, showing shown: Range<Int>,
                     images: ReaderPageImages, connection: ReadingConnection, isLowPower: Bool, comic: String?,
@@ -90,8 +90,9 @@ private struct ReaderKeepsAhead: ViewModifier {
     }
 
     private var isAllowed: Bool {
-        ReadingAhead.Standing(connection: connection, isLowPower: isLowPower, isKeepable: comic != nil,
-                              isGlance: isGlancing,
+        // Somebody who hides the comic, or blocks its creator, can read on, but nothing more of it is fetched for later.
+        ReadingAhead.Standing(connection: connection, isLowPower: isLowPower,
+                              isKeepable: comic.map(HiddenComicsStore.shared.isHidden) == false, isGlance: isGlancing,
                               isDownloading: comic.map(OfflineLibrary.shared.isDownloading) == true,
                               isInFront: scenePhase != .background && presentations.layers.isInFront(layer)).isAllowed
     }
