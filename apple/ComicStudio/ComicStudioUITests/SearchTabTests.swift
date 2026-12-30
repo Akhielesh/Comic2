@@ -11,7 +11,7 @@ final class SearchTabTests: XCTestCase {
         let app = launchApp(environment: ["COMIC_UI_TEST_SCENARIO": try libraryScenario()])
         let search = app.tab("Search")
         XCTAssertTrue(search.waitToExist(timeout: 15))
-        search.tap()
+        show(search)
         XCTAssertTrue(app.staticTexts["Browse by style"].waitToExist(timeout: 15))
         XCTAssertFalse(app.segmentedControls.buttons["My comics"].exists, "Signed out, there is only the Library.")
         let field = app.searchFields.first
@@ -115,7 +115,7 @@ final class SearchTabTests: XCTestCase {
                                           AccountScenario.accountKey: "signedIn"])
         let search = app.tab("Search")
         XCTAssertTrue(search.waitToExist(timeout: 15))
-        search.tap()
+        show(search)
         let mine = app.segmentedControls.buttons["My comics"]
         XCTAssertTrue(mine.waitToExist(timeout: 15), "Signed in, Search offers both places.")
         mine.tap()

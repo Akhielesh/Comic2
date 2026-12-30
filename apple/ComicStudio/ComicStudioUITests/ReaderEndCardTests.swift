@@ -254,7 +254,7 @@ final class ReaderEndCardTests: XCTestCase {
         ])
         let search = app.tab("Search")
         XCTAssertTrue(search.waitToExist(timeout: Self.wait))
-        search.tap()
+        show(search)
         let field = app.searchFields.first
         XCTAssertTrue(field.waitToExist(timeout: Self.wait))
         field.tapToType()

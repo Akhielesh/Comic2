@@ -16,7 +16,7 @@ final class RunAccessoryTests: XCTestCase {
         // From its card: only a studio that is at the comic when it closes hands its count over.
         let myComics = app.tab("My comics")
         XCTAssertTrue(myComics.waitToExist(timeout: 15))
-        myComics.tap()
+        show(myComics)
         let market = app.myComic(AccountScenario.marketID)
         XCTAssertTrue(market.waitToExist(timeout: 15))
         market.tap()
@@ -63,7 +63,7 @@ final class RunAccessoryTests: XCTestCase {
         XCTAssertTrue(app.buttons["library.toolbar.openShared"].waitToExist(timeout: 15))
         XCTAssertFalse(line.exists, "Nothing is asked about their comics before they come to them.")
 
-        app.tab("My comics").tap()
+        show(app.tab("My comics"))
         XCTAssertTrue(line.waitToExist(timeout: 20), "My comics knows of the drawing.")
         XCTAssertEqual(line.label, "Night Market, drawing page 3 of 4")
         let market = app.myComic(AccountScenario.marketID)
@@ -88,7 +88,7 @@ final class RunAccessoryTests: XCTestCase {
                                      arguments: UITestLaunch.largestTextArguments)
         let myComics = app.tab("My comics")
         XCTAssertTrue(myComics.waitToExist(timeout: 15))
-        myComics.tap()
+        show(myComics)
         let market = app.myComic(AccountScenario.marketID)
         XCTAssertTrue(market.waitToExist(timeout: 15))
         market.tap()

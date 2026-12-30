@@ -60,12 +60,11 @@ final class SharedComicLinkTests: XCTestCase {
         waitForDismissal(of: field)
 
         let myComicsTab = app.tab("My comics")
-        myComicsTab.tap()
-        XCTAssertTrue(isShown(myComicsTab))
+        show(myComicsTab)
         let searchTab = app.tab("Search")
-        searchTab.tap()
+        show(searchTab)
         XCTAssertTrue(app.searchFields.first.waitToExist(timeout: 15), "The Search tab shows its field.")
-        libraryTab.tap()
+        show(libraryTab)
         XCTAssertTrue(openLink.waitToExist(timeout: 15))
         XCTAssertTrue(openLink.isHittable)
     }
