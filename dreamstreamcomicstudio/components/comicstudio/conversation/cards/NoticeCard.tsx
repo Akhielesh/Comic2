@@ -39,6 +39,7 @@ import { ChipBadge, ChipButton, cx } from '../ui';
 import { chipLabel } from './NextStepChips';
 import { stopsSequence, useAction } from './useAction';
 import { opCheck, patchPageIds } from './patchState';
+import { planButtonPassed } from '../../../../shared/comic/planAsk';
 
 type NoticeCardData = Extract<Card, { type: 'notice' }>;
 
@@ -189,7 +190,9 @@ export const noticeChipState = (doc: ComicDoc | null | undefined, chip: NoticeCh
     // Free must stay free: an edit that would put a drawn, current page out of date (only a paid redraw brings it
     // back in line — e.g. the layout fix after the page was drawn anyway) is not offered.
     const touched = new Set(checks.map((c) => c!.pageId).filter((id): id is string => !!id));
-    const current = doc.pages.filter((p) => touched.has(p.id) && p.render.status === 'ready' && !isPageStale(doc, p));
+    // Taking somebody out reaches every page they are on.
+    const anywhere = ops.some((op) => op?.op === 'character_remove' || op?.op === 'place_remove');
+    const current = doc.pages.filter((p) => (anywhere || touched.has(p.id)) && p.render.status === 'ready' && !isPageStale(doc, p));
     if (!current.length) return 'live';
     try {
       const after = applyOps(doc, ops);
@@ -203,6 +206,8 @@ export const noticeChipState = (doc: ComicDoc | null | undefined, chip: NoticeCh
       return 'live';
     }
   }
+  // "Write the pages again" once they were: the button is about pages that are gone (comic-studio-v4.md § Writing again).
+  if (planButtonPassed(doc, action)) return 'hidden';
   const ids = spendPages(action);
   const pages = ids.map((id) => doc.pages.find((p) => p.id === id));
   if (typeof (action as { pageId?: unknown }).pageId === 'string' && !pages[0]) return 'hidden';
@@ -299,7 +304,9 @@ const NoticeFixChips: React.FC<{ chips: NoticeChip[]; studio: NoticeCardStudio; 
             title={
               STATE_TITLE[state] ??
               (c.paid
-                ? 'Estimate — tapping is your OK, and the price is re-checked before anything is drawn'
+                ? c.action.type === 'plan_pages'
+                  ? 'Tapping is your OK. The price is checked again before anything is written'
+                  : 'Estimate — tapping is your OK, and the price is re-checked before anything is drawn'
                 : c.action.type === 'patch'
                   ? 'Free — done by the editor, no AI cost'
                   : 'Free — no charge to you')

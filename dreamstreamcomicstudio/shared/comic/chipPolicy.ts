@@ -1,17 +1,19 @@
 // How many next-step chips a reply offers, and when it offers none (docs/features/simple-creation.md § Chips).
 // Chips never stack under an open question, an open Approve or a plan of work waiting for its Approve: the card is the
 // one thing to answer. Otherwise the voice caps them (young 2, simple 2, balanced 3, detailed 4); a quiet "Make another"
-// never counts toward the cap. Pure; the server runs a reply's suggestions through it and the client runs whatever it
+// never counts toward the cap. The one exception under an Approve is the way back to the plan these pages replaced
+// (comic-studio-v4.md § Writing again). Pure; the server runs a reply's suggestions through it and the client runs whatever it
 // would show.
 
 import { isPageStale, type Card, type ComicDoc, type NextStep } from './doc.js';
+import { planButtonPassed, writeAgainOf } from './planAsk.js';
 import { VOICES, voiceProfile, type Voice } from './voice.js';
 
 /** The chips each voice offers: read from the one profile (voiceProfile), never a second copy of the numbers. */
 export const CHIP_CAPS: Readonly<Record<Voice, number>> = Object.fromEntries(VOICES.map((v) => [v, voiceProfile(v).chips])) as Record<Voice, number>;
 
 /** The doc state a card's openness reads (the open gate, the plan of work). */
-export type ChipDocView = Pick<ComicDoc, 'gate' | 'workPlan'> | null | undefined;
+export type ChipDocView = (Pick<ComicDoc, 'gate' | 'workPlan'> & Partial<Pick<ComicDoc, 'keptPlan'>>) | null | undefined;
 
 /** A card that waits for the person's answer (its own buttons are the next step). */
 export const isBlockingCard = (card: Card | null | undefined, doc: ChipDocView): boolean => {
@@ -29,6 +31,11 @@ export const isBlockingCard = (card: Card | null | undefined, doc: ChipDocView):
       return !card.answer;
     case 'conflict':
       return Array.isArray(card.items) && card.items.some((item) => item && !item.resolved);
+    case 'notice': {
+      // "Write the pages again as 8 pages": the one thing to answer until it is tapped (or the pages were replaced).
+      const again = writeAgainOf(card);
+      return !!again && !planButtonPassed(doc ?? {}, again);
+    }
     default:
       return false;
   }
@@ -49,12 +56,21 @@ export const isQuietStep = (s: NextStep | null | undefined): boolean => !!s && s
 const asStep = (chip: unknown): NextStep | undefined =>
   chip && typeof chip === 'object' && typeof (chip as NextStep).label === 'string' ? (chip as NextStep) : undefined;
 
-/** The chips a reply may show: none under a blocking card, else the voice's cap (order kept; quiet chips are free). */
+/**
+ * A chip about the plan that just landed: "Bring back the 12-page plan" (free), or "Update the plan" where the words ask
+ * it. They answer the reply's own sentence, so they show beside the Approve that comes with the new pages.
+ */
+const isPlanStep = (s: NextStep | null | undefined): boolean => s?.action?.type === 'restore_plan' || (s?.action?.type === 'plan_pages' && s.action.replaces === true);
+
+/**
+ * The chips a reply may show: under a blocking card only those about the plan it came with, else the voice's cap (order
+ * kept; quiet chips are free).
+ */
 export const chipPolicy = <T>(chips: readonly T[], input: ChipPolicyInput<T>): T[] => {
   if (!Array.isArray(chips) || !chips.length) return [];
-  if ((input.cards || []).some((c) => isBlockingCard(c, input.doc))) return [];
-  const cap = CHIP_CAPS[input.voice] ?? CHIP_CAPS.balanced;
   const stepOf = input.stepOf ?? asStep;
+  if ((input.cards || []).some((c) => isBlockingCard(c, input.doc))) return chips.filter((chip) => isPlanStep(stepOf(chip)));
+  const cap = CHIP_CAPS[input.voice] ?? CHIP_CAPS.balanced;
   let counted = 0;
   return chips.filter((chip) => {
     if (isQuietStep(stepOf(chip))) return true;
