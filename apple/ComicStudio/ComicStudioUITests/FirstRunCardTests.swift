@@ -1,7 +1,7 @@
 import XCTest
 
-/// The card under the Library's comic of the day that asks a person who has not signed in to make a comic (EXPERIENCE § 3.1 and
-/// 4.6.34). Every other test runs without it; COMIC_UI_TEST_FIRST_RUN brings it.
+/// The card under the Library's comic of the day that asks a person who has not signed in to make a comic (EXPERIENCE
+/// § 3.1 and 4.6.34). Every other test runs without it; COMIC_UI_TEST_FIRST_RUN brings it.
 final class FirstRunCardTests: XCTestCase {
     private static let key = "COMIC_UI_TEST_FIRST_RUN"
 

@@ -44,7 +44,8 @@ final class ShellAccessibilityTests: XCTestCase {
         XCTAssertTrue(account.exists && account.isHittable, "The avatar stays reachable at AX5.")
         let name = app.staticTexts["library.title"]
         XCTAssertTrue(name.exists)
-        XCTAssertGreaterThan(name.frame.height, 60, "The Library's name grows with the text size.")
+        // At the default size the line is about 63 points high.
+        XCTAssertGreaterThan(name.frame.height, 72, "The Library's name grows with the text size.")
         for button in [filter, create, account] {
             XCTAssertFalse(name.frame.insetBy(dx: 1, dy: 1).intersects(button.frame),
                            "At AX5 the name has a line of its own, so no word breaks.")

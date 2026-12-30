@@ -1,8 +1,9 @@
 import XCTest
 
 /// The Open shared link form, from Search (`search.openShared`) or with ⌘⇧O: it says what a typed link opens and waits
-/// to be asked, closes, opens again empty, has the system's Paste button, and the three tabs stay as they were. A link to a comic in the studio signs in first, and one to somebody else's comic says so. Everything is
-/// scripted. That a pasted comic opens without another tap is checked by hand: the clipboard is the simulator's own.
+/// to be asked, closes, opens again empty, has the system's Paste button, and the three tabs stay as they were. A link
+/// to a comic in the studio signs in first, and one to somebody else's comic says so. Everything is scripted. That a
+/// pasted comic opens without another tap is checked by hand: the clipboard is the simulator's own.
 final class SharedComicLinkTests: XCTestCase {
     @MainActor
     func testLibrarySharedLinkValidationDismissalAndTabNavigation() throws {
