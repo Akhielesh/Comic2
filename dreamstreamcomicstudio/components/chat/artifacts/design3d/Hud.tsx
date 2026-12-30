@@ -129,7 +129,7 @@ interface EngineMarksProps {
  */
 const EngineMarks: React.FC<EngineMarksProps> = ({ reports, tinted, onReport, className }) =>
   reports.length ? (
-    <ul aria-label="Checks" className={cn('gap-1', className)}>
+    <ul aria-label="Checks" className={cn('gap-1', className)} data-hud="marks">
       {reports.map((r) => {
         const level = reportLevel(r);
         const on = tinted === r.id;
@@ -235,7 +235,13 @@ export const Hud: React.FC<HudProps> = ({ look, live, solved, version, reports, 
           <ViewReadout view={view} />
           <ScaleReadout view={view} />
           <div className="flex min-w-0 basis-full justify-center">
-            {hint ? <p className={cn(PLATE, 'min-w-0 truncate px-2 py-1 text-[11px] leading-4 text-[var(--d3-ink)]')}>{hint}</p> : <HoverReadout hover={hover} />}
+            {hint ? (
+              <p className={cn(PLATE, 'min-w-0 truncate px-2 py-1 text-[11px] leading-4 text-[var(--d3-ink)]')} data-hud="hint">
+                {hint}
+              </p>
+            ) : (
+              <HoverReadout hover={hover} />
+            )}
           </div>
         </div>
       )}

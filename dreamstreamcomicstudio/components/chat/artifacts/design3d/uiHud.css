@@ -133,9 +133,10 @@
 .d3-last-flush:last-child { margin-bottom: 0; }
 
 /* At the card's own width (the workspace is a container): the tool rail stands beside the stage, the stage is
- * taller, and the details sit in two columns. */
+ * taller, and the details sit in two columns. Each of these replaces a utility class on the same element (a top
+ * edge, a height, one column), so the class is named twice: it wins wherever this sheet lands among the others. */
 @container (min-width: 34rem) {
-  .d3-rail { width: 4.5rem; flex-direction: column; border-top-width: 0; border-right-width: 1px; }
-  .d3-stage-tall { height: 24rem; }
-  .d3-two-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .d3-rail.d3-rail { width: 4.5rem; flex-direction: column; border-top-width: 0; border-right-width: 1px; }
+  .d3-stage-tall.d3-stage-tall { height: 24rem; }
+  .d3-two-cols.d3-two-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

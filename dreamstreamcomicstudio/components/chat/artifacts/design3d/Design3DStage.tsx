@@ -102,8 +102,19 @@ const Design3DStage = forwardRef<StageHandle, StageProps>(function Design3DStage
   const place = () => {
     const e = engine.current;
     if (!e) return;
+    type Box = { x0: number; x1: number; y0: number; y1: number };
     // Labels already placed this frame, as boxes: a later label steps up until it is clear of them.
-    const taken: { x0: number; x1: number; y0: number; y1: number }[] = [];
+    const taken: Box[] = [];
+    // The readouts over the stage (Hud.tsx) are in a label's way as well: a label never sits under one. Measured
+    // in the stage's own corner, each frame: they wrap and come and go with the width and the look.
+    const stage = wrap.current?.getBoundingClientRect();
+    const plates: Box[] = [];
+    if (stage && wrap.current) {
+      for (const p of Array.from(wrap.current.parentElement?.querySelectorAll('.d3-hud [data-hud]:not([data-hud="hover"])') ?? [])) {
+        const r = p.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) plates.push({ x0: r.left - stage.left, x1: r.right - stage.left, y0: r.top - stage.top, y1: r.bottom - stage.top });
+      }
+    }
     const put = (el: HTMLElement | undefined, at: { x: number; y: number } | null, dot?: HTMLElement) => {
       if (dot) {
         dot.style.visibility = at ? 'visible' : 'hidden';
@@ -114,12 +125,23 @@ const Design3DStage = forwardRef<StageHandle, StageProps>(function Design3DStage
       if (!at) return;
       const w = el.offsetWidth;
       const h = el.offsetHeight;
-      const x = Math.round(at.x - w / 2);
+      // Whole inside the stage sideways: its dot still marks the part.
+      const x = stage ? Math.max(4, Math.min(Math.round(at.x - w / 2), Math.round(stage.width) - w - 4)) : Math.round(at.x - w / 2);
       let y = Math.round(at.y - h - 10);
-      for (let tries = 0; tries < 6; tries += 1) {
-        const hit = taken.find((t) => x < t.x1 && x + w > t.x0 && y < t.y1 && y + h > t.y0);
+      const over = (t: Box) => x < t.x1 && x + w > t.x0 && y < t.y1 && y + h > t.y0;
+      // A label steps up past what is in its way; under a readout at the top of the stage it steps down instead,
+      // and keeps going down past the labels below it.
+      let down = false;
+      for (let tries = 0; tries < 8; tries += 1) {
+        const plate = plates.find(over);
+        if (plate) {
+          down = !!stage && (plate.y0 + plate.y1) / 2 < stage.height / 2;
+          y = Math.round(down ? plate.y1 + 4 : plate.y0 - h - 4);
+          continue;
+        }
+        const hit = taken.find(over);
         if (!hit) break;
-        y = hit.y0 - h - 4;
+        y = down ? hit.y1 + 4 : hit.y0 - h - 4;
       }
       taken.push({ x0: x, x1: x + w, y0: y, y1: y + h });
       el.style.transform = `translate(${x}px, ${y}px)`;
