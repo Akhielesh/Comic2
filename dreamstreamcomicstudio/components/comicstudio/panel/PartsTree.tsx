@@ -39,7 +39,7 @@ export interface PartsTreeProps {
   focusedPageId?: string | null;
   /** The card the person is on in the board. */
   part?: BoardPart | null;
-  /** COMIC_STYLE_SAMPLES is on: the Look row under Style while the drawings lead. */
+  /** COMIC_STYLE_SAMPLES is on: the Your drawings row under Look while they lead. */
   samplesOn?: boolean;
   onOpen: (target: PartTarget) => void;
 }

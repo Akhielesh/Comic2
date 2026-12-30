@@ -52,7 +52,7 @@ afterEach(cleanup);
 describe('PartsTree', () => {
   it('lists the areas, opens the open tab’s parts by itself, and marks the current part once', () => {
     mount(comic(3), { tab: 'pages' });
-    expect(names()).toEqual(['Story', 'Cast', 'Style', 'Pages', 'Page 1, Drawn', 'Page 2, Drawn', 'Page 3, Planned', 'Cover, Not drawn', 'Read']);
+    expect(names()).toEqual(['Story', 'Cast', 'Look', 'Pages', 'Page 1, Drawn', 'Page 2, Drawn', 'Page 3, Planned', 'Cover, Not drawn', 'Read']);
     expect(item('Cast')).toHaveAttribute('aria-expanded', 'false');
     expect(item('Pages')).toHaveAttribute('aria-expanded', 'true');
     expect(item('Story')).not.toHaveAttribute('aria-expanded');
@@ -168,7 +168,7 @@ describe('PartsTree', () => {
     const { onOpen } = mount(comic(30), { tab: 'pages' });
     fireEvent.keyDown(item('Cover, Not drawn'), { key: 'Enter' });
     expect(onOpen).toHaveBeenLastCalledWith({ kind: 'cover' });
-    fireEvent.keyDown(item('Style'), { key: ' ' });
+    fireEvent.keyDown(item('Look'), { key: ' ' });
     expect(onOpen).toHaveBeenLastCalledWith({ kind: 'area', tab: 'style' });
     const calls = onOpen.mock.calls.length;
     fireEvent.keyDown(item('Pages 21–30, 0 of 10 drawn'), { key: 'Enter' });

@@ -21,7 +21,7 @@ describe('StyleSamplesGallery', () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);
     render(<StyleSamplesGallery />);
-    expect(screen.getByRole('heading', { name: '3 drawings in Style' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '3 drawings in Look' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Led by your drawings (2)' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Your drawings' })).toBeInTheDocument();
     expect(screen.getByText('Draw my comic like these drawings?')).toBeInTheDocument();
@@ -33,7 +33,7 @@ describe('StyleSamplesGallery', () => {
   it('the nudge moves the sent drawings and steps aside', async () => {
     render(<StyleSamplesGallery />);
     fireEvent.click(screen.getByRole('button', { name: 'Use my drawings' }));
-    await waitFor(() => expect(screen.getByText('Moved 2 drawings to Style. They lead the look now.')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Moved 2 drawings to Look. They lead the look now.')).toBeInTheDocument());
     expect(screen.queryByText('Draw my comic like these drawings?')).toBeNull();
   });
 });

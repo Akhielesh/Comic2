@@ -137,8 +137,8 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
   if (samplesLed(doc, styleSamplesOn(ctx.caps)) && action.switchFrom !== 'samples') {
     const kit = libraryLookLed(doc) ? kitOf(kitKeyOfRefs(kitRefsOf(doc))) : undefined;
     const leads = libraryLookLed(doc) ? `${kit ? `The look of ${kit.title}` : "A preset's sample picture"} leads this comic's look` : "Your drawings lead this comic's look";
-    const stays = libraryLookLed(doc) ? 'it stays in Style' : 'your drawings stay in Style';
-    const message = `${leads}, so “${preset.name}” wasn't set. Pick it in Style to draw in it instead (${stays}).`;
+    const stays = libraryLookLed(doc) ? 'it stays in Look' : 'your drawings stay in Look';
+    const message = `${leads}, so “${preset.name}” wasn't set. Pick it in Look to draw in it instead (${stays}).`;
     say(message, 'warn');
     return { outcome: { status: 'blocked', message, code: 'CONFLICT' }, done: Promise.resolve() };
   }
@@ -185,7 +185,7 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
       artOps.push(...plan.ops, { op: 'style_lead', lead: 'samples', strength: 'inspired' });
     } else {
       void ctx.assets.remove([art.path]).catch(() => undefined);
-      boardNote = ' There is no room for its preview in Style, so the written style leads.';
+      boardNote = ' There is no room for its preview in Look, so the written style leads.';
       artOps.length = 0;
       art = null;
     }
@@ -193,7 +193,7 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
   const relead: DocOp[] = hasArt && live.style.lead !== 'samples' ? [{ op: 'style_lead', lead: 'samples', strength: 'inspired' }] : [];
   // What stays in Style once the words lead again: the person's own drawings, or the earlier Library look's pictures. A
   // preset picture that leads in their place says so itself (the earlier look's pictures made way for it).
-  const kept = !unlead.length || art || hasArt ? '' : own ? ' Your drawings are kept in Style.' : " The earlier look's pictures stay in Style.";
+  const kept = !unlead.length || art || hasArt ? '' : own ? ' Your drawings are kept in Look.' : " The earlier look's pictures stay in Look.";
   const ops = [...(already ? [] : presetStyleOps(live, preset, board)), ...(art || hasArt ? [] : unlead), ...cardOps, ...artOps, ...relead];
   const commitOrigin = opts?.origin ?? (opts?.collectCard ? 'director' : 'user');
   // VIS-2: a look the person picked is theirs to undo from the toast and Ctrl+Z (sent only when it undoes exactly).
@@ -204,7 +204,7 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
     logSourceAdopt('preset', 'style');
   }
   const stale = !already && drawn ? ` ${drawn} drawn page${drawn === 1 ? '' : 's'} will show as out of date until redrawn in the new look.` : '';
-  const withArt = art || hasArt ? ' Its sample picture is in Style as a style source.' : '';
+  const withArt = art || hasArt ? ' Its sample picture is in Look, to draw from.' : '';
   const message = `Style set to “${preset.name}”.${kept}${withArt} ${FREE_NOTE}${stale}${boardNote}`;
   // The person reads it in their voice (simple-creation.md § Studio lines); the outcome keeps the plain facts.
   say(`${sayLine(ctx, ctx.session.doc, 'style_set', { name: preset.name }, preset.id)}${kept}${withArt} ${FREE_NOTE}${stale}${boardNote}`, stale ? 'info' : 'success');
@@ -299,7 +299,7 @@ async function restorePresetLook(ctx: StudioContext, presetId: string, restore: 
   const plan = planRefAdds(base, { kind: 'style' }, [art]);
   if (!plan.added) {
     void ctx.assets.remove([art.path]).catch(() => undefined);
-    return blocked(plan.message || 'There is no room for its picture in Style.', 'LIMIT');
+    return blocked(plan.message || 'There is no room for its picture in Look.', 'LIMIT');
   }
   const placed = restorePlacementOps(applyOps(base, plan.ops), restore, plan.refs);
   const ops = [...away, ...plan.ops, ...placed];

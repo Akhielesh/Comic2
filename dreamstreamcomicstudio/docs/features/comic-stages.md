@@ -52,7 +52,7 @@ comic button) never count a picture the content check withheld.
 | Stage | Status word | Progress | Next step (place) |
 | --- | --- | --- | --- |
 | Story | Story | No story yet (true whatever else is done: a look picked first, a cast) | Tell the Director your idea (composer) |
-| Style | Style | Not chosen yet · N looks to compare | Choose a look · Pick a look (Style tab) |
+| Style | Style | Not chosen yet · N looks to compare | Choose a look · Pick a look (Look tab) |
 | Plan | Planning | No pages planned yet · P of N pages planned · N pages planned | Plan the pages · Plan the rest · Review the plan (Pages tab) |
 | Draw | Drawing | C of N pages drawn (· K out of date · R redrawing · F redraw failed) | Watch the pages draw · Review N withheld pages · Review N failed pages · Review N failed redraws · Draw the pages · Draw the rest (Pages tab) |
 | Publish | Ready to publish | All N pages drawn, or C of N pages drawn · K out of date · R redrawing · F redraw failed | Watch the pages draw while a redraw runs, Review N failed redraws after one failed (Pages tab), else Read and publish (Read tab) |
@@ -76,7 +76,7 @@ is a look choice, which reopens Style, §2), in this order:
    "Draft the whole comic for you?" offer, a publish confirm, a model-outage choice): "Answer the Director" (the message
    box, under the question); the page plan waiting for its OK:
    "Review the plan" (Pages tab); a look to pick: "Pick a look" with drawn looks, "Choose a look" for a suggestion of
-   free presets (Style tab). So the strip, "This comic" in the side panel, its Your comics row and My comics' card name
+   free presets (Look tab). So the strip, "This comic" in the side panel, its Your comics row and My comics' card name
    one step: a drafted look with two looks drawn to compare reads "Style · 2 looks to compare · Next: pick a look"
    everywhere, never "Next: plan the pages" beside a panel row that says "Choose a look".
 

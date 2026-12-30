@@ -697,7 +697,7 @@ function DrawingsLook({ studio, variant = 'card', kids: forced, edit: shared, cl
   const strength = (value: StyleStrength) => void studio.patch(leadOps(doc, value), { label: value === 'exact' ? 'Exactly like mine' : 'Inspired by them' });
   const leaveOut = (path: string) => edit.commit([{ op: 'style_sample', path, hidden: true }], LOOK_COPY.leftOut, { label: 'Leave a picture out' });
   const pickGroup = (index: number) =>
-    edit.commit(groupLeadOps(doc, view.mixed ?? [], index), `Style ${index} leads. The other drawings are kept in Style.`, { label: 'Pick the style that leads' });
+    edit.commit(groupLeadOps(doc, view.mixed ?? [], index), `Style ${index} leads. The other drawings are kept in Look.`, { label: 'Pick the style that leads' });
   const mix = () => edit.commit([{ op: 'style_look', confirmed: true }], 'Both styles are mixed.', { label: LOOK_COPY.mixThem });
   // The drawings and a Studio Original both lead: "Mix them" answers the question (the pages already follow the mix).
   const mixKit = () => edit.commit([mixOp(Date.now())], LOOK_COPY.mixDone, { label: LOOK_COPY.mixThem });

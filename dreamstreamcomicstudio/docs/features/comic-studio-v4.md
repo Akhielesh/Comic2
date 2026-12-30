@@ -55,7 +55,7 @@ Full evidence: the deep-map reports summarized in the PR. The ranked root causes
 ┌──────────────────────────────────────────────────────────────────────────┐
 │ ‹  Title (editable)        ● Standard ▾   $0.42   [Read]  [Export ▾]  ⚙  │
 ├───────────────────────────────┬──────────────────────────────────────────┤
-│ CONVERSATION                  │ BOARD   Story · Cast · Style · Pages · Read│
+│ CONVERSATION                  │ BOARD   Story · Cast · Look · Pages · Read │
 │                               │                                          │
 │  user / director messages     │  live, structured view of the ComicDoc   │
 │  + inline cards:              │  (fills in as the director works)        │

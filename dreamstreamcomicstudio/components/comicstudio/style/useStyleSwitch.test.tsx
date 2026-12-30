@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // A preset or drawn look picked while the person's drawings lead (style-from-drawings.md), through the Style tab and the
-// Style panel: it applies with "Now using “…”. Your drawings are kept in Style." and Undo; the drawn look asks the server
+// Style panel: it applies with "Now using “…”. Your drawings are kept in Look." and Undo; the drawn look asks the server
 // with switchFrom 'samples'. With pages already drawn the switch is asked about once first. Without drawings leading, a
 // preset is the same free patch with its own Undo toast. Synthetic comics only.
 import React from 'react';
@@ -53,7 +53,7 @@ describe('useStyleSwitch in the Style tab', () => {
     const ops = presetOps(doc, preset);
     expect(ops.at(-1)).toEqual({ op: 'style_lead', lead: null });
     expect(studio.patch).toHaveBeenCalledWith(ops, { label: `look: ${preset.name}` });
-    expect(screen.getByText(`Now using “${preset.name}”. Your drawings are kept in Style.`)).toBeInTheDocument();
+    expect(screen.getByText(`Now using “${preset.name}”. Your drawings are kept in Look.`)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect((studio.patch as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0]).toContainEqual({ op: 'style_lead', lead: 'samples', strength: 'inspired' });
   });
@@ -68,7 +68,7 @@ describe('useStyleSwitch in the Style tab', () => {
     expect(studio.act).not.toHaveBeenCalled();
     sayYes();
     expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'so_a', switchFrom: 'samples' });
-    expect(await screen.findByText('Now using “Heroic”. Your drawings are kept in Style.')).toBeInTheDocument();
+    expect(await screen.findByText('Now using “Heroic”. Your drawings are kept in Look.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(studio.patch).toHaveBeenCalledWith([{ op: 'style_lead', lead: 'samples', strength: 'inspired' }], { label: 'Draw like your drawings' }));
   });
@@ -99,7 +99,7 @@ describe('useStyleSwitch in the Style panel', () => {
     sayYes();
     const preset = getStylePreset('webtoon-cel')!;
     expect(studio.patch).toHaveBeenCalledWith(presetOps(doc, preset), { label: `look: ${preset.name}` });
-    expect(screen.getByText(`Now using “${preset.name}”. Your drawings are kept in Style.`)).toBeInTheDocument();
+    expect(screen.getByText(`Now using “${preset.name}”. Your drawings are kept in Look.`)).toBeInTheDocument();
   });
 
   it('flag off: no tile, and a preset is the plain patch with Undo', () => {

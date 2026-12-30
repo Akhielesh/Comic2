@@ -11,7 +11,7 @@ import { cn } from '../../../lib/utils';
 export const BOARD_TABS: { id: BoardTab; label: string; icon: React.ReactNode }[] = [
   { id: 'story', label: 'Story', icon: <FileText className="h-3.5 w-3.5" aria-hidden /> },
   { id: 'cast', label: 'Cast', icon: <Users className="h-3.5 w-3.5" aria-hidden /> },
-  { id: 'style', label: 'Style', icon: <Palette className="h-3.5 w-3.5" aria-hidden /> },
+  { id: 'style', label: 'Look', icon: <Palette className="h-3.5 w-3.5" aria-hidden /> },
   { id: 'pages', label: 'Pages', icon: <LayoutGrid className="h-3.5 w-3.5" aria-hidden /> },
   { id: 'read', label: 'Read', icon: <BookOpen className="h-3.5 w-3.5" aria-hidden /> }
 ];

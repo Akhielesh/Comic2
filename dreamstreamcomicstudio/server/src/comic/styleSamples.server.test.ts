@@ -193,7 +193,7 @@ describe('use_preset and the library tools while the drawings lead', () => {
     expect(session.doc.style.presetId).toBeUndefined();
     const done = await startAction(ctx, { type: 'use_preset', presetId: 'noir-ink', switchFrom: 'samples' }, { confirmed: true });
     expect(done.outcome.status).toBe('done');
-    expect(done.outcome.message).toContain('Your drawings are kept in Style.');
+    expect(done.outcome.message).toContain('Your drawings are kept in Look.');
     expect(session.doc.style).toMatchObject({ presetId: 'noir-ink' });
     expect(session.doc.style.lead ?? null).toBeNull();
     expect(session.doc.style.refs).toHaveLength(3);
@@ -313,7 +313,7 @@ describe('the drawings card', () => {
     const clean = sanitizePatchOps(base, ops, { userId: 'user-1', caps: ON, rating: 'PG-13', now: 2 });
     expect(clean.map((o) => o.op)).toEqual(['ref_transfer', 'style_lead']);
     // Without the drawing in the same batch there is nothing to lead.
-    expect(() => sanitizePatchOps(doc(), [ops[1]], { userId: 'user-1', caps: ON, rating: 'PG-13', now: 2 })).toThrow(/Add a drawing to Style first/);
+    expect(() => sanitizePatchOps(doc(), [ops[1]], { userId: 'user-1', caps: ON, rating: 'PG-13', now: 2 })).toThrow(/Add a drawing to Look first/);
   });
 
   it('a young creator’s own drawings lead Exactly: Inspired is set to Exactly, but never on published art or a Library look alone', () => {

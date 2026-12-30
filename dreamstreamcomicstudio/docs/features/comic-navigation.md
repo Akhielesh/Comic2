@@ -14,7 +14,7 @@ The panel never repeats what the page beside it already says.
    comic. Inside a comic the header's breadcrumb (§6b) is the way back wherever it shows My comics (`backInHeader`, from
    1024 px); in the phone drawer, where it does not, the panel's first row is "My comics".
 2. **The comic** (inside a comic only, `panel/ComicSection.tsx`): Ask the Director, then the board as the comic's parts
-   tree (§6: Story, Cast with each character, Style, Pages with each page, the Cover, Read and the registry tabs), with
+   tree (§6: Story, Cast with each character, Look, Pages with each page, the Cover, Read and the registry tabs), with
    "Find a page" on a book over 10 pages. The title, the stage, its five marks and its next step are the header's and the
    stage strip's to say; the panel does not say them again.
 3. **Comics** (`panel/PanelComics.tsx`, `panel/panelModel.ts`). On My comics, New comic and Images: every comic once, in the
@@ -37,7 +37,7 @@ row on Images; inside a comic it is one of the foot's quiet items.
 | --- | --- | --- | --- | --- |
 | Needs you | the saved summary has `attention` (the open comic: its live doc) | "Review drawing estimate", "Answer the Director", "Review page plan", "Choose a look", "Resume interrupted draft", "Review drawing issue" | the conversation, or Pages for a drawing issue | last update |
 | In progress | `working` (a render or the Director's draft running) | the stage ("Drawing · 6 of 12 pages drawn"); "Last reported in progress" without a readable stage; "Check stalled progress" after 15 minutes silent (a saved row only) | the conversation | last update |
-| Finished | a fresh finished work (below) | the latest one: "2 pages drawn", "Cover drawn", "Page plan ready", "Comic published", … | where it is (Pages, Read, Style, Cast, Languages, the conversation) | finish time |
+| Finished | a fresh finished work (below) | the latest one: "2 pages drawn", "Cover drawn", "Page plan ready", "Comic published", … | where it is (Pages, Read, Look, Cast, Languages, the conversation) | finish time |
 | Recent | everything else | the stage; "Open to see" for a Studio comic without a readable stage; "Classic editor" or "Page Studio" for a comic without stages (where it opens) | the comic | last edit; 5 shown |
 
 - **Which comics, and their names.** Once App's project list has loaded (`projectsLoaded`; a reload in flight, as on
@@ -154,7 +154,7 @@ each visible row is one `treeitem` with its level, position and set size, so a c
 
 | Row | Shows | Goes to |
 | --- | --- | --- |
-| Story, Style, Read, the registry tabs (Assets, Languages, History) | the tab's icon and name | that tab |
+| Story, Look, Read, the registry tabs (Assets, Languages, History) | the tab's icon and name | that tab |
 | Cast | the cast size; each character under it, leads first, then support, then extras (the Cast tab's order) | the Cast tab; a character: its card, brought into view with focus on it |
 | Pages | drawn/total (the Pages badge); the pages under it | the Pages tab; a page: the page editor (`openPage`, the board's own page focus) |
 | Cover (after Pages: it leads the Pages grid; only once there is a page, as the grid and its cover card) | its picture's state | the Pages tab, with focus on the cover's card |

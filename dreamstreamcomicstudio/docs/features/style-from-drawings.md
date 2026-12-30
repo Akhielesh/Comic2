@@ -87,7 +87,7 @@ do it), so the Director does not ask for a style, "Draw the character sheets" is
 Your look; with no drawings yet, one quiet block beside the look), the Style panel (compact, above the looks) and the
 Style drawer of References (compact, without its own Add: the drawer has one). Flag off: it renders nothing, and the Style tab keeps its references strip.
 
-- **Not led:** "3 drawings in Style" and [Draw like these]. With drawn pages it says they will show out of date and
+- **Not led:** "3 drawings in Look" and [Draw like these]. With drawn pages it says they will show out of date and
   that nothing is redrawn until you approve it (the page spec hash takes the lead, the strength and the look the page
   was drawn from, `shared/comic/doc.ts` `pageSpecTuple`, only while led, so no other comic's pages move; §2 When a page
   goes out of date).
@@ -97,10 +97,10 @@ Style drawer of References (compact, without its own Add: the drawer has one). F
   the drawings stay in Style).
 - **Empty:** what drawings do, and [Add drawings].
 - Every change commits a free patch with an Undo toast: "Your drawings lead the look.", "The style words lead again.
-  Your drawings are kept in Style.", "Drawing removed. It stays in your uploads." ("Photo removed. …" for a photo).
+  Your drawings are kept in Look.", "Drawing removed. It stays in your uploads." ("Photo removed. …" for a photo).
 - **A Library look in Style** (a Studio Original's crops or a preset's picture, §24; `drawingsModel.ts libraryLookOf`):
   the headline counts only the person's own pictures ("Led by your drawings (2)" beside a kit's three crops); a Library
-  look alone reads "Led by the look of The Harbor That Listened" (or "The look of … is in Style" when not leading). Its
+  look alone reads "Led by the look of The Harbor That Listened" (or "The look of … is kept here" when not leading). Its
   pictures are named by what they show (the crop's caption, e.g. "Texture: cut paper"), never "Drawing 2", and their
   trash is "Remove the look of …": it takes every picture of that look out of Style in one change, off the studio's
   undo stack, and its toast says "The look of … is off. Your drawings lead." (the second sentence only when they do).
@@ -116,7 +116,7 @@ Style drawer of References (compact, without its own Add: the drawer has one). F
   (`style/measure.ts youngExactOps`, after the change that adds it). Published art stays Inspired (owner decision 10),
   and a Library look on its own keeps its Inspired.
 - The tile shows every style image, blocked ones veiled (`SafetyVeil`), so nothing vanishes from Style. In the Style
-  tab, "All pictures in Style" opens the References drawer for the rest of Style's tools.
+  tab, "All pictures in Look" opens the References drawer for the rest of Style's tools.
 - Names follow the upload check: "Drawing 2" or "Photo 2", in the image name and every button.
 
 **Devices and access.** Phones (320-430): full width, the strip scrolls sideways with snap, every strip button 44 px
@@ -183,7 +183,7 @@ it only when told to. The next-step chips leave out "Show me 3 styles" while the
 
 A preset or drawn look picked in the Style tab or panel while the drawings lead applies at once, or after the one
 question the Style page asks when pages are already drawn (`style/SwitchLook.tsx`). The lead is handed back in the same
-patch (`presetOps` → `style_lead null`), with a toast: "Now using “Modern heroic”. Your drawings are kept in Style.
+patch (`presetOps` → `style_lead null`), with a toast: "Now using “Modern heroic”. Your drawings are kept in Look.
 [Undo]". Undo makes the drawings lead again. The server's own message for a card says the same "kept in
 Style".
 
@@ -367,8 +367,8 @@ shows in the person's terms as everywhere (a share for governed people, never $)
 
 ## 18. In the side panel and the Book card
 
-- The side panel's parts tree lists the look while the drawings lead: "Look · Your drawings (3)"
-  (`panel/partsModel.ts` `lookPartOf`), which opens the Style tab.
+- The side panel's parts tree lists the look while the drawings lead: "Your drawings (3)" under Look
+  (`panel/partsModel.ts` `lookPartOf`), which opens the Look tab.
 - The Book card (KID-4, `simple/BookCard.tsx`): with the flag on, its Look tile says "Like your drawing", and What
   happens starts with "I study your drawing" ("I study your drawings" for more), from the plan's own read step
   (`bookHappens`, `shared/comic/workPlan.ts`).
@@ -514,7 +514,7 @@ offered step:
 | `over_rating` | "That one is rated above this comic's PG limit." (this comic's own limit named) | the closest looks at or under it |
 | `blocked` | "That image didn't pass the content check, so it can't be used as a reference." | nothing |
 | `photo_as_style` | "That's a photo, so it shows who someone is, not a drawing style." | [Use it for a character] (then "Which character?") |
-| `too_small` | "Too small to learn from." | [Snap it closer] (opens the Style tab, where Add drawings takes a new photo) |
+| `too_small` | "Too small to learn from." | [Snap it closer] (opens the Look tab, where Add drawings takes a new photo) |
 | `writing` | "That's mostly writing." | [Make a comic from a handmade book] (opens New comic) |
 | `web_link` | "I can use images you add, ones from your comics, and the Studio Originals. Save it and add it if it's yours to use." | nothing |
 
@@ -776,15 +776,15 @@ rule (`adoptItem` and `adoptOriginal`), and the Style panel's preset row is not 
 
 `COMIC_LIBRARY_PRESET_BOARD` (`off` | `admins` | `all`, a bare `true` is `admins`; production `admins`, owner decision
 22; `caps.presetBoard`) lets the six presets the app ships sample pages for bring their picture along. In the Style
-panel, under the preset radios, a separate row **Use this look** ("The preset, with its sample picture in Style as a
-style source · free") holds one outlined button per preset ("Use the look of Noir ink"; a button never sits inside a
+panel, under the preset radios, a separate row **Use this look** ("The preset, with its sample picture to draw
+from · free") holds one outlined button per preset ("Use the look of Noir ink"; a button never sits inside a
 radio). A tap is `library_use preset:<id>` (`runUsePreset` with the board): the preset's words, and its published
 preview copied from the app's own storage into this comic's Style as one inspiration sample with provenance `preset`
 (never the board), leading at Inspired. Its picture already there under another preset's words leads again; nothing is
 copied twice. A tap on a comic that a Library look leads (a Studio Original's crops, or another preset's picture, and
 nothing of the person's own) swaps that look, as adopting another Original does: the earlier pictures make way for this
 preset's picture, or, with no picture to bring, the words lead and the earlier look's pictures stay in Style ("The
-earlier look's pictures stay in Style."). Only the person's own drawings still lead until they switch in Style. The
+earlier look's pictures stay in Look."). Only the person's own drawings still lead until they switch in Style. The
 Director's `use_preset` never replaces a look that leads unless the person asked (`switchFrom`); its refusal names the
 look that leads ("The look of The Harbor That Listened leads this comic's look, so “Noir ink” wasn't set. …"), never
 "your drawings". Each picture added counts `comic_source_adopt {from: 'preset', to: 'style'}`. The preset whose words

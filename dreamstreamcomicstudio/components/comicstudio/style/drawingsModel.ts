@@ -43,11 +43,11 @@ export const removeLookOps = (doc: Pick<ComicDoc, 'style'>, itemId: string): Doc
 export const DRAWINGS_COPY = {
   overline: 'Your drawings',
   led: (n: number) => `Led by your drawings (${n})`,
-  inStyle: (n: number) => (n === 1 ? '1 drawing in Style' : `${n} drawings in Style`),
+  inStyle: (n: number) => (n === 1 ? '1 drawing in Look' : `${n} drawings in Look`),
   /** Only a Library look leads (no picture of the person's own). */
   lookLed: (title: string) => `Led by the look of ${title}`,
   /** Only a Library look is in Style, not leading. */
-  lookInStyle: (title: string) => `The look of ${title} is in Style`,
+  lookInStyle: (title: string) => `The look of ${title} is kept here`,
   empty: 'Add one to three of your own drawings, and every page is drawn the way you draw.',
   allHidden: 'Every drawing is hidden, so the style words lead for now. Show one to draw from it.',
   drawLike: 'Draw like these',
@@ -65,15 +65,15 @@ export const DRAWINGS_COPY = {
   remove: (i: number, noun: RefNoun = 'drawing') => `Remove ${noun} ${i}`,
   /** A Library look's picture: the trash takes the whole look away (one look, one Undo). */
   removeLook: (title: string) => `Remove the look of ${title}`,
-  manage: 'All pictures in Style',
+  manage: 'All pictures in Look',
   removed: 'Drawing removed. It stays in your uploads.',
   removedPhoto: 'Photo removed. It stays in your uploads.',
   /** The whole Library look taken away; Undo adopts it again (free). */
   lookOff: (title: string, mineLead: boolean) => `The look of ${title} is off.${mineLead ? ' Your drawings lead.' : ''}`,
   nowLead: 'Your drawings lead the look.',
-  wordsLead: 'The style words lead again. Your drawings are kept in Style.',
-  nowUsing: (name: string) => `Now using “${name}”. Your drawings are kept in Style.`,
-  stripName: 'Your drawings in Style',
+  wordsLead: 'The style words lead again. Your drawings are kept in Look.',
+  nowUsing: (name: string) => `Now using “${name}”. Your drawings are kept in Look.`,
+  stripName: 'Your drawings in Look',
   nudge: 'Draw my comic like these drawings?',
   nudgeUse: 'Use my drawings',
   nudgeLater: 'Not now',

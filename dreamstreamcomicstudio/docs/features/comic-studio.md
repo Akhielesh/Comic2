@@ -381,7 +381,10 @@ the preview, on the server for good). The child's cover becomes the comic's cove
 The whole feature: [`handmade-books.md`](handmade-books.md).
 
 
-## The Style page
+## The Look tab (the Style page)
+
+The board's tab is called **Look** everywhere a person reads it: the tab, the parts tree, the breadcrumb, the next step's
+hint and every "kept in Look". The code, the ops and the URLs keep `style`.
 
 `board/StyleTab.tsx`, three places: **Your look**, **Choose a look**, **Lettering**.
 
@@ -410,16 +413,16 @@ the drawings' measured hand ($0, `server/src/comic/style/measure.ts`), never a p
   (`set_style {drawings:true}`, no question), the drawings card ("What should I do with this drawing?", leading with
   "This is how I draw"; young and simple voices keep the Picked card, which now makes them lead), and the tile's
   [Draw like these].
-- The **Your drawings** tile (`components/comicstudio/style/YourDrawingsTile.tsx`) leads the Style tab's Your look,
+- The **Your drawings** tile (`components/comicstudio/style/YourDrawingsTile.tsx`) leads the Look tab's Your look,
   sits above the Style panel's presets and opens the References drawer's Style section: "Led by your drawings (3)",
   the strip (★ first, hide, remove with Undo), [Add drawings], [Exactly like mine | Inspired by them] and Stop. With
-  the flag on it replaces the Style tab's references strip; "All pictures in Style" opens the drawer.
+  the flag on it replaces the Look tab's references strip; "All pictures in Look" opens the drawer.
 - Reference tiles say Drawing or Photo; the model picker says "Keeps 3 of your drawings in view"; a drawn page says
   "Drawn from 3 of your drawings". Making the drawings lead (or changing the strength) puts drawn pages out of date;
   nothing is redrawn without Approve.
 - Nothing replaces them unasked: `pick_style`, `use_preset` and `set_style` need `switchFrom:'samples'`, which the
   studio's style controls send on a tap. A look picked there applies with "Now using “X”. Your drawings are kept in
-  Style. [Undo]".
+  Look. [Undo]".
 - Leading with the drawings counts as choosing a look (the recap says "Look: Your drawings"), and they are measured
   however they came to lead, the Picked card and the Simple start included.
 - The extra references go on the plan quote's one "extra references" line, and the board's page card, Draw selected,
@@ -439,14 +442,14 @@ Under the same flag, one small paid read turns the drawings into words the perso
   tap). The same drawings again cost nothing; a failed read is not charged; published art is followed as inspiration
   only. Spend kind `style_read`; the log `comic_style_read` carries counts and enums only.
 - **The Look card** (`components/comicstudio/style/LookCard.tsx`, one card in three variants: the chat card the read
-  posts, inside Your drawings on the Style tab and panel, and the Book bench's "Drawn like the cover"): "What I learned
+  posts, inside Your drawings on the Look tab and the Style panel, and the Book bench's "Drawn like the cover"): "What I learned
   from your drawings", a row per trait with chips (the read's words and alternatives), the crop of the drawing it was
   seen in, "Say it your way", Not this, and Thinner/Bolder, Softer/Brighter, Simpler/Richer steps; Looks right and See
   the words. Every correction is a free op with Undo (`style_trait`, `style_tune`, `style_look`). Two styles, a thin
   set, published art and a photo or writing each get one plain note.
 - **The kids card** (an under-13 account or a young or simple voice): "Your style", "Is this how you draw?", Lines,
   Colours and Faces as big chips, and [Yes, like that!].
-- **The side panel** lists "Look · Your drawings (3)"; the Book card's Look tile says "Like your drawing".
+- **The side panel** lists "Your drawings (3)" under Look; the Book card's Look tile says "Like your drawing".
 - **New comic**: up to six drawings come along with the first message and lead the look, unless a look is picked there (then
   they are the hero only).
 - **The Director** sees a LOOK line (the look in words once read, with its corrections) and has `read_style` (paid) and
@@ -493,7 +496,7 @@ The whole feature: [`style-from-drawings.md` § 23](style-from-drawings.md#23-us
 
 ## Page design and the lettering (LAY-4)
 
-The **Page design** sheet (Style tab and Pages tab row "Page design: … · Change", and Page design beside Layout in the
+The **Page design** sheet (Look tab and Pages tab row "Page design: … · Change", and Page design beside Layout in the
 page editor) dresses every page at once in one of seven designs, each shown as a mini-page of the person's own page 1;
 it is free, and Undo puts it back. A design's **Type** pairs with one balloon lettering look from the one preset list
 (Comic with Classic, Book with Storybook, Editorial with Minimal, Handwritten with Handwritten). When a pick or the

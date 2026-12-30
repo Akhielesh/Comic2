@@ -233,12 +233,12 @@ describe('a studio comic with a saved stage', () => {
     expect(story.attention).toBe('render_failed');
     expect(story.stage?.stage).toBe('story');
     expect(card(studio('s', { studioPages: 0, studioRendered: 0 }), story).next).toMatchObject({ label: 'Next: tell the Director your idea', destination: 'conversation' });
-    // Every look asked for failed: choosing a look (the Style tab) is still the step.
+    // Every look asked for failed: choosing a look (the Look tab) is still the step.
     const style = saved(comic((doc) => {
       doc.brief.premise = 'A ferry that only runs after midnight.';
       failedLook(doc);
     }));
-    expect(card(studio('s', { studioPages: 0, studioRendered: 0 }), style).next).toMatchObject({ label: 'Next: choose a look', destination: 'style' });
+    expect(card(studio('s', { studioPages: 0, studioRendered: 0 }), style).next).toMatchObject({ label: 'Next: choose a look', destination: 'style', hint: 'Opens the comic’s Look tab' });
     // A failed cover or cast sheet while drawing: the pages' own step.
     const cover = saved(drawing(12, 6, (doc) => {
       doc.cover.render = { ...render('failed'), error: 'timeout' } as RenderState;
