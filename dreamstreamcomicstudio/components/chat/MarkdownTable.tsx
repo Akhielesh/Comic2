@@ -199,7 +199,7 @@ export const MarkdownTable: React.FC<{ node?: any; children?: React.ReactNode }>
                         ci === labelCol && 'font-medium text-[var(--ds-ink)]',
                         ci === labelCol && text.length > 12 && 'min-w-28',
                         // A figure stays on one line ("$4 / $20"). A sentence wraps, with room to read it: the card scrolls sideways.
-                        figure && 'whitespace-nowrap',
+                        figure && 'truncate',
                         text.length > LONG_TEXT && !figure && 'min-w-48',
                         (words ? isMissing(text, 'text') : !figure) && 'font-normal text-[var(--ds-muted)]'
                       )}

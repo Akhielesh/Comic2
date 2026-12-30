@@ -77,9 +77,9 @@ describe('a table in a chat answer', () => {
   it('keeps a figure on one line and lets a note in the same column wrap', () => {
     const note = 'Not announced yet; the preview is free with a daily request limit';
     render(<ChatMarkdown text={`| Model | Price |\n|---|---|\n| A | $900–$1,200 |\n| B | $4 / $20 |\n| C | $8 / $40 |\n| D | ${note} |`} />);
-    expect(cell('$900–$1,200').className).toContain('whitespace-nowrap');
-    expect(cell('$4 / $20').className).toContain('whitespace-nowrap');
-    expect(cell(note).className).not.toContain('whitespace-nowrap');
+    expect(cell('$900–$1,200').className).toContain('truncate');
+    expect(cell('$4 / $20').className).toContain('truncate');
+    expect(cell(note).className).not.toContain('truncate');
   });
 
   it('sets a footnote apart from the number it follows', () => {
