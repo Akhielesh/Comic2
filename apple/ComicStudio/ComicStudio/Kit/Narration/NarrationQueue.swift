@@ -7,7 +7,9 @@ import Foundation
 ///
 /// - After the last line of a page comes a short breath, then the page turns and the next line starts. A page with no
 ///   words rests a moment and turns too. After the last page, with the same breath, the reading is over.
-/// - A page the person turns to takes over: the reading goes on from its first line.
+/// - A page the person turns to takes over: the reading goes on from its first line. In a vertical comic, which is one
+///   column, scrolling is no turn: the voice keeps its line while its page is still partly in sight, and goes along
+///   once the column has come to rest without it.
 /// - Changing the edition pauses on the same line in the new edition.
 /// - Several things can hold the voice at once (the person, a phone call, a sheet over the pages). The call and the
 ///   sheet let go by themselves; the voice goes on only when nothing holds it any more.
@@ -79,6 +81,10 @@ public struct NarrationQueue: Equatable, Sendable {
     private var token = 0
     /// The page the reader shows, as far as the reading knows: its own turns, and the ones the reader reports.
     private var shownPage = 0
+    /// The person has scrolled another page to the reading line than the one being read, which is still partly in sight.
+    private var isAside = false
+    /// Back after a launch on a line whose page is not the one shown, which only Play and the skip buttons bring back.
+    private var waitsElsewhere = false
 
     public init(speed: NarrationSpeed = .normal) {
         self.speed = speed
@@ -141,8 +147,10 @@ public struct NarrationQueue: Equatable, Sendable {
     }
 
     // From the page shown: a reading that waits at the end of a page is already on the next page's first line.
-    public var canGoToNextPage: Bool { isActive && shownPage + 1 < script.pages.count }
-    public var canGoToPreviousPage: Bool { isActive && shownPage > 0 }
+    public var canGoToNextPage: Bool { isActive && turnsFrom + 1 < script.pages.count }
+    public var canGoToPreviousPage: Bool { isActive && turnsFrom > 0 }
+    /// Aside, the voice counts from its own page.
+    private var turnsFrom: Int { isAside ? script.page(of: stop) : shownPage }
 
     // MARK: Starting and stopping
 
@@ -159,13 +167,15 @@ public struct NarrationQueue: Equatable, Sendable {
 
     /// Comes back to a reading that was on when the app was ended: on its line, and quiet until Play. Nothing comes back
     /// when the reader shows another page than the reading had, or the line is gone. In the breath before a turn the
-    /// reading is on the next page's first line already.
-    public mutating func comeBack(to id: String, in script: NarrationScript, page: Int) {
+    /// reading is on the next page's first line already. In a column the kept page follows the finger and the voice need
+    /// not (`fromAnyPage`): there it comes back on whatever page, and Play brings its own into sight.
+    public mutating func comeBack(to id: String, in script: NarrationScript, page: Int, fromAnyPage: Bool = false) {
         guard !isActive, script.pages.indices.contains(page), let line = script.position(ofLine: id),
-              script.lines[line].page == page || script.start(of: page + 1) == .line(line) else { return }
+              fromAnyPage || script.lines[line].page == page || script.start(of: page + 1) == .line(line) else { return }
         open(script, page: page)
         holds = [.person]
         _ = rest(on: .line(line), turns: false)
+        waitsElsewhere = fromAnyPage && script.lines[line].page != page
     }
 
     /// Waits on the first line of the page shown, quietly, until Play. Where no words follow there is nothing to wait
@@ -186,6 +196,8 @@ public struct NarrationQueue: Equatable, Sendable {
         holds = []
         sleep = .off
         shownPage = page
+        isAside = false
+        waitsElsewhere = false
     }
 
     public mutating func close() -> [Command] {
@@ -251,40 +263,67 @@ public struct NarrationQueue: Equatable, Sendable {
     public mutating func nextPage() -> [Command] {
         guard isActive else { return [] }
         endVoiceOverHold()
-        guard let next = script.start(of: shownPage + 1) else { return isPlaying ? end(.finish) : [] }
+        guard let next = script.start(of: turnsFrom + 1) else { return isPlaying ? end(.finish) : [] }
         return move(to: next)
     }
 
     public mutating func previousPage() -> [Command] {
-        guard isActive, let previous = script.start(of: max(0, shownPage - 1)) else { return [] }
+        guard isActive, let previous = script.start(of: max(0, turnsFrom - 1)) else { return [] }
         endVoiceOverHold()
         return move(to: previous)
     }
 
-    /// The reader shows this page. The reading's own turns come back here too and change nothing.
-    public mutating func pageShown(_ page: Int) -> [Command] {
-        guard isActive, page != shownPage, let first = script.start(of: page) else { return [] }
+    /// The reader shows this page. The reading's own turns come back here too and change nothing. The voice stays with
+    /// its line when the page was only `scrolled` to: `settled` says whether it goes along. `line` is where the person
+    /// looks, when that is not the page's beginning.
+    public mutating func pageShown(_ page: Int, scrolled: Bool = false, line id: String? = nil) -> [Command] {
+        guard isActive, page != shownPage, let first = start(of: page, line: id) else { return [] }
         shownPage = page
-        return move(to: first, settles: true)
+        waitsElsewhere = false
+        isAside = scrolled && !isReady && page != script.page(of: stop)
+        return scrolled && !isReady ? [] : move(to: first, settles: true)
+    }
+
+    /// The column has come to rest with this page at the reading line and with these in sight. Once the voice's own page
+    /// is not among them any more, the reading goes along, to the line the person looks at. One that is only ready waits
+    /// there, as quiet as before.
+    public mutating func settled(on page: Int, inSight: Range<Int>, line id: String? = nil) -> [Command] {
+        guard isActive, let first = start(of: page, line: id) else { return [] }
+        let own = script.page(of: stop)
+        guard isReady || (isAside || page != shownPage) && page != own && !inSight.contains(own) else { return [] }
+        shownPage = page
+        isAside = false
+        return first == stop ? [] : move(to: first, settles: true)
+    }
+
+    private func start(of page: Int, line id: String?) -> Stop? {
+        guard let first = script.start(of: page) else { return nil }
+        guard let line = id.flatMap(script.position(ofLine:)), script.lines[line].page == page else { return first }
+        return .line(line)
     }
 
     /// The book's words changed under the reading: another edition, sound effects switched, or a refreshed publication.
+    /// The voice keeps its line, whatever page is shown.
     public mutating func replace(_ new: NarrationScript) -> [Command] {
         guard isActive, new != script else { return [] }
         guard !new.lines.isEmpty, let same = new.stop(matching: stop, in: script) else { return end(.stop) }
         let old = script
         let spoken = passage
         let changesEdition = new.edition != old.edition
+        let ownPage = old.pages[old.page(of: stop)].id
         script = new
         stop = same
         shownPage = new.position(ofPage: shownPage, in: old)
+        // Where its page is gone the voice is on another one, which has to come into sight.
+        let page = new.page(of: same)
+        isAside = isAside && page != shownPage && new.pages[page].id == ownPage
         if changesEdition {
             holds.insert(.edition)
         } else if let spoken, spoken == passage, phase == .speaking {
             // The line under way is unchanged: it is read on, uncut, whatever changed around it.
             return isPlaying ? [.prepare(window(from: same))] : []
         }
-        return [.silence] + (isPlaying ? begin(same) : rest(on: same))
+        return [.silence] + (isPlaying ? begin(same) : rest(on: same, turns: !waitsElsewhere))
     }
 
     // MARK: Speed and the sleep timer
@@ -370,7 +409,7 @@ public struct NarrationQueue: Equatable, Sendable {
     /// Reads on from a stop, turning to its page first.
     private mutating func begin(_ next: Stop, settles: Bool = false) -> [Command] {
         isReady = false
-        stop = next
+        take(next)
         let turns = turn(to: script.page(of: next))
         let prepares = [Command.prepare(window(from: next))]
         switch next {
@@ -398,15 +437,22 @@ public struct NarrationQueue: Equatable, Sendable {
 
     /// Waits on a stop, quietly, until Play.
     private mutating func rest(on next: Stop, turns: Bool = true) -> [Command] {
-        stop = next
+        take(next)
         phase = .ready
         token += 1
         return turns ? turn(to: script.page(of: next)) : []
     }
 
+    /// On another page than before the voice needs that page in sight.
+    private mutating func take(_ next: Stop) {
+        if script.page(of: next) != script.page(of: stop) { isAside = false }
+        stop = next
+    }
+
     private mutating func turn(to page: Int) -> [Command] {
-        guard page != shownPage else { return [] }
+        guard !isAside, page != shownPage else { return [] }
         shownPage = page
+        waitsElsewhere = false
         return [.turn(page: page)]
     }
 

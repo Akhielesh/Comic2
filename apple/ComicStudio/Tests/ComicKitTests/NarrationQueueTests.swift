@@ -365,6 +365,154 @@ final class NarrationQueueTests: XCTestCase {
         XCTAssertEqual(summary(queue.play()), ["speak 4"])
     }
 
+    // MARK: Scrolling a column while it reads
+
+    func testAScrolledPageLeavesTheVoiceOnItsLineWhileItsOwnIsInSight() {
+        for isPaused in [false, true] {
+            var queue = NarrationQueue()
+            let first = queue.start(book(), page: 1)
+            if isPaused { _ = queue.pause() }
+            XCTAssertEqual(queue.pageShown(2, scrolled: true), [])
+            XCTAssertEqual(queue.settled(on: 2, inSight: 1..<3), [], "at rest, with the end of page 1 still there")
+            XCTAssertEqual(queue.line?.id, "p1:l1")
+            XCTAssertEqual(queue.pageShown(2), [], "told again, as with every other thing that changes")
+            if isPaused {
+                XCTAssertEqual(summary(queue.play()), ["resume"])
+            } else {
+                XCTAssertEqual(summary(queue.lineFinished(token(first), now: noon)), ["speak 3"], "its page is not brought back")
+            }
+            XCTAssertEqual(queue.pageShown(1, scrolled: true), [], "and back up")
+            XCTAssertEqual(queue.settled(on: 1, inSight: 1..<2), [])
+            XCTAssertEqual(queue.status, .playing)
+        }
+    }
+
+    func testTheReadingGoesAlongOnceItsPageIsOutOfSightAndTheColumnAtRest() {
+        var queue = NarrationQueue()
+        let first = queue.start(book(), page: 0)
+        // A fling over two pages. What is out of sight on the way there changes nothing.
+        XCTAssertEqual(queue.pageShown(1, scrolled: true) + queue.pageShown(3, scrolled: true), [])
+        XCTAssertEqual(queue.line?.id, "cover:title")
+        XCTAssertEqual(summary(queue.settled(on: 3, inSight: 2..<4)), ["silence", "wait \(settle)"])
+        XCTAssertEqual(queue.line?.id, "p3:l3")
+        XCTAssertEqual(queue.lineFinished(token(first), now: noon), [])
+        XCTAssertEqual(queue.settled(on: 3, inSight: 3..<4), [], "it is there")
+
+        // Paused, it waits on the new line.
+        var paused = NarrationQueue()
+        _ = paused.start(book(), page: 3)
+        _ = paused.pause()
+        _ = paused.pageShown(1, scrolled: true)
+        XCTAssertEqual(summary(paused.settled(on: 1, inSight: 0..<2, line: "p1:l2")), ["silence"])
+        XCTAssertEqual(paused.line?.id, "p1:l2", "where the person looks, and not above it")
+        XCTAssertEqual(summary(paused.play()), ["speak 3"])
+
+        // Told of the rest before it hears of the page.
+        var late = NarrationQueue()
+        _ = late.start(book(), page: 0)
+        XCTAssertEqual(summary(late.settled(on: 1, inSight: 1..<2, line: "p3:l3")), ["silence", "wait \(settle)"])
+        XCTAssertEqual(late.line?.id, "p1:l1", "a line of another page is no place on this one")
+        XCTAssertEqual(late.pageShown(1, scrolled: true), [])
+    }
+
+    func testATapAKeyOrThePageControlTakesTheReadingAlongAtOnce() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 0)
+        _ = queue.pageShown(1, scrolled: true)
+        XCTAssertEqual(summary(queue.pageShown(3)), ["silence", "wait \(settle)"])
+        XCTAssertEqual(queue.line?.id, "p3:l3")
+        // Back to the exact place a jump was made from.
+        XCTAssertEqual(summary(queue.pageShown(1, line: "p1:l2")), ["silence", "wait \(settle)"])
+        XCTAssertEqual(queue.line?.id, "p1:l2")
+        // The skip buttons count from the page being read.
+        _ = queue.pageShown(2, scrolled: true)
+        XCTAssertEqual(summary(queue.previousPage()), ["silence", "turn 0", "wait \(settle)"])
+        _ = queue.pageShown(1, scrolled: true)
+        XCTAssertFalse(queue.canGoToPreviousPage)
+        XCTAssertEqual(summary(queue.nextPage()), ["silence", "speak 2"], "that page is there already")
+    }
+
+    func testTheVoicesOwnNextPageStaysWhereThePersonHasItAlready() {
+        var queue = NarrationQueue()
+        let first = queue.start(book(skipsSoundEffects: true), page: 0, line: "cover:tagline")
+        _ = queue.pageShown(1, scrolled: true)
+        let over = queue.lineFinished(token(first), now: noon)
+        XCTAssertEqual(summary(over), ["wait \(breath)"])
+        let second = queue.waitFinished(token(over), now: noon)
+        XCTAssertEqual(summary(second), ["speak 2"], "no turn")
+        // Now the person looks at the page before. The voice asks for its own next one.
+        _ = queue.pageShown(0, scrolled: true)
+        XCTAssertEqual(queue.settled(on: 0, inSight: 0..<2), [])
+        let end = queue.lineFinished(token(second), now: noon)
+        XCTAssertEqual(summary(queue.waitFinished(token(end), now: noon)), ["turn 2", "wait \(rest)"])
+    }
+
+    /// Paused in the breath before a turn, the reading waits on the next page's line.
+    func testAReadingThatWaitsForTheNextPageStaysWithItsLine() {
+        var queue = NarrationQueue()
+        let first = queue.start(book(skipsSoundEffects: true), page: 1)
+        _ = queue.lineFinished(token(first), now: noon)
+        _ = queue.pause()
+        XCTAssertNil(queue.line, "page 2 has no words")
+        XCTAssertEqual(queue.pageShown(2, scrolled: true) + queue.settled(on: 2, inSight: 1..<3), [])
+        XCTAssertEqual(summary(queue.play()), ["wait \(rest)"])
+    }
+
+    func testNewWordsKeepTheLineWhateverPageIsAtTheReadingLine() {
+        for new in [book(skipsSoundEffects: true), book(clips: true)] {
+            var queue = NarrationQueue()
+            _ = queue.start(book(), page: 1)
+            _ = queue.pageShown(2, scrolled: true)
+            XCTAssertFalse((queue.replace(new) + queue.pageShown(2)).contains { if case .turn = $0 { true } else { false } })
+            XCTAssertEqual(queue.line?.id, "p1:l1")
+            XCTAssertEqual(queue.status, .playing)
+            XCTAssertEqual(queue.settled(on: 2, inSight: 1..<3), [], "and it is still where the person left it")
+        }
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 1)
+        _ = queue.pageShown(2, scrolled: true)
+        XCTAssertEqual(summary(queue.replace(book(edition: "hi")) + queue.pageShown(2)), ["silence"])
+        XCTAssertEqual(queue.line?.text, "रुको")
+        XCTAssertEqual(summary(queue.play()), ["speak 2"], "the page is in sight")
+        // An edition without that page: the voice needs the one it is on now.
+        let other = Script(edition: "te", pages: [.init(id: "cover", lines: [words("title", "లాంతరు", language: "te")]),
+                                                  .init(id: "p2", lines: []),
+                                                  .init(id: "p3", lines: [words("l3", "ఇల్లు", language: "te")])])
+        _ = queue.replace(other)
+        XCTAssertEqual(queue.status, .paused)
+        XCTAssertFalse(queue.settled(on: 1, inSight: 1..<3).contains { if case .speak = $0 { true } else { false } })
+    }
+
+    func testAReadingComesBackOnItsLineAlsoWhenAnotherPageWasKept() {
+        var queue = NarrationQueue()
+        queue.comeBack(to: "p1:l2", in: book(), page: 3, fromAnyPage: true)
+        XCTAssertEqual(queue.status, .paused)
+        XCTAssertEqual(queue.line?.id, "p1:l2")
+        // The comic opened from what was held of it, and is read anew. A nudge at the page changes nothing either.
+        XCTAssertEqual(summary(queue.replace(book(clips: true))), ["silence"])
+        XCTAssertEqual(queue.settled(on: 3, inSight: 3..<4), [])
+        XCTAssertEqual(queue.line?.id, "p1:l2")
+        XCTAssertEqual(summary(queue.play()), ["turn 1", "wait \(settle)"], "Play brings its page into sight")
+        // Somebody who scrolls on first is somewhere else.
+        var other = NarrationQueue()
+        other.comeBack(to: "p1:l2", in: book(), page: 2, fromAnyPage: true)
+        XCTAssertEqual(other.pageShown(3, scrolled: true), [])
+        XCTAssertEqual(summary(other.settled(on: 3, inSight: 3..<4)), ["silence"])
+        XCTAssertEqual(other.line?.id, "p3:l3")
+    }
+
+    func testAReadyReadingMovesAlongWithTheScrollAndSaysNothing() {
+        var queue = NarrationQueue()
+        queue.makeReady(book(), page: 0)
+        XCTAssertEqual(summary(queue.settled(on: 0, inSight: 0..<2, line: "cover:tagline")), ["silence"])
+        XCTAssertEqual(queue.line?.id, "cover:tagline", "on the page itself")
+        XCTAssertEqual(queue.settled(on: 0, inSight: 0..<2, line: "cover:tagline"), [])
+        XCTAssertEqual(summary(queue.pageShown(1, scrolled: true)), ["silence"])
+        XCTAssertEqual(summary(queue.settled(on: 1, inSight: 0..<2, line: "p1:l2")), ["silence"])
+        XCTAssertTrue(queue.isReady)
+        XCTAssertEqual(summary(queue.play()), ["speak 3"], "the first Play begins where the person looks")
+    }
+
     // MARK: Another edition
 
     func testChangingTheEditionPausesOnTheSameLine() {

@@ -43,7 +43,7 @@ final class ReaderInputTests: XCTestCase {
     }
 
     func testTurningByHandHidesTheBarsAndATapBringsThemBack() {
-        for source in [ReaderTurnSource.swipe, .edgeTap, .fold] {
+        for source in [ReaderTurnSource.swipe, .edgeTap, .fold, .scroll] {
             var chrome = ReaderChromeState()
             chrome.turned(by: source, isAtEnd: false)
             XCTAssertFalse(chrome.isShown)
@@ -70,6 +70,19 @@ final class ReaderInputTests: XCTestCase {
         XCTAssertTrue(chrome.isShown)
         chrome.turned(by: .swipe, isAtEnd: false)
         chrome.turned(by: .swipe, isAtEnd: true)
+        XCTAssertTrue(chrome.isShown)
+    }
+
+    func testTheBarsAreThereForTheWayBack() {
+        for source in [ReaderTurnSource.controls, .keyboard, .clock, .wayBack] {
+            var chrome = ReaderChromeState()
+            chrome.turned(by: source, isAtEnd: false)
+            XCTAssertTrue(chrome.isShown, "\(source)")
+        }
+        // A tap on the clock while they are hidden brings them.
+        var chrome = ReaderChromeState()
+        chrome.toggle()
+        chrome.turned(by: .clock, isAtEnd: false)
         XCTAssertTrue(chrome.isShown)
     }
 

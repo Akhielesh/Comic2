@@ -186,6 +186,19 @@ public struct ColumnPlan: Equatable, Sendable {
         public let position: ReaderPosition
         /// In parts of the page. Below zero the page begins further down, in parts of the way to the reading line.
         let share: Double
+
+        /// How much of the page has gone off the top, in parts of its height.
+        public var above: Double { max(0, share) }
+    }
+
+    /// Where the column has come to rest, and the pages that are still partly in sight there.
+    public struct Rest: Equatable, Sendable {
+        public let spot: Spot
+        public let inSight: Range<Int>
+    }
+
+    public func rest(at offset: Double, scale: Double = 1) -> Rest {
+        Rest(spot: spot(at: offset, scale: scale), inSight: pages(at: offset, scale: scale))
     }
 
     public func spot(at offset: Double, scale: Double = 1) -> Spot {
