@@ -8,6 +8,7 @@
 
 import {
   collectAssetPaths,
+  findPage,
   getRender,
   newId,
   renderTargetKey,
@@ -36,7 +37,7 @@ import { isLibraryPath, isPublicationPath } from '../storagePaths.js';
 import { StudioError, type AssetStore, type StudioContext, type StudioSessionApi } from '../types.js';
 import { SAFETY_CHECK_USD, SECOND_OPINION_TIMEOUT_MS, SECOND_OPINION_USD, checkImage } from './check.js';
 import { categoryWords } from './contentPolicy.js';
-import { CAPS, DAY, errorFacts, quarantineAsset, quarantineSibling, ratingOf, recordDecision, restoreFromQuarantine, restoreSibling, safetyDeps, takeSlot } from './deps.js';
+import { CAPS, DAY, errorFacts, giveBackSlot, quarantineAsset, quarantineSibling, ratingOf, recordDecision, restoreFromQuarantine, restoreSibling, safetyDeps, takeSlot } from './deps.js';
 import type { CaseTarget, SafetyCase } from './store.js';
 
 // ── Reports ──────────────────────────────────────────────────────────────────
@@ -175,6 +176,8 @@ export async function recordReportImpl(r: ReportInput): Promise<void> {
     const seen = new Set<string>();
     let weight = 0;
     for (const rep of recent) {
+      // The creator's own reports ask for a look; they never pause their own comic.
+      if (rep.reporterId && rep.reporterId === pub.ownerUserId) continue;
       const key = rep.reporterId ? `u:${rep.reporterId}` : rep.fingerprint ? `a:${rep.fingerprint}` : '';
       if (!key || seen.has(key)) continue;
       seen.add(key);
@@ -184,6 +187,52 @@ export async function recordReportImpl(r: ReportInput): Promise<void> {
   } catch (err) {
     logger.warn('comic_report_failed', { ...errorFacts(err) });
   }
+}
+
+export interface OwnPictureReport {
+  projectId: string;
+  ownerUserId: string;
+  /** The comic as its owner has it now. */
+  doc: ComicDoc;
+  /** A page or the cover. */
+  target: RenderTarget;
+  reason: ReportReasonCode;
+  note?: string;
+}
+
+/**
+ * A creator's report about a picture in their own comic: one case for the moderators and nothing else. No check runs, and
+ * nothing is drawn, held, charged or changed. The same picture again on the same day is the case that is already there.
+ */
+export async function reportOwnPicture(r: OwnPictureReport): Promise<void> {
+  const deps = safetyDeps();
+  const asset = getRender(r.doc, r.target)?.asset;
+  const path = asset?.path;
+  if (!path) throw new StudioError('BAD_REQUEST', 'There is no picture there to report yet.', { status: 400 });
+  const slot = `own-report:${r.ownerUserId}`;
+  if (!takeSlot(slot, CAPS.ownReportsPerDay, DAY)) {
+    throw new StudioError('RATE_LIMIT', "You've sent a lot of reports today. Please try again tomorrow.", { status: 429 });
+  }
+  const page = r.target.kind === 'page' ? findPage(r.doc, r.target.id)?.n : undefined;
+  const quarantinePath = asset.safety?.quarantined ? await deps.store.quarantineFor(path).catch(() => null) : null;
+  const opened = await deps.store
+    .openCase({
+      kind: 'report',
+      projectId: r.projectId,
+      ownerUserId: r.ownerUserId,
+      reporterId: r.ownerUserId,
+      target: { target: r.target, path, ...(page ? { page } : {}), ...(quarantinePath ? { quarantinePath } : {}) },
+      reason: r.reason,
+      note: cleanNote(r.note) ?? null
+    })
+    .catch((err) => {
+      logger.warn('comic_own_report_failed', { projectId: r.projectId, ...errorFacts(err) });
+      return { id: null, deduped: false };
+    });
+  if (opened.id && !opened.deduped) return;
+  giveBackSlot(slot);
+  // "Sent" is said only when somebody will see it.
+  if (!opened.deduped) throw new StudioError('NOT_AVAILABLE', "Couldn't send your report right now. Please try again.", { status: 503, retryable: true });
 }
 
 // ── Appeals ──────────────────────────────────────────────────────────────────
@@ -402,7 +451,7 @@ export const caseView = (c: SafetyCase, names: Record<string, string> = {}): Cas
     ...(names[c.projectId] ? { projectName: names[c.projectId] } : {}),
     reason: c.reason,
     ...(c.note ? { note: c.note } : {}),
-    reporter: c.kind === 'report' ? (c.reporterId ? 'user' : 'anonymous') : c.kind === 'appeal' ? 'owner' : 'system',
+    reporter: c.kind === 'report' ? (!c.reporterId ? 'anonymous' : c.reporterId === c.ownerUserId ? 'owner' : 'user') : c.kind === 'appeal' ? 'owner' : 'system',
     target: {
       ...(t.target ? { kind: t.target.kind } : t.page ? { kind: 'page' as const } : {}),
       ...(t.page ? { page: t.page } : {}),
@@ -529,6 +578,12 @@ async function liveVerdict(
   return 'ok';
 }
 
+/** The copies a publication made from one picture of the comic, found by its hash: a picture redrawn since has others. */
+const publicCopiesOf = (snapshot: ComicDoc, source: string): string[] =>
+  [snapshot.cover?.render?.asset, ...snapshot.pages.map((p) => p.render?.asset)].flatMap((asset) =>
+    asset?.path && PUB_SOURCE_HASH_RE.exec(asset.path)?.[1] === sha12(source) ? [asset.path, ...(asset.variants || []).map((v) => v.path)] : []
+  );
+
 /**
  * Remove a withheld page's public copies (pub/… object and its variants) from a live publication: 'none' when the page
  * has none, 'removed', or 'failed' (logged; the copies may still be public, so nothing may say they were removed).
@@ -538,10 +593,12 @@ async function removePublishedCopy(c: SafetyCase, assets: AssetStore): Promise<'
   const pub = await deps.store.publicationByProject(c.projectId).catch(() => null);
   const snapshot = pub?.snapshot as ComicDoc | null | undefined;
   if (!snapshot?.pages) return 'none';
-  const page = c.target.pageId ? snapshot.pages.find((p) => p.id === c.target.pageId) : c.target.page ? snapshot.pages[c.target.page - 1] : undefined;
+  // A creator's own report names the picture itself; its page number is the studio's, not the publication's.
+  const own = c.kind === 'report' && c.target.target ? c.target.path : undefined;
+  const page = own ? undefined : c.target.pageId ? snapshot.pages.find((p) => p.id === c.target.pageId) : c.target.page ? snapshot.pages[c.target.page - 1] : undefined;
   const asset = page?.render?.asset;
-  if (!asset?.path) return 'none';
-  const paths = [asset.path, ...(asset.variants || []).map((v) => v.path)].filter((p) => typeof p === 'string' && p.startsWith('pub/'));
+  const copies = own ? publicCopiesOf(snapshot, own) : asset?.path ? [asset.path, ...(asset.variants || []).map((v) => v.path)] : [];
+  const paths = copies.filter((p) => typeof p === 'string' && p.startsWith('pub/'));
   if (!paths.length) return 'none';
   try {
     await assets.remove(paths);

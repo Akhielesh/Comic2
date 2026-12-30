@@ -111,12 +111,16 @@ describe('owner mounts', () => {
       ['POST', '/api/comic/projects/p1/publication/regenerate'],
       ['POST', '/api/comic/projects/p1/refs'],
       ['GET', '/api/comic/projects/p1/translation-quote?langs=hi'],
-      ['POST', '/api/comic/projects/p1/safety-review']
+      ['POST', '/api/comic/projects/p1/safety-review'],
+      ['POST', '/api/comic/projects/p1/report-picture']
     ] as const) {
       const r = await call(path, { method, headers: user });
       expect(r.status, `${method} ${path}`).toBe(401);
       expect(r.body, `${method} ${path}`).not.toHaveProperty('route');
     }
+    text.hits.length = 0;
+    await call('/api/comic/projects/p1/report-picture', { method: 'POST', headers: user, body: {} });
+    expect(text.hits).toEqual(['POST /api/comic/projects/p1/report-picture']);
     text.hits.length = 0;
     const studio = await call('/api/comic/projects/p1/stream', { method: 'POST', headers: user, body: {} });
     expect(studio.body).toEqual({ route: 'studio', path: '/projects/p1/stream' });
