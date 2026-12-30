@@ -16,8 +16,9 @@
 --     `hidden.classic`: classic comics are never made public again (classic_publish_gate_2026_11.sql), so a cancel
 --     leaves it private. A second request returns the first one unchanged. `purge_after` is never before noon UTC of
 --     its day: the person is told that day by name, and west of UTC the day before it is still going on until then.
---   * account_deletion_keep_hidden: while the row exists nothing of the account can go live again. A publish that was
---     still checking or copying when the person asked is refused at its last write, like any failed save.
+--   * account_deletion_guard: while the row exists nothing of the account can go live again, and no share link of
+--     its own opens. A publish that was still checking or copying when the person asked is refused at its last write,
+--     like any failed save.
 --   * account_deletion_cancel(user): while still scheduled, deletes the row and restores what the request hid. A comic
 --     moderation acted on in the meantime stays hidden, also when the hold was lifted since: as without a request, its
 --     owner publishes it again. A listing a database guard refuses stays unlisted and never fails the cancel. False
@@ -35,6 +36,8 @@
 -- Every function is SECURITY DEFINER with an empty search_path and is executable by service_role only. The table has
 -- RLS on, no policies, and no grants to anon or authenticated: only the server reads or writes it.
 begin;
+-- Applying it takes brief locks on tables every reader uses. It gives up rather than hold them in a queue: apply it again.
+set local lock_timeout = '3s';
 
 create table if not exists public.account_deletions (
   user_id uuid primary key references auth.users(id) on delete cascade,
@@ -95,6 +98,11 @@ begin
     return;
   end if;
 
+  -- The account's comics first, in one order, and only then what hangs on them: a moderation hold, or the owner deleting
+  -- a comic, locks the comic and then its publication, and the two must never wait for each other.
+  if to_regclass('public.projects') is not null then
+    perform 1 from public.projects p where p.user_id = p_user order by p.id for no key update;
+  end if;
   if to_regclass('public.comic_publications') is not null then
     with hid as (
       update public.comic_publications c set status = 'suspended', updated_at = v_now
@@ -152,14 +160,33 @@ end $$;
 
 -- After the write, not before it: the table's own access rules come first, so a write in somebody else's name is refused
 -- like any other and never says that an account is leaving.
-create or replace function public.account_deletion_keep_hidden()
+create or replace function public.account_deletion_guard()
 returns trigger
 language plpgsql security definer set search_path = '' as $$
+declare
+  v_user uuid;
+  v_key bigint;
 begin
-  -- The request's lock, shared: a write already under way ends before the request looks for what to hide, and one that
-  -- comes later waits for it and then sees the row.
-  perform pg_advisory_xact_lock_shared(hashtextextended('account_deletion:' || new.user_id::text, 0));
-  if exists (select 1 from public.account_deletions d where d.user_id = new.user_id) then
+  if tg_table_name = 'comic_shares' then
+    v_user := new.owner_id;
+  else
+    v_user := new.user_id;
+  end if;
+  if v_user is null then
+    return null;
+  end if;
+  -- The request's lock, shared: a write already under way ends before the request looks for what to hide. Never waited
+  -- for: this write holds its own row, which a request under way may be about to hide, so the two would wait for each
+  -- other. A request or a cancel at this very moment refuses the write instead, and it can be tried again. A cancel
+  -- restores under its own lock; with a second cancel waiting behind it the try says no, so that one is looked up.
+  v_key := hashtextextended('account_deletion:' || v_user::text, 0);
+  if not pg_try_advisory_xact_lock_shared(v_key) and not exists (
+    select 1 from pg_catalog.pg_locks l
+     where l.locktype = 'advisory' and l.pid = pg_backend_pid() and l.mode = 'ExclusiveLock' and l.granted
+       and l.objsubid = 1 and l.classid::bigint = ((v_key >> 32) & 4294967295) and l.objid::bigint = (v_key & 4294967295)) then
+    raise exception 'This account is being changed right now. Try again.' using errcode = '42501';
+  end if;
+  if exists (select 1 from public.account_deletions d where d.user_id = v_user) then
     raise exception 'This account is set to be deleted, so nothing of it can be made public.' using errcode = '42501';
   end if;
   return null;
@@ -168,16 +195,20 @@ end $$;
 do $$
 begin
   if to_regclass('public.comic_publications') is not null then
-    drop trigger if exists comic_publications_account_deletion on public.comic_publications;
-    create trigger comic_publications_account_deletion after insert or update of status on public.comic_publications
-      for each row when (new.status = 'live') execute function public.account_deletion_keep_hidden();
+    create or replace trigger comic_publications_account_deletion after insert or update of status on public.comic_publications
+      for each row when (new.status = 'live') execute function public.account_deletion_guard();
   end if;
   if to_regclass('public.projects') is not null then
-    drop trigger if exists projects_account_deletion on public.projects;
-    create trigger projects_account_deletion after insert or update of is_public on public.projects
-      for each row when (new.is_public) execute function public.account_deletion_keep_hidden();
+    create or replace trigger projects_account_deletion after insert or update of is_public on public.projects
+      for each row when (new.is_public) execute function public.account_deletion_guard();
+  end if;
+  if to_regclass('public.comic_shares') is not null then
+    create or replace trigger comic_shares_account_deletion after insert or update of revoked_at on public.comic_shares
+      for each row when (new.revoked_at is null) execute function public.account_deletion_guard();
   end if;
 end $$;
+-- An earlier version of the guard, under another name and for two of the tables.
+drop function if exists public.account_deletion_keep_hidden();
 
 create or replace function public.account_deletion_cancel(p_user uuid)
 returns table(cancelled boolean, renewal_stopped boolean)
@@ -199,7 +230,12 @@ begin
     return query select false, v_row.renewal_stopped;
     return;
   end if;
-  -- First: while the row exists nothing may go live (account_deletion_keep_hidden).
+  -- The comics before what hangs on them, as in the request. A moderation hold under way ends first and is then seen
+  -- below, so what it took down stays down.
+  if to_regclass('public.projects') is not null then
+    perform 1 from public.projects p where p.user_id = p_user order by p.id for no key update;
+  end if;
+  -- First of the changes: while the row exists nothing may go live (account_deletion_guard).
   delete from public.account_deletions d where d.user_id = p_user;
 
   if to_regclass('public.project_moderation_actions') is not null then
@@ -408,7 +444,7 @@ begin
 end $$;
 
 revoke all on function public.account_deletion_request(uuid, integer) from public, anon, authenticated;
-revoke all on function public.account_deletion_keep_hidden() from public, anon, authenticated;
+revoke all on function public.account_deletion_guard() from public, anon, authenticated;
 revoke all on function public.account_deletion_cancel(uuid) from public, anon, authenticated;
 revoke all on function public.account_deletion_claim(integer, integer) from public, anon, authenticated;
 revoke all on function public.account_deletion_purge_rows(uuid) from public, anon, authenticated;

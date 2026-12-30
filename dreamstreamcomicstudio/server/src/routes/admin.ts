@@ -427,7 +427,7 @@ adminRouter.post('/projects/:projectId/force-private', requireModerator, async (
       return res.status(404).json({ error: { message: 'Project not found.' } });
     }
 
-    await admin
+    const { error: holdError } = await admin
       .from('projects')
       .update({
         is_public: false,
@@ -439,6 +439,8 @@ adminRouter.post('/projects/:projectId/force-private', requireModerator, async (
         republish_review_reason: null
       })
       .eq('id', projectId);
+    // Not held is never reported as held: the moderator hears it and tries again.
+    if (holdError) throw holdError;
 
     await admin
       .from('project_moderation_actions')

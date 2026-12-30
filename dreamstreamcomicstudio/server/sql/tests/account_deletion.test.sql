@@ -3,7 +3,8 @@
 --   * a request hides the account's live publications, listed projects, active share links and active ventures in
 --     one step, records exactly what it hid, and a second request changes nothing;
 --   * the day the person is told has begun everywhere before the purge may start (never due before noon UTC of it);
---   * while the request stands nothing of the account can go live or be listed, however it is written;
+--   * while the request stands nothing of the account can go live or be listed, and no share link opens, however it is
+--     written;
 --   * a cancel restores exactly that (never a comic moderation suspended, forced private or acted on meanwhile, even
 --     when the hold was lifted since), then forgets the request;
 --   * with the classic publish gate applied, a cancel still succeeds: a listed classic comic stays private (it is never
@@ -213,6 +214,19 @@ begin
     assert false, 'a comic was listed during the grace';
   exception when insufficient_privilege then null;
   end;
+  -- Nor can a share link be made or opened again. Ben's still can.
+  begin
+    insert into public.comic_shares (project_id, owner_id) values ('00000000-0000-4000-8000-000000000105', ada);
+    assert false, 'a share link was made during the grace';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.comic_shares set revoked_at = null where id = '00000000-0000-4000-8000-000000000401';
+    assert false, 'a share link was opened again during the grace';
+  exception when insufficient_privilege then null;
+  end;
+  update public.comic_shares set revoked_at = now() where id = '00000000-0000-4000-8000-000000000403';
+  update public.comic_shares set revoked_at = null where id = '00000000-0000-4000-8000-000000000403';
   -- A save meanwhile writes the draft into the row, as it does for any private comic.
   update public.projects set name = 'Harbor, a draft', state = '{"title": "Harbor, a draft"}' where id = '00000000-0000-4000-8000-000000000101';
   update public.comic_publications set status = 'unpublished' where id = '00000000-0000-4000-8000-000000000304';
@@ -450,8 +464,8 @@ begin
   end loop;
   assert has_table_privilege('service_role', 'public.account_deletions', 'update'), 'service_role can work the queue';
   assert (select relrowsecurity from pg_class where oid = 'public.account_deletions'::regclass), 'RLS is on';
-  assert not has_function_privilege('authenticated', 'public.account_deletion_keep_hidden()', 'execute')
-    and not has_function_privilege('anon', 'public.account_deletion_keep_hidden()', 'execute'), 'the guard is not callable';
+  assert not has_function_privilege('authenticated', 'public.account_deletion_guard()', 'execute')
+    and not has_function_privilege('anon', 'public.account_deletion_guard()', 'execute'), 'the guard is not callable';
   foreach fn in array array['public.account_deletion_request(uuid,integer)', 'public.account_deletion_cancel(uuid)',
       'public.account_deletion_claim(integer,integer)', 'public.account_deletion_purge_rows(uuid)'] loop
     assert not has_function_privilege('anon', fn, 'execute'), format('anon can run %s', fn);
