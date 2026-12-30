@@ -229,8 +229,9 @@ the shell's way to build the trail from the card you are on, which `LiveStudioBr
   held upright (below 600 px, `BREADCRUMB_TRAIL_MIN_WIDTH`) shows the name alone, and the trail folds into the drawer,
   whose tree marks where you are. The name keeps at least 96 px there: Ask drops its word and the wallet and Share move
   into ⋯ before it shrinks further ([comic-studio.md § Phone header](comic-studio.md#phone-header)). On every phone
-  layout the comic's stage shows under the name, inside its 44 px target, as its description. A phone held sideways
-  has the room for the name, the area and the part.
+  layout the comic's next step stands under the name as a button of its own ("Next: pick a look"), and a tap goes there;
+  a finished book shows its word instead ("Published"). A phone held sideways has the room for the name, the area and
+  the part.
 - **Truncation**: the name shrinks first, to a readable 5rem; then the area and the part, each ending in an ellipsis
   and never below a 44 px target (the tooltip has every word). The breadcrumb never pushes the header's controls and
   clips sideways only as a last resort, so nothing scrolls sideways at 320 px. 44 px targets on touch.
