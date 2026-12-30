@@ -120,7 +120,7 @@ import { BREADCRUMB_TRAIL_MIN_WIDTH } from './breadcrumb/breadcrumbModel';
 import type { StudioNavItem } from './mobile/shell/MobileTabBar';
 import { PaneSwitcher, readPaneMode, writePaneMode, type PaneMode } from './mobile/shell/PaneSwitcher';
 import { CompactHeaderMenu, useInstallPrompt, type MenuRow } from './mobile/shell/CompactHeaderMenu';
-import { inAppWebView } from '../../services/appHost';
+import { inAppWebView, thisPlace } from '../../services/appHost';
 import { useOpenSettingsRequests } from './openSettings';
 import { useNewComicRequests } from './newComic';
 import { useOpenComicRequests } from './sets/openComic';
@@ -977,7 +977,7 @@ export const SettingsPanel: React.FC<{
       <section>
         <SectionLabel>Appearance</SectionLabel>
         <AppearanceSegmented paper />
-        <p className="mt-1.5 text-[length:var(--ds-text-sm)] text-[var(--ds-muted)]">Light, Dark or Paper for Comic Studio in this browser.</p>
+        <p className="mt-1.5 text-[length:var(--ds-text-sm)] text-[var(--ds-muted)]">Light, Dark or Paper for Comic Studio in {thisPlace()}.</p>
       </section>
 
       {/* dr-chatlink: never offered to a young creator (owner decision 6), by account or by an age said in this comic. */}

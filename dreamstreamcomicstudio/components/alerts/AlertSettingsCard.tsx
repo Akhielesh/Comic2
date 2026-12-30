@@ -14,6 +14,7 @@ import { Button } from '../ds/Button';
 import { Segmented } from '../ds/Segmented';
 import { Switch } from '../ds/Switch';
 import { playChimeNow } from '../../services/alerts/bus';
+import { thisPlace } from '../../services/appHost';
 import { localPrefsStore, useAlertPrefs, type AlertPrefsStore } from '../../services/alerts/prefs';
 import type { AlertLevel, AlertPrefs, AlertVolume } from '../../services/alerts/types';
 
@@ -146,7 +147,7 @@ export function AlertSettingsCard({ store = localPrefsStore, onChanged = countCh
           <Play aria-hidden />
           Play
         </Button>
-        <p className={HINT}>Saved in this browser.</p>
+        <p className={HINT}>Saved in {thisPlace()}.</p>
       </div>
     </section>
   );

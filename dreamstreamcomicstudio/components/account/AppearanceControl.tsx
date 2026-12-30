@@ -18,6 +18,7 @@ import { OVERLAY, Z } from '../chat/studioDesign';
 import { IconButton } from '../ds/IconButton';
 import { Segmented, type SegmentedOption, type SegmentedSize } from '../ds/Segmented';
 import { APPEARANCES, APPEARANCE_LABEL, useAppearance, type Appearance } from '../../services/appearance';
+import { thisPlace } from '../../services/appHost';
 
 const ICON: Record<Appearance, LucideIcon> = { light: Sun, dark: Moon, paper: BookOpen, system: Monitor };
 
@@ -155,7 +156,7 @@ export function AppearanceButton({ paper = false, className, wrapperClassName, o
             Appearance
           </p>
           <AppearanceSegmented paper={paper} fullWidth />
-          <p className="mt-2 text-[length:var(--ds-text-xs)] text-[var(--ds-muted)]">{paper ? 'For Comic Studio in this browser.' : 'For this browser.'}</p>
+          <p className="mt-2 text-[length:var(--ds-text-xs)] text-[var(--ds-muted)]">{paper ? `For Comic Studio in ${thisPlace()}.` : 'For this browser.'}</p>
         </div>
       )}
     </span>
