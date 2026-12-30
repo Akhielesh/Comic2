@@ -103,7 +103,7 @@ public struct ColumnPlan: Equatable, Sendable {
     public func height(of row: Int) -> Double { (row < count ? tops[row + 1] : length) - tops[row] }
 
     /// The page at this height of the column, or `count` for the End card.
-    func row(at y: Double) -> Int {
+    public func row(at y: Double) -> Int {
         // The first top further down comes right after it.
         var low = 0, high = tops.count
         while low < high {
@@ -199,6 +199,17 @@ public struct ColumnPlan: Equatable, Sendable {
         let y = tops[page] + min(into, height(of: page) - toTheLine - 1) - screen.top
         // Nor does turning the screen finish a comic.
         return clamped(page == count - 1 ? min(y, tops[count] - screen.height / 2) : y)
+    }
+}
+
+extension LetterPlace {
+    /// The longest side to decode a picture of this shape at. `usual` is enough for a page that is seen whole. In a column
+    /// a long page would be a blur at that size, so there it counts how wide it is shown, within the memory a page may
+    /// take and in one piece for the graphics chip.
+    public func longestSide(aspect: Double, usual: Int) -> Int {
+        guard alone?.isColumn == true, aspect > 0 else { return usual }
+        let size = pixels(aspect: aspect)
+        return max(usual, min(12_000, max(size.width, size.height)))
     }
 }
 

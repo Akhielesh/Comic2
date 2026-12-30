@@ -191,6 +191,16 @@ final class ColumnPlanTests: XCTestCase {
 
     // MARK: Another screen
 
+    func testTheWayToAPlaceEndsAtTheSameWordsWhenPagesArriveMeanwhile() {
+        let old = plan([0.5, nil, nil, 0.5])
+        let new = plan([0.5, 0.25, nil, 0.5])
+        let start = old.offset(of: page(1)) - 300, end = old.offset(after: .screen, from: start)
+        XCTAssertEqual(old.position(at: end), page(1))
+        // Nothing moves on the screen now, and the tap still leads to the page that has been reported for it.
+        XCTAssertEqual(new.correction(from: old, at: start), 0)
+        XCTAssertEqual(new.position(at: end + new.correction(from: old, at: end)), page(1))
+    }
+
     func testTurningTheScreenKeepsThePageAndHowFarDownItIs() {
         let shapes: [Double?] = [2.0 / 3, 0.5, 0.1, nil, 0.5]
         let upright = plan(shapes), turned = plan(shapes, on: onItsSide)
@@ -253,6 +263,24 @@ final class ColumnPlanTests: XCTestCase {
         XCTAssertEqual(usual.rows(at: usual.furthest()), 80..<81, "the End card alone")
         XCTAssertEqual(usual.rows(at: 0).lowerBound, 0)
         XCTAssertEqual(usual.pages(at: usual.offset(of: page(40)) * 4 + 900, scale: 4).count, 1)
+    }
+
+    func testALongPageIsDecodedAsWideAsItIsShownWithinItsMemory() {
+        func side(_ aspect: Double, width: Double = 393, isColumn: Bool = true) -> Int {
+            let room = PageRoom(width: width, height: 759, manner: PageManner(kind: "webtoon"), isColumn: isColumn)
+            return LetterPlace(width: width, height: 759, scale: 3, pages: 2, alone: room)
+                .longestSide(aspect: aspect, usual: 2_556)
+        }
+        // A phone's page of the usual shape needs no more than before.
+        XCTAssertEqual(side(2.0 / 3), 2_556)
+        XCTAssertEqual(side(0.25), 4_716)
+        for aspect in [0.25, 0.1, 0.05, 0.01] {
+            let height = Double(side(aspect))
+            XCTAssertLessThanOrEqual(height, 12_000)
+            XCTAssertLessThanOrEqual(height * height * aspect * 4, 24_100_000, "\(aspect)")
+        }
+        // Any other comic keeps the size it had.
+        XCTAssertEqual(side(0.1, isColumn: false), 2_556)
     }
 
     func testThePagesInSightTwoAheadAndOneBehindAreAskedFor() {
