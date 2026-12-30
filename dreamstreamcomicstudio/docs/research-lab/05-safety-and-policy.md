@@ -291,7 +291,7 @@ The decisions are kept in one list, README section 5. This policy supplies the d
 | README id | What this policy adds |
 |---|---|
 | D13 | Approve part C of decision record 0009: the four tiers and the global Tier 3 list (section 2). From phase 0 the 3D tool's guide (`shared/design3d/describe.ts`) carries that list, with a test |
-| D14 | The phase 0 switch: `CHAT_3D_DESIGN` at `admins` until the guide wording and the phase 0 measurements are in, then `all` |
+| D14 | The phase 0 switch. Decided 2026-12-30: `CHAT_3D_DESIGN` ships at `all`, with the Tier 3 list in the tool's guide. This document had recommended `admins` until the phase 0 measurements were in; `admins` or `off` is one line and a deploy away |
 | D15 | 18 and over at launch, and an unknown age does not open Research Lab (section 6). The launch countries: the rules pack covers only those. Who owns the rules pack and the weekly review, and how often each entry is re-read (proposed: every quarter). The model for the rubric: the cheapest that returns structured output reliably, a verified-free model on free turns |
 | D16 | A lawyer on the eight points of section 11, and a broker. No fee was researched: get quotes |
 | D17 | Whether repeated Tier 3 requests that state intent to harm start a cooldown, as Comic Studio's strikes do. When public sharing opens: not before phase 4, and not before the duties in section 3.4 exist |

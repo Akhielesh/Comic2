@@ -267,7 +267,7 @@ T2 ships only with these. Names and values are proposals; switches follow the ho
 | Guard | Proposed setting | Effect |
 |---|---|---|
 | `CHAT_RESEARCH_LAB` | `admins` first | The whole mode. `off` hides the composer group and ignores its request fields |
-| `CHAT_3D_DESIGN` (exists; `all` in the config) | `admins` until the phase 0 measurements and the guide wording are in, then `all` (README D14) | Phase 0's switch |
+| `CHAT_3D_DESIGN` (exists; `all` in the config) | `all`, the owner's decision of 2026-12-30 (README D14); `admins` or `off` takes it back | Phase 0's switch |
 | `LAB_COMPUTE_CLOUD`, `LAB_COMPUTE_GPU` | `off`, then `admins` | One switch per paid tier. `off`: jobs are never offered; T0 and T1 keep working |
 | Time cap per job | 600 s default, 1,800 s maximum | The Workflow's wait times out and stops the container |
 | Parallel jobs | 1 per person; `max_instances: 2` on each container class | A hard ceiling in the `wrangler` file, enforced by Cloudflare |
