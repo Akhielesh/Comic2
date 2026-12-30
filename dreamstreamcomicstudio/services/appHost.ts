@@ -30,6 +30,9 @@ export const appBridgePort = (): AppBridgePort | null => {
 /** True inside the DreamStream app's web view (the Studio or an embedded reader). */
 export const inAppWebView = (): boolean => appBridgePort() !== null;
 
+/** What a device choice is kept in, in the person's words: "for Comic Studio in this app." */
+export const thisPlace = (): 'this app' | 'this browser' => (inAppWebView() ? 'this app' : 'this browser');
+
 /**
  * Set when the person signs out of the web Studio inside the app. The Studio then stays signed out, on this page and
  * the next ones, instead of asking the app to sign it straight back in (`auth.handoff`), until someone signs in here or

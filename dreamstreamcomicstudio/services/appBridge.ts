@@ -1155,7 +1155,7 @@ export const dictateFromApp = async (lang?: string): Promise<DictateOutcome> => 
 
 // ── haptics.play ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-export type HapticStyle = 'selection' | 'light' | 'medium';
+export type HapticStyle = 'selection' | 'light' | 'medium' | 'success';
 
 /** One haptic from the app (fire and forget). False when the app does not offer it, so the caller can vibrate. */
 export const playHapticFromApp = (style: HapticStyle = 'selection'): boolean => {

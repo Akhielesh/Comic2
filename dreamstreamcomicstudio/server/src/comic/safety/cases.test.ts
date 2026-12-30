@@ -8,8 +8,8 @@ import { StudioError } from '../types.js';
 import { safetyRecheckAction } from '../actions/safety.js';
 import { copiesFor, sha12 } from '../publication/snapshot.js';
 import { pubPath } from '../storagePaths.js';
-import { caseAssetUrl, liveSourceOfPubPath, normalizeReportReason, recordReportImpl, resolveCase, runAppeal } from './cases.js';
-import { configureSafety } from './deps.js';
+import { caseAssetUrl, caseView, liveSourceOfPubPath, normalizeReportReason, recordReportImpl, reportOwnPicture, resolveCase, runAppeal } from './cases.js';
+import { CAPS, DAY, configureSafety } from './deps.js';
 import { cleanAnswer } from './fakes.js';
 import { runPublishGateImpl } from './publishGate.js';
 import { installSafetyFakes, resetSafety, type SafetyFakes } from './testkit.js';
@@ -69,6 +69,19 @@ describe('reports (#31)', () => {
     expect(fakes.audits.at(-1)).toMatchObject({ action: 'comic.auto_hold' });
   });
 
+  it("the creator's own reports never count toward the hold", async () => {
+    const report = (reporterUserId: string, page?: number) => recordReportImpl({ slug: SLUG, reason: 'other', ...(page ? { page } : {}), reporterUserId, ipHash: 'a'.repeat(32) });
+    await report('r1');
+    await report('r2');
+    await report(OWNER);
+    await report(OWNER, 1);
+    expect(fakes.store.cases).toHaveLength(4);
+    expect(fakes.store.projects.get(PROJECT)?.isForcedPrivate).toBe(false);
+    await report('r3');
+    expect(fakes.store.projects.get(PROJECT)?.isForcedPrivate).toBe(true);
+    expect(fakes.store.actions.at(-1)).toMatchObject({ action: 'auto_hold', metadata: { reporters: 3 } });
+  });
+
   it('two anonymous reports alone do not hold the comic', async () => {
     await recordReportImpl({ slug: SLUG, reason: 'other', ipHash: 'b'.repeat(32) });
     await recordReportImpl({ slug: SLUG, reason: 'other', ipHash: 'c'.repeat(32) });
@@ -117,6 +130,91 @@ const refuseVaultCopies = (a: ReturnType<typeof fakeAssetStore>) => {
     if (src.startsWith('q/')) throw Object.assign(new Error('That image cannot be copied.'), { code: 'BAD_REQUEST', status: 400 });
   };
 };
+
+describe("a creator's report about a picture of their own", () => {
+  const PATH = `u/${OWNER}/p/${PROJECT}/img/p1.webp`;
+  const COVER = `u/${OWNER}/p/${PROJECT}/img/cover.webp`;
+  const drawn = (): ComicDoc => {
+    const doc = plannedDoc(PROJECT);
+    doc.pages[0].render = { ...emptyRender(), status: 'ready', asset: { path: PATH, source: 'generated', at: 1 } };
+    doc.cover.render = { ...emptyRender(), status: 'ready', asset: { path: COVER, source: 'generated', at: 1 } };
+    return doc;
+  };
+  const page = { kind: 'page', id: 'pg_1' } as const;
+  const report = (over: Partial<Parameters<typeof reportOwnPicture>[0]> = {}) =>
+    reportOwnPicture({ projectId: PROJECT, ownerUserId: OWNER, doc: drawn(), target: page, reason: 'violent', ...over });
+
+  it('opens one case with the picture, and does nothing else', async () => {
+    const doc = drawn();
+    const before = JSON.stringify(doc);
+    await report({ doc, note: '  the hand \u0007 looks\n wrong ' });
+    await report({ target: { kind: 'cover' }, reason: 'other' });
+    expect(fakes.store.cases).toHaveLength(2);
+    expect(fakes.store.cases[0]).toMatchObject({ kind: 'report', status: 'open', projectId: PROJECT, ownerUserId: OWNER, reporterId: OWNER, reason: 'violent', note: 'the hand looks wrong' });
+    expect(fakes.store.cases[0].target).toEqual({ target: page, page: doc.pages[0].n, path: PATH });
+    expect(fakes.store.cases[1].target).toEqual({ target: { kind: 'cover' }, path: COVER });
+    expect(JSON.stringify(doc)).toBe(before);
+    expect(fakes.llm.calls).toHaveLength(0);
+    expect(fakes.store.costs).toEqual([]);
+    expect(fakes.store.events).toEqual([]);
+    expect(fakes.store.notifications).toEqual([]);
+    expect(fakes.store.projects.get(PROJECT)?.isForcedPrivate).toBe(false);
+  });
+
+  it('a long note is cut between characters, never through one', async () => {
+    await report({ note: `${'a'.repeat(299)}\u{1F3A8}` });
+    expect(fakes.store.cases[0].note).toBe('a'.repeat(299));
+    await report({ target: { kind: 'cover' }, note: `${'a'.repeat(298)}\u{1F3A8}` });
+    expect(fakes.store.cases[1].note).toBe(`${'a'.repeat(298)}\u{1F3A8}`);
+  });
+
+  it('reaches the moderators as the creator’s, with its page', async () => {
+    await report();
+    expect(caseView(fakes.store.cases[0])).toMatchObject({ reporter: 'owner', target: { kind: 'page', page: 1, hasAsset: true } });
+    expect(JSON.stringify(caseView(fakes.store.cases[0]))).not.toContain(OWNER);
+    expect((await caseAssetUrl('mod-1', fakes.store.cases[0].id))?.url).toBe(`https://signed.test/${PATH}`);
+  });
+
+  it('the same picture again that day is the case that is already there; it uses up nothing', async () => {
+    for (let i = 0; i < CAPS.ownReportsPerDay + 5; i += 1) await report();
+    expect(fakes.store.cases).toHaveLength(1);
+    await report({ target: { kind: 'cover' } });
+    expect(fakes.store.cases).toHaveLength(2);
+  });
+
+  it('many pictures in one day end in a plain limit, and the next day starts over', async () => {
+    let now = Date.UTC(2026, 11, 1, 12);
+    configureSafety({ now: () => now });
+    fakes.store.now = () => now;
+    const at = (i: number) => {
+      const doc = drawn();
+      doc.pages[0].render.asset!.path = `u/${OWNER}/p/${PROJECT}/img/v${i}.webp`;
+      return report({ doc });
+    };
+    for (let i = 0; i < CAPS.ownReportsPerDay; i += 1) await at(i);
+    await expect(at(99)).rejects.toMatchObject({ status: 429, code: 'RATE_LIMIT' });
+    expect(fakes.store.cases).toHaveLength(CAPS.ownReportsPerDay);
+    now += DAY + 1;
+    await at(99);
+    expect(fakes.store.cases).toHaveLength(CAPS.ownReportsPerDay + 1);
+  });
+
+  it('a page or cover without a picture has nothing to report', async () => {
+    await expect(report({ doc: plannedDoc(PROJECT) })).rejects.toMatchObject({ status: 400 });
+    await expect(report({ target: { kind: 'page', id: 'pg_none' } })).rejects.toMatchObject({ status: 400 });
+    expect(fakes.store.cases).toEqual([]);
+  });
+
+  it('a report that was not kept is never called sent, and it uses up nothing', async () => {
+    const open = vi.spyOn(fakes.store, 'openCase');
+    open.mockResolvedValueOnce({ id: null, deduped: false });
+    await expect(report()).rejects.toMatchObject({ status: 503, retryable: true });
+    open.mockRejectedValueOnce(new Error('the database is away'));
+    await expect(report()).rejects.toMatchObject({ status: 503 });
+    await report();
+    expect(fakes.store.cases).toHaveLength(1);
+  });
+});
 
 describe('appeals (#33)', () => {
   const target = { kind: 'page' as const, id: 'pg_1' };
@@ -386,6 +484,19 @@ describe('moderator cases', () => {
     fakes.store.openCaseCounts = counts;
   });
 
+  it("a creator's report about their own picture neither keeps an automatic hold on nor ends it", async () => {
+    fakes.store.projects.set(PROJECT, { ownerUserId: OWNER, name: 'Spice Run', isForcedPrivate: true, forcedReason: 'auto: reader reports' });
+    const reader = await fakes.store.openCase({ kind: 'report', projectId: PROJECT, ownerUserId: OWNER, reporterId: 'r1', target: { page: 1 }, reason: 'other' });
+    const own = (id: string) =>
+      fakes.store.openCase({ kind: 'report', projectId: PROJECT, ownerUserId: OWNER, reporterId: OWNER, target: { target: { kind: 'page', id }, path: `u/${OWNER}/p/${PROJECT}/img/${id}.webp` }, reason: 'other' });
+    const first = await own('pg_1');
+    await own('pg_2');
+    expect((await resolveCase('mod-1', first.id!, { action: 'dismiss', reason: '' })).effects).toEqual(['dismissed']);
+    expect(fakes.store.projects.get(PROJECT)?.isForcedPrivate).toBe(true);
+    expect((await resolveCase('mod-1', reader.id!, { action: 'dismiss', reason: '' })).effects).toContain('hold_lifted');
+    expect(fakes.store.projects.get(PROJECT)?.isForcedPrivate).toBe(false);
+  });
+
   it("a moderator's own pause is never lifted by dismissing a report", async () => {
     fakes.store.projects.set(PROJECT, { ownerUserId: OWNER, isForcedPrivate: true, forcedReason: 'moderator: a published page was withheld' });
     const a = await fakes.store.openCase({ kind: 'report', projectId: PROJECT, ownerUserId: OWNER, reporterId: 'r1', target: {}, reason: 'other' });
@@ -438,6 +549,12 @@ describe('a moderator withhold on a reader report reaches the source image', () 
     assets.files.set(copy, assets.files.get(PUB_PAGE)!);
     assets.files.set(source, assets.files.get(PUB_PAGE)!);
     return copy;
+  };
+
+  /** The creator reports page 1 of their own comic, as POST /projects/:id/report-picture does. */
+  const reportOwn = async (doc: ComicDoc) => {
+    await reportOwnPicture({ projectId: PROJECT, ownerUserId: OWNER, doc, target: { kind: 'page', id: 'pg_1' }, reason: 'violent' });
+    return fakes.store.cases.at(-1)!;
   };
 
   const gateStatus = async (session: ReturnType<typeof newSession>) =>
@@ -524,6 +641,99 @@ describe('a moderator withhold on a reader report reaches the source image', () 
     expect(session.doc.pages[0].render.asset).toMatchObject({ path: REDRAWN, safety: qcPass });
     expect(assets.quarantined.map((q) => q.path)).toEqual([SRC]);
     expect(await gateStatus(session)).not.toBe('blocked');
+  });
+
+  it("a creator's own report: the picture is withheld where it is, and the copies made from it come down", async () => {
+    const session = newSession(liveDoc(SRC), undefined, OWNER);
+    fakes.sessions.set(PROJECT, session);
+    const copy = publishedFrom(SRC);
+    const smaller = pubPath(KEY, 'page', sha12(SRC), 480);
+    fakes.store.publications[0].snapshot!.pages[0].render.asset!.variants = [{ path: smaller, w: 480, h: 600 }];
+    const own = await reportOwn(session.doc);
+    const out = await resolveCase('mod-1', own.id, { action: 'withhold', reason: 'over the line' });
+    expect(out.effects).toEqual(['verdict_x', 'quarantined', 'public_copy_removed', 'paused']);
+    expect(session.doc.pages[0].render.asset?.safety).toMatchObject({ assessed: 'X', by: 'admin', quarantined: true });
+    expect(assets.removed).toEqual(expect.arrayContaining([copy, smaller]));
+  });
+
+  it("a creator's own report on a picture drawn since publishing leaves the published page alone", async () => {
+    const session = newSession(liveDoc(REDRAWN, [SRC]), undefined, OWNER);
+    fakes.sessions.set(PROJECT, session);
+    const copy = publishedFrom(SRC);
+    assets.files.set(REDRAWN, assets.files.get(PUB_PAGE)!);
+    const own = await reportOwn(session.doc);
+    const out = await resolveCase('mod-1', own.id, { action: 'withhold', reason: 'over the line' });
+    expect(out.effects).toEqual(['verdict_x', 'quarantined']);
+    expect(assets.quarantined.map((q) => q.path)).toEqual([REDRAWN]);
+    expect(assets.removed).not.toContain(copy);
+    expect(fakes.store.projects.get(PROJECT)?.isForcedPrivate).toBe(false);
+  });
+
+  it("a creator's own report: every published copy of the picture comes down, wherever it is shown", async () => {
+    const session = newSession(liveDoc(SRC), undefined, OWNER);
+    fakes.sessions.set(PROJECT, session);
+    publishedFrom(REDRAWN); // page 1 of the publication is another picture
+    const asCover = pubPath(KEY, 'cover', sha12(SRC));
+    const inPanel = pubPath(KEY, 'page', sha12(SRC));
+    const snapshot = fakes.store.publications[0].snapshot!;
+    snapshot.cover.render = { ...emptyRender(), status: 'ready', asset: { path: asCover, source: 'generated', at: 1 } };
+    // Page 2 shows it in one of its panels.
+    snapshot.pages[1].panels = [{ ...snapshot.pages[1].panels[0], frame: { src: { path: inPanel } } } as unknown as ComicDoc['pages'][number]['panels'][number]];
+    const out = await resolveCase('mod-1', (await reportOwn(session.doc)).id, { action: 'withhold', reason: 'over the line' });
+    expect(out.effects).toEqual(['verdict_x', 'quarantined', 'public_copy_removed', 'paused']);
+    expect(assets.removed.sort()).toEqual([asCover, inPanel].sort());
+  });
+
+  it("a creator's own report of a handmade cover: the copy readers get, with the name hidden, comes down too", async () => {
+    const doc = liveDoc(SRC);
+    const hidden = `u/${OWNER}/p/${PROJECT}/ref/cover-public.webp`;
+    const other = `u/${OWNER}/p/${PROJECT}/ref/other-public.webp`;
+    const flat = (path: string, derivedFrom: string) => ({ path, source: 'derived' as const, at: 1, derivedFrom });
+    doc.handmade = { photos: [{ publicFlat: flat(other, REDRAWN) }], share: { publicFlat: flat(hidden, SRC) } } as unknown as ComicDoc['handmade'];
+    const session = newSession(doc, undefined, OWNER);
+    fakes.sessions.set(PROJECT, session);
+    publishedFrom(REDRAWN);
+    const [shown, unrelated] = [pubPath(KEY, 'cover', sha12(hidden)), pubPath(KEY, 'page', sha12(other))];
+    const snapshot = fakes.store.publications[0].snapshot!;
+    snapshot.cover.render = { ...emptyRender(), status: 'ready', asset: { path: shown, source: 'derived', at: 1 } };
+    snapshot.pages[1].render = { ...emptyRender(), status: 'ready', asset: { path: unrelated, source: 'derived', at: 1 } };
+    const out = await resolveCase('mod-1', (await reportOwn(session.doc)).id, { action: 'withhold', reason: 'over the line' });
+    expect(out.effects).toContain('public_copy_removed');
+    expect(assets.removed).toEqual([shown]);
+  });
+
+  it("a creator's own report while the comic can't be opened: 503, the picture and the case stay as they are", async () => {
+    const copy = publishedFrom(SRC);
+    const own = await reportOwn(liveDoc(SRC));
+    await expect(resolveCase('mod-1', own.id, { action: 'withhold', reason: 'gore' })).rejects.toMatchObject({ status: 503, code: 'NOT_AVAILABLE' });
+    expect(own.status).toBe('open');
+    expect(assets.quarantined).toEqual([]);
+    expect(assets.removed).not.toContain(copy);
+    expect(fakes.store.notifications).toEqual([]);
+    // Once the comic is gone for good, only the public copies are left to take down.
+    fakes.store.projects.delete(PROJECT);
+    expect((await resolveCase('mod-1', own.id, { action: 'withhold', reason: 'gore' })).effects).toEqual(['public_copy_removed', 'paused']);
+    expect(assets.removed).toContain(copy);
+  });
+
+  it("\"restore\" on a creator's own report about a picture nobody withheld changes nothing", async () => {
+    const session = newSession(liveDoc(SRC), undefined, OWNER);
+    fakes.sessions.set(PROJECT, session);
+    const own = await reportOwn(session.doc);
+    const out = await resolveCase('mod-1', own.id, { action: 'restore', assessed: 'PG', reason: 'fine' });
+    expect(out.effects).toEqual(['no_image_to_restore']);
+    expect(session.doc.pages[0].render.asset?.safety).toEqual(qcPass);
+    expect(fakes.store.notifications).toEqual([]);
+  });
+
+  it("\"restore\" on a creator's own report brings back a picture withheld since", async () => {
+    const session = newSession(liveDoc(SRC), undefined, OWNER);
+    fakes.sessions.set(PROJECT, session);
+    const own = await reportOwn(session.doc);
+    session.doc.pages[0].render.asset!.safety = { assessed: 'X', categories: [], at: 2, by: 'qc' };
+    const out = await resolveCase('mod-1', own.id, { action: 'restore', assessed: 'PG', reason: 'fine' });
+    expect(out.effects).toEqual(['restored']);
+    expect(session.doc.pages[0].render.asset?.safety).toMatchObject({ assessed: 'PG', by: 'admin' });
   });
 
   it("when the owner's comic can't be opened, nothing changes yet: 503, the case stays open", async () => {

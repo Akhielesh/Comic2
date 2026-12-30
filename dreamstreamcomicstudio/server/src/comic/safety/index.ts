@@ -95,7 +95,7 @@ import { youngCreatorFor } from '../voice.js';
 
 export { configureSafety, resetSafety, invalidateModerationCache, cooldownFromStrikes } from './deps.js';
 export { contentPolicyBlock, findIpNames, homageHint, grawlixLine, redirectFor, REDIRECT_COPY } from './contentPolicy.js';
-export { runAppeal, appealMessage, flaggedSteps, type AppealResult } from './cases.js';
+export { runAppeal, appealMessage, flaggedSteps, reportOwnPicture, type AppealResult } from './cases.js';
 export type { PublishGateResult } from './publishGate.js';
 
 // ── Text ─────────────────────────────────────────────────────────────────────

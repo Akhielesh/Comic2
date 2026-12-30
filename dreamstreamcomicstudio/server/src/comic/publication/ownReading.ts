@@ -165,10 +165,19 @@ export function buildOwnReading(doc: ComicDoc, projectId: string, audioLang?: st
   const plan = planOwnReading(derived, shown, { assetKey: assetKeyOf(projectId), languages, blocked });
   const built = buildSnapshot(derived, plan);
   const builtById = new Map(built.pages.map((p) => [p.id, p] as const));
-  const pages = inAnswer.flatMap((page) => {
+  const sent = new Set(inAnswer);
+  // A chapter that opens on a page without a picture here opens on the next page that has one: a reader names the chapter
+  // it is in from the pages it was given.
+  let opened = '';
+  const pages = ordered.flatMap((page): Page[] => {
+    if (typeof page.chapterTitle === 'string' && page.chapterTitle.trim()) opened = page.chapterTitle;
+    if (!sent.has(page)) return [];
     if (isWithheld(page.render)) return [withheldPage(page)];
     const drawn = builtById.get(String(page.id));
-    return drawn ? [{ ...drawn, n: page.n }] : [];
+    if (!drawn) return [];
+    const chapterTitle = opened;
+    opened = '';
+    return [{ ...drawn, n: page.n, ...(chapterTitle ? { chapterTitle } : {}) }];
   });
   const answerDoc: ComicDoc = {
     ...built,

@@ -46,6 +46,7 @@ import { PlateEditor } from './PlateView';
 import { PLATE_LABEL, type PlateKind } from './plates';
 import type { PlateKind as BookPlateKind } from './bookModel';
 import { isExtrasSlot } from '../../../shared/comic/book';
+import { ReportPicture } from '../safety/ReportPicture';
 import { openShareSheet } from '../share/openShare';
 import { AddClip, TimelineClip } from './TimelineClip';
 import { UndoToast, useTimelineEdit } from './UndoToast';
@@ -87,7 +88,7 @@ type Item =
   | { kind: 'clip'; key: string; clip: ClipVM }
   | { kind: 'add'; key: 'add' };
 
-type Dialog = { kind: 'versions'; target: RenderTarget; title: string; compare?: boolean } | { kind: 'plate'; plate: PlateKind };
+type Dialog = { kind: 'versions'; target: RenderTarget; title: string; compare?: boolean } | { kind: 'plate'; plate: PlateKind } | { kind: 'report'; target: RenderTarget };
 
 interface DragState {
   key: string;
@@ -407,6 +408,8 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
         return void studio.act({ type: 'render_cover', quotedUsd: redrawPrice(doc, 'cover', byok, prices) });
       case 'cover_text':
         return studio.setTab('pages');
+      case 'report':
+        return setDialog(clip.target ? { kind: 'report', target: clip.target } : null);
       case 'plate_edit':
         return setDialog({ kind: 'plate', plate: clip.kind as PlateKind });
       case 'extras':
@@ -832,6 +835,7 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
           />
         )}
       </TimelineDialog>
+      {dialog?.kind === 'report' && <ReportPicture projectId={doc.id} target={dialog.target} onClose={() => setDialog(null)} />}
       <UndoToast entry={edit.toast} onUndo={edit.undo} onDismiss={edit.dismiss} />
     </section>
   );

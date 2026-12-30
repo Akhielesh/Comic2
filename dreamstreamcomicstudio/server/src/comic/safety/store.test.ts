@@ -146,6 +146,17 @@ describe('createSupabaseSafetyStore', () => {
     const ok = fakeDb(() => ({ data: [{ project_id: PROJECT }, { project_id: PROJECT }], error: null }));
     expect(await createSupabaseSafetyStore({ db: () => ok.db }).openCaseCounts(1000, PROJECT)).toEqual({ [PROJECT]: 2 });
     expect(ok.calls.filter((c) => c.method === 'eq').map((c) => c.args)).toEqual([['status', 'open'], ['project_id', PROJECT]]);
+    // A creator's report about their own picture keeps no comic on hold; readers' reports and appeals do.
+    const target = { kind: 'page', id: 'pg_1' };
+    const mixed = fakeDb(() => ({
+      data: [
+        { project_id: PROJECT, kind: 'report', target: { target, path: 'u/a/p/b/img/1.webp' } },
+        { project_id: PROJECT, kind: 'report', target: { page: 1 } },
+        { project_id: PROJECT, kind: 'appeal', target: { target } }
+      ],
+      error: null
+    }));
+    expect(await createSupabaseSafetyStore({ db: () => mixed.db }).openCaseCounts(1000, PROJECT)).toEqual({ [PROJECT]: 2 });
     // The moderation-queue form (no project) stays the platform-wide newest window.
     const all = fakeDb(() => ({ data: [], error: null }));
     await createSupabaseSafetyStore({ db: () => all.db }).openCaseCounts(50);

@@ -223,6 +223,24 @@ describe('a comic in the making', () => {
     expect(answer.comic).toMatchObject({ pageCount: 5, drawnPages: 3, webOnly: false });
   });
 
+  it('a chapter that opens on a page without a picture opens on the next page that has one', () => {
+    const doc = comic();
+    const undrawn = { render: emptyRender() };
+    doc.pages = [
+      pageLike(1, { chapterTitle: 'One' }),
+      pageLike(2, { ...undrawn, chapterTitle: 'Two' }),
+      pageLike(3),
+      pageLike(4),
+      pageLike(5, { render: { status: 'none', history: [], withheld: 'safety' }, chapterTitle: 'Three' }),
+      pageLike(6, { ...undrawn, chapterTitle: 'Four' }),
+      pageLike(7),
+      pageLike(8, { ...undrawn, chapterTitle: 'Five' }),
+      pageLike(9, { chapterTitle: 'Six' }),
+      pageLike(10, { ...undrawn, chapterTitle: 'Seven' })
+    ];
+    expect(read(doc).answer.doc.pages.map((p) => [p.n, p.chapterTitle])).toEqual([[1, 'One'], [3, 'Two'], [4, undefined], [5, undefined], [7, 'Four'], [9, 'Six']]);
+  });
+
   it('with nothing drawn has no page, no cover picture and nothing to sign', () => {
     const doc = comic();
     doc.pages = doc.pages.map((p) => ({ ...p, render: emptyRender() }));

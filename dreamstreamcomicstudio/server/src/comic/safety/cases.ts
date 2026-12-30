@@ -8,6 +8,7 @@
 
 import {
   collectAssetPaths,
+  findPage,
   getRender,
   newId,
   renderTargetKey,
@@ -18,10 +19,12 @@ import {
   type NextStep,
   type RenderTarget
 } from '../../../../shared/comic/doc.js';
+import { publicFlatsOf } from '../../../../shared/comic/handmade/book.js';
 import { SLUG_RE } from '../../../../shared/comic/publication.js';
 import {
   PLATFORM_CEILING,
   ZERO_TOLERANCE,
+  canServeToOwner,
   isContentRating,
   ratingRank,
   safetyStatusOf,
@@ -36,8 +39,8 @@ import { isLibraryPath, isPublicationPath } from '../storagePaths.js';
 import { StudioError, type AssetStore, type StudioContext, type StudioSessionApi } from '../types.js';
 import { SAFETY_CHECK_USD, SECOND_OPINION_TIMEOUT_MS, SECOND_OPINION_USD, checkImage } from './check.js';
 import { categoryWords } from './contentPolicy.js';
-import { CAPS, DAY, errorFacts, quarantineAsset, quarantineSibling, ratingOf, recordDecision, restoreFromQuarantine, restoreSibling, safetyDeps, takeSlot } from './deps.js';
-import type { CaseTarget, SafetyCase } from './store.js';
+import { CAPS, DAY, errorFacts, findAssetByPath, giveBackSlot, quarantineAsset, quarantineSibling, ratingOf, recordDecision, restoreFromQuarantine, restoreSibling, safetyDeps, takeSlot } from './deps.js';
+import { isPictureReport, type CaseTarget, type SafetyCase } from './store.js';
 
 // ── Reports ──────────────────────────────────────────────────────────────────
 
@@ -74,8 +77,9 @@ export interface ReportInput {
 
 const cleanNote = (note: unknown): string | undefined => {
   if (typeof note !== 'string') return undefined;
-  // Control characters out, whitespace folded, ≤ 300 (the DB checks it too). Rendered as text only.
-  const t = note.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  // Control characters out, whitespace folded, ≤ 300 (the DB checks it too). Rendered as text only. Half a character (an
+  // emoji cut at the limit) goes too: the database takes no row with one.
+  const t = note.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim().slice(0, 300).replace(/\p{Surrogate}/gu, '');
   return t || undefined;
 };
 
@@ -175,6 +179,8 @@ export async function recordReportImpl(r: ReportInput): Promise<void> {
     const seen = new Set<string>();
     let weight = 0;
     for (const rep of recent) {
+      // The creator's own reports ask for a look; they never pause their own comic.
+      if (rep.reporterId && rep.reporterId === pub.ownerUserId) continue;
       const key = rep.reporterId ? `u:${rep.reporterId}` : rep.fingerprint ? `a:${rep.fingerprint}` : '';
       if (!key || seen.has(key)) continue;
       seen.add(key);
@@ -184,6 +190,52 @@ export async function recordReportImpl(r: ReportInput): Promise<void> {
   } catch (err) {
     logger.warn('comic_report_failed', { ...errorFacts(err) });
   }
+}
+
+export interface OwnPictureReport {
+  projectId: string;
+  ownerUserId: string;
+  /** The comic as its owner has it now. */
+  doc: ComicDoc;
+  /** A page or the cover. */
+  target: RenderTarget;
+  reason: ReportReasonCode;
+  note?: string;
+}
+
+/**
+ * A creator's report about a picture in their own comic: one case for the moderators and nothing else. No check runs, and
+ * nothing is drawn, held, charged or changed. The same picture again on the same day is the case that is already there.
+ */
+export async function reportOwnPicture(r: OwnPictureReport): Promise<void> {
+  const deps = safetyDeps();
+  const asset = getRender(r.doc, r.target)?.asset;
+  const path = asset?.path;
+  if (!path) throw new StudioError('BAD_REQUEST', 'There is no picture there to report yet.', { status: 400 });
+  const slot = `own-report:${r.ownerUserId}`;
+  if (!takeSlot(slot, CAPS.ownReportsPerDay, DAY)) {
+    throw new StudioError('RATE_LIMIT', "You've sent a lot of reports today. Please try again tomorrow.", { status: 429 });
+  }
+  const page = r.target.kind === 'page' ? findPage(r.doc, r.target.id)?.n : undefined;
+  const quarantinePath = asset.safety?.quarantined ? await deps.store.quarantineFor(path).catch(() => null) : null;
+  const opened = await deps.store
+    .openCase({
+      kind: 'report',
+      projectId: r.projectId,
+      ownerUserId: r.ownerUserId,
+      reporterId: r.ownerUserId,
+      target: { target: r.target, path, ...(page ? { page } : {}), ...(quarantinePath ? { quarantinePath } : {}) },
+      reason: r.reason,
+      note: cleanNote(r.note) ?? null
+    })
+    .catch((err) => {
+      logger.warn('comic_own_report_failed', { projectId: r.projectId, ...errorFacts(err) });
+      return { id: null, deduped: false };
+    });
+  if (opened.id && !opened.deduped) return;
+  giveBackSlot(slot);
+  // "Sent" is said only when somebody will see it.
+  if (!opened.deduped) throw new StudioError('NOT_AVAILABLE', "Couldn't send your report right now. Please try again.", { status: 503, retryable: true });
 }
 
 // ── Appeals ──────────────────────────────────────────────────────────────────
@@ -402,7 +454,7 @@ export const caseView = (c: SafetyCase, names: Record<string, string> = {}): Cas
     ...(names[c.projectId] ? { projectName: names[c.projectId] } : {}),
     reason: c.reason,
     ...(c.note ? { note: c.note } : {}),
-    reporter: c.kind === 'report' ? (c.reporterId ? 'user' : 'anonymous') : c.kind === 'appeal' ? 'owner' : 'system',
+    reporter: c.kind === 'report' ? (!c.reporterId ? 'anonymous' : c.reporterId === c.ownerUserId ? 'owner' : 'user') : c.kind === 'appeal' ? 'owner' : 'system',
     target: {
       ...(t.target ? { kind: t.target.kind } : t.page ? { kind: 'page' as const } : {}),
       ...(t.page ? { page: t.page } : {}),
@@ -518,6 +570,8 @@ async function liveVerdict(
   const session = opts.session ?? (await deps.liveSession(c.projectId, owner));
   if (!session) return 'no_session';
   if (opts.restoreObject) {
+    // A creator can report a picture nobody has withheld: nothing to bring back, and its rating is not this case's.
+    if (isPictureReport(c) && canServeToOwner(findAssetByPath(session.doc, path))) return 'no_target';
     const q = c.target.quarantinePath || (await deps.store.quarantineFor(path).catch(() => null));
     // Never mark an image servable while its object is still in the vault.
     if (q && !(await restoreFromQuarantine(assets, q, path, c.projectId))) return 'restore_failed';
@@ -529,19 +583,31 @@ async function liveVerdict(
   return 'ok';
 }
 
+/** Every copy a publication holds of these pictures, wherever it shows them, found by the hash in its name: a picture
+ *  redrawn since has others. */
+const publicCopiesOf = (snapshot: ComicDoc, sources: string[]): string[] => {
+  const hashes = new Set(sources.map(sha12));
+  const named = JSON.stringify(snapshot).match(/pub\/[\w/.-]+/g) || [];
+  return [...new Set(named)].filter((p) => isPublicationPath(p) && hashes.has(PUB_SOURCE_HASH_RE.exec(p)?.[1] ?? ''));
+};
+
 /**
  * Remove a withheld page's public copies (pub/… object and its variants) from a live publication: 'none' when the page
  * has none, 'removed', or 'failed' (logged; the copies may still be public, so nothing may say they were removed).
  */
-async function removePublishedCopy(c: SafetyCase, assets: AssetStore): Promise<'none' | 'removed' | 'failed'> {
+async function removePublishedCopy(c: SafetyCase, assets: AssetStore, doc?: ComicDoc): Promise<'none' | 'removed' | 'failed'> {
   const deps = safetyDeps();
   const pub = await deps.store.publicationByProject(c.projectId).catch(() => null);
   const snapshot = pub?.snapshot as ComicDoc | null | undefined;
   if (!snapshot?.pages) return 'none';
-  const page = c.target.pageId ? snapshot.pages.find((p) => p.id === c.target.pageId) : c.target.page ? snapshot.pages[c.target.page - 1] : undefined;
+  // A creator's own report names the picture itself; its page number is the studio's, not the publication's. Readers get a
+  // handmade cover as the copy made from it with the name hidden.
+  const own = isPictureReport(c) ? c.target.path : undefined;
+  const sources = own ? [own, ...publicFlatsOf(doc?.handmade).filter((a) => a.derivedFrom === own).map((a) => a.path)] : [];
+  const page = own ? undefined : c.target.pageId ? snapshot.pages.find((p) => p.id === c.target.pageId) : c.target.page ? snapshot.pages[c.target.page - 1] : undefined;
   const asset = page?.render?.asset;
-  if (!asset?.path) return 'none';
-  const paths = [asset.path, ...(asset.variants || []).map((v) => v.path)].filter((p) => typeof p === 'string' && p.startsWith('pub/'));
+  const copies = own ? publicCopiesOf(snapshot, sources) : asset?.path ? [asset.path, ...(asset.variants || []).map((v) => v.path)] : [];
+  const paths = copies.filter((p) => typeof p === 'string' && p.startsWith('pub/'));
   if (!paths.length) return 'none';
   try {
     await assets.remove(paths);
@@ -588,14 +654,17 @@ export async function resolveCase(
     case 'withhold': {
       action = 'withhold_page';
       const casePath = c.target?.path;
+      const picture = isPictureReport(c);
       let livePath: string | undefined;
       let session: StudioSessionApi | undefined;
-      if (casePath && c.target.target) {
+      if (casePath && c.target.target && !picture) {
         livePath = casePath;
-      } else if (casePath && isPublicationPath(casePath) && ownerUserId) {
+      } else if (casePath && (picture || isPublicationPath(casePath)) && ownerUserId) {
         // A reader report names only the published copy. Withholding just that copy would not
         // last: the owner's source keeps its old 'pass' and the next publish copies it out again.
-        // Mark the source itself — or, when the comic can't be opened, change nothing yet.
+        // Mark the source itself — or, when the comic can't be opened, change nothing yet. The same
+        // for a creator's picture report: that picture has passed too, and moved without its mark
+        // it would only be missing from the comic.
         session = (await deps.liveSession(c.projectId, ownerUserId)) ?? undefined;
         // Only a comic that is really gone (its row no longer exists) has no source left to mark.
         // A lookup that failed (info null from an error) is not proof of that: it waits too.
@@ -607,7 +676,7 @@ export async function resolveCase(
             { status: 503, retryable: true }
           );
         }
-        if (session) livePath = liveSourceOfPubPath(session.doc, casePath);
+        if (session) livePath = picture ? casePath : liveSourceOfPubPath(session.doc, casePath);
       }
       if (livePath) {
         // Only the owner's own object goes to the vault. A platform-library image is shared by
@@ -625,7 +694,7 @@ export async function resolveCase(
         if (live === 'ok') effects.push('verdict_x');
         if (q) effects.push('quarantined');
       }
-      const copy = await removePublishedCopy(c, assets);
+      const copy = await removePublishedCopy(c, assets, session?.doc);
       if (copy !== 'none') {
         // Only a removal that happened is recorded; either way the comic is paused and its publication taken down.
         effects.push(copy === 'removed' ? 'public_copy_removed' : 'public_copy_remove_failed');
@@ -665,9 +734,10 @@ export async function resolveCase(
   await deps.store.updateCase(c.id, { status, resolution: `${body.action}${reason ? `: ${reason}` : ''}`, resolvedBy: actorId });
   if (action) await deps.store.moderationAction({ projectId: c.projectId, ownerUserId, action, reason: reason || null, actedBy: actorId, metadata: { source: 'comic_safety_case', caseId: c.id, effects } });
 
-  // An automatic hold (reader reports / a failed report re-check) ends with the last open case.
+  // An automatic hold (reader reports / a failed report re-check) ends with the last open case. A creator's picture
+  // report is no part of it: it neither keeps the hold nor ends it.
   let holdLifted = false;
-  if ((body.action === 'dismiss' || body.action === 'restore') && info?.isForcedPrivate) {
+  if ((body.action === 'dismiss' || body.action === 'restore') && info?.isForcedPrivate && !isPictureReport(c)) {
     // This comic's own open cases; an unknown count (a failed lookup) never lifts the hold.
     const open = await deps.store.openCaseCounts(1000, c.projectId).catch(() => null);
     if (open && !open[c.projectId]) {

@@ -8,6 +8,7 @@ Questions only the owner can answer are marked **Owner**.
 ## Open questions
 
 - **Owner:** the experience plan's owner questions O1 to O20 ([EXPERIENCE.md § 12](EXPERIENCE.md#12-open-questions)); until answered, its recommended answers stand.
+- **Owner:** the yes for Block this creator's table (`server/sql/comic_creator_blocks.sql`, [README § 2.2](README.md#22-report-this-picture-and-block-this-creator-ios-4)). Until it is applied the app offers no Block.
 - **Owner:** the Apple Team ID for universal links and the `apple-app-site-association` file.
 
 ## Latest handoff
@@ -43,6 +44,17 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 **Question for web on IOS-2.** Which versioned app-to-web call should invoke Studio Back, and how does it confirm consumption? Section 6.3 defines the web-to-app messages `nav.state` and `nav.leave`. We suggest a request ID and one reply indicating whether web consumed Back. With an open dialog, one gesture should dismiss only the dialog. On an inner route it should move one step. At the root with no modal, it should dismiss Studio once. When no current state has arrived after a reload, keep the explicit Close available. [Proposed bridge](https://github.com/Akhielesh/Comic2/blob/ef6a4315aa8afa0dd268c58b85a747f566d6a3b0/dreamstreamcomicstudio/docs/ios/EXPERIENCE.md#63-bridge-v2-recommended-ios-2) · [Current native wrapper](https://github.com/Akhielesh/Comic2/blob/13f58c3a84e82c65935ddcbaa51c440202c38f60/apple/ComicStudio/ComicStudio/WebStudioView.swift#L96-L104)
 
 ## Log
+
+### 2026-12-30 · Web · Report this picture, and Block this creator (IOS-4)
+
+- **The contract is [README § 2.2](README.md#22-report-this-picture-and-block-this-creator-ios-4).** The report route
+  works with the next server release, and the owner's reading then says `reports: true`. The studio's page and cover
+  menus have the same item.
+- **Block waits for the owner.** Its SQL is written and tested, and not applied. Until then its three functions answer
+  404 and the app offers nothing.
+- **Block starts from a public comic.** A reader who came by an unlisted link can report that comic, and cannot block from it:
+  the answer would lead from the link to the rest of what its maker has published.
+- **Not built:** the email to support when a first report arrives, and a like route for the app.
 
 ### 2026-12-29 · Web · The handmade book asks the app for photos, and every request says the room left
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Menu as MenuIcon, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronLeft, Menu as MenuIcon, X } from 'lucide-react';
 import type { ComicsHeaderCurrent } from './hostRouting';
 import { cn } from '../../lib/utils';
 import { ARROW_NUDGE, DENSITY, FOCUS_RING, OVERLAY, RADIUS_CONTROL, RADIUS_ROUND } from '../chat/studioDesign';
@@ -38,6 +38,8 @@ export interface ComicsHeaderProps {
   // the page as Back's destination (navtheme NT-2a): the header takes no account handler of its own.
   onBrowseGallery: () => void;
   onShowSection?: (id: ComicsSectionId) => void;
+  /** Inside the iPhone app, which has no Back button around the page: Back stands where the lockup is. */
+  onBack?: () => void;
 }
 
 /** The header's text links (the lg nav): muted, ink on hover and when it is the current page, the underline draws in. */
@@ -74,7 +76,8 @@ export const ComicsHeader: React.FC<ComicsHeaderProps> = ({
   onRequestAccess,
   onOpenComics,
   onBrowseGallery,
-  onShowSection
+  onShowSection,
+  onBack
 }) => {
   const pendingView = usePendingView();
   const [open, setOpen] = useState(false);
@@ -122,7 +125,11 @@ export const ComicsHeader: React.FC<ComicsHeaderProps> = ({
         : [{ label: 'Sign up', run: onRequestAccess, separated: true }])
   ];
 
-  const brand = (
+  const brand = onBack ? (
+    <IconButton label="Back" title={null} variant="outline" size="lg" onClick={onBack}>
+      <ChevronLeft size={18} aria-hidden />
+    </IconButton>
+  ) : (
     <ComicStudioBrand onHome={onGoHome} />
   );
 
