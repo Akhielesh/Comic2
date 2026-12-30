@@ -728,8 +728,13 @@ export const cancelSubscriptionsForDeletedAccount = async (userId: string): Prom
   if (profile.error) throw new Error(`Payment profile lookup failed: ${profile.error.message}`);
   const customerId = (profile.data as { stripe_customer_id?: unknown } | null)?.stripe_customer_id;
   if (typeof customerId === 'string' && customerId) {
-    for await (const sub of client.subscriptions.list({ customer: customerId, status: 'all', limit: 100 })) {
-      if (CHARGEABLE_SUBSCRIPTION_STATES.includes(sub.status)) ids.add(sub.id);
+    try {
+      for await (const sub of client.subscriptions.list({ customer: customerId, status: 'all', limit: 100 })) {
+        if (CHARGEABLE_SUBSCRIPTION_STATES.includes(sub.status)) ids.add(sub.id);
+      }
+    } catch (err) {
+      // A customer this Stripe account doesn't have (made with test keys, or deleted there) has nothing to end.
+      if (!isMissingStripeResource(err)) throw err;
     }
   }
   let ended = 0;

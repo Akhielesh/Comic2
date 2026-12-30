@@ -11,6 +11,7 @@ const ADA = '0b6f1c1e-6f6d-4c51-9a0f-2f3d6a1e0a11';
 
 let current: DeletionRow | null = null;
 let unavailable = false;
+let detailsFail = false;
 const calls: string[] = [];
 
 const deps: DeletionDeps = {
@@ -23,7 +24,7 @@ const deps: DeletionDeps = {
       if (unavailable) throw new DeletionUnavailable();
       calls.push(`request ${userId}`);
       const created = !current;
-      current ??= { user_id: userId, status: 'scheduled', requested_at: '2026-12-10T12:00:00.000Z', purge_after: '2027-01-09T12:00:00.000Z', renewal_stopped: false, purge_step: null, attempts: 0, kept_private: 0 };
+      current ??= { user_id: userId, status: 'scheduled', requested_at: '2026-12-10T12:00:00.000Z', purge_after: '2027-01-09T12:00:00.000Z', renewal_stopped: false, purge_step: null, attempts: 0, notice_due: true, renewal_due: true, kept_private: 0 };
       return { row: current, created };
     },
     cancel: async () => {
@@ -31,13 +32,17 @@ const deps: DeletionDeps = {
       current = null;
       return { cancelled: true, renewalStopped: false };
     },
-    markRenewalStopped: async () => undefined,
+    settle: async () => undefined,
+    owing: async () => [],
     claim: async () => [],
     progress: async () => undefined,
     purgeRows: async () => 0,
     forget: async () => undefined,
     publicationKeys: async () => [],
-    details: async () => ({ paidPlan: false, nurseries: 2, classicPublic: 1 })
+    details: async () => {
+      if (detailsFail) throw new Error('timeout');
+      return { paidPlan: false, nurseries: 2, classicPublic: 1 };
+    }
   },
   storage: { list: async () => [], remove: async () => undefined },
   buckets: [],
@@ -85,6 +90,7 @@ beforeEach(() => {
   signedIn = true;
   current = null;
   unavailable = false;
+  detailsFail = false;
   calls.length = 0;
 });
 
@@ -104,6 +110,13 @@ describe('/api/account/deletion', () => {
     const res = await fetch(`${base}/api/account/deletion?details=1`);
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(await res.json()).toEqual({ available: true, state: 'none', details: { paidPlan: false, nurseries: 2, classicPublic: 1 } });
+  });
+
+  it('answers an error, never zeros, when the sheet’s details can’t be read', async () => {
+    detailsFail = true;
+    const res = await fetch(`${base}/api/account/deletion?details=1`);
+    expect(res.status).toBe(503);
+    expect((await fetch(`${base}/api/account/deletion`)).status).toBe(200);
   });
 
   it('stays hidden until the SQL is applied', async () => {
@@ -138,7 +151,7 @@ describe('/api/account/deletion', () => {
     const kept = await post('/cancel', {});
     expect(await kept.json()).toEqual({ available: true, state: 'none' });
 
-    current = { user_id: ADA, status: 'purging', requested_at: '2026-11-01T00:00:00.000Z', purge_after: '2026-12-01T00:00:00.000Z', renewal_stopped: false, purge_step: null, attempts: 1, kept_private: 0 };
+    current = { user_id: ADA, status: 'purging', requested_at: '2026-11-01T00:00:00.000Z', purge_after: '2026-12-01T00:00:00.000Z', renewal_stopped: false, purge_step: null, attempts: 1, notice_due: false, renewal_due: false, kept_private: 0 };
     const late = await post('/cancel', {});
     expect(late.status).toBe(409);
     expect((await late.json()).error.code).toBe('PURGING');
@@ -162,7 +175,7 @@ describe('/api/account/deletion', () => {
     await new Promise<void>((resolve) => other.once('listening', () => resolve()));
     const at = `http://127.0.0.1:${(other.address() as AddressInfo).port}/api/account/deletion`;
     try {
-      current = { user_id: ADA, status: 'scheduled', requested_at: '2026-12-10T12:00:00.000Z', purge_after: '2027-01-09T12:00:00.000Z', renewal_stopped: false, purge_step: null, attempts: 0, kept_private: 0 };
+      current = { user_id: ADA, status: 'scheduled', requested_at: '2026-12-10T12:00:00.000Z', purge_after: '2027-01-09T12:00:00.000Z', renewal_stopped: false, purge_step: null, attempts: 0, notice_due: true, renewal_due: true, kept_private: 0 };
       const status = await fetch(at);
       expect(status.status).toBe(200);
       expect((await status.json()).state).toBe('scheduled');

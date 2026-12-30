@@ -11,6 +11,9 @@ import {
   DeletionUnavailable,
   deletionStatus,
   drainFolder,
+  NOTICE_RETRY_MS,
+  OWING_BATCH,
+  PURGE_LISTS_PER_PASS,
   PURGE_OBJECTS_PER_PASS,
   PURGE_STUCK_ATTEMPTS,
   purgeAccount,
@@ -61,6 +64,8 @@ const row = (over: Partial<DeletionRow> = {}): DeletionRow => ({
   renewal_stopped: false,
   purge_step: null,
   attempts: 1,
+  notice_due: false,
+  renewal_due: false,
   kept_private: 0,
   ...over
 });
@@ -74,9 +79,11 @@ function makeDeps(over: Partial<DeletionDeps> = {}, storageSeed: Record<string, 
       read: vi.fn(async () => current),
       request: vi.fn(async () => {
         const created = !current;
-        if (!current) current = row({ status: 'scheduled', requested_at: '2026-12-10T12:00:00.000Z', purge_after: '2027-01-09T12:00:00.000Z' });
+        if (!current) {
+          current = row({ status: 'scheduled', requested_at: '2026-12-10T12:00:00.000Z', purge_after: '2027-01-09T12:00:00.000Z', notice_due: true, renewal_due: true });
+        }
         log.push('request');
-        return { row: current, created };
+        return { row: { ...current }, created };
       }),
       cancel: vi.fn(async () => {
         if (!current) return { cancelled: true, renewalStopped: false };
@@ -86,9 +93,13 @@ function makeDeps(over: Partial<DeletionDeps> = {}, storageSeed: Record<string, 
         log.push('cancel');
         return { cancelled: true, renewalStopped: stopped };
       }),
-      markRenewalStopped: vi.fn(async () => {
-        if (current) current.renewal_stopped = true;
+      settle: vi.fn(async (_id, done) => {
+        if (!current) return;
+        if (done.notice) current.notice_due = false;
+        if (done.renewal) current.renewal_due = false;
+        if (done.renewalStopped) current.renewal_stopped = true;
       }),
+      owing: vi.fn(async () => []),
       claim: vi.fn(async () => []),
       progress: vi.fn(async (_id, patch) => {
         log.push(`progress ${JSON.stringify(patch)}`);
@@ -180,6 +191,12 @@ describe('status', () => {
     expect((await deletionStatus(ADA, { details: true }, deps)).details).toEqual({ paidPlan: true, nurseries: 1, classicPublic: 0 });
   });
 
+  it('never answers "nothing to tell" when what only this account loses can’t be read', async () => {
+    const { deps } = makeDeps();
+    vi.mocked(deps.store.details).mockRejectedValueOnce(new Error('Listed comics could not be read: timeout'));
+    await expect(deletionStatus(ADA, { details: true }, deps)).rejects.toThrow('Listed comics could not be read');
+  });
+
   it('says how many classic comics the request made private (Keep my account leaves them so)', async () => {
     const { deps, setRow } = makeDeps();
     setRow(row({ status: 'scheduled', kept_private: 2 }));
@@ -195,10 +212,11 @@ describe('request', () => {
     const status = await requestDeletion({ userId: ADA, email: 'ada@example.test', jwt: 'jwt-1' }, deps);
     expect(status).toMatchObject({ available: true, state: 'scheduled', purgeAfter: '2027-01-09T12:00:00.000Z' });
     expect(log).toEqual(['request', 'stop', 'renewal', 'email', 'signout']);
-    expect(deps.store.markRenewalStopped).toHaveBeenCalledWith(ADA);
+    expect(deps.store.settle).toHaveBeenCalledWith(ADA, { renewal: true, renewalStopped: true });
+    expect(deps.store.settle).toHaveBeenCalledWith(ADA, { notice: true });
     expect(deps.sendNotice).toHaveBeenCalledWith({
       to: 'ada@example.test', userId: ADA, firstName: 'Ada', purgeDate: 'January 9, 2027',
-      signInUrl: 'https://comics.dreamstreamstudio.ai/', comic: true
+      signInUrl: 'https://comics.dreamstreamstudio.ai/', comic: true, keptPrivate: 0
     });
     expect(deps.auth.signOutEverywhere).toHaveBeenCalledWith('jwt-1');
   });
@@ -224,7 +242,7 @@ describe('request', () => {
     });
     const status = await requestDeletion({ userId: ADA, jwt: 'jwt-1' }, deps);
     expect(status.state).toBe('scheduled');
-    expect(deps.store.markRenewalStopped).not.toHaveBeenCalled();
+    expect(deps.store.settle).not.toHaveBeenCalledWith(ADA, expect.objectContaining({ renewal: true }));
     expect(vi.mocked(deps.sendNotice).mock.calls[0][0]).toMatchObject({ to: 'ada@example.test', signInUrl: 'https://dreamstreamstudio.ai/', comic: false });
   });
 
@@ -232,16 +250,54 @@ describe('request', () => {
     const { deps, log } = makeDeps();
     vi.mocked(deps.renewal.stop).mockRejectedValueOnce(new Error('stripe timeout'));
     await requestDeletion({ userId: ADA, email: 'ada@example.test', jwt: 'jwt-1' }, deps);
-    expect(deps.store.markRenewalStopped).not.toHaveBeenCalled();
+    expect(deps.store.settle).toHaveBeenCalledTimes(1);
     log.length = 0;
     await requestDeletion({ userId: ADA, email: 'ada@example.test', jwt: 'jwt-2' }, deps);
     expect(log).toEqual(['request', 'stop', 'renewal', 'signout']);
-    expect(deps.store.markRenewalStopped).toHaveBeenCalledTimes(1);
+    expect(deps.store.settle).toHaveBeenLastCalledWith(ADA, { renewal: true, renewalStopped: true });
     expect(deps.sendNotice).toHaveBeenCalledTimes(1);
     // Once stopped, a third request leaves the plan alone.
     log.length = 0;
     await requestDeletion({ userId: ADA, email: 'ada@example.test', jwt: 'jwt-3' }, deps);
     expect(log).toEqual(['request', 'stop', 'signout']);
+  });
+
+  it('an email that could not go out is sent by the next request, once', async () => {
+    const { deps, log } = makeDeps();
+    vi.mocked(deps.sendNotice).mockRejectedValueOnce(new Error('rate_limited'));
+    expect((await requestDeletion({ userId: ADA, email: 'ada@example.test' }, deps)).state).toBe('scheduled');
+    expect(deps.store.settle).not.toHaveBeenCalledWith(ADA, { notice: true });
+    log.length = 0;
+    await requestDeletion({ userId: ADA, email: 'ada@example.test' }, deps);
+    await requestDeletion({ userId: ADA, email: 'ada@example.test' }, deps);
+    expect(log.filter((l) => l === 'email')).toHaveLength(1);
+  });
+
+  it('the hourly pass finishes what a lost request still owes: the plan’s stop and the email', async () => {
+    const { deps, log, setRow } = makeDeps();
+    const owed = row({ status: 'scheduled', requested_at: '2026-12-10T10:00:00.000Z', purge_after: '2027-01-09T12:00:00.000Z', notice_due: true, renewal_due: true, kept_private: 2 });
+    setRow(owed);
+    vi.mocked(deps.store.owing).mockResolvedValueOnce([owed]);
+    expect(await runDuePurges(deps)).toEqual([]);
+    // A request made in the last ten minutes is still being finished by the call that made it.
+    expect(deps.store.owing).toHaveBeenCalledWith(OWING_BATCH, '2026-12-10T11:50:00.000Z');
+    expect(log).toEqual(['renewal', 'email']);
+    expect(vi.mocked(deps.sendNotice).mock.calls[0][0]).toMatchObject({ to: 'ada@example.test', purgeDate: 'January 9, 2027', keptPrivate: 2 });
+    expect(deps.auth.signOutEverywhere).not.toHaveBeenCalled();
+    expect(await deps.store.read(ADA)).toMatchObject({ notice_due: false, renewal_due: false, renewal_stopped: true });
+  });
+
+  it('keeps owing the email while the address can’t be read, and stops trying after three days', async () => {
+    const { deps } = makeDeps();
+    const owed = row({ status: 'scheduled', requested_at: '2026-12-10T10:00:00.000Z', notice_due: true });
+    vi.mocked(deps.store.owing).mockResolvedValue([owed]);
+    vi.mocked(deps.auth.account).mockRejectedValueOnce(new Error('auth down'));
+    await runDuePurges(deps);
+    expect(deps.sendNotice).not.toHaveBeenCalled();
+    expect(deps.store.settle).not.toHaveBeenCalled();
+    await runDuePurges({ ...deps, now: () => Date.parse(owed.requested_at) + NOTICE_RETRY_MS });
+    expect(deps.sendNotice).not.toHaveBeenCalled();
+    expect(deps.store.settle).toHaveBeenCalledWith(ADA, { notice: true });
   });
 
   it('says so when the SQL is not applied', async () => {
@@ -272,11 +328,11 @@ describe('Keep my account', () => {
     expect(await cancelDeletion(ADA, deps)).toEqual({ available: true, state: 'none', planEnded: true });
   });
 
-  it('a resume that fails is logged, and the account is still kept', async () => {
+  it('a resume that fails keeps the account and says the plan is still set to end', async () => {
     const { deps } = makeDeps();
     await requestDeletion({ userId: ADA, email: 'a@example.test', jwt: 'j' }, deps);
     vi.mocked(deps.renewal.resume).mockRejectedValueOnce(new Error('stripe down'));
-    expect(await cancelDeletion(ADA, deps)).toEqual({ available: true, state: 'none' });
+    expect(await cancelDeletion(ADA, deps)).toEqual({ available: true, state: 'none', planEnding: true });
   });
 
   it('is refused once the permanent deletion has begun', async () => {
@@ -346,7 +402,7 @@ describe('purge', () => {
     expect(log.at(-1)).toBe(
       'progress {"last_error":"Publication folders wait: the Studio Originals could not be read","lease_until":"2026-12-10T13:00:00.000Z"}'
     );
-    expect(log).not.toContain('progress {"lease_until":null,"last_error":null}');
+    expect(log.some((l) => l.includes('"lease_until":null'))).toBe(false);
     // The sixth failure raises the stuck alert, as any failed pass does.
     expect(await purgeAccount(row({ purge_step: 'billing', attempts: PURGE_STUCK_ATTEMPTS }), deps)).toBe('failed');
     expect(log.at(-1)).toContain('"lease_until":"2026-12-11T12:00:00.000Z"');
@@ -363,7 +419,7 @@ describe('purge', () => {
     const { deps, log } = makeDeps({}, { 'comic-assets': [...many, `pub/${KEY}/p1.webp`], 'comic-private': [] });
     vi.mocked(deps.editionKeys).mockResolvedValue(null);
     expect(await purgeAccount(row(), deps)).toBe('paused');
-    expect(log.at(-1)).toBe('progress {"lease_until":null,"last_error":null}');
+    expect(log.at(-1)).toBe('progress {"lease_until":null,"last_error":null,"attempts":0}');
     // The next pass drains the rest, then fails on the held-back publication folder.
     expect(await purgeAccount(row({ purge_step: 'billing', attempts: 2 }), deps)).toBe('failed');
     expect(log.at(-1)).toContain('"last_error":"Publication folders wait: the Studio Originals could not be read"');
@@ -387,25 +443,47 @@ describe('purge', () => {
     const many = Array.from({ length: PURGE_OBJECTS_PER_PASS + 40 }, (_, i) => `u/${ADA}/p/proj/img/p${String(i).padStart(4, '0')}.webp`);
     const { deps, log, buckets } = makeDeps({}, { 'comic-assets': many, 'comic-private': [] });
     expect(await purgeAccount(row(), deps)).toBe('paused');
-    expect(log).toEqual(['billing', 'progress {"purge_step":"billing"}', 'progress {"lease_until":null,"last_error":null}']);
+    // A pass that only ran out of budget is no failed try: it doesn't count as one, or a big account would be tried last.
+    expect(log).toEqual(['billing', 'progress {"purge_step":"billing"}', 'progress {"lease_until":null,"last_error":null,"attempts":0}']);
     expect(buckets.get('comic-assets')!.size).toBe(40);
     expect(deps.auth.deleteUser).not.toHaveBeenCalled();
     log.length = 0;
     expect(await purgeAccount(row({ attempts: 2, purge_step: 'billing' }), deps)).toBe('purged');
     expect(buckets.get('comic-assets')!.size).toBe(0);
     expect(log.at(-1)).toBe('auth');
-    expect(deps.renewal.cancelAll).toHaveBeenCalledTimes(1);
   });
 
-  it('skips the steps an earlier pass finished, and forgets a request whose account is already gone', async () => {
+  it('does every step again on a later pass: what arrived between two passes can’t stay behind or refuse the last step', async () => {
+    const { deps, log, buckets } = makeDeps({}, seed());
+    vi.mocked(deps.auth.deleteUser).mockRejectedValueOnce(new Error('Database error deleting user'));
+    expect(await purgeAccount(row(), deps)).toBe('failed');
+    // Meanwhile somebody follows the account and a late upload lands.
+    buckets.get('comic-assets')!.add(`u/${ADA}/p/proj/img/late.webp`);
+    log.length = 0;
+    expect(await purgeAccount(row({ purge_step: 'connectors', attempts: 2 }), deps)).toBe('purged');
+    expect(log.filter((l) => !l.startsWith('progress'))).toEqual(['billing', 'apple', 'connectors', 'rows', 'auth']);
+    expect([...buckets.get('comic-assets')!].some((p) => p.startsWith(`u/${ADA}/`))).toBe(false);
+  });
+
+  it('forgets a request whose account is already gone', async () => {
     const { deps, log } = makeDeps({}, seed());
     vi.mocked(deps.auth.deleteUser).mockResolvedValueOnce('gone');
-    expect(await purgeAccount(row({ purge_step: 'rows' }), deps)).toBe('purged');
-    expect(log).toEqual(['forget']);
-    expect(deps.renewal.cancelAll).not.toHaveBeenCalled();
-    expect(deps.connectors.revokeAll).not.toHaveBeenCalled();
-    expect(deps.apple.revoke).not.toHaveBeenCalled();
-    expect(deps.store.purgeRows).not.toHaveBeenCalled();
+    expect(await purgeAccount(row({ purge_step: 'connectors' }), deps)).toBe('purged');
+    expect(log.slice(-2)).toEqual(['rows', 'forget']);
+  });
+
+  it('gets through an account with more published comics than one pass may list', async () => {
+    const keys = Array.from({ length: PURGE_LISTS_PER_PASS + 60 }, (_, i) => `Many${String(i).padStart(18, '0')}`);
+    const { deps, buckets } = makeDeps({}, { 'comic-assets': keys.map((k) => `pub/${k}/p1.webp`), 'comic-private': [] });
+    vi.mocked(deps.store.publicationKeys).mockResolvedValue(keys);
+    let passes = 0;
+    let outcome = 'paused';
+    while (outcome === 'paused' && passes < 6) {
+      passes += 1;
+      outcome = await purgeAccount(row(), deps);
+    }
+    expect(outcome).toBe('purged');
+    expect(buckets.get('comic-assets')!.size).toBe(0);
   });
 
   it('revokes Sign in with Apple before the account goes; a passing Apple failure is retried, never skipped', async () => {
@@ -419,7 +497,7 @@ describe('purge', () => {
     // The next pass revokes it and finishes.
     log.length = 0;
     expect(await purgeAccount(row({ purge_step: 'storage', attempts: 2 }), deps)).toBe('purged');
-    expect(log).toEqual(['apple', 'connectors', 'progress {"purge_step":"connectors"}', 'rows', 'auth']);
+    expect(log.slice(-5)).toEqual(['apple', 'connectors', 'progress {"purge_step":"connectors"}', 'rows', 'auth']);
   });
 
   it('still deletes in its 30 days when there is no Apple sign-in, or one that can never be revoked from here', async () => {
@@ -478,8 +556,10 @@ describe('purge', () => {
     vi.mocked(deps.store.claim).mockResolvedValueOnce([row()]);
     expect(await runDuePurges(deps)).toEqual(['purged']);
     expect(deps.store.claim).toHaveBeenCalledWith(2, 900);
+    vi.mocked(deps.store.owing).mockClear();
     vi.mocked(deps.store.claim).mockRejectedValueOnce(new DeletionUnavailable());
     expect(await runDuePurges(deps)).toEqual([]);
+    expect(deps.store.owing).not.toHaveBeenCalled();
   });
 
   it('drains nested folders and stops at its budget', async () => {

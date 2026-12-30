@@ -206,6 +206,8 @@ export function rowFromDb(r: Record<string, unknown>): PublicationRow {
 }
 
 /** comic_publications.id is a uuid: only an id of that shape is sent on insert (anything else lets the default mint one). */
+/** Suspended rows, and accounts that asked to be deleted, one sweep reads at most. */
+const SUSPENDED_SCAN_ROWS = 1000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function rowToDb(row: PublicationRow): Record<string, unknown> {
@@ -448,17 +450,29 @@ export function createSupabasePublicationStore(opts: { admin?: () => SupabaseCli
     async suspendedKeys(limit, olderThanMs) {
       const { data, error } = await admin()
         .from('comic_publications')
-        .select('asset_key')
+        .select('asset_key, user_id')
         .eq('status', 'suspended')
         .not('asset_key', 'is', null)
         .lt('updated_at', iso(olderThanMs))
         .order('updated_at', { ascending: false })
-        .limit(Math.max(1, Math.min(limit, 1000)));
+        .limit(SUSPENDED_SCAN_ROWS);
       if (error) {
         logger.warn('comic_publication_suspended_scan_failed', { code: pgCode(error) });
         return [];
       }
-      return (Array.isArray(data) ? data : []).map((r) => String((r as Record<string, unknown>)?.asset_key ?? '')).filter((k) => /^[A-Za-z0-9]{22}$/.test(k));
+      const rows = (Array.isArray(data) ? data : []) as Record<string, unknown>[];
+      if (!rows.length) return [];
+      // An account that asked to be deleted has its comics suspended for 30 days and may still be kept: its pictures wait
+      // for the purge (services/accountDeletion.ts). When the whole list can't be read, nothing is swept this time.
+      const asked = await admin().from('account_deletions').select('user_id').limit(SUSPENDED_SCAN_ROWS);
+      const known = !asked.error || isMissingTable(asked.error);
+      const leaving = new Set(((asked.data as { user_id: unknown }[] | null) || []).map((r) => String(r.user_id)));
+      if (!known || leaving.size >= SUSPENDED_SCAN_ROWS) {
+        logger.warn('comic_publication_suspended_scan_failed', { code: known ? 'too_many' : pgCode(asked.error) });
+        return [];
+      }
+      return rows.filter((r) => !leaving.has(String(r.user_id ?? '')))
+        .map((r) => String(r.asset_key ?? '')).filter((k) => /^[A-Za-z0-9]{22}$/.test(k)).slice(0, Math.max(1, limit));
     }
   };
 }
@@ -583,6 +597,8 @@ export interface MemoryPublicationStore extends PublicationBackend {
   rpcPayload(slug: string, now?: number): { publication: Record<string, unknown>; doc?: ComicDoc | null; teaser?: true; issueOf?: unknown } | null;
   /** PUB-5: whether the release column is there (scheduling on); tests flip it. */
   releaseColumn: boolean;
+  /** Accounts that asked to be deleted (account_deletions): their suspended rows are not swept. */
+  readonly leaving: Set<string>;
   /** Moderation hold (the DB trigger suspends the live publication). */
   forcePrivate(projectId: string): void;
   seedProject(projectId: string, userId: string): void;
@@ -603,6 +619,7 @@ export function createMemoryPublicationStore(): MemoryPublicationStore {
     rows,
     projects,
     statsRows,
+    leaving: new Set<string>(),
     upserts: 0,
     patches: 0,
     reads: 0,
@@ -694,7 +711,7 @@ export function createMemoryPublicationStore(): MemoryPublicationStore {
     },
     async suspendedKeys(limit, olderThanMs) {
       return [...rows.values()]
-        .filter((r) => r.status === 'suspended' && r.assetKey && (r.updatedAt ?? 0) < olderThanMs)
+        .filter((r) => r.status === 'suspended' && r.assetKey && (r.updatedAt ?? 0) < olderThanMs && !store.leaving.has(r.userId))
         .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
         .slice(0, Math.max(1, limit))
         .map((r) => r.assetKey!);

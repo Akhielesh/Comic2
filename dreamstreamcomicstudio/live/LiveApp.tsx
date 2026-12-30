@@ -49,6 +49,7 @@ import { Avatar, Btn, cx, useToasts, type PushToast } from './ui/primitives';
 import { askForCode, StepUpHost } from './views/account/StepUp';
 import { confirmAndSignOutEverywhere } from './views/account/SecurityPanel';
 import { SecureAccount } from './views/account/SecureAccount';
+import { DeletionNotice } from './views/account/DeletionNotice';
 import { MfaNudge } from './views/account/MfaNudge';
 import { SignInGate } from './views/account/SignInGate';
 import { gateFor, holdsGuestPass, statusForGate } from './accessGate';
@@ -534,6 +535,7 @@ export function LiveApp() {
       )}
 
       <div className={cx('content', !fullBleed && 'has-tabbar')} style={fullBleed ? { minHeight: '100vh' } : undefined}>
+        {!fullBleed && <DeletionNotice push={push} />}
         {gate !== 'open' ? (
           <SignInGate gate={gate} view={route.view} finishing={authPending} push={push} />
         ) : (

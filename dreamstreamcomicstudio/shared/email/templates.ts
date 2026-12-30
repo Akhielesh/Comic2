@@ -356,13 +356,17 @@ const signinAlert: Renderer = (params, brand) => {
 const accountDeletion: Renderer = (params, brand) => {
   const date = (params.purgeDate || '').trim() || 'in 30 days';
   const on = /^in /.test(date) ? date : `on ${date}`;
-  const intro = `You asked us to delete your ${brand.productName} account. You were signed out everywhere, and your public comics and share links stopped working.`;
+  // One account for every studio: the email says so whichever of them the person signed up in.
+  const intro = 'You asked us to delete your DreamStream account, in every studio. You were signed out everywhere, and your public comics and share links stopped working.';
   const when = `Your account and everything in it will be permanently deleted ${on}. After that it can’t be brought back.`;
-  const cancel = 'Changed your mind? Sign back in before then and choose Keep my account: your comics, share links and Library listings come back as they were.';
+  const classics = Math.floor(Number(params.keptPrivate) || 0);
+  const cancel = 'Changed your mind? Sign back in before then and choose Keep my account: your comics, share links and Library listings come back as they were.' +
+    (classics === 1 ? ' Your classic comic that anyone with the link could read stays private.'
+      : classics > 1 ? ` Your ${classics} classic comics that anyone with the link could read stay private.` : '');
   const url = params.signInUrl && safeUrl(params.signInUrl) !== '#' ? params.signInUrl : brand.appUrl;
   const notYou = `If you didn’t ask for this, sign in now and choose Keep my account, then change your password. You can also contact ${brand.supportEmail}.`;
   return {
-    subject: `Your ${brand.productName} account will be deleted ${on}`,
+    subject: `Your DreamStream account will be deleted ${on}`,
     preheader: 'Sign back in before then to keep it.',
     content: heading('Your account is set to be deleted') + paragraph(greetName(params)) + paragraph(escapeHtml(intro)) +
       infoBox(escapeHtml(when)) + paragraph(escapeHtml(cancel)) + button('Sign in to keep my account', url) + linkFallback(url) +
