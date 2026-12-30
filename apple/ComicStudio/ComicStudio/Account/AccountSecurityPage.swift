@@ -167,10 +167,9 @@ private struct SecurityForm: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("security.twoStep")
         } footer: {
-            if isOn {
-                Text("Signing in with your password also asks for a code from your authenticator app.")
-                    .foregroundStyle(DSColor.muted)
-            }
+            Text(isOn ? "Signing in with your password also asks for a code from your authenticator app."
+                    : "You can turn it on in Stream Studio, under Settings › Security.")
+                .foregroundStyle(DSColor.muted)
         }
     }
 
