@@ -153,7 +153,6 @@ struct AppShell: View {
             case .library:
                 DreamStreamLibrary(
                     onOpen: { url in _ = presentations.present(ReaderLayer(url: url)) },
-                    onPaste: { openSharedLinkForm() },
                     onCreate: { startComic() },
                     onGetStarted: { startComic() }
                 )
