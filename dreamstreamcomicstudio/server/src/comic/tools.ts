@@ -149,7 +149,7 @@ import { LENGTH_CARD_TITLE } from './bookShapeTurn.js';
 import { studioLine } from './voice/lines/index.js';
 import { statedPageCount, statedPageRange, youngAsk } from '../../../shared/comic/draftLength.js';
 import { asksForPages, asksToTakeOut, onlyAsks, writeAgainOf } from '../../../shared/comic/planAsk.js';
-import { isWritten } from './planReplace.js';
+import { isWritten, rewritesBook } from './planReplace.js';
 import { collectTurnCard } from './finishing.js';
 import { SPEND_ACTION_TYPES, collectAssetPaths, isChoiceAction, OPTION_LIMITS, type ChoiceAction, type OptionVisual } from '../../../shared/comic/doc.js';
 import { LETTERING_PRESETS, type LetteringPresetId } from '../../../shared/comic/lettering/style.js';
@@ -638,6 +638,9 @@ export const planned = (turn: DirectorTurn, outcome: Awaited<ReturnType<typeof p
   turn.gated = true;
   turn.outcome = 'gated';
 };
+
+/** The plan was written in this very reply: nothing asks to write it over before the person has read it. */
+export const JUST_WRITTEN = 'Refused: the pages were just written in this reply, and the user reads them first. To change some of them, call revise_pages. Nothing was spent.';
 
 /**
  * planPages answered with its question (written pages would all be written again): its one button waits in this reply.
@@ -1310,6 +1313,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         if (looksAsk && !asksForPages(state.userText)) throw argError(drawnLooksRedirect(looksAsk));
         const askLength = async (): Promise<string> => {
           if (newLength === undefined) return sameLength ? `The comic has ${before.pages.length} pages already.` : '';
+          if (state.wrotePlan) return JUST_WRITTEN;
           state.askedPages = newLength;
           const instructions = state.cards.map(writeAgainOf).find((a) => a)?.instructions;
           const outcome = await planPages(ctx, { pageCount: newLength, askOnly: true, ...(instructions ? { instructions } : {}) }, { collectCard: (c) => state.cards.push(c), origin: 'director' });
@@ -1768,7 +1772,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         if (d.workPlan?.status === 'running') {
           return 'Refused: the plan of work the user approved is running; re-planning now would change the pages it draws. Tell them it is under way (Stop pauses it). Nothing was spent.';
         }
-        if (state.wrotePlan) return 'Refused: the pages were just written in this reply, and the user reads them first. To change some of them, call revise_pages. Nothing was spent.';
+        if (state.wrotePlan) return JUST_WRITTEN;
         // Asked for looks, not for pages: written pages are not the answer to that.
         const looksAsk = d.pages.some(isWritten) && !asksForPages(state.userText) ? styleLooksAsk(state.userText) : null;
         if (looksAsk) throw argError(drawnLooksRedirect(looksAsk));
@@ -1803,8 +1807,9 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         if (d.workPlan?.status === 'running') {
           return 'Refused: the plan of work the user approved is running; rewriting pages now would change what it draws. Tell them it is under way (Stop pauses it). Nothing was spent.';
         }
-        guardPaidText(ctx, state);
         const pageIds = pages.map((p) => p.id);
+        if (state.wrotePlan && rewritesBook(d, pageIds, state.rewrote)) return JUST_WRITTEN;
+        guardPaidText(ctx, state);
         const outcome = await planPages(ctx, { instructions, pageIds, ...(state.rewrote ? { rewrote: state.rewrote } : {}) }, { collectCard: (c) => state.cards.push(c), ...planReviewOf(state) });
         if (outcome.status === 'blocked') {
           askedToReplace(state, outcome);

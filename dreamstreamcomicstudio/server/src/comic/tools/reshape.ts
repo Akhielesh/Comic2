@@ -12,7 +12,7 @@ import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../
 import { ASPECT_RATIOS, COMIC_KINDS, planPages } from '../jobs.js';
 import { planFlagOn } from '../planFlags.js';
 import { STRUCTURE_COMMIT_LABEL, structureHasUndo } from '../receipts.js';
-import { askedToReplace, guardPaidText, planReviewOf, planned, priceOf, repricedPlan, type DirectorTurn } from '../tools.js';
+import { JUST_WRITTEN, askedToReplace, guardPaidText, planReviewOf, planned, priceOf, repricedPlan, type DirectorTurn } from '../tools.js';
 import type { StudioContext } from '../types.js';
 
 const MAX_PAGES = 40;
@@ -126,6 +126,7 @@ async function relength(ctx: StudioContext, turn: DirectorTurn, args: Record<str
     return `${capped}The comic is set to ${pagesText(pages)} ($0). Nothing is planned yet: plan_pages writes it.`;
   }
   if (pages === count) return `${capped}The comic already has ${pagesText(count)}: nothing to change.`;
+  if (turn.wrotePlan && pages < count) return JUST_WRITTEN;
   guardPaidText(ctx, turn);
   const what = typeof args.what === 'string' ? args.what.trim().slice(0, 2000) : '';
   const after = args.after === undefined ? undefined : Math.min(count, Math.max(0, Math.round(Number(args.after) || 0)));

@@ -265,6 +265,9 @@ describe('plan tools', () => {
     expect(await call('plan_pages', {})).toMatch(/^Planned 3 pages/);
     // (the plan just written is the user's to read first: it is not written over in the same reply)
     expect(await call('plan_pages', { instructions: 'again' })).toMatch(/^Refused: the pages were just written in this reply/);
+    expect(await call('revise_pages', { pages: [1, 2, 3], instructions: 'again' })).toMatch(/^Refused: the pages were just written in this reply/);
+    expect(await call('set_format', { pageCount: 2 })).toMatch(/^Refused: the pages were just written in this reply/);
+    expect(turn.cards.some((c) => c.type === 'notice')).toBe(false);
     expect(await call('revise_pages', { pages: [2], instructions: 'calmer' })).toMatch(/^Rewrote page|page 2|Beat 2/i);
     // …the third is refused so an over-eager (or injected) run can't spend the writer freely.
     expect(await call('revise_pages', { pages: [3], instructions: 'calmer' })).toMatch(/^Error: Already ran the writer twice this turn/);
