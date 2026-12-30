@@ -1411,7 +1411,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
         // time, so a two-page strip gets none and nothing is written again when either changes. The plain values beside
         // the list are what an older running copy, which does not know it, reads. This is the only place that marks a
         // comic: an older one, an import and a handmade book stay exactly as they were.
-        doc = applyOps(doc, [{ op: 'book', patch: { titlePage: false, endPage: true, backCover: 'auto', pageNumbers: true, auto: [...BOOK_AUTO_PARTS] } }]);
+        doc = applyOps(doc, [{ op: 'book', patch: { titlePage: kind === 'storybook', endPage: true, backCover: 'auto', pageNumbers: true, auto: [...BOOK_AUTO_PARTS] } }]);
         const base = await baseP;
         if (composedLayoutsOn(base)) {
           const kids = layoutAudienceOf(doc, base);

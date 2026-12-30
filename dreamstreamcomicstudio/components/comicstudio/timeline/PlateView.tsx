@@ -3,7 +3,8 @@
 // the studio reader (P2-READER-PUBLIC renders plate slots with it); exports use the same layout.
 
 import React, { useId, useMemo } from 'react';
-import { DEFAULT_BOOK, type ComicDoc } from '../../../shared/comic/doc';
+import { storedBookOf, type ComicDoc } from '../../../shared/comic/doc';
+import { creditLinesOf } from '../../../shared/comic/book';
 import { FOCUS_RING, TONE_TEXT } from '../../chat/studioDesign';
 import { PLATE_COLORS, PLATE_FONTS, plateLayout, type PlateKind, type PlateLayout } from './plates';
 import { SET_LIMITS, type PreviouslyPlate } from '../../../shared/comic/release/set';
@@ -109,12 +110,19 @@ export const PlateEditor: React.FC<{
   doc: ComicDoc;
   kind: PlateKind;
   urlFor?: (path: string) => string | undefined;
-  onSave(patch: { credits?: string[]; blurb?: string | null; previously?: PreviouslyPlate }): void;
+  onSave(patch: { credits?: string[] | null; blurb?: string | null; previously?: PreviouslyPlate }): void;
   onEditCover(): void;
   onClose(): void;
 }> = ({ doc, kind, urlFor, onSave, onEditCover, onClose }) => {
   const book = doc.book;
-  const [credits, setCredits] = React.useState((book?.credits || []).join('\n'));
+  // The lines the page prints now, the software's included, so the box never opens empty over words the person can see.
+  const printed = creditLinesOf(doc).map((l) => l.text).join('\n');
+  const [credits, setCredits] = React.useState(printed);
+  // The lines the software would write: offered back once the person has their own.
+  const automatic = React.useMemo(() => {
+    const { credits: _own, ...rest } = storedBookOf(doc);
+    return creditLinesOf({ ...doc, book: rest }).map((l) => l.text);
+  }, [doc]);
   const [blurb, setBlurb] = React.useState(book?.blurb ?? '');
   const [recap, setRecap] = React.useState(book?.previously?.text ?? '');
   const creditLines = credits
@@ -126,7 +134,7 @@ export const PlateEditor: React.FC<{
   const field = 'mt-1 w-full rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] px-3 py-2 text-[16px] text-[var(--ds-ink)] focus:border-[var(--ds-focus)] focus:outline-none sm:text-[13px]';
   const preview = {
     ...doc,
-    book: { ...(doc.book ?? DEFAULT_BOOK), credits: creditLines.slice(0, 8), blurb, ...(kind === 'previously' ? { previously: { on: true, text: recap } } : {}) }
+    book: { ...storedBookOf(doc), credits: creditLines.slice(0, 8), blurb, ...(kind === 'previously' ? { previously: { on: true, text: recap } } : {}) }
   };
   return (
     <div className="grid min-w-0 gap-4 sm:grid-cols-[minmax(0,180px)_minmax(0,1fr)]">
@@ -160,6 +168,18 @@ export const PlateEditor: React.FC<{
             {tooMany && <span className={`text-[12px] ${TONE_TEXT.danger}`}>Up to 8 lines of 120 characters.</span>}
           </label>
         )}
+        {kind === 'end' && Array.isArray(book?.credits) && automatic.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              onSave({ credits: null });
+              onClose();
+            }}
+            className={`tap-target h-9 max-w-full rounded-xl border border-[var(--ds-hairline)] px-3 text-left font-medium hover:bg-[var(--ds-hover)] ${FOCUS_RING}`}
+          >
+            Write them for me again
+          </button>
+        )}
         {kind === 'back_cover' && (
           <label className="block">
             <span className="font-medium">Back-cover blurb</span>
@@ -182,7 +202,9 @@ export const PlateEditor: React.FC<{
               type="button"
               disabled={kind === 'end' ? tooMany : tooLong}
               onClick={() => {
-                onSave(
+                // Unchanged automatic lines stay automatic: they go on following the cast and the maker's name.
+                const same = kind === 'end' && creditLines.join('\n') === printed;
+                if (!same) onSave(
                   kind === 'end' ? { credits: creditLines } : kind === 'previously' ? { previously: { on: true, text: recap.trim() } } : { blurb: blurb.trim() ? blurb.trim() : null }
                 );
                 onClose();

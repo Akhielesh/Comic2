@@ -1,12 +1,12 @@
 // Software plates (title page, Meet the cast, The End, back cover): deterministic, free, never overflowing.
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import type { Character, ComicDoc } from '../../../shared/comic/doc';
 import { makeSampleDoc } from '../conversation/testing/fixtures';
 import { drawPlate, plateSvgMarkup, type PlateArtImage } from '../export/plateDraw';
 import { fitPlateText, MADE_WITH, plateLayout, PLATE_WIDTH } from './plates';
-import { PlateView } from './PlateView';
+import { PlateEditor, PlateView } from './PlateView';
 
 const inside = (t: { lines: string[]; fontSize: number; lineGap: number; box: { x: number; y: number; w: number; h: number } }) =>
   t.lines.length * t.lineGap <= t.box.h + 0.5 && t.box.x >= 0 && t.box.x + t.box.w <= PLATE_WIDTH;
@@ -190,5 +190,53 @@ describe('Meet the cast plate', () => {
     const spy = vi.fn();
     drawPlate(new Proxy({}, { get: () => spy, set: () => true }) as unknown as CanvasRenderingContext2D, layout);
     expect(spy).toHaveBeenCalled();
+  });
+});
+
+describe('a book with all its parts, on its plates', () => {
+  const NEW = { titlePage: false, endPage: true, backCover: 'auto' as const, firstPageRight: true, uniformTrim: true, auto: ['titlePage' as const, 'endPage' as const, 'backCover' as const] };
+  const words = (doc: ComicDoc, kind: 'title' | 'end' | 'back_cover') => plateLayout(doc, kind).texts.map((t) => t.lines.join(' '));
+
+  it('The End prints the maker, the cast and the month; "To be continued" when the person picked it', () => {
+    const doc = makeSampleDoc({ createdAt: Date.UTC(2027, 2, 9), book: { ...NEW, author: 'Mina Vale' } });
+    expect(words(doc, 'end')[0]).toBe('The End');
+    expect(words(doc, 'end')).toEqual(expect.arrayContaining(['Story by Mina Vale', 'March 2027', MADE_WITH]));
+    expect(words(doc, 'end').filter((w) => w === MADE_WITH)).toHaveLength(1);
+    const more = { ...doc, book: { ...doc.book!, closing: 'to_be_continued' as const } };
+    expect(words(more, 'end')[0]).toBe('To be continued');
+    expect(plateLayout(more, 'end').alt).toMatch(/^To be continued\. Story by Mina Vale/);
+  });
+
+  it('the title page prints the maker’s name once there is one', () => {
+    const doc = makeSampleDoc({ book: { ...NEW, author: 'Mina Vale' } });
+    expect(words(doc, 'title')).toContain('Mina Vale');
+    expect(plateLayout(doc, 'title').alt).toBe('Title page: Rooftop Heist, by Mina Vale');
+  });
+
+  it('No cover takes the cover picture off the back too', () => {
+    const doc = makeSampleDoc({ book: NEW });
+    doc.cover = { ...doc.cover, render: { status: 'ready', history: [], asset: { path: 'u/x/p/cover.webp', source: 'generated', at: 1, w: 800, h: 1200 } } };
+    expect(plateLayout(doc, 'back_cover').art).toBeDefined();
+    expect(plateLayout({ ...doc, book: { ...NEW, cover: 'none' } }, 'back_cover').art).toBeUndefined();
+  });
+
+  it('the credits box opens with the lines on the page; saving them unchanged keeps them automatic', () => {
+    const doc = makeSampleDoc({ createdAt: Date.UTC(2027, 2, 9), book: { ...NEW, author: 'Mina Vale' } });
+    const save = vi.fn();
+    const close = vi.fn();
+    const view = render(<PlateEditor doc={doc} kind="end" onSave={save} onEditCover={vi.fn()} onClose={close} />);
+    const box = screen.getByRole('textbox') as HTMLTextAreaElement;
+    expect(box.value).toContain('Story by Mina Vale');
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(save).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
+    fireEvent.change(box, { target: { value: 'Drawn on a rainy week' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(save).toHaveBeenLastCalledWith({ credits: ['Drawn on a rainy week'] });
+    view.unmount();
+    // Their own lines: one tap brings the automatic ones back.
+    render(<PlateEditor doc={{ ...doc, book: { ...doc.book!, credits: ['Drawn on a rainy week'] } }} kind="end" onSave={save} onEditCover={vi.fn()} onClose={close} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Write them for me again' }));
+    expect(save).toHaveBeenLastCalledWith({ credits: null });
   });
 });
