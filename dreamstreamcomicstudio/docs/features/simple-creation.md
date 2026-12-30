@@ -752,7 +752,7 @@ else the best sample look. With a picked look and drawings, the drawings are the
 capture the story and the characters with the free tools, set the format only if a length or a shape was named, and tell
 the story back. No How long card joins it (the Length row is the way to change the length). The studio puts the Book card
 on the reply itself and adds one sentence with what it picked: "I picked 12 pages and Noir ink for you." (`pickedLine`:
-the length is only said when the person did not name one; the look is the one on the card). The sentence is always shown,
+it names only what the studio chose; a length or a look the person named themselves is not claimed). The sentence is always shown,
 never folded away. The reply says no price, never "tap", and no page count inside the story. A turn that asks the person
 something, or adapts a tricky idea (a SAFETY NOTE), carries no card: the book comes with the next reply. A plain question
 to the studio ("what can you do?") is not a story, so it sets nothing up.
@@ -769,11 +769,12 @@ What happens to the card (`server/src/comic/workPlan.ts`):
 
 | When | What the person sees |
 |---|---|
-| A Director reply changed what the card shows or costs (`offerForReply`) | The card moves into that reply; the old one folds to one line. If the price moved, one line says how: "12 pages now, so it went from … to …" (`WorkPlan.was`, `wasLine`) |
+| A Director reply changed what the card shows or costs (`offerForReply`) | The card moves into that reply; the old one folds to one line. If the price moved, one line says how: "12 pages now, so it went from … to …", or "Your pages are written, so it went from … to …" (`WorkPlan.was`, `wasLine`). The reason named is one that explains the direction (more pages for a higher price, never for a lower one); with no such reason the line gives the two amounts only |
 | A reply changed none of it | No card. The free chip "See your book" brings the card into view (`show_book`) |
 | The reply asks something | No card; the open one is priced again where it is |
 | A free change on the card or the board, an Undo | The same card, priced again in place (`refreshOfferedBook`): no message, the ticks stay on their rows |
-| Pages were written (a button, a background draft) | The card comes with the message that shows the pages (`offerAfterPages`) |
+| Pages were written in a reply | The card, with **Read the pages** beside it (free, `READ_THE_PAGES`), unless the pages are on screen already |
+| Pages were written outside one (a button, a background draft) | The card comes with the message that shows the pages (`offerAfterPages`) |
 | "approve", "draw everything" or "how much will it cost?" typed | The card comes under the message at once, for free (`answerWithBook`). Typed words never spend; the button is the Approve |
 | Drawing started another way (an older card, one page from the board) | The card covers only what is left; every page drawn, or nothing paid left, closes it |
 | "Not now" | The card folds to "Your book · not now" with one free button, **Show my book** (`offer_book`), which brings a new card, priced now. No reply brings it back by itself until the person asks or pages are written |

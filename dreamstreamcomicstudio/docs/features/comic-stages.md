@@ -11,6 +11,9 @@ they never load a full comic to say it.
 
 ## 1. The stages and their order
 
+**On the screen they read Story, Look, Pages, Draw, Publish.** Style and Plan below are the names the code and the saved
+summary keep (the iPhone app reads them), never words a person sees.
+
 **Story → Style → Plan → Draw → Publish.** The look comes before the plan because that is the real flow:
 
 - the Director's rule is "idea → style → plan_pages → pages → cover" (`server/src/comic/director.ts`, rule 4);

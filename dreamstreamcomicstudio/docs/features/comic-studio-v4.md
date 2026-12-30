@@ -147,7 +147,7 @@ what it costs.
   unless somebody changed them or drew them since; a drawn page stays. The kept plan is dropped once the book is drawn.
 - **The cost is said after.** A reply that wrote pages says once what the writing cost ("Writing this cost $0.21."), before
   a question it ends with, and as a share of usage for people who see that.
-- Until the button is tapped no other chip shows under the question. Beside an Approve only the way back shows.
+- Until the button is tapped no other chip shows under the question. Beside an Approve only the way back shows, with the free chips to read the pages and to ask for ideas.
 
 ### Story shapes
 
@@ -456,7 +456,7 @@ person can always tell what happened, what to do next and what it costs without 
   an outage, a conflict, a question, Approve, pictures, pages, the rest. While something waits for an answer, a reply adds
   pictures and no other view.
 - **The server shapes a reply once, as it is written** (`server/src/comic/replyEnd.ts`): what is left out leaves one chip
-  ("What would you change?", "See the pages", "See your book"), and its Undo stays on the receipt. A stored message is never
+  ("What would you change?", "Read the pages", "See your book"), and its Undo stays on the receipt. A stored message is never
   rewritten. The chat only leaves out what an older reply repeats (`hidesOnScreen`): an information line the words already
   say, and a recap or ideas card beside an open question or Approve.
 - **One offer.** The Book card stays where it is. A reply that changed nothing it shows carries one quiet chip, **See your
@@ -470,6 +470,8 @@ person can always tell what happened, what to do next and what it costs without 
   pictures on one card, what it cost in one sentence in the person's own cost words, and one next step. A reply that
   started the run becomes the result too while it is the newest message and asks nothing; otherwise the result is a new
   message and the one further up says "Drawn. The pictures are below." The steps of one approved book go on in one message.
+  When the last step is done, that message starts with "Your comic is finished. It cost … in all." (`finishedStory`): what
+  each step drew and cost gives way to it, and only a page worth a second look is named after it.
   A run that had already failed when the reply was written is told once, in the reply.
   The line a run opens with ("I started drawing pages 1 to 6 (≈ $0.98). You can keep talking.") stays true if the studio
   restarts in the middle.

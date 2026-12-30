@@ -32,14 +32,18 @@ Ink only, hidden while the on-screen keyboard is up (`html.kb-open`), 44 px targ
 | Plan, pages planned | Read your plan. Nothing is drawn yet. |
 | Plan behind again on a drawn book (a new, unplanned page) | Tap a panel to fix just that part. |
 | Draw, nothing drawn yet | Approve once and your pages draw. |
-| Draw, pages drawing, none drawn yet | Your pages are drawing. Keep talking while they do. |
-| Draw with a page drawn | Tap a panel to fix just that part. |
+| Draw, pages drawing | Your pages are drawing. Keep talking while they do. |
+| Draw with a page drawn, nothing drawing | Tap a panel to fix just that part. |
 | Publish (all drawn, not live) | Read it through, then share it when you’re ready. |
 
 **Nothing while something waits for the person in the chat** (`coachWaits`): an open question, a live Picked card, the Book
 card, an open approval, a plan of work to approve or resume, a stopped draft, looks to pick, a top-up. The card there says
 what to do, and on a phone the next step under the comic's name points at it; a third voice saying the same is one too
 many. The line comes back when nothing waits.
+
+**Nothing beside a phone's chat** (`phoneChat`): there the conversation is the whole screen, and it already says what
+happened and what comes next. The line shows with the board. In the same way the tip about a page waits until pages are
+on the screen and none is being drawn (`pagesHidden`).
 
 Nothing once the comic is published, and nothing on a handmade book (the Book bench walks its own steps). A young
 creator (an under-13 account, or a young age said in the comic: `youngPersonIn`, the stage strip's own `young`) reads the

@@ -663,7 +663,7 @@ panorama; Classic is the page as drawn). Every reading view draws it the same wa
 reader and Book stage, the board's pages and the public reader (`ComicPageView` with `board/PagePlate.tsx`).
 
 - **On screen.** The page box takes the plate's shape: paper, margins, a running head and a page number around the
-  page, and for the word designs a band under the art where captions (and, with name-tagged lines, dialogue with each
+  page (a page not drawn yet has no number over its plan sketch, where it would cover the words), and for the word designs a band under the art where captions (and, with name-tagged lines, dialogue with each
   speaker named) are set as text instead of balloons. The page itself sits in the plate's live rect exactly as it
   would without a design. Paper and furniture are hidden from assistive tech; the band's words are the page's own words
   and are read unless the host gives its own transcript. Every reader (the immersive reader, Book stage and the inline
