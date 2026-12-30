@@ -19,6 +19,8 @@ struct ReaderPages: View {
     let shareURL: URL?
     let pages: [PublishedBookPage]
     let position: ReaderPosition
+    /// What brought the reader to `position`.
+    let turnedBy: ReaderTurnSource
     let language: String
     let images: ReaderPageImages
     let connection: ReadingConnection
@@ -88,6 +90,8 @@ struct ReaderPages: View {
     @State private var hand = ReaderColumnHand()
     /// The pages of a column that show, once it has said so.
     @State private var inSight: Range<Int>?
+    /// Where a column lay still last.
+    @State private var rest: ColumnPlan.Rest?
     @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @AppStorage(ReaderPreferenceKey.pageTurn) private var pageTurn = ""
     @Environment(\.publicationContent) private var content
@@ -146,7 +150,8 @@ struct ReaderPages: View {
                                        isReading: isReading && !position.isAtEnd,
                                        turn: { page in turn(to: page, by: .narration) },
                                        creator: facts.creator, keptComic: keptComic,
-                                       finished: { finishReading() }, isAtEnd: position.isAtEnd, ready: ready)
+                                       finished: { finishReading() }, isAtEnd: position.isAtEnd, ready: ready,
+                                       turnedBy: turnedBy, column: isColumn ? readToMeColumn : nil)
         let arrangement = transcriptPlace == .beside ? AnyLayout(HStackLayout(spacing: 0))
             : AnyLayout(VStackLayout(spacing: 0))
         arrangement {
@@ -224,6 +229,7 @@ struct ReaderPages: View {
             showWholePage()
             isZoomed = false
             inSight = nil
+            rest = nil
         }
         .onChange(of: preparation, initial: true) { _, wanted in prepare(wanted) }
         .task(id: ahead) {
@@ -397,7 +403,7 @@ struct ReaderPages: View {
                                        room: Double(layout.area.width), scale: Double(displayScale))
         return ReaderColumn(
             pages: pages.map(\.id), shapes: pages.map { page in page.picture.flatMap { images.shapes[$0] } },
-            position: position, screen: screen,
+            position: position, spot: nil, screen: screen,
             covered: Double(max(0, layout.surface.height - layout.area.maxY - insets.bottom)),
             colorScheme: colorScheme, paper: palette.surround, hand: hand,
             hidesBars: showsChrome && !position.isAtEnd,
@@ -408,11 +414,12 @@ struct ReaderPages: View {
             },
             end: { leaf(at: leaves.count - 1, in: leaves, layout: layout, actions: actions) },
             hasControls: { pages[$0].hasReaderControls(images: images) },
-            onPage: { target in
+            onPage: { target, source in
                 // Not through `go`, which knows the position of the last update: the finger may have been on two pages since.
                 movingForward = target.isAtEnd || target.page > position.page
-                move(target, .swipe)
+                move(target, source)
             },
+            onRest: { rest = $0 },
             onSight: { pages in
                 if let inSight, pages != inSight { movingForward = pages.lowerBound >= inSight.lowerBound }
                 inSight = pages
@@ -426,6 +433,16 @@ struct ReaderPages: View {
                 isZoomed = zoomed
             }
         )
+    }
+
+    /// What Read to me needs to know of the column: the voice keeps its line while its page is in sight, and a reading
+    /// begins where the person looks.
+    private var readToMeColumn: ReadToMeColumn {
+        ReadToMeColumn(place: { hand.place }, rest: rest, wentBackTo: nil) { spot, script in
+            guard !spot.position.isAtEnd, pages.indices.contains(spot.position.page) else { return nil }
+            let places = images.places(of: pages[spot.position.page])
+            return script.line(of: spot.position.page, above: spot.above, place: places.place(of:))?.id
+        }
     }
 
     private func layout(in geometry: GeometryProxy) -> ReaderLeafLayout {

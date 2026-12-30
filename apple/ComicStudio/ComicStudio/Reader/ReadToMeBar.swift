@@ -26,12 +26,36 @@ struct ReadToMeContext {
     var isAtEnd = false
     /// Whether the bar opens with the comic, as far as the reader can say; nil before its pages are laid out.
     var ready: ReadyReading?
+    /// What brought the reader to `page`.
+    var turnedBy = ReaderTurnSource.controls
+    /// Only for a vertical comic that is read as one column.
+    var column: ReadToMeColumn?
 
     /// The current page (in a spread, the one the reader has selected).
     var page: PublishedBookPage { pages[index] }
+
+    /// The line a reading begins with that is asked for now: where the person looks in a column, and nil for the page's
+    /// first.
+    fileprivate func firstLine(in script: NarrationScript) -> String? {
+        guard let column, let spot = column.place(), spot.position == ReaderPosition(page: index) else { return nil }
+        return column.line(spot, script)
+    }
 }
 
-/// Starts reading at the current page; nothing when this edition has no words to read. Its bar ends the reading.
+/// What Read to me knows of a vertical comic's column, where the page shown need not be the one being read.
+struct ReadToMeColumn {
+    /// Where the column is, or is on its way to.
+    let place: () -> ColumnPlan.Spot?
+    /// Where it lies still, as it said last.
+    let rest: ColumnPlan.Rest?
+    /// The place the person has just gone back to.
+    let wentBackTo: ColumnPlan.Spot?
+    /// The first line that is not off the top there, on the picture that shows.
+    let line: (ColumnPlan.Spot, NarrationScript) -> String?
+}
+
+/// Starts reading at the current page, in a column where the person looks on it; nothing when this edition has no words to
+/// read. Its bar ends the reading.
 @MainActor
 struct ReadToMeBar: View {
     let context: ReadToMeContext
@@ -80,8 +104,14 @@ extension PublishedNarrator {
         } else if queue.isActive {
             close(context)
         } else {
-            start(context.reading, source: source)
+            begin(context, source: source)
         }
+    }
+
+    /// Reads from what the reader shows now.
+    func begin(_ context: ReadToMeContext, source: PublicationContentSource) {
+        let reading = context.reading
+        start(reading, source: source, from: context.firstLine(in: reading.script))
     }
 
     /// The person puts the bar away. Where it opens with the comic, it does not do so again.
@@ -176,7 +206,7 @@ private struct ReadToMeLifecycle: ViewModifier {
             // The voice does not read under the End card: its page comes back first, whatever started it there.
             .onChange(of: narrator.isPlaying) { _, isPlaying in if isPlaying { context.turn(context.page) } }
             // Before a reading that was asked for, which then plays on from the line.
-            .onAppear { narrator.comeBack(context.reading, source: source) }
+            .onAppear { narrator.comeBack(context.reading, source: source, fromAnyPage: context.column != nil) }
             .background {
                 // Offered only while there is something to read, so ⌘R is not a command that does nothing, and never by a
                 // reader that lies under another.
@@ -188,6 +218,7 @@ private struct ReadToMeLifecycle: ViewModifier {
             }
             .onChange(of: Shown(pages: context.pages, index: context.index, language: context.language)) { follow() }
             .onChange(of: skipsSoundEffects) { follow() }
+            .onChange(of: context.column?.rest) { settle() }
             .onChange(of: voices) { narrator.voicesChanged() }
             .onChange(of: InstalledVoices.shared.changes) { narrator.voicesChanged() }
             // Reader settings lists the voices, so they are looked up before it can be opened.
@@ -213,7 +244,19 @@ private struct ReadToMeLifecycle: ViewModifier {
 
     private func follow() {
         // The whole book's words are gathered for this, so not on every page turned in silence.
-        if narrator.queue.isActive { narrator.follow(context.reading) }
+        guard narrator.queue.isActive else { return }
+        let reading = context.reading
+        // Gone back to the exact place, the reading begins there too.
+        let spot = context.turnedBy == .wayBack ? context.column?.wentBackTo : nil
+        narrator.follow(reading, isScrolled: context.turnedBy == .scroll,
+                        from: spot.flatMap { context.column?.line($0, reading.script) })
+    }
+
+    /// The column lies still. Whether the reading goes along depends on what is in sight there.
+    private func settle() {
+        guard narrator.queue.isActive, let column = context.column, let rest = column.rest else { return }
+        narrator.settle(on: rest.spot.position.page, inSight: rest.inSight,
+                        line: column.line(rest.spot, narrator.queue.script))
     }
 }
 

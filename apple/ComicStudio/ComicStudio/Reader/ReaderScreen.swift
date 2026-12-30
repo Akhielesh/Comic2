@@ -43,6 +43,8 @@ struct ReaderScreen: View {
     /// The page on screen by its `place`. What is kept, sent or reported has `ownNumber`.
     @State private var pageNumber: Int?
     @State private var isAtEnd = false
+    /// What brought the reader to that page.
+    @State private var turnedBy = ReaderTurnSource.controls
     @State private var chrome = ReaderChromeState()
     @State private var images = ReaderPageImages()
     @State private var editions = ReaderEditionPages()
@@ -445,6 +447,7 @@ struct ReaderScreen: View {
         language = ""
         pageNumber = nil
         isAtEnd = false
+        turnedBy = .controls
         nextStory = .looking
         missesSeries = false
         nextLeavesNoTrace = false
@@ -839,7 +842,7 @@ struct ReaderScreen: View {
         ReaderPages(
             book: book, facts: ReaderBookFacts(book, slug: comic.slug),
             shareURL: book.webURL(page: pages[0].number, language: language),
-            pages: pages, position: ReaderPosition(page: index, isAtEnd: isAtEnd), language: language,
+            pages: pages, position: ReaderPosition(page: index, isAtEnd: isAtEnd), turnedBy: turnedBy, language: language,
             images: images, connection: connection.kind, renewals: own?.renewals ?? 0, nextStory: offeredStory,
             palette: palette, colorScheme: roomScheme, isReading: isReading, showsChrome: showsChrome,
             keptComic: keptComic(book, of: comic), isGlancing: isGlancing, barsStay: barsStay,
@@ -978,6 +981,7 @@ struct ReaderScreen: View {
         content.noticed(.asksForPage)
         pageNumber = page.place
         isAtEnd = target.isAtEnd
+        turnedBy = source
         if source.turnsPage { isGlancing = false }
         withAnimation(chromeMotion) { chrome.turned(by: source, isAtEnd: target.isAtEnd) }
         if target.isAtEnd {
@@ -1007,6 +1011,7 @@ struct ReaderScreen: View {
             guard lookup?.comic == comic, pageNumber != page || isAtEnd != wasAtEnd else { return }
             pageNumber = page
             isAtEnd = wasAtEnd
+            turnedBy = .edgeTap
             isGlancing = wasGlancing
             // The bars stay away, as after any tap at the side; the End card may have brought them.
             withAnimation(chromeMotion) { chrome.turned(by: .edgeTap, isAtEnd: wasAtEnd) }
