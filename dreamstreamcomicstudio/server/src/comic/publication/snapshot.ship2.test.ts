@@ -6,7 +6,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { artModeOf, type ComicDoc, type Page } from '../../../../shared/comic/doc.js';
+import { artModeOf, type ComicDoc, type Page, type PanelFrame } from '../../../../shared/comic/doc.js';
+import { composePage } from '../../../../shared/comic/panelize/compose.js';
 import { buildSnapshot, contentFingerprint, fingerprintMatches, planSnapshot, snapshotPaths } from './snapshot.js';
 import { FIXTURE_PROJECT, FIXTURE_USER, fxAsset, legacyPublishedDoc } from './__fixtures__/ship2Books.js';
 
@@ -121,6 +122,30 @@ describe('a panelized page in the public snapshot: geometry only', () => {
     expect(artModeOf(page)).toBe('panels');
     // The page shown as drawn is unchanged.
     expect(snapshot.pages[1]).toEqual(GOLDEN.snapshot.pages[1]);
+  });
+
+  it('a frame with a picture of its own shows the same part of it to readers, who are not told the picture’s size', () => {
+    const doc = panelized();
+    const page = doc.pages[0];
+    const wide = { ...fxAsset('wide'), path: lane('ref', 'wide'), source: 'upload' as const, w: 1600, h: 900, safety: page.render.history[0].safety };
+    page.render = { ...page.render, history: [...page.render.history, wide] };
+    const frames: PanelFrame[] = [
+      { box: { x: 0.02, y: 0.02, w: 0.96, h: 0.46 }, src: { path: wide.path } },
+      { box: { x: 0.02, y: 0.52, w: 0.46, h: 0.46 }, src: { path: wide.path, box: { x: 0.1, y: 0, w: 0.8, h: 1 } }, fit: { s: 1.5, x: 1, y: -0.5 } },
+      { box: { x: 0.52, y: 0.52, w: 0.46, h: 0.46 }, src: { path: wide.path }, fit: { s: 2, x: -1, y: 1 }, border: { none: true } }
+    ];
+    page.panels = page.panels.map((pn, j) => ({ ...pn, frame: frames[j] }));
+    const { plan, snapshot } = snap(doc);
+    const placed = (d: ComicDoc) => composePage(d, d.pages[0]).pieces.map(({ dst, src }) => ({ dst, src: src! }));
+    const mine = placed(doc);
+    placed(snapshot).forEach(({ dst, src }, i) => {
+      for (const k of ['x', 'y', 'w', 'h'] as const) {
+        expect(dst[k]).toBeCloseTo(mine[i].dst[k], 3);
+        expect(src[k]).toBeCloseTo(mine[i].src[k], 3);
+      }
+    });
+    expect(mine[0].src).toEqual({ x: 0.1087, y: 0, w: 0.7826, h: 1 }); // the sides of a wide picture do not fit its frame
+    expect(snapshot.pages[0].panels.map((p) => [p.frame!.src!.path, p.frame!.fit])).toEqual(frames.map(() => [plan.paths[wide.path], undefined]));
   });
 
   it('has no private or diagnostic field: no directions, continuity, scenes, findings, beats, parts, anchor keys, names, locks, confidences or notes', () => {

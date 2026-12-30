@@ -188,6 +188,10 @@ this section.
 - **Meet the cast.** A publication holds a cut copy of each figure; here the name opens the whole sheet, and the asset's
   `w` and `h` are the sheet's. Take the figure from those two numbers with the web's rule (`castPlateMembers` and
   `castCropBox`, `shared/comic/finish.ts`), which uses a publication's cut copy whole. One rule then draws both.
+- **A frame's own picture** (`frame.src`) comes with the part of it that shows (`src.box`), already cropped to the frame,
+  zoomed and moved, so its size is not needed; there is no `fit` beside it. A frame without `src` shows its cut of the
+  page's picture, with its `fit`. In the rare answer without a `src.box`, the server did not know the picture's size.
+- **A chapter** that opens on a page the answer has not, or on a withheld one, is named on the next page that is sent.
 - **`webOnly`** is true when this answer cannot carry what the owner's web reader shows: more than 500 pages (it has the
   first 500), a handmade book whose reader offers **Their page** (the photographed pages are not in `doc`), or a page
   composed from its frames' own pictures without a drawing of its own (it is not in `doc`). Open the web reader then.
