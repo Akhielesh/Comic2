@@ -150,8 +150,9 @@ const config: PlaywrightTestConfig = {
     { name: 'overflow', testMatch: /(^|\/)overflow\.spec\.ts$/, use: { browserName: 'chromium', ...(CHROMIUM ? { launchOptions: { executablePath: CHROMIUM } } : {}) } },
     // Three representative product sizes, without multiplying by the full device/scene matrix; and Chat's composer at
     // the sizes its bugs were found at (chat.responsive.spec.ts: 320–390 px phones, 1440–2560 px screens); and the
-    // screens that hold a person's own work (screens.responsive.spec.ts: 390, 1440 and 2000 px).
-    { name: 'shared-responsive', testMatch: /(products\.responsive|workspace\.navigation|chat\.responsive|screens\.responsive)\.spec\.ts$/, use: { browserName: 'chromium', ...(CHROMIUM ? { launchOptions: { executablePath: CHROMIUM } } : {}) } },
+    // screens that hold a person's own work (screens.responsive.spec.ts: 390, 1440 and 2000 px); and the public Library's
+    // shelves and Arrange panel (library.responsive.spec.ts: 390 and 1440 px).
+    { name: 'shared-responsive', testMatch: /(products\.responsive|workspace\.navigation|chat\.responsive|screens\.responsive|library\.responsive)\.spec\.ts$/, use: { browserName: 'chromium', ...(CHROMIUM ? { launchOptions: { executablePath: CHROMIUM } } : {}) } },
     // The Python playground's runtime (services/pyodideRuntime.ts): Run starts the real worker, and every request must
     // stay on this origin. One desktop Chromium: the 13.5 MB runtime is loaded once, not once per device.
     { name: 'python-runtime', testMatch: /python\.runtime\.spec\.ts$/, use: { browserName: 'chromium', viewport: { width: 1280, height: 800 }, ...(CHROMIUM ? { launchOptions: { executablePath: CHROMIUM } } : {}) } }
