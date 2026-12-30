@@ -134,6 +134,77 @@ final class ReaderInputTests: XCTestCase {
         XCTAssertEqual(place(narrow: false, low: true, large: true), .beside)
     }
 
+    // MARK: The way back
+
+    private let book = ReaderLeaves(pageCount: 12, usesSpreads: false)
+    /// The cover alone, then 1–2, 3–4 and so on.
+    private let spreads = ReaderLeaves(pageCount: 12, usesSpreads: true)
+
+    private func page(_ page: Int) -> ReaderPosition { ReaderPosition(page: page) }
+
+    private func goes(from here: Int, to target: Int, by source: ReaderTurnSource, offered: WayBack? = nil,
+                      in leaves: ReaderLeaves? = nil) -> WayBack? {
+        WayBack.after(offered, from: WayBack(place: page(here)), to: page(target), by: source, in: leaves ?? book)
+    }
+
+    func testAJumpOffersTheWayBack() {
+        for source in ReaderTurnSource.allCases {
+            let jumps = [ReaderTurnSource.controls, .keyboard, .clock].contains(source)
+            XCTAssertEqual(goes(from: 5, to: 0, by: source), jumps ? WayBack(place: page(5)) : nil, "\(source)")
+            XCTAssertEqual(goes(from: 5, to: 11, by: source), jumps ? WayBack(place: page(5)) : nil, "\(source)")
+        }
+    }
+
+    func testOnePageAndOneSpreadAreNoJump() {
+        for source in ReaderTurnSource.allCases {
+            XCTAssertNil(goes(from: 5, to: 6, by: source), "\(source)")
+            XCTAssertNil(goes(from: 5, to: 4, by: source), "\(source)")
+            XCTAssertNil(goes(from: 3, to: 5, by: source, in: spreads), "\(source)")
+            XCTAssertNil(goes(from: 4, to: 1, by: source, in: spreads), "\(source)")
+        }
+        XCTAssertEqual(goes(from: 3, to: 7, by: .controls, in: spreads), WayBack(place: page(3)))
+        let atEnd = ReaderPosition(page: 11, isAtEnd: true)
+        XCTAssertNil(WayBack.after(nil, from: WayBack(place: atEnd), to: page(11), by: .controls, in: book))
+    }
+
+    func testTheNextOrdinaryTurnTakesTheWayBackAway() {
+        let offered = WayBack(place: page(2))
+        for source in ReaderTurnSource.allCases where source != .panel {
+            XCTAssertNil(goes(from: 9, to: 10, by: source, offered: offered), "\(source)")
+        }
+        // A panel came closer on the other page of the spread, or that page was chosen: nothing has turned.
+        XCTAssertEqual(goes(from: 9, to: 10, by: .panel, offered: offered, in: spreads), offered)
+        XCTAssertEqual(goes(from: 9, to: 10, by: .controls, offered: offered, in: spreads), offered)
+    }
+
+    func testASecondJumpKeepsTheFirstPlace() {
+        let first = goes(from: 5, to: 11, by: .controls)
+        XCTAssertEqual(goes(from: 11, to: 0, by: .keyboard, offered: first), WayBack(place: page(5)))
+        XCTAssertNil(goes(from: 11, to: 5, by: .controls, offered: first), "the person has found it")
+        XCTAssertNil(goes(from: 11, to: 6, by: .controls, offered: first), "it is one page away")
+        XCTAssertNil(goes(from: 11, to: 5, by: .wayBack, offered: first), "used")
+    }
+
+    func testTheWayBackInAColumnIsTheExactHeight() {
+        let plan = ColumnPlan(screen: ColumnPlan.Screen(width: 400, height: 800, top: 0, left: 0, room: 400, scale: 1),
+                              pages: Array(repeating: ColumnPlan.Page(aspect: 0.4, words: nil), count: 6), end: 800)
+        let was = plan.offset(of: page(3)) + 437
+        let spot = plan.spot(at: was)
+        let way = WayBack.after(nil, from: WayBack(place: spot.position, spot: spot), to: page(0), by: .clock,
+                                in: ReaderLeaves(pageCount: 6, usesSpreads: false))
+        XCTAssertEqual(way?.place, page(3))
+        XCTAssertEqual(way?.spot.map(plan.offset(of:)) ?? 0, was, accuracy: 0.01)
+    }
+
+    func testTheWayBackSaysWhereItLeads() {
+        XCTAssertEqual(WayBack.words(number: 0, title: nil, isAtEnd: false), "Back to the cover")
+        XCTAssertEqual(WayBack.words(number: 5, title: nil, isAtEnd: false), "Back to page 5")
+        XCTAssertEqual(WayBack.words(number: 0, title: CastPage.title, isAtEnd: false), "Back to “Meet the cast”")
+        XCTAssertEqual(WayBack.words(number: 12, title: nil, isAtEnd: true), "Back to the end")
+    }
+
+    // MARK: The transcript steps aside
+
     func testTheTranscriptStepsAsideAtTheEndCardWhereverItStands() {
         for place in [TranscriptPlace.sheet, .beside, .below] {
             var standing = TranscriptStanding(isOpen: true, place: place, isAtEnd: false, givesWay: .no)

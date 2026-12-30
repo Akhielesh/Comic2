@@ -31,6 +31,14 @@ final class ReaderHintsTests: XCTestCase {
         XCTAssertEqual(ReaderHints(stored: "doubleTap middleTap").stored, "middleTap doubleTap")
     }
 
+    func testOneThingStandsOverTheBottomBar() {
+        XCTAssertEqual(ReaderNote(isHidden: true, hasWayBack: true, hasTip: true), .hidden)
+        XCTAssertEqual(ReaderNote(isHidden: true, hasWayBack: false, hasTip: false), .hidden)
+        XCTAssertEqual(ReaderNote(isHidden: false, hasWayBack: true, hasTip: true), .wayBack)
+        XCTAssertEqual(ReaderNote(isHidden: false, hasWayBack: false, hasTip: true), .tip)
+        XCTAssertNil(ReaderNote(isHidden: false, hasWayBack: false, hasTip: false))
+    }
+
     func testATipOnlyShowsInACalmMoment() {
         let calm = ReaderHints.Moment(showsControls: true, controlsStay: false, isCovered: false, isReadingAloud: false,
                                       showsArt: true)

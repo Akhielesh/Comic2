@@ -8,6 +8,24 @@ public enum ReaderHint: String, CaseIterable, Sendable {
     case doubleTap
 }
 
+/// What stands on top of the bottom bar, where there is room for one thing. The Undo of a comic just hidden goes first,
+/// then the way back after a jump, and a tip can wait for another day.
+public enum ReaderNote: Equatable, Sendable {
+    case hidden, wayBack, tip
+
+    public init?(isHidden: Bool, hasWayBack: Bool, hasTip: Bool) {
+        if isHidden {
+            self = .hidden
+        } else if hasWayBack {
+            self = .wayBack
+        } else if hasTip {
+            self = .tip
+        } else {
+            return nil
+        }
+    }
+}
+
 /// Each tip is shown once in a person's life, and one in a visit at most. A gesture the person already uses is never
 /// pointed out.
 public struct ReaderHints: Equatable, Sendable {

@@ -59,6 +59,7 @@ struct ReaderScreen: View {
     @State private var calendarEntry: CalendarSheet.Entry?
     @State private var browser: BrowserPage?
     @State private var choosingPage = false
+    @State private var chosenPage: Int?
     @State private var choosingEdition = false
     @State private var showsSettings = false
     /// The person has it open. It may step aside meanwhile (`TranscriptStanding`).
@@ -466,6 +467,7 @@ struct ReaderScreen: View {
         afterTranscript = nil
         isGlancing = false
         justHidden = nil
+        chosenPage = nil
         chrome = ReaderChromeState()
         images.clear()
         phase = .loading
@@ -795,7 +797,7 @@ struct ReaderScreen: View {
             let sheets = page
                 .sheet(isPresented: $choosingPage) {
                     ReaderPageChooser(pages: pages, current: index, images: images,
-                                      choose: { move(to: ReaderPosition(page: $0), by: .controls, in: book, of: comic) },
+                                      choose: { chosenPage = $0 },
                                       close: { choosingPage = false })
                 }
                 .sheet(isPresented: $showsSettings) {
@@ -859,6 +861,7 @@ struct ReaderScreen: View {
             keptComic: keptComic(book, of: comic), isGlancing: isGlancing, barsStay: barsStay,
             transcriptPlace: transcriptPlace, showsTranscript: $showsTranscript, transcriptGivesWay: transcriptGivesWay,
             endCardStands: $endCardStands, justHidden: $justHidden,
+            chosenPage: $chosenPage,
             move: { move(to: $0, by: $1, in: book, of: comic) },
             rememberPlace: { rememberPlace(in: comic) },
             toggleChrome: { withAnimation(chromeMotion) { chrome.toggle() } },

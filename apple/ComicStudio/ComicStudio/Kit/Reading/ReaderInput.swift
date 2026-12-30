@@ -72,6 +72,14 @@ public enum ReaderTurnSource: CaseIterable, Sendable {
     /// Whether the person has turned a page, which ends a look inside and starts a finished comic again.
     public var turnsPage: Bool { self != .panel }
 
+    /// Whether it can lead past more than the next page, so that a way back is worth offering (`WayBack`).
+    public var canJump: Bool {
+        switch self {
+        case .controls, .keyboard, .clock: return true
+        case .swipe, .edgeTap, .fold, .narration, .scroll, .wayBack, .rotor, .panel: return false
+        }
+    }
+
     /// Whether the reader says the new page's name to VoiceOver. Read to me says a page itself when its voice is quiet,
     /// and the rotor reads the page it lands on.
     public func saysPage(isAtEnd: Bool) -> Bool {

@@ -301,7 +301,7 @@ struct ReaderPageControls: View {
 private let readerRow = "reader.pageRow"
 
 /// The row's symbols and words: they dim under the finger, and stay in their place, faint, where the book ends.
-private struct ReaderBarButtonStyle: ButtonStyle {
+struct ReaderBarButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
