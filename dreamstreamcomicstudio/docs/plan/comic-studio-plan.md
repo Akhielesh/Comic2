@@ -66,6 +66,19 @@ Last updated: 2026-12-30, with the eighth and ninth waves of the native iPhone a
 | #371 | Report this picture on a page or the cover of one's own comic, and a studio at home inside the iPhone app: headers clear of the app's Close, the device's look from the first paint, Privacy and Terms with a Back. |
 | #372 | The app's eighth and ninth waves (below): a person's own comics open in the app's reader, every page is drawn by the app itself, series and comics to come have pages, and a creator can be blocked. |
 
+## The one after (the native iPhone and iPad app, wave 12)
+
+Built and joined, goes up after wave 11. No new corner of the app: what is there feels finished. **The Library** opens
+with the head My comics has, a first visit opens with a comic to read, and a cover's menu comes in groups with Report,
+Hide and Block one step in. **A link in the search field** opens its comic; no address is sent as a search, kept or
+logged. **New comics** shows what came out last, by the day it came out; the next issue of a series is offered from that
+day on; and a comic just published shows in the Library after one read, with no timer. **My comics** has its menu on a
+"…" button, Share beside Read, and a reason wherever something is off; a tap without a connection never leads to an empty
+studio. **The line over the tabs** names the comic and its next step. **The reader** lets the screen rest after ten quiet
+minutes, can keep its buttons in sight, has its settings in three groups and a page that explains every gesture. **The
+end of one's own comic** leads to its next step in the studio, the end of a published one reads in three levels, and
+**Read to me's bar** has five controls on a phone held upright. No SQL, no change to the web app or the server.
+
 ## After that (the native iPhone and iPad app, wave 11)
 
 Built and joined, goes up after wave 10. **Read to me** draws its ring round the very balloon that is spoken, on every
