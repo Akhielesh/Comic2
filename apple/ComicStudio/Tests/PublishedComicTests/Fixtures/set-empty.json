@@ -1,0 +1,83 @@
+{
+ "publication": {
+  "slug": "Mp4SeriesPage0002",
+  "visibility": "public",
+  "languages": [
+   "en"
+  ],
+  "defaultLang": "en",
+  "startPage": null,
+  "allowDownload": false,
+  "allowEmbed": true,
+  "publishedAt": 10,
+  "updatedAt": 11,
+  "card": {
+   "v": 1,
+   "title": "Moon Pirates",
+   "description": "A crew of three sails the night sky.",
+   "kindLabel": "Series",
+   "pageCount": 0,
+   "aspect": "2:3",
+   "og": {},
+   "i18n": {}
+  }
+ },
+ "doc": {
+  "v": 1,
+  "id": "publication",
+  "createdAt": 10,
+  "updatedAt": 10,
+  "rev": 1,
+  "brief": {
+   "title": "Moon Pirates",
+   "logline": "A crew of three sails the night sky.",
+   "notes": []
+  },
+  "format": {
+   "kind": "comic",
+   "pageCount": 6,
+   "pageAspect": "2:3",
+   "panelsPerPage": "auto",
+   "readingDirection": "ltr",
+   "lettering": "overlay",
+   "colorMode": "color",
+   "language": "en"
+  },
+  "source": {},
+  "style": {
+   "status": "empty",
+   "refs": [],
+   "options": []
+  },
+  "cast": [],
+  "places": [],
+  "pages": [],
+  "cover": {
+   "title": "Moon Pirates",
+   "render": {
+    "status": "none",
+    "history": []
+   }
+  },
+  "planStatus": "none",
+  "settings": {
+   "quality": "standard",
+   "confirm": "big",
+   "bigSpendUsd": 0.5,
+   "reviewFirstRender": true
+  },
+  "spend": {
+   "totalUsd": 0,
+   "byKind": {},
+   "entries": []
+  },
+  "gate": null,
+  "conversation": [],
+  "series": {
+   "kind": "series",
+   "count": 0,
+   "members": []
+  }
+ },
+ "urls": {}
+}

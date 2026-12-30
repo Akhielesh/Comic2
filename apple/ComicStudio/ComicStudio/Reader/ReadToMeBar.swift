@@ -113,6 +113,8 @@ private struct ReadToMeLifecycle: ViewModifier {
     @AppStorage(ReadToMePreferences.voicesKey) private var voices = ""
     @Environment(\.publicationContent) private var source
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.presentedLayer) private var layer
+    @Environment(PresentationStack.self) private var presentations
 
     /// What the reader shows, as one value: a new edition can change the pages and the page's position together.
     private struct Shown: Equatable {
@@ -142,8 +144,9 @@ private struct ReadToMeLifecycle: ViewModifier {
             // Before a reading that was asked for, which then plays on from the line.
             .onAppear { narrator.comeBack(context.reading, source: source) }
             .background {
-                // Offered only while there is something to read, so ⌘R is not a command that does nothing.
-                if context.hasWords {
+                // Offered only while there is something to read, so ⌘R is not a command that does nothing, and never by a
+                // reader that lies under another.
+                if context.hasWords, presentations.layers.isInFront(layer) {
                     Color.clear
                         .focusedSceneValue(\.readToMeCommand, ScreenCommand { narrator.toggle(context, source: source) })
                         .accessibilityHidden(true)

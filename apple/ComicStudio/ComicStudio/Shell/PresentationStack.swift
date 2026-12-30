@@ -77,6 +77,17 @@ final class PresentationStack {
         return readers.last.flatMap { doneReaders.contains($0.id) ? nil : $0 }
     }
 
+    /// Closes the reader on top when the one right under it shows this comic, or this series' page, so that a comic and
+    /// its series never pile up. `isReading` leaves out one that is at its end. False when nothing closed.
+    func closeReader(backTo slug: String, isReading: Bool = false) -> Bool {
+        let level = layers.entries.count - 1
+        guard let under = layer(at: level - 1), case .reader(let url)? = route(of: under),
+              PublishedComicLink(url.absoluteString)?.slug == slug,
+              !(isReading && doneReaders.contains(under.id)) else { return false }
+        dismiss(from: level)
+        return true
+    }
+
     private func route(of layer: PresentedLayer) -> PresentationRoute? { shownRoutes[layer.id] ?? layer.route }
 
     /// Where the workspace sits in the stack, once it has reached the screen. One restored a moment ago has not opened
@@ -370,6 +381,7 @@ private struct PresentedLayerView: View {
         styled(layer.content())
             .presentsLayers(of: stack, from: level + 1)
             .environment(stack)
+            .environment(\.presentedLayer, layer.id)
             .environment(\.readerLinkChanged, { url in stack.reader(in: layer.id, shows: url) })
             .environment(\.readerDoneChanged, { isDone in stack.reader(in: layer.id, isDone: isDone) })
             // The shell's commands (⌘W, Escape, ⌘⇧O) stay available while this layer has the keyboard focus.
@@ -391,6 +403,18 @@ private struct PresentedLayerView: View {
         case .gate:
             content.interactiveDismissDisabled()
         }
+    }
+}
+
+private struct PresentedLayerKey: EnvironmentKey {
+    static let defaultValue: UUID? = nil
+}
+
+extension EnvironmentValues {
+    /// The layer of the presentation stack a view is in; nil in the tabs.
+    var presentedLayer: UUID? {
+        get { self[PresentedLayerKey.self] }
+        set { self[PresentedLayerKey.self] = newValue }
     }
 }
 

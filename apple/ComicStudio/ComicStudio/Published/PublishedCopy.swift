@@ -11,6 +11,12 @@ struct PublishedAnswer: Sendable {
     /// The comic as it may be kept; nil when it is not in the Library.
     let copy: OfflineSnapshot?
 
+    /// What the link opens when that is no comic.
+    var instead: PublishedInstead? {
+        if case .failure(let error) = book { return error as? PublishedInstead }
+        return nil
+    }
+
     /// Nobody answered.
     init(failure: any Error) {
         book = .failure(failure)
@@ -23,6 +29,8 @@ struct PublishedAnswer: Sendable {
         self.verdict = verdict
         do {
             try validate()
+            // A series, a collection or a comic that is not out yet is no book, and none of them is ever kept.
+            if let instead = try PublishedInstead(data, for: link) { throw instead }
             let book = try PublishedBook(data: data, for: link)
             self.book = .success(book)
             copy = verdict == .listed && !link.isEmbed ? PublishedCopy.make(of: book, from: data, for: link) : nil

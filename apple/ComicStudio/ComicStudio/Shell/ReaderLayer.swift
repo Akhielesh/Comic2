@@ -5,12 +5,14 @@ import SwiftUI
 /// without the page, so after the app is ended the reader comes back to the comic at the place it kept (R27).
 struct ReaderLayer: Presentable {
     var url: URL?
+    /// The collection whose page it is opened from: its next story comes after this one.
+    var collection: PublishedSet?
 
     var style: PresentationStyle { .cover }
     var route: PresentationRoute? { url.flatMap(PresentationRoute.readerRoute(for:)) }
 
     func makeContent() -> some View {
-        PublishedReaderView(initialURL: url)
+        PublishedReaderView(initialURL: url, from: collection)
             #if DEBUG && targetEnvironment(simulator)
             .environment(\.publicationContent, .simulatorSource)
             #endif

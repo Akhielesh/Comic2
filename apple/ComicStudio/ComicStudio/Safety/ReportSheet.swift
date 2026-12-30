@@ -4,18 +4,21 @@ import UIKit
 /// EXPERIENCE § 4.6.10: reporting a published comic, over the reader or over the tabs.
 struct ReportLayer: Presentable {
     let subject: ReportSubject
+    /// What the button said that opened it.
+    var title = ComicSafetyItems.reportTitle
 
     var style: PresentationStyle { .formSheet }
     /// A link that arrives meanwhile opens once the sheet has closed, so it never takes away what was typed.
     var linkPolicy: PresentationLinkPolicy { .hold }
 
     func makeContent() -> some View {
-        ReportSheet(subject: subject)
+        ReportSheet(subject: subject, title: title)
     }
 }
 
 /// What is wrong, which page, a few words if the person has them, and Send: the web's report dialog as a sheet.
 struct ReportSheet: View {
+    private let title: String
     @State private var model: ReportModel
     @State private var network = NetworkStatus.shared
     @FocusState private var isWriting: Bool
@@ -31,7 +34,8 @@ struct ReportSheet: View {
         case note, check, problem, thanks
     }
 
-    init(subject: ReportSubject) {
+    init(subject: ReportSubject, title: String = ComicSafetyItems.reportTitle) {
+        self.title = title
         _model = State(initialValue: ReportModel(subject: subject))
     }
 
@@ -45,7 +49,7 @@ struct ReportSheet: View {
                 }
             }
             .background(DSColor.paper.ignoresSafeArea())
-            .navigationTitle("Report this comic")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if model.step != .sent {

@@ -21,6 +21,8 @@ final class OfflineLibrary {
     struct Change: Equatable {
         let id = UUID()
         let slug: String
+        /// What its link opens now, for a comic that is to come out again.
+        var instead: PublishedInstead?
     }
 
     /// What the server says about keeping a comic, before the person decides.
@@ -273,7 +275,7 @@ final class OfflineLibrary {
         case .gone:
             LibraryStore.shared.forgetPlace(in: slug)
             guard await removeCopy(of: slug, access) else { return false }
-            withdrawal = Change(slug: slug)
+            withdrawal = Change(slug: slug, instead: answer.instead)
             return true
         case .unknown:
             return false
