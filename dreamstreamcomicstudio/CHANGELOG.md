@@ -6,6 +6,9 @@ All notable user-facing changes. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **Report this picture, in your own comics.** If a picture the studio drew for you isn't right to have, the ⋯ menu of
+  that page or the cover can report it: pick a reason, add a note if you like, and send it. It goes to the people who
+  review reports. Your comic stays as it is, and reporting costs nothing.
 - **A deep pass over the whole app: comics, boards, chat and moving around (2026-12-29):**
   - **Comic pages are laid out for their moment, for everyone.** The panel a page is about gets the big picture, the same
     layout does not come straight back, and a run of plain pages gets broken up. The Pages tab shows the book page by
