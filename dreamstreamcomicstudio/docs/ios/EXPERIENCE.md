@@ -1756,6 +1756,7 @@ The bar asks for the small things too. Each is an option; the column says what i
 - On a published comic's cover the page control says the rating, "Cover · Rated PG-13", and "Cover" alone where the
   words do not fit. VoiceOver says both.
 - While Read to me's bar shows, the row lies on it as one panel, with only the page control and the transcript in it.
+  With **Keep the buttons on screen** the two arrows stay in it as well, where the bar has no page buttons of its own.
   The bars hide when the reading starts and are back when it ends; with VoiceOver, Switch Control or Keep the buttons
   on screen they stay, and so they do while the bar only waits for Play (§ 5.9).
 - Night and Day rooms follow the system appearance by default; **Background** in Reader settings can fix one.
@@ -2291,9 +2292,10 @@ On `scenePhase` becoming `.active` after `.background`:
 | The reader | Nothing, unless the publication changed |
 
 **After publishing.** When a read of My comics shows that a comic got a public link, lost it or has another one, the
-Library's list is read once, the next time the Library or Search comes on screen. If the pages it reads do not hold
-the new link, one request asks for it by address, at most ten links at once. A comic that is not listed is not asked
-for again until its link changes. There is no timer, and no request while the person is elsewhere.
+Library's list is read once, the next time the Library or Search comes on screen, or at once when the Library is. If
+the pages it reads do not hold the new link, one request asks for it by address, at most ten links at once. A comic
+that is not listed is not asked for again until its link changes. There is no timer, and no request while the person
+is elsewhere.
 
 ### 7.3 Network loss
 

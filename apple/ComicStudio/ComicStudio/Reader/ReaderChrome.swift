@@ -7,7 +7,8 @@ import SwiftUI
 /// transcript and the arrow to the right. Only what the arrows do, the track and the finger on it follow the book's
 /// reading direction. The page control opens every page when it is tapped and becomes a scrubber as wide as the row under
 /// a finger that drags along it; a wide row keeps that track open. While Read to me's bar shows the row lies on it, and
-/// the bar has the buttons for everything but the page and the transcript. At accessibility text sizes the reading tools
+/// the bar has the buttons for everything but the page and the transcript; for a person who keeps the buttons on screen the
+/// arrows stay too, where the bar is too narrow for page buttons of its own. At accessibility text sizes the reading tools
 /// move to a row of their own, except on a phone on its side, where a second row would leave the page almost no height.
 @MainActor
 struct ReaderPageControls: View {
@@ -20,6 +21,8 @@ struct ReaderPageControls: View {
     let readToMe: ReadToMeContext
     /// The row and Read to me's bar are one panel, with one rule on top of both.
     let joinsPlayer: Bool
+    /// The person's choice in Reader settings.
+    let keepsButtons: Bool
     let turn: (_ forward: Bool) -> Void
     let select: (Int) -> Void
     let choosePage: () -> Void
@@ -46,15 +49,9 @@ struct ReaderPageControls: View {
     var body: some View {
         VStack(spacing: 0) {
             if hasReadToMeBar {
-                HStack(spacing: 4) {
-                    pageButton
-                        // In line with the words in Read to me's bar.
-                        .padding(.leading, 14)
-                    Spacer(minLength: 0)
-                    transcriptButton
-                }
-                .frame(maxWidth: ReadToMePlayerBar.widest - 2 * ReadToMePlayerBar.margin)
-                .frame(maxWidth: .infinity)
+                rowOnPlayer
+                    .frame(maxWidth: ReadToMePlayerBar.widest - 2 * ReadToMePlayerBar.margin)
+                    .frame(maxWidth: .infinity)
             } else if typeSize.isAccessibilitySize && heightClass != .compact {
                 pageRow { EmptyView() }
                 HStack(spacing: 4) { readingTools }
@@ -86,6 +83,33 @@ struct ReaderPageControls: View {
     }
 
     // MARK: The row
+
+    /// The row while it lies on Read to me's bar. From the width where the bar has its own page buttons, on a phone on its
+    /// side and at the accessibility sizes, where they are in the bar's menu, the arrows would be a second pair.
+    @ViewBuilder
+    private var rowOnPlayer: some View {
+        if keepsButtons && heightClass != .compact && !typeSize.isAccessibilitySize {
+            ViewThatFits(in: .horizontal) {
+                joinedRow(hasArrows: false)
+                    .frame(minWidth: ReadToMePlayerBar.widthForPages - 2 * ReadToMePlayerBar.margin)
+                joinedRow(hasArrows: true)
+            }
+        } else {
+            joinedRow(hasArrows: false)
+        }
+    }
+
+    private func joinedRow(hasArrows: Bool) -> some View {
+        HStack(spacing: 4) {
+            if hasArrows { turnButton(forward: book.isRightToLeft) }
+            pageButton
+                // In line with the words in Read to me's bar.
+                .padding(.leading, hasArrows ? 0 : 14)
+            Spacer(minLength: 0)
+            transcriptButton
+            if hasArrows { turnButton(forward: !book.isRightToLeft) }
+        }
+    }
 
     private func pageRow(@ViewBuilder tools: () -> some View) -> some View {
         HStack(spacing: 2) {

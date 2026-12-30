@@ -26,6 +26,8 @@ final class LibraryStore {
     private(set) var coverRound = 0
     /// Goes up each time the catalog answers. Only a comic's page follows it, for the first pages it could not load.
     private(set) var answers = 0
+    /// Goes up when public links have changed, for a Library that is on screen by then.
+    private(set) var linkRound = 0
     /// Goes up when places were forgotten. A finished comic has only its record, so `reading` stays the same then.
     private(set) var forgottenRound = 0
     /// Comics a title search found that the loaded pages do not hold.
@@ -159,6 +161,13 @@ final class LibraryStore {
         } else {
             catchUp()
         }
+    }
+
+    /// Public links have changed while the Library is on screen, where nothing brings it on screen anew: after a slow
+    /// answer of My comics, or in a second window. A read that began before the change does not count.
+    func catchUpWithLinks() async {
+        if let refreshing { await refreshing.value }
+        if isOld { refreshIfNeeded() }
     }
 
     /// The connection is back: what failed without it is read once more, and the covers on screen that are missing try
@@ -372,8 +381,8 @@ final class LibraryStore {
     // MARK: The person's own public links
 
     /// A read of My comics shows public links that are new, gone or another one. The catalog is read again the next time
-    /// the Library or Search comes on screen, once: nobody asks while the person is elsewhere, and a comic the catalog does
-    /// not list is no reason to ask again.
+    /// the Library or Search comes on screen, or now where the Library is, once: nobody asks while the person is elsewhere,
+    /// and a comic the catalog does not list is no reason to ask again.
     func linksChanged(_ changes: PublicLinkChanges) {
         guard changes.areAny else { return }
         withdraw(changes.gone)
@@ -381,6 +390,7 @@ final class LibraryStore {
         let waiting = newLinks.filter { !changes.new.contains($0) }
         newLinks = Array((changes.new + waiting).prefix(LibraryCatalog.publishedAtOnce))
         isOld = true
+        linkRound += 1
     }
 
     /// These comics of the person's own are deleted or have no public link any more: they leave the shelves, Continue

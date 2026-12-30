@@ -201,6 +201,7 @@ struct ReaderPages: View {
                             .animation(noteMotion, value: offered == nil)
                         ReaderPageControls(book: book, pages: pages, position: position, leaves: leaves, images: images,
                                            palette: palette, readToMe: readToMe, joinsPlayer: rowJoinsPlayer,
+                                           keepsButtons: keepsButtons,
                                            turn: { turn(forward: $0, by: .controls) },
                                            select: { select($0, by: .controls) },
                                            choosePage: {

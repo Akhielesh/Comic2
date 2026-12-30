@@ -23,6 +23,7 @@ struct DreamStreamLibrary: View {
     @State private var offlineShelf = OfflineShelfChoice()
     /// Where the first-run card stands, for as long as it does.
     @State private var firstRunStands: FirstRunPlace?
+    @State private var isShown = false
 
     /// An inline bar's height, on every iPhone.
     private static let barHeight: CGFloat = 44
@@ -86,7 +87,15 @@ struct DreamStreamLibrary: View {
         .modifier(LibraryBar(filter: $filters.filter, showsTitle: showsBarTitle, onCreate: onCreate))
         .libraryScreens(screen, filter: filter, open: onOpen)
         .dsHaptic(.filterChosen, trigger: filters.choices)
-        .onAppear(perform: comeBack)
+        .onAppear {
+            isShown = true
+            comeBack()
+        }
+        .onDisappear { isShown = false }
+        // Coming back does the same for a window in the background.
+        .onChange(of: store.linkRound) { _, _ in
+            if isShown && scenePhase != .background { Task { await store.catchUpWithLinks() } }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 comeBack()

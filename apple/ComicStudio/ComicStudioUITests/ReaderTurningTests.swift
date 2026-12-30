@@ -32,7 +32,8 @@ final class ReaderTurningTests: XCTestCase {
     func testTheButtonsStayForAPersonWhoWantsThem() throws {
         continueAfterFailure = false
         let app = launchReader(link: "https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?p=1&lang=hi",
-                               publication: try pictureFixture(), artwork: twoPanelArtwork())
+                               publication: try pictureFixture(withRecordings: true), artwork: twoPanelArtwork(),
+                               audio: try silentRecording())
         XCTAssertTrue(artwork(of: 1, in: app).waitToExist(timeout: 30))
         openSettings(in: app)
         let keeps = app.switches["reader.settings.keepsButtons"], gestures = app.buttons["reader.settings.gestures"]
@@ -74,6 +75,15 @@ final class ReaderTurningTests: XCTestCase {
         app.swipeLeft()
         XCTAssertTrue(app.buttons["Page 1"].waitToExist(timeout: Self.wait))
         XCTAssertTrue(waitUntil(next, isHittable: true))
+
+        // Read to me's bar has no page buttons on a phone held upright, so the reader's own stay beside it.
+        app.buttons["reader.readToMe"].tap()
+        pauseReading(in: app, timeout: Self.wait)
+        XCTAssertFalse(app.buttons["readToMe.nextPage"].exists)
+        XCTAssertTrue(waitUntil(next, isHittable: true))
+        attachDesignScreenshot(app, named: "reader-buttons-stay-reading")
+        next.tap()
+        XCTAssertTrue(app.buttons["Page 2"].waitToExist(timeout: Self.wait))
     }
 
     /// They open at half the height, where a swipe in the middle of the screen can miss them: pulled up, they fill it.
@@ -96,8 +106,9 @@ final class ReaderTurningTests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: "Page \(page) artwork").first
     }
 
-    /// The bilingual fixture with its words in the pictures, so a page is its picture and nothing else.
-    private func pictureFixture() throws -> String {
+    /// The bilingual fixture with its words in the pictures, so a page is its picture and nothing else. With recordings a
+    /// reading lasts and needs no voice from the simulator.
+    private func pictureFixture(withRecordings: Bool = false) throws -> String {
         let data = Data(try bilingualStoryFixture().utf8)
         var fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         var document = try XCTUnwrap(fixture["doc"] as? [String: Any])
@@ -105,6 +116,16 @@ final class ReaderTurningTests: XCTestCase {
         var format = try XCTUnwrap(document["format"] as? [String: Any])
         format["lettering"] = "in_art"
         document["format"] = format
+        if withRecordings {
+            let recorded = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(try fullyRecordedFixture().utf8))
+                                         as? [String: Any])
+            var cast = try XCTUnwrap((recorded["doc"] as? [String: Any])?["castAudio"] as? [String: Any])
+            var editions = try XCTUnwrap(cast["editions"] as? [String: [String: Any]])
+            for line in ["ln_sound", "ln_go", "ln_caption"] { editions["hi"]?[line] = editions["hi"]?["ln_end"] }
+            cast["editions"] = editions
+            document["castAudio"] = cast
+            fixture["urls"] = recorded["urls"]
+        }
         fixture["doc"] = document
         return String(decoding: try JSONSerialization.data(withJSONObject: fixture), as: UTF8.self)
     }

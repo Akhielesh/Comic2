@@ -19,7 +19,7 @@ struct ReadToMePlayerBar: View {
     static let widest: CGFloat = 700
     static let margin: CGFloat = 8
     /// How wide the bar is where it has the page buttons too. No phone held upright is.
-    private static let widthForPages: CGFloat = 560
+    static let widthForPages: CGFloat = 560
 
     /// The speed can also be chosen in Reader settings, before or during the reading.
     @AppStorage(ReadToMePreferences.speedKey) private var chosenSpeed = NarrationSpeed.normal.rawValue
