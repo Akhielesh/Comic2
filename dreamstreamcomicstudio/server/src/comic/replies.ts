@@ -1072,7 +1072,7 @@ export function composeTurnReply(i: ComposeInput): string {
   if (turn.ipNames?.length) {
     const fresh = after.cast.filter((c) => !before.cast.some((b) => b.id === c.id));
     add(
-      `${joinList(turn.ipNames)} ${turn.ipNames.length === 1 ? 'is' : 'are'} trademarked, so I'm making ${fresh.length ? `${joinList(fresh.slice(0, 3).map((c) => c.name))}, an original homage` : 'an original homage'} with the same spirit.`
+      `${joinList(turn.ipNames)} ${turn.ipNames.length === 1 ? 'is' : 'are'} trademarked, so I'm making an original homage with the same spirit${fresh.length ? `: ${joinList(fresh.slice(0, 3).map((c) => c.name))}` : ''}.`
     );
   }
 
@@ -1098,10 +1098,14 @@ export function composeTurnReply(i: ComposeInput): string {
     const started = turn.log.map((l) => STARTED_RE.exec(l.result)).find(Boolean);
     if (started) add(say('drawing_now', { what: started[1], price: approxPrice(started[2]) }));
     const gate = after.gate?.status === 'open' && before.gate?.id !== after.gate.id ? after.gate : null;
-    if (gate) add(say('approve_price', { price: `≈ ${formatUsd(gate.estimateUsd)}`, what: clean(gate.title).replace(/^Draw |\?$/g, '') || 'the drawing' }));
+    if (gate) {
+      // "Draw 2 pages?" / "Redraw page 1?" / "Translate into Tamil?": only a drawing reads "I can draw …".
+      const asks = /^(draw|redraw)\s+(.+?)\??$/i.exec(clean(gate.title));
+      add(asks ? say('approve_price', { what: `${asks[2]}${/^redraw/i.test(asks[1]) ? ' again' : ''}` }) : say('estimate_ready'));
+    }
     else if (!started) {
       const gatedLog = turn.log.map((l) => GATED_RE.exec(l.result)).find(Boolean);
-      if (gatedLog) add(say('approve_price', { price: approxPrice(gatedLog[1]), what: gatedLog[2] }));
+      if (gatedLog) add(say('approve_price', { what: gatedLog[2] }));
     }
     if (turn.outcome === 'nothing' && !started) add(nothingLine(after, turn));
   }

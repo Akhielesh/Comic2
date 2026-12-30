@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHIP_CAPS, chipPolicy, isBlockingCard } from './chipPolicy.js';
+import { CHIP_CAPS, chipPolicy, FIX_A_PAGE, isBlockingCard, isOwnNoteStep, WHAT_WOULD_YOU_CHANGE } from './chipPolicy.js';
 import type { Card, Gate, WorkPlan } from './doc.js';
 
 const chips = ['a', 'b', 'c', 'd', 'e', 'f'];
@@ -54,5 +54,36 @@ describe('chipPolicy', () => {
     expect(isBlockingCard(conflict, null)).toBe(true);
     expect(isBlockingCard({ type: 'recap', id: 'r' }, null)).toBe(false);
     expect(isBlockingCard(null, null)).toBe(false);
+  });
+});
+
+describe('what stays beside a card that waits', () => {
+  const open: Card = { type: 'gate', id: 'c2', gateId: 'g1' };
+  const doc = { gate: gate('open') };
+  const steps = [{ label: 'Draw page 2', say: 'Draw page 2' }, WHAT_WOULD_YOU_CHANGE, { label: 'Send my note', say: 'make it rain' }];
+
+  it('beside an Approve: only the free “What would you change?” and the person’s own notes', () => {
+    expect(chipPolicy(steps, { voice: 'balanced', cards: [open], doc }).map((s) => s.label)).toEqual(['What would you change?', 'Send my note']);
+  });
+
+  it('beside a question: only the person’s own notes', () => {
+    const question: Card = { type: 'options', id: 'c1', question: 'Which?', choices: [{ id: 'o1', label: 'A' }] };
+    expect(chipPolicy(steps, { voice: 'young', cards: [question], doc }).map((s) => s.label)).toEqual(['Send my note']);
+    expect(chipPolicy(steps, { voice: 'young', cards: [question, open], doc }).map((s) => s.label)).toEqual(['Send my note']);
+  });
+
+  it('a paid step that borrows the words is not the free chip', () => {
+    const paid = [{ ...WHAT_WOULD_YOU_CHANGE, action: { type: 'render_pages', pageIds: 'all' } as never }];
+    expect(chipPolicy(paid, { voice: 'balanced', cards: [open], doc })).toEqual([]);
+  });
+
+  it('own notes never count toward the two chips', () => {
+    const many = [{ label: 'Send note 1', say: 'a' }, { label: 'Send note 2', say: 'b' }, { label: 'Read it', client: { type: 'open_reader' as const } }, { label: 'Make the cover', say: 'cover' }, { label: 'More', say: 'more' }];
+    expect(chipPolicy(many, { voice: 'simple' }).map((s) => s.label)).toEqual(['Send note 1', 'Send note 2', 'Read it', 'Make the cover']);
+    expect(isOwnNoteStep({ label: 'Send my notes', say: 'x', action: { type: 'render_cover' } as never })).toBe(false);
+  });
+
+  it('“Fix a page” opens the pages for free', () => {
+    expect(FIX_A_PAGE).toEqual({ label: 'Fix a page', client: { type: 'open_tab', tab: 'pages' } });
   });
 });

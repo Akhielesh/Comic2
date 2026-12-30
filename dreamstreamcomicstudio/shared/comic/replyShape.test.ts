@@ -101,7 +101,8 @@ describe('shapeCards', () => {
   it('the Book card already shows the pages and the picked length: neither is said twice', () => {
     const cards = [card({ type: 'breakdown' }), picked('pages')];
     expect(shapeCards(cards, view({ doc: book() })).main).toEqual([]);
-    expect(types(shapeCards(cards, view()).main)).toEqual(['breakdown']);
+    // Without a Book card the pick is the only way to change it: it stays, under the pages.
+    expect(types(shapeCards(cards, view()).main)).toEqual(['breakdown', 'options']);
     expect(types(shapeCards([picked('pages')], view()).main)).toEqual(['options']);
     // The Book card has no tile for what a drawing is for, so that card stays.
     expect(types(shapeCards([picked('drawing')], view({ doc: book() })).main)).toEqual(['options']);

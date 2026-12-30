@@ -56,7 +56,7 @@ describe('director: a mid-turn user edit wins over edit_panel_text', () => {
 
   it('presence: the activity start and end events carry where: {pageId, lineIds} for the call', async () => {
     const { ctx } = await runTurn(GUARD_ON);
-    const acts = ctx.events.filter((e) => e.type === 'activity' && e.label === 'Editing dialogue');
+    const acts = ctx.events.filter((e) => e.type === 'activity' && e.label === 'Changing the words');
     expect(acts.map((e) => (e.type === 'activity' ? e.phase : ''))).toEqual(['start', 'end']);
     for (const e of acts) expect(e).toMatchObject({ where: { pageId: 'pg_1', lineIds: ['ln_1_2'] } });
   });

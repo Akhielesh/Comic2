@@ -1,9 +1,10 @@
 // The Director's own view (docs/features/comic-studio-v4.md § What the Director would change): the page doctor's ideas
-// (shared/comic/ideas/doctor.ts) put into a turn and on a card, at a few moments only: a plan just landed, the first page
-// is drawn, every page is drawn, or the person asked. Free: no model reads the pages, and nothing runs on a timer.
+// (shared/comic/ideas/doctor.ts) put into a turn, and on a card when the person asks. A plan that just landed leaves one
+// chip that asks. Free: no model reads the pages, and nothing runs on a timer.
 
 import { newId, type Card, type ComicDoc } from '../../../shared/comic/doc.js';
 import { IDEA_TITLE_RE, IDEAS_ASK_RE, ideasCard, ideasFor, pageDoctor, PLAN_CARD_SAYS, type Idea } from '../../../shared/comic/ideas/doctor.js';
+import { WHAT_WOULD_YOU_CHANGE } from '../../../shared/comic/chipPolicy.js';
 import type { Voice } from '../../../shared/comic/voice.js';
 import { logger } from '../lib/logger.js';
 import type { DirectorTurn } from './tools.js';
@@ -32,9 +33,12 @@ export const askedIdeasNote = (ideas: readonly Idea[]): string =>
     ? `YOUR VIEW OF THE PAGES (you read them; best first): ${ideas.map(line).join(' ')} A card under your reply shows ${ideas.length === 1 ? 'it' : 'them'} with Apply and Not now. Answer in two or three sentences: one thing on these pages that works, then the first idea and why, in your own words. Don't list the others, and don't make the change yourself.`
     : 'YOUR VIEW OF THE PAGES: you read them and nothing needs changing. Say so plainly, name one thing that works and why, and don’t invent a problem.';
 
-/** For the model right after a plan landed, on the tool's own result. */
+/** For the model right after a plan landed, on the tool's own result: what works is its to say, the change waits behind
+ *  one chip ("What would you change?"), so the reply never says it too. */
 export const planIdeasNote = (ideas: readonly Idea[]): string =>
-  ideas.length ? ` Your view of this plan: ${line(ideas[0])} It is on a card under your reply with Apply and Not now. Say in one sentence what works in the plan and offer this one change. Don't make it yourself.` : '';
+  ideas.length
+    ? ` Your view of this plan: ${line(ideas[0])} The button “${WHAT_WOULD_YOU_CHANGE.label}” under your reply offers it. Say in one sentence what works in the plan. Don't offer the change in words, and don't make it yourself.`
+    : '';
 
 export const asksForIdeas = (text: string | undefined): boolean => !!text && IDEAS_ASK_RE.test(text);
 

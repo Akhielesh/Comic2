@@ -18,7 +18,10 @@
 
 import type { Card, ComicDoc, NextStep } from './doc.js';
 import type { Receipt } from './receipt.js';
+import { WHAT_WOULD_YOU_CHANGE } from './chipPolicy.js';
 import { sentencesOf } from './voice.js';
+
+export { WHAT_WOULD_YOU_CHANGE };
 
 export type CardPlace = 'never_hide' | 'main' | 'fold';
 
@@ -121,13 +124,14 @@ export const endsWithQuestion = (text: string, question: string): boolean => {
   return !!want && ` ${sameWordsKey(text)}`.endsWith(` ${want}`);
 };
 
-/** The sentences of a reply without one said twice (the first stays). */
+/** The sentences of a reply without one said twice (the first stays). A few words said again ("No, no, no!") are a way
+ *  of talking and stay. */
 export const withoutRepeats = (text: string): string => {
   const seen = new Set<string>();
   let out = text;
   for (const s of sentencesOf(text)) {
     const key = sameWordsKey(s);
-    if (!key) continue;
+    if (!key || new Set(key.split(' ')).size < 3) continue;
     if (!seen.has(key)) {
       seen.add(key);
       continue;
@@ -172,7 +176,7 @@ export const placeInReply = (card: Card, view: ReplyView): CardPlace => {
   switch (card.type) {
     case 'options':
       // Picked for you: a choice already made. The Book card has its tile; without one, this card is the way to change it.
-      if (card.blocking === false) return hasBookCard(view.doc) && ON_BOOK_CARD.has(card.about ?? '') ? 'fold' : 'main';
+      if (card.blocking === false) return hasBookCard(view.doc) && ON_BOOK_CARD.has(card.about ?? '') ? 'fold' : 'never_hide';
       return 'never_hide';
     case 'notice':
       if (!isInfoNotice(card)) return 'never_hide';
@@ -202,7 +206,7 @@ export const placeInReply = (card: Card, view: ReplyView): CardPlace => {
 
 /** A card that waits for the person: while one is live, a reply adds pictures only, no other view beside it. */
 const WAITS: ReadonlySet<string> = new Set(['conflict', 'options', 'gate', 'work_plan', 'publish', 'draft_offer', 'style_check']);
-const waits = (card: Card): boolean => WAITS.has(card.type) || (card.type === 'structure_change' && card.state === 'staged');
+const waits = (card: Card): boolean => (WAITS.has(card.type) && !(card.type === 'options' && card.blocking === false)) || (card.type === 'structure_change' && card.state === 'staged');
 const isPictures = (card: Card): boolean => card.type === 'renders' || card.type === 'change';
 
 const targetKeys = (card: Card): string[] => (card.type === 'renders' ? (card.targets || []).map((t) => `${t.kind}:${'id' in t ? t.id : ''}`) : []);
@@ -210,7 +214,9 @@ const targetKeys = (card: Card): string[] => (card.type === 'renders' ? (card.ta
 const lead = (card: Card, view: ReplyView): number => {
   // An info line with words of its own never leads: it sits under what it is about.
   if (card.type === 'notice' && isInfoNotice(card)) return LATER;
-  if (placeInReply(card, view) === 'main' && card.type === 'options') return LATER;
+  if (card.type === 'options' && card.blocking === false) return LATER;
+  // An approval's own page list comes right with it, in the order it was made.
+  if (card.type === 'breakdown' && card.gateId) return FIRST.gate!;
   return FIRST[card.type] ?? LATER;
 };
 
@@ -262,8 +268,6 @@ export const foldedStep = (card: Card): NextStep | null => {
   }
 };
 
-/** Asks for the Director's own view of the pages (IDEAS_ASK_RE answers it with the ideas card). */
-export const WHAT_WOULD_YOU_CHANGE: NextStep = { label: 'What would you change?', say: 'What would you change?' };
 /** Brings the open Book card into view (free: nothing is sent). */
 export const SEE_YOUR_BOOK: NextStep = { label: 'See your book', client: { type: 'show_book' } };
 

@@ -432,7 +432,7 @@ describe('composeTurnReply (never silent)', () => {
     const before = withUserTurns(createEmptyDoc('d', 'Untitled comic', 1), 4);
     const after = { ...before, cast: [{ id: 'c1', name: 'Chintu', tier: 'lead' as const, look: { summary: 'cheeky 5-year-old in a red tee' }, refs: [], sheet: emptyRender() }] };
     const text = composeTurnReply({ before, after, turn: turnOf({ ipNames: ['Shin-chan'] }), userText: 'a Shin-chan comic' });
-    expect(text).toContain("Shin-chan is trademarked, so I'm making Chintu, an original homage with the same spirit.");
+    expect(text).toContain("Shin-chan is trademarked, so I'm making an original homage with the same spirit: Chintu.");
   });
 });
 
