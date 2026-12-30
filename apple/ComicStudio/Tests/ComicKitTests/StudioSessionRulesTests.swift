@@ -393,6 +393,71 @@ final class StudioSessionRulesTests: XCTestCase {
         XCTAssertEqual(full.handOver(item("last")), ["n0"], "The oldest makes room.")
     }
 
+    func testTheRestOfAScanStaysApartFromHandedOverPhotos() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        func item(_ id: String, _ age: TimeInterval = 0) -> StudioMediaLedger.Item {
+            StudioMediaLedger.Item(id: id, name: id + ".jpg", heldSince: now.addingTimeInterval(-age))
+        }
+        var ledger = StudioMediaLedger()
+        XCTAssertEqual(ledger.handOver(item("p1")), [])
+        XCTAssertEqual(ledger.keepRest([item("p2"), item("p3"), item("p4")], of: "ana"), [])
+        ledger.pageStarted()
+        XCTAssertEqual(ledger.pendingCount, 1, "A page is never told of the rest.")
+        XCTAssertEqual(ledger.takePending(max: 20).map(\.id), ["p1"], "Nor given it unasked.")
+        XCTAssertEqual(ledger.rest(for: "ana").map(\.id), ["p2", "p3", "p4"], "In the order they were scanned.")
+        XCTAssertEqual(ledger.rest(for: "ben"), [], "It belongs to the person who scanned it.")
+        XCTAssertEqual(ledger.rest(for: nil), [])
+
+        // Two of the three fit: chosen, they are handed over as any photo, and the third still waits.
+        for page in ledger.rest(for: "ana").prefix(2) { XCTAssertEqual(ledger.handOver(page), []) }
+        XCTAssertEqual(ledger.rest(for: "ana").map(\.id), ["p4"])
+        XCTAssertEqual(ledger.pendingCount, 0, "The page on screen has them.")
+        ledger.pageStarted()
+        XCTAssertEqual(ledger.takePending(max: 20).map(\.id), ["p1", "p2", "p3"])
+        XCTAssertEqual(ledger.acknowledge("p2"), ["p2"])
+        XCTAssertEqual(ledger.acknowledge("p4"), ["p4"])
+        XCTAssertNil(ledger.restOwner)
+        XCTAssertEqual(ledger.items.map(\.id), ["p1", "p3"])
+    }
+
+    func testTheRestOfAScanGoes() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        func item(_ id: String, _ age: TimeInterval = 0) -> StudioMediaLedger.Item {
+            StudioMediaLedger.Item(id: id, name: id + ".jpg", heldSince: now.addingTimeInterval(-age))
+        }
+        var ledger = StudioMediaLedger(items: [item("photo", 60)])
+        _ = ledger.keepRest([item("p2", 25 * 3_600), item("p3", 23 * 3_600)], of: "ana")
+        XCTAssertEqual(ledger.expire(at: now), ["p2"], "A day after the scan.")
+        XCTAssertEqual(ledger.rest.map(\.id), ["p3"])
+
+        XCTAssertEqual(ledger.keepRest([item("n1"), item("n2")], of: "ana"), ["p3"], "A new rest takes its place.")
+        XCTAssertEqual(ledger.isUsed(by: "ana"), [])
+        XCTAssertEqual(ledger.isUsed(by: "ben"), ["n1", "n2"], "Another person starts with none.")
+        XCTAssertEqual(ledger.items.map(\.id), ["photo"])
+
+        let many = (0..<StudioMediaLedger.most + 3).map { item("m\($0)") }
+        XCTAssertEqual(ledger.keepRest(many, of: "ana"), ["m100", "m101", "m102"], "At most a hundred are kept.")
+        XCTAssertEqual(ledger.rest.map(\.id), many.prefix(StudioMediaLedger.most).map(\.id))
+    }
+
+    func testTheListOfHeldPicturesIsReadAgain() throws {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let photo = StudioMediaLedger.Item(id: "a", name: "Photo 1.jpg", heldSince: now)
+        let page = StudioMediaLedger.Item(id: "b", name: "Page 11.jpg", heldSince: now)
+        var ledger = StudioMediaLedger(items: [photo])
+        _ = ledger.keepRest([page], of: "ana")
+        let read = StudioMediaLedger(saved: try XCTUnwrap(ledger.saved))
+        XCTAssertEqual(read, ledger)
+        XCTAssertEqual(read.rest(for: "ana"), [page])
+
+        // The version before saved the photos alone.
+        let older = StudioMediaLedger(saved: try JSONEncoder().encode([photo]))
+        XCTAssertEqual(older.items, [photo])
+        XCTAssertEqual(older.rest, [])
+        XCTAssertEqual(StudioMediaLedger(saved: Data("[".utf8)), StudioMediaLedger())
+        XCTAssertEqual(ledger.strays(among: ["a", "b", "c"]), ["c"], "A file nothing names was never finished.")
+    }
+
     func testPhotoFilesForTheStudio() {
         let photo = StudioMediaFile(jpeg: Data([1, 2, 3]), name: "Harbor.jpg", id: "m-1")
         XCTAssertEqual(photo.fields, ["name": .string("Harbor.jpg"), "type": .string("image/jpeg"),
