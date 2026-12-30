@@ -24,6 +24,8 @@ final class LibraryStore {
     /// Goes up when the covers on screen that could not load are worth another try: the catalog has answered while some are
     /// missing, or the connection is back.
     private(set) var coverRound = 0
+    /// Goes up each time the catalog answers. Only a comic's page follows it, for the first pages it could not load.
+    private(set) var answers = 0
     /// Goes up when places were forgotten. A finished comic has only its record, so `reading` stays the same then.
     private(set) var forgottenRound = 0
     /// Comics a title search found that the loaded pages do not hold.
@@ -221,7 +223,10 @@ final class LibraryStore {
         case .failure(let trouble): membersTrouble = trouble
         }
         if !hasAnswered { hasAnswered = true }
-        if originalsTrouble == nil || membersTrouble == nil, CoverImageLoader.shared.lacksCovers { coverRound += 1 }
+        if originalsTrouble == nil || membersTrouble == nil {
+            answers += 1
+            if CoverImageLoader.shared.lacksCovers { coverRound += 1 }
+        }
         if originalsTrouble == nil && membersTrouble == nil && isWhole { readAt = Date() }
         keepCatalog()
         // A place an earlier version kept is measured by the catalog's page count.
@@ -406,8 +411,10 @@ final class LibraryStore {
         let asked = newLinks
         guard !asked.isEmpty,
               let listed = try? await PublicCatalog.members(slugs: asked, transport: AppTransport.shared) else { return }
+        // Signed out meanwhile, or gone: nobody waits for that one any more.
+        let waiting = asked.filter(newLinks.contains)
         newLinks.removeAll(where: asked.contains)
-        change { $0.takePublished(listed, asked: asked) }
+        change { $0.takePublished(listed, asked: waiting) }
     }
 
     // MARK: One comic
