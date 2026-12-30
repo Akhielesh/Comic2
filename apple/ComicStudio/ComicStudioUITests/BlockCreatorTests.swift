@@ -30,12 +30,16 @@ final class BlockCreatorTests: XCTestCase {
 
         blockFromItsCover(in: app)
         waitForDismissal(of: cover(rain, in: app))
-        // The account button is at the top of the Library.
+        // The account button is at the top of the Library, and counts as hittable under the clock too. Short drags that
+        // come to rest: a swipe past the top would read the blocked list once more, and take the next answer.
         let avatar = app.buttons.matching(identifier: "shell.account").first
-        for _ in 0..<8 {
-            if waitUntil(avatar, isHittable: true, timeout: 2) { break }
-            app.swipeDown(velocity: .slow)
+        for _ in 0..<16 {
+            if avatar.exists, avatar.frame.minY >= app.frame.minY + 60 { break }
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 120)),
+                        withVelocity: .slow, thenHoldForDuration: 0.2)
         }
+        XCTAssertTrue(waitUntil(avatar, isHittable: true))
         avatar.tap()
         let row = app.buttons["account.blocked"]
         XCTAssertTrue(row.waitToExist(timeout: Self.wait))

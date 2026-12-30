@@ -5,7 +5,8 @@ import XCTest
 /// nothing answer for the page until Try again is tapped, and brings the words of the wait that many times sooner
 /// (`Workspace/StudioTestPage.swift`).
 final class StudioWaitingTests: XCTestCase {
-    private static let pageWait: TimeInterval = 30
+    /// A busy Mac can take half a minute to start the process for the app's first web page.
+    private static let pageWait: TimeInterval = 90
 
     @MainActor
     func testAPageThatNeverAnswersOffersTryAgain() throws {

@@ -31,7 +31,8 @@ final class SeriesLinkTests: XCTestCase {
         XCTAssertTrue(waitUntil(next, isHittable: true))
         next.tap()
         XCTAssertTrue(app.buttons["Page 2"].waitToExist(timeout: Self.wait))
-        app.buttons["sharedLink.close"].tap()
+        // The series lies under it, with a Close of its own.
+        app.navigationBars["The Lantern Tide"].buttons["sharedLink.close"].tap()
         waitForDismissal(of: title)
 
         XCTAssertTrue(waitUntil(start, isHittable: true), "Close comes back to the series.")
