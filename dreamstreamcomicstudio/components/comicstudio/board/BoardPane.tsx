@@ -277,11 +277,11 @@ export const BoardPane: React.FC<{
   navigation?: 'inline' | 'external';
   /** Shown at the top of the scrolling panel (not in Read, where the reader owns the scroll): the phone stage row. */
   lead?: React.ReactNode;
-  /** The studio's stage strip shows the open approval, so the board doesn't repeat it. */
-  gateAbove?: boolean;
+  /** The open approval is on screen already (its card in the chat beside, or the stage strip), so the board doesn't repeat it. */
+  gateElsewhere?: boolean;
   /** Where the Pages tab puts its tools (the stage strip's own row); without it they stand above the pages. */
   toolsHost?: HTMLElement | null;
-}> = ({ studio, navigation = 'inline', lead, gateAbove = false, toolsHost = null }) => {
+}> = ({ studio, navigation = 'inline', lead, gateElsewhere = false, toolsHost = null }) => {
   const { doc, tab, setTab } = studio;
   const ff = useFormFactor();
   const [dockTools, setDockTools] = useState<HTMLDivElement | null>(null);
@@ -438,7 +438,7 @@ export const BoardPane: React.FC<{
             })}
           </div>
         </div>}
-        {!gateAbove && <GateBanner studio={studio} compact={gateCompact} dense={denseChrome} />}
+        {!gateElsewhere && <GateBanner studio={studio} compact={gateCompact} dense={denseChrome} />}
         <div
           ref={scrollRef}
           onScroll={onScroll}

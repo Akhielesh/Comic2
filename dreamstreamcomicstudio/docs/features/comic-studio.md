@@ -241,13 +241,21 @@ first paint) keeps the name at least 96 px (`HEADER_TITLE_MIN_PX`) and lets the 
 The rows that move in go above KID-1's "How I talk" group (Talk simpler, More detail, Automatic), which stays together
 and last. A governed person's wallet keeps its words in ⋯ (a share of usage, never $).
 
-**The stage under the name.** On a phone the name shows the comic's stage under it in small muted words ("Story",
-"Drawing", "Ready to publish", "Published"…: `stageView(facts).word`, the word the strip and the panel use), inside the
-name's own 44 px target and named to screen readers as its description (`aria-describedby`). It hides while the name is
-being edited, and its band with it, so the typed name sits in the middle of the editing field. Wider layouts show the breadcrumb's crumbs instead (`comic-navigation.md` §6b). The layout harness sees
-the field's box over the stage line as a collision; that is the design (the name's words are on the top line, the stage
-in the field's bottom padding), so `tests/e2e/allowlist.json` records it as a false positive
-(`shell-fp-title-stage-in-field`, matched to the stage line and the title field only).
+**The next step under the name.** On a phone the line under the name is the comic's next step: "Next: pick a look"
+(`stageView(facts).next`, the words the strip and the panel use), "Waiting for your yes" while an approval or a plan of
+work waits in the chat, never a price. It is a button of its own (`breadcrumb/StudioBreadcrumb.tsx` `TitleNext`) and a tap
+goes there, from the chat as from the board; its description says where ("Opens the Look tab"). The name's field takes the
+line above it, so a tap on the step never starts a rename. The two share the one 44 px header, so neither is a 44 px
+target by itself (24 px for the name; the step's reaches 10 px below its line), which `data-hit-exempt` says to the layout
+harness. Cut on a narrow phone, the line ends in an ellipsis with every word in its name and its tooltip. It hides while
+the name is being edited, and the field takes both lines.
+
+**A finished book's word.** Published with nothing to do, there is no next step: "Published" stands there instead, in small
+muted words at every width, inside the name's own 44 px target and named to screen readers as its description
+(`aria-describedby`). The layout harness sees the field's box over that word as a collision; that is the design (the name's
+words are on the top line, the word in the field's bottom padding), so `tests/e2e/allowlist.json` records it as a false
+positive (`shell-fp-title-stage-in-field`, matched to that line and the title field only). Wider layouts show the
+breadcrumb's crumbs beside the name (`comic-navigation.md` §6b).
 
 ### The comic's title
 
@@ -274,7 +282,7 @@ lines) are in [`my-comics.md`](my-comics.md) §3 and §4.
 Tests: `ComicStudio.test.tsx` (the open panel docks at 1180 px fine and 1280 px coarse, and opens over the studio at
 1024 and 1100 px and at 1180 px coarse, the remembered choice not restored there; the phone header at 320 and 430 px:
 no Ask, Share in the header and the wallet in ⋯ above "How I talk", a crowded header moving Share into ⋯, the Share
-row's state and note and the dot on ⋯, the stage line; the Director Dock right above the tab bar and the rail pill held
+row's state and note and the dot on ⋯, the next step's line; the Director Dock right above the tab bar and the rail pill held
 sideways), `mobile/shell/headerFit.test.ts` (the name keeps 96 px at every width from 320 to 599 px, governed or in
 dollars, on the board or in the chat; the order of give), `mobile/shell/shell.test.tsx` (the default split's minimum, the gutter
 counted: 320 px at 720 and 768 px touch, 360 px on a desktop), `breadcrumb/StudioBreadcrumb.test.tsx` (Escape with real

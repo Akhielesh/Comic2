@@ -165,13 +165,20 @@ the same summary from `comic_docs.listing` instead, a small copy a trigger keeps
 
 ## 5. The studio strip (`components/comicstudio/stage/StageStrip.tsx`)
 
-- Mounted by `ComicStudioShell`. `StudioHeader` is unchanged. From 768 px (and on any split or foldable) it is a row
+- Mounted by `ComicStudioShell`. From 768 px (and on any split or foldable) it is a row
   under the header and its banners, before the workspace. **On a phone** it is the first thing in the board's scrolling
   panel (`BoardPane` `lead`; not in Read, where the reader owns the scroll), so it adds no fixed chrome: the
   conversation keeps its room (its activity line already reports drawing), and the row scrolls away with the work.
-- It is the studio's one status row. Where it is one row (from 768 px, not on a dual-screen fold) an open approval stands
-  in it, in place of the status and the next step (the board's own `GateBanner`, so its price, its budget warning and its
-  double-approve guards are the same), and from 1280 px the Pages tab puts its tools there too. The first page then starts
+- **A phone's next step is under the comic's name**, in the chat as on the board: "Next: pick a look", a button of its own
+  in the header's second line (`comic-studio.md` § Phone header). It adds no row, and a tap goes where the strip's own
+  button goes. On the tab it names already, the tap takes the board back to its top, so it is never silent.
+- It is the studio's one status row. **One place to say yes:** with the chat on screen, the card in the chat holds the
+  price and the Approve, and the strip only points at it: "Waiting for your yes in the chat" (an open approval or a plan
+  of work; a tap brings the card into view). The board beside the chat does not repeat it either. With the chat hidden,
+  an open approval stands in the strip where it is one row (from 768 px, not on a dual-screen fold), in place of the
+  status and the next step (the board's own `GateBanner`, so its price, its budget warning and its double-approve guards
+  are the same); on a phone's board, and in a compact strip, it is the board's own line above the pages. From 1280 px the
+  Pages tab puts its tools in the strip too. The first page then starts
   at most 112 px from the top at 1440 x 900 (`tests/e2e/studio.layout.spec.ts`).
 - One next step in that row. The Pages tab's draw-all stands for a step that is worked on that tab, and "Next: …" steps
   aside for it. A step worked anywhere else (a plan of work, a question, a top-up) always shows, with the draw-all quiet
@@ -181,7 +188,7 @@ the same summary from `comic_docs.listing` instead, a small copy a trigger keeps
 - A `nav` named "Comic stages" with an ordered list of five buttons. Ink only: the current stage is the heavier ink
   (`aria-current="step"`), a done stage gets a check (its name ends ", done"), the rest are muted. No hue, spark, wash
   or price.
-- Each stage opens where it is worked: Story → Story tab, Style → Style tab, Plan and Draw → Pages tab, Publish → Read
+- Each stage opens where it is worked: Story → Story tab, Style → Look tab, Plan and Draw → Pages tab, Publish → Read
   tab (the board is revealed on phones and in Chat-only splits). The "Next: …" button opens its place: a board tab, the
   composer (focused), the Share sheet, or a step waiting in the conversation. That last one works wherever the chat
   already shows (a desktop split too): the conversation (`ConversationPane` `revealApiRef`) scrolls the newest open
@@ -256,7 +263,9 @@ The five stages on one small map, from the same facts as the strip, so it never 
   partial and full plans, an open approval, ready and paused, published with and without changes, live with a new page,
   the strip's own next step), `stage/StageMap.tsx` (+ test: states and descriptions, keyboard, ink only, the popover's
   focus and Escape, a published comic opening on its next step, a target closes it, the phone sheet from the marks), `components/comicstudio/ComicStudio.stage.test.tsx` (the strip in the shell: the phone
-  board placement, the approval and the draft focused on a desktop split, the Share sheet for a paused publication),
+  board placement, the next step under a phone's name, the approval pointed at beside the chat and standing in the strip
+  without it, the draft focused on a desktop split, links in the chat that bring the board with them, the Share sheet for
+  a paused publication),
   `ComicStudio.share.test.tsx` (the real `useStudio`, header Share slot and Read tab: My comics' share target, the strip's
   and the Director's `open_share` open exactly one Share sheet, on desktop and phone).
 
