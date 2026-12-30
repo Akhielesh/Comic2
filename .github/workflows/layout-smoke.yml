@@ -1,4 +1,4 @@
-# Comic Studio layout smoke (P1-QA; visualqa.md §7) — READ-ONLY per-PR check, three machines, 25 to 35 minutes.
+# Comic Studio layout smoke (P1-QA; visualqa.md §7) — READ-ONLY per-PR check, five machines, about 25 minutes.
 #
 # Builds the QA entry (qa/comic-qa.html, QA_BUILD=1 → dist-qa/, never part of the production build)
 # and runs the Playwright layout harness (dreamstreamcomicstudio/tests/e2e) at 360×740, 768×1024,
@@ -56,16 +56,25 @@ concurrency:
 
 jobs:
   part:
-    name: smoke ${{ matrix.part }}/3
+    name: smoke ${{ matrix.part }}/5
     runs-on: ubuntu-latest
     strategy:
-      # A failure in one part never hides what the other two would have found.
+      # A failure in one part never hides what the others would have found.
       fail-fast: false
+      # The long tests ("every app scene", 4 to 8 minutes each) are most of the time and sit next to each other in the
+      # list, so a plain --shard put them on one machine (47 of its 50 minutes). They get three machines of their own;
+      # --grep and --grep-invert take the same words, so every test runs in exactly one part. If the title changes,
+      # parts 1 to 3 find no tests and fail.
       matrix:
-        part: [1, 2, 3]
-    # The suite has grown to about 440 browser tests: about 135 minutes of browser time in December 2026, so 50 minutes
-    # on one machine with three workers, and hosted runners vary by 1.3 to 1.5 times. On 2026-12-29 one machine did not
-    # finish in 75. Playwright splits the same tests over three machines (--shard); every test still runs on every PR.
+        include:
+          - { part: 1, tests: '--grep "every app scene" --shard=1/3' }
+          - { part: 2, tests: '--grep "every app scene" --shard=2/3' }
+          - { part: 3, tests: '--grep "every app scene" --shard=3/3' }
+          - { part: 4, tests: '--grep-invert "every app scene" --shard=1/2' }
+          - { part: 5, tests: '--grep-invert "every app scene" --shard=2/2' }
+    # The suite has grown to about 440 browser tests: 135 to 210 minutes of browser time in December 2026, with three
+    # workers a machine, and hosted runners vary by 1.3 to 1.5 times. On 2026-12-29 one machine did not finish in 75.
+    # The same tests are split over the machines; every test still runs on every PR.
     timeout-minutes: 50
     defaults:
       run:
@@ -102,7 +111,7 @@ jobs:
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
       - name: Layout smoke (build + viewports + harness self-tests + the overflow probe)
-        run: node scripts/layout-smoke.mjs -- --shard=${{ matrix.part }}/3
+        run: node scripts/layout-smoke.mjs -- ${{ matrix.tests }}
       - name: Upload report and findings
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -116,16 +125,16 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # One result under the name the check has always had: green only when all three parts are.
+  # One result under the name the check has always had: green only when all the parts are.
   smoke:
     needs: part
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: All three parts passed
+      - name: All the parts passed
         env:
           RESULT: ${{ needs.part.result }}
         run: |
-          echo "The three parts: $RESULT"
+          echo "The parts: $RESULT"
           test "$RESULT" = success
