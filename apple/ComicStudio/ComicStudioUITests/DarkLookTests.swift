@@ -8,11 +8,11 @@ final class DarkLookTests: XCTestCase {
     func testTheLibraryAndAComicInTheDark() throws {
         continueAfterFailure = false
         let page = try XCTUnwrap(Bundle(for: DarkLookTests.self).url(forResource: "OriginalParrotPage", withExtension: "webp"))
-        let app = launchApp(environment: UITestLook.dark.environment.merging([
+        let app = launchApp(environment: [
             "COMIC_UI_TEST_SCENARIO": try libraryScenario(),
             "COMIC_UI_TEST_PUBLICATION": try parrotInSixPages(),
             "COMIC_UI_TEST_ARTWORK": try Data(contentsOf: page).base64EncodedString()
-        ]) { _, new in new })
+        ].inTheDark)
         let library = app.tab("Library")
         XCTAssertTrue(library.waitToExist(timeout: 15))
         library.tap()
@@ -47,10 +47,10 @@ final class DarkLookTests: XCTestCase {
     @MainActor
     func testMyComicsAndAccountInTheDark() throws {
         continueAfterFailure = false
-        let app = launchApp(environment: UITestLook.dark.environment.merging([
+        let app = launchApp(environment: [
             "COMIC_UI_TEST_SCENARIO": try AccountScenario.json(AccountScenario.comics),
             AccountScenario.accountKey: "signedIn", "COMIC_UI_TEST_ON_DEVICE": "[]"
-        ]) { _, new in new })
+        ].inTheDark)
         let myComics = app.tab("My comics")
         XCTAssertTrue(myComics.waitToExist(timeout: 15))
         show(myComics)

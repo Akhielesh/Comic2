@@ -33,6 +33,8 @@ final class MyComicsStore {
     @ObservationIgnored private var reading: Task<Void, Never>?
     /// Deleted while a list was on its way that may still have them.
     @ObservationIgnored private var goneMeanwhile: Set<String> = []
+    /// The public links of the last list, for what the Library is told when the next one has others.
+    @ObservationIgnored private var links = PublicLinkChanges.Memory()
     @ObservationIgnored private let pictures = NSCache<NSString, Cover>()
     @ObservationIgnored private var absence = MyComicsAbsence()
     /// When the line has been there long enough; nil until somebody sees it.
@@ -46,6 +48,8 @@ final class MyComicsStore {
             store.awayLine = nil
             store.absence.leave(at: Date())
             store.keepAbsence()
+            // The app may be stopped as soon as this returns, and ended without another word.
+            Self.files.sync {}
         }
         follow(UIApplication.willEnterForegroundNotification) { store in
             store.absence.comeBack(at: Date())
@@ -87,11 +91,12 @@ final class MyComicsStore {
         guard owner != person.id else { return }
         reset()
         owner = person.id
-        if let file = Self.listFile(person.id), let data = try? Data(contentsOf: file) {
+        if let data = Self.kept(Self.listFile(person.id)) {
             comics = (try? JSONDecoder().decode(KeptList.self, from: data))?.comics
         }
         // What an earlier test did to its list is no news in the next one.
-        guard WindowRestoration.isOn, let file = Self.absenceFile(person.id), let data = try? Data(contentsOf: file),
+        links.open(for: person.id, kept: WindowRestoration.isOn ? comics : nil)
+        guard WindowRestoration.isOn, let data = Self.kept(Self.absenceFile(person.id)),
               let kept = try? JSONDecoder().decode(MyComicsAbsence.self, from: data) else { return }
         absence = kept
         absence.comeBack(at: Date())
@@ -153,6 +158,7 @@ final class MyComicsStore {
         }
         retryCovers()
         keep(list, for: person)
+        LibraryStore.shared.linksChanged(links.read(list, of: person))
     }
 
     /// The Studio is on screen, where the person sees everything that happens to their comics.
@@ -182,8 +188,10 @@ final class MyComicsStore {
     func forget() {
         reset()
         owner = nil
+        LibraryStore.shared.forgetOwnLinks()
         guard let folder = Self.folder else { return }
-        try? FileManager.default.removeItem(at: folder)
+        // After what is still being written of the account.
+        Self.files.sync { try? FileManager.default.removeItem(at: folder) }
     }
 
     private func reset() {
@@ -198,6 +206,7 @@ final class MyComicsStore {
         absence = MyComicsAbsence()
         deleting = []
         goneMeanwhile = []
+        links = PublicLinkChanges.Memory()
         comics = nil
         pictures.removeAllObjects()
     }
@@ -253,6 +262,11 @@ final class MyComicsStore {
             comics = list
             keep(list, for: person)
         }
+        // Also one that was made private again: its copy can still be here.
+        if let slug = comic.slug {
+            LibraryStore.shared.withdraw([slug])
+            Task { await OfflineLibrary.shared.remove(slug) }
+        }
         guard let id = UUID(uuidString: comic.id) else { return }
         StudioSession.shared.forget(id)
         StudioRunFollower.shared.forget(id)
@@ -281,7 +295,7 @@ final class MyComicsStore {
         let isKept = data != nil
         if data == nil { data = try? await AccountSession.shared.api.cover(path) }
         guard let data, let picture = await Self.decode(data, pixels: pixels), self.owner == owner else { return nil }
-        if !isKept, let file { Self.write(data, to: file) }
+        if !isKept, let file { Self.write(to: file) { data } }
         // A larger place may have been quicker.
         if let ready = pictures.object(forKey: name as NSString), ready.pixels >= pixels { return ready.image }
         let count = picture.size.width * picture.scale * picture.size.height * picture.scale
@@ -329,8 +343,8 @@ final class MyComicsStore {
     }
 
     private func keep(_ list: [MyComic], for person: String) {
-        if let file = Self.listFile(person), let data = try? JSONEncoder().encode(KeptList(comics: list)) {
-            Self.write(data, to: file)
+        if let file = Self.listFile(person) {
+            Self.write(to: file) { try? JSONEncoder().encode(KeptList(comics: list)) }
         }
         // Covers of comics that are gone, or that have a new cover, go too.
         guard let covers = Self.coversFolder(person) else { return }
@@ -344,13 +358,28 @@ final class MyComicsStore {
     }
 
     private func keepAbsence() {
-        guard let file = owner.flatMap(Self.absenceFile), let data = try? JSONEncoder().encode(absence) else { return }
-        Self.write(data, to: file)
+        guard let file = owner.flatMap(Self.absenceFile) else { return }
+        Self.write(to: file) { [absence] in try? JSONEncoder().encode(absence) }
     }
 
-    private static func write(_ data: Data, to file: URL) {
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    /// Everything is encoded and written here, away from the main thread and one after the other, so the last one stays
+    /// and nothing of an account comes back after `forget`.
+    nonisolated private static let files = DispatchQueue(label: "ai.dreamstreamstudio.comicstudio.mycomics.files",
+                                                         qos: .utility)
+
+    private static func write(to file: URL, _ make: @escaping @Sendable () -> Data?) {
+        files.async {
+            guard let data = make() else { return }
+            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
+                                                     withIntermediateDirectories: true)
+            try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+    }
+
+    /// What was kept, after what is still being written.
+    private static func kept(_ file: URL?) -> Data? {
+        guard let file else { return nil }
+        return files.sync { try? Data(contentsOf: file) }
     }
 
     private static func read(_ file: URL?) async -> Data? {

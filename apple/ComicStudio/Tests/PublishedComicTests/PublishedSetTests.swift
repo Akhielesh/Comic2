@@ -233,8 +233,10 @@ final class PublishedSetTests: XCTestCase {
         XCTAssertNil(set.issues[0].pages)
         XCTAssertNil(set.issues[0].cover)
         XCTAssertNil(set.issues[0].arrives)
+        XCTAssertFalse(set.issues[0].isOut(at: release), "It has a time to come that nobody can read.")
         XCTAssertNil(set.issues[1].rating)
         XCTAssertNil(set.issues[1].arrives, "No release is that long ago.")
+        XCTAssertTrue(set.issues[1].isOut(at: release))
     }
 
     func testASetWithARatingTheAppDoesNotShowStaysClosed() throws {

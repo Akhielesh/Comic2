@@ -5,9 +5,9 @@ import WebKit
 
 /// The app's one Studio (docs/ios/README.md § 3, EXPERIENCE.md § 6): a single web view that stays while the app runs, so
 /// opening the workspace again shows it as it was. It answers the bridge, runs native Back, keeps photos until the Studio
-/// has stored them, and brings the page back when the system ended it. The workspace shows it; `StudioRunFollower` goes on
-/// from `runs` once it has closed; the shell reads `closesOnCommand`; the account calls `forgetAccount` and
-/// `accountDidSignIn` and sets `openAccount` and `openReader`.
+/// has stored them and the rest of a scan until the person adds it, and brings the page back when the system ended it.
+/// The workspace shows it; `StudioRunFollower` goes on from `runs` once it has closed; the shell reads `closesOnCommand`;
+/// the account calls `forgetAccount` and `accountDidSignIn` and sets `openAccount` and `openReader`.
 @MainActor
 @Observable
 final class StudioSession {
@@ -106,6 +106,7 @@ final class StudioSession {
 
     /// Starts the web view's process ahead of the first opening, without loading anything.
     func warmUp() {
+        tidyMedia()
         followStorefront()
         _ = web.webView
     }
@@ -375,29 +376,48 @@ final class StudioSession {
             systemSheet(isShown: false)
         }
         let picked: StudioPickedPhotos
+        // Kept before they are handed over: when the page ended meanwhile, the next one is offered them.
+        var files: [StudioMediaFile] = []
         if request.source == .camera, StudioMediaPicker.hasCamera {
-            switch await picker.useCamera(room: request.max, over: web.webView, willPrepare: { isAddingPhotos = true }) {
+            // Only a page that can say it stored them is given what the app keeps.
+            let person = holds ? AccountSession.shared.user?.id : nil
+            let rest = await restOfScan(for: person)
+            guard account == self.account else { return .cancelled }
+            switch await picker.useCamera(for: request, rest: rest, over: web.webView,
+                                          willPrepare: { isAddingPhotos = true }) {
             case .photos(let photos): picked = photos
+            case .restOfScan:
+                isAddingPhotos = true
+                picked = StudioPickedPhotos([])
+                files = await media.deliverRest(max: request.max, for: person)
             case .cancelled: return .cancelled
             case .denied: return .denied
             }
         } else {
-            picked = StudioPickedPhotos(await picker.choose(max: request.max, over: web.webView,
+            picked = StudioPickedPhotos(await picker.choose(for: request, over: web.webView,
                                                             willPrepare: { isAddingPhotos = true }))
         }
-        // Kept before they are handed over: when the page ended meanwhile, the next one is offered them.
-        var files: [StudioMediaFile] = []
         for index in 0..<picked.count {
             let photo = await picked.photo(index)
             guard account == self.account else { return .cancelled }
             files.append(await media.deliver(photo, held: holds))
         }
+        guard account == self.account else { return .cancelled }
         if holds, !files.isEmpty, StudioMediaRequest.isTooLate(after: asked.duration(to: clock.now)) {
             // The page has stopped listening, and would neither show these nor ask again. A fresh start offers them.
             web.startAgain()
             return .cancelled
         }
         return StudioMediaFile.answer(files)
+    }
+
+    /// The pages of the last scan that wait for `person`, and the way to keep the next ones; nil when nobody is known to
+    /// keep them for.
+    private func restOfScan(for person: String?) async -> StudioRestOfScan? {
+        guard let person else { return nil }
+        return StudioRestOfScan(waiting: await media.restCount(for: person)) { [media] range, pages in
+            await media.keepRest(range, of: pages, for: person)
+        }
     }
 
     private func share(_ request: StudioShareRequest) async -> StudioBridgeAnswer {
@@ -468,6 +488,12 @@ final class StudioSession {
         updateShown()
     }
 
+    /// Pictures that have waited for a day go now, not only when the Studio opens. Never while the person chooses some.
+    private func tidyMedia() {
+        guard !showsSystemSheet, !isForgetting else { return }
+        Task { await media.tidy(for: AccountSession.shared.user?.id) }
+    }
+
     private func updateShown() {
         web.isShown = holder != nil && !isInBackground && !showsSystemSheet
     }
@@ -495,6 +521,7 @@ final class StudioSession {
         follow(UIApplication.willEnterForegroundNotification) { session in
             session.isInBackground = false
             session.updateShown()
+            session.tidyMedia()
             guard session.holder != nil else { return }
             if session.web.failure != nil {
                 session.web.retry()

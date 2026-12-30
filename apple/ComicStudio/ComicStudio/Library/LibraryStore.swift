@@ -8,7 +8,8 @@ import SwiftUI
 final class LibraryStore {
     static let shared = LibraryStore()
 
-    /// Everything the catalog answered and every comic read here, the hidden ones too.
+    /// Everything the catalog answered and every comic read here, the hidden ones too. Every shelf is drawn from it, so it
+    /// is written only through `change`, when something in it is different; when it was read is kept beside it.
     private var whole: LibraryCatalog
     private var readingLog: ReadingLog
     /// The log with the places from the person's account in it, while they sync them.
@@ -20,9 +21,13 @@ final class LibraryStore {
     /// Whether the catalog has been asked, and has answered or failed, since the app started.
     private(set) var hasAnswered = false
     private(set) var isLoadingMore = false
-    /// Goes up each time the catalog answers or the connection returns; the covers on screen that could not load try
-    /// again then.
+    /// Goes up when the covers on screen that could not load are worth another try: the catalog has answered while some are
+    /// missing, or the connection is back.
     private(set) var coverRound = 0
+    /// Goes up each time the catalog answers. Only a comic's page follows it, for the first pages it could not load.
+    private(set) var answers = 0
+    /// Goes up when public links have changed, for a Library that is on screen by then.
+    private(set) var linkRound = 0
     /// Goes up when places were forgotten. A finished comic has only its record, so `reading` stays the same then.
     private(set) var forgottenRound = 0
     /// Comics a title search found that the loaded pages do not hold.
@@ -33,15 +38,31 @@ final class LibraryStore {
     /// The comics read to their end, here or on the person's other devices, and not started again since. It is worked
     /// out when a place changes, so a cover's mark, a comic's page and a menu only look it up here.
     private(set) var read: Set<String> = []
+    /// When they were: what Continue reading offers next goes by it (`NextIssue`).
+    private(set) var finishedAt: [String: Date] = [:]
 
     @ObservationIgnored private let files: LibraryFiles
     @ObservationIgnored private var refreshing: Task<Void, Never>?
+    /// When the whole catalog last answered.
+    @ObservationIgnored private var readAt: Date?
+    /// The catalog as it was last kept on the device.
+    @ObservationIgnored private var kept: LibraryCatalog
+    /// Public links have changed since the catalog was last asked for (`linksChanged`).
+    @ObservationIgnored private var isOld = false
+    /// The new links among them, until the catalog has said whether it lists their comics.
+    @ObservationIgnored private var newLinks: [String] = []
+    /// What has gone since the catalog was last asked for. An answer that is on its way may still have it.
+    @ObservationIgnored private var gone: Set<String> = []
 
     private init() {
         let files = LibraryFiles()
         self.files = files
-        let kept = files.data(.catalog).flatMap(LibraryCatalog.init(kept:))
-        whole = kept ?? LibraryCatalog(originals: Self.firstLaunchComics)
+        var catalog = files.data(.catalog).flatMap { LibraryCatalog(kept: $0) }
+            ?? LibraryCatalog(originals: Self.firstLaunchComics)
+        readAt = catalog.refreshedAt
+        catalog.refreshedAt = nil
+        whole = catalog
+        kept = catalog
         readingLog = files.read(.reading, as: ReadingLog.self) ?? ReadingLog()
         recent = files.read(.searches, as: RecentSearches.self) ?? RecentSearches()
         daily = files.read(.daily, as: DailyOriginal.self) ?? DailyOriginal(today: Self.firstDay)
@@ -129,11 +150,24 @@ final class LibraryStore {
         !whole.isEmpty && (originalsTrouble == .offline || membersTrouble == .offline)
     }
 
-    /// On appearing and on coming back to the app: once after launch, then only when the catalog is ten minutes old, or
-    /// to make good a read that failed meanwhile.
+    /// On appearing and on coming back to the app: once after launch, then only when the catalog is ten minutes old, once
+    /// after a public link of the person's own comics has changed, or to make good a read that failed meanwhile.
     func refreshIfNeeded() {
         guard refreshing == nil else { return }
-        if hasAnswered { catchUp() } else { Task { await refresh() } }
+        if !hasAnswered {
+            Task { await refresh() }
+        } else if isOld {
+            Task { await refresh(keepingLaterPages: true) }
+        } else {
+            catchUp()
+        }
+    }
+
+    /// Public links have changed while the Library is on screen, where nothing brings it on screen anew: after a slow
+    /// answer of My comics, or in a second window. A read that began before the change does not count.
+    func catchUpWithLinks() async {
+        if let refreshing { await refreshing.value }
+        if isOld { refreshIfNeeded() }
     }
 
     /// The connection is back: what failed without it is read once more, and the covers on screen that are missing try
@@ -152,7 +186,9 @@ final class LibraryStore {
 
     private func catchUp() {
         let hasTrouble = originalsTrouble != nil || membersTrouble != nil
-        switch whole.catchUp(hasTrouble: hasTrouble, hasLaterPageTrouble: laterPageTrouble != nil, now: Date()) {
+        var asRead = whole
+        asRead.refreshedAt = readAt
+        switch asRead.catchUp(hasTrouble: hasTrouble, hasLaterPageTrouble: laterPageTrouble != nil, now: Date()) {
         case .nothing: break
         case .laterPage: Task { await loadMore() }
         case .everything: Task { await refresh(keepingLaterPages: true) }
@@ -172,6 +208,9 @@ final class LibraryStore {
     }
 
     private func load(keepingLaterPages: Bool) async {
+        // This read knows of what has changed so far, and one that fails is made good as any other.
+        isOld = false
+        gone = []
         // The connection is back: what was offline is only late now, while the server wakes.
         if !whole.isEmpty && !NetworkStatus.shared.isOffline {
             if originalsTrouble == .offline { originalsTrouble = nil }
@@ -183,8 +222,8 @@ final class LibraryStore {
         // failed is said once every read has ended, so that Try again starts a new one.
         async let originals = loadOriginals()
         async let members = loadMembers(keepingLaterPages: keepingLaterPages)
-        async let series: Void = loadSeries()
-        let (originalsFailure, membersAnswer, _) = await (originals, members, series)
+        async let series = loadSeries()
+        let (originalsFailure, membersAnswer, hasSeries) = await (originals, members, series)
 
         if let originalsFailure { originalsTrouble = originalsFailure }
         var isWhole = false
@@ -192,20 +231,48 @@ final class LibraryStore {
         case .success(let hasEveryPage): isWhole = hasEveryPage
         case .failure(let trouble): membersTrouble = trouble
         }
-        hasAnswered = true
-        if originalsTrouble == nil || membersTrouble == nil { coverRound += 1 }
-        if originalsTrouble == nil && membersTrouble == nil && isWhole { whole.refreshedAt = Date() }
-        if let copy = whole.keptCopy() { files.write(data: copy, as: .catalog) }
+        if !hasAnswered { hasAnswered = true }
+        if originalsTrouble == nil || membersTrouble == nil {
+            answers += 1
+            if CoverImageLoader.shared.lacksCovers { coverRound += 1 }
+        }
+        if originalsTrouble == nil && membersTrouble == nil && isWhole { readAt = Date() }
+        keepCatalog()
         // A place an earlier version kept is measured by the catalog's page count.
         takeAccountPlaces()
-        if membersTrouble == nil { await confirmReading() }
+        guard membersTrouble == nil else { return }
+        let before = whole
+        await lookForNewLinks()
+        await confirmReading()
+        if hasSeries { await loadOlderIssues() }
+        guard whole != before else { return }
+        keepCatalog()
+        takeAccountPlaces()
+    }
+
+    /// Changes the catalog only when `edit` leaves something different, so that a read which brings nothing new draws
+    /// nothing again.
+    private func change(_ edit: (inout LibraryCatalog) -> Void) {
+        var next = whole
+        edit(&next)
+        next.withdraw(gone)
+        if next != whole { whole = next }
+    }
+
+    /// Keeps a copy on the device, if there is anything new to keep.
+    private func keepCatalog() {
+        guard whole != kept else { return }
+        kept = whole
+        var copy = whole
+        copy.refreshedAt = readAt
+        files.write(.catalog) { [copy] in copy.keptCopy() }
     }
 
     private func loadOriginals() async -> LibraryTrouble? {
         switch await Self.answer({ try await PublicCatalog.originals(transport: AppTransport.shared) }) {
         case .success(let comics):
-            whole.originals = comics
-            originalsTrouble = nil
+            change { $0.originals = comics }
+            if originalsTrouble != nil { originalsTrouble = nil }
             return nil
         case .failure(let trouble):
             return trouble
@@ -217,13 +284,15 @@ final class LibraryStore {
         switch await Self.answer({ try await PublicCatalog.members(offset: 0, transport: AppTransport.shared) }) {
         case .success(let first):
             let page = keepingLaterPages ? await withLaterPages(first) : first
-            if let page {
-                whole.replaceMembers(page.books, nextOffset: page.nextOffset)
-            } else {
-                whole.replaceFirstPage(first.books, nextOffset: first.nextOffset)
+            change { catalog in
+                if let page {
+                    catalog.replaceMembers(page.books, nextOffset: page.nextOffset)
+                } else {
+                    catalog.replaceFirstPage(first.books, nextOffset: first.nextOffset)
+                }
             }
-            membersTrouble = nil
-            laterPageTrouble = nil
+            if membersTrouble != nil { membersTrouble = nil }
+            if laterPageTrouble != nil { laterPageTrouble = nil }
             return .success(page != nil)
         case .failure(let trouble):
             return .failure(trouble)
@@ -231,10 +300,30 @@ final class LibraryStore {
     }
 
     /// Without the series, their comics still show on the other shelves, so there is nothing to say.
-    private func loadSeries() async {
-        if case .success(let sets) = await Self.answer({ try await PublicCatalog.series(transport: AppTransport.shared) }) {
-            whole.series = sets
+    private func loadSeries() async -> Bool {
+        guard case .success(let sets) = await Self.answer({
+            try await PublicCatalog.series(transport: AppTransport.shared)
+        }) else { return false }
+        change { $0.series = sets }
+        return true
+    }
+
+    /// The issues of the series that are older than the comics read above, asked for by address once in a refresh.
+    /// Nobody asked for them, so Low Data Mode does without, and a request that fails is not tried again: the refresh is
+    /// not over before this is. What does not answer now stays as it was: the shelf shows the issues there are, and
+    /// there is nothing to say.
+    private func loadOlderIssues() async {
+        // Also when nothing is asked for: the series may have changed.
+        take([], asked: [])
+        guard ![.lowData, .offline].contains(ReadingConnection.now) else { return }
+        for asked in LibraryCatalog.requests(for: whole.missingIssues()) {
+            guard let listed = try? await PublicCatalog.members(slugs: asked, transport: AppTransport.shared) else { break }
+            take(listed, asked: asked)
         }
+    }
+
+    private func take(_ issues: [LibraryComic], asked: [String]) {
+        change { $0.takeIssues(issues, asked: asked) }
     }
 
     /// `first` and the pages after it that were loaded before, read again. Nil when one of them does not answer.
@@ -260,8 +349,8 @@ final class LibraryStore {
         case .success(let page):
             // A refresh meanwhile started the list again.
             guard whole.nextOffset == offset else { return }
-            whole.appendPage(page.books, nextOffset: page.nextOffset)
-            laterPageTrouble = nil
+            change { $0.appendPage(page.books, nextOffset: page.nextOffset) }
+            if laterPageTrouble != nil { laterPageTrouble = nil }
         case .failure(let trouble):
             laterPageTrouble = trouble
         }
@@ -287,6 +376,55 @@ final class LibraryStore {
         } catch {
             return .failure(LibraryTrouble(error))
         }
+    }
+
+    // MARK: The person's own public links
+
+    /// A read of My comics shows public links that are new, gone or another one. The catalog is read again the next time
+    /// the Library or Search comes on screen, or now where the Library is, once: nobody asks while the person is elsewhere,
+    /// and a comic the catalog does not list is no reason to ask again.
+    func linksChanged(_ changes: PublicLinkChanges) {
+        guard changes.areAny else { return }
+        withdraw(changes.gone)
+        gone.subtract(changes.new)
+        let waiting = newLinks.filter { !changes.new.contains($0) }
+        newLinks = Array((changes.new + waiting).prefix(LibraryCatalog.publishedAtOnce))
+        isOld = true
+        linkRound += 1
+    }
+
+    /// These comics of the person's own are deleted or have no public link any more: they leave the shelves, Continue
+    /// reading and Search now, and the kept copy.
+    func withdraw(_ slugs: Set<String>) {
+        guard !slugs.isEmpty else { return }
+        gone.formUnion(slugs)
+        newLinks.removeAll(where: slugs.contains)
+        change { $0.withdraw(slugs) }
+        if found.contains(where: { slugs.contains($0.id) }) { found.removeAll { slugs.contains($0.id) } }
+        // Which keeps the catalog too.
+        for slug in slugs { forgetPlace(in: slug) }
+    }
+
+    /// The person has signed out: what was published here is a comic like any other, on the shelves when a page has it.
+    func forgetOwnLinks() {
+        isOld = false
+        newLinks = []
+        change { $0.forgetPublished() }
+        keepCatalog()
+    }
+
+    /// The list is in the order comics were begun, so one that was begun long ago and published just now may stand far
+    /// down it. Where the pages do not hold a new link, its own address is asked for. The answer settles it; without one
+    /// the next read asks again.
+    private func lookForNewLinks() async {
+        newLinks.removeAll(where: whole.isListed)
+        let asked = newLinks
+        guard !asked.isEmpty,
+              let listed = try? await PublicCatalog.members(slugs: asked, transport: AppTransport.shared) else { return }
+        // Signed out meanwhile, or gone: nobody waits for that one any more.
+        let waiting = asked.filter(newLinks.contains)
+        newLinks.removeAll(where: asked.contains)
+        change { $0.takePublished(listed, asked: waiting) }
     }
 
     // MARK: One comic
@@ -323,9 +461,12 @@ final class LibraryStore {
         if next != everyPlace { everyPlace = next }
         let nextRead = next.read(account: account, records: records) { comic($0) }
         if nextRead != read { read = nextRead }
+        let finishes = NextIssue.finishes(account: account, records: records)
+        if finishes != finishedAt { finishedAt = finishes }
     }
 
-    /// Remove from Continue reading. The comic's place stays, and reading on brings it back.
+    /// Remove from Continue reading. The comic's place stays, and reading on brings it back; what a series goes on with
+    /// is offered again once an issue of it is finished later.
     func removeFromContinueReading(_ id: String) {
         var next = readingLog
         next.remove(id, now: Date())
@@ -345,6 +486,8 @@ final class LibraryStore {
         let asked = everyPlace.unconfirmed(in: whole, now: Date())
         guard !asked.isEmpty,
               let listed = try? await PublicCatalog.members(slugs: asked, transport: AppTransport.shared) else { return }
+        // One of them may stand on its series' shelf too.
+        take(listed, asked: asked)
         // A comic may be open in another window meanwhile.
         noteReading()
         var next = readingLog
@@ -364,6 +507,9 @@ final class LibraryStore {
 
     /// The comic is gone or refused, or shows only to people with its link: nothing of it stays here.
     func forgetPlace(in id: String) {
+        // No page that is read again would say so of a comic that is held by its address.
+        change { $0.forgetPublished(id) }
+        keepCatalog()
         details[id] = nil
         HeldComics.shared.forget(id)
         ReadingPlaceStore().forget(id)
@@ -455,8 +601,8 @@ final class LibraryStore {
         guard !Task.isCancelled else { return nil }
         switch answer {
         case .success(let page):
-            found = LibrarySearch.found(found, after: page.books, for: title, isWhole: page.nextOffset == nil,
-                                        beyond: whole.comics)
+            found = LibrarySearch.found(found, after: page.books.filter { !gone.contains($0.id) }, for: title,
+                                        isWhole: page.nextOffset == nil, beyond: whole.comics)
             return nil
         case .failure(let trouble):
             return trouble
@@ -500,6 +646,8 @@ struct ComicDetails: Equatable, Sendable {
     let lookInside: [LookInside.Page]
     /// The width of a page over its height, when it is known before a picture is here.
     let pageShape: Double?
+    /// Which issue it is, for a comic whose series the Library may not know.
+    let series: SeriesPlace?
 
     /// The editions' names, in English as everywhere in the app.
     var languages: [String] { editions.map(ReaderEditionMenu.name(of:)) }
@@ -520,6 +668,7 @@ struct ComicDetails: Equatable, Sendable {
                             isWithheld: $0.isWithheld, needsWebRenderer: $0.needsWebRenderer)
         })
         pageShape = book.pageShape
+        series = book.series.map { SeriesPlace(series: $0.slug, title: $0.title, number: $0.n, count: $0.count) }
     }
 
     /// Reads the published comic. With `policy` `.safe` a waking studio or a dropped connection is asked again quietly,

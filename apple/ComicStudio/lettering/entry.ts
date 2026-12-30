@@ -18,6 +18,7 @@ import { coverTitleNodes } from '../../../dreamstreamcomicstudio/components/comi
 import { drawPlate } from '../../../dreamstreamcomicstudio/components/comicstudio/export/plateDraw';
 import { parseFont } from '../../../dreamstreamcomicstudio/components/comicstudio/lettering/svgMarkup';
 import { plateLayout } from '../../../dreamstreamcomicstudio/components/comicstudio/timeline/plates';
+import { linePlaces, type LinePlace } from './places';
 import { NamedPicture, r6, RecordingCanvas, type Command, type Trouble } from './recorder';
 
 /** A text's width in the same unit as `size`, from the app's typefaces. */
@@ -87,8 +88,13 @@ const pageAspect = (localized: ComicDoc, page: Page, actual: number): number => 
   return Math.abs(Math.log(actual / recorded)) <= 0.01 ? recorded : actual;
 };
 
+/** The lines' places as fractions of a sheet `h` high, the page they are planned on drawn at `x`, `y` and `scale`. */
+const placesOn = (places: LinePlace[], h: number, x = 0, y = 0, scale = 1): LinePlace[] =>
+  places.map(([line, left, top, w, tall]) => [line, r6((x + left * scale) / WIDTH), r6((y + top * scale) / h), r6((w * scale) / WIDTH), r6((tall * scale) / h)]);
+
 /**
- * One page's letters as JSON: `{ v, w, h, list }`. `aspect` is the picture's width over its height, and `shownWidth` how
+ * One page's letters as JSON: `{ v, w, h, list, lines }`. `lines` has where the balloon, the caption or the drawn words
+ * of each line stand, tails left out, as fractions of the page. `aspect` is the picture's width over its height, and `shownWidth` how
  * wide the page is on screen in points, which keeps thin outlines visible exactly as the web's reader does.
  */
 export function letters(pageId: string, language: string, aspect: number, shownWidth: number): string {
@@ -104,14 +110,16 @@ export function letters(pageId: string, language: string, aspect: number, shownW
   const height = WIDTH / aspect;
   const canvas = new RecordingCanvas(WIDTH, height, trouble);
   const { makePath, createLayer, context } = canvas;
+  let lines: LinePlace[] = [];
   if (!page) {
     drawSvgNodes(context, coverTitleNodes(localized, aspect, measure), { makePath, createLayer });
   } else if (localized.format.lettering === 'overlay') {
     const plans = planLettering(localized, page, pageAspect(localized, page, aspect), measure);
     drawLetterPlan(context, plans, { aspect, widthPx: shownWidth, makePath, createLayer });
+    lines = placesOn(linePlaces(plans, { aspect, widthPx: shownWidth }, measure), height);
   }
   if (trouble.reason) throw new Error(trouble.reason);
-  return JSON.stringify({ v: 1, w: WIDTH, h: Math.round(height * 1000) / 1000, list: canvas.list });
+  return JSON.stringify({ v: 1, w: WIDTH, h: Math.round(height * 1000) / 1000, list: canvas.list, lines });
 }
 
 // ── Whole pages ───────────────────────────────────────────────────────────────
@@ -132,16 +140,18 @@ interface Sheet {
   /** The page's own drawing and the shape it was given, when the whole of it lies on the page. */
   drawn?: [string, number];
   panels: [string, number, number, number, number][];
+  lines: LinePlace[];
 }
 
 /**
- * A whole page as JSON: `{ v, w, h, pictures, panels, drawn?, list }`, or `{ v, cannot }`. `pageId` may be "cast" (Meet
+ * A whole page as JSON: `{ v, w, h, pictures, panels, lines, drawn?, list }`, or `{ v, cannot }`. `pageId` may be "cast" (Meet
  * the cast) or "previously" (an issue's story so far). `aspect` is the shape of the page's drawing once its file is here,
  * and 0 before: then the document's own record of it counts. The page is shown as large as it fits in a room of
  * `roomWidth` by `roomHeight` points.
  *
  * `pictures` has each picture once, with the widest and tallest the whole of it is drawn at. `panels` has where each
- * panel of the script stands on the sheet, words set under the drawing included, as fractions.
+ * panel of the script stands on the sheet, words set under the drawing included, as fractions. `lines` has the places of
+ * the lines lettered on the drawing, as `letters` does; words set under it have none.
  */
 export function page(pageId: string, language: string, aspect: number, roomWidth: number, roomHeight: number): string {
   if (!doc || !measure) throw new Error('closed');
@@ -155,7 +165,7 @@ export function page(pageId: string, language: string, aspect: number, roomWidth
     if (trouble.reason) throw new Refusal('drawing');
     return JSON.stringify({
       v: 1, w: sheet.w, h: Math.round(sheet.h * 1000) / 1000, pictures: picturesOf(sheet.canvas.list),
-      ...(sheet.drawn ? { drawn: [sheet.drawn[0], r6(sheet.drawn[1])] } : {}), panels: sheet.panels, list: sheet.canvas.list
+      ...(sheet.drawn ? { drawn: [sheet.drawn[0], r6(sheet.drawn[1])] } : {}), panels: sheet.panels, list: sheet.canvas.list, lines: sheet.lines
     });
   } catch (error) {
     return JSON.stringify({ v: 1, cannot: error instanceof Refusal ? error.cannot : 'drawing' });
@@ -172,7 +182,7 @@ function plateSheet(whole: ComicDoc, kind: 'cast' | 'previously', language: stri
   if (kind === 'previously' && !layout.texts.some((text) => text.id === 'recap')) throw new Refusal('drawing');
   const canvas = new RecordingCanvas(layout.width, layout.height, trouble);
   drawPlate(canvas.context, layout, null, new Map(figures.map((f) => [f.path, named(f.path)])));
-  return { canvas, w: layout.width, h: layout.height, panels: [] };
+  return { canvas, w: layout.width, h: layout.height, panels: [], lines: [] };
 }
 
 /** The order of components/comicstudio/export/rasterize.ts, drawn on a sheet WIDTH wide. */
@@ -227,12 +237,16 @@ function pageSheet(
     const images = new Map(scene.urls.map((url) => [url, named(url)]));
     drawComposeScene(context, scene, live.w, live.h, { images, makePath, createLayer });
   });
+  let lines: LinePlace[] = [];
   if (isLettered) {
     const plans = planLettering(localized, plate ? withoutBandLines(one, plate.routed) : one, planned, measure);
+    const scale = live.w / WIDTH;
+    const size = { aspect: live.w / live.h, widthPx: shownWidth * scale };
     inside(() => {
-      context.scale(live.w / WIDTH, live.w / WIDTH);
-      drawLetterPlan(context, plans, { aspect: live.w / live.h, widthPx: shownWidth * (live.w / WIDTH), makePath, createLayer });
+      context.scale(scale, scale);
+      drawLetterPlan(context, plans, { ...size, makePath, createLayer });
     });
+    lines = placesOn(linePlaces(plans, size, measure), h, live.x, live.y, scale);
   }
   if (plate) drawPlateNodes(context as unknown as PlateCanvas, plate, ['furniture', 'words'], 1, makePath);
 
@@ -241,7 +255,7 @@ function pageSheet(
     const box = boxes[i] && plate ? plateFocusBox(plate, boxes[i], panel.lines.map((line) => line.id)) : boxes[i];
     return box ? [[panel.id, r6(box.x), r6(box.y), r6(box.w), r6(box.h)]] : [];
   });
-  return { canvas, w: WIDTH, h, ...(!isFramed && drawing ? { drawn: [drawing, shape] as [string, number] } : {}), panels };
+  return { canvas, w: WIDTH, h, ...(!isFramed && drawing ? { drawn: [drawing, shape] as [string, number] } : {}), panels, lines };
 }
 
 /** Each picture once, with the widest and tallest the whole of it is drawn at, in units of the page. */

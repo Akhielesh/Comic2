@@ -99,7 +99,7 @@ public enum SpreadReadability {
 
 /// What a comic's kind says about its pages (§ 5.5). A kind the app does not know lies like any comic.
 public struct PageManner: Equatable, Sendable {
-    /// A vertical comic is read downwards.
+    /// A vertical comic is read downwards, as one column. With VoiceOver or Switch Control it is turned page by page.
     public let isVertical: Bool
     /// Two pages may face each other. A vertical comic goes on below, and a strip is a row by itself.
     public let pairs: Bool
@@ -141,14 +141,17 @@ public enum PageFit: Equatable, Sendable {
 public struct PageRoom: Equatable, Sendable {
     public let width, height: Double
     public let manner: PageManner
+    /// The pages stand under one another in a column (`ColumnPlan`), where every one is as wide as the others.
+    public let isColumn: Bool
 
-    public init(width: Double, height: Double, manner: PageManner) {
+    public init(width: Double, height: Double, manner: PageManner, isColumn: Bool = false) {
         self.width = width
         self.height = height
         self.manner = manner
+        self.isColumn = isColumn
     }
 
     public func fit(aspect: Double) -> PageFit {
-        PageFit(pageAspect: aspect, manner: manner, width: width, height: height)
+        isColumn ? .width : PageFit(pageAspect: aspect, manner: manner, width: width, height: height)
     }
 }

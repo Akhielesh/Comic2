@@ -86,8 +86,9 @@ extension EnvironmentValues {
 
 extension View {
     /// Everything a tab's root needs to show the Library's covers: the comics' pages and See all lists it pushes, the
-    /// reader, and the short note. `filter` is the one the root shows, so a comic's page offers no more than it.
-    func libraryScreens(_ screen: LibraryScreen, filter: LibraryFilter = .all,
+    /// reader, and the short note. `filter` is the one the root shows, so a list or a comic's page offers no more than
+    /// it; every root says which.
+    func libraryScreens(_ screen: LibraryScreen, filter: LibraryFilter,
                         open: @escaping OpenLibraryComic) -> some View {
         modifier(LibraryScreenSupport(screen: screen, open: open))
             // A pushed screen takes its environment from the stack, not from this root, so it is given its own.
@@ -126,7 +127,6 @@ private struct LibraryScreenSupport: ViewModifier {
             .environment(screen)
             .environment(screen.notice)
             .environment(\.openLibraryComic, open)
-            .keepsOffline()
             .overlay(alignment: .bottom) {
                 VStack(spacing: 8) {
                     if let words = screen.notice.words { NoticeCapsule(words: words) }
@@ -138,9 +138,11 @@ private struct LibraryScreenSupport: ViewModifier {
                         RemovedFromShelfNotice(comic: comic) { screen.justRemoved = nil }
                             .transition(.opacity)
                     }
+                    OfflineNoteRoom()
                 }
                 .padding(16)
             }
+            .keepsOffline()
             .blocksCreators()
             .animation(.easeOut(duration: 0.2), value: screen.notice.words)
             .animation(.easeOut(duration: 0.2), value: screen.justHidden)
@@ -274,10 +276,12 @@ struct LibraryComicActions {
         shelf == .continueReading ? { screen.removeFromContinueReading(comic) } : nil
     }
 
-    @ViewBuilder private var removeItem: some View {
+    /// A group of its own in the menu.
+    @ViewBuilder private var removeGroup: some View {
         if let remove {
             Button(action: remove) { Label(Self.removeTitle, systemImage: "minus.circle") }
                 .accessibilityIdentifier("comic.removeFromContinueReading")
+            Divider()
         }
     }
 
@@ -315,6 +319,8 @@ struct LibraryComicActions {
         Task { _ = await StudioShareSheet().open(request, over: view) }
     }
 
+    /// Reading first, then having the comic and handing it on, and last, one step further in, what is about not wanting
+    /// to see it. Share… can copy the link, so only VoiceOver's actions have that by itself.
     @ViewBuilder var menu: some View {
         Button { read() } label: { Label(readTitle, systemImage: "book") }
         if canReadToMe {
@@ -326,13 +332,18 @@ struct LibraryComicActions {
             }
         }
         windowItem
+        Divider()
         KeepOfflineMenuItem(slug: comic.id, ask: offlineAsk)
         LibraryShareLink(comic: comic)
-        Button { screen.copyLink(to: comic) } label: { Label("Copy link", systemImage: "link") }
         startLikeThisItem
         Divider()
-        removeItem
-        ComicSafetyItems(safety: safety)
+        removeGroup
+        Menu {
+            ComicSafetyItems(safety: safety)
+        } label: {
+            Label("Report or hide", systemImage: "flag")
+        }
+        .accessibilityIdentifier("comic.reportOrHide")
     }
 }
 
@@ -342,6 +353,8 @@ struct LibraryComicLink<Content: View>: View {
     let comic: LibraryComic
     let place: String
     var shelf: LibraryShelf.Kind?
+    /// What a series goes on with opens at its start.
+    var isNext = false
     @ViewBuilder let label: () -> Content
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(LibraryScreen.self) private var screen
@@ -357,6 +370,8 @@ struct LibraryComicLink<Content: View>: View {
             .buttonStyle(LibraryCoverButtonStyle())
             .hoverEffect(.lift)
             .accessibilityElement(children: .combine)
+            // Voice Control: "Tap Night Market", without the pages, the rating and the style VoiceOver reads after it.
+            .accessibilityInputLabels([comic.title])
             .accessibilityHint(hint)
             .accessibilityIdentifier("library.comic." + comic.id)
             .accessibilityAction(named: actions.readTitle) { actions.read() }
@@ -385,7 +400,9 @@ struct LibraryComicLink<Content: View>: View {
 
     private var opensReader: Bool { shelf?.opensReader == true }
 
-    private var hint: String { opensReader ? "Opens the reader." : "Shows the comic’s page." }
+    private var hint: String {
+        isNext ? "Opens the comic." : opensReader ? "Opens the reader." : "Shows the comic’s page."
+    }
 
     private var actions: LibraryComicActions {
         LibraryComicActions(comic: comic, place: place, screen: screen, open: open, presentations: presentations,
@@ -430,11 +447,10 @@ struct LibraryCoverButtonStyle: ButtonStyle {
     }
 }
 
-/// The one filled control on a screen. While something else there is filled, it is outlined at the same size.
+/// The one filled control on a screen.
 struct LibraryPrimaryLabel: View {
     let title: String
     var systemImage: String?
-    var isFilled = true
     var fillsWidth = false
 
     var body: some View {
@@ -443,15 +459,11 @@ struct LibraryPrimaryLabel: View {
             Text(title).multilineTextAlignment(.leading)
         }
         .font(.headline)
-        .foregroundStyle(isFilled ? DSColor.onInk : DSColor.ink)
+        .foregroundStyle(DSColor.onInk)
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
         .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: 48)
-        .background(isFilled ? DSColor.ink : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(isFilled ? Color.clear : DSColor.controlEdge, lineWidth: 1)
-        }
+        .background(DSColor.ink, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))
         .hoverEffect(.highlight)
     }

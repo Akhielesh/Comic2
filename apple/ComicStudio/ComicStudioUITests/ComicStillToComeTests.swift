@@ -1,7 +1,7 @@
 import XCTest
 
-/// A link to a comic that is not out yet: when it comes, the system's own sheet for a calendar, and Read now once the
-/// device's clock says that it is out.
+/// A link to a comic that is not out yet: when it comes, the system's own sheet for a calendar, Read now once the
+/// device's clock says that it is out, and Try again while the server says that it is not.
 final class ComicStillToComeTests: XCTestCase {
     private static let wait: TimeInterval = 15
 
@@ -22,7 +22,7 @@ final class ComicStillToComeTests: XCTestCase {
         calendar.tap()
         let sheet = app.descendants(matching: .any).matching(identifier: "calendarSheet").first
         XCTAssertTrue(sheet.waitToExist(timeout: 30), "The system's sheet needs no permission.")
-        cancel(sheet, in: app)
+        cancelCalendar(sheet, in: app)
         XCTAssertTrue(waitUntil(calendar, isHittable: true), "Cancel comes back to the page.")
 
         // Four days later. The server answers with the teaser on opening and to the first tap, then with the comic.
@@ -31,35 +31,20 @@ final class ComicStillToComeTests: XCTestCase {
         let read = later.buttons["teaser.read"]
         XCTAssertTrue(read.waitToExist(timeout: 30))
         XCTAssertEqual(later.staticTexts["publishedPage.overline"].label, "Out now · Issue 3 of Moon Pirates")
+        XCTAssertEqual(read.label, "Read now")
         XCTAssertFalse(later.buttons["teaser.calendar"].exists)
+        attachDesignScreenshot(later, named: "out-now")
         scroll(later, to: read)
         read.tap()
         let answer = later.staticTexts["teaser.answer"]
         XCTAssertTrue(answer.waitToExist(timeout: Self.wait), "One tap is one request.")
-        XCTAssertEqual(answer.label, "It isn’t out just yet. Try again in a moment.")
-        attachDesignScreenshot(later, named: "out-now")
+        XCTAssertEqual(answer.label, "It opens in a moment. Try again shortly.")
+        XCTAssertEqual(later.staticTexts["publishedPage.overline"].label, "Almost here · Issue 3 of Moon Pirates")
         XCTAssertTrue(waitUntil(read, isHittable: true))
+        XCTAssertEqual(read.label, "Try again")
+        attachDesignScreenshot(later, named: "almost-here")
         read.tap()
         XCTAssertTrue(later.buttons["reader.series"].waitToExist(timeout: 30), "The comic opens in its place.")
         XCTAssertTrue(later.buttons["Page 1"].waitToExist(timeout: Self.wait))
-    }
-
-    /// The system draws its sheet outside the app. Where XCTest cannot read its Cancel, the corner it stands in is tapped.
-    @MainActor
-    private func cancel(_ sheet: XCUIElement, in app: XCUIApplication) {
-        let button = app.buttons["Cancel"]
-        let discard = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Discard")).first
-        _ = button.waitToExist(timeout: Self.wait)
-        for _ in 0..<4 {
-            if discard.exists {
-                discard.tap()
-            } else if button.exists {
-                button.tap()
-            } else {
-                sheet.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: 44, dy: 32)).tap()
-            }
-            if comesTrue(within: 5, { !sheet.exists }) { return }
-        }
-        waitForDismissal(of: sheet)
     }
 }

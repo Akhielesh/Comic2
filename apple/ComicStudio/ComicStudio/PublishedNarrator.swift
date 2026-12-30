@@ -13,7 +13,7 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
 
     /// The reading that has the sound. Every window's reader has a narrator of its own, but they share the audio session
     /// and the lock screen, so a new reading ends the one before it.
-    private static weak var current: PublishedNarrator?
+    private(set) static weak var current: PublishedNarrator?
     /// The line, kept while the reading lasts, so that an app the system ended comes back to it (§ 2.8).
     private static let keeper = ReadingKeeper(bringsBack: bringsReadingsBack)
 
@@ -75,15 +75,16 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
     }
 
     /// The first comic opened after a launch: where the app was ended with Read to me on, it is back on its line, paused.
-    /// Another window's reading and the lock screen stay as they are until Play.
-    func comeBack(_ reading: NarrationReading, source: PublicationContentSource) {
+    /// Another window's reading and the lock screen stay as they are until Play. `fromAnyPage`: in a column the page kept
+    /// need not be the line's.
+    func comeBack(_ reading: NarrationReading, source: PublicationContentSource, fromAnyPage: Bool) {
         guard !queue.isActive, let comic = reading.comic,
               let line = Self.keeper.line(for: comic, edition: reading.script.edition, now: Date()) else { return }
         open(reading, source: source)
         // Kept as it is: a reading nobody goes on with lapses.
         keptLine = line
         send { queue in
-            queue.comeBack(to: line, in: reading.script, page: reading.page)
+            queue.comeBack(to: line, in: reading.script, page: reading.page, fromAnyPage: fromAnyPage)
             return []
         }
         if !queue.isActive { closeReading() }
@@ -136,8 +137,10 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         Self.keeper.keep(line: line, edition: queue.script.edition, of: comic, now: Date())
     }
 
-    /// The reader shows another page or edition, or the book was refreshed.
-    func follow(_ reading: NarrationReading) {
+    /// The reader shows another page or edition, or the book was refreshed. A page that was only scrolled to does not take
+    /// the voice along; `settle` does. On any other it goes on from `line`, or from the page's first; on its own page it
+    /// keeps its line where a column only went on by a part of a screen (`goesOn`).
+    func follow(_ reading: NarrationReading, isScrolled: Bool, goesOn: Bool, from line: String?) {
         guard queue.isActive else { return }
         if reading.script != queue.script {
             timeline = reading.script.edition == queue.script.edition
@@ -145,7 +148,16 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         }
         self.reading = reading
         nowPlaying.retitle(reading.title, album: reading.album)
-        send { queue in queue.replace(reading.script) + queue.pageShown(reading.page) }
+        send { queue in
+            queue.replace(reading.script)
+                + queue.pageShown(reading.page, scrolled: isScrolled, goesOn: goesOn, line: line)
+        }
+    }
+
+    /// The person has let a column come to rest, with this page at the reading line and these in sight. `reader` is the
+    /// page the reader is on now.
+    func settle(on page: Int, inSight: Range<Int>, reader: Int, line: String?) {
+        send { $0.settled(on: page, inSight: inSight, reader: reader, line: line) }
     }
 
     /// A sheet covers the pages (true), or they show again.

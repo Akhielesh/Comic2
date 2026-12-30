@@ -106,6 +106,27 @@ final class ComicCatalogTests: XCTestCase {
         XCTAssertEqual(values("or"), ["(state->>releaseAt.is.null,state->>releaseAt.lte.1800000000000)"])
     }
 
+    /// A series' older issues go the same way, a page of comics at a time.
+    func testOneRequestAsksForNoMoreIssuesThanAnAnswerHolds() throws {
+        let slugs = (1...100).map { String(format: "Issue%012d", $0) }
+        let requests = LibraryCatalog.requests(for: slugs)
+        XCTAssertEqual(LibraryCatalog.askedAtOnce, PublicCatalog.pageSize)
+        for (asked, from) in zip(requests, [1, 49, 97]) {
+            let url = try PublicCatalog.slugsURL(asked, now: Date(timeIntervalSince1970: 1_800_000_000))
+            let query = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+            func values(_ name: String) -> [String] { query.filter { $0.name == name }.compactMap(\.value) }
+            XCTAssertEqual(values("state->>shareSlug").first,
+                           "in.(" + slugs[(from - 1)..<min(from + 47, 100)].joined(separator: ",") + ")")
+            XCTAssertEqual(values("limit"), ["48"])
+            XCTAssertEqual(values("content_rating"), ["in.(G,PG,PG-13)"])
+            XCTAssertEqual(values("or"), ["(state->>releaseAt.is.null,state->>releaseAt.lte.1800000000000)"])
+            XCTAssertLessThan(url.absoluteString.utf8.count, 4_000)
+        }
+        let tooMany = try PublicCatalog.slugsURL(slugs).absoluteString.removingPercentEncoding ?? ""
+        XCTAssertTrue(tooMany.contains(slugs[47] + ")"), "Never more than one answer holds.")
+        XCTAssertFalse(tooMany.contains(slugs[48]))
+    }
+
     func testACardCarriesItsPublishedFactsAndSurvivesOddOnes() throws {
         var row = member
         row["studioPages"] = 12
@@ -126,6 +147,47 @@ final class ComicCatalogTests: XCTestCase {
         XCTAssertNil(books.last?.pages)
         XCTAssertNil(books.last?.style)
         XCTAssertEqual(books.last?.isLandscape, false)
+    }
+
+    /// What the last version asked for a page of the list, a title and an address, word for word.
+    func testTheRequestsAskForOneMoreFieldAndNothingElse() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let columns = "name,is_public,is_forced_private,content_rating,studioVersion:state->studioVersion,"
+            + "shareSlug:state->shareSlug,publicCover:state->publicCover,publishedOverview:state->overview,"
+            + "releaseAt:state->releaseAt,setKind:state->setKind,studioPages:state->studioPages,"
+            + "shownStyle:state->styleCategory,shownAspect:state->styleAspectRatio"
+        let rule = "is_public=eq.true&is_forced_private=not.is.true&state->>studioVersion=eq.4&state->>shareSlug=not.is.null"
+            + "&content_rating=in.(G,PG,PG-13)&or=(state->>releaseAt.is.null,state->>releaseAt.lte.1800000000000)"
+        let asked = [
+            (try PublicCatalog.memberPageURL(offset: 48, now: now),
+             "&state->>setKind=is.null&order=created_at.desc,id.asc&limit=48&offset=48&"),
+            (try PublicCatalog.searchURL(title: "lantern", now: now),
+             "&state->>setKind=is.null&name=ilike.*lantern*&order=created_at.desc,id.asc&limit=48&"),
+            (try PublicCatalog.slugsURL([slug], now: now),
+             "&state->>setKind=is.null&state->>shareSlug=in.(\(slug))&limit=48&")
+        ]
+        for (url, rows) in asked {
+            XCTAssertEqual(try XCTUnwrap(url.query?.removingPercentEncoding),
+                           "select=" + columns + ",cameOut:state->publishedAt" + rows + rule)
+        }
+        XCTAssertFalse(try PublicCatalog.seriesURL(now: now).absoluteString.contains("publishedAt"))
+    }
+
+    func testAComicsDayIsReadWhereItIsOneAndNeverCostsTheComic() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func day(_ facts: [String: Any]) throws -> Date? {
+            let row = member.merging(facts) { $1 }
+            let books = try PublicCatalog.decodeMembers(JSONSerialization.data(withJSONObject: [row]), offset: 0, now: now).books
+            return try XCTUnwrap(books.first, "\(facts)").cameOut
+        }
+        let published = 1_799_999_000_000
+        XCTAssertEqual(try day(["cameOut": published]), now.addingTimeInterval(-1_000))
+        XCTAssertEqual(try day(["cameOut": published, "releaseAt": published + 400_000]), now.addingTimeInterval(-600))
+        XCTAssertEqual(try day(["cameOut": published, "releaseAt": published - 400_000]), now.addingTimeInterval(-1_000))
+        XCTAssertNil(try day([:]))
+        for odd: Any in [NSNull(), "\(published)", "2027-01-15", 1_800_000_000_001, 0, -5, true, [published], ["at": published]] {
+            XCTAssertNil(try day(["cameOut": odd]), "\(odd)")
+        }
     }
 
     func testSeriesListTheirIssuesAndNeverSitAmongTheComics() throws {
@@ -164,6 +226,7 @@ final class ComicCatalogTests: XCTestCase {
         XCTAssertEqual(books.first?.style, "Western travel poster")
         XCTAssertEqual(books.first?.isLandscape, true)
         XCTAssertEqual(books.first?.isOriginal, true)
+        XCTAssertEqual(books.first?.cameOut, Date(timeIntervalSince1970: 1), "The answer has had it all along.")
 
         let fox = changing(changing(original, "slug", "DSOriginalFox0001"), "pageCount", 15)
         let bird = changing(original, "slug", "DSOriginalBird001")

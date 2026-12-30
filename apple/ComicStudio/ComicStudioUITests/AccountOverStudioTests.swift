@@ -35,8 +35,8 @@ final class AccountOverStudioTests: XCTestCase {
             .matching(NSPredicate(format: "label == %@ AND identifier != %@", "Sign out", "account.signOut")).first
         XCTAssertTrue(confirm.waitToExist(timeout: Self.wait), "Signing out asks first.")
         confirm.tap()
-        XCTAssertTrue(waitUntil(app.buttons["library.create"], isHittable: true),
-                      "They are back at the tab they opened the Studio from.\n" + app.debugDescription)
+        XCTAssertTrue(waitUntil(app.buttons["myComics.newComic"], isHittable: true),
+                      "The Studio was opened for a new comic, so My comics is under it.\n" + app.debugDescription)
         XCTAssertFalse(close.exists, "One Studio was open, and it has closed.")
         XCTAssertFalse(app.textFields["signIn.email"].waitToExist(timeout: 3), "Nothing asks them to sign in again.")
         XCTAssertEqual(app.buttons.matching(identifier: "shell.account").first.value as? String, "Signed out")

@@ -25,9 +25,9 @@ private struct ProfileForm: View {
     var body: some View {
         List {
             Section {
+                // Within the row's own margins, clear of the round corners where a list cuts its rows off.
                 ProfilePhotoRow(person: person)
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
             }
             Section {
                 name.listRowSeparator(.hidden)

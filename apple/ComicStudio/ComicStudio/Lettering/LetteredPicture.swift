@@ -15,6 +15,8 @@ struct LetteredPicture: @unchecked Sendable {
     let hasLetters: Bool
     /// Where the panels are on a page that was drawn whole.
     var panels: [SheetDrawing.Panel] = []
+    /// Where the balloons and captions are that the app has lettered on it.
+    var lines: [LetterDrawing.Line] = []
 
     enum Problem: Error { case noPicture }
 
@@ -58,8 +60,9 @@ struct LetteredPicture: @unchecked Sendable {
         let hasWords = !plan.drawing.commands.isEmpty
         let picture = try hasWords
             ? sheet(full, over: art) { LetterPainter.paint(plan.drawing, with: plan.faces, in: $0) } : art
-        if onlySmall { return LetteredPicture(picture: nil, small: picture, hasLetters: true) }
-        return LetteredPicture(picture: picture, small: try sheet(smallSize, over: picture), hasLetters: true)
+        let lines = plan.drawing.lines
+        if onlySmall { return LetteredPicture(picture: nil, small: picture, hasLetters: true, lines: lines) }
+        return LetteredPicture(picture: picture, small: try sheet(smallSize, over: picture), hasLetters: true, lines: lines)
     }
 
     static func small(aspect: Double, side: Int) -> (width: Int, height: Int) {

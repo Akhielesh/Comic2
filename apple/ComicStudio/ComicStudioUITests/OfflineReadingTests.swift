@@ -1,9 +1,9 @@
 import XCTest
 
-/// A comic that was read stays readable without a connection, from its link and from the Library, whose first shelf it
-/// is on then, until the server says that it is gone. Each launch goes on
-/// with the copies of the one before it (COMIC_UI_TEST_OFFLINE_COPIES), and COMIC_UI_TEST_NETWORK `none` has no
-/// connection; both are Debug simulator seams. The comic is the Seventh Parrot fixture.
+/// A comic that was read stays readable without a connection, also the pages nobody turned to, from its link and from the
+/// Library, whose first shelf it is on then, until the server says that it is gone. Each launch goes on with the copies
+/// of the one before it (COMIC_UI_TEST_OFFLINE_COPIES), and COMIC_UI_TEST_NETWORK `none` has no connection; both are Debug
+/// simulator seams. The comic is the Seventh Parrot fixture, or an invented one of nine pages (`SeriesScript`).
 final class OfflineReadingTests: XCTestCase {
     private let link = "https://comics.dreamstreamstudio.ai/c/DSOriginalBird001?p=2&lang=en"
     private let title = "The Weaver and the Seventh Parrot"
@@ -60,6 +60,58 @@ final class OfflineReadingTests: XCTestCase {
         XCTAssertTrue(app.buttons["Try again"].waitToExist(timeout: 15), "Its copy was removed with it.")
         XCTAssertTrue(app.staticTexts["You’re offline"].exists, "The reader says why it does not open.")
         XCTAssertFalse(artwork(in: app).exists)
+    }
+
+    /// Two pages turned are enough: the rest of the comic comes while it is open, past a page the server does not have.
+    @MainActor
+    func testTheRestOfAComicIsThereWithoutAConnectionAfterTwoPages() throws {
+        continueAfterFailure = false
+        let page = try XCTUnwrap(Bundle(for: OfflineReadingTests.self).url(forResource: "OriginalParrotPage",
+                                                                           withExtension: "webp"))
+        let comic = SeriesScript.first
+        var environment = try SeriesScript.environment(opening: comic,
+                                                       answers: [comic: [SeriesScript.longIssue(pages: 9)]])
+        environment["COMIC_UI_TEST_OFFLINE_COPIES"] = "fresh"
+        environment["COMIC_UI_TEST_ARTWORK"] = try Data(contentsOf: page).base64EncodedString()
+        environment["COMIC_UI_TEST_ARTWORK_FAILS"] = "page-000000000006:999"
+        var app = launchApp(environment: environment)
+        let next = app.buttons["reader.nextPage"]
+        XCTAssertTrue(next.waitToExist(timeout: 30))
+        for number in 2...3 {
+            XCTAssertTrue(waitUntil(next, isHittable: true))
+            next.tap()
+            XCTAssertTrue(app.buttons["Page \(number)"].waitToExist(timeout: 15))
+        }
+
+        // Keep offline asks for what is missing: in the end the one page that cannot be had, which is one file's size.
+        let more = app.buttons["reader.more"], question = app.alerts.first
+        let onePage = question.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "69 KB to download.")).first
+        var hasTheRest = false
+        for _ in 0..<6 where !hasTheRest {
+            XCTAssertTrue(waitUntil(more, isHittable: true))
+            more.tap()
+            let keep = app.comicMenuItem("comic.offline", named: "Keep offline")
+            XCTAssertTrue(keep.waitToExist(timeout: 15))
+            keep.tap()
+            XCTAssertTrue(question.waitToExist(timeout: 30))
+            hasTheRest = onePage.exists
+            question.buttons["Cancel"].tap()
+            waitForDismissal(of: question)
+        }
+        XCTAssertTrue(hasTheRest, "The other pages came by themselves.")
+        quitApp(app)
+
+        app = launchApp(environment: [
+            "COMIC_UI_TEST_OFFLINE_COPIES": "keep", "COMIC_UI_TEST_NETWORK": "none",
+            UITestLaunch.openURLKey: SeriesScript.link(comic) + "?p=9"
+        ])
+        let last = app.descendants(matching: .any).matching(identifier: "Page 9 artwork").first
+        XCTAssertTrue(last.waitToExist(timeout: 30), "The last page was never on the screen.")
+        attachDesignScreenshot(app, named: "offline-last-page")
+        XCTAssertTrue(waitUntil(app.buttons["reader.more"], isHittable: true))
+        app.buttons["reader.more"].tap()
+        XCTAssertTrue(app.comicMenuItem("comic.offline", named: "Keep offline").waitToExist(timeout: 15))
+        XCTAssertFalse(app.buttons["Remove download"].exists, "Only what somebody asked for is kept offline.")
     }
 
     @MainActor

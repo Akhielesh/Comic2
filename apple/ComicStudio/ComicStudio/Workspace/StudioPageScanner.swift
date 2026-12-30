@@ -99,7 +99,9 @@ struct StudioScannedPages: @unchecked Sendable {
         self.image = image
     }
 
+    /// Always the usual size: a scan has no table around its page, and the book keeps a flat page no larger.
     func photo(at index: Int) async -> StudioPickedPhoto {
-        await StudioPickedPhoto.fromCamera(named: StudioPageScan.name(at: index)) { self.image(index) }
+        await StudioPickedPhoto.fromCamera(named: StudioPageScan.name(at: index),
+                                           longEdge: StudioMediaRequest.usualLongEdge, isScan: true) { self.image(index) }
     }
 }

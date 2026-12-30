@@ -179,7 +179,10 @@ final class RunWatchTests: XCTestCase {
         var nothing = RunWatch(run(done: 0, of: 1))
         nothing.hear(.joined(revision: 1))
         nothing.hear(change(2, .picture(.page("p2"), .failed)))
-        XCTAssertEqual(ended(nothing, try comic(pages: 8, drawn: 5)), "Drawing stopped")
+        let line = RunLine.ended(nothing, comic: try comic(pages: 8, drawn: 5), title: "Night Market")
+        XCTAssertEqual(line.words, "Nothing was drawn. Open it to see why.")
+        XCTAssertEqual(line.shortWords, "Nothing was drawn")
+        XCTAssertEqual(line.spoken, "Night Market, drawing stopped")
     }
 
     // MARK: Found in My comics
@@ -378,13 +381,38 @@ final class RunWatchTests: XCTestCase {
         XCTAssertEqual(line.spoken, "Night Market, 8 pages drawn")
         XCTAssertEqual(line.standing, .settled)
         let waits = RunLine.ended(watch, comic: try comic(pages: 8, drawn: 8, needsYou: true), title: "Night Market")
-        XCTAssertEqual(waits.words, "Your comic needs you")
+        XCTAssertEqual(waits.words, "Next: watch the pages draw", "The card's own words for its next step.")
+        XCTAssertEqual(waits.shortWords, "Your comic needs you")
         XCTAssertEqual(waits.spoken, "Night Market needs you")
         XCTAssertEqual(waits.standing, .needsYou)
         XCTAssertEqual(RunLine.ended(RunWatch(run(done: 2, of: 8, needsYou: true)), comic: nil, title: nil).spoken,
                        "Your comic needs you", "Without My comics the studio's own word stands.")
+        XCTAssertEqual(RunLine.ended(RunWatch(run(done: 2, of: 8, needsYou: true)), comic: nil, title: "Night Market").words,
+                       "Your comic needs you", "And no step is known.")
+        let unread = MyComic(id: comicID.uuidString.lowercased(), name: "Night Market", updatedAt: Date(), needsYou: true)
+        XCTAssertEqual(RunLine.ended(watch, comic: unread, title: "Night Market").words, "Your comic needs you")
+        let asked = MyComic(id: comicID.uuidString.lowercased(), name: "Night Market", updatedAt: Date(), needsYou: true,
+                            attention: .approval)
+        XCTAssertEqual(RunLine.ended(watch, comic: asked, title: "Night Market").words, "Next: review the estimate")
         XCTAssertEqual(RunLine.ended(RunWatch(run(done: 2, of: 8, needsYou: true)),
                                      comic: try comic(pages: 8, drawn: 8), title: nil).standing, .settled)
+    }
+
+    func testAWaitingLineSaysWhatItsCardSaysNow() throws {
+        func waiting(for attention: ComicAttention?, needsYou: Bool = true) -> MyComic {
+            MyComic(id: comicID.uuidString.lowercased(), name: "Night Market", updatedAt: Date(), needsYou: needsYou,
+                    attention: attention)
+        }
+        let line = RunLine.ended(RunWatch(run(done: 8, of: 8)), comic: waiting(for: .approval), title: "Night Market")
+        XCTAssertEqual(line.current(for: waiting(for: .approval)), line)
+        let later = line.current(for: waiting(for: .question))
+        XCTAssertEqual(later.words, "Next: answer the Director", "The estimate was seen to on the web.")
+        XCTAssertEqual(later.spoken, "Night Market needs you")
+        XCTAssertEqual(line.current(for: waiting(for: nil)).words, "Your comic needs you")
+        XCTAssertEqual(line.current(for: nil), line)
+        XCTAssertEqual(line.current(for: waiting(for: nil, needsYou: false)), line, "It leaves as it was.")
+        let drawn = RunLine.ended(RunWatch(run(done: 8, of: 8)), comic: try comic(pages: 8, drawn: 8), title: nil)
+        XCTAssertEqual(drawn.current(for: waiting(for: .question)), drawn, "It says what was done.")
     }
 
     func testWhereTheLineLeads() throws {
@@ -402,6 +430,83 @@ final class RunWatchTests: XCTestCase {
         let waits = RunLine.ended(RunWatch(run(done: 2, of: 8)), comic: comic, title: nil)
         XCTAssertEqual(waits.path(studioIsAt: nil, comic: comic), comic.studioPath(on: comic.nextStep?.task))
         XCTAssertTrue(waits.path(studioIsAt: nil, comic: comic).contains(id))
+    }
+
+    // MARK: Told over the reader
+
+    private typealias Moment = RunNoticeTiming.Moment
+    private let atRest = Moment(isInSight: true)
+
+    private func end(needsYou: Bool = false) throws -> RunLine {
+        RunLine.ended(RunWatch(run(done: 8, of: 8)), comic: try comic(pages: 8, drawn: 8, needsYou: needsYou),
+                      title: "Night Market")
+    }
+
+    func testAnEndShowsOverTheReaderForTenSecondsAndOnce() throws {
+        let drawn = try end()
+        var notice = RunNoticeTiming()
+        XCTAssertEqual(notice.pass(0, line: nil, at: atRest), [])
+        XCTAssertNil(notice.shown)
+        let working = RunLine.working(RunWatch(run(done: 2, of: 8)), title: "Night Market")
+        XCTAssertEqual(notice.pass(0, line: working, at: atRest), [])
+        XCTAssertNil(notice.shown, "Work that goes on is no news.")
+
+        XCTAssertEqual(notice.pass(1, line: drawn, at: atRest), [.announce(drawn)])
+        XCTAssertEqual(notice.shown, drawn)
+        XCTAssertEqual(notice.pass(9, line: drawn, at: atRest), [], "Said once.")
+        XCTAssertEqual(notice.shown, drawn)
+        XCTAssertEqual(notice.pass(1, line: drawn, at: atRest), [.seen(drawn)])
+        XCTAssertNil(notice.shown)
+        // The next end is news again, also when it reads the same.
+        XCTAssertEqual(notice.pass(1, line: nil, at: atRest), [])
+        XCTAssertEqual(notice.pass(1, line: drawn, at: atRest), [.announce(drawn)])
+    }
+
+    func testAnEndWaitsForAMomentAtRest() throws {
+        let drawn = try end()
+        var notice = RunNoticeTiming()
+        for moment in [Moment(isInSight: false), Moment(isInSight: true, isZoomed: true),
+                       Moment(isInSight: true, isMoving: true)] {
+            XCTAssertEqual(notice.pass(60, line: drawn, at: moment), [])
+            XCTAssertNil(notice.shown)
+        }
+        XCTAssertEqual(notice.pass(1, line: drawn, at: atRest), [.announce(drawn)])
+        XCTAssertEqual(notice.pass(6, line: drawn, at: Moment(isInSight: true, isMoving: true)), [])
+        XCTAssertEqual(notice.shown, drawn, "It stays while pages turn.")
+
+        // Under a sheet, and while the page is closer, it steps aside and its time stands still.
+        XCTAssertEqual(notice.pass(1, line: drawn, at: Moment(isInSight: true, isZoomed: true)), [])
+        XCTAssertNil(notice.shown)
+        XCTAssertEqual(notice.pass(60, line: drawn, at: Moment(isInSight: false)), [])
+        XCTAssertNil(notice.shown)
+        XCTAssertEqual(notice.pass(60, line: drawn, at: atRest), [], "Not said again.")
+        XCTAssertEqual(notice.shown, drawn)
+        XCTAssertEqual(notice.pass(2, line: drawn, at: atRest), [])
+        XCTAssertEqual(notice.pass(1, line: drawn, at: atRest), [.seen(drawn)])
+    }
+
+    func testAComicThatNeedsThePersonStaysUntilItIsClosed() throws {
+        let waits = try end(needsYou: true)
+        var notice = RunNoticeTiming()
+        XCTAssertEqual(notice.pass(1, line: waits, at: atRest), [.announce(waits)])
+        XCTAssertEqual(notice.pass(600, line: waits, at: atRest), [])
+        XCTAssertEqual(notice.shown, waits)
+        // Closed, there is nothing left to tell here.
+        XCTAssertEqual(notice.pass(1, line: nil, at: atRest), [])
+        XCTAssertNil(notice.shown)
+    }
+
+    func testWithVoiceOverItWaitsForQuietAndStaysUntilClosed() throws {
+        let drawn = try end()
+        var notice = RunNoticeTiming()
+        let reading = Moment(isInSight: true, isReadAloud: true, staysUntilClosed: true)
+        XCTAssertEqual(notice.pass(1, line: drawn, at: reading), [], "Read to me is not talked over.")
+        XCTAssertEqual(notice.shown, drawn)
+        XCTAssertEqual(notice.pass(30, line: drawn, at: reading), [])
+        let quiet = Moment(isInSight: true, staysUntilClosed: true)
+        XCTAssertEqual(notice.pass(1, line: drawn, at: quiet), [.announce(drawn)])
+        XCTAssertEqual(notice.pass(600, line: drawn, at: quiet), [])
+        XCTAssertEqual(notice.shown, drawn)
     }
 
     // MARK: Asking again

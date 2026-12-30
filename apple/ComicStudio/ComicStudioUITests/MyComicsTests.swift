@@ -1,8 +1,9 @@
 import XCTest
 
 /// My comics while signed in (EXPERIENCE § 2.2, § 4.6.19), with an invented person and a scripted list: what needs them
-/// comes first and is counted on the tab, a card opens the studio, Read opens what is there to read, a comic is deleted
-/// after a question, and a list that is slow or cannot be read says so.
+/// comes first and is counted on the tab, a card opens the studio, "…" opens what a long press opens, Read opens what is
+/// there to read, a published comic is offered to be kept offline, one is deleted after a question, without a connection
+/// a tap keeps the list and New comic keeps the story, and a list that is slow or cannot be read says so.
 final class MyComicsTests: XCTestCase {
     @MainActor
     func testTheListShowsWhatNeedsThePersonFirst() throws {
@@ -73,8 +74,100 @@ final class MyComicsTests: XCTestCase {
         attachDesignScreenshot(app, named: "my-comics-signed-in-ax5")
     }
 
+    /// "…" on a private and on a published card. The audit of the first test reads the same screen, with "…" and Share in it.
+    @MainActor
+    func testMoreOpensTheMenuOfALongPress() throws {
+        continueAfterFailure = false
+        let app = launchSignedIn(try AccountScenario.json(AccountScenario.comics))
+        let open = app.buttons["Open"], close = app.buttons["workspace.close"]
+        let market = app.myComic(AccountScenario.marketID), lighthouse = app.myComic(AccountScenario.lighthouseID)
+        let marketMore = more(AccountScenario.marketID, in: app)
+        XCTAssertTrue(waitUntil(marketMore, isHittable: true))
+        XCTAssertEqual(marketMore.label, "More for Night Market")
+        XCTAssertGreaterThanOrEqual(min(marketMore.frame.width, marketMore.frame.height), 44)
+        XCTAssertGreaterThan(marketMore.frame.minX, market.frame.midX, "It is in the card's corner.")
+        XCTAssertLessThanOrEqual(marketMore.frame.maxX, market.frame.maxX + 1)
+
+        marketMore.tap()
+        XCTAssertTrue(open.waitToExist(timeout: 15), "A tap on “…” opens the menu.")
+        XCTAssertFalse(close.exists, "And not the comic under it.")
+        let ofPrivate = menuTitles(in: app)
+        XCTAssertTrue(ofPrivate.contains("Delete…"), "\(ofPrivate)")
+        XCTAssertFalse(ofPrivate.contains("Keep offline"), "Only what everybody can find is kept offline.")
+        attachDesignScreenshot(app, named: "my-comics-more")
+        tapBeside(app)
+        waitForDismissal(of: open)
+        XCTAssertTrue(waitUntil(market, isHittable: true))
+        market.press(forDuration: 1.2)
+        XCTAssertTrue(open.waitToExist(timeout: 15))
+        XCTAssertEqual(menuTitles(in: app), ofPrivate, "A long press opens the same menu.")
+        tapBeside(app)
+        waitForDismissal(of: open)
+
+        XCTAssertEqual(app.buttons["myComics.share.\(AccountScenario.lighthouseID)"].label, "Share The Lighthouse Garden")
+        XCTAssertFalse(app.buttons["myComics.share.\(AccountScenario.marketID)"].exists, "It has no link to share.")
+        let lighthouseMore = more(AccountScenario.lighthouseID, in: app)
+        XCTAssertTrue(waitUntil(lighthouseMore, isHittable: true))
+        lighthouseMore.tap()
+        XCTAssertTrue(open.waitToExist(timeout: 15))
+        let ofPublished = menuTitles(in: app)
+        for title in ["Read", "Keep offline", "Copy link", "Delete…"] {
+            XCTAssertTrue(ofPublished.contains(title), "\(title) is not in \(ofPublished)")
+        }
+        tapBeside(app)
+        waitForDismissal(of: open)
+        XCTAssertTrue(waitUntil(lighthouse, isHittable: true))
+        lighthouse.press(forDuration: 1.2)
+        XCTAssertTrue(open.waitToExist(timeout: 15))
+        XCTAssertEqual(menuTitles(in: app), ofPublished, "Here too.")
+        XCTAssertFalse(close.exists)
+    }
+
+    /// The first launch keeps the list, and the second one is without a connection. The words come in the capsule at the
+    /// bottom, which is spoken and stands in no accessibility tree: the test sees its ink on the screen.
+    @MainActor
+    func testWithoutAConnectionATapKeepsTheList() throws {
+        continueAfterFailure = false
+        var app = launchSignedIn(try AccountScenario.json(AccountScenario.comics))
+        XCTAssertTrue(app.myComic(AccountScenario.marketID).waitToExist(timeout: 15))
+        app = launchSignedIn(try AccountScenario.json([]), environment: ["COMIC_UI_TEST_NO_NETWORK": "1"])
+        let market = app.myComic(AccountScenario.marketID), close = app.buttons["workspace.close"]
+        XCTAssertTrue(waitUntil(market, isHittable: true), "The list is there as it was.\n" + app.debugDescription)
+        XCTAssertFalse(app.myComicNextStep(AccountScenario.marketID).isEnabled, "The studio needs a connection.")
+
+        let isInk = { (red: UInt8, green: UInt8, blue: UInt8) in red < 80 && green < 80 && blue < 80 }
+        let before = share(of: app, where: isInk)
+        // The capsule is more than one and a half hundredths of the screen and stays two seconds, which one look on a busy
+        // Mac can miss.
+        let isSaid = comesTrue(within: 60) {
+            market.tap()
+            return self.share(of: app, where: isInk) > before + 0.008
+        }
+        attachDesignScreenshot(app, named: "my-comics-needs-connection")
+        XCTAssertTrue(isSaid, "A tap says what the comic needs.")
+        XCTAssertFalse(close.exists, "The studio would only be empty.")
+        XCTAssertTrue(waitUntil(market, isHittable: true), "The list stays.")
+
+        more(AccountScenario.marketID, in: app).tap()
+        let open = menuRow("Open", saying: "Needs a connection", in: app)
+        XCTAssertTrue(open.waitToExist(timeout: 15), "Open keeps its place.\n" + app.debugDescription)
+        XCTAssertFalse(open.isEnabled, "And cannot be chosen.")
+        attachDesignScreenshot(app, named: "my-comics-more-offline")
+        tapBeside(app)
+        waitForDismissal(of: open)
+
+        app.buttons["myComics.newComic"].tap()
+        let line = app.staticTexts["newComic.line"]
+        XCTAssertTrue(line.waitToExist(timeout: 15), "A story can still be written.")
+        XCTAssertEqual(line.label, "You’re offline. Your story stays here until you’re back.")
+        XCTAssertFalse(app.buttons["newComic.continue"].isEnabled)
+        XCTAssertFalse(app.buttons["newComic.openStudio"].isEnabled, "This way needs a connection too.")
+        attachDesignScreenshot(app, named: "new-comic-offline")
+    }
+
     /// Read on the card: a published comic in the reader, and one of their own in the studio while the server does not
-    /// have the way to read it in the app yet. `OwnReaderTests` reads one here.
+    /// have the way to read it in the app yet. `OwnReaderTests` reads one here. Only the published one can be kept
+    /// offline.
     @MainActor
     func testReadOpensTheStudioOrTheReader() throws {
         continueAfterFailure = false
@@ -90,6 +183,31 @@ final class MyComicsTests: XCTestCase {
         ])
         let market = app.myComicRead(AccountScenario.marketID)
         XCTAssertTrue(market.waitToExist(timeout: 15))
+        let keep = app.comicMenuItem("comic.offline", named: "Keep offline")
+        let open = app.buttons["Open"]
+        let privateCard = app.myComic(AccountScenario.marketID)
+        XCTAssertTrue(waitUntil(privateCard, isHittable: true))
+        privateCard.press(forDuration: 1.2)
+        XCTAssertTrue(open.waitToExist(timeout: 15), "A long press opens the menu.")
+        XCTAssertFalse(keep.exists, "Only what everybody can find is kept offline.")
+        tapBeside(app)
+        waitForDismissal(of: open)
+
+        let card = app.myComic(AccountScenario.lighthouseID)
+        XCTAssertTrue(waitUntil(card, isHittable: true))
+        card.press(forDuration: 1.2)
+        XCTAssertTrue(keep.waitToExist(timeout: 15), "A published comic can be kept offline.")
+        XCTAssertLessThan(open.frame.midY, keep.frame.midY)
+        XCTAssertLessThan(keep.frame.midY, app.buttons["Copy link"].frame.midY, "It comes before sharing.")
+        attachDesignScreenshot(app, named: "my-comics-menu")
+        keep.tap()
+        let question = app.alerts.first
+        XCTAssertTrue(question.waitToExist(timeout: 30), "It asks first, as in the Library.")
+        XCTAssertTrue(question.buttons["Keep offline"].exists)
+        attachDesignScreenshot(app, named: "my-comics-keep-offline")
+        question.buttons["Cancel"].tap()
+        waitForDismissal(of: question)
+
         XCTAssertTrue(waitUntil(market, isHittable: true))
         market.tap()
         let close = app.buttons["workspace.close"]
@@ -157,13 +275,15 @@ final class MyComicsTests: XCTestCase {
                 ["status": 200, "body": [["id": AccountScenario.marketID]]]
             ])
         ]))
-        let delete = app.comicMenuItem("myComics.delete", named: "Delete…")
         let harbour = app.myComic(harbourID)
         XCTAssertTrue(waitUntil(harbour, isHittable: true))
         harbour.press(forDuration: 1.2)
         let open = app.buttons["Open"]
         XCTAssertTrue(open.waitToExist(timeout: 15), "A long press opens the menu.")
-        XCTAssertFalse(delete.exists, "A series is deleted in the studio, which sees to its issues.")
+        let delete = menuRow("Delete…", saying: "Delete it in the studio", in: app)
+        XCTAssertTrue(delete.exists, "Delete keeps its place.\n" + app.debugDescription)
+        XCTAssertFalse(delete.isEnabled, "A series is deleted in the studio, which sees to its issues.")
+        attachDesignScreenshot(app, named: "my-comics-delete-off")
         tapBeside(app)
         waitForDismissal(of: open)
 
@@ -202,6 +322,24 @@ final class MyComicsTests: XCTestCase {
         let yes = app.buttons["Delete comic"]
         XCTAssertTrue(yes.waitToExist(timeout: 15), "Delete asks first.")
         return yes
+    }
+
+    @MainActor
+    private func more(_ id: String, in app: XCUIApplication) -> XCUIElement { app.buttons["myComics.more.\(id)"] }
+
+    /// Which of the menu's rows are there. The card's own buttons have longer names.
+    @MainActor
+    private func menuTitles(in app: XCUIApplication) -> [String] {
+        ["Read", "Open", "Keep offline", "Share link", "Copy link", "Share…", "Delete…"].filter { app.buttons[$0].exists }
+    }
+
+    /// A row that is off, with the reason under its title. Some systems read both as the row's name: there it has to be
+    /// this reason. The others give a test only the title.
+    @MainActor
+    private func menuRow(_ title: String, saying reason: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(
+            format: "label == %@ OR (label BEGINSWITH %@ AND label CONTAINS %@)", title, title, reason
+        )).first
     }
 
     /// The bar at the top, between its buttons: a tap there closes a menu or a popover and does nothing else.

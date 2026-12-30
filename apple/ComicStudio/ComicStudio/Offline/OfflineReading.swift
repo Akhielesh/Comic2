@@ -10,6 +10,9 @@ struct OfflineReading: Sendable {
     /// later.
     private static let patience: Double = 4
 
+    /// What the reader waits for goes before what is fetched ahead of it, in every window.
+    private static let line = ReaderComesFirst()
+
     /// An answer whose meaning for the copy has been carried out.
     private struct Settled: Sendable {
         let book: Result<PublishedBook, any Error>
@@ -50,7 +53,7 @@ struct OfflineReading: Sendable {
         // The comic's own page may have it, or be fetching it.
         let held = await HeldComics.shared.pictureOnItsWay(at: url)
         let data: Data
-        if let held { data = held } else { data = try await network.artwork(url) }
+        if let held { data = held } else { data = try await Self.line.now { try await network.artwork(url) } }
         // The reader gets its page now; it does not wait for the copy to be written.
         Task(priority: .utility) { await access.store.keep(data, at: url, for: access.owner) }
         return data
@@ -74,21 +77,47 @@ struct OfflineReading: Sendable {
         if let held = await HeldComics.shared.picture(at: own) { return held }
         let access = await OfflineLibrary.shared.access()
         if let kept = await access.store.data(at: own, isReading: false, for: access.owner) { return kept }
-        return try await HeldComics.shared.fetch(url) { try await network.artwork(url) }
+        return try await HeldComics.shared.fetch(url) { try await Self.line.now { try await network.artwork(url) } }
     }
 
     /// Recordings are kept with a comic the person asked for, not by listening.
     func audio(_ url: URL) async throws -> Data {
         let access = await OfflineLibrary.shared.access()
         if let kept = await access.store.data(at: url, isReading: true, for: access.owner) { return kept }
-        return try await network.audio(url)
+        return try await Self.line.now { try await network.audio(url) }
     }
 
-    func keepAhead(_ urls: [URL]) async {
+    /// Pages of the comic that is open, one after the other, until the work says that there is no other or the reader
+    /// ends it (`ReaderKeepsAhead`).
+    func keepAhead(_ work: ReaderAheadWork) async {
         let access = await OfflineLibrary.shared.access()
-        for url in await access.store.wanted(from: urls, for: access.owner) {
-            guard !Task.isCancelled, let data = try? await network.artwork(url) else { return }
-            await access.store.keep(data, at: url, for: access.owner)
+        while let url = await work.next(), !Task.isCancelled {
+            let outcome = await fetchAhead(url, access)
+            guard !Task.isCancelled else { return }
+            await work.ended(url, outcome)
+        }
+    }
+
+    private func fetchAhead(_ url: URL, _ access: OfflineAccess) async -> FilesAhead.Outcome {
+        switch await access.store.ahead(url, for: access.owner) {
+        case .here: return .here
+        case .full: return .full
+        case .unknown: return .notNow
+        case .missing: break
+        }
+        let network = network
+        do {
+            let file = try await Self.line.later { try await (network.artworkAhead ?? network.artwork)(url) }
+            guard let file else { return .gaveWay }
+            switch await access.store.keepAhead(file, at: url, for: access.owner) {
+            case .kept: return .here
+            case .unusable: return .failed
+            case .noRoom: return .full
+            case .dropped: return .notNow
+            }
+        } catch {
+            if PageLoadProblem(error) == .offline { return .notNow }
+            return error is URLError ? .unanswered : .failed
         }
     }
 

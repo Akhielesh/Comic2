@@ -36,10 +36,15 @@ public enum ReaderKey: CaseIterable, Sendable {
 
 public enum ReaderMove: Equatable, Sendable {
     case next, previous, first, last
+    /// Along the column of a vertical comic, wherever its pages begin.
+    case scroll(ColumnStep)
 
-    /// The arrows point where the page goes, so they swap in a right-to-left book; the other keys follow the story.
-    public init(key: ReaderKey, rightToLeft: Bool) {
+    /// The arrows point where the page goes, so they swap in a right-to-left book; the other keys follow the story. In a
+    /// column (`scrolls`) Space and the Page keys go on by a screen, as they do in any long text.
+    public init(key: ReaderKey, rightToLeft: Bool, scrolls: Bool = false) {
         switch key {
+        case .space where scrolls, .pageDown where scrolls: self = .scroll(.screen)
+        case .shiftSpace where scrolls, .pageUp where scrolls: self = .scroll(.screenBack)
         case .leftArrow: self = rightToLeft ? .next : .previous
         case .rightArrow: self = rightToLeft ? .previous : .next
         case .space, .pageDown: self = .next
@@ -53,6 +58,12 @@ public enum ReaderMove: Equatable, Sendable {
 /// What turned the page.
 public enum ReaderTurnSource: CaseIterable, Sendable {
     case swipe, edgeTap, fold, controls, keyboard, narration
+    /// A column scrolled by hand has another page at the reading line.
+    case scroll
+    /// A tap on the clock, which takes a column to its first page.
+    case clock
+    /// Back to where a jump began.
+    case wayBack
     /// VoiceOver's Pages rotor, which goes to the page itself.
     case rotor
     /// A panel has come closer on the other page of an open spread.
@@ -61,19 +72,28 @@ public enum ReaderTurnSource: CaseIterable, Sendable {
     /// Whether the person has turned a page, which ends a look inside and starts a finished comic again.
     public var turnsPage: Bool { self != .panel }
 
+    /// Whether it can lead past more than the next page, so that a way back is worth offering (`WayBack`).
+    public var canJump: Bool {
+        switch self {
+        case .controls, .keyboard, .clock: return true
+        case .swipe, .edgeTap, .fold, .narration, .scroll, .wayBack, .rotor, .panel: return false
+        }
+    }
+
     /// Whether the reader says the new page's name to VoiceOver. Read to me says a page itself when its voice is quiet,
     /// and the rotor reads the page it lands on.
     public func saysPage(isAtEnd: Bool) -> Bool {
         switch self {
         case .narration: return isAtEnd
         case .rotor, .panel: return false
-        case .swipe, .edgeTap, .fold, .controls, .keyboard: return true
+        case .swipe, .edgeTap, .fold, .controls, .keyboard, .scroll, .clock, .wayBack: return true
         }
     }
 }
 
 /// When the reader's bars show (§ 5.1). Turning by hand on the page hides them. A page Read to me turned leaves them
-/// as they are, so its controls neither vanish nor come up over the art. The End card and any key bring them back.
+/// as they are, so its controls neither vanish nor come up over the art. The End card and any key bring them back, and
+/// so does a tap on the clock: the way back stands on them.
 /// Read to me puts them away as it begins, so only its player stays over the page, and brings them back when it ends.
 public struct ReaderChromeState: Equatable, Sendable {
     public private(set) var isShown = true
@@ -94,9 +114,9 @@ public struct ReaderChromeState: Equatable, Sendable {
             return
         }
         switch source {
-        case .swipe, .edgeTap, .fold: isShown = false
-        case .keyboard: isShown = true
-        case .controls, .narration, .rotor, .panel: break
+        case .swipe, .edgeTap, .fold, .scroll: isShown = false
+        case .keyboard, .clock: isShown = true
+        case .controls, .narration, .rotor, .panel, .wayBack: break
         }
     }
 

@@ -23,4 +23,13 @@ struct OpenComicWindow: DynamicProperty {
             openWindow(value: window)
         }
     }
+
+    /// The same for a public comic's link, as a card of My comics has it.
+    @MainActor var projectedValue: (@MainActor (URL) -> Void)? {
+        guard hasSeveralWindows else { return nil }
+        let openWindow = openWindow
+        return { link in
+            if let window = ComicWindow(comic: link) { openWindow(value: window) }
+        }
+    }
 }

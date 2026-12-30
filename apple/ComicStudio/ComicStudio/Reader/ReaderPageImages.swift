@@ -84,6 +84,9 @@ final class ReaderPageImage {
     fileprivate(set) var lacksLetters = false
     /// Where the panels are on a sheet the app has drawn, by their names.
     fileprivate(set) var panels: [SheetDrawing.Panel] = []
+    /// Where the balloons are that the app has lettered on this picture. They go with it: a picture that is borrowed from
+    /// another language has none of this page's.
+    fileprivate(set) var lines: [LetterDrawing.Line] = []
     /// Where the picture with letters was drawn for.
     @ObservationIgnored fileprivate var place: LetterPlace?
     /// The small copy is the page as it was lettered before, until its own is there.
@@ -113,6 +116,8 @@ final class ReaderPageImage {
 final class ReaderPageImages {
     /// A page's width over its height, from the first page decoded; spreads are laid out with it.
     private(set) var pageAspect: Double?
+    /// Every page's own, as far as it has been seen: the place it has in a column, also once its picture is let go.
+    private(set) var shapes: [ReaderPicture: Double] = [:]
 
     @ObservationIgnored private var pages: [ReaderPicture: ReaderPageImage] = [:]
     @ObservationIgnored private var tasks: [ReaderPicture: (id: UUID, task: Task<Void, Never>)] = [:]
@@ -172,13 +177,14 @@ final class ReaderPageImages {
         page.needsWebRenderer || page.picture.map { self.page($0).lacksLetters } == true
     }
 
-    /// Where the page's panels are on the picture it shows.
+    /// Where the page's panels and balloons are on the picture it shows.
     func places(of page: PublishedBookPage) -> SheetPlaces {
         guard let picture = page.picture else { return .none }
         let shown = self.page(picture)
-        if picture.sheet != nil, !shown.lacksLetters { return SheetPlaces(page.panelNames, on: shown.panels) }
         // Frames are places on the finished page. Alone, its drawing has them elsewhere.
-        return page.isFramed ? .none : .measured
+        let panels: SheetPlaces = picture.sheet != nil && !shown.lacksLetters ? SheetPlaces(page.panelNames, on: shown.panels)
+            : page.isFramed ? .none : .measured
+        return picture.drawn.map { panels.with(shown.lines, of: page.id, in: $0.language) } ?? panels
     }
 
     /// The page's panels in reading order, on the picture it shows.
@@ -212,14 +218,15 @@ final class ReaderPageImages {
             waits[picture] = nil
         }
         for (picture, page) in pages where !pictures.contains(picture) {
-            page.picture = nil
+            if page.picture != nil { page.picture = nil }
             page.restsOnStandIn = false
             // It is tried again when it comes near.
-            page.problem = nil
+            if page.problem != nil { page.problem = nil }
             page.trouble = nil
             if page.lacksLetters || page.borrowsStandIn || page.hasLargeStandIn, !leaving.contains(picture) {
                 page.standIn = nil
                 page.panels = []
+                page.lines = []
                 page.lacksLetters = false
             }
         }
@@ -309,8 +316,10 @@ final class ReaderPageImages {
         page.standIn = UIImage(cgImage: made.small)
         page.lacksLetters = !made.hasLetters
         page.panels = made.panels
+        page.lines = made.lines
         page.borrowsStandIn = false
         page.hasLargeStandIn = isLarge
+        if shapes[picture] == nil { noteShape(of: made.small, as: picture) }
         standIns.use(picture)
         letGoOfStandIns(downTo: RecentPages<ReaderPicture>.limit)
     }
@@ -320,6 +329,7 @@ final class ReaderPageImages {
         for picture in standIns.letGo(downTo: limit, needed: Set(window)) {
             pages[picture]?.standIn = nil
             pages[picture]?.panels = []
+            pages[picture]?.lines = []
         }
     }
 
@@ -334,6 +344,7 @@ final class ReaderPageImages {
         mayFetch = []
         files.removeAllObjects()
         pageAspect = nil
+        shapes = [:]
     }
 
     deinit {
@@ -387,8 +398,14 @@ final class ReaderPageImages {
         if let letters = picture.letters {
             return (try await LetteredPicture.make(from: file, letters: letters, place: place), kind)
         }
+        var side = pixels
+        if place.alone?.isColumn == true {
+            // A fling through a comic that is on the device passes pages faster than they are decoded.
+            try Task.checkCancellation()
+            side = try place.longestSide(aspect: ArtSource(file).aspect, usual: pixels)
+        }
         // A sheet that the app could not draw shows its art, and says so.
-        return (try await LetteredPicture.art(from: file, pixels: pixels, isPage: picture.sheet == nil), kind)
+        return (try await LetteredPicture.art(from: file, pixels: side, isPage: picture.sheet == nil), kind)
     }
 
     /// The page needs a file that it is not to have for now. Its small copy is all there is, if it has one.
@@ -544,6 +561,7 @@ final class ReaderPageImages {
         page.problem = nil
         page.tries = 0
         noteAspect(of: made.picture ?? made.small)
+        noteShape(of: made.picture ?? made.small, as: picture)
         // The page moved on while it was being drawn, or somebody came closer to it.
         start(picture)
     }
@@ -551,6 +569,14 @@ final class ReaderPageImages {
     private func noteAspect(of picture: CGImage) {
         guard pageAspect == nil, picture.height > 0 else { return }
         pageAspect = Double(picture.width) / Double(picture.height)
+    }
+
+    /// The same page made at another size is a pixel wider or narrower, which is no other shape.
+    private func noteShape(of image: CGImage, as picture: ReaderPicture) {
+        guard image.width > 0, image.height > 0 else { return }
+        let shape = Double(image.width) / Double(image.height)
+        if let known = shapes[picture], abs(shape / known - 1) < 0.002 { return }
+        shapes[picture] = shape
     }
 
     private func fail(_ picture: ReaderPicture, id: UUID, error: Error) {

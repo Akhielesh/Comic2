@@ -80,11 +80,16 @@ public enum PageMaker: Equatable, Sendable {
     }
 }
 
-/// Where a page's panels are on the picture the reader shows. The document measures them on the page's drawing; a page
-/// design puts that drawing on a larger sheet, and sets a panel's words under it.
+/// Where a page's panels and the balloons of its lines are on the picture the reader shows. The document measures panels
+/// on the page's drawing; a page design puts that drawing on a larger sheet, and sets a panel's words under it. Where a
+/// balloon stands is known only once the app has drawn it.
 public struct SheetPlaces: Equatable, Sendable {
     /// By the document's own place. nil where the picture is the drawing itself.
     private let onSheet: [NarrationPlace: NarrationPlace]?
+    /// By the lines' names in the reading, which carry the page's: two pages may use the same name for a line.
+    private var balloons: [String: NarrationPlace] = [:]
+    /// The language the balloons were lettered in. In another one they stand elsewhere.
+    private var edition: String?
 
     private init(onSheet: [NarrationPlace: NarrationPlace]?) {
         self.onSheet = onSheet
@@ -103,6 +108,15 @@ public struct SheetPlaces: Equatable, Sendable {
         }
     }
 
+    /// The same picture with the balloons the app has lettered on it.
+    public func with(_ lines: [LetterDrawing.Line], of page: String, in edition: String) -> SheetPlaces {
+        guard !lines.isEmpty else { return self }
+        var places = self
+        places.balloons = Dictionary(lines.map { (NarrationScript.lineID(page: page, key: $0.id), $0.place) }) { first, _ in first }
+        places.edition = edition
+        return places
+    }
+
     public func place(of panel: NarrationPlace) -> NarrationPlace? {
         guard let onSheet else { return panel }
         return onSheet[panel]
@@ -110,12 +124,60 @@ public struct SheetPlaces: Equatable, Sendable {
 
     public func places(of panels: [NarrationPlace]) -> [NarrationPlace] { panels.compactMap(place) }
 
-    /// What the reading asks of the view, on this picture.
-    public func wish(_ wish: PanelFollowing.Wish) -> PanelFollowing.Wish {
-        switch wish {
-        case .panel(let panel): return place(of: panel).map { .panel($0) } ?? .wholePage
-        // A panel somebody asked for was found on this picture.
-        case .asked, .nothing, .wholePage: return wish
-        }
+    /// The line's own balloon or caption; nil where the picture has none the app knows of.
+    public func balloon(of line: NarrationLine, in script: NarrationScript) -> NarrationPlace? {
+        edition == script.edition ? balloons[line.id] : nil
+    }
+
+    // MARK: Read to me
+
+    /// Where a line counts as passed once it has gone off the top: its panel, so that one is read as a whole. On a page
+    /// that is one panel, or has none that are measured, that would be the whole page, so there its balloon counts.
+    public func start(of line: NarrationLine, in script: NarrationScript) -> NarrationPlace? {
+        let panel = line.place.flatMap(place)
+        return panel?.isWholePage == false ? panel : balloon(of: line, in: script) ?? panel
+    }
+
+    /// What the ring goes round.
+    public enum Mark: Equatable, Sendable {
+        case balloon(NarrationPlace)
+        /// A line whose balloon is not known. A panel that is the page has no ring: it would say nothing.
+        case panel(NarrationPlace)
+    }
+
+    /// The ring for the line being read or waiting, when it is on `page`.
+    public func mark(of queue: NarrationQueue, on page: String) -> Mark? {
+        guard queue.hasBegun, let line = queue.line, queue.script.pages[line.page].id == page else { return nil }
+        if let balloon = balloon(of: line, in: queue.script) { return .balloon(balloon) }
+        guard let panel = line.place.flatMap(place), !panel.isWholePage else { return nil }
+        return .panel(panel)
+    }
+
+    /// What the reading asks of the view, on this picture. Between two pages, and while it waits for Play, that is the
+    /// whole page.
+    public func wish(of queue: NarrationQueue, on page: String) -> PanelFollowing.Wish {
+        let wish = queue.following(page: page)
+        guard wish != .nothing, wish != .wholePage || queue.isReadingAWordWithoutAPanel, let line = queue.line else { return wish }
+        let panel = line.place.flatMap(place)
+        let others = queue.script.pages[line.page].lines.map { queue.script.lines[$0] }
+        // In a panel larger than the screen the lines of that panel count, and on a page that is one panel all of them.
+        let isOnePanel = panel?.isWholePage != false
+        let group = isOnePanel ? others : others.filter { $0.place == line.place }
+        let position = group.firstIndex { $0.id == line.id } ?? 0
+        let known = group.map { balloon(of: $0, in: queue.script) }
+        return .line(ReadingPlace(
+            panel: panel,
+            reach: panel.map { known.compactMap { $0 }.reduce($0) { $0.joined($1) } },
+            // A line without a place, among others that have one, is somewhere near the one before it.
+            balloon: known.prefix(position + 1).last { $0 != nil } ?? known.first { $0 != nil } ?? nil,
+            isInSecondHalf: 2 * position >= group.count
+        ))
+    }
+}
+
+private extension NarrationQueue {
+    /// `following` has nothing to tell of a line whose panel nobody measured.
+    var isReadingAWordWithoutAPanel: Bool {
+        line != nil && line?.place == nil && holds.isSubset(of: [.interruption, .covered])
     }
 }

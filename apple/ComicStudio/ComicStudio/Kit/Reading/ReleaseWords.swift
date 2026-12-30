@@ -23,6 +23,12 @@ public struct ReleaseWords: Sendable {
     /// "Arrives Friday, December 18 at 6:00 PM", for VoiceOver.
     public var spokenArrival: String { "Arrives \(day) at \(time)" }
 
+    /// "Issue 4 arrives Fri, Dec 18", after the issue before it.
+    public func arrival(ofIssue number: Int) -> String { "Issue \(number) arrives " + words("EEE, MMM d") }
+
+    /// "Issue 4 arrives Friday, December 18 at 6:00 PM", for VoiceOver.
+    public func spokenArrival(ofIssue number: Int) -> String { "Issue \(number) arrives \(day) at \(time)" }
+
     private var day: String { words("EEEE, MMMM d") }
 
     private var time: String {
@@ -48,10 +54,38 @@ public struct ReleaseWords: Sendable {
         return wait > 0 ? wait : nil
     }
 
+    /// Where a comic stands on its own page.
+    public enum Stage: CaseIterable, Sendable {
+        case comingSoon
+        /// Its minute has come by this device's clock, and the server has said that it is not out yet.
+        case almostHere
+        case outNow
+
+        /// `heldBack`: the date of which the server last said that it is still to come. Nothing but another date takes
+        /// that back.
+        public init(release: Date, now: Date, heldBack: Date?) {
+            guard release <= now else {
+                self = .comingSoon
+                return
+            }
+            self = heldBack == release ? .almostHere : .outNow
+        }
+
+        var words: String {
+            switch self {
+            case .comingSoon: return "Coming soon"
+            case .almostHere: return "Almost here"
+            case .outNow: return "Out now"
+            }
+        }
+    }
+
+    /// Under the button, while a comic is almost here.
+    public static let almost = "It opens in a moment. Try again shortly."
+
     /// "Coming soon", and which issue it is of what.
-    public static func heading(isOut: Bool, issue: Int?, of series: String?) -> String {
-        let state = isOut ? "Out now" : "Coming soon"
-        guard let issue, let series else { return state }
-        return "\(state) · Issue \(issue) of \(series)"
+    public static func heading(_ stage: Stage, issue: Int?, of series: String?) -> String {
+        guard let issue, let series else { return stage.words }
+        return "\(stage.words) · Issue \(issue) of \(series)"
     }
 }

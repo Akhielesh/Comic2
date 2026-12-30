@@ -2,8 +2,8 @@ import Foundation
 
 /// The Library's own files on this device: the kept copy of the catalog, the reading log, the recent searches, the
 /// filter and today's Original.
-/// Reading is immediate, because the first frame is drawn from the kept copy; writing is in order, off the main
-/// thread.
+/// Reading is immediate, because the first frame is drawn from the kept copy. What is written is encoded and written off
+/// the main thread, one after the other, so the last one stays.
 struct LibraryFiles: Sendable {
     enum Name: String {
         case catalog = "catalog.json"
@@ -40,13 +40,15 @@ struct LibraryFiles: Sendable {
         return try? Data(contentsOf: folder.appendingPathComponent(name.rawValue))
     }
 
-    func write(_ value: some Encodable, as name: Name) {
-        if let data = try? JSONEncoder().encode(value) { write(data: data, as: name) }
+    func write(_ value: some Encodable & Sendable, as name: Name) {
+        write(name) { try? JSONEncoder().encode(value) }
     }
 
-    func write(data: Data, as name: Name) {
+    /// `make` gives the bytes to keep; without any, what is there stays.
+    func write(_ name: Name, _ make: @escaping @Sendable () -> Data?) {
         guard let folder else { return }
         Self.queue.async {
+            guard let data = make() else { return }
             var folder = folder
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             // A catalog that can be read again does not belong in a backup.

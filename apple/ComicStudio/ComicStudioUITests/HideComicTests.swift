@@ -82,8 +82,6 @@ final class HideComicTests: XCTestCase {
             app.swipeUp(velocity: .slow)
         }
         cover.press(forDuration: 1.2)
-        let hide = app.comicMenuItem("comic.hide", named: "Hide this comic")
-        XCTAssertTrue(hide.waitToExist(timeout: 15))
-        hide.tap()
+        reportOrHideItem("comic.hide", named: "Hide this comic", in: app).tap()
     }
 }

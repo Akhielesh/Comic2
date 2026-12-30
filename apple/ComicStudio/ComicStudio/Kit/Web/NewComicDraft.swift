@@ -66,6 +66,14 @@ public struct NewComicDraft: Sendable, Equatable {
         starter != nil || !idea.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// Whether Continue leads anywhere now: without a connection the studio would only be empty.
+    public func canContinue(isOffline: Bool) -> Bool { canContinue && !isOffline }
+
+    /// The line under Continue.
+    public static func line(isOffline: Bool) -> String {
+        isOffline ? "You’re offline. Your story stays here until you’re back." : "Nothing is drawn until you say so."
+    }
+
     /// Whether the keyboard comes up with the sheet. Not over a story that is chosen already, and not on a small iPhone,
     /// where nothing of the stories would be left in sight.
     public func opensWriting(sheetHeight: Double, isPhone: Bool) -> Bool {

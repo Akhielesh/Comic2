@@ -1,18 +1,18 @@
 import SwiftUI
 import UIKit
 
-/// Read to me's mark on the artwork: an ink ring around the panel being read, where the comic says where it is. It
-/// moves from panel to panel, and the view goes with it: closer to the panel on a page shown whole, along a page longer
-/// than the screen. With Reduce Motion the ring changes place at once and the page never moves. A page that is one
-/// panel has no ring.
+/// Read to me's mark on the artwork: an ink ring around the balloon being spoken, or around its panel where the picture
+/// does not say where the balloon is. The view goes with it: closer to the panel on a page shown whole, from balloon to
+/// balloon along a page longer than the screen. With Reduce Motion the ring changes place at once, a page shown whole
+/// never moves, and a longer one goes on at once (`PanelFollowing.leads`).
 /// `ReaderPageArt` applies it to every page's artwork; the player comes from the environment (`readToMeLifecycle`).
 struct NarrationHighlight: ViewModifier {
     let page: PublishedBookPage
-    /// Where the page's panels are on this artwork.
+    /// Where the page's panels and balloons are on this artwork.
     let places: SheetPlaces
     /// What covers the top and the bottom of the screen while the bars show.
     let covered: EdgeInsets
-    /// Whether the view may come closer to a panel: not on a page whose words are set outside its art.
+    /// Whether the page is shown whole and may come closer to a panel: not where its words are set outside its art.
     let canZoom: Bool
     /// The panel VoiceOver has asked for, which goes before the one being read.
     let askedFor: NarrationPlace?
@@ -46,22 +46,21 @@ private struct NarrationRing: View {
 
     var body: some View {
         GeometryReader { geometry in
-            if let place {
-                let size = geometry.size
+            if let frame = frame(on: geometry.size) {
                 // Paper outside and inside the ink, so the ring shows on dark and light art alike.
                 RoundedRectangle(cornerRadius: 8 / leafScale, style: .continuous)
-                    .strokeBorder(DSColor.readerPaper, lineWidth: 6 / leafScale)
+                    .strokeBorder(DSColor.readerPaper, lineWidth: Self.width / leafScale)
                     .overlay {
                         RoundedRectangle(cornerRadius: 6.5 / leafScale, style: .continuous)
                             .inset(by: 1.5 / leafScale)
                             .strokeBorder(DSColor.readerInk, lineWidth: 3 / leafScale)
                     }
-                    .frame(width: size.width * place.width, height: size.height * place.height)
-                    .offset(x: size.width * place.x, y: size.height * place.y)
+                    .frame(width: frame.width, height: frame.height)
+                    .offset(x: frame.minX, y: frame.minY)
                     .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: place)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: mark)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: leafScale)
         .background {
             // VoiceOver's three-finger swipe turns the page only while the page is whole, so with VoiceOver it comes
@@ -77,18 +76,35 @@ private struct NarrationRing: View {
 
     private var wish: PanelFollowing.Wish {
         if let askedFor { return .asked(askedFor) }
-        return followsPanels && !reduceMotion ? places.wish(narrator.queue.following(page: pageID)) : .nothing
+        guard PanelFollowing.leads(followsPanels: followsPanels, reducesMotion: reduceMotion, showsWholePage: canZoom) else {
+            return .nothing
+        }
+        return places.wish(of: narrator.queue, on: pageID)
     }
 
-    private var place: NarrationPlace? {
-        let queue = narrator.queue
-        guard queue.hasBegun, let line = queue.line, queue.script.pages[line.page].id == pageID,
-              let place = line.place.flatMap(places.place), !place.isWholePage else { return nil }
-        return place
+    private var mark: SheetPlaces.Mark? { places.mark(of: narrator.queue, on: pageID) }
+
+    /// The width of the ring.
+    private static let width: CGFloat = 6
+
+    /// The ring lies inside a panel's edge, and around a balloon, whose words fill it. At the edge of the page it stays
+    /// whole.
+    private func frame(on size: CGSize) -> CGRect? {
+        switch mark {
+        case .panel(let place): return frame(of: place, on: size)
+        case .balloon(let place):
+            let room = Self.width / leafScale
+            return frame(of: place, on: size).insetBy(dx: -room, dy: -room).intersection(CGRect(origin: .zero, size: size))
+        case nil: return nil
+        }
+    }
+
+    private func frame(of place: NarrationPlace, on size: CGSize) -> CGRect {
+        CGRect(x: size.width * place.x, y: size.height * place.y, width: size.width * place.width, height: size.height * place.height)
     }
 }
 
-/// Tells the leaf around the artwork which panel is being read. It lies behind the ring, as large as the artwork.
+/// Tells the leaf around the artwork what is being read. It lies behind the ring, as large as the artwork.
 private struct PanelFollower: UIViewRepresentable {
     let pageID: String
     let wish: PanelFollowing.Wish
@@ -164,7 +180,7 @@ final class PanelFollowerView: UIView {
 }
 
 extension View {
-    /// The overlay that marks the panel Read to me is reading on `page`, and brings a panel asked for by name closer.
+    /// The overlay that marks what Read to me is reading on `page`, and brings a panel asked for by name closer.
     func narrationHighlight(page: PublishedBookPage, places: SheetPlaces, covered: EdgeInsets, canZoom: Bool,
                             askedFor: NarrationPlace?) -> some View {
         modifier(NarrationHighlight(page: page, places: places, covered: covered, canZoom: canZoom, askedFor: askedFor))

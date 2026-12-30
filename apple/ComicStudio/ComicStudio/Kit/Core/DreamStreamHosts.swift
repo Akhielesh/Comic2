@@ -17,16 +17,16 @@ public enum DreamStreamHosts {
     /// left as they are, so a `+`, `&` or `/` inside a value can never change the request; empty, `.` and `..` segments
     /// are dropped, so a path can never leave `/api/`.
     public static func apiURL(_ path: String, query: [URLQueryItem] = []) -> URL {
-        let segments = path.split(separator: "/", omittingEmptySubsequences: true)
-            .map(String.init)
+        let segments: [Substring] = path.split(separator: "/", omittingEmptySubsequences: true)
             .filter { $0 != "." && $0 != ".." }
         var parts = URLComponents()
         parts.scheme = "https"
         parts.host = apiHost
-        parts.percentEncodedPath = "/api" + segments.map { "/" + encode($0) }.joined()
+        parts.percentEncodedPath = segments.reduce(into: "/api") { path, segment in path += "/" + encode(String(segment)) }
         if !query.isEmpty {
-            parts.percentEncodedQuery = query.map { item in
-                item.value.map { encode(item.name) + "=" + encode($0) } ?? encode(item.name)
+            parts.percentEncodedQuery = query.map { item -> String in
+                guard let value = item.value else { return encode(item.name) }
+                return "\(encode(item.name))=\(encode(value))"
             }.joined(separator: "&")
         }
         guard let url = parts.url else { preconditionFailure("A percent-encoded API URL is always valid.") }

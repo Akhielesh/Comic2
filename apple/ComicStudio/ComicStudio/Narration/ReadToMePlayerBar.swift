@@ -2,9 +2,9 @@ import AVKit
 import SwiftUI
 
 /// Read to me's bar while it is on (EXPERIENCE § 4.6.9): how far the book is read, the line being read and who says it,
-/// play and pause, by line and by page, the speed, the sleep timer, AirPlay and Stop reading. It is drawn in the reader's
-/// own paper and ink. The player's controls keep their left-to-right order in every book, as the system's do. The bar is
-/// as tall whatever it shows, because the page takes its room from it.
+/// play and pause, by line and, where there is room, by page, the speed, the sleep timer, AirPlay and Stop reading. It is
+/// drawn in the reader's own paper and ink. The player's controls keep their left-to-right order in every book, as the
+/// system's do. The bar is as tall whatever it shows, because the page takes its room from it.
 @MainActor
 struct ReadToMePlayerBar: View {
     @ObservedObject var narrator: PublishedNarrator
@@ -18,6 +18,8 @@ struct ReadToMePlayerBar: View {
     /// The controls stay together in the middle of a wide window.
     static let widest: CGFloat = 700
     static let margin: CGFloat = 8
+    /// How wide the bar is where it has the page buttons too. No phone held upright is.
+    static let widthForPages: CGFloat = 560
 
     /// The speed can also be chosen in Reader settings, before or during the reading.
     @AppStorage(ReadToMePreferences.speedKey) private var chosenSpeed = NarrationSpeed.normal.rawValue
@@ -106,10 +108,11 @@ struct ReadToMePlayerBar: View {
         }
     }
 
-    /// Without the page buttons where they do not fit: a swipe turns the page too, and the reading goes along.
+    /// Without the page buttons on a phone held upright, where a thumb hits five controls better than seven: a tap at the
+    /// side or a swipe turns the page too, and the reading goes along.
     private var transport: some View {
         ViewThatFits(in: .horizontal) {
-            transportRow(hasPageButtons: true)
+            transportRow(hasPageButtons: true).frame(minWidth: Self.widthForPages - 2 * Self.margin)
             transportRow(hasPageButtons: false)
         }
     }
@@ -159,6 +162,11 @@ struct ReadToMePlayerBar: View {
         .accessibilityAddTraits(isPlaying ? [] : .startsMediaSession)
         .accessibilityAction(named: "Next line") { narrator.nextLine() }
         .accessibilityAction(named: "Previous line") { narrator.previousLine() }
+        .accessibilityActions {
+            // The bar has no buttons for these where it is narrow.
+            if queue.canGoToNextPage { Button("Read the next page") { narrator.nextPage() } }
+            if queue.canGoToPreviousPage { Button("Read the previous page") { narrator.previousPage() } }
+        }
         .accessibilityAction(named: "Stop reading", close)
         .accessibilityIdentifier("readToMe.playPause")
     }
@@ -296,7 +304,8 @@ struct ReadToMePlayerBar: View {
 }
 
 /// How much of the book has been read, as the rule on top of the player. It fills from the left in every book, like the
-/// player's own controls.
+/// player's own controls. What is still to come stands out from the paper, and what is read from that, by at least 3:1
+/// in both rooms.
 @MainActor
 struct ReadToMeProgressLine: View {
     @ObservedObject var narrator: PublishedNarrator
@@ -309,7 +318,7 @@ struct ReadToMeProgressLine: View {
         let share = progress.count > 0 ? CGFloat(progress.line) / CGFloat(progress.count) : 0
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
-                palette.ink.opacity(0.22)
+                palette.ink.opacity(0.55)
                 palette.ink.frame(width: geometry.size.width * share)
             }
         }

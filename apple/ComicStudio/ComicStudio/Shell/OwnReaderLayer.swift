@@ -13,6 +13,7 @@ struct OwnReaderLayer: Presentable {
     func makeContent() -> some View {
         OwnReaderView(source: source, origin: origin)
             .environment(\.publicationContent, source.content)
+            .tellsOfRuns()
     }
 }
 
@@ -64,14 +65,26 @@ private struct OwnReaderView: View {
     let origin: AppSection
     @State private var appeared: ContinuousClock.Instant?
     @State private var isLeaving = false
+    /// The Studio lies under the reader, as it does for as long as the reader is there. Kept, so that the End card says
+    /// the same while it goes.
+    @State private var isOverStudio = false
+    /// When the Studio was last opened or closed over this reader. What My comics knew before may be done since.
+    @State private var studioMoved: Date?
     @Environment(PresentationStack.self) private var presentations
+    @Environment(\.presentedLayer) private var layer
 
     /// SwiftUI drops what is presented while the reader itself is still coming up.
     private static let arrival = Duration.milliseconds(700)
 
     var body: some View {
-        ReaderScreen(own: source, openStudio: openStudio)
-            .onAppear { if appeared == nil { appeared = .now } }
+        ReaderScreen(own: source) { openStudio(at: .comic(source.comic.id, task: .read)) }
+            .environment(\.ownComicOnward, OwnComicOnward(way: wayOn) { openStudio(at: $0) })
+            .onChange(of: hasStudioAbove) { studioMoved = Date() }
+            .onAppear {
+                guard appeared == nil else { return }
+                appeared = .now
+                isOverStudio = hasStudioBelow
+            }
             .onDisappear {
                 // Covered by another screen it stays.
                 if level == nil { source.close() }
@@ -87,8 +100,27 @@ private struct OwnReaderView: View {
             }
     }
 
+    /// This reader's own place: from the notice over it the Studio can open, and one more of the person's comics over that.
     private var level: Int? {
-        presentations.layers.entries.indices.first { presentations.shows(OwnReaderLayer.self, at: $0) }
+        presentations.layers.entries.firstIndex { $0.id == layer }
+    }
+
+    private var hasStudioBelow: Bool {
+        guard let level, let studio = presentations.workspaceLevel else { return false }
+        return studio < level
+    }
+
+    /// The run notice opens it over the reader.
+    private var hasStudioAbove: Bool {
+        level.map { presentations.shows(WorkspaceLayer.self, above: $0) } ?? false
+    }
+
+    /// What the End card offers. It asks for no list: My comics reads it when it is due.
+    private var wayOn: OwnComicWayOn {
+        let list = MyComicsStore.shared
+        let wasReadSince = studioMoved.map { (list.lastRead ?? .distantPast) > $0 } ?? true
+        return OwnComicWayOn(after: source.comic.id, in: list.comics, isCurrent: list.isCurrent && wasReadSince,
+                             isOffline: NetworkStatus.shared.isOffline, isOverStudio: isOverStudio)
     }
 
     /// Nothing of the comic stays: the pages and the voice go before the screen does.
@@ -97,9 +129,9 @@ private struct OwnReaderView: View {
         if let level { presentations.dismiss(from: level) }
     }
 
-    /// The Studio at the comic's Read tab. Opened from there the reader only closes; otherwise the Studio takes its place,
+    /// The Studio at a place of the comic. Opened from there the reader only closes; otherwise the Studio takes its place,
     /// so closing that leads back to where the comic was opened from.
-    private func openStudio() {
+    private func openStudio(at path: StudioPath?) {
         guard !isLeaving else { return }
         isLeaving = true
         Task {
@@ -108,10 +140,10 @@ private struct OwnReaderView: View {
             isLeaving = false
             // It may have been closed meanwhile.
             guard let level, !source.isClosed else { return }
-            if let studio = presentations.workspaceLevel, studio < level {
+            if hasStudioBelow {
                 presentations.dismiss(from: level)
             } else {
-                let path = StudioPath.comic(source.comic.id, task: .read)
+                let path = path ?? .comic(source.comic.id)
                 presentations.route(WorkspaceLayer(origin: origin, destination: .path(path.string)))
             }
         }

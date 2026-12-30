@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// One shelf: its title, See all, and its covers side by side; at the accessibility text sizes, one under the other as
-/// rows, so no title is cut.
+/// rows, so no title is cut. A series' title and its See all are one button, which opens the series' own page.
 struct LibraryShelfRow: View {
     let shelf: LibraryShelf
     let metrics: LibraryMetrics
@@ -61,6 +61,20 @@ struct LibraryShelfRow: View {
     private func coverPlace(_ item: LibraryShelf.Item) -> String { place + "/" + item.id }
 
     @ViewBuilder private var header: some View {
+        if let series = shelf.series {
+            SeriesLink(series: series, filter: filter, spoken: shelf.spokenSeeAll, isCollection: shelf.isCollection) { _ in
+                titleAndSeeAll
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
+            .accessibilityInputLabels([shelf.title, shelf.seeAllTitle, "See all"])
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("shelf.\(shelf.kind.name)")
+        } else {
+            titleAndSeeAll
+        }
+    }
+
+    @ViewBuilder private var titleAndSeeAll: some View {
         if typeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 4) {
                 title
@@ -84,22 +98,30 @@ struct LibraryShelfRow: View {
     }
 
     @ViewBuilder private var seeAll: some View {
-        if shelf.offersSeeAll {
+        if shelf.series != nil {
+            seeAllWords
+        } else if shelf.offersSeeAll {
             NavigationLink(value: LibraryRoute.shelf(shelf.kind, filter)) {
-                HStack(spacing: 4) {
-                    Text("See all")
-                    Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(DSColor.ink)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-                .hoverEffect(.highlight)
+                seeAllWords
+                    .contentShape(Rectangle())
+                    .hoverEffect(.highlight)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("See all \(shelf.title)")
-            .accessibilityInputLabels(["See all", "See all \(shelf.title)"])
+            .accessibilityLabel(shelf.spokenSeeAll)
+            .accessibilityInputLabels([shelf.seeAllTitle, shelf.spokenSeeAll])
         }
+    }
+
+    /// Never on two lines beside the title, which has the room it needs.
+    private var seeAllWords: some View {
+        HStack(spacing: 4) {
+            Text(shelf.seeAllTitle)
+            Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(DSColor.ink)
+        .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
+        .frame(minHeight: 44)
     }
 }
 
@@ -112,28 +134,44 @@ private struct LibraryCoverCell: View {
     let shelf: LibraryShelf.Kind
 
     var body: some View {
-        LibraryComicLink(comic: item.comic, place: place, shelf: shelf) {
+        LibraryComicLink(comic: item.comic, place: place, shelf: shelf, isNext: item.isNext) {
             VStack(alignment: .leading, spacing: 4) {
                 LibraryCoverArt(comic: item.comic, longEdge: max(cover.width, cover.height))
                     .frame(width: cover.width, height: cover.height)
                     .libraryZoomSource(item.comic, place: place)
                     .padding(.bottom, 4)
                 if shelf == .continueReading {
-                    // Its place is kept when the page count is not known, so the cells stay one height.
+                    // Its place is kept when the page count is not known, and over an issue nobody has begun, so the
+                    // cells stay one height.
                     LibraryProgress(fraction: item.progress ?? 0).opacity(item.progress == nil ? 0 : 1)
                 }
-                Text(item.comic.title)
-                    .font(.system(.subheadline, design: .serif, weight: .bold))
-                    .foregroundStyle(DSColor.ink)
-                    .lineLimit(2, reservesSpace: true)
-                LibraryFacts(comic: item.comic, caption: item.caption)
-                    .font(.caption)
-                    .foregroundStyle(DSColor.muted)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                ZStack(alignment: .topLeading) {
+                    // The height of a title on two lines and its facts. What a shorter title leaves of it stays under
+                    // the facts, not between the two.
+                    words(title: Text(verbatim: " "), facts: Text(verbatim: " "), reservesSpace: true)
+                        .hidden()
+                        .accessibilityHidden(true)
+                    words(title: Text(item.comic.title), facts: LibraryFacts(item: item), reservesSpace: false)
+                }
             }
             .multilineTextAlignment(.leading)
             .frame(width: cover.width, alignment: .leading)
+        }
+    }
+
+    private func words(title: Text, facts: some View, reservesSpace: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            title
+                .font(.system(.subheadline, design: .serif, weight: .bold))
+                .foregroundStyle(DSColor.ink)
+                .lineLimit(2, reservesSpace: reservesSpace)
+                // A little smaller rather than cut.
+                .minimumScaleFactor(0.85)
+            facts
+                .font(.caption)
+                .foregroundStyle(DSColor.muted)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
     }
 }
@@ -151,7 +189,7 @@ struct LibraryListRow: View {
         let layout = typeSize >= .accessibility3
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
-        LibraryComicLink(comic: item.comic, place: place, shelf: shelf) {
+        LibraryComicLink(comic: item.comic, place: place, shelf: shelf, isNext: item.isNext) {
             layout {
                 LibraryCoverArt(comic: item.comic, longEdge: coverWidth * 1.5, alignment: .topLeading)
                     .frame(width: coverWidth, height: coverHeight)
@@ -161,9 +199,11 @@ struct LibraryListRow: View {
                         .font(.system(.headline, design: .serif, weight: .bold))
                         .foregroundStyle(DSColor.ink)
                         .fixedSize(horizontal: false, vertical: true)
-                    LibraryFacts(comic: item.comic, caption: item.caption)
+                    LibraryFacts(item: item)
                         .font(.subheadline)
                         .foregroundStyle(DSColor.muted)
+                        // The issue's number comes first, so only a long name loses its end.
+                        .lineLimit(item.issue == nil ? nil : typeSize.isAccessibilitySize ? 2 : 1)
                         .fixedSize(horizontal: false, vertical: true)
                     if let style = item.comic.style {
                         Text(style)
@@ -185,21 +225,26 @@ struct LibraryListRow: View {
     }
 }
 
-/// "15 pages · Rated PG", or how far the person is, after small ink marks for a comic they have read and one that is
-/// kept offline. The marks are part of the text, so they grow with it and a shelf's cells stay one height.
+/// "15 pages · Rated PG", how far the person is, or which issue of which series it is, after small ink marks for a comic
+/// they have read and one that is kept offline. The marks are part of the text, so they grow with it and a shelf's cells
+/// stay one height.
 struct LibraryFacts: View {
-    let comic: LibraryComic
-    var caption: String?
+    let item: LibraryShelf.Item
+
+    init(item: LibraryShelf.Item) { self.item = item }
+
+    init(comic: LibraryComic) { item = LibraryShelf.Item(comic: comic) }
 
     var body: some View {
-        let facts = caption ?? comic.facts
+        let comic = item.comic
+        let facts = item.caption ?? comic.facts
         let isRead = LibraryStore.shared.read.contains(comic.id)
         let isKept = OfflineLibrary.shared.state(of: comic.id) == .kept
         // The spaces do not break, so a mark never stands alone at the end of a line.
         (Text(isRead ? Image(systemName: "checkmark.circle") : nil, before: isKept ? "\u{202F}" : "\u{00A0}")
             + Text(isKept ? Image(systemName: "arrow.down.circle.fill") : nil, before: "\u{00A0}") + Text(facts))
             // "Read" by itself would be spoken like the button's.
-            .accessibilityLabel([facts, isRead ? "Already read" : nil, isKept ? "Kept offline" : nil]
+            .accessibilityLabel([item.spokenFacts, isRead ? "Already read" : nil, isKept ? "Kept offline" : nil]
                 .compactMap { $0 }.joined(separator: ". "))
     }
 }
@@ -218,6 +263,8 @@ struct LibraryProgress: View {
     var body: some View {
         Capsule()
             .fill(DSColor.controlEdge.opacity(0.4))
+            // The track alone is too pale to be seen by everyone; its edge is not.
+            .overlay { Capsule().strokeBorder(DSColor.controlEdge, lineWidth: 1) }
             .frame(height: 4)
             .overlay(alignment: .leading) {
                 GeometryReader { geometry in
@@ -258,7 +305,7 @@ struct LibraryGrid: View {
     private func cell(_ item: LibraryShelf.Item) -> some View {
         let place = place + "/" + item.id
         let columnWidth = metrics.contentWidth / CGFloat(metrics.gridColumns)
-        return LibraryComicLink(comic: item.comic, place: place, shelf: shelf) {
+        return LibraryComicLink(comic: item.comic, place: place, shelf: shelf, isNext: item.isNext) {
             VStack(alignment: .leading, spacing: 4) {
                 LibraryCoverArt(comic: item.comic, longEdge: columnWidth * 1.5)
                     .aspectRatio(2.0 / 3.0, contentMode: .fit)
@@ -269,9 +316,10 @@ struct LibraryGrid: View {
                     .font(.system(.headline, design: .serif, weight: .bold))
                     .foregroundStyle(DSColor.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                LibraryFacts(comic: item.comic, caption: item.caption)
+                LibraryFacts(item: item)
                     .font(.caption)
                     .foregroundStyle(DSColor.muted)
+                    .lineLimit(item.issue == nil ? nil : 1)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .multilineTextAlignment(.leading)

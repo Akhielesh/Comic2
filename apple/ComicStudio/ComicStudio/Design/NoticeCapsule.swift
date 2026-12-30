@@ -53,7 +53,13 @@ private struct ShortNotices: ViewModifier {
         content
             .environment(notice)
             .overlay(alignment: .bottom) {
-                if let words = notice.words { NoticeCapsule(words: words).padding(16) }
+                if let words = notice.words {
+                    VStack(spacing: 8) {
+                        NoticeCapsule(words: words)
+                        OfflineNoteRoom()
+                    }
+                    .padding(16)
+                }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: notice.words)
     }

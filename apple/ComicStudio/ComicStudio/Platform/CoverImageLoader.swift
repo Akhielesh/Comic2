@@ -44,20 +44,53 @@ final class CoverImageLoader {
     private let files = CoverFiles()
     private var loading: [CoverRequest: Task<Outcome, Never>] = [:]
     private var missing: Set<CoverRequest> = []
+    /// Covers that did not come and may come at the next try.
+    private var unanswered: Set<CoverRequest> = []
     /// Covers whose smaller file is not there. Their larger one is asked for at once until the app starts again.
     private var withoutSmall: Set<URL> = []
     /// Covers of what opens from its link alone. They are only held in memory.
     private var untraced: Set<URL> = []
     /// The sizes each picture has been drawn at, the largest last.
     private var drawn: [String: [CoverRequest]] = [:]
+    /// What the screens still held when the covers were let go. It keeps none of them.
+    private var inUse: [CoverRequest: Held] = [:]
+
+    private struct Held {
+        weak var image: UIImage?
+    }
 
     private init() {
         memory.totalCostLimit = 96 * 1_024 * 1_024
+        _ = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification,
+                                                   object: nil, queue: .main) { _ in
+            Task { @MainActor in CoverImageLoader.shared.letGo() }
+        }
+    }
+
+    /// The app is in the background: the system leaves it alone for longer when it holds little. The covers are read from
+    /// their files again, and the ones on the screen stay with their views. One that has no file here stays too: it would
+    /// have to be downloaded again.
+    private func letGo() {
+        var held: [CoverRequest: Held] = [:]
+        var withoutFile: [CoverRequest: UIImage] = [:]
+        for request in drawn.values.joined() {
+            guard let image = ready(request) else { continue }
+            held[request] = Held(image: image)
+            if let url = request.url, untraced.contains(url) { withoutFile[request] = image }
+        }
+        inUse = held
+        memory.removeAllObjects()
+        for (request, image) in withoutFile { hold(image, for: request) }
+    }
+
+    private func hold(_ image: UIImage, for request: CoverRequest) {
+        let pixels = image.size.width * image.scale * image.size.height * image.scale
+        memory.setObject(image, forKey: request.key, cost: Int(pixels) * 4)
     }
 
     /// The cover if it is ready now, so a shelf that comes back draws it in its first frame.
     func ready(_ request: CoverRequest) -> UIImage? {
-        memory.object(forKey: request.key)
+        memory.object(forKey: request.key) ?? inUse[request]?.image
     }
 
     /// The comic's cover at the largest size that is in memory: for a share sheet, which never waits for one, and for a
@@ -71,6 +104,9 @@ final class CoverImageLoader {
     func keepsNoFile(of covers: [URL]) {
         untraced.formUnion(covers)
     }
+
+    /// Whether a place on screen may still wait for its cover, so that another try is worth drawing it again.
+    var lacksCovers: Bool { !unanswered.isEmpty }
 
     func image(for request: CoverRequest) async -> UIImage? {
         if let image = ready(request) { return image }
@@ -88,18 +124,21 @@ final class CoverImageLoader {
         loading[request] = nil
         switch outcome {
         case .image(let image):
-            let pixels = image.size.width * image.scale * image.size.height * image.scale
-            memory.setObject(image, forKey: request.key, cost: Int(pixels) * 4)
+            unanswered.remove(request)
+            hold(image, for: request)
             if drawn[request.picture]?.contains(request) != true {
                 drawn[request.picture] = (drawn[request.picture, default: []] + [request]).sorted { $0.pixels < $1.pixels }
             }
             return image
         case .softer(let image):
+            unanswered.insert(request)
             return image
         case .missing:
+            unanswered.remove(request)
             missing.insert(request)
             return nil
         case .unanswered:
+            unanswered.insert(request)
             return nil
         }
     }
@@ -118,6 +157,7 @@ final class CoverImageLoader {
 
     /// Pull to refresh asks again for covers that were not there.
     func forgetMissing() {
+        unanswered.formUnion(missing)
         missing.removeAll()
     }
 

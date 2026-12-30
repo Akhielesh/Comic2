@@ -278,6 +278,63 @@ final class ReadComicTests: XCTestCase {
         XCTAssertEqual(ComicPageFacts.readTitle(savedPage: nil, isRead: true), "Read again")
         XCTAssertEqual(ComicPageFacts.shortReadTitle(savedPage: 4, isRead: false), "Continue")
         XCTAssertEqual(ComicPageFacts.shortReadTitle(savedPage: nil, isRead: true), "Read again")
+        XCTAssertEqual(ComicPageFacts.readTitle(issue: 3), "Read Issue 3")
+    }
+
+    // MARK: What its series goes on with
+
+    /// The comic is the first issue of a series with a second one.
+    private func offered(_ log: ReadingLog = ReadingLog(), account: [SyncedPlace] = [], at date: Date) -> [Date] {
+        let series = LibrarySeries(id: LibrarySamples.slug(50), title: "Night Market", isCollection: false,
+                                   issues: (1...2).map { .init(comic: LibrarySamples.slug($0), number: $0) })
+        let records = [slug, LibrarySamples.slug(2)].reduce(into: [:]) { $0[$1] = store.record(for: $1) }
+        return NextIssue.offers(in: LibraryCatalog(members: catalog.members, series: [series]), reading: log,
+                                finishedAt: NextIssue.finishes(account: account, records: records), filter: .all,
+                                now: date).map(\.date)
+    }
+
+    func testAFinishedIssueThatIsOnlyOpenedAgainDoesNotMoveItsOffer() {
+        turn(to: 12, at: now)
+        XCTAssertEqual(offered(at: minutes(1)), [now], "closed on its last page")
+        store.finish(slug, now: minutes(2))
+        XCTAssertEqual(offered(at: minutes(3)), [minutes(2)])
+
+        var log = ReadingLog()
+        log.remove(LibrarySamples.slug(2), now: minutes(4))
+        XCTAssertTrue(offered(log, at: minutes(5)).isEmpty)
+        open(at: minutes(30))
+        log.opened(LibrarySamples.comic(1), now: minutes(30))
+        XCTAssertEqual(offered(at: minutes(31)), [minutes(2)], "opened is not read")
+        XCTAssertTrue(offered(log, at: minutes(31)).isEmpty, "nor does it bring back what was taken off")
+
+        turn(to: 1, at: minutes(32))
+        XCTAssertTrue(offered(at: minutes(33)).isEmpty, "it is being read again")
+        turn(to: 12, at: minutes(40))
+        XCTAssertEqual(offered(log, at: minutes(41)), [minutes(40)], "and finished later than the offer was taken off")
+    }
+
+    func testTheNewerPlaceSaysWhenAnIssueWasFinished() {
+        let there = account(page: 12, at: minutes(5))
+        XCTAssertEqual(offered(account: [there], at: minutes(60)), [minutes(5)], "on another device")
+        turn(to: 12, at: now)
+        XCTAssertEqual(offered(account: [there], at: minutes(60)), [minutes(5)])
+        XCTAssertEqual(offered(account: [account(page: 12, at: now)], at: minutes(60)), [now], "the page this device sent")
+        XCTAssertEqual(offered(account: [account(page: 12, at: minutes(-5))], at: minutes(60)), [now])
+        XCTAssertTrue(offered(account: [account(page: 3, at: minutes(5))], at: minutes(60)).isEmpty,
+                      "started again elsewhere")
+        let second = account(page: 4, at: minutes(6), comic: LibrarySamples.slug(2))
+        XCTAssertTrue(offered(ReadingLog().with([second]) { _ in nil }, account: [there, second], at: minutes(60)).isEmpty,
+                      "the next one was begun there too")
+    }
+
+    func testAnIssueFinishedBeforeTimesWereKeptOffersNothing() {
+        defaults.set(Data(#"{"edition":"en","pages":{"en":12},"isFinished":true}"#.utf8),
+                     forKey: ReadingPlaceStore.recordKey(slug))
+        XCTAssertNil(store.record(for: slug)?.readAt)
+        XCTAssertTrue(offered(at: now).isEmpty)
+        turn(to: 12, at: now)
+        store.finish(LibrarySamples.slug(2), now: now)
+        XCTAssertEqual(offered(at: minutes(1)), [now], "nothing is kept of the second one")
     }
 
     // MARK: Taken off Continue reading
@@ -346,7 +403,12 @@ final class ReadComicTests: XCTestCase {
         var log = log
         log.remove(LibrarySamples.slug(1), now: now)
         log.remove(LibrarySamples.slug(2), now: now.addingTimeInterval(ReadingLog.shownFor))
-        XCTAssertEqual(Array(log.removed.keys), [LibrarySamples.slug(2)])
+        XCTAssertEqual(log.removed.count, 2, "what its series goes on with could still come back")
+        log.remove(LibrarySamples.slug(3), now: now.addingTimeInterval(365 * 24 * 60 * 60))
+        XCTAssertEqual(Set(log.removed.keys), Set([2, 3].map(LibrarySamples.slug)))
+        for number in 100...400 { log.remove(LibrarySamples.slug(number), now: now.addingTimeInterval(Double(number) * 86_400)) }
+        XCTAssertLessThanOrEqual(log.removed.count, 200)
+        XCTAssertNotNil(log.removed[LibrarySamples.slug(400)])
     }
 
     func testALogOfTheVersionBeforeIsReadWithAllItsTimes() throws {

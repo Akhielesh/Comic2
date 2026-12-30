@@ -5,7 +5,8 @@ import XCTest
 /// not run. The comic is the bilingual fixture through COMIC_UI_TEST_PUBLICATION and its artwork comes through
 /// COMIC_UI_TEST_ARTWORK (Debug simulator builds only). A shared link opens page 2 of the Hindi edition, and the
 /// page's Transcript button shows its words: the explicit button that replaced a DisclosureGroup, whose button iOS 17
-/// did not expose. The book has a page design, so the app draws the page whole on each of these systems.
+/// did not expose. The book has a page design, so the app draws the page whole on each of these systems. The page before
+/// it has a picture that does not come, and offers its words beside Try again.
 final class ReaderSmokeTests: XCTestCase {
     @MainActor
     func testTranscriptButtonShowsThePageWords() throws {
@@ -18,16 +19,13 @@ final class ReaderSmokeTests: XCTestCase {
             draw.fill(CGRect(x: 0, y: 0, width: 96, height: 32))
         }
         app.launchEnvironment["COMIC_UI_TEST_ARTWORK"] = artwork.base64EncodedString()
+        app.launchEnvironment["COMIC_UI_TEST_ARTWORK_FAILS"] = "page-0123456789ab:99"
         startApp(app)
 
         let library = app.tabBars.buttons["Library"]
         XCTAssertTrue(library.waitToExist(timeout: 15))
         library.tap()
-        let openShared = app.buttons["library.toolbar.openShared"]
-        XCTAssertTrue(openShared.waitToExist(timeout: 15))
-        openShared.tap()
-        let input = app.textFields["sharedLink.input"]
-        XCTAssertTrue(input.waitToExist(timeout: 15))
+        let input = openSharedLinkForm(in: app)
         input.tapToType()
         input.typeText("https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?p=2&lang=hi")
         app.buttons["sharedLink.preview"].tap()
@@ -45,6 +43,18 @@ final class ReaderSmokeTests: XCTestCase {
         XCTAssertTrue(words.waitToExist(timeout: 15), "Tapping Transcript must show the page's words.")
         XCTAssertTrue(transcriptLine("कहानी पूरी हुई।", in: app).waitToExist(timeout: 15),
                       "The transcript must hold page 2's Hindi caption.")
+
+        let done = app.buttons["reader.transcript.done"]
+        done.tap()
+        waitForDismissal(of: done)
+        let previous = app.buttons["reader.previousPage"]
+        XCTAssertTrue(waitUntil(previous, isHittable: true))
+        previous.tap()
+        XCTAssertTrue(app.buttons["reader.page.retry"].waitToExist(timeout: 30), "Page 1 could not load.")
+        let show = app.buttons["Show transcript"]
+        XCTAssertTrue(waitUntil(show, isHittable: true), "Its words came with the comic.")
+        show.tap()
+        XCTAssertTrue(transcriptLine("चलो!", in: app).waitToExist(timeout: 15))
     }
 
     /// The fixture the package tests read, with the story-under page design PublishedReaderTests gives it.

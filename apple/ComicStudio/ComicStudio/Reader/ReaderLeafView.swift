@@ -15,6 +15,9 @@ struct ReaderLeafLayout: Equatable {
     let covered: EdgeInsets
     /// The room of a page that stands alone, without what Read to me's bar or a transcript under it takes from it.
     let alone: PageRoom
+    /// The room a page's letters are drawn for: one side of a spread where the book has them. Read to me's bar takes
+    /// nothing from it, so no page is drawn again when the bar comes or goes.
+    let letterRoom: CGSize
 
     /// How a page of this shape lies: every view asks here. Read to me's bar coming or going never changes it.
     func fit(aspect: Double) -> PageFit { alone.fit(aspect: aspect) }
@@ -99,6 +102,50 @@ struct ReaderLeafView: View {
     }
 }
 
+/// One page of a column (`ReaderColumn`), in the place the column has for it: its picture fills the place, and words that
+/// stand there instead are in the middle of it and say how much room they need.
+struct ReaderColumnPage: View {
+    let page: PublishedBookPage
+    let layout: ReaderLeafLayout
+    /// The column's own place across the screen.
+    let left: CGFloat
+    let width: CGFloat
+    let images: ReaderPageImages
+    let palette: ReaderPalette
+    let lastNumber: Int
+    let actions: ReaderPageActions
+    /// How tall the words are; nil where there are none.
+    let needs: (CGFloat?) -> Void
+
+    var body: some View {
+        let hasControls = page.hasReaderControls(images: images)
+        Group {
+            if hasControls || page.isWithheld {
+                content
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { needs($0) }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture { point in
+                        actions.tap(ReaderTapZone(x: Double(left + point.x), width: Double(layout.surface.width),
+                                                  rightToLeft: false))
+                    }
+            } else {
+                content.onAppear { needs(nil) }
+            }
+        }
+        // As on a leaf: what is not a button belongs to the column.
+        .allowsHitTesting(hasControls)
+        .foregroundStyle(palette.ink)
+        .tint(palette.ink)
+    }
+
+    private var content: some View {
+        ReaderPageView(page: page, size: CGSize(width: width, height: layout.area.height), layout: layout, spine: .center,
+                       lastNumber: lastNumber, images: images, palette: palette, actions: actions)
+    }
+}
+
 extension PublishedBookPage {
     /// Whether the page shows buttons: an original layout to open, or a picture to try again.
     @MainActor
@@ -126,9 +173,13 @@ private struct ReaderPageView: View {
         EdgeInsets(top: layout.roomAbove, leading: 0, bottom: layout.roomBelow, trailing: 0)
     }
 
+    /// A column gives every page its place; on a leaf the page is at least as tall as the screen.
+    private var isInColumn: Bool { layout.alone.isColumn }
+
     var body: some View {
         content
-            .frame(maxWidth: .infinity, minHeight: size.height, alignment: Alignment(horizontal: spine, vertical: .center))
+            .frame(maxWidth: .infinity, minHeight: isInColumn ? 0 : size.height, maxHeight: isInColumn ? .infinity : nil,
+                   alignment: Alignment(horizontal: spine, vertical: .center))
     }
 
     @ViewBuilder
@@ -142,7 +193,7 @@ private struct ReaderPageView: View {
             let fit = layout.fit(aspect: aspect(picture))
             ReaderPageArt(page: page, image: images.page(picture), places: images.places(of: page), fit: fit, limit: size,
                           lastNumber: lastNumber, palette: palette, actions: actions, covered: layout.covered,
-                          canZoom: fit == .whole, noteRoom: room)
+                          canZoom: fit == .whole, isInColumn: isInColumn, noteRoom: room)
         } else {
             ReaderPageNote(title: "This page has no picture", symbol: "photo", page: page, palette: palette) {
                 ReaderElsewhereButton(page: page, actions: actions)
@@ -153,6 +204,7 @@ private struct ReaderPageView: View {
 
     /// The original layout is a web page, so without a connection the words are the transcript's.
     private var isOffline: Bool { OfflineLibrary.shared.connection == .none }
+    private var hasTranscriptButton: Bool { isOffline || actions.openStudio != nil }
 
     /// A page only the web's layout can put together, or that could not be drawn here: its art, and the way to the
     /// original.
@@ -163,10 +215,11 @@ private struct ReaderPageView: View {
                               limit: CGSize(width: size.width,
                                             height: max(120, size.height - (actions.openStudio == nil ? 190 : 252)
                                                         - layout.roomAbove - layout.roomBelow)),
-                              lastNumber: lastNumber, palette: palette, actions: actions, covered: layout.covered, canZoom: false)
+                              lastNumber: lastNumber, palette: palette, actions: actions, covered: layout.covered, canZoom: false,
+                              offersTranscript: !hasTranscriptButton)
             }
             Group {
-                if isOffline || actions.openStudio != nil {
+                if hasTranscriptButton {
                     Button("Show transcript", systemImage: "text.alignleft") { actions.showTranscript() }
                 } else {
                     Button("Read original layout", systemImage: "book") { actions.openOriginal(page) }
@@ -204,7 +257,7 @@ private struct ReaderPageView: View {
 private struct ReaderPageArt: View {
     let page: PublishedBookPage
     let image: ReaderPageImage
-    /// Where the page's panels are on it.
+    /// Where the page's panels and balloons are on it.
     let places: SheetPlaces
     let fit: PageFit
     let limit: CGSize
@@ -214,8 +267,12 @@ private struct ReaderPageArt: View {
     let covered: EdgeInsets
     /// Whether the page may come closer to a panel. One that is longer than the screen scrolls instead.
     let canZoom: Bool
+    /// The page fills the place it has in a column.
+    var isInColumn = false
     /// What the bars cover of the whole page. A page with buttons under its art keeps that room itself.
     var noteRoom = EdgeInsets()
+    /// Not where such a button stands under the art already.
+    var offersTranscript = true
     /// The page's place was empty for a moment, so its picture fades in.
     @State private var wasEmpty = false
 
@@ -223,43 +280,66 @@ private struct ReaderPageArt: View {
 
     var body: some View {
         // The small copy only stands in while the page is on its way; once that failed, the page says so.
-        if let picture = image.picture ?? (image.problem == nil ? image.standIn : nil) {
-            Image(uiImage: picture)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .accessibilityIgnoresInvertColors()
-                .narrationHighlight(page: page, places: places, covered: covered, canZoom: canZoom, askedFor: panel)
-                .modifier(ReaderArtFrame(fit: fit, limit: limit, aspect: picture.size.width / max(1, picture.size.height)))
-                .modifier(ReaderPageAccessibility(page: page, lastNumber: lastNumber, actions: actions,
-                                                  hasPanels: canZoom && !places.places(of: page.panels).allSatisfy(\.isWholePage),
-                                                  isCloser: panel != nil))
-                .modifier(ReaderArtArrival(isLate: wasEmpty))
-        } else if let problem = image.problem {
-            ReaderPageNote(title: problem == .offline ? "You’re offline" : "This page couldn’t load",
-                           symbol: problem == .offline ? "wifi.slash" : "photo",
-                           message: problem == .offline ? offlineNote : nil,
-                           page: page, palette: palette) {
-                Button("Try again") { if let picture = page.picture { actions.retry(picture) } }
-                    .accessibilityIdentifier("reader.page.retry")
-                if problem == .failed {
-                    ReaderElsewhereButton(page: page, actions: actions)
+        let picture = image.picture ?? (image.problem == nil ? image.standIn : nil)
+        if picture == nil, let problem = image.problem {
+            note(on: problem)
+        } else {
+            // One element around the paper and the picture, so VoiceOver stays on the page when its picture comes.
+            ZStack {
+                if let picture {
+                    art(picture)
                 } else {
-                    // Its words came with the comic.
-                    Button("Show transcript") { actions.showTranscript() }
+                    ReaderPagePlaceholder(fillsPlace: isInColumn).onAppear { wasEmpty = true }
                 }
             }
-            .padding(noteRoom)
-        } else {
-            ReaderPagePlaceholder(label: page.readerLabel)
-                .modifier(ReaderArtFrame(fit: fit, limit: limit, aspect: 2.0 / 3.0))
-                .onAppear { wasEmpty = true }
+            .modifier(ReaderArtFrame(fit: fit, limit: limit,
+                                     aspect: picture.map { $0.size.width / max(1, $0.size.height) } ?? 2.0 / 3.0))
+            .modifier(ReaderPageAccessibility(page: page, lastNumber: lastNumber, actions: actions, isWaiting: picture == nil,
+                                              hasPanels: canZoom && !places.places(of: page.panels).allSatisfy(\.isWholePage),
+                                              isCloser: panel != nil))
         }
+    }
+
+    private func art(_ picture: UIImage) -> some View {
+        Image(uiImage: picture)
+            .resizable()
+            // Its place in a column is on whole pixels, which its own shape is not.
+            .modifier(ReaderShape(isFree: isInColumn))
+            .accessibilityIgnoresInvertColors()
+            .narrationHighlight(page: page, places: places, covered: covered, canZoom: canZoom, askedFor: panel)
+            .modifier(ReaderArtArrival(isLate: wasEmpty))
+    }
+
+    private func note(on problem: PageLoadProblem) -> some View {
+        ReaderPageNote(title: problem == .offline ? "You’re offline" : "This page couldn’t load",
+                       symbol: problem == .offline ? "wifi.slash" : "photo",
+                       message: problem == .offline ? offlineNote : nil,
+                       page: page, palette: palette) {
+            Button("Try again") { if let picture = page.picture { actions.retry(picture) } }
+                .accessibilityIdentifier("reader.page.retry")
+            // Its words came with the comic.
+            if offersTranscript, !page.transcriptRuns.isEmpty {
+                Button("Show transcript") { actions.showTranscript() }
+            }
+            if problem == .failed { ReaderElsewhereButton(page: page, actions: actions) }
+        }
+        .padding(noteRoom)
     }
 
     private var offlineNote: String {
         actions.openStudio == nil
             ? "This page isn’t saved for offline reading. It shows by itself once you’re back online."
             : "This page needs a connection."
+    }
+}
+
+/// Keeps the art in its own shape or in `aspect`, unless the place it has in a column gives it one.
+private struct ReaderShape: ViewModifier {
+    let isFree: Bool
+    var aspect: CGFloat?
+
+    func body(content: Content) -> some View {
+        if isFree { content } else { content.aspectRatio(aspect, contentMode: .fit) }
     }
 }
 
@@ -311,6 +391,8 @@ private struct ReaderPageAccessibility: ViewModifier {
     let page: PublishedBookPage
     let lastNumber: Int
     let actions: ReaderPageActions
+    /// Nothing of the picture shows yet.
+    let isWaiting: Bool
     /// The page has panels to go through.
     let hasPanels: Bool
     /// One of them fills the screen.
@@ -324,7 +406,7 @@ private struct ReaderPageAccessibility: ViewModifier {
             .accessibilityElement(children: .ignore)
             .accessibilityAddTraits(.isImage)
             .accessibilityLabel(page.spokenLabel(lastNumber: lastNumber))
-            .accessibilityValue(Text(page.spokenTranscript))
+            .accessibilityValue(Text(isWaiting ? page.spokenWhileLoading : page.spokenTranscript))
             .accessibilityHint("Swipe up or down to turn.")
             .accessibilityAdjustableAction { direction in
                 switch direction {
@@ -340,22 +422,35 @@ private struct ReaderPageAccessibility: ViewModifier {
                     Button(isReadingAloud ? "Stop reading" : "Read to me", action: readToMe.toggle)
                 }
                 Button("Show transcript", action: actions.showTranscript)
-                if hasPanels {
+                if hasPanels, !isWaiting {
                     Button("Zoom to panel") { actions.zoomToPanel(page) }
                     if isCloser { Button("Whole page", action: actions.showWholePage) }
                 }
             }
-            .accessibilityIdentifier(page.artworkIdentifier)
+            .accessibilityIdentifier(isWaiting ? PublishedBookPage.waitingIdentifier(of: page.artworkIdentifier)
+                                                : page.artworkIdentifier)
     }
 }
 
 extension PublishedBookPage {
+    private static let artworkEnding = " artwork"
+
     /// The picture's name for VoiceOver's rotor and the UI tests.
-    var artworkIdentifier: String { readerLabel + " artwork" }
+    var artworkIdentifier: String { readerLabel + Self.artworkEnding }
+
+    /// The name the same page has as long as nothing of its picture shows.
+    static func waitingIdentifier(of artwork: String) -> String {
+        String(artwork.dropLast(artworkEnding.count)) + " waiting"
+    }
 
     /// "Page 5 of 12", or "Cover".
     func spokenLabel(lastNumber: Int) -> String {
         number == 0 ? readerLabel : "\(readerLabel) of \(max(number, lastNumber))"
+    }
+
+    /// The page's words can be heard before its picture is there.
+    var spokenWhileLoading: AttributedString {
+        AttributedString(transcriptRuns.isEmpty ? "The picture is still loading." : "The picture is still loading. ") + spokenTranscript
     }
 
     /// The page's words, each run marked with its language so it is pronounced in it.
@@ -370,20 +465,19 @@ extension PublishedBookPage {
     }
 }
 
-/// A sheet of paper the size a page usually is. It says it is loading only once that has taken a moment.
-struct ReaderPagePlaceholder: View {
-    let label: String
+/// A sheet of paper the size a page usually is, or its place in a column. It shows that it is loading only once that has
+/// taken a moment.
+private struct ReaderPagePlaceholder: View {
+    let fillsPlace: Bool
     @State private var isSlow = false
 
     var body: some View {
         Rectangle()
             .fill(DSColor.muted.opacity(0.12))
-            .aspectRatio(2.0 / 3.0, contentMode: .fit)
+            .modifier(ReaderShape(isFree: fillsPlace, aspect: 2.0 / 3.0))
             .overlay {
                 if isSlow { ProgressView() }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(label), loading")
             .task {
                 try? await Task.sleep(for: .seconds(2))
                 if !Task.isCancelled { isSlow = true }
@@ -399,6 +493,7 @@ private struct ReaderPageNote<Actions: View>: View {
     let page: PublishedBookPage
     let palette: ReaderPalette
     @ViewBuilder let actions: () -> Actions
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(title: String, symbol: String, message: String? = nil, page: PublishedBookPage, palette: ReaderPalette,
          @ViewBuilder actions: @escaping () -> Actions) {
@@ -412,9 +507,12 @@ private struct ReaderPageNote<Actions: View>: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: symbol)
-                .font(.largeTitle)
-                .accessibilityHidden(true)
+            // The largest text needs the room for the words and the buttons.
+            if !typeSize.isAccessibilitySize {
+                Image(systemName: symbol)
+                    .font(.largeTitle)
+                    .accessibilityHidden(true)
+            }
             VStack(spacing: 6) {
                 Text(page.readerLabel).font(.subheadline)
                 Text(title).font(.headline)
@@ -425,6 +523,7 @@ private struct ReaderPageNote<Actions: View>: View {
             .accessibilityElement(children: .combine)
             VStack(spacing: 10) { actions() }
                 .buttonStyle(OutlineButtonStyle(words: palette.ink, edge: palette.controlEdge))
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(24)
         .frame(maxWidth: 420)

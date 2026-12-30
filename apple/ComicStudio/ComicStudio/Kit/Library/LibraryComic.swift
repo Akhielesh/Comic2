@@ -18,10 +18,12 @@ public struct LibraryComic: Codable, Hashable, Identifiable, Sendable {
     public let isLandscape: Bool
     public let readsRightToLeft: Bool
     public let isOriginal: Bool
+    /// The day it came out (`dayOut`), where the catalog says so. One without it stands where it did before days were read.
+    public internal(set) var cameOut: Date?
 
     public init(id: String, link: URL, title: String, summary: String = "", creator: String? = nil, rating: String,
                 style: String? = nil, pages: Int? = nil, cover: URL? = nil, isLandscape: Bool = false,
-                readsRightToLeft: Bool = false, isOriginal: Bool = false) {
+                readsRightToLeft: Bool = false, isOriginal: Bool = false, cameOut: Date? = nil) {
         self.id = id
         self.link = link
         self.title = title
@@ -34,6 +36,34 @@ public struct LibraryComic: Codable, Hashable, Identifiable, Sendable {
         self.isLandscape = isLandscape
         self.readsRightToLeft = readsRightToLeft
         self.isOriginal = isOriginal
+        self.cameOut = cameOut
+    }
+
+    /// A copy an earlier version kept has no day, and a day that cannot be read never costs the comic.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        link = try values.decode(URL.self, forKey: .link)
+        title = try values.decode(String.self, forKey: .title)
+        summary = try values.decode(String.self, forKey: .summary)
+        creator = try values.decodeIfPresent(String.self, forKey: .creator)
+        rating = try values.decode(String.self, forKey: .rating)
+        style = try values.decodeIfPresent(String.self, forKey: .style)
+        pages = try values.decodeIfPresent(Int.self, forKey: .pages)
+        cover = try values.decodeIfPresent(URL.self, forKey: .cover)
+        isLandscape = try values.decode(Bool.self, forKey: .isLandscape)
+        readsRightToLeft = try values.decode(Bool.self, forKey: .readsRightToLeft)
+        isOriginal = try values.decode(Bool.self, forKey: .isOriginal)
+        cameOut = try? values.decodeIfPresent(Date.self, forKey: .cameOut)
+    }
+
+    /// The day a comic came out: the later of when it was published and when it was released, both in milliseconds as the
+    /// catalog has them. A day that is still to come is none.
+    public static func dayOut(published: Double?, released: Double?, now: Date) -> Date? {
+        let latest = now.timeIntervalSince1970 * 1_000
+        let days: [Double] = [published, released].compactMap { $0 }
+        guard let last = days.filter({ $0 > 0 && $0 <= latest }).max() else { return nil }
+        return Date(timeIntervalSince1970: last / 1_000)
     }
 
     /// The ratings a public surface may show.

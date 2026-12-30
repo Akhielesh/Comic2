@@ -34,6 +34,7 @@ struct ReaderScreen: View {
     @Environment(\.presentedLayer) private var layer
     @AppStorage(ReaderPreferenceKey.room) private var room = ReaderRoom.system
     @AppStorage(ReaderPreferenceKey.keepsScreenOn) private var keepsScreenOn = true
+    @AppStorage(ReaderPreferenceKey.keepsButtons) private var keepsButtons = false
 
     @State private var input: String
     @State private var lookup: Lookup?
@@ -43,7 +44,10 @@ struct ReaderScreen: View {
     /// The page on screen by its `place`. What is kept, sent or reported has `ownNumber`.
     @State private var pageNumber: Int?
     @State private var isAtEnd = false
+    /// What brought the reader to that page.
+    @State private var turnedBy = ReaderTurnSource.controls
     @State private var chrome = ReaderChromeState()
+    @State private var light = ReaderScreenLight()
     @State private var images = ReaderPageImages()
     @State private var editions = ReaderEditionPages()
     @State private var connection = ReaderConnection()
@@ -52,11 +56,18 @@ struct ReaderScreen: View {
     @State private var missesSeries = false
     /// The next story opens from its link alone.
     @State private var nextLeavesNoTrace = false
+    /// The clock by which the next issue is still to come.
+    @State private var releaseTime = ReleaseClock.now
+    @State private var calendarEntry: CalendarSheet.Entry?
     @State private var browser: BrowserPage?
     @State private var choosingPage = false
+    @State private var chosenPage: Int?
     @State private var choosingEdition = false
     @State private var showsSettings = false
+    /// The person has it open. It may step aside meanwhile (`TranscriptStanding`).
     @State private var showsTranscript = false
+    @State private var transcriptGivesWay = TranscriptGivesWay.no
+    @State private var endCardStands = false
     /// What was asked for while the transcript's sheet was up: it shows once that sheet has gone.
     @State private var afterTranscript: (() -> Void)?
     /// Whether this window's transcript is open, and with which comic: a comic that comes back after the system ended
@@ -118,104 +129,115 @@ struct ReaderScreen: View {
     var body: some View {
         // The person's own comic is read once: coming back to the app asks for nothing.
         let activeLookup = own != nil || scenePhase == .active ? lookup : nil
-        NavigationStack {
-            stage
-                .navigationTitle(navigationTitle)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button { dismiss() } label: {
-                            // The name shows large when the button is held at the accessibility text sizes.
-                            Label("Close", systemImage: "xmark")
-                                .labelStyle(.iconOnly)
-                                .font(.body.weight(.semibold))
+        followsComic(
+            NavigationStack {
+                stage
+                    .navigationTitle(navigationTitle)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button { dismiss() } label: {
+                                // The name shows large when the button is held at the accessibility text sizes.
+                                Label("Close", systemImage: "xmark")
+                                    .labelStyle(.iconOnly)
+                                    .font(.body.weight(.semibold))
+                            }
+                            .tint(barInk)
+                            .accessibilityLabel("Close")
+                            .accessibilityHint("Back to where you were.")
+                            .accessibilityInputLabels(["Close", "Done"])
+                            .accessibilityIdentifier("sharedLink.close")
                         }
-                        .tint(barInk)
-                        .accessibilityLabel("Close")
-                        .accessibilityHint("Back to where you were.")
-                        .accessibilityInputLabels(["Close", "Done"])
-                        .accessibilityIdentifier("sharedLink.close")
+                        if showsComicTitle {
+                            ToolbarItem(placement: .principal) { comicTitle }
+                        }
                     }
-                    if showsComicTitle {
-                        ToolbarItem(placement: .principal) { comicTitle }
-                    }
+            }
+            .tint(DSColor.ink)
+            .environment(\.locale, Locale(identifier: "en"))
+            .environment(\.layoutDirection, .leftToRight)
+            .statusBarHidden(!showsChrome)
+            .persistentSystemOverlays(showsChrome ? .automatic : .hidden)
+            .sheet(item: browserPage(.original)) { page in originalLayout(page) }
+            .safariSheet(item: browserPage(.browser), url: \.url)
+            .keepsOffline(showsModal: showsModal || showsTranscriptSheet)
+            .asksForEdition($editionOffer, isCovered: showsSheet || showsTranscriptSheet || !isOnTop) { edition in
+                guard case .ready(let book) = phase, let comic = lookup?.comic else { return }
+                choose(edition: edition, in: book, of: comic)
+                openTranscript(with: keptComic(book, of: comic))
+            }
+            .onAppear {
+                images.resume()
+                keepTranscript()
+            }
+            .onDisappear {
+                images.pause()
+                if let slug = lookup?.comic.slug { ReadingSyncStore.shared.closed(slug) }
+                changeKeptTranscript { $0.readerClosed() }
+            }
+            .onChange(of: showsTranscript) { keepTranscript() }
+            .onChange(of: lookup?.comic.slug) { before, _ in
+                if let before { ReadingSyncStore.shared.closed(before) }
+            }
+            // The shell takes back a request for the comic it opened; the next story may have followed since.
+            .withdrawsReadToMe(for: lookup?.comic.readAloudID)
+            .task { connection.start() }
+            .task(id: activeLookup) {
+                guard let activeLookup else { return }
+                if let own { return await load(own, for: activeLookup) }
+                switch phase {
+                case .failed(let problem) where problem.closesComic: return
+                // Only the person asks whether it is out. The page looks at the clock by itself.
+                case .comingSoon: return
+                // Coming back to a page that was just read asks for nothing.
+                case .set: if let link = activeLookup.comic.link, HeldSets.shared.set(for: link) != nil { return }
+                default: break
                 }
-        }
-        .tint(DSColor.ink)
-        .environment(\.locale, Locale(identifier: "en"))
-        .environment(\.layoutDirection, .leftToRight)
-        .statusBarHidden(!showsChrome)
-        .persistentSystemOverlays(showsChrome ? .automatic : .hidden)
-        .sheet(item: browserPage(.original)) { page in originalLayout(page) }
-        .safariSheet(item: browserPage(.browser), url: \.url)
-        .keepsOffline(showsModal: showsModal || showsTranscriptSheet)
-        .asksForEdition($editionOffer, isCovered: showsSheet || showsTranscriptSheet || !isOnTop) { edition in
-            guard case .ready(let book) = phase, let comic = lookup?.comic else { return }
-            choose(edition: edition, in: book, of: comic)
-            openTranscript(with: keptComic(book, of: comic))
-        }
-        .onAppear {
-            images.resume()
-            keepTranscript()
-        }
-        .onDisappear {
-            images.pause()
-            if let slug = lookup?.comic.slug { ReadingSyncStore.shared.closed(slug) }
-            changeKeptTranscript { $0.readerClosed() }
-        }
-        .onChange(of: showsTranscript) { keepTranscript() }
-        .onChange(of: lookup?.comic.slug) { before, _ in
-            if let before { ReadingSyncStore.shared.closed(before) }
-        }
-        // The shell takes back a request for the comic it opened; the next story may have followed since.
-        .withdrawsReadToMe(for: lookup?.comic.readAloudID)
-        .task { connection.start() }
-        .task(id: activeLookup) {
-            guard let activeLookup else { return }
-            if let own { return await load(own, for: activeLookup) }
-            switch phase {
-            case .failed(let problem) where problem.closesComic: return
-            // Only the person asks whether it is out. The page looks at the clock by itself.
-            case .comingSoon: return
-            // Coming back to a page that was just read asks for nothing.
-            case .set: if let link = activeLookup.comic.link, HeldSets.shared.set(for: link) != nil { return }
-            default: break
+                await load(activeLookup)
             }
-            await load(activeLookup)
-        }
-        .onChange(of: own?.version) {
-            // The comic has changed since it was opened.
-            if case .ready = phase, let book = own?.book { show(own: book) }
-        }
-        .onChange(of: own?.ending) { _, ending in
-            if ending == .gone { stop(.gone) }
-        }
-        .onChange(of: own?.isClosed) { _, isClosed in
-            guard isClosed == true else { return }
-            images.clear()
-            editions.forget()
-            stop(nil)
-        }
-        .onChange(of: connection.kind) { old, new in
-            guard own == nil, old == .offline, new != .offline else { return }
-            switch phase {
-            // Back online: a comic that could not open for want of a connection opens by itself.
-            case .failed(.temporarilyUnavailable): reload()
-            // One that was read from its copy is checked, so a comic that is gone does not stay open.
-            case .ready: refresh()
-            default: break
+        )
+    }
+
+    /// The comic, the connection and the copies on the device change while the reader is open.
+    private func followsComic(_ view: some View) -> some View {
+        view
+            .onChange(of: own?.version) {
+                // The comic has changed since it was opened.
+                if case .ready = phase, let book = own?.book { show(own: book) }
             }
-        }
-        .onChange(of: OfflineLibrary.shared.withdrawal) { _, gone in
-            // The answer came after the copy had been opened.
-            guard let gone, let comic = lookup?.comic, let link = comic.link, gone.slug == comic.slug else { return }
-            if let instead = gone.instead { show(instead, for: link) } else { fail(.inactive, comic: comic) }
-        }
-        .onChange(of: OfflineLibrary.shared.renewal) { _, renewed in
-            // So did this one: the comic shows other pages now, and one may have been taken out.
-            if case .ready = phase, let renewed, renewed.slug == lookup?.comic.slug { refresh() }
-        }
-        .onChange(of: isDone, initial: true) { _, isDone in doneChanged?(isDone) }
+            .onChange(of: own?.ending) { _, ending in
+                if ending == .gone { stop(.gone) }
+            }
+            .onChange(of: own?.isClosed) { _, isClosed in
+                guard isClosed == true else { return }
+                images.clear()
+                editions.forget()
+                stop(nil)
+            }
+            .onChange(of: connection.kind) { old, new in
+                guard own == nil, old == .offline, new != .offline else { return }
+                switch phase {
+                // Back online: a comic that could not open for want of a connection opens by itself.
+                case .failed(.temporarilyUnavailable): reload()
+                // One that was read from its copy is checked, so a comic that is gone does not stay open.
+                case .ready: refresh()
+                default: break
+                }
+            }
+            .onChange(of: OfflineLibrary.shared.withdrawal) { _, gone in
+                // The answer came after the copy had been opened.
+                guard let gone, let comic = lookup?.comic, let link = comic.link, gone.slug == comic.slug else { return }
+                if let instead = gone.instead { show(instead, for: link) } else { fail(.inactive, comic: comic) }
+            }
+            .onChange(of: OfflineLibrary.shared.renewal) { _, renewed in
+                // So did this one: the comic shows other pages now, and one may have been taken out.
+                if case .ready = phase, let renewed, renewed.slug == lookup?.comic.slug { refresh() }
+            }
+            .onChange(of: isDone, initial: true) { _, isDone in doneChanged?(isDone) }
+            .onChange(of: keepsButtons) { _, keepsThem in
+                // Meanwhile turns have put them away without anybody seeing it.
+                if !keepsThem { withAnimation(chromeMotion) { chrome.show() } }
+            }
     }
 
     /// Nothing is left to read here: the End card shows, or the comic will not open.
@@ -383,10 +405,8 @@ struct ReaderScreen: View {
         .accessibilityIdentifier("reader.series")
     }
 
-    /// Two series pages never pile up: when this comic was opened from one, the reader goes back to it.
     private func openSeries(_ slug: String) {
-        guard !presentations.closeReader(backTo: slug), let url = DreamStreamHosts.publicComicLink(slug) else { return }
-        presentations.present(ReaderLayer(url: url))
+        presentations.showSeries(slug)
     }
 
     /// The whole title on two lines, where the system's own would cut it after a few words. The bar does not grow, so at
@@ -406,12 +426,13 @@ struct ReaderScreen: View {
     }
 
     /// The bars hide only while a book is read, and never while VoiceOver or Switch Control needs them to move
-    /// around the screen.
+    /// around the screen, or the person wants their buttons to stay.
     private var showsChrome: Bool {
         guard case .ready = phase else { return true }
-        return chrome.isShown || barsStay
+        return chrome.isShown || barsStay || keepsButtons
     }
 
+    /// For VoiceOver and Switch Control, with which a vertical comic is turned page by page as well.
     private var barsStay: Bool { voiceOverIsOn || switchControlIsOn }
 
     private var chromeMotion: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.2) }
@@ -421,16 +442,19 @@ struct ReaderScreen: View {
                         isAccessibilitySize: typeSize.isAccessibilitySize)
     }
 
-    private var showsTranscriptSheet: Bool { showsTranscript && transcriptPlace == .sheet }
+    /// The transcript's sheet is up, and has not been asked to step aside.
+    private var showsTranscriptSheet: Bool {
+        transcriptPlace == .sheet && TranscriptStanding(isOpen: showsTranscript, place: .sheet, isAtEnd: endCardStands,
+                                                        givesWay: transcriptGivesWay).shows
+    }
 
-    /// Shows something over the pages. One sheet shows at a time, so the transcript's goes first.
+    /// Shows something over the pages. One sheet shows at a time, so the transcript's goes first, and is back once the
+    /// other has gone.
     private func overPages(_ show: @escaping () -> Void) {
-        guard showsTranscriptSheet else {
-            show()
-            return
-        }
-        afterTranscript = show
-        showsTranscript = false
+        let isInTheWay = showsTranscriptSheet
+        // Also while the End card has it step aside: a page chosen in the list brings it back.
+        if showsTranscript, transcriptPlace == .sheet { transcriptGivesWay = .asked }
+        if isInTheWay { afterTranscript = show } else { show() }
     }
 
     // MARK: Opening
@@ -444,15 +468,20 @@ struct ReaderScreen: View {
         language = ""
         pageNumber = nil
         isAtEnd = false
+        turnedBy = .controls
         nextStory = .looking
         missesSeries = false
         nextLeavesNoTrace = false
+        calendarEntry = nil
         editionOffer = nil
         // Not the person's doing, so nothing is kept of it: the next comic opens its words once its edition is settled.
         showsTranscript = false
+        transcriptGivesWay = .no
+        endCardStands = false
         afterTranscript = nil
         isGlancing = false
         justHidden = nil
+        chosenPage = nil
         chrome = ReaderChromeState()
         images.clear()
         phase = .loading
@@ -518,8 +547,8 @@ struct ReaderScreen: View {
         }
     }
 
-    /// The person taps Read now: one request. The words for the page when the comic did not open.
-    private func readReleased(_ link: PublishedComicLink) async -> String? {
+    /// The person taps Read now: one request. The answer for the page when the comic did not open.
+    private func readReleased(_ link: PublishedComicLink) async -> ReleaseAnswer? {
         let target = lookup
         do {
             let book = try await content.loadBook(link)
@@ -531,15 +560,15 @@ struct ReaderScreen: View {
             if let instead = error as? PublishedInstead {
                 show(instead, for: link)
                 guard case .comingSoon(let teaser) = instead, teaser.releaseAt <= ReleaseClock.now else { return nil }
-                return "It isn’t out just yet. Try again in a moment."
+                return .notYet(teaser.releaseAt)
             }
             let problem = PublishedComicError(loading: error)
             guard !problem.closesComic else {
                 fail(problem, comic: target.comic)
                 return nil
             }
-            return connection.kind == .offline ? "You’re offline. Try again once you’re back online."
-                : problem.localizedDescription
+            return .problem(connection.kind == .offline ? "You’re offline. Try again once you’re back online."
+                            : problem.localizedDescription)
         }
         return nil
     }
@@ -622,8 +651,10 @@ struct ReaderScreen: View {
         choosingEdition = false
         showsSettings = false
         showsTranscript = false
+        transcriptGivesWay = .no
         afterTranscript = nil
         browser = nil
+        calendarEntry = nil
     }
 
     // MARK: The person's own comic
@@ -780,12 +811,13 @@ struct ReaderScreen: View {
             let sheets = page
                 .sheet(isPresented: $choosingPage) {
                     ReaderPageChooser(pages: pages, current: index, images: images,
-                                      choose: { move(to: ReaderPosition(page: $0), by: .controls, in: book, of: comic) },
+                                      choose: { chosenPage = $0 },
                                       close: { choosingPage = false })
                 }
                 .sheet(isPresented: $showsSettings) {
                     ReaderSettingsPage(creatorTurn: ReaderBookFacts(book, slug: comic.slug).creatorTurn,
-                                       language: language)
+                                       language: language,
+                                       manner: ReadingManner(kind: book.kind, turnsOneByOne: barsStay))
                 }
                 .overlay(alignment: .topTrailing) {
                     // On iPad the list is a popover: it points to the menus at the top, not to the middle of the page.
@@ -801,8 +833,10 @@ struct ReaderScreen: View {
             sheets
                 .focusedSceneValue(\.editionCommand, isOnTop && book.languages.count > 1
                                    ? ScreenCommand { overPages { choosingEdition = true } } : nil)
-                .focusedSceneValue(\.transcriptCommand, isOnTop ? ScreenCommand { showsTranscript.toggle() } : nil)
-                .readerKeepsScreenOn(keepsScreenOn && scenePhase == .active && isOnTop)
+                // The End card has no words to show.
+                .focusedSceneValue(\.transcriptCommand,
+                                   isOnTop && !endCardStands ? ScreenCommand { showsTranscript.toggle() } : nil)
+                .readerKeepsScreenOn(keepsScreenOn && scenePhase == .active && isOnTop, light: light)
                 .onChange(of: book.webURL(page: pages[0].number, language: language), initial: true) { _, shown in
                     if let shown { linkChanged?(shown) }
                 }
@@ -812,6 +846,11 @@ struct ReaderScreen: View {
                     // With the block taken back, the creator's next story is a better offer than what stood in for it.
                     if !before.isSubset(of: now) { nextStory = .looking }
                 }
+                // Another window, or Search in it, can change what the Library shows while the End card stands here.
+                .onChange(of: LibraryFilterStore.shared.filter) { nextStory = .looking }
+                // The next issue's minute can come while the End card says when it will.
+                .awaitsRelease(nextStory.coming?.release, now: $releaseTime)
+                .calendarSheet($calendarEntry)
                 .task(id: search(for: comic.slug, at: index, of: pages.count)) {
                     guard let search = search(for: comic.slug, at: index, of: pages.count) else { return }
                     let found = await ReaderNextStory.find(after: search.slug, rating: book.preview.rating,
@@ -821,7 +860,7 @@ struct ReaderScreen: View {
                     guard !Task.isCancelled, lookup?.comic.slug == search.slug else { return }
                     missesSeries = found.missesSeries
                     nextLeavesNoTrace = found.leavesNoTrace
-                    nextStory = found.offer.map { .story($0) } ?? .nothing
+                    nextStory = found.story
                 }
         }
     }
@@ -831,11 +870,13 @@ struct ReaderScreen: View {
         ReaderPages(
             book: book, facts: ReaderBookFacts(book, slug: comic.slug),
             shareURL: book.webURL(page: pages[0].number, language: language),
-            pages: pages, position: ReaderPosition(page: index, isAtEnd: isAtEnd), language: language,
+            pages: pages, position: ReaderPosition(page: index, isAtEnd: isAtEnd), turnedBy: turnedBy, language: language,
             images: images, connection: connection.kind, renewals: own?.renewals ?? 0, nextStory: offeredStory,
             palette: palette, colorScheme: roomScheme, isReading: isReading, showsChrome: showsChrome,
-            keptComic: keptComic(book, of: comic), isGlancing: isGlancing, barsStay: barsStay,
-            transcriptPlace: transcriptPlace, showsTranscript: $showsTranscript, justHidden: $justHidden,
+            keptComic: keptComic(book, of: comic), isGlancing: isGlancing, barsStay: barsStay, keepsButtons: keepsButtons,
+            transcriptPlace: transcriptPlace, showsTranscript: $showsTranscript, transcriptGivesWay: transcriptGivesWay,
+            endCardStands: $endCardStands, justHidden: $justHidden,
+            chosenPage: $chosenPage,
             move: { move(to: $0, by: $1, in: book, of: comic) },
             rememberPlace: { rememberPlace(in: comic) },
             toggleChrome: { withAnimation(chromeMotion) { chrome.toggle() } },
@@ -847,6 +888,8 @@ struct ReaderScreen: View {
                       let readAt = ReadingPlaceStore().sawLastPage(last, of: slug) else { return }
                 reached(last, in: book, slug: slug, at: readAt)
             },
+            // One that only steps aside is not up any more by the time this is said, and stays the person's choice.
+            closesTranscriptSheet: { if showsTranscriptSheet { showsTranscript = false } },
             transcriptClosed: {
                 let next = afterTranscript
                 afterTranscript = nil
@@ -873,6 +916,8 @@ struct ReaderScreen: View {
         .environment(\.colorScheme, roomScheme)
         // The End card of one's own comic has nothing to report or hide.
         .environment(\.comicSafety, comic.own == nil ? safety(for: book, of: comic) : nil)
+        .environment(\.seriesWaysOn, comic.own == nil ? seriesWaysOn : nil)
+        .modifier(TranscriptReturns(givesWay: $transcriptGivesWay, isCovered: !isReading))
         .blocksCreators(blockAsk, showsModal: showsModal || showsTranscriptSheet)
         .environment(\.readsOwnComic, comic.own != nil)
     }
@@ -955,7 +1000,9 @@ struct ReaderScreen: View {
     /// Something of the reader's own covers the pages, or is about to. The transcript does not: it goes along with them.
     private var showsModal: Bool { showsSheet || editionOffer != nil }
 
-    private var showsSheet: Bool { browser != nil || choosingPage || choosingEdition || showsSettings }
+    private var showsSheet: Bool {
+        browser != nil || choosingPage || choosingEdition || showsSettings || calendarEntry != nil
+    }
 
     private func move(to target: ReaderPosition, by source: ReaderTurnSource, in book: PublishedBook,
                       of comic: ReaderComic) {
@@ -967,6 +1014,8 @@ struct ReaderScreen: View {
         content.noticed(.asksForPage)
         pageNumber = page.place
         isAtEnd = target.isAtEnd
+        turnedBy = source
+        light.turned(by: source)
         if source.turnsPage { isGlancing = false }
         withAnimation(chromeMotion) { chrome.turned(by: source, isAtEnd: target.isAtEnd) }
         if target.isAtEnd {
@@ -996,6 +1045,7 @@ struct ReaderScreen: View {
             guard lookup?.comic == comic, pageNumber != page || isAtEnd != wasAtEnd else { return }
             pageNumber = page
             isAtEnd = wasAtEnd
+            turnedBy = .edgeTap
             isGlancing = wasGlancing
             // The bars stay away, as after any tap at the side; the End card may have brought them.
             withAnimation(chromeMotion) { chrome.turned(by: .edgeTap, isAtEnd: wasAtEnd) }
@@ -1062,19 +1112,29 @@ struct ReaderScreen: View {
         let slug: String
         let isOffline: Bool
         let blocked: Set<String>
+        let filter: LibraryFilter
     }
 
     /// The last pages are near, so the End card is ready when it comes. Nil when there is nothing to look for.
     private func search(for slug: String?, at index: Int, of count: Int) -> StorySearch? {
-        guard let slug, offeredStory.offer == nil || missesSeries, isAtEnd || index >= count - 2 else { return nil }
+        let story = offeredStory
+        guard let slug, story.offer == nil && story.coming == nil || missesSeries,
+              isAtEnd || index >= count - 2 else { return nil }
         return StorySearch(slug: slug, isOffline: connection.kind == .offline,
-                           blocked: BlockedCreatorsStore.shared.blocking.ids)
+                           blocked: BlockedCreatorsStore.shared.blocking.ids, filter: LibraryFilterStore.shared.filter)
     }
 
-    /// The next story, unless it was hidden after it was found; another is looked for then.
+    /// The next story, unless it can no longer be offered, as when it was hidden or the next issue's time has come;
+    /// another is looked for then.
     private var offeredStory: ReaderNextStory {
-        if let comic = nextStory.offer?.comic, HiddenComicsStore.shared.isHidden(comic.id) { return .looking }
-        return nextStory
+        nextStory.holds(after: lookup?.comic.slug, at: releaseTime) ? nextStory : .looking
+    }
+
+    private var seriesWaysOn: SeriesWaysOn {
+        SeriesWaysOn(openSeries: { slug in overPages { openSeries(slug) } }, addToCalendar: { next in
+            guard let release = next.release, let link = DreamStreamHosts.publicComicLink(next.issue.slug) else { return }
+            overPages { calendarEntry = CalendarSheet.Entry(title: next.eventTitle, release: release, link: link) }
+        })
     }
 
     private func openBrowser(_ url: URL) {

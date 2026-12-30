@@ -24,6 +24,8 @@ enum PublicCatalog {
         let setKind: String?
         let setMembers: [Issue]?
         let releaseAt, studioPages, shownStyle, shownAspect: Loose?
+        /// A member's `publishedAt`, under a name of its own: the Originals' is read strictly, and here any row may lack it.
+        let cameOut: Loose?
     }
 
     /// A series' issue: its comic's slug and its number.
@@ -43,6 +45,9 @@ enum PublicCatalog {
             text = try? value.decode(String.self)
             number = (try? value.decode(Double.self)) ?? text.flatMap(Double.init)
         }
+
+        /// A time the server wrote is a number. Text in its place is none.
+        var moment: Double? { text == nil ? number : nil }
     }
 
     /// One malformed card must not prevent the reader from opening its valid neighbors.
@@ -81,7 +86,7 @@ enum PublicCatalog {
         return try decodeOriginals(await fetch(url, post: true, transport: transport))
     }
 
-    static func decodeOriginals(_ data: Data) throws -> [LibraryComic] {
+    static func decodeOriginals(_ data: Data, now: Date = Date()) throws -> [LibraryComic] {
         let rows = try JSONDecoder().decode([Candidate].self, from: data)
         var seen = Set<String>()
         return StudioOriginals.inOrder(rows.compactMap { candidate in
@@ -96,7 +101,8 @@ enum PublicCatalog {
             return LibraryComic(id: slug, link: link, title: title, summary: String(summary.prefix(600)),
                                 creator: StudioOriginals.creator, rating: rating, style: edition.style,
                                 pages: edition.pages, cover: cover, isLandscape: edition.isLandscape,
-                                readsRightToLeft: edition.readsRightToLeft, isOriginal: true)
+                                readsRightToLeft: edition.readsRightToLeft, isOriginal: true,
+                                cameOut: LibraryComic.dayOut(published: Double(published), released: nil, now: now))
         })
     }
 
@@ -132,7 +138,8 @@ enum PublicCatalog {
     private static let cardColumns = "name,is_public,is_forced_private,content_rating,"
         + "studioVersion:state->studioVersion,shareSlug:state->shareSlug,publicCover:state->publicCover,"
         + "publishedOverview:state->overview,releaseAt:state->releaseAt,setKind:state->setKind,"
-        + "studioPages:state->studioPages,shownStyle:state->styleCategory,shownAspect:state->styleAspectRatio"
+        + "studioPages:state->studioPages,shownStyle:state->styleCategory,shownAspect:state->styleAspectRatio,"
+        + "cameOut:state->publishedAt"
 
     static func memberPageURL(offset: Int, now: Date = Date()) throws -> URL {
         try listingURL([
@@ -161,8 +168,10 @@ enum PublicCatalog {
         ], now: now)
     }
 
+    /// One answer holds a page of comics, so no more than that many are asked for; `LibraryCatalog.requests(for:)`
+    /// parts a longer list.
     static func slugsURL(_ slugs: [String], now: Date = Date()) throws -> URL {
-        let known = slugs.filter(LibraryComic.isSlug)
+        let known = slugs.filter(LibraryComic.isSlug).prefix(pageSize)
         return try listingURL([
             URLQueryItem(name: "select", value: cardColumns),
             URLQueryItem(name: "state->>setKind", value: "is.null"),
@@ -209,7 +218,9 @@ enum PublicCatalog {
             return LibraryComic(id: comic.slug, link: link, title: comic.title,
                                 summary: String((row.publishedOverview ?? "").prefix(600)), rating: comic.rating,
                                 style: styleName(row.shownStyle?.text), pages: pageCount(row.studioPages?.number),
-                                cover: coverURL(row.publicCover), isLandscape: isLandscape(row.shownAspect?.text))
+                                cover: coverURL(row.publicCover), isLandscape: isLandscape(row.shownAspect?.text),
+                                cameOut: LibraryComic.dayOut(published: row.cameOut?.moment,
+                                                             released: row.releaseAt?.number, now: now))
         }
         return MemberPage(books: books, nextOffset: rows.count == pageSize ? offset + rows.count : nil)
     }

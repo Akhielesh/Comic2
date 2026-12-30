@@ -57,6 +57,39 @@ final class NewComicDraftTests: XCTestCase {
         XCTAssertEqual(draft.path, .newComic(starter: "paper-boat"))
     }
 
+    func testWithoutAConnectionTheStoryWaits() {
+        var draft = NewComicDraft()
+        draft.idea = "A fox who keeps a lighthouse"
+        XCTAssertFalse(draft.canContinue(isOffline: true))
+        XCTAssertEqual(NewComicDraft.line(isOffline: true), "You’re offline. Your story stays here until you’re back.")
+        XCTAssertTrue(draft.canContinue(isOffline: false))
+        XCTAssertEqual(NewComicDraft.line(isOffline: false), "Nothing is drawn until you say so.")
+        XCTAssertFalse(NewComicDraft().canContinue(isOffline: false))
+        XCTAssertEqual(draft.idea, "A fox who keeps a lighthouse")
+    }
+
+    /// Where each way into the studio leaves the person when it closes: true over My comics, false over the tab it was
+    /// opened from.
+    func testANewComicAndAComicLieOverMyComics() throws {
+        let comic = try XCTUnwrap(UUID(uuidString: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"))
+        let new: [StudioPath] = [
+            .comics, .newComic(), .newComic(idea: "a fox"), .newComic(starter: "paper-boat"),
+            .newComic(look: "DSOriginalWest001"), .newComic(preset: "noir")
+        ]
+        for path in new {
+            XCTAssertTrue(path.beginsComic, path.string)
+            XCTAssertTrue(path.isOverMyComics, path.string)
+        }
+        for path in [StudioPath.comic(comic), .comic(comic, task: .share)] {
+            XCTAssertFalse(path.beginsComic, path.string)
+            XCTAssertTrue(path.isOverMyComics, path.string)
+        }
+        for path in [StudioPath.home, try XCTUnwrap(StudioPath("/?view=settings"))] {
+            XCTAssertFalse(path.beginsComic, path.string)
+            XCTAssertFalse(path.isOverMyComics, path.string)
+        }
+    }
+
     func testAStarterIsLetGoOfByChoosingItAgain() {
         var draft = NewComicDraft()
         draft.choose(StoryStarter.all[0])

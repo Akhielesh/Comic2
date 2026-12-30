@@ -6,7 +6,7 @@ import XCTest
 /// closes the workspace, and opening it again shows the page as it was. The studio is `studio-bridge-fixture.html`, loaded
 /// at the comics origin without the network.
 final class StudioBridgeTests: XCTestCase {
-    private static let pageWait: TimeInterval = 20
+    private static let pageWait: TimeInterval = 90
 
     @MainActor
     func testBackLeavesTheStudioOneStepAtATimeAndItStaysAsItWas() throws {

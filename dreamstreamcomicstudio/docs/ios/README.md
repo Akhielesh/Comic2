@@ -487,6 +487,13 @@ Back of their own inside the app, which has no browser's Back around the page.
   size limit, not a JPEG, PNG or WebP). Never for a failure that may pass (the network, a busy server, a full inbox, a
   photo that went with the message inline), so that photo is still offered after a reload. The field is `mediaId`
   because every request's envelope already carries `id` (the request's own).
+- **Picture size (from the app's wave 11).** `media.pick` takes an optional `longEdge`, the longer side of a picture in
+  pixels: 1024 to 3072 (a number outside is brought to the nearer end; anything else counts as absent), 2048 without it.
+  All pictures of one pick go over in one answer, so when more than eight come at 3072 each gets smaller, down to 2048
+  for twenty. A handmade book asks for 3072, the size it keeps a photo at; a scanned page stays at 2048, the size of the
+  book's straightened page. An older app does not read the field.
+- **Scanned pages (from the app's wave 11).** A file from the document camera carries `scan: true`: the page alone, already
+  flat, its edges the picture's own. The mark stays on a held page that is handed over again. A photo has no `scan`.
 - `pendingMedia: n` in a v2 hello, with `media.pick` offered: the studio offers the held items once, in one row, back
   where they were going: the message box or New comic's drawing tray (the tab remembers where its last photos from the
   app were going; when it cannot tell, the first of the two on screen offers them): "Add the 12 photos you picked?"

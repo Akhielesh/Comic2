@@ -31,6 +31,29 @@ final class LibraryFilterStandingTests: XCTestCase {
         XCTAssertEqual(standing.filter, .all)
     }
 
+    /// Search's "Show all comics" chooses the Library's one filter, as the Library's own menu does.
+    func testShowAllComicsStays() throws {
+        var reader = LibraryFilterStanding()
+        reader.choose(.kidsFriendly)
+        reader.choose(.all)
+        reader.startedSignedOut()
+        XCTAssertEqual(reader.filter, .all, "Without an account.")
+
+        var young = LibraryFilterStanding()
+        young.signedIn("mira")
+        young.learned(isYoung: true, of: "mira")
+        XCTAssertEqual(young.filter, .kidsFriendly)
+        young.choose(.all)
+        XCTAssertTrue(young.hasChosen)
+        young = try JSONDecoder().decode(LibraryFilterStanding.self, from: JSONEncoder().encode(young))
+        young.learned(isYoung: true, of: "mira")
+        XCTAssertEqual(young.filter, .all, "A later answer does not turn it back, after another launch either.")
+        young.signedOut()
+        young.signedIn("mira")
+        young.learned(isYoung: true, of: "mira")
+        XCTAssertEqual(young.filter, .kidsFriendly, "The next sign-in starts again.")
+    }
+
     func testEverybodyElseKeepsWhatTheyHad() {
         var standing = LibraryFilterStanding()
         standing.choose(.kidsFriendly)

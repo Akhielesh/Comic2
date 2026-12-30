@@ -37,6 +37,8 @@ private struct DeletesComics: ViewModifier {
     @State private var deletion = ComicDeletion()
     @State private var isOnScreen = false
     @State private var failuresShown = 0
+    /// What lay over the comics has had the time to leave.
+    @State private var hasRoom = true
     @Environment(PresentationStack.self) private var presentations
 
     func body(content: Content) -> some View {
@@ -50,15 +52,29 @@ private struct DeletesComics: ViewModifier {
                 Text("It’s still here. Try again.")
             }
             // It is shown outside the presentation stack: a link that arrives meanwhile opens once it has closed.
-            .holdsLinks(while: showsFailure, key: "myComics.delete.failed")
+            .holdsLinks(while: showsFailure, key: Self.linksKey)
+            .task(id: isInFront) {
+                guard isInFront else { return hasRoom = false }
+                guard !hasRoom else { return }
+                try? await Task.sleep(for: .seconds(QuestionRoom.leaving))
+                hasRoom = !Task.isCancelled
+            }
             // Whose comic it was has left.
             .onChange(of: AccountSession.shared.user?.id) { _, _ in deletion.hasFailed = false }
             .onChange(of: showsFailure) { _, shows in if shows { failuresShown += 1 } }
             .dsHaptic(.failureShown, trigger: failuresShown)
     }
 
-    /// Under the studio or another tab SwiftUI would drop it, so it waits until the comics are in front again.
-    private var showsFailure: Bool { deletion.hasFailed && isOnScreen && !presentations.showsLayers }
+    private static let linksKey = "myComics.delete.failed"
+
+    /// Under the studio, another tab or another question SwiftUI would drop it, so it waits until the comics are in front
+    /// again.
+    private var showsFailure: Bool { deletion.hasFailed && isInFront && hasRoom }
+
+    private var isInFront: Bool {
+        isOnScreen && !presentations.showsLayers
+            && presentations.layers.outsideModals.subtracting([Self.linksKey]).isEmpty
+    }
 
     private var failureShown: Binding<Bool> {
         Binding(get: { showsFailure }, set: { if !$0 { deletion.hasFailed = false } })

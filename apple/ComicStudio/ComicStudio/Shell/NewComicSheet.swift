@@ -45,6 +45,7 @@ final class NewComicDrafts {
 struct NewComicSheet: View {
     let openStudio: @MainActor (StudioPath) -> Void
     @State private var drafts = NewComicDrafts.shared
+    @State private var network = NetworkStatus.shared
     @State private var choices = 0
     @FocusState private var isWriting: Bool
     @State private var isOpen = false
@@ -97,6 +98,10 @@ struct NewComicSheet: View {
         .onChange(of: AccountSession.shared.phase) { _, phase in
             // Signed out in another window, or by the server: there is nobody to make it for.
             if phase != .signedIn { dismiss() }
+        }
+        // What can be tapped has changed, and VoiceOver may be anywhere else in the sheet.
+        .onChange(of: network.isOffline) { _, isOffline in
+            UIAccessibility.post(notification: .announcement, argument: NewComicDraft.line(isOffline: isOffline))
         }
     }
 
@@ -216,24 +221,27 @@ struct NewComicSheet: View {
     // MARK: Going on
 
     private var start: some View {
-        VStack(spacing: 8) {
+        let canContinue = drafts.draft.canContinue(isOffline: network.isOffline)
+        return VStack(spacing: 8) {
             Button("Continue in the studio") {
                 isWriting = false
                 openStudio(drafts.draft.path)
             }
             .buttonStyle(InkButtonStyle())
             .keyboardShortcut(.return, modifiers: .command)
-            .disabled(!drafts.draft.canContinue)
-            .accessibilityHint(drafts.draft.canContinue ? "Opens the studio with your story filled in."
+            .disabled(!canContinue)
+            .accessibilityHint(canContinue ? "Opens the studio with your story filled in."
+                                : network.isOffline ? MyComicOffer.needsConnection
                                 : "Write an idea or choose a story first.")
             .accessibilityInputLabels(["Continue", "Continue in the studio"])
             .accessibilityIdentifier("newComic.continue")
-            Text("Nothing is drawn until you say so.")
+            Text(NewComicDraft.line(isOffline: network.isOffline))
                 .font(.footnote)
                 .foregroundStyle(DSColor.muted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("newComic.line")
         }
     }
 
@@ -246,13 +254,15 @@ struct NewComicSheet: View {
             Text("Have drawings or a script? Open the studio")
                 .font(.body)
                 .underline()
-                .foregroundStyle(DSColor.ink)
+                .foregroundStyle(network.isOffline ? DSColor.muted : DSColor.ink)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(network.isOffline)
+        .accessibilityHint(network.isOffline ? MyComicOffer.needsConnection : "")
         .accessibilityInputLabels(["Open the studio"])
         .accessibilityIdentifier("newComic.openStudio")
     }

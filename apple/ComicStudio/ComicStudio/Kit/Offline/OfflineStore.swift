@@ -25,6 +25,8 @@ public actor OfflineStore {
     private static let publication = "publication.json"
     /// Reading the same comic for a while is written down once a minute.
     private static let readingInterval: TimeInterval = 60
+    /// Shorter than the wait before a download is tried again (`OfflineLibrary`), so one that fails twice does stop.
+    private static let sharedRoom: TimeInterval = 1.5
 
     private let root: URL?
     private let now: @Sendable () -> Date
@@ -35,6 +37,8 @@ public actor OfflineStore {
     /// Comics that were opened but of which no page has been shown yet. Their page in the Library asks for them too,
     /// and looking at that is not reading.
     private var offered: [OfflineSnapshot] = []
+    /// When pages that were only fetched ahead last went for a device without room.
+    private var roomMadeAt: Date?
 
     /// Without a `root` nothing is kept.
     public init(root: URL?, limit: Int = OfflineLimit.standard.bytes, now: @escaping @Sendable () -> Date = { Date() },
@@ -67,10 +71,7 @@ public actor OfflineStore {
         shelf.dropUnsound()
         tidy(folder)
         // The limit may have been lowered while somebody else's copies were open.
-        let extra = shelf.excess(over: limit)
-        guard !extra.isEmpty else { return }
-        for slug in extra { discard(slug) }
-        save()
+        if dropExcess() { save() }
     }
 
     /// The index and the folder say the same afterwards.
@@ -114,8 +115,9 @@ public actor OfflineStore {
             save()
             return nil
         }
-        if isReading, !copy.wasRead || now().timeIntervalSince(copy.openedAt) > Self.readingInterval {
-            shelf.read(slug, now: now())
+        if isReading, !copy.wasRead || copy.ahead?.contains(name) == true
+            || now().timeIntervalSince(copy.openedAt) > Self.readingInterval {
+            shelf.read(slug, name, now: now())
             save()
         }
         return data
@@ -130,15 +132,21 @@ public actor OfflineStore {
         }
     }
 
-    /// The ones of `urls` that belong to a comic that is written down, are not here and have room: what is worth
-    /// fetching ahead of the reader. Nothing for a comic that is not kept.
-    public func wanted(from urls: [URL], for owner: OfflineOwner) -> [URL] {
-        guard self.owner == owner else { return [] }
-        return urls.filter { url in
-            guard let name = OfflineFile.name(of: url), let slug = shelf.slug(ofFile: name),
-                  shelf[slug]?.files[name] == nil else { return false }
-            return shelf.room(for: 1, of: slug, limit: limit) != .full
+    /// How a page stands that the reader would fetch before it is shown.
+    public enum Ahead: Equatable, Sendable {
+        case missing, here
+        /// Its comic has all the room there is.
+        case full
+        /// Its comic is not written down, so nothing of it is kept.
+        case unknown
+    }
+
+    public func ahead(_ url: URL, for owner: OfflineOwner) -> Ahead {
+        guard self.owner == owner, let name = OfflineFile.name(of: url), let slug = shelf.slug(ofFile: name) else {
+            return .unknown
         }
+        if shelf[slug]?.files[name] != nil { return .here }
+        return shelf.room(for: 1, of: slug, limit: limit, isAhead: true) == .full ? .full : .missing
     }
 
     // MARK: A comic keeps itself while it is read
@@ -177,19 +185,79 @@ public actor OfflineStore {
               OfflineFile.matches(name, head: data.prefix(12), bytes: data.count) else { return }
         let known = shelf.slug(ofFile: name)
         let waiting = known == nil ? offered.last { $0.files.contains(url) } : nil
-        guard let slug = known ?? waiting?.slug, shelf[slug]?.files[name] == nil else { return }
-        let bytes = data.count + (waiting?.data.count ?? 0)
-        guard case .fits(let removing) = shelf.room(for: bytes, of: slug, limit: limit) else { return }
-        for old in removing { discard(old) }
-        if let waiting {
-            guard write(waiting) else { return }
-            offered.removeAll { $0.slug == slug }
+        guard let slug = known ?? waiting?.slug else { return }
+        if shelf[slug]?.files[name] != nil {
+            // It was fetched ahead a moment before it was shown.
+            guard shelf[slug]?.ahead?.contains(name) == true else { return }
+        } else {
+            guard makeRoom(for: data.count + (waiting?.data.count ?? 0), of: slug) else { return }
+            if let waiting {
+                guard write(waiting) else { return }
+                offered.removeAll { $0.slug == slug }
+            }
+            if let file = file(name, of: slug), (try? data.write(to: file, options: Self.writing)) != nil {
+                shelf.stored(name, bytes: data.count, of: slug)
+            }
         }
-        if let file = file(name, of: slug), (try? data.write(to: file, options: Self.writing)) != nil {
-            shelf.stored(name, bytes: data.count, of: slug)
-        }
-        shelf.read(slug, now: now())
+        shelf.read(slug, name, now: now())
         save()
+    }
+
+    /// A page of the comic that is open, fetched before it is shown. It does not count as read.
+    public func keepAhead(_ data: Data, at url: URL, for owner: OfflineOwner) -> Arrival {
+        guard self.owner == owner, let name = OfflineFile.name(of: url), let slug = shelf.slug(ofFile: name) else {
+            return .dropped
+        }
+        guard OfflineFile.matches(name, head: data.prefix(12), bytes: data.count) else { return .unusable }
+        guard shelf[slug]?.files[name] == nil else { return .kept }
+        guard makeRoom(for: data.count, of: slug, isAhead: true), let file = file(name, of: slug) else { return .noRoom }
+        guard (try? data.write(to: file, options: Self.writing)) != nil else {
+            // The device is full, and nobody asked for this.
+            dropAhead(for: owner)
+            return .noRoom
+        }
+        shelf.stored(name, bytes: data.count, of: slug, isAhead: true)
+        save()
+        return .kept
+    }
+
+    /// Everything that was only fetched ahead goes: the device itself has no room. True when there was any, also a moment
+    /// ago: several downloads run at a time and find the device full together, and the room is for all of them.
+    @discardableResult
+    public func dropAhead(for owner: OfflineOwner) -> Bool {
+        guard self.owner == owner else { return false }
+        let files = shelf.aheadFiles
+        guard !files.isEmpty else {
+            return roomMadeAt.map { (0..<Self.sharedRoom).contains(now().timeIntervalSince($0)) } == true
+        }
+        roomMadeAt = now()
+        discard([], files)
+        save()
+        return true
+    }
+
+    /// Removes what has to go for it. False when the comic alone would be over the limit.
+    private func makeRoom(for bytes: Int, of slug: String, isAhead: Bool = false) -> Bool {
+        guard case .fits(let comics, let files) = shelf.room(for: bytes, of: slug, limit: limit, isAhead: isAhead) else {
+            return false
+        }
+        discard(comics, files)
+        return true
+    }
+
+    /// True when something had to go.
+    private func dropExcess() -> Bool {
+        let (comics, files) = (shelf.excess(over: limit), shelf.aheadExcess(over: limit))
+        discard(comics, files)
+        return !(comics.isEmpty && files.isEmpty)
+    }
+
+    private func discard(_ comics: [String], _ files: [OfflineShelf.AheadFile]) {
+        for file in files {
+            delete(file.name, of: file.slug)
+            shelf.lost(file.name, of: file.slug)
+        }
+        for slug in comics { discard(slug) }
     }
 
     // MARK: Keep offline
@@ -202,6 +270,36 @@ public actor OfflineStore {
         shelf.ask(snapshot.slug, now: now())
         save()
         return missing(of: snapshot.slug, for: owner)
+    }
+
+    /// The same for several comics at once, with what is missing of each, in their order. One that could not be written
+    /// down is left out. How many were kept is known at the end (`end`).
+    public func ask(_ snapshots: [OfflineSnapshot], as batch: OfflineBatch,
+                    for owner: OfflineOwner) -> [(slug: String, missing: [URL])] {
+        guard self.owner == owner, folder(of: owner) != nil else { return [] }
+        shelf.begin(batch)
+        let asked = snapshots.compactMap { snapshot in
+            ask(snapshot, for: owner).map { (slug: snapshot.slug, missing: $0) }
+        }
+        if asked.isEmpty {
+            _ = shelf.end(batch.id)
+            save()
+        }
+        return asked
+    }
+
+    /// The batch is over, or was taken back. It ends once: whoever hears of it says so.
+    public func end(_ batch: String, for owner: OfflineOwner) -> OfflineBatch.Result? {
+        guard self.owner == owner, let result = shelf.end(batch) else { return nil }
+        save()
+        return result
+    }
+
+    /// The person took this comic back by itself.
+    public func leaveBatches(_ slug: String, for owner: OfflineOwner) {
+        guard self.owner == owner, shelf.batches.values.contains(where: { $0.comics.contains(slug) }) else { return }
+        shelf.leaveBatches(slug)
+        save()
     }
 
     public func missing(of slug: String, for owner: OfflineOwner) -> [URL] {
@@ -237,7 +335,7 @@ public actor OfflineStore {
     public func stopAsking(_ slug: String, for owner: OfflineOwner) {
         guard self.owner == owner else { return }
         if shelf.stopAsking(slug) { deleteFolder(of: slug) }
-        for old in shelf.excess(over: limit) { discard(old) }
+        _ = dropExcess()
         save()
     }
 
@@ -264,10 +362,7 @@ public actor OfflineStore {
 
     public func setLimit(_ bytes: Int) {
         limit = bytes
-        let removing = shelf.excess(over: limit)
-        guard !removing.isEmpty else { return }
-        for old in removing { discard(old) }
-        save()
+        if dropExcess() { save() }
     }
 
     // MARK: Files

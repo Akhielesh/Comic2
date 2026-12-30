@@ -50,6 +50,47 @@ final class NarrationScriptTests: XCTestCase {
         XCTAssertEqual(NarrationPlace(x: 0.02, y: 0.02, width: 0.96, height: 0.96)?.isWholePage, true)
     }
 
+    // MARK: Where a reading begins
+
+    /// A page of four panels under one another, and what is said in them.
+    private func column(_ panels: [(y: Double, height: Double)?]) -> NarrationScript {
+        NarrationScript(edition: "en", pages: [
+            .init(id: "cover", lines: [words("Dawn", key: "title", kind: .title)]),
+            .init(id: "p", lines: panels.enumerated().map { index, panel in
+                .init(key: "l\(index)", text: "Go.", language: "en",
+                      place: panel.flatMap { NarrationPlace(x: 0, y: $0.y, width: 1, height: $0.height) })
+            }),
+            .init(id: "quiet", lines: [])
+        ])
+    }
+
+    func testAReadingBeginsWithTheFirstPanelThatIsNotAllOffTheTop() {
+        let script = column([(0, 0.2), (0.2, 0.2), (0.4, 0.3), (0.7, 0.3)])
+        func line(_ above: Double) -> String? { script.line(of: 1, above: above)?.id }
+        XCTAssertEqual(line(0), "p:l0")
+        XCTAssertEqual(line(0.1), "p:l0", "half of it is still there")
+        XCTAssertEqual(line(0.2), "p:l1", "all of the first has gone")
+        XCTAssertEqual(line(0.55), "p:l2")
+        XCTAssertEqual(line(0.99), "p:l3")
+        XCTAssertEqual(line(1), "p:l3", "all of them have gone, and the last one is the nearest")
+        // On a picture drawn for this screen the panels lie elsewhere.
+        let place = script.line(of: 1, above: 0.3) { line in
+            line.place.flatMap { NarrationPlace(x: 0, y: $0.y / 2, width: 1, height: $0.height / 2) }
+        }
+        XCTAssertEqual(place?.id, "p:l2")
+    }
+
+    func testAReadingBeginsWithThePageWhereNothingIsMeasured() {
+        XCTAssertEqual(column([nil, nil]).line(of: 1, above: 0.6)?.id, "p:l0")
+        XCTAssertEqual(column([(0, 0.4), (0.4, 0.4)]).line(of: 1, above: 0.6) { _ in nil }?.id, "p:l0", "not on this picture")
+        XCTAssertNil(column([nil]).line(of: 2, above: 0.6), "a page without words")
+        XCTAssertNil(column([nil]).line(of: 9, above: 0))
+        // Words that belong to no panel stand before the first one, which has not gone.
+        let caption = column([nil, (0, 0.4), nil, (0.4, 0.4)])
+        XCTAssertEqual(caption.line(of: 1, above: 0.2)?.id, "p:l0")
+        XCTAssertEqual(caption.line(of: 1, above: 0.5)?.id, "p:l3")
+    }
+
     // MARK: The timeline
 
     func testThePositionCountsWhatWasHeard() {

@@ -35,8 +35,8 @@ public struct HeldComic: Sendable, Equatable {
     }
 }
 
-/// What happened to the person's comics while they were away, in one line. It says only what two reads of the list
-/// prove, so it counts pages and never names them.
+/// What happened to the person's comics while they were away, in one line, with the comic that matters most by its name.
+/// It says only what two reads of the list prove, so it counts pages and never names them.
 public enum WhileAway {
     /// How long the line stays.
     public static let stay: TimeInterval = 10
@@ -44,11 +44,20 @@ public enum WhileAway {
     private enum News {
         case needsYou, finished(Int), isReady
 
+        /// What the person has to do comes first, then what they can do.
+        var rank: Int {
+            switch self {
+            case .needsYou: return 0
+            case .isReady: return 1
+            case .finished: return 2
+            }
+        }
+
         func words(for title: String) -> String {
             switch self {
-            case .needsYou: return title + " needs you."
-            case .finished(let pages): return "\(title) finished \(ComicStage.plural(pages, "page"))."
-            case .isReady: return title + " is ready to read."
+            case .needsYou: return title + " needs you"
+            case .finished(let pages): return "\(title) finished \(ComicStage.plural(pages, "page"))"
+            case .isReady: return title + " is ready to read"
             }
         }
     }
@@ -60,9 +69,11 @@ public enum WhileAway {
         let changed = after.compactMap { comic -> (MyComic, News)? in
             known[comic.id].flatMap { news(from: $0, to: comic) }.map { (comic, $0) }
         }
-        guard let (comic, news) = changed.first else { return nil }
-        return "While you were away: "
-            + (changed.count == 1 ? news.words(for: comic.title) : "\(changed.count) comics moved on.")
+        // Of two that matter as much, the one that comes first in the list.
+        let ranks = changed.map(\.1.rank)
+        guard let first = ranks.min().flatMap(ranks.firstIndex(of:)) else { return nil }
+        let others = changed.count > 1 ? ", and \(changed.count - 1) more moved on" : ""
+        return "While you were away: " + changed[first].1.words(for: changed[first].0.title) + others + "."
     }
 
     private static func news(from before: MyComic, to after: MyComic) -> News? {

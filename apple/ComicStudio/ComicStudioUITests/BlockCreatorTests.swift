@@ -1,7 +1,7 @@
 import XCTest
 
 /// Blocking a comic's creator (EXPERIENCE § 4.4) with invented comics and scripted answers: the question, both of the
-/// creator's comics leave the shelves, Undo, and the way back in Account.
+/// creator's comics leave the shelves, Undo, and the way back in Account. And the menu of a cover, where it is asked.
 final class BlockCreatorTests: XCTestCase {
     private static let wait: TimeInterval = 15
     private let market = "BlockedCreator001"
@@ -30,15 +30,8 @@ final class BlockCreatorTests: XCTestCase {
 
         blockFromItsCover(in: app)
         waitForDismissal(of: cover(rain, in: app))
-        // The account button is at the top of the Library, and counts as hittable under the clock too. Short drags that
-        // come to rest: a swipe past the top would read the blocked list once more, and take the next answer.
+        // The account button stays in the bar, wherever the shelves are.
         let avatar = app.buttons.matching(identifier: "shell.account").first
-        for _ in 0..<16 {
-            if avatar.exists, avatar.frame.minY >= app.frame.minY + 60 { break }
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 120)),
-                        withVelocity: .slow, thenHoldForDuration: 0.2)
-        }
         XCTAssertTrue(waitUntil(avatar, isHittable: true))
         avatar.tap()
         let row = app.buttons["account.blocked"]
@@ -58,6 +51,40 @@ final class BlockCreatorTests: XCTestCase {
         attachDesignScreenshot(app, named: "blocked-creators-empty")
     }
 
+    /// Reading comes first, then having the comic and handing it on. What is about not wanting to see it is one step
+    /// further in.
+    @MainActor
+    func testACoversMenuComesInGroupsWithReportAndHideOneStepFurtherIn() throws {
+        continueAfterFailure = false
+        let app = launchApp(environment: ["COMIC_UI_TEST_SCENARIO": try scenario(),
+                                          AccountScenario.accountKey: "signedIn"])
+        let library = app.tab("Library")
+        XCTAssertTrue(library.waitToExist(timeout: Self.wait))
+        library.tap()
+        let spice = cover(market, in: app)
+        bringCoverIntoReach(spice, in: app)
+        spice.press(forDuration: 1.2)
+        let further = app.comicMenuItem("comic.reportOrHide", named: "Report or hide")
+        XCTAssertTrue(waitUntil(further, isHittable: true))
+        let read = app.buttons["Read"], keep = app.comicMenuItem("comic.offline", named: "Keep offline")
+        XCTAssertTrue(read.exists)
+        XCTAssertTrue(keep.exists)
+        XCTAssertLessThan(read.frame.midY, keep.frame.midY, "Reading comes first.")
+        XCTAssertLessThan(keep.frame.midY, further.frame.midY, "Report or hide comes last.")
+        XCTAssertFalse(app.buttons["Copy link"].exists, "Share… can copy the link.")
+        let report = app.comicMenuItem("comic.report", named: "Report this comic")
+        XCTAssertFalse(report.exists, "It is one step further in.")
+        attachDesignScreenshot(app, named: "cover-menu")
+
+        let block = reportOrHideItem("comic.block", named: "Block this creator", in: app)
+        let hide = app.comicMenuItem("comic.hide", named: "Hide this comic")
+        XCTAssertTrue(report.exists)
+        XCTAssertTrue(hide.exists)
+        XCTAssertLessThan(report.frame.midY, hide.frame.midY)
+        XCTAssertLessThan(hide.frame.midY, block.frame.midY)
+        attachDesignScreenshot(app, named: "cover-menu-report-or-hide")
+    }
+
     @MainActor
     private func cover(_ slug: String, in app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(identifier: "library.comic." + slug).first
@@ -69,9 +96,7 @@ final class BlockCreatorTests: XCTestCase {
         let spice = cover(market, in: app)
         bringCoverIntoReach(spice, in: app)
         spice.press(forDuration: 1.2)
-        let block = app.comicMenuItem("comic.block", named: "Block this creator")
-        XCTAssertTrue(block.waitToExist(timeout: Self.wait))
-        block.tap()
+        reportOrHideItem("comic.block", named: "Block this creator", in: app).tap()
         let question = app.alerts["Block this creator?"]
         XCTAssertTrue(question.waitToExist(timeout: Self.wait), "Blocking asks first.")
         XCTAssertTrue(question.staticTexts[

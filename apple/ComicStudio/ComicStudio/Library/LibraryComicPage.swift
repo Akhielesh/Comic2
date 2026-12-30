@@ -26,6 +26,13 @@ struct LibraryComicPage: View {
     @State private var scroll = ComicPageScroll()
     @State private var titleIsGone = false
     @State private var readIsGone = false
+    /// The series the Library knew when the page opened: its line under the title is there from the first moment, or it
+    /// does not come. What is learned later stands at the end of the facts.
+    @State private var seriesUnderTitle: SeriesPlace?
+    /// What the series goes on with after this issue, if it had been read to its end by the time the page came on screen:
+    /// the buttons are laid out once, and what another device tells later changes none of them under a finger.
+    @State private var following: NextStoryOffer?
+    @State private var hasAppeared = false
 
     private var store: LibraryStore { .shared }
     private var place: String { "page/" + id }
@@ -77,6 +84,19 @@ struct LibraryComicPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar { bar }
+        .onAppear {
+            guard !hasAppeared else { return }
+            hasAppeared = true
+            seriesUnderTitle = SeriesPlace(of: id, in: store.catalog)
+            lookAhead()
+        }
+        // Back from the reader, which may have come to the end. Its place is taken here first: the screen under this page
+        // takes it too, but nothing says which of the two is told first.
+        .onChange(of: presentations.showsLayers) { _, shows in
+            guard !shows else { return }
+            store.noteReading()
+            lookAhead()
+        }
         .task(id: attempt) { await read() }
         .onDisappear {
             reading?.cancel()
@@ -199,8 +219,11 @@ struct LibraryComicPage: View {
             // Share gives its place to Read and waits in the menu: on an iPhone SE the title needs the rest.
             ToolbarItem(placement: .primaryAction) {
                 if readIsGone {
-                    let title = ComicPageFacts.shortReadTitle(savedPage: savedPage(in: comic), isRead: isRead)
-                    Button(title) { read(comic) }
+                    // The same as the filled button that has scrolled away.
+                    let next = nextIssue(after: comic)
+                    let title = next?.title
+                        ?? ComicPageFacts.shortReadTitle(savedPage: savedPage(in: comic), isRead: isRead)
+                    Button(title) { if let next { readNext(next.comic) } else { read(comic) } }
                         .accessibilityHint("Opens the reader.")
                         .accessibilityInputLabels([title, "Read"])
                         .accessibilityIdentifier("comic.barRead")
@@ -293,6 +316,7 @@ struct LibraryComicPage: View {
                 } action: { isGone in
                     titleIsGone = isGone
                 }
+            if let seriesUnderTitle { seriesLine(seriesUnderTitle) }
             VStack(alignment: edge, spacing: 2) {
                 Text(ComicPageFacts.line(comic))
                     .accessibilityIdentifier("comic.facts")
@@ -303,6 +327,29 @@ struct LibraryComicPage: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .multilineTextAlignment(layout.isCentred ? .center : .leading)
+    }
+
+    /// "Issue 2 of 4 · Night Market", the way to the others.
+    private func seriesLine(_ place: SeriesPlace) -> some View {
+        // The place for the finger is larger than the words, which stand as close to the title as the facts do.
+        let around: CGFloat = 12
+        return SeriesLink(series: place.id, filter: filter, spoken: place.spoken, isCollection: place.isCollection) { leads in
+            seriesWords(place, leads: leads)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(DSColor.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, around)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityInputLabels([place.line, place.title, "Series"])
+        .accessibilityIdentifier("comic.series")
+        .padding(.vertical, -around)
+    }
+
+    /// The mark goes along with the last word, however the line wraps.
+    private func seriesWords(_ place: SeriesPlace, leads: Bool) -> Text {
+        guard leads else { return Text(place.line) }
+        return Text(place.line) + Text("\u{00A0}") + Text(Image(systemName: "chevron.right")).font(.caption.weight(.semibold))
     }
 
     // MARK: The controls
@@ -332,11 +379,31 @@ struct LibraryComicPage: View {
         screen.read(comic, from: place) { _ in open(link) }
     }
 
+    private func lookAhead() {
+        following = isRead ? comic.flatMap { NextIssue.following($0, in: store.catalog, filter: filter) } : nil
+    }
+
+    /// The issue to read now that this one was read to its end; nil once it was begun, too.
+    private func nextIssue(after comic: LibraryComic) -> (comic: LibraryComic, title: String)? {
+        guard isRead, savedPage(in: comic) == nil, let next = following?.comic, let number = following?.issue,
+              filter.includes(next), !HiddenComicsStore.shared.isHidden(next.id),
+              NextIssue.isNew(next, reading: store.reading, finishedAt: store.finishedAt) else { return nil }
+        return (next, ComicPageFacts.readTitle(issue: number))
+    }
+
+    /// Its cover is not on this page, so the reader does not come out of this one's.
+    private func readNext(_ comic: LibraryComic) {
+        screen.read(comic, from: nil, open: open)
+    }
+
     /// Read across the page, and under it two halves: Read to me and Keep offline. Another edition stands beside Read
     /// where the row has room for two; at larger text it comes under the others, so none of them moves when it does.
+    /// After an issue that was read, the next one takes Read's place and Read again is the other half of the row.
     private func controls(_ comic: LibraryComic, _ layout: ComicPageMetrics) -> some View {
         let savedPage = savedPage(in: comic)
         let offer = offer(for: comic)
+        let next = nextIssue(after: comic)
+        let hasRoomForEdition = next == nil && !typeSize.stacksComicControls
         return VStack(alignment: .leading, spacing: 10) {
             if let savedPage {
                 progress(in: comic, page: savedPage)
@@ -345,8 +412,13 @@ struct LibraryComicPage: View {
                     .frame(maxWidth: .infinity, alignment: layout.isCentred ? .center : .leading)
             }
             ComicPageRow {
-                readButton(comic, savedPage: savedPage)
-                if let offer, !typeSize.stacksComicControls { editionButton(comic, offer) }
+                if let next {
+                    nextIssueButton(next.comic, title: next.title)
+                    readAgainButton(comic)
+                } else {
+                    readButton(comic, savedPage: savedPage)
+                }
+                if let offer, hasRoomForEdition { editionButton(comic, offer) }
             }
             .onGeometryChange(for: Bool.self) { row in
                 row.frame(in: .named(ComicPageScroll.space)).maxY < 0
@@ -358,7 +430,7 @@ struct LibraryComicPage: View {
                 if details?.readsAloud != false { readToMeButton(comic) }
                 KeepOfflineControl(comic: comic)
             }
-            if let offer, typeSize.stacksComicControls { editionButton(comic, offer) }
+            if let offer, !hasRoomForEdition { editionButton(comic, offer) }
             KeepOfflineLine(comic: comic)
             if savedPage != nil { startOverButton(comic, layout) }
         }
@@ -400,6 +472,28 @@ struct LibraryComicPage: View {
         .buttonStyle(.plain)
         .accessibilityHint("Opens the reader.")
         .accessibilityInputLabels([title, "Read", "Continue"])
+        .accessibilityIdentifier("comic.read")
+    }
+
+    /// Without a symbol its words stay on one line in half of an iPhone's width.
+    private func nextIssueButton(_ comic: LibraryComic, title: String) -> some View {
+        Button { readNext(comic) } label: {
+            LibraryPrimaryLabel(title: title, fillsWidth: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the reader.")
+        .accessibilityInputLabels([title, "Read next issue"])
+        .accessibilityIdentifier("comic.readNext")
+    }
+
+    private func readAgainButton(_ comic: LibraryComic) -> some View {
+        Button { read(comic) } label: {
+            ComicPageButtonLabel(title: ComicPageFacts.readTitle(savedPage: nil, isRead: true)) {
+                Image(systemName: "book")
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the reader.")
         .accessibilityIdentifier("comic.read")
     }
 
@@ -455,7 +549,8 @@ struct LibraryComicPage: View {
             if !pages.isEmpty {
                 LookInsideRow(pages: pages,
                               shape: details.pageShape ?? (comic.isOriginal && comic.isLandscape ? 1.5 : 2.0 / 3.0),
-                              metrics: library, viewport: height, round: pictureRound + store.coverRound) { page in
+                              metrics: library, viewport: height,
+                              round: pictureRound + store.coverRound + store.answers) { page in
                     screen.look(into: comic, at: page.number, from: place, open: open)
                 }
             }
@@ -472,27 +567,42 @@ struct LibraryComicPage: View {
                                        isWaiting: isWaiting)
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(rows) { row in
-                let layout = typeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 16))
-                VStack(alignment: .leading, spacing: 0) {
-                    Divider().overlay(DSColor.controlEdge.opacity(0.5))
-                    layout {
-                        Text(row.name)
-                            .foregroundStyle(DSColor.muted)
-                            .frame(minWidth: 96, alignment: .leading)
-                        Text(row.value ?? " ")
-                            .foregroundStyle(DSColor.ink)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .font(.subheadline)
-                    .padding(.vertical, 10)
-                }
-                // Its place is held until the comic has answered.
-                .opacity(row.value == nil ? 0 : 1)
-                .accessibilityElement(children: .combine)
-                .accessibilityHidden(row.value == nil)
+                fact(row.name, Text(row.value ?? " "))
+                    // Its place is held until the comic has answered.
+                    .opacity(row.value == nil ? 0 : 1)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHidden(row.value == nil)
             }
+            if let place = details?.series, place.id != seriesUnderTitle?.id {
+                let row = ComicPageFacts.row(place)
+                SeriesLink(series: place.id, filter: filter, spoken: row.name + ", " + place.spoken,
+                           isCollection: place.isCollection) { leads in
+                    fact(row.name, seriesWords(place, leads: leads))
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+                .accessibilityInputLabels([row.name, place.line, place.title])
+                .accessibilityIdentifier("comic.seriesFact")
+            }
+        }
+    }
+
+    private func fact(_ name: String, _ value: Text) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 16))
+        return VStack(alignment: .leading, spacing: 0) {
+            Divider().overlay(DSColor.controlEdge.opacity(0.5))
+            layout {
+                Text(name)
+                    .foregroundStyle(DSColor.muted)
+                    .frame(minWidth: 96, alignment: .leading)
+                value
+                    .foregroundStyle(DSColor.ink)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.subheadline)
+            .padding(.vertical, 10)
         }
     }
 

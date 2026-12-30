@@ -48,7 +48,7 @@ final class LetteringTests: XCTestCase {
 
     func testTheEnginePlansAPageAsTheWebDoes() async throws {
         let engine = LetterEngine(files: Self.files)
-        for name in ["kinds", "look-sci-fi", "look-zine", "cover-magazine"] {
+        for name in ["kinds", "look-sci-fi", "look-zine", "cover-magazine", "joined"] {
             let page = try fixture(name)
             let answer = await engine.plan(page.letters, aspect: page.aspect, shownWidth: page.shownWidth)
             let drawing = try XCTUnwrap(answer, name).drawing
@@ -60,6 +60,35 @@ final class LetteringTests: XCTestCase {
                 XCTAssertEqual(one.size, other.size, accuracy: other.size * 0.01, "\(name): \(one.words)")
                 XCTAssertEqual(one.place.x, other.place.x, accuracy: 3, "\(name): \(one.words)")
                 XCTAssertEqual(one.place.y, other.place.y, accuracy: 3, "\(name): \(one.words)")
+            }
+        }
+    }
+
+    /// The proof has compared the places in the fixtures with what the balloons cover on the web's own pictures, a turned
+    /// one, linked ones and words without a balloon among them.
+    func testEveryLinesPlaceIsWhereItsBalloonIsOnTheWeb() async throws {
+        let engine = LetterEngine(files: Self.files)
+        for name in ["kinds", "look-sci-fi", "look-zine", "joined"] {
+            let page = try fixture(name)
+            let answer = await engine.plan(page.letters, aspect: page.aspect, shownWidth: page.shownWidth)
+            try assertSamePlaces(XCTUnwrap(answer, name).drawing, page.drawing, count: 6, name)
+        }
+        for (name, count) in [("frames-other-pictures", 6), ("overlays-pictures", 6), ("overlays-shapes", 6),
+                              // Its two captions are set in type under the art.
+                              ("design-story_under", 4), ("cast-4", 0), ("previously", 0)] {
+            let page = try wholePage(name)
+            let answer = await engine.page(page.letters, place: Self.room)
+            try assertSamePlaces(answer.get().sheet.drawing, page.sheet.drawing, count: count, name)
+        }
+    }
+
+    private func assertSamePlaces(_ here: LetterDrawing, _ web: LetterDrawing, count: Int, _ name: String) throws {
+        XCTAssertEqual(here.lines.count, count, name)
+        XCTAssertEqual(here.lines.map(\.id), web.lines.map(\.id), name)
+        for (one, other) in zip(here.lines, web.lines) {
+            let sides = { (place: NarrationPlace) in [place.x, place.y, place.x + place.width, place.y + place.height] }
+            for (side, expected) in zip(sides(one.place), sides(other.place)) {
+                XCTAssertEqual(side, expected, accuracy: 0.008, "\(name): \(one.id)")
             }
         }
     }
@@ -172,11 +201,16 @@ final class LetteringTests: XCTestCase {
         XCTAssertTrue(around.contains { $0.red > 230 && $0.green > 220 && $0.blue > 170 }, "paper")
         XCTAssertTrue(around.contains { $0.red < 60 && $0.green < 60 && $0.blue < 60 }, "ink")
         XCTAssertFalse(pixels.at(2, 2).isFar(from: Pixels.Colour(red: teal.red, green: teal.green, blue: teal.blue)), "art")
+        // Its place holds that line, and goes with the picture.
+        let caption = try XCTUnwrap(made.lines.first).place
+        XCTAssertTrue((caption.x...caption.x + caption.width).contains(first.place.x / 1_000))
+        XCTAssertTrue((caption.y...caption.y + caption.height).contains(first.place.y / 1_500))
 
         let small = try await LetteredPicture.make(from: art, letters: page.letters, place: phone, onlySmall: true, engine: engine)
         XCTAssertNil(small.picture)
         XCTAssertTrue(small.hasLetters)
         XCTAssertEqual(small.small.height, 480)
+        XCTAssertEqual(small.lines, made.lines)
     }
 
     /// While a page is on its way its small file stands in for it, 480 pixels wide, with the letters where the page has
@@ -214,6 +248,7 @@ final class LetteringTests: XCTestCase {
         let engine = LetterEngine(files: Self.files)
         let made = try await LetteredPicture.make(from: art, letters: broken, place: place, engine: engine)
         XCTAssertFalse(made.hasLetters)
+        XCTAssertEqual(made.lines, [])
         XCTAssertEqual(made.picture?.width, 80, "the art as it came")
         do {
             _ = try await LetteredPicture.make(from: Data("no picture".utf8), letters: broken, place: place, engine: engine)
@@ -336,6 +371,7 @@ final class LetteringTests: XCTestCase {
         XCTAssertEqual(made.picture.map { [$0.width, $0.height] }, [1_206, 1_809])
         XCTAssertEqual([made.small.width, made.small.height], [320, 480])
         XCTAssertEqual(made.panels.map(\.id), page.sheet.panels.map(\.id))
+        XCTAssertEqual(made.lines.map(\.id), page.sheet.drawing.lines.map(\.id))
         let small = try await SheetPicture.make(page.asRead, place: phone, onlySmall: true, smallPixels: 720, engine: engine) {
             try Self.picture(at: $0)
         }

@@ -63,17 +63,6 @@ struct PublishedComicLink: Equatable, Sendable {
     }
 }
 
-extension PublishedComicLink {
-    /// What pasted text puts in the link's field: the first comic link among its words, as a message or a note may have
-    /// one, else the text itself, for the form to say what is wrong with it.
-    static func field(pasting text: String) -> String {
-        let words = text.prefix(4000).split(whereSeparator: \.isWhitespace)
-        let around = CharacterSet(charactersIn: "<>()[]{}\"'“”‘’«».,;:!?")
-        let link = words.lazy.map { $0.trimmingCharacters(in: around) }.first { PublishedComicLink($0) != nil }
-        return link ?? String(words.joined(separator: " ").prefix(600))
-    }
-}
-
 struct PublishedComicPreview: Equatable, Sendable {
     let title: String
     let synopsis: String
@@ -260,10 +249,20 @@ struct PublishedComicClient {
         return data
     }
 
-    static func artworkData(at url: URL) async throws -> Data {
+    /// `isAhead` for a page that is not shown yet: it goes behind everything else, and never over a connection that costs
+    /// by the byte, not even when the device has changed to one a moment ago.
+    static func artworkData(at url: URL, isAhead: Bool = false) async throws -> Data {
         guard PublicAsset.artwork.accepts(url) else { throw PublishedComicError.unavailable }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.httpShouldHandleCookies = false
+        if isAhead {
+            request.networkServiceType = .background
+            request.allowsCellularAccess = false
+            #if !canImport(FoundationNetworking)
+            request.allowsExpensiveNetworkAccess = false
+            request.allowsConstrainedNetworkAccess = false
+            #endif
+        }
         let (data, response) = try await send(request)
         guard response.url == url, response.statusCode == 200,
               ["image/webp", "image/png", "image/jpeg", "application/octet-stream"].contains(response.mimeType) else {
@@ -935,7 +934,7 @@ private struct Snapshot: Decodable, Sendable {
         func narration(brief: Brief?, edition: Edition?, source: String, language: String, clips: [String: URL]) -> [PublishedNarrationLine] {
             guard render?.withheld != "safety" else { return [] }
             // Cover words take precedence over the brief, as in the web narration script.
-            let fields = [
+            let fields: [(key: String, original: [String?], localized: [String?])] = [
                 ("title", [title, brief?.title], [edition?.cover?.title?.text ?? title, edition?.brief?.title?.text ?? brief?.title]),
                 ("tagline", [tagline, brief?.logline], [edition?.cover?.tagline?.text ?? tagline, edition?.brief?.logline?.text ?? brief?.logline])
             ]

@@ -89,7 +89,7 @@ private struct ReadToMeOnRequest: ViewModifier {
         content.onChange(of: isDue, initial: true) { _, isDue in
             guard isDue, let comic, request.take(for: comic, in: screens) else { return }
             if !narrator.queue.isActive {
-                narrator.start(context.reading, source: source)
+                narrator.begin(context, source: source)
             } else if !narrator.isPlaying {
                 narrator.play()
             }

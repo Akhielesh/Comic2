@@ -57,6 +57,20 @@ final class WebLinkTests: XCTestCase {
         XCTAssertFalse(WebLink(URL(string: "https://example.com/c/Ab3dEf6hIj9kLm2nP")!).isReaderRoute)
     }
 
+    /// The form for a shared link takes these from more hosts than a page may use. Inside a web view nothing changes.
+    func testWhatTheFormTakesIsNoOtherKindInAWebView() {
+        let studio = "/?view=studio&id=0f8fad5b-d9cb-469f-a165-70867728950e"
+        XCTAssertEqual(kind("https://comics.dreamstreamstudio.ai" + studio), .comicsPage)
+        XCTAssertEqual(kind("https://comics.dreamstreamstudio.ai/?view=dashboard"), .comicsPage)
+        for host in ["comic.dreamstreamstudio.ai", "dreamstreamstudio.ai", "www.dreamstreamstudio.ai"] {
+            for path in ["/c/Ab3dEf6hIj9kLm2nP", "/share/token", studio, "/?view=dashboard"] {
+                XCTAssertNotEqual(IncomingLink(address: "https://" + host + path), .other, path)
+                XCTAssertEqual(kind("https://" + host + path), .otherWeb, host + path)
+                XCTAssertFalse(WebLink(URL(string: "https://" + host + path)!).isReaderRoute, host + path)
+            }
+        }
+    }
+
     func testOtherHostsAndSchemes() {
         XCTAssertEqual(kind("https://challenges.cloudflare.com/cdn-cgi/challenge-platform/x"), .turnstile)
         XCTAssertEqual(kind("http://challenges.cloudflare.com/x"), .otherWeb)

@@ -120,6 +120,8 @@ final class ProfileAndSecurityTests: XCTestCase {
         XCTAssertTrue(password.waitToExist(timeout: Self.wait))
         XCTAssertTrue(app.staticTexts["At least 8 characters, with letters and numbers."].exists)
         XCTAssertTrue(words(of: element("security.twoStep", in: app)).contains("Off"))
+        XCTAssertTrue(app.staticTexts["You can turn it on in Stream Studio, under Settings › Security."].exists,
+                      "It says where, as the app cannot do it.")
         attachDesignScreenshot(app, named: "account-security")
         // The one text field on this page is there for the system only, clear and one line long. The address people see
         // over it wraps.
@@ -166,7 +168,9 @@ final class ProfileAndSecurityTests: XCTestCase {
     @MainActor
     func testAccountsPagesAtTheLargestTextSize() throws {
         continueAfterFailure = false
-        let app = try openAccount(arguments: UITestLaunch.largestTextArguments)
+        // The account's person has two-step sign-in on.
+        let app = try openAccount(answers: Array(AccountScenario.code([]).prefix(1)),
+                                  arguments: UITestLaunch.largestTextArguments)
         open("account.profile", titled: "Profile", in: app)
         assertGrown(app.textFields["profile.name"], over: 50, in: app)
         assertGrown(app.buttons["profile.save"], over: 65, in: app)
@@ -176,6 +180,8 @@ final class ProfileAndSecurityTests: XCTestCase {
         open("account.security", titled: "Security", in: app)
         assertGrown(app.secureTextFields["security.password"], over: 50, in: app)
         assertGrown(app.buttons["security.update"], over: 65, in: app)
+        assertGrown(app.staticTexts["Signing in with your password also asks for a code from your authenticator app."],
+                    over: 60, in: app)
         assertGrown(element("security.thisDevice", in: app), over: 100, in: app)
         goBack(from: "Security", in: app)
 

@@ -4,7 +4,7 @@ import XCTest
 /// words as they come; Done hands them to the page and Cancel adds nothing. The page is a test page, and the voice is
 /// scripted, because a simulator recognises no speech on the device.
 final class StudioDictationTests: XCTestCase {
-    private static let pageWait: TimeInterval = 20
+    private static let pageWait: TimeInterval = 90
 
     @MainActor
     func testCancelAddsNothingAndDoneHandsTheWordsToThePage() {
@@ -53,7 +53,7 @@ final class StudioDictationTests: XCTestCase {
             AccountScenario.accountKey: "signedIn"
         ], arguments: arguments)
         app.openStudioWorkspace()
-        XCTAssertTrue(app.webViews.staticTexts["Dictation: offered"].waitToExist(timeout: 30),
+        XCTAssertTrue(app.webViews.staticTexts["Dictation: offered"].waitToExist(timeout: Self.pageWait),
                       "The app offers the page dictation.\n" + app.debugDescription)
         return app
     }

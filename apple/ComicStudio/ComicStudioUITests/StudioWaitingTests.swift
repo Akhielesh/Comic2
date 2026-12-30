@@ -3,7 +3,7 @@ import XCTest
 /// The studio on its way (EXPERIENCE.md § 2.4): when its page does not come, the words say so and offer Try again, and
 /// Close works all along; and a page that leaves its look to the device follows it. `COMIC_UI_TEST_STUDIO_SILENT` lets
 /// nothing answer for the page until Try again is tapped, and brings the words of the wait that many times sooner
-/// (`Workspace/StudioTestPage.swift`).
+/// (`Workspace/StudioTestPage.swift`). At the largest text Close is as easy to hit as ever.
 final class StudioWaitingTests: XCTestCase {
     /// A busy Mac can take half a minute to start the process for the app's first web page.
     private static let pageWait: TimeInterval = 90
@@ -38,18 +38,24 @@ final class StudioWaitingTests: XCTestCase {
     @MainActor
     func testTheStudioIsDarkWhereTheDeviceIs() throws {
         continueAfterFailure = false
-        let app = launchApp(environment: UITestLook.dark.environment.merging([
+        let app = launchApp(environment: [
             AccountScenario.accountKey: "signedIn", "COMIC_UI_TEST_STUDIO_PAGE": Self.page
-        ]) { _, new in new })
+        ].inTheDark, arguments: UITestLaunch.largestTextArguments)
         app.openStudioWorkspace()
         XCTAssertTrue(app.webViews.staticTexts["The studio is dark."].waitToExist(timeout: Self.pageWait),
                       app.debugDescription)
-        XCTAssertTrue(waitUntil(app.buttons["workspace.close"], isHittable: true))
+        let close = app.buttons["workspace.close"]
+        XCTAssertTrue(waitUntil(close, isHittable: true))
         XCTAssertTrue(isDark(app), "What the app draws around the page is dark too.")
+        // The cross stands inside its circle, whatever the text size.
         attachDesignScreenshot(app, named: "studio-dark")
         UITestLook.light.turnOn()
         XCTAssertTrue(app.webViews.staticTexts["The studio is light."].waitToExist(timeout: Self.pageWait),
                       "It follows the device while it is open.\n" + app.debugDescription)
+
+        // Near the edge of the 48 points that Close takes a touch on.
+        close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: -23, dy: 0)).tap()
+        waitForDismissal(of: close)
     }
 
     /// A studio in which no look was chosen: the device's decides.

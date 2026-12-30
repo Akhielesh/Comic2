@@ -466,9 +466,13 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
         controller.view.layoutIfNeeded()
         rotorPosition = target
         pager.onRotor(target)
-        // A page that is still on its way has no picture to go to yet, only its place.
-        let picture = target.isAtEnd ? nil : Self.element(in: controller.view, named: pager.nameOfPage(target.page))
-        let place: NSObject = picture ?? Self.element(in: controller.view, named: nil) ?? controller.view
+        // The page has another name while it waits for its picture, and none where it only says why there is none.
+        let name = target.isAtEnd ? nil : pager.nameOfPage(target.page)
+        let page = name.flatMap {
+            Self.element(in: controller.view, named: $0)
+                ?? Self.element(in: controller.view, named: PublishedBookPage.waitingIdentifier(of: $0))
+        }
+        let place: NSObject = page ?? Self.element(in: controller.view, named: nil) ?? controller.view
         return UIAccessibilityCustomRotorItemResult(targetElement: place, targetRange: nil)
     }
 

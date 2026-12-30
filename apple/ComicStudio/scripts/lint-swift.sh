@@ -74,6 +74,9 @@ SLOW_LOOKUP = (r"\bfirstMatch\b", "use first (UITestSupport.swift): firstMatch t
 APP_LIFE = (r"\.(?:launch|terminate)\s*\(\s*\)",
             "use startApp and quitApp (UITestSupport.swift): XCTest can miss that the app has closed")
 APP_LIFE_FILE = "UITestSupport.swift"
+# Apple's compilers gave up on a chain of 26 modifiers with 13 onChange, and took one of 23 with 9.
+CHAIN_LIMIT, CHANGES_LIMIT = 20, 8
+LONG_CHAIN = "modifiers in one expression ({} onChange), more than Apple's compilers can be relied on to solve; put some in a function"
 IMPORT = re.compile(r"^[ \t]*(?:@\w+(?:\([^)\n]*\))?[ \t]+)*import[ \t]+"
                     r"(?:(?:typealias|struct|class|enum|protocol|let|var|func)[ \t]+)?([A-Za-z_]\w*)", re.M)
 
@@ -134,6 +137,32 @@ def line_of(text, index):
     return text.count("\n", 0, index) + 1
 
 
+def long_chains(text):
+    """The first line, the modifiers and the onChange of every chain that is over a limit."""
+    open_chains, found = {}, []
+
+    def close(indent):
+        first, count, changes = open_chains.pop(indent)
+        if count > CHAIN_LIMIT or changes > CHANGES_LIMIT:
+            found.append((first, count, changes))
+
+    for number, line in enumerate(text.split("\n"), 1):
+        words = line.lstrip(" ")
+        if not words:
+            continue
+        indent = len(line) - len(words)
+        for deeper in [key for key in open_chains if key > indent]:
+            close(deeper)
+        if re.match(r"\.[a-z]", words):
+            first, count, changes = open_chains.get(indent, (number, 0, 0))
+            open_chains[indent] = (first, count + 1, changes + words.startswith(".onChange"))
+        elif indent in open_chains and words[0] not in "})]#":
+            close(indent)
+    for indent in list(open_chains):
+        close(indent)
+    return found
+
+
 def lint(root):
     root = Path(root)
     app = root / "ComicStudio"
@@ -189,6 +218,8 @@ def lint(root):
         for pattern, message in rules:
             for match in re.finditer(pattern, text):
                 report(path, line_of(text, match.start()), message)
+        for first, count, changes in long_chains(text):
+            report(path, first, f"{count} {LONG_CHAIN.format(changes)}")
 
     tests = root / "Tests" / "ComicKitTests"
     for path in sorted(tests.rglob("*.swift")) if tests.is_dir() else []:
@@ -282,6 +313,9 @@ BROKEN = [
     ({"ComicStudioUITests/OpenTests.swift": "app.launch()\n"}, "OpenTests.swift:1: use startApp"),
     ({"ComicStudioUITests/OpenTests.swift": "\napp.terminate()\n"}, "OpenTests.swift:2: use startApp"),
     ({"ComicStudio/Design/DesignTokens.swift": "let c = Color(\"Missing\")\n"}, "no colour set named Missing"),
+    ({"ComicStudio/Long.swift": "let view = page\n" + "    .padding()\n" * 21}, "21 modifiers in one expression (0 onChange)"),
+    ({"ComicStudio/Long.swift": "let view = page\n" + "    .onChange(of: a) {\n        b()\n    }\n" * 9},
+     "9 modifiers in one expression (9 onChange)"),
     ({"ComicStudio.xcodeproj/project.pbxproj": "/* XCRemoteSwiftPackageReference */\n"}, "takes no Swift packages"),
     ({"Package.swift": "let package = Package(name: \"P\", dependencies: [.package(url: \"u\", exact: \"1.0.0\")])\n"},
      "takes no dependencies"),

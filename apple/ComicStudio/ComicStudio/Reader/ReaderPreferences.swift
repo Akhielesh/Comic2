@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UIKit
 
@@ -7,19 +8,28 @@ enum ReaderPreferenceKey {
     static let pageTurn = "ComicStudio.reader.pageTurn"
     static let room = "ComicStudio.reader.room"
     static let keepsScreenOn = "ComicStudio.reader.keepsScreenOn"
+    /// The bars stay over a comic that is read by hand.
+    static let keepsButtons: String = {
+        let key = "ComicStudio.reader.keepsButtons"
+        #if DEBUG && targetEnvironment(simulator)
+        // Most UI tests wait for the bars to go, so none begins with what an earlier one chose.
+        if DebugLaunchRoute.isUITestLaunch { UserDefaults.standard.removeObject(forKey: key) }
+        #endif
+        return key
+    }()
     /// The tips that need no more showing (`ReaderHints`).
     static let knownHints = "ComicStudio.reader.knownHints"
 }
 
-/// The light around the page.
+/// The light around the page: Background in Reader settings.
 enum ReaderRoom: String, CaseIterable, Identifiable {
     case system, night, day
 
     var id: Self { self }
 
-    var title: String {
+    @MainActor var title: String {
         switch self {
-        case .system: return "Follow appearance"
+        case .system: return "Same as \(OnDeviceWords.deviceName)"
         case .night: return "Night"
         case .day: return "Day"
         }
@@ -102,25 +112,150 @@ extension PublishedBookPage {
     }
 }
 
+/// `ScreenRest` over one open reader: it hears of the person and of the voice, and keeps the screen on through a claim of
+/// its own. One local wait at most, which looks again when it ends and goes with the reader. Not observed: nothing that is
+/// drawn depends on it.
+@MainActor
+final class ReaderScreenLight {
+    private var rest = ScreenRest(now: 0)
+    private var wait: Task<Void, Never>?
+    private var isHeld = false
+    private let claim = UUID()
+    private let start = ContinuousClock.now
+
+    private var now: Double { start.duration(to: .now) / .seconds(1) }
+
+    /// A touch or a key.
+    func sign() {
+        let now = now
+        rest.sign(at: now)
+        settle(at: now)
+    }
+
+    func turned(by source: ReaderTurnSource) {
+        let now = now
+        rest.turned(by: source, at: now)
+        settle(at: now)
+    }
+
+    func focusMoved() {
+        let now = now
+        rest.focusMoved(at: now)
+        settle(at: now)
+    }
+
+    /// `isStoppedByHand`: with a key or a headset nothing on the screen was touched.
+    func reads(_ isPlaying: Bool, isStoppedByHand: Bool = false) {
+        let now = now
+        if isStoppedByHand { rest.sign(at: now) }
+        rest.reads(isPlaying)
+        settle(at: now)
+    }
+
+    func isWanted(_ isOn: Bool) {
+        let now = now
+        rest.isWanted(isOn, at: now)
+        settle(at: now)
+    }
+
+    private func settle(at now: Double) {
+        let holds = rest.holds(at: now)
+        if holds != isHeld {
+            isHeld = holds
+            ScreenAwake.keep(holds, for: claim)
+        }
+        guard let seconds = rest.wait(from: now) else {
+            wait?.cancel()
+            wait = nil
+            return
+        }
+        // A sign only moves the end, which the wait under way finds out by itself.
+        guard wait == nil else { return }
+        wait = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, let self else { return }
+            self.wait = nil
+            self.settle(at: self.now)
+        }
+    }
+}
+
+private struct ReaderScreenLightKey: EnvironmentKey {
+    static let defaultValue: ReaderScreenLight? = nil
+}
+
+extension EnvironmentValues {
+    /// Hears of keys and of the voice; nil outside a reader.
+    var readerScreenLight: ReaderScreenLight? {
+        get { self[ReaderScreenLightKey.self] }
+        set { self[ReaderScreenLightKey.self] = newValue }
+    }
+}
+
 extension View {
-    /// Keeps the screen on while `isOn`, and hands it back to the system when the view goes.
-    func readerKeepsScreenOn(_ isOn: Bool) -> some View {
-        modifier(ReaderScreenOn(isOn: isOn))
+    /// Keeps the screen on while `isWanted`, for as long as `light` finds somebody reading or listening, and hands it back
+    /// to the system when the view goes.
+    func readerKeepsScreenOn(_ isWanted: Bool, light: ReaderScreenLight) -> some View {
+        modifier(ReaderScreenOn(isWanted: isWanted, light: light))
     }
 }
 
 private struct ReaderScreenOn: ViewModifier {
-    let isOn: Bool
-    @State private var reader = UUID()
+    let isWanted: Bool
+    let light: ReaderScreenLight
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: isOn, initial: true) { _, isOn in keep(isOn) }
-            .onDisappear { keep(false) }
+            .environment(\.readerScreenLight, light)
+            .background { ReaderTouches { light.sign() }.allowsHitTesting(false).accessibilityHidden(true) }
+            .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.elementFocusedNotification)
+                .receive(on: DispatchQueue.main)) { _ in light.focusMoved() }
+            .onChange(of: isWanted, initial: true) { _, isWanted in light.isWanted(isWanted) }
+            .onDisappear { light.isWanted(false) }
+    }
+}
+
+/// Hears of every touch in the reader's window, also of one on a sheet over it, and takes none.
+private struct ReaderTouches: UIViewRepresentable {
+    let heard: () -> Void
+
+    func makeUIView(context: Context) -> ReaderTouchesView {
+        let view = ReaderTouchesView()
+        view.heard = heard
+        return view
     }
 
-    private func keep(_ isOn: Bool) {
-        ScreenAwake.keep(isOn, for: reader)
+    func updateUIView(_ view: ReaderTouchesView, context: Context) {
+        view.heard = heard
+    }
+}
+
+private final class ReaderTouchesView: UIView, UIGestureRecognizerDelegate {
+    var heard: (() -> Void)?
+    private let listener = UITapGestureRecognizer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        listener.cancelsTouchesInView = false
+        listener.delegate = self
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not used")
+    }
+
+    /// The listener belongs to the window for as long as the reader is in it.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        listener.view?.removeGestureRecognizer(listener)
+        window?.addGestureRecognizer(listener)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        heard?()
+        return false
     }
 }
 

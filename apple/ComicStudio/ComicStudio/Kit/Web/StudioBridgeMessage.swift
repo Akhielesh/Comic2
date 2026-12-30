@@ -66,13 +66,27 @@ public struct StudioMediaRequest: Sendable, Equatable {
     }
 
     public static let mostPhotos = 20
+    /// The longer side of a picture, in pixels, when the page names none: enough for a full page of a comic.
+    public static let usualLongEdge = 2_048
+    /// What a page can ask for instead: a handmade book keeps more of a photo, as it has the table around the page.
+    public static let longEdges = 1_024...3_072
 
     public let source: Source
     public let max: Int
+    public let longEdge: Int
 
-    public init(source: Source, max: Int) {
+    public init(source: Source, max: Int, longEdge: Int = Self.usualLongEdge) {
         self.source = source
         self.max = max
+        self.longEdge = min(Swift.max(longEdge, Self.longEdges.lowerBound), Self.longEdges.upperBound)
+    }
+
+    /// The longer side of each of `count` pictures. They go to the page in one answer, so many large ones get smaller:
+    /// together they never have more pixels than the most pictures of the usual size.
+    public func longEdge(for count: Int) -> Int {
+        guard longEdge > Self.usualLongEdge, count > 0 else { return longEdge }
+        let share = (Double(Self.mostPhotos) / Double(count)).squareRoot()
+        return min(longEdge, Swift.max(Self.usualLongEdge, Int(Double(Self.usualLongEdge) * share)))
     }
 
     /// The page waits ten minutes for the person, then stops listening (docs/ios/README.md § 3.1). A book can take longer
@@ -223,7 +237,9 @@ extension StudioBridgeMessage {
                   let types = fields["accept"]?.texts(atMost: 16),
                   // Every photo is handed over as a JPEG.
                   types.contains("image/jpeg") else { return nil }
-            self = .pickMedia(StudioMediaRequest(source: source, max: max))
+            // Only a wish: one that makes no sense is no reason to send the person to the browser's own picker.
+            let longEdge = fields["longEdge"]?.whole(in: 1...100_000) ?? StudioMediaRequest.usualLongEdge
+            self = .pickMedia(StudioMediaRequest(source: source, max: max, longEdge: longEdge))
         case .requestMic:
             self = .requestMic
         case .playHaptic:

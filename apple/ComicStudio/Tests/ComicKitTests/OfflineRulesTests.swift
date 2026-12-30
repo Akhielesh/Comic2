@@ -140,6 +140,94 @@ final class OfflineRulesTests: XCTestCase {
         XCTAssertTrue(OfflineWords.limitNote(isAccount: false, device: "iPhone").hasSuffix("until you remove them."))
     }
 
+    // MARK: A whole series
+
+    private let friday = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func issue(_ number: Int, rating: String? = "PG", arrives: Date? = nil) -> SetIssue {
+        SetIssue(slug: "SeriesIssue00000\(number)", number: number, title: "Issue \(number)", rating: rating,
+                 arrives: arrives)
+    }
+
+    private func several(_ issues: [SetIssue], isCollection: Bool = false, filter: LibraryFilter = .all,
+                         _ states: [Int: OfflineState] = [:]) -> OfflineSeveral {
+        OfflineSeveral(id: "SeriesPage0000001", isCollection: isCollection, issues: issues, filter: filter,
+                       now: friday) { slug in
+            states.first { issue($0.key).slug == slug }?.value ?? .notKept
+        }
+    }
+
+    func testOnlyWhatIsOutAndMayBeShownIsCounted() {
+        // The page leaves out hidden issues and a blocked creator's; the rest is this rule's.
+        let issues = [issue(1), issue(2), issue(3, rating: "PG-13"), issue(4, rating: nil),
+                      issue(5, arrives: friday.addingTimeInterval(60))]
+        let all = several(issues, [1: .kept, 2: .unfinished])
+        XCTAssertEqual(all.comics, [issue(2), issue(3), issue(4)].map(\.slug))
+        XCTAssertEqual([all.kept, all.total], [1, 4])
+        let kids = several(issues, filter: .kidsFriendly)
+        XCTAssertEqual(kids.comics, [issue(1), issue(2)].map(\.slug))
+        XCTAssertEqual([kids.kept, kids.total], [0, 2])
+        // One that is on its way already is neither asked for nor here.
+        let coming = several([issue(1), issue(2)], [1: .downloading(done: 1, of: 4, .allowed)])
+        XCTAssertEqual(coming.comics, [issue(2).slug])
+        XCTAssertEqual([coming.kept, coming.total], [0, 2])
+        XCTAssertTrue(several([issue(1)], [1: .kept]).comics.isEmpty)
+    }
+
+    func testTheQuestionForASeriesNeverInventsASize() {
+        func question(_ series: OfflineSeveral, _ bytes: [Int?], refused: Int = 0, letters: Bool = false) -> [String] {
+            let answers = bytes.map { OfflineSeveral.Answer.ready(bytes: $0, lettersOnline: letters) }
+                + Array(repeating: .refused, count: refused)
+            let words = series.question(answers, device: "iPhone")
+            return [words.title, words.detail]
+        }
+        let six = several((1...6).map { issue($0) }, [1: .kept, 2: .kept])
+        XCTAssertEqual(question(six, [45_000_000, 45_000_000, 45_000_000, 45_000_000]),
+                       ["Keep 4 issues offline?", "About 180 MB. 2 of 6 are already on this iPhone."])
+        XCTAssertEqual(question(six, [60_000_000, nil, 60_000_000, 0]),
+                       ["Keep 4 issues offline?",
+                        "At least 120 MB. The size of 1 issue isn’t known. 2 of 6 are already on this iPhone."])
+        let four = several((1...4).map { issue($0) })
+        XCTAssertEqual(question(four, [nil, nil, nil, nil]),
+                       ["Keep 4 issues offline?", "Their size isn’t known until they have downloaded."])
+        XCTAssertEqual(question(four, [0, nil, nil, 0]), ["Keep 4 issues offline?", "The size of 2 issues isn’t known."])
+        // One that may not be kept is left out, and that is said.
+        XCTAssertEqual(question(four, [1_000_000, 1_000_000, 1_000_000], refused: 1),
+                       ["Keep 3 issues offline?", "About 3 MB. 1 issue can’t be kept offline right now."])
+        XCTAssertEqual(question(several([issue(1), issue(2)], [1: .kept]), [nil]),
+                       ["Keep 1 issue offline?",
+                        "Its size isn’t known until it has downloaded. 1 of 2 is already on this iPhone."])
+        XCTAssertEqual(question(several([issue(1), issue(2)], isCollection: true), [5_000_000], refused: 1, letters: true),
+                       ["Keep 1 story offline?",
+                        "About 5 MB. 1 story can’t be kept offline right now. "
+                            + "Some pages need a connection; their words are in the transcript."])
+    }
+
+    func testTheLastNoteSaysWhatIsHere() {
+        func note(_ kept: Int, of total: Int, isCollection: Bool = false, isOutOfRoom: Bool = false) -> String {
+            OfflineBatch.Result(isCollection: isCollection, kept: kept, total: total)
+                .note(isOutOfRoom: isOutOfRoom, device: "iPhone")
+        }
+        XCTAssertEqual(note(4, of: 4), "4 issues kept offline")
+        XCTAssertEqual(note(3, of: 4), "3 of 4 issues kept offline")
+        XCTAssertEqual(note(0, of: 4), "None of the 4 issues could be kept offline")
+        XCTAssertEqual(note(1, of: 1), "1 issue kept offline")
+        XCTAssertEqual(note(0, of: 1), "The issue couldn’t be kept offline")
+        XCTAssertEqual(note(2, of: 3, isCollection: true), "2 of 3 stories kept offline")
+        XCTAssertEqual(note(1, of: 4, isOutOfRoom: true),
+                       "1 of 4 issues kept offline. There isn’t enough room on this iPhone.")
+    }
+
+    func testARowSaysWhatItsMarkShows() {
+        XCTAssertNil(OfflineWords.spokenMark(.notKept))
+        XCTAssertNil(OfflineWords.spokenMark(.unfinished))
+        XCTAssertEqual(OfflineWords.spokenMark(.kept), "kept offline")
+        XCTAssertEqual(OfflineWords.spokenMark(.downloading(done: 2, of: 5, .allowed)), "downloading, 40 percent")
+        XCTAssertEqual(OfflineWords.spokenMark(.downloading(done: 2, of: 5, .needsWiFi)), "waiting for Wi-Fi")
+        XCTAssertEqual(OfflineWords.spokenMark(.downloading(done: 2, of: 5, .needsConnection)),
+                       "waiting for a connection")
+    }
+
     func testStatesInWords() {
         XCTAssertNil(OfflineWords.state(.notKept, bytes: 5))
         XCTAssertEqual(OfflineWords.state(.downloading(done: 5, of: 20, .allowed), bytes: 0), "Downloading, 25%")

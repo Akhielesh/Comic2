@@ -131,6 +131,14 @@ public struct StudioPath: Sendable, Hashable {
     /// Whether it opens New comic with something in it: a look, a page design, a preset, a starter or an idea.
     public var startsComic: Bool { string.hasPrefix(Self.comics.string) && string != Self.comics.string }
 
+    /// Whether the person goes there to begin a new comic: New comic with something in it, or the plain start of it, where
+    /// drawings and a whole script go in.
+    public var beginsComic: Bool { self == .comics || startsComic }
+
+    /// Whether the studio lies over My comics there, so that closing it shows the comic, or the new one, among the others.
+    /// Any other place comes back to the tab it was opened from.
+    public var isOverMyComics: Bool { comicID != nil || beginsComic }
+
     /// Whether a page at `url` already shows this place.
     public func isShown(at url: URL?) -> Bool {
         guard !actsOnce, let url else { return false }

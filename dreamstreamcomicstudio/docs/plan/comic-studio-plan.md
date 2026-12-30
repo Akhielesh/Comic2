@@ -4,7 +4,7 @@ This is the living plan for Comic Studio's current programme of work. It is upda
 production (`Dreamstrream-v1`), so a new session can pick the work up from here. The repository is public: this page
 holds no keys, no security details and no one's personal data.
 
-Last updated: 2026-12-30, with the eighth and ninth waves of the native iPhone and iPad app.
+Last updated: 2026-12-30, with the tenth, eleventh and twelfth waves of the native iPhone and iPad app.
 
 ## How work ships
 
@@ -65,8 +65,50 @@ Last updated: 2026-12-30, with the eighth and ninth waves of the native iPhone a
 | #367 | The app's sixth and seventh waves (below): every screen looked at again, balloons drawn by the app itself, the reading place on every device, and what was half there works to the end. |
 | #371 | Report this picture on a page or the cover of one's own comic, and a studio at home inside the iPhone app: headers clear of the app's Close, the device's look from the first paint, Privacy and Terms with a Back. |
 | #372 | The app's eighth and ninth waves (below): a person's own comics open in the app's reader, every page is drawn by the app itself, series and comics to come have pages, and a creator can be blocked. |
+| #373 | The app's tenth, eleventh and twelfth waves (below): a vertical comic is one long scroll, a series is whole, reading goes on without a connection, Read to me rings the balloon it speaks, and what was already there feels finished. |
 
-## In #372 (the native iPhone and iPad app, wave 9)
+## In #373 (the native iPhone and iPad app, wave 12)
+
+No new corner of the app: what is there feels finished. **The Library** opens with the head My comics has, a first
+visit opens with a comic to read, and a cover's menu comes in groups with Report, Hide and Block one step in. **A link
+in the search field** opens its comic; no address is sent as a search, kept or logged. **New comics** shows what came
+out last, by the day it came out; the next issue of a series is offered from that day on; and a comic just published
+shows in the Library after one read, with no timer. **My comics** has its menu on a "…" button, Share beside Read, and
+a reason wherever something is off; a tap without a connection never leads to an empty studio. **The line over the
+tabs** names the comic and its next step. **The reader** lets the screen rest after ten quiet minutes, can keep its
+buttons in sight, has its settings in three groups and a page that explains every gesture. **The end of one's own
+comic** leads to its next step in the studio, the end of a published one reads in three levels, and **Read to me's
+bar** has five controls on a phone held upright. No SQL, no change to the web app or the server.
+
+## In #373 (the native iPhone and iPad app, wave 11)
+
+**Read to me** draws its ring round the very balloon that is spoken, on every page the app draws, and brings that
+balloon into sight on a tall page and in a vertical comic; there the voice keeps its line while the page is moved a
+little, starts where the person looks, and goes along once they have scrolled on. **The transcript** turns pages and
+plays by itself, and steps aside at the end of the comic. **After a jump** one tap leads back to where the person was.
+**A finished issue** puts the next one on Continue reading and on its own page as Read Issue 2; covers say which issue
+of which series they are, and Search finds a whole series by its name. **Reading goes on without a connection**: on
+Wi-Fi the rest of an open comic comes onto the device while it is read, within the person's own limit and never over a
+metered connection, and one question keeps a whole series. **An issue on its series' page** has the menu a cover has.
+**A pasted link** to a comic opens at once, a link to one's own comic opens it in the Studio, and any other link gets
+a plain answer about where it leads. **One's own published comics** can be kept offline or opened in a new window from
+My comics. A page whose picture is still on its way, or did not come, has its words. No SQL, no change to the web app
+or the server.
+
+## In #373 (the native iPhone and iPad app, wave 10)
+
+**A vertical comic is one continuous scroll**, from the cover to the end, on iPhone and iPad: the page control, links
+and Read to me go to the right place in it, a pinch or a double tap looks closer, and a page that cannot load says so
+in its own place while the others scroll on. **A series is whole**: its shelf has every issue that is out, however
+old, also without a connection; its title and "Issue 2 of 4" on a comic's page open the series; and after the last
+issue that is out the reader says when the next one arrives and offers it to the calendar. **Search** keeps to the
+Library's Kids-friendly choice, says so, and shows all comics again with one tap; My comics shows the latest ones
+before anything is typed. **No scanned page is lost**: the pages of a handmade book that do not fit are kept on the
+device for a day and offered first the next time. **While you read**, a small notice says when a comic's pages are
+ready or it needs you, and one tap goes to it and back to the page. **Sign in** stands right above the keyboard. No
+SQL, no change to the web app or the server.
+
+## Shipped in #372 (the native iPhone and iPad app, wave 9)
 
 Every link has an answer in the app, and a comic says more about itself. **Series and collections** have a page in the
 reader: one button for where the person goes on, the issues with how far they are in each and when the next one arrives;
@@ -79,7 +121,7 @@ menu that has Hide, with Undo and a page in Account, and **Report this picture**
 show only where the server has said that it can (#371; Block also waits for its SQL, `server/sql/comic_creator_blocks.sql`,
 written and not applied). **Delete my account** is always there for somebody signed in, and says what is possible.
 
-## In #372 (the native iPhone and iPad app, wave 8)
+## Shipped in #372 (the native iPhone and iPad app, wave 8)
 
 A person's own comics are read where every other comic is. **Your own comics in the reader**: Read in My comics and in
 Search opens the app's reader, also while only some pages are drawn, and the last leaf says how many are; its recordings

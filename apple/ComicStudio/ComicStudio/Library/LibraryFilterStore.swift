@@ -8,7 +8,8 @@ final class LibraryFilterStore {
     static let shared = LibraryFilterStore()
 
     private var standing: LibraryFilterStanding
-    /// Goes up when the person chooses, and not when a sign-in or a sign-out changes the filter.
+    /// Goes up when the person chooses in the Library, whose light tap follows it, and not when Search, a sign-in or a
+    /// sign-out changes the filter.
     private(set) var choices = 0
     @ObservationIgnored private let files = LibraryFiles()
     /// The sign-in whose question the server has not answered. Not kept, because a launch never asks.
@@ -25,6 +26,12 @@ final class LibraryFilterStore {
             if newValue != filter { choices += 1 }
             change { $0.choose(newValue) }
         }
+    }
+
+    /// The person's own choice too, made in Search. The Library is not in sight then, and would tap only once they are
+    /// back there.
+    func showAll() {
+        change { $0.choose(.all) }
     }
 
     /// Asks once whether this is a young creator's account, whose Library starts with the kids-friendly comics.

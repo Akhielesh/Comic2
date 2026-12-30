@@ -1,8 +1,10 @@
 import SwiftUI
+import UIKit
 
-/// EXPERIENCE § 2.5 and § 4.6.22: the run accessory. One line over the tab bar while a comic is being worked on and the
-/// studio is closed: the comic's cover and "Drawing page 3 of 8". It is one button, back to the studio at that comic, and
-/// has no other: Stop belongs to the studio, and nothing here spends.
+/// EXPERIENCE § 2.5 and § 4.6.22: the run accessory over the tab bar while a comic is being worked on and the studio is
+/// closed: the comic's cover and "Drawing page 3 of 8", on an iPhone under the comic's title where both fit in the height
+/// it has. It is one button, back to the studio at that comic, and has no other: Stop belongs to the studio, and nothing
+/// here spends.
 struct RunAccessory: View {
     let line: RunLine
     let comic: MyComic?
@@ -14,16 +16,22 @@ struct RunAccessory: View {
         Button(action: onOpen) {
             HStack(spacing: 12) {
                 if textSize <= .accessibility3 {
-                    MyComicCover(comic: comic ?? unread, width: 28)
+                    MyComicCover(comic: comic ?? .unread(line.comicID), width: 28)
                         // The symbol of a comic without a cover stays inside it.
                         .dynamicTypeSize(.large)
                 }
-                ViewThatFits(in: .horizontal) {
-                    words(line.words)
-                    words(line.shortWords)
+                TabAccessoryContent { isInline in
+                    if let title = title(isInline: isInline) {
+                        titled(title)
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            words(line.words)
+                            words(line.shortWords)
+                        }
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(reduceMotion ? nil : .default, value: line)
-                Spacer(minLength: 0)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
@@ -39,6 +47,42 @@ struct RunAccessory: View {
         .accessibilityIdentifier("run.accessory")
     }
 
+    /// The title over the words, except beside the shrunk tab bar and at the accessibility text sizes: there is room for
+    /// one line only. An iPad's bar is wide and says it in one line too. Nor is there a title before My comics has read
+    /// the comic.
+    private func title(isInline: Bool) -> String? {
+        guard UIDevice.current.userInterfaceIdiom == .phone, !isInline, !textSize.isAccessibilitySize else { return nil }
+        return comic?.title
+    }
+
+    /// Two lines as long as they fit in the height the line has with one.
+    private func titled(_ title: String) -> some View {
+        ViewThatFits(in: [.horizontal, .vertical]) {
+            twoLines(title, line.words)
+            twoLines(title, line.shortWords)
+            words(line.words)
+            words(line.shortWords)
+        }
+        .frame(idealHeight: Self.linesHeight, maxHeight: Self.linesHeight)
+    }
+
+    private static let linesHeight: CGFloat = 36
+
+    private func twoLines(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .font(.system(.caption, design: .serif, weight: .bold))
+                .lineLimit(1)
+                // Only the words decide what fits; a long title ends in "…".
+                .frame(idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+            Text(text)
+                .font(.footnote.weight(.semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .contentTransition(reduceMotion ? .identity : .numericText())
+        }
+    }
+
     /// On the system's glass the label takes the system's colour; the app's bar gives it ink, which is the same.
     private func words(_ text: String) -> some View {
         Text(text)
@@ -48,10 +92,12 @@ struct RunAccessory: View {
             .minimumScaleFactor(textSize.isAccessibilitySize ? 0.6 : 0.8)
             .contentTransition(reduceMotion ? .identity : .numericText())
     }
+}
 
+extension MyComic {
     /// A comic made a moment ago, before My comics has read it: the cover's own empty place.
-    private var unread: MyComic {
-        MyComic(id: line.comicID.uuidString.lowercased(), name: "", updatedAt: .distantPast)
+    static func unread(_ id: UUID) -> MyComic {
+        MyComic(id: id.uuidString.lowercased(), name: "", updatedAt: .distantPast)
     }
 }
 
@@ -85,7 +131,8 @@ private struct RunAccessoryHost: ViewModifier {
         content
             .dsTabAccessory(isShown: line != nil && !isReading) {
                 if let line = line ?? last {
-                    RunAccessory(line: line, comic: follower.comic(line.comicID)) { open(line) }
+                    let comic = follower.comic(line.comicID)
+                    RunAccessory(line: line.current(for: comic), comic: comic) { open(line) }
                 }
             }
             .onChange(of: line) { _, new in if let new { last = new } }
@@ -96,7 +143,10 @@ private struct RunAccessoryHost: ViewModifier {
             .onChange(of: needsYou, initial: true) { _, count in
                 if badges.myComicsNeedsYou != count { badges.myComicsNeedsYou = count }
             }
-            // The ten seconds run while the person can see the line, not under the reader or in another app.
+            // Every window has this host, also while a reader covers its tabs.
+            .background { WindowFinder { WindowInFront.shared.follow($0) }.accessibilityHidden(true) }
+            // The ten seconds run while the person can see the line, not under the reader, which tells the end itself
+            // (`RunNotice`), or in another app.
             .task(id: Sight(line: line?.standing == .working ? nil : line, isInFront: isInFront)) {
                 guard isInFront, let line, line.standing != .working else { return }
                 follower.announce(line)
@@ -125,7 +175,8 @@ private struct RunAccessoryBar: ViewModifier {
         content
             .dsTabAccessoryBar(isShown: line != nil && !isReading) {
                 if let line {
-                    RunAccessory(line: line, comic: follower.comic(line.comicID)) {
+                    let comic = follower.comic(line.comicID)
+                    RunAccessory(line: line.current(for: comic), comic: comic) {
                         openStudioPath?(follower.path(for: line))
                     }
                     .foregroundStyle(DSColor.ink)
