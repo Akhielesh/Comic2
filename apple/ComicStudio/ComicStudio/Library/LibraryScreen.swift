@@ -86,8 +86,9 @@ extension EnvironmentValues {
 
 extension View {
     /// Everything a tab's root needs to show the Library's covers: the comics' pages and See all lists it pushes, the
-    /// reader, and the short note. `filter` is the one the root shows, so a comic's page offers no more than it.
-    func libraryScreens(_ screen: LibraryScreen, filter: LibraryFilter = .all,
+    /// reader, and the short note. `filter` is the one the root shows, so a list or a comic's page offers no more than
+    /// it; every root says which.
+    func libraryScreens(_ screen: LibraryScreen, filter: LibraryFilter,
                         open: @escaping OpenLibraryComic) -> some View {
         modifier(LibraryScreenSupport(screen: screen, open: open))
             // A pushed screen takes its environment from the stack, not from this root, so it is given its own.
@@ -357,6 +358,8 @@ struct LibraryComicLink<Content: View>: View {
             .buttonStyle(LibraryCoverButtonStyle())
             .hoverEffect(.lift)
             .accessibilityElement(children: .combine)
+            // Voice Control: "Tap Night Market", without the pages, the rating and the style VoiceOver reads after it.
+            .accessibilityInputLabels([comic.title])
             .accessibilityHint(hint)
             .accessibilityIdentifier("library.comic." + comic.id)
             .accessibilityAction(named: actions.readTitle) { actions.read() }

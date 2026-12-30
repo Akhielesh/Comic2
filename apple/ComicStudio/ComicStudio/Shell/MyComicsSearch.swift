@@ -57,8 +57,9 @@ struct SearchPlacePicker: View {
     }
 }
 
-/// Search among the person's own comics, by title. The kept list answers at once, also with no connection; the server is
-/// asked for a newer one when the person chooses My comics here and when they come back, as on the My comics tab.
+/// Search among the person's own comics, by title: before anything is typed the latest ones, those that need the person
+/// first. The kept list answers at once, also with no connection; the server is asked for a newer one when the person
+/// chooses My comics here and when they come back, as on the My comics tab.
 struct MyComicsSearch: View {
     let words: String
     let onClear: () -> Void
@@ -69,16 +70,16 @@ struct MyComicsSearch: View {
     @State private var now = Date()
     @State private var isOnScreen = false
     /// What was spoken last, so coming back to the same answer says nothing.
-    @State private var announced: Count?
+    @State private var announced: News?
     @Environment(\.openStudioPath) private var openStudioPath
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
     @Environment(PresentationStack.self) private var presentations
 
     /// What is spoken once the typing pauses: how many comics match these words, nil while that is not known.
-    private struct Count: Equatable {
+    private struct News: Equatable {
         let words: String
-        let comics: Int?
+        let spoken: String?
     }
 
     /// Neither under another tab nor under the studio or the reader: nothing is read or spoken for it there.
@@ -88,8 +89,8 @@ struct MyComicsSearch: View {
     private var isReading: Bool { store.isReading && !network.isOffline }
 
     var body: some View {
-        let found = store.comics.flatMap { LibrarySearch.titles(for: words, in: $0, isReading: isReading) }
-        let count = Count(words: words, comics: isInFront ? found?.count : nil)
+        let answer = OwnComicsAnswer(words: words, in: store.comics, isReading: isReading)
+        let news = News(words: words, spoken: isInFront ? answer.spoken(for: words) : nil)
         VStack(alignment: .leading, spacing: 18) {
             if network.isOffline {
                 LibraryOfflineLine(text: store.comics == nil ? "You’re offline. Your comics show here once you connect."
@@ -99,16 +100,17 @@ struct MyComicsSearch: View {
                     await refresh(asked: true)
                 }
             }
-            if words.isEmpty {
-                ContentUnavailableView {
-                    Label("Search your comics", systemImage: "magnifyingglass")
-                } description: {
-                    Text("Type a comic’s title.")
+            switch answer {
+            case .latest, .matches:
+                results(answer.comics)
+            case .noMatch:
+                nothingFound
+            case .noComics:
+                noComics
+            case .unknown:
+                if isReading || (!network.isOffline && !store.hasFailed) {
+                    SearchingLine(words: words.isEmpty ? "Loading your comics…" : "Searching…")
                 }
-            } else if let found {
-                results(found)
-            } else if isReading || (!network.isOffline && !store.hasFailed) {
-                SearchingLine()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -125,7 +127,7 @@ struct MyComicsSearch: View {
         }
         // Back from the studio or the reader: what changed there shows here.
         .onChange(of: presentations.showsLayers) { _, shows in if !shows { cameBack() } }
-        .task(id: count) { await announce(count) }
+        .task(id: news) { await announce(news) }
         .deletesComics()
     }
 
@@ -143,44 +145,55 @@ struct MyComicsSearch: View {
         now = Date()
     }
 
-    private func announce(_ count: Count) async {
-        guard !count.words.isEmpty else {
+    private func announce(_ news: News) async {
+        guard !news.words.isEmpty else {
             announced = nil
             return
         }
-        guard let comics = count.comics, count != announced else { return }
+        guard let spoken = news.spoken, news != announced else { return }
         try? await Task.sleep(for: .milliseconds(350))
         guard !Task.isCancelled else { return }
-        announced = count
-        AccessibilityNotification.Announcement(comics == 0 ? noMatch : LibraryComic.comicCount(comics)).post()
+        announced = news
+        AccessibilityNotification.Announcement(spoken).post()
     }
-
-    private var noMatch: String { "No comics match “\(words)”." }
 
     @ViewBuilder
     private func results(_ comics: [MyComic]) -> some View {
-        if comics.isEmpty {
-            ContentUnavailableView {
-                Label(noMatch, systemImage: "magnifyingglass")
-            } description: {
-                Text("Try another word from its title.")
-            } actions: {
-                Button(action: onClear) { LibrarySecondaryLabel(title: "Clear search", systemImage: nil) }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("search.clear")
-            }
+        if words.isEmpty {
+            SearchHeading(title: "Your latest comics")
         } else {
             Text(LibraryComic.comicCount(comics.count))
                 .font(.subheadline)
                 .foregroundStyle(DSColor.muted)
                 .accessibilityIdentifier("search.count")
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
-                ForEach(comics) { comic in
-                    MyComicCard(comic: comic, now: now, isOffline: network.isOffline,
-                                onOpen: { openStudioPath?(comic.studioPath(on: $0)) },
-                                onRead: { read(comic, as: $0) })
-                }
+        }
+        LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
+            ForEach(comics) { comic in
+                MyComicCard(comic: comic, now: now, isOffline: network.isOffline,
+                            onOpen: { openStudioPath?(comic.studioPath(on: $0)) },
+                            onRead: { read(comic, as: $0) })
             }
+        }
+    }
+
+    private var nothingFound: some View {
+        ContentUnavailableView {
+            Label(LibrarySearch.noMatch(for: words), systemImage: "magnifyingglass")
+        } description: {
+            Text("Try another word from its title.").foregroundStyle(DSColor.muted)
+        } actions: {
+            Button(action: onClear) { LibrarySecondaryLabel(title: "Clear search", systemImage: nil) }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("search.clear")
+        }
+    }
+
+    /// Nothing to search yet. The first comic starts on the My comics tab.
+    private var noComics: some View {
+        ContentUnavailableView {
+            Label(MyComicsFilter.all.nothing, systemImage: AppSection.myComics.systemImage)
+        } description: {
+            Text("To start one, choose New comic on the My comics tab.").foregroundStyle(DSColor.muted)
         }
     }
 
