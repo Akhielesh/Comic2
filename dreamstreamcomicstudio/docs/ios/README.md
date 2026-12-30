@@ -102,8 +102,9 @@ These are product rules, not web details. An iOS build that breaks one does not 
   `welcomeBackCopy`, `deletionDateLabel`, the UTC day, so the app and the email name the same date):
   - `GET /api/account/deletion` → `{ available, state: 'none' | 'scheduled' | 'purging', requestedAt?, purgeAfter?,
     keptPrivate? }` (`?details=1` adds `{ paidPlan, nurseries, classicPublic }` for the sheet's extra lines;
-    `keptPrivate`, scheduled only, feeds `welcomeBackCopy`). Show the Settings row only while `available` is true (false
-    until the server's SQL is applied).
+    `keptPrivate`, scheduled only, feeds `welcomeBackCopy`). The web shows its Settings row only while `available` is true
+    (false until the server's SQL is applied); the app's row is always there for somebody signed in, and says "Deleting an
+    account isn't available yet." with a way to support until then.
   - `POST /api/account/deletion` with `{ "confirm": "DELETE" }`, sent only after the person typed DELETE (any case,
     and any width: the server folds a full-width ＤＥＬＥＴＥ from a Japanese, Chinese or Korean keyboard) on the sheet. The answer is the status (`scheduled`). The server has already revoked every session, the app's
     included: sign out locally and return to the signed-out start. 400 `CONFIRM_REQUIRED`, 503 `NOT_AVAILABLE`.
