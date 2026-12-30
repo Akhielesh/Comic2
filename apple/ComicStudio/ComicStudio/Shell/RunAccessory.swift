@@ -1,8 +1,10 @@
 import SwiftUI
+import UIKit
 
-/// EXPERIENCE § 2.5 and § 4.6.22: the run accessory. One line over the tab bar while a comic is being worked on and the
-/// studio is closed: the comic's cover and "Drawing page 3 of 8". It is one button, back to the studio at that comic, and
-/// has no other: Stop belongs to the studio, and nothing here spends.
+/// EXPERIENCE § 2.5 and § 4.6.22: the run accessory over the tab bar while a comic is being worked on and the studio is
+/// closed: the comic's cover and "Drawing page 3 of 8", on an iPhone under the comic's title where both fit in the height
+/// it has. It is one button, back to the studio at that comic, and has no other: Stop belongs to the studio, and nothing
+/// here spends.
 struct RunAccessory: View {
     let line: RunLine
     let comic: MyComic?
@@ -18,9 +20,15 @@ struct RunAccessory: View {
                         // The symbol of a comic without a cover stays inside it.
                         .dynamicTypeSize(.large)
                 }
-                ViewThatFits(in: .horizontal) {
-                    words(line.words)
-                    words(line.shortWords)
+                TabAccessoryContent { isInline in
+                    if let title = title(isInline: isInline) {
+                        titled(title)
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            words(line.words)
+                            words(line.shortWords)
+                        }
+                    }
                 }
                 .animation(reduceMotion ? nil : .default, value: line)
                 Spacer(minLength: 0)
@@ -37,6 +45,42 @@ struct RunAccessory: View {
         .accessibilityHint("Returns to the studio.")
         .accessibilityInputLabels(["Studio"] + (comic.map { [$0.title] } ?? []))
         .accessibilityIdentifier("run.accessory")
+    }
+
+    /// The title over the words, except beside the shrunk tab bar and at the accessibility text sizes: there is room for
+    /// one line only. An iPad's bar is wide and says it in one line too. Nor is there a title before My comics has read
+    /// the comic.
+    private func title(isInline: Bool) -> String? {
+        guard UIDevice.current.userInterfaceIdiom == .phone, !isInline, !textSize.isAccessibilitySize else { return nil }
+        return comic?.title
+    }
+
+    /// Two lines as long as they fit in the height the line has with one.
+    private func titled(_ title: String) -> some View {
+        ViewThatFits(in: [.horizontal, .vertical]) {
+            twoLines(title, line.words)
+            twoLines(title, line.shortWords)
+            words(line.words)
+            words(line.shortWords)
+        }
+        .frame(idealHeight: Self.linesHeight, maxHeight: Self.linesHeight)
+    }
+
+    private static let linesHeight: CGFloat = 36
+
+    private func twoLines(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .font(.system(.caption, design: .serif, weight: .bold))
+                .lineLimit(1)
+                // Only the words decide what fits; a long title ends in "…".
+                .frame(idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+            Text(text)
+                .font(.footnote.weight(.semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .contentTransition(reduceMotion ? .identity : .numericText())
+        }
     }
 
     /// On the system's glass the label takes the system's colour; the app's bar gives it ink, which is the same.
