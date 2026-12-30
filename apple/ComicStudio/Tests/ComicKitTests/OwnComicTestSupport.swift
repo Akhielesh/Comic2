@@ -60,6 +60,7 @@ final class StorageStub: HTTPTransport, @unchecked Sendable {
     private var sent: [URLRequest] = []
     private var bodies: [String: Data] = [:]
     private var failure: URLError?
+    private var isSlow = false
 
     /// The links' tokens this file is refused with; `status` for each of them.
     func refuse(_ file: OwnComicFile, round: Int, status: Int = 403) {
@@ -72,6 +73,9 @@ final class StorageStub: HTTPTransport, @unchecked Sendable {
 
     func fail(_ code: URLError.Code?) { lock.withLock { failure = code.map { URLError($0) } } }
 
+    /// While it is slow, requests arrive and no answer leaves.
+    func isSlow(_ isSlow: Bool) { lock.withLock { self.isSlow = isSlow } }
+
     var requests: [URLRequest] { lock.withLock { sent } }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -83,6 +87,7 @@ final class StorageStub: HTTPTransport, @unchecked Sendable {
         }
         if let failure { throw failure }
         await Task.yield()
+        while lock.withLock({ isSlow }) { try await Task.sleep(nanoseconds: 1_000_000) }
         guard let url = request.url, let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil,
                                                                     headerFields: nil) else { throw URLError(.badURL) }
         return (status == 200 ? body : Data(), response)

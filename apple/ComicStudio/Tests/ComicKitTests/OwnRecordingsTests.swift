@@ -45,12 +45,13 @@ final class OwnRecordingsTests: XCTestCase {
             Set(storage.requests.compactMap { $0.url?.lastPathComponent }.filter { $0.hasPrefix("audio-") })
         }
 
-        /// Until nothing more is fetched.
+        /// Until nothing more is fetched: looked at more than once, because a busy machine stands still for a moment too.
         func settle() async throws {
-            var last = -1
-            while last != storage.requests.count {
+            var (last, quiet) = (-1, 0)
+            while quiet < 4 {
+                quiet = last == storage.requests.count ? quiet + 1 : 0
                 last = storage.requests.count
-                try await Task.sleep(nanoseconds: 60_000_000)
+                try await Task.sleep(nanoseconds: 30_000_000)
             }
         }
     }
@@ -172,8 +173,10 @@ final class OwnRecordingsTests: XCTestCase {
         reader.hear(from: 1)
         let first = await reader.recording(1)
         XCTAssertNil(first)
+        reader.storage.isSlow(true)
         await reader.files.fetchAhead()
         reader.permit.listen(to: nil)
+        reader.storage.isSlow(false)
         try await reader.settle()
         XCTAssertLessThanOrEqual(reader.fetched.count, 4, "Only what was on its way still comes.")
         reader.clock.move(by: 300)
