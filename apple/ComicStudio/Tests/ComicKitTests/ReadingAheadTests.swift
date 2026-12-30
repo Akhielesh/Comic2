@@ -26,6 +26,17 @@ final class ReadingAheadTests: XCTestCase {
         XCTAssertFalse(isAllowed { $0.isInFront = false }, "in the background, or under another comic")
     }
 
+    func testInTheBackgroundOnlyWhatCanBeReadAgainIsGivenUp() {
+        func givesUp(isPlaying: Bool = false, isKeepable: Bool = true, _ connection: ReadingConnection) -> Bool {
+            ReadingAhead.givesUpPages(isPlaying: isPlaying, isKeepable: isKeepable, connection: connection)
+        }
+        XCTAssertTrue(givesUp(.unmetered))
+        XCTAssertTrue(givesUp(.offline), "its pages are files on this device")
+        XCTAssertTrue(givesUp(isKeepable: false, .cellular))
+        XCTAssertFalse(givesUp(isKeepable: false, .offline), "the person's own comic, on a plane")
+        XCTAssertFalse(givesUp(isPlaying: true, .unmetered))
+    }
+
     func testTheRestFollowsTwoTurnsOrAStay() {
         var ahead = ReadingAhead()
         XCTAssertFalse(ahead.goesOn)

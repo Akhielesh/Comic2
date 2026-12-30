@@ -44,7 +44,7 @@ final class ReaderAheadWork {
 extension View {
     /// Pages of the open comic come onto this device before they are shown (`ReadingAhead`): never for a comic that
     /// leaves nothing here (`comic` is nil) and never from the background. There the reader also gives up the pages that
-    /// are not on the screen, unless the voice reads on, and has them ready again when the app comes back.
+    /// are not on the screen (`givesUpPages`), and has them ready again when the app comes back.
     @MainActor
     func keepsAhead(_ pages: [PublishedBookPage], at position: ReaderPosition, showing shown: Range<Int>,
                     images: ReaderPageImages, connection: ReadingConnection, isLowPower: Bool, comic: String?,
@@ -126,7 +126,10 @@ private struct ReaderKeepsAhead: ViewModifier {
             // Only a real move to the background: Control Center and a call leave the scene inactive.
             .onChange(of: scenePhase) { old, new in
                 if new == .background {
-                    if !(isReadingAloud && PublishedNarrator.current?.isPlaying == true) { images.trim() }
+                    let isPlaying = isReadingAloud && PublishedNarrator.current?.isPlaying == true
+                    if ReadingAhead.givesUpPages(isPlaying: isPlaying, isKeepable: comic != nil, connection: connection) {
+                        images.trim()
+                    }
                 } else if old == .background, isShown {
                     images.resume()
                 }

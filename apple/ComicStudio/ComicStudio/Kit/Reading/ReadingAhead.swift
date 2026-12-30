@@ -48,6 +48,13 @@ public struct ReadingAhead: Equatable, Sendable {
 
     public init() {}
 
+    /// Whether the reader gives up the pages that are not on the screen when the app goes to the background. Not while
+    /// the voice reads on, and not a comic that leaves nothing on this device while there is no connection: its pages
+    /// could not be read again.
+    public static func givesUpPages(isPlaying: Bool, isKeepable: Bool, connection: ReadingConnection) -> Bool {
+        !isPlaying && (isKeepable || connection != .offline)
+    }
+
     /// Another edition or another comic: it has to be read first, like any other.
     public mutating func opened() {
         self = ReadingAhead(round: round + 1)
