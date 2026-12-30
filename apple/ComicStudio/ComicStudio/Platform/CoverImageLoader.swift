@@ -46,6 +46,8 @@ final class CoverImageLoader {
     private var missing: Set<CoverRequest> = []
     /// Covers whose smaller file is not there. Their larger one is asked for at once until the app starts again.
     private var withoutSmall: Set<URL> = []
+    /// Covers of what opens from its link alone. They are only held in memory.
+    private var untraced: Set<URL> = []
     /// The sizes each picture has been drawn at, the largest last.
     private var drawn: [String: [CoverRequest]] = [:]
 
@@ -65,6 +67,11 @@ final class CoverImageLoader {
         return drawn[picture]?.reversed().lazy.compactMap { self.ready($0) }.first
     }
 
+    /// These covers are drawn, and their files never kept on this device.
+    func keepsNoFile(of covers: [URL]) {
+        untraced.formUnion(covers)
+    }
+
     func image(for request: CoverRequest) async -> UIImage? {
         if let image = ready(request) { return image }
         guard !missing.contains(request) else { return nil }
@@ -73,7 +80,8 @@ final class CoverImageLoader {
             task = running
         } else {
             let files = files
-            task = Task.detached(priority: .userInitiated) { await Self.load(request, files: files) }
+            let keeps = request.url.map { !untraced.contains($0) } ?? true
+            task = Task.detached(priority: .userInitiated) { await Self.load(request, files: files, keeps: keeps) }
             loading[request] = task
         }
         let outcome = await task.value
@@ -113,7 +121,7 @@ final class CoverImageLoader {
         missing.removeAll()
     }
 
-    nonisolated private static func load(_ request: CoverRequest, files: CoverFiles) async -> Outcome {
+    nonisolated private static func load(_ request: CoverRequest, files: CoverFiles, keeps: Bool) async -> Outcome {
         if let asset = request.asset, let bundled = UIImage(named: asset) {
             return .image(await larger(than: bundled, for: request, files: files) ?? prepared(bundled, pixels: request.pixels))
         }
@@ -126,11 +134,11 @@ final class CoverImageLoader {
             return .image(image)
         }
         if let small = request.small, await !shared.withoutSmall.contains(url) {
-            let outcome = await fetched(small, pixels: request.pixels, files: files)
+            let outcome = await fetched(small, pixels: request.pixels, files: files, keeps: keeps)
             guard case .missing = outcome else { return outcome }
             await shared.noteWithoutSmall(url)
         }
-        let outcome = await fetched(url, pixels: request.pixels, files: files)
+        let outcome = await fetched(url, pixels: request.pixels, files: files, keeps: keeps)
         // Without a connection a soft cover is better than none.
         if case .unanswered = outcome, request.small == nil, let small = CoverSize.smallCopy(of: url),
            let image = await kept(small, pixels: request.pixels, files: files) { return .softer(image) }
@@ -148,7 +156,7 @@ final class CoverImageLoader {
         return nil
     }
 
-    nonisolated private static func fetched(_ url: URL, pixels: Int, files: CoverFiles) async -> Outcome {
+    nonisolated private static func fetched(_ url: URL, pixels: Int, files: CoverFiles, keeps: Bool) async -> Outcome {
         guard let name = CoverCacheLedger.fileName(for: url) else { return .missing }
         var fetch = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         fetch.httpShouldHandleCookies = false
@@ -160,7 +168,7 @@ final class CoverImageLoader {
             guard data.count <= 16 * 1_024 * 1_024, let image = decode(data, pixels: pixels) else {
                 return .missing
             }
-            await files.keep(data, named: name)
+            if keeps { await files.keep(data, named: name) }
             return .image(image)
         } catch {
             return .unanswered
