@@ -3,7 +3,7 @@
 // it asks of the live stage (a stand-in here, so no WebGL): filters ghost parts, a report's mark colours them, the
 // tools cut, measure and assemble, and the keys of the 3D view do what the help says.
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { normalizeDesignData } from '../../../../shared/design3d/normalize';
 import { runDesignEngines } from '../../../../shared/design3d/engines';
@@ -73,13 +73,20 @@ afterEach(() => {
 });
 
 const row = (name: string) => within(screen.getByRole('region', { name: 'Parts' })).getByRole('button', { name: new RegExp(`^${name}, `) });
+/** Draw a full card and wait for its interface: the workspace around the stage is a chunk of its own. */
+const mount = async (ui: React.ReactElement) => {
+  render(ui);
+  // The first card of a run also pays for loading that chunk.
+  await waitFor(() => expect(document.querySelector('[data-part-count]')).not.toBeNull(), { timeout: 20_000 });
+};
+
 const shown = () => document.querySelector('[data-part-count]')!.textContent;
 const stageBox = () => screen.getByRole('group', { name: /^3D view of/ });
 const tool = (name: string) => within(screen.getByRole('toolbar', { name: 'Tools' })).getByRole('button', { name: new RegExp(`^${name}`) });
 
 describe('over the flat drawing (no 3D in this browser)', () => {
-  it('shows the key figures, says why there is no 3D view and offers no tool it cannot do', () => {
-    render(<Design3DCard data={DRONE_DESIGN_DEMO} />);
+  it('shows the key figures, says why there is no 3D view and offers no tool it cannot do', async () => {
+    await mount(<Design3DCard data={DRONE_DESIGN_DEMO} />);
     expect(screen.getByText('This browser cannot show the 3D view. The drawing shows every part.')).toBeTruthy();
     expect(screen.getByRole('img', { name: /^3D model of Five-inch camera quadcopter: 13 parts/ })).toBeTruthy();
     const figures = document.querySelector('[data-hud="figures"]')!;
@@ -93,8 +100,8 @@ describe('over the flat drawing (no 3D in this browser)', () => {
     expect(document.querySelector('[data-hud="scale"]')).toBeNull();
   });
 
-  it('filters the list, counts what is left and clears with one control', () => {
-    render(<Design3DCard data={DRONE_DESIGN_DEMO} />);
+  it('filters the list, counts what is left and clears with one control', async () => {
+    await mount(<Design3DCard data={DRONE_DESIGN_DEMO} />);
     expect(shown()).toBe(`${total} parts`);
     fireEvent.click(screen.getByRole('button', { name: /^Named by a check/ }));
     expect(shown()).toBe(`${named.length} of ${total} shown`);
@@ -108,14 +115,14 @@ describe('over the flat drawing (no 3D in this browser)', () => {
     expect(document.querySelectorAll('[data-part][data-ghost]').length).toBe(0);
   });
 
-  it('searches the parts by name', () => {
-    render(<Design3DCard data={DRONE_DESIGN_DEMO} />);
+  it('searches the parts by name', async () => {
+    await mount(<Design3DCard data={DRONE_DESIGN_DEMO} />);
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search the parts by name' }), { target: { value: 'standoff' } });
     expect(shown()).toBe(`2 of ${total} shown`);
   });
 
-  it('orders the list as designed, by mass or by name', () => {
-    render(<Design3DCard data={DRONE_DESIGN_DEMO} />);
+  it('orders the list as designed, by mass or by name', async () => {
+    await mount(<Design3DCard data={DRONE_DESIGN_DEMO} />);
     const names = () => [...document.querySelectorAll('[data-part]')].map((el) => el.getAttribute('data-part'));
     expect(names().slice(0, 2)).toEqual(['bottom-plate', 'arm']);
     expect(screen.getByRole('heading', { name: 'Propulsion' })).toBeTruthy();
@@ -126,8 +133,8 @@ describe('over the flat drawing (no 3D in this browser)', () => {
     expect(names()[0]).toBe('arm');
   });
 
-  it('reads a picked part closely: sizes by axis, mass and share, what it sits on and what sits on it', () => {
-    render(<Design3DCard data={DRONE_DESIGN_DEMO} />);
+  it('reads a picked part closely: sizes by axis, mass and share, what it sits on and what sits on it', async () => {
+    await mount(<Design3DCard data={DRONE_DESIGN_DEMO} />);
     fireEvent.click(row('Motor'));
     const part = screen.getByRole('region', { name: 'Part: Motor' });
     expect(part.textContent).toContain('4 of them');
@@ -146,11 +153,11 @@ describe('over the flat drawing (no 3D in this browser)', () => {
     expect(screen.getByRole('region', { name: 'Part: Motor' })).toBeTruthy();
   });
 
-  it('fills the message box from Ask about it and Change it', () => {
+  it('fills the message box from Ask about it and Change it', async () => {
     const heard: string[] = [];
     const listen = (e: Event) => heard.push((e as CustomEvent<{ text: string }>).detail.text);
     window.addEventListener('dreamstream:compose', listen);
-    render(<Design3DCard data={DRONE_DESIGN_DEMO} />);
+    await mount(<Design3DCard data={DRONE_DESIGN_DEMO} />);
     fireEvent.click(row('Battery'));
     fireEvent.click(screen.getByRole('button', { name: 'Ask about it' }));
     fireEvent.click(screen.getByRole('button', { name: 'Change it' }));
@@ -158,8 +165,8 @@ describe('over the flat drawing (no 3D in this browser)', () => {
     expect(heard).toEqual(['About the Battery in my 3D design "Five-inch camera quadcopter": ', 'In my 3D design "Five-inch camera quadcopter", change the Battery: ']);
   });
 
-  it('opens a report with its figures, its checks and what it took as given', () => {
-    render(<Design3DCard data={DRONE_DESIGN_DEMO} />);
+  it('opens a report with its figures, its checks and what it took as given', async () => {
+    await mount(<Design3DCard data={DRONE_DESIGN_DEMO} />);
     const checks = screen.getByRole('region', { name: 'Checks' });
     expect(within(checks).getByRole('tab', { name: 'Overview' }).getAttribute('aria-selected')).toBe('true');
     // The report that found something leads the tabs.
@@ -177,15 +184,15 @@ describe('over the flat drawing (no 3D in this browser)', () => {
     expect(screen.getByRole('region', { name: 'Part: Flight controller stack' })).toBeTruthy();
   });
 
-  it('opens on the report with a problem', () => {
+  it('opens on the report with a problem', async () => {
     const hot = { ...DRONE_DESIGN_DEMO, parts: DRONE_DESIGN_DEMO.parts.map((p) => (p.id === 'stack' ? { ...p, specs: { ...p.specs, maxTempC: 60 } } : p)) };
-    render(<Design3DCard data={hot} />);
+    await mount(<Design3DCard data={hot} />);
     const checks = screen.getByRole('region', { name: 'Checks' });
     expect(within(checks).getByRole('tab', { selected: true }).textContent).toContain('Heat');
     expect(within(checks).getByRole('tabpanel').textContent).toContain('over its limit of 60 °C');
   });
 
-  it('the small card is the drawing with the key figures, a mark per engine and the worst finding', () => {
+  it('the small card is the drawing with the key figures, a mark per engine and the worst finding', async () => {
     render(
       <DensityProvider value="compact">
         <Design3DCard data={DRONE_DESIGN_DEMO} />
@@ -203,7 +210,7 @@ describe('over the flat drawing (no 3D in this browser)', () => {
 describe('over the live stage', () => {
   const open = async () => {
     live();
-    render(<Design3DCard data={DRONE_DESIGN_DEMO} />);
+    await mount(<Design3DCard data={DRONE_DESIGN_DEMO} />);
     await screen.findByTestId('stage');
     return stage.props!;
   };

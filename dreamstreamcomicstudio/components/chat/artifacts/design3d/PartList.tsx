@@ -31,7 +31,7 @@ interface PartListProps {
 export const PartList: React.FC<PartListProps> = ({ solved, order, selected, hidden, ghost, levels, changed, onSelect, onToggleHidden }) => (
   <div className="min-w-0">
     {orderedParts(solved, order).map((section) => (
-      <div key={section.name ?? 'all'} className="mb-2 last:mb-0">
+      <div key={section.name ?? 'all'} className="mb-2 d3-last-flush">
         {section.name && (
           <div className="mb-1 flex min-w-0 items-baseline justify-between gap-2">
             <h4 className={cn(OVERLINE, 'min-w-0 truncate')}>{section.name}</h4>
@@ -49,7 +49,8 @@ export const PartList: React.FC<PartListProps> = ({ solved, order, selected, hid
             const count = sp.instances.length;
             const level = levels.get(id);
             const share = massShare(solved, sp);
-            // Said in one piece: the row's figures sit side by side with no words between them.
+            // Said in one piece: the row's figures sit side by side with no words between them, so the row is
+            // read from this sentence (it starts with the name on screen) and the figures are for the eye.
             const spoken = [
               sp.part.name,
               count > 1 ? `${count} of them` : null,
@@ -67,13 +68,12 @@ export const PartList: React.FC<PartListProps> = ({ solved, order, selected, hid
                   type="button"
                   onClick={() => onSelect(id === selected ? null : id)}
                   aria-pressed={id === selected}
-                  aria-label={spoken}
                   title={`${shareWords(share)} of the design's mass`}
                   className={cn('relative flex min-h-8 min-w-0 flex-1 items-center overflow-hidden px-2 py-1 text-left text-[12px] motion-reduce:transition-none coarse:min-h-11', HOVER_ROW, FOCUS_RING, id === selected && 'bg-[var(--ds-well-strong)]')}
                 >
                   {/* The row dims, not the button: a control must stay plain to see and to press. */}
-                  <span className={cn('flex min-w-0 flex-1 items-center gap-2', out ? 'opacity-40' : off && 'opacity-60')}>
-                    <span aria-hidden className="size-2.5 shrink-0 rounded-full border border-[var(--ds-hairline)]" style={{ background: partColor(sp.part) }} />
+                  <span aria-hidden className={cn('flex min-w-0 flex-1 items-center gap-2', out ? 'opacity-40' : off && 'opacity-60')}>
+                    <span className="size-2.5 shrink-0 rounded-full border border-[var(--ds-hairline)]" style={{ background: partColor(sp.part) }} />
                     <span className="min-w-0 flex-1 truncate text-[var(--ds-ink)]">{sp.part.name}</span>
                     {changed.has(id) && (
                       <span className="inline-flex shrink-0 text-[var(--ds-muted)]" title="Changed in this version">
@@ -88,7 +88,8 @@ export const PartList: React.FC<PartListProps> = ({ solved, order, selected, hid
                     {count > 1 && <span className="shrink-0 tabular-nums text-[var(--ds-muted)]">× {count}</span>}
                     <span className="w-14 shrink-0 text-right tabular-nums text-[var(--ds-muted)]">{massWords(massOfAll(sp))}</span>
                   </span>
-                  <span aria-hidden className="absolute bottom-0 left-2 h-0.5 rounded-full bg-ds-ink/25" style={{ width: `calc((100% - 1rem) * ${share.toFixed(4)})` }} />
+                  <span className="sr-only">{spoken}</span>
+                  <span aria-hidden className="absolute bottom-0 left-2 h-0.5 rounded-full d3-bar" style={{ width: `calc((100% - 1rem) * ${share.toFixed(4)})` }} />
                 </button>
                 <IconButton label={off ? `Show ${sp.part.name}` : `Hide ${sp.part.name}`} size="sm" aria-pressed={off} onClick={() => onToggleHidden(id)}>
                   {off ? <EyeOff className="size-4" /> : <Eye className="size-4" />}

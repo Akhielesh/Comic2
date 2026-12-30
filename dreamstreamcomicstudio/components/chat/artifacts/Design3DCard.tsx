@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { lazy, Suspense, useMemo } from 'react';
 import { Box } from 'lucide-react';
 import type { Design3DArtifact } from '../../../apiTypes';
 import { normalizeDesignData } from '../../../shared/design3d/normalize';
@@ -7,7 +7,7 @@ import { reportLevel } from '../../../shared/design3d/engines';
 import { CHART_PLOT_BG, CHIP, CHIP_VARIANT, RADIUS_CONTROL } from '../studioDesign';
 import { Surface, SurfaceSubtitle, SurfaceTitle, useCompact } from './kit';
 import { IsoPreview } from './design3d/IsoPreview';
-import { Design3DWorkspace, useDesignSummary } from './design3d/Design3DWorkspace';
+import { useDesignSummary } from './design3d/useDesignSummary';
 import { LEVEL_WORD, LevelIcon } from './design3d/uiLevels';
 import { leadingReports } from './design3d/uiModel';
 
@@ -23,6 +23,10 @@ import { leadingReports } from './design3d/uiModel';
 // The 3D library loads only when a card comes into view, and only one card is live at a time; every other
 // state (the small view, a browser with no 3D) draws the same design as a flat picture. The small view is that
 // picture with the key figures, one mark per engine and the worst thing any engine found.
+
+// The interface around the stage (tools, filters, reports, the heads-up layer and its stylesheet) is its own chunk:
+// a chat that never shows a full design card never downloads it, and it stays out of the first-load CSS.
+const Design3DWorkspace = lazy(() => import('./design3d/Design3DWorkspace').then((m) => ({ default: m.Design3DWorkspace })));
 
 const ESTIMATE = 'Sizes, mass and checks are estimates from simple shapes and the figures given. Check a design before you build from it.';
 
@@ -52,7 +56,7 @@ const Body: React.FC<{ data: Design3DArtifact; compact: boolean }> = ({ data, co
           <div className={cn('h-36 border border-[var(--ds-hairline)] p-2', RADIUS_CONTROL, CHART_PLOT_BG)}>
             <IsoPreview solved={summary.solved} label={`Drawing of ${data.title}`} />
           </div>
-          <dl className="grid grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_auto] gap-x-3 text-[12px] leading-5">
+          <dl className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-[12px] leading-5">
             <div className="min-w-0">
               <dt className="text-[11px] leading-4 text-[var(--ds-muted)]">Size</dt>
               <dd className="tabular-nums text-[var(--ds-ink)] [overflow-wrap:anywhere]">{summary.size}</dd>
@@ -92,7 +96,16 @@ const Body: React.FC<{ data: Design3DArtifact; compact: boolean }> = ({ data, co
     <Surface header={header} right={meta} footer={<p className="text-[11px] leading-4 text-[var(--ds-muted)]">{ESTIMATE}</p>}>
       <div className="min-w-0 space-y-3 border-t border-[var(--ds-hairline-soft)] px-3 py-3">
         {data.summary && <p className="text-[13px] leading-5 text-[var(--ds-ink)] [overflow-wrap:anywhere]">{data.summary}</p>}
-        <Design3DWorkspace data={data} summary={summary} layout="card" />
+        <Suspense
+          fallback={
+            // The flat drawing in the stage's own box, so nothing jumps when the interface arrives.
+            <div className={cn('h-[18rem] border border-[var(--ds-hairline)] p-3', RADIUS_CONTROL, CHART_PLOT_BG)}>
+              <IsoPreview solved={summary.solved} label={`Drawing of ${data.title}`} />
+            </div>
+          }
+        >
+          <Design3DWorkspace data={data} summary={summary} layout="card" />
+        </Suspense>
       </div>
     </Surface>
   );

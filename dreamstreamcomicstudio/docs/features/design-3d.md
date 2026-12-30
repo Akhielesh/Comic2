@@ -125,6 +125,14 @@ registry, so nothing else changes. `shared/design3d/design3d.test.ts` pins the o
   time (`activeViewer.ts`); the rest, the small view and a browser with no WebGL draw the flat picture. It renders on
   demand, pauses off screen and when the tab is hidden, steps its quality down on a slow device, and gives every
   resource back on unmount.
+- **Nothing of it is in the first load.** The card itself (title, key figures, flat drawing) is small and ships with
+  the chat; the instrument around the stage (`Design3DWorkspace` and everything it draws) is a chunk of its own, and
+  so is its stylesheet, `uiHud.css`. A style only the instrument uses is a `d3-` class in that file, not a new
+  one-off utility class: the stylesheet every page waits for has a size ceiling
+  (`tests/config/platformChunks.test.ts`), and it is never raised for this.
+- **Read aloud in one piece.** A part's row and a filter chip show figures side by side with no words between them,
+  so each is read from one hidden sentence that starts with the word on screen ("Wing, 954 g, 12.9% of the mass");
+  the figures themselves are for the eye. No `aria-label` on a control that shows text.
 - **Reduced motion:** nothing moves by itself. **Colours on the canvas** come from the theme's tokens
   (`stageColors.ts`).
 - **Estimates are said to be estimates,** in the card's footer, in every report's assumptions and in the tool's

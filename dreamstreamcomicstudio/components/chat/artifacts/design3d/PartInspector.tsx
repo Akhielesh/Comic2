@@ -124,7 +124,7 @@ export const PartInspector: React.FC<PartInspectorProps> = ({ solved, solvedPart
         <Fact label={count > 1 ? `Share of the design, all ${count}` : 'Share of the design'}>
           {count > 1 && <>{massWords(massOfAll(solvedPart))}, </>}
           {shareWords(share)}
-          <span aria-hidden className="mt-1 block h-1 overflow-hidden rounded-full bg-ds-ink/10">
+          <span aria-hidden className="mt-1 block h-1 overflow-hidden rounded-full d3-track">
             <span className="block h-full rounded-full bg-[var(--ds-ink)]" style={{ width: `${(share * 100).toFixed(2)}%` }} />
           </span>
         </Fact>

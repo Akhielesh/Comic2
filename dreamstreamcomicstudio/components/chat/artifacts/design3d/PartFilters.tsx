@@ -24,9 +24,15 @@ const FacetMenu: React.FC<{ label: string; noun: string; facets: Facet[]; chosen
   return (
     <Menu>
       <MenuTrigger asChild>
-        <button type="button" aria-label={count ? `${label}: ${count} chosen` : `${label}: every ${noun}`} className={chip(count > 0)}>
-          <span>{label}</span>
-          {count > 0 && <span className="tabular-nums opacity-80">{count}</span>}
+        <button type="button" className={chip(count > 0)}>
+          {/* Read from one sentence that starts with the word on screen; the figure beside it is for the eye. */}
+          <span className="sr-only">{count ? `${label}: ${count} chosen` : `${label}: every ${noun}`}</span>
+          <span aria-hidden>{label}</span>
+          {count > 0 && (
+            <span aria-hidden className="tabular-nums opacity-80">
+              {count}
+            </span>
+          )}
           <ChevronDown className="size-3.5 shrink-0" aria-hidden />
         </button>
       </MenuTrigger>
@@ -44,12 +50,15 @@ const FacetMenu: React.FC<{ label: string; noun: string; facets: Facet[]; chosen
 };
 
 const Toggle: React.FC<{ on: boolean; label: string; spoken: string; count: number; icon: React.ReactNode; onChange: (on: boolean) => void }> = ({ on, label, spoken, count, icon, onChange }) => (
-  <button type="button" aria-pressed={on} aria-label={`${spoken}, ${count} ${count === 1 ? 'part' : 'parts'}`} title={spoken} onClick={() => onChange(!on)} className={chip(on)}>
+  <button type="button" aria-pressed={on} title={spoken} onClick={() => onChange(!on)} className={chip(on)}>
     <span aria-hidden className="inline-flex shrink-0 [&_svg]:size-3.5">
       {icon}
     </span>
-    <span>{label}</span>
-    <span className="tabular-nums opacity-80">{count}</span>
+    <span aria-hidden>{label}</span>
+    <span aria-hidden className="tabular-nums opacity-80">
+      {count}
+    </span>
+    <span className="sr-only">{`${spoken}, ${count} ${count === 1 ? 'part' : 'parts'}`}</span>
   </button>
 );
 
@@ -84,7 +93,7 @@ export const PartFilters: React.FC<PartFiltersProps> = ({ filter, onFilter, grou
         )}
       </div>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
-        <p className="flex min-w-0 items-center gap-1 text-[12px] leading-5 tabular-nums text-[var(--ds-muted)]" aria-live="polite" data-part-count>
+        <p className="flex min-w-0 items-center gap-1 text-[12px] leading-5 tabular-nums text-[var(--ds-muted)] [overflow-wrap:anywhere]" aria-live="polite" data-part-count>
           {count}
           {on && shown === 0 && <span>: no part matches</span>}
         </p>

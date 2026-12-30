@@ -28,11 +28,6 @@
 .animate-fade-in {
   animation: fadeIn 0.6s ease-out both;
 }
-/* Every chat card's shell (components/chat/artifacts/kit Surface) rises in with this: not for someone who asked
-   for less motion. The card is simply there. */
-@media (prefers-reduced-motion: reduce) {
-  .animate-fade-in { animation: none; }
-}
 
 /* Lightbox / popover entrance — a quick, calm pop-in (scale + fade), no vertical
    slide. Used by the in-app video player and similar focused overlays. */
@@ -43,8 +38,10 @@
 .animate-scale-in {
   animation: scaleIn 0.18s ease-out both;
 }
+/* Not for someone who asked for less motion: the overlay, and every chat card's shell (components/chat/artifacts/kit
+   Surface rises in with .animate-fade-in), are simply there. */
 @media (prefers-reduced-motion: reduce) {
-  .animate-scale-in { animation: none; }
+  .animate-scale-in, .animate-fade-in { animation: none; }
 }
 
 /* Row actions (edit / copy / overflow menu) that hide until hover on real pointer

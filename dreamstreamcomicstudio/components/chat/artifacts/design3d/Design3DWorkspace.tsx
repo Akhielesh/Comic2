@@ -1,10 +1,11 @@
 import React, { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Box, CircleHelp, Compass, Download, Focus, Loader2, Maximize2, Minimize2, MousePointer2, PanelRightOpen, Tags, TriangleAlert } from 'lucide-react';
 import type { Design3DArtifact } from '../../../../apiTypes';
-import { massWords, sizeWords, solveDesign, tidyNumber, type SolvedDesign } from '../../../../shared/design3d/solve';
-import { reportLevel, runDesignEngines, type CheckLevel, type EngineCheck, type EngineReport } from '../../../../shared/design3d/engines';
+import { tidyNumber } from '../../../../shared/design3d/solve';
+import { reportLevel, type EngineCheck, type EngineReport } from '../../../../shared/design3d/engines';
 import '../../../../shared/design3d/engines/index';
 import { requestDesignOf } from '../../../../shared/design3d/session';
+import type { DesignSummary } from './useDesignSummary';
 import { cn } from '../../../../lib/utils';
 import { Button, COLLAPSE_SETTLE_MS, Collapse, IconButton, Segmented, useReducedMotion } from '../../../ds';
 import { CHART_PLOT_BG, CHIP, CHIP_VARIANT, OVERLINE, RADIUS_CONTROL, STATUS_INK, STATUS_SURFACE } from '../../studioDesign';
@@ -98,30 +99,6 @@ const NO_BUILD: StageBuild = { share: 0, part: null, playing: false };
 const sameView = (a: StageView | null, b: StageView | null): boolean => a === b || (!!a && !!b && a.azimuth === b.azimuth && a.elevation === b.elevation && a.scale === b.scale);
 const sameBuild = (a: StageBuild, b: StageBuild): boolean => a.share === b.share && a.part === b.part && a.playing === b.playing;
 
-export interface DesignSummary {
-  solved: SolvedDesign;
-  reports: EngineReport[];
-  /** "318 × 318 × 92 mm". */
-  size: string;
-  mass: string;
-  /** The worst thing any engine found, or null when all is fine. */
-  worst: { level: CheckLevel; text: string } | null;
-}
-
-/** The design solved and checked, once per version. */
-export const useDesignSummary = (data: Design3DArtifact): DesignSummary =>
-  useMemo(() => {
-    const solved = solveDesign(data);
-    const reports = runDesignEngines(data, solved);
-    let worst: DesignSummary['worst'] = null;
-    for (const level of ['fail', 'warn'] as const) {
-      for (const r of reports) {
-        const found = r.checks.find((c) => c.level === level);
-        if (found && !worst) worst = { level, text: found.text };
-      }
-    }
-    return { solved, reports, size: sizeWords(solved.size), mass: massWords(solved.mass), worst };
-  }, [data]);
 
 /** The report a card opens on: one with a problem leads, else the overview. */
 const firstTab = (reports: readonly EngineReport[]): string => reports.find((r) => reportLevel(r) === 'fail')?.id ?? OVERVIEW;
@@ -540,7 +517,7 @@ export const Design3DWorkspace: React.FC<WorkspaceProps> = ({ data, summary, lay
             if (e.target instanceof HTMLCanvasElement) e.currentTarget.focus({ preventScroll: true });
           }}
           // The view's focus ring is drawn by the heads-up layer, inside the frame and over the picture (Hud.tsx).
-          className={cn('group/stage relative min-h-0 min-w-0 overflow-hidden outline-none', CHART_PLOT_BG, fills ? 'min-h-[14rem] flex-1' : 'h-[18rem] [@container(min-width:34rem)]:h-[24rem] [@container(min-width:34rem)]:flex-1')}
+          className={cn('group/stage relative min-h-0 min-w-0 overflow-hidden outline-none', CHART_PLOT_BG, fills ? 'min-h-[14rem] flex-1' : 'd3-stage-tall h-[18rem] [@container(min-width:34rem)]:flex-1')}
         >
           {live3d ? (
             <Suspense
@@ -640,11 +617,11 @@ export const Design3DWorkspace: React.FC<WorkspaceProps> = ({ data, summary, lay
         </ul>
       )}
 
-      <div className="ds-stagger grid min-w-0 grid-cols-1 items-start gap-x-4 gap-y-3 [@container(min-width:34rem)]:grid-cols-2">
+      <div className="ds-stagger grid min-w-0 grid-cols-1 items-start gap-x-4 gap-y-3 d3-two-cols">
         <div className="min-w-0 space-y-3">
           <Collapse open={Boolean(picked)}>
             {inspected && (
-              <div ref={inspectorBox} className="scroll-my-3">
+              <div ref={inspectorBox} className="d3-scroll-y">
               <PartInspector
                 solved={solved}
                 solvedPart={inspected}
@@ -672,7 +649,7 @@ export const Design3DWorkspace: React.FC<WorkspaceProps> = ({ data, summary, lay
               Pick a part in the model or the list to read about it.
             </p>
           )}
-          <div ref={reportsBox} className="min-w-0 scroll-mt-4">
+          <div ref={reportsBox} className="min-w-0 d3-scroll-top">
             <ReportTabs reports={leading} tab={tab} onTab={setTab} tinted={tint && !tint.check ? tint.report : null} onTint={tintReport} onPoint={point} />
           </div>
         </div>

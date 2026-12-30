@@ -48,7 +48,7 @@ export const ToolRail: React.FC<ToolRailProps> = ({ tool, working, build, consol
     role="toolbar"
     aria-label="Tools"
     // A row under the stage on a narrow card; a column beside it once there is room.
-    className="flex shrink-0 gap-0.5 border-t border-[var(--ds-hairline)] bg-[var(--ds-segment-track)] p-1 [@container(min-width:34rem)]:w-[4.5rem] [@container(min-width:34rem)]:flex-col [@container(min-width:34rem)]:border-r [@container(min-width:34rem)]:border-t-0"
+    className="flex shrink-0 gap-0.5 border-t border-[var(--ds-hairline)] bg-[var(--ds-segment-track)] p-1 d3-rail"
   >
     {TOOLS.map((t) => {
       const on = tool === t.id;
@@ -93,7 +93,7 @@ const MeasureConsole: React.FC<{ measure: StageMeasure | null; onClear: () => vo
       <p className={cn(QUIET, 'min-w-0 flex-1 basis-[12rem]')}>{measure ? 'Click two more points to measure again.' : 'Click two points on the model to measure between them.'}</p>
       {measure && spans && (
         <>
-          <dl className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 tabular-nums" aria-live="polite">
+          <dl className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 tabular-nums [overflow-wrap:anywhere]" aria-live="polite">
             <div className="flex items-baseline gap-1.5">
               <dt className={QUIET}>Distance</dt>
               <dd className="text-[13px] font-semibold leading-5 text-[var(--ds-ink)]">{lengthWords(measure.distance)}</dd>
@@ -140,7 +140,7 @@ const SectionConsole: React.FC<SectionConsoleProps> = ({ solved, section, on, on
       onValueChange={(at) => onChange({ ...section, at })}
       aria-label="Where the cut is"
       valueText={() => sectionWords(solved, section)}
-      className="min-w-[6rem] flex-1 basis-[8rem]"
+      className="d3-slider flex-1 basis-[8rem]"
     />
     <p className={cn(on ? CONSOLE_TEXT : QUIET, 'w-[9.5rem] shrink-0 tabular-nums')}>{on ? sectionWords(solved, section) : 'The cut is off'}</p>
     <Button size="sm" variant="ghost" className={SMALL_ACTION} aria-pressed={Boolean(section.flip)} disabled={!on} onClick={() => onChange({ ...section, flip: !section.flip })} title="Show the other side of the cut">
@@ -153,7 +153,7 @@ const ExplodeConsole: React.FC<{ explode: number; onExplode: (v: number) => void
   <>
     <label className={cn(CONSOLE_TEXT, 'flex min-w-0 flex-1 basis-[12rem] items-center gap-2 font-medium')}>
       <span className="shrink-0">Pull apart</span>
-      <Slider value={explode} min={0} max={1} step={0.02} onValueChange={onExplode} valueText={(v) => `${Math.round(v * 100)} percent`} className="min-w-[6rem] flex-1" />
+      <Slider value={explode} min={0} max={1} step={0.02} onValueChange={onExplode} valueText={(v) => `${Math.round(v * 100)} percent`} className="d3-slider flex-1" />
     </label>
     <p className={cn(CONSOLE_TEXT, 'w-10 shrink-0 text-right tabular-nums')}>{Math.round(explode * 100)}%</p>
     <Button size="sm" variant="ghost" className={SMALL_ACTION} disabled={explode === 0} onClick={() => onExplode(0)}>
@@ -187,7 +187,7 @@ const BuildConsole: React.FC<BuildConsoleProps> = ({ solved, build, onPlay, onSt
         </Button>
       )}
       <div className="min-w-0 flex-1 basis-[12rem]">
-        <p className={cn(b.playing || done ? CONSOLE_TEXT : QUIET, 'flex min-w-0 items-center gap-1.5')} aria-live="polite">
+        <p className={cn(b.playing || done ? CONSOLE_TEXT : QUIET, 'flex min-w-0 items-center gap-1.5 [overflow-wrap:anywhere]')} aria-live="polite">
           {b.playing && <LiveDot className="shrink-0 text-[var(--ds-ink)]" />}
           <span className="min-w-0 truncate">
             {b.playing ? (name ? `Placing ${name}` : 'Starting') : done ? `All ${total} parts placed` : 'Puts the design together part by part, in the order it was designed.'}

@@ -19,7 +19,7 @@ import './uiHud.css';
 // Its colours are the few named in uiHud.css, because the stage behind it is not always the page's colour.
 
 /** A readout plate: the colour of the stage behind it, with a hairline. */
-const PLATE = cn('border border-[var(--d3-line)] bg-[var(--d3-plate)]', RADIUS_CONTROL);
+const PLATE = cn('border d3-edge-line d3-plate', RADIUS_CONTROL);
 const KEY = 'text-[var(--d3-muted)]';
 const VALUE = 'tabular-nums text-[var(--d3-ink)]';
 
@@ -55,14 +55,14 @@ const Triad: React.FC<{ view: StageView }> = ({ view }) => {
         const far = long > 0.15 ? long * reach + 6 : 9;
         return (
           <g key={a.axis} opacity={a.toward < -0.05 ? 0.45 : 1}>
-            <line x1={c} y1={c} x2={c + a.x * reach} y2={c - a.y * reach} strokeWidth={1.25} strokeLinecap="round" className="stroke-[var(--d3-ink)]" />
-            <text x={c + dx * far} y={c - dy * far} textAnchor="middle" dominantBaseline="central" fontSize={8} fontWeight={600} className="fill-[var(--d3-ink)]">
+            <line x1={c} y1={c} x2={c + a.x * reach} y2={c - a.y * reach} strokeWidth={1.25} strokeLinecap="round" className="d3-stroke-ink" />
+            <text x={c + dx * far} y={c - dy * far} textAnchor="middle" dominantBaseline="central" fontSize={8} fontWeight={600} className="d3-fill-ink">
               {a.axis.toUpperCase()}
             </text>
           </g>
         );
       })}
-      <circle cx={c} cy={c} r={1.5} className="fill-[var(--d3-ink)]" />
+      <circle cx={c} cy={c} r={1.5} className="d3-fill-ink" />
     </svg>
   );
 };
@@ -74,7 +74,7 @@ const ViewReadout: React.FC<{ view: Signal<StageView | null> }> = ({ view }) => 
   return (
     <div className={cn(PLATE, 'flex items-center gap-1.5 py-0.5 pl-0.5 pr-2')} data-hud="view">
       <Triad view={v} />
-      <dl className="grid grid-cols-[auto_auto] gap-x-1.5 text-[11px] leading-4">
+      <dl className="grid d3-pairs gap-x-1.5 text-[11px] leading-4">
         <dt className={KEY} title="Azimuth: how far round the design the view has turned">
           Az
         </dt>
@@ -99,7 +99,7 @@ const ScaleReadout: React.FC<{ view: Signal<StageView | null> }> = ({ view }) =>
         <span className="sr-only">Scale: this bar is </span>
         {bar.label}
       </p>
-      <span aria-hidden className="block h-1.5 border-x border-b border-[var(--d3-ink)]" style={{ width: `${Math.max(12, Math.round(bar.px))}px` }} />
+      <span aria-hidden className="block h-1.5 d3-edge-x border-b d3-edge-ink" style={{ width: `${Math.max(12, Math.round(bar.px))}px` }} />
     </div>
   );
 };
@@ -142,11 +142,11 @@ const EngineMarks: React.FC<EngineMarksProps> = ({ reports, tinted, onReport, cl
               title={`${r.label}: ${LEVEL_WORD[level]}. ${r.headline}`}
               onClick={() => onReport(r.id)}
               className={`${cn(
-                'pointer-events-auto inline-flex h-7 min-w-7 items-center justify-center gap-1 border bg-[var(--d3-plate)] px-1.5 text-[11px] font-medium leading-4 text-[var(--d3-ink)]',
+                'pointer-events-auto inline-flex h-7 min-w-7 items-center justify-center gap-1 border d3-plate px-1.5 text-[11px] font-medium leading-4 text-[var(--d3-ink)]',
                 RADIUS_CONTROL,
                 DENSITY.coarseSquare,
                 PRESS,
-                on ? 'border-[var(--d3-ink)]' : 'border-[var(--d3-line)]'
+                on ? 'd3-edge-ink' : 'd3-edge-line'
               )} ${FOCUS_RING}`}
             >
               {React.createElement(LEVEL_ICON[level], { className: cn('size-3.5 shrink-0', LEVEL_INK[level]), 'aria-hidden': true })}
@@ -194,7 +194,7 @@ export const Hud: React.FC<HudProps> = ({ look, live, solved, version, reports, 
     <div className="d3-hud pointer-events-none absolute inset-0 flex flex-col justify-between gap-2 p-2.5" data-look={live ? look : 'flat'}>
       {/* The 3D view's focus ring (the box around this layer has the keyboard): inside the frame, where the stage's
           own edge would cut an outline off, over the picture, and in the layer's ink so it shows on any stage. */}
-      <span aria-hidden className="absolute inset-0 hidden border-2 border-[var(--d3-ink)] group-focus-visible/stage:block" />
+      <span aria-hidden className="absolute inset-0 hidden border-2 d3-edge-ink group-focus-visible/stage:block" />
       {/* A new look or a new version plays the marks' arrival again. */}
       <React.Fragment key={`${live ? look : 'flat'}:${version}`}>
         <span aria-hidden className="d3-sweep" />
@@ -231,7 +231,7 @@ export const Hud: React.FC<HudProps> = ({ look, live, solved, version, reports, 
 
       {live && (
         // Wraps upwards: on a narrow stage the hint and the part's name take the line above the view and the scale.
-        <div className="relative flex min-w-0 flex-wrap-reverse items-end gap-1.5">
+        <div className="relative flex min-w-0 d3-wrap-up items-end gap-1.5">
           <ViewReadout view={view} />
           <ScaleReadout view={view} />
           <div className="flex min-w-0 basis-full justify-center">

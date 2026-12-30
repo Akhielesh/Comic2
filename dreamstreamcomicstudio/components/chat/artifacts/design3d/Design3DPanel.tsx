@@ -1,7 +1,8 @@
 import React, { useMemo } from 'react';
 import type { Design3DArtifact } from '../../../../apiTypes';
 import { normalizeDesignData } from '../../../../shared/design3d/normalize';
-import { Design3DWorkspace, useDesignSummary } from './Design3DWorkspace';
+import { Design3DWorkspace } from './Design3DWorkspace';
+import { useDesignSummary } from './useDesignSummary';
 
 // The design beside the chat: the same workspace as the card, filling the chat's side panel and live from the
 // start. The panel shows the newest version, so the model keeps changing in front of the person while they talk.

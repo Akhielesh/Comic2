@@ -71,7 +71,7 @@ const Report: React.FC<{ report: EngineReport; tinted: boolean; onTint: (on: boo
         <LevelWord report={report} />
       </div>
       {report.metrics.length > 0 && (
-        <dl className={cn('grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-px overflow-hidden border border-[var(--ds-hairline)] bg-[var(--ds-hairline)]', RADIUS_CONTROL)}>
+        <dl className={cn('grid d3-metrics gap-px overflow-hidden border border-[var(--ds-hairline)] bg-[var(--ds-hairline)]', RADIUS_CONTROL)}>
           {report.metrics.map((m) => (
             <div key={m.label} className="min-w-0 bg-[var(--ds-surface)] px-2 py-1.5">
               <dt className="text-[11px] leading-4 text-[var(--ds-muted)]">{m.label}</dt>
@@ -90,7 +90,7 @@ const Report: React.FC<{ report: EngineReport; tinted: boolean; onTint: (on: boo
                 {c.text}
               </span>
               {c.parts?.length ? (
-                <Button size="sm" variant="ghost" className={cn(SMALL_ACTION, '-my-0.5 -mr-1.5 shrink-0')} onClick={() => onPoint(c)}>
+                <Button size="sm" variant="ghost" className={cn(SMALL_ACTION, '-my-0.5 d3-pull-right shrink-0')} onClick={() => onPoint(c)}>
                   <Crosshair aria-hidden /> Show it
                 </Button>
               ) : null}

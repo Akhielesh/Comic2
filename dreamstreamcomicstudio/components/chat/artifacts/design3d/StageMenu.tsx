@@ -13,7 +13,7 @@ import { OVERLAY, SCALE_IN, Z } from '../../studioDesign';
 
 const FlyoutContext = createContext<() => void>(() => undefined);
 
-const PANEL = cn(OVERLAY, Z.popover, SCALE_IN, 'absolute right-0 top-full mt-1 max-h-[16rem] w-max min-w-[11rem] max-w-[min(18rem,calc(100cqw-1rem))] origin-top-right overflow-y-auto p-1');
+const PANEL = cn(OVERLAY, Z.popover, SCALE_IN, 'absolute right-0 top-full mt-1 d3-menu w-max min-w-[11rem] origin-top-right overflow-y-auto p-1');
 
 interface StageFlyoutProps {
   /** The button's name. */

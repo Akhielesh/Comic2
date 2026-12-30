@@ -111,3 +111,31 @@
     animation: none;
   }
 }
+
+/* The instrument's own layout and colours live here and not as one-off utility classes: this sheet loads with the
+ * workspace, so none of it is in the stylesheet every page waits for (its size has a ceiling). */
+.d3-plate { background-color: var(--d3-plate); }
+.d3-edge-line { border-color: var(--d3-line); }
+.d3-edge-ink { border-color: var(--d3-ink); }
+.d3-fill-ink { fill: var(--d3-ink); }
+.d3-stroke-ink { stroke: var(--d3-ink); }
+.d3-pairs { grid-template-columns: auto auto; }
+.d3-metrics { grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); }
+.d3-menu { max-height: 16rem; max-width: min(18rem, calc(100cqw - 1rem)); }
+.d3-slider { min-width: 6rem; }
+.d3-track { background-color: color-mix(in srgb, var(--ds-ink) 10%, transparent); }
+.d3-bar { background-color: color-mix(in srgb, var(--ds-ink) 25%, transparent); }
+.d3-scroll-top { scroll-margin-top: 1rem; }
+.d3-scroll-y { scroll-margin-top: 0.75rem; scroll-margin-bottom: 0.75rem; }
+.d3-wrap-up { flex-wrap: wrap-reverse; }
+.d3-edge-x { border-left-width: 1px; border-right-width: 1px; }
+.d3-pull-right { margin-right: -0.375rem; }
+.d3-last-flush:last-child { margin-bottom: 0; }
+
+/* At the card's own width (the workspace is a container): the tool rail stands beside the stage, the stage is
+ * taller, and the details sit in two columns. */
+@container (min-width: 34rem) {
+  .d3-rail { width: 4.5rem; flex-direction: column; border-top-width: 0; border-right-width: 1px; }
+  .d3-stage-tall { height: 24rem; }
+  .d3-two-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
