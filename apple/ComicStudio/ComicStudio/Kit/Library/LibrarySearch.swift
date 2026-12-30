@@ -34,15 +34,18 @@ public enum LibrarySearch {
     /// listed.
     public static func found(_ found: [LibraryComic], after answer: [LibraryComic], for title: String, isWhole: Bool,
                              beyond loaded: [LibraryComic]) -> [LibraryComic] {
-        let words = titleWords(title)
         let answered = Set(answer.map(\.id))
         let known = Set(loaded.map(\.id))
         let kept = found.filter { comic in
-            !answered.contains(comic.id)
-                && !(isWhole && !words.isEmpty
-                     && comic.title.range(of: words, options: [.caseInsensitive, .literal]) != nil)
+            !answered.contains(comic.id) && !(isWhole && hasTitle(comic, with: title))
         }
         return LibraryCatalog.unique(kept + answer.filter { !known.contains($0.id) })
+    }
+
+    /// Whether the catalog names the comic when it is asked for `query`: its title holds the words as they are typed.
+    static func hasTitle(_ comic: LibraryComic, with query: String) -> Bool {
+        let words = titleWords(query)
+        return !words.isEmpty && comic.title.range(of: words, options: [.caseInsensitive, .literal]) != nil
     }
 
     /// The characters the catalog looks for inside a title. A star is its wildcard, never the person's.
@@ -131,11 +134,162 @@ public enum LibrarySearch {
         return total + phrasePoints(title, query)
     }
 
+    public static func noMatch(for words: String) -> String { "No comics match “\(words)”." }
+
     /// The web's search also finds a book by its shape.
     private static func formatWords(of comic: LibraryComic) -> String {
         [comic.isLandscape ? "Landscape" : "", comic.readsRightToLeft ? "Right to left manga" : "",
          comic.isOriginal ? "Studio Original" : "", comic.pages.map(LibraryComic.pageCount) ?? ""]
             .joined(separator: " ")
+    }
+}
+
+/// What Search offers before anything is typed: the Studio Originals and the art styles, of the comics the Library's
+/// filter lets through. A style the filter leaves nothing of is not there.
+public struct SearchStart: Equatable, Sendable {
+    /// Nil without an Original to show.
+    public let originals: LibraryShelf?
+    public let styles: [LibraryShelves.Style]
+
+    public init(_ catalog: LibraryCatalog, filter: LibraryFilter) {
+        let originals = catalog.originals.filter(filter.includes)
+        self.originals = originals.isEmpty ? nil
+            : LibraryShelf(kind: .originals, title: "Studio Originals", items: originals.map { .init(comic: $0) })
+        styles = LibraryShelves.styles(in: catalog.comics.filter(filter.includes))
+    }
+
+    public var isEmpty: Bool { originals == nil && styles.isEmpty }
+}
+
+/// What Search has for some words: the comics the Library's filter lets through, or why there is none to show. What is
+/// counted, what is said and what is listed all come from here.
+public struct LibraryAnswer: Equatable, Sendable {
+    public enum Nothing: Equatable, Sendable {
+        /// No comic matches, with the filter or without it.
+        case noMatch
+        /// So many comics match, and the filter leaves every one of them out.
+        case filteredOut(Int)
+        /// The same of the comics known so far. The catalog names only the newest titles that match, and this many do,
+        /// so there may be others that the filter would let through.
+        case filteredOutSoFar
+    }
+
+    public let words: String
+    public let filter: LibraryFilter
+    /// Best first.
+    public let comics: [LibraryComic]
+    /// Why there is none; nil while there are comics.
+    public let nothing: Nothing?
+
+    /// `known` are the comics on the device with those the catalog has named, before any filter. `titleLimit` is how many
+    /// the catalog names at most for one title.
+    public init(words: String, in known: [LibraryComic], filter: LibraryFilter, titleLimit: Int) {
+        self.words = words
+        self.filter = filter
+        let matches = LibrarySearch.results(for: words, in: known)
+        comics = matches.filter(filter.includes)
+        if !comics.isEmpty {
+            nothing = nil
+        } else if matches.isEmpty {
+            nothing = .noMatch
+        } else if matches.filter({ LibrarySearch.hasTitle($0, with: words) }).count >= titleLimit {
+            nothing = .filteredOutSoFar
+        } else {
+            nothing = .filteredOut(matches.count)
+        }
+    }
+
+    /// "12 comics", over the list.
+    public var count: String { LibraryComic.comicCount(comics.count) }
+
+    /// What VoiceOver says once the typing pauses: "12 comics", "3 kids-friendly comics", or why there is none.
+    public var spoken: String {
+        guard nothing == nil else { return title }
+        guard filter == .kidsFriendly else { return count }
+        return comics.count == 1 ? "1 kids-friendly comic" : "\(comics.count) kids-friendly comics"
+    }
+
+    /// In the place of the list, while there is none.
+    public var title: String {
+        switch nothing {
+        case nil: return count
+        case .noMatch: return LibrarySearch.noMatch(for: words)
+        case .filteredOut: return "No kids-friendly comics match “\(words)”."
+        case .filteredOutSoFar: return "No kids-friendly comics among the first matches for “\(words)”."
+        }
+    }
+
+    /// Under it: what to try, or what there is without the filter.
+    public var advice: String {
+        switch nothing {
+        case nil: return ""
+        case .noMatch: return "Try a title, a style, or a word from the story."
+        case .filteredOut(1): return "1 other comic does."
+        case .filteredOut(let others): return "\(others) other comics do."
+        case .filteredOutSoFar: return "Type more of the title to look further."
+        }
+    }
+}
+
+/// What Search has of the person's own comics: before anything is typed their latest ones, then those whose title
+/// matches.
+public enum OwnComicsAnswer: Equatable, Sendable {
+    /// Not known yet: there is no list, or the kept one has nothing to show and a newer one is on its way.
+    case unknown
+    /// They have not made a comic yet.
+    case noComics
+    case latest([MyComic])
+    case matches([MyComic])
+    case noMatch
+
+    /// A few to go on with; the rest are on the My comics tab, or a word away.
+    public static let latestLimit = 6
+
+    public init(words: String, in comics: [MyComic]?, isReading: Bool) {
+        guard let comics, !(comics.isEmpty && isReading) else {
+            self = .unknown
+            return
+        }
+        if comics.isEmpty {
+            self = .noComics
+        } else if words.isEmpty {
+            self = .latest(Self.latest(of: comics))
+        } else if let found = LibrarySearch.titles(for: words, in: comics, isReading: isReading) {
+            self = found.isEmpty ? .noMatch : .matches(found)
+        } else {
+            self = .unknown
+        }
+    }
+
+    /// What needs the person first, then the newest edit; the same order each time for equal dates.
+    static func latest(of comics: [MyComic]) -> [MyComic] {
+        let ordered = comics.sorted { a, b in
+            if a.needsYou != b.needsYou { return a.needsYou }
+            if a.updatedAt != b.updatedAt { return a.updatedAt > b.updatedAt }
+            return a.id < b.id
+        }
+        return Array(ordered.prefix(latestLimit))
+    }
+
+    /// The comics to list, one list for both, so a card that stays while the person types is the same card.
+    public var comics: [MyComic] {
+        switch self {
+        case .latest(let comics), .matches(let comics): return comics
+        case .unknown, .noComics, .noMatch: return []
+        }
+    }
+
+    public static let noComicsTitle = "No comics yet."
+
+    /// What VoiceOver says once the typing of `words` pauses; nil while there is nothing to say.
+    public func spoken(for words: String) -> String? {
+        guard !words.isEmpty else { return nil }
+        switch self {
+        case .unknown, .latest: return nil
+        case .noComics: return Self.noComicsTitle
+        case .matches(let comics): return LibraryComic.comicCount(comics.count)
+        case .noMatch: return LibrarySearch.noMatch(for: words)
+        }
     }
 }
 
