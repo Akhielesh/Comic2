@@ -135,6 +135,42 @@ final class ReaderLeavesTests: XCTestCase {
         XCTAssertEqual(PageFit(pageAspect: 0), .whole)
     }
 
+    func testAPageOfAVerticalComicFillsTheWidthOnlyWhereItWouldBeSmall() {
+        func fit(_ aspect: Double, _ width: Double, _ height: Double, _ kind: String? = "webtoon") -> PageFit {
+            PageFit(pageAspect: aspect, manner: PageManner(kind: kind), width: width, height: height)
+        }
+        let page = 9.0 / 16
+        XCTAssertEqual(fit(page, 393, 759), .whole, "an iPhone held upright, where it can come closer")
+        XCTAssertEqual(fit(page, 375, 647), .whole, "a small one")
+        XCTAssertEqual(fit(page, 320, 1_136), .whole, "a narrow window on an iPad")
+        XCTAssertEqual(fit(page, 820, 1_136), .whole, "an iPad held upright shows it 639 points wide, all of it")
+        XCTAssertEqual(fit(page, 1_180, 776), .width, "on its side the whole page would be 437 points wide")
+        XCTAssertEqual(fit(page, 590, 776), .width, "half of that screen")
+        XCTAssertEqual(fit(page, 734, 372), .width, "an iPhone on its side")
+        for (width, height) in [(393.0, 759.0), (820, 1_136), (1_180, 776)] {
+            for kind in ["webtoon", "comic", nil] {
+                XCTAssertEqual(fit(0.25, width, height, kind), .width, "a long page scrolls in every comic")
+            }
+            for kind in ["comic", "manga", "strip", "storybook", "something new", nil] {
+                for aspect in [2.0 / 3, page, 4.0 / 3, 0] {
+                    XCTAssertEqual(fit(aspect, width, height, kind), PageFit(pageAspect: aspect), "\(kind ?? "-") \(aspect)")
+                }
+            }
+        }
+        XCTAssertEqual(fit(0, 1_180, 776), .whole, "before its shape is known")
+        XCTAssertEqual(fit(page, 0, 0), .whole, "before there is a screen")
+    }
+
+    func testAVerticalComicAndAStripNeverPair() {
+        for kind in ["comic", "manga", "storybook", "something new", nil] {
+            XCTAssertTrue(PageManner(kind: kind).pairs, kind ?? "-")
+            XCTAssertFalse(PageManner(kind: kind).isVertical)
+        }
+        XCTAssertFalse(PageManner(kind: "webtoon").pairs)
+        XCTAssertFalse(PageManner(kind: "strip").pairs)
+        XCTAssertFalse(PageManner(kind: "strip").isVertical)
+    }
+
     func testAMissingConnectionIsToldApartFromABrokenPage() {
         XCTAssertEqual(PageLoadProblem(URLError(.notConnectedToInternet)), .offline)
         for code in [URLError.Code.networkConnectionLost, .cannotFindHost, .dnsLookupFailed, .timedOut] {

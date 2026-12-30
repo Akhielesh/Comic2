@@ -97,6 +97,20 @@ public enum SpreadReadability {
     }
 }
 
+/// What a comic's kind says about its pages (§ 5.5). A kind the app does not know lies like any comic.
+public struct PageManner: Equatable, Sendable {
+    /// A vertical comic is read downwards.
+    public let isVertical: Bool
+    /// Two pages may face each other. A vertical comic goes on below, and a strip is a row by itself.
+    public let pairs: Bool
+
+    /// `kind` is the comic's own word for it.
+    public init(kind: String?) {
+        isVertical = kind == "webtoon"
+        pairs = !isVertical && kind != "strip"
+    }
+}
+
 /// How a page's artwork meets the reading area.
 public enum PageFit: Equatable, Sendable {
     /// The whole page in view.
@@ -104,8 +118,21 @@ public enum PageFit: Equatable, Sendable {
     /// As wide as the area; a longer page scrolls down.
     case width
 
-    /// A strip (a vertical comic) scrolls: it would be unreadably thin if all of it had to fit.
+    /// How wide a page that scrolls gets, in points.
+    public static let widest = 700.0
+    /// A page of a vertical comic stays whole while that leaves it this much of the width it could have.
+    static let smallestShare = 0.75
+
+    /// A long page scrolls: it would be unreadably thin if all of it had to fit.
     public init(pageAspect: Double) {
         self = pageAspect > 0 && pageAspect < 0.42 ? .width : .whole
+    }
+
+    /// `width` and `height` are the room the page has. A vertical comic's page scrolls also where the whole of it would
+    /// be small, as on an iPad on its side, and stays whole on an iPhone held upright, which it nearly fills.
+    public init(pageAspect: Double, manner: PageManner, width: Double, height: Double) {
+        self.init(pageAspect: pageAspect)
+        guard self == .whole, manner.isVertical, pageAspect > 0, width > 0, height > 0 else { return }
+        if min(width, height * pageAspect) < min(width, Self.widest) * Self.smallestShare { self = .width }
     }
 }

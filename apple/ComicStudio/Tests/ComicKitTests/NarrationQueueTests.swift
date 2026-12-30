@@ -654,6 +654,67 @@ final class NarrationQueueTests: XCTestCase {
 
     // MARK: Coming back after a launch
 
+    func testAReadyReadingWaitsOnThePagesFirstLineAndSaysNothing() {
+        var queue = NarrationQueue()
+        queue.makeReady(book(clips: true), page: 0)
+        XCTAssertTrue(queue.isActive)
+        XCTAssertTrue(queue.isReady)
+        XCTAssertFalse(queue.hasBegun)
+        XCTAssertEqual(queue.status, .paused)
+        XCTAssertEqual(queue.line?.id, "cover:title")
+        XCTAssertEqual(queue.recordingsAhead, [], "nothing is fetched")
+        XCTAssertEqual(queue.following(page: "cover"), .nothing, "the page is the person's")
+        XCTAssertEqual(summary(queue.pause(.covered)), [])
+        XCTAssertEqual(summary(queue.release(.covered)), [], "a sheet that closes starts nothing")
+
+        XCTAssertEqual(summary(queue.play()), ["speak 0"])
+        XCTAssertFalse(queue.isReady)
+        XCTAssertTrue(queue.hasBegun)
+        XCTAssertEqual(queue.status, .playing)
+        _ = queue.pause()
+        XCTAssertTrue(queue.hasBegun, "a pause is not a new beginning")
+    }
+
+    func testAReadyReadingGoesAlongWithThePagesTurnedMeanwhile() {
+        var queue = NarrationQueue()
+        queue.makeReady(book(), page: 0)
+        XCTAssertEqual(summary(queue.pageShown(1)), ["silence"])
+        XCTAssertTrue(queue.isReady)
+        XCTAssertEqual(queue.line?.id, "p1:l1")
+        XCTAssertEqual(summary(queue.nextLine()), ["silence"], "the person looks for a line, and hears nothing")
+        XCTAssertTrue(queue.isReady)
+        XCTAssertEqual(summary(queue.pageShown(2)), ["silence"])
+        XCTAssertNil(queue.line, "a page without words")
+        XCTAssertEqual(summary(queue.play()), ["wait \(rest)"], "as when it is started there")
+
+        var other = NarrationQueue()
+        other.makeReady(book(), page: 0)
+        XCTAssertEqual(summary(other.replace(book(edition: "hi"))), ["silence"])
+        XCTAssertTrue(other.isReady, "another edition")
+        XCTAssertEqual(summary(other.read(from: "p3:l3")), ["silence", "turn 3", "wait \(settle)"])
+        XCTAssertFalse(other.isReady, "a line chosen in the transcript")
+    }
+
+    func testNothingIsReadyWhereNoWordsFollow() {
+        let silent = Script(edition: "en", pages: [.init(id: "cover", lines: [words("title", "Dawn", kind: .title)]),
+                                                   .init(id: "p1", lines: [])], skipsSoundEffects: false)
+        var queue = NarrationQueue()
+        queue.makeReady(silent, page: 1)
+        XCTAssertFalse(queue.isActive)
+        queue.makeReady(silent, page: 7)
+        XCTAssertFalse(queue.isActive)
+        queue.makeReady(.empty, page: 0)
+        XCTAssertFalse(queue.isActive)
+        queue.makeReady(silent, page: 0)
+        XCTAssertTrue(queue.isReady)
+        XCTAssertEqual(summary(queue.close()), ["stop"])
+        XCTAssertFalse(queue.isReady)
+
+        _ = queue.start(silent, page: 0)
+        queue.makeReady(silent, page: 0)
+        XCTAssertTrue(queue.hasBegun, "a reading that is on stays as it is")
+    }
+
     func testAReadingComesBackPausedOnItsLineAndStaysQuiet() {
         var queue = NarrationQueue()
         queue.comeBack(to: "p1:l2", in: book(), page: 1)

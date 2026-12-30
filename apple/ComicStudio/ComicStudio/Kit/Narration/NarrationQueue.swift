@@ -11,6 +11,7 @@ import Foundation
 /// - Changing the edition pauses on the same line in the new edition.
 /// - Several things can hold the voice at once (the person, a phone call, a sheet over the pages). The call and the
 ///   sheet let go by themselves; the voice goes on only when nothing holds it any more.
+/// - A comic made for it opens with the reading ready: on the first line of the page shown, and silent until Play.
 public struct NarrationQueue: Equatable, Sendable {
     public typealias Stop = NarrationScript.Stop
 
@@ -69,6 +70,8 @@ public struct NarrationQueue: Equatable, Sendable {
     public private(set) var script = NarrationScript.empty
     public private(set) var stop: Stop = .page(0)
     public private(set) var isActive = false
+    /// Ready since the comic opened, and never played: the bar is there, and everything else is as without it.
+    public private(set) var isReady = false
     public private(set) var holds: Set<Hold> = []
     public private(set) var speed: NarrationSpeed
     public private(set) var sleep = NarrationSleepTimer.off
@@ -87,6 +90,9 @@ public struct NarrationQueue: Equatable, Sendable {
     }
 
     public var isPlaying: Bool { status == .playing }
+
+    /// The reading is on, playing or paused, and not just ready.
+    public var hasBegun: Bool { isActive && !isReady }
 
     /// The line being read or waiting; nil on a page with no words and when nothing is being read.
     public var line: NarrationLine? {
@@ -120,7 +126,7 @@ public struct NarrationQueue: Equatable, Sendable {
     /// itself, so the panel stays.
     public func following(page id: String) -> PanelFollowing.Wish {
         let page = script.page(of: stop)
-        guard isActive, script.pages.indices.contains(page), script.pages[page].id == id else { return .nothing }
+        guard hasBegun, script.pages.indices.contains(page), script.pages[page].id == id else { return .nothing }
         guard phase != .breathing, holds.isSubset(of: [.interruption, .covered]), let place = line?.place else {
             return .wholePage
         }
@@ -162,9 +168,21 @@ public struct NarrationQueue: Equatable, Sendable {
         _ = rest(on: .line(line), turns: false)
     }
 
+    /// Waits on the first line of the page shown, quietly, until Play. Where no words follow there is nothing to wait
+    /// for.
+    public mutating func makeReady(_ script: NarrationScript, page: Int) {
+        guard !isActive, script.pages.indices.contains(page), let here = script.start(of: page) else { return }
+        if case .page = here, script.line(after: here) == nil { return }
+        open(script, page: page)
+        isReady = true
+        holds = [.person]
+        _ = rest(on: here, turns: false)
+    }
+
     private mutating func open(_ script: NarrationScript, page: Int) {
         self.script = script
         isActive = true
+        isReady = false
         holds = []
         sleep = .off
         shownPage = page
@@ -351,6 +369,7 @@ public struct NarrationQueue: Equatable, Sendable {
 
     /// Reads on from a stop, turning to its page first.
     private mutating func begin(_ next: Stop, settles: Bool = false) -> [Command] {
+        isReady = false
         stop = next
         let turns = turn(to: script.page(of: next))
         let prepares = [Command.prepare(window(from: next))]
