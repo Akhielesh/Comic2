@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ArrowUpDown, ArrowUp, ArrowDown, Search, Copy, Check, BarChart3 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { TONE_FILL, TONE_TEXT } from './studioDesign';
-import { barSpan, compareCells, describeColumn, isFigure, isMissing, readNumber } from './tableColumns';
+import { LONG_TEXT, barSpan, compareCells, describeColumn, isFigure, isMissing, labelColumn, readNumber } from './tableColumns';
 
 // react-markdown hands component renderers the underlying hast `node`. We pull the
 // table's headers and rows out of it so we can render an interactive data grid —
@@ -61,8 +61,6 @@ const extractTable = (node: any): { headers: string[]; rows: Cell[][] } => {
 };
 
 const DEFAULT_VISIBLE = 12;
-/** Past this a cell is a sentence. */
-const LONG_TEXT = 40;
 
 export const MarkdownTable: React.FC<{ node?: any; children?: React.ReactNode }> = ({ node, children }) => {
   const { headers, rows } = useMemo(() => extractTable(node), [node]);
@@ -78,8 +76,7 @@ export const MarkdownTable: React.FC<{ node?: any; children?: React.ReactNode }>
   const hasNumbers = useMemo(() => rows.some((r) => r.some((c) => /\d/.test(c.text))), [rows]);
   const barColumns = columns.filter((c) => c.bars);
   const barsOn = showBars && barColumns.length > 0;
-  // The row's name is its first column of words (the second column when the first is a rank).
-  const labelCol = headers.length > 1 ? columns.findIndex((c) => c.kind === 'text') : -1;
+  const labelCol = useMemo(() => labelColumn(headers, columns, rows.map((r) => r.map((c) => c.text))), [headers, columns, rows]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -185,8 +182,8 @@ export const MarkdownTable: React.FC<{ node?: any; children?: React.ReactNode }>
                   const text = cell?.text ?? '';
                   const column = columns[ci];
                   const words = column.kind === 'text';
-                  const figure = !words && isFigure(text);
-                  const n = column.kind === 'measure' || column.kind === 'change' ? readNumber(text)?.value ?? null : null;
+                  const figure = !words && isFigure(text, column);
+                  const n = column.kind === 'measure' || column.kind === 'change' ? readNumber(text, column)?.value ?? null : null;
                   const tone = column.kind !== 'change' || !n ? 'neutral' : n > 0 ? 'success' : 'danger';
                   const bar = barsOn && column.bars && n !== null ? barSpan(column, n) : null;
                   return (
@@ -197,7 +194,8 @@ export const MarkdownTable: React.FC<{ node?: any; children?: React.ReactNode }>
                         words ? 'text-[var(--ds-muted)]' : '!text-right font-medium tabular-nums text-[var(--ds-ink)]',
                         tone !== 'neutral' && TONE_TEXT[tone],
                         ci === labelCol && 'font-medium text-[var(--ds-ink)]',
-                        ci === labelCol && text.length > 12 && 'min-w-28',
+                        // A short name stays on one line too: a narrow screen broke "GPT-6.3" at its dash.
+                        ci === labelCol && (text.length > 12 ? 'min-w-28' : 'truncate'),
                         // A figure stays on one line ("$4 / $20"). A sentence wraps, with room to read it: the card scrolls sideways.
                         figure && 'truncate',
                         text.length > LONG_TEXT && !figure && 'min-w-48',
