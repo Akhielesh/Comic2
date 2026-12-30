@@ -52,7 +52,7 @@ private struct ReaderSpaceKeys: View {
     let move: (ReaderKey) -> Void
 
     var body: some View {
-        if !narrator.queue.isActive {
+        if !narrator.queue.hasBegun {
             Button("Next page") { move(.space) }
                 .keyboardShortcut(.space, modifiers: [])
             Button("Previous page") { move(.shiftSpace) }

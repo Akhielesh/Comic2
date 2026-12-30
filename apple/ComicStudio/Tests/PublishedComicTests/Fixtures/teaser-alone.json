@@ -1,0 +1,29 @@
+{
+ "publication": {
+  "slug": "Lk9Teaser00000001",
+  "visibility": "unlisted",
+  "languages": [
+   "en"
+  ],
+  "defaultLang": "en",
+  "startPage": null,
+  "allowDownload": false,
+  "allowEmbed": true,
+  "publishedAt": 10,
+  "updatedAt": 11,
+  "card": {
+   "v": 1,
+   "title": "The Glass Orchard",
+   "description": "Every apple remembers a summer.",
+   "kindLabel": "Comic",
+   "pageCount": 8,
+   "aspect": "2:3",
+   "og": {},
+   "i18n": {},
+   "releaseAt": 1797616800000
+  },
+  "releaseAt": 1797616800000,
+  "rating": "PG"
+ },
+ "teaser": true
+}

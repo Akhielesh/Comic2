@@ -54,8 +54,8 @@ struct StudioWebView: UIViewRepresentable {
 /// - no back-forward swipe and no link previews; the view is see-through until its page has loaded, so whatever is
 ///   behind it (paper, the workspace's placeholder) shows instead of a white flash, and paper under the page. The
 ///   Studio's page stays hidden a little longer, until its own header is there (`StudioReveal`), and then fades in;
-/// - a page that does not load, or whose process the system ended, comes back quietly at the same place when it can
-///   (`StudioRecovery`); only a true failure shows a calm line and Try again;
+/// - a page that does not load, that nobody answers for, or whose process the system ended, comes back quietly at the
+///   same place when it can (`StudioRecovery`); only a true failure shows a calm line and Try again;
 /// - camera and microphone only for the Studio's own main frame, after the system permission (no WebKit prompt);
 /// - a publication (the reader's original layout) keeps no website data and stays on its `/c/<slug>` pages.
 @MainActor
@@ -73,6 +73,8 @@ final class StudioWebController: NSObject, ObservableObject {
         didSet { if isPutAside != oldValue { onPutAside?(isPutAside) } }
     }
     @Published private(set) var webViewNumber = 0
+    /// Counts the times the person asked for the page on its way: each is a wait of its own.
+    @Published private(set) var asks = 0
     /// The page outside DreamStream shown in an in-app Safari sheet, if any.
     @Published var safariLink: SafariSheet.Link?
     /// Set by `StudioWebView` from its owner.
@@ -87,9 +89,17 @@ final class StudioWebController: NSObject, ObservableObject {
     var onAddressChange: ((URL?) -> Void)?
     /// Takes a file the page asked to save (`StudioDownloads`). Without anybody to take it, it is dropped.
     var onDownload: ((WKDownload) -> Void)?
-    /// Whether anyone sees the page. A page that ended while nobody did comes back when they look again.
+    /// Whether anyone sees the page. A page that ended while nobody did comes back when they look again, and one that is
+    /// still on its way gets its whole time from then on.
     var isShown = true {
-        didSet { if isShown, !oldValue, needsReload { reloadQuietly() } }
+        didSet {
+            guard isShown != oldValue else { return }
+            if isShown, needsReload || (started && !painted && failure == nil) {
+                recovery.cameBack(at: Date())
+                asks += 1
+            }
+            if isShown, needsReload { reloadQuietly() } else { watchLoad() }
+        }
     }
     #if DEBUG && targetEnvironment(simulator)
     /// UI tests only: this controller shows the test page inside a sheet (`StudioTestPage`).
@@ -104,6 +114,14 @@ final class StudioWebController: NSObject, ObservableObject {
     private var needsReload = false
     private var processIsGone = false
     private var retryTask: Task<Void, Never>?
+    /// A load has begun, and nothing of its page has come yet.
+    private var isUnanswered = false
+    /// The app's own limit on that, beside the request's: WebKit does not keep to a request's in every case. Whichever
+    /// comes first counts.
+    private var loadLimit: Task<Void, Never>?
+    private var navigation: WKNavigation?
+    /// The load the app stopped waiting for. What WebKit still says about it is old news.
+    private var givenUp: WKNavigation?
     private lazy var reveal = StudioReveal(waitsForHeader: surface == .studio)
     private var revealTask: Task<Void, Never>?
     private var connection: NWPathMonitor?
@@ -132,6 +150,7 @@ final class StudioWebController: NSObject, ObservableObject {
 
     deinit {
         retryTask?.cancel()
+        loadLimit?.cancel()
         revealTask?.cancel()
         connection?.cancel()
     }
@@ -151,7 +170,8 @@ final class StudioWebController: NSObject, ObservableObject {
     /// comic would look like the one just opened, and would still take taps.
     func open(_ url: URL) {
         if painted { putAside() }
-        recovery.startOver()
+        recovery.startOver(at: Date())
+        asks += 1
         load(url)
     }
 
@@ -165,7 +185,11 @@ final class StudioWebController: NSObject, ObservableObject {
     /// Try again, and the quiet try when the person or the connection comes back.
     func retry() {
         guard destination.url != nil else { return }
-        recovery.startOver()
+        #if DEBUG && targetEnvironment(simulator)
+        StudioTestPage.isSilent = false
+        #endif
+        recovery.startOver(at: Date())
+        asks += 1
         load(resumeAddress)
     }
 
@@ -195,6 +219,9 @@ final class StudioWebController: NSObject, ObservableObject {
     func discard() {
         retryTask?.cancel()
         retryTask = nil
+        loadIsAnswered()
+        navigation = nil
+        givenUp = nil
         revealTask?.cancel()
         stopWatchingConnection()
         address = nil
@@ -236,19 +263,23 @@ final class StudioWebController: NSObject, ObservableObject {
         opening = StudioPath(asked: url)
         place.asked(for: url)
         tellPlace()
+        navigation = nil
+        isUnanswered = true
+        watchLoad()
         let webView = webView
         #if DEBUG && targetEnvironment(simulator)
         if surface == .studio, let page = StudioTestPage.html(inSheet: isInTestSheet) {
+            guard !StudioTestPage.isSilent else { return }
             // The test page has the comics address, and WebKit holds a page's first alert back until its online check for
             // fraudulent sites has answered: 6 to over 90 seconds on a busy CI Mac. The real Studio keeps the check.
             webView.configuration.preferences.isFraudulentWebsiteWarningEnabled = false
-            webView.loadHTMLString(page, baseURL: url)
+            navigation = webView.loadHTMLString(page, baseURL: url)
             return
         }
         #endif
         guard isAlive, let fragment = url.fragment, !fragment.isEmpty,
               Self.withoutFragment(webView.url) == Self.withoutFragment(url) else {
-            webView.load(URLRequest(url: url))
+            navigation = webView.load(Self.request(for: url))
             return
         }
         // Only the words after the # differ from the page on screen, which WebKit takes as a jump inside that page; the
@@ -258,8 +289,40 @@ final class StudioWebController: NSObject, ObservableObject {
                 "history.replaceState(null, '', address); setTimeout(() => location.reload(), 0); return true",
                 arguments: ["address": url.absoluteString], in: .defaultClient
             )
-            if restarted == nil { webView.load(URLRequest(url: url)) }
+            if restarted == nil, resumeAddress == url { navigation = webView.load(Self.request(for: url)) }
         }
+    }
+
+    private static func request(for url: URL) -> URLRequest {
+        URLRequest(url: url, timeoutInterval: StudioRecovery.loadLimit)
+    }
+
+    /// Starts the time a load may take, while somebody waits for it.
+    private func watchLoad() {
+        loadLimit?.cancel()
+        loadLimit = nil
+        guard isUnanswered, isShown else { return }
+        loadLimit = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(StudioRecovery.loadLimit))
+            if !Task.isCancelled { self?.giveUpLoad() }
+        }
+    }
+
+    /// The page begins to arrive, or the load has ended: its time no longer counts.
+    private func loadIsAnswered() {
+        isUnanswered = false
+        loadLimit?.cancel()
+        loadLimit = nil
+    }
+
+    private func giveUpLoad() {
+        givenUp = navigation
+        made?.stopLoading()
+        take(recovery.loadTookTooLong(at: Date()))
+    }
+
+    private func isGivenUp(_ navigation: WKNavigation?) -> Bool {
+        navigation != nil && navigation === givenUp
     }
 
     private static func withoutFragment(_ url: URL?) -> String? {
@@ -284,7 +347,18 @@ final class StudioWebController: NSObject, ObservableObject {
         load(resumeAddress)
     }
 
+    private func loadFailed(_ problem: StudioRecovery.Problem) {
+        loadIsAnswered()
+        guard isShown || problem != .passing else {
+            // Nobody waits for it: it is asked for again when somebody looks.
+            needsReload = true
+            return
+        }
+        take(recovery.loadFailed(problem, at: Date()))
+    }
+
     private func take(_ step: StudioRecovery.Step) {
+        loadIsAnswered()
         switch step {
         case .loadAgain(let wait):
             loading = true
@@ -369,6 +443,7 @@ final class StudioWebController: NSObject, ObservableObject {
         revealTask?.cancel()
         painted = true
         isPutAside = false
+        recovery.pageShown()
         guard let made else { return }
         made.isOpaque = true
         made.backgroundColor = .dsPaper
@@ -533,22 +608,31 @@ extension StudioWebController: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
         guard response.isForMainFrame else { return .allow }
-        guard let url = response.response.url, WebLink.isComicsSite(url) else { return .cancel }
+        guard let url = response.response.url, WebLink.isComicsSite(url), !isGivenUp(navigation) else { return .cancel }
         if let status = (response.response as? HTTPURLResponse)?.statusCode,
            let problem = StudioRecovery.problem(status: status) {
-            take(recovery.loadFailed(problem))
+            loadFailed(problem)
             return .cancel
         }
         return .allow
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        guard !isGivenUp(navigation) else { return }
+        self.navigation = navigation
         loading = true
         failure = nil
         place.movesOn(to: webView.url)
+        // A page on its way that goes on to another one. A page in use may take its own time.
+        if !painted, !isUnanswered {
+            isUnanswered = true
+            watchLoad()
+        }
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard !isGivenUp(navigation) else { return }
+        loadIsAnswered()
         place.settled()
         // Signing in goes through more than one page: the wait is over with the last of them.
         if !painted { revealTask?.cancel() }
@@ -558,25 +642,28 @@ extension StudioWebController: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard !isGivenUp(navigation) else { return }
         loading = false
         recovery.pageLoaded()
         pageLoaded()
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        recordFailure(error)
+        recordFailure(error, of: navigation)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        recordFailure(error)
+        recordFailure(error, of: navigation)
     }
 
-    private func recordFailure(_ error: Error) {
+    private func recordFailure(_ error: Error, of navigation: WKNavigation?) {
+        guard !isGivenUp(navigation) else { return }
         let underlying = error as NSError
         if let problem = StudioRecovery.problem(domain: underlying.domain, code: underlying.code) {
-            take(recovery.loadFailed(problem))
-        } else if retryTask == nil, failure == nil, made?.isLoading == false {
+            loadFailed(problem)
+        } else if retryTask == nil, !needsReload, failure == nil, made?.isLoading == false {
             // A load that was replaced or stopped on purpose: the page that was there is still there.
+            loadIsAnswered()
             loading = false
             place.settled()
             tellPlace()

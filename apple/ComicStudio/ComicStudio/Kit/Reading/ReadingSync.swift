@@ -244,5 +244,7 @@ public struct ReadingSync: Equatable, Sendable {
         reading?.forget(comic)
         turns[comic] = nil
         waiting.remove(comic)
+        // The answer to one that is still out would bring its place back.
+        saves[comic] = nil
     }
 }

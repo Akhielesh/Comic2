@@ -66,12 +66,13 @@ extension View {
     }
 
     /// Calls `action` when the person scrolls, and not when the app does (`onScrollPhaseChange`, iOS 18). On iOS 17 a
-    /// finger that moves over the scroll view tells.
+    /// finger that moves over the scroll view tells. `orTouched` also takes a finger that rests on it, which only
+    /// iOS 18 knows.
     @ViewBuilder
-    func dsOnScrolledByHand(_ action: @escaping () -> Void) -> some View {
+    func dsOnScrolledByHand(orTouched: Bool = false, _ action: @escaping () -> Void) -> some View {
         if #available(iOS 18.0, macCatalyst 18.0, *) {
             onScrollPhaseChange { _, phase in
-                if phase == .interacting { action() }
+                if phase == .interacting || (orTouched && phase == .tracking) { action() }
             }
         } else {
             simultaneousGesture(DragGesture(minimumDistance: 4).onChanged { _ in action() })

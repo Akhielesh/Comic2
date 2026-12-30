@@ -1,0 +1,57 @@
+import Foundation
+
+/// When a comic comes out, in the words of the app: the day as the app writes days, in the person's own time zone, and
+/// the time as their device writes it.
+public struct ReleaseWords: Sendable {
+    private let date: Date
+    private let zone: TimeZone
+    private let locale: Locale
+
+    /// `locale` is the device's: it says whether a day has 12 hours or 24.
+    public init(_ date: Date, in zone: TimeZone = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent) {
+        self.date = date
+        self.zone = zone
+        self.locale = locale
+    }
+
+    /// "Out Friday, December 18 at 6:00 PM".
+    public var out: String { "Out \(day) at \(time)" }
+
+    /// "Arrives Fri, Dec 18", for a row.
+    public var arrives: String { "Arrives " + words("EEE, MMM d") }
+
+    /// "Arrives Friday, December 18 at 6:00 PM", for VoiceOver.
+    public var spokenArrival: String { "Arrives \(day) at \(time)" }
+
+    private var day: String { words("EEEE, MMMM d") }
+
+    private var time: String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = zone
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
+    }
+
+    private func words(_ format: String) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US")
+        formatter.timeZone = zone
+        formatter.dateFormat = format
+        return formatter.string(from: date)
+    }
+
+    /// How long until `date`, for the one wait of a page that is open; nil when the time has come.
+    public static func wait(until date: Date, now: Date) -> TimeInterval? {
+        let wait = date.timeIntervalSince(now)
+        return wait > 0 ? wait : nil
+    }
+
+    /// "Coming soon", and which issue it is of what.
+    public static func heading(isOut: Bool, issue: Int?, of series: String?) -> String {
+        let state = isOut ? "Out now" : "Coming soon"
+        guard let issue, let series else { return state }
+        return "\(state) · Issue \(issue) of \(series)"
+    }
+}

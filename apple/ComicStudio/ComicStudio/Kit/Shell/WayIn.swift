@@ -25,7 +25,7 @@ public enum WayIn: String, Sendable, CaseIterable {
         case stay
         /// The reader, at the comic's kept place.
         case comic(LibraryComic, aloud: Bool)
-        /// The comic in the open reader, by its slug.
+        /// The comic in the open reader, by its slug or the name one of the person's own is asked for by.
         case readOpenComicAloud(String)
         case library, search
         /// The sheet that asks what the comic is about.
@@ -34,9 +34,10 @@ public enum WayIn: String, Sendable, CaseIterable {
         case signInThenNewComic
     }
 
-    /// Where this leads. `openComic` is the comic in the reader now, and `unfinished` the newest one this device keeps a
-    /// place in; without either, reading starts in the Library. The Home Screen shows the title of `unfinished`
-    /// (`namesComic`), so that comic opens, also over another one; a shortcut names none, and the comic being read stays.
+    /// Where this leads. `openComic` is the comic in the reader now, also one of the person's own, and `unfinished` the
+    /// newest one this device keeps a place in; without either, reading starts in the Library. The Home Screen shows the
+    /// title of `unfinished` (`namesComic`), so that comic opens, also over another one; a shortcut names none, and the
+    /// comic being read stays.
     public func destination(isSignedIn: Bool, openComic: String?, unfinished: LibraryComic?,
                             namesComic: Bool) -> Destination {
         switch self {

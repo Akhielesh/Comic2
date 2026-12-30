@@ -314,9 +314,11 @@ public struct SignedInAPI: Sendable {
         try JSONDecoder().decode(Answer.self, from: try await send(policy: .safe, request))
     }
 
-    /// `request` may throw to send nothing: the session can be another one by the time it is asked.
-    func send(policy: RequestPolicy, _ request: (AccountTokens) throws -> URLRequest) async throws -> Data {
-        try await QuietRetry.run(policy: policy, sleep: sleep) {
+    /// `request` may throw to send nothing: the session can be another one by the time it is asked. `sleep` waits between
+    /// the tries in the place of the client's own.
+    func send(policy: RequestPolicy, sleep: QuietRetry.Sleep? = nil,
+              _ request: (AccountTokens) throws -> URLRequest) async throws -> Data {
+        try await QuietRetry.run(policy: policy, sleep: sleep ?? self.sleep) {
             let tokens = try await signedIn(keeper.current())
             let (data, response) = try await transport.send(request(tokens))
             if (200..<300).contains(response.statusCode) { return data }

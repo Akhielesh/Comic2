@@ -39,7 +39,7 @@ struct SignInSheet: View {
         var url: URL {
             switch kind {
             case .signUp: return URL(string: "https://comics.dreamstreamstudio.ai/?view=auth&mode=signup")!
-            case .reset: return URL(string: "https://comics.dreamstreamstudio.ai/?view=auth")!
+            case .reset: return URL(string: "https://comics.dreamstreamstudio.ai/?view=auth&mode=reset")!
             case .terms: return AccountLinks.terms
             case .privacy: return AccountLinks.privacy
             }

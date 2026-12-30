@@ -27,6 +27,45 @@ final class PresentationLayersTests: XCTestCase {
         }
     }
 
+    func testALateAnswerFindsOnlyTheLayerThatWaitedForItInFront() {
+        var layers = Layers()
+        XCTAssertNil(layers.front)
+        layers.present(layer("studio", .cover))
+        XCTAssertEqual(layers.front, "studio")
+        layers.present(layer("account", .formSheet))
+        XCTAssertEqual(layers.front, "account", "It lies over the Studio.")
+        layers.dismiss(from: 1)
+        XCTAssertEqual(layers.front, "studio")
+        layers.outsideModal("photos", isShown: true)
+        XCTAssertNil(layers.front, "Nothing can come up over the photo picker.")
+        layers.outsideModal("photos", isShown: false)
+        XCTAssertEqual(layers.front, "studio")
+        layers.dismiss(from: 0)
+        layers.present(layer("studio again", .cover))
+        XCTAssertEqual(layers.front, "studio again", "Another opening is another layer.")
+        layers.route(layer("account", .formSheet))
+        XCTAssertNil(layers.front, "It still waits for the Studio to leave.")
+        layers.finishWaiting()
+        layers.present(layer("gate", .gate))
+        XCTAssertNil(layers.front)
+    }
+
+    /// A series' page over one of its comics: two readers, and only the upper one is read.
+    func testALayerUnderAnotherOfItsKindIsNotInFront() {
+        var layers = Layers()
+        XCTAssertTrue(layers.isInFront(nil), "Nothing lies over the tabs.")
+        layers.present(layer("issue", .cover))
+        XCTAssertTrue(layers.isInFront("issue"))
+        XCTAssertFalse(layers.isInFront(nil))
+        layers.present(layer("series", .cover))
+        XCTAssertFalse(layers.isInFront("issue"))
+        XCTAssertTrue(layers.isInFront("series"))
+        layers.present(layer("report", .sheet))
+        XCTAssertFalse(layers.isInFront("series"))
+        layers.dismiss(from: 1)
+        XCTAssertTrue(layers.isInFront("issue"))
+    }
+
     func testClosingALayerClosesEverythingAboveIt() {
         var layers = Layers()
         layers.present(layer("workspace", .cover))

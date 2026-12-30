@@ -14,6 +14,7 @@ final class ComicDeletion {
         Task {
             switch await MyComicsStore.shared.delete(comic) {
             case .gone:
+                if let id = UUID(uuidString: comic.id) { OwnReaderMemory.shared.wasDeleted(id) }
                 var spoken = AttributedString("Comic deleted")
                 // The card that had VoiceOver's place goes at the same moment, and what is read next would cut this short.
                 spoken.accessibilitySpeechAnnouncementPriority = .high

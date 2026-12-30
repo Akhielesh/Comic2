@@ -25,20 +25,26 @@ struct PublicationNetwork: Sendable {
     }
 
     #if DEBUG && targetEnvironment(simulator)
-    /// COMIC_UI_TEST_PUBLICATION holds the published answer (or `gone`, for one that is not published any more),
+    /// COMIC_UI_TEST_PUBLICATION holds the published answer (or `gone`, for one that is not published any more).
+    /// COMIC_UI_TEST_PUBLICATIONS holds answers by slug instead (`{"<slug>": [<answer>, "gone"]}`): each request takes the
+    /// next one and the last one stays, so a test sees how often a link was asked for. A slug without any is gone.
     /// COMIC_UI_TEST_ARTWORK and COMIC_UI_TEST_AUDIO every page's and every line's file. With COMIC_UI_TEST_ARTWORK_ONLY
     /// `small` only the pages' small copies are answered. COMIC_UI_TEST_NETWORK `none` has no connection at all.
     static var simulator: Self {
         let environment = ProcessInfo.processInfo.environment
         if environment["COMIC_UI_TEST_NETWORK"] == "none" { return .none }
-        guard let json = environment["COMIC_UI_TEST_PUBLICATION"] else { return .live }
-        let isGone = json == "gone"
-        let data = Data((isGone ? #"{"error":{"message":"Not found","code":"NOT_FOUND"}}"# : json).utf8)
+        let script = PublicationScript.shared
+        let json = environment["COMIC_UI_TEST_PUBLICATION"]
+        guard script != nil || json != nil else { return .live }
+        let everyAnswer = json.flatMap { $0 == "gone" ? nil : Data($0.utf8) }
         let artwork = environment["COMIC_UI_TEST_ARTWORK"].flatMap { Data(base64Encoded: $0) }
         let onlySmall = environment["COMIC_UI_TEST_ARTWORK_ONLY"] == "small"
         let audio = environment["COMIC_UI_TEST_AUDIO"].flatMap { Data(base64Encoded: $0) }
         return Self(
             answer: { link in
+                let published = script.map { $0.next(for: link.slug) } ?? everyAnswer
+                let isGone = published == nil
+                let data = published ?? Data(#"{"error":{"message":"Not found","code":"NOT_FOUND"}}"#.utf8)
                 let verdict = OfflineVerdict(status: isGone ? 404 : 200, isJSON: true, isSameAddress: true, body: data)
                 return PublishedAnswer(data, verdict: verdict, for: link) {
                     if isGone { throw PublishedComicError.inactive }
@@ -58,6 +64,31 @@ struct PublicationNetwork: Sendable {
         )
     }
 
+    /// The answers by slug, for as long as the app runs.
+    private final class PublicationScript: @unchecked Sendable {
+        static let shared = ProcessInfo.processInfo.environment["COMIC_UI_TEST_PUBLICATIONS"].map(PublicationScript.init)
+        private let lock = NSLock()
+        /// Nil is an answer too: gone.
+        private var answers: [String: [Data?]]
+
+        init(_ json: String) {
+            guard let script = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: [Any]] else {
+                fatalError("COMIC_UI_TEST_PUBLICATIONS is not a list of answers by slug.")
+            }
+            answers = script.mapValues { list in
+                list.map { $0 is String ? nil : try? JSONSerialization.data(withJSONObject: $0) }
+            }
+        }
+
+        func next(for slug: String) -> Data? {
+            lock.withLock {
+                guard let list = answers[slug], let answer = list.first else { return nil }
+                if list.count > 1 { answers[slug] = Array(list.dropFirst()) }
+                return answer
+            }
+        }
+    }
+
     private static let none = Self(
         answer: { _ in PublishedAnswer(failure: URLError(.notConnectedToInternet)) },
         artwork: { _ in throw URLError(.notConnectedToInternet) },
@@ -65,6 +96,19 @@ struct PublicationNetwork: Sendable {
         size: { _ in nil }
     )
     #endif
+}
+
+enum ReadingNotice: Sendable {
+    /// They turn a page, come closer to one, choose an edition or try a page again.
+    case asksForPage
+    /// The files of the pages on screen, in every size, before they are asked for.
+    case shows([URL])
+    /// A reading aloud has come to a line: the recordings still to be heard in this edition, that line's first.
+    case hears(edition: String, recordings: [URL], isMetered: Bool)
+    /// It is over or in a pause, or no more recordings come.
+    case stopsListening
+    /// The system wants memory back.
+    case isShortOfMemory
 }
 
 /// What the reader and the Library read published comics through. Comics that are kept on this device come from there
@@ -80,6 +124,8 @@ struct PublicationContentSource: Sendable {
     var loadAudio: @Sendable (URL) async throws -> Data
     /// Fetches pages of the comic being read before they are shown, so they are there without a connection.
     var keepAhead: @Sendable ([URL]) async -> Void
+    /// Told at once what the person does in the reader. The links to their own comic's files are renewed only then.
+    var noticed: @Sendable (ReadingNotice) -> Void
 
     static let live = Self(reading: OfflineReading(network: .live))
 
@@ -90,6 +136,7 @@ struct PublicationContentSource: Sendable {
         loadGlimpse = { try await reading.glimpse($0) }
         loadAudio = { try await reading.audio($0) }
         keepAhead = { await reading.keepAhead($0) }
+        noticed = { _ in }
     }
 
     #if DEBUG && targetEnvironment(simulator)

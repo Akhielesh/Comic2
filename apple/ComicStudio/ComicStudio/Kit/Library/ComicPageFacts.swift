@@ -15,6 +15,18 @@ public enum ComicPageFacts {
         comic.creator.map { "By " + $0 } ?? "Made in Comic Studio"
     }
 
+    /// What opens the reader, named for where it opens: at the page the person is on, or from the beginning, for the
+    /// first time or again.
+    public static func readTitle(savedPage: Int?, isRead: Bool) -> String {
+        if let savedPage { return "Continue from page \(savedPage)" }
+        return isRead ? "Read again" : "Read"
+    }
+
+    /// The same where there is little room, in a bar.
+    public static func shortReadTitle(savedPage: Int?, isRead: Bool) -> String {
+        savedPage == nil ? readTitle(savedPage: nil, isRead: isRead) : "Continue"
+    }
+
     /// Under the progress bar of a comic that was started. The button beside it names the page.
     public static func left(from page: Int, of pages: Int) -> String {
         let left = pages - page

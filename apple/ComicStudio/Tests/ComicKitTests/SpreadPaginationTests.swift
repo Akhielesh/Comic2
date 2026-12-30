@@ -26,6 +26,32 @@ final class SpreadPaginationTests: XCTestCase {
         XCTAssertNil(spread(4, of: 5).next)
     }
 
+    /// A book with a page design pairs as its page numbers do: with the cover its first page may stand alone too, and
+    /// without a cover its pages pair from the first.
+    func testABookSaysHowManyPagesStandAlone() {
+        func spreads(alone: Int, of count: Int) -> [Range<Int>] {
+            var (forward, back): ([Range<Int>], [Range<Int>]) = ([], [])
+            var position: Int? = 0
+            while let current = position {
+                let page = ComicSpreadPagination(current: current, count: count, usesSpreads: true, alone: alone)
+                forward.append(page.visible)
+                position = page.next
+            }
+            position = count - 1
+            while let current = position {
+                let page = ComicSpreadPagination(current: current, count: count, usesSpreads: true, alone: alone)
+                back.append(page.visible)
+                position = page.previous
+            }
+            XCTAssertEqual(back.reversed(), forward, "alone: \(alone)")
+            return forward
+        }
+        XCTAssertEqual(spreads(alone: 0, of: 5), [0..<2, 2..<4, 4..<5])
+        XCTAssertEqual(spreads(alone: 1, of: 5), [0..<1, 1..<3, 3..<5])
+        XCTAssertEqual(spreads(alone: 2, of: 5), [0..<1, 1..<2, 2..<4, 4..<5])
+        XCTAssertEqual(spreads(alone: 2, of: 1), [0..<1])
+    }
+
     func testAnUnpairedLastPageStandsAlone() {
         let last = spread(3, of: 4)
         XCTAssertEqual(last.visible, 3..<4)

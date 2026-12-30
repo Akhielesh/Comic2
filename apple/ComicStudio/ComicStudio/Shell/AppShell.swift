@@ -286,13 +286,18 @@ struct AppShell: View {
     /// Whether what is asked for is about the comic in this window's reader.
     private func isShowing(_ ask: WaysIn.Ask) -> Bool {
         switch ask {
-        case .way(.readToMe, _), .way(.continueReading, namesComic: false): return openSlug != nil
+        case .way(.readToMe, _), .way(.continueReading, namesComic: false): return openReading != nil
         case .comic(.published(let slug), _): return openSlug == slug
         case .way, .comic: return false
         }
     }
 
-    /// The comic in the reader now, by its slug.
+    /// The comic in the reader now, by the name Read to me knows it by: a published one or one of the person's own.
+    private var openReading: String? {
+        openSlug ?? presentations.openOwnComic.map { ReaderComic.readAloudID(of: $0.uuidString) }
+    }
+
+    /// The published comic in the reader now, by its slug.
     private var openSlug: String? {
         presentations.openComic.flatMap { PublishedComicLink($0.absoluteString)?.slug }
     }
@@ -306,7 +311,7 @@ struct AppShell: View {
         store.noteReading()
         let destination = way.destination(
             isSignedIn: isSignedIn,
-            openComic: openSlug,
+            openComic: openReading,
             unfinished: store.reading.unfinished(in: store.catalog, now: Date()).first?.comic,
             namesComic: namesComic
         )
@@ -317,8 +322,8 @@ struct AppShell: View {
             store.opened(comic)
             if presentations.route(ReaderLayer(url: comic.link)) != .held { show(.library) }
             if aloud { ReadToMeRequest.shared.ask(for: comic.id, in: presentations) }
-        case .readOpenComicAloud(let slug):
-            ReadToMeRequest.shared.ask(for: slug, in: presentations)
+        case .readOpenComicAloud(let comic):
+            ReadToMeRequest.shared.ask(for: comic, in: presentations)
         case .library:
             goTo(.library)
         case .search:

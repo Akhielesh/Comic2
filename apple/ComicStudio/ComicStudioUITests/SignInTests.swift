@@ -55,7 +55,7 @@ final class SignInTests: XCTestCase {
         XCTAssertTrue(market.waitToExist(timeout: 15), "Signed in, My comics shows the person's comics.")
 
         answerSavePassword(in: app)
-        app.tab("Library").tap()
+        show(app.tab("Library"))
         let filter = app.buttons["library.filter"]
         XCTAssertTrue(filter.waitToExist(timeout: 15))
         XCTAssertTrue(comesTrue(within: 15) { filter.value as? String == "Kids-friendly" },
@@ -81,7 +81,7 @@ final class SignInTests: XCTestCase {
         app.buttons["account.done"].tap()
         XCTAssertTrue(app.staticTexts["myComics.signedOut"].waitToExist(timeout: 15))
         XCTAssertFalse(market.exists, "Nothing of the account's comics stays on screen.")
-        app.tab("Library").tap()
+        show(app.tab("Library"))
         XCTAssertTrue(filter.waitToExist(timeout: 15))
         XCTAssertEqual(filter.value as? String, "All comics", "Nor does its filter.")
         XCTAssertFalse(app.staticTexts["library.signedOut"].exists, "They signed out themselves, so there is nothing to say.")
@@ -122,6 +122,6 @@ final class SignInTests: XCTestCase {
     private func openMyComics(in app: XCUIApplication) {
         let myComics = app.tab("My comics")
         XCTAssertTrue(myComics.waitToExist(timeout: 15))
-        myComics.tap()
+        show(myComics)
     }
 }

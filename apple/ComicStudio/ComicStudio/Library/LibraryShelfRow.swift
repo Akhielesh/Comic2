@@ -25,7 +25,7 @@ struct LibraryShelfRow: View {
                 VStack(alignment: .leading, spacing: 28) {
                     ForEach(shelf.rows(atMost: Self.rowsShown)) { item in
                         LibraryListRow(item: item, place: coverPlace(item), coverWidth: metrics.rowCoverWidth,
-                                       continuesReading: continuesReading)
+                                       shelf: shelf.kind)
                     }
                 }
                 .padding(.horizontal, metrics.margin)
@@ -48,7 +48,7 @@ struct LibraryShelfRow: View {
                 ForEach(shelf.items) { item in
                     LibraryCoverCell(item: item, place: coverPlace(item),
                                      cover: metrics.shelfCover(of: item.comic, textScale: textScale),
-                                     continuesReading: continuesReading)
+                                     shelf: shelf.kind)
                 }
             }
             .scrollTargetLayout()
@@ -57,8 +57,6 @@ struct LibraryShelfRow: View {
         .scrollTargetBehavior(.viewAligned)
         .scrollClipDisabled()
     }
-
-    private var continuesReading: Bool { shelf.kind == .continueReading }
 
     private func coverPlace(_ item: LibraryShelf.Item) -> String { place + "/" + item.id }
 
@@ -111,16 +109,16 @@ private struct LibraryCoverCell: View {
     let item: LibraryShelf.Item
     let place: String
     let cover: CGSize
-    let continuesReading: Bool
+    let shelf: LibraryShelf.Kind
 
     var body: some View {
-        LibraryComicLink(comic: item.comic, place: place, continuesReading: continuesReading) {
+        LibraryComicLink(comic: item.comic, place: place, shelf: shelf) {
             VStack(alignment: .leading, spacing: 4) {
                 LibraryCoverArt(comic: item.comic, longEdge: max(cover.width, cover.height))
                     .frame(width: cover.width, height: cover.height)
                     .libraryZoomSource(item.comic, place: place)
                     .padding(.bottom, 4)
-                if continuesReading {
+                if shelf == .continueReading {
                     // Its place is kept when the page count is not known, so the cells stay one height.
                     LibraryProgress(fraction: item.progress ?? 0).opacity(item.progress == nil ? 0 : 1)
                 }
@@ -146,14 +144,14 @@ struct LibraryListRow: View {
     let item: LibraryShelf.Item
     let place: String
     let coverWidth: CGFloat
-    var continuesReading = false
+    var shelf: LibraryShelf.Kind?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let layout = typeSize >= .accessibility3
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
-        LibraryComicLink(comic: item.comic, place: place, continuesReading: continuesReading) {
+        LibraryComicLink(comic: item.comic, place: place, shelf: shelf) {
             layout {
                 LibraryCoverArt(comic: item.comic, longEdge: coverWidth * 1.5, alignment: .topLeading)
                     .frame(width: coverWidth, height: coverHeight)
@@ -187,21 +185,29 @@ struct LibraryListRow: View {
     }
 }
 
-/// "15 pages · Rated PG", or how far the person is, after a small ink mark when the comic is kept offline. The mark is
-/// part of the text, so it grows with it and a shelf's cells stay one height.
+/// "15 pages · Rated PG", or how far the person is, after small ink marks for a comic they have read and one that is
+/// kept offline. The marks are part of the text, so they grow with it and a shelf's cells stay one height.
 struct LibraryFacts: View {
     let comic: LibraryComic
     var caption: String?
 
     var body: some View {
         let facts = caption ?? comic.facts
-        if OfflineLibrary.shared.state(of: comic.id) == .kept {
-            // The space does not break, so the mark never stands alone at the end of a line.
-            (Text(Image(systemName: "arrow.down.circle.fill")).foregroundStyle(DSColor.ink) + Text("\u{00A0}" + facts))
-                .accessibilityLabel(facts + ". Kept offline")
-        } else {
-            Text(facts)
-        }
+        let isRead = LibraryStore.shared.read.contains(comic.id)
+        let isKept = OfflineLibrary.shared.state(of: comic.id) == .kept
+        // The spaces do not break, so a mark never stands alone at the end of a line.
+        (Text(isRead ? Image(systemName: "checkmark.circle") : nil, before: isKept ? "\u{202F}" : "\u{00A0}")
+            + Text(isKept ? Image(systemName: "arrow.down.circle.fill") : nil, before: "\u{00A0}") + Text(facts))
+            // "Read" by itself would be spoken like the button's.
+            .accessibilityLabel([facts, isRead ? "Already read" : nil, isKept ? "Kept offline" : nil]
+                .compactMap { $0 }.joined(separator: ". "))
+    }
+}
+
+private extension Text {
+    /// An ink mark and the space after it; nothing at all without one.
+    init(_ mark: Image?, before space: String) {
+        self = mark.map { Text($0).foregroundStyle(DSColor.ink) + Text(space) } ?? Text(verbatim: "")
     }
 }
 
@@ -227,7 +233,7 @@ struct LibraryGrid: View {
     let items: [LibraryShelf.Item]
     let metrics: LibraryMetrics
     let place: String
-    var continuesReading = false
+    var shelf: LibraryShelf.Kind?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -235,7 +241,7 @@ struct LibraryGrid: View {
             LazyVStack(alignment: .leading, spacing: 28) {
                 ForEach(items) { item in
                     LibraryListRow(item: item, place: place + "/" + item.id, coverWidth: metrics.rowCoverWidth,
-                                   continuesReading: continuesReading)
+                                   shelf: shelf)
                 }
             }
         } else {
@@ -252,7 +258,7 @@ struct LibraryGrid: View {
     private func cell(_ item: LibraryShelf.Item) -> some View {
         let place = place + "/" + item.id
         let columnWidth = metrics.contentWidth / CGFloat(metrics.gridColumns)
-        return LibraryComicLink(comic: item.comic, place: place, continuesReading: continuesReading) {
+        return LibraryComicLink(comic: item.comic, place: place, shelf: shelf) {
             VStack(alignment: .leading, spacing: 4) {
                 LibraryCoverArt(comic: item.comic, longEdge: columnWidth * 1.5)
                     .aspectRatio(2.0 / 3.0, contentMode: .fit)

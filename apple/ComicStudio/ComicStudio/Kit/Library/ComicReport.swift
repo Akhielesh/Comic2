@@ -25,26 +25,83 @@ public enum ReportReason: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// The comic a report is about, and the page it was opened from. The cover, and a report from outside the pages, have
-/// no number.
+/// What a report is about: a published comic and the page it was opened from, or one picture of the person's own comic.
+/// The cover, and a report from outside the pages, have no number.
 public struct ReportSubject: Equatable, Sendable {
-    public let slug: String
+    public enum Thing: Equatable, Sendable {
+        case comic(slug: String)
+        case picture(OwnPicture)
+    }
+
+    public let thing: Thing
     public let title: String
     public let page: Int?
 
     public init(slug: String, title: String, page: Int? = nil) {
-        self.slug = slug
+        thing = .comic(slug: slug)
         self.title = title
         // The numbers the server takes.
         self.page = page.flatMap { (1...500).contains($0) ? $0 : nil }
     }
 
+    public init(picture: OwnPicture, title: String) {
+        thing = .picture(picture)
+        self.title = title
+        // The report is about the picture and nothing else, so there is no page to choose.
+        page = nil
+    }
+
+    public var picture: OwnPicture? {
+        guard case .picture(let picture) = thing else { return nil }
+        return picture
+    }
+
     /// DreamStream's own comics have no creator to review, so, as on the web, what is said about them goes to
     /// DreamStream's feedback; the report route keeps nothing for them.
-    public var isOriginal: Bool { slug.hasPrefix("DSOriginal") }
+    public var isOriginal: Bool {
+        guard case .comic(let slug) = thing else { return false }
+        return slug.hasPrefix("DSOriginal")
+    }
 
-    /// Only the report route asks whether a person is sending it.
-    public var needsPersonCheck: Bool { !isOriginal }
+    /// Only the report route for published comics, which signed-out people can use, asks whether a person is sending it.
+    public var needsPersonCheck: Bool { picture == nil && !isOriginal }
+}
+
+/// A picture in the person's own comic that the studio drew and that a report can be about: a page's, or the cover's.
+public struct OwnPicture: Equatable, Sendable {
+    public enum Place: Equatable, Sendable {
+        case cover
+        /// `id` is the page's name in the comic, which stays when pages move.
+        case page(id: String, number: Int)
+    }
+
+    public let comic: UUID
+    public let person: String
+    public let place: Place
+
+    /// Nil for a page without a drawn picture of its own: the story so far, the one about the cast, and one whose picture
+    /// is not here.
+    public init?(comic: UUID, person: String, pageID: String, number: Int, hasPicture: Bool) {
+        guard hasPicture, pageID != RecapPage.id, pageID != CastPage.id else { return nil }
+        if pageID == LetterSource.cover {
+            place = .cover
+        } else {
+            guard number > 0, pageID.range(of: #"^[A-Za-z0-9_-]{1,64}\z"#, options: .regularExpression) != nil else {
+                return nil
+            }
+            place = .page(id: pageID, number: number)
+        }
+        self.comic = comic
+        self.person = person
+    }
+
+    /// Which picture it is, in the menu and in the sheet.
+    public var name: String {
+        switch place {
+        case .cover: return "Cover"
+        case .page(_, let number): return "Page \(number)"
+        }
+    }
 }
 
 public struct ComicReport: Equatable, Sendable {

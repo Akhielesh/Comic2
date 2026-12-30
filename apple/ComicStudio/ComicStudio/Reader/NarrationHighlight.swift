@@ -8,6 +8,8 @@ import UIKit
 /// `ReaderPageArt` applies it to every page's artwork; the player comes from the environment (`readToMeLifecycle`).
 struct NarrationHighlight: ViewModifier {
     let page: PublishedBookPage
+    /// Where the page's panels are on this artwork.
+    let places: SheetPlaces
     /// What covers the top and the bottom of the screen while the bars show.
     let covered: EdgeInsets
     /// Whether the view may come closer to a panel: not on a page whose words are set outside its art.
@@ -20,7 +22,8 @@ struct NarrationHighlight: ViewModifier {
     func body(content: Content) -> some View {
         content.overlay {
             if let narrator {
-                NarrationRing(narrator: narrator, pageID: page.id, covered: covered, canZoom: canZoom, askedFor: askedFor)
+                NarrationRing(narrator: narrator, pageID: page.id, places: places, covered: covered, canZoom: canZoom,
+                              askedFor: askedFor)
             }
         }
     }
@@ -30,6 +33,7 @@ struct NarrationHighlight: ViewModifier {
 private struct NarrationRing: View {
     @ObservedObject var narrator: PublishedNarrator
     let pageID: String
+    let places: SheetPlaces
     let covered: EdgeInsets
     let canZoom: Bool
     let askedFor: NarrationPlace?
@@ -73,13 +77,13 @@ private struct NarrationRing: View {
 
     private var wish: PanelFollowing.Wish {
         if let askedFor { return .asked(askedFor) }
-        return followsPanels && !reduceMotion ? narrator.queue.following(page: pageID) : .nothing
+        return followsPanels && !reduceMotion ? places.wish(narrator.queue.following(page: pageID)) : .nothing
     }
 
     private var place: NarrationPlace? {
         let queue = narrator.queue
-        guard let line = queue.line, queue.script.pages[line.page].id == pageID,
-              let place = line.place, !place.isWholePage else { return nil }
+        guard queue.hasBegun, let line = queue.line, queue.script.pages[line.page].id == pageID,
+              let place = line.place.flatMap(places.place), !place.isWholePage else { return nil }
         return place
     }
 }
@@ -161,8 +165,8 @@ final class PanelFollowerView: UIView {
 
 extension View {
     /// The overlay that marks the panel Read to me is reading on `page`, and brings a panel asked for by name closer.
-    func narrationHighlight(page: PublishedBookPage, covered: EdgeInsets, canZoom: Bool,
+    func narrationHighlight(page: PublishedBookPage, places: SheetPlaces, covered: EdgeInsets, canZoom: Bool,
                             askedFor: NarrationPlace?) -> some View {
-        modifier(NarrationHighlight(page: page, covered: covered, canZoom: canZoom, askedFor: askedFor))
+        modifier(NarrationHighlight(page: page, places: places, covered: covered, canZoom: canZoom, askedFor: askedFor))
     }
 }

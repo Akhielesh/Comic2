@@ -41,7 +41,7 @@ final class HeldComics {
             // A page may have been taken out since.
             let shown = Set(book.pictures)
             held.pictures = before.pictures.filter { shown.contains($0.key) }
-            held.looks = before.looks.filter { shown.contains($0.key.picture) }
+            held.looks = before.looks.filter { $0.key.files.allSatisfy(shown.contains) }
         }
         hold.keep(held, for: link.slug, now: now)
         letGoInTime()
@@ -52,19 +52,18 @@ final class HeldComics {
         link.isEmbed ? nil : hold.value(for: link.slug, now: Date())?.book.opened(by: link)
     }
 
-    /// The one picture the reader would open at now: the page the person is on, otherwise the comic's first.
-    func openingPicture(of link: PublishedComicLink) -> URL? {
-        guard let book = book(for: link) else { return nil }
+    /// The pictures of the page the reader would open at now: the one the person is on, otherwise the comic's first.
+    func openingPictures(of link: PublishedComicLink) -> [URL] {
+        guard let book = book(for: link) else { return [] }
         let places = ReadingPlaceStore()
         let start = ReadingStart(linkPage: nil, linkEdition: nil, record: places.record(for: link.slug),
-                                 earlierPage: places.earlierPage(for: link.slug),
+                                 earlierPage: places.plainPage(for: link.slug),
                                  account: ReadingSyncStore.shared.place(in: link.slug), editions: book.languages,
-                                 defaultEdition: book.selectedLanguage)
+                                 defaultEdition: book.selectedLanguage,
+                                 lastPage: { book.pages(in: $0).last?.number })
         let pages = book.pages(in: start.edition)
         let index = start.page.map { book.index(for: $0, in: pages) } ?? book.initialPage(in: pages)
-        guard pages.indices.contains(index) else { return nil }
-        let page = pages[index]
-        return page.isWithheld || page.needsWebRenderer ? nil : page.imageURL
+        return pages.indices.contains(index) ? pages[index].files : []
     }
 
     // MARK: Its pictures
@@ -96,7 +95,8 @@ final class HeldComics {
     }
 
     func keep(_ look: UIImage, of page: LookInside.Page) {
-        change(page.picture) { $0.looks[page] = look }
+        guard let picture = page.files.first else { return }
+        change(picture) { $0.looks[page] = look }
     }
 
     /// Look inside is about to have a page lettered.

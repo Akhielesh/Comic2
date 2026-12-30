@@ -5,8 +5,8 @@ import SwiftUI
 
 /// The bottom bar, one row in the book's reading direction: Previous, the page control, Read to me, the transcript and
 /// Next. The page control opens every page when it is tapped and becomes a scrubber as wide as the row under a finger
-/// that drags along it; a wide row keeps that track open. While Read to me is on the row lies on its bar, which has the
-/// buttons for everything but the page and the transcript. At accessibility text sizes the reading tools move to a row
+/// that drags along it; a wide row keeps that track open. While Read to me's bar shows the row lies on it, and the bar has
+/// the buttons for everything but the page and the transcript. At accessibility text sizes the reading tools move to a row
 /// of their own, except on a phone on its side, where a second row would leave the page almost no height.
 @MainActor
 struct ReaderPageControls: View {
@@ -39,12 +39,12 @@ struct ReaderPageControls: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverIsOn
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlIsOn
-    @Environment(\.isReadingAloud) private var isReadingAloud
+    @Environment(\.hasReadToMeBar) private var hasReadToMeBar
     @Environment(\.readToMeNarrator) private var narrator
 
     var body: some View {
         VStack(spacing: 0) {
-            if isReadingAloud {
+            if hasReadToMeBar {
                 HStack(spacing: 4) {
                     pageButton
                         // In line with the words in Read to me's bar.
@@ -108,7 +108,7 @@ struct ReaderPageControls: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
     }
 
-    private var hasTrack: Bool { pages.count > 1 && !isReadingAloud }
+    private var hasTrack: Bool { pages.count > 1 && !hasReadToMeBar }
     /// The track lies open beside the page's number.
     private var isWide: Bool { hasTrack && rowWidth >= CGFloat(PageScrubber.openFrom) }
     /// The track has grown over the whole row, and everything else in it steps aside.
@@ -132,15 +132,16 @@ struct ReaderPageControls: View {
     // MARK: The page
 
     private var pageButton: some View {
-        let label = position.isAtEnd ? "The End" : pages[position.page].readerLabel
+        let label = position.isAtEnd ? book.endLabel : pages[position.page].readerLabel
         let count = PageCount.text(number: pages[position.page].number, lastNumber: pages.last?.number ?? 0,
                                    isAtEnd: position.isAtEnd)
+        let rating = shownRating
         return Button {
             // Lifting the finger from the track is no tap.
             if dragged == nil { choosePage() }
         } label: {
             VStack(spacing: 5) {
-                pageText(label, full: count.map { label + " " + $0 } ?? label)
+                pageText(label, full: rating.map { label + " · " + $0 } ?? count.map { label + " " + $0 } ?? label)
                 if hasTrack && !isWide {
                     Color.clear
                         .frame(height: ReaderPageTrack.restingHeight)
@@ -149,7 +150,7 @@ struct ReaderPageControls: View {
             }
             .padding(.horizontal, hasTrack && !isWide ? 6 : 0)
             // No minimum width: the row would take it as leave to press the number that small.
-            .frame(maxWidth: isReadingAloud || isWide ? nil : .infinity, minHeight: 44)
+            .frame(maxWidth: hasReadToMeBar || isWide ? nil : .infinity, minHeight: 44)
             .opacity(isTakenOver ? 0 : 1)
             .contentShape(Rectangle())
         }
@@ -157,9 +158,15 @@ struct ReaderPageControls: View {
         .contentShape(Rectangle())
         .highPriorityGesture(scrubbing(from: CGFloat(PageScrubber.reach)), including: hasTrack && !isWide ? .all : .subviews)
         .accessibilityLabel(label)
-        .accessibilityValue(count ?? "")
+        .accessibilityValue(rating ?? count ?? "")
         .accessibilityHint("Shows every page.")
         .modifier(PageAdjusting(isOn: voiceOverIsOn || switchControlIsOn, turn: turn, showPages: choosePage))
+    }
+
+    /// The rating is said once, quietly, with the cover. The person's own comic has none.
+    private var shownRating: String? {
+        guard !position.isAtEnd, pages[position.page].isCover else { return nil }
+        return book.preview.rating.map { "Rated " + $0 }
     }
 
     /// At its full width, so Read to me's words give way before the page's number. At the accessibility sizes it can be
@@ -193,8 +200,10 @@ struct ReaderPageControls: View {
         GeometryReader { geometry in
             let height = geometry.size.height
             let shown = dragged ?? (position.isAtEnd ? pages.count - 1 : position.page)
-            let share = CGFloat(PageScrubber.share(of: shown, count: pages.count, rightToLeft: book.isRightToLeft))
+            let share = trackShare(of: shown)
+            let chapters = BookChapters(pages.map(\.chapter))
             ReaderPageTrack(place: isTakenOver ? trackInUse(height: height) : slot, share: share,
+                            marks: chapters.starts.map(trackShare(of:)),
                             rightToLeft: book.isRightToLeft, knobScale: dragged != nil ? 1 : isWide ? 0.75 : 0,
                             ink: palette.ink)
                 // Only when the page changes from elsewhere: under the finger the knob is where the finger is.
@@ -202,13 +211,15 @@ struct ReaderPageControls: View {
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: dragged != nil)
             let knob = trackInUse(height: height)
             let middle = knob.minX + share * (knob.width - ReaderPageTrack.knob) + ReaderPageTrack.knob / 2
+            let previewWidth = ReaderPagePreview.width(hasChapters: !chapters.isEmpty)
             HStack(spacing: 0) {
                 // The preview grows from its own foot, so its place is not part of what grows.
                 Color.clear
-                    .frame(width: min(max(0, middle - ReaderPagePreview.width / 2),
-                                      max(0, geometry.size.width - ReaderPagePreview.width)), height: 1)
+                    .frame(width: min(max(0, middle - previewWidth / 2), max(0, geometry.size.width - previewWidth)),
+                           height: 1)
                 if let dragged, pages.indices.contains(dragged) {
-                    ReaderPagePreview(page: pages[dragged], images: images, palette: palette)
+                    ReaderPagePreview(page: pages[dragged], images: images, palette: palette,
+                                      chapter: chapters.isEmpty ? nil : ReaderChapterName(of: dragged, in: pages, chapters))
                         .transition(reduceMotion ? .opacity
                                     : .opacity.combined(with: .scale(scale: 0.92, anchor: .bottom)))
                 }
@@ -219,6 +230,11 @@ struct ReaderPageControls: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    /// A page's place along the track, from the left.
+    private func trackShare(of page: Int) -> CGFloat {
+        CGFloat(PageScrubber.share(of: page, count: pages.count, rightToLeft: book.isRightToLeft))
     }
 
     /// Where a finger moves the knob: along the open track, or along the whole row.
@@ -321,12 +337,15 @@ private struct PageAdjusting: ViewModifier {
     }
 }
 
-/// The book as a line that fills up to the page on screen, with a knob while there is something to drag.
+/// The book as a line that fills up to the page on screen, with a knob and the chapters' marks while there is something
+/// to drag.
 private struct ReaderPageTrack: View {
     /// In the row, which is drawn from the left in every book.
     let place: CGRect
     /// The page's place along the track, from the left.
     let share: CGFloat
+    /// Where the chapters start, in the same measure.
+    let marks: [CGFloat]
     let rightToLeft: Bool
     let knobScale: CGFloat
     let ink: Color
@@ -349,6 +368,15 @@ private struct ReaderPageTrack: View {
                 .fill(ink)
                 .frame(width: hasKnob ? read * travel + Self.knob / 2 : max(height, read * place.width), height: height)
                 .frame(maxWidth: .infinity, alignment: rightToLeft ? .trailing : .leading)
+            if hasKnob {
+                // Each where the middle of the knob is on that page.
+                ForEach(marks, id: \.self) { mark in
+                    Capsule()
+                        .fill(ink)
+                        .frame(width: 2, height: 10)
+                        .offset(x: mark * travel + Self.knob / 2 - 1)
+                }
+            }
             Circle()
                 .fill(ink)
                 .frame(width: Self.knob, height: Self.knob)
@@ -366,22 +394,55 @@ private struct ReaderPagePreview: View {
     let page: PublishedBookPage
     let images: ReaderPageImages
     let palette: ReaderPalette
+    /// Nil in a book without chapters.
+    let chapter: ReaderChapterName?
 
-    static let width: CGFloat = 104
+    private static let picture: CGFloat = 88
+
+    /// Wider where a chapter's name goes under the page's.
+    static func width(hasChapters: Bool) -> CGFloat { hasChapters ? 144 : 104 }
 
     var body: some View {
         VStack(spacing: 6) {
             ReaderThumbnail(page: page, images: images)
-                .frame(width: Self.width - 16, height: (Self.width - 16) * 1.5)
-            Text(page.readerLabel)
-                .font(.caption.weight(.semibold).monospacedDigit())
-                .lineLimit(1)
-                .minimumScaleFactor(0.4)
+                .frame(width: Self.picture, height: Self.picture * 1.5)
+            VStack(spacing: 2) {
+                Text(page.readerLabel)
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.4)
+                if let chapter {
+                    // As tall for every page, so the picture stays where it is as the finger moves along.
+                    Text(chapter.words)
+                        .font(.caption2)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2, reservesSpace: true)
+                        .environment(\.layoutDirection, chapter.direction)
+                }
+            }
         }
         .padding(8)
-        .frame(width: Self.width)
+        .frame(width: Self.width(hasChapters: chapter != nil))
         .background(palette.paper, in: RoundedRectangle(cornerRadius: 10))
         .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(palette.ink.opacity(0.25), lineWidth: 1) }
+    }
+}
+
+/// A chapter's name in the comic's own language, and the way it is written; empty before the first chapter.
+private struct ReaderChapterName {
+    let words: AttributedString
+    let direction: LayoutDirection
+
+    init(of page: Int, in pages: [PublishedBookPage], _ chapters: BookChapters) {
+        guard let group = chapters.groups.first(where: { $0.pages.contains(page) }), let name = group.name else {
+            words = AttributedString()
+            direction = .leftToRight
+            return
+        }
+        // The transcript has the same words, with their language.
+        let line = pages[group.pages.lowerBound].script.panels.lazy.flatMap(\.lines).first { $0.kind == .chapter }
+        words = line.map { AttributedString(name, in: $0.language) } ?? AttributedString(name)
+        direction = line.map { LayoutDirection(language: $0.language) } ?? .leftToRight
     }
 }
 
@@ -421,10 +482,11 @@ struct ReaderThumbnail: View {
 struct ReaderMoreMenu: View {
     /// The comic's, over the link when it is shared.
     let title: String
-    let pageURL: URL
+    /// The page on the web. Without one, as for the person's own comic, only the reader's settings are here.
+    let pageURL: URL?
     /// The comic's, when it can be kept offline.
     let offlineSlug: String?
-    let safety: ComicSafety
+    let safety: ComicSafety?
     let openSettings: () -> Void
     let openWeb: () -> Void
     /// Runs what it is given once the transcript's sheet has closed: Keep offline asks its question over the pages.
@@ -433,25 +495,34 @@ struct ReaderMoreMenu: View {
 
     var body: some View {
         Menu {
-            ComicShareLink(published: pageURL, title: title) {
-                Label("Share this page", systemImage: "square.and.arrow.up")
+            if let pageURL {
+                ComicShareLink(published: pageURL, title: title) {
+                    Label("Share this page", systemImage: "square.and.arrow.up")
+                }
             }
             if let offlineSlug { KeepOfflineMenuItem(slug: offlineSlug, ask: offlineAsk, clearing: overPages) }
             Button("Reader settings", systemImage: "textformat.size", action: openSettings)
-            Button("Open in browser", systemImage: "safari", action: openWeb)
-            Divider()
-            ComicSafetyItems(safety: safety)
+            if pageURL != nil { Button("Open in browser", systemImage: "safari", action: openWeb) }
+            if let safety {
+                Divider()
+                ComicSafetyItems(safety: safety)
+            }
         } label: {
             Label("More", systemImage: DSSymbol.more)
         }
-        .accessibilityHint(offlineSlug == nil ? "Share, settings, report and more."
-                           : "Share, keep offline, settings, report.")
+        .accessibilityHint(hint)
         .accessibilityInputLabels(["More", "Reader options"])
         .accessibilityIdentifier("reader.more")
     }
+
+    private var hint: String {
+        if pageURL == nil { return safety == nil ? "Reader settings." : "Reader settings, report a picture." }
+        return offlineSlug == nil ? "Share, settings, report and more." : "Share, keep offline, settings, report."
+    }
 }
 
-/// Every page of the edition as a small picture, the current one marked.
+/// Every page of the edition as a small picture, the current one marked. In a book with chapters each has its name over
+/// its pages, where VoiceOver finds it among the headings.
 @MainActor
 struct ReaderPageChooser: View {
     let pages: [PublishedBookPage]
@@ -464,14 +535,22 @@ struct ReaderPageChooser: View {
     @State private var chosen = 0
 
     var body: some View {
+        let chapters = BookChapters(pages.map(\.chapter))
         NavigationStack {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 150 : 92),
-                                                 spacing: 16)], spacing: 18) {
-                        ForEach(pages.indices, id: \.self) { index in
-                            cell(index)
-                                .id(index)
+                                                 spacing: 16, alignment: .top)], spacing: 18) {
+                        ForEach(chapters.groups) { group in
+                            if group.name == nil {
+                                cells(group.pages)
+                            } else {
+                                Section {
+                                    cells(group.pages)
+                                } header: {
+                                    heading(ReaderChapterName(of: group.pages.lowerBound, in: pages, chapters))
+                                }
+                            }
                         }
                     }
                     .padding(16)
@@ -489,6 +568,24 @@ struct ReaderPageChooser: View {
         }
         .tint(DSColor.ink)
         .dsHaptic(.pageChosen, trigger: chosen)
+    }
+
+    private func heading(_ chapter: ReaderChapterName) -> some View {
+        Text(chapter.words)
+            .font(.headline)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.layoutDirection, chapter.direction)
+            .padding(.top, 10)
+            .foregroundStyle(DSColor.ink)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func cells(_ range: Range<Int>) -> some View {
+        ForEach(range, id: \.self) { index in
+            cell(index)
+                .id(index)
+        }
     }
 
     private func cell(_ index: Int) -> some View {
@@ -509,6 +606,7 @@ struct ReaderPageChooser: View {
                     }
                 Text(page.readerLabel)
                     .font(.footnote.weight(isCurrent ? .bold : .regular).monospacedDigit())
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(DSColor.ink)
             }
             .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))

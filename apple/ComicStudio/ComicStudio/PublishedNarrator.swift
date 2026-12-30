@@ -39,6 +39,8 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
     private var reading: NarrationReading?
     private var source: PublicationContentSource?
     private var keptLine: String?
+    /// The recordings still to be heard, as the source knows them.
+    private var recordingsAhead: [URL] = []
     private var timeline = NarrationTimeline(.empty)
     private var voice: Voice?
     private var upNext: (line: NarrationLine, player: AVAudioPlayer)?
@@ -87,6 +89,18 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         if !queue.isActive { closeReading() }
     }
 
+    /// The bar opens with the comic, on the first line of the page shown. Until Play nothing is fetched or kept, and the
+    /// sound and the lock screen stay with whoever has them.
+    func makeReady(_ reading: NarrationReading, source: PublicationContentSource) {
+        guard !queue.isActive else { return }
+        open(reading, source: source)
+        send { queue in
+            queue.makeReady(reading.script, page: reading.page)
+            return []
+        }
+        if !queue.isActive { closeReading() }
+    }
+
     private func open(_ reading: NarrationReading, source: PublicationContentSource) {
         stop()
         problem = nil
@@ -104,7 +118,8 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         Self.current = self
         var cover: (@Sendable () async throws -> Data)?
         if let url = reading.coverURL, let source { cover = { try await source.loadGlimpse(url) } }
-        nowPlaying.begin(title: reading.title, creator: reading.creator, controls: controls, cover: cover)
+        nowPlaying.begin(title: reading.title, creator: reading.creator, album: reading.album, controls: controls,
+                         cover: cover)
     }
 
     private static var bringsReadingsBack: Bool {
@@ -116,7 +131,7 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
     }
 
     private func keepLine() {
-        guard let comic = reading?.comic, let line = queue.line?.id, line != keptLine else { return }
+        guard queue.hasBegun, let comic = reading?.comic, let line = queue.line?.id, line != keptLine else { return }
         keptLine = line
         Self.keeper.keep(line: line, edition: queue.script.edition, of: comic, now: Date())
     }
@@ -129,7 +144,7 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
                 ? NarrationTimeline(reading.script, keeping: timeline) : NarrationTimeline(reading.script)
         }
         self.reading = reading
-        nowPlaying.retitle(reading.title)
+        nowPlaying.retitle(reading.title, album: reading.album)
         send { queue in queue.replace(reading.script) + queue.pageShown(reading.page) }
     }
 
@@ -187,9 +202,19 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         if next != queue { queue = next }
         if queue.isPlaying { claimSound() }
         keepLine()
+        // Before the lines are asked for.
+        tellOfRecordings()
         for command in commands { run(command) }
         keepBed()
         updateNowPlaying()
+    }
+
+    private func tellOfRecordings() {
+        let ahead = queue.recordingsAhead
+        guard ahead != recordingsAhead else { return }
+        recordingsAhead = ahead
+        source?.noticed(ahead.isEmpty ? .stopsListening
+            : .hears(edition: queue.script.edition, recordings: ahead, isMetered: ReadingConnection.now != .unmetered))
     }
 
     private func run(_ command: NarrationQueue.Command) {

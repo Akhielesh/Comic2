@@ -22,6 +22,10 @@ struct ReadToMeContext {
     var keptComic: String?
     /// The voice read the book to its end: the place for the End card. The reading itself has stopped.
     var finished: (() -> Void)?
+    /// The End card shows, and `page` is the one read last.
+    var isAtEnd = false
+    /// Whether the bar opens with the comic, as far as the reader can say; nil before its pages are laid out.
+    var ready: ReadyReading?
 
     /// The current page (in a spread, the one the reader has selected).
     var page: PublishedBookPage { pages[index] }
@@ -62,7 +66,7 @@ struct ReadToMeBar: View {
 
 /// What the page and the transcript can ask of Read to me.
 struct ReadToMeActions {
-    /// Reads from the page shown, or stops.
+    /// Reads from the page shown, or stops. One that is ready begins.
     let toggle: () -> Void
     /// Reads on from the line with this id.
     let read: (_ line: String) -> Void
@@ -71,12 +75,30 @@ struct ReadToMeActions {
 extension PublishedNarrator {
     /// The button, the page's own action and ⌘R: read from the page shown, or stop.
     fileprivate func toggle(_ context: ReadToMeContext, source: PublicationContentSource) {
-        if queue.isActive {
-            stop()
+        if queue.isReady {
+            play()
+        } else if queue.isActive {
+            close(context)
         } else {
             start(context.reading, source: source)
         }
     }
+
+    /// The person puts the bar away. Where it opens with the comic, it does not do so again.
+    fileprivate func close(_ context: ReadToMeContext) {
+        if context.book.opensReadAloud, let comic = context.comicID {
+            Self.closed.note(comic, isKept: context.keptComic != nil)
+        }
+        stop()
+    }
+
+    /// The comics whose bar was put away. A UI test starts with none and leaves none behind.
+    fileprivate static let closed: ClosedReadings = {
+        #if DEBUG && targetEnvironment(simulator)
+        if DebugLaunchRoute.isUITestLaunch { return ClosedReadings(defaults: nil) }
+        #endif
+        return ClosedReadings(defaults: .standard)
+    }()
 
     fileprivate func read(from line: String, in context: ReadToMeContext, source: PublicationContentSource) {
         if queue.isActive {
@@ -92,10 +114,11 @@ extension View {
     /// `NarrationHighlight` below. The reading follows the page and the edition the reader shows, waits while a sheet
     /// is over the pages and ends when the reader closes; its bar shows under the reader while it lasts, on the same
     /// paper, and `changed` says so to the reader around it. Where the app was ended with it on, it is back on its line,
-    /// paused. `joinsRow`: the reader's own row lies on the bar, the two as one panel.
+    /// paused. With a comic made for it the bar opens by itself and waits for Play; until then only `showsBar` is true.
+    /// `joinsRow`: the reader's own row lies on the bar, the two as one panel.
     @MainActor
     func readToMeLifecycle(_ context: ReadToMeContext, palette: ReaderPalette, joinsRow: Bool,
-                           changed: @escaping (_ isOn: Bool, _ isPlaying: Bool) -> Void) -> some View {
+                           changed: @escaping (_ showsBar: Bool, _ hasBegun: Bool, _ isPlaying: Bool) -> Void) -> some View {
         modifier(ReadToMeLifecycle(context: context, palette: palette, joinsRow: joinsRow, changed: changed))
     }
 }
@@ -105,7 +128,7 @@ private struct ReadToMeLifecycle: ViewModifier {
     let context: ReadToMeContext
     let palette: ReaderPalette
     let joinsRow: Bool
-    let changed: (_ isOn: Bool, _ isPlaying: Bool) -> Void
+    let changed: (_ showsBar: Bool, _ hasBegun: Bool, _ isPlaying: Bool) -> Void
 
     @StateObject private var narrator = PublishedNarrator()
     @AppStorage(ReadToMePreferences.skipsSoundEffectsKey) private var skipsSoundEffects = false
@@ -113,6 +136,8 @@ private struct ReadToMeLifecycle: ViewModifier {
     @AppStorage(ReadToMePreferences.voicesKey) private var voices = ""
     @Environment(\.publicationContent) private var source
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.presentedLayer) private var layer
+    @Environment(PresentationStack.self) private var presentations
 
     /// What the reader shows, as one value: a new edition can change the pages and the page's position together.
     private struct Shown: Equatable {
@@ -121,29 +146,41 @@ private struct ReadToMeLifecycle: ViewModifier {
         let language: String
     }
 
+    /// Whether there is a bar, and whether the voice has ever begun.
+    private struct Standing: Equatable {
+        let showsBar: Bool
+        let hasBegun: Bool
+    }
+
     func body(content: Content) -> some View {
-        let isActive = narrator.queue.isActive
+        let queue = narrator.queue
+        // One that nobody has played leaves the End card to itself, and is back on the pages.
+        let showsBar = queue.isActive && !(queue.isReady && context.isAtEnd)
         content
             .environment(\.readToMeNarrator, narrator)
-            .environment(\.isReadingAloud, isActive)
+            .environment(\.isReadingAloud, queue.hasBegun)
+            .environment(\.hasReadToMeBar, showsBar)
             .environment(\.readToMeActions, context.hasWords ? actions : nil)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if isActive {
+                if showsBar {
                     ReadToMePlayerBar(narrator: narrator, skipsSoundEffects: $skipsSoundEffects,
                                       isRightToLeft: context.book.isRightToLeft, palette: palette,
-                                      showsProgress: !joinsRow)
+                                      showsProgress: !joinsRow, close: { narrator.close(context) })
                         .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: isActive)
-            .onChange(of: isActive) { _, active in changed(active, narrator.isPlaying) }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsBar)
+            .onChange(of: Standing(showsBar: showsBar, hasBegun: queue.hasBegun)) { _, now in
+                changed(now.showsBar, now.hasBegun, narrator.isPlaying)
+            }
             // The voice does not read under the End card: its page comes back first, whatever started it there.
             .onChange(of: narrator.isPlaying) { _, isPlaying in if isPlaying { context.turn(context.page) } }
             // Before a reading that was asked for, which then plays on from the line.
             .onAppear { narrator.comeBack(context.reading, source: source) }
             .background {
-                // Offered only while there is something to read, so ⌘R is not a command that does nothing.
-                if context.hasWords {
+                // Offered only while there is something to read, so ⌘R is not a command that does nothing, and never by a
+                // reader that lies under another.
+                if context.hasWords, presentations.layers.isInFront(layer) {
                     Color.clear
                         .focusedSceneValue(\.readToMeCommand, ScreenCommand { narrator.toggle(context, source: source) })
                         .accessibilityHidden(true)
@@ -157,6 +194,7 @@ private struct ReadToMeLifecycle: ViewModifier {
             .task { await InstalledVoices.shared.lookAhead() }
             .onChange(of: context.isReading) { narrator.cover(!context.isReading) }
             .readToMeOnRequest(context, narrator: narrator)
+            .modifier(ReadToMeWithComic(context: context, narrator: narrator))
             .onDisappear { narrator.stop() }
             .alert(narrator.problem?.title ?? "", isPresented: Binding(
                 get: { narrator.problem != nil },
@@ -179,11 +217,45 @@ private struct ReadToMeLifecycle: ViewModifier {
     }
 }
 
+/// The bar opens with a comic made for it. That is decided once, when the comic's pages first show: after a reading that
+/// comes back or was asked for, and whatever changes later.
+@MainActor
+private struct ReadToMeWithComic: ViewModifier {
+    let context: ReadToMeContext
+    let narrator: PublishedNarrator
+
+    @State private var isShown = false
+    @State private var isDecided = false
+    @Environment(\.publicationContent) private var source
+    @Environment(PresentationStack.self) private var screens
+
+    /// The pages are laid out, and nothing covers them.
+    private var isDue: Bool { isShown && !isDecided && context.isReading && context.ready != nil }
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { isShown = true }
+            .onChange(of: isDue) { _, isDue in if isDue { decide() } }
+    }
+
+    private func decide() {
+        isDecided = true
+        guard var ready = context.ready, ready.isMeantForIt, let comic = context.comicID else { return }
+        ready.isReading = narrator.queue.isActive || ReadToMeRequest.shared.isWaiting(for: comic, in: screens)
+        ready.wasClosed = PublishedNarrator.closed.contains(comic)
+        if ready.opens { narrator.makeReady(context.reading, source: source) }
+    }
+}
+
 private struct ReadToMeNarratorKey: EnvironmentKey {
     static let defaultValue: PublishedNarrator? = nil
 }
 
 private struct IsReadingAloudKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private struct HasReadToMeBarKey: EnvironmentKey {
     static let defaultValue = false
 }
 
@@ -202,6 +274,12 @@ extension EnvironmentValues {
     var readToMeActions: ReadToMeActions? {
         get { self[ReadToMeActionsKey.self] }
         set { self[ReadToMeActionsKey.self] = newValue }
+    }
+
+    /// Read to me's bar shows under the reader, also while it only waits for the first Play.
+    var hasReadToMeBar: Bool {
+        get { self[HasReadToMeBarKey.self] }
+        set { self[HasReadToMeBarKey.self] = newValue }
     }
 
     /// Whether Read to me is on, playing or paused. While it is, the arrow keys and Space are its own (EXPERIENCE

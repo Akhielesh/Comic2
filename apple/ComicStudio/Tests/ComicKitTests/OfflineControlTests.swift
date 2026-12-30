@@ -56,11 +56,14 @@ final class OfflineControlTests: XCTestCase {
         var shelf = OfflineShelf()
         let slug = OfflineFixture.slugs[0]
         _ = shelf.take(OfflineFixture.snapshot(pages: 3), now: Date(timeIntervalSince1970: 1_000))
+        func page(_ url: URL) throws -> LookInside.Page {
+            try XCTUnwrap(LookInside.Page(number: 1, picture: url, isWithheld: false, needsWebRenderer: false))
+        }
         let here = OfflineFixture.url("page-1.webp")
         shelf.stored(try XCTUnwrap(OfflineFile.name(of: here)), bytes: 10, of: slug)
         let copy = try XCTUnwrap(shelf[slug])
-        XCTAssertTrue(copy.holds(here))
-        XCTAssertFalse(copy.holds(OfflineFixture.url("page-2.webp")))
-        XCTAssertFalse(copy.holds(try XCTUnwrap(URL(string: "https://example.com/page-1.webp"))))
+        XCTAssertTrue(copy.holds(try page(here)))
+        XCTAssertFalse(copy.holds(try page(OfflineFixture.url("page-2.webp"))))
+        XCTAssertFalse(copy.holds(try page(XCTUnwrap(URL(string: "https://example.com/page-1.webp")))))
     }
 }

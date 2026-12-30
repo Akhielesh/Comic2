@@ -4,9 +4,9 @@ import ComicKit
 import Foundation
 import JavaScriptCore
 
-/// Plans the letters of a page: where each balloon goes, how its words break and what is drawn. The web decides that in
-/// its own code (dreamstreamcomicstudio/shared/comic/lettering), so the app runs the same code, and a comic looks the
-/// same in both.
+/// Plans the letters of a page, or the whole of it: where each frame and each balloon goes, how the words break and what
+/// is drawn. The web decides that in its own code (dreamstreamcomicstudio/shared/comic), so the app runs the same code,
+/// and a comic looks the same in both.
 ///
 /// The script gets the comic's document and a way to measure words, and nothing else: no network, no files, no window. It
 /// runs on its own queue, starts with the first page that needs it and goes again when memory is short.
@@ -19,12 +19,28 @@ actor LetterEngine {
         let faces: LetterFaces
     }
 
+    /// A whole page and the typefaces it was measured with.
+    struct Page: Sendable {
+        let sheet: SheetDrawing
+        let faces: LetterFaces
+    }
+
     private enum Trouble: Error { case cannotStart, cannotDraw }
 
     private struct Request: Hashable, Sendable {
+        enum Kind: Hashable, Sendable {
+            case letters(shownWidth: Int)
+            case page(roomWidth: Double, roomHeight: Double)
+        }
+
         let letters: LetterSource
         let aspect: Double
-        let shownWidth: Int
+        let kind: Kind
+    }
+
+    private enum Answer: Sendable {
+        case letters(LetterDrawing)
+        case page(SheetDrawing)
     }
 
     private let files: LetterFiles
@@ -37,7 +53,7 @@ actor LetterEngine {
     private var faces: LetterFaces?
     private var openBook: LetterBook?
     /// What is known of the pages planned last, a refusal too, so a page is planned once for each size it is shown at.
-    private var plans: [Request: Result<LetterDrawing, any Error>] = [:]
+    private var answers: [Request: Result<Answer, any Error>] = [:]
     private var recent = RecentPages<Request>()
 
     init(files: LetterFiles) {
@@ -47,10 +63,39 @@ actor LetterEngine {
     /// The letters of one page, or nil when they cannot be drawn, or not within a time anybody would wait. `aspect` is
     /// the art's width over its height, and `shownWidth` the page's width on the screen in points.
     nonisolated func plan(_ letters: LetterSource, aspect: Double, shownWidth: Int, within seconds: Double = 20) async -> Plan? {
-        let request = Request(letters: letters, aspect: aspect, shownWidth: max(1, shownWidth))
-        let work = Task(priority: .userInitiated) { try? await self.plan(request) }
+        let request = Request(letters: letters, aspect: aspect, kind: .letters(shownWidth: max(1, shownWidth)))
+        guard let (answer, faces) = await value(within: seconds, of: { try? await self.answer(request) }),
+              case .letters(let drawing) = answer else { return nil }
+        return Plan(drawing: drawing, faces: faces)
+    }
+
+    /// One page drawn whole, or why the app does not draw it. `aspect` is the shape of the page's own drawing once its
+    /// file is here, and 0 before: then the document's record of it counts.
+    nonisolated func page(_ letters: LetterSource, aspect: Double = 0, place: LetterPlace,
+                          within seconds: Double = 20) async -> Result<Page, SheetDrawing.Cannot> {
+        await value(within: seconds) {
+            do {
+                let page = try await self.planned(letters, aspect: aspect, room: place.room)
+                // Only now is its shape known, and with it whether it scrolls here, which makes it wider.
+                let own = place.room(aspect: page.sheet.drawing.width / page.sheet.drawing.height)
+                return .success(own == place.room ? page : try await self.planned(letters, aspect: aspect, room: own))
+            } catch {
+                return .failure(error as? SheetDrawing.Cannot ?? .drawing)
+            }
+        } ?? .failure(.drawing)
+    }
+
+    private func planned(_ letters: LetterSource, aspect: Double, room: (width: Double, height: Double)) throws -> Page {
+        let request = Request(letters: letters, aspect: aspect, kind: .page(roomWidth: room.width, roomHeight: room.height))
+        guard case (.page(let sheet), let faces) = try answer(request) else { throw SheetDrawing.Cannot.drawing }
+        return Page(sheet: sheet, faces: faces)
+    }
+
+    /// Work on the engine's queue, for as long as anybody would wait. nil after that, or without an answer.
+    private nonisolated func value<Value: Sendable>(within seconds: Double, of work: @escaping @Sendable () async -> Value?) async -> Value? {
+        let work = Task(priority: .userInitiated) { await work() }
         return await withTaskCancellationHandler {
-            await FirstAnswer<Plan??>.value(of: work, within: seconds)
+            await FirstAnswer<Value??>.value(of: work, within: seconds)
         } onCancel: {
             // A page that was turned past before its turn came is not planned.
             work.cancel()
@@ -62,26 +107,26 @@ actor LetterEngine {
         script = nil
         openBook = nil
         faces = nil
-        plans = [:]
+        answers = [:]
         recent = RecentPages()
     }
 
-    private func plan(_ request: Request) throws -> Plan {
+    private func answer(_ request: Request) throws -> (Answer, LetterFaces) {
         try Task.checkCancellation()
         let faces = try self.faces ?? LetterFaces(files)
         self.faces = faces
-        if let known = plans[request] {
+        if let known = answers[request] {
             recent.use(request)
-            return Plan(drawing: try known.get(), faces: faces)
+            return (try known.get(), faces)
         }
-        let result = Result { try autoreleasepool { try drawing(request, faces: faces) } }
-        plans[request] = result
+        let result = Result { try autoreleasepool { try written(request, faces: faces) } }
+        answers[request] = result
         recent.use(request)
-        for old in recent.letGo(needed: [request]) { plans[old] = nil }
-        return Plan(drawing: try result.get(), faces: faces)
+        for old in recent.letGo(needed: [request]) { answers[old] = nil }
+        return (try result.get(), faces)
     }
 
-    private func drawing(_ request: Request, faces: LetterFaces) throws -> LetterDrawing {
+    private func written(_ request: Request, faces: LetterFaces) throws -> Answer {
         let script = try self.script ?? start()
         self.script = script
         let letters = request.letters
@@ -97,9 +142,18 @@ actor LetterEngine {
             _ = try call("open", [answer, unsafeBitCast(measure, to: AnyObject.self)], in: script)
             openBook = letters.book
         }
-        let written = try call("letters", [letters.page, letters.language, request.aspect, request.shownWidth], in: script)
-        guard written.isString, let text = written.toString() else { throw Trouble.cannotDraw }
-        return try LetterDrawing(Data(text.utf8))
+        let about: [Any] = [letters.page, letters.language, request.aspect]
+        switch request.kind {
+        case .letters(let shownWidth):
+            return .letters(try LetterDrawing(text(try call("letters", about + [shownWidth], in: script))))
+        case .page(let roomWidth, let roomHeight):
+            return .page(try SheetDrawing(text(try call("page", about + [roomWidth, roomHeight], in: script))))
+        }
+    }
+
+    private func text(_ answer: JSValue) throws -> Data {
+        guard answer.isString, let text = answer.toString() else { throw Trouble.cannotDraw }
+        return Data(text.utf8)
     }
 
     private func start() throws -> JSContext {
@@ -110,7 +164,7 @@ actor LetterEngine {
         return script
     }
 
-    /// Calls one of the script's three functions (lettering/entry.ts). What the script threw is not kept or written
+    /// Calls one of the script's four functions (lettering/entry.ts). What the script threw is not kept or written
     /// down: it can hold words of the comic.
     private func call(_ name: String, _ arguments: [Any], in script: JSContext) throws -> JSValue {
         script.exception = nil

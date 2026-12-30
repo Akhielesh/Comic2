@@ -45,11 +45,8 @@ final class PresentationStack {
         !layers.entries.isEmpty || layers.waiting != nil
     }
 
-    /// Whether a new layer can be presented over the topmost one now: no gate, no replacement under way, and no modal
-    /// shown outside the stack (the Studio's Safari sheet, say), over which SwiftUI would refuse to present it.
-    var acceptsPresentation: Bool {
-        !layers.isGateShown && layers.waiting == nil && layers.outsideModals.isEmpty
-    }
+    /// Whether a new layer can be presented over the topmost one now.
+    var acceptsPresentation: Bool { layers.acceptsPresentation }
 
     /// Whether ⌘W and Escape have something to close.
     var canCloseTopmost: Bool {
@@ -58,19 +55,40 @@ final class PresentationStack {
 
     /// The root layer's restorable route, kept in scene storage by the shell (R27).
     var rootRoute: PresentationRoute? {
-        layer(at: 0).flatMap { shownRoutes[$0.id] ?? $0.route }
+        layer(at: 0).flatMap(route(of:))
     }
 
-    /// The comic being read in the topmost reader, wherever its link has moved to since; nil on its End card, and for a
-    /// comic that will not open.
+    /// The published comic being read in the topmost reader, wherever its link has moved to since; nil on its End card,
+    /// for a comic that will not open, and while the person reads one of their own over it.
     var openComic: URL? {
-        for entry in layers.entries.reversed() {
-            if case .reader(let url)? = shownRoutes[entry.id] ?? views[entry.id]?.route {
-                return doneReaders.contains(entry.id) ? nil : url
-            }
-        }
-        return nil
+        guard let openReader, case .reader(let url)? = route(of: openReader) else { return nil }
+        return url
     }
+
+    /// The person's own comic being read in the topmost reader; nil on its End card and when it will not open.
+    var openOwnComic: UUID? { openReader?.ownComic }
+
+    /// The topmost reader, unless nothing is left to read there.
+    private var openReader: PresentedLayer? {
+        let readers = layers.entries.compactMap { views[$0.id] }.filter { layer in
+            if case .reader? = route(of: layer) { return true }
+            return layer.ownComic != nil
+        }
+        return readers.last.flatMap { doneReaders.contains($0.id) ? nil : $0 }
+    }
+
+    /// Closes the reader on top when the one right under it shows this comic, or this series' page, so that a comic and
+    /// its series never pile up. `isReading` leaves out one that is at its end. False when nothing closed.
+    func closeReader(backTo slug: String, isReading: Bool = false) -> Bool {
+        let level = layers.entries.count - 1
+        guard let under = layer(at: level - 1), case .reader(let url)? = route(of: under),
+              PublishedComicLink(url.absoluteString)?.slug == slug,
+              !(isReading && doneReaders.contains(under.id)) else { return false }
+        dismiss(from: level)
+        return true
+    }
+
+    private func route(of layer: PresentedLayer) -> PresentationRoute? { shownRoutes[layer.id] ?? layer.route }
 
     /// Where the workspace sits in the stack, once it has reached the screen. One restored a moment ago has not opened
     /// its Studio yet.
@@ -363,6 +381,7 @@ private struct PresentedLayerView: View {
         styled(layer.content())
             .presentsLayers(of: stack, from: level + 1)
             .environment(stack)
+            .environment(\.presentedLayer, layer.id)
             .environment(\.readerLinkChanged, { url in stack.reader(in: layer.id, shows: url) })
             .environment(\.readerDoneChanged, { isDone in stack.reader(in: layer.id, isDone: isDone) })
             // The shell's commands (⌘W, Escape, ⌘⇧O) stay available while this layer has the keyboard focus.
@@ -384,6 +403,18 @@ private struct PresentedLayerView: View {
         case .gate:
             content.interactiveDismissDisabled()
         }
+    }
+}
+
+private struct PresentedLayerKey: EnvironmentKey {
+    static let defaultValue: UUID? = nil
+}
+
+extension EnvironmentValues {
+    /// The layer of the presentation stack a view is in; nil in the tabs.
+    var presentedLayer: UUID? {
+        get { self[PresentedLayerKey.self] }
+        set { self[PresentedLayerKey.self] = newValue }
     }
 }
 

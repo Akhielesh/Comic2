@@ -73,14 +73,16 @@ final class MyComicsTests: XCTestCase {
         attachDesignScreenshot(app, named: "my-comics-signed-in-ax5")
     }
 
-    /// Read on the card: a comic of their own with drawn pages in the studio, a published one in the reader.
+    /// Read on the card: a published comic in the reader, and one of their own in the studio while the server does not
+    /// have the way to read it in the app yet. `OwnReaderTests` reads one here.
     @MainActor
     func testReadOpensTheStudioOrTheReader() throws {
         continueAfterFailure = false
         let bundle = Bundle(for: MyComicsTests.self)
         let book = try XCTUnwrap(bundle.url(forResource: "OriginalParrotPage", withExtension: "json"))
         let page = try XCTUnwrap(bundle.url(forResource: "OriginalParrotPage", withExtension: "webp"))
-        let app = launchSignedIn(try AccountScenario.json(AccountScenario.comics), environment: [
+        let olderServer = AccountScenario.marketReading(["status": 404, "text": "Not Found"])
+        let app = launchSignedIn(try AccountScenario.json(AccountScenario.comics + [olderServer]), environment: [
             // The answer to a comic's link names that comic.
             "COMIC_UI_TEST_PUBLICATION": try String(contentsOf: book, encoding: .utf8)
                 .replacingOccurrences(of: "DSOriginalBird001", with: AccountScenario.lighthouseSlug),
@@ -91,7 +93,7 @@ final class MyComicsTests: XCTestCase {
         XCTAssertTrue(waitUntil(market, isHittable: true))
         market.tap()
         let close = app.buttons["workspace.close"]
-        XCTAssertTrue(close.waitToExist(timeout: 15), "It is not published: the studio has its reader.")
+        XCTAssertTrue(close.waitToExist(timeout: 30), "The studio reads it when the app cannot.")
         close.tap()
         waitForDismissal(of: close)
 
@@ -235,7 +237,7 @@ final class MyComicsTests: XCTestCase {
         let app = launchApp(environment: signedIn.merging(environment) { _, new in new }, arguments: arguments)
         let myComics = app.tab("My comics")
         XCTAssertTrue(myComics.waitToExist(timeout: 15))
-        myComics.tap()
+        show(myComics)
         return app
     }
 }

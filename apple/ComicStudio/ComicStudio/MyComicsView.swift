@@ -250,9 +250,12 @@ struct MyComicsView: View {
             ForEach(comics) { comic in
                 MyComicCard(comic: comic, now: now, isOffline: network.isOffline,
                             onOpen: { open(comic, on: $0) },
-                            onRead: { link in
+                            onRead: { reading in
                                 held = HeldComic(comic.id, in: shown)
-                                read(link)
+                                switch reading {
+                                case .published(let link): read(link)
+                                case .own: presentations.read(own: comic, from: .myComics) { open(comic, on: .read) }
+                                }
                             })
             }
         }

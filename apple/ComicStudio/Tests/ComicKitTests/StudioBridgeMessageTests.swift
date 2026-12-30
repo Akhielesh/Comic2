@@ -118,6 +118,7 @@ final class StudioBridgeMessageTests: XCTestCase {
         assertReads("haptics.play", ["style": "selection"], as: .playHaptic(.selection))
         assertReads("haptics.play", ["style": "light"], as: .playHaptic(.light))
         assertReads("haptics.play", ["style": "medium"], as: .playHaptic(.medium))
+        assertReads("haptics.play", ["style": "success"], as: .playHaptic(.success))
         assertReads("haptics.play", ["style": "drum-roll"], as: .playHaptic(nil))
         assertRefuses("haptics.play")
         assertRefuses("haptics.play", ["style": 1])
@@ -192,6 +193,10 @@ final class StudioBridgeMessageTests: XCTestCase {
         assertRefuses("reader.open", ["comicId": comic])
         assertRefuses("reader.open", ["comicId": comic, "mode": "read", "page": -1])
         assertRefuses("reader.open", ["comicId": comic, "mode": "read", "lang": "not a language"])
+        for (language, isThere) in [(nil, true), ("en", true), ("hi-IN", true), ("ta", false)] as [(String?, Bool)] {
+            let request = StudioReaderRequest(comicID: id, mode: .read, page: nil, language: language)
+            XCTAssertEqual(request.hasEdition(in: ["en", "hi"]), isThere, language ?? "none")
+        }
         assertReads("dictate", as: .dictate(language: nil))
         assertReads("dictate", ["lang": "en"], as: .dictate(language: "en"))
         assertRefuses("dictate", ["lang": 3])

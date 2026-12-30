@@ -1,37 +1,57 @@
 import Foundation
-import ImageIO
 import Network
 import Observation
 import SwiftUI
 import UIKit
 
-/// What a page's picture is made of: its art, and the letters the app paints over it, where the art has none. Two pages
-/// can share their art, and one page has other letters in another language.
+/// What a page's picture is made of: its art, and the letters the app paints over it, where the art has none. Or it is a
+/// sheet the app draws whole, from the art and other pictures. Two pages can share their art, and one page has other
+/// letters in another language.
 struct ReaderPicture: Hashable, Sendable {
-    let art: URL
+    /// The page's own drawing; nil for a page that is made only of other pictures.
+    let art: URL?
     var letters: LetterSource?
+    var sheet: PageSheet?
     /// Smaller copies of the art, where the publication has them. They are the same page, so they do not count when two
     /// pictures are compared: whatever a page was made from is found under its own file.
     var small: URL?
     var medium: URL?
 
-    static func == (one: Self, other: Self) -> Bool { one.art == other.art && one.letters == other.letters }
+    static func == (one: Self, other: Self) -> Bool {
+        one.art == other.art && one.letters == other.letters && one.sheet == other.sheet
+    }
 
     func hash(into hasher: inout Hasher) {
         hasher.combine(art)
         hasher.combine(letters)
+        hasher.combine(sheet)
     }
+
+    /// Whose words and which page the app draws here; nil for a finished picture.
+    var drawn: LetterSource? { sheet?.letters ?? letters }
+
+    /// Its pictures besides the art. They have no smaller copies.
+    var others: [URL] { (sheet?.pictures ?? []).map(\.url).filter { $0 != art } }
+
+    /// Every file it can be made from.
+    var files: [URL] { PageFile.allCases.compactMap(url(of:)) + others }
+
+    /// Frames that each have a picture of their own leave nothing to see of the page's drawing.
+    var showsArt: Bool { art != nil && sheet?.pictures.contains { $0.url == art } != false }
+
+    /// Without its other pictures the art is not the page, so a small copy of the art cannot stand in for it.
+    var isArtAlone: Bool { showsArt && others.isEmpty }
 
     /// The file it has where `wanted` is asked for.
     func nearest(to wanted: PageFile) -> PageFile {
         switch wanted {
-        case .small where small != nil: return .small
+        case .small where small != nil || !isArtAlone: return .small
         case .medium where medium != nil: return .medium
         default: return .full
         }
     }
 
-    func url(of file: PageFile) -> URL {
+    func url(of file: PageFile) -> URL? {
         switch file {
         case .small: return small ?? art
         case .medium: return medium ?? art
@@ -43,8 +63,8 @@ struct ReaderPicture: Hashable, Sendable {
 extension PublishedBookPage {
     /// The page's picture; nil when it shows none.
     var picture: ReaderPicture? {
-        guard !isWithheld, let imageURL else { return nil }
-        return ReaderPicture(art: imageURL, letters: needsWebRenderer ? nil : letters, small: smallImageURL,
+        guard !isWithheld, imageURL != nil || sheet != nil else { return nil }
+        return ReaderPicture(art: imageURL, letters: needsWebRenderer ? nil : letters, sheet: sheet, small: smallImageURL,
                              medium: mediumImageURL)
     }
 }
@@ -59,9 +79,11 @@ final class ReaderPageImage {
     /// picture is on its way or decoded again, and the thumbnail in the scrubber and the page chooser.
     fileprivate(set) var standIn: UIImage?
     fileprivate(set) var problem: PageLoadProblem?
-    /// Its letters could not be drawn. The picture is the art alone, which is not the page: the reader shows the way to
-    /// its original layout with it.
+    /// Its letters, or the page as a whole, could not be drawn. The picture is the art alone, which is not the page: the
+    /// reader shows the way to its original layout with it.
     fileprivate(set) var lacksLetters = false
+    /// Where the panels are on a sheet the app has drawn, by their names.
+    fileprivate(set) var panels: [SheetDrawing.Panel] = []
     /// Where the picture with letters was drawn for.
     @ObservationIgnored fileprivate var place: LetterPlace?
     /// The small copy is the page as it was lettered before, until its own is there.
@@ -79,7 +101,7 @@ final class ReaderPageImage {
     @ObservationIgnored fileprivate var tries = 0
 
     /// Nothing is left to wait for: the page is decoded, or it cannot be.
-    var isSettled: Bool { picture != nil || problem != nil || restsOnStandIn }
+    var isSettled: Bool { picture != nil || problem != nil || restsOnStandIn || lacksLetters }
     fileprivate var hasOwnStandIn: Bool { standIn != nil && !borrowsStandIn }
 }
 
@@ -106,6 +128,7 @@ final class ReaderPageImages {
     @ObservationIgnored private var mayFetch: Set<ReaderPicture> = []
     @ObservationIgnored private var visibleFile = PageFile.full
     @ObservationIgnored private var neighbourFile = PageFile.full
+    @ObservationIgnored private var fetchesFramesAhead = true
     /// Downloaded files of recent pages, so turning back never needs the network again. The system empties it under
     /// memory pressure.
     @ObservationIgnored private let files: NSCache<NSURL, NSData> = {
@@ -128,32 +151,49 @@ final class ReaderPageImages {
         if known == nil { pages[picture] = page }
         // In another language, or after its author changed it, the page keeps its old letters until it has the new ones,
         // so it never goes blank.
-        if page.picture == nil, page.standIn == nil, let letters = picture.letters {
-            let before = pages.filter { $0.key.art == picture.art && $0.key.letters?.page == letters.page && !$0.value.lacksLetters }
+        if page.picture == nil, page.standIn == nil, let drawn = picture.drawn {
+            let before = pages.filter {
+                $0.key.art == picture.art && $0.key.drawn?.page == drawn.page && $0.key.others == picture.others
+                    && !$0.value.lacksLetters
+            }.values
             // Views read the small copy: it is written only when there is one to borrow.
-            if let old = before.values.compactMap(\.picture).first ?? before.values.compactMap(\.standIn).first {
-                page.standIn = old
+            if let old = before.first(where: { $0.picture != nil }) ?? before.first(where: { $0.standIn != nil }) {
+                page.standIn = old.picture ?? old.standIn
+                page.panels = old.panels
                 page.borrowsStandIn = true
             }
         }
         return page
     }
 
-    /// Whether the page shows its original layout's button: only the web can put it together, or its letters could not be
-    /// drawn here.
+    /// Whether the page shows its original layout's button: only the web can put it together, or it could not be drawn
+    /// here.
     func needsOriginal(_ page: PublishedBookPage) -> Bool {
         page.needsWebRenderer || page.picture.map { self.page($0).lacksLetters } == true
     }
 
+    /// Where the page's panels are on the picture it shows.
+    func places(of page: PublishedBookPage) -> SheetPlaces {
+        guard let picture = page.picture else { return .none }
+        let shown = self.page(picture)
+        if picture.sheet != nil, !shown.lacksLetters { return SheetPlaces(page.panelNames, on: shown.panels) }
+        // Frames are places on the finished page. Alone, its drawing has them elsewhere.
+        return page.isFramed ? .none : .measured
+    }
+
+    /// The page's panels in reading order, on the picture it shows.
+    func panels(of page: PublishedBookPage) -> [NarrationPlace] { places(of: page).places(of: page.panels) }
+
     /// Holds `pictures` ready, nearest need first, and lets every other one go. `visible` are the ones on screen, which
     /// `place` tells about. A page not in `mayFetch` is prepared only when its file is already here.
     func keep(_ pictures: [ReaderPicture], visible: Set<ReaderPicture>, mayFetch: Set<ReaderPicture>,
-              visibleFile: PageFile, neighbourFile: PageFile, longestSide: CGFloat, place: LetterPlace,
-              from source: PublicationContentSource) {
+              visibleFile: PageFile, neighbourFile: PageFile, fetchesFramesAhead: Bool, longestSide: CGFloat,
+              place: LetterPlace, from source: PublicationContentSource) {
         self.source = source
         self.place = place
         self.visibleFile = visibleFile
         self.neighbourFile = neighbourFile
+        self.fetchesFramesAhead = fetchesFramesAhead
         pixels = min(2_600, max(1_600, Int(longestSide.rounded(.up))))
         window = pictures
         // A page that failed while it was only being prepared gets a fresh start when the reader reaches it.
@@ -179,6 +219,7 @@ final class ReaderPageImages {
             page.trouble = nil
             if page.lacksLetters || page.borrowsStandIn || page.hasLargeStandIn, !leaving.contains(picture) {
                 page.standIn = nil
+                page.panels = []
                 page.lacksLetters = false
             }
         }
@@ -193,7 +234,8 @@ final class ReaderPageImages {
     }
 
     private func isInHand(_ picture: ReaderPicture) -> Bool {
-        [.full, wanted(picture)].contains { files.object(forKey: picture.url(of: $0) as NSURL) != nil }
+        let hasArt = [.full, wanted(picture)].contains { picture.url(of: $0).flatMap(held) != nil }
+        return (hasArt || !picture.showsArt) && picture.others.allSatisfy { held($0) != nil }
     }
 
     /// The reader has left the screen: nothing more is fetched or drawn for it.
@@ -229,22 +271,26 @@ final class ReaderPageImages {
         // It comes with the page itself.
         guard tasks[picture] == nil, looks[picture] == nil else { return }
         do {
-            let file: Data
-            if let own = await ownFile(of: picture, from: source) {
-                file = own
-            } else {
-                file = try await copy(.small, of: picture, from: source).data
+            let made = try await standIn(of: picture, pixels: LetteredPicture.smallPixels) { [weak self] url in
+                guard let self else { throw CancellationError() }
+                return try await self.thumbnailFile(at: url, of: picture, from: source)
             }
-            let made = try await standIn(of: picture, from: file, pixels: LetteredPicture.smallPixels)
             // The page itself may have come first.
             guard !Task.isCancelled, page(picture).picture == nil else { return }
             let page = page(picture)
-            keepStandIn(made.small, for: picture)
-            page.lacksLetters = !made.hasLetters
+            keepStandIn(made, for: picture)
             if let problem = page.problem { settle(picture, after: problem) }
         } catch {
             // The thumbnail keeps its page number; the page itself reports a problem when it is opened.
         }
+    }
+
+    private func thumbnailFile(at url: URL, of picture: ReaderPicture, from source: PublicationContentSource) async throws -> Data {
+        if let own = await here(url, from: source) { return own }
+        if url == picture.art { return try await copy(.small, of: picture, from: source).data }
+        // The page's other pictures have no smaller file, and in Low Data Mode a thumbnail is not worth theirs.
+        guard fetchesFramesAhead else { throw Rests() }
+        return try await file(at: url, load: source.loadArtwork)
     }
 
     /// Memory is short: keep only the pages on screen, and the small copies used last, which the page chooser may be
@@ -258,9 +304,11 @@ final class ReaderPageImages {
         Task { await LetterEngine.shared.letGo() }
     }
 
-    private func keepStandIn(_ small: UIImage, for picture: ReaderPicture, isLarge: Bool = false) {
+    private func keepStandIn(_ made: LetteredPicture, for picture: ReaderPicture, isLarge: Bool = false) {
         let page = page(picture)
-        page.standIn = small
+        page.standIn = UIImage(cgImage: made.small)
+        page.lacksLetters = !made.hasLetters
+        page.panels = made.panels
         page.borrowsStandIn = false
         page.hasLargeStandIn = isLarge
         standIns.use(picture)
@@ -269,7 +317,10 @@ final class ReaderPageImages {
 
     /// The pages in the window keep theirs, so a turn never starts on an empty page.
     private func letGoOfStandIns(downTo limit: Int) {
-        for picture in standIns.letGo(downTo: limit, needed: Set(window)) { pages[picture]?.standIn = nil }
+        for picture in standIns.letGo(downTo: limit, needed: Set(window)) {
+            pages[picture]?.standIn = nil
+            pages[picture]?.panels = []
+        }
     }
 
     /// Another book, or none.
@@ -292,7 +343,8 @@ final class ReaderPageImages {
 
     /// The file to show a page from now.
     private func wanted(_ picture: ReaderPicture) -> PageFile {
-        picture.nearest(to: visible.contains(picture) ? visibleFile : neighbourFile)
+        if visible.contains(picture) { return picture.nearest(to: visibleFile) }
+        return picture.nearest(to: picture.isArtAlone || fetchesFramesAhead ? neighbourFile : .small)
     }
 
     /// `again` asks once more for the letters of a page that shows its art without them.
@@ -311,21 +363,14 @@ final class ReaderPageImages {
         let id = UUID()
         let pixels = pixels
         let place = place.looking(close: place.isClose && visible.contains(picture))
-        if picture.letters != nil { hasDrawnLetters = true }
+        if picture.drawn != nil { hasDrawnLetters = true }
         let task = Task { [weak self] in
             do {
-                guard let (file, kind) = try await self?.bestFile(of: picture, wanted: wanted, from: source) else {
-                    self?.finishWithStandIn(picture, id: id)
-                    return
-                }
-                if let letters = picture.letters {
-                    let made = try await LetteredPicture.make(from: file, letters: letters, place: place)
-                    self?.finish(picture, id: id, made: made, place: place, file: kind)
-                } else {
-                    let whole = try await Self.decode(file, pixels: pixels)
-                    let small = try await Self.decode(file, pixels: LetteredPicture.smallPixels)
-                    self?.finish(picture, id: id, whole: whole, standIn: small, file: kind)
-                }
+                guard let self else { return }
+                let (made, kind) = try await self.make(picture, wanted: wanted, pixels: pixels, place: place, from: source)
+                self.finish(picture, id: id, made: made, place: place, file: kind)
+            } catch is Rests {
+                self?.finishWithStandIn(picture, id: id)
             } catch {
                 self?.fail(picture, id: id, error: error)
             }
@@ -333,30 +378,84 @@ final class ReaderPageImages {
         tasks[picture] = (id, task)
     }
 
+    /// The page as it is shown, and which of its art's files it was made from.
+    private func make(_ picture: ReaderPicture, wanted: PageFile, pixels: Int, place: LetterPlace,
+                      from source: PublicationContentSource) async throws -> (LetteredPicture, PageFile) {
+        if let sheet = picture.sheet,
+           let drawn = try await draw(sheet, of: picture, wanted: wanted, place: place, from: source) { return drawn }
+        let (file, kind) = try await bestFile(of: picture, wanted: wanted, from: source)
+        if let letters = picture.letters {
+            return (try await LetteredPicture.make(from: file, letters: letters, place: place), kind)
+        }
+        // A sheet that the app could not draw shows its art, and says so.
+        return (try await LetteredPicture.art(from: file, pixels: pixels, isPage: picture.sheet == nil), kind)
+    }
+
+    /// The page needs a file that it is not to have for now. Its small copy is all there is, if it has one.
+    private struct Rests: Error {}
+
+    /// Which of its files the page's own drawing came from.
+    @MainActor
+    private final class ArtFile { var kind = PageFile.full }
+
+    /// The page drawn whole, once every picture on it is here. nil when the app cannot draw it and has its art to show.
+    private func draw(_ sheet: PageSheet, of picture: ReaderPicture, wanted: PageFile, place: LetterPlace,
+                      from source: PublicationContentSource) async throws -> (LetteredPicture, PageFile)? {
+        let art = ArtFile()
+        do {
+            let made = try await SheetPicture.make(sheet, place: place) { [weak self] url in
+                guard let self else { throw CancellationError() }
+                return try await self.sheetFile(at: url, of: picture, wanted: wanted, art: art, from: source)
+            }
+            return (made, art.kind)
+        } catch SheetPicture.Problem.cannot where picture.art != nil {
+            return nil
+        } catch SheetPicture.Problem.unreadable(let name) {
+            // Try again asks for it anew.
+            for url in [sheet.url(of: name), picture.small, picture.medium].compactMap({ $0 }) {
+                files.removeObject(forKey: url as NSURL)
+            }
+            throw URLError(.cannotDecodeContentData)
+        }
+    }
+
+    private func sheetFile(at url: URL, of picture: ReaderPicture, wanted: PageFile, art: ArtFile,
+                           from source: PublicationContentSource) async throws -> Data {
+        if url == picture.art {
+            let best = try await bestFile(of: picture, wanted: wanted, from: source)
+            art.kind = best.kind
+            return best.data
+        }
+        if let own = await here(url, from: source) { return own }
+        guard wanted != .small else { throw Rests() }
+        return try await file(at: url, load: source.loadArtwork)
+    }
+
     /// What to draw the page from: its own file when that is on the device, whatever was asked for. A page without a
     /// picture takes its medium copy when that is in memory, and its own file follows where that is wanted. While another
-    /// one is downloaded the small copy stands in; nil when that is all the page is to have for now.
+    /// one is downloaded the small copy stands in, and in Low Data Mode that is all a neighbour gets.
     private func bestFile(of picture: ReaderPicture, wanted: PageFile,
-                          from source: PublicationContentSource) async throws -> (data: Data, kind: PageFile)? {
-        if let own = await ownFile(of: picture, from: source) { return (own, .full) }
+                          from source: PublicationContentSource) async throws -> (data: Data, kind: PageFile) {
+        guard let art = picture.art else { throw SheetPicture.Problem.cannot(.picture) }
+        if let own = await here(art, from: source) { return (own, .full) }
         try Task.checkCancellation()
-        if wanted == .medium || page(picture).picture == nil, let medium = picture.medium,
-           let held = files.object(forKey: medium as NSURL) { return (held as Data, .medium) }
+        if wanted == .medium || page(picture).picture == nil, let medium = picture.medium.flatMap(held) { return (medium, .medium) }
         look(at: picture, from: source)
         // The small copy asks first.
         await Task.yield()
         try Task.checkCancellation()
         switch wanted {
-        case .small: return nil
+        case .small: throw Rests()
         case .medium: return try await copy(.medium, of: picture, from: source)
-        case .full: return (try await file(at: picture.art, load: source.loadArtwork), .full)
+        case .full: return (try await file(at: art, load: source.loadArtwork), .full)
         }
     }
 
-    private func ownFile(of picture: ReaderPicture, from source: PublicationContentSource) async -> Data? {
-        if let held = files.object(forKey: picture.art as NSURL) { return held as Data }
-        guard let own = await source.artworkHere(picture.art) else { return nil }
-        hold(own, at: picture.art)
+    /// A file that is on this device already.
+    private func here(_ url: URL, from source: PublicationContentSource) async -> Data? {
+        if let held = held(url) { return held }
+        guard let own = await source.artworkHere(url) else { return nil }
+        hold(own, at: url)
         return own
     }
 
@@ -365,40 +464,47 @@ final class ReaderPageImages {
     /// The small copy stands in as soon as it is there, and is thrown away when the page came first.
     private func look(at picture: ReaderPicture, from source: PublicationContentSource) {
         let page = page(picture)
-        guard let small = picture.small, looks[picture] == nil, page.picture == nil, !page.hasOwnStandIn else { return }
+        guard picture.isArtAlone, let small = picture.small, looks[picture] == nil, page.picture == nil,
+              !page.hasOwnStandIn else { return }
         let id = UUID()
         let task = Task { [weak self] in
-            guard let file = try? await self?.file(at: small, load: source.loadGlimpse) else {
-                self?.finishLook(picture, id: id, made: nil)
-                return
+            let made = try? await self?.standIn(of: picture, pixels: Self.standInPixels) { [weak self] _ in
+                guard let self else { throw CancellationError() }
+                return try await self.file(at: small, load: source.loadGlimpse)
             }
-            let made = try? await self?.standIn(of: picture, from: file, pixels: Self.standInPixels)
             self?.finishLook(picture, id: id, made: made)
         }
         looks[picture] = (id, task)
     }
 
-    private func finishLook(_ picture: ReaderPicture, id: UUID, made: (small: UIImage, hasLetters: Bool)?) {
+    private func finishLook(_ picture: ReaderPicture, id: UUID, made: LetteredPicture?) {
         guard looks[picture]?.id == id else { return }
         looks[picture] = nil
         let page = page(picture)
         // Art without its letters is not the page: then the page is waited for.
         if page.picture == nil, let made, made.hasLetters {
-            keepStandIn(made.small, for: picture, isLarge: true)
-            page.lacksLetters = false
+            keepStandIn(made, for: picture, isLarge: true)
             noteAspect(of: made.small)
             if tasks[picture] == nil, page.trouble == nil { page.restsOnStandIn = true }
         }
         if let trouble = page.trouble { settle(picture, after: trouble) }
     }
 
-    private func standIn(of picture: ReaderPicture, from file: Data,
-                         pixels: Int) async throws -> (small: UIImage, hasLetters: Bool) {
-        guard let letters = picture.letters else { return (try await Self.decode(file, pixels: pixels), true) }
-        hasDrawnLetters = true
-        let made = try await LetteredPicture.make(from: file, letters: letters, place: place, onlySmall: true,
-                                                  smallPixels: pixels)
-        return (UIImage(cgImage: made.small), made.hasLetters)
+    /// The page's small copy, from the files that `load` gives.
+    private func standIn(of picture: ReaderPicture, pixels: Int,
+                         load: @escaping @Sendable (URL) async throws -> Data) async throws -> LetteredPicture {
+        if picture.drawn != nil { hasDrawnLetters = true }
+        if let sheet = picture.sheet {
+            do {
+                return try await SheetPicture.make(sheet, place: place, onlySmall: true, smallPixels: pixels, file: load)
+            } catch SheetPicture.Problem.cannot where picture.art != nil {}
+        }
+        guard let art = picture.art else { throw URLError(.badURL) }
+        let file = try await load(art)
+        guard let letters = picture.letters else {
+            return try await LetteredPicture.art(from: file, smallPixels: pixels, isPage: picture.sheet == nil)
+        }
+        return try await LetteredPicture.make(from: file, letters: letters, place: place, onlySmall: true, smallPixels: pixels)
     }
 
     /// The page was to have its small copy only. It may have come on screen meanwhile.
@@ -418,7 +524,7 @@ final class ReaderPageImages {
     /// A page with letters is drawn for its place, and again when that changed: the screen turned, or somebody came
     /// closer. It keeps its picture until then.
     private func isOutgrown(_ page: ReaderPageImage, _ picture: ReaderPicture) -> Bool {
-        guard picture.letters != nil, let drawn = page.place, let size = page.picture?.size, size.height > 0 else { return false }
+        guard picture.drawn != nil, let drawn = page.place, let size = page.picture?.size, size.height > 0 else { return false }
         let isOnScreen = visible.contains(picture)
         return !place.looking(close: place.isClose && isOnScreen)
             .isServed(by: drawn, aspect: Double(size.width / size.height), isOnScreen: isOnScreen)
@@ -426,48 +532,41 @@ final class ReaderPageImages {
 
     private func finish(_ picture: ReaderPicture, id: UUID, made: LetteredPicture, place: LetterPlace, file: PageFile) {
         guard tasks[picture]?.id == id else { return }
+        tasks[picture] = nil
         let page = page(picture)
         page.place = place
-        if page.picture != nil, !page.lacksLetters, !made.hasLetters {
-            // The letters it has are better than none, if they are a little coarse.
-            tasks[picture] = nil
-            return
-        }
-        page.lacksLetters = !made.hasLetters
-        finish(picture, id: id, whole: UIImage(cgImage: made.picture ?? made.small), standIn: UIImage(cgImage: made.small),
-               file: file)
-    }
-
-    private func finish(_ picture: ReaderPicture, id: UUID, whole: UIImage, standIn: UIImage, file: PageFile) {
-        guard tasks[picture]?.id == id else { return }
-        tasks[picture] = nil
+        // The letters it has are better than none, if they are a little coarse.
+        if page.picture != nil, !page.lacksLetters, !made.hasLetters { return }
         looks.removeValue(forKey: picture)?.task.cancel()
-        let page = page(picture)
-        keepStandIn(standIn, for: picture)
-        page.picture = whole
+        keepStandIn(made, for: picture)
+        page.picture = UIImage(cgImage: made.picture ?? made.small)
         page.file = file
         page.problem = nil
         page.tries = 0
-        noteAspect(of: whole)
+        noteAspect(of: made.picture ?? made.small)
         // The page moved on while it was being drawn, or somebody came closer to it.
         start(picture)
     }
 
-    private func noteAspect(of picture: UIImage) {
-        guard pageAspect == nil, picture.size.height > 0 else { return }
-        pageAspect = Double(picture.size.width / picture.size.height)
+    private func noteAspect(of picture: CGImage) {
+        guard pageAspect == nil, picture.height > 0 else { return }
+        pageAspect = Double(picture.width) / Double(picture.height)
     }
 
     private func fail(_ picture: ReaderPicture, id: UUID, error: Error) {
         // A task that was replaced or cancelled has nothing to say about the page.
         guard tasks[picture]?.id == id else { return }
         tasks[picture] = nil
-        guard !PageLoadProblem.isCancellation(error) else { return }
+        guard let problem = PageLoadProblem(error, isOnScreen: visible.contains(picture)) else { return }
         let page = page(picture)
-        let problem = PageLoadProblem(error)
+        if case .cannot? = error as? SheetPicture.Problem {
+            // There is no art to show either, only the way to its original layout.
+            page.lacksLetters = page.picture == nil
+            return
+        }
         if page.picture != nil {
-            // A picture that was only to be drawn anew stays as it is.
-            page.place = place
+            // A picture that was only to be drawn anew stays as it is. New links draw it after all.
+            if !(error is OwnComicFiles.NoLink) { page.place = place }
             if page.file < wanted(picture) { tryLater(picture) }
         } else if looks[picture] != nil {
             page.trouble = problem
@@ -505,19 +604,20 @@ final class ReaderPageImages {
     /// A smaller copy of a page. When there is none, or it does not come, the page's own file is asked for, once.
     private func copy(_ kind: PageFile, of picture: ReaderPicture,
                       from source: PublicationContentSource) async throws -> (data: Data, kind: PageFile) {
-        if picture.nearest(to: kind) == kind {
+        guard let art = picture.art else { throw URLError(.badURL) }
+        if picture.url(of: kind) != art {
             do {
-                return (try await file(at: picture.url(of: kind), load: source.loadGlimpse), kind)
+                return (try await file(at: picture.url(of: kind) ?? art, load: source.loadGlimpse), kind)
             } catch {
                 try Task.checkCancellation()
                 guard !PageLoadProblem.isCancellation(error), PageLoadProblem(error) != .offline else { throw error }
             }
         }
-        return (try await file(at: picture.art, load: source.loadArtwork), .full)
+        return (try await file(at: art, load: source.loadArtwork), .full)
     }
 
     private func file(at url: URL, load: @Sendable (URL) async throws -> Data) async throws -> Data {
-        if let held = files.object(forKey: url as NSURL) { return held as Data }
+        if let held = held(url) { return held }
         let data: Data
         do {
             data = try await load(url)
@@ -533,22 +633,10 @@ final class ReaderPageImages {
         return data
     }
 
+    private func held(_ url: URL) -> Data? { files.object(forKey: url as NSURL) as Data? }
+
     private func hold(_ data: Data, at url: URL) {
         files.setObject(data as NSData, forKey: url as NSURL, cost: data.count)
-    }
-
-    /// ImageIO makes the copy at the size asked for, already decoded, so drawing it costs the main thread nothing.
-    nonisolated private static func decode(_ data: Data, pixels: Int) async throws -> UIImage {
-        try await Task.detached(priority: .userInitiated) {
-            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-                  let picture = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceShouldCacheImmediately: true,
-                    kCGImageSourceThumbnailMaxPixelSize: pixels
-                  ] as CFDictionary) else { throw URLError(.cannotDecodeContentData) }
-            return UIImage(cgImage: picture)
-        }.value
     }
 }
 

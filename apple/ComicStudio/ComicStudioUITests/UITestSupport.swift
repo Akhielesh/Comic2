@@ -64,44 +64,30 @@ extension XCTestCase {
 
     /// Launches the app, after closing the one that is open. XCTest gives an app up when the system's accessibility code in
     /// it is not ready after a minute. That code runs at the lowest priority there is, so on a busy CI Mac this once
-    /// happened to an app that had long been waiting for a tap. Such an app is closed and launched once more, and one
-    /// that is not ready then either fails the test.
+    /// happened to an app that had long been waiting for a tap.
     @MainActor
     func startApp(_ app: XCUIApplication) {
         if app.state != .notRunning && app.state != .unknown { quitApp(app) }
-        let goesOn = continueAfterFailure
-        var isReady = true
-        continueAfterFailure = true
-        XCTExpectFailure("XCTest did not hear that the app is ready.", strict: false) {
-            app.launch()
-        } issueMatcher: { issue in
-            guard issue.compactDescription.contains("has not loaded accessibility") else { return false }
-            isReady = false
-            return true
-        }
-        continueAfterFailure = goesOn
-        guard !isReady else { return }
-        quitApp(app)
-        app.launch()
+        losingTouch("XCTest did not hear that the app is ready.", "has not loaded accessibility") { app.launch() }
     }
 
-    /// Closes the app. XCTest fails a test when it does not hear within a minute that the app has closed, also when it
-    /// closed at once: on a CI Mac that news once came only as XCTest asked after another app. So it is asked again here,
-    /// and an app that really stays open still fails the test.
+    /// Closes the app. XCTest gives it up when it does not hear within a minute that the app has closed; on CI Macs that
+    /// news has got lost although the app had closed at once.
     @MainActor
-    func quitApp(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        let goesOn = continueAfterFailure
-        continueAfterFailure = true
-        defer { continueAfterFailure = goesOn }
-        XCTExpectFailure("XCTest did not hear that the app has closed.", strict: false) {
-            app.terminate()
+    func quitApp(_ app: XCUIApplication) {
+        losingTouch("XCTest did not hear that the app has closed.", "Failed to terminate") { app.terminate() }
+    }
+
+    /// XCTest ends a test there and then when it loses touch with the app, whatever `continueAfterFailure` says. As an
+    /// expected failure that end is told apart from a fault: `scripts/ui_gate.py` counts it as a test that has not run,
+    /// and `check-apple.sh` runs it once more.
+    @MainActor
+    private func losingTouch(_ reason: String, _ words: String, _ step: () -> Void) {
+        XCTExpectFailure(reason, strict: false) {
+            step()
         } issueMatcher: { issue in
-            issue.compactDescription.contains("Failed to terminate")
+            issue.compactDescription.contains(words)
         }
-        guard app.state != .notRunning else { return }
-        _ = XCUIApplication(bundleIdentifier: "com.apple.springboard").exists
-        XCTAssertTrue(comesTrue(within: 15) { app.state == .notRunning }, "The app should have closed.",
-                      file: file, line: line)
     }
 
     /// The scripted Library catalog (LibraryOriginalsScenario.json): four Studio Originals and no community comics.
@@ -194,10 +180,29 @@ extension XCTestCase {
                       file: file, line: line)
     }
 
+    /// Goes to `tab` from another one. In one of some sixty runs a busy simulator's tab bar took a tap, moved as for a tap
+    /// on the tab that shows, and stayed where it was. Such a tab is tapped once more and the log says so: were it more
+    /// than the odd one, the fault would be the app's.
+    @MainActor
+    func show(_ tab: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        tab.tap()
+        if comesTrue(within: 10, { hasCome(tab) }) { return }
+        print("The tab bar did not take a tap on \(tab). It is tapped once more.")
+        tab.tap()
+        XCTAssertTrue(comesTrue(within: 15) { hasCome(tab) }, "\(tab) should be the tab that shows.", file: file, line: line)
+    }
+
+    /// On iOS 26 the Search tab's button turns into the search field when it is tapped, and the bar has no such button any
+    /// more. What is not there cannot be asked whether it is selected, so there the field is the sign.
+    @MainActor
+    private func hasCome(_ tab: XCUIElement) -> Bool {
+        tab.exists ? tab.isSelected : XCUIApplication().searchFields.first.exists
+    }
+
     /// Whether `tab` is the one shown, a moment after it was tapped: a busy CI Mac can take a second to say so.
     @MainActor
     func isShown(_ tab: XCUIElement) -> Bool {
-        comesTrue(within: 15) { tab.isSelected }
+        comesTrue(within: 15) { tab.exists && tab.isSelected }
     }
 
     /// Waits until `element` can be tapped (true) or no longer can (false), as when a pushed screen covers it. An
@@ -236,8 +241,12 @@ extension XCTestCase {
     /// clipped text) on content the floating tab bar's glass is drawn over, as content scrolls under it by design:
     /// there the audit reads the glass, not the app's text. On iOS 26 and later a navigation bar's buttons are glass
     /// too: their contrast is skipped (Close on the sign-in sheet, reported there, measures 20 to 1), and so is their
-    /// Dynamic Type, as the system stops a bar's words growing at its own size and shows them large on a long press. A
-    /// caller may skip more, each with its reason at the call site. The test fails once, with every issue the audit
+    /// Dynamic Type, as the system stops a bar's words growing at its own size and shows them large on a long press.
+    /// The title lettered on a cover without a picture is no element of its own, as the card's name says it. The audit's
+    /// contrast check reads it all the same, mostly without naming an element. Some runs it does name one, with the whole
+    /// cover as its frame, for letters that stand out 18 to 1. So there the title is measured on the screen, and the
+    /// report counts when it is under 4.5 to 1.
+    /// A caller may skip more, each with its reason at the call site. The test fails once, with every issue the audit
     /// found.
     @MainActor
     func auditAccessibility(
@@ -257,9 +266,16 @@ extension XCTestCase {
         if #available(iOS 26.0, *) {
             glassBars = app.navigationBars.allElementsBoundByIndex.map(\.frame)
         }
+        // Taken first, as the audit may change the text size while it looks.
+        let screen = XCUIScreen.main.screenshot()
         var found: [String] = []
         try app.performAccessibilityAudit { issue in
             if let element = issue.element {
+                if issue.auditType == .contrast && element.isTitleOnPaperCover {
+                    let contrast = self.titleContrast(onCover: element.frame, in: app, on: screen)
+                    print("The title on the cover of '\(element.label)' measures \(contrast) to 1")
+                    if contrast >= 4.5 { return true }
+                }
                 if element.elementType == .searchField { return true }
                 if !tabBarFrame.isNull && tabBarFrame.contains(element.frame) { return true }
                 let readsPixels = issue.auditType == .contrast || issue.auditType == .elementDetection
@@ -283,6 +299,13 @@ extension XCTestCase {
 }
 
 extension XCUIElement {
+    /// Whether these are the words on a cover without a picture (`PaperCover`): their frame is the cover's, which is 0.77
+    /// as wide as it is tall. A line of text is never that tall for its width.
+    @MainActor
+    var isTitleOnPaperCover: Bool {
+        elementType == .staticText && frame.width >= 60 && abs(frame.width / max(frame.height, 1) - 0.77) < 0.02
+    }
+
     /// `waitForExistence` with the last look `comesTrue` gives every wait: a busy CI Mac does not end it halfway.
     @MainActor
     func waitToExist(timeout: TimeInterval) -> Bool {

@@ -13,6 +13,11 @@ struct ReaderLeafLayout: Equatable {
     let roomBelow: CGFloat
     /// What covers the top and the bottom of the surface while the bars show.
     let covered: EdgeInsets
+    /// The room of a page that stands alone, without what Read to me's bar or a transcript under it takes from it.
+    let alone: PageRoom
+
+    /// How a page of this shape lies: every view asks here. Read to me's bar coming or going never changes it.
+    func fit(aspect: Double) -> PageFit { alone.fit(aspect: aspect) }
 
     /// The page's place on the surface.
     func region(for position: Int, in visible: Range<Int>, rightToLeft: Bool) -> CGRect {
@@ -35,6 +40,8 @@ struct ReaderPageActions {
     let showTranscript: () -> Void
     let openOriginal: (PublishedBookPage) -> Void
     let openWeb: (PublishedBookPage) -> Void
+    /// The Studio, for the person's own comic; nil for a published one, whose page can open on the web instead.
+    let openStudio: (() -> Void)?
     let retry: (ReaderPicture) -> Void
     /// The panel that shows closer now, on this page or another.
     let panel: ReaderPanelPlace?
@@ -102,7 +109,7 @@ extension PublishedBookPage {
     }
 }
 
-/// One page in its place: the art, a story page around it, or why there is no art.
+/// One page in its place: the art, or why there is none.
 private struct ReaderPageView: View {
     let page: PublishedBookPage
     let size: CGSize
@@ -132,17 +139,13 @@ private struct ReaderPageView: View {
         } else if images.needsOriginal(page) {
             composed
         } else if let picture = page.picture {
-            if let plate = page.storyPlate {
-                PublishedStoryPage(plate: plate) { art(picture, fit: .width) }
-                    .frame(maxWidth: 700)
-                    // Room to scroll the last line clear of the bars.
-                    .padding(room)
-            } else {
-                art(picture, fit: PageFit(hasWordsBelow: false, pageAspect: aspect(picture)), noteRoom: room)
-            }
+            let fit = layout.fit(aspect: aspect(picture))
+            ReaderPageArt(page: page, image: images.page(picture), places: images.places(of: page), fit: fit, limit: size,
+                          lastNumber: lastNumber, palette: palette, actions: actions, covered: layout.covered,
+                          canZoom: fit == .whole, noteRoom: room)
         } else {
             ReaderPageNote(title: "This page has no picture", symbol: "photo", page: page, palette: palette) {
-                Button("Open in browser") { actions.openWeb(page) }
+                ReaderElsewhereButton(page: page, actions: actions)
             }
             .padding(room)
         }
@@ -151,26 +154,27 @@ private struct ReaderPageView: View {
     /// The original layout is a web page, so without a connection the words are the transcript's.
     private var isOffline: Bool { OfflineLibrary.shared.connection == .none }
 
-    /// A page only the web's layout can put together, or whose letters could not be drawn here: its art, and the way to
-    /// the original.
+    /// A page only the web's layout can put together, or that could not be drawn here: its art, and the way to the
+    /// original.
     private var composed: some View {
         VStack(spacing: 14) {
-            if let picture = page.picture {
-                ReaderPageArt(page: page, image: images.page(picture), fit: .whole,
+            if let picture = page.picture, picture.art != nil {
+                ReaderPageArt(page: page, image: images.page(picture), places: images.places(of: page), fit: .whole,
                               limit: CGSize(width: size.width,
-                                            height: max(120, size.height - 190 - layout.roomAbove - layout.roomBelow)),
+                                            height: max(120, size.height - (actions.openStudio == nil ? 190 : 252)
+                                                        - layout.roomAbove - layout.roomBelow)),
                               lastNumber: lastNumber, palette: palette, actions: actions, covered: layout.covered, canZoom: false)
             }
             Group {
-                if isOffline {
+                if isOffline || actions.openStudio != nil {
                     Button("Show transcript", systemImage: "text.alignleft") { actions.showTranscript() }
                 } else {
                     Button("Read original layout", systemImage: "book") { actions.openOriginal(page) }
                 }
+                if let openStudio = actions.openStudio { Button("Open in the studio", action: openStudio) }
             }
             .buttonStyle(OutlineButtonStyle(words: palette.ink, edge: palette.controlEdge))
-            Text(isOffline ? "This page’s lettering needs a connection. Its words are in the transcript."
-                 : "This page’s lettering shows in its original layout.")
+            Text(wholePageNote)
                 .font(.subheadline)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -180,14 +184,17 @@ private struct ReaderPageView: View {
         .padding(room)
     }
 
-    private func art(_ picture: ReaderPicture, fit: PageFit, noteRoom: EdgeInsets = EdgeInsets()) -> some View {
-        ReaderPageArt(page: page, image: images.page(picture), fit: fit, limit: size, lastNumber: lastNumber,
-                      palette: palette, actions: actions, covered: layout.covered, canZoom: fit == .whole, noteRoom: noteRoom)
+    private var wholePageNote: String {
+        if isOffline { return "The whole page needs a connection. Its words are in the transcript." }
+        return actions.openStudio == nil ? "The whole page shows in its original layout." : "The whole page shows in the studio."
     }
 
     private func aspect(_ picture: ReaderPicture) -> Double {
         let image = images.page(picture)
-        guard let size = (image.picture ?? image.standIn)?.size, size.height > 0 else { return 0 }
+        guard let size = (image.picture ?? image.standIn)?.size, size.height > 0 else {
+            // A page of a vertical comic is as wide as the others while it is on its way.
+            return layout.alone.manner.isVertical ? images.pageAspect ?? 0 : 0
+        }
         return Double(size.width / size.height)
     }
 }
@@ -197,15 +204,17 @@ private struct ReaderPageView: View {
 private struct ReaderPageArt: View {
     let page: PublishedBookPage
     let image: ReaderPageImage
+    /// Where the page's panels are on it.
+    let places: SheetPlaces
     let fit: PageFit
     let limit: CGSize
     let lastNumber: Int
     let palette: ReaderPalette
     let actions: ReaderPageActions
     let covered: EdgeInsets
-    /// Whether Read to me may come closer to a panel. Words set outside the art would leave the screen.
+    /// Whether the page may come closer to a panel. One that is longer than the screen scrolls instead.
     let canZoom: Bool
-    /// What the bars cover of the whole page. A page with words or buttons under its art keeps that room itself.
+    /// What the bars cover of the whole page. A page with buttons under its art keeps that room itself.
     var noteRoom = EdgeInsets()
     /// The page's place was empty for a moment, so its picture fades in.
     @State private var wasEmpty = false
@@ -219,21 +228,24 @@ private struct ReaderPageArt: View {
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .accessibilityIgnoresInvertColors()
-                .narrationHighlight(page: page, covered: covered, canZoom: canZoom, askedFor: panel)
+                .narrationHighlight(page: page, places: places, covered: covered, canZoom: canZoom, askedFor: panel)
                 .modifier(ReaderArtFrame(fit: fit, limit: limit, aspect: picture.size.width / max(1, picture.size.height)))
                 .modifier(ReaderPageAccessibility(page: page, lastNumber: lastNumber, actions: actions,
-                                                  hasPanels: canZoom && !page.panels.allSatisfy(\.isWholePage),
+                                                  hasPanels: canZoom && !places.places(of: page.panels).allSatisfy(\.isWholePage),
                                                   isCloser: panel != nil))
                 .modifier(ReaderArtArrival(isLate: wasEmpty))
         } else if let problem = image.problem {
             ReaderPageNote(title: problem == .offline ? "You’re offline" : "This page couldn’t load",
                            symbol: problem == .offline ? "wifi.slash" : "photo",
-                           message: problem == .offline ? "This page isn’t saved for offline reading. It shows by itself once you’re back online." : nil,
+                           message: problem == .offline ? offlineNote : nil,
                            page: page, palette: palette) {
                 Button("Try again") { if let picture = page.picture { actions.retry(picture) } }
                     .accessibilityIdentifier("reader.page.retry")
                 if problem == .failed {
-                    Button("Open in browser") { actions.openWeb(page) }
+                    ReaderElsewhereButton(page: page, actions: actions)
+                } else {
+                    // Its words came with the comic.
+                    Button("Show transcript") { actions.showTranscript() }
                 }
             }
             .padding(noteRoom)
@@ -241,6 +253,26 @@ private struct ReaderPageArt: View {
             ReaderPagePlaceholder(label: page.readerLabel)
                 .modifier(ReaderArtFrame(fit: fit, limit: limit, aspect: 2.0 / 3.0))
                 .onAppear { wasEmpty = true }
+        }
+    }
+
+    private var offlineNote: String {
+        actions.openStudio == nil
+            ? "This page isn’t saved for offline reading. It shows by itself once you’re back online."
+            : "This page needs a connection."
+    }
+}
+
+/// Where else the page can be seen: its own page on the web or, for the person's own comic, the Studio.
+private struct ReaderElsewhereButton: View {
+    let page: PublishedBookPage
+    let actions: ReaderPageActions
+
+    var body: some View {
+        if let openStudio = actions.openStudio {
+            Button("Open in the studio", action: openStudio)
+        } else {
+            Button("Open in browser") { actions.openWeb(page) }
         }
     }
 }
@@ -269,7 +301,7 @@ private struct ReaderArtFrame: ViewModifier {
         let width = min(limit.width, limit.height * aspect)
         content
             .frame(width: fit == .whole ? width : nil, height: fit == .whole ? width / max(0.01, aspect) : nil)
-            .frame(maxWidth: fit == .whole ? nil : 700)
+            .frame(maxWidth: fit == .whole ? nil : CGFloat(PageFit.widest))
     }
 }
 
