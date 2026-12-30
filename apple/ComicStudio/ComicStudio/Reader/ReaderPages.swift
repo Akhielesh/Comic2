@@ -259,7 +259,8 @@ struct ReaderPages: View {
 
     /// Whether Read to me's bar opens with the comic, by all the reader knows of it.
     private var ready: ReadyReading? {
-        guard let laidOut else { return nil }
+        // Decided once, so not before there is a screen to go by.
+        guard let laidOut, laidOut.surface.width > 0, laidOut.surface.height > 0 else { return nil }
         let bar = ReadToMePlayerBar.height(line: captionLine, isAccessibilitySize: typeSize.isAccessibilitySize,
                                            isCompact: heightClass == .compact)
         // At the accessibility sizes a phone has no room for the bar and the transcript under the page together.

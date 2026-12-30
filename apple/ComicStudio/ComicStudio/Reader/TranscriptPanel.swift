@@ -97,7 +97,8 @@ private struct TranscriptFollower: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let line = narrator.queue.line?.id
+        // A reading that only waits for Play has not moved on from the top of the page.
+        let line = narrator.queue.hasBegun ? narrator.queue.line?.id : nil
         Color.clear
             .onChange(of: pages) {
                 scroll.scrollTo(pages, anchor: .top)
