@@ -199,8 +199,12 @@ final class LibraryStore {
         // A place an earlier version kept is measured by the catalog's page count.
         takeAccountPlaces()
         guard membersTrouble == nil else { return }
-        if hasSeries { await loadOlderIssues() }
+        let before = whole
         await confirmReading()
+        if hasSeries { await loadOlderIssues() }
+        guard whole != before else { return }
+        if let copy = whole.keptCopy() { files.write(data: copy, as: .catalog) }
+        takeAccountPlaces()
     }
 
     private func loadOriginals() async -> LibraryTrouble? {
@@ -242,20 +246,17 @@ final class LibraryStore {
     }
 
     /// The issues of the series that are older than the comics read above, asked for by address once in a refresh.
-    /// Nobody asked for them, so Low Data Mode does without. What does not answer now stays as it was: the shelf shows
-    /// the issues there are, and there is nothing to say.
+    /// Nobody asked for them, so Low Data Mode does without, and a request that fails is not tried again: the refresh is
+    /// not over before this is. What does not answer now stays as it was: the shelf shows the issues there are, and
+    /// there is nothing to say.
     private func loadOlderIssues() async {
+        // Also when nothing is asked for: the series may have changed.
+        take([], asked: [])
         guard ![.lowData, .offline].contains(ReadingConnection.now) else { return }
-        let before = whole
         for asked in LibraryCatalog.requests(for: whole.missingIssues()) {
-            guard case .success(let listed) = await Self.answer({
-                try await PublicCatalog.members(slugs: asked, transport: AppTransport.shared)
-            }) else { break }
+            guard let listed = try? await PublicCatalog.members(slugs: asked, transport: AppTransport.shared) else { break }
             take(listed, asked: asked)
         }
-        // Also when nothing was asked for: an issue may be in the list by now.
-        take([], asked: [])
-        if whole != before, let copy = whole.keptCopy() { files.write(data: copy, as: .catalog) }
     }
 
     private func take(_ issues: [LibraryComic], asked: [String]) {
@@ -372,6 +373,8 @@ final class LibraryStore {
         let asked = everyPlace.unconfirmed(in: whole, now: Date())
         guard !asked.isEmpty,
               let listed = try? await PublicCatalog.members(slugs: asked, transport: AppTransport.shared) else { return }
+        // One of them may stand on its series' shelf too.
+        take(listed, asked: asked)
         // A comic may be open in another window meanwhile.
         noteReading()
         var next = readingLog

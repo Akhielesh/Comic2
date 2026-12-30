@@ -242,6 +242,10 @@ final class LibraryShelvesTests: XCTestCase {
         let catalog = LibraryCatalog(members: [comics[0]])
         let asked = log.unconfirmed(in: catalog, now: now)
         XCTAssertEqual(Set(asked), [ids[1], ids[2]], "The loaded pages answer for the first.")
+        let series = LibrarySeries(id: LibrarySamples.slug(9), title: "Tides", isCollection: false,
+                                   issues: [.init(comic: ids[1], number: 1), .init(comic: ids[0], number: 2)])
+        let whole = LibraryCatalog(members: [comics[0]], series: [series], issues: [comics[1]])
+        XCTAssertEqual(log.unconfirmed(in: whole, now: now), asked, "An older issue of a series has only its card here too.")
 
         // One is rated again; the other is withdrawn.
         let gone = log.confirm(asked, listed: [LibrarySamples.comic(2, rating: "PG-13")])
