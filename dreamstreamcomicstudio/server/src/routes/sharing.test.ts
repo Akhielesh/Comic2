@@ -18,7 +18,9 @@ const db = vi.hoisted(() => ({
   tables: {} as Record<string, Record<string, unknown>[]>,
   writes: [] as { table: string; op: string; payload: unknown }[],
   /** The table of every read, in order. */
-  reads: [] as string[]
+  reads: [] as string[],
+  /** What the database answers the next insert with, instead of a row. */
+  refuse: null as { code: string; message: string } | null
 }));
 
 vi.mock('../services/supabase.js', () => {
@@ -59,6 +61,7 @@ vi.mock('../services/supabase.js', () => {
     }
     then<T>(resolve: (v: { data: unknown; error: unknown }) => T) {
       const rows = db.tables[this.table] || (db.tables[this.table] = []);
+      if (this.op === 'insert' && db.refuse) return Promise.resolve(resolve({ data: null, error: db.refuse }));
       if (this.op === 'insert') {
         const row = { id: `share-${rows.length + 1}`, share_token: 'tok', ...this.payload };
         rows.push(row);
@@ -78,7 +81,7 @@ vi.mock('../services/supabase.js', () => {
   return { getSupabaseAdmin: () => ({ from: (table: string) => new Query(table) }) };
 });
 
-const { sharingRouter, USE_STUDIO_SHARE, FORCED_PRIVATE } = await import('./sharing.js');
+const { sharingRouter, USE_STUDIO_SHARE, FORCED_PRIVATE, ACCOUNT_CHANGING } = await import('./sharing.js');
 
 let caller: string | null = OWNER;
 const app = express();
@@ -100,6 +103,7 @@ afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
 beforeEach(() => {
   caller = OWNER;
+  db.refuse = null;
   db.writes = [];
   db.reads = [];
   db.tables = {
@@ -142,6 +146,25 @@ describe('POST /api/shares', () => {
     // A classic comic has no publish check or rating: the share is a sign-in link, never is_public.
     expect(db.tables.projects[1].is_public).toBe(false);
     expect(db.writes.filter((w) => w.table === 'projects')).toEqual([]);
+  });
+
+  it.each([
+    ['This account is set to be deleted, so nothing of it can be made public.', /set to be deleted.*Keep your account/],
+    ['This account is being changed right now. Try again.', /Try again in a moment/]
+  ])('says in plain words why an account that is leaving gets no new link (%s)', async (message, words) => {
+    db.refuse = { code: '42501', message };
+    const res = await createShare({ projectId: CLASSIC, shareType: 'public' });
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.error.code).toBe(ACCOUNT_CHANGING);
+    expect(body.error.message).toMatch(words);
+    expect(db.tables.comic_shares).toEqual([]);
+  });
+
+  it('any other refusal of the database stays an error of ours, without its words', async () => {
+    db.refuse = { code: '42501', message: 'permission denied for table comic_shares' };
+    const res = await createShare({ projectId: CLASSIC, shareType: 'public' });
+    expect(res.status).toBe(500);
   });
 
   it('requires sign-in', async () => {

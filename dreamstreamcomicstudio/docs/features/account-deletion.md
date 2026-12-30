@@ -91,10 +91,17 @@ it leaves the rest to the first, which is still at it); a cancel with nothing to
    before (`hidden.listing`): a private comic's row follows its draft, which has not passed the publish check. A comic
    that moderation took down during the 30 days (forced private, held, a published page withheld) stays down; a closed
    appeal or a refused publish keeps nothing down.
-   While a request stands, two triggers refuse to make anything of the account public (`account_deletion_keep_hidden`
-   on `comic_publications` and `projects`): a publish that was already under way when the person asked cannot go live
-   after it. The request, the cancel and every such write take the same per-account lock. The triggers run after the
-   write, so the tables' own access rules answer first and nobody else learns that an account is leaving. The daily sweep of suspended artwork
+   While a request stands, three triggers refuse to make anything of the account public (`account_deletion_guard`
+   on `comic_publications`, `projects` and `comic_shares`): a publish that was already under way when the person asked
+   cannot go live after it, and no new share link opens (`POST /api/shares` answers 409 `ACCOUNT_CHANGING` in plain
+   words). The request and the cancel hold a per-account lock. Such a write takes it shared and never waits for it: it
+   already holds its own row, which the request may be about to hide, so a write in the very moment of a request or a
+   cancel is refused and can be tried again, and the request itself never fails for it. They
+   take publications before projects, as a reader's view does; a moderation hold and a deleted comic go the other way
+   round, so when Postgres ends one of two that wait for each other, the server asks again (`server/src/lib/deadlock.ts`,
+   used by the request, the cancel and both hold paths). A hold that lands during a cancel keeps its comic down. The
+   triggers run after the write, so the tables' own access rules answer first and nobody else learns that an account is
+   leaving. The daily sweep of suspended artwork
    leaves these comics' pictures alone (`suspendedKeys` in `comic/publication/store.ts`), so Keep my account brings
    back whole comics; when it can't tell who asked to be deleted, it sweeps nothing suspended.
 2. **Running work stops** (`stopStudioWorkFor`, `server/src/comic/session.ts`): on each comic of the account, every
