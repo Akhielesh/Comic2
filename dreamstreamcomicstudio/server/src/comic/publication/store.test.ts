@@ -81,14 +81,15 @@ describe('mirrorProject → projects.content_rating', () => {
   });
 });
 
-/** A chainable PostgREST stand-in that records every call and answers `result` at the end of the chain. */
-function recordingAdmin(result: { data: unknown; error: unknown }) {
+/** A chainable PostgREST stand-in that records every call and answers `result` (or the table's own) at the end of the chain. */
+function recordingAdmin(answer: { data: unknown; error: unknown }, byTable: Record<string, { data: unknown; error: unknown }> = {}) {
   const calls: [string, unknown[]][] = [];
+  let result = answer;
   const chain: Record<string, unknown> = {};
   for (const m of ['select', 'eq', 'not', 'lt', 'order', 'limit']) chain[m] = (...args: unknown[]) => (calls.push([m, args]), chain);
   chain.maybeSingle = async () => (calls.push(['maybeSingle', []]), result);
   chain.then = (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => Promise.resolve(result).then(ok, bad);
-  const client = { from: (table: string) => (calls.push(['from', [table]]), chain) };
+  const client = { from: (table: string) => (calls.push(['from', [table]]), (result = byTable[table] ?? answer), chain) };
   return { admin: () => client as unknown as SupabaseClient, calls };
 }
 
@@ -143,21 +144,38 @@ describe('upsert keeps the publish-minted row id (the snapshot’s doc.id)', () 
 });
 
 describe('moderation maintenance reads (L11)', () => {
+  const KEYS = ['Ab3dEf6hIj9kLm2nOp5qRs', 'Zb3dEf6hIj9kLm2nOp5qRs', 'Yb3dEf6hIj9kLm2nOp5qRs'];
+  const suspendedRows = { data: [{ asset_key: KEYS[0], user_id: 'u-1' }, { asset_key: '../etc', user_id: 'u-1' }, { asset_key: null, user_id: 'u-1' }, { asset_key: KEYS[1], user_id: 'u-2' }, { asset_key: KEYS[2], user_id: 'u-3' }], error: null };
+
   it('suspendedKeys: suspended rows past the grace period, newest first, well-formed keys only', async () => {
-    const { admin, calls } = recordingAdmin({ data: [{ asset_key: 'Ab3dEf6hIj9kLm2nOp5qRs' }, { asset_key: '../etc' }, { asset_key: null }], error: null });
-    const keys = await createSupabasePublicationStore({ admin }).suspendedKeys!(50, Date.UTC(2026, 9, 22));
-    expect(keys).toEqual(['Ab3dEf6hIj9kLm2nOp5qRs']);
+    const { admin, calls } = recordingAdmin(suspendedRows, { account_deletions: { data: [], error: null } });
+    const keys = await createSupabasePublicationStore({ admin }).suspendedKeys!(2, Date.UTC(2026, 9, 22));
+    expect(keys).toEqual([KEYS[0], KEYS[1]]);
+    // Who asked to go is read first: somebody who keeps the account between the two reads still counts as leaving.
     expect(calls).toEqual([
+      ['from', ['account_deletions']],
+      ['select', ['user_id']],
+      ['limit', [1000]],
       ['from', ['comic_publications']],
-      ['select', ['asset_key']],
+      ['select', ['asset_key, user_id']],
       ['eq', ['status', 'suspended']],
       ['not', ['asset_key', 'is', null]],
       ['lt', ['updated_at', '2026-10-22T00:00:00.000Z']],
       ['order', ['updated_at', { ascending: false }]],
-      ['limit', [50]]
+      ['limit', [1000]]
     ]);
     const failing = recordingAdmin({ data: null, error: { code: '08006' } });
     await expect(createSupabasePublicationStore({ admin: failing.admin }).suspendedKeys!(50, 1)).resolves.toEqual([]);
+  });
+
+  it('suspendedKeys leaves out accounts that asked to be deleted, and lists nothing when it can’t tell who did', async () => {
+    const scan = (asked: { data: unknown; error: unknown }) =>
+      createSupabasePublicationStore({ admin: recordingAdmin(suspendedRows, { account_deletions: asked }).admin }).suspendedKeys!(50, 1);
+    await expect(scan({ data: [{ user_id: 'u-1' }, { user_id: 'u-3' }], error: null })).resolves.toEqual([KEYS[1]]);
+    // Before account_deletion.sql is applied nobody can have asked.
+    await expect(scan({ data: null, error: { code: 'PGRST205' } })).resolves.toEqual(KEYS);
+    await expect(scan({ data: null, error: { code: '08006' } })).resolves.toEqual([]);
+    await expect(scan({ data: Array.from({ length: 1000 }, (_, i) => ({ user_id: `x-${i}` })), error: null })).resolves.toEqual([]);
   });
 
   it('getByProject reads one row by project id (service role), missing table → null', async () => {

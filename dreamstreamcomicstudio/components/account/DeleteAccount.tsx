@@ -5,7 +5,9 @@
 // The sheet tells the plain truth first (what goes, what is kept and why, what happens at once, the 30 days), then asks
 // for the word DELETE. Young creators read the same truths in shorter words, with "ask a grown-up" first. No amounts
 // and no prices: nobody needs a number to decide this, and governed people never see money.
-import React, { useEffect, useId, useState } from 'react';
+// It says nothing until it knows whose words to use and what only this account loses, because one of those losses (a
+// classic comic) can't be undone; without that answer there is no Delete, only Try again.
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { AlertTriangle, Trash2 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { SUPPORT_EMAIL } from '../legal/contacts';
@@ -29,12 +31,26 @@ const NOTE = cn('flex items-start gap-2 border px-3 py-2', RADIUS_CONTROL, TEXT)
 // The API modules load when the row first needs them (never with Settings itself): a status read, the caps, a request.
 const deletionApi = () => import('../../services/accountDeletion');
 
-/** Young creators' caps, read only when the sheet opens; a failure reads as "not young" (the same truths either way). */
-const readYoung = (): Promise<boolean> =>
-  import('../../services/apiClient')
-    .then(({ get }) => get<{ caps?: { youngCreator?: unknown } }>('/api/comic/caps'))
-    .then((res) => res?.caps?.youngCreator === true)
-    .catch(() => false);
+/** Young creators' caps, read only when the sheet opens. An account without Comic Studio has none. */
+const readYoung = async (): Promise<boolean> => {
+  const { get, ApiError } = await import('../../services/apiClient');
+  try {
+    return (await get<{ caps?: { youngCreator?: unknown } }>('/api/comic/caps'))?.caps?.youngCreator === true;
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 403 || err.status === 404)) return false;
+    throw err;
+  }
+};
+
+/** What the sheet has to know before it says anything. Throws when either answer is missing. */
+const readFacts = async (accountId: string, young?: boolean): Promise<{ details: DeletionDetails; young: boolean }> => {
+  const [status, isYoung] = await Promise.all([
+    deletionApi().then((m) => m.fetchDeletionStatus(accountId, { details: true, fresh: true })),
+    young ?? readYoung()
+  ]);
+  if (!status?.details) throw new Error('No details');
+  return { details: status.details, young: isYoung };
+};
 
 /** Calm words for each refusal the server names; never its raw text. */
 const failureText = (err: unknown): string => {
@@ -58,8 +74,10 @@ export function DeleteAccountDialog({ open, onOpenChange, onDeleted, young: youn
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [details, setDetails] = useState<DeletionDetails | undefined>(undefined);
-  const [young, setYoung] = useState<boolean>(youngProp ?? false);
+  const [facts, setFacts] = useState<{ details: DeletionDetails; young: boolean } | null>(null);
+  const [unread, setUnread] = useState(false);
+  const [tries, setTries] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
   const inputId = useId();
   const hintId = useId();
 
@@ -67,22 +85,20 @@ export function DeleteAccountDialog({ open, onOpenChange, onDeleted, young: youn
     if (!open || !user) return;
     setTyped('');
     setError(null);
+    setFacts(null);
+    setUnread(false);
     let live = true;
-    void deletionApi()
-      .then((m) => m.fetchDeletionStatus(user.id, { details: true, fresh: true }))
-      .then((s) => {
-        if (live && s?.details) setDetails(s.details);
-      })
-      .catch(() => undefined);
-    if (youngProp === undefined) void readYoung().then((y) => live && setYoung(y));
+    readFacts(user.id, youngProp)
+      .then((answer) => live && setFacts(answer))
+      .catch(() => live && setUnread(true));
     return () => {
       live = false;
     };
-  }, [open, user?.id, youngProp]);
+  }, [open, user?.id, youngProp, tries]);
 
   const purgeDate = deletionDateLabel(purgeAfterFor(Date.now()));
-  const copy = deletionCopy({ young, purgeDate, details });
-  const confirmed = isDeletionConfirmed(typed);
+  const copy = deletionCopy({ young: facts?.young ?? false, purgeDate, details: facts?.details });
+  const confirmed = !!facts && isDeletionConfirmed(typed);
 
   const submit = async (event?: React.FormEvent) => {
     event?.preventDefault();
@@ -102,12 +118,37 @@ export function DeleteAccountDialog({ open, onOpenChange, onDeleted, young: youn
     }
   };
 
+  // The title first: the field that asks for the word comes after what the person should read.
+  const startAtTheTitle = (event: Event) => {
+    event.preventDefault();
+    heading.current?.focus();
+  };
+
+  if (!facts) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent size="default" closeLabel={copy.keep} onOpenAutoFocus={startAtTheTitle}>
+          <DialogHeader>
+            <DialogTitle ref={heading} tabIndex={-1} className="outline-none">{copy.title}</DialogTitle>
+            <DialogDescription role="status">
+              {unread ? 'We couldn’t check what this would change for you. Check your connection and try again.' : 'Checking what this would change for you…'}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{copy.keep}</Button>
+            {unread && <Button type="button" onClick={() => setTries((n) => n + 1)}>Try again</Button>}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
   return (
     <Dialog open={open} onOpenChange={(next) => (!busy ? onOpenChange(next) : undefined)}>
-      <DialogContent size="default" closeLabel={copy.keep}>
+      <DialogContent size="default" closeLabel={copy.keep} onOpenAutoFocus={startAtTheTitle}>
         <form onSubmit={submit} className="grid min-w-0 gap-4">
           <DialogHeader>
-            <DialogTitle>{copy.title}</DialogTitle>
+            <DialogTitle ref={heading} tabIndex={-1} className="outline-none">{copy.title}</DialogTitle>
             {/* A young creator's sheet starts with "Ask a grown-up": it is the dialog's description, so a screen reader
                 says it with the title when the sheet opens, and what happens at once follows it. */}
             {copy.askFirst ? (

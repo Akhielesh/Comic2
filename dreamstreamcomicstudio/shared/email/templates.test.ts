@@ -381,19 +381,28 @@ describe('account-deletion email', () => {
       purgeDate: 'January 9, 2027',
       signInUrl: 'https://comics.dreamstreamstudio.ai/?view=dashboard'
     });
-    expect(out.subject).toBe('Your DreamStream Studio account will be deleted on January 9, 2027');
+    expect(out.subject).toBe('Your DreamStream account will be deleted on January 9, 2027');
     for (const body of [out.html, out.text]) {
       expect(body).toContain('January 9, 2027');
       expect(body).toContain('Keep my account');
       expect(body).toContain('https://comics.dreamstreamstudio.ai/?view=dashboard');
     }
     expect(out.text).toContain('You were signed out everywhere');
+    // One account for every studio, whichever studio's name the email carries.
+    expect(renderEmail('account-deletion', { purgeDate: 'January 9, 2027' }, { productName: 'Comic Studio', appUrl: 'https://comics.dreamstreamstudio.ai' }).text).toContain('delete your DreamStream account, in every studio');
     // It promises only what Keep my account restores (a plan may have ended; a classic comic stays private).
     expect(out.text).toContain('your comics, share links and Library listings come back as they were');
     expect(out.text).not.toMatch(/everything comes back/);
     // Nothing to sell and nothing tracked.
     expect(out.html).not.toMatch(/unsubscribe/i);
     expect(out.html).not.toContain('/api/email/o/');
+  });
+
+  it('says which classic comics stay private even after Keep my account, only when there are any', () => {
+    expect(renderEmail('account-deletion', {}).text).not.toMatch(/classic/);
+    expect(renderEmail('account-deletion', { keptPrivate: '1' }).text).toContain('Your classic comic that anyone with the link could read stays private.');
+    expect(renderEmail('account-deletion', { keptPrivate: '3' }).text).toContain('Your 3 classic comics that anyone with the link could read stay private.');
+    expect(renderEmail('account-deletion', { keptPrivate: 'x' }).text).not.toMatch(/classic/);
   });
 
   it('falls back to the studio and a plain date when params are missing, and escapes what it is given', () => {
