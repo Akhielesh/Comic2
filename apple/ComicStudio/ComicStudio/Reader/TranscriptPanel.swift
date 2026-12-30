@@ -209,18 +209,17 @@ struct TranscriptReturns: ViewModifier {
     private struct Wait: Equatable {
         let givesWay: TranscriptGivesWay
         let isCovered: Bool
-    }
-
-    /// The questions about the comic too, and what they look up before they are asked: over a sheet they could not be.
-    private var isBusy: Bool {
-        isCovered || offlineAsk?.checking != nil || offlineAsk?.isAsking == true
-            || blockAsk?.isAsking == true || blockAsk?.isWorking == true
+        /// A question looks something up before it is asked, and over a sheet it could not be.
+        let isLookingUp: Bool
     }
 
     func body(content: Content) -> some View {
-        content.task(id: Wait(givesWay: givesWay, isCovered: isBusy)) {
-            givesWay.hears(isCovered: isBusy)
-            guard givesWay != .no, !isBusy,
+        let wait = Wait(givesWay: givesWay,
+                        isCovered: isCovered || offlineAsk?.isAsking == true || blockAsk?.isAsking == true,
+                        isLookingUp: offlineAsk?.checking != nil || blockAsk?.isWorking == true)
+        content.task(id: wait) {
+            givesWay.hears(isCovered: wait.isCovered)
+            guard givesWay != .no, !wait.isCovered, !wait.isLookingUp,
                   (try? await Task.sleep(for: .seconds(givesWay.patience))) != nil else { return }
             givesWay = .no
         }
