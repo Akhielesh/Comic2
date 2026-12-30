@@ -20,6 +20,12 @@ What changes inside the app, with nothing asked of it:
   returns to the app is an open owner question.
 - **No "get the app" chrome.** The Studio's Install the app row and the readers' one-time iPhone note
   ("Share → Add to Home Screen …") are hidden.
+- **The look follows the device until somebody chooses one.** With no saved choice (`ds.theme.v1` empty or unknown, and
+  no Paper material) the studio reads as System inside the app and as Light in a browser. `public/theme-boot.js` (before
+  first paint) and `services/theme.ts` (after it, and when the device changes) decide by the same handler, and write
+  nothing. Preferences shows System as chosen. A saved Light, Dark, Paper or System stays.
+- **Settings speak of the app.** "…for Comic Studio in this app." (`thisPlace()` in `services/appHost.ts`), no Tester
+  access card, and API & Models, with the person's own keys, is the last section. The browser keeps its own order.
 - **The public reader's page-turn command** (§ 4) is defined on `/c/<slug>`.
 
 ## 2. Studio bridge v1
@@ -51,7 +57,7 @@ The app registers `dsBridge` as a `WKScriptMessageHandlerWithReply`. The page po
 | `auth.handoff` | `sn` (the Studio's own nonce), `path` (allowlisted Studio path) | `url` (the one-time link) | § 3. |
 | `media.pick` | `source` (`library` \| `camera`), `max` (1-20), `accept` (`image/jpeg`, `image/png`, `image/webp`) | `files: [{name, type, data}]`, `data` base64 | JPEG, PNG or WebP only (send HEIC as JPEG), 15 MB each decoded, never more than `max`; anything else is refused before it is decoded, and the person is told (below). |
 | `mic.request` | nothing | (granted) | `denied` stops dictation with "To talk, turn on the microphone for DreamStream in Settings, then try again." |
-| `haptics.play` | `style` (`selection`) | nothing | Fire and forget. |
+| `haptics.play` | `style` (`selection`; `success` for an approval that started, § 7) | nothing | Fire and forget. |
 | `share.open` | `title`, `url`, `text?` | nothing | `cancelled` / `denied` is a quiet no; `unavailable` uses the web's share or copy. |
 
 ### Where the Studio uses it
@@ -302,6 +308,11 @@ kept per account on this device (`localStorage` `ds.notifyAsk.<account>`, counte
 mid-ask never asks twice): Notify me, an earlier answer or a refusal end it; Not now allows one more ask at a later
 approved run (EXPERIENCE.md § 7.5).
 
+**An approval that started (`haptics.play`, `success`).** The same rule (`approvedRunStarted`) also plays the app's
+success haptic, once for each approval and only while the person's own request is still open here (`askedHere`): a start
+the page finds out about on a return stays quiet. It follows `hapticsAllowed()`, the studio's own Haptics switch among
+it, and has nothing to do with whether the question above may still be asked.
+
 **The owner's reader (`reader.open`, `ReaderTab`).** Read full screen (and Preview as reader before publishing, on the
 cover), a card's request to read, and the cast Table read's Listen on a drawn, recorded book open the app's native reader
 for this comic and the edition on screen (it keeps reading on the lock screen). Whether to ask is decided in the tap; the
@@ -391,7 +402,9 @@ and edge branding), `components/comicstudio/reader/readerCommand.test.tsx` and t
 `PublicComicReader.test.tsx`, and the in-app cases in `AuthPage.atlas.test.tsx`, `CreditCard.test.tsx`,
 `KeyBalancePanel.test.tsx`, `ProviderActivity.test.tsx`, `ApiConfiguration.validation.test.tsx`,
 `StudioComposer.test.tsx`, `DrawingTray.test.tsx`, `useDictation.test.ts`, `touch.test.tsx` and
-`services/fullscreen.test.ts`. Bridge v2: `services/appBridge.v2.test.ts` (negotiation with a v1 app, a v2 app, a
+`services/fullscreen.test.ts`. The look nobody chose: `services/theme.test.ts` (theme-boot.js and theme.ts, in the app
+and in a browser, for every saved choice, on a light and a dark device, one answer and nothing written). Bridge v2:
+`services/appBridge.v2.test.ts` (negotiation with a v1 app, a v2 app, a
 malformed hello and outside the app; the parsed fields; the payload builders; `window.dsStudio.receive`; `nav.leave`
 with each kind of app and each answer, `leaveStudio`), `services/studioBack.test.tsx` (the four agreed states, dialog
 then route, the composer focused, nothing mounted, a stale route, each overlay primitive, a sheet that cannot be
@@ -413,7 +426,8 @@ answers, its deadline and a second tap; alerts.mute reaching the alert core), `c
 (a picture run's started, progress and settled with needsYou and a Stop, a redraw, a reload, a cover, cast pictures left
 out, a plan of work's row settling once the plan moves on, a recording whose last lines land with its end, a translation
 of the languages asked for only; the ask after a plan or gate Approve and the cast sheet's recording, never for Do these
-lines again, another tab or a translation already running, and its per-account memory), `appRuns.hook.test.tsx` (fresh states only; v1 and outside send nothing),
+lines again, another tab or a translation already running, and its per-account memory), `appRuns.hook.test.tsx` (fresh states only; v1 and outside send nothing; one success haptic for
+each approval that starts work),
 `components/comicstudio/board/ReaderTab.appReader.test.tsx` (Read full screen and Listen in the app's reader, the web
 reader when the app cannot, a v1 app and a browser) and the muted rows in `services/alerts/rules.test.ts`. Dictation, photos and paths (§ 8 and § 9):
 `services/appBridge.media.test.ts` (where dictation comes from for each app, `dictate`'s answers, ids and `media.ack`
