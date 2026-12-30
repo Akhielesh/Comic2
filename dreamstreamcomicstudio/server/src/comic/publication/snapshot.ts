@@ -19,6 +19,7 @@ import {
   normalizeLayerFx,
   normalizeMotionClip,
   normalizePageComposition,
+  normalizeUnitBox,
   mapAssetRefs,
   pageSourcePaths,
   type AssetRef,
@@ -48,7 +49,9 @@ import { normalizeAssetLibRef } from '../../../../shared/comic/assets/index.js';
 import { publicCoverOf } from '../../../../shared/comic/handmade/publicCover.js';
 import { publicPageDesign } from '../../../../shared/comic/composition/designs.js';
 import { PRO_FLAG_ENV, readerMotionStage } from '../../../../shared/comic/capabilities.js';
+import { PRO_PAGE_LIMITS } from '../../../../shared/comic/limits.js';
 import { hashString, stableStringify } from '../../../../shared/comic/hash.js';
+import { assetSizeOf, formatAspectOf, visibleSource } from '../../../../shared/comic/panelize/space.js';
 import { i18nOf, lineSourceHash, localizeDoc, publicI18n } from '../../../../shared/comic/i18n.js';
 import { languageName } from '../../../../shared/appLanguage.js';
 import { sameLanguage } from '../../../../shared/comic/languages.js';
@@ -360,7 +363,7 @@ const styleIdOf = (line: Pick<Line, 'styleId'>): string | undefined =>
  * lettering stages a speaker's balloon by them, so the reader letters the panel as the studio does). The shot and
  * the action text stay private.
  */
-const publicPanel = (panel: Panel, castIds: ReadonlySet<string>, plan?: SnapshotPlan): Panel => {
+const publicPanel = (doc: ComicDoc, panel: Panel, castIds: ReadonlySet<string>, plan: SnapshotPlan): Panel => {
   const out: Panel = {
     id: String(panel.id),
     n: num(panel.n) ? panel.n : 1,
@@ -373,21 +376,32 @@ const publicPanel = (panel: Panel, castIds: ReadonlySet<string>, plan?: Snapshot
   // Ship 2: the frame's geometry only (box, crop, border, stacking). Its own picture goes out as its opaque copy; one
   // that can't go public is left out (the frame shows its cut of the page). Never `locked` (editor state) or the
   // direction (prompt text).
-  const frame = plan && panel.frame ? publicFrame(panel.frame, plan) : undefined;
+  const frame = panel.frame ? publicFrame(doc, panel.frame, plan) : undefined;
   if (frame) out.frame = frame;
   return out;
 };
 
 const validFrameBox = (b: Box | undefined): b is Box => validBox(b) && b.w > 0 && b.h > 0;
+const WHOLE: Box = { x: 0, y: 0, w: 1, h: 1 };
 
 /** A frame as readers draw it (pro plan §8): box, fit, border, z, and src through the plan's copies. */
-const publicFrame = (frame: PanelFrame, plan: SnapshotPlan): PanelFrame | undefined => {
+const publicFrame = (doc: ComicDoc, frame: PanelFrame, plan: SnapshotPlan): PanelFrame | undefined => {
   if (!validFrameBox(frame.box)) return undefined;
   const out: PanelFrame = { box: boxOf(frame.box) };
   if (frame.fit && num(frame.fit.s) && num(frame.fit.x) && num(frame.fit.y)) out.fit = { s: frame.fit.s, x: frame.fit.x, y: frame.fit.y };
   // Another take, an uploaded image, or a re-crop of the page's own drawing: always its opaque copy.
   const srcPath = frame.src?.path;
-  if (srcPath && plan.paths[srcPath]) out.src = { path: plan.paths[srcPath], ...(validFrameBox(frame.src!.box) ? { box: boxOf(frame.src!.box) } : {}) };
+  if (srcPath && plan.paths[srcPath]) {
+    let box = validFrameBox(frame.src!.box) ? boxOf(frame.src!.box) : undefined;
+    // Readers crop a picture to its frame by the picture's size, which nothing in the snapshot tells them: they would
+    // press the whole of it into the frame. So the part that shows goes out, cropped, zoomed and panned already.
+    const size = assetSizeOf(doc, srcPath);
+    if (size) {
+      box = normalizeUnitBox(visibleSource(box ?? WHOLE, size.w / size.h, out.box, formatAspectOf(doc), out.fit), PRO_PAGE_LIMITS.boxMin) ?? box;
+      delete out.fit;
+    }
+    out.src = { path: plan.paths[srcPath], ...(box ? { box } : {}) };
+  }
   if (frame.border) {
     const border: NonNullable<PanelFrame['border']> = {};
     if (frame.border.none === true) border.none = true;
@@ -557,7 +571,7 @@ const publicComposition = (page: Page): PageComposition | undefined => {
   return { id: c.id, v: 1, by: 'person', ...(c.shapes ? { shapes: c.shapes } : {}), ...(c.edges ? { edges: c.edges } : {}), ...(c.shadow ? { shadow: c.shadow } : {}) };
 };
 
-function publicPage(page: Page, n: number, plan: SnapshotPlan, castIds: ReadonlySet<string>): Page | null {
+function publicPage(doc: ComicDoc, page: Page, n: number, plan: SnapshotPlan, castIds: ReadonlySet<string>): Page | null {
   const asset = page.render.asset ? publicAsset(page.render.asset, plan) : null;
   if (!asset) return null;
   const qc = publicQc(page.render.qc, castIds);
@@ -566,7 +580,7 @@ function publicPage(page: Page, n: number, plan: SnapshotPlan, castIds: Readonly
     n,
     summary: '',
     layout: typeof page.layout === 'string' ? page.layout : '',
-    panels: (page.panels || []).map((panel) => publicPanel(panel, castIds, plan)),
+    panels: (page.panels || []).map((panel) => publicPanel(doc, panel, castIds, plan)),
     balloons: (page.balloons || []).map(publicBalloon),
     render: { status: 'ready', asset, history: [], ...(qc ? { qc } : {}) }
   };
@@ -627,7 +641,7 @@ export function buildSnapshot(doc: ComicDoc, plan: SnapshotPlan): ComicDoc {
   const pages: Page[] = [];
   for (const page of doc.pages || []) {
     if (!wanted.has(page.id)) continue;
-    const pub = publicPage(page, pages.length + 1, plan, castIds);
+    const pub = publicPage(doc, page, pages.length + 1, plan, castIds);
     if (pub) pages.push(pub);
   }
   const source = doc.format?.language || 'en';
