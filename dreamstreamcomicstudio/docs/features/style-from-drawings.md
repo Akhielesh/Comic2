@@ -784,7 +784,7 @@ preview copied from the app's own storage into this comic's Style as one inspira
 copied twice. A tap on a comic that a Library look leads (a Studio Original's crops, or another preset's picture, and
 nothing of the person's own) swaps that look, as adopting another Original does: the earlier pictures make way for this
 preset's picture, or, with no picture to bring, the words lead and the earlier look's pictures stay in Style ("The
-earlier look's pictures stay in Look."). Only the person's own drawings still lead until they switch in Style. The
+earlier look's pictures stay in Style."). Only the person's own drawings still lead until they switch in Style. The
 Director's `use_preset` never replaces a look that leads unless the person asked (`switchFrom`); its refusal names the
 look that leads ("The look of The Harbor That Listened leads this comic's look, so “Noir ink” wasn't set. …"), never
 "your drawings". Each picture added counts `comic_source_adopt {from: 'preset', to: 'style'}`. The preset whose words

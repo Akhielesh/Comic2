@@ -193,7 +193,7 @@ describe('use_preset and the library tools while the drawings lead', () => {
     expect(session.doc.style.presetId).toBeUndefined();
     const done = await startAction(ctx, { type: 'use_preset', presetId: 'noir-ink', switchFrom: 'samples' }, { confirmed: true });
     expect(done.outcome.status).toBe('done');
-    expect(done.outcome.message).toContain('Your drawings are kept in Look.');
+    expect(done.outcome.message).toContain('Your drawings are kept in Style.');
     expect(session.doc.style).toMatchObject({ presetId: 'noir-ink' });
     expect(session.doc.style.lead ?? null).toBeNull();
     expect(session.doc.style.refs).toHaveLength(3);
