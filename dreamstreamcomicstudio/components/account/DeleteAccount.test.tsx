@@ -58,20 +58,75 @@ describe('Delete my account row', () => {
 });
 
 describe('the sheet', () => {
-  const openSheet = (props: Partial<React.ComponentProps<typeof DeleteAccountDialog>> = {}) => {
-    api.get.mockResolvedValue({ available: true, state: 'none', details: { paidPlan: true, nurseries: 0 } });
+  const DETAILS = { available: true, state: 'none', details: { paidPlan: true, nurseries: 0 } };
+  const openSheet = async (props: Partial<React.ComponentProps<typeof DeleteAccountDialog>> = {}) => {
+    api.get.mockResolvedValue(DETAILS);
     const onOpenChange = vi.fn();
     const onDeleted = vi.fn();
     render(<DeleteAccountDialog open onOpenChange={onOpenChange} onDeleted={onDeleted} young={false} {...props} />);
+    await screen.findByLabelText('Type DELETE to confirm');
     return { onOpenChange, onDeleted };
   };
 
+  it('says it is checking, with no Delete to press, until it knows whose words to use and what this account loses', async () => {
+    let caps: (value: unknown) => void = () => undefined;
+    let details: (value: unknown) => void = () => undefined;
+    api.get.mockImplementation((path: string) => new Promise((resolve) => (path.startsWith('/api/comic/caps') ? (caps = resolve) : (details = resolve))));
+    render(<DeleteAccountDialog open onOpenChange={vi.fn()} />);
+    const dialog = await screen.findByRole('dialog', { name: 'Delete your account?' });
+    expect(screen.getByRole('status').textContent).toBe('Checking what this would change for you…');
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
+    await act(async () => details({ ...DETAILS, details: { paidPlan: false, nurseries: 0, classicPublic: 1 } }));
+    // The details are here, the words are not chosen yet: a young creator never reads the other ones first.
+    expect(screen.queryByRole('button', { name: 'Delete my account' })).toBeNull();
+    expect(dialog.textContent).not.toMatch(/removes everything/);
+    await act(async () => caps({ caps: { youngCreator: true } }));
+    expect(screen.getByText('Ask a grown-up before you do this.')).toBeTruthy();
+    expect(screen.getByText(/Your old comic that anyone could read stays private/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Delete my account' })).toBeTruthy();
+  });
+
+  it.each(['/api/account/deletion', '/api/comic/caps'])('offers Try again, never Delete, when %s can’t be read', async (failing) => {
+    let down = true;
+    api.get.mockImplementation(async (path: string) => {
+      if (down && path.startsWith(failing)) throw new ApiError('Unavailable', 503);
+      return path.startsWith('/api/comic/caps') ? { caps: {} } : DETAILS;
+    });
+    const onOpenChange = vi.fn();
+    render(<DeleteAccountDialog open onOpenChange={onOpenChange} />);
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.getByRole('status').textContent).toMatch(/couldn’t check what this would change for you/);
+    expect(screen.queryByRole('button', { name: 'Delete my account' })).toBeNull();
+    expect(screen.queryByLabelText('Type DELETE to confirm')).toBeNull();
+    down = false;
+    fireEvent.click(again);
+    expect(await screen.findByRole('button', { name: 'Delete my account' })).toBeTruthy();
+    expect(screen.getByText(/stops renewing today/)).toBeTruthy();
+  });
+
+  it('an account without Comic Studio can still delete itself', async () => {
+    api.get.mockImplementation(async (path: string) => {
+      if (path.startsWith('/api/comic/caps')) throw new ApiError('Not part of your account', 403);
+      return DETAILS;
+    });
+    render(<DeleteAccountDialog open onOpenChange={vi.fn()} />);
+    expect(await screen.findByRole('button', { name: 'Delete my account' })).toBeTruthy();
+    expect(screen.queryByText(/Ask a grown-up/)).toBeNull();
+  });
+
+  it('starts at the title, not in the field that asks for the word', async () => {
+    await openSheet();
+    expect(document.activeElement).not.toBe(screen.getByLabelText('Type DELETE to confirm'));
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+  });
+
   it('tells the truth before asking, with no money in it', async () => {
-    openSheet();
+    await openSheet();
     const dialog = await screen.findByRole('dialog', { name: 'Delete your account?' });
     expect(dialog.textContent).toMatch(/Every comic, drawing, photo and upload/);
     expect(dialog.textContent).toMatch(/signed out everywhere/);
-    expect(dialog.textContent).toMatch(/within 30 days to cancel/);
+    expect(dialog.textContent).toMatch(/in every studio/);
+    expect(dialog.textContent).toMatch(/To cancel, sign back in within 30 days and choose Keep my account/);
     expect(dialog.textContent).toMatch(/what the law or payments require/);
     expect(await screen.findByText(/stops renewing today/)).toBeTruthy();
     expect(dialog.textContent).not.toMatch(/\$|cents/);
@@ -85,7 +140,7 @@ describe('the sheet', () => {
   });
 
   it('young creators are asked to fetch a grown-up first', async () => {
-    openSheet({ young: true });
+    await openSheet({ young: true });
     const dialog = await screen.findByRole('dialog', { name: /Delete your account/ });
     expect(await screen.findByText('Ask a grown-up before you do this.')).toBeTruthy();
     expect(screen.getByText(/All your comics, drawings and photos/)).toBeTruthy();
@@ -99,14 +154,14 @@ describe('the sheet', () => {
   });
 
   it('everyone else hears what happens at once with the title', async () => {
-    openSheet();
+    await openSheet();
     const dialog = await screen.findByRole('dialog', { name: 'Delete your account?' });
     expect(document.getElementById(dialog.getAttribute('aria-describedby')!)?.textContent).toMatch(/signed out everywhere/);
     expect(dialog.textContent).not.toMatch(/Ask a grown-up/);
   });
 
   it('takes the word typed in full width (an IME in full-width mode) and sends it as typed', async () => {
-    openSheet();
+    await openSheet();
     const button = await screen.findByRole('button', { name: 'Delete my account' });
     fireEvent.change(screen.getByLabelText('Type DELETE to confirm'), { target: { value: 'ＤＥＬＥＴＥ' } });
     expect((button as HTMLButtonElement).disabled).toBe(false);
@@ -118,7 +173,7 @@ describe('the sheet', () => {
   });
 
   it('needs the typed word, then deletes, signs out everywhere and hands back', async () => {
-    const { onOpenChange, onDeleted } = openSheet();
+    const { onOpenChange, onDeleted } = await openSheet();
     const button = await screen.findByRole('button', { name: 'Delete my account' });
     expect((button as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Type DELETE to confirm'), { target: { value: 'delet' } });
@@ -136,7 +191,7 @@ describe('the sheet', () => {
   });
 
   it('says plainly when the account was not deleted, and stays open', async () => {
-    const { onDeleted } = openSheet();
+    const { onDeleted } = await openSheet();
     fireEvent.change(await screen.findByLabelText('Type DELETE to confirm'), { target: { value: 'DELETE' } });
     const failure = new ApiError('Your account wasn’t deleted: we couldn’t reach it. Try again shortly.', 503);
     failure.code = 'UNAVAILABLE';
@@ -161,7 +216,8 @@ describe('welcome back during the 30 days', () => {
   it('names the date and keeps the account on request', async () => {
     api.get.mockResolvedValue(SCHEDULED);
     api.post.mockResolvedValue({ available: true, state: 'none' });
-    render(<AccountDeletionGate />);
+    const onKept = vi.fn();
+    render(<AccountDeletionGate onKept={onKept} />);
     expect(await screen.findByRole('dialog', { name: 'Your account is set to be deleted on January 9, 2027' })).toBeTruthy();
     // Esc does not dismiss the choice.
     fireEvent.keyDown(document.activeElement || document.body, { key: 'Escape' });
@@ -172,6 +228,8 @@ describe('welcome back during the 30 days', () => {
     expect(api.post).toHaveBeenCalledWith('/api/account/deletion/cancel', {}, { expectedAccountId: 'acct-1' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(auth.signOutAll).not.toHaveBeenCalled();
+    // The comics on screen were read while they were hidden: the app reads them again.
+    expect(onKept).toHaveBeenCalledTimes(1);
   });
 
   it('reads the status fresh at each sign-in: an account deleted elsewhere while this page had it cached still gets the choice', async () => {
