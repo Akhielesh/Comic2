@@ -121,7 +121,8 @@ final class ReaderTurningTests: XCTestCase {
                                          as? [String: Any])
             var cast = try XCTUnwrap((recorded["doc"] as? [String: Any])?["castAudio"] as? [String: Any])
             var editions = try XCTUnwrap(cast["editions"] as? [String: [String: Any]])
-            for line in ["ln_sound", "ln_go", "ln_caption"] { editions["hi"]?[line] = editions["hi"]?["ln_end"] }
+            let recording = try XCTUnwrap(editions["hi"]?["ln_end"])
+            for line in ["ln_sound", "ln_go", "ln_caption"] { editions["hi"]?[line] = recording }
             cast["editions"] = editions
             document["castAudio"] = cast
             fixture["urls"] = recorded["urls"]
