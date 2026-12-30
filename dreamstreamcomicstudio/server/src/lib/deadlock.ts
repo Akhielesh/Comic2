@@ -4,8 +4,9 @@ const TRIES = 3;
 
 /**
  * Runs one database call, and again when Postgres picked it as the one of two waiting writes to end (at most three times
- * in all). Nothing of an ended call was saved, so asking again is safe, and by then the other write is done: no pause is
- * needed. Any other answer, a refusal included, is returned as it came. For single calls whose failure would leave a
+ * in all). Nothing of an ended call was saved, so asking again is safe, and the write it met has gone through by then: no
+ * pause is needed. On a comic many people open at once another can already stand there, so a caller still has to handle
+ * the error after the last try. Any other answer, a refusal included, is returned as it came. For single calls whose failure would leave a
  * person believing something was hidden or kept that was not: a deletion request, Keep my account, a moderation hold.
  */
 export async function againAfterDeadlock<T extends { error: unknown }>(call: () => PromiseLike<T>): Promise<T> {
