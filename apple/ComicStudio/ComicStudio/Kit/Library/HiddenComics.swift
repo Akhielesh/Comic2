@@ -51,10 +51,9 @@ extension LibraryCatalog {
     /// counted in the catalog's own rows, and a comic shown again is back at once.
     public func without(_ hidden: Set<String>) -> LibraryCatalog {
         guard !hidden.isEmpty else { return self }
-        return LibraryCatalog(originals: originals.filter { !hidden.contains($0.id) },
-                              members: members.filter { !hidden.contains($0.id) },
-                              series: series, nextOffset: nextOffset, refreshedAt: refreshedAt,
-                              issues: issues.filter { !hidden.contains($0.id) })
+        var shown = self
+        shown.leaveOut(hidden)
+        return shown
     }
 }
 

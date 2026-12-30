@@ -27,9 +27,9 @@ public struct LibrarySeries: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// What the Library knows: the Studio Originals, the members' comics newest first, as far as they have been loaded, and
-/// the series with their older issues. A copy is kept on the device, so the next launch, or one with no connection,
-/// paints at once.
+/// What the Library knows: the Studio Originals, the members' comics in the order they were begun, the newest first, as
+/// far as they have been loaded, and the series with their older issues. A copy is kept on the device, so the next
+/// launch, or one with no connection, paints at once.
 public struct LibraryCatalog: Codable, Equatable, Sendable {
     public var originals: [LibraryComic]
     public private(set) var members: [LibraryComic]
@@ -40,6 +40,12 @@ public struct LibraryCatalog: Codable, Equatable, Sendable {
     public var refreshedAt: Date?
     /// The issues that `issues` gives. Optional, because a copy an earlier version kept has no such field and must open.
     private var older: [LibraryComic]?
+    /// Comics that were published here just now and asked for by their address, because no page holds them. The list is in
+    /// the order comics were begun, so one from last year can stand far down it. Optional, as `older` is.
+    private var published: [LibraryComic]?
+    /// The comics that came with Load more since the list was last read. They are no news, and the kept copy, which has
+    /// the first page only, never names any.
+    private var later: Set<String>?
 
     public init(originals: [LibraryComic] = [], members: [LibraryComic] = [], series: [LibrarySeries] = [],
                 nextOffset: Int? = nil, refreshedAt: Date? = nil, issues: [LibraryComic] = []) {
@@ -48,7 +54,7 @@ public struct LibraryCatalog: Codable, Equatable, Sendable {
         self.series = series
         self.nextOffset = nextOffset
         self.refreshedAt = refreshedAt
-        older = issues.isEmpty ? nil : issues
+        older = Self.any(issues)
     }
 
     /// EXPERIENCE § 2.3: coming back to the app reads the catalog again only after ten minutes.
@@ -73,14 +79,70 @@ public struct LibraryCatalog: Codable, Equatable, Sendable {
         return hasLaterPageTrouble ? .laterPage : .nothing
     }
 
-    public var isEmpty: Bool { originals.isEmpty && members.isEmpty }
+    public var isEmpty: Bool { originals.isEmpty && members.isEmpty && published == nil }
 
     /// Every comic once, the Originals first. The series' older issues are not among them: they are no news, and what
     /// counts comics or lists them by style goes by the list the catalog gives.
-    public var comics: [LibraryComic] { Self.unique(originals + members) }
+    public var comics: [LibraryComic] { Self.unique(originals + community) }
+
+    /// The members' comics as the shelves have them: the list, after what was published here and is not on it yet.
+    public var community: [LibraryComic] { published.map { Self.unique($0 + members) } ?? members }
 
     public func comic(_ id: String) -> LibraryComic? {
-        originals.first { $0.id == id } ?? members.first { $0.id == id } ?? older?.first { $0.id == id }
+        originals.first { $0.id == id } ?? members.first { $0.id == id }
+            ?? published?.first { $0.id == id } ?? older?.first { $0.id == id }
+    }
+
+    /// Whether the comic came with a later page, so that New comics stays as it is until the list is read again.
+    func cameLater(_ id: String) -> Bool { later?.contains(id) ?? false }
+
+    // MARK: What was published here
+
+    /// As many as one look asks for, and as many as are held.
+    public static let publishedAtOnce = 10
+
+    /// Whether the lists that were read hold the comic, so that nobody need ask for it.
+    public func isListed(_ id: String) -> Bool {
+        members.contains { $0.id == id } || originals.contains { $0.id == id }
+    }
+
+    /// The catalog answered with `listed` for the new links `asked`. One it does not list is not held.
+    public mutating func takePublished(_ listed: [LibraryComic], asked: [String]) {
+        let asked = Set(asked)
+        keepPublished(listed.filter { asked.contains($0.id) } + (published ?? []).filter { !asked.contains($0.id) })
+    }
+
+    /// Nothing says any more that these are still listed: the person has signed out, or, with `id`, the comic is gone.
+    public mutating func forgetPublished(_ id: String? = nil) {
+        guard let published else { return }
+        keepPublished(id == nil ? [] : published.filter { $0.id != id })
+    }
+
+    /// Without those the list holds by now.
+    private mutating func keepPublished(_ comics: [LibraryComic]) {
+        published = Self.any(Array(Self.unique(comics).filter { !isListed($0.id) }.prefix(Self.publishedAtOnce)))
+    }
+
+    /// Nil for none, which writes nothing into the kept copy.
+    private static func any(_ comics: [LibraryComic]) -> [LibraryComic]? { comics.isEmpty ? nil : comics }
+
+    // MARK: What is gone
+
+    /// The same catalog without these comics.
+    mutating func leaveOut(_ ids: Set<String>) {
+        func isOut(_ comic: LibraryComic) -> Bool { ids.contains(comic.id) }
+        originals.removeAll(where: isOut)
+        members.removeAll(where: isOut)
+        published = Self.any((published ?? []).filter { !isOut($0) })
+        older = Self.any(issues.filter { !isOut($0) })
+    }
+
+    /// These comics are not in the server's list any more. Every later row has moved up, so the next page starts earlier.
+    public mutating func withdraw(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        let loaded = members.count
+        leaveOut(ids)
+        nextOffset = nextOffset.map { max(0, $0 - (loaded - members.count)) }
     }
 
     // MARK: The older issues of the series
@@ -111,15 +173,19 @@ public struct LibraryCatalog: Codable, Equatable, Sendable {
     /// except that what no series names any more, or a list above has by now, is not held twice.
     public mutating func takeIssues(_ listed: [LibraryComic], asked: [String]) {
         let asked = Set(asked)
-        keepIssues(issues.filter { !asked.contains($0.id) } + listed.filter { asked.contains($0.id) })
+        let listed = listed.filter { asked.contains($0.id) }
+        keepIssues(issues.filter { !asked.contains($0.id) } + listed)
+        // The answer counts for what was published here too.
+        keepPublished((published ?? []).compactMap { held in
+            asked.contains(held.id) ? listed.first { $0.id == held.id } : held
+        })
     }
 
     /// Only those of the series that `missingIssues` asks for: nobody would find out that another had been withdrawn.
     private mutating func keepIssues(_ comics: [LibraryComic]) {
         let named = Set(series.prefix(LibraryShelves.seriesLimit).flatMap(\.issues).map(\.comic))
         let inLists = Set((originals + members).map(\.id))
-        let kept = Self.unique(comics).filter { named.contains($0.id) && !inLists.contains($0.id) }
-        older = kept.isEmpty ? nil : kept
+        older = Self.any(Self.unique(comics).filter { named.contains($0.id) && !inLists.contains($0.id) })
     }
 
     /// How many of the list's rows are loaded. A refresh behind the person's back reads that far again, so a comic
@@ -137,7 +203,9 @@ public struct LibraryCatalog: Codable, Equatable, Sendable {
         }
         members = fresh
         nextOffset = next
+        later = nil
         keepIssues(issues + pushed)
+        keepPublished(published ?? [])
     }
 
     /// A fresh first page when the later ones could not be read again. Where it overlaps the pages already loaded, the
@@ -152,11 +220,23 @@ public struct LibraryCatalog: Codable, Equatable, Sendable {
         let removed = members[...overlap].filter { !freshIDs.contains($0.id) }.count
         members = fresh + members[(overlap + 1)...].filter { !freshIDs.contains($0.id) }
         nextOffset = nextOffset.map { max(0, $0 - removed) }
+        notLater(freshIDs)
+        keepPublished(published ?? [])
     }
 
+    /// The next page. What it adds is for Community comics; one that was published here stays where it is until the list
+    /// is read again.
     public mutating func appendPage(_ page: [LibraryComic], nextOffset next: Int?) {
+        let known = Set(community.map(\.id))
+        later = (later ?? []).union(page.map(\.id).filter { !known.contains($0) })
+        notLater([])
         members = Self.unique(members + page)
         nextOffset = next
+    }
+
+    private mutating func notLater(_ ids: Set<String>) {
+        guard let left = later?.subtracting(ids) else { return }
+        later = left.isEmpty ? nil : left
     }
 
     static func unique(_ comics: [LibraryComic]) -> [LibraryComic] {
@@ -185,6 +265,7 @@ public struct LibraryCatalog: Codable, Equatable, Sendable {
             copy.members = Array(copy.members.prefix(Self.keptMembers))
             copy.nextOffset = Self.keptMembers
         }
+        copy.later = nil
         // A series stays whole without a connection, also with issues from a later page.
         copy.keepIssues(issues + members.dropFirst(Self.keptMembers))
         let data = try? JSONEncoder().encode(Kept(version: Self.keptVersion, catalog: copy))
@@ -195,17 +276,24 @@ public struct LibraryCatalog: Codable, Equatable, Sendable {
     }
 
     /// The catalog from kept bytes, checked again: a comic the catalog would refuse is left out, and anything
-    /// unreadable is nil.
-    public init?(kept data: Data) {
+    /// unreadable is nil. A day that is still to come was kept while the clock was wrong.
+    public init?(kept data: Data, now: Date = Date()) {
         guard !data.isEmpty, data.count <= Self.maxKeptBytes,
               let kept = try? JSONDecoder().decode(Kept.self, from: data), kept.version == Self.keptVersion
         else { return nil }
+        func checked(_ comics: [LibraryComic]) -> [LibraryComic] {
+            Self.unique(comics.filter { $0.isListable && !StudioOriginals.held.contains($0.id) }).map { comic in
+                var comic = comic
+                if let day = comic.cameOut, day > now { comic.cameOut = nil }
+                return comic
+            }
+        }
         self = kept.catalog
-        originals = StudioOriginals.inOrder(
-            Self.unique(originals.filter { $0.isListable && !StudioOriginals.held.contains($0.id) })
-        )
-        members = Self.unique(members.filter { $0.isListable && !StudioOriginals.held.contains($0.id) })
-        keepIssues(issues.filter { $0.isListable && !StudioOriginals.held.contains($0.id) })
+        later = nil
+        originals = StudioOriginals.inOrder(checked(originals))
+        members = checked(members)
+        keepIssues(checked(issues))
+        keepPublished(checked(published ?? []))
         if isEmpty { return nil }
     }
 }

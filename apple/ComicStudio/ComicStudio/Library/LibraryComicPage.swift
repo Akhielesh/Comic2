@@ -549,7 +549,8 @@ struct LibraryComicPage: View {
             if !pages.isEmpty {
                 LookInsideRow(pages: pages,
                               shape: details.pageShape ?? (comic.isOriginal && comic.isLandscape ? 1.5 : 2.0 / 3.0),
-                              metrics: library, viewport: height, round: pictureRound + store.coverRound) { page in
+                              metrics: library, viewport: height,
+                              round: pictureRound + store.coverRound + store.answers) { page in
                     screen.look(into: comic, at: page.number, from: place, open: open)
                 }
             }

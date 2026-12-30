@@ -403,7 +403,12 @@ final class ReadComicTests: XCTestCase {
         var log = log
         log.remove(LibrarySamples.slug(1), now: now)
         log.remove(LibrarySamples.slug(2), now: now.addingTimeInterval(ReadingLog.shownFor))
-        XCTAssertEqual(Array(log.removed.keys), [LibrarySamples.slug(2)])
+        XCTAssertEqual(log.removed.count, 2, "what its series goes on with could still come back")
+        log.remove(LibrarySamples.slug(3), now: now.addingTimeInterval(365 * 24 * 60 * 60))
+        XCTAssertEqual(Set(log.removed.keys), Set([2, 3].map(LibrarySamples.slug)))
+        for number in 100...400 { log.remove(LibrarySamples.slug(number), now: now.addingTimeInterval(Double(number) * 86_400)) }
+        XCTAssertLessThanOrEqual(log.removed.count, 200)
+        XCTAssertNotNil(log.removed[LibrarySamples.slug(400)])
     }
 
     func testALogOfTheVersionBeforeIsReadWithAllItsTimes() throws {

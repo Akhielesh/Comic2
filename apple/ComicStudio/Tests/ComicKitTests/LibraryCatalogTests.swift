@@ -7,10 +7,11 @@ enum LibrarySamples {
 
     static func comic(_ number: Int, _ title: String = "A Quiet Tide", summary: String = "", creator: String? = nil,
                       rating: String = "PG", style: String? = nil, pages: Int? = 12, isLandscape: Bool = false,
-                      readsRightToLeft: Bool = false, isOriginal: Bool = false) -> LibraryComic {
+                      readsRightToLeft: Bool = false, isOriginal: Bool = false, cameOut: Date? = nil) -> LibraryComic {
         LibraryComic(id: slug(number), link: DreamStreamHosts.publicComicLink(slug(number))!, title: title,
                      summary: summary, creator: creator, rating: rating, style: style, pages: pages,
-                     isLandscape: isLandscape, readsRightToLeft: readsRightToLeft, isOriginal: isOriginal)
+                     isLandscape: isLandscape, readsRightToLeft: readsRightToLeft, isOriginal: isOriginal,
+                     cameOut: cameOut)
     }
 }
 
@@ -358,5 +359,129 @@ final class LibraryCatalogTests: XCTestCase {
         let written = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(kept.keptCopy())) as? [String: Any])
         let catalog = try XCTUnwrap(written["catalog"] as? [String: Any])
         XCTAssertEqual(Set(catalog.keys), ["originals", "members", "series", "nextOffset", "refreshedAt"])
+    }
+
+    // MARK: The day a comic came out
+
+    func testTheDayIsTheLaterOfThePublishingAndTheRelease() {
+        let time = now.timeIntervalSince1970 * 1_000
+        func day(_ published: Double?, _ released: Double? = nil) -> Date? {
+            LibraryComic.dayOut(published: published, released: released, now: now)
+        }
+        XCTAssertEqual(day(time - 9_000, time - 5_000), now.addingTimeInterval(-5), "Published first, released later.")
+        XCTAssertEqual(day(time - 5_000, time - 9_000), now.addingTimeInterval(-5))
+        XCTAssertEqual(day(time - 5_000), now.addingTimeInterval(-5))
+        XCTAssertEqual(day(nil, time), now)
+        XCTAssertNil(day(nil), "The catalog says nothing.")
+        XCTAssertNil(day(time + 1), "Still to come.")
+        XCTAssertEqual(day(time - 5_000, time + 60_000), now.addingTimeInterval(-5))
+        for odd in [0, -1, Double.nan, .infinity, -.infinity] { XCTAssertNil(day(odd)) }
+    }
+
+    /// A kept copy with one comic, whose day is written as `day`.
+    private func kept(day: String?) -> LibraryCatalog? {
+        let id = LibrarySamples.slug(4)
+        let file = """
+        {"version":1,"catalog":{"originals":[],"series":[],"members":[
+         {"id":"\(id)","link":"https://comics.dreamstreamstudio.ai/c/\(id)","title":"A Quiet Tide","summary":"","rating":"PG",
+          "pages":12,"isLandscape":false,"readsRightToLeft":false,"isOriginal":false\(day.map { #","cameOut":\#($0)"# } ?? "")}]}}
+        """
+        return LibraryCatalog(kept: Data(file.utf8), now: now)
+    }
+
+    func testAKeptCopyOpensWhateverItSaysOfTheDay() throws {
+        let undated = LibraryCatalog(members: [LibrarySamples.comic(4)])
+        XCTAssertEqual(kept(day: nil), undated, "The file of an earlier version.")
+        XCTAssertEqual(kept(day: "null"), undated)
+        XCTAssertEqual(kept(day: #""last week""#), undated)
+        XCTAssertEqual(kept(day: "\(now.timeIntervalSinceReferenceDate + 60)"), undated, "Kept while the clock was wrong.")
+
+        let out = now.addingTimeInterval(-60)
+        XCTAssertEqual(kept(day: "\(out.timeIntervalSinceReferenceDate)")?.members.first?.cameOut, out)
+        let dated = LibraryCatalog(members: [LibrarySamples.comic(4, cameOut: out)])
+        XCTAssertEqual(LibraryCatalog(kept: try XCTUnwrap(dated.keptCopy()), now: now), dated)
+    }
+
+    func testAReadThatBringsNothingNewLeavesTheCatalogEqual() {
+        let page = (1...4).map { LibrarySamples.comic($0, cameOut: now.addingTimeInterval(-Double($0))) }
+        var catalog = serial(members: page)
+        catalog.takeIssues([101, 102, 103].map { LibrarySamples.comic($0) }, asked: catalog.missingIssues())
+        catalog.takePublished([LibrarySamples.comic(30)], asked: [LibrarySamples.slug(30)])
+        let before = catalog
+        catalog.originals = before.originals
+        catalog.replaceMembers(page, nextOffset: 48)
+        catalog.series = before.series
+        catalog.takeIssues([101, 102, 103].map { LibrarySamples.comic($0) }, asked: catalog.missingIssues())
+        XCTAssertEqual(catalog, before, "Nothing on the shelves is drawn again.")
+
+        catalog.appendPage(comics(5...8), nextOffset: 52)
+        let further = catalog
+        catalog.replaceFirstPage(page, nextOffset: 48)
+        XCTAssertEqual(catalog, further, "Nor when the later pages could not be read again.")
+        catalog.replaceMembers(page + comics(5...8), nextOffset: 52)
+        let whole = catalog
+        catalog.replaceMembers(page + comics(5...8), nextOffset: 52)
+        XCTAssertEqual(catalog, whole)
+    }
+
+    // MARK: What was published here
+
+    func testAComicPublishedHereIsHeldUntilAPageHoldsIt() throws {
+        var catalog = LibraryCatalog(members: comics(1...3), nextOffset: 48)
+        let asked = [40, 41].map(LibrarySamples.slug)
+        XCTAssertFalse(catalog.isListed(asked[0]))
+        catalog.takePublished([LibrarySamples.comic(40), LibrarySamples.comic(99)], asked: asked)
+        XCTAssertEqual(catalog.community.map(\.id), [40, 1, 2, 3].map(LibrarySamples.slug), "Only what was asked for and is listed.")
+        XCTAssertEqual(catalog.comics, catalog.community, "Search finds it.")
+        XCTAssertEqual(catalog.comic(asked[0])?.id, asked[0])
+        XCTAssertFalse(catalog.isListed(asked[0]), "It is not on a page.")
+        XCTAssertEqual(catalog.reach, 48, "What the pages count is what it was.")
+        XCTAssertEqual(catalog.members, comics(1...3))
+        XCTAssertEqual(LibraryCatalog(kept: try XCTUnwrap(catalog.keptCopy()), now: now), catalog, "Also after a restart.")
+
+        catalog.replaceMembers(comics(1...2), nextOffset: 48)
+        XCTAssertEqual(catalog.community.map(\.id), [40, 1, 2].map(LibrarySamples.slug), "A read that does not reach it.")
+        catalog.replaceMembers(comics(1...3) + comics(40...40), nextOffset: 48)
+        XCTAssertEqual(catalog, LibraryCatalog(members: comics(1...3) + comics(40...40), nextOffset: 48), "A page holds it.")
+    }
+
+    func testAComicPublishedHereLeavesWhenAnAnswerDoesNotListIt() {
+        var catalog = serial(members: comics(2...4))
+        let issue = LibrarySamples.slug(102)
+        catalog.takePublished([LibrarySamples.comic(102), LibrarySamples.comic(40)], asked: [issue, LibrarySamples.slug(40)])
+        XCTAssertTrue(catalog.missingIssues().contains(issue), "The issues of the series are asked for as before.")
+        catalog.takeIssues([LibrarySamples.comic(102, "Renamed")], asked: [issue])
+        XCTAssertEqual(catalog.community.first?.title, "Renamed")
+        catalog.takeIssues([], asked: [issue])
+        XCTAssertNil(catalog.comic(issue))
+        XCTAssertEqual(catalog.community.map(\.id), [40, 2, 3, 4].map(LibrarySamples.slug), "Nobody asked about the other.")
+        catalog.takePublished([], asked: [LibrarySamples.slug(40)])
+        XCTAssertEqual(catalog, serial(members: comics(2...4)))
+
+        catalog.takePublished((40...60).map { LibrarySamples.comic($0) }, asked: (40...60).map(LibrarySamples.slug))
+        XCTAssertEqual(catalog.community.count, LibraryCatalog.publishedAtOnce + 3)
+        catalog.forgetPublished(LibrarySamples.slug(40))
+        XCTAssertEqual(catalog.community.first?.id, LibrarySamples.slug(41))
+        catalog.forgetPublished()
+        XCTAssertEqual(catalog, serial(members: comics(2...4)), "Signed out.")
+    }
+
+    func testAComicThatIsGoneLeavesEveryListAtOnce() throws {
+        // Four comics to a page; the second page is loaded.
+        var shop = Shop(comics: comics(1...14))
+        var catalog = LibraryCatalog(originals: [LibrarySamples.comic(50, isOriginal: true)], members: shop.page(0).books,
+                                     nextOffset: shop.page(0).next)
+        shop.loadMore(&catalog)
+        catalog.takePublished([LibrarySamples.comic(40)], asked: [LibrarySamples.slug(40)])
+        catalog.withdraw([])
+        XCTAssertEqual(catalog.nextOffset, 8)
+        let gone = Set([2, 40].map(LibrarySamples.slug))
+        catalog.withdraw(gone)
+        shop.comics.remove(at: 1)
+        XCTAssertTrue(gone.isDisjoint(with: catalog.comics.map(\.id)))
+        XCTAssertTrue(gone.isDisjoint(with: try XCTUnwrap(LibraryCatalog(kept: XCTUnwrap(catalog.keptCopy()))).comics.map(\.id)))
+        XCTAssertEqual(catalog.originals.count, 1)
+        shop.loadToTheEnd(&catalog)
+        XCTAssertEqual(catalog.members, shop.comics, "The next page begins where the list goes on, so none is passed over.")
     }
 }

@@ -44,6 +44,8 @@ final class CoverImageLoader {
     private let files = CoverFiles()
     private var loading: [CoverRequest: Task<Outcome, Never>] = [:]
     private var missing: Set<CoverRequest> = []
+    /// Covers that did not come and may come at the next try.
+    private var unanswered: Set<CoverRequest> = []
     /// Covers whose smaller file is not there. Their larger one is asked for at once until the app starts again.
     private var withoutSmall: Set<URL> = []
     /// Covers of what opens from its link alone. They are only held in memory.
@@ -103,6 +105,9 @@ final class CoverImageLoader {
         untraced.formUnion(covers)
     }
 
+    /// Whether a place on screen may still wait for its cover, so that another try is worth drawing it again.
+    var lacksCovers: Bool { !unanswered.isEmpty }
+
     func image(for request: CoverRequest) async -> UIImage? {
         if let image = ready(request) { return image }
         guard !missing.contains(request) else { return nil }
@@ -119,17 +124,21 @@ final class CoverImageLoader {
         loading[request] = nil
         switch outcome {
         case .image(let image):
+            unanswered.remove(request)
             hold(image, for: request)
             if drawn[request.picture]?.contains(request) != true {
                 drawn[request.picture] = (drawn[request.picture, default: []] + [request]).sorted { $0.pixels < $1.pixels }
             }
             return image
         case .softer(let image):
+            unanswered.insert(request)
             return image
         case .missing:
+            unanswered.remove(request)
             missing.insert(request)
             return nil
         case .unanswered:
+            unanswered.insert(request)
             return nil
         }
     }
@@ -148,6 +157,7 @@ final class CoverImageLoader {
 
     /// Pull to refresh asks again for covers that were not there.
     func forgetMissing() {
+        unanswered.formUnion(missing)
         missing.removeAll()
     }
 

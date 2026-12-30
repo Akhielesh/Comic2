@@ -155,12 +155,13 @@ public enum LibraryShelves {
             add(LibraryShelf(kind: .originals, title: originals.title,
                              items: originals.items.filter { $0.id != featured }))
         }
-        let members = catalog.members.filter { filter.includes($0) && $0.id != featured }
+        let members = catalog.community.filter { filter.includes($0) && $0.id != featured }
+        let new = newest(of: members, in: catalog)
         let lines = IssueLine.all(in: catalog)
         func items(_ comics: some Sequence<LibraryComic>) -> [LibraryShelf.Item] {
             comics.map { .init(comic: $0, issue: lines[$0.id]) }
         }
-        add(LibraryShelf(kind: .new, title: "New comics", items: items(members.prefix(newCount))))
+        add(LibraryShelf(kind: .new, title: "New comics", items: items(new)))
         let kids = members.filter(\.isKidsFriendly)
         // While the filter is on, every shelf is this one.
         if filter == .all, kids.count >= kidsMinimum, kids.count < members.count {
@@ -174,8 +175,21 @@ public enum LibraryShelves {
             add(LibraryShelf(kind: .style(style.name), title: style.name, items: items(style.comics)),
                 atLeast: styleMinimum)
         }
-        add(LibraryShelf(kind: .community, title: "Community comics", items: items(members.dropFirst(newCount))))
+        let isNew = Set(new.map(\.id))
+        add(LibraryShelf(kind: .community, title: "Community comics", items: items(members.filter { !isNew.contains($0.id) })))
         return shelves
+    }
+
+    /// New comics: the ones that came out last, among those the last read of the list brought. A later page adds to
+    /// Community comics only, so nothing moves here while the person reads on. Comics whose day the catalog does not say
+    /// come after the others, in its own order.
+    private static func newest(of comics: [LibraryComic], in catalog: LibraryCatalog) -> [LibraryComic] {
+        let read = comics.filter { !catalog.cameLater($0.id) }
+        let dated = read.enumerated()
+            .compactMap { index, comic in comic.cameOut.map { (comic: comic, day: $0, index: index) } }
+            .sorted { ($1.day, $0.index) < ($0.day, $1.index) }
+            .map(\.comic)
+        return Array((dated + read.filter { $0.cameOut == nil }).prefix(newCount))
     }
 
     /// Comics among others, on a shelf or in a list of what was found: an issue of a numbered series says so in the
@@ -185,8 +199,8 @@ public enum LibraryShelves {
         return comics.map { .init(comic: $0, issue: lines[$0.id]) }
     }
 
-    /// The comics the person is in the middle of, the one read last first, and among them, by when the issue before was
-    /// finished, what their series go on with.
+    /// The comics the person is in the middle of, the one read last first, and among them, by the day each could first be
+    /// read on with, what their series go on with.
     private static func goingOn(in catalog: LibraryCatalog, reading: ReadingLog, finishedAt: [String: Date],
                                 filter: LibraryFilter, now: Date) -> [LibraryShelf.Item] {
         let readAt = Dictionary(reading.places.map { ($0.comic, $0.readAt) }, uniquingKeysWith: { first, _ in first })
@@ -232,10 +246,10 @@ public enum LibraryShelves {
             items = catalog.originals.map { .init(comic: $0) }
         case .new, .community:
             title = kind == .new ? "New comics" : "Community comics"
-            items = Self.items(catalog.members, in: catalog)
+            items = Self.items(catalog.community, in: catalog)
         case .kidsFriendly:
             title = LibraryFilter.kidsFriendly.title
-            items = Self.items(catalog.members.filter(\.isKidsFriendly), in: catalog)
+            items = Self.items(catalog.community.filter(\.isKidsFriendly), in: catalog)
         case .series(let id):
             guard let series = catalog.series.first(where: { $0.id == id }) else { return nil }
             title = series.title
@@ -311,7 +325,7 @@ public enum LibraryShelves {
             .flatMap(\.issues).compactMap { catalog.comic($0.comic) }
         let style = comic.style.map(LibrarySearch.fold)
         let sameStyle = catalog.comics.filter { $0.style.map(LibrarySearch.fold) == style && style != nil }
-        let sameKind = comic.isOriginal ? catalog.originals : catalog.members
+        let sameKind = comic.isOriginal ? catalog.originals : catalog.community
         let found = LibraryCatalog.unique(series + sameStyle + sameKind)
             .filter { $0.id != comic.id && filter.includes($0) }
         guard !found.isEmpty else { return nil }

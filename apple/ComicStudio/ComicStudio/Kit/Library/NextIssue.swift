@@ -41,38 +41,50 @@ public enum NextIssue {
         finishedAt[comic.id] == nil && !reading.isAtTheEnd(of: comic) && reading.unfinishedPage(of: comic) == nil
     }
 
+    /// How long after its last issue was finished a series still goes on here when another one comes out. One that was put
+    /// down longer ago does not come back by itself.
+    static let followedFor: TimeInterval = 365 * 24 * 60 * 60
+
     /// One on Continue reading.
     struct Offer {
         let story: NextStoryOffer
-        /// When the issue before it was read to its end.
+        /// Since when the person could go on with it: the later of when the issue before it was read to its end and when
+        /// this one came out. Its time on the shelf and its place there count from this.
         let date: Date
     }
 
     /// At most one for each series, after the issue of it that was finished last; the newest first. `catalog` and
     /// `reading` are without the hidden comics. One that was taken off the shelf stays away until an issue of its series
-    /// is finished later than that.
+    /// is finished later than that. An issue without a day, or that was out before, counts from when the one before it
+    /// was finished.
     static func offers(in catalog: LibraryCatalog, reading: ReadingLog, finishedAt: [String: Date],
                        filter: LibraryFilter, now: Date) -> [Offer] {
         var seen = Set<String>()
         return catalog.series.filter { !$0.isCollection }.compactMap { series -> Offer? in
             let finished = series.issues.compactMap { issue in finishedAt[issue.comic].map { (issue: issue, date: $0) } }
             guard let last = finished.max(by: { ($0.date, $0.issue.number) < ($1.date, $1.issue.number) }),
-                  now.timeIntervalSince(last.date) < ReadingLog.shownFor,
+                  now.timeIntervalSince(last.date) < followedFor,
                   // Without its card nobody knows whom it was for.
                   let read = catalog.comic(last.issue.comic) ?? reading.cards.first(where: { $0.id == last.issue.comic }),
                   let story = following(last.issue, rating: read.rating, in: series, of: catalog, filter: filter),
-                  isNew(story.comic, reading: reading, finishedAt: finishedAt),
-                  !wasTakenOff(series, since: last.date, reading: reading),
+                  isNew(story.comic, reading: reading, finishedAt: finishedAt) else { return nil }
+            let date = max(last.date, story.comic.cameOut ?? last.date)
+            guard now.timeIntervalSince(date) < ReadingLog.shownFor,
+                  !wasTakenOff(story.comic, of: series, finished: last.date, out: date, reading: reading),
                   seen.insert(story.comic.id).inserted else { return nil }
-            return Offer(story: story, date: last.date)
+            return Offer(story: story, date: date)
         }
         .sorted { ($0.date, $1.story.comic.id) > ($1.date, $0.story.comic.id) }
     }
 
-    /// An issue that was begun and then taken off the shelf says nothing about what the series goes on with.
-    private static func wasTakenOff(_ series: LibrarySeries, since date: Date, reading: ReadingLog) -> Bool {
+    /// Taking an issue off is final for that one, whatever its day becomes. Another issue of the series that was taken
+    /// off meant what was out then, not one that has come out since. One that was begun and then taken off says nothing
+    /// about what the series goes on with.
+    private static func wasTakenOff(_ comic: LibraryComic, of series: LibrarySeries, finished: Date, out: Date,
+                                    reading: ReadingLog) -> Bool {
         series.issues.contains { issue in
-            guard let removed = reading.removed[issue.comic], removed >= date else { return false }
+            guard let removed = reading.removed[issue.comic],
+                  removed >= (issue.comic == comic.id ? finished : out) else { return false }
             return !reading.places.contains { $0.comic == issue.comic && $0.page > 1 }
         }
     }

@@ -30,6 +30,75 @@ final class LibraryShelvesTests: XCTestCase {
         XCTAssertEqual(many.flatMap(\.items).map(\.id), (1...14).map(LibrarySamples.slug), "No comic is shown twice.")
     }
 
+    /// The numbers of the comics on New comics and on Community comics.
+    private func news(_ catalog: LibraryCatalog, _ filter: LibraryFilter = .all) -> (new: [Int], community: [Int]) {
+        let shelves = home(catalog, ReadingLog(), filter)
+        func numbers(_ kind: LibraryShelf.Kind) -> [Int] {
+            shelves.first { $0.kind == kind }?.items.compactMap { item in
+                (0...99).first { LibrarySamples.slug($0) == item.id }
+            } ?? []
+        }
+        return (numbers(.new), numbers(.community))
+    }
+
+    /// Comics in the catalog's order, each with how many days ago it came out, if that is known.
+    private func members(_ comics: [(number: Int, daysAgo: Double?)]) -> [LibraryComic] {
+        comics.map { comic in
+            LibrarySamples.comic(comic.number, cameOut: comic.daysAgo.map { now.addingTimeInterval(-$0 * 86_400) })
+        }
+    }
+
+    func testNewComicsAreTheTenThatCameOutLast() {
+        // The first one was begun last and came out first of all.
+        let dated = members((1...12).map { ($0, Double(40 - $0)) })
+        let shown = news(LibraryCatalog(members: dated))
+        XCTAssertEqual(shown.new, Array((3...12).reversed()))
+        XCTAssertEqual(shown.community, [1, 2], "The others, in the catalog's order.")
+        XCTAssertEqual(Set(shown.new + shown.community), Set(1...12))
+        XCTAssertEqual(shown.new.count + shown.community.count, 12, "Every comic is on one of the two.")
+
+        let some = news(LibraryCatalog(members: members([(1, nil), (2, 5), (3, nil), (4, 1), (5, 5)] + (6...12).map { ($0, nil) })))
+        XCTAssertEqual(some.new, [4, 2, 5, 1, 3, 6, 7, 8, 9, 10], "Of the same day as listed, and without a day after the rest.")
+        XCTAssertEqual(some.community, [11, 12])
+        let kids = news(LibraryCatalog(members: members([(1, 9), (2, 5)]) + [LibrarySamples.comic(3, rating: "PG-13", cameOut: now)]),
+                        .kidsFriendly)
+        XCTAssertEqual(kids.new, [2, 1], "The filter comes first.")
+    }
+
+    func testALaterPageDoesNotReorderNewComics() {
+        var catalog = LibraryCatalog(members: members((1...12).map { ($0, Double($0)) }), nextOffset: 12)
+        catalog.takePublished(members([(50, 2.5)]), asked: [LibrarySamples.slug(50)])
+        let before = news(catalog)
+        XCTAssertEqual(before.new, [1, 2, 50, 3, 4, 5, 6, 7, 8, 9], "One published here has its place by its day.")
+        let page = members([(20, 0), (50, 2.5), (21, nil)])
+        catalog.appendPage(page, nextOffset: 15)
+        let after = news(catalog)
+        XCTAssertEqual(after.new, before.new)
+        XCTAssertEqual(after.community, before.community + [20, 21], "What a later page brings comes after the rest.")
+
+        // Only a read of the list puts them in their order.
+        catalog.replaceFirstPage(members((1...12).map { ($0, Double($0)) }), nextOffset: 12)
+        XCTAssertEqual(news(catalog).new, before.new, "The later pages did not answer.")
+        catalog.replaceMembers(members((1...12).map { ($0, Double($0)) }) + page, nextOffset: 15)
+        XCTAssertEqual(news(catalog).new, [20, 1, 2, 50, 3, 4, 5, 6, 7, 8])
+
+        var undated = LibraryCatalog(members: members([(1, nil), (2, nil)]), nextOffset: 2)
+        undated.takePublished(members([(50, nil)]), asked: [LibrarySamples.slug(50)])
+        XCTAssertEqual(news(undated).new, [50, 1, 2])
+        undated.appendPage(members([(3, nil), (50, nil)]), nextOffset: nil)
+        XCTAssertEqual(news(undated).new, [50, 1, 2], "Also when a later page holds it.")
+        XCTAssertEqual(news(undated).community, [3])
+    }
+
+    func testAHiddenComicLeavesNewComicsToTheNextOne() {
+        var catalog = LibraryCatalog(members: members((1...11).map { ($0, Double($0)) }), nextOffset: 11)
+        catalog.takePublished(members([(50, 0)]), asked: [LibrarySamples.slug(50)])
+        catalog.appendPage(members([(20, 0)]), nextOffset: nil)
+        let shown = news(catalog.without([LibrarySamples.slug(1), LibrarySamples.slug(50)]))
+        XCTAssertEqual(shown.new, Array(2...11))
+        XCTAssertEqual(shown.community, [20])
+    }
+
     func testKidsFriendlyIsAShelfAndAFilter() {
         let members = (1...4).map { LibrarySamples.comic($0, rating: "G") } + [LibrarySamples.comic(5, rating: "PG-13")]
         let catalog = LibraryCatalog(members: members)
