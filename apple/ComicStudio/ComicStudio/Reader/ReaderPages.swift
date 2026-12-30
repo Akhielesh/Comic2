@@ -115,6 +115,7 @@ struct ReaderPages: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.readerScreenLight) private var light
     @ScaledMetric(relativeTo: .body) private var minimumWidth: CGFloat = 244
     @ScaledMetric(relativeTo: .callout) private var captionLine: CGFloat = 21
 
@@ -489,7 +490,10 @@ struct ReaderPages: View {
             },
             onRest: { place, isByHand in
                 rest = place
-                if isByHand { restsByHand += 1 }
+                guard isByHand else { return }
+                restsByHand += 1
+                // Scrolling with a trackpad is no touch.
+                light?.sign()
             },
             onSight: { pages in
                 if let inSight, pages != inSight { movingForward = pages.lowerBound >= inSight.lowerBound }
@@ -647,6 +651,7 @@ struct ReaderPages: View {
     }
 
     private func perform(_ key: ReaderMove, byPanel: Bool) {
+        light?.sign()
         switch key {
         case .next, .previous:
             if byPanel && tour != nil {

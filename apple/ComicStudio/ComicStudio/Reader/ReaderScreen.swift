@@ -46,6 +46,7 @@ struct ReaderScreen: View {
     /// What brought the reader to that page.
     @State private var turnedBy = ReaderTurnSource.controls
     @State private var chrome = ReaderChromeState()
+    @State private var light = ReaderScreenLight()
     @State private var images = ReaderPageImages()
     @State private var editions = ReaderEditionPages()
     @State private var connection = ReaderConnection()
@@ -821,7 +822,7 @@ struct ReaderScreen: View {
                 // The End card has no words to show.
                 .focusedSceneValue(\.transcriptCommand,
                                    isOnTop && !endCardStands ? ScreenCommand { showsTranscript.toggle() } : nil)
-                .readerKeepsScreenOn(keepsScreenOn && scenePhase == .active && isOnTop)
+                .readerKeepsScreenOn(keepsScreenOn && scenePhase == .active && isOnTop, light: light)
                 .onChange(of: book.webURL(page: pages[0].number, language: language), initial: true) { _, shown in
                     if let shown { linkChanged?(shown) }
                 }
@@ -1000,6 +1001,7 @@ struct ReaderScreen: View {
         pageNumber = page.place
         isAtEnd = target.isAtEnd
         turnedBy = source
+        light.turned(by: source)
         if source.turnsPage { isGlancing = false }
         withAnimation(chromeMotion) { chrome.turned(by: source, isAtEnd: target.isAtEnd) }
         if target.isAtEnd {
