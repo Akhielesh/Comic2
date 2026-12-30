@@ -75,7 +75,7 @@ final class RunNoticeTests: XCTestCase {
     private func readNightMarket(in app: XCUIApplication) {
         let myComics = app.tab("My comics")
         XCTAssertTrue(myComics.waitToExist(timeout: Self.wait))
-        myComics.tap()
+        show(myComics)
         let line = app.buttons["run.accessory"]
         XCTAssertTrue(line.waitToExist(timeout: 20), "My comics knows of the drawing.")
         let read = app.myComicRead(AccountScenario.marketID)

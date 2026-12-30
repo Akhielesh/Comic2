@@ -155,7 +155,7 @@ final class SearchTabTests: XCTestCase {
         let app = launchApp(environment: ["COMIC_UI_TEST_SCENARIO": try filteredSearchScenario()])
         let library = app.tab("Library"), search = app.tab("Search")
         XCTAssertTrue(search.waitToExist(timeout: 15))
-        search.tap()
+        show(search)
         let west = app.buttons.matching(identifier: FilteredSearch.west).first
         let nightInk = app.buttons["search.style.Night ink"], woodcut = app.buttons["search.style.Woodcut"]
         XCTAssertTrue(west.waitToExist(timeout: 15))
@@ -163,9 +163,9 @@ final class SearchTabTests: XCTestCase {
         let line = app.staticTexts["search.filter"]
         XCTAssertFalse(line.exists, "Nothing is left out, so nothing is said.")
 
-        library.tap()
+        show(library)
         chooseKidsFriendly(in: app)
-        search.tap()
+        show(search)
         XCTAssertTrue(line.waitToExist(timeout: 15), "Search says that it keeps to the Library's filter.")
         XCTAssertEqual(line.label, "Kids-friendly comics only")
         XCTAssertTrue(app.buttons["search.filter.showAll"].exists)
@@ -192,7 +192,7 @@ final class SearchTabTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["search.count"].label, "1 comic")
         XCTAssertEqual(field.value as? String, "cinder", "The words stay.")
         XCTAssertFalse(line.exists)
-        library.tap()
+        show(library)
         let filter = libraryFilter(in: app)
         XCTAssertTrue(filter.waitToExist(timeout: 15))
         XCTAssertEqual(filter.value as? String, "All comics", "It is the Library's own filter.")
@@ -206,7 +206,7 @@ final class SearchTabTests: XCTestCase {
         let search = app.tab("Search")
         XCTAssertTrue(search.waitToExist(timeout: 15))
         chooseKidsFriendly(in: app)
-        search.tap()
+        show(search)
         let line = app.staticTexts["search.filter"], button = app.buttons["search.filter.showAll"]
         XCTAssertTrue(line.waitToExist(timeout: 15))
         XCTAssertTrue(waitUntil(button, isHittable: true))
