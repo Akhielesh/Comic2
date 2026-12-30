@@ -39,7 +39,11 @@ struct ReaderPages: View {
     /// The bars never hide.
     let barsStay: Bool
     let transcriptPlace: TranscriptPlace
+    /// The person has the transcript open, also while it steps aside for the End card or another sheet.
     @Binding var showsTranscript: Bool
+    let transcriptGivesWay: TranscriptGivesWay
+    /// The End card is there, and in a column lies still.
+    @Binding var endCardStands: Bool
     /// This comic, just after it was hidden, while Undo is offered.
     @Binding var justHidden: HiddenComics.Entry?
 
@@ -51,7 +55,9 @@ struct ReaderPages: View {
     let readingChanged: (_ isOn: Bool, _ isPlaying: Bool) -> Void
     /// The last page is on screen beside the one whose place is kept.
     let sawLastPage: () -> Void
-    /// The transcript's sheet has gone, so another may come.
+    /// The transcript's sheet goes, swiped down or because it steps aside: SwiftUI says so in the same way.
+    let closesTranscriptSheet: () -> Void
+    /// It has gone, so another may come.
     let transcriptClosed: () -> Void
     let choosePage: () -> Void
     let openOriginal: (PublishedBookPage) -> Void
@@ -92,6 +98,8 @@ struct ReaderPages: View {
     @State private var inSight: Range<Int>?
     /// Where a column lay still last.
     @State private var rest: ColumnPlan.Rest?
+    /// How high the transcript's sheet stands. It keeps that while it steps aside.
+    @State private var transcriptDetent = PresentationDetent.medium
     @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @AppStorage(ReaderPreferenceKey.pageTurn) private var pageTurn = ""
     @Environment(\.publicationContent) private var content
@@ -131,8 +139,27 @@ struct ReaderPages: View {
     /// Read to me's bar goes on under a transcript beside the page, where the row does not.
     private var rowJoinsPlayer: Bool { hasReadToMeBar && showsChrome && !isTranscriptBeside }
 
-    private var isTranscriptBeside: Bool { showsTranscript && transcriptPlace == .beside }
-    private var isTranscriptBelow: Bool { showsTranscript && transcriptPlace == .below && !leavesOutTranscript }
+    /// The End card has its place. In a column that is so once it lies still, or the transcript would come and go while a
+    /// finger moves it.
+    private var isEndCardStanding: Bool {
+        guard isColumn, let rest else { return position.isAtEnd }
+        return rest.spot.position.isAtEnd
+    }
+
+    private var showsTranscriptNow: Bool {
+        TranscriptStanding(isOpen: showsTranscript, place: transcriptPlace, isAtEnd: isEndCardStanding,
+                           givesWay: transcriptGivesWay).shows
+    }
+
+    private var isTranscriptBeside: Bool { showsTranscriptNow && transcriptPlace == .beside }
+    private var isTranscriptBelow: Bool { showsTranscriptNow && transcriptPlace == .below && !leavesOutTranscript }
+
+    /// How much of a column the transcript's sheet covers at half its height. It counts for steps and for the panel being
+    /// read, never for the size of a page. By its height as it is and not as it is dragged, or the pages would follow it.
+    private func sheetCovers(_ height: CGFloat) -> CGFloat {
+        isColumn && transcriptPlace == .sheet && showsTranscriptNow && transcriptDetent == .medium
+            && heightClass != .compact ? height / 2 : 0
+    }
 
     /// At the accessibility sizes Read to me's bar, the transcript under the page and the bottom bar would fill a phone
     /// and leave the page none of it. The bar shows the line being read, so the transcript waits until it closes.
@@ -141,7 +168,7 @@ struct ReaderPages: View {
     }
 
     private var transcriptSheet: Binding<Bool> {
-        Binding(get: { showsTranscript && transcriptPlace == .sheet }, set: { if !$0 { showsTranscript = false } })
+        Binding(get: { showsTranscriptNow && transcriptPlace == .sheet }, set: { if !$0 { closesTranscriptSheet() } })
     }
 
     var body: some View {
@@ -208,8 +235,13 @@ struct ReaderPages: View {
                            ? ScreenCommand { endTour() } : nil)
         .sheet(isPresented: transcriptSheet, onDismiss: transcriptClosed) {
             transcript
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.medium, .large], selection: $transcriptDetent)
                 .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+        }
+        .onChange(of: isEndCardStanding, initial: true) { _, stands in endCardStands = stands }
+        .onChange(of: showsTranscript) { _, isOpen in
+            // Opened again, it starts at half the height.
+            if !isOpen { transcriptDetent = .medium }
         }
         .dsHaptic(.paperTurnCommitted, trigger: paperCommits)
         .readToMeLifecycle(readToMe, palette: palette, joinsRow: rowJoinsPlayer) { showsBar, hasBegun, isPlaying in
@@ -281,8 +313,14 @@ struct ReaderPages: View {
 
     private var transcript: some View {
         ReaderTranscriptPanel(pages: visible.isEmpty ? [pages[position.page]] : visible.map { pages[$0] },
-                              language: language, coversPlayer: transcriptPlace == .sheet,
+                              language: language,
+                              turns: TranscriptTurns(previous: turning(forward: false), next: turning(forward: true),
+                                                     isRightToLeft: book.isRightToLeft),
                               close: { showsTranscript = false })
+    }
+
+    private func turning(forward: Bool) -> (() -> Void)? {
+        leaves.turning(forward: forward, from: position) == nil ? nil : { turn(forward: forward, by: .controls) }
     }
 
     /// Whether Read to me's bar opens with the comic, by all the reader knows of it.
@@ -404,7 +442,8 @@ struct ReaderPages: View {
         return ReaderColumn(
             pages: pages.map(\.id), shapes: pages.map { page in page.picture.flatMap { images.shapes[$0] } },
             position: position, spot: nil, screen: screen,
-            covered: Double(max(0, layout.surface.height - layout.area.maxY - insets.bottom)),
+            covered: Double(max(0, max(layout.surface.height - layout.area.maxY, sheetCovers(layout.surface.height))
+                                - insets.bottom)),
             colorScheme: colorScheme, paper: palette.surround, hand: hand,
             hidesBars: showsChrome && !position.isAtEnd,
             page: { index, needs in
@@ -467,7 +506,8 @@ struct ReaderPages: View {
         // Bars that stay have their room from the area already. The others count also while they are hidden, so the
         // panel Read to me has brought closer stays clear of them, and still, when they come back.
         let covered = EdgeInsets(top: area.minY + (barsStay ? 0 : 52), leading: 0,
-                                 bottom: size.height - area.maxY + (barsStay ? 0 : controlsHeight), trailing: 0)
+                                 bottom: max(size.height - area.maxY + (barsStay ? 0 : controlsHeight),
+                                             sheetCovers(size.height)), trailing: 0)
         // What the page would have without the transcript under it and Read to me's bar.
         let tallest = (isTranscriptBelow ? size.height / (1 - Self.transcriptShare) : size.height)
             - top - insets.bottom - (barsStay ? controlsHeight : 0)
@@ -711,7 +751,7 @@ struct ReaderPages: View {
             return images.page(picture).picture != nil
         }
         return ReaderHints.Moment(showsControls: showsChrome, controlsStay: barsStay,
-                                  isCovered: !isReading || showsTranscript, isReadingAloud: hasReadToMeBar,
+                                  isCovered: !isReading || showsTranscriptNow, isReadingAloud: hasReadToMeBar,
                                   showsArt: showsArt,
                                   comesCloser: tip == .doubleTap && (isColumn ? !isZoomed : hasCloserPanel)).suits(tip)
     }

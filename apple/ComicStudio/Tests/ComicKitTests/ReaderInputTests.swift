@@ -134,6 +134,59 @@ final class ReaderInputTests: XCTestCase {
         XCTAssertEqual(place(narrow: false, low: true, large: true), .beside)
     }
 
+    func testTheTranscriptStepsAsideAtTheEndCardWhereverItStands() {
+        for place in [TranscriptPlace.sheet, .beside, .below] {
+            var standing = TranscriptStanding(isOpen: true, place: place, isAtEnd: false, givesWay: .no)
+            XCTAssertTrue(standing.shows, "\(place)")
+            standing.isAtEnd = true
+            XCTAssertFalse(standing.shows, "\(place)")
+            XCTAssertTrue(standing.isOpen, "nobody closed it")
+            standing.isAtEnd = false
+            XCTAssertTrue(standing.shows, "\(place)")
+            // Another sheet lies over the words beside the page and under it, and only a sheet has to go for it.
+            standing.givesWay = .asked
+            XCTAssertEqual(standing.shows, place != .sheet, "\(place)")
+        }
+        XCTAssertFalse(TranscriptStanding(isOpen: false, place: .sheet, isAtEnd: false, givesWay: .no).shows)
+    }
+
+    /// What is kept is the person's own choice, so a comic that comes back after a launch comes back with its words.
+    func testStepsAsideAreNoReasonToForgetTheTranscript() {
+        var kept = KeptTranscript()
+        kept.turned(on: true, with: "lantern", atLargeText: false)
+        var standing = TranscriptStanding(isOpen: true, place: .sheet, isAtEnd: false, givesWay: .no)
+        let changes: [(inout TranscriptStanding) -> Void] = [
+            { $0.isAtEnd = true }, { $0.isAtEnd = false }, { $0.givesWay = .asked }, { $0.givesWay = .covered },
+            { $0.givesWay = .no }
+        ]
+        for change in changes {
+            let before = standing.isOpen
+            change(&standing)
+            // The reader keeps `isOpen`, and only when it changes.
+            if standing.isOpen != before { kept.turned(on: standing.isOpen, with: "lantern", atLargeText: false) }
+            var next = KeptTranscript(stored: kept.stored)
+            XCTAssertTrue(next.opens("lantern", atLargeText: false))
+        }
+        XCTAssertTrue(standing.shows)
+    }
+
+    func testTheTranscriptWaitsForWhatItGaveWayTo() {
+        var way = TranscriptGivesWay.no
+        way.hears(isCovered: true)
+        XCTAssertEqual(way, .no, "a layer that came by itself did not ask")
+        way = .asked
+        way.hears(isCovered: false)
+        XCTAssertEqual(way, .asked, "the list of pages is still to come")
+        let forWhatNeverComes = way.patience
+        way.hears(isCovered: true)
+        XCTAssertEqual(way, .covered)
+        way.hears(isCovered: false)
+        XCTAssertEqual(way, .covered, "it is leaving the screen, and a sheet that comes too soon does not show")
+        XCTAssertGreaterThanOrEqual(way.patience, QuestionRoom.leaving)
+        XCTAssertGreaterThan(forWhatNeverComes, way.patience, "a question waits for a sheet to leave too")
+        XCTAssertEqual(TranscriptGivesWay.no.patience, 0)
+    }
+
     func testTheBarsSayThePagesOwnNumber() {
         XCTAssertNil(PageCount.text(number: 0, lastNumber: 20, isAtEnd: false), "Cover")
         XCTAssertEqual(PageCount.text(number: 3, lastNumber: 20, isAtEnd: false), "of 20", "the fourth of 21 leaves")

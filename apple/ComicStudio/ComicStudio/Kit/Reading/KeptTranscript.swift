@@ -40,3 +40,51 @@ public struct KeptTranscript: Codable, Equatable, Sendable {
         isOpen = false
     }
 }
+
+/// Whether the transcript the person has open shows just now (§ 4.6.6). It steps aside by itself and comes back by itself,
+/// and neither is the person closing it: `KeptTranscript` hears nothing of it.
+public struct TranscriptStanding: Equatable, Sendable {
+    /// The person opened it and has not closed it.
+    public var isOpen: Bool
+    public var place: TranscriptPlace
+    /// The End card has its place, and nothing moves there any more.
+    public var isAtEnd: Bool
+    /// What else wants to be over the pages.
+    public var givesWay: TranscriptGivesWay
+
+    public init(isOpen: Bool, place: TranscriptPlace, isAtEnd: Bool, givesWay: TranscriptGivesWay) {
+        self.isOpen = isOpen
+        self.place = place
+        self.isAtEnd = isAtEnd
+        self.givesWay = givesWay
+    }
+
+    /// The End card has the screen to itself. A sheet makes room for another one; beside the page or under it the words
+    /// are part of the page, and a sheet covers both.
+    public var shows: Bool { isOpen && !isAtEnd && (place != .sheet || givesWay == .no) }
+}
+
+/// The transcript's sheet while something else shows over the pages, such as the list of pages or a report. One sheet
+/// shows at a time, and what is asked for goes first.
+public enum TranscriptGivesWay: Equatable, Sendable {
+    case no
+    /// Something has been asked for and is still to come. A question may first look something up.
+    case asked
+    /// It is there.
+    case covered
+
+    /// Something covers the pages, or nothing does any more.
+    public mutating func hears(isCovered: Bool) {
+        if isCovered, self == .asked { self = .covered }
+    }
+
+    /// How long nothing covers the pages before the transcript is back. What was there takes a moment to leave, and what
+    /// never came is not waited for long.
+    public var patience: TimeInterval {
+        switch self {
+        case .no: return 0
+        case .asked: return 2.5
+        case .covered: return QuestionRoom.leaving
+        }
+    }
+}
