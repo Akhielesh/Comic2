@@ -82,7 +82,7 @@ describe('routeIntent phrase table (40+ phrasings)', () => {
   it.each(COST)('cost: %s', (text) => {
     const r = routeIntent(lakePlannedDoc(), text);
     expect(r?.kind).toBe('show_pages');
-    expect(r!.reply).toMatch(/^Drawing what's left \(1 page \+ 4 character sheets \+ the cover\) is about \$\d+\.\d\d\./);
+    expect(r!.reply).toMatch(/^Drawing what's left \(1 page, 4 pictures of your characters and the cover\) is about \$\d+\.\d\d\./);
     expect(r!.cards[0]).toMatchObject({ type: 'breakdown', view: 'cost' });
   });
 

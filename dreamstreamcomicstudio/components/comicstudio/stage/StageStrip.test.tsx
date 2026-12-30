@@ -57,7 +57,7 @@ afterEach(cleanup);
 describe('StageStrip', () => {
   it('shows the five stages in flow order: done ones with a check, the current one by ink weight', () => {
     mount(drawing(6));
-    expect(steps().map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Story, done', 'Style, done', 'Plan, done', 'Draw', 'Publish']);
+    expect(steps().map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Story, done', 'Look, done', 'Pages, done', 'Draw', 'Publish']);
     const current = steps().filter((b) => b.getAttribute('aria-current') === 'step');
     expect(current).toHaveLength(1);
     expect(current[0]).toHaveTextContent('Draw');
@@ -86,8 +86,8 @@ describe('StageStrip', () => {
     const { onGo } = mount(drawing(6));
     for (const [name, place] of [
       ['Story, done', 'story'],
-      ['Style, done', 'style'],
-      ['Plan, done', 'pages'],
+      ['Look, done', 'style'],
+      ['Pages, done', 'pages'],
       ['Draw', 'pages'],
       ['Publish', 'read']
     ] as const) {
@@ -110,7 +110,7 @@ describe('StageStrip', () => {
     const doc = drawing(0);
     doc.gate = { id: 'g1', action: { type: 'render_pages' }, title: 'Draw', summary: '', estimateUsd: 0.4, imageCount: 12, model: 'm', createdAt: NOW, status: 'open', reason: 'policy' };
     const gated = mount(doc);
-    const review = screen.getByRole('button', { name: 'Next: review the estimate' });
+    const review = screen.getByRole('button', { name: 'Next: check the price' });
     expect(review).toHaveAccessibleDescription('Shows the approval in the conversation');
     fireEvent.click(review);
     expect(gated.onGo).toHaveBeenLastCalledWith('approval');
@@ -226,7 +226,7 @@ describe('StageStrip', () => {
     rerenderWith(drawing(7));
     expect(live.textContent).toBe('');
     rerenderWith(drawing(12));
-    expect(live.textContent).toBe('Ready to publish. Next: read and publish.');
+    expect(live.textContent).toBe('Cover left. Next: make the cover.');
   });
 
   it('uses no hue, spark, wash or art colour (ink only), at any width', () => {
@@ -290,8 +290,8 @@ describe('StageStrip', () => {
     // Every stage by name, what is left in it, and a way there; it opens on the next step.
     expect(within(sheet).getAllByRole('listitem').map((li) => li.querySelector('p')?.textContent)).toEqual([
       'Story · Done',
-      'Style · Done',
-      'Plan · Done',
+      'Look · Done',
+      'Pages · Done',
       'Draw · Now',
       'Publish · Next'
     ]);
@@ -326,7 +326,7 @@ describe('StageStrip', () => {
     mount(drawing(12), SMALL_PHONE);
     fireEvent.click(screen.getByRole('button', { name: 'Stages: Publish, 4 of 5 done' }));
     const rows = within(screen.getByRole('list', { name: 'Stage map' })).getAllByRole('listitem');
-    expect(rows.map((r) => r.querySelector('p')?.textContent)).toEqual(['Story · Done', 'Style · Done', 'Plan · Done', 'Draw · Done', 'Publish · Now']);
+    expect(rows.map((r) => r.querySelector('p')?.textContent)).toEqual(['Story · Done', 'Look · Done', 'Pages · Done', 'Draw · Done', 'Publish · Now']);
     expect(rows[4]).toHaveAttribute('aria-current', 'step');
     for (const row of rows) expect(row.querySelector('.sr-only')).toBeNull();
   });

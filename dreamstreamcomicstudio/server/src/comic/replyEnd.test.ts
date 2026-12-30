@@ -34,15 +34,10 @@ beforeEach(() => {
 });
 
 describe('shapeTurn', () => {
-  it('an offered book whose card is further up leaves one quiet chip; with its card here, none', () => {
+  it('an offered book is never pointed at from here: the end of the turn decides that once (offerForReply)', () => {
     const doc = withBook();
-    const out = shapeTurn([], view(doc));
-    expect(out.cards).toEqual([]);
-    expect(out.steps).toEqual([{ label: 'See your book', client: { type: 'show_book' } }]);
-    expect(shapeTurn([bookCard], view(doc)).steps).toEqual([]);
-    // Approved, stopped or handmade: nothing waits, so nothing points at it.
-    expect(shapeTurn([], view(withBook({ status: 'running' }))).steps).toEqual([]);
-    expect(shapeTurn([], view({ ...doc, handmade: { on: true } } as unknown as ComicDoc)).steps).toEqual([]);
+    expect(shapeTurn([], view(doc))).toEqual({ cards: [], steps: [] });
+    expect(shapeTurn([bookCard], view(doc))).toMatchObject({ cards: [{ id: 'k_book' }], steps: [] });
   });
 
   it('an Approve replaced in the same turn is left out; one that was answered long ago is not brought back', () => {

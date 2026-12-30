@@ -25,7 +25,7 @@ import type { DocOp } from '../../../shared/comic/ops.js';
 import { formatUsd } from '../../../shared/comic/models.js';
 import { coverNeedsDraw, pageTargets, quoteRenderPages, unitPrice } from '../../../shared/comic/plan.js';
 import { costFormatter, type CostFormatter } from './costText.js';
-import { drawnBookLine, nothingNextSteps } from './replies.js';
+import { drawnBookLine, joinList, nothingNextSteps } from './replies.js';
 import { drawnPages } from './publication/snapshot.js';
 import { breakdownCardFor } from './tools/breakdown.js';
 import { sanitizeLetteringOps } from './tools/lettering.js';
@@ -158,6 +158,12 @@ const SHARE_PHRASE_RE = /^share(?: (?:it|my comic|the comic))?$/;
 
 const anyMatch = (list: RegExp[], t: string) => list.some((re) => re.test(t));
 
+/** The whole message asks what the book costs, or asks for all of it to be drawn: what the Book card says and does. */
+export const asksWholeBook = (text: string): boolean => {
+  const t = normalizeIntentText(text);
+  return !!t && t.length <= 90 && (anyMatch(COST_RE, t) || anyMatch(DRAW_ALL_PAGES_RE, t) || anyMatch(DRAW_ALL_BOOK_RE, t));
+};
+
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** "1 page · 3 panels · page 1 drawn · cover not drawn yet." */
@@ -283,12 +289,10 @@ export function routeIntent(doc: ComicDoc, text: string, opts: { byok?: boolean;
 
   if (anyMatch(COST_RE, t)) {
     const quote = quoteRenderPages(doc, { byok, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride, includeCover: true });
-    const what = [quote.pageIds.length ? plural(quote.pageIds.length, 'page') : '', quote.sheetIds.length ? plural(quote.sheetIds.length, 'character sheet') : '', quote.cover ? 'the cover' : '']
-      .filter(Boolean)
-      .join(' + ');
+    const what = joinList([quote.pageIds.length ? plural(quote.pageIds.length, 'page') : '', quote.sheetIds.length ? `${plural(quote.sheetIds.length, 'picture')} of your characters` : '', quote.cover ? 'the cover' : '']);
     const spent = cost.governed ? '' : ` Spent so far: ${formatUsd(doc.spend.totalUsd)}.`;
     const reply = quote.nothing
-      ? `Nothing is left to draw — it's all done, so it costs ${cost.governed ? 'nothing' : '$0'}.${spent}`
+      ? `Nothing is left to draw. It's all done, so it costs ${cost.governed ? 'nothing' : '$0'}.${spent}`
       : `Drawing what's left (${what}) is about ${cost.governed ? cost(quote.usd).replace(/^≈/, '') : formatUsd(quote.usd)}.${spent} Text edits, balloons and page order are free.`;
     return { kind: 'show_pages', reply, cards: [breakdownCard(doc, 'cost')], nextSteps: breakdownNextSteps(doc, byok) };
   }

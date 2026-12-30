@@ -1,9 +1,11 @@
 // @vitest-environment node
-// One approval (docs/features/comic-studio-v4.md § One approval): a finished plan comes back on one card with its price
-// and one Approve. The first half is the money proof: whatever the confirm setting, nothing is drawn from a plan until
-// somebody approves it.
+// One approval (docs/features/simple-creation.md § One offer): written pages come back with the comic's Book card, its
+// price and one Approve. The first half is the money proof: whatever the confirm setting, nothing is drawn from a plan
+// until somebody approves it. The last part is the plan card older comics have (a gate for every page), which still follows
+// its pages and still approves.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ComicDoc, Gate, Settings as ComicSettings } from '../../../shared/comic/doc.js';
+import type { ComicDoc, Gate, Settings as ComicSettings, WorkPlan, WorkPlanCard } from '../../../shared/comic/doc.js';
+import { planTotalUsd } from '../../../shared/comic/workPlan.js';
 import { readStageFacts } from '../../../shared/comic/stage.js';
 import { planPlaced } from '../../../shared/comic/structure/edit.js';
 import { inverseOps } from '../../../shared/comic/undo.js';
@@ -15,6 +17,7 @@ import { buildDirectorTools, buildTurnToolset, createDirectorTurn, type Director
 import { toolGroups } from './tools/index.js';
 import { editStructureTool } from './tools/structure.js';
 import type { LlmRequest } from './types.js';
+import { offerForReply, refreshOfferedBook } from './workPlan.js';
 
 const rawPage = (n: number, panels = 3) => ({
   n, summary: `Maya runs through lane ${n}.`, layout: '', turnHook: 'Who follows her?',
@@ -50,6 +53,19 @@ const director = (ctx: TestContext, userText: string, turn: Partial<DirectorTurn
   const tools = new Map(buildDirectorTools(ctx, state).map((t) => [t.spec.function.name, t]));
   return { state, call: (name: string, args: Record<string, unknown> = {}) => tools.get(name)!.execute(args) };
 };
+/** The end of a Director turn: the reply takes the card the turn asked for (director.ts does this with its message). */
+const endTurn = async (ctx: TestContext, before: ComicDoc, state: DirectorTurn) => {
+  const out = await offerForReply(ctx, { before, cards: state.cards, planned: state.plannedThisTurn, wanted: !!state.bookAsked });
+  ctx.session.commit([...out.ops, { op: 'message', msg: { id: `m_reply_${ctx.session.doc.rev}`, role: 'assistant', text: 'Here it is.', at: 9, cards: [...state.cards, ...out.cards] } }], { origin: 'director' });
+  return out;
+};
+/** Approve on the Book card that is up, as the person's tap sends it. */
+const approveBook = async (ctx: TestContext, plan: WorkPlan = ctx.session.doc.workPlan!) => {
+  const out = await runAction(ctx, { type: 'approve_work_plan', planId: plan.id, quotedUsd: planTotalUsd(plan.steps) }, { confirmed: true, origin: 'user' });
+  await ctx.settled();
+  return out;
+};
+const bookCards = (ctx: TestContext) => ctx.session.doc.conversation.flatMap((m) => m.cards ?? []).filter((c): c is WorkPlanCard => c.type === 'work_plan');
 const cardTypes = (ctx: TestContext) => ctx.session.doc.conversation.flatMap((m) => (m.cards ?? []).map((c) => c.type));
 
 const SETTINGS: [string, Partial<ComicSettings>, Parameters<typeof testContext>[1]?][] = [
@@ -73,9 +89,12 @@ describe('no plan is drawn without an Approve', () => {
     }
     await runAction(ctx, { type: 'plan_pages' }, { confirmed: true });
     await ctx.settled();
-    const gate = ctx.session.doc.gate!;
-    expect(gate).toMatchObject({ status: 'open', reason: cap ? 'budget' : 'plan_review', action: { type: 'render_pages', includeCover: true } });
-    expect(gate.estimateUsd).toBeGreaterThan(0);
+    const plan = ctx.session.doc.workPlan!;
+    expect(plan).toMatchObject({ kind: 'book', status: 'proposed' });
+    expect(plan.steps.map((p) => p.kind)).toEqual(['sheets', 'pages', 'cover']);
+    expect(planTotalUsd(plan.steps)).toBeGreaterThan(0);
+    // One price: no gate card beside it.
+    expect(ctx.session.doc.gate ?? null).toBeNull();
     expect(images.calls).toHaveLength(0);
     expect(ctx.session.doc.planStatus).toBe('draft');
 
@@ -84,9 +103,16 @@ describe('no plan is drawn without an Approve', () => {
     ctx.session.commit([{ op: 'style', patch: { status: 'locked' } }]);
     await ctx.settled();
     expect(images.calls).toHaveLength(0);
+    expect(bookCards(ctx).filter((c) => !c.closed)).toHaveLength(1);
 
-    await runAction(ctx, { type: 'approve_gate', gateId: ctx.session.doc.gate!.id }, { confirmed: true });
-    await ctx.settled();
+    if (cap) {
+      // Over the budget the person set: Approve starts nothing and leaves the card up, until they raise it.
+      await approveBook(ctx);
+      expect(images.calls).toHaveLength(0);
+      expect(ctx.session.doc.workPlan).toMatchObject({ status: 'proposed' });
+      ctx.session.commit([{ op: 'settings', patch: { budgetUsd: 50 } }]);
+    }
+    await approveBook(ctx);
     expect(images.calls.length).toBeGreaterThan(0);
     expect(ctx.session.doc.planStatus).toBe('approved');
     expect(ctx.session.doc.pages.every((p) => p.render.status === 'ready')).toBe(true);
@@ -94,28 +120,37 @@ describe('no plan is drawn without an Approve', () => {
 
   it.each(SETTINGS.slice(0, 4))('%s: the Director told to plan and draw plans, and the draw waits', async (_name, settings) => {
     const { ctx, images } = start(story(settings));
+    const before = ctx.session.doc;
     const turn = director(ctx, 'plan it and draw it');
-    const planned = await turn.call('plan_pages');
-    expect(planned).toContain('The plan card is in your reply');
+    await turn.call('plan_pages');
+    // The pages, their characters and the cover: nothing starts before the card this reply brings.
+    expect(await turn.call('render_character_sheets')).toMatch(/^The Book card comes with your reply/);
     expect(await turn.call('render_pages')).toMatch(/^Refused: a spend from this turn is already waiting/);
-    await ctx.settled();
-    expect(images.calls).toHaveLength(0);
     expect(turn.state).toMatchObject({ gated: true, outcome: 'gated' });
-
-    // The next message asks for the drawing without approving: the same rule, on a fresh card.
-    const next = director(ctx, 'draw the pages');
-    await next.call('render_pages');
+    const first = await endTurn(ctx, before, turn.state);
     await ctx.settled();
     expect(images.calls).toHaveLength(0);
-    expect(ctx.session.doc.gate).toMatchObject({ status: 'open', reason: 'plan_review' });
+    expect(first).toMatchObject({ state: 'offered', cards: [{ type: 'work_plan', kind: 'book' }] });
+
+    // The next message asks for the drawing without approving: the same rule, on a card that follows it down.
+    const then = ctx.session.doc;
+    const next = director(ctx, 'draw the pages');
+    expect(await next.call('render_pages')).toMatch(/^The Book card comes with your reply/);
+    const again = await endTurn(ctx, then, next.state);
+    await ctx.settled();
+    expect(images.calls).toHaveLength(0);
+    expect(again.state).toBe('moved');
+    expect(ctx.session.doc.workPlan).toMatchObject({ status: 'proposed' });
+    expect(ctx.session.doc.gate ?? null).toBeNull();
   });
 
-  it('"Not now" on the plan card draws nothing and keeps the plan', async () => {
+  it('"Not now" on the card draws nothing and keeps the plan', async () => {
     const { ctx, images } = start(story({ confirm: 'never' }));
     await runAction(ctx, { type: 'plan_pages' }, { confirmed: true });
-    await runAction(ctx, { type: 'decline_gate', gateId: ctx.session.doc.gate!.id }, { confirmed: true });
+    await runAction(ctx, { type: 'decline_work_plan', planId: ctx.session.doc.workPlan!.id }, { confirmed: true });
     await ctx.settled();
     expect(images.calls).toHaveLength(0);
+    expect(ctx.session.doc.workPlan?.status).toBe('declined');
     expect(ctx.session.doc.pages).toHaveLength(3);
     expect(ctx.session.doc.planStatus).toBe('draft');
   });
@@ -133,44 +168,48 @@ describe('no plan is drawn without an Approve', () => {
   });
 });
 
-describe('the one plan card', () => {
-  it('is one message: the plan, its price and Approve, and only free chips beside it', async () => {
+describe('the pages come with the one card', () => {
+  it('is one message: the pages and the Book card, the price on the card alone, and only free chips beside it', async () => {
     const { ctx } = start(story({ confirm: 'big' }));
     await runAction(ctx, { type: 'plan_pages' }, { confirmed: true });
-    // The pages beside their gate: the comic list and older clients read the pair, the studio shows it as one card.
-    expect(cardTypes(ctx)).toEqual(['breakdown', 'gate']);
+    expect(cardTypes(ctx)).toEqual(['breakdown', 'work_plan']);
     expect(summarizeComicWork(ctx.session.doc).finished.map((f) => f.kind)).toContain('plan');
     const said = ctx.session.doc.conversation.at(-1)!;
     expect(said.text).toMatch(/3 pages/);
-    // The price is on the card and its button, never said a second time in the words.
-    expect(said.text).not.toMatch(/\$\d/);
-    expect(ctx.session.doc.gate!.estimateUsd).toBeGreaterThan(0);
+    // The price is on the card and its button, never said a second time in the words (what the writing cost is, once).
+    expect(said.text.replace(/ Writing this cost [^.]*\.\d\d\./, '')).not.toMatch(/\$\d/);
     expect((said.nextSteps ?? []).every((s) => !s.action || s.action.type === 'patch')).toBe(true);
   });
 
   it('a plan made again replaces its card: one is open, at the price of the new plan', async () => {
     const { ctx } = start(story());
     await runAction(ctx, { type: 'plan_pages' }, { confirmed: true });
-    const first = ctx.session.doc.gate!.id;
+    const first = ctx.session.doc.workPlan!.id;
     ctx.session.commit([{ op: 'brief', patch: { premise: 'Maya must give the recipe back.' } }]);
     await runAction(ctx, { type: 'plan_pages', replaces: true, quotedUsd: 99, of: '' }, { confirmed: true });
-    expect(ctx.session.doc.gate).toMatchObject({ status: 'open', reason: 'plan_review' });
-    expect(ctx.session.doc.gate!.id).not.toBe(first);
+    expect(ctx.session.doc.workPlan).toMatchObject({ status: 'proposed', kind: 'book' });
+    expect(ctx.session.doc.workPlan!.id).not.toBe(first);
+    expect(bookCards(ctx).map((c) => c.closed ?? 'open')).toEqual(['replaced', 'open']);
   });
 
-  it('never pushes aside another question that is waiting', async () => {
-    const { ctx } = start(story());
+  it('never pushes aside another question that is waiting: the book waits for its answer', async () => {
+    const { ctx, images } = start(story());
     const looks: Gate = { id: 'gate_looks', reason: 'policy', model: 'm', title: 'Looks', summary: 'Draw 3 looks', estimateUsd: 0.1, imageCount: 3, action: { type: 'render_style_options', count: 3 }, status: 'open', createdAt: Date.now() };
     ctx.session.commit([{ op: 'gate', gate: looks }]);
     await runAction(ctx, { type: 'plan_pages' }, { confirmed: true });
     expect(ctx.session.doc.gate).toMatchObject({ id: 'gate_looks', status: 'open' });
-    expect(cardTypes(ctx)).toEqual(['breakdown']);
+    expect(cardTypes(ctx)).toEqual(['breakdown', 'work_plan']);
+    await approveBook(ctx);
+    expect(images.calls).toHaveLength(0);
+    expect(ctx.session.doc.workPlan?.status).toBe('proposed');
+    expect(ctx.session.doc.gate).toMatchObject({ id: 'gate_looks', status: 'open' });
   });
 
   it('with no key to draw with, the plan still shows and says why nothing can be drawn', async () => {
     const { ctx, images } = start(story(), { keys: {} as never });
     await planPages(ctx, {});
     expect(ctx.session.doc.gate ?? null).toBeNull();
+    expect(ctx.session.doc.workPlan ?? null).toBeNull();
     expect(cardTypes(ctx)).toEqual(['breakdown', 'notice']);
     expect(images.calls).toHaveLength(0);
   });
@@ -181,9 +220,9 @@ describe('the one plan card', () => {
     doc.directorDraft = { idea: 'A courier races through a spice market in 3 pages.', status: 'planning' };
     const { ctx, images } = start(doc);
     await runDirectorDraft(ctx, 'A courier races through a spice market in 3 pages.');
-    expect(cardTypes(ctx).filter((t) => t === 'gate' || t === 'breakdown')).toEqual(['breakdown', 'gate']);
+    expect(cardTypes(ctx).filter((t) => t === 'gate' || t === 'breakdown' || t === 'work_plan')).toEqual(['breakdown', 'work_plan']);
     expect(ctx.session.doc.brief.title).toBe('Spice Run');
-    expect(ctx.session.doc.gate).toMatchObject({ status: 'open', reason: 'plan_review' });
+    expect(ctx.session.doc.workPlan).toMatchObject({ status: 'proposed', kind: 'book' });
     expect(images.calls).toHaveLength(0);
   });
 });
@@ -208,7 +247,7 @@ describe('the comic list still reads every planning stage (summary version 1, st
     await runAction(ctx, { type: 'plan_pages' }, { confirmed: true });
     const waiting = summarizeComicWork(ctx.session.doc);
     const drawing = structuredClone(ctx.session.doc);
-    drawing.gate = null;
+    drawing.workPlan = { ...drawing.workPlan!, status: 'running' };
     drawing.planStatus = 'approved';
     drawing.pages[0].render = { ...drawing.pages[0].render, status: 'rendering' };
     const drawn = summarizeComicWork(drawing);
@@ -219,15 +258,84 @@ describe('the comic list still reads every planning stage (summary version 1, st
   });
 });
 
-describe('the plan card follows the pages under it', () => {
+describe('the Book card follows the pages under it', () => {
   beforeEach(() => vi.stubEnv('COMIC_BOOK_LENGTH', 'all'));
   afterEach(() => vi.unstubAllEnvs());
-  /** A planned comic whose card is open. */
+  /** A planned comic whose Book card is open, on the message that shows the pages. */
   const offered = async (panels: number, pages = 3) => {
     const doc = story({ confirm: 'never' });
     doc.format = { ...doc.format, pageCount: pages };
     const { ctx, images } = start(doc, { llm: scriptedLlm({ writer: [() => { const json = { title: 'Spice Run', pages: Array.from({ length: pages }, (_, i) => rawPage(i + 1, panels)), newCast: [] }; return { json, text: JSON.stringify(json) }; }] }) });
     await runAction(ctx, { type: 'plan_pages' }, { confirmed: true });
+    return { ctx, images, was: ctx.session.doc.workPlan! };
+  };
+  const pagesRow = (ctx: TestContext) => ctx.session.doc.workPlan!.steps.find((s) => s.kind === 'pages')!;
+  const drawsEveryPage = async (ctx: TestContext, images: ReturnType<typeof fakeImages>) => {
+    expect(pagesRow(ctx).count).toBe(ctx.session.doc.pages.length);
+    expect(images.calls).toHaveLength(0);
+    await approveBook(ctx);
+    expect(ctx.session.doc.pages.every((p) => p.render.status === 'ready')).toBe(true);
+    expect(ctx.session.doc.cover.render.status).toBe('ready');
+  };
+
+  it('another format that makes more pages: the card in the same reply is for all of them, and the old Approve draws nothing', async () => {
+    const { ctx, images, was } = await offered(6, 4);
+    const before = ctx.session.doc;
+    const state = createDirectorTurn({ userText: 'make it a webtoon', attachments: [] });
+    const reply = await buildTurnToolset(ctx, state, toolGroups()).tools.find((t) => t.spec.function.name === 'reshape_book')!.execute({ kind: 'webtoon' });
+    expect(ctx.session.doc.pages.length).toBeGreaterThan(4);
+    expect(reply).toContain('The Book card comes with your reply');
+    expect((await endTurn(ctx, before, state)).state).toBe('moved');
+    expect(ctx.session.doc.workPlan!.id).not.toBe(was.id);
+    expect(ctx.session.doc.workPlan!.was).toMatchObject({ reason: 'pages', n: ctx.session.doc.pages.length });
+    expect(planTotalUsd(ctx.session.doc.workPlan!.steps)).toBeGreaterThan(planTotalUsd(was.steps));
+    await approveBook(ctx, was);
+    expect(images.calls).toHaveLength(0);
+    await drawsEveryPage(ctx, images);
+  });
+
+  it('a page split by the Director is priced with the rest, in its reply', async () => {
+    const { ctx, images } = await offered(4);
+    const before = ctx.session.doc;
+    const state = createDirectorTurn({ userText: 'split page 2 at panel 3', attachments: [] });
+    expect(await editStructureTool(ctx, state).execute({ edits: [{ do: 'split_page', page: 2, panel: 3 }] })).toContain('The Book card comes with your reply');
+    expect(ctx.session.doc.pages).toHaveLength(4);
+    expect((await endTurn(ctx, before, state)).state).toBe('moved');
+    expect(ctx.session.doc.conversation.at(-1)!.cards!.map((c) => c.type)).toEqual(['structure_change', 'work_plan']);
+    await drawsEveryPage(ctx, images);
+  });
+
+  it('pages split and put back by hand price the card again where it is, also once the chat went on', async () => {
+    const { ctx, images, was } = await offered(4);
+    ctx.session.commit([{ op: 'message', msg: { id: 'm_later', role: 'user', text: 'nice', at: 5 } }]);
+    const messages = ctx.session.doc.conversation.length;
+    const before = ctx.session.doc;
+    const plan = planPlaced(before, [{ do: 'split_page', pageId: before.pages[1].id, panelId: before.pages[1].panels[2].id }], { composed: false, now: 1, newId: (p) => `${p}_${before.rev}` });
+    if (plan.ok === false) throw new Error(plan.reason);
+    await runAction(ctx, { type: 'patch', ops: plan.ops }, { confirmed: false, origin: 'user' });
+    expect(await refreshOfferedBook(ctx)).toMatchObject({ changed: true, closed: false });
+    expect(ctx.session.doc.workPlan!.id).toBe(was.id);
+    expect(pagesRow(ctx)).toMatchObject({ count: 4, label: 'Draw 4 pages' });
+
+    await runAction(ctx, { type: 'patch', ops: inverseOps(before, plan.ops) }, { confirmed: false, origin: 'user' });
+    await refreshOfferedBook(ctx);
+    expect(ctx.session.doc.pages).toHaveLength(3);
+    expect(planTotalUsd(ctx.session.doc.workPlan!.steps)).toBeCloseTo(planTotalUsd(was.steps), 4);
+    expect(ctx.session.doc.conversation).toHaveLength(messages);
+    await drawsEveryPage(ctx, images);
+  });
+});
+
+describe('an older comic’s plan card follows the pages under it', () => {
+  beforeEach(() => vi.stubEnv('COMIC_BOOK_LENGTH', 'all'));
+  afterEach(() => vi.unstubAllEnvs());
+  /** A planned comic whose card is open, as it was stored before the Book card: the pages and one gate for all of them. */
+  const offered = async (panels: number, pages = 3) => {
+    const doc = story({ confirm: 'never' });
+    doc.format = { ...doc.format, pageCount: pages };
+    const { ctx, images } = start(doc, { llm: scriptedLlm({ writer: [() => { const json = { title: 'Spice Run', pages: Array.from({ length: pages }, (_, i) => rawPage(i + 1, panels)), newCast: [] }; return { json, text: JSON.stringify(json) }; }] }) });
+    await planPages(ctx, {}, { skipReview: true });
+    await runAction(ctx, { type: 'render_pages', includeCover: true }, { confirmed: false, forceGate: 'plan_review' });
     await ctx.settled();
     return { ctx, images, was: ctx.session.doc.gate! };
   };

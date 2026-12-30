@@ -276,7 +276,10 @@ approves. It starts two ways, and **only an explicit tap ever starts the writer*
 
 - **The Drafting mode sheet** (`conversation/DirectorDraftControl.tsx`) → Draft page plan.
 - **Typing "you decide" in chat** (`delegatesComic`: "U decide", "you pick", "take it from here", "make the whole comic
-  for me"…). With no pages yet this never runs anything: the studio answers, free and with no model call, "Draft the
+  for me"…). On a new comic, with the voices on, this is a Simple start and ends on the one Book card
+  (docs/features/simple-creation.md § One offer; `simpleStart.ts simpleDelegationOf`). The draft offer below is what it
+  brings with the voices off, and what a comic that already went this way keeps (a draft begun, stopped or handed back,
+  or its offer still waiting). With no pages yet this never runs anything: the studio answers, free and with no model call, "Draft the
   whole comic for you? … Planning uses ≈2% of your usage for 6 pages (up to … if the writer has to repair the plan)."
   — priced by the server's cost formatter (governed people read a share of their usage, never $) — with a
   `draft_offer` card: **Draft the whole comic** (ink) and **Not now**. The tap sends `start_director_draft` with the
@@ -346,7 +349,10 @@ once instead of holding the turn lock.
 
 The whole rule, the stops and the tests: `docs/features/live-agent.md` § 13.
 
-- **The card:** work of two or more steps (the page plan, cast sheets, pages, cover) comes as one `work_plan` card.
+- **One offer:** until every page is drawn the comic has one offer, its Book card, in every voice
+  (`docs/features/simple-creation.md` § One offer). The rows below are what it shows while it runs, and what a finished
+  comic's redraws are offered as.
+- **The card:** the steps (the page plan, character pictures, pages, cover) come as one `work_plan` card.
   - Every step in order, each Free or its price. On DreamStream's allowance it reads a share of the usage, never
     dollars.
   - A "Show me first" checkpoint under each paid row after the first.
@@ -1123,7 +1129,7 @@ acting entry is about 30–40 tokens):
   70 words in 22% of the page …") carries fix chips, free first:
   - "Use the layout that fits" — a free patch from `layoutFixOps`: the blueprint plus panel sizes that agree with
     it (a bare layout patch would be drawn as the old layout). Offered only when the page really fits once applied.
-  - "Draw page N anyway (with the rest)" next to an open Render-all gate: that same Render all with the page added
+  - "Draw page N anyway (with the rest)" next to an open price for every page (an older comic's gate): that same Render all with the page added
     to `render_pages.drawOverfull`, quoted for the whole run, so it extends the open gate instead of replacing it.
   - "Draw page N anyway" after a run, or when nothing else is left to draw: that page alone (`pageIds: [id]`),
     quoted. Explicit page draws and forced new takes always pass through the gate unchanged.

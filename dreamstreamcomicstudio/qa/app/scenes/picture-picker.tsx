@@ -1,10 +1,11 @@
-// QA scene `picture-picker` (KID-4; the scene contract is in qa/app/index.tsx): the Book card's three free pickers open
+// QA scene `picture-picker` (KID-4; the scene contract is in qa/app/index.tsx): the Book card's four free pickers open
 // (docs/features/simple-creation.md § The Book card), so each can be checked at every width without a tap. The young
 // creator's Book card from the `book-card` scene, with one picker already open:
 //
 //   ?surface=app&scene=picture-picker                  Pick a look: picture tiles of looks, Different ones
 //                                   &picker=length     How long: page counts with their reading minutes
-//                                   &picker=friends    Friends: each friend's name to change, Remove, Add a friend
+//                                   &picker=characters Characters: each name to change, Remove, Add a character
+//                                   &picker=parts      In your book: its parts, who it is for, what each step costs
 //                                   &as=sheet          the phone's bottom sheet, at any width
 //                                   &as=popover        the tablet and desktop popover, anchored to its tile
 //
@@ -22,7 +23,7 @@ import { publishAllowanceStatus } from '../../../services/usageAllowance';
 import { bookCardAllowance, bookCardSceneDoc } from './book-card';
 import type { QaAppScene } from '../index';
 
-export const PICTURE_PICKERS = ['look', 'length', 'friends'] as const;
+export const PICTURE_PICKERS = ['look', 'length', 'characters', 'parts'] as const;
 export type PicturePickerSceneKind = (typeof PICTURE_PICKERS)[number];
 export const PICKER_PRESENTATIONS = ['sheet', 'popover'] as const;
 export type PickerPresentation = (typeof PICKER_PRESENTATIONS)[number];
@@ -33,7 +34,7 @@ const param = <T extends string>(name: string, allowed: readonly T[]): T | undef
   return (allowed as readonly string[]).includes(v ?? '') ? (v as T) : undefined;
 };
 
-const TITLES: Record<PicturePickerSceneKind, string> = { look: 'Pick a look', length: 'How long', friends: 'Friends' };
+const TITLES: Record<PicturePickerSceneKind, string> = { look: 'Pick a look', length: 'How long', characters: 'Characters', parts: 'In your book' };
 
 const Card: React.FC<{ picker: PicturePickerSceneKind; as?: PickerPresentation }> = ({ picker, as }) => {
   const [init] = useState<QaSceneInit>(() => ({ doc: bookCardSceneDoc('young'), tab: 'story', caps: { simple: true, youngCreator: true } }));
@@ -71,5 +72,5 @@ function PicturePickerScene() {
   );
 }
 
-const scene: QaAppScene = { id: 'picture-picker', title: 'Make my comic: the Book card’s Look, Length and Friends pickers, open (sheet or popover)', Scene: PicturePickerScene };
+const scene: QaAppScene = { id: 'picture-picker', title: 'Make my comic: the Book card’s Look, Length, Characters and In your book pickers, open (sheet or popover)', Scene: PicturePickerScene };
 export default scene;

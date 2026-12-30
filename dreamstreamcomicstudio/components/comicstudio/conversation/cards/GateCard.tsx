@@ -36,7 +36,7 @@ import { MessageIdScope } from '../messageIdScope';
 import { FOCUS_RING, TONE_CHIP, TONE_TEXT } from '../../../chat/studioDesign';
 import { CardShell, GhostButton, PrimaryButton, plural } from '../ui';
 import { LooksInGate } from './LooksInGate';
-import { PlanApprovalCard, isPlanApproval } from './PlanApprovalCard';
+import { DrawnBy, PlanApprovalCard, isPlanApproval } from './PlanApprovalCard';
 import { useAction } from './useAction';
 
 type GateCardData = Extract<Card, { type: 'gate' }>;
@@ -289,9 +289,7 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
         </p>
         <div className="ml-auto min-w-0 max-w-full shrink-0 text-right">
           <GatePrice usd={gate.estimateUsd} cost={cost} />
-          <div className="mt-1 max-w-[16rem] truncate text-[11px] text-[var(--ds-muted)]" title={gate.model || undefined} data-testid="gate-model">
-            {[gate.imageCount > 0 ? plural(gate.imageCount, 'picture') : '', looks ? '' : modelName].filter(Boolean).join(' · ')}
-          </div>
+          <DrawnBy images={gate.imageCount} modelName={looks ? '' : modelName} />
         </div>
       </div>
 

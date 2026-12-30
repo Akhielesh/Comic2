@@ -64,11 +64,11 @@
           }
         }
       ],
-      "expect": { "replyIncludes": "The plan is 1 page: ", "cards": ["breakdown", "gate"], "imageCalls": 0, "newSpendUsd": 0 }
+      "expect": { "replyIncludes": "The plan is 1 page: ", "cards": ["breakdown", "work_plan"], "imageCalls": 0, "newSpendUsd": 0 }
     },
     {
       "action": { "type": "render_pages" },
-      "about": "The user taps the plan card's Approve & render all (a confirmed UI action)."
+      "about": "The user taps Draw all pages on the board (a confirmed UI action, as an older page still sends it)."
     },
     {
       "say": "generate all pages",

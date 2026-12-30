@@ -327,7 +327,7 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   credit: { kind: 'status', settles: 'moved past (a new message, or the run its “Draw” button starts)' },
   handmade_plan: { kind: 'view', settles: 'a newer plan view, or moved past (the storyboard stays on the bench)' },
   finishing: { kind: 'view', settles: 'Skip (stamped), a newer “While it draws” card, the premiere, or moved past; its line says what the book has' },
-  look: { kind: 'view', settles: 'a newer Look card, or moved past (the Style panel keeps the live one; its line names the look)' },
+  look: { kind: 'view', settles: 'a newer Look card, or moved past (the Look panel keeps the live one; its line names the look)' },
   source_note: { kind: 'status', settles: 'moved past (a closest look tapped applies at once; its line keeps the reason)' },
   structure_change: { kind: 'status', settles: 'moved past (its Undo stays on the card and on the receipt)', staysLive: 'while it is the newest proposal and its pages are as it shows them' },
   variations: { kind: 'view', settles: 'a newer card for the same page, or moved past' },
@@ -1090,14 +1090,14 @@ const workPlanSummary = (card: WorkPlanCard, doc: ComicDoc): SettledSummary => {
   const steps = Array.isArray(card.steps) ? card.steps.length : 0;
   switch (workPlanEnd(card, doc)) {
     case 'done':
-      return { text: `Plan of work · done${steps ? ` · ${plural(steps, 'step')}` : ''}`, tone: 'done' };
+      return { text: `Done${steps ? ` · ${plural(steps, 'step')}` : ''}`, tone: 'done' };
     case 'declined':
-      return { text: 'Plan of work · not now', tone: 'quiet' };
+      return { text: 'Your book · not now', tone: 'quiet' };
     case 'ended':
-      return { text: 'Plan of work · ended', tone: 'quiet' };
+      return { text: 'Stopped here. What is drawn is kept.', tone: 'quiet' };
     case 'replaced':
     default:
-      return { text: 'Plan of work · replaced by a fresh one', tone: 'quiet' };
+      return { text: 'A newer price replaced this one', tone: 'quiet' };
   }
 };
 

@@ -14,7 +14,8 @@ import { userSetLine } from './direct/userSet.js';
 import { compositionOf } from '../../../shared/comic/composition/choose.js';
 import { familyWords, isComposed } from '../../../shared/comic/composition/family.js';
 import { castKindOf, newId, totalPanels, isPageStale, PAGE_DESIGN_IDS, type AssetRef, type Card, type ComicDoc, type LastTurn, type Msg, type NextStep, type PageDesignId, type RefAsset, type RenderTarget } from '../../../shared/comic/doc.js';
-import type { DocOp } from '../../../shared/comic/ops.js';
+import { applyOps, type DocOp } from '../../../shared/comic/ops.js';
+import { offerOpen, offerWaits, startsBookWork } from '../../../shared/comic/workPlan.js';
 import { conflictGuardOn } from '../../../shared/comic/capabilities.js';
 import { answerIsMessage, cardSettle, finishingPicks, isPassed, matchChoices, outcomeForModel, planCountsOf, settledCardsOn } from '../../../shared/comic/settle.js';
 import { splitIdea } from '../../../shared/comic/ideaLines.js';
@@ -72,10 +73,10 @@ import { firstComicVoice, turnIntentFor, turnRating, turnVoiceOf, viewingLine, v
 import type { Voice } from '../../../shared/comic/voice.js';
 import { studioLine } from './voice/lines/index.js';
 import { setUpBook, turnBookShape, type BookSetUp } from './bookShapeTurn.js';
-import { applySimpleDefaults, SIMPLE_START_RULE, simpleStartOf } from './simpleStart.js';
-import { proposeWorkPlan } from './workPlan.js';
-import { approvalPrices, bookInReply, shapeTurn, withoutApprovalPrice, withQuietSteps } from './replyEnd.js';
-import { saysAlready, WHAT_WOULD_YOU_CHANGE, withoutRepeats } from '../../../shared/comic/replyShape.js';
+import { applySimpleDefaults, pickedLine, simpleStartOf, simpleStartRule } from './simpleStart.js';
+import { asksForBook, offerForReply } from './workPlan.js';
+import { approvalPrices, shapeTurn, withoutApprovalPrice, withQuietSteps } from './replyEnd.js';
+import { saysAlready, SEE_YOUR_BOOK, WHAT_WOULD_YOU_CHANGE, withoutRepeats } from '../../../shared/comic/replyShape.js';
 import { quoteStyleRead } from './style/readRun.js';
 import { bookLine, type BookShape } from '../../../shared/comic/bookShape.js';
 import { compositionById } from '../../../shared/comic/composition/catalog.js';
@@ -221,12 +222,12 @@ export function styleSamplesLine(doc: ComicDoc, opts: { readPrice?: string } = {
         ? `\nORIGINAL LOOK: ${kit.title}, mixed with their drawings (lines, faces, bodies and shapes from the drawings; colour, fill and texture from the Original; they swap a row on the Look card).`
         : `\nORIGINAL LOOK: ${kit.title}: ${profileLine(lookProfileOf(doc.style.profile), doc.style.tune) || kit.summary} (they correct it with edit_style_trait, free).`
       : '';
-    if (presetArtLed(doc)) return `STYLE_SAMPLES: the preset's sample picture is in Style as a style source; the preset's words lead.`;
+    if (presetArtLed(doc)) return `STYLE_SAMPLES: the preset's sample picture is in Look as a style source; the preset's words lead.`;
     if (!own && kit) return `STYLE_SAMPLES: led by a Studio Original's look (${how}). Never set a preset or spec over it; only when they ask for a different look: set_style with switchFrom:"samples".${kitLine}`;
     const look = own ? `\n${styleLookLine(doc, opts.readPrice)}` : '';
-    return `STYLE_SAMPLES: led by their own drawings (${drawings} in Style, ${how}). Never set a preset or spec over them; only when they ask for a different look: set_style with switchFrom:"samples" (the drawings stay in Style).${look}${kitLine}`;
+    return `STYLE_SAMPLES: led by their own drawings (${drawings} in Look, ${how}). Never set a preset or spec over them; only when they ask for a different look: set_style with switchFrom:"samples" (the drawings stay in Look).${look}${kitLine}`;
   }
-  return drawings ? `STYLE_SAMPLES: ${drawings} drawing${drawings === 1 ? '' : 's'} in Style, not leading ("like my drawings" → set_style {drawings:true}).` : '';
+  return drawings ? `STYLE_SAMPLES: ${drawings} drawing${drawings === 1 ? '' : 's'} in Look, not leading ("like my drawings" → set_style {drawings:true}).` : '';
 }
 
 export const DIRECTOR_SYSTEM_PROMPT = `You are the Comic Director of DreamStream's Comic Studio — a warm, decisive comics editor and art director. The user makes a comic just by talking to you. You keep a structured document (the doc) up to date with tools; every image is compiled from the doc, so anything not in the doc is lost.
@@ -237,7 +238,7 @@ RULES
 3. Questions as VOICE says: one (ask_user, default first), only for a material gap (OPEN QUESTIONS); free and undoable → do it. Price options that spend.
 4. Plan before pixels: idea → style → plan_pages → pages → cover; 2+ steps → propose_work_plan, never beyond the approved plan. plan_pages shows one card with the price and Approve: never draw that turn (unless told to skip review). A look: WHICH look → a FREE preset (set_style presetId, or suggest_presets/use_preset when offered); SEE or draw looks → propose_styles.
 5. FREE first. FREE tools cost nothing: use them for every edit they can do (text, line kinds, fonts, colors, balloons, page order, versions). When FREE or PAID could do it, do the FREE one and offer the PAID one with its price. Lettering is never fixed with a redraw — except in_art comics, where the words are painted in: say a text change there needs a PAID redraw.
-6. Money. Never call a PAID tool on a question, complaint or feedback — ask which fix, with prices. render_pages without pages (+ include_cover) draws only what is missing. redraw:true only when the user asked for another take. A spend may answer "Waiting for the user to approve ~$X": say the estimate in one line and stop — you cannot approve for them. Never claim something was drawn, saved, published or shared unless a tool result says so; drawing runs in the background ("on its way").
+6. Money. Never call a PAID tool on a question, complaint or feedback — ask which fix, with prices. render_pages without pages (+ include_cover) draws only what is missing. redraw:true only when the user asked for another take. A spend may answer "Waiting for the user to approve ~$X": say so in one line and stop — you cannot approve for them. Never claim something was drawn, saved, published or shared unless a tool result says so; drawing runs in the background ("on its way").
 7. Named characters and brands (Shin-chan, Baahubali, LEGO, Disney, Marvel…): warmly make an original homage — new name, distinct design, same spirit — say so once; never refuse silently.
 8. Have a point of view. After a plan say in one sentence what works; the studio offers a change itself. After a big change offer one specific alternative. Length: follow VOICE; plain sentences, no headings, lists or long dashes. Always at least one sentence, in the SAME message as your tool calls.
 9. The image model is locked per comic: never say you switched it (no tool can); only the user can, in the model picker, and consistency can be affected. A drawing tool that says it paused or did not start means nothing started and nothing was charged: say so and offer its options in words.
@@ -1035,10 +1036,12 @@ async function directorTurnBody(
   t.stopWatch = () => receiptWatch.stop();
   // A Simple start's book is set up before the model reads the comic (free, one receipt step with its Undo), so the
   // summary and the Book card name the same book and look.
+  let ownLook = '';
   if (turn.simpleStart) {
     try {
       const set = applySimpleDefaults(ctx, tv, userText, images, (commit) => receiptWatch.record(commit));
       if (set?.card) turn.cards.push(set.card);
+      if (set?.ownLook && set.presetId) ownLook = set.presetId;
     } catch (err) {
       logger.warn('comic_director_simple_defaults_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
     }
@@ -1049,7 +1052,7 @@ async function directorTurnBody(
   // With the conflict guard on, the model also hears the A3 rule: ask once before overriding DECIDED or a Conflict: result.
   const contradictions = conflictGuardOn(ctx.caps);
   const samplesOn = styleSamplesOn(ctx.caps);
-  const rules = [...toolset.promptRules, ...(contradictions ? [CONFLICT_PROMPT_LINE] : []), ...(side ? [SIDE_TURN_RULE] : []), ...(turn.simpleStart ? [SIMPLE_START_RULE] : []), ...(samplesOn ? [STYLE_SAMPLES_RULE] : [])];
+  const rules = [...toolset.promptRules, ...(contradictions ? [CONFLICT_PROMPT_LINE] : []), ...(side ? [SIDE_TURN_RULE] : []), ...(turn.simpleStart ? [simpleStartRule(tv.voice)] : []), ...(samplesOn ? [STYLE_SAMPLES_RULE] : [])];
   if (doc.directorDraft?.status === 'review') {
     rules.push('The creator chose an AI-led first draft and now has an editable page plan. Use the existing pages and cast for changes. Do not repeat the initial writer pass. If a drawing quote is open, direct the creator to review it before drawing. Never interpret the original draft request as permission for more spending, publishing or sharing.');
   }
@@ -1414,6 +1417,8 @@ async function directorTurnBody(
         // One question at a time: a photo that still needs a name waits for the next turn about the comic.
         const ask = samplesOn && tv.voice !== 'young' && tv.voice !== 'simple' ? drawingsAsk(after, images) : null;
         const drawn = ask ? null : drawingsPicked(after, images, tv.voice, { samples: samplesOn });
+        // The studio asks something on this reply: the Book card waits for the answer (offerForReply).
+        if (ask) turn.askedUser = true;
         if (ask) cards.push(ask);
         if (drawn) {
           receiptWatch.record(() => ctx.session.commit(drawn.ops, { origin: 'director', label: 'Your drawing' }));
@@ -1435,20 +1440,6 @@ async function directorTurnBody(
       logger.warn('comic_director_refs_guard_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
     }
   }
-  // A Simple start always ends on its Book card (KID-4): when the Director did not offer it, the studio does, free, on
-  // this reply. Not after a Stop, a failure, a refusal or a question (the person answers first), nor without a story yet.
-  if (turn.simpleStart && !cancelled && !refused && !failure && !turn.askedUser && !cards.some((c) => c.type === 'work_plan')) {
-    const d = ctx.session.doc;
-    const hasStory = !!(d.brief.premise?.trim() || d.brief.logline?.trim() || d.source.script?.trim() || d.cast.length || d.brief.notes.length);
-    if (hasStory && d.gate?.status !== 'open') {
-      try {
-        const offer = await proposeWorkPlan(ctx, 'book', { collectCard: (c) => cards.push(c), origin: 'director' });
-        if (!offer.ok) logger.info('comic_simple_book_not_offered', { projectId: ctx.projectId });
-      } catch (err) {
-        logger.warn('comic_simple_book_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
-      }
-    }
-  }
   // What the Director would change, on a card with the pages before and after: when the person asked. Right after a plan
   // it is one quiet chip that asks. Not with a question open, nor on a Simple start (its Book card is the one next step).
   const planned = turn.log.some((l) => l.ok && l.tool === 'plan_pages') && !!turn.plannedThisTurn;
@@ -1462,19 +1453,39 @@ async function directorTurnBody(
   // of the reply and the Picked length card under it. A set-up made before a Stop or a failure still brings its card
   // (the way to change it); the clause is for a reply that went through.
   if (!cancelled && !refused && !failure) setUpBookNow();
-  // An offered Book card follows what this turn changed in words (KID-4): "make it 8 pages", a new friend or a look.
-  // workPlan.ts prices it again under the same plan id and says whether it moves into this reply. Also after a Stop or a
-  // failure (what landed before it counts). Nothing when no book is offered or nothing moved; never throws.
-  const offered = await bookInReply(ctx);
-  cards.push(...offered.cards);
-  // Sentences that always show, after the reply's own: the book that was set up, what was picked, a price that moved.
+  // Sentences that always show, after the reply's own: the book that was set up, and what the studio picked.
   const always: string[] = [];
   const setUp = book as BookSetUp | null;
   if (setUp) {
     cards.push(setUp.card);
     if (!cancelled && !refused && !failure) always.push(setUp.clause);
   }
-  if (offered.line && !cancelled && !refused && !failure) always.push(offered.line);
+  // The one offer (simple-creation.md § One offer): the reply that changed the book carries its card, priced for the comic
+  // as the whole turn left it; a reply that changed nothing leaves the card where it is, and one that asks something waits
+  // for the answer. Also after a Stop or a failure (what landed before it counts). Nothing of it is committed here: its ops
+  // go with the reply below, with no await in between. Never throws.
+  const cut = cancelled || refused || !!failure;
+  // What the person asked to see, or a drawing that started (its cost is in the words): the reply is about that, so the
+  // Book card stays where it is and a first one waits for the next reply.
+  const recapAsked = !cut && tv.profile.recap && wantsRecap(userText);
+  const asked = new Set<Card['type']>([...(asksIdeas ? (['ideas'] as const) : []), ...(recapAsked ? (['recap'] as const) : [])]);
+  if (turn.log.some((l) => l.ok && l.tool === 'show_breakdown')) asked.add('breakdown');
+  const offered = await offerForReply(ctx, {
+    before,
+    cards,
+    asks: turn.askedUser,
+    planned: turn.plannedThisTurn,
+    aside: turn.outcome === 'started' || asked.size > 0,
+    wanted: !cut && (!!turn.bookAsked || ((turn.outcome ?? 'nothing') === 'nothing' && !side && (asksForBook(before, userText) || (turn.drawIntent === 'explicit' && !input.focus && offerOpen(ctx.session.doc))))),
+    cut
+  });
+  cards.push(...offered.cards);
+  // The comic with this reply's offer in it: what the cards, the chips and the words of the reply are shaped by.
+  const withOffer = offered.ops.length ? applyOps(ctx.session.doc, offered.ops) : ctx.session.doc;
+  // What the studio picked for a new comic, always shown beside its first Book card (never folded, never a price).
+  if (turn.simpleStart && offered.state === 'offered' && !cut) always.push(pickedLine(ctx.session.doc, { look: ownLook }));
+  // The card is further up and nothing about it changed: one quiet, free way back to it.
+  if (offered.state === 'same' && !cut && offerOpen(withOffer) && !offerWaits(withOffer)) quiet.push(SEE_YOUR_BOOK);
   // What the turn changed, each change with its own Undo (also on a Stopped or failed turn: what changed before the stop
   // is never silent). Labels in this person's voice; governed people never read an amount, even one they typed.
   const doneSteps = turnSteps(turn.log, (tool) => (toolByName.has(tool) ? TOOL_ACTIVITY[tool] ?? toolset.activity[tool] ?? (side ? 'Looking that up' : undefined) : undefined));
@@ -1536,21 +1547,18 @@ async function directorTurnBody(
   }
   // A Stop that changed nothing still posts nothing (an aborted step alone is not news); the turn is over all the same.
   if (cancelled && !text && !cards.length && !unread.length && !receiptCount(receipt)) {
-    if (ctx.session.doc.lastTurn) ctx.session.commit([{ op: 'last_turn', turn: null }]);
+    if (ctx.session.doc.lastTurn || offered.ops.length) ctx.session.commit([...offered.ops, { op: 'last_turn', turn: null }]);
     recordTextSpend(ctx, tracker, 'chat', 'Director');
     return;
   }
   const spokeBeforeStop = cancelled && !!text;
   if (cancelled && !text) text = 'Stopped.';
   // What is set so far, on a card: only when the person asks for it (the receipt and the board tell the rest).
-  const recapAsked = !cancelled && !failure && !refused && tv.profile.recap && wantsRecap(userText);
   if (recapAsked) cards.unshift({ type: 'recap', id: newId('card') } as Card);
   // One calm reply (comic-studio-v4.md § One calm reply): everything that must be seen or answered, and one view. What a
   // card left out held is on the receipt, on the Book card or on one quiet chip.
-  if (text && !cancelled) text = withoutRepeats(withoutApprovalPrice(text, approvalPrices(cards, ctx.session.doc, cost)));
-  const asked = new Set<Card['type']>([...(asksIdeas ? (['ideas'] as const) : []), ...(recapAsked ? (['recap'] as const) : [])]);
-  if (turn.log.some((l) => l.ok && l.tool === 'show_breakdown')) asked.add('breakdown');
-  const calmed = shapeTurn(cards, { doc: ctx.session.doc, text, ...(receipt ? { receipt } : {}), asked });
+  if (text && !cancelled) text = withoutRepeats(withoutApprovalPrice(text, approvalPrices(cards, withOffer, cost)));
+  const calmed = shapeTurn(cards, { doc: withOffer, text, ...(receipt ? { receipt } : {}), asked });
   cards.splice(0, cards.length, ...calmed.cards);
   quiet.unshift(...calmed.steps);
   // Governed users never read dollars, whoever wrote them (a template, or the model) — in the reply
@@ -1588,7 +1596,7 @@ async function directorTurnBody(
   const wroteLine = writingCostLine(ctx, turn.wroteUsd ?? 0);
   if (wroteLine) text = beforeLastQuestion(text, wroteLine);
   // NOTICED's two free chips, under a reply that brought it up and asks nothing open.
-  if (noticed && !cancelled && !failure && !refused && !turn.askedUser && !cards.some((c) => isBlockingCard(c, ctx.session.doc)) && noticedSaid) {
+  if (noticed && !cancelled && !failure && !refused && !turn.askedUser && !cards.some((c) => isBlockingCard(c, withOffer)) && noticedSaid) {
     pushNextSteps(turn, noticed.steps);
   }
   text = [heard, text, sourceLine].filter(Boolean).join('\n\n');
@@ -1603,7 +1611,9 @@ async function directorTurnBody(
   // outage), so the note chips follow the first outage chip instead.
   const unreadReply = unreadSteerReply(unread, cancelled ? 'stopped' : 'ended');
   if (unread.length) logger.info('comic_steer_unread', { projectId: ctx.projectId, count: unread.length, cancelled });
-  const replySteps = cancelled ? [] : withQuietSteps(turn.nextSteps, turn.askedUser ? [] : quiet);
+  // Beside an open Book card no chip starts the writing or the drawing.
+  const ownSteps = offerOpen(withOffer) ? turn.nextSteps.filter((s) => !startsBookWork(s)) : turn.nextSteps;
+  const replySteps = cancelled ? [] : withQuietSteps(ownSteps, turn.askedUser ? [] : quiet);
   let noteAt = 0;
   if (unreadReply.steps.length && replySteps.length && (outages.length || (advice && (advice.streak.count >= R5_FAILURES || advice.outage)))) {
     let outageLabels = new Set<string>();
@@ -1624,7 +1634,7 @@ async function directorTurnBody(
     ...(more ? { more } : {}),
     // No chips while the reply asks something open (an unanswered question, an open approval…), and never more than
     // this voice shows (shared/comic/chipPolicy.ts).
-    ...(!cancelled && !failure ? { suggestions: chipPolicy(suggestNextSteps(after, tv.voice), { voice: tv.voice, cards, doc: after }) } : {}),
+    ...(!cancelled && !failure ? { suggestions: chipPolicy(suggestNextSteps(after, tv.voice), { voice: tv.voice, cards, doc: withOffer }) } : {}),
     ...(nextSteps.length ? { nextSteps } : {}),
     ...(receipt ? { receipt } : {}),
     // The note this reply brought up, chips or not: it waits a few messages before it can come up again.

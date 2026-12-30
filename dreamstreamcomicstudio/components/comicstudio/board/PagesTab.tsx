@@ -33,7 +33,7 @@ import { planUsd } from '../../../shared/comic/priceBook';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
 import { coverNeedsDraw, quoteRenderPages } from '../../../shared/comic/plan';
 import { comicStage } from '../../../shared/comic/stage';
-import { isPlanLive, remainingSteps } from '../../../shared/comic/workPlan';
+import { isPlanLive, offerOpen, remainingSteps } from '../../../shared/comic/workPlan';
 import { canServeToOwner, effectiveRating, type ContentRating } from '../../../shared/comic/safety';
 import type { StudioController } from '../types';
 import { openHandmadeBench } from '../handmade/openBench';
@@ -57,7 +57,7 @@ import { PageScript } from './PageScript';
 import { ContinuityReview } from '../consistency/ContinuityReview';
 import { aspectNumber, pageAspectOf } from './balloonGeometry';
 import { storyboardOffered } from '../confidence/storyboardModel';
-import { estimateDraw, estimateOne, hasImage, heldBackPages, isBusy, jobModel, openPageRenderGate, pageDrawUsd, pageVisualStatus, pagesForIds, plural, renderModelNickname, sheetVisualStatus, studioByok } from './boardModel';
+import { drawWhat, estimateDraw, estimateOne, hasImage, heldBackPages, isBusy, jobModel, openPageRenderGate, pageDrawUsd, pageVisualStatus, pagesForIds, plural, renderModelNickname, sheetVisualStatus, studioByok } from './boardModel';
 import { HeldBackNote } from './HeldBackNote';
 import { useCostFormat, type CostFormat } from './costFormat';
 import { useStudioPrices } from '../usage/useStudioPrices';
@@ -167,11 +167,11 @@ const WAITING_FOR_OK = 'Waiting for your OK above';
 const WaitingNote: React.FC<{ header?: boolean; children?: string }> = ({ header, children = WAITING_FOR_OK }) => (
   <span className={cx('min-w-0 leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]', header ? 'text-[12px]' : 'text-[11px]')}>{children}</span>
 );
-/** In place of the draw-all while a plan of work draws the pages: its card is in the chat. */
+/** In place of the draw-all while the comic's one offer waits, or its run draws the pages: its card is in the chat. */
 const PLAN_DRAWS: Partial<Record<WorkPlanStatus, string>> = {
-  proposed: 'The plan of work draws these pages. Approve it in the chat.',
-  running: 'The plan of work draws these pages.',
-  paused: 'The plan of work draws these pages. Resume or end it in the chat.'
+  proposed: 'Your Book card has the price. Approve it in the chat.',
+  running: 'Your pages are being drawn, one step after another.',
+  paused: 'The drawing is paused. Resume or end it in the chat.'
 };
 
 /**
@@ -820,7 +820,7 @@ const PlanHeader: React.FC<{
   const coverOffer = coverNeedsDraw(doc) && !isBusy(doc.cover.render);
   const toDraw = quote.pageIds.length;
   const planDraws = !waitingForOk && toDraw > 0 && !!plan && remainingSteps(plan).some((s) => s.kind === 'pages') ? plan : undefined;
-  const what = [plural(toDraw, 'page'), quote.sheetIds.length ? plural(quote.sheetIds.length, 'character sheet') : '', quote.cover ? 'the cover' : ''].filter(Boolean).join(' + ');
+  const what = drawWhat(toDraw, quote.sheetIds.length, quote.cover);
   // Pages the plan check leaves out of this Render all: said in words beside the price (which leaves them out too),
   // and the label counts what it draws instead of "all" / "remaining".
   const held = heldBackPages(doc, quote.heldBackIds);
@@ -845,7 +845,7 @@ const PlanHeader: React.FC<{
     />
   );
   // Said beside the draw-all: its price, then whatever it draws beyond the pages its own name counts.
-  const extras = [quote.sheetIds.length ? plural(quote.sheetIds.length, 'character sheet') : '', quote.cover ? 'the cover' : ''].filter(Boolean).join(' + ');
+  const extras = drawWhat(0, quote.sheetIds.length, quote.cover);
   // In the strip an approval, a plan of work or the Director planning is the one next step: nothing else to draw or
   // approve is offered beside it.
   const stripTaken = inStrip && (doc.gate?.status === 'open' || !!plan || doc.directorDraft?.status === 'planning');
@@ -856,7 +856,7 @@ const PlanHeader: React.FC<{
         size={inStrip ? 'xs' : 'sm'}
         busy={busyKey === 'all'}
         onClick={() => fire('all', () => studio.act({ type: 'render_pages', ...(quote.cover ? { includeCover: true } : {}), quotedUsd: quote.usd }))}
-        title={`${what} on ${quote.model}${byok ? ', on your key' : ''}${draft ? '. Nothing is drawn until you approve.' : ''}`}
+        title={`${what}${byok ? ', on your key' : ''}${draft ? '. Nothing is drawn until you approve.' : ''}`}
         aria-describedby="pages-draw-all-price"
         data-draws-next=""
       >
@@ -884,7 +884,7 @@ const PlanHeader: React.FC<{
   );
   const planActions = (
     <>
-      {draft && !stripTaken && (
+      {draft && !stripTaken && !(planDraws?.status === 'proposed') && (
         <GhostButton size={inStrip ? 'xs' : 'sm'} busy={busyKey === 'approve'} onClick={() => fire('approve', () => studio.act({ type: 'approve_plan' }))}>
           Approve plan only
         </GhostButton>
@@ -931,6 +931,11 @@ const PlanHeader: React.FC<{
         {!inStrip && !sizesInDock && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
             {waitingForOk ? <WaitingNote header /> : planDraws ? <WaitingNote header>{PLAN_DRAWS[planDraws.status]}</WaitingNote> : drawAll}
+            {!waitingForOk && planDraws?.status === 'proposed' && (
+              <GhostButton size="sm" onClick={() => studio.runClientAction({ type: 'show_book' })}>
+                See your book
+              </GhostButton>
+            )}
             {planActions}
             {withCover}
             <span className="ml-auto">{sizes}</span>
@@ -1242,20 +1247,27 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
   }
 
   if (!pages.length) {
+    const writeUsd = planUsd(doc.format.pageCount || 1, byok, prices);
     return (
       <div className="p-4 sm:p-5">
         <EmptyHint
           icon={<EmptyIllustration variant="pages" />}
           title="No pages planned yet"
           action={
-            <PrimaryButton size="sm" busy={busyKey === 'plan'} onClick={() => fire('plan', () => studio.act({ type: 'plan_pages' }))}>
-              Plan the pages
-            </PrimaryButton>
+            offerOpen(doc) ? (
+              <GhostButton size="sm" onClick={() => studio.runClientAction({ type: 'show_book' })}>
+                See your book
+              </GhostButton>
+            ) : (
+              <PrimaryButton size="sm" busy={busyKey === 'plan'} onClick={() => fire('plan', () => studio.act({ type: 'plan_pages', quotedUsd: writeUsd }))}>
+                {`Write the pages · ${cost.quote(writeUsd)}`}
+              </PrimaryButton>
+            )
           }
         >
-          When the story is ready, the director writes a script for every page — panels, shots and dialogue — and they appear here for you to
-          review. Planning costs a little writing ({cost.quote(planUsd(doc.format.pageCount || 1, byok, prices))}); nothing is
-          drawn until you approve.
+          {offerOpen(doc)
+            ? 'Your Book card in the chat has the price of the whole comic, with the writing in it. Approve it there and every page appears here.'
+            : 'When the story is ready, I write every page: its panels, its pictures and its words. They appear here for you to read. Nothing is drawn until you approve.'}
         </EmptyHint>
       </div>
     );

@@ -11,7 +11,8 @@
 //             sent as its quote) and End plan. The card is the paused plan's one durable home: it stays live under any later message.
 //             A checkpoint, a grown plan, moved prices or a short balance close this card as replaced and post a
 //             fresh one with the rest, priced now, its headline saying why;
-//   closed    one line: done, replaced by a fresh card (the rest, priced now), Not now, or ended.
+//   closed    one line: done, replaced by a newer price, Not now, or ended.
+// While a book is offered it is the Book card instead (simple/BookCard.tsx).
 //
 // Ink only: Approve spends, so no colour sits on it, on a price, or beside either (the Colour layer rule).
 // In this person's voice: a young creator reads the studio's words in everyday words (plainCopy: "pictures", never
@@ -20,6 +21,7 @@
 import React, { useState } from 'react';
 import { BookOpen, Check, CircleSlash, ListChecks } from 'lucide-react';
 import type { WorkPlan, WorkPlanCard as WorkPlanCardData, WorkStep } from '../../../../shared/comic/doc';
+import { bookComplete } from '../../../../shared/comic/finish';
 import { plainCopy } from '../../../../shared/comic/voice';
 import { checkpointLabel, checkpointable, isPaidStep, planMaxUsd, planTotalUsd, remainingSteps, stepDetail, stopHeadline } from '../../../../shared/comic/workPlan';
 import { cn } from '../../../../lib/utils';
@@ -33,8 +35,8 @@ import { CardShell, GhostButton, PrimaryButton } from '../ui';
 import { useAction } from './useAction';
 import { leftText, spendButtonName, stepPriceText } from './workPlanWords';
 
-// The Book card's pickers patch the comic (Look, Length, Friends) and undo a pick; the stepper only acts.
-type Studio = Pick<ComicStudioController, 'act' | 'doc' | 'byok' | 'caps' | 'patch' | 'undo' | 'canUndo' | 'urlFor'>;
+// The Book card's pickers patch the comic (Look, Length, Characters), undo a pick and open a page; the stepper only acts.
+type Studio = Pick<ComicStudioController, 'act' | 'doc' | 'byok' | 'caps' | 'patch' | 'undo' | 'canUndo' | 'urlFor' | 'openPage'>;
 
 /** The plan this card shows live, or null once it is no longer the comic's plan (or the card is stamped). */
 export const livePlanOf = (card: Pick<WorkPlanCardData, 'planId' | 'closed'>, doc: Studio['doc']): WorkPlan | null => {
@@ -44,15 +46,29 @@ export const livePlanOf = (card: Pick<WorkPlanCardData, 'planId' | 'closed'>, do
 
 export { leftText, spendButtonName, stepPriceText };
 
+/** The comic's last offer was answered "Not now", and there is still something to draw: the card can come back. */
+export const canShowBookAgain = (card: Pick<WorkPlanCardData, 'planId'>, doc: Studio['doc']): boolean =>
+  !!doc && !doc.handmade && doc.workPlan?.id === card.planId && doc.workPlan.status === 'declined' && !bookComplete(doc);
+
+/** "Show my book": the same offer again, priced now, on a card of its own. Free, and nothing is spent by it. */
+export const ShowMyBook: React.FC<{ studio: Pick<Studio, 'act'> }> = ({ studio }) => {
+  const { run, isPending } = useAction(studio.act);
+  return (
+    <GhostButton size="sm" className="tap-target" busy={isPending('book')} onClick={() => void run('book', { type: 'offer_book' })}>
+      Show my book
+    </GhostButton>
+  );
+};
+
 /** A closed card's one line. */
 export const closedText = (closed: NonNullable<WorkPlanCardData['closed']> | 'gone'): string =>
   closed === 'done'
-    ? 'Done: every step of this plan ran.'
+    ? 'Done. Every step ran.'
     : closed === 'declined'
       ? 'Not now. Nothing was spent.'
       : closed === 'ended'
         ? 'Ended. Anything it already made is kept.'
-        : 'Replaced by a fresh plan with the rest, priced now.';
+        : 'A newer price replaced this one.';
 
 const RowMark: React.FC<{ step: WorkStep; index: number }> = ({ step, index }) => {
   const base = cn('flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums', HAIRLINE);
@@ -95,18 +111,23 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
   const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set(steps.filter((s) => s.checkpoint).map((s) => s.id)));
   if (!doc || !card || typeof card.planId !== 'string') return null;
 
-  // A Simple start's whole book (KID-4): while it is offered it is the Book card (free Look, Length and Friends pickers,
-  // Make it! the one Approve); running, paused and closed it is this stepper, in book words.
+  // The comic's one offer: while it waits it is the Book card (free Look, Length and Characters pickers, what is in the
+  // book, one Approve); running, paused and closed it is this stepper, in book words.
   if (plan && offered && plan.kind === 'book') return <BookCard plan={plan} studio={studio} />;
 
   if (!plan) {
     const closed = card.closed ?? 'gone';
     return (
-      <CardShell aria-label="Plan of work" className="min-w-0 max-w-full">
+      <CardShell aria-label={card.kind === 'book' ? 'Your book' : 'What happens next'} className="min-w-0 max-w-full">
         <p className={cn('flex items-center gap-2 text-[13px]', MUTED, WRAP_TEXT)}>
           {closed === 'done' ? <Check className="h-4 w-4 shrink-0" aria-hidden /> : <CircleSlash className="h-4 w-4 shrink-0" aria-hidden />}
           {say(closedText(closed))}
         </p>
+        {canShowBookAgain(card, doc) ? (
+          <div className="mt-2">
+            <ShowMyBook studio={studio} />
+          </div>
+        ) : null}
       </CardShell>
     );
   }
@@ -138,15 +159,15 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
 
   return (
     <CardShell
-      title={plan.kind === 'book' ? 'Your book' : 'Plan of work'}
+      title={plan.kind === 'book' ? 'Your book' : 'What happens next'}
       icon={plan.kind === 'book' ? <BookOpen className="h-4 w-4" /> : <ListChecks className="h-4 w-4" />}
-      aria-label={plan.kind === 'book' ? 'Your book' : 'Plan of work'}
+      aria-label={plan.kind === 'book' ? 'Your book' : 'What happens next'}
       tabIndex={waits ? -1 : undefined}
       data-approval-open={waits}
       className={waits ? cn('min-w-0 max-w-full', FOCUS_RING) : 'min-w-0 max-w-full'}
     >
       {stopLine && <p className={cn('mb-2 text-[12.5px] font-semibold leading-snug', INK, WRAP_TEXT)}>{say(stopLine)}</p>}
-      {offered && <p className={cn('mb-3 text-[12.5px] leading-snug', MUTED, WRAP_TEXT)}>{say('One Approve runs every step in order. Nothing starts until you approve.')}</p>}
+      {offered && <p className={cn('mb-3 text-[12.5px] leading-snug', MUTED, WRAP_TEXT)}>{say('Approve once and I do every step in order. Nothing starts until you approve.')}</p>}
 
       <ol className="min-w-0 space-y-2.5" aria-label="Steps">
         {steps.map((step, i) => {
@@ -206,7 +227,7 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
             className="tap-target !h-auto min-h-9 max-w-full py-1.5 text-center coarse:min-h-11"
             busy={isPending('approve')}
             disabled={deciding}
-            aria-label={spendButtonName(approveShown, 'the whole plan of work')}
+            aria-label={spendButtonName(approveShown, 'every step')}
             onClick={approve}
           >
             {approveShown}
@@ -216,16 +237,16 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
           </GhostButton>
         </div>
       ) : plan.status === 'running' ? (
-        <p className={cn('mt-3 text-[12.5px] leading-snug', MUTED, WRAP_TEXT)}>{say('Approved and running, one step after another. Stop pauses it.')}</p>
+        <p className={cn('mt-3 text-[12.5px] leading-snug', MUTED, WRAP_TEXT)}>{say('One step after another. Stop pauses it.')}</p>
       ) : plan.status === 'paused' ? (
         <>
-          <p className={cn('mt-3 text-[12.5px] leading-snug', MUTED, WRAP_TEXT)}>{say('Resume carries on under the same approval. End plan stops here and keeps what it made.')}</p>
+          <p className={cn('mt-3 text-[12.5px] leading-snug', MUTED, WRAP_TEXT)}>{say('Resume carries on from here. End plan stops and keeps what is drawn.')}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <PrimaryButton
               className="tap-target !h-auto min-h-9 max-w-full py-1.5 text-center coarse:min-h-11"
               busy={isPending('resume')}
               disabled={deciding}
-              aria-label={spendButtonName(resumeShown, restUsd > 0 ? 'what is left of the plan of work' : 'the plan of work')}
+              aria-label={spendButtonName(resumeShown, restUsd > 0 ? 'what is left' : 'every step')}
               onClick={() => void run('resume', { type: 'resume_work_plan', planId: plan.id, quotedUsd: restUsd })}
             >
               {resumeShown}

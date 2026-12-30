@@ -415,7 +415,7 @@ describe('a plan of work pauses on page 1’s miss', () => {
     await ctx.settled();
     expect(session.doc.workPlan).toMatchObject({ id: offered.plan.id, status: 'paused', stop: { reason: 'style_check' } });
     expect(drawnPages(session.doc)).toEqual(['pg_1']);
-    expect(session.doc.conversation.at(-1)!.text).toMatch(/page 1 missed your drawings/);
+    expect(session.doc.conversation.at(-1)!.text).toMatch(/I stopped after page 1: it missed your drawings/);
 
     fits(PASS);
     const kept = await startAction(ctx, { type: 'style_keep', pageId: 'pg_1' }, TAP);

@@ -1,4 +1,4 @@
-// The stage strip under the studio header (SH-A): the comic's five stages (Story, Style, Plan, Draw, Publish), and one
+// The stage strip under the studio header (SH-A): the comic's five stages (Story, Look, Pages, Draw, Publish), and one
 // line that says where it stands and the next step. Ink only: the current stage is the heavier ink, a done stage gets a
 // check, the rest are muted; no hue, no spark, no price. Every stage and the next step only navigate (a board tab, the
 // approval or the draft in the conversation, the composer, or the Share sheet), so nothing here can start a paid step.

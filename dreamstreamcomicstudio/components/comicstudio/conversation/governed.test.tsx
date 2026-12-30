@@ -137,7 +137,7 @@ describe('conversation surfaces for a governed user', () => {
     const doc = makeSampleDoc({ spend: { ...makeSampleDoc().spend, savedUsd: 0 } });
     const studio = makeFakeStudio({ doc });
     const { unmount } = render(<PlanList card={{ type: 'plan', id: 'p' }} studio={studio} />);
-    expect(screen.getByRole('button', { name: /Approve & render all \(≈[\d.]+% of your usage\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Approve and draw all \(≈[\d.]+% of your usage\)/ })).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(NO_DOLLARS);
     unmount();
 

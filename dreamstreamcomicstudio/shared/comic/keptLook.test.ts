@@ -1,9 +1,9 @@
 // "Page 1 in 4 looks": what makes a look's picture that page (pageSigOf), whether a page is a look's own picture, and
 // whether a set of looks still waits for the person (docs/features/comic-studio-v4.md § Choosing a look).
 import { describe, expect, it } from 'vitest';
-import { createEmptyDoc, emptyRender, normalizeDoc, type ComicDoc, type Msg, type Page, type RenderState, type StyleOption } from './doc.js';
+import { createEmptyDoc, emptyRender, normalizeDoc, type ComicDoc, type Page, type RenderState, type StyleOption } from './doc.js';
 import { applyOps } from './ops.js';
-import { chosenLookId, isKeptLook, lookChoiceOpen, lookRetries, looksWaiting, newestLooks, pageSigOf } from './keptLook.js';
+import { chosenLookId, isKeptLook, lookRetries, looksWaiting, newestLooks, pageSigOf } from './keptLook.js';
 
 const drawn = (path: string): RenderState => ({ ...emptyRender(), status: 'ready', asset: { path, source: 'generated', at: 1 } });
 const look = (id: string, patch: Partial<StyleOption> = {}): StyleOption => ({ id, name: `Look ${id}`, spec: `spec ${id}`, render: drawn(`${id}.webp`), ...patch });
@@ -94,9 +94,6 @@ describe('isKeptLook', () => {
 });
 
 describe('looks waiting for a choice', () => {
-  const user = (id: string): Msg => ({ id, role: 'user', text: 'hello', at: 1 });
-  const card = (id: string): Msg => ({ id, role: 'assistant', text: '', at: 1, cards: [{ type: 'style_choice', id: `card-${id}` }] });
-
   it('new looks wait until one is chosen; an older comic waits only while it has no look at all', () => {
     const doc = tinyDoc();
     expect(looksWaiting(doc)).toBe(false);
@@ -124,20 +121,6 @@ describe('looks waiting for a choice', () => {
     expect(opened.style.options[0]).toMatchObject({ id: 'o1', pageId: 'pg_1', pageSig: sig(doc) });
     expect(opened.style.chosen).toBe(false);
     expect('chosen' in normalizeDoc(JSON.parse(JSON.stringify(doc))).style).toBe(false);
-  });
-
-  it('the next message closes the choice, so nothing waits on it for ever', () => {
-    const doc = tinyDoc();
-    doc.style = { ...doc.style, chosen: false, options: [look('a'), look('b')] };
-    doc.conversation = [user('u1'), card('m1')];
-    expect(lookChoiceOpen(doc)).toBe(true);
-    doc.conversation = [user('u1'), card('m1'), { id: 'm2', role: 'assistant', text: 'Saved.', at: 2 }];
-    expect(lookChoiceOpen(doc)).toBe(true);
-    doc.conversation = [...doc.conversation, user('u2')];
-    expect(lookChoiceOpen(doc)).toBe(false);
-    // Still drawing: open whatever was said meanwhile.
-    doc.style.options[1].render = { ...emptyRender(), status: 'rendering' };
-    expect(lookChoiceOpen(doc)).toBe(true);
   });
 
   it('chosenLookId finds the look in use by its picture, else by its name and words', () => {

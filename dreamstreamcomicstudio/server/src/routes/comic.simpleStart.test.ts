@@ -135,7 +135,7 @@ describe('GET /caps (the signed-in person’s own caps, before any comic is open
   });
 });
 
-describe('a young creator’s “make the comic for me” on a new comic', () => {
+describe('“make the comic for me” on a new comic', () => {
   it('is a Simple start: the Director sets the book up and the reply ends on the Book card, with no draft offer', async () => {
     ceiling = 'PG';
     const doc = seed(createEmptyDoc('simple-delegation'));
@@ -155,22 +155,37 @@ describe('a young creator’s “make the comic for me” on a new comic', () =>
     expect(after.pages).toEqual([]);
   });
 
-  it('a grown-up’s same words still get the Director-draft offer', async () => {
+  it('a grown-up’s same words end on the same one card, never on a second offer of its own', async () => {
     const doc = seed(createEmptyDoc('grown-delegation'));
+    llm.script.director = [call('update_brief', { premise: 'A retired diver teaches a robot to swim.' }), { text: 'Ines is a retired diver. One day a robot asks her for lessons.' }];
     const events = await stream(doc.id, { kind: 'message', text: 'make the comic for me' });
     expect(events.filter((e) => e.type === 'error')).toEqual([]);
-    expect(cardsOf(docOf(doc.id)).some((c) => c.type === 'draft_offer')).toBe(true);
+    const cards = cardsOf(docOf(doc.id));
+    expect(cards.some((c) => c.type === 'draft_offer')).toBe(false);
+    expect(cards.filter((c) => c.type === 'work_plan')).toHaveLength(1);
+    expect(docOf(doc.id).workPlan).toMatchObject({ kind: 'book', status: 'proposed' });
+    expect(docOf(doc.id).pages).toEqual([]);
+  });
+
+  it('a draft offer an older chat still shows is the one that is answered: no Book card beside it', async () => {
+    const start = createEmptyDoc('older-offer');
+    const doc = seed({ ...start, conversation: [{ id: 'm1', role: 'user', text: 'A kite that is afraid of heights.', at: 1 }, { id: 'm2', role: 'assistant', text: 'Draft the whole comic for you?', at: 2, cards: [{ type: 'draft_offer', id: 'do_1', idea: 'A kite that is afraid of heights.' }] }] });
+    const events = await stream(doc.id, { kind: 'message', text: 'you decide' });
+    expect(events.filter((e) => e.type === 'error')).toEqual([]);
     expect(docOf(doc.id).workPlan).toBeUndefined();
+    expect(cardsOf(docOf(doc.id)).filter((c) => c.type === 'draft_offer')).toHaveLength(2);
+    expect(llm.calls.filter((c) => c.role === 'director')).toHaveLength(0);
   });
 });
 
 describe('an offered Book card after a Director turn', () => {
-  it('is re-quoted under the same plan when the person changes the book in words ("make it 6 pages")', async () => {
+  it('moves into the reply, priced for the book as it is now, when the person changes it in words ("make it 6 pages")', async () => {
     const start = createEmptyDoc('book-said');
     const doc = seed({
       ...start,
       brief: { ...start.brief, premise: 'Bo builds a kite that flies to the moon.' },
       format: { ...start.format, pageCount: 4 },
+      conversation: [{ id: 'm_book', role: 'assistant', text: 'Here is your book.', at: 1, cards: [{ type: 'work_plan', id: 'card_said', planId: 'wp_said', kind: 'book', steps: [] }] }],
       workPlan: {
         id: 'wp_said',
         kind: 'book',
@@ -188,11 +203,15 @@ describe('an offered Book card after a Director turn', () => {
     expect(events.filter((e) => e.type === 'error')).toEqual([]);
     const after = docOf(doc.id);
     expect(after.format.pageCount).toBe(6);
-    // The same offer (its id, its rows' ids by kind), priced for the book as it is now.
-    expect(after.workPlan).toMatchObject({ id: 'wp_said', kind: 'book', status: 'proposed' });
+    // The one card moved into this reply under an id of its own: the old card's button is over, and it says so.
+    expect(after.workPlan).toMatchObject({ kind: 'book', status: 'proposed', was: { reason: 'pages', n: 6 } });
+    expect(after.workPlan!.id).not.toBe('wp_said');
+    const books = cardsOf(after).filter((c) => c.type === 'work_plan');
+    expect(books).toMatchObject([{ planId: 'wp_said', closed: 'replaced' }, { planId: after.workPlan!.id }]);
+    expect(after.conversation.at(-1)!.cards?.at(-1)).toMatchObject({ type: 'work_plan', planId: after.workPlan!.id });
     const pages = after.workPlan!.steps.find((s) => s.kind === 'pages')!;
-    expect(pages).toMatchObject({ id: 'st_pages', count: 6, label: 'Draw 6 pages' });
-    expect(after.workPlan!.steps.find((s) => s.kind === 'plan')).toMatchObject({ id: 'st_plan', count: 6 });
+    expect(pages).toMatchObject({ count: 6, label: 'Draw 6 pages' });
+    expect(after.workPlan!.steps.find((s) => s.kind === 'plan')).toMatchObject({ count: 6 });
     expect(pages.usd).toBeGreaterThan(0);
   });
 });

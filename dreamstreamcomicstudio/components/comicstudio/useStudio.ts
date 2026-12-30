@@ -303,6 +303,8 @@ export interface ComicStudioController extends StudioController {
    * drawing…"), as it did with no stream at all. Absent = false.
    */
   attachOnly?: boolean;
+  /** This tab asked for the pages to be written and they are still coming: the Book card waits for them. Absent = false. */
+  writingPages?: boolean;
   /** Comic History: the latest moment the server saved (the `history` event) — an open History panel updates live. */
   lastHistoryVersion?: VersionRow;
 }
@@ -2495,6 +2497,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   const queueOn = liveQueueOn(caps);
   const queueState = queueOf(state);
   const turnLocked = isTurnLocked(state);
+  const writingPages = isPlanning(state);
   const queueNotes = queueState.notes;
   // The creator's last message failed before the server took it: the drain must not put a new message in its place.
   const pendingFailed = state.pendingMessage?.status === 'failed';
@@ -2720,6 +2723,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       lastSavedUsd: state.lastSavedUsd,
       byok,
       renderingTotal: rendering,
+      writingPages,
       attachOnly,
       caps,
       mode,

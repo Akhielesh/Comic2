@@ -687,7 +687,7 @@ describe('a preset’s sample picture (COMIC_LIBRARY_PRESET_BOARD)', () => {
     await ctx.settled();
     const out = await startAction(ctx, { type: 'library_use', itemId: 'preset:noir-ink' }, { confirmed: true, origin: 'user' });
     expect(out.outcome).toMatchObject({ status: 'done' });
-    expect(out.outcome.message).toContain("The earlier look's pictures stay in Style.");
+    expect(out.outcome.message).toContain("The earlier look's pictures stay in Look.");
     expect(out.outcome.message).not.toMatch(/Your drawings/);
     expect(doc().style.presetId).toBe('noir-ink');
     expect(doc().style.lead).toBeUndefined();

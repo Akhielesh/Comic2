@@ -240,7 +240,7 @@ const DESTINATION_HINT: Readonly<Record<TaskDestination, string>> = {
  * services/comicWorkspaceActivity.ts).
  */
 const ATTENTION_NEXT: Readonly<Record<WorkAttention, string>> = {
-  approval: 'Review the estimate',
+  approval: 'Check the price',
   question: 'Answer the Director',
   // No stage to say who pays: the card names the ways on (a top-up and a key switch are an own key's alone).
   credit: creditStepLabel(undefined),

@@ -1,53 +1,23 @@
 // The end of a Director turn (docs/features/comic-studio-v4.md § One calm reply): which of the cards its tools left the
-// reply keeps, the quiet chips that stand in for the rest, and the last look at its words. Pure but for bookInReply.
+// reply keeps, the quiet chips that stand in for the rest, and the last look at its words. Pure.
 //
 // A reply is shaped once, when it is written; a stored one is never rewritten. What a folded card held is always
 // somewhere else: on the receipt with its Undo, on the Book card, or one chip away (shared/comic/replyShape.ts).
 
 import { formatUsd } from '../../../shared/comic/models.js';
 import type { Card, ComicDoc, NextStep } from '../../../shared/comic/doc.js';
-import type { DocOp } from '../../../shared/comic/ops.js';
 import type { Receipt } from '../../../shared/comic/receipt.js';
 import { isBlockingCard } from '../../../shared/comic/chipPolicy.js';
-import { foldedStep, placeInReply, SEE_YOUR_BOOK, shapeCards, type ReplyView } from '../../../shared/comic/replyShape.js';
+import { foldedStep, placeInReply, shapeCards, type ReplyView } from '../../../shared/comic/replyShape.js';
 import { sentencesOf } from '../../../shared/comic/voice.js';
 import { planTotalUsd } from '../../../shared/comic/workPlan.js';
 import type { CostFormatter } from './costText.js';
-import type { StudioContext } from './types.js';
-import { refreshOfferedBook } from './workPlan.js';
-
-// ── The offered Book card ────────────────────────────────────────────────────
-
-/** What the offered Book card does with this reply (decided by workPlan.ts). */
-export interface BookInReply {
-  /** The turn changed something the card shows (pages, count, look, characters, parts, total). */
-  changed: boolean;
-  /** The card, when it moves into this reply. */
-  cards: Card[];
-  /** What must land in the same commit as the reply (the card's old place closed, the plan's new price). */
-  ops: DocOp[];
-  /** One sentence that always shows: what the studio picked, or how the price moved. '' for none. */
-  line: string;
-}
-
-/**
- * Ask workPlan.ts to bring the offered book up to date with what this turn changed. Today it prices the card again where
- * it stands; once workPlan.ts answers with a card to move, its closing ops and its sentence, they pass straight through
- * into this reply. Never throws (refreshOfferedBook does not).
- */
-export async function bookInReply(ctx: StudioContext): Promise<BookInReply> {
-  const changed = await refreshOfferedBook(ctx);
-  return { changed: !!changed, cards: [], ops: [], line: '' };
-}
-
-/** A Book card is offered and waits for its answer (never for a handmade book). */
-export const bookIsOffered = (doc: Pick<ComicDoc, 'workPlan' | 'handmade'>): boolean => !doc.handmade && doc.workPlan?.kind === 'book' && doc.workPlan.status === 'proposed';
 
 // ── Cards ────────────────────────────────────────────────────────────────────
 
 export interface ShapedTurn {
   cards: Card[];
-  /** Free chips that stand in for a card left out (at most one), and for an offered book whose card is further up. */
+  /** A free chip that stands in for a card left out (at most one). */
   steps: NextStep[];
 }
 
@@ -74,7 +44,6 @@ export function shapeTurn(cards: readonly Card[], view: Omit<ReplyView, 'live' |
     const step = folded.map(foldedStep).find((s): s is NextStep => !!s);
     if (step) steps.push(step);
   }
-  if (bookIsOffered(doc) && !shown.some((c) => c.type === 'work_plan')) steps.unshift(SEE_YOUR_BOOK);
   return { cards: shown, steps };
 }
 

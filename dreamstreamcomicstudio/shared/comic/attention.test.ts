@@ -194,6 +194,10 @@ describe('needsYouOf', () => {
     expect(needsYouOf(doc({ workPlan: { ...plan, status: 'paused' } }))).toBeNull();
     // A spend gate is still the first thing that waits.
     expect(needsYouOf(doc({ workPlan: plan, gate: gate() }))?.key).toBe('gate:g1');
+    // A book offer waits until its pages are drawn another way; then the comic asks for nothing.
+    const book = { ...plan, kind: 'book' as const };
+    expect(needsYouOf(doc({ workPlan: book, pages: [page('pg_1', 1)] }))).toEqual({ why: 'approval', key: 'work_plan:wp1' });
+    expect(needsYouOf(doc({ workPlan: book, planStatus: 'approved', pages: [page('pg_1', 1, ready('u/p/pages/1.webp'))] }))).toBeNull();
   });
 
   it('order: gate, then question, then plan, then style', () => {

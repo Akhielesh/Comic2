@@ -28,7 +28,7 @@ beforeEach(showDollarPrices);
 afterEach(resetUsageStatus);
 
 describe('a Pro-locked comic is quoted on Pro in the chat cards', () => {
-  it('breakdown card: "Approve & render all" carries the Pro price', () => {
+  it('breakdown card: "Approve and draw all" carries the Pro price', () => {
     const doc = proLocked();
     const studio = makeFakeStudio({ doc });
     // Which pages and sheets would be drawn does not depend on the model; the price does.

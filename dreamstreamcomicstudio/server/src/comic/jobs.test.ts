@@ -975,7 +975,7 @@ describe('suggestNextSteps', () => {
     empty.planStatus = 'none';
     expect(suggestNextSteps(empty)).toContain('Paste a script');
     const draft = plannedDoc();
-    expect(suggestNextSteps(draft)).toContain('Approve & draw all');
+    expect(suggestNextSteps(draft)).toContain('Draw all pages');
     const noStyle = { ...draft, style: { status: 'empty' as const, refs: [], options: [] } };
     // The pages are written: the look is offered on page 1 itself, after the way to draw them all.
     expect(suggestNextSteps(noStyle).slice(0, 2)).toEqual(['Approve & draw all', 'See page 1 in 4 looks']);
@@ -1853,8 +1853,9 @@ describe('planPages (v5)', () => {
     expect(session.doc.cast.find((c) => c.name === 'Ducklings')).toMatchObject({ kind: 'animal', count: 3, tier: 'extra' });
     expect(session.doc.cast.map((c) => c.name)).toContain('Frog');
     expect(outcome.message).toContain('Also added to the cast so they stay consistent: Ducklings ×3, Frog.');
-    // The plan comes with its price and one Approve.
-    expect(cards).toEqual([expect.objectContaining({ type: 'breakdown', view: 'plan' }), expect.objectContaining({ type: 'gate', gateId: session.doc.gate!.id })]);
+    // The turn's reply gets the pages; the Book card, with their price and one Approve, comes at its end (offerForReply).
+    expect(cards).toEqual([expect.objectContaining({ type: 'breakdown', view: 'plan' })]);
+    expect(session.doc.gate ?? null).toBeNull();
     expect(session.doc.pages[0].id).toBe('pg_lake_1'); // nothing drawn: identity by position is kept
   });
 
@@ -2015,10 +2016,10 @@ describe('feature spend handlers, caps and adoption', () => {
     };
     const two = await gateFor(['hi', 'ta']);
     expect(two.gate.title).toBe('Translate into Hindi and Tamil?');
-    expect(two.gate.summary).toMatch(/^a translation into Hindi and Tamil · /);
+    expect(two.gate.summary).toMatch(/^A translation into Hindi and Tamil · /);
     const three = await gateFor(['hi', 'ta', 'te']);
     expect(three.gate.title).toBe('Translate into Hindi, Tamil and Telugu?');
-    expect(three.gate.summary).toMatch(/^a translation into Hindi, Tamil and Telugu · /);
+    expect(three.gate.summary).toMatch(/^A translation into Hindi, Tamil and Telugu · /);
     const one = await gateFor(['te']);
     expect(one.gate.title).toBe('Translate into Telugu?');
     // No language code reaches the card or the message beside it.

@@ -62,7 +62,7 @@ comic button) never count a picture the content check withheld.
 What waits on the person comes before the stage's own step, at any stage, without moving the stage (the one exception
 is a look choice, which reopens Style, §2), in this order:
 
-1. an open approval: "Review the estimate" (the approval card in the conversation);
+1. an open approval: "Check the price" (the approval card in the conversation);
 2. the Director planning a draft: "Follow the Director", progress "The Director is planning" (the draft's control in the
    conversation). It is never "Pick a look" then: picking a look while the writer runs changes the style the plan is
    written for, and the draft throws that plan away (`directorDraft.ts` `assertPlanUnchanged`);
@@ -80,13 +80,15 @@ is a look choice, which reopens Style, §2), in this order:
    one step: a drafted look with two looks drawn to compare reads "Style · 2 looks to compare · Next: pick a look"
    everywhere, never "Next: plan the pages" beside a panel row that says "Choose a look".
 
-A plan of work (`docs/features/live-agent.md` § Plan of work) is an approval too: offered, it reads "Review the plan of
-work" right after an open estimate. Between "Answer the Director" and the page plan come two more steps:
+The comic's one offer (the Book card, `docs/features/simple-creation.md` § One offer) is an approval too: it reads "See
+your book" right after an open price. It counts only while something is left to draw (`bookOfferStands`,
+`shared/comic/finish.ts`): an offer nobody answered on a comic whose pages were all drawn another way never holds the
+strip, Needs you or the finish. Between "Answer the Director" and the page plan come two more steps:
 - **A drawing run stopped for credit** (`top_up`), in the stop's payer's words (`creditStepLabel`; the payer rides on the
   stage facts as `payer`, read from the live credit card): "Top up or switch key" only on an own key, "See how to keep
   drawing" on DreamStream's allowance (and in lists, which do not know a stated age), "Ask a grown-up for more" for a
   young creator in the studio (`StageOptions.young`, never stored).
-- **A paused plan of work** (`resume_work_plan`): "Resume the plan of work", place `approval` (the paused card, with
+- **A paused plan of work** (`resume_work_plan`): "Resume your comic", place `approval` (the paused card, with
   Resume and End plan). It is not Needs you in lists (`attention.ts`: the person paused it, or a restart did, and
   nothing is asked of them), but the studio's step goes to its card, never to a tab whose Draw would spend outside it.
 
@@ -112,7 +114,7 @@ bench (place `bench`: the strip, the stage map, the side panel and My comics, wh
 
 Its storyboard waiting is `needsYouOf`'s page plan (a live `handmade_plan` card, until its drawing is offered), so it
 counts as Needs you everywhere and reads "Review the storyboard" on the bench, never "Review the plan" on the Pages tab
-(whose "Approve & render all" is not how a handmade book draws). Never "Tell the Director your idea": its story is the
+(whose "Approve and draw all" is not how a handmade book draws). Never "Tell the Director your idea": its story is the
 child's own words. The chat's offer of the storyboard ("Make the storyboard from your book?") is a question only while
 the storyboard can be made (`shared/comic/handmade/planBlock.ts storyboardBlock`, the rule the server's claim reads):
 once the words changed after Confirm, or none are left, its card offers nothing and the bench's step leads.
@@ -181,10 +183,10 @@ the same summary from `comic_docs.listing` instead, a small copy a trigger keeps
   Pages tab puts its tools in the strip too. The first page then starts
   at most 112 px from the top at 1440 x 900 (`tests/e2e/studio.layout.spec.ts`).
 - One next step in that row. The Pages tab's draw-all stands for a step that is worked on that tab, and "Next: …" steps
-  aside for it. A step worked anywhere else (a plan of work, a question, a top-up) always shows, with the draw-all quiet
-  beside it; while an approval or a plan of work is open, or the Director is planning, there is no draw-all or "Approve
-  plan only" in the row at all. Without the row (a phone, a tablet) the Pages tab says "The plan of work draws these
-  pages" in place of its draw-all.
+  aside for it. A step worked anywhere else (the Book card, a question, a top-up) always shows, with the draw-all quiet
+  beside it; while an approval or the comic's offer is open, or the Director is planning, there is no draw-all or "Approve
+  plan only" in the row at all. Without the row (a phone, a tablet) the Pages tab says "Your Book card has the price.
+  Approve it in the chat." in place of its draw-all, with "See your book" beside it.
 - A `nav` named "Comic stages" with an ordered list of five buttons. Ink only: the current stage is the heavier ink
   (`aria-current="step"`), a done stage gets a check (its name ends ", done"), the rest are muted. No hue, spark, wash
   or price.

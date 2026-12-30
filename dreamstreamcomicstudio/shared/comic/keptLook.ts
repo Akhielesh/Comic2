@@ -60,7 +60,7 @@ export const chosenLookId = (doc: Pick<ComicDoc, 'style'>): string | null => {
   return (byPicture ?? style.options.find((o) => o.name === style.name && o.spec === style.spec))?.id ?? null;
 };
 
-const isBusyLook = (o: StyleOption): boolean => o.render.status === 'queued' || o.render.status === 'rendering';
+export const isBusyLook = (o: StyleOption): boolean => o.render.status === 'queued' || o.render.status === 'rendering';
 
 /** The newest set of looks: the ones drawn for the same page (or the same small sample) as the last one asked for. */
 export const newestLooks = (doc: Pick<ComicDoc, 'style'>): StyleOption[] => {
@@ -78,21 +78,6 @@ export const looksWaiting = (doc: Pick<ComicDoc, 'style'>): boolean => {
   const { style } = doc;
   const drawn = style.options.some((o) => isBusyLook(o) || (o.render.status === 'ready' && !!o.render.asset?.path));
   return drawn && (style.chosen === false || (style.chosen == null && !style.spec));
-};
-
-/**
- * Whether the look choice is open in the chat right now: looks are drawing, or the newest look card still waits. The
- * person's next message closes it, whatever they said, so nothing (the Book card) can wait on it for ever.
- */
-export const lookChoiceOpen = (doc: Pick<ComicDoc, 'style' | 'conversation'>): boolean => {
-  if (!looksWaiting(doc)) return false;
-  if (doc.style.options.some(isBusyLook)) return true;
-  for (let i = doc.conversation.length - 1; i >= 0; i -= 1) {
-    const m = doc.conversation[i];
-    if (m.role === 'user') return false;
-    if (m.cards?.some((c) => c.type === 'style_choice')) return true;
-  }
-  return false;
 };
 
 /** Trying looks again that did not draw. */

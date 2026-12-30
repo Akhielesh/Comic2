@@ -277,7 +277,13 @@ export const heldBackPages = (doc: ComicDoc, ids: readonly string[] | undefined)
   const pages = doc.pages.filter((p) => wanted.has(p.id)).sort((a, b) => a.n - b.n);
   if (!pages.length) return { pages, sentence: '' };
   const one = pages.length === 1;
-  return { pages, sentence: `${pagesPhrase(pages.map((p) => p.n))} ${one ? 'is' : 'are'} held back — too much text for ${one ? 'its' : 'their'} panels` };
+  return { pages, sentence: `${pagesPhrase(pages.map((p) => p.n))} ${one ? 'is' : 'are'} held back: too much text for ${one ? 'its' : 'their'} panels` };
+};
+
+/** What a draw covers, in plain words: "12 pages and 3 pictures of your characters", "2 pages, 1 picture of your characters and the cover". */
+export const drawWhat = (pages: number, characters: number, cover = false): string => {
+  const parts = [pages ? plural(pages, 'page') : '', characters ? `${plural(characters, 'picture')} of your characters` : '', cover ? 'the cover' : ''].filter(Boolean);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : (parts[0] ?? '');
 };
 
 /** "12s" / "1m 05s". */

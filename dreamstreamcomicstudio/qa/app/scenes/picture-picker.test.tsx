@@ -1,4 +1,4 @@
-// The `picture-picker` QA scene (KID-4): one <main>; the young creator's Book card with one of its three free pickers
+// The `picture-picker` QA scene (KID-4): one <main>; the young creator's Book card with one of its four free pickers
 // already open, as the phone's bottom sheet or the popover beside its tile. A pick is a recorded free patch; nothing
 // reaches the network and nothing shows dollars.
 import React from 'react';
@@ -10,7 +10,8 @@ import scene, { PICKER_PRESENTATIONS, PICTURE_PICKERS } from './picture-picker';
 
 const at = (search: string) => window.history.replaceState(null, '', `/qa/comic-qa.html?surface=app&scene=picture-picker${search}`);
 const ops = () => (window as unknown as { __qaOps?: { kind: string; payload: unknown }[] }).__qaOps ?? [];
-const TITLES = { look: 'Pick a look', length: 'How long', friends: 'Friends' } as const;
+const TITLES = { look: 'Pick a look', length: 'How long', characters: 'Characters', parts: 'In your book' } as const;
+const TRIGGERS = { look: /^Look: /, length: /^Length: /, characters: /^Characters: /, parts: 'Change what is in your book' } as const;
 
 afterEach(() => {
   cleanup();
@@ -39,7 +40,7 @@ describe('picture-picker QA scene', () => {
         render(<scene.Scene />);
         await screen.findByRole('dialog', { name: TITLES[picker] });
         expect(document.querySelector(`[data-picture-picker="${as}"]`)).not.toBeNull();
-        expect(screen.getByRole('button', { name: new RegExp(`^${picker[0].toUpperCase()}${picker.slice(1)}: `) })).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByRole('button', { name: TRIGGERS[picker] })).toHaveAttribute('aria-expanded', 'true');
       });
     }
   }
