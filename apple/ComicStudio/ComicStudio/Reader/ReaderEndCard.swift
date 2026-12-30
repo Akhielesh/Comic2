@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// After the last page (§ 5.7): the next story, or when the next issue arrives, then quietly the same one again, sharing it, the way to the Library, a
-/// new comic in an Original's style, and reporting or hiding it. Nothing on it spends. The author's credits stand in the
-/// place of the byline, with the cast under them. The person's own comic says how much of it is drawn, and can be read
-/// again or closed.
+/// After the last page (§ 5.7): the next story, or the day the next issue arrives, then quietly the same one again,
+/// sharing it, the way to the Library, a new comic in an Original's style, and reporting or hiding it. Nothing on it
+/// spends. The author's credits stand in the place of the byline, with the cast under them. The person's own comic says
+/// how much of it is drawn, and can be read again or closed.
 struct ReaderEndCard: View {
     let title: String
     let facts: ReaderBookFacts
@@ -209,7 +209,7 @@ struct ReaderEndCard: View {
                         if next.release == nil {
                             ReaderPrimaryLabel(title: "See the series", palette: palette)
                         } else {
-                            label("See the series", symbol: "books.vertical", fillsHeight: isBeside)
+                            label("See the series", symbol: "rectangle.stack", fillsHeight: isBeside)
                         }
                     }
                     .accessibilityHint("Shows all issues.")
@@ -294,6 +294,15 @@ struct ReaderEndCard: View {
 
     // MARK: The other ways on
 
+    /// Whether the next story, or what is said of the next issue, has the card's filled button.
+    private var hasPrimaryAbove: Bool {
+        switch next {
+        case .looking, .story: return true
+        case .coming(let issue): return issue.release != nil || issue.opensSeries
+        case .nothing: return false
+        }
+    }
+
     private var actions: some View {
         let isBeside = !typeSize.isAccessibilitySize
         let pair = isBeside ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
@@ -318,8 +327,8 @@ struct ReaderEndCard: View {
                     .accessibilityIdentifier("reader.end.close")
             } else {
                 Button(action: goToLibrary) {
-                    // The one filled button of the card, when there is no next story to be it.
-                    if next == .nothing {
+                    // The one filled button of the card, when nothing about the next story is it.
+                    if !hasPrimaryAbove {
                         ReaderPrimaryLabel(title: "More from the Library", palette: palette)
                     } else {
                         label("More from the Library", symbol: "books.vertical")
