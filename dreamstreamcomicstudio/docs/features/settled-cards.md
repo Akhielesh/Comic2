@@ -68,8 +68,9 @@ Before this, every card in every old Director message stayed live: option chips,
 | `conflict` (A3) | every item resolved, or passed | `resolved` · `left` (the creator's edit stands) |
 | `gate` | its gate closes or is replaced | `closed` (the line reads the stamp, §4) |
 | `breakdown` with `gateId` | its gate closes | `folded`: nothing renders, the gate's line covers it |
-| book, `style_choice`, `cast`, `recap`, `refs`, `versions`, `share`, `history`, `renders` | passed, or a newer card of the kind | `passed` · `newer` |
-| `style_presets` | also once `picked` | `picked` |
+| `style_choice` | the person's next message, pages, characters or the cover start drawing, or a newer looks card; words the studio says after it leave it open, so the looks can be compared | `passed` · `newer` |
+| book, `cast`, `recap`, `refs`, `versions`, `share`, `history`, `renders` | passed, or a newer card of the kind | `passed` · `newer` |
+| `style_presets` | passed, or a newer one; a pick marks it and it stays while it is the newest | `picked` · `passed` · `newer` |
 | `publish` | done or declined, or passed (never while `running`) | `done` · `passed` |
 | `notice`, `model_outage`, unknown types | passed | `passed` |
 
@@ -110,7 +111,8 @@ Before this, every card in every old Director message stayed live: option chips,
     ready or stale counts as drawn; queued or rendering (a newer run is drawing it) reads "being redrawn"; failed,
     never started or gone reads "didn’t finish". When everything is busy again: "Being redrawn: 2 pages". The link is
     "Open the pages" (several targets, or the cover, which lives with the pages), "Open page 3", "Open the cast" or
-    "Open the style".
+    "See the looks".
+  - **looks:** "Your book uses Noir ink", or "4 looks" when none was used, with "See the looks".
   - **picture cards** (`versions`, `refs`, `style_choice`, `cast`) keep one link as well; photos and places open
     "Open Assets" (`open_tab: 'media'`). Every link is a `ClientAction` (`open_page`, `open_tab`): it changes nothing.
   - **notice:** its text (≤ 200 characters), plus "· 2 fixes offered".
