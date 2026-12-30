@@ -8,6 +8,9 @@ struct ComicStudioApp: App {
     @State private var badges = TabBadges()
 
     init() {
+        #if DEBUG && targetEnvironment(simulator)
+        UITestLook.start()
+        #endif
         // Before any window: a restored workspace may ask who is signed in straight away.
         AccountSession.shared.start()
         StudioDownloads.removeFiles()

@@ -38,17 +38,16 @@ final class StudioWaitingTests: XCTestCase {
     @MainActor
     func testTheStudioIsDarkWhereTheDeviceIs() throws {
         continueAfterFailure = false
-        addTeardownBlock { MainActor.assumeIsolated { XCUIDevice.shared.appearance = .light } }
-        XCUIDevice.shared.appearance = .dark
-        let app = launchApp(environment: [
+        let app = launchApp(environment: UITestLook.dark.environment.merging([
             AccountScenario.accountKey: "signedIn", "COMIC_UI_TEST_STUDIO_PAGE": Self.page
-        ])
+        ]) { _, new in new })
         app.openStudioWorkspace()
         XCTAssertTrue(app.webViews.staticTexts["The studio is dark."].waitToExist(timeout: Self.pageWait),
                       app.debugDescription)
         XCTAssertTrue(waitUntil(app.buttons["workspace.close"], isHittable: true))
+        XCTAssertTrue(isDark(app), "What the app draws around the page is dark too.")
         attachDesignScreenshot(app, named: "studio-dark")
-        XCUIDevice.shared.appearance = .light
+        UITestLook.light.turnOn()
         XCTAssertTrue(app.webViews.staticTexts["The studio is light."].waitToExist(timeout: Self.pageWait),
                       "It follows the device while it is open.\n" + app.debugDescription)
     }

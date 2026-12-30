@@ -58,11 +58,11 @@ final class SeriesLinkTests: XCTestCase {
         XCTAssertEqual(start.label, "Read Issue 2", "The page was under the reader, which closed.")
 
         // The same page at the largest text size, in the dark.
-        XCUIDevice.shared.appearance = .dark
-        addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
-        let large = launchApp(environment: try SeriesScript.environment(opening: SeriesScript.series, answers: answers),
-                              arguments: UITestLaunch.largestTextArguments)
+        let inTheDark = try SeriesScript.environment(opening: SeriesScript.series, answers: answers)
+            .merging(UITestLook.dark.environment) { _, new in new }
+        let large = launchApp(environment: inTheDark, arguments: UITestLaunch.largestTextArguments)
         XCTAssertTrue(large.staticTexts["publishedPage.title"].waitToExist(timeout: 30))
+        XCTAssertTrue(isDark(large))
         attachDesignScreenshot(large, named: "series-page-largest-dark")
         scroll(large, to: large.buttons["set.start"])
         scroll(large, to: large.buttons["set.issue.1"])
