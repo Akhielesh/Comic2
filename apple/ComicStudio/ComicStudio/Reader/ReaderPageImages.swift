@@ -113,6 +113,8 @@ final class ReaderPageImage {
 final class ReaderPageImages {
     /// A page's width over its height, from the first page decoded; spreads are laid out with it.
     private(set) var pageAspect: Double?
+    /// Every page's own, as far as it has been seen: the place it has in a column, also once its picture is let go.
+    private(set) var shapes: [ReaderPicture: Double] = [:]
 
     @ObservationIgnored private var pages: [ReaderPicture: ReaderPageImage] = [:]
     @ObservationIgnored private var tasks: [ReaderPicture: (id: UUID, task: Task<Void, Never>)] = [:]
@@ -212,10 +214,10 @@ final class ReaderPageImages {
             waits[picture] = nil
         }
         for (picture, page) in pages where !pictures.contains(picture) {
-            page.picture = nil
+            if page.picture != nil { page.picture = nil }
             page.restsOnStandIn = false
             // It is tried again when it comes near.
-            page.problem = nil
+            if page.problem != nil { page.problem = nil }
             page.trouble = nil
             if page.lacksLetters || page.borrowsStandIn || page.hasLargeStandIn, !leaving.contains(picture) {
                 page.standIn = nil
@@ -311,6 +313,7 @@ final class ReaderPageImages {
         page.panels = made.panels
         page.borrowsStandIn = false
         page.hasLargeStandIn = isLarge
+        if shapes[picture] == nil { noteShape(of: made.small, as: picture) }
         standIns.use(picture)
         letGoOfStandIns(downTo: RecentPages<ReaderPicture>.limit)
     }
@@ -334,6 +337,7 @@ final class ReaderPageImages {
         mayFetch = []
         files.removeAllObjects()
         pageAspect = nil
+        shapes = [:]
     }
 
     deinit {
@@ -387,8 +391,14 @@ final class ReaderPageImages {
         if let letters = picture.letters {
             return (try await LetteredPicture.make(from: file, letters: letters, place: place), kind)
         }
+        var side = pixels
+        if place.alone?.isColumn == true {
+            // A fling through a comic that is on the device passes pages faster than they are decoded.
+            try Task.checkCancellation()
+            side = try place.longestSide(aspect: ArtSource(file).aspect, usual: pixels)
+        }
         // A sheet that the app could not draw shows its art, and says so.
-        return (try await LetteredPicture.art(from: file, pixels: pixels, isPage: picture.sheet == nil), kind)
+        return (try await LetteredPicture.art(from: file, pixels: side, isPage: picture.sheet == nil), kind)
     }
 
     /// The page needs a file that it is not to have for now. Its small copy is all there is, if it has one.
@@ -544,6 +554,7 @@ final class ReaderPageImages {
         page.problem = nil
         page.tries = 0
         noteAspect(of: made.picture ?? made.small)
+        noteShape(of: made.picture ?? made.small, as: picture)
         // The page moved on while it was being drawn, or somebody came closer to it.
         start(picture)
     }
@@ -551,6 +562,14 @@ final class ReaderPageImages {
     private func noteAspect(of picture: CGImage) {
         guard pageAspect == nil, picture.height > 0 else { return }
         pageAspect = Double(picture.width) / Double(picture.height)
+    }
+
+    /// The same page made at another size is a pixel wider or narrower, which is no other shape.
+    private func noteShape(of image: CGImage, as picture: ReaderPicture) {
+        guard image.width > 0, image.height > 0 else { return }
+        let shape = Double(image.width) / Double(image.height)
+        if let known = shapes[picture], abs(shape / known - 1) < 0.002 { return }
+        shapes[picture] = shape
     }
 
     private func fail(_ picture: ReaderPicture, id: UUID, error: Error) {

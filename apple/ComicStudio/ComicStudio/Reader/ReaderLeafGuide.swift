@@ -18,13 +18,16 @@ final class ReaderLeafScrollView: UIScrollView {
 
 /// Read to me's hand on a leaf (§ 5.9): it eases the scroll view to where `PanelFollowing` says the page belongs. It
 /// moves only a leaf at rest, and lets go the moment the person moves the page. The moves are drawn frame by frame,
-/// because the scroll view's own animations could not be left halfway without a jump.
+/// because the scroll view's own animations could not be left halfway without a jump. In a column of pages
+/// (`ReaderColumn`) it goes to every place that is asked for, so there are never two hands on it.
 @MainActor
 final class ReaderLeafGuide: NSObject {
     private struct Move {
-        let start: LeafFraming
-        let end: LeafFraming
+        var start: LeafFraming
+        var end: LeafFraming
         let duration: Double
+        /// By the reader around the pages, and not by the reading.
+        var isAskedFor = false
         var began: CFTimeInterval?
     }
 
@@ -40,6 +43,8 @@ final class ReaderLeafGuide: NSObject {
         }
     }
     var isLeading: Bool { following.isLeading }
+    /// In a column of pages, how far down the screen the reading line is (`ColumnPlan`).
+    var readingLine: Double?
 
     private weak var scroll: UIScrollView?
     private weak var follower: PanelFollowerView?
@@ -80,6 +85,33 @@ final class ReaderLeafGuide: NSObject {
         follower?.leafScale = max(1, CGFloat((move?.end ?? framing).scale))
     }
 
+    // MARK: Asked for
+
+    /// The view is on its way to a place that was asked for.
+    var isCalled: Bool { move?.isAskedFor == true }
+    /// How far down it will be then.
+    var destination: Double { (move?.end ?? framing).y }
+
+    /// Takes the view up or down to a place somebody asks for, which goes before the reading. From there the reading
+    /// leads again.
+    func go(to y: Double, isAnimated: Bool) {
+        stop()
+        var end = framing
+        end.y = y
+        guard isAnimated else {
+            show(end)
+            return moveSoon()
+        }
+        move = Move(start: framing, end: end, duration: PanelGuide.duration(to: .whole), isAskedFor: true)
+        run()
+    }
+
+    /// All that is on the screen lies further down than it did, and the place it is going to lies at `end`.
+    func shift(by points: Double, to end: Double) {
+        move?.start.y += points
+        move?.end.y = end
+    }
+
     // MARK: Moving
 
     func moveSoon() {
@@ -93,7 +125,7 @@ final class ReaderLeafGuide: NSObject {
     }
 
     private func moveOn() {
-        guard isAtRest, let scroll, scroll.window != nil, !scroll.isDragging, !scroll.isDecelerating,
+        guard isAtRest, !isCalled, let scroll, scroll.window != nil, !scroll.isDragging, !scroll.isDecelerating,
               !scroll.isZooming else { return }
         if let target = following.next(on: page(in: scroll), from: move?.end ?? framing) {
             if UIAccessibility.isReduceMotionEnabled {
@@ -110,6 +142,8 @@ final class ReaderLeafGuide: NSObject {
     private func run() {
         guard link == nil else { return }
         let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+        // As fluent as the finger's own scrolling, where the screen can. Low Power Mode still lowers it.
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
         self.link = link
     }
@@ -129,7 +163,9 @@ final class ReaderLeafGuide: NSObject {
         self.move = move
         let progress = (link.targetTimestamp - began) / move.duration
         show(LeafFraming.between(move.start, move.end, at: progress))
-        if progress >= 1 { stop() }
+        guard progress >= 1 else { return }
+        stop()
+        if move.isAskedFor { moveSoon() }
     }
 
     private var framing: LeafFraming {
@@ -155,6 +191,6 @@ final class ReaderLeafGuide: NSObject {
         return PanelGuide.Page(art: art, screen: scroll.bounds.size, above: Double(follower?.covered.top ?? 0),
                                below: Double(follower?.covered.bottom ?? 0),
                                length: Double(content?.bounds.height ?? scroll.bounds.height),
-                               canZoom: follower?.canZoom ?? false)
+                               canZoom: follower?.canZoom ?? false, line: readingLine)
     }
 }

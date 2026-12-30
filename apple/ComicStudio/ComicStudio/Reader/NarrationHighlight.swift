@@ -3,8 +3,8 @@ import UIKit
 
 /// Read to me's mark on the artwork: an ink ring around the panel being read, where the comic says where it is. It
 /// moves from panel to panel, and the view goes with it: closer to the panel on a page shown whole, along a page longer
-/// than the screen. With Reduce Motion the ring changes place at once and the page never moves. A page that is one
-/// panel has no ring.
+/// than the screen. With Reduce Motion the ring changes place at once and the page never moves; a column of pages goes to
+/// the panel at once, because it would be out of sight. A page that is one panel has no ring.
 /// `ReaderPageArt` applies it to every page's artwork; the player comes from the environment (`readToMeLifecycle`).
 struct NarrationHighlight: ViewModifier {
     let page: PublishedBookPage
@@ -16,6 +16,8 @@ struct NarrationHighlight: ViewModifier {
     let canZoom: Bool
     /// The panel VoiceOver has asked for, which goes before the one being read.
     let askedFor: NarrationPlace?
+    /// The page is part of a column.
+    let isInColumn: Bool
 
     @Environment(\.readToMeNarrator) private var narrator
 
@@ -23,7 +25,7 @@ struct NarrationHighlight: ViewModifier {
         content.overlay {
             if let narrator {
                 NarrationRing(narrator: narrator, pageID: page.id, places: places, covered: covered, canZoom: canZoom,
-                              askedFor: askedFor)
+                              askedFor: askedFor, isInColumn: isInColumn)
             }
         }
     }
@@ -37,6 +39,7 @@ private struct NarrationRing: View {
     let covered: EdgeInsets
     let canZoom: Bool
     let askedFor: NarrationPlace?
+    let isInColumn: Bool
 
     /// How close the view has come, so the ring is not drawn thicker for it.
     @State private var leafScale: CGFloat = 1
@@ -77,7 +80,7 @@ private struct NarrationRing: View {
 
     private var wish: PanelFollowing.Wish {
         if let askedFor { return .asked(askedFor) }
-        return followsPanels && !reduceMotion ? places.wish(narrator.queue.following(page: pageID)) : .nothing
+        return followsPanels && (isInColumn || !reduceMotion) ? places.wish(narrator.queue.following(page: pageID)) : .nothing
     }
 
     private var place: NarrationPlace? {
@@ -166,7 +169,8 @@ final class PanelFollowerView: UIView {
 extension View {
     /// The overlay that marks the panel Read to me is reading on `page`, and brings a panel asked for by name closer.
     func narrationHighlight(page: PublishedBookPage, places: SheetPlaces, covered: EdgeInsets, canZoom: Bool,
-                            askedFor: NarrationPlace?) -> some View {
-        modifier(NarrationHighlight(page: page, places: places, covered: covered, canZoom: canZoom, askedFor: askedFor))
+                            askedFor: NarrationPlace?, isInColumn: Bool = false) -> some View {
+        modifier(NarrationHighlight(page: page, places: places, covered: covered, canZoom: canZoom, askedFor: askedFor,
+                                    isInColumn: isInColumn))
     }
 }

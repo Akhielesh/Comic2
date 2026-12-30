@@ -46,9 +46,31 @@ public struct PagePrefetchWindow: Equatable, Sendable {
         if connection == .unmetered {
             order += leaves.pages(at: current + (movingForward ? 2 : -2))
         }
-        decoded = order
         let onlyNext = connection == .lowData || (keepsOnlyNext && connection == .cellular)
-        mayFetch = onlyNext ? Set(visible + (movingForward ? next : previous)) : Set(order)
+        self.init(decoded: order, mayFetch: onlyNext ? Set(visible + (movingForward ? next : previous)) : Set(order),
+                  connection: connection, isCloser: isCloser, keepsOnlyNext: keepsOnlyNext)
+    }
+
+    /// In a column (`ColumnPlan`) the pages `inSight`, two ahead of them and one behind, on every connection: nobody stops
+    /// at a page's end there, and in Low Data Mode the ones around come in their small file.
+    public init(inSight: Range<Int>, count: Int, connection: ReadingConnection, movingForward: Bool = true,
+                isCloser: Bool = false, keepsOnlyNext: Bool = false) {
+        let all = 0..<max(0, count)
+        let seen = inSight.clamped(to: all)
+        let after = Array((seen.upperBound..<seen.upperBound + 2).clamped(to: all))
+        let before = Array((seen.lowerBound - 2..<seen.lowerBound).clamped(to: all).reversed())
+        let ahead = movingForward ? after : before
+        let behind = (movingForward ? before : after).prefix(1)
+        let next = ahead.prefix(1)
+        let onlyNext = keepsOnlyNext && (connection == .lowData || connection == .cellular)
+        self.init(decoded: Array(seen) + next + behind + ahead.dropFirst(),
+                  mayFetch: Set(seen).union(next).union(onlyNext ? [] : ahead + behind),
+                  connection: connection, isCloser: isCloser, keepsOnlyNext: keepsOnlyNext)
+    }
+
+    private init(decoded: [Int], mayFetch: Set<Int>, connection: ReadingConnection, isCloser: Bool, keepsOnlyNext: Bool) {
+        self.decoded = decoded
+        self.mayFetch = mayFetch
         fetchesFramesAhead = connection != .lowData
         switch connection {
         case .unmetered: (visibleFile, neighbourFile) = (.full, .full)

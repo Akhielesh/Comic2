@@ -6,6 +6,8 @@ import SwiftUI
 @MainActor
 struct ReaderKeyboard: View {
     let rightToLeft: Bool
+    /// The pages are one column: Space and the Page keys scroll it, and so do the arrows up and down.
+    var scrolls = false
     /// `byPanel`: while a panel is close, the key goes to the next one and not to the next page.
     let perform: (_ move: ReaderMove, _ byPanel: Bool) -> Void
 
@@ -17,6 +19,12 @@ struct ReaderKeyboard: View {
             if !isReadingAloud {
                 key("Previous page", .leftArrow, .leftArrow)
                 key("Next page", .rightArrow, .rightArrow)
+            }
+            if scrolls {
+                Button("Scroll up") { perform(.scroll(.lineBack), false) }
+                    .keyboardShortcut(.upArrow, modifiers: [])
+                Button("Scroll down") { perform(.scroll(.line), false) }
+                    .keyboardShortcut(.downArrow, modifiers: [])
             }
             key("Next page", .pageDown, .pageDown)
             key("Previous page", .pageUp, .pageUp)
@@ -42,7 +50,7 @@ struct ReaderKeyboard: View {
     }
 
     private func move(_ key: ReaderKey) {
-        perform(ReaderMove(key: key, rightToLeft: rightToLeft), key.stepsPanels)
+        perform(ReaderMove(key: key, rightToLeft: rightToLeft, scrolls: scrolls), key.stepsPanels)
     }
 }
 

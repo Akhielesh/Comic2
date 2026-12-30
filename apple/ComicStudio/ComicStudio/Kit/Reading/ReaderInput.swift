@@ -36,10 +36,15 @@ public enum ReaderKey: CaseIterable, Sendable {
 
 public enum ReaderMove: Equatable, Sendable {
     case next, previous, first, last
+    /// Along the column of a vertical comic, wherever its pages begin.
+    case scroll(ColumnStep)
 
-    /// The arrows point where the page goes, so they swap in a right-to-left book; the other keys follow the story.
-    public init(key: ReaderKey, rightToLeft: Bool) {
+    /// The arrows point where the page goes, so they swap in a right-to-left book; the other keys follow the story. In a
+    /// column (`scrolls`) Space and the Page keys go on by a screen, as they do in any long text.
+    public init(key: ReaderKey, rightToLeft: Bool, scrolls: Bool = false) {
         switch key {
+        case .space where scrolls, .pageDown where scrolls: self = .scroll(.screen)
+        case .shiftSpace where scrolls, .pageUp where scrolls: self = .scroll(.screenBack)
         case .leftArrow: self = rightToLeft ? .next : .previous
         case .rightArrow: self = rightToLeft ? .previous : .next
         case .space, .pageDown: self = .next

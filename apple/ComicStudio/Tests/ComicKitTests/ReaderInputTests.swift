@@ -24,6 +24,20 @@ final class ReaderInputTests: XCTestCase {
         XCTAssertEqual(rightToLeft, [.next, .previous, .next, .previous, .previous, .next, .first, .last])
     }
 
+    func testInAColumnSpaceAndThePageKeysScrollAndTheOthersGoToPages() {
+        for rightToLeft in [false, true] {
+            let turning = ReaderKey.allCases.map { ReaderMove(key: $0, rightToLeft: rightToLeft) }
+            let scrolling = ReaderKey.allCases.map { ReaderMove(key: $0, rightToLeft: rightToLeft, scrolls: true) }
+            for (index, key) in ReaderKey.allCases.enumerated() {
+                switch key {
+                case .space, .pageDown: XCTAssertEqual(scrolling[index], .scroll(.screen))
+                case .shiftSpace, .pageUp: XCTAssertEqual(scrolling[index], .scroll(.screenBack))
+                case .leftArrow, .rightArrow, .home, .end: XCTAssertEqual(scrolling[index], turning[index])
+                }
+            }
+        }
+    }
+
     func testArrowsAndSpaceGoFromPanelToPanelAndTheOtherKeysByPage() {
         XCTAssertEqual(ReaderKey.allCases.filter(\.stepsPanels), [.leftArrow, .rightArrow, .space, .shiftSpace])
     }

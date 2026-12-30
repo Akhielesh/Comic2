@@ -46,6 +46,16 @@ final class ReaderHintsTests: XCTestCase {
             var moment = calm
             change(&moment)
             XCTAssertFalse(moment.isCalm, name)
+            for hint in ReaderHint.allCases { XCTAssertFalse(moment.suits(hint), name) }
         }
+    }
+
+    func testTheDoubleTapIsOnlyPointedOutWhereItDoesSomething() {
+        var moment = ReaderHints.Moment(showsControls: true, controlsStay: false, isCovered: false, isReadingAloud: false,
+                                        showsArt: true)
+        XCTAssertTrue(ReaderHint.allCases.allSatisfy(moment.suits))
+        moment.comesCloser = false
+        XCTAssertTrue(moment.suits(.middleTap))
+        XCTAssertFalse(moment.suits(.doubleTap))
     }
 }

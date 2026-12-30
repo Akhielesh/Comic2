@@ -60,11 +60,13 @@ final class ReaderTips {
 /// The tip's place above the bottom bar; nothing while there is none.
 struct ReaderTipPlace: View {
     let tips: ReaderTips
+    /// The pages are one column, where a double tap comes closer to the place under the finger.
+    var isColumn = false
     let palette: ReaderPalette
 
     var body: some View {
         if let hint = tips.shown {
-            TipView(ReaderGestureTip(hint: hint))
+            TipView(ReaderGestureTip(hint: hint, isColumn: isColumn))
                 .tipViewStyle(ReaderTipStyle(palette: palette) { tips.putAway() })
                 .padding(12)
                 .frame(maxWidth: 444)
@@ -75,20 +77,23 @@ struct ReaderTipPlace: View {
 
 private struct ReaderGestureTip: Tip {
     let hint: ReaderHint
+    let isColumn: Bool
 
     var id: String { "reader." + hint.rawValue }
 
     var title: Text {
         switch hint {
         case .middleTap: return Text("Tap the middle to hide the controls")
-        case .doubleTap: return Text("Double-tap a panel to see it closer")
+        case .doubleTap: return Text(isColumn ? "Double-tap to see it closer" : "Double-tap a panel to see it closer")
         }
     }
 
     var message: Text? {
         switch hint {
         case .middleTap: return Text("Tap again to bring them back.")
-        case .doubleTap: return Text("Tap the side for the next panel. Double-tap again for the whole page.")
+        case .doubleTap:
+            return Text(isColumn ? "Double-tap again for the whole width."
+                        : "Tap the side for the next panel. Double-tap again for the whole page.")
         }
     }
 

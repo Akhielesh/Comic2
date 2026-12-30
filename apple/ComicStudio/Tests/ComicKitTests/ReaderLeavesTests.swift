@@ -135,6 +135,18 @@ final class ReaderLeavesTests: XCTestCase {
         XCTAssertEqual(PageFit(pageAspect: 0), .whole)
     }
 
+    func testInAColumnEveryPageIsAsWideAsTheOthers() {
+        let manner = PageManner(kind: "webtoon")
+        for aspect in [0.1, 9.0 / 16, 2.0 / 3, 1.5] {
+            XCTAssertEqual(PageRoom(width: 393, height: 759, manner: manner, isColumn: true).fit(aspect: aspect), .width)
+        }
+        XCTAssertEqual(PageRoom(width: 393, height: 759, manner: manner).fit(aspect: 9.0 / 16), .whole,
+                       "with VoiceOver it is turned page by page")
+        let place = LetterPlace(width: 375, height: 597, scale: 2,
+                                alone: PageRoom(width: 375, height: 597, manner: manner, isColumn: true))
+        XCTAssertEqual(place.shownWidth(aspect: 9.0 / 16), 375, "letters are drawn for the width of the column")
+    }
+
     func testAPageOfAVerticalComicFillsTheWidthOnlyWhereItWouldBeSmall() {
         func fit(_ aspect: Double, _ width: Double, _ height: Double, _ kind: String? = "webtoon") -> PageFit {
             PageFit(pageAspect: aspect, manner: PageManner(kind: kind), width: width, height: height)

@@ -99,6 +99,50 @@ struct ReaderLeafView: View {
     }
 }
 
+/// One page of a column (`ReaderColumn`), in the place the column has for it: its picture fills the place, and words that
+/// stand there instead are in the middle of it and say how much room they need.
+struct ReaderColumnPage: View {
+    let page: PublishedBookPage
+    let layout: ReaderLeafLayout
+    /// The column's own place across the screen.
+    let left: CGFloat
+    let width: CGFloat
+    let images: ReaderPageImages
+    let palette: ReaderPalette
+    let lastNumber: Int
+    let actions: ReaderPageActions
+    /// How tall the words are; nil where there are none.
+    let needs: (CGFloat?) -> Void
+
+    var body: some View {
+        let hasControls = page.hasReaderControls(images: images)
+        Group {
+            if hasControls || page.isWithheld {
+                content
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { needs($0) }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture { point in
+                        actions.tap(ReaderTapZone(x: Double(left + point.x), width: Double(layout.surface.width),
+                                                  rightToLeft: false))
+                    }
+            } else {
+                content.onAppear { needs(nil) }
+            }
+        }
+        // As on a leaf: what is not a button belongs to the column.
+        .allowsHitTesting(hasControls)
+        .foregroundStyle(palette.ink)
+        .tint(palette.ink)
+    }
+
+    private var content: some View {
+        ReaderPageView(page: page, size: CGSize(width: width, height: layout.area.height), layout: layout, spine: .center,
+                       lastNumber: lastNumber, images: images, palette: palette, actions: actions)
+    }
+}
+
 extension PublishedBookPage {
     /// Whether the page shows buttons: an original layout to open, or a picture to try again.
     @MainActor
@@ -126,9 +170,13 @@ private struct ReaderPageView: View {
         EdgeInsets(top: layout.roomAbove, leading: 0, bottom: layout.roomBelow, trailing: 0)
     }
 
+    /// A column gives every page its place; on a leaf the page is at least as tall as the screen.
+    private var isInColumn: Bool { layout.alone.isColumn }
+
     var body: some View {
         content
-            .frame(maxWidth: .infinity, minHeight: size.height, alignment: Alignment(horizontal: spine, vertical: .center))
+            .frame(maxWidth: .infinity, minHeight: isInColumn ? 0 : size.height, maxHeight: isInColumn ? .infinity : nil,
+                   alignment: Alignment(horizontal: spine, vertical: .center))
     }
 
     @ViewBuilder
@@ -142,7 +190,7 @@ private struct ReaderPageView: View {
             let fit = layout.fit(aspect: aspect(picture))
             ReaderPageArt(page: page, image: images.page(picture), places: images.places(of: page), fit: fit, limit: size,
                           lastNumber: lastNumber, palette: palette, actions: actions, covered: layout.covered,
-                          canZoom: fit == .whole, noteRoom: room)
+                          canZoom: fit == .whole, isInColumn: isInColumn, noteRoom: room)
         } else {
             ReaderPageNote(title: "This page has no picture", symbol: "photo", page: page, palette: palette) {
                 ReaderElsewhereButton(page: page, actions: actions)
@@ -214,6 +262,8 @@ private struct ReaderPageArt: View {
     let covered: EdgeInsets
     /// Whether the page may come closer to a panel. One that is longer than the screen scrolls instead.
     let canZoom: Bool
+    /// The page fills the place it has in a column.
+    var isInColumn = false
     /// What the bars cover of the whole page. A page with buttons under its art keeps that room itself.
     var noteRoom = EdgeInsets()
     /// The page's place was empty for a moment, so its picture fades in.
@@ -226,9 +276,11 @@ private struct ReaderPageArt: View {
         if let picture = image.picture ?? (image.problem == nil ? image.standIn : nil) {
             Image(uiImage: picture)
                 .resizable()
-                .aspectRatio(contentMode: .fit)
+                // Its place in a column is on whole pixels, which its own shape is not.
+                .modifier(ReaderShape(isFree: isInColumn))
                 .accessibilityIgnoresInvertColors()
-                .narrationHighlight(page: page, places: places, covered: covered, canZoom: canZoom, askedFor: panel)
+                .narrationHighlight(page: page, places: places, covered: covered, canZoom: canZoom, askedFor: panel,
+                                    isInColumn: isInColumn)
                 .modifier(ReaderArtFrame(fit: fit, limit: limit, aspect: picture.size.width / max(1, picture.size.height)))
                 .modifier(ReaderPageAccessibility(page: page, lastNumber: lastNumber, actions: actions,
                                                   hasPanels: canZoom && !places.places(of: page.panels).allSatisfy(\.isWholePage),
@@ -250,7 +302,7 @@ private struct ReaderPageArt: View {
             }
             .padding(noteRoom)
         } else {
-            ReaderPagePlaceholder(label: page.readerLabel)
+            ReaderPagePlaceholder(label: page.readerLabel, fillsPlace: isInColumn)
                 .modifier(ReaderArtFrame(fit: fit, limit: limit, aspect: 2.0 / 3.0))
                 .onAppear { wasEmpty = true }
         }
@@ -260,6 +312,16 @@ private struct ReaderPageArt: View {
         actions.openStudio == nil
             ? "This page isn’t saved for offline reading. It shows by itself once you’re back online."
             : "This page needs a connection."
+    }
+}
+
+/// Keeps the art in its own shape or in `aspect`, unless the place it has in a column gives it one.
+private struct ReaderShape: ViewModifier {
+    let isFree: Bool
+    var aspect: CGFloat?
+
+    func body(content: Content) -> some View {
+        if isFree { content } else { content.aspectRatio(aspect, contentMode: .fit) }
     }
 }
 
@@ -370,15 +432,17 @@ extension PublishedBookPage {
     }
 }
 
-/// A sheet of paper the size a page usually is. It says it is loading only once that has taken a moment.
+/// A sheet of paper the size a page usually is, or its place in a column. It says it is loading only once that has taken
+/// a moment.
 struct ReaderPagePlaceholder: View {
     let label: String
+    var fillsPlace = false
     @State private var isSlow = false
 
     var body: some View {
         Rectangle()
             .fill(DSColor.muted.opacity(0.12))
-            .aspectRatio(2.0 / 3.0, contentMode: .fit)
+            .modifier(ReaderShape(isFree: fillsPlace, aspect: 2.0 / 3.0))
             .overlay {
                 if isSlow { ProgressView() }
             }
