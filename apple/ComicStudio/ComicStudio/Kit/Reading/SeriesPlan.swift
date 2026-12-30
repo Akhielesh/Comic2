@@ -12,9 +12,11 @@ public struct SetIssue: Equatable, Hashable, Identifiable, Sendable {
     public let isLandscape: Bool
     /// When it comes out, for one that was still to come when the list was written.
     public let arrives: Date?
+    /// It is still to come, and the list does not say when in a way that can be read.
+    public let isUndated: Bool
 
     public init(slug: String, number: Int, title: String, pages: Int? = nil, rating: String? = nil, cover: URL? = nil,
-                isLandscape: Bool = false, arrives: Date? = nil) {
+                isLandscape: Bool = false, arrives: Date? = nil, isUndated: Bool = false) {
         self.slug = slug
         self.number = number
         self.title = title
@@ -23,11 +25,12 @@ public struct SetIssue: Equatable, Hashable, Identifiable, Sendable {
         self.cover = cover
         self.isLandscape = isLandscape
         self.arrives = arrives
+        self.isUndated = isUndated && arrives == nil
     }
 
     public var id: String { slug }
 
-    public func isOut(at now: Date) -> Bool { arrives.map { $0 <= now } ?? true }
+    public func isOut(at now: Date) -> Bool { arrives.map { $0 <= now } ?? !isUndated }
 
     /// "12 pages · Rated PG", as far as either is known.
     public var facts: String? {
@@ -84,7 +87,8 @@ public struct SeriesPlan: Equatable, Sendable {
             case unread, read
             /// "Page 5 of 12".
             case begun(String)
-            case upcoming(Date)
+            /// When, or nil when nobody can say.
+            case upcoming(Date?)
         }
 
         public let issue: SetIssue
@@ -120,7 +124,7 @@ public struct SeriesPlan: Equatable, Sendable {
         rows = listed.map { issue in
             Row(issue: issue, label: "\(isCollection ? "Story" : "Issue") \(issue.number)",
                 state: issue.isOut(at: now) ? Self.state(of: issue, marks[issue.slug])
-                    : .upcoming(issue.arrives ?? now))
+                    : .upcoming(issue.arrives))
         }
         let open = listed.filter { $0.isOut(at: now) }
         start = isCollection ? open.first.map { Start(issue: $0, title: "Start reading") } : Self.start(open, marks)
@@ -155,6 +159,11 @@ public struct SeriesPlan: Equatable, Sendable {
         // The list can still count the pages from before the comic grew.
         let pages = issue.pages.flatMap { $0 > mark.page ? $0 : nil }
         return .begun(pages.map { "Page \(mark.page) of \($0)" } ?? "Page \(mark.page)")
+    }
+
+    /// Whether the list was written before something on it came out: it is asked for again before it says what is next.
+    public static func isOutdated(_ issues: [SetIssue], now: Date) -> Bool {
+        issues.contains { $0.arrives.map { $0 <= now } ?? false }
     }
 
     /// "Issue 2 of 4", under the comic's title. An issue can be known before the count is written again.

@@ -182,6 +182,9 @@ private struct SetIssueRow: View {
         .accessibilityIdentifier("set.issue.\(row.issue.number)")
     }
 
+    /// The series does not say when.
+    private static let undated = "Still to come"
+
     /// One without a title of its own is named by its number alone.
     private var hasTitle: Bool { row.issue.title != row.label }
 
@@ -193,7 +196,7 @@ private struct SetIssueRow: View {
             Text(Image(systemName: "checkmark.circle")).foregroundStyle(DSColor.ink)
                 + Text(row.issue.facts.map { "\u{00A0}" + $0 } ?? "")
         case .begun(let place): Text(place)
-        case .upcoming(let release): Text(ReleaseWords(release).arrives)
+        case .upcoming(let release): Text(release.map { ReleaseWords($0).arrives } ?? Self.undated)
         }
     }
 
@@ -203,9 +206,18 @@ private struct SetIssueRow: View {
         case .unread: state = row.issue.facts
         case .read: state = [row.issue.facts, "Already read"].compactMap { $0 }.joined(separator: ". ")
         case .begun(let place): state = place
-        case .upcoming(let release): state = ReleaseWords(release).spokenArrival
+        case .upcoming(let release): state = release.map { ReleaseWords($0).spokenArrival } ?? Self.undated
         }
         return [row.label, hasTitle ? row.issue.title : nil, state].compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
+extension PresentationStack {
+    /// The page of a series or a collection, in a reader over what is shown. Two of them never pile up: when this
+    /// reader was opened from that page, it goes back to it.
+    func showSeries(_ slug: String) {
+        guard !closeReader(backTo: slug), let url = DreamStreamHosts.publicComicLink(slug) else { return }
+        present(ReaderLayer(url: url))
     }
 }
 

@@ -183,8 +183,8 @@ final class LibraryStore {
         // failed is said once every read has ended, so that Try again starts a new one.
         async let originals = loadOriginals()
         async let members = loadMembers(keepingLaterPages: keepingLaterPages)
-        async let series: Void = loadSeries()
-        let (originalsFailure, membersAnswer, _) = await (originals, members, series)
+        async let series = loadSeries()
+        let (originalsFailure, membersAnswer, hasSeries) = await (originals, members, series)
 
         if let originalsFailure { originalsTrouble = originalsFailure }
         var isWhole = false
@@ -198,7 +198,13 @@ final class LibraryStore {
         if let copy = whole.keptCopy() { files.write(data: copy, as: .catalog) }
         // A place an earlier version kept is measured by the catalog's page count.
         takeAccountPlaces()
-        if membersTrouble == nil { await confirmReading() }
+        guard membersTrouble == nil else { return }
+        let before = whole
+        await confirmReading()
+        if hasSeries { await loadOlderIssues() }
+        guard whole != before else { return }
+        if let copy = whole.keptCopy() { files.write(data: copy, as: .catalog) }
+        takeAccountPlaces()
     }
 
     private func loadOriginals() async -> LibraryTrouble? {
@@ -231,10 +237,32 @@ final class LibraryStore {
     }
 
     /// Without the series, their comics still show on the other shelves, so there is nothing to say.
-    private func loadSeries() async {
-        if case .success(let sets) = await Self.answer({ try await PublicCatalog.series(transport: AppTransport.shared) }) {
-            whole.series = sets
+    private func loadSeries() async -> Bool {
+        guard case .success(let sets) = await Self.answer({
+            try await PublicCatalog.series(transport: AppTransport.shared)
+        }) else { return false }
+        whole.series = sets
+        return true
+    }
+
+    /// The issues of the series that are older than the comics read above, asked for by address once in a refresh.
+    /// Nobody asked for them, so Low Data Mode does without, and a request that fails is not tried again: the refresh is
+    /// not over before this is. What does not answer now stays as it was: the shelf shows the issues there are, and
+    /// there is nothing to say.
+    private func loadOlderIssues() async {
+        // Also when nothing is asked for: the series may have changed.
+        take([], asked: [])
+        guard ![.lowData, .offline].contains(ReadingConnection.now) else { return }
+        for asked in LibraryCatalog.requests(for: whole.missingIssues()) {
+            guard let listed = try? await PublicCatalog.members(slugs: asked, transport: AppTransport.shared) else { break }
+            take(listed, asked: asked)
         }
+    }
+
+    private func take(_ issues: [LibraryComic], asked: [String]) {
+        var next = whole
+        next.takeIssues(issues, asked: asked)
+        if next != whole { whole = next }
     }
 
     /// `first` and the pages after it that were loaded before, read again. Nil when one of them does not answer.
@@ -345,6 +373,8 @@ final class LibraryStore {
         let asked = everyPlace.unconfirmed(in: whole, now: Date())
         guard !asked.isEmpty,
               let listed = try? await PublicCatalog.members(slugs: asked, transport: AppTransport.shared) else { return }
+        // One of them may stand on its series' shelf too.
+        take(listed, asked: asked)
         // A comic may be open in another window meanwhile.
         noteReading()
         var next = readingLog
@@ -500,6 +530,8 @@ struct ComicDetails: Equatable, Sendable {
     let lookInside: [LookInside.Page]
     /// The width of a page over its height, when it is known before a picture is here.
     let pageShape: Double?
+    /// Which issue it is, for a comic whose series the Library may not know.
+    let series: SeriesPlace?
 
     /// The editions' names, in English as everywhere in the app.
     var languages: [String] { editions.map(ReaderEditionMenu.name(of:)) }
@@ -520,6 +552,7 @@ struct ComicDetails: Equatable, Sendable {
                             isWithheld: $0.isWithheld, needsWebRenderer: $0.needsWebRenderer)
         })
         pageShape = book.pageShape
+        series = book.series.map { SeriesPlace(series: $0.slug, title: $0.title, number: $0.n, count: $0.count) }
     }
 
     /// Reads the published comic. With `policy` `.safe` a waking studio or a dropped connection is asked again quietly,

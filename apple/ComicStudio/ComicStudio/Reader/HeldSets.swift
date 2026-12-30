@@ -21,7 +21,10 @@ final class HeldSets {
         link.isEmbed ? nil : held(link.slug)
     }
 
-    func held(_ slug: String) -> PublishedSet? { hold.value(for: slug, now: Date()) }
+    func held(_ slug: String) -> PublishedSet? {
+        // Without a connection there is nothing newer to have, so what was read before does not go out of date.
+        hold.value(for: slug, now: ReadingConnection.now == .offline ? .distantPast : Date())
+    }
 
     func forget(_ slug: String) {
         hold.forget(slug)

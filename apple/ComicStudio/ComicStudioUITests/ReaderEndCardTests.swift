@@ -1,7 +1,7 @@
 import XCTest
 
-/// After the last page of a Studio Original: the End card with who made it and the cast, the next issue of its series from
-/// a scripted catalog, Read again, and the way to the Library.
+/// After the last page: the End card of a Studio Original with who made it and the cast, the next issue of its series from
+/// a scripted catalog, Read again, and the way to the Library; and after the last issue that is out, when the next arrives.
 final class ReaderEndCardTests: XCTestCase {
     private static let wait: TimeInterval = 15
 
@@ -71,6 +71,67 @@ final class ReaderEndCardTests: XCTestCase {
         story.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
         // Only the parrots are scripted, so what opens says that it cannot be read here.
         waitForDismissal(of: end)
+    }
+
+    /// The series' third issue comes out in three days.
+    @MainActor
+    func testAfterTheLastIssueTheEndSaysWhenTheNextOneArrives() throws {
+        continueAfterFailure = false
+        let second = SeriesScript.second
+        let environment = try SeriesScript.environment(opening: second, answers: [
+            second: [SeriesScript.issue(second)], SeriesScript.series: [SeriesScript.seriesPage()]
+        ])
+        let app = launchApp(environment: environment)
+        turnToTheEnd(of: app)
+        let arrives = app.staticTexts["reader.end.arrives"]
+        XCTAssertTrue(arrives.waitToExist(timeout: Self.wait))
+        let day = SeriesScript.release.formatted(.dateTime.weekday(.wide).month(.wide).day())
+        XCTAssertTrue(arrives.label.hasPrefix("Issue 3 arrives \(day) at "), "VoiceOver reads it whole: \(arrives.label)")
+        XCTAssertFalse(app.buttons["reader.end.next"].exists, "No other comic stands in for the next issue.")
+        let calendar = app.buttons["reader.end.calendar"], series = app.buttons["reader.end.series"]
+        XCTAssertTrue(calendar.exists && series.exists)
+        let more = app.buttons["reader.end.more"], bar = app.buttons["reader.previousPage"]
+        XCTAssertTrue(comesTrue(within: Self.wait) { more.exists && more.frame.maxY <= bar.frame.minY },
+                      "The whole card shows without scrolling.")
+        try auditControls(["reader.end.arrives", "reader.end.calendar", "reader.end.series"], of: app)
+        attachDesignScreenshot(app, named: "end-card-arrives")
+
+        calendar.tap()
+        let sheet = app.descendants(matching: .any).matching(identifier: "calendarSheet").first
+        XCTAssertTrue(sheet.waitToExist(timeout: 30), "The system's sheet needs no permission.")
+        cancelCalendar(sheet, in: app)
+        XCTAssertTrue(waitUntil(series, isHittable: true), "Cancel comes back to the End card.")
+        series.tap()
+        let third = app.buttons["set.issue.3"]
+        XCTAssertTrue(third.waitToExist(timeout: 30), "The series' own page has the issue that is still to come.")
+        app.navigationBars["Moon Pirates"].buttons["sharedLink.close"].tap()
+        waitForDismissal(of: third)
+        XCTAssertTrue(waitUntil(calendar, isHittable: true), "Close comes back to the End card.")
+
+        // The card at the largest text size, in the dark: it scrolls, and no word is cut.
+        XCUIDevice.shared.appearance = .dark
+        addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
+        let large = launchApp(environment: environment, arguments: UITestLaunch.largestTextArguments)
+        turnToTheEnd(of: large)
+        let words = large.staticTexts["reader.end.arrives"]
+        comeDown(to: words, in: large)
+        XCTAssertGreaterThan(words.frame.height, 60, "The words grow.")
+        attachDesignScreenshot(large, named: "end-card-arrives-largest-dark")
+        comeDown(to: large.buttons["reader.end.series"], in: large)
+        XCTAssertLessThan(large.buttons["reader.end.calendar"].frame.maxY, large.buttons["reader.end.series"].frame.minY + 1,
+                          "The two buttons stand one over the other.")
+    }
+
+    /// Past the three pages of the series' issue.
+    @MainActor
+    private func turnToTheEnd(of app: XCUIApplication) {
+        let next = app.buttons["reader.nextPage"]
+        XCTAssertTrue(next.waitToExist(timeout: 30))
+        for page in 1...3 {
+            XCTAssertTrue(app.buttons["Page \(page)"].waitToExist(timeout: Self.wait))
+            XCTAssertTrue(waitUntil(next, isHittable: true))
+            next.tap()
+        }
     }
 
     /// The voice comes to the end by itself, and there, not on a card the person turned to, it offers to read on.

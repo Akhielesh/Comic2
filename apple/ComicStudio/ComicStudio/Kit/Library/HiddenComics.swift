@@ -53,7 +53,8 @@ extension LibraryCatalog {
         guard !hidden.isEmpty else { return self }
         return LibraryCatalog(originals: originals.filter { !hidden.contains($0.id) },
                               members: members.filter { !hidden.contains($0.id) },
-                              series: series, nextOffset: nextOffset, refreshedAt: refreshedAt)
+                              series: series, nextOffset: nextOffset, refreshedAt: refreshedAt,
+                              issues: issues.filter { !hidden.contains($0.id) })
     }
 }
 

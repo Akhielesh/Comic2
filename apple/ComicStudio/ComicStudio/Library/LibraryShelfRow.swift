@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// One shelf: its title, See all, and its covers side by side; at the accessibility text sizes, one under the other as
-/// rows, so no title is cut.
+/// rows, so no title is cut. A series' title and its See all are one button, which opens the series' own page.
 struct LibraryShelfRow: View {
     let shelf: LibraryShelf
     let metrics: LibraryMetrics
@@ -61,6 +61,20 @@ struct LibraryShelfRow: View {
     private func coverPlace(_ item: LibraryShelf.Item) -> String { place + "/" + item.id }
 
     @ViewBuilder private var header: some View {
+        if let series = shelf.series {
+            SeriesLink(series: series, filter: filter, spoken: shelf.spokenSeeAll, isCollection: shelf.isCollection) { _ in
+                titleAndSeeAll
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
+            .accessibilityInputLabels([shelf.title, shelf.seeAllTitle, "See all"])
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("shelf.\(shelf.kind.name)")
+        } else {
+            titleAndSeeAll
+        }
+    }
+
+    @ViewBuilder private var titleAndSeeAll: some View {
         if typeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 4) {
                 title
@@ -84,22 +98,30 @@ struct LibraryShelfRow: View {
     }
 
     @ViewBuilder private var seeAll: some View {
-        if shelf.offersSeeAll {
+        if shelf.series != nil {
+            seeAllWords
+        } else if shelf.offersSeeAll {
             NavigationLink(value: LibraryRoute.shelf(shelf.kind, filter)) {
-                HStack(spacing: 4) {
-                    Text("See all")
-                    Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(DSColor.ink)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-                .hoverEffect(.highlight)
+                seeAllWords
+                    .contentShape(Rectangle())
+                    .hoverEffect(.highlight)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("See all \(shelf.title)")
-            .accessibilityInputLabels(["See all", "See all \(shelf.title)"])
+            .accessibilityLabel(shelf.spokenSeeAll)
+            .accessibilityInputLabels([shelf.seeAllTitle, shelf.spokenSeeAll])
         }
+    }
+
+    /// Never on two lines beside the title, which has the room it needs.
+    private var seeAllWords: some View {
+        HStack(spacing: 4) {
+            Text(shelf.seeAllTitle)
+            Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(DSColor.ink)
+        .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
+        .frame(minHeight: 44)
     }
 }
 

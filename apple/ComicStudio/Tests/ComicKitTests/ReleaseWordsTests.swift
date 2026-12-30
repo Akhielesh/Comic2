@@ -24,6 +24,18 @@ final class ReleaseWordsTests: XCTestCase {
         XCTAssertEqual(plain(try words(release, "Asia/Tokyo").spokenArrival), "Arrives Saturday, December 19 at 03:00")
     }
 
+    /// The End card's line has the day its series' page and the calendar have.
+    func testAnIssueArrivesOnThePersonsOwnDay() throws {
+        for (zone, day) in [("America/Los_Angeles", "Fri, Dec 18"), ("Asia/Kolkata", "Fri, Dec 18"),
+                            ("Asia/Tokyo", "Sat, Dec 19")] {
+            let words = try words(release, zone)
+            XCTAssertEqual(words.arrival(ofIssue: 4), "Issue 4 arrives " + day)
+            XCTAssertEqual(words.arrives, "Arrives " + day)
+        }
+        XCTAssertEqual(plain(try words(release, "Asia/Tokyo").spokenArrival(ofIssue: 4)),
+                       "Issue 4 arrives Saturday, December 19 at 03:00")
+    }
+
     func testTheTimeHasTheDevicesHours() throws {
         XCTAssertEqual(plain(try words(release, "Europe/London", "en_US").out), "Out Friday, December 18 at 6:00 PM")
         XCTAssertEqual(plain(try words(release, "Europe/London", "de_DE").out), "Out Friday, December 18 at 18:00",

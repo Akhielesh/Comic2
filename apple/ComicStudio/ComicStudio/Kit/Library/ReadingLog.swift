@@ -171,10 +171,11 @@ public struct ReadingLog: Codable, Equatable, Sendable {
             .map { $0 }
     }
 
-    /// The comics on Continue reading that show only their kept cards, because the loaded pages do not hold them. The
-    /// catalog is asked whether they are still listed.
+    /// The comics on Continue reading that show only their kept cards, because the loaded pages do not hold them, also
+    /// where one is an older issue of a series. The catalog is asked whether they are still listed.
     public func unconfirmed(in catalog: LibraryCatalog, now: Date) -> [String] {
-        unfinished(in: catalog, now: now).map(\.comic.id).filter { catalog.comic($0) == nil }
+        let loaded = Set(catalog.comics.map(\.id))
+        return unfinished(in: catalog, now: now).map(\.comic.id).filter { !loaded.contains($0) }
     }
 
     /// Takes the catalog's answer about `asked`: the comics still listed get their cards as they are now; the others

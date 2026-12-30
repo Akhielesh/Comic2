@@ -52,6 +52,9 @@ struct ReaderScreen: View {
     @State private var missesSeries = false
     /// The next story opens from its link alone.
     @State private var nextLeavesNoTrace = false
+    /// The clock by which the next issue is still to come.
+    @State private var releaseTime = ReleaseClock.now
+    @State private var calendarEntry: CalendarSheet.Entry?
     @State private var browser: BrowserPage?
     @State private var choosingPage = false
     @State private var choosingEdition = false
@@ -383,10 +386,8 @@ struct ReaderScreen: View {
         .accessibilityIdentifier("reader.series")
     }
 
-    /// Two series pages never pile up: when this comic was opened from one, the reader goes back to it.
     private func openSeries(_ slug: String) {
-        guard !presentations.closeReader(backTo: slug), let url = DreamStreamHosts.publicComicLink(slug) else { return }
-        presentations.present(ReaderLayer(url: url))
+        presentations.showSeries(slug)
     }
 
     /// The whole title on two lines, where the system's own would cut it after a few words. The bar does not grow, so at
@@ -447,6 +448,7 @@ struct ReaderScreen: View {
         nextStory = .looking
         missesSeries = false
         nextLeavesNoTrace = false
+        calendarEntry = nil
         editionOffer = nil
         // Not the person's doing, so nothing is kept of it: the next comic opens its words once its edition is settled.
         showsTranscript = false
@@ -624,6 +626,7 @@ struct ReaderScreen: View {
         showsTranscript = false
         afterTranscript = nil
         browser = nil
+        calendarEntry = nil
     }
 
     // MARK: The person's own comic
@@ -812,6 +815,9 @@ struct ReaderScreen: View {
                     // With the block taken back, the creator's next story is a better offer than what stood in for it.
                     if !before.isSubset(of: now) { nextStory = .looking }
                 }
+                // The next issue's minute can come while the End card says when it will.
+                .awaitsRelease(nextStory.coming?.release, now: $releaseTime)
+                .calendarSheet($calendarEntry)
                 .task(id: search(for: comic.slug, at: index, of: pages.count)) {
                     guard let search = search(for: comic.slug, at: index, of: pages.count) else { return }
                     let found = await ReaderNextStory.find(after: search.slug, rating: book.preview.rating,
@@ -821,7 +827,7 @@ struct ReaderScreen: View {
                     guard !Task.isCancelled, lookup?.comic.slug == search.slug else { return }
                     missesSeries = found.missesSeries
                     nextLeavesNoTrace = found.leavesNoTrace
-                    nextStory = found.offer.map { .story($0) } ?? .nothing
+                    nextStory = found.story
                 }
         }
     }
@@ -873,6 +879,7 @@ struct ReaderScreen: View {
         .environment(\.colorScheme, roomScheme)
         // The End card of one's own comic has nothing to report or hide.
         .environment(\.comicSafety, comic.own == nil ? safety(for: book, of: comic) : nil)
+        .environment(\.seriesWaysOn, comic.own == nil ? seriesWaysOn : nil)
         .blocksCreators(blockAsk, showsModal: showsModal || showsTranscriptSheet)
         .environment(\.readsOwnComic, comic.own != nil)
     }
@@ -955,7 +962,9 @@ struct ReaderScreen: View {
     /// Something of the reader's own covers the pages, or is about to. The transcript does not: it goes along with them.
     private var showsModal: Bool { showsSheet || editionOffer != nil }
 
-    private var showsSheet: Bool { browser != nil || choosingPage || choosingEdition || showsSettings }
+    private var showsSheet: Bool {
+        browser != nil || choosingPage || choosingEdition || showsSettings || calendarEntry != nil
+    }
 
     private func move(to target: ReaderPosition, by source: ReaderTurnSource, in book: PublishedBook,
                       of comic: ReaderComic) {
@@ -1062,19 +1071,29 @@ struct ReaderScreen: View {
         let slug: String
         let isOffline: Bool
         let blocked: Set<String>
+        let filter: LibraryFilter
     }
 
     /// The last pages are near, so the End card is ready when it comes. Nil when there is nothing to look for.
     private func search(for slug: String?, at index: Int, of count: Int) -> StorySearch? {
-        guard let slug, offeredStory.offer == nil || missesSeries, isAtEnd || index >= count - 2 else { return nil }
+        let story = offeredStory
+        guard let slug, story.offer == nil && story.coming == nil || missesSeries,
+              isAtEnd || index >= count - 2 else { return nil }
         return StorySearch(slug: slug, isOffline: connection.kind == .offline,
-                           blocked: BlockedCreatorsStore.shared.blocking.ids)
+                           blocked: BlockedCreatorsStore.shared.blocking.ids, filter: LibraryFilterStore.shared.filter)
     }
 
-    /// The next story, unless it was hidden after it was found; another is looked for then.
+    /// The next story, unless it can no longer be offered, as when it was hidden or the next issue's time has come;
+    /// another is looked for then.
     private var offeredStory: ReaderNextStory {
-        if let comic = nextStory.offer?.comic, HiddenComicsStore.shared.isHidden(comic.id) { return .looking }
-        return nextStory
+        nextStory.holds(after: lookup?.comic.slug, at: releaseTime) ? nextStory : .looking
+    }
+
+    private var seriesWaysOn: SeriesWaysOn {
+        SeriesWaysOn(openSeries: { slug in overPages { openSeries(slug) } }, addToCalendar: { next in
+            guard let release = next.release, let link = DreamStreamHosts.publicComicLink(next.issue.slug) else { return }
+            overPages { calendarEntry = CalendarSheet.Entry(title: next.eventTitle, release: release, link: link) }
+        })
     }
 
     private func openBrowser(_ url: URL) {

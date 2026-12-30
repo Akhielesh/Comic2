@@ -106,6 +106,27 @@ final class ComicCatalogTests: XCTestCase {
         XCTAssertEqual(values("or"), ["(state->>releaseAt.is.null,state->>releaseAt.lte.1800000000000)"])
     }
 
+    /// A series' older issues go the same way, a page of comics at a time.
+    func testOneRequestAsksForNoMoreIssuesThanAnAnswerHolds() throws {
+        let slugs = (1...100).map { String(format: "Issue%012d", $0) }
+        let requests = LibraryCatalog.requests(for: slugs)
+        XCTAssertEqual(LibraryCatalog.askedAtOnce, PublicCatalog.pageSize)
+        for (asked, from) in zip(requests, [1, 49, 97]) {
+            let url = try PublicCatalog.slugsURL(asked, now: Date(timeIntervalSince1970: 1_800_000_000))
+            let query = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+            func values(_ name: String) -> [String] { query.filter { $0.name == name }.compactMap(\.value) }
+            XCTAssertEqual(values("state->>shareSlug").first,
+                           "in.(" + slugs[(from - 1)..<min(from + 47, 100)].joined(separator: ",") + ")")
+            XCTAssertEqual(values("limit"), ["48"])
+            XCTAssertEqual(values("content_rating"), ["in.(G,PG,PG-13)"])
+            XCTAssertEqual(values("or"), ["(state->>releaseAt.is.null,state->>releaseAt.lte.1800000000000)"])
+            XCTAssertLessThan(url.absoluteString.utf8.count, 4_000)
+        }
+        let tooMany = try PublicCatalog.slugsURL(slugs).absoluteString.removingPercentEncoding ?? ""
+        XCTAssertTrue(tooMany.contains(slugs[47] + ")"), "Never more than one answer holds.")
+        XCTAssertFalse(tooMany.contains(slugs[48]))
+    }
+
     func testACardCarriesItsPublishedFactsAndSurvivesOddOnes() throws {
         var row = member
         row["studioPages"] = 12

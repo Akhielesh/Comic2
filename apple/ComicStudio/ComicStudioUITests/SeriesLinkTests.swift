@@ -1,10 +1,11 @@
 import XCTest
 
-/// A link to a series: its page, its first issue over it, and the way on to the next. The series is answered once and
-/// gone after that, so a second question about it would show.
+/// A series: the link to its page, its first issue over it and the way on to the next, and the ways to that page from
+/// the Library's shelf and from a comic's own page.
 final class SeriesLinkTests: XCTestCase {
     private static let wait: TimeInterval = 15
 
+    /// The series is answered once and gone after that, so a second question about it would show.
     @MainActor
     func testASeriesLeadsFromIssueToIssueWithOneReadOfItsPage() throws {
         continueAfterFailure = false
@@ -67,5 +68,75 @@ final class SeriesLinkTests: XCTestCase {
         scroll(large, to: large.buttons["set.start"])
         scroll(large, to: large.buttons["set.issue.1"])
         attachDesignScreenshot(large, named: "series-rows-largest-dark")
+    }
+
+    /// The shelf has an issue the newest comics do not. With the kids-friendly filter, which leaves that issue out, the
+    /// same tap opens the Library's own list instead of the page, which would show it.
+    @MainActor
+    func testTheLibraryLeadsToTheWholeSeries() throws {
+        continueAfterFailure = false
+        let environment = try SeriesScript.library(try libraryScenario())
+        let app = launchApp(environment: environment)
+        XCTAssertTrue(app.buttons["library.featured"].waitToExist(timeout: 30))
+        let older = app.libraryCover(SeriesScript.first), newer = app.libraryCover(SeriesScript.second)
+        XCTAssertTrue(older.waitToExist(timeout: Self.wait), "The shelf has the issue that is not among the newest.")
+        bringCoverIntoReach(older, in: app)
+        let shelf = app.seriesShelfTitle
+        XCTAssertEqual(shelf.label, "Moon Pirates, series, see all issues")
+        try auditControls([shelf.identifier], of: app)
+        attachDesignScreenshot(app, named: "series-shelf")
+        let place = shelf.frame.minY
+        shelf.tap()
+        let start = app.buttons["set.start"], close = app.buttons["sharedLink.close"]
+        XCTAssertTrue(start.waitToExist(timeout: 30), "The title opens the series' own page.")
+        close.tap()
+        waitForDismissal(of: start)
+        XCTAssertTrue(waitUntil(shelf, isHittable: true))
+        XCTAssertEqual(shelf.frame.minY, place, accuracy: 2, "The Library is where it was.")
+
+        older.tap()
+        let line = app.comicSeriesLine
+        XCTAssertTrue(waitUntil(line, isHittable: true))
+        XCTAssertEqual(line.label, "Issue 1 of 3 in Moon Pirates")
+        try auditControls([line.identifier], of: app)
+        attachDesignScreenshot(app, named: "comic-page-series")
+        line.tap()
+        XCTAssertTrue(start.waitToExist(timeout: 30), "The line opens it too.")
+        close.tap()
+        waitForDismissal(of: start)
+        XCTAssertTrue(waitUntil(line, isHittable: true), "Close comes back to the comic's page.")
+
+        app.navigationBars.buttons.first.tap()
+        let filter = app.buttons["library.filter"]
+        scroll(app, to: filter, isAbove: true)
+        filter.tap()
+        let kids = app.comicMenuItem("library.filter.kidsFriendly", named: "Kids-friendly")
+        XCTAssertTrue(kids.waitToExist(timeout: Self.wait))
+        kids.tap()
+        XCTAssertTrue(comesTrue(within: Self.wait) { filter.value as? String == "Kids-friendly" })
+        bringCoverIntoReach(newer, in: app)
+        newer.tap()
+        XCTAssertTrue(waitUntil(line, isHittable: true))
+        line.tap()
+        XCTAssertTrue(app.navigationBars["Moon Pirates"].waitToExist(timeout: Self.wait), "The Library's own list opens.")
+        XCTAssertTrue(newer.waitToExist(timeout: Self.wait))
+        XCTAssertFalse(older.exists, "The filter leaves the PG-13 issue out.")
+        XCTAssertFalse(start.exists)
+        XCTAssertFalse(app.buttons["shelf.seriesPage"].exists, "The page would show that issue.")
+
+        // The shelf and the comic's page at the largest text size, in the dark.
+        XCUIDevice.shared.appearance = .dark
+        addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
+        let large = launchApp(environment: environment, arguments: UITestLaunch.largestTextArguments)
+        XCTAssertTrue(large.buttons["library.featured"].waitToExist(timeout: 30))
+        comeDown(to: large.seriesShelfTitle, in: large)
+        XCTAssertGreaterThan(large.seriesShelfTitle.frame.height, 120, "The title and its way on grow, one over the other.")
+        attachDesignScreenshot(large, named: "series-shelf-largest-dark")
+        comeDown(to: large.libraryCover(SeriesScript.first), in: large)
+        large.libraryCover(SeriesScript.first).tap()
+        comeDown(to: large.comicSeriesLine, in: large)
+        XCTAssertGreaterThan(large.comicSeriesLine.frame.height, 60, "The line grows with the text.")
+        XCTAssertLessThanOrEqual(large.comicSeriesLine.frame.maxX, large.frame.maxX)
+        attachDesignScreenshot(large, named: "comic-page-series-largest-dark")
     }
 }

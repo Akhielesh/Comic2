@@ -79,6 +79,24 @@ final class SeriesPlanTests: XCTestCase {
         XCTAssertFalse(issue.isOut(at: now.addingTimeInterval(-1)))
     }
 
+    func testAnIssueWithoutADayIsNotOut() {
+        let undated = SetIssue(slug: slug(2), number: 2, title: "Part", isUndated: true)
+        XCTAssertFalse(undated.isOut(at: .distantFuture))
+        let plan = plan(of: [issues()[0], undated])
+        XCTAssertEqual(plan.rows.map(\.state), [.unread, .upcoming(nil)])
+        XCTAssertEqual(plan.count, 1)
+        XCTAssertTrue(SetIssue(slug: slug(2), number: 2, title: "Part", arrives: now, isUndated: true).isOut(at: now),
+                      "A day that is there counts.")
+    }
+
+    func testAListIsOldOnceOneOfItsDaysHasPassed() {
+        let release = now.addingTimeInterval(7 * 86_400)
+        XCTAssertFalse(SeriesPlan.isOutdated(issues(), now: now))
+        XCTAssertFalse(SeriesPlan.isOutdated(issues(), now: release.addingTimeInterval(-1)))
+        XCTAssertTrue(SeriesPlan.isOutdated(issues(), now: release))
+        XCTAssertFalse(SeriesPlan.isOutdated([], now: now))
+    }
+
     func testACollectionAlwaysStartsReading() {
         let plan = plan([2: mark(5, daysAgo: 1)], isCollection: true)
         XCTAssertEqual(plan.start?.title, "Start reading")

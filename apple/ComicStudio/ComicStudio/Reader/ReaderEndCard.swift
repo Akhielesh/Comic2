@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// After the last page (§ 5.7): the next story, then quietly the same one again, sharing it, the way to the Library, a
-/// new comic in an Original's style, and reporting or hiding it. Nothing on it spends. The author's credits stand in the
-/// place of the byline, with the cast under them. The person's own comic says how much of it is drawn, and can be read
-/// again or closed.
+/// After the last page (§ 5.7): the next story, or the day the next issue arrives, then quietly the same one again,
+/// sharing it, the way to the Library, a new comic in an Original's style, and reporting or hiding it. Nothing on it
+/// spends. The author's credits stand in the place of the byline, with the cast under them. The person's own comic says
+/// how much of it is drawn, and can be read again or closed.
 struct ReaderEndCard: View {
     let title: String
     let facts: ReaderBookFacts
@@ -29,8 +29,11 @@ struct ReaderEndCard: View {
 
     /// Once a note has stood here its place stays free, so nothing moves back under a finger when it goes.
     @State private var keptForNote: CGFloat = 0
+    /// What the line about the next issue takes from its cover.
+    @ScaledMetric(relativeTo: .headline) private var comingLine: CGFloat = 30
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.comicSafety) private var safety
+    @Environment(\.seriesWaysOn) private var seriesWaysOn
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var top: CGFloat { layout.covered.top + 8 }
@@ -148,6 +151,73 @@ struct ReaderEndCard: View {
                 }
             }
             .transition(.opacity)
+        case .coming(let issue):
+            coming(issue).transition(.opacity)
+        }
+    }
+
+    /// The next issue and its day, with the way into the person's calendar and to the series. It takes the room that was
+    /// held while the series was asked, its cover giving way to the words, so the buttons below stay where they are.
+    private func coming(_ next: UpcomingIssue) -> some View {
+        ZStack {
+            if !typeSize.isAccessibilitySize { storyPlace.hidden() }
+            if typeSize.isAccessibilitySize {
+                comingWords(next, showsCover: showsCover)
+            } else {
+                ViewThatFits(in: .vertical) {
+                    comingWords(next, showsCover: true)
+                    comingWords(next, showsCover: false)
+                }
+            }
+        }
+    }
+
+    private func comingWords(_ next: UpcomingIssue, showsCover: Bool) -> some View {
+        let isBeside = !typeSize.isAccessibilitySize
+        let pair = isBeside ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
+        return VStack(spacing: 10) {
+            if showsCover, let comic = next.issue.comic {
+                let tallest = Self.coverHeight(on: layout.surface)
+                // The words under the title name it, and the button below leads to the same page.
+                Button { seriesWaysOn?.openSeries(next.series) } label: {
+                    LibraryCoverArt(comic: comic, longEdge: Self.longEdge(of: comic, on: layout.surface), alignment: .center)
+                        .aspectRatio(Self.shape(of: comic), contentMode: .fit)
+                        .frame(minHeight: isBeside ? 44 : tallest, idealHeight: isBeside ? 64 : tallest,
+                               maxHeight: isBeside ? tallest - comingLine : tallest)
+                }
+                .disabled(!next.opensSeries)
+                .accessibilityHidden(true)
+            }
+            Text(next.words())
+                .font(.headline)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(next.spoken())
+                .accessibilityIdentifier("reader.end.arrives")
+            pair {
+                if next.release != nil {
+                    Button { seriesWaysOn?.addToCalendar(next) } label: {
+                        filledLabel("Add to Calendar", fillsHeight: isBeside)
+                    }
+                    .accessibilityHint("Opens a new event for you to save.")
+                    .accessibilityInputLabels(["Add to Calendar", "Calendar"])
+                    .accessibilityIdentifier("reader.end.calendar")
+                }
+                if next.opensSeries {
+                    Button { seriesWaysOn?.openSeries(next.series) } label: {
+                        // The one filled button of the card, when there is no day for the calendar.
+                        if next.release == nil {
+                            ReaderPrimaryLabel(title: "See the series", palette: palette)
+                        } else {
+                            label("See the series", symbol: "rectangle.stack", fillsHeight: isBeside)
+                        }
+                    }
+                    .accessibilityHint("Shows all issues.")
+                    .accessibilityInputLabels(["See the series", "Series", "All issues"])
+                    .accessibilityIdentifier("reader.end.series")
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -224,6 +294,15 @@ struct ReaderEndCard: View {
 
     // MARK: The other ways on
 
+    /// Whether the next story, or what is said of the next issue, has the card's filled button.
+    private var hasPrimaryAbove: Bool {
+        switch next {
+        case .looking, .story: return true
+        case .coming(let issue): return issue.release != nil || issue.opensSeries
+        case .nothing: return false
+        }
+    }
+
     private var actions: some View {
         let isBeside = !typeSize.isAccessibilitySize
         let pair = isBeside ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
@@ -248,8 +327,8 @@ struct ReaderEndCard: View {
                     .accessibilityIdentifier("reader.end.close")
             } else {
                 Button(action: goToLibrary) {
-                    // The one filled button of the card, when there is no next story to be it.
-                    if next == .nothing {
+                    // The one filled button of the card, when nothing about the next story is it.
+                    if !hasPrimaryAbove {
                         ReaderPrimaryLabel(title: "More from the Library", palette: palette)
                     } else {
                         label("More from the Library", symbol: "books.vertical")
@@ -296,6 +375,21 @@ struct ReaderEndCard: View {
             .multilineTextAlignment(.center)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
+    }
+
+    /// `ReaderPrimaryLabel` beside an outlined button: in that one's size, and as tall as it.
+    private func filledLabel(_ title: String, fillsHeight: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return Text(title)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(palette.paper)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 48, maxHeight: fillsHeight ? .infinity : nil)
+            .background(palette.ink, in: shape)
+            .contentShape([.interaction, .hoverEffect], shape)
+            .hoverEffect(.highlight)
     }
 
     /// An outlined button, as wide as its place and, beside another, as tall as that one.
