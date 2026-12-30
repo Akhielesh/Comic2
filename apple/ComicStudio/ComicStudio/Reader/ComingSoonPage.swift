@@ -3,25 +3,30 @@ import SwiftUI
 
 /// The page of a comic that is not out yet (EXPERIENCE § 2.7): its cover, its words and when it comes, in the person's
 /// own time. Once the device's clock says so the same page offers Read now. Nothing is asked by itself: the server is
-/// asked once, on that tap, and decides.
+/// asked once, on that tap, and decides. Until it agrees the comic is almost here, and the button says Try again.
 struct ComingSoonPage: View {
     let teaser: PublishedTeaser
     let link: PublishedComicLink
-    /// Asks for the comic once. The words to show when it did not open.
-    let read: () async -> String?
+    /// Asks for the comic once. Nil when it has opened, or this page has gone.
+    let read: () async -> ReleaseAnswer?
 
     @State private var now = ReleaseClock.now
     @State private var reading: Task<Void, Never>?
-    @State private var answer: String?
+    @State private var answer: ReleaseAnswer?
     @State private var event: CalendarSheet.Entry?
 
     private var isOut: Bool { teaser.releaseAt <= now }
+
+    private var stage: ReleaseWords.Stage {
+        guard isOut else { return .comingSoon }
+        return answer == .notYet(teaser.releaseAt) ? .almostHere : .outNow
+    }
 
     var body: some View {
         PublishedPageFrame(
             card: PublishedPageCard(slug: teaser.slug, title: teaser.title, cover: teaser.cover,
                                     isLandscape: teaser.isLandscape),
-            overline: ReleaseWords.heading(isOut: isOut, issue: teaser.series?.n, of: teaser.series?.title),
+            overline: ReleaseWords.heading(stage, issue: teaser.series?.n, of: teaser.series?.title),
             facts: teaser.rating.map { "Rated " + $0 },
             about: teaser.about
         ) {
@@ -35,7 +40,7 @@ struct ComingSoonPage: View {
             }
             if isOut { readButton } else { calendarButton }
             if let answer {
-                Text(answer)
+                Text(answer.words)
                     .font(.subheadline)
                     .foregroundStyle(DSColor.ink)
                     .multilineTextAlignment(.leading)
@@ -51,7 +56,10 @@ struct ComingSoonPage: View {
             // It changes under the person's finger, or while VoiceOver is somewhere on the page.
             AccessibilityNotification.Announcement(isOut ? "Out now" : ReleaseWords(teaser.releaseAt).out).post()
         }
-        .onChange(of: teaser.releaseAt) { answer = nil }
+        .onChange(of: teaser.releaseAt) { _, date in
+            // An answer about the day it had before.
+            if answer != .notYet(date) { answer = nil }
+        }
         .onDisappear {
             reading?.cancel()
             reading = nil
@@ -60,24 +68,27 @@ struct ComingSoonPage: View {
     }
 
     private var readButton: some View {
-        Button {
-            answer = nil
+        let isAlmost = stage == .almostHere
+        return Button {
+            // Almost here, the page stays as it is until there is another answer.
+            if !isAlmost { answer = nil }
             reading = Task {
-                let words = await read()
+                let new = await read()
                 guard !Task.isCancelled else { return }
                 reading = nil
-                answer = words
-                if let words { AccessibilityNotification.Announcement(words).post() }
+                answer = new
+                if let new { AccessibilityNotification.Announcement(new.words).post() }
             }
         } label: {
-            LibraryPrimaryLabel(title: reading == nil ? "Read now" : "Opening…",
-                                systemImage: reading == nil ? "book" : nil, fillsWidth: true)
+            LibraryPrimaryLabel(title: reading != nil ? "Opening…" : isAlmost ? "Try again" : "Read now",
+                                systemImage: reading != nil ? nil : isAlmost ? "arrow.clockwise" : "book",
+                                fillsWidth: true)
         }
         .buttonStyle(.plain)
         .disabled(reading != nil)
         .keyboardShortcut(.defaultAction)
         .accessibilityHint("Opens the reader.")
-        .accessibilityInputLabels(["Read now", "Read"])
+        .accessibilityInputLabels(isAlmost ? ["Try again", "Read now", "Read"] : ["Read now", "Read"])
         .accessibilityIdentifier("teaser.read")
     }
 
@@ -99,6 +110,20 @@ struct ComingSoonPage: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("teaser.share")
+    }
+}
+
+/// What a tap on Read now has brought, when it did not open the comic.
+enum ReleaseAnswer: Equatable {
+    /// The server says that this date, which the device's clock has passed, is still to come.
+    case notYet(Date)
+    case problem(String)
+
+    var words: String {
+        switch self {
+        case .notYet: return ReleaseWords.almost
+        case .problem(let words): return words
+        }
     }
 }
 

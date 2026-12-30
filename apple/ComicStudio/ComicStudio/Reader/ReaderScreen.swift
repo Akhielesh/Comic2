@@ -533,8 +533,8 @@ struct ReaderScreen: View {
         }
     }
 
-    /// The person taps Read now: one request. The words for the page when the comic did not open.
-    private func readReleased(_ link: PublishedComicLink) async -> String? {
+    /// The person taps Read now: one request. The answer for the page when the comic did not open.
+    private func readReleased(_ link: PublishedComicLink) async -> ReleaseAnswer? {
         let target = lookup
         do {
             let book = try await content.loadBook(link)
@@ -546,15 +546,15 @@ struct ReaderScreen: View {
             if let instead = error as? PublishedInstead {
                 show(instead, for: link)
                 guard case .comingSoon(let teaser) = instead, teaser.releaseAt <= ReleaseClock.now else { return nil }
-                return "It isn’t out just yet. Try again in a moment."
+                return .notYet(teaser.releaseAt)
             }
             let problem = PublishedComicError(loading: error)
             guard !problem.closesComic else {
                 fail(problem, comic: target.comic)
                 return nil
             }
-            return connection.kind == .offline ? "You’re offline. Try again once you’re back online."
-                : problem.localizedDescription
+            return .problem(connection.kind == .offline ? "You’re offline. Try again once you’re back online."
+                            : problem.localizedDescription)
         }
         return nil
     }
