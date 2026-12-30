@@ -8,19 +8,21 @@ enum ReaderPreferenceKey {
     static let pageTurn = "ComicStudio.reader.pageTurn"
     static let room = "ComicStudio.reader.room"
     static let keepsScreenOn = "ComicStudio.reader.keepsScreenOn"
+    /// The bars stay over a comic that is read by hand.
+    static let keepsButtons = "ComicStudio.reader.keepsButtons"
     /// The tips that need no more showing (`ReaderHints`).
     static let knownHints = "ComicStudio.reader.knownHints"
 }
 
-/// The light around the page.
+/// The light around the page: Background in Reader settings.
 enum ReaderRoom: String, CaseIterable, Identifiable {
     case system, night, day
 
     var id: Self { self }
 
-    var title: String {
+    @MainActor var title: String {
         switch self {
-        case .system: return "Follow appearance"
+        case .system: return "Same as \(OnDeviceWords.deviceName)"
         case .night: return "Night"
         case .day: return "Day"
         }

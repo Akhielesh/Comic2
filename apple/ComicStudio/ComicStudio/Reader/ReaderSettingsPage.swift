@@ -6,12 +6,13 @@ struct ReaderSettingsPage: View {
     let creatorTurn: PageTurnStyle?
     /// The edition being read: the narrator's voice is chosen for its language.
     let language: String
+    let manner: ReadingManner
 
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            ReaderSettingsForm(scope: .comic(creatorTurn: creatorTurn, language: language))
+            ReaderSettingsForm(scope: .comic(creatorTurn: creatorTurn, language: language, manner: manner))
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }
@@ -24,11 +25,11 @@ struct ReaderSettingsPage: View {
     }
 }
 
-/// The settings themselves: in the reader's own sheet, and as a page of Account.
+/// The settings themselves: in the reader's own sheet, and as a page of Account. `ReaderSettingRows` says which there are.
 struct ReaderSettingsForm: View {
     enum Scope {
         /// Over a comic, whose creator may have chosen a page turn.
-        case comic(creatorTurn: PageTurnStyle?, language: String)
+        case comic(creatorTurn: PageTurnStyle?, language: String, manner: ReadingManner)
         /// Away from any comic: until the reader picks a page turn, each comic keeps its creator's.
         case everyComic
     }
@@ -38,6 +39,7 @@ struct ReaderSettingsForm: View {
     @AppStorage(ReaderPreferenceKey.pageTurn) private var pageTurn = ""
     @AppStorage(ReaderPreferenceKey.room) private var room = ReaderRoom.system
     @AppStorage(ReaderPreferenceKey.keepsScreenOn) private var keepsScreenOn = true
+    @AppStorage(ReaderPreferenceKey.keepsButtons) private var keepsButtons = false
     @AppStorage(ReadToMePreferences.speedKey) private var speed = NarrationSpeed.normal.rawValue
     @AppStorage(ReadToMePreferences.voicesKey) private var voices = ""
     @AppStorage(ReadToMePreferences.skipsSoundEffectsKey) private var skipsSoundEffects = false
@@ -49,81 +51,44 @@ struct ReaderSettingsForm: View {
 
     var body: some View {
         let narrators = casting?.choices(for: voiceLanguage) ?? []
+        // One voice alone is no choice.
+        let rows = ReaderSettingRows(manner, hasHinge: hasHinge, hasVoices: narrators.count > 1)
         Form {
             Section {
-                Picker("Page turn", selection: shownTurn) {
-                    if case .everyComic = scope {
-                        Text("The creator’s choice").tag("")
-                    }
-                    ForEach(PageTurnStyle.allCases, id: \.self) { style in
-                        Text(style.title).tag(style.rawValue)
-                    }
-                }
-                .accessibilityIdentifier("reader.settings.pageTurn")
-                if hasHinge {
-                    Toggle("Fold to turn", isOn: $foldToTurn)
-                        .tint(DSColor.switchTrack)
-                        .accessibilityHint("Turns one page each time you fold and open.")
-                }
+                ForEach(rows.page) { row($0, narrators: narrators) }
+            } header: {
+                heading("Page")
             } footer: {
-                if reduceMotion {
-                    Text("Reduce Motion is on, so pages change at once in every style.")
-                        .foregroundStyle(DSColor.muted)
+                VStack(alignment: .leading, spacing: 8) {
+                    if let noTurns = rows.noTurns {
+                        Text(noTurns)
+                    } else if reduceMotion {
+                        Text("Reduce Motion is on, so pages change at once in every style.")
+                    }
+                    Text(ScreenRest.words)
                 }
+                .foregroundStyle(DSColor.muted)
             }
             Section {
-                Picker("Room", selection: $room) {
-                    ForEach(ReaderRoom.allCases) { room in
-                        Text(room.title).tag(room)
-                    }
-                }
-                .accessibilityIdentifier("reader.settings.room")
-                Toggle("Keep the screen on", isOn: $keepsScreenOn)
-                    .tint(DSColor.switchTrack)
-                    .accessibilityIdentifier("reader.settings.keepScreenOn")
+                ForEach(rows.readToMe) { row($0, narrators: narrators) }
+            } header: {
+                heading("Read to me")
             } footer: {
-                Text("The room is the light around the page. The screen stays on only while a comic is open.")
+                voiceNotes(narrators)
+            }
+            Section {
+                ForEach(rows.whileItReads) { row($0, narrators: narrators) }
+            } header: {
+                heading("While it reads")
+            } footer: {
+                Text(reduceMotion ? "Reduce Motion is on, so the page stays still while it is read to you."
+                     : "The page moves to each panel as it is read to you.")
                     .foregroundStyle(DSColor.muted)
             }
             Section {
-                Picker("Read to me speed", selection: shownSpeed) {
-                    ForEach(NarrationSpeed.allCases) { speed in
-                        Text(speed.label).tag(speed)
-                    }
+                AccountPageRow(title: "How to turn and zoom", id: "reader.settings.gestures") {
+                    ReaderGesturesPage(manner: manner)
                 }
-                .accessibilityInputLabels(["Read to me speed", "Speed"])
-                .accessibilityIdentifier("reader.settings.speed")
-                // One voice alone is no choice.
-                if narrators.count > 1 {
-                    Picker(voiceTitle, selection: shownVoice) {
-                        Text("Automatic").tag("")
-                        ForEach(narrators, id: \.identifier) { voice in
-                            Text(voice.title).tag(voice.identifier)
-                        }
-                    }
-                    .accessibilityInputLabels(["Narrator’s voice", "Voice"])
-                    .accessibilityIdentifier("reader.settings.voice")
-                }
-                Toggle("Skip sound effects", isOn: $skipsSoundEffects)
-                    .tint(DSColor.switchTrack)
-                    .accessibilityInputLabels(["Skip sound effects", "Sound effects"])
-                    .accessibilityIdentifier("reader.settings.skipSoundEffects")
-                Toggle("Follow the panels", isOn: $followsPanels)
-                    .tint(DSColor.switchTrack)
-                    .accessibilityInputLabels(["Follow the panels", "Follow panels"])
-                    .accessibilityIdentifier("reader.settings.followPanels")
-            } footer: {
-                VStack(alignment: .leading, spacing: 8) {
-                    if narrators.count > 1 {
-                        Text("Comics with a recorded cast keep their own voices.")
-                    }
-                    if !narrators.isEmpty, narrators.allSatisfy({ $0.quality == .standard }) {
-                        Text("Better voices are free in \(VoiceSettings.path()).")
-                    }
-                    Text(reduceMotion ? "Reduce Motion is on, so the page stays still while it is read to you."
-                         : "The page moves to each panel as it is read to you.")
-                }
-                .foregroundStyle(DSColor.muted)
             }
         }
         .dsHaptic(.filterChosen, trigger: pageTurn + room.rawValue + String(speed) + voices)
@@ -135,13 +100,109 @@ struct ReaderSettingsForm: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    // MARK: The rows
+
+    private func heading(_ words: String) -> some View {
+        Text(words).foregroundStyle(DSColor.muted)
+    }
+
+    @ViewBuilder
+    private func voiceNotes(_ narrators: [NarrationVoice]) -> some View {
+        if !narrators.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                if narrators.count > 1 { Text("Comics with a recorded cast keep their own voices.") }
+                if narrators.allSatisfy({ $0.quality == .standard }) {
+                    Text("Better voices are free in \(VoiceSettings.path()).")
+                }
+            }
+            .foregroundStyle(DSColor.muted)
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ row: ReaderSettingRows.Row, narrators: [NarrationVoice]) -> some View {
+        switch row {
+        case .pageTurn: turnPicker
+        case .foldToTurn:
+            Toggle("Fold to turn", isOn: $foldToTurn)
+                .tint(DSColor.switchTrack)
+                .accessibilityHint("Turns one page each time you fold and open.")
+        case .background:
+            Picker("Background", selection: $room) {
+                ForEach(ReaderRoom.allCases) { room in
+                    Text(room.title).tag(room)
+                }
+            }
+            .accessibilityInputLabels(["Background", "Room"])
+            .accessibilityIdentifier("reader.settings.room")
+        case .keepsScreenOn:
+            Toggle("Keep the screen on", isOn: $keepsScreenOn)
+                .tint(DSColor.switchTrack)
+                .accessibilityIdentifier("reader.settings.keepScreenOn")
+        case .keepsButtons:
+            Toggle("Keep the buttons on screen", isOn: $keepsButtons)
+                .tint(DSColor.switchTrack)
+                .accessibilityInputLabels(["Keep the buttons on screen", "Buttons"])
+                .accessibilityIdentifier("reader.settings.keepsButtons")
+        case .speed:
+            Picker("Speed", selection: shownSpeed) {
+                ForEach(NarrationSpeed.allCases) { speed in
+                    Text(speed.label).tag(speed)
+                }
+            }
+            .accessibilityInputLabels(["Speed", "Read to me speed"])
+            .accessibilityIdentifier("reader.settings.speed")
+        case .voice: voicePicker(narrators)
+        case .skipsSoundEffects:
+            Toggle("Skip sound effects", isOn: $skipsSoundEffects)
+                .tint(DSColor.switchTrack)
+                .accessibilityInputLabels(["Skip sound effects", "Sound effects"])
+                .accessibilityIdentifier("reader.settings.skipSoundEffects")
+        case .followsPanels:
+            Toggle("Follow the panels", isOn: $followsPanels)
+                .tint(DSColor.switchTrack)
+                .accessibilityInputLabels(["Follow the panels", "Follow panels"])
+                .accessibilityIdentifier("reader.settings.followPanels")
+        }
+    }
+
+    private var turnPicker: some View {
+        Picker("Page turn", selection: shownTurn) {
+            if case .everyComic = scope {
+                Text("The creator’s choice").tag("")
+            }
+            ForEach(PageTurnStyle.allCases, id: \.self) { style in
+                Text(style.title).tag(style.rawValue)
+            }
+        }
+        .accessibilityIdentifier("reader.settings.pageTurn")
+    }
+
+    private func voicePicker(_ narrators: [NarrationVoice]) -> some View {
+        Picker(voiceTitle, selection: shownVoice) {
+            Text("Automatic").tag("")
+            ForEach(narrators, id: \.identifier) { voice in
+                Text(voice.title).tag(voice.identifier)
+            }
+        }
+        .accessibilityInputLabels(["Narrator’s voice", "Voice"])
+        .accessibilityIdentifier("reader.settings.voice")
+    }
+
+    private var manner: ReadingManner {
+        switch scope {
+        case .comic(_, _, let manner): return manner
+        case .everyComic: return .everyComic
+        }
+    }
+
     /// The picked style's name, or what shows until there is one.
     private var shownTurn: Binding<String> {
         Binding(
             get: {
                 let picked = PageTurnStyle(rawValue: pageTurn)
                 switch scope {
-                case .comic(let creatorTurn, _):
+                case .comic(let creatorTurn, _, _):
                     return PageTurnStyle.resolved(readerPick: picked, creator: creatorTurn).rawValue
                 case .everyComic:
                     return picked?.rawValue ?? ""
@@ -154,7 +215,7 @@ struct ReaderSettingsForm: View {
     /// Away from any comic it is the person's own language, which the row then names.
     private var voiceLanguage: String {
         switch scope {
-        case .comic(_, let language): return language
+        case .comic(_, let language, _): return language
         case .everyComic: return DeviceLanguages.preferred.first ?? "en"
         }
     }

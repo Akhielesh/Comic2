@@ -34,6 +34,7 @@ struct ReaderScreen: View {
     @Environment(\.presentedLayer) private var layer
     @AppStorage(ReaderPreferenceKey.room) private var room = ReaderRoom.system
     @AppStorage(ReaderPreferenceKey.keepsScreenOn) private var keepsScreenOn = true
+    @AppStorage(ReaderPreferenceKey.keepsButtons) private var keepsButtons = false
 
     @State private var input: String
     @State private var lookup: Lookup?
@@ -226,6 +227,10 @@ struct ReaderScreen: View {
             if case .ready = phase, let renewed, renewed.slug == lookup?.comic.slug { refresh() }
         }
         .onChange(of: isDone, initial: true) { _, isDone in doneChanged?(isDone) }
+        .onChange(of: keepsButtons) { _, keepsThem in
+            // Meanwhile turns have put them away without anybody seeing it.
+            if !keepsThem { withAnimation(chromeMotion) { chrome.show() } }
+        }
     }
 
     /// Nothing is left to read here: the End card shows, or the comic will not open.
@@ -414,12 +419,13 @@ struct ReaderScreen: View {
     }
 
     /// The bars hide only while a book is read, and never while VoiceOver or Switch Control needs them to move
-    /// around the screen.
+    /// around the screen, or the person wants their buttons to stay.
     private var showsChrome: Bool {
         guard case .ready = phase else { return true }
-        return chrome.isShown || barsStay
+        return chrome.isShown || barsStay || keepsButtons
     }
 
+    /// For VoiceOver and Switch Control, with which a vertical comic is turned page by page as well.
     private var barsStay: Bool { voiceOverIsOn || switchControlIsOn }
 
     private var chromeMotion: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.2) }
@@ -803,7 +809,8 @@ struct ReaderScreen: View {
                 }
                 .sheet(isPresented: $showsSettings) {
                     ReaderSettingsPage(creatorTurn: ReaderBookFacts(book, slug: comic.slug).creatorTurn,
-                                       language: language)
+                                       language: language,
+                                       manner: ReadingManner(kind: book.kind, turnsOneByOne: barsStay))
                 }
                 .overlay(alignment: .topTrailing) {
                     // On iPad the list is a popover: it points to the menus at the top, not to the middle of the page.
@@ -859,7 +866,7 @@ struct ReaderScreen: View {
             pages: pages, position: ReaderPosition(page: index, isAtEnd: isAtEnd), turnedBy: turnedBy, language: language,
             images: images, connection: connection.kind, renewals: own?.renewals ?? 0, nextStory: offeredStory,
             palette: palette, colorScheme: roomScheme, isReading: isReading, showsChrome: showsChrome,
-            keptComic: keptComic(book, of: comic), isGlancing: isGlancing, barsStay: barsStay,
+            keptComic: keptComic(book, of: comic), isGlancing: isGlancing, barsStay: barsStay, keepsButtons: keepsButtons,
             transcriptPlace: transcriptPlace, showsTranscript: $showsTranscript, transcriptGivesWay: transcriptGivesWay,
             endCardStands: $endCardStands, justHidden: $justHidden,
             chosenPage: $chosenPage,
