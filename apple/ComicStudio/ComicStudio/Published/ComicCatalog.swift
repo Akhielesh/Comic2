@@ -161,8 +161,10 @@ enum PublicCatalog {
         ], now: now)
     }
 
+    /// One answer holds a page of comics, so no more than that many are asked for; `LibraryCatalog.requests(for:)`
+    /// parts a longer list.
     static func slugsURL(_ slugs: [String], now: Date = Date()) throws -> URL {
-        let known = slugs.filter(LibraryComic.isSlug)
+        let known = slugs.filter(LibraryComic.isSlug).prefix(pageSize)
         return try listingURL([
             URLQueryItem(name: "select", value: cardColumns),
             URLQueryItem(name: "state->>setKind", value: "is.null"),

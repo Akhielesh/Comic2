@@ -183,8 +183,8 @@ final class LibraryStore {
         // failed is said once every read has ended, so that Try again starts a new one.
         async let originals = loadOriginals()
         async let members = loadMembers(keepingLaterPages: keepingLaterPages)
-        async let series: Void = loadSeries()
-        let (originalsFailure, membersAnswer, _) = await (originals, members, series)
+        async let series = loadSeries()
+        let (originalsFailure, membersAnswer, hasSeries) = await (originals, members, series)
 
         if let originalsFailure { originalsTrouble = originalsFailure }
         var isWhole = false
@@ -198,7 +198,9 @@ final class LibraryStore {
         if let copy = whole.keptCopy() { files.write(data: copy, as: .catalog) }
         // A place an earlier version kept is measured by the catalog's page count.
         takeAccountPlaces()
-        if membersTrouble == nil { await confirmReading() }
+        guard membersTrouble == nil else { return }
+        if hasSeries { await loadOlderIssues() }
+        await confirmReading()
     }
 
     private func loadOriginals() async -> LibraryTrouble? {
@@ -231,10 +233,35 @@ final class LibraryStore {
     }
 
     /// Without the series, their comics still show on the other shelves, so there is nothing to say.
-    private func loadSeries() async {
-        if case .success(let sets) = await Self.answer({ try await PublicCatalog.series(transport: AppTransport.shared) }) {
-            whole.series = sets
+    private func loadSeries() async -> Bool {
+        guard case .success(let sets) = await Self.answer({
+            try await PublicCatalog.series(transport: AppTransport.shared)
+        }) else { return false }
+        whole.series = sets
+        return true
+    }
+
+    /// The issues of the series that are older than the comics read above, asked for by address once in a refresh.
+    /// Nobody asked for them, so Low Data Mode does without. What does not answer now stays as it was: the shelf shows
+    /// the issues there are, and there is nothing to say.
+    private func loadOlderIssues() async {
+        guard ![.lowData, .offline].contains(ReadingConnection.now) else { return }
+        let before = whole
+        for asked in LibraryCatalog.requests(for: whole.missingIssues()) {
+            guard case .success(let listed) = await Self.answer({
+                try await PublicCatalog.members(slugs: asked, transport: AppTransport.shared)
+            }) else { break }
+            take(listed, asked: asked)
         }
+        // Also when nothing was asked for: an issue may be in the list by now.
+        take([], asked: [])
+        if whole != before, let copy = whole.keptCopy() { files.write(data: copy, as: .catalog) }
+    }
+
+    private func take(_ issues: [LibraryComic], asked: [String]) {
+        var next = whole
+        next.takeIssues(issues, asked: asked)
+        if next != whole { whole = next }
     }
 
     /// `first` and the pages after it that were loaded before, read again. Nil when one of them does not answer.

@@ -35,18 +35,39 @@ public struct LibraryShelf: Equatable, Identifiable, Sendable {
     public let kind: Kind
     public let title: String
     public let items: [Item]
+    /// A collection has stories where a series has issues.
+    public let isCollection: Bool
 
     public var id: Kind { kind }
 
-    public init(kind: Kind, title: String, items: [Item]) {
+    public init(kind: Kind, title: String, items: [Item], isCollection: Bool = false) {
         self.kind = kind
         self.title = title
         self.items = items
+        self.isCollection = isCollection
     }
 
-    /// New comics continues in Community comics below it, and Community comics is already all of them.
+    /// The slug of the series or the collection the shelf shows.
+    public var series: String? {
+        if case .series(let id) = kind { return id }
+        return nil
+    }
+
+    /// New comics continues in Community comics below it, and Community comics is already all of them. A series has a
+    /// page of its own, however short it is.
     public var offersSeeAll: Bool {
-        kind != .new && kind != .community && items.count > 3
+        series != nil || kind != .new && kind != .community && items.count > 3
+    }
+
+    /// What the way to a series says, beside its title.
+    public var seeAllTitle: String {
+        series == nil ? "See all" : "See all \(isCollection ? "stories" : "issues")"
+    }
+
+    /// The title and that way are one button there: "Night Market, series, see all issues".
+    public var spokenSeeAll: String {
+        series == nil ? "See all \(title)"
+            : "\(title), \(isCollection ? "collection, see all stories" : "series, see all issues")"
     }
 
     /// The comics to list one under the other: the first few when See all has the rest, otherwise every one.
@@ -66,7 +87,7 @@ public enum LibraryShelves {
     static let styleMinimum = 3
     static let styleLimit = 4
     static let seriesMinimum = 2
-    static let seriesLimit = 6
+    public static let seriesLimit = 6
     static let relatedLimit = 10
 
     /// The comic the Library opens with: another Studio Original each `day`, never one the person is in the middle of,
@@ -140,6 +161,7 @@ public enum LibraryShelves {
                              filter: LibraryFilter, offline: [OfflineCopy] = [], now: Date) -> LibraryShelf? {
         let title: String
         let items: [LibraryShelf.Item]
+        var isCollection = false
         switch kind {
         case .offline:
             title = offlineTitle
@@ -164,6 +186,7 @@ public enum LibraryShelves {
         case .series(let id):
             guard let series = catalog.series.first(where: { $0.id == id }) else { return nil }
             title = series.title
+            isCollection = series.isCollection
             items = series.issues.compactMap { issue in
                 guard let comic = catalog.comic(issue.comic) else { return nil }
                 return .init(comic: comic, caption: series.isCollection ? nil : "Issue \(issue.number)")
@@ -174,7 +197,30 @@ public enum LibraryShelves {
                 .comics ?? []).map { .init(comic: $0) }
         }
         let shown = items.filter { filter.includes($0.comic) }
-        return shown.isEmpty ? nil : LibraryShelf(kind: kind, title: title, items: shown)
+        return shown.isEmpty ? nil : LibraryShelf(kind: kind, title: title, items: shown, isCollection: isCollection)
+    }
+
+    /// Where a tap on a series leads.
+    public enum SeriesWay: Equatable, Sendable {
+        /// Its own page, with every issue and what is still to come.
+        case page
+        /// The issues the Library has, in even columns.
+        case grid
+    }
+
+    /// The series' page while it can be read, otherwise the Library's grid; nil when that would be empty too. The page
+    /// lists every issue whatever the Library's filter says, so with the filter on it opens only when each issue is
+    /// known here and the filter shows it. `listed` are the issues of a page that is still in memory: it opens without
+    /// a connection, and what it lists counts as well.
+    public static func way(toSeries id: String, in catalog: LibraryCatalog, filter: LibraryFilter, isOffline: Bool,
+                           listed: [SetIssue]?) -> SeriesWay? {
+        let series = catalog.series.first { $0.id == id }
+        let issues = series?.issues.map { catalog.comic($0.comic) } ?? []
+        let suits = filter == .all || (series != nil || listed != nil)
+            && issues.allSatisfy { $0.map(filter.includes) ?? false }
+            && (listed ?? []).allSatisfy { $0.comic.map(filter.includes) ?? false }
+        if suits, !isOffline || listed != nil { return .page }
+        return issues.contains { $0.map(filter.includes) ?? false } ? .grid : nil
     }
 
     public struct Style: Equatable, Identifiable, Sendable {

@@ -194,4 +194,123 @@ final class LibraryCatalogTests: XCTestCase {
         XCTAssertNil(LibraryCatalog(kept: Data()))
         XCTAssertNil(LibraryCatalog(kept: Data(#"{"version":2,"catalog":{}}"#.utf8)))
     }
+
+    // MARK: The older issues of the series
+
+    /// Two series: issues 1 to 4, of which only the last is among the newest comics, and a collection that shares one.
+    private func serial(members: [LibraryComic]) -> LibraryCatalog {
+        LibraryCatalog(originals: [LibrarySamples.comic(1, isOriginal: true)], members: members, series: [
+            LibrarySeries(id: LibrarySamples.slug(500), title: "Night Market", isCollection: false,
+                          issues: (1...4).map { .init(comic: LibrarySamples.slug(100 + $0), number: $0) }),
+            LibrarySeries(id: LibrarySamples.slug(501), title: "Summer Nights", isCollection: true,
+                          issues: [1, 102, 105].enumerated().map { .init(comic: LibrarySamples.slug($1), number: $0 + 1) })
+        ], nextOffset: 48, refreshedAt: now)
+    }
+
+    func testWhatTheSeriesLackIsAskedForOnceInGroups() {
+        let catalog = serial(members: [LibrarySamples.comic(104), LibrarySamples.comic(9)])
+        XCTAssertEqual(catalog.missingIssues(), [101, 102, 103, 105].map(LibrarySamples.slug),
+                       "Not the Original, not the newest one, and the shared one once.")
+        XCTAssertEqual(catalog.missingIssues(ofFirst: 1), [101, 102, 103].map(LibrarySamples.slug))
+        XCTAssertTrue(LibraryCatalog(members: comics(1...3)).missingIssues().isEmpty)
+
+        let many = LibrarySeries(id: LibrarySamples.slug(502), title: "The Long Road", isCollection: false,
+                                 issues: (1...100).map { .init(comic: LibrarySamples.slug(200 + $0), number: $0) })
+        let asked = LibraryCatalog(series: [many]).missingIssues()
+        let requests = LibraryCatalog.requests(for: asked)
+        XCTAssertEqual(requests.map(\.count), [48, 48, 4])
+        XCTAssertEqual(requests.flatMap { $0 }, asked)
+        XCTAssertTrue(LibraryCatalog.requests(for: []).isEmpty)
+    }
+
+    func testAnOlderIssueIsNoNews() {
+        var catalog = serial(members: [LibrarySamples.comic(104)] + comics(10...20))
+        let before = catalog
+        catalog.takeIssues([101, 102, 103].map { LibrarySamples.comic($0, style: "Gouache") } + [LibrarySamples.comic(300)],
+                           asked: before.missingIssues())
+        XCTAssertEqual(catalog.comic(LibrarySamples.slug(102))?.style, "Gouache")
+        XCTAssertNil(catalog.comic(LibrarySamples.slug(300)), "Nobody asked for it.")
+        XCTAssertEqual(catalog.issues.count, 3)
+        XCTAssertEqual(catalog.members, before.members)
+        XCTAssertEqual(catalog.comics, before.comics, "Search, the styles and the counts go by this list.")
+        XCTAssertEqual(catalog.nextOffset, before.nextOffset)
+        XCTAssertEqual(catalog.reach, before.reach)
+        XCTAssertTrue(LibraryShelves.styles(in: catalog.comics).isEmpty)
+
+        // The next pages hold one of them: it shows there as any other comic, once.
+        catalog.appendPage([LibrarySamples.comic(103), LibrarySamples.comic(21)], nextOffset: nil)
+        XCTAssertEqual(catalog.members.map(\.id).suffix(2), [103, 21].map(LibrarySamples.slug))
+        XCTAssertEqual(catalog.missingIssues(), [101, 102, 105].map(LibrarySamples.slug))
+    }
+
+    func testAnIssueThatNoLongerAnswersIsDropped() {
+        var catalog = serial(members: [LibrarySamples.comic(104)])
+        let asked = catalog.missingIssues()
+        catalog.takeIssues([101, 102, 103, 105].map { LibrarySamples.comic($0) }, asked: asked)
+        XCTAssertEqual(catalog.missingIssues(), asked, "A refresh asks for them again.")
+        // One of two requests was answered, without issue 2. The others stay as they are.
+        catalog.takeIssues([LibrarySamples.comic(101, "Renamed")], asked: [101, 102].map(LibrarySamples.slug))
+        XCTAssertEqual(Set(catalog.issues.map(\.id)), Set([101, 103, 105].map(LibrarySamples.slug)))
+        XCTAssertEqual(catalog.comic(LibrarySamples.slug(101))?.title, "Renamed")
+        // A series that is gone takes its issues along.
+        catalog.series.removeLast()
+        catalog.takeIssues([], asked: [])
+        XCTAssertEqual(Set(catalog.issues.map(\.id)), Set([101, 103].map(LibrarySamples.slug)))
+    }
+
+    func testTheKeptCopyHasTheWholeSeries() throws {
+        // Issue 4 is far down the pages that were loaded, and the copy keeps only the first of them.
+        var catalog = serial(members: comics(2...60) + [LibrarySamples.comic(104)])
+        catalog.takeIssues([LibrarySamples.comic(101), LibrarySamples.comic(102), LibrarySamples.comic(103, rating: "R")],
+                           asked: catalog.missingIssues())
+        let kept = try XCTUnwrap(LibraryCatalog(kept: XCTUnwrap(catalog.keptCopy())))
+        XCTAssertEqual(kept.members, comics(2...49))
+        XCTAssertEqual(kept.nextOffset, 48)
+        XCTAssertEqual(kept.issues.map(\.id), [101, 102, 104].map(LibrarySamples.slug),
+                       "Without the one a public surface may not show.")
+        XCTAssertEqual(LibraryShelves.shelf(.series(LibrarySamples.slug(500)), in: kept, reading: ReadingLog(),
+                                            filter: .all, now: now)?.items.map(\.caption), ["Issue 1", "Issue 2", "Issue 4"])
+    }
+
+    func testACopyThatWouldBeTooLargeGivesUpTheOlderIssuesFirst() throws {
+        let long = String(repeating: "A quiet tide. ", count: 9_000)
+        var catalog = serial(members: comics(2...20))
+        catalog.takeIssues((101...103).map { LibrarySamples.comic($0, summary: long + long) },
+                           asked: catalog.missingIssues())
+        XCTAssertEqual(LibraryCatalog(kept: try XCTUnwrap(catalog.keptCopy()))?.issues.count, 3)
+        catalog.takeIssues((101...103).map { LibrarySamples.comic($0, summary: String(repeating: long, count: 6)) },
+                           asked: catalog.missingIssues())
+        let kept = try XCTUnwrap(LibraryCatalog(kept: XCTUnwrap(catalog.keptCopy())))
+        XCTAssertTrue(kept.issues.isEmpty)
+        XCTAssertEqual(kept.members, comics(2...20), "The Library itself is never lost.")
+    }
+
+    /// The file an earlier version of the app wrote, field by field.
+    func testACopyKeptBeforeThereWereOlderIssuesStillOpens() throws {
+        let link = "https://comics.dreamstreamstudio.ai/c/"
+        let card = { (number: Int) in
+            """
+            {"id":"\(LibrarySamples.slug(number))","link":"\(link)\(LibrarySamples.slug(number))","title":"A Quiet Tide",
+             "summary":"","rating":"PG","pages":12,"isLandscape":false,"readsRightToLeft":false,"isOriginal":\(number == 1)}
+            """
+        }
+        let file = """
+        {"version":1,"catalog":{"originals":[\(card(1))],"members":[\(card(104))],"nextOffset":48,
+         "refreshedAt":821692800,"series":[{"id":"\(LibrarySamples.slug(500))","title":"Night Market","isCollection":false,
+         "issues":[{"comic":"\(LibrarySamples.slug(103))","number":3},{"comic":"\(LibrarySamples.slug(104))","number":4}]}]}}
+        """
+        let kept = try XCTUnwrap(LibraryCatalog(kept: Data(file.utf8)), "Everybody's Library would be empty.")
+        XCTAssertEqual(kept, LibraryCatalog(
+            originals: [LibrarySamples.comic(1, isOriginal: true)], members: [LibrarySamples.comic(104)],
+            series: [LibrarySeries(id: LibrarySamples.slug(500), title: "Night Market", isCollection: false,
+                                   issues: [.init(comic: LibrarySamples.slug(103), number: 3),
+                                            .init(comic: LibrarySamples.slug(104), number: 4)])],
+            nextOffset: 48, refreshedAt: Date(timeIntervalSinceReferenceDate: 821_692_800)))
+        XCTAssertTrue(kept.issues.isEmpty)
+        XCTAssertEqual(kept.missingIssues(), [LibrarySamples.slug(103)])
+        // And a copy without older issues is still the same file, which an earlier version can read too.
+        let written = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(kept.keptCopy())) as? [String: Any])
+        let catalog = try XCTUnwrap(written["catalog"] as? [String: Any])
+        XCTAssertEqual(Set(catalog.keys), ["originals", "members", "series", "nextOffset", "refreshedAt"])
+    }
 }

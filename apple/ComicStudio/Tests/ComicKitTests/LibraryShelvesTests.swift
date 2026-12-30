@@ -66,6 +66,82 @@ final class LibraryShelvesTests: XCTestCase {
                        [5, 1, 2, 3].map(LibrarySamples.slug), "The series comes first, then the rest.")
     }
 
+    // MARK: Whole series
+
+    /// Issues 1 to 4, the newest of them on the first page of the catalog and the others asked for by address.
+    private func nightMarket(ratings: [Int: String] = [:], missing: Set<Int> = []) -> LibraryCatalog {
+        let issues = (1...4).filter { !missing.contains($0) }.map {
+            LibrarySamples.comic($0, "Part \($0)", rating: ratings[$0] ?? "PG")
+        }
+        return LibraryCatalog(members: [LibrarySamples.comic(9)] + issues.filter { $0.id == LibrarySamples.slug(4) }, series: [
+            LibrarySeries(id: LibrarySamples.slug(50), title: "Night Market", isCollection: false,
+                          issues: (1...4).map { .init(comic: LibrarySamples.slug($0), number: $0) })
+        ], issues: issues.filter { $0.id != LibrarySamples.slug(4) }.reversed())
+    }
+
+    func testASeriesShowsItsOlderIssuesInOrder() throws {
+        let shelves = home(nightMarket())
+        XCTAssertEqual(shelves.map(\.title), ["New comics", "Night Market"])
+        XCTAssertEqual(shelves[0].items.map(\.id), [9, 4].map(LibrarySamples.slug), "The older ones are not new.")
+        XCTAssertEqual(shelves[1].items.map(\.caption), ["Issue 1", "Issue 2", "Issue 3", "Issue 4"])
+        XCTAssertEqual(shelves[1].items.map(\.comic.title), ["Part 1", "Part 2", "Part 3", "Part 4"])
+        XCTAssertEqual(LibraryShelves.related(to: LibrarySamples.comic(4), in: nightMarket(), filter: .all)?.items.map(\.id),
+                       [1, 2, 3, 9].map(LibrarySamples.slug))
+
+        let hidden = home(nightMarket().without([LibrarySamples.slug(2)]))
+        XCTAssertEqual(hidden[1].items.map(\.caption), ["Issue 1", "Issue 3", "Issue 4"], "Hidden, or of a blocked creator.")
+        let kids = home(nightMarket(ratings: [3: "PG-13"]), ReadingLog(), .kidsFriendly)
+        XCTAssertEqual(try XCTUnwrap(kids.last).items.map(\.caption), ["Issue 1", "Issue 2", "Issue 4"])
+    }
+
+    func testAShortSeriesLeadsToItsPageToo() throws {
+        let short = try XCTUnwrap(home(nightMarket(missing: [1, 2])).last)
+        XCTAssertEqual(short.items.count, 2)
+        XCTAssertTrue(short.offersSeeAll)
+        XCTAssertEqual(short.series, LibrarySamples.slug(50))
+        XCTAssertEqual(short.seeAllTitle, "See all issues")
+        XCTAssertEqual(short.spokenSeeAll, "Night Market, series, see all issues")
+        let stories = LibraryShelf(kind: .series("x"), title: "Summer Nights", items: short.items, isCollection: true)
+        XCTAssertEqual(stories.seeAllTitle, "See all stories")
+        XCTAssertEqual(stories.spokenSeeAll, "Summer Nights, collection, see all stories")
+        let originals = LibraryShelf(kind: .originals, title: "Studio Originals", items: short.items)
+        XCTAssertFalse(originals.offersSeeAll)
+        XCTAssertNil(originals.series)
+        XCTAssertEqual(originals.seeAllTitle, "See all")
+        XCTAssertEqual(originals.spokenSeeAll, "See all Studio Originals")
+    }
+
+    func testWhenASeriesPageMayOpen() {
+        func way(_ catalog: LibraryCatalog, _ filter: LibraryFilter = .all, isOffline: Bool = false,
+                 listed: [SetIssue]? = nil) -> LibraryShelves.SeriesWay? {
+            LibraryShelves.way(toSeries: LibrarySamples.slug(50), in: catalog, filter: filter, isOffline: isOffline,
+                               listed: listed)
+        }
+        func page(_ ratings: [String?]) -> [SetIssue] {
+            ratings.enumerated().map {
+                SetIssue(slug: LibrarySamples.slug($0 + 1), number: $0 + 1, title: "Part \($0 + 1)", rating: $1)
+            }
+        }
+        XCTAssertEqual(way(nightMarket()), .page)
+        XCTAssertEqual(way(nightMarket(missing: [1, 2, 3])), .page, "The page has what the Library lacks.")
+        XCTAssertEqual(way(nightMarket(), isOffline: true), .grid, "The page is not here, the issues are.")
+        XCTAssertEqual(way(nightMarket(), isOffline: true, listed: page(["PG", "PG"])), .page, "It is still in memory.")
+        XCTAssertEqual(way(LibraryCatalog()), .page, "A series the Library does not list has a page all the same.")
+        XCTAssertNil(way(LibraryCatalog(), isOffline: true))
+
+        XCTAssertEqual(way(nightMarket(), .kidsFriendly), .page)
+        XCTAssertEqual(way(nightMarket(ratings: [3: "PG-13"]), .kidsFriendly), .grid)
+        XCTAssertEqual(way(nightMarket(missing: [2]), .kidsFriendly), .grid, "Nobody knows how that one is rated.")
+        XCTAssertEqual(way(nightMarket(), .kidsFriendly, listed: page(["PG", "PG", "PG", "PG", "PG-13"])), .grid,
+                       "One the Library has not heard of yet.")
+        XCTAssertEqual(way(nightMarket(), .kidsFriendly, listed: page(["PG", nil])), .grid)
+        XCTAssertNil(way(LibraryCatalog(), .kidsFriendly), "Nothing is known of it.")
+        XCTAssertEqual(way(LibraryCatalog(), .kidsFriendly, listed: page(["G", "PG"])), .page)
+        XCTAssertNil(way(LibraryCatalog(), .kidsFriendly, listed: page(["G", "PG-13"])))
+        let grownUp = nightMarket(ratings: [1: "PG-13", 2: "PG-13", 3: "PG-13", 4: "PG-13"])
+        XCTAssertNil(way(grownUp, .kidsFriendly), "The grid would be empty.")
+    }
+
     func testTheSidebarListsTheShelvesThatHaveAPage() {
         let kids = (1...4).map { LibrarySamples.comic($0, rating: "G", style: "Gouache") }
         let others = (5...14).map { LibrarySamples.comic($0, rating: "PG-13") }

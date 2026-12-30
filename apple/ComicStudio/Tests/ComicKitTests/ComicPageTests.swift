@@ -152,6 +152,33 @@ final class ComicPageTests: XCTestCase {
         XCTAssertEqual(ComicPageFacts.byline(try comic()), "Made in Comic Studio")
     }
 
+    func testTheLineThatLeadsToTheSeries() throws {
+        let issue = LibrarySamples.slug(2)
+        func set(_ title: String, isCollection: Bool, _ numbers: [Int]) -> LibrarySeries {
+            LibrarySeries(id: LibrarySamples.slug(isCollection ? 91 : 90), title: title, isCollection: isCollection,
+                          issues: numbers.map { .init(comic: LibrarySamples.slug($0), number: $0) })
+        }
+        let series = set("Night Market", isCollection: false, [1, 2, 3, 4])
+        let collection = set("Summer Nights", isCollection: true, [2, 7])
+        let place = try XCTUnwrap(SeriesPlace(of: issue, in: LibraryCatalog(series: [collection, series])))
+        XCTAssertEqual(place.id, series.id, "Its series before a collection it is in.")
+        XCTAssertEqual(place.line, "Issue 2 of 4 · Night Market")
+        XCTAssertEqual(place.spoken, "Issue 2 of 4 in Night Market")
+
+        let story = try XCTUnwrap(SeriesPlace(of: issue, in: LibraryCatalog(series: [collection])))
+        XCTAssertEqual(story.line, "In the collection Summer Nights", "A story has no number.")
+        XCTAssertEqual(story.spoken, story.line)
+        XCTAssertEqual(ComicPageFacts.row(story).name, "Collection")
+        XCTAssertNil(SeriesPlace(of: LibrarySamples.slug(5), in: LibraryCatalog(series: [collection, series])))
+
+        let named = SeriesPlace(series: series.id, title: "Night Market", number: 5, count: nil)
+        XCTAssertEqual(named.line, "Issue 5 · Night Market", "Nobody says how many there are.")
+        XCTAssertEqual(named.spoken, "Issue 5 in Night Market")
+        XCTAssertEqual(SeriesPlace(series: series.id, title: "Night Market", number: 5, count: 4).line,
+                       "Issue 5 · Night Market", "The count is older than the issue.")
+        XCTAssertEqual(ComicPageFacts.row(named), .init(name: "Series", value: "Issue 5 · Night Market"))
+    }
+
     func testHowMuchIsLeft() {
         XCTAssertEqual(ComicPageFacts.left(from: 12, of: 20), "8 pages left")
         XCTAssertEqual(ComicPageFacts.left(from: 19, of: 20), "1 page left")
