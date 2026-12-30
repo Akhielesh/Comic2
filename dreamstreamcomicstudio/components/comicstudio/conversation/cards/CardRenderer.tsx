@@ -152,7 +152,8 @@ export const CardRenderer: React.FC<{ card: Card; studio: ComicStudioController;
         body = <GateCard card={card} studio={studio} message={message || messageOf(studio.doc, card.id)} />;
         break;
       case 'renders':
-        body = <RendersCard card={card} studio={studio} />;
+        // The message says how the run went and when: the card repeats neither (pictures, and marks on pages to look at).
+        body = <RendersCard card={card} studio={studio} message={message || messageOf(studio.doc, card.id)} />;
         break;
       case 'notice':
         // The message's time lets the card retire paid chips its page has been re-checked past.

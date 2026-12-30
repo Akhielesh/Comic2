@@ -36,7 +36,7 @@ import { useCostFormat, type CostFormat } from '../cost';
 import type { PriceBook } from '../../../../shared/comic/modelLock';
 import { useStudioPrices } from '../../usage/useStudioPrices';
 import { ChipBadge, ChipButton, cx } from '../ui';
-import { chipLabel } from './NextStepChips';
+import { chipLabel, FREE_BY_STUDIO, FREE_FOR_YOU, PAID_TITLE } from './NextStepChips';
 import { stopsSequence, useAction } from './useAction';
 import { opCheck, patchPageIds } from './patchState';
 
@@ -228,8 +228,8 @@ const fixPages = (doc: ComicDoc | null | undefined, chip: NoticeChip): string[] 
 const sharesPage = (a: string[] | null, b: string[] | null): boolean => !a || !b || a.some((id) => b.includes(id));
 
 const STATE_TITLE: Partial<Record<NoticeChipState, string>> = {
-  done: 'Done — already in your comic',
-  started: 'Started — no need to tap again'
+  done: 'Done. It is in your comic.',
+  started: 'Started. No need to tap again.'
 };
 
 const NoticeFixChips: React.FC<{ chips: NoticeChip[]; studio: NoticeCardStudio; cardId: string; postedAt?: number }> = ({ chips, studio, cardId, postedAt }) => {
@@ -299,10 +299,10 @@ const NoticeFixChips: React.FC<{ chips: NoticeChip[]; studio: NoticeCardStudio; 
             title={
               STATE_TITLE[state] ??
               (c.paid
-                ? 'Estimate — tapping is your OK, and the price is re-checked before anything is drawn'
+                ? PAID_TITLE
                 : c.action.type === 'patch'
-                  ? 'Free — done by the editor, no AI cost'
-                  : 'Free — no charge to you')
+                  ? FREE_BY_STUDIO
+                  : FREE_FOR_YOU)
             }
             onClick={() => {
               void run(key, c.action).then((ok) => {

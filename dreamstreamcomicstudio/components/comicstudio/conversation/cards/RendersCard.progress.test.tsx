@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import type { AssetRef, Card, ComicDoc, Page, RenderState } from '../../../../shared/comic/doc';
+import type { AssetRef, Card, ComicDoc, Msg, NextStep, Page, RenderState } from '../../../../shared/comic/doc';
 import { jobModel } from '../../board/boardModel';
 import { registerStudioRefresh } from '../../board/ui';
 import type { ComicStudioController } from '../../useStudio';
@@ -241,7 +241,7 @@ describe('several pages drawing at once', () => {
 });
 
 describe('when the run finishes', () => {
-  it('the card settles to one line ("8 pages drawn · View") with no spinners or pictures left', () => {
+  it('the card settles to its pictures and one line ("8 pages drawn · View"), with no spinner left', () => {
     const doc = runDoc(MID);
     const { container, rerender, studio } = show(doc);
     expect(container.querySelector('[data-renders-progress]')).not.toBeNull();
@@ -256,7 +256,8 @@ describe('when the run finishes', () => {
     expect(container.querySelector('.ds-live-dot')).toBeNull();
     expect(container.querySelector('.animate-spin')).toBeNull();
     expect(container.querySelector('.studio-shimmer')).toBeNull();
-    expect(container.querySelectorAll('img')).toHaveLength(0);
+    // Each page once, a tap away from the board.
+    expect(container.querySelectorAll('img')).toHaveLength(8);
     fireEvent.click(within(line).getByRole('button', { name: /View/ }));
     expect(studio.setTab).toHaveBeenCalledWith('pages');
   });
@@ -335,6 +336,82 @@ describe('when the run finishes', () => {
   });
 });
 
+describe('the result of a run, in the message that says it', () => {
+  const at = T0 + 1000;
+  const result = (doc: ComicDoc, text: string, over: { card?: Partial<Extract<Card, { type: 'renders' }>>; msg?: Partial<Msg> } = {}) => {
+    const card = { ...(runCard(doc) as Extract<Card, { type: 'renders' }>), ...over.card };
+    const message: Msg = { id: 'm_run', role: 'assistant', text, at, cards: [card], ...over.msg };
+    const full = { ...doc, conversation: [message] };
+    const studio = makeFakeStudio({ doc: full, urlFor });
+    return { studio, ...render(<CardRenderer card={card} studio={studio} message={message} />) };
+  };
+  const all = (n: number): Phase[] => Array.from({ length: n }, () => 'drawn' as const);
+  const two = [{ pageId: 'pg_2', why: 'layout' as const }];
+
+  it('the words say how many were drawn, so the card shows the pictures and does not say it again', () => {
+    const { container, studio } = result(runDoc(all(3)), 'All 3 pages are drawn. That cost $0.21.');
+    expect(container.querySelector('[data-renders-done]')).toBeNull();
+    expect(container.querySelectorAll('img')).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: 'View the pages' }));
+    expect(studio.setTab).toHaveBeenCalledWith('pages');
+  });
+
+  it('an older message, whose words do not say it, keeps the line', () => {
+    const { container } = result(runDoc(all(3)), 'Your harbour pages, with the fog.');
+    expect(container.querySelector('[data-renders-done]')).toHaveTextContent(/^3 pages drawn/);
+  });
+
+  it('a page to look at carries a mark on its picture, said in its name, and a tap opens that page', () => {
+    const { container, studio } = result(runDoc(all(3)), 'All 3 pages are drawn. Have a look at page 2.', { card: { attention: two } });
+    expect(container.querySelectorAll('[data-attention]')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Open page 2. It came out differently from the plan' }));
+    expect(studio.openPage).toHaveBeenCalledWith('pg_2');
+  });
+
+  it('a marked page drawn again since is not marked any more', () => {
+    const doc = runDoc(all(3));
+    doc.pages[1] = { ...doc.pages[1], render: { ...doc.pages[1].render, asset: { ...stored('pg_2b'), at: at + 5000 } } };
+    const { container } = result(doc, 'All 3 pages are drawn.', { card: { attention: two } });
+    expect(container.querySelector('[data-attention]')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open page 2' })).toBeInTheDocument();
+  });
+
+  it('a mark this build does not know, and one for a page that is gone, are left out', () => {
+    const { container } = result(runDoc(all(2)), 'Both pages are drawn.', { card: { attention: [{ pageId: 'pg_1', why: 'later' as never }, { pageId: 'pg_9', why: 'layout' }] } });
+    expect(container.querySelector('[data-attention]')).toBeNull();
+  });
+
+  it('Try again shows once: on the reply when it has the chip, else on the card', () => {
+    const doc = runDoc(['drawn', 'failed']);
+    const chip: NextStep = { label: 'Try again', action: { type: 'render_pages', pageIds: ['pg_2'], force: true, quotedUsd: 0.07 } as never, usd: 0.07 };
+    const words = 'Page 1 is drawn. Page 2 could not be drawn.';
+    const withChip = result(doc, words, { msg: { nextSteps: [chip] } });
+    expect(withChip.container.querySelector('[data-renders-failed]')).toBeNull();
+    // What failed and why is still one tap away.
+    fireEvent.click(screen.getByRole('button', { name: /Details/ }));
+    expect(screen.getByRole('list', { name: 'Each page' })).toHaveTextContent(/Page 2/);
+    withChip.unmount();
+    const without = result(doc, words);
+    expect(without.container.querySelector('[data-renders-failed]')).toHaveTextContent(/Page 2 didn’t draw/);
+    without.unmount();
+    // Once the chat moved on the chip is gone from the screen, so the card offers it.
+    const card = runCard(doc) as Extract<Card, { type: 'renders' }>;
+    const message: Msg = { id: 'm_run', role: 'assistant', text: words, at, cards: [card], nextSteps: [chip] };
+    const later = { ...doc, conversation: [message, { id: 'm_next', role: 'user', text: 'and the end?', at: at + 1 } as Msg] };
+    const { container } = render(<CardRenderer card={card} studio={makeFakeStudio({ doc: later, urlFor })} message={message} />);
+    expect(container.querySelector('[data-renders-failed]')).not.toBeNull();
+  });
+
+  it('one picture alone is shown large, from a small file', () => {
+    const { container } = result(runDoc(['drawn']), 'Page 1 is drawn.');
+    const img = container.querySelector('img') as HTMLImageElement;
+    expect(img.sizes).toBe('160px');
+    expect(img.src).toContain('_w480.webp');
+    expect(screen.queryByRole('button', { name: 'View the pages' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open page 1' })).toBeInTheDocument();
+  });
+});
+
 describe('a page that did not draw', () => {
   const FAILED: Phase[] = ['drawn', 'drawn', 'drawn', 'drawn', 'failed', 'drawing', 'queued', 'queued'];
 
@@ -347,7 +424,7 @@ describe('a page that did not draw', () => {
     expect(screen.getAllByText(/didn’t draw/)).toHaveLength(1);
     expect(container.querySelector('[data-failed]')).toBeNull();
     // The rest of the run is still drawing, and Retry works anyway: the server queues it behind the image slots.
-    const retry = within(line).getByRole('button', { name: 'Retry page 5' });
+    const retry = within(line).getByRole('button', { name: 'Try again: page 5' });
     expect(retry).toBeEnabled();
     expect(retry).not.toHaveAttribute('title');
     // The provider's words are under Details, not on the card.
@@ -362,7 +439,7 @@ describe('a page that did not draw', () => {
     const line = container.querySelector('[data-renders-failed]') as HTMLElement;
     const expected = retryAllFailed(doc, [{ target: { kind: 'page', id: 'pg_5' } }], false);
     expect(line).toHaveTextContent(/≈ \$/);
-    fireEvent.click(within(line).getByRole('button', { name: 'Retry page 5' }));
+    fireEvent.click(within(line).getByRole('button', { name: 'Try again: page 5' }));
     expect(studio.act).toHaveBeenCalledWith(expected.actions[0]);
     expect(expected.actions[0]).toMatchObject({ type: 'render_pages', pageIds: ['pg_5'], force: true });
   });
@@ -374,7 +451,7 @@ describe('a page that did not draw', () => {
     const line = container.querySelector('[data-renders-failed]') as HTMLElement;
     expect(line).toHaveTextContent(/Pages 5 and 7 didn’t draw/);
     const expected = retryAllFailed(doc, [{ target: { kind: 'page', id: 'pg_5' } }, { target: { kind: 'page', id: 'pg_7' } }], false);
-    const retry = within(line).getByRole('button', { name: 'Retry 2 failed pages' });
+    const retry = within(line).getByRole('button', { name: 'Try again: 2 pages' });
     expect(retry).toBeEnabled();
     expect(line).toHaveTextContent(/≈ \$/);
     fireEvent.click(retry);
@@ -443,7 +520,7 @@ describe('one page', () => {
     const card: Card = { type: 'renders', id: 'card_one', label: 'Drawing page 2', targets: [{ kind: 'page', id: 'pg_2' }] };
     const { container } = show(doc, card);
     expect(container.querySelector('[data-renders-failed]')).toHaveTextContent(/Page 2 didn’t draw · rate limited/);
-    expect(screen.getByRole('button', { name: 'Retry page 2' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Try again: page 2' })).toBeEnabled();
     expect(container.textContent).not.toMatch(/\bof 1\b/);
   });
 });
@@ -460,19 +537,19 @@ describe('other runs read the same way', () => {
     const sheets = makeSampleDoc();
     sheets.cast = sheets.cast.map((c, i) => ({ ...c, sheet: i === 0 ? { status: 'ready', history: [], asset: stored('maya'), updatedAt: T0 } : { status: 'rendering', history: [], updatedAt: T0 } }));
     const b = show(sheets, { type: 'renders', id: 'card_sheets', label: 'Drawing 3 sheets', targets: sheets.cast.map((c) => ({ kind: 'sheet' as const, id: c.id })) });
-    expect(b.container.querySelector('[data-progress-headline]')).toHaveTextContent(/^Drawing character sheets · 1 of 3 · Arjun and Vendor/);
+    expect(b.container.querySelector('[data-progress-headline]')).toHaveTextContent(/^Drawing character pictures · 1 of 3 · Arjun and Vendor/);
     b.unmount();
 
     const styles = makeSampleDoc(); // opt_a drawn, opt_b drawing, opt_c failed
     const c = show(styles, { type: 'renders', id: 'card_styles', label: 'Drawing 3 style options', targets: styles.style.options.map((o) => ({ kind: 'style_option' as const, id: o.id })) });
-    expect(c.container.querySelector('[data-progress-headline]')).toHaveTextContent(/^Drawing style options · 1 of 3 · Pastel/);
+    expect(c.container.querySelector('[data-progress-headline]')).toHaveTextContent(/^Drawing looks · 1 of 3 · Pastel/);
     expect(c.container.querySelector('[data-renders-failed]')).toHaveTextContent(/“Retro” didn’t draw/);
   });
 
   it('targets removed from the comic say so', () => {
     const doc = runDoc(['drawn']);
     const { container } = show(doc, { type: 'renders', id: 'gone', label: 'Drawing pages', targets: [{ kind: 'page', id: 'nope' }] });
-    expect(container).toHaveTextContent('These images were removed from the comic.');
+    expect(container).toHaveTextContent('These pictures were removed from the comic.');
   });
 });
 
@@ -481,7 +558,7 @@ describe('the card follows the house rules', () => {
     const doc = runDoc(['drawn', 'drawn', 'failed', 'drawing', 'queued']);
     show(doc);
     // The controls are ds Buttons (44 px tall under a coarse pointer: the density token); thumbnails are 56 px tall.
-    for (const name of [/Details/, /Retry page 3/]) {
+    for (const name of [/Details/, /Try again: page 3/]) {
       expect(screen.getByRole('button', { name }).className).toMatch(/coarse:min-h-\[var\(--ds-density-touch\)\]/);
     }
     for (const thumb of document.querySelectorAll('[data-progress-thumb]')) expect(thumb.className).toMatch(/\bh-14\b.*\bmin-w-11\b|\bmin-w-11\b.*\bh-14\b/);
