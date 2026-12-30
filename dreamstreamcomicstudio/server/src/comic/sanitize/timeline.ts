@@ -14,6 +14,9 @@
 
 import {
   archiveOf,
+  BOOK_AUTO_PARTS,
+  BOOK_NAME_MAX,
+  bookName,
   findPage,
   getRender,
   trashOf,
@@ -30,7 +33,7 @@ import { canServeToOwner } from '../../../../shared/comic/safety.js';
 import type { OpSanitizer, SanitizeCtx } from '../extensions.js';
 import { isServerArt } from '../publication/snapshot.js';
 import { StudioError } from '../types.js';
-import { enteredText } from './text.js';
+import { enteredText, storableText } from './text.js';
 
 type Op<K extends DocOp['op']> = Extract<DocOp, { op: K }>;
 
@@ -309,8 +312,30 @@ const book: OpSanitizer<Op<'book'>> = {
         patch.credits = lines;
       }
     }
+    // The parts a book starts with: page numbers, the maker's name, what the last page says, "No cover". Null clears each
+    // (absent again), as Undo of a first change sends it.
+    if (raw.pageNumbers !== undefined) {
+      if (raw.pageNumbers !== null && typeof raw.pageNumbers !== 'boolean') throw bad('Invalid book setting: pageNumbers.');
+      patch.pageNumbers = raw.pageNumbers;
+    }
+    if (raw.author !== undefined) {
+      if (raw.author !== null && typeof raw.author !== 'string') throw bad('Invalid name.');
+      if (typeof raw.author === 'string' && [...raw.author.trim()].length > BOOK_NAME_MAX) throw bad(`A name can be up to ${BOOK_NAME_MAX} characters.`);
+      patch.author = (typeof raw.author === 'string' && bookName(storableText(raw.author))) || null;
+    }
+    if (raw.closing !== undefined) {
+      if (raw.closing !== null && raw.closing !== 'to_be_continued') throw bad('The last page says “The End” or “To be continued”.');
+      patch.closing = raw.closing;
+    }
+    if (raw.cover !== undefined) {
+      if (raw.cover !== null && raw.cover !== 'none') throw bad('Invalid book setting: cover.');
+      patch.cover = raw.cover;
+    }
+    // The list of automatic parts marks a comic made since books start with all their parts. Only Undo sends it, and
+    // only such a comic takes it, so no patch can mark an older one or take the mark away.
+    if (doc.book?.auto !== undefined && Array.isArray(raw.auto)) patch.auto = BOOK_AUTO_PARTS.filter((k) => (raw.auto as unknown[]).includes(k));
     if (!Object.keys(patch).length) throw bad('Nothing to change in the book settings.');
-    // Free text (blurb, credits) goes through the safety pre-filter in the whole-batch screen.
+    // Free text (blurb, credits, the name) goes through the safety pre-filter in the whole-batch screen.
     return { op: 'book', patch: patch as Op<'book'>['patch'] };
   }
 };

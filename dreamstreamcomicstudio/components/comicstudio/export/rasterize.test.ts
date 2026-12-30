@@ -159,6 +159,28 @@ describe('canvas renders', () => {
     expect(made[1].calls.filter((c) => c.name === 'fillText').every((c) => c.state.direction === 'ltr')).toBe(true);
   });
 
+  it('a page number switched on is in the file too, with no page design and on a page whose words are in the art', async () => {
+    const image = { source: { tag: 'art' } as unknown as CanvasImageSource, width: 1000, height: 1500 };
+    const doc = makeBook();
+    const inArt = { ...doc, format: { ...doc.format, lettering: 'in_art' as const } };
+    const numbered = { ...inArt, book: { ...inArt.book!, pageNumbers: true } };
+    const page = collectExportSlots(inArt, fakeUrlFor).slots.find((s) => s.key === 'pg_1')!;
+    await renderSlotToBlob(inArt, page, { image, measure: estimateMeasure, makePath: fakePath });
+    await renderSlotToBlob(numbered, page, { image, measure: estimateMeasure, makePath: fakePath });
+    const words = made.map((f) => f.calls.filter((c) => c.name === 'fillText').map((c) => String(c.args[0])));
+    expect(words[0]).toEqual([]);
+    expect(words[1]).toEqual(['1']);
+    // The page keeps the picture's own shape and size: nothing is cropped or framed for the number.
+    expect(made[1].ctx.canvas).toMatchObject({ width: 1000, height: 1500 });
+  });
+
+  it('a name line set over a painted cover is in the file', async () => {
+    const f = fakeContext(1000, 1500);
+    const doc = makeBook();
+    await letterCover(f.ctx, { ...doc, cover: { ...doc.cover, byline: 'Mina Vale, May 2027' } }, 1000, 1500, { measure: estimateMeasure });
+    expect(f.calls.filter((c) => c.name === 'fillText').map((c) => c.args[0]).join(' ')).toMatch(/Mina Vale, May 2027/i);
+  });
+
   it('rasterizeImage reports a cancelled export', async () => {
     const controller = new AbortController();
     controller.abort();

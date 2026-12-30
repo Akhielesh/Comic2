@@ -21,10 +21,10 @@
 import type { ComicDoc, LineKind, Page } from '../../../shared/comic/doc';
 import { letteringAspect, planLettering, type Measure } from '../../../shared/comic/lettering/layout';
 import { fontString, resolveLetteringFont } from '../../../shared/comic/lettering/fonts';
+import { coverLettered } from '../../../shared/comic/lettering/coverTitle';
 import { dirOf } from '../../../shared/comic/languages';
 import { composePage, pageComposes, type ComposePiece } from '../../../shared/comic/panelize/compose';
-import { designOf } from '../../../shared/comic/composition/designs';
-import { drawPlateNodes, platePage, PLATE_W, withoutBandLines, type Plate, type PlateCanvas, type PlateNode } from '../../../shared/comic/composition/plate';
+import { drawPlateNodes, platePage, PLATE_W, wearsPlate, withoutBandLines, type Plate, type PlateCanvas, type PlateNode } from '../../../shared/comic/composition/plate';
 import { drawComposeScene, type ComposeImage } from '../compose/composeCanvas';
 import { composeScene, ensureFxDrawings, fxDrawingsPending } from '../compose/pageNodes';
 import { plateLayout, type PlateKind, type PlateLayout } from '../timeline/plates';
@@ -298,9 +298,9 @@ async function rasterizePlatedImage(doc: ComicDoc, page: Page, image: Raster, op
   return encode(canvas, opts.mime, opts.quality);
 }
 
-/** The overlay cover title over (0,0,width,height) — textless covers only. */
+/** The cover's software lettering over (0,0,width,height): a textless cover's title, any cover's kicker, badge and byline. */
 export async function letterCover(ctx: CanvasRenderingContext2D, doc: ComicDoc, width: number, height: number, opts: RasterOptions = {}): Promise<void> {
-  if (doc.cover?.lettering !== 'overlay') return;
+  if (!coverLettered(doc.cover)) return;
   const measure = await measureFor(doc, opts);
   const nodes = coverTitleNodes(doc, width / height, measure);
   if (!nodes.length) return;
@@ -396,8 +396,8 @@ async function rasterizeComposedPage(doc: ComicDoc, page: Page, raster: { url?: 
       }
       ({ width, height } = rasterSize(base || COMPOSED_FALLBACK_WIDTH, (base || COMPOSED_FALLBACK_WIDTH) / aspect, opts.longEdge, opts.maxEdge));
     }
-    // A page design: the page is drawn in its plate's live rect (the plate sized to the same resolution, capped).
-    const measure = designOf(doc) ? await measureFor(doc, opts) : undefined;
+    // A page design or page numbers: the page is drawn in its plate's live rect (sized to the same resolution, capped).
+    const measure = wearsPlate(doc) ? await measureFor(doc, opts) : undefined;
     const plate = measure ? platePage(doc, page, width / height, { measure }) : null;
     const plated = plate ? platedCanvas(plate, width, opts, lang) : null;
     if (plated) ({ width, height } = plated.live);
@@ -450,7 +450,7 @@ export const pathUrlFor =
 export const renderPageToBlob = (doc: ComicDoc, page: Page, imageUrl: string, opts: RasterOptions = {}): Promise<Blob> =>
   pageComposes(page)
     ? rasterizeComposedPage(doc, page, { url: imageUrl }, opts, doc.format.language)
-    : designOf(doc)
+    : wearsPlate(doc)
       ? withImage(imageUrl, opts.signal, (image) => rasterizePlatedImage(doc, page, image, opts, doc.format.language))
       : withImage(imageUrl, opts.signal, (image) => rasterizeImage(image, opts, (ctx, w, h) => letterPage(ctx, doc, page, w, h, opts), doc.format.language));
 
@@ -530,6 +530,12 @@ export async function renderSlotToBlob(
   // The slot may come from another language's copy of the book: letter THIS doc's page.
   const page = slot.page ? (doc.pages.find((p) => p.id === slot.page!.id) ?? slot.page) : undefined;
   if (slot.kind !== 'cover' && page && pageComposes(page)) return rasterizeComposedPage(doc, page, { url: slot.url, image: opts.image }, opts, lang);
+  // A plain page on its plate (a page design, a page number), as renderPageToBlob draws it: ZIP and GIF come this way.
+  if (slot.kind !== 'cover' && page && wearsPlate(doc)) {
+    if (opts.image) return rasterizePlatedImage(doc, page, opts.image, opts, lang);
+    if (!slot.url) throw new ExportError(`${slot.label} has no image to export.`);
+    return withImage(slot.url, opts.signal, (image) => rasterizePlatedImage(doc, page, image, opts, lang));
+  }
   const letter: Letter | undefined =
     slot.kind === 'cover'
       ? (ctx, w, h) => letterCover(ctx, doc, w, h, opts)

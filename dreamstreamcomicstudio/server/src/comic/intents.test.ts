@@ -66,6 +66,14 @@ describe('routeIntent phrase table (40+ phrasings)', () => {
     expect(r!.nextSteps[0]).toMatchObject({ label: 'Draw page 1', action: { type: 'render_pages', pageIds: ['pg_lake_1'] } });
   });
 
+  it('a book without a cover never says one is still to draw, nor offers it', () => {
+    const doc = lakeDrawnDoc();
+    doc.book = { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true, cover: 'none' };
+    const r = routeIntent(doc, STATUS[0]);
+    expect(r!.reply).toBe('1 page · 3 panels · page 1 drawn · no cover, as you chose.');
+    expect(r!.nextSteps.map((s) => s.label)).not.toContain('Make the cover');
+  });
+
   it.each(STATUS)('status: %s', (text) => {
     const r = routeIntent(lakeDrawnDoc(), text);
     expect(r).toMatchObject({ kind: 'show_pages', reply: '1 page · 3 panels · page 1 drawn · cover not drawn yet.', cards: [expect.objectContaining({ view: 'status' })] });

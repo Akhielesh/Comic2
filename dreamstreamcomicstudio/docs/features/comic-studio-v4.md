@@ -193,6 +193,53 @@ marked spot) keep their id, panels, words and picture whatever is asked.**
 - A number past the limit is said: "Comics here go up to 40 pages, so I set 40."
 - `plan_pages` at another page count over drawn pages takes the same path instead of refusing.
 
+### A book with all its parts
+
+A comic is a book: a cover, sometimes a title page, the pages, "The End" with its credits, a back cover, and numbers on
+the pages. Every part but the drawn cover is made by software and free, and every part can be switched.
+
+- **New comics start whole.** `POST` of a new comic (`server/src/routes/comic.ts`) is the only place that sets
+  `BookSettings.auto` (`BOOK_AUTO_PARTS`: title page, The End, back cover) and `pageNumbers: true`. The parts in `auto`
+  follow the comic and are never stored as a result: `bookOf(doc)` gives The End and the back cover from four pages on
+  (`BOOK_PARTS_MIN_PAGES`), a title page to a storybook, and none of them to a webtoon, a strip or a handmade book. A
+  part the person switches leaves the list (one key, undone together with it), so their choice stays whatever changes
+  later. Show the parts through `bookOf`; start a write from `storedBookOf`.
+- **`auto` is also the mark of such a comic** (`readerShowsParts`), even when it is empty. An older comic, an import and
+  a handmade book never get it, by any patch: they keep their pages, their numbers and their credits exactly as they
+  were.
+- **The words of the book** (`shared/comic/book.ts`): `creditLinesOf` is the one answer for the printed last page, the
+  title page's maker line and the readers' End card. The person's own lines when they wrote any (an empty list prints
+  none); else "Story by {name}", "Starring {leads}" and the month the comic was started. The name is `book.author`, at
+  most 60 characters and only ever what the person typed or said for this book: never the account's name. When own
+  credits exist, the name becomes their first line (`authorPatch`), or it would show nowhere. `book.closing` makes the
+  last page say "To be continued".
+- **No cover** (`book.cover: 'none'`): the book starts at page 1, the cover is out of every reader, file, published
+  copy, price and run, and `render_cover` refuses until it is back. A cover already drawn stays in the comic and comes
+  back with the switch.
+- **Name and date on the cover** (`cover.byline`, at most 60): one line lettered over the picture like the kicker and
+  the badge, on painted and typed titles alike (`lettering/coverTitle.ts`). It is never in a drawing prompt or in the
+  cover's `specHash`, so it never makes a cover out of date. Not on a handmade cover.
+- **In your book** (`simple/BookParts.tsx`): `BookPartsRow`, the parts in order in one line with Change, and
+  `BookPartsPanel` with a switch or a field for each part. The Pages tab's **Book** section has the same fields
+  (`board/BookFields.tsx`), and the Cover tab has the name and date. Each change is one patch with one Undo. A young
+  creator's panel asks for a first name or a pen name and says that a shared link doesn't show it.
+- **The Director** (`tools/bookWords.ts`, tool group `book`) looks after the parts without being asked.
+  - The DOC SUMMARY always has a line, for instance "BOOK PARTS: cover not drawn; “The End” and credits on; back cover
+    on; page numbers on; no maker's name yet." It and the group's rule are there even when its tools have no seat
+    (`ToolGroup.always`); `more_tools {group: "book"}` brings them. The line says that a name is set, never the name.
+  - A part the person switched off is "their choice" and never counts as missing.
+  - **When it speaks.** The first offer's card shows the parts, so that reply does not list them. With one page left to
+    draw, it offers once what is missing. With every page drawn, it leads with the ending. "Once" is worked out from the
+    conversation (`bookMoment`: the person's first message since the newest page was first drawn), so it holds in every
+    language, across a restart and when a page is drawn again later, with nothing stored.
+  - `set_book` (free): page numbers, the maker's name (refused unless the person wrote that name in this conversation),
+    The End, what it says, credits, back cover and blurb, title page, Meet the cast, no cover. `set_cover_words` (free):
+    title, tagline, the line above the title, the badge, the name and date. Neither ever draws. On a cover with its
+    title painted in, the reply says that a new title shows the next time it is drawn.
+- **Tests:** `shared/comic/bookParts.test.ts`, `lettering/coverByline.test.ts`, `composition/pageNumbers.test.ts`,
+  `server/src/comic/tools/bookWords.test.ts`, `publication/snapshot.book.test.ts`, `sanitize/timeline.test.ts`,
+  `simple/BookParts.test.tsx`, `board/PagesTab.test.tsx`, `board/CoverTab.test.tsx`.
+
 ### Draft it for me (the Director drafts the whole comic)
 
 The Director can plan a whole first draft: the look, the cast and every page, then one drawing estimate the creator
@@ -344,11 +391,12 @@ big picture", "add a splash after page 2".
 
 At most 30 (`MAX_TOOLS_PER_TURN`), in this order (`buildTurnToolset`): the core; a group `more_tools` loaded;
 `edit_structure`; the groups the words name; then the seats that follow the book, whatever the words (page layouts,
-`direct_panel`, undo); then the rest by priority. What doesn't fit is named in the prompt, and `more_tools {group}` brings
-it for the next round of the same turn, twice a turn at most. A group that needs a permission or a photo is not
-loadable. The rating rules are in the prompt on every turn, seated or not. `add_notes`, `remove_character`,
-`remove_place` and `set_line` are folded into `update_brief`, `remove_from_book` and `dialogue_edit`: the model no longer
-sees them, and a call by the old name still works. "Splash" is a page unless water, a sound, a word or a sticker is near.
+`direct_panel`, undo); then the rest by priority. What doesn't fit is named in the prompt, and `more_tools {group}`
+brings it for the next round of the same turn, twice a turn at most. A group that needs a permission or a photo is not
+loadable. The rating rules and the BOOK PARTS line and rule are in the prompt on every turn, seated or not (`book` is
+seated last unless the words name it). `add_notes`, `remove_character`, `remove_place` and `set_line` are folded into
+`update_brief`, `remove_from_book` and `dialogue_edit`: the model no longer sees them, and a call by the old name still
+works. "Splash" is a page unless water, a sound, a word or a sticker is near.
 
 ### Undo by saying it
 

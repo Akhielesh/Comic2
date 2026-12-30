@@ -145,3 +145,13 @@ describe('storyboardOffered / counts / notes', () => {
     expect(panelBeat({ action: '   ' })).toBe('No beat written yet');
   });
 });
+
+describe('the plan of a new comic is a whole book', () => {
+  it('opens with its title page and closes with its back cover, drawn or not', () => {
+    const doc: ComicDoc = { ...bookOf(), book: { titlePage: true, endPage: true, backCover: 'auto', firstPageRight: true, uniformTrim: true, auto: [] } };
+    const undrawn = { ...doc, pages: doc.pages.map((p) => ({ ...p, render: { status: 'none' as const, history: [] } })) };
+    for (const d of [doc, undrawn]) expect(storyboardItems(d).map((i) => i.key)).toEqual(['title', 'pg_1', 'pg_2', 'pg_3', 'back_cover']);
+    const { auto: _new, ...older } = doc.book!;
+    expect(storyboardItems({ ...doc, book: older }).map((i) => i.key)).toEqual(['pg_1', 'pg_2', 'pg_3']);
+  });
+});

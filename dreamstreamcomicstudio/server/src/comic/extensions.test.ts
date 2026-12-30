@@ -56,7 +56,7 @@ const group = (g: Partial<ToolGroup> & Pick<ToolGroup, 'id' | 'priority'>): Tool
 describe('tool registry', () => {
   it('registers every feature group exactly once and never core', () => {
     const ids = toolGroups().map((g) => g.id);
-    expect(ids.sort()).toEqual(['breakdown', 'direct', 'effects', 'history', 'i18n', 'layout', 'lettering', 'library', 'look', 'models', 'publish', 'reader', 'refs', 'research', 'reshape', 'safety', 'structure', 'style', 'timeline']);
+    expect(ids.sort()).toEqual(['book', 'breakdown', 'direct', 'effects', 'history', 'i18n', 'layout', 'lettering', 'library', 'look', 'models', 'publish', 'reader', 'refs', 'research', 'reshape', 'safety', 'structure', 'style', 'timeline']);
     expect(TOOL_GROUPS).toBe(toolGroups());
     expect(toolGroupById('core')).toBeUndefined();
     expect(toolGroupById('constructor')).toBeUndefined();
@@ -109,9 +109,12 @@ describe('tool registry', () => {
       expect(core).toEqual(CORE_TOOL_NAMES);
       expect(names.slice(0, core.length)).toEqual(core);
       expect(seen(buildDirectorTools(ctx, turn))).toEqual(core);
-      // The seats that follow the book come first, then the rest by priority.
-      const own = new Set(['structure', 'layout', 'direct', 'history']);
-      expect(set.groups.filter((id) => own.has(id))).toEqual(doc.pages.length ? ['structure', 'layout', 'direct'] : []);
+      // The seats that follow the book come first, then the rest by priority, then the group that needs no seat to be heard.
+      const always = toolGroups().filter((g) => g.always).map((g) => g.id);
+      expect(always).toEqual(['book']);
+      expect(set.groups.slice(0, -1)).not.toContain('book');
+      const own = new Set(['structure', 'layout', 'direct', 'history', ...always]);
+      expect(set.groups.filter((id) => own.has(id) && id !== 'book')).toEqual(doc.pages.length ? ['structure', 'layout', 'direct'] : []);
       expect(set.groups.slice(0, doc.pages.length ? 3 : 0).every((id) => own.has(id))).toBe(true);
       const priorities = set.groups.filter((id) => !own.has(id)).map((id) => toolGroupById(id)!.priority);
       expect([...priorities].sort((a, b) => a - b)).toEqual(priorities);
@@ -122,8 +125,9 @@ describe('tool registry', () => {
       expect(names.length).toBeLessThanOrEqual(MAX_TOOLS_PER_TURN);
       // The always-on content-rating and breakdown groups are offered on every doc.
       expect(set.groups.filter((id) => !own.has(id)).slice(0, 2)).toEqual(['safety', 'breakdown']);
-      // Each group's rules, then the one line that says what more_tools can bring.
-      expect(set.promptRules.length).toBe(set.groups.filter((id) => toolGroupById(id)!.promptRules?.(ctx.session.doc, ctx)).length + 1);
+      // Each group's rules (the book's with or without a seat), then the one line that says what more_tools can bring.
+      expect(set.promptRules.length).toBe([...new Set([...set.groups, ...always])].filter((id) => toolGroupById(id)!.promptRules?.(ctx.session.doc, ctx)).length + 1);
+      expect(set.summaryLines.filter((l) => l.startsWith('BOOK PARTS:'))).toHaveLength(1);
       expect(set.promptRules.at(-1)).toMatch(/^Not loaded: /);
       for (const tool of set.tools.slice(core.length)) expect(set.activity[tool.spec.function.name]).toEqual(expect.any(String));
     }

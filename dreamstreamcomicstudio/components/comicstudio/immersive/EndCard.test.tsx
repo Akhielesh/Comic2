@@ -446,3 +446,54 @@ describe('EndCard: the owner’s premiere steps (fn-premiere)', () => {
     expect(onShare).not.toHaveBeenCalled();
   });
 });
+
+describe('EndCard: what the last page says', () => {
+  const book = (over: Partial<NonNullable<ComicDoc['book']>>): ComicDoc => ({
+    ...makeSampleDoc(),
+    createdAt: Date.UTC(2027, 2, 9),
+    book: { titlePage: false, endPage: true, backCover: 'auto', firstPageRight: true, uniformTrim: true, ...over }
+  });
+  const text = () => card().textContent ?? '';
+
+  it('a new comic: the maker, the cast and the month, as its printed last page says; without a name, the byline the host gives', () => {
+    const signed = renderCard({ authorName: 'moss_reader' }, {}, book({ auto: [], author: 'Mina Vale' }));
+    expect(screen.getByRole('heading', { name: 'The End' })).toBeInTheDocument();
+    expect(text()).toContain('Story by Mina Vale');
+    expect(text()).toContain('March 2027');
+    expect(text()).not.toContain('Created by');
+    expect(text().match(/Starring/g)).toHaveLength(1);
+    signed.unmount();
+    renderCard({ authorName: 'moss_reader' }, {}, book({ auto: [] }));
+    expect(text()).toContain('Created by moss_reader');
+  });
+
+  it('the person’s own credits stand alone, and an empty list stays empty', () => {
+    const own = renderCard({ authorName: 'moss_reader' }, {}, book({ auto: [], credits: ['Drawn on a rainy week', 'For the harbour cats'] }));
+    expect(text()).toContain('Drawn on a rainy week');
+    expect(text()).toContain('For the harbour cats');
+    expect(text()).not.toMatch(/Starring|Created by|2027/);
+    own.unmount();
+    renderCard(undefined, {}, book({ auto: [], credits: [] }));
+    expect(text()).not.toMatch(/Starring|Created by|2027/);
+  });
+
+  it('a published copy, whose lines are finished words, reads the same', () => {
+    renderCard(undefined, {}, book({ auto: [], credits: ['Story by Mina Vale', 'Starring Wren', 'March 2027'] }));
+    expect(text()).toContain('Story by Mina Vale');
+    expect(text()).toContain('March 2027');
+    expect(text().match(/Starring/g)).toHaveLength(1);
+  });
+
+  it('"To be continued" replaces The End', () => {
+    renderCard(undefined, {}, book({ auto: [], closing: 'to_be_continued' }));
+    expect(screen.getByRole('heading', { name: 'To be continued' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'The End' })).toBeNull();
+  });
+
+  it('an older comic keeps the card it had, whatever its printed credits say', () => {
+    const doc = book({ credits: ['Story: Asha'] });
+    renderCard({ authorName: 'moss_reader' }, {}, doc);
+    expect(text()).toContain('Created by moss_reader');
+    expect(text()).not.toMatch(/Story: Asha|2027/);
+  });
+});

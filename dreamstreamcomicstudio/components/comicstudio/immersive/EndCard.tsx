@@ -21,7 +21,8 @@ import React from 'react';
 import { ArrowLeft, ArrowRight, CalendarPlus, Download, Languages, LibraryBig, RotateCcw, Share2 } from 'lucide-react';
 import { deviceZone, icsFileName, icsFor, isUnreleased, outShort } from '../../../shared/comic/release/schedule';
 import type { ComicDoc } from '../../../shared/comic/doc';
-import { readerOf } from '../../../shared/comic/doc';
+import { readerOf, readerShowsParts } from '../../../shared/comic/doc';
+import { automaticCredits, closingWords, creditLinesOf } from '../../../shared/comic/book';
 import { appDir, appLanguage } from '../../../shared/appLanguage';
 import { dirOf } from '../../../shared/comic/languages';
 import { shortTitle } from '../../../shared/comic/originals';
@@ -89,6 +90,7 @@ export interface EndCardProps {
 /** The card's words in one place, in the app's language (i18n/readerStrings), whatever edition is on screen. */
 const copyFor = (t: ReaderT) => ({
   theEnd: withoutFullStop(t('theEnd')),
+  toBeContinued: withoutFullStop(t('toBeContinued')),
   createdBy: (name: string) => t('createdBy', { name }),
   /** "Starring {names}" around the names, split on the placeholder so any word order holds. */
   starring: t('starring').split('{names}') as [string, string?],
@@ -207,9 +209,19 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
   }, [active]);
   const reader = readerOf(doc);
   // The creator's own credits line is the comic's words; "Created by {name}" is the app's sentence around a name.
-  const ownCredits = reader.credits;
-  const credits = ownCredits || (endCard?.authorName ? copy.createdBy(endCard.authorName) : undefined);
-  const stars = doc.cast.filter((c) => c.tier === 'lead' || c.tier === 'support').map((c) => c.name).filter(Boolean);
+  // A comic made since books start with all their parts says here what its printed last page says (creditLinesOf): the
+  // person's own lines alone, or the automatic ones (who made it, else today's "Created by", the cast, the month). An
+  // older comic keeps its card, plus the maker's name once they give one.
+  const lines = creditLinesOf(doc);
+  const whole = readerShowsParts(doc);
+  const automatic = whole && automaticCredits(lines);
+  const story = whole ? (automatic ? lines.find((l) => /^Story by \S/.test(l.text)) : undefined) : reader.credits ? undefined : lines.find((l) => l.key === 'story');
+  const byline = story?.text || (endCard?.authorName ? copy.createdBy(endCard.authorName) : undefined);
+  // The person's own words come first; with a list of them, nothing of the software's is added.
+  const own = whole ? (automatic ? [] : lines.map((l) => l.text)) : reader.credits ? [reader.credits] : [];
+  const cast = doc.cast.filter((c) => c.tier === 'lead' || c.tier === 'support').map((c) => c.name).filter(Boolean);
+  const stars = !whole || (automatic && lines.some((l) => /^Starring \S/.test(l.text))) ? cast : [];
+  const date = automatic ? lines.find((l) => l !== story && !/^(?:Story by|Starring) /.test(l.text)) : undefined;
   const ownDir = chapterLang ? dirOf(chapterLang) : undefined;
   const [starringBefore, starringAfter = ''] = copy.starring;
   const title = doc.cover.title || doc.brief.title;
@@ -245,7 +257,7 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
           className={`${FONT_DISPLAY} font-semibold tracking-[-0.02em] outline-none`}
           style={{ fontSize: dense ? 'clamp(28px, 9cqw, 44px)' : 'clamp(36px, 10cqw, 64px)', lineHeight: 1 }}
         >
-          {copy.theEnd}
+          {closingWords(doc) === 'The End' ? copy.theEnd : copy.toBeContinued}
         </h2>
         {title && (
           <p className="max-w-full text-[15px] font-semibold [overflow-wrap:anywhere]" lang={titleLang} dir={titleLang ? dirOf(titleLang) : undefined}>
@@ -253,9 +265,14 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
           </p>
         )}
         {/* The creator's credits line is the comic's words, in its language; any line orders itself (dir auto). */}
-        {credits && (
-          <p dir="auto" lang={ownCredits ? chapterLang : undefined} className="max-w-full text-[13px] text-[var(--ds-reader-ink-soft)] [overflow-wrap:anywhere]">
-            {credits}
+        {own.map((line, i) => (
+          <p key={i} dir="auto" lang={chapterLang} className="max-w-full text-[13px] text-[var(--ds-reader-ink-soft)] [overflow-wrap:anywhere]">
+            {line}
+          </p>
+        ))}
+        {!own.length && byline && (
+          <p dir="auto" className="max-w-full text-[13px] text-[var(--ds-reader-ink-soft)] [overflow-wrap:anywhere]">
+            {byline}
           </p>
         )}
         {stars.length > 0 && (
@@ -273,6 +290,7 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
             {starringAfter}
           </p>
         )}
+        {date && <p className="max-w-full text-[12px] text-[var(--ds-reader-ink-soft)]">{date.text}</p>}
         {chapters.length > 1 && !dense && (
           <ol className="max-w-full text-[12px] text-[var(--ds-reader-ink-soft)]">
             {chapters.slice(0, 8).map((c) => (

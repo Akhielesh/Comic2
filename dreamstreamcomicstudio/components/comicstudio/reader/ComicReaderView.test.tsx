@@ -736,10 +736,11 @@ describe('ComicReaderView on devices', () => {
       fireEvent.click(within(screen.getByTestId('reader-toolbar-actions')).getByRole('button', { name: 'More' }));
       return names;
     };
-    // An embed at 360: the counter shows just "1/n" (the whole label is still read out); Share moves into More.
+    // An embed at 360: the counter shows just the page's number, or its name (the whole label is still read out); Share
+    // moves into More.
     const embed = open(360);
     const counter = screen.getByTestId('reader-counter');
-    expect(counter.querySelector('[aria-hidden]')?.textContent).toMatch(/^1\/\d+$/);
+    expect(counter.querySelector('[aria-hidden]')?.textContent).toBe('Cover');
     expect(counter.querySelector('.sr-only')?.textContent).toMatch(/^Cover · 1\/\d+$/);
     expect(counter.className).not.toMatch(/min-w-/);
     const actions = screen.getByTestId('reader-toolbar-actions');
@@ -750,6 +751,15 @@ describe('ComicReaderView on devices', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Share' }));
     expect(share).toHaveBeenCalledTimes(1);
     embed.unmount();
+    // The number is the one printed on the page, never the place among the views (the cover is a view too).
+    size(360, 740);
+    const onPage = render(
+      <FormFactorProvider value={formFactorFor({ w: 360, h: 740, coarse: true })}>
+        <ComicReaderView doc={drawnDoc()} urlFor={fakeUrlFor} initialMode="page" initialPage={5} />
+      </FormFactorProvider>
+    );
+    expect(screen.getByTestId('reader-counter').querySelector('[aria-hidden]')?.textContent).toMatch(/^5\/\d+$/);
+    onPage.unmount();
     // A translated embed at 320: link, language, More and Full screen would not fit beside the arrows: Full screen
     // joins the menu (still one tap away), and the language picker keeps its place.
     const translated = open(320, { language: teluguSlot });

@@ -1,13 +1,13 @@
 // The cover's software lettering (contract §13.3; decisions-final #2; PUB-1). On a textless cover (`cover.lettering ===
 // 'overlay'`) the title and tagline are set by software over the art in the chosen masthead look — free to edit and
-// per-language (the doc passed in is the localized one). Any cover, painted too, also gets its kicker line and badge here.
-// A painted cover with neither renders nothing. The plan is shared/comic/lettering/coverTitle.ts (`planCoverTitle`, re-
+// per-language (the doc passed in is the localized one). Any cover, painted too, also gets its kicker line, badge and
+// byline here. A painted cover with none of them renders nothing. The plan is shared/comic/lettering/coverTitle.ts (`planCoverTitle`, re-
 // exported here), the one plan the board, the readers, the exports and the Publish sheet draw.
 
 import React, { useMemo } from 'react';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { resolveLetteringFont } from '../../../shared/comic/lettering/fonts';
-import { coverBlocks, planCoverTitle, type CoverShape, type CoverTextBlock, type CoverTitlePlan } from '../../../shared/comic/lettering/coverTitle';
+import { coverBlocks, coverLettered, planCoverTitle, type CoverShape, type CoverTextBlock, type CoverTitlePlan } from '../../../shared/comic/lettering/coverTitle';
 import { mastheadFaces } from '../../../shared/comic/lettering/masthead';
 import type { AnyFontId } from '../../../shared/comic/lettering/proFonts';
 import type { FontId } from '../../../shared/comic/lettering/style';
@@ -91,18 +91,18 @@ export const coverFaceIds = (doc: ComicDoc): AnyFontId[] => {
 
 export const CoverTitleLayer: React.FC<CoverTitleLayerProps> = ({ doc, aspect }) => {
   const cover = doc.cover;
-  // A textless cover's typed title, and (any cover) the kicker line and the badge.
-  const drawn = cover?.lettering === 'overlay' || !!cover?.kicker || !!cover?.badge;
+  // A textless cover's typed title, and (any cover) the kicker line, the badge and the byline.
+  const drawn = coverLettered(cover);
   // The faces actually drawn: a Telugu or Hindi cover letters in the language's script face, so load
   // that one (a Latin-only face would leave the title in a system fallback).
   const fonts = useMemo(() => coverFaceIds(doc), [doc]);
-  const sample = `${cover?.title || doc.brief?.title || ''} ${cover?.tagline || ''} ${cover?.kicker || ''} ${cover?.badge?.text || ''}`.slice(0, 200);
+  const sample = `${cover?.title || doc.brief?.title || ''} ${cover?.tagline || ''} ${cover?.kicker || ''} ${cover?.badge?.text || ''} ${cover?.byline || ''}`.slice(0, 200);
   const { measure } = useLetteringFontsReady((drawn ? fonts : []) as FontId[], { weights: [400, 600, 700], sample });
   const asp = Number.isFinite(aspect) && aspect > 0 ? aspect : 2 / 3;
   const plan = useMemo(() => (drawn ? planCoverTitle(doc, asp, measure) : null), [drawn, doc, asp, measure]);
   if (!plan || !coverBlocks(plan).length) return null;
   const H = Math.round((1000 / asp) * 100) / 100;
-  const label = [plan.kicker?.text, plan.title?.text, plan.tagline?.text, plan.badge?.text].filter(Boolean).join(' — ');
+  const label = [plan.kicker?.text, plan.title?.text, plan.tagline?.text, plan.badge?.text, plan.byline?.text].filter(Boolean).join(' — ');
   const nodes = coverPlanNodes(plan);
   return (
     <svg

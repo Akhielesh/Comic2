@@ -94,6 +94,7 @@ import {
   type StyleFit,
   type VersionChange,
   type VersionMeta,
+  bookName,
   confirmPolicyFor
 } from '../../../shared/comic/doc.js';
 import { normalizeReaderNote } from '../../../shared/comic/release/extras.js';
@@ -1169,8 +1170,8 @@ export const sheetTargets = (
   };
 };
 
-/** Whether a render_pages `includeCover` draws the cover now (forced: any idle cover; else undrawn or out of date). */
-const coverWanted = (doc: ComicDoc, force?: boolean): boolean => (force ? !isBusy(doc.cover.render) : coverNeedsDraw(doc));
+/** Whether a render_pages `includeCover` draws the cover now (forced: any idle cover; else undrawn or out of date). Never in a book without one. */
+const coverWanted = (doc: ComicDoc, force?: boolean): boolean => (force ? doc.book?.cover !== 'none' && !isBusy(doc.cover.render) : coverNeedsDraw(doc));
 
 // Count what the runner will actually draw: the named looks (presets first, then sanitized directions; invalid ones
 // are dropped), else the asked count (2–6), else 3. Mirrors RenderRun.styleOptions.
@@ -7037,7 +7038,7 @@ const clearable =
     v === null ? CLEAR : fn(v);
 
 /**
- * PUB-1: a cover patch's design keys. The kicker (≤ 40) and badge (≤ 12) are words drawn over any cover; the title style
+ * PUB-1: a cover patch's design keys. The kicker (≤ 40), badge (≤ 12) and byline (≤ 60) are words drawn over any cover; the title style
  * holds the masthead preset (an id from shared/comic/lettering/masthead.ts), the title block (snapped to a third by the
  * Publish sheet) and the title and tagline styles (sanitized like any lettering style; no Pro face from a client).
  * A handmade book's cover is the child's own and is never altered: these keys are refused on it.
@@ -7061,6 +7062,12 @@ const coverDesignSanitizers = (doc: ComicDoc): Record<string, (v: unknown) => un
         const badge = normalizeCoverBadge(v);
         if (!badge) throw badRequest('A badge is a few words, like “No. 2”.');
         return badge;
+      })
+    ),
+    byline: notHandmade(
+      clearable((v) => {
+        if (typeof v !== 'string') throw badRequest('Invalid byline.');
+        return bookName(storableText(v)) ?? CLEAR;
       })
     ),
     titleStyle: notHandmade(

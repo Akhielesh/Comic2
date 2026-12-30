@@ -22,6 +22,7 @@
 
 import crypto from 'node:crypto';
 import { mapAssetRefs, newId, pageSourcePaths, versionsOf, type AssetRef, type Card, type ComicDoc, type Msg, type Page, type RenderState, type SafetyBlocker } from '../../../../shared/comic/doc.js';
+import { bookHasCover } from '../../../../shared/comic/book.js';
 import { extrasOf } from '../../../../shared/comic/release/extras.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
 import { editionReadiness, localizeDoc } from '../../../../shared/comic/i18n.js';
@@ -67,6 +68,7 @@ import {
   cleanText,
   contentFingerprint,
   copiesFor,
+  coverGoesOut,
   coverUrlOf,
   drawnPages,
   fingerprintMatches,
@@ -497,8 +499,11 @@ export async function getReadiness(ctx: StudioContext, doc: ComicDoc, req?: Publ
   const missing: PublishReadiness['missing'] = [];
   // The cover readers get: a handmade book's with the artist's name hidden (made at publish when the box is new).
   const coverState = publicCoverState(doc);
-  const coverOut = hasPublishableArt(doc.cover?.render) ? publicCoverOf(doc) ?? doc.cover.render.asset : undefined;
-  if (!hasPublishableArt(doc.cover?.render)) missing.push({ kind: 'cover', status: STATUS_WORD[doc.cover?.render?.status || 'none'] || 'not drawn yet' });
+  const coverOut = coverGoesOut(doc) ? publicCoverOf(doc) ?? doc.cover.render.asset : undefined;
+  // A book the person wants without a cover misses none.
+  if (!bookHasCover(doc)) {
+    // nothing to wait for
+  } else if (!hasPublishableArt(doc.cover?.render)) missing.push({ kind: 'cover', status: STATUS_WORD[doc.cover?.render?.status || 'none'] || 'not drawn yet' });
   else if (coverState === 'no_box') missing.push({ kind: 'cover', status: BYLINE_BOX_STATUS });
   else if (!isServerArt(coverOut)) missing.push({ kind: 'cover', status: OUTSIDE_IMAGE_STATUS });
   for (const p of pages) if (!hasPublishableArt(p.render) || p.render.status !== 'ready') {
@@ -1171,7 +1176,7 @@ async function publishComic(ctx: StudioContext, rawReq: PublishRequest): Promise
     }
     const candidates = drawnPages(doc).filter((p) => !exclude.has(p.id));
     if (!candidates.length) throw new PublishError('NOT_READY', 'Draw at least one page before publishing.', { status: 422, code: 'NOT_READY' });
-    const wantCover = hasPublishableArt(doc.cover?.render);
+    const wantCover = coverGoesOut(doc);
 
     // The publication boundary (S6), before any platform-paid check: only art the server wrote to
     // a lane no client can rewrite is ever copied to pub/. Excluded pages are already left out.
@@ -1213,7 +1218,10 @@ async function publishComic(ctx: StudioContext, rawReq: PublishRequest): Promise
     copied.push(...extrasWritten);
     const { plan: copiedPlan, copied: audioCopied } = await copyCastAudio(ctx, extrasPlan, have);
     copied.push(...audioCopied);
-    const plan: SnapshotPlan = { ...copiedPlan, publicationId, publishedAt: now, rev: doc.rev };
+    // The maker's typed name stays at home on a young creator's comic, link-only or public. A failed age lookup answers
+    // PG without the young-creator mark, so the ceiling is asked too.
+    const hideAuthor = youngCreatorOf(ctx.caps) || ctx.caps?.ratingCeiling === 'PG';
+    const plan: SnapshotPlan = { ...copiedPlan, publicationId, publishedAt: now, rev: doc.rev, ...(hideAuthor ? { hideAuthor: true as const } : {}) };
     const snapshot = buildSnapshot(prepared, plan);
 
     const previousCard = !fresh && isRecord(live!.card) && (live!.card as unknown as ShareCard).v === 1 ? (live!.card as unknown as ShareCard) : null;

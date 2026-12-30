@@ -138,9 +138,18 @@ Update, as with any edit.
 - A handmade book's names check (`shared/comic/handmade/privacy.ts` `sharedTexts`, NB-5) reads the kicker, the badge
   and the link card's line ("The link card's line"), so a hidden name typed on the card is caught before the public
   preview image draws it.
-- The published snapshot carries `cover.kicker` and `cover.badge`; `cover.source` and `release` never go out. The
-  "changes since publishing" fingerprint adds the kicker, badge and card design only when set, so older comics keep
-  their fingerprint.
+- **A whole book, published** (`snapshot.ts publishedBookOf`, comic-studio-v4.md § A book with all its parts). The copy
+  of a comic made with all its parts holds them finished: each part as it is in the owner's whole book, the credit lines
+  as words and `auto: []`, because the copy has only the drawn pages and could not work them out again. An older comic's
+  settings go out as stored. "No cover" publishes without a cover, and nothing asks for one (`coverGoesOut`). Page
+  numbers switched off go out as `folio: 'none'` on the page design. Apps already on phones read `reader.credits`, so
+  the maker's line is written there too when it is empty.
+- **A young creator's name stays at home** (`hideAuthor`: a young creator, or a PG ceiling), on link-only and public
+  copies alike: no `book.author`, no `cover.byline`, and no credit line that contains the name. Their own copy, PDF and
+  print keep it.
+- The published snapshot carries `cover.kicker`, `cover.badge` and `cover.byline`; `cover.source` and `release` never go
+  out. The "changes since publishing" fingerprint adds the kicker, badge, byline and card design only when set, so older
+  comics keep their fingerprint.
 
 ## The server card (`server/src/comic/publication/ogTemplates.ts`)
 

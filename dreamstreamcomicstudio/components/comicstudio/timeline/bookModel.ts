@@ -9,7 +9,7 @@
 
 import { castPlateMembers } from '../../../shared/comic/finish';
 import { previouslyText, seriesOf } from '../../../shared/comic/release/set';
-import { aspectMismatch, bookSequence, continuityHint, versionList as sharedVersionList, type BookSlot, type BookSlotKind } from '../../../shared/comic/book';
+import { aspectMismatch, bookHasCover, bookSequence, closingWords, continuityHint, versionList as sharedVersionList, type BookSlot, type BookSlotKind } from '../../../shared/comic/book';
 import {
   archiveOf,
   bookOf,
@@ -298,7 +298,7 @@ export function ghostPlates(doc: ComicDoc): GhostPlate[] {
   else if (seriesOf(doc) && !previouslyText(doc)) out.push({ kind: 'previously', label: 'Previously…', patch: {}, write: true });
   // Meet the cast is offered once a cast member has a sheet to show (shared/comic/finish.ts).
   if (!b.castPage && castPlateMembers(doc).length) out.push({ kind: 'cast', label: 'Meet the cast', patch: { castPage: true } });
-  if (!b.endPage) out.push({ kind: 'end', label: '“The End”', patch: { endPage: true } });
+  if (!b.endPage) out.push({ kind: 'end', label: `“${closingWords(doc)}”`, patch: { endPage: true } });
   if (b.backCover === 'none') out.push({ kind: 'back_cover', label: 'Back cover', patch: { backCover: 'auto' } });
   return out;
 }
@@ -325,7 +325,7 @@ export const STATUS_TEXT: Record<BookSlot['status'], string> = {
  */
 export function dockSummary(doc: ComicDoc): string {
   if (!doc.pages.length) return 'No pages yet';
-  return bookClips(doc).find((c) => c.kind === 'cover')?.drawn ? '' : 'No cover yet';
+  return !bookHasCover(doc) || bookClips(doc).find((c) => c.kind === 'cover')?.drawn ? '' : 'No cover yet';
 }
 
 /** One forced redraw of a page or the cover for this user (markup unless own key), at their PriceBook when given. */

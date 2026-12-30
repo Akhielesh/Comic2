@@ -725,6 +725,12 @@ is not stored (`designWith`).
 - **The page number** sits on the outer corner of the side the page is shown on in the book's spreads (`pageSideOf` in
   `shared/comic/book.ts`, the same rule as the reader's `bookViews`: the cover's art, `firstPageRight`, a cast page,
   right-to-left mirroring).
+- **Page numbers have a switch of their own** (`book.pageNumbers`, on in a new comic): on, every page carries its number
+  with or without a page design, on the paper margin of its plate; off, no page does, whatever the design says; absent
+  (an older comic), the design's `folio` alone decides. `pageNumbersShown` answers for the pages, `wearsPlate` for every
+  export, and `numberable` keeps numbers off a webtoon, a strip and a handmade book. In a comic made with all its parts,
+  `pageSideOf` counts the title page and Previously… too, as its readers show them. The Fine-tune row and the Pages
+  tab's switch are the same choice (`composition/designPick.ts folioShown`, `folioSwitchOps`).
 - **Words drawn into the picture** (`lettering: 'in_art'`) stay there: the design dresses the paper and margins, the
   band stays empty, and the sheet offers no Words choices.
 - **No design at all** for a handmade book (it keeps its own pages) or a webtoon (it scrolls without pages).

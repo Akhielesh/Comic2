@@ -130,13 +130,14 @@ const staleOf = (doc: ComicDoc, page: ComicDoc['pages'][number]): boolean => {
 
 /**
  * The comic is done for now: every page drawn and up to date, and the cover drawn. A page the creator changed since it
- * was drawn (out of date), or a cover still to draw, is work left, so its chips stay.
+ * was drawn (out of date), or a cover still to draw, is work left, so its chips stay. A book the person wants without a
+ * cover waits for none.
  */
 export const comicDone = (doc: ChipDocFacts): boolean =>
   !!doc &&
   Array.isArray(doc.pages) &&
   doc.pages.length > 0 &&
-  doc.cover?.render?.status === 'ready' &&
+  (doc.book?.cover === 'none' || doc.cover?.render?.status === 'ready') &&
   doc.pages.every((p) => !!p && p.render?.status === 'ready' && !!p.render.asset && !staleOf(doc, p));
 
 /**

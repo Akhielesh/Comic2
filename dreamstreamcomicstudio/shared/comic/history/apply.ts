@@ -297,8 +297,8 @@ const mergeStyle = (cur: StyleBible, ver: Omit<StyleBible, 'options'>): StyleBib
 
 const mergeCover = (cur: Cover, ver: Cover, part: RestorePart, ctx: Ctx): Cover => {
   const where = { key: 'cover', label: 'Cover' };
-  // PUB-1: the kicker and badge are cover words too; `source` (a cover cut from the book) travels with the art.
-  const TEXT_KEYS = ['title', 'tagline', 'direction', 'titleStyle', 'kicker', 'badge'] as const;
+  // PUB-1: the kicker, badge and byline are cover words too; `source` (a cover cut from the book) travels with the art.
+  const TEXT_KEYS = ['title', 'tagline', 'direction', 'titleStyle', 'kicker', 'badge', 'byline'] as const;
   if (part === 'text') {
     const out = { ...cur } as Record<string, unknown>;
     for (const k of TEXT_KEYS) {

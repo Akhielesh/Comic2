@@ -1542,6 +1542,18 @@ describe('caps (GET/POST projects)', () => {
     expect(plain.doc.book?.titlePage ?? false).toBe(false);
   });
 
+  it('a new comic starts as a whole book, and only a new comic: The End, a back cover and page numbers, still automatic', async () => {
+    const made = await (await api('/api/comic/projects', { user: 'user-1', body: { title: 'The Tin Lantern' } })).json();
+    expect(made.doc.book).toEqual({ titlePage: false, endPage: true, backCover: 'auto', firstPageRight: true, uniformTrim: true, pageNumbers: true, auto: ['titlePage', 'endPage', 'backCover'] });
+    vi.stubEnv('COMIC_COMPOSED_LAYOUTS', 'off');
+    const plainLayouts = await (await api('/api/comic/projects', { user: 'user-1', body: { title: 'Rows', kind: 'strip' } })).json();
+    vi.unstubAllEnvs();
+    expect(plainLayouts.doc.book.auto).toEqual(['titlePage', 'endPage', 'backCover']);
+    const handmade = await (await api('/api/comic/projects', { user: 'user-1', body: { start: 'handmade' } })).json();
+    expect(handmade.doc.book?.auto).toBeUndefined();
+    expect(handmade.doc.book?.pageNumbers).toBeUndefined();
+  });
+
   it('a new comic gets a page family for everyone; with page layouts switched off, it stays Classic as before', async () => {
     usage = { governed: true, pctLeft: 64, exhausted: false, pctPerStandardPage: 1.5 };
     const plain = await (await api('/api/comic/projects', { user: 'user-1', body: { title: 'Rows' } })).json();

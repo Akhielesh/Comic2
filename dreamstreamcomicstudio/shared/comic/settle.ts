@@ -29,7 +29,7 @@
 // stored, so the extra fields survive a load.
 
 import { normalizeReleaseLook, releaseLookWords } from './release/look.js';
-import type { Card, ClientAction, ComicDoc, ConflictCard, Gate, Msg, RenderTarget, WorkPlanCard, WorkPlanCardClosed } from './doc.js';
+import type { BookAutoPart, Card, ClientAction, ComicDoc, ConflictCard, Gate, Msg, RenderTarget, WorkPlanCard, WorkPlanCardClosed } from './doc.js';
 import { getRender, PAGE_DESIGN_IDS } from './doc.js';
 import { designEntry } from './composition/designs.js';
 import type { DocOp } from './ops.js';
@@ -42,6 +42,7 @@ import { getImageModel } from './models.js';
 import { getStylePreset } from './stylePresets.js';
 import { progressState } from './renderOutcome.js';
 import { castPageShown } from './finish.js';
+import { closingWords } from './book.js';
 import { hasRead, lookName } from './style/traits.js';
 import { sourceWords } from './style/sourceWords.js';
 import { styleCheckPlanEnded, styleRestWaits } from './style/check.js';
@@ -1048,19 +1049,21 @@ export const workPlanEnd = (card: WorkPlanCard, doc: Pick<ComicDoc, 'workPlan'>)
 /**
  * What the book has now from the "While it draws" card, in its words: the title when it is one of the card's ideas,
  * then the title page, Meet the cast, The End, the back cover and the inside-cover line. Read from the doc, so an Undo
- * or a change on the Pages tab shows here too.
+ * or a change on the Pages tab shows here too. A part a new comic starts with by itself is not a pick: only one the
+ * person switched (it left the automatic list) counts.
  */
 export const finishingPicks = (card: { titles?: unknown }, doc: Pick<ComicDoc, 'book' | 'reader' | 'brief' | 'cover' | 'cast'>): string[] => {
   const book = doc.book;
+  const chosen = (part: BookAutoPart): boolean => !book?.auto?.includes(part);
   const title = str(doc.cover?.title) || str(doc.brief?.title);
   const ideas = Array.isArray(card.titles) ? card.titles.filter((t): t is string => typeof t === 'string') : [];
   return [
     title && ideas.some((t) => normalizeAnswer(t) === normalizeAnswer(title)) ? `“${clip(title, 40)}”` : '',
-    book?.titlePage ? 'title page' : '',
+    book?.titlePage && chosen('titlePage') ? 'title page' : '',
     // Only when the page is in the book: switched on AND someone has a sheet to show (what the reader and exports draw).
     castPageShown(doc) ? 'Meet the cast' : '',
-    book?.endPage ? 'The End' : '',
-    book?.backCover === 'auto' ? 'back cover' : '',
+    book?.endPage && chosen('endPage') ? closingWords(doc) : '',
+    book?.backCover === 'auto' && chosen('backCover') ? 'back cover' : '',
     str(doc.reader?.dedication) ? 'a dedication' : ''
   ].filter(Boolean);
 };
