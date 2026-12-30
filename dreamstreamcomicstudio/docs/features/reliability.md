@@ -109,6 +109,13 @@ OS had not reconnected), each failure its own error.
   the read runs (`load_snapshot`, `refreshing`). It is one of the per-identity records (`services/sessionIdentity.ts`
   `IDENTITY_RECORDS.studioSnapshot`): the app's one sweep drops it on sign-out or another account, whether or not the
   studio was opened in this page. A comic the read finds gone or not this person's is forgotten (`forgetStudio`).
+- **The tab you left, on another day.** Without that copy (a new browser tab, the next day) the board opens on the tab the
+  comic was last on (`live/lastTab.ts`): one small record per account in `localStorage`
+  (`ds.studio.lastTab.v1.<account>`; comic id, tab and when, the latest 50 comics), never anything of the comic. Kept is a
+  tab the person chose, or Pages when their pages being drawn brought the board there after that; a tab picked by rule is
+  not. Where something waits for the person (`needsYouOf`), and for a tab that is not there any more (History turned
+  off), the comic's own state picks the tab as before (`initialTabFor`). It holds nothing back: pages being drawn still
+  bring the board to Pages. A gone comic is forgotten; closed or full storage only means the rule.
 
 ## 5. Try again continues the turn (`server/src/comic/resumeTurn.ts`)
 
@@ -200,6 +207,8 @@ a closed tab ran nothing later. Now:
 - `components/comicstudio/live/comingBack.units.test.ts`: the away line (own message rewritten by the server), the
   snapshot store (one write per hide, the identity sweep, forgetting a gone comic), tab sync, the reducer (a failed
   read leaves the bubble waiting; a rewritten or hidden echo is arrival).
+- `components/comicstudio/live/lastTab.test.tsx`: the last tab per account and comic, across a restart, with something
+  waiting, with History off, after a switch of comic, and with storage that fails.
 - `useStudio.sleep.test.tsx`: a waking backend tried again quietly; a backend that stays down tried a bounded number of
   times, then one calm line, never a loop; a dropped clear and an unknown op read the whole comic; a first read the
   page hid goes again on the return; leaving the comic ends its catch-up.

@@ -100,6 +100,7 @@ import { DEFAULT_CAPS, historyEnabled, liveQueueOn, steerOn, type StudioCaps } f
 import { getImageModel } from '../../shared/comic/models';
 import { rebasePinOps } from '../../shared/comic/direct/pins';
 import type { PublicationOwnerView } from '../../shared/comic/publication';
+import { needsYouOf } from '../../shared/comic/attention';
 import type {
   BoardTab,
   PatchOptions,
@@ -188,6 +189,7 @@ import { unlockSpeech } from '../../services/speech';
 import { hideSignal, isQuiet, isWakeError, onPageHidden, onReturn, pageAway, quietRetry } from '../../services/resume';
 import { awayLine } from './live/awayLine';
 import { forgetStudio, persistStudio, recallStudio, rememberStudio } from './live/studioSnapshot';
+import { forgetLastTab, recallLastTab, rememberLastTab } from './live/lastTab';
 import { dropLoaded, forgetLinks, pictureLinksChanged, providePictureLinks, recallLinks, rememberLinks } from './live/pictureLinks';
 import { openTabSync, type TabSync } from './live/tabSync';
 // --- the iPhone app (bridge v2): its run accessory and its one notification ask ---
@@ -491,6 +493,15 @@ const initialTabFor = (state: StudioState): BoardTab => {
   if (doc.style.options.length && doc.style.status !== 'locked') return 'style';
   if (doc.cast.length) return 'cast';
   return 'story';
+};
+
+/** Something in this comic waits for the person's answer. */
+const waitsForPerson = (doc: ComicDoc): boolean => {
+  try {
+    return !!needsYouOf(doc);
+  } catch {
+    return false; // an old comic it cannot read keeps the person's tab
+  }
 };
 
 interface QueuedPatch {
@@ -870,6 +881,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
           if (!recalled || gone) {
             if (recalled && accountId) forgetStudio(accountId, projectId);
             if (accountId) forgetLinks(accountId, projectId);
+            if (accountId && gone) forgetLastTab(accountId, projectId);
             d({ type: 'load_error', message });
             return;
           }
@@ -915,11 +927,26 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     if (liveBase) liveSyncMirror(liveKeyRef.current, liveBase);
   }, [liveBase]);
 
-  // Pick a sensible board tab once the doc first arrives, unless a tab was already chosen for this comic: an AI activity
-  // task (ComicStudio openTask, a child whose effect runs first in the same commit) or a tap while it loaded.
+  // The tab the person is on is where this comic opens next time, on another day or in a new tab (live/lastTab.ts). Only a
+  // tab they chose in this comic, or that their pages being drawn brought after that: never the one picked by rule below.
   const loadedDocId = state.base?.id;
   useEffect(() => {
+    if (accountId && loadedDocId === projectId && manualTabAtRef.current > 0) rememberLastTab(accountId, projectId, shownTab);
+  }, [accountId, projectId, loadedDocId, shownTab]);
+
+  // Pick a sensible board tab once the doc first arrives, unless a tab was already chosen for this comic: an AI activity
+  // task (ComicStudio openTask, a child whose effect runs first in the same commit) or a tap while it loaded. The tab they
+  // left comes first; where something waits for them (an approval, a question, looks to choose), the comic's state decides.
+  useEffect(() => {
     if (!loadedDocId || manualTabAtRef.current > 0) return;
+    const { base } = stateRef.current;
+    const last = accountId && base && !waitsForPerson(base) ? recallLastTab(accountId, loadedDocId) : null;
+    if (last && (last === HISTORY_TAB ? historyEnabled(capsRef.current) : STUDIO_TABS.has(last))) {
+      // Chosen, but long ago: pages being drawn may still move the board (as after recallStudio).
+      manualTabAtRef.current = 1;
+      setTabState(last as BoardTab);
+      return;
+    }
     setTabState(initialTabFor(stateRef.current));
   }, [loadedDocId]);
 
