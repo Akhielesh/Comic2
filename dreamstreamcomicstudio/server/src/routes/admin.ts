@@ -12,6 +12,7 @@ import {
   listTelemetryEvents
 } from '../services/telemetryAnalytics.js';
 import { generateInvites, listInvites, revokeInvite } from '../services/invites.js';
+import { againAfterDeadlock } from '../lib/deadlock.js';
 import { exactLikeLiteral, orFilterLikeLiteral } from '../lib/likePattern.js';
 import { getAdminUserUsage } from '../services/usageAnalytics.js';
 import {
@@ -427,7 +428,7 @@ adminRouter.post('/projects/:projectId/force-private', requireModerator, async (
       return res.status(404).json({ error: { message: 'Project not found.' } });
     }
 
-    const { error: holdError } = await admin
+    const { error: holdError } = await againAfterDeadlock(() => admin
       .from('projects')
       .update({
         is_public: false,
@@ -438,7 +439,7 @@ adminRouter.post('/projects/:projectId/force-private', requireModerator, async (
         republish_request_status: 'none',
         republish_review_reason: null
       })
-      .eq('id', projectId);
+      .eq('id', projectId));
     // Not held is never reported as held: the moderator hears it and tries again.
     if (holdError) throw holdError;
 

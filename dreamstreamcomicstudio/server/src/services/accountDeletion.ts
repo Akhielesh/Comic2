@@ -20,6 +20,7 @@ import type { Request, RequestHandler } from 'express';
 import { DELETION_GRACE_DAYS, deletionDateLabel, type DeletionDetails, type DeletionState, type DeletionStatus } from '../../../shared/accountDeletion.js';
 import { COMICS_ORIGIN } from '../../../services/productHost.js';
 import { APP_PUBLIC_URL, COMIC_PRIVATE_BUCKET, STORAGE_BUCKET } from '../config.js';
+import { againAfterDeadlock } from '../lib/deadlock.js';
 import { logger } from '../lib/logger.js';
 import { stopStudioWorkFor } from '../comic/session.js';
 import { protectedEditionKeys, type EditionKeys } from '../comic/originals/protectedKeys.js';
@@ -593,7 +594,7 @@ export function supabaseDeletionStore(db: () => Db = getSupabaseAdmin): Deletion
   return {
     read,
     async request(userId, days) {
-      const { data, error } = await db().rpc('account_deletion_request', { p_user: userId, p_days: days });
+      const { data, error } = await againAfterDeadlock(() => db().rpc('account_deletion_request', { p_user: userId, p_days: days }));
       if (error) fail(error);
       // The answer carries the row: a second read that failed would tell the person that nothing happened.
       const first = (Array.isArray(data) ? data[0] : data) as { deletion?: Record<string, unknown>; created?: unknown } | undefined;
@@ -601,7 +602,7 @@ export function supabaseDeletionStore(db: () => Db = getSupabaseAdmin): Deletion
       return { row: asRow(first.deletion), created: first.created === true };
     },
     async cancel(userId) {
-      const { data, error } = await db().rpc('account_deletion_cancel', { p_user: userId });
+      const { data, error } = await againAfterDeadlock(() => db().rpc('account_deletion_cancel', { p_user: userId }));
       if (error) fail(error);
       const first = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | undefined;
       return { cancelled: first?.cancelled === true, renewalStopped: first?.renewal_stopped === true };

@@ -36,8 +36,20 @@
 -- Every function is SECURITY DEFINER with an empty search_path and is executable by service_role only. The table has
 -- RLS on, no policies, and no grants to anon or authenticated: only the server reads or writes it.
 begin;
--- Applying it takes brief locks on tables every reader uses. It gives up rather than hold them in a queue: apply it again.
-set local lock_timeout = '3s';
+-- Applying it takes brief locks on tables every reader uses, all at the start and in the order a view and a publish use.
+-- It gives up rather than hold others in a queue, and sooner than the second after which Postgres looks for writes that
+-- wait for each other, so a visitor's write is not the one that fails. Nothing is applied then: apply it again.
+set local lock_timeout = '800ms';
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['comic_publications', 'projects', 'comic_shares'] loop
+    if to_regclass('public.' || t) is not null then
+      execute format('lock table public.%I in share row exclusive mode', t);
+    end if;
+  end loop;
+end $$;
 
 create table if not exists public.account_deletions (
   user_id uuid primary key references auth.users(id) on delete cascade,
@@ -98,11 +110,9 @@ begin
     return;
   end if;
 
-  -- The account's comics first, in one order, and only then what hangs on them: a moderation hold, or the owner deleting
-  -- a comic, locks the comic and then its publication, and the two must never wait for each other.
-  if to_regclass('public.projects') is not null then
-    perform 1 from public.projects p where p.user_id = p_user order by p.id for no key update;
-  end if;
+  -- Publications, then projects: the order a reader's view takes them in, which is by far the most common writer. A
+  -- moderation hold and a deleted comic go the other way round, so the server asks again when Postgres ends one of two
+  -- that wait for each other (server/src/lib/deadlock.ts).
   if to_regclass('public.comic_publications') is not null then
     with hid as (
       update public.comic_publications c set status = 'suspended', updated_at = v_now
@@ -218,6 +228,7 @@ declare
   v_ids uuid[];
   v_id uuid;
   v_moderated uuid[] := '{}';
+  v_listing jsonb;
 begin
   -- The request's lock, before the row like there: an ask and a keep at the same moment wait for each other.
   perform pg_advisory_xact_lock(hashtextextended('account_deletion:' || p_user::text, 0));
@@ -230,12 +241,7 @@ begin
     return query select false, v_row.renewal_stopped;
     return;
   end if;
-  -- The comics before what hangs on them, as in the request. A moderation hold under way ends first and is then seen
-  -- below, so what it took down stays down.
-  if to_regclass('public.projects') is not null then
-    perform 1 from public.projects p where p.user_id = p_user order by p.id for no key update;
-  end if;
-  -- First of the changes: while the row exists nothing may go live (account_deletion_guard).
+  -- First: while the row exists nothing may go live (account_deletion_guard).
   delete from public.account_deletions d where d.user_id = p_user;
 
   if to_regclass('public.project_moderation_actions') is not null then
@@ -251,16 +257,30 @@ begin
      where c.id = any(v_ids) and c.user_id = p_user and c.status = 'suspended' and not (c.project_id = any(v_moderated))
        and (to_regclass('public.projects') is null
          or not exists (select 1 from public.projects p where p.id = c.project_id and coalesce(p.is_forced_private, false)));
+    if to_regclass('public.projects') is not null then
+      -- A moderation hold still under way could not be seen above, and it found the publication hidden already. Wait for
+      -- it, then look again: what it took down stays down. (One that comes later waits here and hides it itself.)
+      perform 1 from public.projects p
+        where p.id in (select c.project_id from public.comic_publications c where c.id = any(v_ids) and c.user_id = p_user)
+        order by p.id for no key update;
+      update public.comic_publications c set status = 'suspended', updated_at = now()
+       where c.id = any(v_ids) and c.user_id = p_user and c.status = 'live'
+         and exists (select 1 from public.projects p where p.id = c.project_id and coalesce(p.is_forced_private, false));
+    end if;
   end if;
   if to_regclass('public.projects') is not null and to_regclass('public.comic_docs') is not null then
     -- Only Comic Studio comics are listed again (`hidden.classic` stays private: classic comics are never made public
     -- again). One listing at a time, each in its own block: a database guard that refuses one (42501, as every
     -- projects guard raises) leaves that comic unlisted and never rolls back the cancel, so Keep my account can't fail.
-    v_ids := array(select jsonb_array_elements_text(coalesce(v_row.hidden->'projects', '[]'::jsonb))::uuid);
-    foreach v_id in array v_ids loop
+    -- What each listing said is read once for all of them: the record holds every one, and is long for a big account.
+    for v_id, v_listing in
+      select x.id::uuid, l.value
+        from jsonb_array_elements_text(coalesce(v_row.hidden->'projects', '[]'::jsonb)) as x(id)
+        left join jsonb_each(coalesce(v_row.hidden->'listing', '{}'::jsonb)) as l on l.key = x.id
+    loop
       begin
-        update public.projects p set is_public = true, name = coalesce(v_row.hidden->'listing'->v_id::text->>'name', p.name),
-               state = coalesce(v_row.hidden->'listing'->v_id::text->'state', p.state)
+        update public.projects p set is_public = true, name = coalesce(v_listing->>'name', p.name),
+               state = coalesce(v_listing->'state', p.state)
          where p.id = v_id and p.user_id = p_user and not coalesce(p.is_public, false)
            and not coalesce(p.is_forced_private, false) and not (p.id = any(v_moderated))
            and exists (select 1 from public.comic_docs d where d.project_id = p.id);

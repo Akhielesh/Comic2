@@ -89,7 +89,7 @@ describe('POST /api/admin/projects/:projectId/force-private', () => {
   });
 
   it('never says a comic was made private when the database refused it', async () => {
-    db.refuse = { code: '40P01', message: 'deadlock detected' };
+    db.refuse = { code: '57014', message: 'canceling statement due to statement timeout' };
     const res = await hold();
     expect(res.status).toBe(500);
     expect(db.writes).toEqual([]);

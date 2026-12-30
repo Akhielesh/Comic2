@@ -10,6 +10,7 @@ import { getSupabaseAdmin } from '../../services/supabase.js';
 import { logger } from '../../lib/logger.js';
 import type { AssessedRating, ContentRating, SafetyCategory } from '../../../../shared/comic/safety.js';
 import type { ComicDoc, RenderTarget } from '../../../../shared/comic/doc.js';
+import { againAfterDeadlock } from '../../lib/deadlock.js';
 
 /**
  * The projects columns a moderation hold leaves when it ends: an approved republish request
@@ -486,7 +487,7 @@ export function createSupabaseSafetyStore(opts: { db?: () => SupabaseClient } = 
       // is_public:false unlists the row for everyone but the owner (gallery, profile, stats, the image
       // proxy and direct REST reads all go through projects RLS); the P0-SEC guard then refuses any
       // false→true flip while the hold lasts, so a racing publish mirror can't list it again.
-      const { error } = await db
+      const { error } = await againAfterDeadlock(() => db
         .from('projects')
         .update({
           is_public: false,
@@ -495,7 +496,7 @@ export function createSupabaseSafetyStore(opts: { db?: () => SupabaseClient } = 
           forced_private_by: uuidOrNull(actorId),
           forced_private_at: iso(Date.now())
         })
-        .eq('id', projectId);
+        .eq('id', projectId));
       if (error) throw error;
     },
 
