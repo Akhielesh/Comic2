@@ -6,6 +6,7 @@ import { Project } from '../types';
 import { GALLERY_CARD_SELECT, GALLERY_PAGE_SIZE, galleryCardStateOf, getImageUrl, getProjectLikeMap, toggleProjectLike } from '../services/db';
 import { useAuth } from '../contexts/AuthContext';
 import { IMAGE_TRANSFORMS } from '../services/projectStorage';
+import { isComicsHost } from '../services/productHost';
 import { isStudioV4Project } from '../services/studioDeepLink';
 import { SLUG_RE, SHARE_PATH } from '../shared/comic/publication';
 import { isContentRating, type ContentRating } from '../shared/comic/safety';
@@ -283,7 +284,7 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
             window.removeEventListener(LIBRARY_HISTORY_CHANGED, reload);
         };
     }, []);
-    const { theme } = useComicTheme();
+    const { theme } = useComicTheme(); // Paper is the comics address's look; on the main site this page is as light as the rest
     const [projects, setProjects] = useState<PublicProject[]>([]);
     const [originals, setOriginals] = useState<StudioOriginalCard[]>([]);
     const [originalsFailed, setOriginalsFailed] = useState(false);
@@ -697,7 +698,7 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
     );
 
     return (
-        <main data-comics-library="" data-comic-theme={theme} className="comics-library">
+        <main data-comics-library="" data-comic-theme={isComicsHost() ? theme : 'atlas'} className="comics-library">
             <div className="comics-shell-width library-content">
                 {sample && (
                     <section aria-labelledby="library-sample-title" className="library-reader">

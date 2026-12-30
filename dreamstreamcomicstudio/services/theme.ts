@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { inAppWebView } from './appHost';
 import { announceComicMaterial, loadComicMaterial, storeComicMaterial, type ComicTheme } from './comicMaterial';
 import { switchDsTheme, type ThemeSwitchEnv } from './dsSkin';
-import { LOOK_AT_KEY, readSharedLook, sharedLookWins, writeSharedLook, type Look, type StampedLook } from './look';
+import { LOOK_AT_KEY, lookStamp, parseStamp, readSharedLook, sharedLookWins, writeSharedLook, type Look, type StampedLook } from './look';
 
 // The app theme: light (paper) / dark / system. The choice is persisted (KEY below; public/theme-boot.js
 // reads the same key and values to set `dark` before first paint) and applied as a `dark` class on <html>,
@@ -136,31 +136,37 @@ export const applyTheme = (pref: ThemePreference, opts: { animate?: boolean; alo
   syncThemeColorMeta();
 };
 
+/** A time later than any look this browser knows, so a clock set back cannot make a new choice lose. */
+const laterThan = (...known: Array<StampedLook | null>): number => Math.max(Date.now(), ...known.map((look) => (look?.at ?? 0) + 1));
+
 /** The look saved at this address, or null when nobody chose one here. */
 const lookHere = (): StampedLook | null => {
   try {
     const mode = localStorage.getItem(KEY);
     const paper = loadComicMaterial() === 'paper';
     if (!isPreference(mode) && !paper) return null;
-    const at = parseInt(localStorage.getItem(LOOK_AT_KEY) || '0', 36);
     // A legacy Paper + dark (or System) pair is its mode, as services/appearance.ts reads it.
     const look: Look = isPreference(mode) && !(paper && mode === 'light') ? mode : 'paper';
-    return { look, at: Number.isFinite(at) ? at : 0 };
+    const stamp = parseStamp(localStorage.getItem(LOOK_AT_KEY));
+    if (!stamp || stamp.look === look) return { look, at: stamp?.at ?? 0 };
+    // An older copy of the app chose this look after the stamp (services/look.ts LOOK_AT_KEY): a new choice, made now.
+    return { look, at: laterThan(stamp, readSharedLook()) };
   } catch {
     return null;
   }
 };
 
-const saveLookHere = ({ look, at }: StampedLook): void => {
-  const mode: ThemePreference = look === 'paper' ? 'light' : look;
+/** Save a look at this address: the mode, Comic Studio's material and the stamp, so the three always agree. */
+const saveLookHere = (saved: StampedLook): void => {
+  const mode: ThemePreference = saved.look === 'paper' ? 'light' : saved.look;
   try {
     localStorage.setItem(KEY, mode);
     unsaved = undefined;
-    if (at > 0) localStorage.setItem(LOOK_AT_KEY, at.toString(36));
+    localStorage.setItem(LOOK_AT_KEY, lookStamp(saved));
   } catch {
-    unsaved = mode;
+    unsaved = mode; // the look just won't persist past this tab
   }
-  storeComicMaterial(look === 'paper' ? 'paper' : 'atlas');
+  storeComicMaterial(saved.look === 'paper' ? 'paper' : 'atlas');
 };
 
 /** Bring this address and the shared look together, so both hold the later choice. */
@@ -169,7 +175,7 @@ const shareLook = (): void => {
   const shared = readSharedLook();
   const look = sharedLookWins(here, shared) ? shared : here;
   if (!look) return; // nobody has chosen
-  if (look === shared) saveLookHere(look);
+  saveLookHere(look); // this address's own look too: it gets its stamp, and a legacy pair becomes its mode
   writeSharedLook(look); // every time, so the 7 days Safari gives a cookie that a page wrote start over
 };
 
@@ -192,6 +198,7 @@ const watchLook = (): void => {
     if (event.key === KEY || event.key === null) applyTheme(loadThemePreference());
   });
   document.addEventListener('visibilitychange', onReturn);
+  window.addEventListener('focus', onReturn); // a second window that was in view all along
   window.addEventListener('pageshow', onReturn);
 };
 
@@ -206,21 +213,9 @@ export const adoptOldLook = (pref: ThemePreference): void => {
  * Light/Dark/System also clears a leftover Paper.
  */
 export const setThemePreference = (pref: ThemePreference, material: ComicTheme = 'atlas'): void => {
-  try {
-    localStorage.setItem(KEY, pref);
-    unsaved = undefined;
-  } catch {
-    unsaved = pref; // the preference just won't persist past this tab
-  }
-  storeComicMaterial(material);
-  // Always later than any look this browser knows, so a clock set back cannot make a new choice lose.
-  const at = Math.max(Date.now(), (lookHere()?.at ?? 0) + 1, (readSharedLook()?.at ?? 0) + 1);
-  try {
-    localStorage.setItem(LOOK_AT_KEY, at.toString(36));
-  } catch {
-    /* the shared look still carries it, where there is one */
-  }
-  writeSharedLook({ look: pref === 'light' && material === 'paper' ? 'paper' : pref, at });
+  const chosen: StampedLook = { look: pref === 'light' && material === 'paper' ? 'paper' : pref, at: laterThan(lookHere(), readSharedLook()) };
+  saveLookHere(chosen);
+  writeSharedLook(chosen);
   applyTheme(pref, { animate: true, alongside: announceComicMaterial });
   if (pref === 'system') followSystem(); // also where initTheme never ran (an embed, the QA harness)
   window.dispatchEvent(new CustomEvent(THEME_CHANGED_EVENT));

@@ -6,7 +6,7 @@
 // services/theme.ts, so every arrival asks both.
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LOOK_AT_KEY, lookCookie, parseLook, readSharedLook, sharedLookWins, sharesLook, writeSharedLook, type Look } from './look';
+import { LOOK_AT_KEY, lookCookie, lookStamp, parseLook, parseStamp, readSharedLook, sharedLookWins, sharesLook, writeSharedLook, type Look } from './look';
 
 const MODE_KEY = 'ds.theme.v1';
 const MATERIAL_KEY = 'ds.comic-theme.v1';
@@ -48,6 +48,11 @@ const open = async (address: string) => {
   return { ...theme, ...appearance, painted };
 };
 const cameBack = () => document.dispatchEvent(new Event('visibilitychange'));
+/** What a copy of the app from before looks were shared writes: its two keys, no stamp and no cookie. */
+const olderAppChooses = (mode: string, material = 'atlas') => {
+  localStorage.setItem(MODE_KEY, mode);
+  localStorage.setItem(MATERIAL_KEY, material);
+};
 
 beforeEach(() => {
   localStorage.clear();
@@ -88,6 +93,11 @@ describe('the ds_look cookie', () => {
   it('reads nothing from a cookie it did not write', () => {
     for (const bad of ['', 'ds_look=', 'ds_look=dark', 'ds_look=1.sepia.k0', 'ds_look=2.dark.k0', 'xds_look=1.dark.k0', 'ds_look=1.dark.k0k0k0k0k0k0', 'ds_look=1.dark.<b>', null, undefined])
       expect(parseLook(bad), String(bad)).toBeNull();
+  });
+
+  it('the stamp at one address names its look and time, and anything else reads as none', () => {
+    expect(parseStamp(lookStamp({ look: 'paper', at: 1798675200000 }))).toEqual({ look: 'paper', at: 1798675200000 });
+    for (const bad of [null, '', '0', 'dark', 'dark.', 'sepia.k0', 'dark.k0 ', 'mfo1x2yz']) expect(parseStamp(bad), String(bad)).toBeNull();
   });
 
   it('is shared by dreamstreamstudio.ai and its subdomains, and by nobody else', () => {
@@ -185,6 +195,49 @@ describe('one look, wherever the person goes', () => {
     expect(html.classList.contains('dark')).toBe(false);
   });
 
+  it('a second window that stayed in view follows when it is clicked into (no visibilitychange there)', async () => {
+    const page = await open('comics');
+    page.setAppearance('light');
+    writeSharedLook({ look: 'dark', at: Date.now() + 60_000 });
+    window.dispatchEvent(new Event('focus'));
+    expect(html.classList.contains('dark')).toBe(true);
+    expect(page.loadAppearance()).toBe('dark');
+  });
+
+  it('a choice made in an older copy of the app (a tab left open, a rolled-back release) is the newest one, here and everywhere', async () => {
+    kept.main = { [MODE_KEY]: 'light', [MATERIAL_KEY]: 'atlas' };
+    await open('main'); // shares Light, with no time
+    olderAppChooses('dark');
+    expect((await open('main')).loadAppearance()).toBe('dark'); // and open() checks the first frame was dark
+    expect((await open('comics')).loadAppearance()).toBe('dark');
+    // The same after a choice that has a time, and for Paper.
+    (await open('comics')).setAppearance('dark');
+    olderAppChooses('light', 'paper');
+    expect(firstPaint().getAttribute('data-comic-theme')).toBe('paper');
+    expect((await open('comics')).loadAppearance()).toBe('paper');
+    expect((await open('main')).loadAppearance()).toBe('paper');
+    // A later choice in the current app still wins over it.
+    (await open('main')).setAppearance('system');
+    expect((await open('comics')).loadAppearance()).toBe('system');
+  });
+
+  it('an old Paper + Dark (or System) pair is its mode from the first frame, and stays so', async () => {
+    for (const mode of ['dark', 'system'] as const) {
+      localStorage.clear();
+      forget();
+      olderAppChooses(mode, 'paper');
+      expect(firstPaint().hasAttribute('data-comic-theme'), mode).toBe(false);
+      kept.main = { ...localStorage };
+      here = 'nowhere';
+      const page = await open('main');
+      expect(page.loadAppearance(), mode).toBe(mode);
+      expect(page.appearanceSettled(), mode).toBe(true);
+      cameBack();
+      window.dispatchEvent(new Event('pageshow'));
+      expect(page.loadAppearance(), mode).toBe(mode);
+    }
+  });
+
   it('a second tab repaints on return even when the first one already took the look for this address', async () => {
     const page = await open('main');
     page.setAppearance('light');
@@ -192,7 +245,7 @@ describe('one look, wherever the person goes', () => {
     const at = Date.now() + 60_000;
     writeSharedLook({ look: 'dark', at });
     localStorage.setItem(MODE_KEY, 'dark');
-    localStorage.setItem(LOOK_AT_KEY, at.toString(36));
+    localStorage.setItem(LOOK_AT_KEY, lookStamp({ look: 'dark', at }));
     window.dispatchEvent(new Event('pageshow'));
     expect(html.classList.contains('dark')).toBe(true);
   });
@@ -237,7 +290,7 @@ describe('one look, wherever the person goes', () => {
     let page = await open('main');
     page.adoptOldLook('dark');
     expect(page.loadAppearance()).toBe('dark');
-    expect(localStorage.getItem(LOOK_AT_KEY)).toBeNull();
+    expect(localStorage.getItem(LOOK_AT_KEY)).toBe('dark.0');
     // With a choice here, or one shared from another address, the old look is ignored.
     page.setAppearance('light');
     page.adoptOldLook('dark');

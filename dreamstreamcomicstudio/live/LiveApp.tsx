@@ -46,6 +46,7 @@ import { ViewerView } from './views/ViewerView';
 import { Icon } from './ui/icons';
 import { LiveLegalLinks } from './ui/legalLinks';
 import { StreamStudioLogo } from './ui/logo';
+import { ScreenBoundary } from './ui/ScreenBoundary';
 import { Avatar, Btn, cx, useToasts, type PushToast } from './ui/primitives';
 import { askForCode, StepUpHost } from './views/account/StepUp';
 import { confirmAndSignOutEverywhere } from './views/account/SecurityPanel';
@@ -338,8 +339,12 @@ export function LiveApp() {
 
   useEffect(() => {
     applyAppearance(appearance, theme);
-    saveAppearance(appearance);
   }, [appearance, theme]);
+  // Saved only when it changes here: the look also changes by itself in every open tab, and a tab that was idle must not
+  // write its older accent over the one just chosen in another.
+  useEffect(() => {
+    saveAppearance(appearance);
+  }, [appearance]);
 
   // Account settings follow the user: adopt cloud prefs when they're newer.
   // Also purge disk copies of recordings that were downloaded a while ago.
@@ -539,7 +544,9 @@ export function LiveApp() {
         {gate !== 'open' ? (
           <SignInGate gate={gate} view={route.view} finishing={authPending} push={push} />
         ) : (
-          <Suspense fallback={<div className="page"><div className="skeleton" style={{ height: 140 }} aria-label="Loading" /></div>}>{screen()}</Suspense>
+          <ScreenBoundary screen={route.view}>
+            <Suspense fallback={<div className="page"><div className="skeleton" style={{ height: 140 }} aria-label="Loading" /></div>}>{screen()}</Suspense>
+          </ScreenBoundary>
         )}
       </div>
 

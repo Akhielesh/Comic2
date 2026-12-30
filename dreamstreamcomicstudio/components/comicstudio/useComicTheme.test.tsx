@@ -77,9 +77,15 @@ describe('Comic Studio appearance', () => {
     const root = document.createElement('html');
     const boot = new Function('window', 'document', source);
     window.localStorage.setItem(storageKey, 'paper');
-    window.localStorage.setItem('ds.theme.v1', 'dark');
+    window.localStorage.setItem('ds.theme.v1', 'light');
     boot({ localStorage: window.localStorage, location: { hostname } }, { documentElement: root });
     expect(root.getAttribute('data-comic-theme')).toBe(expected);
-    expect(root.classList.contains('dark')).toBe(true);
+    expect(root.classList.contains('dark')).toBe(false);
+    // Paper is a light look: an old Paper + Dark pair is Dark (services/theme.ts settles it so once the page loads).
+    const dark = document.createElement('html');
+    window.localStorage.setItem('ds.theme.v1', 'dark');
+    boot({ localStorage: window.localStorage, location: { hostname } }, { documentElement: dark });
+    expect(dark.hasAttribute('data-comic-theme')).toBe(false);
+    expect(dark.classList.contains('dark')).toBe(true);
   });
 });

@@ -22,7 +22,7 @@ setting, and Chat turning the rest of the app light when the person left it.
 |---|---|
 | `ds.theme.v1` (localStorage) | `light`, `dark` or `system`: this address's copy (`services/theme.ts`) |
 | `ds.comic-theme.v1` (localStorage) | `atlas` or `paper` (`services/comicMaterial.ts`) |
-| `ds.look.at.v1` (localStorage) | when this address's look was chosen, epoch milliseconds in base 36; absent for a choice made before looks were shared |
+| `ds.look.at.v1` (localStorage) | the look this address last saved or took, and when it was chosen: `<look>.<epoch milliseconds in base 36>` (`0` for a choice made before looks were shared). If it names another look than the two keys above, an older copy of the app wrote them since, and that choice counts as made now |
 | `ds_look` (cookie) | `1.<light, dark, paper or system>.<when>`: the look shared by `dreamstreamstudio.ai` and its subdomains (`services/look.ts`) |
 
 localStorage belongs to one address, so the cookie carries the choice between them:
@@ -38,7 +38,7 @@ before looks were shared have no time, so the first address opened shares its ow
 1. `public/theme-boot.js`, before the first frame, in `index.html` and `live.html`. It writes nothing.
 2. `initTheme()` (`index.tsx`, `live/main.tsx`), when the app loads. It brings this address and the cookie together, which
    also renews the cookie: Safari keeps a cookie a page wrote for 7 days.
-3. On `pageshow` and when the page becomes visible again, for a choice made at another address. The `storage` event covers
+3. On `pageshow`, and when the page becomes visible again or its window is clicked into, for a choice made at another address. The `storage` event covers
    other tabs at the same address. There is no timer and no request.
 
 `services/look.test.ts` runs 1 and 2 together for every arrival and expects one answer, so a page cannot flash.

@@ -13,11 +13,16 @@ export interface StampedLook {
 }
 
 export const LOOK_COOKIE = 'ds_look';
-/** When the look in this address's storage was chosen (epoch ms, base 36). Absent: before looks were shared. */
+/**
+ * The look this address last saved or took, with its time: "<look>.<epoch ms, base 36>". Absent: chosen before looks were
+ * shared. Naming a look other than the one saved: an older copy of the app (a tab left open, a rolled-back release) wrote
+ * the choice after this was stamped, so that choice is the newer one.
+ */
 export const LOOK_AT_KEY = 'ds.look.at.v1';
 const LOOK_DOMAIN = 'dreamstreamstudio.ai';
 const LOOK_MAX_AGE = 60 * 60 * 24 * 365;
 const LOOK_RE = /(?:^|;\s*)ds_look=1\.(light|dark|paper|system)\.([0-9a-z]{1,9})(?=;|$)/;
+const STAMP_RE = /^(light|dark|paper|system)\.([0-9a-z]{1,9})$/;
 
 /** Whether this address shares the look (the product's own domain, over https). */
 export const sharesLook = (hostname: string = window.location.hostname): boolean => {
@@ -32,6 +37,13 @@ export const parseLook = (cookies: string | null | undefined): StampedLook | nul
 
 export const lookCookie = ({ look, at }: StampedLook): string =>
   `${LOOK_COOKIE}=1.${look}.${at.toString(36)}; Domain=${LOOK_DOMAIN}; Path=/; Max-Age=${LOOK_MAX_AGE}; Secure; SameSite=Lax`;
+
+export const parseStamp = (saved: string | null): StampedLook | null => {
+  const m = STAMP_RE.exec(saved || '');
+  return m ? { look: m[1] as Look, at: parseInt(m[2], 36) } : null;
+};
+
+export const lookStamp = ({ look, at }: StampedLook): string => `${look}.${at.toString(36)}`;
 
 export const readSharedLook = (): StampedLook | null => {
   try {
