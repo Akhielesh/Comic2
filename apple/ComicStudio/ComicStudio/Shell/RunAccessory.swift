@@ -131,7 +131,8 @@ private struct RunAccessoryHost: ViewModifier {
         content
             .dsTabAccessory(isShown: line != nil && !isReading) {
                 if let line = line ?? last {
-                    RunAccessory(line: line, comic: follower.comic(line.comicID)) { open(line) }
+                    let comic = follower.comic(line.comicID)
+                    RunAccessory(line: line.current(for: comic), comic: comic) { open(line) }
                 }
             }
             .onChange(of: line) { _, new in if let new { last = new } }
@@ -174,7 +175,8 @@ private struct RunAccessoryBar: ViewModifier {
         content
             .dsTabAccessoryBar(isShown: line != nil && !isReading) {
                 if let line {
-                    RunAccessory(line: line, comic: follower.comic(line.comicID)) {
+                    let comic = follower.comic(line.comicID)
+                    RunAccessory(line: line.current(for: comic), comic: comic) {
                         openStudioPath?(follower.path(for: line))
                     }
                     .foregroundStyle(DSColor.ink)

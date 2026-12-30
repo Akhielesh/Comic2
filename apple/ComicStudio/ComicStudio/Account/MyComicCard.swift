@@ -39,9 +39,11 @@ struct MyComicCard: View {
     /// What the line over the tabs says of this comic, while it is the one being followed.
     private var work: RunLine? { StudioRunFollower.shared.workLine(of: comic) }
 
-    /// Asked again at each tap: a copy can have come or gone since the card was drawn.
+    /// Asked again at each tap: a copy can have come or gone since the card was drawn. With a connection nothing depends on
+    /// one, and the cards are not drawn again for every file that is downloaded.
     private var moment: MyComicMoment {
-        MyComicMoment(isOffline: isOffline, isKept: isKept, isBusy: StudioRunFollower.shared.isBusy(with: comic),
+        MyComicMoment(isOffline: isOffline, isKept: isOffline && isKept,
+                      isBusy: StudioRunFollower.shared.isBusy(with: comic),
                       isListCurrent: MyComicsStore.shared.isCurrent, isListReading: MyComicsStore.shared.isReading,
                       place: place)
     }

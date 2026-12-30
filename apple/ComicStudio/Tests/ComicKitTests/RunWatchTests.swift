@@ -398,6 +398,23 @@ final class RunWatchTests: XCTestCase {
                                      comic: try comic(pages: 8, drawn: 8), title: nil).standing, .settled)
     }
 
+    func testAWaitingLineSaysWhatItsCardSaysNow() throws {
+        func waiting(for attention: ComicAttention?, needsYou: Bool = true) -> MyComic {
+            MyComic(id: comicID.uuidString.lowercased(), name: "Night Market", updatedAt: Date(), needsYou: needsYou,
+                    attention: attention)
+        }
+        let line = RunLine.ended(RunWatch(run(done: 8, of: 8)), comic: waiting(for: .approval), title: "Night Market")
+        XCTAssertEqual(line.current(for: waiting(for: .approval)), line)
+        let later = line.current(for: waiting(for: .question))
+        XCTAssertEqual(later.words, "Next: answer the Director", "The estimate was seen to on the web.")
+        XCTAssertEqual(later.spoken, "Night Market needs you")
+        XCTAssertEqual(line.current(for: waiting(for: nil)).words, "Your comic needs you")
+        XCTAssertEqual(line.current(for: nil), line)
+        XCTAssertEqual(line.current(for: waiting(for: nil, needsYou: false)), line, "It leaves as it was.")
+        let drawn = RunLine.ended(RunWatch(run(done: 8, of: 8)), comic: try comic(pages: 8, drawn: 8), title: nil)
+        XCTAssertEqual(drawn.current(for: waiting(for: .question)), drawn, "It says what was done.")
+    }
+
     func testWhereTheLineLeads() throws {
         let id = comicID.uuidString.lowercased()
         let comic = try comic(pages: 8, drawn: 2, needsYou: true)
