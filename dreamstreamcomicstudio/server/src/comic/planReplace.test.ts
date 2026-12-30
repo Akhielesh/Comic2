@@ -12,7 +12,7 @@ import { costFormatterFor } from './costText.js';
 import { JOB_TIMINGS, planPages, planInputHashOf, runAction, writingCostLine } from './jobs.js';
 import { newSession, plannedDoc, scriptedLlm, testContext, type TestContext } from './orchestrator.fakes.js';
 import { isDrawnPage, onlyLookPictures, rewritesBook, writeAgainWords } from './planReplace.js';
-import { recoveryOps } from './session.js';
+import { recoveryOps, type StudioSession } from './session.js';
 import { buildDirectorTools, createDirectorTurn, type DirectorTurn } from './tools.js';
 import { writePagePlan } from './writer.js';
 
@@ -316,7 +316,7 @@ describe('while the writer works', () => {
     let live: unknown;
     writes('New', () => {
       during = ctx.session.planning;
-      live = liveWorkOf(ctx.session.live);
+      live = liveWorkOf((ctx.session as StudioSession).live);
     });
     await runAction(ctx, { type: 'plan_pages', pageCount: 3 }, { confirmed: true });
     expect(ctx.session.planning).toBeNull();
