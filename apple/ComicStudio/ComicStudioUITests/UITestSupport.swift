@@ -186,16 +186,23 @@ extension XCTestCase {
     @MainActor
     func show(_ tab: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         tab.tap()
-        if comesTrue(within: 10, { tab.isSelected }) { return }
-        print("The tab bar did not take a tap on \(tab.label). It is tapped once more.")
+        if comesTrue(within: 10, { hasCome(tab) }) { return }
+        print("The tab bar did not take a tap on \(tab). It is tapped once more.")
         tab.tap()
-        XCTAssertTrue(isShown(tab), "\(tab) should be the tab that shows.", file: file, line: line)
+        XCTAssertTrue(comesTrue(within: 15) { hasCome(tab) }, "\(tab) should be the tab that shows.", file: file, line: line)
+    }
+
+    /// On iOS 26 the Search tab's button turns into the search field when it is tapped, and the bar has no such button any
+    /// more. What is not there cannot be asked whether it is selected, so there the field is the sign.
+    @MainActor
+    private func hasCome(_ tab: XCUIElement) -> Bool {
+        tab.exists ? tab.isSelected : XCUIApplication().searchFields.first.exists
     }
 
     /// Whether `tab` is the one shown, a moment after it was tapped: a busy CI Mac can take a second to say so.
     @MainActor
     func isShown(_ tab: XCUIElement) -> Bool {
-        comesTrue(within: 15) { tab.isSelected }
+        comesTrue(within: 15) { tab.exists && tab.isSelected }
     }
 
     /// Waits until `element` can be tapped (true) or no longer can (false), as when a pushed screen covers it. An
