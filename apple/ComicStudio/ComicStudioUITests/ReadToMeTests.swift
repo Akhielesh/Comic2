@@ -32,10 +32,18 @@ final class ReadToMeTests: XCTestCase {
         let stop = app.buttons["readToMe.close"]
         XCTAssertTrue(stop.exists)
         XCTAssertEqual(stop.label, "Stop reading")
-        XCTAssertFalse(app.buttons["reader.nextPage"].exists, "While it is read, the player has the buttons.")
+        XCTAssertFalse(app.buttons["reader.nextPage"].exists, "While it is read, the reader's row has no such buttons.")
+        XCTAssertFalse(app.buttons["readToMe.nextPage"].exists, "Nor has the player on a phone held upright.")
+        let line = app.staticTexts["readToMe.line"], noWords = "No words on this page."
+        XCTAssertTrue(comesTrue(within: Self.wait) { line.exists && line.label == noWords })
 
-        app.buttons["readToMe.nextPage"].tap()
-        XCTAssertTrue(app.buttons["Page 2"].waitToExist(timeout: Self.wait))
+        // The left edge goes on, and puts the bars away.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.07, dy: 0.4)).tap()
+        waitForDismissal(of: app.buttons["Page 1"])
+        showReaderBars(on: "Page 2", in: app)
+        XCTAssertTrue(comesTrue(within: Self.wait) { line.exists && line.label != noWords },
+                      "The reading goes along to the words of the next page.")
+        XCTAssertTrue(stop.exists)
         stop.tap()
         let offered = app.buttons.matching(identifier: "reader.readToMe")
             .matching(NSPredicate(format: "label == %@", "Read to me")).first
