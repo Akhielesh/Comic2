@@ -13,7 +13,9 @@ final class ReadToMePlayerTests: XCTestCase {
                                publication: try fullyRecordedFixture(), audio: try silentRecording())
         let readToMe = app.buttons["reader.readToMe"]
         XCTAssertTrue(readToMe.waitToExist(timeout: 30))
-        XCTAssertTrue(app.buttons["Cover"].exists)
+        let cover = app.buttons["Cover"]
+        XCTAssertTrue(cover.exists)
+        XCTAssertEqual(cover.value as? String, "Rated PG", "The rating is said once, with the cover.")
         readToMe.tap()
         pauseReading(in: app, timeout: Self.wait)
 
