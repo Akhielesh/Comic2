@@ -31,7 +31,7 @@ import { costFormat, useCostFormat, usageSafeSpendText, type CostFormat } from '
 import { MessageIdScope } from '../messageIdScope';
 import { FOCUS_RING, TONE_CHIP, TONE_TEXT } from '../../../chat/studioDesign';
 import { CardShell, GhostButton, PrimaryButton, plural } from '../ui';
-import { PlanApprovalCard, isPlanApproval } from './PlanApprovalCard';
+import { DrawnBy, PlanApprovalCard, isPlanApproval } from './PlanApprovalCard';
 import { useAction } from './useAction';
 
 type GateCardData = Extract<Card, { type: 'gate' }>;
@@ -72,11 +72,11 @@ export const gateReasonCopy = (gate: Gate, doc: ComicDoc, cost: CostFormat = DOL
     case 'plan_review':
       // A handmade book's drawing after page 1 (never the cover): the storyboard isn't new, the pages left wait.
       if (handmadeDrawing(gate, doc)) return 'The pages drawn so far stay as they are. Nothing more is drawn until you approve.';
-      return 'The page plan is new — have a look at it first. Nothing is drawn until you approve.';
+      return 'The page plan is new. Have a look at it first. Nothing is drawn until you approve.';
     case 'redraw':
       return 'These are already drawn. Redrawing replaces them — the current versions stay in history, so you can switch back for free.';
     case 'no_intent':
-      return 'You didn’t ask me to draw yet, so I’m quoting it first. Nothing is spent unless you approve.';
+      return 'This is the price if you want it drawn. Nothing is spent unless you approve.';
     case 'policy':
     default: {
       const s = doc.settings;
@@ -89,7 +89,7 @@ export const gateReasonCopy = (gate: Gate, doc: ComicDoc, cost: CostFormat = DOL
       if (confirmPolicyFor(s, cost.governed) !== 'never' && Number.isFinite(s.bigSpendUsd) && gate.estimateUsd > s.bigSpendUsd)
         return cost.governed ? 'You asked me to check before bigger spends.' : `You asked me to check before spends over ${cost.exact(s.bigSpendUsd)}.`;
       if (gate.action.type === 'render_style_options') return 'Looks are drawn only after you approve — nothing is spent until then.';
-      return 'Here’s the up-to-date price first — nothing is spent until you approve.';
+      return 'Nothing is spent until you approve.';
     }
   }
 };
@@ -264,9 +264,7 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
         <p className="min-w-0 flex-1 basis-[14rem] text-[13px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">{usageSafeSpendText(gate.summary, cost)}</p>
         <div className="ml-auto min-w-0 max-w-full shrink-0 text-right">
           <GatePrice usd={gate.estimateUsd} cost={cost} />
-          <div className="mt-1 max-w-[16rem] truncate text-[11px] text-[var(--ds-muted)]" title={gate.model || undefined} data-testid="gate-model">
-            {[gate.imageCount > 0 ? plural(gate.imageCount, 'image') : '', modelName].filter(Boolean).join(' · ')}
-          </div>
+          <DrawnBy images={gate.imageCount} modelName={modelName} />
         </div>
       </div>
 

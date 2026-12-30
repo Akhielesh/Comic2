@@ -43,10 +43,10 @@ describe('GateCard reason line for a style test', () => {
 
   it('other small policy gates keep the re-quote line; big gates and "always" name the setting', () => {
     const doc = bigPolicy();
-    expect(gateReasonCopy({ ...looksGate, action: { type: 'render_cover' } }, doc)).toBe('Here’s the up-to-date price first — nothing is spent until you approve.');
+    expect(gateReasonCopy({ ...looksGate, action: { type: 'render_cover' } }, doc)).toBe('Nothing is spent until you approve.');
     expect(gateReasonCopy({ ...looksGate, estimateUsd: 0.84 }, doc)).toMatch(/check before spends over \$0\.50/);
     expect(gateReasonCopy(looksGate, bigPolicy({ confirm: 'always' }))).toBe('You asked me to check before every spend.');
-    expect(gateReasonCopy({ ...looksGate, reason: 'no_intent' }, doc)).toMatch(/didn’t ask me to draw/);
+    expect(gateReasonCopy({ ...looksGate, reason: 'no_intent' }, doc)).toMatch(/This is the price if you want it drawn/);
   });
 
   it('renders the looks line on the live card, for a governed reader too', () => {
@@ -69,6 +69,6 @@ describe('GateCard reason line under a governed stored "never"', () => {
     const over = { ...looksGate, action: { type: 'render_cover' as const }, estimateUsd: 0.84 };
     expect(gateReasonCopy(over, doc, shares)).toBe('You asked me to check before bigger spends.');
     // An own key's "never ask" is the person's own choice: no threshold words (it gated for another reason).
-    expect(gateReasonCopy(over, doc)).toBe('Here’s the up-to-date price first — nothing is spent until you approve.');
+    expect(gateReasonCopy(over, doc)).toBe('Nothing is spent until you approve.');
   });
 });
