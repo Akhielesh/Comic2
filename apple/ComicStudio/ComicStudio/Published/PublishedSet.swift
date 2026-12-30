@@ -117,7 +117,7 @@ struct PublishedSet: Equatable, Sendable {
                             title: member.title ?? "\(list.kind == "collection" ? "Story" : "Issue") \(member.number)",
                             pages: member.pages, rating: member.rating, cover: cover?.url,
                             isLandscape: member.cover?.value?.isLandscape ?? SetAnswer.isLandscape(member.aspect),
-                            arrives: member.arrives)
+                            arrives: member.arrives, isUndated: member.isUndated)
         }.sorted { $0.number < $1.number }
         showsUpcoming = list.showUpcoming?.value != false
 
@@ -222,6 +222,8 @@ private struct SetAnswer: Decodable {
         let aspect: String?
         let cover: Loose<Picture>?
         let arrives: Date?
+        /// It has a time to come, and no day this app can read in it.
+        let isUndated: Bool
 
         private enum CodingKeys: String, CodingKey { case slug, n, title, pageCount, rating, aspect, cover, releaseAt }
 
@@ -237,7 +239,10 @@ private struct SetAnswer: Decodable {
             pages = try? fields.decode(Int.self, forKey: .pageCount)
             aspect = try? fields.decode(String.self, forKey: .aspect)
             cover = try? fields.decode(Loose<Picture>.self, forKey: .cover)
-            arrives = SetAnswer.day(try? fields.decode(Loose<Double>.self, forKey: .releaseAt))
+            let release = try? fields.decode(Loose<Double>.self, forKey: .releaseAt)
+            arrives = SetAnswer.day(release)
+            isUndated = arrives == nil && (try? fields.decodeNil(forKey: .releaseAt)) == false
+                && release?.value.map { $0 > SetAnswer.days.upperBound } ?? true
         }
     }
 
@@ -270,9 +275,11 @@ private struct SetAnswer: Decodable {
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
-    /// Milliseconds since 1970, in the years a release can be in.
+    /// The years a release can be in, in milliseconds since 1970.
+    static let days = 1_577_836_800_000.0...4_102_444_800_000.0
+
     static func day(_ milliseconds: Loose<Double>?) -> Date? {
-        guard let value = milliseconds?.value, (1_577_836_800_000...4_102_444_800_000).contains(value) else { return nil }
+        guard let value = milliseconds?.value, days.contains(value) else { return nil }
         return Date(timeIntervalSince1970: value / 1_000)
     }
 

@@ -23,6 +23,12 @@ public struct ReleaseWords: Sendable {
     /// "Arrives Friday, December 18 at 6:00 PM", for VoiceOver.
     public var spokenArrival: String { "Arrives \(day) at \(time)" }
 
+    /// "Issue 4 arrives Fri, Dec 18", after the issue before it.
+    public func arrival(ofIssue number: Int) -> String { "Issue \(number) arrives " + words("EEE, MMM d") }
+
+    /// "Issue 4 arrives Friday, December 18 at 6:00 PM", for VoiceOver.
+    public func spokenArrival(ofIssue number: Int) -> String { "Issue \(number) arrives \(day) at \(time)" }
+
     private var day: String { words("EEEE, MMMM d") }
 
     private var time: String {
