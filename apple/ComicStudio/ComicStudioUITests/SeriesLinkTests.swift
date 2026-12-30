@@ -221,7 +221,7 @@ final class SeriesLinkTests: XCTestCase {
         let kids = app.comicMenuItem("library.filter.kidsFriendly", named: "Kids-friendly")
         XCTAssertTrue(kids.waitToExist(timeout: Self.wait))
         kids.tap()
-        XCTAssertTrue(comesTrue(within: Self.wait) { filter.value as? String == "Kids-friendly" })
+        XCTAssertTrue(comesTrue(within: Self.wait) { filter.label == "Filter, Kids-friendly" })
         bringCoverIntoReach(newer, in: app)
         newer.tap()
         XCTAssertTrue(waitUntil(line, isHittable: true))

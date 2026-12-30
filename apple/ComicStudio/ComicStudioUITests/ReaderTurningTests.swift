@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// Turning pages by hand in a right-to-left comic: a tap at the edge and a swipe turn the page and hide the bars, and a
@@ -32,7 +33,7 @@ final class ReaderTurningTests: XCTestCase {
     func testTheButtonsStayForAPersonWhoWantsThem() throws {
         continueAfterFailure = false
         let app = launchReader(link: "https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?p=1&lang=hi",
-                               publication: try pictureFixture(withRecordings: true), artwork: twoPanelArtwork(),
+                               publication: try pictureFixture(withRecordings: true), artwork: footedArtwork(),
                                audio: try silentRecording())
         XCTAssertTrue(artwork(of: 1, in: app).waitToExist(timeout: 30))
         openSettings(in: app)
@@ -67,7 +68,10 @@ final class ReaderTurningTests: XCTestCase {
         let next = app.buttons["reader.nextPage"]
         XCTAssertTrue(waitUntil(next, isHittable: true), "The bars stay when the page turns.")
         XCTAssertTrue(artwork(of: 2, in: app).waitToExist(timeout: Self.wait))
-        XCTAssertLessThanOrEqual(artwork(of: 2, in: app).frame.maxY, next.frame.minY + 1, "The page ends above the bar.")
+        // The page's element is all the room it has, so the foot of its picture is looked for on the screen.
+        XCTAssertTrue(comesTrue(within: Self.wait) {
+            self.share(of: app) { $0 > 150 && $1 < 90 && $2 > 130 } > 0.02
+        }, "The page ends above the bar.")
         attachDesignScreenshot(app, named: "reader-buttons-stay")
 
         // A tap in the middle changes nothing.
@@ -104,6 +108,20 @@ final class ReaderTurningTests: XCTestCase {
     @MainActor
     private func artwork(of page: Int, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: "Page \(page) artwork").first
+    }
+
+    /// Two panels over an empty half and a magenta foot, nearly in the shape of a phone's screen: were the bar to lie over
+    /// the page, it would cover the foot.
+    private func footedArtwork() -> Data {
+        UIGraphicsImageRenderer(size: CGSize(width: 400, height: 760)).pngData { draw in
+            UIColor.white.setFill()
+            draw.fill(CGRect(x: 0, y: 0, width: 400, height: 760))
+            UIColor.systemBlue.setFill()
+            draw.fill(CGRect(x: 0, y: 0, width: 192, height: 240))
+            draw.fill(CGRect(x: 208, y: 0, width: 192, height: 240))
+            UIColor(red: 0.85, green: 0, blue: 0.75, alpha: 1).setFill()
+            draw.fill(CGRect(x: 0, y: 730, width: 400, height: 30))
+        }
     }
 
     /// The bilingual fixture with its words in the pictures, so a page is its picture and nothing else. With recordings a

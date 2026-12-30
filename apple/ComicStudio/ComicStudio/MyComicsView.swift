@@ -303,8 +303,9 @@ struct MyComicsView: View {
                                              : "line.3.horizontal.decrease.circle.fill")
                 .imageScale(.large)
         }
-        .accessibilityLabel("Filter")
-        .accessibilityValue(filter.title)
+        // iOS 27 leaves out the value of a menu in a bar, so its name says the choice.
+        .accessibilityLabel("Filter, \(filter.title)")
+        .accessibilityInputLabels(["Filter"])
         .accessibilityHint("Changes which comics show.")
         .accessibilityIdentifier("myComics.filter")
     }

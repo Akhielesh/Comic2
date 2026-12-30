@@ -241,7 +241,7 @@ final class SearchTabTests: XCTestCase {
         show(library)
         let filter = libraryFilter(in: app)
         XCTAssertTrue(filter.waitToExist(timeout: 15))
-        XCTAssertEqual(filter.value as? String, "All comics", "It is the Library's own filter.")
+        XCTAssertEqual(filter.label, "Filter, All comics", "It is the Library's own filter.")
     }
 
     @MainActor

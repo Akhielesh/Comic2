@@ -52,11 +52,11 @@ extension XCTestCase {
         XCTAssertTrue(waitUntil(filter, isHittable: true), file: file, line: line)
         filter.tap()
         tapWhatIsNamed("Kids-friendly", in: app, file: file, line: line)
-        XCTAssertTrue(comesTrue(within: 15) { filter.exists && filter.value as? String == "Kids-friendly" },
+        XCTAssertTrue(comesTrue(within: 15) { filter.exists && filter.label == "Filter, Kids-friendly" },
                       file: file, line: line)
     }
 
-    /// The Library's filter, whose value is the choice.
+    /// The Library's filter, whose name says the choice.
     @MainActor
     func libraryFilter(in app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(identifier: "library.filter").first

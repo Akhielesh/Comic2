@@ -66,6 +66,8 @@ struct LibraryBar: ViewModifier {
 
     private var filterMenu: some View {
         let symbol = filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill"
+        // iOS 27 leaves out the value of a menu in a bar, so its name says the choice.
+        let name = "Filter, \(filter.title)"
         return Menu {
             Picker("Filter", selection: $filter) {
                 ForEach(LibraryFilter.allCases) { choice in
@@ -73,29 +75,34 @@ struct LibraryBar: ViewModifier {
                 }
             }
         } label: {
-            glyph("Filter", symbol)
+            Label(name, systemImage: symbol)
+                .labelStyle(.iconOnly)
+                .imageScale(.large)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         // The bar's symbols keep their size at the largest text, so a long press shows what they are.
         .accessibilityShowsLargeContentViewer { Label("Filter", systemImage: symbol) }
-        .accessibilityLabel("Filter")
-        .accessibilityValue(filter.title)
+        .accessibilityLabel(name)
+        .accessibilityInputLabels(["Filter"])
         .accessibilityHint("Changes which comics the shelves show.")
         .accessibilityIdentifier("library.filter")
     }
 
     private var newComicButton: some View {
-        Button(action: onCreate) { glyph("New comic", "plus") }
-            .accessibilityShowsLargeContentViewer { Label("New comic", systemImage: "plus") }
-            .accessibilityLabel("New comic")
-            .accessibilityInputLabels(["New comic", "Create comic", "Plus"])
-            .accessibilityIdentifier("library.create")
-    }
-
-    private func glyph(_ name: String, _ symbol: String) -> some View {
-        Label(name, systemImage: symbol)
-            .labelStyle(.iconOnly)
-            .imageScale(.large)
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
+        // An image in the plain style, like the account's: a Label in a bar is drawn by the system, 36 points high.
+        Button(action: onCreate) {
+            Image(systemName: "plus")
+                .imageScale(.large)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+                .hoverEffect(.highlight)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(DSColor.ink)
+        .accessibilityShowsLargeContentViewer { Label("New comic", systemImage: "plus") }
+        .accessibilityLabel("New comic")
+        .accessibilityInputLabels(["New comic", "Create comic", "Plus"])
+        .accessibilityIdentifier("library.create")
     }
 }

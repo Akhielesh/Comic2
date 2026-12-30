@@ -59,7 +59,7 @@ final class SignInTests: XCTestCase {
         show(app.tab("Library"))
         let filter = app.buttons["library.filter"]
         XCTAssertTrue(filter.waitToExist(timeout: 15))
-        XCTAssertTrue(comesTrue(within: 15) { filter.value as? String == "Kids-friendly" },
+        XCTAssertTrue(comesTrue(within: 15) { filter.label == "Filter, Kids-friendly" },
                       "A young creator's Library starts with the kids-friendly comics.")
         openMyComics(in: app)
         XCTAssertTrue(waitUntil(market, isHittable: true))
@@ -84,7 +84,7 @@ final class SignInTests: XCTestCase {
         XCTAssertFalse(market.exists, "Nothing of the account's comics stays on screen.")
         show(app.tab("Library"))
         XCTAssertTrue(filter.waitToExist(timeout: 15))
-        XCTAssertEqual(filter.value as? String, "All comics", "Nor does its filter.")
+        XCTAssertEqual(filter.label, "Filter, All comics", "Nor does its filter.")
         XCTAssertFalse(app.staticTexts["library.signedOut"].exists, "They signed out themselves, so there is nothing to say.")
     }
 

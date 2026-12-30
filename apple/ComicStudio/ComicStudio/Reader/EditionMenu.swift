@@ -23,7 +23,8 @@ struct ReaderEditionMenu: View {
         } label: {
             Label("Edition", systemImage: "character.bubble")
         }
-        .accessibilityValue(Self.name(of: selection))
+        // iOS 27 leaves out the value of a menu in a bar, so its name says the choice.
+        .accessibilityLabel("Edition, \(Self.name(of: selection))")
         .accessibilityHint("Changes the language of the lettering.")
         .accessibilityInputLabels(["Edition", "Language"])
         .accessibilityIdentifier("reader.editions")
