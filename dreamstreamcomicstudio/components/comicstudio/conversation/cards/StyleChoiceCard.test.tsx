@@ -143,7 +143,7 @@ describe('page 1 in four looks', () => {
     const doc = pageDoc();
     const studio = show(doc);
     const more = screen.getByRole('button', { name: /^See 4 other looks/ });
-    expect(more).toHaveTextContent(costFormat({}).approx(quoteStyleOptions(doc, 4, false, true, undefined, 'page')));
+    expect(more).toHaveTextContent(costFormat({ governed: false }).approx(quoteStyleOptions(doc, 4, false, true, undefined, 'page')));
     fireEvent.click(more);
     const action = studio.act.mock.calls[0][0] as { type: string; pageId: string; presetIds: string[]; quotedUsd: number };
     expect(action).toMatchObject({ type: 'render_style_options', pageId: doc.pages[0].id, quotedUsd: 0 });
@@ -167,7 +167,7 @@ describe('page 1 in four looks', () => {
     const studio = show(doc);
     const usd = quoteStyleOptions(doc, 2, false, true, undefined, 'page');
     const again = screen.getByRole('button', { name: /^Try 2 looks again/ });
-    expect(again).toHaveTextContent(costFormat({}).approx(usd));
+    expect(again).toHaveTextContent(costFormat({ governed: false }).approx(usd));
     fireEvent.click(again);
     await waitFor(() =>
       expect(studio.act).toHaveBeenCalledWith({
