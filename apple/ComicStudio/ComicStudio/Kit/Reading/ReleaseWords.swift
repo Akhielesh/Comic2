@@ -14,16 +14,16 @@ public struct ReleaseWords: Sendable {
         self.locale = locale
     }
 
-    /// "Out Friday 18 December, 6:00 pm".
-    public var out: String { "Out \(day), \(time)" }
+    /// "Out Friday, December 18 at 6:00 PM".
+    public var out: String { "Out \(day) at \(time)" }
 
-    /// "Arrives Fri 18 Dec", for a row.
-    public var arrives: String { "Arrives " + words("EEE d MMM") }
+    /// "Arrives Fri, Dec 18", for a row.
+    public var arrives: String { "Arrives " + words("EEE, MMM d") }
 
-    /// "Arrives Friday 18 December at 6:00 pm", for VoiceOver.
+    /// "Arrives Friday, December 18 at 6:00 PM", for VoiceOver.
     public var spokenArrival: String { "Arrives \(day) at \(time)" }
 
-    private var day: String { words("EEEE d MMMM") }
+    private var day: String { words("EEEE, MMMM d") }
 
     private var time: String {
         let formatter = DateFormatter()

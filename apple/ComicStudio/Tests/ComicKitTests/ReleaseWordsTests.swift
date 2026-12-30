@@ -16,29 +16,29 @@ final class ReleaseWordsTests: XCTestCase {
     }
 
     func testTheDayAndTheTimeAreThePersonsOwn() throws {
-        XCTAssertEqual(plain(try words(release, "Europe/London").out), "Out Friday 18 December, 18:00")
-        XCTAssertEqual(plain(try words(release, "America/Los_Angeles").out), "Out Friday 18 December, 10:00")
-        XCTAssertEqual(plain(try words(release, "Asia/Kolkata").out), "Out Friday 18 December, 23:30")
-        XCTAssertEqual(plain(try words(release, "Asia/Tokyo").out), "Out Saturday 19 December, 03:00", "There it is the next day.")
-        XCTAssertEqual(try words(release, "Asia/Tokyo").arrives, "Arrives Sat 19 Dec")
-        XCTAssertEqual(plain(try words(release, "Asia/Tokyo").spokenArrival), "Arrives Saturday 19 December at 03:00")
+        XCTAssertEqual(plain(try words(release, "Europe/London").out), "Out Friday, December 18 at 18:00")
+        XCTAssertEqual(plain(try words(release, "America/Los_Angeles").out), "Out Friday, December 18 at 10:00")
+        XCTAssertEqual(plain(try words(release, "Asia/Kolkata").out), "Out Friday, December 18 at 23:30")
+        XCTAssertEqual(plain(try words(release, "Asia/Tokyo").out), "Out Saturday, December 19 at 03:00", "There it is the next day.")
+        XCTAssertEqual(try words(release, "Asia/Tokyo").arrives, "Arrives Sat, Dec 19")
+        XCTAssertEqual(plain(try words(release, "Asia/Tokyo").spokenArrival), "Arrives Saturday, December 19 at 03:00")
     }
 
     func testTheTimeHasTheDevicesHours() throws {
-        XCTAssertEqual(plain(try words(release, "Europe/London", "en_US").out), "Out Friday 18 December, 6:00 PM")
-        XCTAssertEqual(plain(try words(release, "Europe/London", "de_DE").out), "Out Friday 18 December, 18:00",
+        XCTAssertEqual(plain(try words(release, "Europe/London", "en_US").out), "Out Friday, December 18 at 6:00 PM")
+        XCTAssertEqual(plain(try words(release, "Europe/London", "de_DE").out), "Out Friday, December 18 at 18:00",
                        "The words stay the app's; only the time is the device's.")
-        XCTAssertEqual(plain(try words(release, "Europe/London", "en_US@hours=h23").arrives), "Arrives Fri 18 Dec")
+        XCTAssertEqual(plain(try words(release, "Europe/London", "en_US@hours=h23").arrives), "Arrives Fri, Dec 18")
     }
 
     /// Clocks in London went back on 25 October 2026 at 01:00 UTC, and go forward on 28 March 2027 at the same hour.
     func testTheHourFollowsSummerTime() throws {
         let spring = Date(timeIntervalSince1970: 1_806_195_540)
-        XCTAssertEqual(plain(try words(spring, "Europe/London").out), "Out Sunday 28 March, 00:59")
-        XCTAssertEqual(plain(try words(spring.addingTimeInterval(120), "Europe/London").out), "Out Sunday 28 March, 02:01")
+        XCTAssertEqual(plain(try words(spring, "Europe/London").out), "Out Sunday, March 28 at 00:59")
+        XCTAssertEqual(plain(try words(spring.addingTimeInterval(120), "Europe/London").out), "Out Sunday, March 28 at 02:01")
         let before = Date(timeIntervalSince1970: 1_792_889_940), after = before.addingTimeInterval(120)
-        XCTAssertEqual(plain(try words(before, "Europe/London").out), "Out Sunday 25 October, 01:59")
-        XCTAssertEqual(plain(try words(after, "Europe/London").out), "Out Sunday 25 October, 01:01")
+        XCTAssertEqual(plain(try words(before, "Europe/London").out), "Out Sunday, October 25 at 01:59")
+        XCTAssertEqual(plain(try words(after, "Europe/London").out), "Out Sunday, October 25 at 01:01")
         XCTAssertEqual(ReleaseWords.wait(until: after, now: before), 120, "The wait is the same two minutes.")
     }
 

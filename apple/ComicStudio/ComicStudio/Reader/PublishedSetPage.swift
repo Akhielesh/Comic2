@@ -308,6 +308,8 @@ struct PublishedPageFrame<Controls: View, Below: View>: View {
             LibraryCoverArt(comic: card.comic, longEdge: layout.longEdge,
                             alignment: layout.isSideBySide ? .topLeading : .bottom)
                 .frame(width: layout.cover.width, height: layout.cover.height)
+                // One shadow for the cover, and none for the letters on it.
+                .compositingGroup()
                 .shadow(color: DSColor.readerNight.opacity(0.22), radius: 14, x: 0, y: 10)
                 .frame(maxWidth: layout.isCentred ? .infinity : nil)
             VStack(alignment: edge, spacing: 20) {

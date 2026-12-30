@@ -373,10 +373,10 @@ supplies the Team ID (IOS-6).
 - **A series or a collection** shows its cover, what it is ("Series · 4 issues · Rated PG"), its line, one filled button
   and its issues. The button is **Start with Issue 1**, **Continue Issue 3, page 5** from the newest place on this device
   or in the account, or **Read Issue 2** after issue 1; a collection has **Start reading**, its issue line and its note.
-  A row says how far the person is ("Page 5 of 12", or the Library's check mark), and an issue to come "Arrives Fri 18
-  Dec" and opens its own page. A comic opens over this page, so Close comes back to it. More has Share and **Report this
+  A row says how far the person is ("Page 5 of 12", or the Library's check mark), and an issue to come "Arrives Fri, Dec
+  18" and opens its own page. A comic opens over this page, so Close comes back to it. More has Share and **Report this
   series**. In an issue the bar's title has "Issue 2 of 4" under it, and a tap on it shows the series.
-- **A comic that is not out yet** shows its cover, its words and "Out Friday 18 December, 6:00 pm" in the person's own time,
+- **A comic that is not out yet** shows its cover, its words and "Out Friday, December 18 at 6:00 PM" in the person's own time,
   with **Add to Calendar** (the system's own sheet, which needs no permission) and **Share**. Once the device's clock
   says it is out, the same page has **Read now**. The app asks nothing by itself: that tap is one request, and the server
   decides. A kept copy of a comic that is to come out again goes, and its reader shows this page.
