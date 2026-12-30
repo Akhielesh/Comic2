@@ -7,12 +7,15 @@ struct PublicationNetwork: Sendable {
     var audio: @Sendable (URL) async throws -> Data
     /// How large a file is, when the server says so.
     var size: @Sendable (URL) async -> Int?
+    /// A page's file before the page is shown, only over a connection that costs nothing; nil where that is no matter.
+    var artworkAhead: (@Sendable (URL) async throws -> Data)?
 
     static let live = Self(
         answer: { await PublishedComicClient.answer($0) },
         artwork: { try await PublishedComicClient.artworkData(at: $0) },
         audio: { try await PublishedComicClient.audioData(at: $0) },
-        size: { await PublishedComicClient.size(of: $0) }
+        size: { await PublishedComicClient.size(of: $0) },
+        artworkAhead: { try await PublishedComicClient.artworkData(at: $0, isAhead: true) }
     )
 
     /// The one this launch uses.
@@ -151,7 +154,7 @@ struct PublicationContentSource: Sendable {
     var loadGlimpse: @Sendable (URL) async throws -> Data
     var loadAudio: @Sendable (URL) async throws -> Data
     /// Fetches pages of the comic being read before they are shown, so they are there without a connection.
-    var keepAhead: @Sendable ([URL]) async -> Void
+    var keepAhead: @Sendable (ReaderAheadWork) async -> Void
     /// Told at once what the person does in the reader. The links to their own comic's files are renewed only then.
     var noticed: @Sendable (ReadingNotice) -> Void
 

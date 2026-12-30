@@ -70,6 +70,17 @@ public enum OfflineWords {
         }
     }
 
+    /// What VoiceOver adds to an issue on the page of its series, where a small mark shows it; nil without one.
+    public static func spokenMark(_ state: OfflineState) -> String? {
+        switch state {
+        case .notKept, .unfinished: return nil
+        case .downloading(_, _, .needsConnection): return "waiting for a connection"
+        case .downloading(_, _, .needsWiFi): return "waiting for Wi-Fi"
+        case .downloading(let done, let total, .allowed): return "downloading, \(percent(done, of: total)) percent"
+        case .kept: return "kept offline"
+        }
+    }
+
     /// The one line on a comic's page while there is no connection; nil when all of it is here.
     public static func offlineLine(_ copy: OfflineCopy?, device: String) -> String? {
         guard let copy, copy.keptPageCount > 0 else { return "This comic isn’t saved for offline reading." }

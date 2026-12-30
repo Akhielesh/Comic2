@@ -233,6 +233,8 @@ final class OfflineLibrary {
         shelf.state(of: slug, download: pending[slug] == nil ? nil : permission)
     }
 
+    func isDownloading(_ slug: String) -> Bool { pending[slug] != nil }
+
     /// The control on the comic's own page.
     func control(for slug: String, isChecking: Bool) -> OfflineControlFace {
         OfflineControlFace(state(of: slug), bytes: shelf[slug]?.bytes ?? 0, isChecking: isChecking,

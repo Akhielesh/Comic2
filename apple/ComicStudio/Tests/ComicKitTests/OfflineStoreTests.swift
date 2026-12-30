@@ -67,8 +67,9 @@ final class OfflineStoreTests: XCTestCase {
         let lacking = await store.missing(from: snapshot.files, for: .reader)
         XCTAssertEqual(lacking, [page(1), page(2)])
         // Only a comic that is kept is worth fetching ahead.
-        let ahead = await store.wanted(from: snapshot.files + [page(0, comic: 1)], for: .reader)
-        XCTAssertEqual(ahead, [page(1), page(2)])
+        let ahead = await [store.ahead(page(0), for: .reader), store.ahead(page(1), for: .reader),
+                           store.ahead(page(0, comic: 1), for: .reader), store.ahead(page(1), for: person)]
+        XCTAssertEqual(ahead, [.here, .missing, .unknown, .unknown])
         XCTAssertEqual(paths(), ["reader", "reader/\(snapshot.slug)",
                                  "reader/\(snapshot.slug)/K1234567890abcdefghijk_page-0.webp",
                                  "reader/\(snapshot.slug)/publication.json", "reader/index.json"])
@@ -113,6 +114,172 @@ final class OfflineStoreTests: XCTestCase {
         await store.setLimit(400)
         shelf = await store.shelf(for: .reader)
         XCTAssertEqual(shelf?.copies.keys.sorted(), [slugs[2]])
+    }
+
+    // MARK: Fetched ahead of the reader
+
+    /// A comic of three pages whose first one was read.
+    private func open(_ comic: Int = 0, in store: OfflineStore, bytes: Int = 100) async {
+        await store.offer(OfflineFixture.snapshot(comic), for: .reader)
+        await store.keep(OfflineFixture.picture(bytes), at: page(0, comic: comic), for: .reader)
+        clock.pass(10)
+    }
+
+    private func fetchAhead(_ number: Int, comic: Int = 0, in store: OfflineStore, bytes: Int = 100) async -> OfflineStore.Arrival {
+        await store.keepAhead(OfflineFixture.picture(bytes), at: page(number, comic: comic), for: .reader)
+    }
+
+    func testPagesFetchedAheadAreHereWithoutBeingKeptOffline() async {
+        let store = await store()
+        let slug = OfflineFixture.slugs[0]
+        let early = await fetchAhead(1, in: store)
+        XCTAssertEqual(early, .dropped, "Nothing is kept of a comic nobody has read a page of.")
+        await open(in: store)
+        for number in 1...2 {
+            let arrival = await fetchAhead(number, in: store)
+            XCTAssertEqual(arrival, .kept)
+        }
+        let broken = await store.keepAhead(Data("<html>".utf8), at: page(2), for: .reader)
+        XCTAssertEqual(broken, .unusable)
+        let stranger = await store.keepAhead(OfflineFixture.picture(100), at: page(1), for: person)
+        XCTAssertEqual(stranger, .dropped)
+        let shelf = await store.shelf(for: .reader)
+        XCTAssertEqual(shelf?[slug]?.isWhole, true)
+        XCTAssertEqual(shelf?.state(of: slug, download: nil), .notKept)
+        XCTAssertEqual(shelf?.asked, [])
+        XCTAssertEqual(shelf?.readable().map(\.keptPageCount), [3])
+        XCTAssertEqual(shelf?.automaticBytes, 400)
+        XCTAssertEqual(shelf?[slug]?.openedAt, Date(timeIntervalSince1970: 1_000), "Fetching is not reading.")
+        let art = await store.data(at: page(2), isReading: false, for: .reader)
+        XCTAssertEqual(art?.count, 100)
+    }
+
+    func testPagesFetchedAheadGoFirstWhenRoomIsNeeded() async {
+        let store = await store(limit: 1_000)
+        let slugs = OfflineFixture.slugs
+        for comic in 0..<2 {
+            await open(comic, in: store)
+            for number in 1...2 { _ = await fetchAhead(number, comic: comic, in: store) }
+        }
+        // 800 bytes. Another comic needs 300: the last page of the oldest one goes, which nobody has looked at.
+        await open(2, in: store, bytes: 200)
+        var shelf = await store.shelf(for: .reader)
+        XCTAssertEqual(slugs.prefix(3).map { shelf?[$0]?.keptPageCount }, [2, 3, 1])
+        XCTAssertFalse(paths().contains("reader/\(slugs[0])/K1234567890abcdefghijk_page-2.webp"))
+        XCTAssertEqual(shelf?.automaticBytes, 1_000)
+        // A page that was looked at stays as long as any other comic does.
+        _ = await store.data(at: page(1), isReading: true, for: .reader)
+        _ = await fetchAhead(1, comic: 2, in: store, bytes: 200)
+        shelf = await store.shelf(for: .reader)
+        XCTAssertEqual(slugs.prefix(3).map { shelf?[$0]?.keptPageCount }, [2, 1, 2])
+        // Without any left it is the comic read longest ago, and that is the second one now.
+        _ = await fetchAhead(2, comic: 2, in: store, bytes: 200)
+        shelf = await store.shelf(for: .reader)
+        XCTAssertEqual(slugs.prefix(3).map { shelf?[$0]?.keptPageCount }, [2, nil, 3])
+    }
+
+    func testGoingAheadStopsAtTheLimit() async {
+        let store = await store(limit: 500)
+        await open(in: store)
+        _ = await fetchAhead(2, in: store, bytes: 200)
+        let standing = await store.ahead(page(1), for: .reader)
+        XCTAssertEqual(standing, .missing)
+        let tooMuch = await fetchAhead(1, in: store, bytes: 200)
+        XCTAssertEqual(tooMuch, .noRoom)
+        _ = await fetchAhead(1, in: store, bytes: 100)
+        let full = await store.ahead(OfflineFixture.url("page-3.webp"), for: .reader)
+        XCTAssertEqual(full, .unknown, "It has no such page.")
+        var shelf = await store.shelf(for: .reader)
+        XCTAssertEqual(shelf?.automaticBytes, 500)
+        // The page somebody reads comes in all the same, in the place of one nobody has looked at.
+        await store.setLimit(400)
+        shelf = await store.shelf(for: .reader)
+        XCTAssertEqual(shelf?[OfflineFixture.slugs[0]]?.missing, ["K1234567890abcdefghijk_page-2.webp"])
+        let none = await store.ahead(page(2), for: .reader)
+        XCTAssertEqual(none, .missing)
+        await store.keep(OfflineFixture.picture(200), at: page(2), for: .reader)
+        shelf = await store.shelf(for: .reader)
+        XCTAssertEqual(shelf?[OfflineFixture.slugs[0]]?.missing, ["K1234567890abcdefghijk_page-1.webp"])
+        let isFull = await store.ahead(page(1), for: .reader)
+        XCTAssertEqual(isFull, .full)
+    }
+
+    func testAskingToKeepAComicKeepsWhatWasFetchedAhead() async {
+        let store = await store()
+        await open(in: store)
+        for number in 1...2 { _ = await fetchAhead(number, in: store) }
+        let missing = await store.ask(OfflineFixture.snapshot(), for: .reader)
+        XCTAssertEqual(missing, [])
+        let went = await store.dropAhead(for: .reader)
+        XCTAssertFalse(went)
+        await store.setLimit(0)
+        let shelf = await store.shelf(for: .reader)
+        XCTAssertEqual(shelf?.state(of: OfflineFixture.slugs[0], download: nil), .kept)
+    }
+
+    func testAFullDeviceGetsItsRoomBack() async {
+        let store = await store()
+        await open(in: store)
+        _ = await fetchAhead(1, in: store)
+        let went = await store.dropAhead(for: .reader)
+        XCTAssertTrue(went)
+        let shelf = await store.shelf(for: .reader)
+        XCTAssertEqual(shelf?[OfflineFixture.slugs[0]]?.keptPageCount, 1)
+        XCTAssertFalse(paths().contains { $0.hasSuffix("page-1.webp") })
+        // It is written down, so another launch agrees.
+        let second = await self.store()
+        let again = await second.shelf(for: .reader)
+        XCTAssertEqual(again?.copies, shelf?.copies)
+    }
+
+    // MARK: Several with one yes
+
+    func testABatchIsWrittenDownUntilSomebodyHearsItsEnd() async throws {
+        let first = await store()
+        let slugs = OfflineFixture.slugs
+        await open(0, in: first)
+        let batch = OfflineBatch(id: slugs[3], isCollection: false, comics: Array(slugs[..<3]), refused: 1)
+        let asked = await first.ask((0..<3).map { OfflineFixture.snapshot($0) }, as: batch, for: .reader)
+        XCTAssertEqual(asked.map(\.slug), Array(slugs[..<3]), "Every one at once, in the order of the series.")
+        XCTAssertEqual(asked.map(\.missing.count), [2, 3, 3])
+        for (slug, missing) in asked.prefix(2) {
+            for url in missing {
+                let arrival = await first.bring(try download(OfflineFixture.picture(100)), at: url, of: slug, for: .reader)
+                XCTAssertEqual(arrival, .kept)
+            }
+        }
+        // The app was closed meanwhile.
+        let second = await store()
+        let shelf = await second.shelf(for: .reader)
+        XCTAssertEqual(shelf?.batches[slugs[3]], batch)
+        let stranger = await second.end(slugs[3], for: person)
+        XCTAssertNil(stranger)
+        let result = await second.end(slugs[3], for: .reader)
+        XCTAssertEqual(result, OfflineBatch.Result(isCollection: false, kept: 2, total: 4))
+        let twice = await second.end(slugs[3], for: .reader)
+        XCTAssertNil(twice)
+    }
+
+    func testWhatThePersonTakesBackIsNotMissingAtTheEnd() async {
+        let store = await store()
+        let slugs = OfflineFixture.slugs
+        let batch = OfflineBatch(id: slugs[3], isCollection: true, comics: [slugs[0], slugs[1]], refused: 0)
+        _ = await store.ask([OfflineFixture.snapshot(0, pages: 0), OfflineFixture.snapshot(1)], as: batch, for: .reader)
+        await store.leaveBatches(slugs[1], for: .reader)
+        await store.stopAsking(slugs[1], for: .reader)
+        let result = await store.end(slugs[3], for: .reader)
+        XCTAssertEqual(result, OfflineBatch.Result(isCollection: true, kept: 1, total: 1))
+        _ = await store.ask([OfflineFixture.snapshot(1)], as: batch, for: .reader)
+        for slug in batch.comics { await store.leaveBatches(slug, for: .reader) }
+        let shelf = await store.shelf(for: .reader)
+        XCTAssertEqual(shelf?.batches, [:])
+        // Nothing could be written down, so nothing is on its way.
+        let nowhere = OfflineStore(root: nil)
+        await nowhere.open(.reader)
+        let asked = await nowhere.ask([OfflineFixture.snapshot(0)], as: batch, for: .reader)
+        XCTAssertTrue(asked.isEmpty)
+        let none = await nowhere.shelf(for: .reader)
+        XCTAssertEqual(none?.batches, [:])
     }
 
     func testALowerLimitCountsForCopiesThatWereNotOpen() async {

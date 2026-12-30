@@ -176,6 +176,58 @@ final class OfflineShelfTests: XCTestCase {
         }
     }
 
+    func testAnIndexFromBeforeIsReadAsItIs() throws {
+        var kept = shelf(sizes: [100, 100], asked: [1])
+        let data = try JSONEncoder().encode(kept)
+        var root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        root["batches"] = nil
+        let old = try JSONDecoder().decode(OfflineShelf.self, from: JSONSerialization.data(withJSONObject: root))
+        XCTAssertEqual(old.copies, kept.copies)
+        XCTAssertEqual(old.batches, [:])
+        // A note that cannot be read costs no copy.
+        root["batches"] = ["x": 1]
+        XCTAssertEqual(try JSONDecoder().decode(OfflineShelf.self, from: JSONSerialization.data(withJSONObject: root)).copies,
+                       kept.copies)
+
+        // What was fetched ahead is written down with the rest, and has to be here.
+        let slug = OfflineFixture.slugs[0]
+        kept.stored(name(1), bytes: 40, of: slug, isAhead: true)
+        var back = try JSONDecoder().decode(OfflineShelf.self, from: JSONEncoder().encode(kept))
+        back.dropUnsound()
+        XCTAssertEqual(back.copies, kept.copies)
+        XCTAssertEqual(back.aheadFiles.map(\.name), [name(1)])
+        back.lost(name(1), of: slug)
+        XCTAssertEqual(back.aheadFiles, [])
+        XCTAssertEqual(back[slug], old[slug])
+    }
+
+    func testTheOpenComicsPagesAheadStayLongest() {
+        var shelf = shelf(sizes: [100, 100])
+        let slugs = OfflineFixture.slugs
+        let ahead = { (comic: Int, page: Int) in
+            OfflineShelf.AheadFile(slug: slugs[comic], name: OfflineFile.name(of: OfflineFixture.url("page-\(page).webp", comic: comic))!)
+        }
+        for comic in 0..<2 {
+            for page in 1...2 {
+                shelf.stored(ahead(comic, page).name, bytes: 50, of: slugs[comic], isAhead: true)
+            }
+        }
+        func room(_ bytes: Int, limit: Int, isAhead: Bool = false) -> OfflineShelf.Room {
+            shelf.room(for: bytes, of: slugs[1], limit: limit, isAhead: isAhead)
+        }
+        XCTAssertEqual(room(50, limit: 450), .fits(removing: []))
+        XCTAssertEqual(room(50, limit: 400), .fits(removing: [], ahead: [ahead(0, 2)]))
+        XCTAssertEqual(room(50, limit: 350), .fits(removing: [], ahead: [ahead(0, 2), ahead(0, 1)]))
+        XCTAssertEqual(room(50, limit: 300), .fits(removing: [slugs[0]]))
+        XCTAssertEqual(room(50, limit: 200), .fits(removing: [slugs[0]], ahead: [ahead(1, 2)]))
+        // A page that is itself only for later takes nothing from the comic it belongs to.
+        XCTAssertEqual(room(50, limit: 200, isAhead: true), .full)
+        XCTAssertEqual(shelf.excess(over: 200), [], "Nothing that was read goes before what nobody has looked at.")
+        XCTAssertEqual(shelf.aheadExcess(over: 200), [ahead(0, 2), ahead(0, 1), ahead(1, 2), ahead(1, 1)])
+        XCTAssertEqual(shelf.excess(over: 150), [slugs[0]])
+        XCTAssertEqual(shelf.aheadExcess(over: 150), [ahead(1, 2), ahead(1, 1)], "The first comic goes as a whole.")
+    }
+
     func testEveryChangeCounts() {
         var shelf = shelf(sizes: [100])
         let before = shelf.revision
