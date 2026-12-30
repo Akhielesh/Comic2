@@ -53,7 +53,7 @@ import {
 } from '../../../../shared/comic/doc.js';
 import { applyOps, type DocOp } from '../../../../shared/comic/ops.js';
 import { designable, designEntry, KIDS_DESIGN_IDS, wordsCanMove } from '../../../../shared/comic/composition/designs.js';
-import { currentDesignId, designChangeOf, designPhrase, designPickOps, type DesignPickTweaks } from '../../../../shared/comic/composition/designPick.js';
+import { currentDesignId, designChangeOf, designPhrase, designPickOps, folioSwitchOps, type DesignPickTweaks } from '../../../../shared/comic/composition/designPick.js';
 import { isLibraryDesign, ORIGINAL_DESIGNS } from '../../../../shared/comic/composition/originalDesigns.js';
 import { HELD_TITLES, kitTitleIn } from '../../../../shared/comic/originalStyles.js';
 import { COMPOSITIONS, drawableFor, type CompositionEntry } from '../../../../shared/comic/composition/catalog.js';
@@ -529,6 +529,16 @@ export function setPageDesignTool(ctx: StudioContext, turn: DirectorTurn): Direc
       const tweaks = tweaksOf(args, doc);
       const target = id ?? currentDesignId(doc);
       if (!id && !Object.keys(tweaks).length) throw toolArgError(`Name an Original (original) or a design (${PAGE_DESIGN_IDS.join(', ')}), or a tweak.`);
+      // Page numbers named beside a design: the book's own switch follows (none in a comic that never had it), and "none"
+      // is that switch alone, so the design keeps the place for when they come back on.
+      const numbers = folioSwitchOps(doc, tweaks.folio);
+      const numbersSaid = numbers.length ? `Page numbers are ${tweaks.folio === 'none' ? 'off' : 'on'}.` : '';
+      if (doc.book?.pageNumbers !== undefined && tweaks.folio === 'none') delete tweaks.folio;
+      if (!id && !Object.keys(tweaks).length) {
+        if (!numbers.length) return 'The page numbers are off already.';
+        const n = commitGuarded(ctx, turn, numbers, 'Page numbers');
+        return [n.allowed.length ? `${numbersSaid} Free, with Undo.` : '', n.note].filter(Boolean).join(' ') || 'Nothing changed.';
+      }
       if (target === 'classic' && Object.keys(tweaks).length) throw toolArgError('Classic is the page as drawn: pick a design first, then tweak it.');
       let ops = designPickOps(doc, target, tweaks);
       // "Use its layouts too": the Original's page family (calm families only for young voices), same batch, one Undo.
@@ -549,22 +559,23 @@ export function setPageDesignTool(ctx: StudioContext, turn: DirectorTurn): Direc
           ...(doc.format.layoutVariety ? { beforeVariety: doc.format.layoutVariety } : {})
         };
       }
-      if (!ops.length) return `The pages already wear ${designPhrase(target)}.`;
+      if (!ops.length && !numbers.length) return `The pages already wear ${designPhrase(target)}.`;
       const before = doc;
       // The design and the lettering its Type brings stand or fall together (one Undo).
-      const g = commitGuarded(ctx, turn, ops, 'Page design', { unitOf: (op) => (op.op === 'page_design' || op.op === 'letter_style' ? 'design' : undefined) });
+      const g = commitGuarded(ctx, turn, [...ops, ...numbers], 'Page design', { unitOf: (op) => (op.op === 'page_design' || op.op === 'letter_style' ? 'design' : undefined) });
       const designDone = g.allowed.some((op) => op.op === 'page_design');
       const familyDone = !!familyCard && g.allowed.some((op) => op.op === 'format');
       const committed = new Set(g.allowed.flatMap((op) => (op.op === 'page_composition' ? [op.pageId] : [])));
       const card = layoutChangeCardFor(newId('card'), before, g.after, pageIds.filter((p) => committed.has(p)), familyDone ? familyCard : undefined, designDone ? designChangeOf(before, g.after) : undefined);
       if (card) turn.cards.push(card);
-      if (!designDone && !familyDone) return g.note || 'Nothing changed.';
+      const numbersDone = g.allowed.some((op) => op.op === 'book') ? numbersSaid : '';
+      if (!designDone && !familyDone) return [numbersDone, g.note].filter(Boolean).join(' ') || 'Nothing changed.';
       const now = target === 'classic' ? 'The pages are back to Classic, the page as drawn' : `The pages now wear ${designPhrase(target)}: ${designEntry(target).summary.replace(/\.$/, '')}`;
       const layouts = familyDone && o ? `, laid out ${LAYOUT_FAMILIES[o.family].name}` : '';
       const offer =
         o && !familyDone && familyOk && !sameFamily && args.layouts !== true ? ` Its pages are laid out ${LAYOUT_FAMILIES[o.family].name}: say "use its layouts too" for those.` : '';
       const noLayouts = o && args.layouts === true && !familyOk ? ` Its ${LAYOUT_FAMILIES[o.family].name} layouts aren't for this book, so the pages keep theirs.` : '';
-      return [`${now}${layouts}. Free; Undo is on the card.${offer}${noLayouts}`, g.note].filter(Boolean).join(' ').trim();
+      return [`${now}${layouts}. Free; Undo is on the card.${numbersDone ? ` ${numbersDone}` : ''}${offer}${noLayouts}`, g.note].filter(Boolean).join(' ').trim();
     }
   );
 }
