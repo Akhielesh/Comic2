@@ -48,6 +48,8 @@ final class MyComicsStore {
             store.awayLine = nil
             store.absence.leave(at: Date())
             store.keepAbsence()
+            // The app may be stopped as soon as this returns, and ended without another word.
+            Self.files.sync {}
         }
         follow(UIApplication.willEnterForegroundNotification) { store in
             store.absence.comeBack(at: Date())
