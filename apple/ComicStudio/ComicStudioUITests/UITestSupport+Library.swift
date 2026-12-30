@@ -15,6 +15,21 @@ extension XCTestCase {
         return String(decoding: try JSONSerialization.data(withJSONObject: book), as: UTF8.self)
     }
 
+    /// The scripted catalog with a series, whose issues are Studio Originals in this order.
+    func libraryScenario(withSeries title: String, of slugs: [String]) throws -> String {
+        let series: [String: Any] = [
+            "name": title, "is_public": true, "is_forced_private": false, "content_rating": "PG", "studioVersion": 4,
+            "shareSlug": "LibrarySeries0001", "setKind": "series",
+            "setMembers": slugs.enumerated().map { ["s": $1, "n": $0 + 1] as [String: Any] }
+        ]
+        let catalog = try JSONSerialization.jsonObject(with: Data(try libraryScenario().utf8)) as? [String: Any]
+        let routes = try XCTUnwrap(catalog?["routes"] as? [[String: Any]]).map { route -> [String: Any] in
+            guard route["path"] as? String == "/rest/v1/projects" else { return route }
+            return route.merging(["steps": [["status": 200, "body": [series]] as [String: Any]]]) { $1 }
+        }
+        return String(decoding: try JSONSerialization.data(withJSONObject: ["routes": routes]), as: UTF8.self)
+    }
+
     /// Scrolls until the middle of `element` is clear of a tab bar at the bottom. Slow swipes carry no momentum.
     @MainActor
     func bringCoverIntoReach(_ element: XCUIElement, in app: XCUIApplication,

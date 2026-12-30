@@ -12,8 +12,8 @@ struct LibraryShelfPage: View {
 
     var body: some View {
         // What is kept stays listed when the connection returns meanwhile.
-        let shelf = LibraryShelves.shelf(kind, in: store.catalog, reading: store.reading, filter: filter,
-                                         offline: store.keptOffline, now: Date())
+        let shelf = LibraryShelves.shelf(kind, in: store.catalog, reading: store.reading, finishedAt: store.finishedAt,
+                                         filter: filter, offline: store.keptOffline, now: Date())
         // This page can be back on screen before the copies have been read, just after the app has started.
         let isKnown = kind != .offline || OfflineLibrary.shared.isOffline != nil
         GeometryReader { geometry in

@@ -174,7 +174,8 @@ struct DreamStreamLibrary: View {
     @ViewBuilder
     private func catalog(_ metrics: LibraryMetrics, height: CGFloat) -> some View {
         let featured = store.featured
-        let shelves = LibraryShelves.home(store.catalog, reading: store.reading, featured: featured?.id, filter: filter,
+        let shelves = LibraryShelves.home(store.catalog, reading: store.reading, finishedAt: store.finishedAt,
+                                          featured: featured?.id, filter: filter,
                                           offline: offlineShelf.isShown ? store.keptOffline : [], now: Date())
         // What can be read without a connection, and the comic someone is in the middle of, come before the one the
         // Library features (EXPERIENCE § 2.2).

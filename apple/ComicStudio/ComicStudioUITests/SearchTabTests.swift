@@ -1,7 +1,8 @@
 import XCTest
 
 /// Search with no network: a search with no match says so and clears, and a word from a title finds the comic, whose
-/// page it opens. It keeps to the Library's filter and says so. Signed in, it looks through the person's own comics too.
+/// page it opens; a series is found by its own name. It keeps to the Library's filter and says so. Signed in, it looks
+/// through the person's own comics too.
 /// Matching, ranking and what the filter leaves are covered by the package's LibrarySearchTests.
 final class SearchTabTests: XCTestCase {
     @MainActor
@@ -35,6 +36,75 @@ final class SearchTabTests: XCTestCase {
         attachDesignScreenshot(app, named: "search-results")
         result.tap()
         XCTAssertTrue(app.buttons["comic.read"].waitToExist(timeout: 15))
+    }
+
+    /// The comics in it have other names, so the series stands alone. Its page comes up over Search, which stays as it is.
+    @MainActor
+    func testASeriesIsFoundByItsNameAndLeadsToItsPage() throws {
+        continueAfterFailure = false
+        let environment = try SeriesScript.library(try libraryScenario())
+        let app = launchApp(environment: environment)
+        // The Library has read the series before the first letter.
+        XCTAssertTrue(app.seriesShelfTitle.waitToExist(timeout: 30))
+        app.tab("Search").tap()
+        let field = app.searchFields.first, row = app.foundSeries(SeriesScript.series)
+        XCTAssertTrue(field.waitToExist(timeout: 15))
+        field.tapToType()
+        field.typeText("moon")
+        XCTAssertTrue(waitUntil(row, isHittable: true), "Part of its name finds the series.")
+        XCTAssertEqual(row.label, "Moon Pirates, series, 3 issues")
+        row.tap()
+        let start = app.buttons["set.start"], close = app.buttons["sharedLink.close"]
+        XCTAssertTrue(start.waitToExist(timeout: 30), "The row opens the series' own page.")
+        close.tap()
+        waitForDismissal(of: start)
+        XCTAssertTrue(waitUntil(row, isHittable: true), "Close comes back to what was found.")
+        XCTAssertEqual(field.value as? String, "moon", "The words stay.")
+        let clear = app.buttons["search.clear"]
+        XCTAssertFalse(clear.exists, "A series was found, so nothing says that no comics match.")
+        XCTAssertFalse(app.staticTexts["search.count"].exists)
+
+        field.tapToType()
+        field.typeText("zebra")
+        XCTAssertTrue(clear.waitToExist(timeout: 15))
+        XCTAssertFalse(row.exists)
+        clear.tap()
+        let recent = app.buttons.matching(NSPredicate(format: "label == %@", "moon")).first
+        XCTAssertTrue(waitUntil(recent, isHittable: true), "The search that led to the series is kept.")
+        recent.tap()
+        XCTAssertTrue(waitUntil(row, isHittable: true))
+        field.tapToType()
+        // Search on the keyboard puts it away.
+        field.typeText("\n")
+        XCTAssertTrue(comesTrue(within: 15) { app.keyboards.count == 0 })
+        try auditShelves(of: app, named: "Search, a series")
+        attachDesignScreenshot(app, named: "search-series")
+
+        let large = launchApp(environment: environment.inTheDark, arguments: UITestLaunch.largestTextArguments)
+        XCTAssertTrue(large.seriesShelfTitle.waitToExist(timeout: 30))
+        large.tab("Search").tap()
+        let largeField = large.searchFields.first, largeRow = large.foundSeries(SeriesScript.series)
+        XCTAssertTrue(largeField.waitToExist(timeout: 15))
+        largeField.tapToType()
+        largeField.typeText("moon\n")
+        XCTAssertTrue(waitUntil(largeRow, isHittable: true))
+        XCTAssertTrue(isDark(large))
+        XCTAssertGreaterThan(largeRow.frame.height, 160, "The cover stands over the words, which grow.")
+        XCTAssertLessThanOrEqual(largeRow.frame.maxX, large.frame.maxX)
+        attachDesignScreenshot(large, named: "search-series-largest-dark")
+        // A comic of the series says which issue it is.
+        largeField.tapToType()
+        largeField.typeText("zebra")
+        let largeClear = large.buttons["search.clear"]
+        bringCoverIntoReach(largeClear, in: large)
+        largeClear.tap()
+        largeField.tapToType()
+        largeField.typeText("salt\n")
+        let issue = large.libraryCover(SeriesScript.second)
+        XCTAssertTrue(waitUntil(issue, isHittable: true))
+        XCTAssertTrue(issue.label.contains("Issue 2 of Moon Pirates"), issue.label)
+        XCTAssertLessThanOrEqual(issue.frame.maxX, large.frame.maxX)
+        attachDesignScreenshot(large, named: "search-issue-largest-dark")
     }
 
     @MainActor

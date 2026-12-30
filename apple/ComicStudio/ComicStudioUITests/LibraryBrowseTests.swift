@@ -8,12 +8,14 @@ import XCTest
 final class LibraryBrowseTests: XCTestCase {
     private let parrot = "library.comic.DSOriginalBird001"
 
-    /// Read to its last page and closed there, without the End card, the comic is a read one: on its page, on its cover
-    /// and when it opens again.
+    /// Read to its last page and closed there, without the End card, the comic is a read one: on its page, which offers
+    /// the next issue of its series beside it, on its cover and when it opens again.
     @MainActor
     func testACoverOpensTheComicsPageAndReadOpensTheReader() throws {
         continueAfterFailure = false
-        let app = try launchLibrary(environment: ["COMIC_UI_TEST_READS": "DSOriginalBird001"])
+        let series = try libraryScenario(withSeries: "Lantern Festival", of: ["DSOriginalBird001", "DSOriginalFox0001"])
+        let app = try launchLibrary(environment: ["COMIC_UI_TEST_READS": "DSOriginalBird001",
+                                                  "COMIC_UI_TEST_SCENARIO": series])
         let cover = app.buttons.matching(identifier: parrot).first
         bringIntoReach(cover, in: app)
         XCTAssertFalse(cover.label.contains("Already read"))
@@ -22,6 +24,8 @@ final class LibraryBrowseTests: XCTestCase {
         let read = app.buttons["comic.read"]
         XCTAssertTrue(read.waitToExist(timeout: 15), "A cover opens the comic's page.")
         XCTAssertEqual(read.label, "Read")
+        let readNext = app.buttons["comic.readNext"]
+        XCTAssertFalse(readNext.exists, "Before that, the page is about this comic.")
         XCTAssertTrue(app.staticTexts["comic.title"].exists)
         XCTAssertTrue(app.buttons["comic.share"].waitToExist(timeout: 15), "Share is in the bar.")
         attachDesignScreenshot(app, named: "comic-page")
@@ -41,6 +45,11 @@ final class LibraryBrowseTests: XCTestCase {
         XCTAssertTrue(waitUntil(read, isHittable: true), "Closing the reader comes back to the comic's page.")
         XCTAssertTrue(comesTrue(within: 15) { read.label == "Read again" }, "It is \(read.label).")
         XCTAssertTrue(app.staticTexts["comic.isRead"].exists, "The page says so where the progress bar was.")
+        XCTAssertTrue(waitUntil(readNext, isHittable: true), "The series goes on.")
+        XCTAssertEqual(readNext.label, "Read Issue 2")
+        XCTAssertEqual(readNext.frame.minY, read.frame.minY, accuracy: 2, "The two stand side by side.")
+        XCTAssertLessThanOrEqual(read.frame.maxX, app.frame.maxX)
+        try auditControls(["comic.readNext", "comic.read"], of: app)
         attachDesignScreenshot(app, named: "comic-page-read")
 
         read.tap()
@@ -49,8 +58,95 @@ final class LibraryBrowseTests: XCTestCase {
         close.tap()
         waitForDismissal(of: close)
         app.navigationBars.buttons.first.tap()
-        XCTAssertTrue(waitUntil(cover, isHittable: true))
+        // The next issue has come to Continue reading above it.
+        bringIntoReach(cover, in: app)
         XCTAssertTrue(cover.label.contains("Already read"), "The cover has its mark: \(cover.label)")
+    }
+
+    /// The next issue stands on Continue reading as soon as one is finished, until it is removed there or begun.
+    @MainActor
+    func testAFinishedIssueBringsTheNextOneToContinueReading() throws {
+        continueAfterFailure = false
+        let environment = try SeriesScript.library(try libraryScenario())
+        let app = launchApp(environment: environment)
+        let first = app.libraryCover(SeriesScript.first), offer = app.libraryCover(SeriesScript.second)
+        XCTAssertTrue(first.waitToExist(timeout: 30))
+        let heading = app.staticTexts["Continue reading"]
+        XCTAssertFalse(heading.exists)
+        bringIntoReach(first, in: app)
+        first.tap()
+        let read = app.buttons["comic.read"]
+        XCTAssertTrue(waitUntil(read, isHittable: true))
+        read.tap()
+        readToTheLastOfThreePages(in: app)
+        XCTAssertTrue(waitUntil(read, isHittable: true))
+        app.navigationBars.buttons.first.tap()
+
+        scroll(app, to: heading, isAbove: true)
+        XCTAssertTrue(offer.label.contains("Next: Issue 2"), offer.label)
+        XCTAssertFalse(offer.label.contains("Rated"), "It reads its title and what it is: \(offer.label)")
+        try auditShelves(of: app, named: "Library with a next issue")
+        attachDesignScreenshot(app, named: "continue-reading-next")
+        bringIntoReach(offer, in: app)
+        offer.press(forDuration: 1.2)
+        let remove = app.comicMenuItem("comic.removeFromContinueReading", named: "Remove from Continue reading")
+        XCTAssertTrue(remove.waitToExist(timeout: 15))
+        remove.tap()
+        let undo = app.buttons["removed.undo"]
+        XCTAssertTrue(undo.waitToExist(timeout: 15))
+        waitForDismissal(of: heading)
+        undo.tap()
+        XCTAssertTrue(heading.waitToExist(timeout: 15), "Undo brings the offer back.")
+        XCTAssertTrue(comesTrue(within: 15) { offer.label.contains("Next: Issue 2") }, offer.label)
+        waitForDismissal(of: undo)
+        bringIntoReach(offer, in: app)
+        offer.tap()
+        let title = app.buttons["reader.series"]
+        XCTAssertTrue(title.waitToExist(timeout: 30), "It opens in the reader.")
+        XCTAssertTrue(title.label.hasPrefix("Salt and Stars, Moon Pirates, Issue 2"), title.label)
+        XCTAssertTrue(app.buttons["Page 1"].waitToExist(timeout: 15), "At its start.")
+
+        // The shelf and the finished comic's page at the largest text size, in the dark.
+        let link = [UITestLaunch.openURLKey: SeriesScript.link(SeriesScript.first)]
+        let large = launchApp(environment: environment.merging(link) { $1 }.inTheDark,
+                              arguments: UITestLaunch.largestTextArguments)
+        // At this size the words open with the comic, under the page.
+        let done = large.buttons["reader.transcript.done"]
+        XCTAssertTrue(waitUntil(done, isHittable: true, timeout: 30))
+        done.tap()
+        waitForDismissal(of: done)
+        readToTheLastOfThreePages(in: large)
+        let next = large.libraryCover(SeriesScript.second)
+        XCTAssertTrue(large.staticTexts["Continue reading"].waitToExist(timeout: 30))
+        comeDown(to: next, in: large)
+        XCTAssertTrue(next.label.contains("Next: Issue 2"), next.label)
+        XCTAssertLessThanOrEqual(next.frame.maxX, large.frame.maxX)
+        XCTAssertTrue(isDark(large))
+        attachDesignScreenshot(large, named: "continue-reading-next-largest-dark")
+        comeDown(to: large.seriesShelfTitle, in: large)
+        comeDown(to: large.libraryCover(SeriesScript.first), in: large)
+        large.libraryCover(SeriesScript.first).tap()
+        let readNext = large.buttons["comic.readNext"], again = large.buttons["comic.read"]
+        comeDown(to: readNext, in: large)
+        XCTAssertGreaterThanOrEqual(again.frame.minY, readNext.frame.maxY - 1, "The two stand one over the other.")
+        XCTAssertLessThanOrEqual(max(readNext.frame.maxX, again.frame.maxX), large.frame.maxX)
+        attachDesignScreenshot(large, named: "comic-page-next-issue-largest-dark")
+    }
+
+    /// From the first page of an issue of `SeriesScript` to its last, and out of the reader.
+    @MainActor
+    private func readToTheLastOfThreePages(in app: XCUIApplication) {
+        let next = app.buttons["reader.nextPage"]
+        XCTAssertTrue(next.waitToExist(timeout: 30))
+        for page in 1...2 {
+            XCTAssertTrue(app.buttons["Page \(page)"].waitToExist(timeout: 15))
+            XCTAssertTrue(waitUntil(next, isHittable: true))
+            next.tap()
+        }
+        XCTAssertTrue(app.buttons["Page 3"].waitToExist(timeout: 15))
+        let close = app.buttons["sharedLink.close"]
+        close.tap()
+        waitForDismissal(of: close)
     }
 
     /// A look at page 2 is not reading up to it: Read opens the comic where the person really was. It is the bar's Read

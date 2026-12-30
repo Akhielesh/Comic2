@@ -27,6 +27,10 @@ public enum ComicPageFacts {
         savedPage == nil ? readTitle(savedPage: nil, isRead: isRead) : "Continue"
     }
 
+    /// The filled button on the page of an issue that was read to its end, and the one in the bar. "Read again" stands
+    /// beside it.
+    public static func readTitle(issue: Int) -> String { "Read Issue \(issue)" }
+
     /// Under the progress bar of a comic that was started. The button beside it names the page.
     public static func left(from page: Int, of pages: Int) -> String {
         let left = pages - page
@@ -70,6 +74,34 @@ public enum ComicPageFacts {
             rows.append(Row(name: "Language", value: nil))
         }
         return rows
+    }
+}
+
+/// Which issue of which numbered series a comic is: the line under a cover that stands among other comics.
+public struct IssueLine: Equatable, Sendable {
+    public let number: Int
+    public let series: String
+
+    public init(number: Int, series: String) {
+        self.number = number
+        self.series = series
+    }
+
+    /// "Issue 2 · Moon Pirates". The number comes first: where there is little room, only the name loses its end.
+    public var text: String { "Issue \(number) · \(series)" }
+
+    /// "Issue 2 of Moon Pirates".
+    public var spoken: String { "Issue \(number) of \(series)" }
+
+    /// By comic, for all of the catalog. A collection's stories have no numbers, and so no line.
+    static func all(in catalog: LibraryCatalog) -> [String: IssueLine] {
+        var lines: [String: IssueLine] = [:]
+        for series in catalog.series where !series.isCollection {
+            for issue in series.issues where lines[issue.comic] == nil {
+                lines[issue.comic] = IssueLine(number: issue.number, series: series.title)
+            }
+        }
+        return lines
     }
 }
 
