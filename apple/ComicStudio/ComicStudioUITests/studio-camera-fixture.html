@@ -38,6 +38,7 @@
     return file.name + ' ' + colour + ' ' + image.naturalWidth + ' by ' + image.naturalHeight;
   };
   const hello = async () => {
+    say('hello', 'Starting');
     const actions = ['bridge.hello', 'nav.state', 'media.pick', 'media.ack'];
     const answer = await ask('bridge.hello', { version: 2, actions });
     say('hello', 'Bridge ' + answer.version + ', waiting: ' + (answer.pendingMedia || 0));
