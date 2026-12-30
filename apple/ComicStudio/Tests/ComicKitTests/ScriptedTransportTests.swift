@@ -102,6 +102,22 @@ final class ScriptedTransportTests: XCTestCase {
         }
     }
 
+    /// Two readers of one table: each has its own answers, whichever asks first.
+    func testARouteWithAQueryIsOnlyForRequestsThatHaveIt() async throws {
+        let json = #"""
+        {"routes": [{"host": "example.com", "path": "/table", "query": "user_id=eq.7:a",
+                     "steps": [{"status": 200, "text": "mine"}, {"status": 200, "text": "mine again"}]},
+                    {"host": "example.com", "path": "/table", "steps": [{"status": 200, "text": "everybody's"}]}]}
+        """#
+        let transport = try ScriptedTransport(json: Data(json.utf8), sleep: WaitLog().sleep)
+        for (query, expected) in [("", "everybody's"), ("?is_public=eq.true", "everybody's"),
+                                  ("?select=id&user_id=eq.7%3Aa&limit=2", "mine"), ("?user_id=eq.8", "everybody's"),
+                                  ("?user_id=eq.7:a", "mine again")] {
+            let (body, _) = try await transport.send(request("GET", "https://example.com/table" + query))
+            XCTAssertEqual(String(decoding: body, as: UTF8.self), expected, query)
+        }
+    }
+
     func testTheRecordKeepsHeaderNamesButNeverValues() async throws {
         let transport = try ScriptedTransport(routes: [
             .init(host: "dreamstreamstudio.ai", path: "/api/me", steps: [.respond(200, json: "{}")])
@@ -179,6 +195,7 @@ final class ScriptedTransportTests: XCTestCase {
             (#"{"routes":[{"host":"a","path":"/b","steps":[{"delayMs":-1,"status":200}]}]}"#, "delayMs must be"),
             (#"{"routes":[{"host":"a","path":"/b","steps":[{"headers":{"A":"b"}}]}]}"#, "no status"),
             (#"{"routes":[{"method":7,"host":"a","path":"/b","steps":[{"status":200}]}]}"#, "method"),
+            (#"{"routes":[{"host":"a","path":"/b","query":"","steps":[{"status":200}]}]}"#, "query must be"),
             (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"headers":{"A":1}}]}]}"#, "headers must map"),
             (#"{"routes":[{"host":"a","path":"/b","steps":[{"pieces":[{"text":"x"}]}]}]}"#, "no status"),
             (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"pieces":[]}]}]}"#, "list of objects"),

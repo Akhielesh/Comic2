@@ -39,8 +39,8 @@ final class SignInTests: XCTestCase {
         XCTAssertLessThanOrEqual(problem.frame.maxY, app.buttons["signIn.submit"].frame.minY,
                                  "It is said under the field, not after the last link.")
         // With a hardware keyboard there is none on screen, and iOS's question about the password sends this one away:
-        // one look says both.
-        if let keyboard = try? app.keyboards.first.snapshot() {
+        // one look says both. One that has just left is still in the list, with nothing to show at the screen's corner.
+        if let keyboard = try? app.keyboards.first.snapshot(), keyboard.frame.minY > 0 {
             XCTAssertLessThanOrEqual(problem.frame.maxY, keyboard.frame.minY, "The keyboard does not cover it.")
         }
         XCTAssertEqual(email.value as? String, "mira@example.com", "What was typed stays.")

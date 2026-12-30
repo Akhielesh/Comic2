@@ -60,7 +60,9 @@ final class OwnReaderTests: XCTestCase {
         let read = app.webViews.buttons["Read full screen"]
         XCTAssertTrue(waitUntil(read, isHittable: true))
         read.tap()
-        XCTAssertTrue(app.buttons["Page 2"].waitToExist(timeout: 30), "It opens at the page the Studio was at.")
+        // The page says what the app answered: "cancelled" when the comic did not come in time.
+        XCTAssertTrue(app.buttons["Page 2"].waitToExist(timeout: 30), "It opens at the page the Studio was at.\n"
+            + app.debugDescription)
         assertReaderTitle("Night Market", in: app)
 
         let close = app.buttons["sharedLink.close"]

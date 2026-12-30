@@ -106,10 +106,18 @@ final class PersonCheck: NSObject {
         // Time in the background does not count; `cameBack` starts it.
         guard !isAway else { return }
         patience = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(PersonCheckRules.longestWait))
+            try? await Task.sleep(for: .seconds(Self.longestWait))
             guard !Task.isCancelled, let self, self.state == .checking else { return }
             self.fail()
         }
+    }
+
+    private static var longestWait: TimeInterval {
+        #if DEBUG && targetEnvironment(simulator)
+        // A busy Mac can take nearly all of that time to start the process for a test's page, which answers at once.
+        if AccountUITestSeam.personCheckPage != nil { return 3 * PersonCheckRules.longestWait }
+        #endif
+        return PersonCheckRules.longestWait
     }
 
     private func loadPage() {

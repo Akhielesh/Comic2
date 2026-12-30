@@ -44,7 +44,8 @@ final class StudioBridgeTests: XCTestCase {
                       "The page is back in its place and takes taps again.\n" + app.debugDescription)
         XCTAssertTrue(close.exists, "A swipe let go early leaves the workspace open.")
 
-        swipeSlowly(app, to: 0.7)
+        // A finger that rests at the edge first is still the start of a swipe, not a press on the page.
+        swipeSlowly(app, to: 0.7, resting: 0.25)
         XCTAssertTrue(waitUntilGone(close), "Past a third of the way it closes, however slowly.")
         app.reopenStudioWorkspace()
         XCTAssertTrue(app.webViews.staticTexts["Panels: 1"].waitToExist(timeout: Self.pageWait),
@@ -74,9 +75,9 @@ final class StudioBridgeTests: XCTestCase {
 
     /// From the edge to `end` of the width, at rest before the finger lifts: only the way it went decides.
     @MainActor
-    private func swipeSlowly(_ app: XCUIApplication, to end: CGFloat) {
+    private func swipeSlowly(_ app: XCUIApplication, to end: CGFloat, resting: TimeInterval = 0.05) {
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.001, dy: 0.6))
-        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: end, dy: 0.6)),
+        edge.press(forDuration: resting, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: end, dy: 0.6)),
                    withVelocity: .slow, thenHoldForDuration: 0.3)
     }
 
