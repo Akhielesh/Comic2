@@ -24,7 +24,9 @@ final class LibraryFreshTests: XCTestCase {
         show(myComics)
         let card = app.myComic(AccountScenario.marketID)
         XCTAssertTrue(card.waitToExist(timeout: 15))
-        XCTAssertEqual(card.label, "Night Market. Open to see.", "It has no link yet.")
+        // The list that an earlier test left on the device may show first.
+        XCTAssertTrue(comesTrue(within: 15) { card.label == "Night Market. Open to see." },
+                      "It has no link yet: \(card.label)")
         XCTAssertTrue(waitUntil(card, isHittable: true))
         card.tap()
         closeStudio(app)
