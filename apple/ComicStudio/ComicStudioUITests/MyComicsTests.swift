@@ -237,7 +237,7 @@ final class MyComicsTests: XCTestCase {
         let app = launchApp(environment: signedIn.merging(environment) { _, new in new }, arguments: arguments)
         let myComics = app.tab("My comics")
         XCTAssertTrue(myComics.waitToExist(timeout: 15))
-        myComics.tap()
+        show(myComics)
         return app
     }
 }

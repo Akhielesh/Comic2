@@ -180,6 +180,18 @@ extension XCTestCase {
                       file: file, line: line)
     }
 
+    /// Goes to `tab` from another one. In one of some sixty runs a busy simulator's tab bar took a tap, moved as for a tap
+    /// on the tab that shows, and stayed where it was. Such a tab is tapped once more and the log says so: were it more
+    /// than the odd one, the fault would be the app's.
+    @MainActor
+    func show(_ tab: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        tab.tap()
+        if comesTrue(within: 10, { tab.isSelected }) { return }
+        print("The tab bar did not take a tap on \(tab.label). It is tapped once more.")
+        tab.tap()
+        XCTAssertTrue(isShown(tab), "\(tab) should be the tab that shows.", file: file, line: line)
+    }
+
     /// Whether `tab` is the one shown, a moment after it was tapped: a busy CI Mac can take a second to say so.
     @MainActor
     func isShown(_ tab: XCUIElement) -> Bool {

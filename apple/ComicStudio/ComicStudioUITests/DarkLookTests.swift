@@ -20,18 +20,18 @@ final class DarkLookTests: XCTestCase {
         XCTAssertTrue(isDark(app), "The Library")
         attachDesignScreenshot(app, named: "dark-library")
 
-        app.tab("My comics").tap()
+        show(app.tab("My comics"))
         let signIn = app.buttons["myComics.signIn"]
         XCTAssertTrue(signIn.waitToExist(timeout: 15))
         XCTAssertTrue(isDark(app), "My comics, signed out")
         attachDesignScreenshot(app, named: "dark-my-comics-signed-out")
 
-        app.tab("Search").tap()
+        show(app.tab("Search"))
         XCTAssertTrue(app.staticTexts["Browse by style"].waitToExist(timeout: 15))
         XCTAssertTrue(isDark(app), "Search")
         attachDesignScreenshot(app, named: "dark-search")
 
-        app.tab("Library").tap()
+        show(app.tab("Library"))
         let cover = app.buttons.matching(identifier: "library.comic.DSOriginalBird001").first
         bringCoverIntoReach(cover, in: app)
         cover.tap()
@@ -53,7 +53,7 @@ final class DarkLookTests: XCTestCase {
         ]) { _, new in new })
         let myComics = app.tab("My comics")
         XCTAssertTrue(myComics.waitToExist(timeout: 15))
-        myComics.tap()
+        show(myComics)
         XCTAssertTrue(app.myComic(AccountScenario.marketID).waitToExist(timeout: 15))
         XCTAssertTrue(isDark(app), "My comics")
         attachDesignScreenshot(app, named: "dark-my-comics")
@@ -68,7 +68,7 @@ final class DarkLookTests: XCTestCase {
         done.tap()
         waitForDismissal(of: done)
 
-        app.tab("Library").tap()
+        show(app.tab("Library"))
         let create = app.buttons["library.create"]
         XCTAssertTrue(waitUntil(create, isHittable: true))
         create.tap()

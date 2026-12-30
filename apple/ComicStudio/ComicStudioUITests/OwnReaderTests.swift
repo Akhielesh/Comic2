@@ -12,7 +12,7 @@ final class OwnReaderTests: XCTestCase {
                                           "COMIC_UI_TEST_ON_DEVICE": "[]"])
         let myComics = app.tab("My comics")
         XCTAssertTrue(myComics.waitToExist(timeout: Self.wait))
-        myComics.tap()
+        show(myComics)
         let read = app.myComicRead(AccountScenario.marketID)
         XCTAssertTrue(read.waitToExist(timeout: Self.wait))
         XCTAssertTrue(waitUntil(read, isHittable: true))
