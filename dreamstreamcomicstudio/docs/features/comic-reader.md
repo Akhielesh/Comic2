@@ -491,6 +491,23 @@ The moment a book is finished, and the pages that make it feel like one. The pur
 so the studio, the exports, the server and the public snapshot agree. The "While it draws" card that offers these
 finishing touches while the pages draw is in `docs/features/settled-cards.md` § While it draws.
 
+### The whole book in the readers
+
+A comic made with all its parts (`readerShowsParts`, comic-studio-v4.md § A book with all its parts) reads as one book:
+cover, title page, Previously…, Meet the cast, the pages, the Extras, back cover, then the End card.
+
+- `readerItems` adds the title page (`TITLE_PLATE_ITEM`) and the back cover (`BACK_COVER_PLATE_ITEM`) once a page can be
+  read. They are plates like Meet the cast: free, drawn by software, never numbered and never counted in "Page 3 of 12".
+  The End plate is not an item: the End card is that page, in both readers and in a shared copy.
+- An older comic with those switches on had them in its files alone, and keeps it so. A published one never grows pages.
+- `pageNAt` gives a view without a numbered page the page before it (the back cover: the last page), so links, the
+  reading place, "finished" and reports hold. On a narrow phone the inline reader's counter says the plate's name.
+- The End card says what the printed last page says (`closingWords`, `creditLinesOf`): the person's own lines alone, or
+  who made it, the cast and the month. With no name given it keeps "Created by {name}" from the published copy. The Read
+  tab's **End card line** is where an older comic writes it; once a comic has credits of its own, that field gives way
+  to a note saying where they are, and the Director's `set_reader_options` writes the book's credits.
+- The plan view (Storyboard) shows the title page and the back cover before anything is drawn.
+
 ### Meet the cast
 
 A free page made by software (`BookSettings.castPage?: true`; absent is off, so older comics are unchanged), switched on

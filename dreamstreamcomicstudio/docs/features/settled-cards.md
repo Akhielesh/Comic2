@@ -522,13 +522,15 @@ premiere) is in `docs/features/comic-reader.md` § The finish line.
   - **Skip / Done:** the card's one server call, `skip_finishing { cardId }` (free): it stamps the card `skipped: true`
     with a message patch, so a reload and another device read the same settled line. It reads Done once anything on
     the card is set.
-- **Settling** (`shared/comic/settle.ts`): a live view until Skip/Done (`skipped`), the book's premiere (`done`), a newer
-  finishing card, or the conversation moving past. The line, words only and read from the doc (so an Undo or a change
-  on the Pages tab shows): "Finishing touches · “{title}” · title page · Meet the cast · The End · back cover · a
+- **Settling** (`shared/comic/settle.ts`): a live view until Skip/Done (`skipped`), the book's premiere (`done`), a
+  newer finishing card, or the conversation moving past. The line, words only and read from the doc (so an Undo or a
+  change on the Pages tab shows): "Finishing touches · “{title}” · title page · Meet the cast · The End · back cover · a
   dedication" (the title only when it is one of the card's ideas; Meet the cast only while the page shows, so not with
   no drawn sheet), else "Finishing touches · skipped" or "· none yet", with one link to the board. The Director is told
   what the creator chose (`finishingPicks`): "done: {picks}" after Done, or "skipped" only when nothing was set; the
-  Skip/Done action's own message says the same, and neither card is offered again.
+  Skip/Done action's own message says the same, and neither card is offered again. A part a new comic starts with by
+  itself is not a pick: the line and the picks count only what the person switched (the part left `book.auto`), and the
+  last page is named by what it says (The End, or To be continued).
 - **Tests:** `server/src/comic/finishing.test.ts` (when the run posts it, once; the tool's offer, ideas and fold; it
   waits for Approve on a plan of work),
   `tools/timeline.test.ts`, `shared/comic/finish.test.ts` (`titleIdeas`, `dedicationFor`), `settle.turns.test.ts` (settles,
