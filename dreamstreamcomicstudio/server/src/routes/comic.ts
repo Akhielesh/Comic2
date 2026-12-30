@@ -71,7 +71,8 @@ import { defaultDesignFor } from '../../../shared/comic/composition/designs.js';
 import { STYLE_PRESETS } from '../../../shared/comic/stylePresets.js';
 import { logger } from '../lib/logger.js';
 import { simpleDelegationOf } from '../comic/simpleStart.js';
-import { refreshOfferedBook } from '../comic/workPlan.js';
+import { offerOpen } from '../../../shared/comic/workPlan.js';
+import { answerWithBook, refreshOfferedBook } from '../comic/workPlan.js';
 import { bookChangeAbout, logPickedChange, pickedWhileBookOffered } from '../comic/counters.js';
 import { getAllowanceStatus } from '../services/platformAllowance.js';
 import { consumeAllowanceNotices } from '../services/usageEnforcer.js';
@@ -1980,8 +1981,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
             if (runnable.type === 'plan_pages') await session.runExclusive(run);
             // Tracked: a render started from the board or an Approve card is live work (`live.jobs`) a reload attaches to.
             else await turnCtx.track(run());
-            // A free change (a Look, Length or Friends pick, an Undo) re-quotes an offered Book card under the same plan,
-            // so its total and Make it!'s quote follow the pick (KID-4). Nothing when no book is offered.
+            // A free change (a Look, Length or Characters pick, a page moved, an Undo) prices an offered Book card again
+            // where it is, so its total and its button's quote follow the pick (KID-4). Nothing when no book is offered.
             if (!isSpendAction(runnable) && runnable.type !== 'approve_work_plan' && runnable.type !== 'cancel') {
               // A pick while a Book card is offered (KID-5 counter): Look, Length or Friends, by its ops' kinds. Only a save
               // that carries a named one-tap edit (`pick`): typing in a field, a drag or an Undo is no pick.
@@ -1999,6 +2000,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
           // Every error event carries a code (the client tailors its copy: COOLDOWN, CONTENT_POLICY, LIMIT…).
           send({ type: 'error', message: error?.userMessage || 'Something went wrong. Please try again.', code: error?.code ?? 'INTERNAL' });
         }
+        // Whatever landed before it broke counts: the offered Book card says what the comic is now.
+        await refreshOfferedBook(turnCtx);
       }
       // Pages added, split, joined or taken away while the plan's price card is open: the card is priced again (free).
       await refreshPlanCard(turnCtx, startDoc, { runAt: requestAt });
@@ -2194,9 +2197,9 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     if (ops.length) session.commit(ops);
 
     // A delegated creative choice never spends from free text: with no pages the studio offers the whole draft (a card the
-    // creator presses), and with pages it offers the drawing estimate (an approval). A young or simple voice's "make me a
-    // comic" on a new comic is a Simple start instead (KID-4): the Director sets the book up, free, and the Book card is
-    // the offer (its Make it! is the one Approve).
+    // creator presses), and with pages it offers the drawing (the Book card). With the voices on, "make me a comic" on a new
+    // comic is a Simple start instead (KID-4): the Director sets the book up, free, and the Book card is the offer (its
+    // button is the one Approve). A Book card that is up already comes back under the message.
     // Try again on a turn that stopped part-way (RES-1) goes straight back to the Director, who continues it: never a
     // free route, a draft offer or a fast edit in its place (they would start over, or answer something else).
     const resuming = prepared.resume === true && !!resumableTurn(session.doc, prepared.text);
@@ -2213,6 +2216,11 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       if (session.doc.gate?.status === 'open') {
         session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'user', text, at: Date.now() } }]);
         session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'assistant', text: sayLine(ctx, session.doc, 'estimate_ready', {}, session.doc.gate.id), at: Date.now(), cards: [{ type: 'gate', id: newId('card'), gateId: session.doc.gate.id }] } }]);
+      } else if (!session.doc.pages.length && offerOpen(session.doc)) {
+        session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'user', text, at: Date.now() } }]);
+        await offerDirectorDraftBook(ctx, () => {
+          if (ctx.signal.aborted) throw new StudioError('CANCELLED', 'Stopped.');
+        });
       } else if (!session.doc.pages.length) {
         await offerDirectorDraft(ctx, session, text, idea);
       } else {
@@ -2233,6 +2241,15 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       if (offered) {
         if (ctx.spendBlocked) throw new StudioError('FORBIDDEN', ctx.spendBlocked, { status: 403 });
         await offerDirectorDraft(ctx, session, text, offered.card.idea, { again: true });
+        return;
+      }
+    }
+
+    // "How much will it cost?", "approve", "draw everything": the Book card is the answer, free and at once. Typed words
+    // never spend; its button does.
+    if (!resuming && !simpleAsk && !prepared.focus && !prepared.answer && !attachments.length && screened.decision === 'allow' && !screened.note && text) {
+      if (await answerWithBook(ctx, text)) {
+        logger.info('comic_intent_routed', { requestId: req.requestId, projectId: ctx.projectId, kind: 'book_card' });
         return;
       }
     }

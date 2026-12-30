@@ -126,7 +126,8 @@ import { measureAfter, measureSettled } from './style/measure.js';
 import { lookFitOptions, measurePageFit, pilotDecision, qcStyleFrom, styleCheckOn, styleSampleForCheck } from './style/pageCheck.js';
 import { driftWords, pilotFor, qcStyleOf, redrawFlagsOf, styleKeepAction, styleNoteOf } from '../../../shared/comic/style/check.js';
 import { STYLE_PASS, stylePasses } from '../../../shared/comic/style/thresholds.js';
-import { isPlanLive, stopHeadline } from '../../../shared/comic/workPlan.js';
+import { coverStillToDraw, isPlanLive, OFFER_WAIT_WORDS, offerOpen, startsBookWork, stopHeadline } from '../../../shared/comic/workPlan.js';
+import { bookDrawingStarted, offerAfterPages, offerKindOf, proposeWorkPlan } from './workPlan.js';
 import { UNASKED_MAX, statedPageCount } from '../../../shared/comic/draftLength.js';
 import { STORY_SHAPE_IDS, pageRangeAround, shapeFor, type PageRange, type StoryShapeId } from '../../../shared/comic/storyShape.js';
 import { applyResize, planResize, type Resize } from '../../../shared/comic/reshape.js';
@@ -1823,6 +1824,12 @@ async function approveGate(ctx: StudioContext, gateId: string, opts: RunActionOp
   }
   const gated = gate.action as StudioAction | ProPageAction;
   if (!isGatedSpend(gated)) throw badRequest('That approval has nothing to run.');
+  // The pages are being written right now: what this card priced is changing under it, so nothing is drawn from it.
+  if ((gated.type === 'render_pages' || gated.type === 'render_cover') && (ctx.session as StudioSessionApi & { planning?: unknown }).planning) {
+    const text = `${OFFER_WAIT_WORDS.writing} Nothing was started.`;
+    deliver(ctx, opts, text, [noticeCard('info', text)]);
+    return finished({ status: 'blocked', message: text, code: 'CONFLICT' });
+  }
   const doc = ctx.session.doc;
   const handler = actionHandlerFor(gated.type);
   // An action that can't run is refused before it is re-quoted; its card is left as it was (never flipped to
@@ -1949,17 +1956,18 @@ const describeSpend = (doc: ComicDoc, action: GatedSpend): SpendPlan => {
     }
     case 'render_sheets': {
       const { characters, places } = sheetTargets(doc, action);
-      const parts = [characters.length ? plural(characters.length, 'character sheet') : '', places.length ? plural(places.length, 'location sheet') : ''].filter(Boolean);
-      return { what: parts.join(' + ') || 'sheets', title: `Draw ${parts.join(' + ') || 'sheets'}?`, kind: 'sheet' };
+      const parts = [characters.length ? plural(characters.length, 'character') : '', places.length ? plural(places.length, 'place') : ''].filter(Boolean);
+      const what = joinList(parts) || 'the characters';
+      return { what, title: `Draw ${what}?`, kind: 'sheet' };
     }
     case 'render_pages': {
       const pages = drawTargets(doc, action);
       const sheets = missingSheetsFor(doc, pages).length;
       const cover = action.includeCover && coverWanted(doc, action.force);
       const pageText = pages.length ? pagesPhrase(pages) : '';
-      const what = [pageText, sheets ? plural(sheets, 'character sheet') : '', cover ? 'the cover' : ''].filter(Boolean).join(' + ') || 'nothing';
+      const what = joinList([pageText, sheets ? `${plural(sheets, 'picture')} of your characters` : '', cover ? 'the cover' : ''].filter(Boolean)) || 'nothing';
       const verb = action.force ? 'Redraw' : 'Draw';
-      return { what, title: `${verb} ${[pageText, cover ? 'the cover' : ''].filter(Boolean).join(' + ') || 'pages'}?`, kind: pages.length ? 'page' : cover ? 'cover' : 'page' };
+      return { what, title: `${verb} ${joinList([pageText, cover ? 'the cover' : ''].filter(Boolean)) || 'pages'}?`, kind: pages.length ? 'page' : cover ? 'cover' : 'page' };
     }
     case 'edit_page': {
       const page = findPage(doc, action.pageId);
@@ -2090,12 +2098,13 @@ function createGate(
   const overBudget = reason === 'budget' && budget !== undefined
     ? cost.governed
       ? '. That would go over the budget set for this comic.'
-      : `. That would bring this comic to ${formatUsd(after)} — over your ${formatUsd(budget)} budget.`
+      : `. That would bring this comic to ${formatUsd(after)}, over your ${formatUsd(budget)} budget.`
     : '.';
   // models.md §2.3: a quote above the price list says which basis it used (no dollar figure in the phrase).
   const listQuote = textSpend ? null : estimateSpendAction(doc, action, spendActionIsByok(doc, action, ctx.keys));
   const basis = listQuote && estimate.usd > listQuote.usd + 0.0005 ? basisPhrase(extra.prices, runPinOf(doc), plan.kind) : null;
-  const summary = `${plan.what}${textSpend ? '' : ` on ${nickname} (${resolution})`} · ${price}${basis ? `, priced from ${basis}` : ''}${overBudget}`;
+  // The model is the gate's own field: the card names it behind Details, never in the sentence a person approves.
+  const summary = `${capitalize(plan.what)} · ${price}${basis ? `, priced from ${basis}` : ''}${overBudget}`;
   const handmadeGate = handmadeGateTitle(doc, action);
   const gate: Gate = {
     id: newId('gate'),
@@ -2116,7 +2125,7 @@ function createGate(
   if (opts.planStep) {
     return finished({
       status: 'gated',
-      message: `${reason === 'budget' ? 'Over the budget cap' : 'The price moved'}: ${plan.what} did not start; the plan of work stops here and offers the rest.`,
+      message: `${reason === 'budget' ? 'Over the budget cap' : 'The price moved'}: ${plan.what} did not start; the run stops here and offers the rest.`,
       gate
     });
   }
@@ -2366,53 +2375,51 @@ type SpendDecision =
   | { kind: 'go'; plan: SpendPlan; spec: ImageModelSpec; byok: boolean; estimate: SpendEstimate };
 
 /**
- * Quote the private book in one run. Its gate binds all drawable pages, required sheets and the cover. A handmade book
- * is drawn page 1 first instead (offerHandmadeBook: the cover is the child's own, and the rest waits for the Style
- * check), whoever asked for the whole comic.
+ * Offer the drawing of the whole comic: its Book card (workPlan.ts), with the characters, the pages still to draw and the
+ * cover on one Approve. A handmade book is drawn page 1 first instead (offerHandmadeBook: the cover is the child's own,
+ * and the rest waits for the Style check), whoever asked for the whole comic.
  */
 export async function offerDirectorDraftBook(ctx: StudioContext, assertActive: () => void): Promise<void> {
   if (ctx.session.doc.handmade) {
     await offerHandmadeBook(ctx, handmadeDrawScope(ctx.session.doc), { origin: 'director', assertActive });
     return;
   }
-  const prices = await priceBookFor(ctx);
+  const last = ctx.session.doc.workPlan;
+  await priceBookFor(ctx);
   assertActive();
-  const action: SpendAction = { type: 'render_pages', includeCover: true };
-  decideSpend(ctx, action, { confirmed: false, quoteBook: true, origin: 'director' }, prices);
+  // Its card is up and on its way: nothing to offer twice.
+  if (last?.status === 'running' || last?.status === 'paused') return;
+  const offer = await proposeWorkPlan(ctx, offerKindOf(ctx.session.doc), { origin: 'director', minSteps: 1, ...(last ? { prior: last.steps } : {}) });
+  if (offer.ok || offer.raced) return;
+  const text = offer.over ? 'Everything is drawn. Nothing was spent.' : offer.reason;
+  deliver(ctx, { confirmed: false }, text, offer.cards ?? [noticeCard('info', text)]);
 }
 
 /**
- * One plan card (docs/features/comic-studio-v4.md § One approval): a plan nobody has drawn from yet is quoted at once, on
- * the one card that shows its pages, its price and Approve. A quote only, whatever the confirm setting: nothing here can
- * start a spend. `gate` is set when the card is up; without it the cards say why nothing can be drawn yet (no key, a model
- * that is down). Null: there is nothing to offer (a handmade book draws page 1 first, a plan of work carries its own
- * approval, or something is drawn already and its length did not change: `grown`).
+ * The plan card older comics have (a gate for every page still to draw), priced again for the pages the comic has now
+ * (repricePlan). New plans are offered on the Book card (workPlan.ts offerAfterPages). A quote only, whatever the confirm
+ * setting: nothing here can start a spend. `gate` is set when the card is up; without it the cards say why nothing can be
+ * drawn yet (no key, a model that is down). Null: there is nothing to offer.
  */
 async function quotePlan(
   ctx: StudioContext,
   opts: RunActionOptions,
-  assertActive?: () => void,
-  grown = false,
-  /** repricePlan: the open card this one replaces, and whether that one priced the cover. */
-  instead?: { gateId: string; includeCover: boolean }
+  /** The open card this one replaces, and whether that one priced the cover. */
+  instead: { gateId: string; includeCover: boolean }
 ): Promise<{ cards: Card[]; steps: NextStep[]; gate?: Gate } | null> {
   const prices = await priceBookFor(ctx);
-  assertActive?.();
   const doc = ctx.session.doc;
   if (doc.handmade || !doc.pages.length || isPlanLive(doc.workPlan)) return null;
-  if (instead ? doc.gate?.id !== instead.gateId || doc.gate.status !== 'open' : doc.planStatus !== 'draft') return null;
+  if (doc.gate?.id !== instead.gateId || doc.gate.status !== 'open') return null;
   // A comic that got more pages (or fewer) is quoted for the ones still to draw; its drawn pages are not part of it.
   const { partly, fit, ids: rest } = planDraws(doc);
-  if (partly && !grown && !instead) return null;
   if (partly && !rest.length) return null;
-  // Another question is already waiting for its answer (looks, a cover, a translation): it is never pushed aside.
-  if (doc.gate?.status === 'open' && doc.gate.action.type !== 'render_pages') return null;
   const cards: Card[] = [];
   const steps: NextStep[] = [];
   const held = fit ? heldBackNotice(doc, fit, spendIsByok(ctx.keys), prices) : null;
   const decision = decideSpend(
     ctx,
-    { type: 'render_pages', ...(partly ? { pageIds: rest } : {}), ...((instead ? instead.includeCover : !partly) ? { includeCover: true } : {}) },
+    { type: 'render_pages', ...(partly ? { pageIds: rest } : {}), ...(instead.includeCover ? { includeCover: true } : {}) },
     { ...opts, confirmed: false, budgetApproved: false, quoteBook: true, collectCard: (c) => cards.push(c), collectNextSteps: (s) => steps.push(...s) },
     prices
   );
@@ -2438,25 +2445,35 @@ const planDraws = (doc: ComicDoc): { partly: boolean; fit: PlanGateResult | null
 };
 
 /**
+ * The open gate when it is the plan card older comics have: every page still to draw, priced on its own (never one page
+ * somebody asked for, or a new take). `before`: the comic its pages were counted in, when they moved since.
+ */
+export const openPlanGate = (doc: ComicDoc, before: ComicDoc = doc): Gate | null => {
+  const gate = doc.gate;
+  if (doc.handmade || gate?.status !== 'open' || gate.action.type !== 'render_pages' || gate.action.force || !gate.action.pageIds?.length) return null;
+  if (gate.reason !== 'plan_review' && gate.reason !== 'first_render' && gate.reason !== 'budget') return null;
+  if (doc.conversation.some((m) => m.cards?.some((c) => c.type === 'breakdown' && c.gateId === gate.id && c.view === 'plan'))) return gate;
+  const priced = new Set(gate.action.pageIds);
+  const drawnThen = planDraws(before).ids;
+  return drawnThen.length > 0 && drawnThen.every((id) => priced.has(id)) ? gate : null;
+};
+
+/**
  * The open plan card, priced again after the book under it gained or lost pages without a new plan (a page split, joined,
  * added or deleted, another format): its price and its Approve are for the pages of `before`. A quote only, on a new card
  * that takes the old one's place. Null: no whole-plan card is open, or it already has the right pages.
  */
 export async function repricePlan(ctx: StudioContext, before: ComicDoc, opts: RunActionOptions): Promise<{ cards: Card[]; steps: NextStep[]; gate: Gate; replaced: string; note: string } | null> {
   const doc = ctx.session.doc;
-  const gate = doc.gate;
   const was = new Set(before.pages.map((p) => p.id));
   if (was.size === doc.pages.length && doc.pages.every((p) => was.has(p.id))) return null;
-  if (gate?.status !== 'open' || gate.action.type !== 'render_pages' || gate.action.force || !gate.action.pageIds?.length) return null;
-  if (gate.reason !== 'plan_review' && gate.reason !== 'first_render' && gate.reason !== 'budget') return null;
-  const priced = new Set(gate.action.pageIds);
   // The card of the plan, not of one page somebody asked for.
-  const drawnThen = planDraws(before).ids;
-  const whole = doc.conversation.some((m) => m.cards?.some((c) => c.type === 'breakdown' && c.gateId === gate.id && c.view === 'plan')) || (drawnThen.length > 0 && drawnThen.every((id) => priced.has(id)));
-  if (!whole) return null;
+  const gate = openPlanGate(doc, before);
+  if (gate?.action.type !== 'render_pages') return null;
+  const priced = new Set(gate.action.pageIds);
   const now = planDraws(doc).ids;
   if (now.length === priced.size && now.every((id) => priced.has(id))) return null;
-  const offer = await quotePlan(ctx, opts, undefined, true, { gateId: gate.id, includeCover: gate.action.includeCover === true });
+  const offer = await quotePlan(ctx, opts, { gateId: gate.id, includeCover: gate.action.includeCover === true });
   return offer?.gate ? { ...offer, gate: offer.gate, replaced: gate.id, note: planCardNote(offer.gate) } : null;
 }
 
@@ -2573,6 +2590,42 @@ const handmadeGateTitle = (doc: ComicDoc, action: GatedSpend): string | null => 
   return `Draw ${drawn ? 'the other ' : ''}${drawWhatWords(action.pageIds.length, 0)}?`;
 };
 
+/** The model and the key a drawing runs on, or the honest answer when it can't (delivered: no key, no access, retired). */
+function drawRoute(ctx: StudioContext, opts: RunActionOptions, plan: Pick<SpendPlan, 'what' | 'kind'>): { spec: ImageModelSpec; byok: boolean } | { stop: StartedAction } {
+  const doc = ctx.session.doc;
+  const lock = lockOf(doc);
+  // A comic locked to a model the registry no longer lists: never re-pointed at another one (§3.9).
+  if (lock && !getImageModel(lock.modelId)) return { stop: modelUnavailable(ctx, opts, lock.modelId, "it's no longer offered in Comic Studio") };
+  const { spec } = modelLabel(doc, plan.kind);
+  if (!ctx.keys.openrouter?.key && !ctx.keys.gemini?.key) {
+    return { stop: blocked(ctx, opts, noKeyText(doc, plan.what), 'info', [{ label: 'Add an API key', client: { type: 'open_settings', section: 'keys' } }]) };
+  }
+  const picked = imageRouteFor(spec, ctx.keys);
+  if (!picked) {
+    const needs = `${spec.routes.openrouter ? 'an OpenRouter' : 'a Gemini'} key`;
+    if (lock) return { stop: modelUnavailable(ctx, opts, spec.nickname, `it needs ${needs}`) };
+    return { stop: blocked(ctx, opts, `${spec.nickname} needs ${needs}. Add one in Settings → API keys.`, 'error') };
+  }
+  const denied = qualityProblem(ctx, opts, spec);
+  if (denied === LOCKED_MODEL_ACCESS_REASON) return { stop: modelUnavailable(ctx, opts, spec.nickname, denied) };
+  if (denied) {
+    return {
+      stop: blocked(ctx, opts, /\bStandard\b/.test(denied) ? denied : `${denied} Switch to Standard quality to keep going.`, 'warn', [
+        { label: 'Switch to Standard quality', action: { type: 'patch', ops: [{ op: 'settings', patch: { quality: 'standard' } }] }, usd: 0 }
+      ])
+    };
+  }
+  return { spec, byok: picked.byok };
+}
+
+/** Why none of this comic's pages could be drawn right now (no key, no access to its model), as a notice; null when they
+ *  can. Commits nothing: the offer of the book asks before it shows a price, and before it takes an Approve. */
+export function drawingBlocked(ctx: StudioContext): Extract<Card, { type: 'notice' }> | null {
+  const cards: Card[] = [];
+  const route = drawRoute(ctx, { confirmed: false, collectCard: (c) => cards.push(c) }, { what: 'drawing your comic', kind: 'page' });
+  return 'stop' in route ? (cards.find((c): c is Extract<Card, { type: 'notice' }> => c.type === 'notice') ?? null) : null;
+}
+
 /**
  * Everything startSpend decides before money moves, synchronously (validation, the lock, keys, access, the quote,
  * the gate). Terminal answers are delivered here; 'go' commits nothing.
@@ -2583,32 +2636,12 @@ function decideSpend(ctx: StudioContext, action: GatedSpend, opts: RunActionOpti
   const problem = validateSpendAction(doc, action);
   if (problem) return done(blocked(ctx, opts, problem, 'info'));
 
-  const lock = lockOf(doc);
-  // A comic locked to a model the registry no longer lists: never re-pointed at another one (§3.9).
-  if (lock && !getImageModel(lock.modelId)) return done(modelUnavailable(ctx, opts, lock.modelId, "it's no longer offered in Comic Studio"));
   const plan = describeSpend(doc, action);
-  const { spec } = modelLabel(doc, plan.kind);
-  if (!ctx.keys.openrouter?.key && !ctx.keys.gemini?.key) {
-    return done(blocked(ctx, opts, noKeyText(doc, plan.what), 'info', [{ label: 'Add an API key', client: { type: 'open_settings', section: 'keys' } }]));
-  }
-  const picked = imageRouteFor(spec, ctx.keys);
-  if (!picked) {
-    const needs = `${spec.routes.openrouter ? 'an OpenRouter' : 'a Gemini'} key`;
-    if (lock) return done(modelUnavailable(ctx, opts, spec.nickname, `it needs ${needs}`));
-    return done(blocked(ctx, opts, `${spec.nickname} needs ${needs}. Add one in Settings → API keys.`, 'error'));
-  }
-  const denied = qualityProblem(ctx, opts, spec);
-  if (denied === LOCKED_MODEL_ACCESS_REASON) return done(modelUnavailable(ctx, opts, spec.nickname, denied));
-  if (denied) {
-    return done(
-      blocked(ctx, opts, /\bStandard\b/.test(denied) ? denied : `${denied} Switch to Standard quality to keep going.`, 'warn', [
-        { label: 'Switch to Standard quality', action: { type: 'patch', ops: [{ op: 'settings', patch: { quality: 'standard' } }] }, usd: 0 }
-      ])
-    );
-  }
+  const route = drawRoute(ctx, opts, plan);
+  if ('stop' in route) return done(route.stop);
 
   // Priced for the key that will draw (the quote, the markup and the reserve agree), at real prices.
-  const byok = picked.byok;
+  const { spec, byok } = route;
   const estimate = estimateSpendAction(doc, action, byok, prices);
   if (estimate.imageCount <= 0) {
     // Everything requested is ready and current (R1): $0, with what exists and what's next.
@@ -2933,6 +2966,8 @@ async function startSpend(ctx: StudioContext, action: GatedSpend, opts: RunActio
   const pinned = runPinOf(doc);
   const runner = new RenderRun(ctx, estimate, pinned, opts, byok, prices, credit.useRoute, action);
   runner.reserve();
+  // Pages or the cover drawn outside the offered book: its card covers only what is left once they are on their way.
+  const outside = !opts.planStep && (action.type === 'render_pages' || action.type === 'render_cover' || action.type === 'render_sheets');
   const message = `Started drawing ${plan.what} (${costOf(ctx).approx(estimate.usd)} on ${spec.nickname}).${moved} They appear on the board as they finish; I'll post when they're ready.${heldCard && held ? ` ${heldBackNote(held)}` : ''}`;
   let done: Promise<void>;
   switch (action.type) {
@@ -2958,9 +2993,12 @@ async function startSpend(ctx: StudioContext, action: GatedSpend, opts: RunActio
     default:
       throw badRequest('Unknown spend action.');
   }
+  // Caught before anything else is awaited: a run that fails at once is never an unhandled rejection.
+  const settled = done.catch(() => undefined).finally(() => runner.releaseReservation());
+  if (outside) await bookDrawingStarted(ctx);
   return {
     outcome: { status: 'started', message, estimate },
-    done: done.catch(() => undefined).finally(() => runner.releaseReservation()),
+    done: settled,
     stoppedOnCredit: () => runner.stoppedOnCredit,
     stoppedOnStyle: () => runner.stoppedOnStyle
   };
@@ -6611,7 +6649,7 @@ export async function planPages(
   void priceBookFor(ctx);
 
   if (!pageIds && !args.resize && !instructions && before.pages.length && before.planStatus !== 'none' && knownPlanHash(ctx.session) === planInputHashOf(before)) {
-    const offer = opts.planStep || opts.skipReview ? null : await quotePlan(ctx, runOpts);
+    const offer = opts.planStep || opts.skipReview ? null : await offerAfterPages(ctx, runOpts);
     const steps = offer ? offer.steps : nextStepsFor(before, { byok, prices: await priceBookWithin(ctx) });
     const text = `Nothing changed since the plan was written, so here it is again — ${plural(before.pages.length, 'page')}, no writer call (${costOf(ctx).governed ? 'free' : '$0'}).`;
     deliver(ctx, runOpts, text, offer?.gate ? offer.cards : [withPlanCounts(breakdownCardFor(before, { view: 'plan' }), before), ...(offer?.cards ?? [])], steps);
@@ -6824,7 +6862,7 @@ export async function planPages(
   const dearer = drawUsd() > approvedUsd + 0.005;
   if (dearer) commitAs(ctx, [{ op: 'plan_status', status: 'draft' }], 'job');
   // One approval: a plan nobody has drawn from is quoted now, and its card is the plan, the price and Approve in one.
-  const offer = opts.planStep || opts.skipReview ? null : await quotePlan(ctx, runOpts, opts.draft?.assertActive, !!resize);
+  const offer = opts.planStep || opts.skipReview ? null : await offerAfterPages(ctx, runOpts, { assertActive: opts.draft?.assertActive, grown: !!resize });
   const after = ctx.session.doc;
   const headline = planHeadline(after, revising && !rewroteAll ? landed.ids : undefined);
   // Counts stamped at creation (settled cards): a passed plan card reads "Page plan · 12 pages · 38 panels".
@@ -7953,8 +7991,11 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
   const byok = !!opts.byok;
   const prices = opts.prices;
   const out: NextStep[] = [];
+  // One offer, one Approve (simple-creation.md § One offer): while the Book card is up, or the run it started is on its
+  // way, no chip starts the same work beside it.
+  const offered = !doc.handmade && isPlanLive(doc.workPlan) && (doc.workPlan!.status !== 'proposed' || offerOpen(doc));
   const add = (s: NextStep | null) => {
-    if (s && !out.some((o) => o.label === s.label)) out.push(s);
+    if (s && !(offered && startsBookWork(s)) && !out.some((o) => o.label === s.label)) out.push(s);
   };
   const say = (label: string): NextStep => ({ label });
   const spend = (label: string, action: SpendAction): NextStep | null => {
@@ -7970,7 +8011,7 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
   // Never offered over the comic's own drawings leading its look (style-from-drawings.md).
   if (!samplesLed(doc, true) && (doc.style.status === 'empty' || (doc.style.status === 'drafted' && !doc.style.options.length && !doc.style.spec))) add(say('Show me 3 styles'));
   if (!doc.cast.length) add(say('Suggest a cast'));
-  if (doc.style.status !== 'empty' && !castBusy && doc.cast.some(needsSheet) && doc.planStatus === 'none') add(spend('Draw the character sheets', { type: 'render_sheets' }));
+  if (doc.style.status !== 'empty' && !castBusy && doc.cast.some(needsSheet) && doc.planStatus === 'none') add(spend('Draw the characters', { type: 'render_sheets' }));
   if (doc.planStatus === 'none') add({ label: 'Plan the pages', action: { type: 'plan_pages' }, usd: planPagesUsd(doc, byok, prices) });
   if (doc.pages.length && !pagesBusy) {
     const undrawn = doc.pages.filter((p) => p.render.status !== 'ready' && p.panels.length);
@@ -7983,23 +8024,23 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
     const every = undrawn.length === doc.pages.length;
     const label = (verb: string, plain: string) => (heldBack.length ? `${verb} ${plural(drawing, 'page')} (${pagesPhrase(heldBack)} held back)` : plain);
     if (doc.planStatus === 'draft') {
-      add(spend(label('Approve & draw', every ? 'Approve & draw all' : 'Approve & draw the rest'), { type: 'render_pages' }));
+      add(spend(label('Draw', every ? 'Draw all pages' : 'Draw the rest'), { type: 'render_pages' }));
       // The page doctor's best idea by its name (ideas.ts takeIdeaByName does it), never a fixed suggestion.
       const idea = topIdeaChip(doc);
       if (idea) add(say(idea));
     } else if (doc.planStatus === 'approved') {
-      if (undrawn.length) add(spend(label('Draw', every ? 'Draw all pages' : 'Draw the remaining pages'), { type: 'render_pages' }));
-      else if (stale.length) add(spend(label('Redraw', 'Redraw the out-of-date pages'), { type: 'render_pages' }));
+      if (undrawn.length) add(spend(label('Draw', every ? 'Draw all pages' : 'Draw the rest'), { type: 'render_pages' }));
+      else if (stale.length) add(spend(label('Redraw', 'Redraw the changed pages'), { type: 'render_pages' }));
     }
     // Every page left to draw is held back: no draw chip ($0 to draw), so point at the free fix instead.
     if (heldBack.length && !drawing) {
       const h = heldBack[0];
       const ops = heldBackLayoutFixOps(doc, h.pageId, h.layoutFix);
-      add(ops ? { label: `Use the layout that fits page ${h.n}`, action: { type: 'patch', ops }, usd: 0 } : say(`Make page ${h.n}'s words fit its panels`));
+      add(ops ? { label: `Make the words fit on page ${h.n}`, action: { type: 'patch', ops }, usd: 0 } : say(`Make the words fit on page ${h.n}`));
     }
   }
   const page1 = doc.pages.find((p) => p.n === 1);
-  if (page1?.render.status === 'ready' && doc.cover.render.status !== 'ready' && !isBusy(doc.cover.render)) add(spend('Make the cover', { type: 'render_cover' }));
+  if (page1?.render.status === 'ready' && !doc.handmade && doc.cover.render.status !== 'ready' && coverStillToDraw(doc)) add(spend('Make the cover', { type: 'render_cover' }));
   const weak = [...doc.pages].sort((a, b) => a.n - b.n).find((p) => p.render.status === 'ready' && typeof p.render.qc?.score === 'number' && p.render.qc.score < LOW_QC_SCORE && !isBusy(p.render));
   if (weak) {
     if (versionsOf(weak.render).length >= 2) add({ label: `Compare page ${weak.n} versions`, client: { type: 'open_page', pageId: weak.id } });

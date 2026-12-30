@@ -19,11 +19,13 @@ export { hasWaitingOutage, waitingCards } from './actions/outageWait.js';
 const READY: ReadonlySet<HealthState> = new Set<HealthState>(['ok', 'unknown']);
 
 /**
- * An approval the person has not answered yet: an open gate, or a plan of work waiting for its one Approve (the same two
- * attention.ts calls "approval"). A retry that re-gates would take the one gate slot and close theirs ("a newer approval
- * replaced it"), so a wait leaves it to them first and keeps waiting.
+ * An approval the person has not answered yet: an open gate, or a plan of work waiting for its one Approve. A retry that
+ * re-gates would take the one gate slot and close theirs ("a newer approval replaced it"), so a wait leaves it to them
+ * first and keeps waiting. Not the comic's Book card: it stays up until the comic is drawn, and a question beside it only
+ * makes it wait (jobs.ts commitGate), so what the person already asked for is tried as before.
  */
-const approvalOpen = (doc: ComicDoc): boolean => doc.gate?.status === 'open' || doc.workPlan?.status === 'proposed';
+const approvalOpen = (doc: ComicDoc): boolean =>
+  doc.gate?.status === 'open' || (doc.workPlan?.status === 'proposed' && doc.workPlan.kind !== 'book');
 
 export interface OutageTryOptions {
   /** This request's caps (the spend path reads them). */

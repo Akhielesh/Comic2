@@ -560,14 +560,14 @@ describe('work_plan', () => {
     expect(at({ workPlan: workPlan('paused') }, workPlanCard, [laterTurn()]).settle.state).toBe('live');
   });
   it('replaced by a fresh plan, declined or done: one settled line', () => {
-    expect(at({ workPlan: { ...workPlan('proposed'), id: 'wp2' } }).summary?.text).toBe('Plan of work · replaced by a fresh one');
-    expect(at({ workPlan: workPlan('declined') }).summary?.text).toBe('Plan of work · not now');
-    expect(at({ workPlan: workPlan('done') }).summary?.text).toBe('Plan of work · done · 2 steps');
-    expect(at({ workPlan: workPlan('proposed') }, { ...workPlanCard, closed: 'replaced' } as Card).summary?.text).toBe('Plan of work · replaced by a fresh one');
+    expect(at({ workPlan: { ...workPlan('proposed'), id: 'wp2' } }).summary?.text).toBe('A newer price replaced this one');
+    expect(at({ workPlan: workPlan('declined') }).summary?.text).toBe('Your book · not now');
+    expect(at({ workPlan: workPlan('done') }).summary?.text).toBe('Done · 2 steps');
+    expect(at({ workPlan: workPlan('proposed') }, { ...workPlanCard, closed: 'replaced' } as Card).summary?.text).toBe('A newer price replaced this one');
   });
   it('a paused plan ended with End plan: "ended", never "not now" (what it made is kept)', () => {
     const ended = { ...workPlanCard, closed: 'ended' } as Card;
-    expect(at({ workPlan: workPlan('declined') }, ended).summary).toEqual({ text: 'Plan of work · ended', tone: 'quiet' });
+    expect(at({ workPlan: workPlan('declined') }, ended).summary).toEqual({ text: 'Stopped here. What is drawn is kept.', tone: 'quiet' });
     expect(at({ workPlan: workPlan('declined') }, ended).settle.state).toBe('settled');
   });
 });

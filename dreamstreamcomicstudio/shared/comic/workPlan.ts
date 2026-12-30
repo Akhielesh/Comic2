@@ -128,15 +128,20 @@ export const offerWaits = (doc: ComicDoc, live: { planning?: boolean } = {}): Of
     if (!m) continue;
     if (m.role === 'user') return null;
     const cards = listOf(m.cards).filter((c): c is Card => !!c && typeof c === 'object');
-    const steps: readonly NextStep[] = listOf(m.nextSteps);
-    const offered = cards.some((c) => c.type === 'work_plan' && c.planId === plan.id);
     if (cards.some((c) => c.type === 'style_choice' && isLive(m, c)) && listOf(doc.style?.options).some((o) => o?.render?.status === 'ready') && !lookPicked(doc)) return 'looks';
-    if (offered) return null;
     if (cards.some((c) => c.type === 'style_presets' && !c.picked && isLive(m, c)) && doc.style?.status !== 'locked') return 'looks';
-    if (cards.some(cardAsksToRewrite) || steps.some((s) => asksToRewrite(s?.action))) return 'question';
+    if (cards.some(cardAsksToRewrite)) return 'question';
+    // The message that carries the card: what came before it was settled when it was offered.
+    if (cards.some((c) => c.type === 'work_plan' && c.planId === plan.id)) return null;
   }
   return null;
 };
+
+/** The paid work an open offer already covers: writing the pages, the character pictures, the pages, the cover. */
+const BOOK_WORK: ReadonlySet<string> = new Set(['plan_pages', 'render_sheets', 'render_pages', 'render_cover']);
+
+/** A button that would start what the open Book card offers: it is never shown beside that card (one offer, one Approve). */
+export const startsBookWork = (step: Pick<NextStep, 'action'> | null | undefined): boolean => !!step?.action && BOOK_WORK.has(step.action.type);
 
 /** What the Book card shows of the comic, as one string: pages, look, characters and the parts of the book. */
 export const offerFaceOf = (doc: ComicDoc): string => {
@@ -339,6 +344,12 @@ export const runningLabel = (kind: WorkStepKind): string => {
 /** Whether a row offers "Show me first": a paid row after another row (Approve is the first row's checkpoint). */
 export const checkpointable = (plan: Pick<WorkPlan, 'steps'>, step: WorkStep): boolean => isPaidStep(step) && plan.steps.indexOf(step) > 0;
 
+/** The row "Show me the pages before you draw" stops before: the first paid one after the writing, whatever it draws. */
+export const pagesFirstRow = <T extends WorkStep>(steps: readonly T[]): T | undefined => {
+  const writes = steps.findIndex((s) => s.kind === 'plan');
+  return writes < 0 ? undefined : steps.slice(writes + 1).find(isPaidStep);
+};
+
 /** The checkpoint toggle's words, named after what the person would see: "Show me the plan before drawing". */
 export const checkpointLabel = (plan: Pick<WorkPlan, 'steps'>, step: WorkStep): string => {
   const before = plan.steps[plan.steps.indexOf(step) - 1];
@@ -422,41 +433,7 @@ export const planGrew = (plan: Pick<WorkPlan, 'steps'>, needs: readonly StepNeed
     return typeof need.count === 'number' && typeof step.count === 'number' && need.count > step.count + (step.room ?? 0);
   });
 
-// ── The Book card's words (KID-4) ────────────────────────────────────────────
-
-/**
- * What happens, in the Book card's own words: "I study your drawings · I write the story · I draw Bo · I draw 4 pages
- * and a cover". `names`:
- * the friends who get a picture (sheetTargets, the lead first); more than two read "Bo and 2 friends", one picture names
- * only the first ("I draw Bo"), and a row before the story names anyone reads "I draw the hero".
- */
-export const bookHappens = (steps: readonly Pick<WorkStep, 'kind' | 'count'>[], names: readonly string[]): string => {
-  const parts: string[] = [];
-  const read = steps.find((s) => s.kind === 'read');
-  if (read) parts.push(read.count === 1 ? 'I study your drawing' : 'I study your drawings');
-  if (steps.some((s) => s.kind === 'plan')) parts.push('I write the story');
-  const sheets = steps.find((s) => s.kind === 'sheets');
-  if (sheets) {
-    const who = names.filter(Boolean);
-    const n = Math.max(1, sheets.count ?? (who.length || 1));
-    parts.push(
-      who.length && n === 1
-        ? `I draw ${who[0]}`
-        : who.length && n === who.length && n <= 2
-          ? `I draw ${who.join(' and ')}`
-          : who.length
-            ? `I draw ${who[0]} and ${plural(n - 1, 'friend')}`
-            : n === 1
-              ? 'I draw the hero'
-              : `I draw ${plural(n, 'character')}`
-    );
-  }
-  const pages = steps.find((s) => s.kind === 'pages');
-  const cover = steps.some((s) => s.kind === 'cover');
-  if (pages) parts.push(`I draw ${plural(Math.max(1, pages.count ?? 1), 'page')}${cover ? ' and a cover' : ''}`);
-  else if (cover) parts.push('I draw the cover');
-  return parts.join(' · ');
-};
+// ── A shorter book ──────────────────────────────────────────────────────────
 
 /**
  * About what the same book costs at `to` pages instead of `from` (the "Make it 4 pages: that fits" tile): the rows

@@ -61,8 +61,20 @@ describe('simpleStartOf', () => {
     expect(simpleStartOf({ caps: SIMPLE, hint: { surface: 'phone', input: 'touch', viewing: 'chat', start: 'simple' } }, doc, tvOf(SIMPLE, doc, text), { text, images: [] })).toBe(true);
     expect(simpleStartOf({ caps: SIMPLE }, doc, tvOf(SIMPLE, doc, text), { text, images: [], asked: true })).toBe(true);
     expect(simpleStartOf({ caps: OFF, hint: { surface: 'phone', input: 'touch', viewing: 'chat', start: 'simple' } }, doc, tvOf(OFF, doc, text), { text, images: [] })).toBe(false);
-    // A grown-up's first ask in the full studio is not a Simple start.
-    expect(simpleStartOf({ caps: SIMPLE }, doc, tvOf(SIMPLE, doc, text), { text, images: [] })).toBe(false);
+  });
+
+  it('a grown-up’s first ask is one when it brings a story; a question, a few words or an ask to see looks is answered as asked', () => {
+    const doc = blank();
+    const is = (text: string, over: Partial<ComicDoc> = {}, images: RefAsset[] = []) => simpleStartOf({ caps: SIMPLE }, { ...doc, ...over }, tvOf(SIMPLE, doc, text), { text, images });
+    expect(is('A lighthouse keeper finds a letter from her younger self and has one night to answer it before the lamp goes out')).toBe(true);
+    expect(is('make this into a comic', { source: { ...doc.source, script: 'INT. LIGHTHOUSE, NIGHT. Ada climbs the stairs with a lamp.' } })).toBe(true);
+    expect(is('can you use this', {}, [drawing(1)])).toBe(true);
+    expect(is('what can you do?')).toBe(false);
+    expect(is('what if a whale learned to whistle?')).toBe(true);
+    expect(is('can you make a comic about a whale who whistles?')).toBe(true);
+    expect(is('hello there')).toBe(false);
+    // The voices off: the first ask is what it always was.
+    expect(simpleStartOf({ caps: OFF }, doc, tvOf(OFF, doc, 'x'), { text: 'A lighthouse keeper finds a letter from her younger self and has one night to answer it before the lamp goes out', images: [] })).toBe(false);
   });
 
   it('a young creator’s first ask with a story (or a drawing) is one; a "hi", a later ask or a planned comic is not', () => {
@@ -77,10 +89,15 @@ describe('simpleStartOf', () => {
     expect(simpleStartOf({ caps: YOUNG }, plannedDoc(), tv, { text: 'a dragon who makes pancakes', images: [], asked: true })).toBe(false);
   });
 
-  it('the route sends a young or simple voice’s "make me a comic" on a new comic here, never a grown-up’s', () => {
+  it('the route sends "make me a comic" on a new comic here, in every voice; never with the voices off or beside a card that is up', () => {
     expect(simpleDelegationOf({ caps: YOUNG }, blank(), 'make me a comic')).toBe(true);
-    expect(simpleDelegationOf({ caps: SIMPLE }, blank(), 'make me a comic')).toBe(false);
+    expect(simpleDelegationOf({ caps: SIMPLE }, blank(), 'make me a comic')).toBe(true);
+    expect(simpleDelegationOf({ caps: SIMPLE }, { ...blank(), workPlan: { id: 'wp', kind: 'book', status: 'proposed', steps: [], createdAt: T0 } }, 'make me a comic')).toBe(false);
     expect(simpleDelegationOf({ caps: YOUNG }, plannedDoc(), 'make me a comic')).toBe(false);
+    // A comic that already went the draft way stays on it: handed back to the person, or its offer still waiting.
+    expect(simpleDelegationOf({ caps: SIMPLE }, { ...blank(), directorDraft: { status: 'hands_on', idea: 'A kite.' } }, 'make me a comic')).toBe(false);
+    const offer: ComicDoc['conversation'] = [{ id: 'm1', role: 'assistant', text: 'Draft it?', at: T0, cards: [{ type: 'draft_offer', id: 'do_1', idea: 'A kite.' }] }];
+    expect(simpleDelegationOf({ caps: SIMPLE }, { ...blank(), conversation: offer }, 'make me a comic')).toBe(false);
     expect(simpleDelegationOf({ caps: { ...YOUNG, simple: false } }, blank(), 'make me a comic')).toBe(false);
   });
 });
@@ -134,7 +151,7 @@ describe('a Simple start turn', () => {
     await ctx.settled();
     const system = JSON.stringify(llm.calls.find((c) => c.role === 'director')?.messages ?? []);
     expect(system).toContain('SIMPLE START');
-    expect(SIMPLE_START_RULE).toMatch(/propose_work_plan with kind "book"/);
+    expect(SIMPLE_START_RULE).toMatch(/SIMPLE START/);
     const reply = lastReply(session.doc);
     const cards = reply.cards || [];
     const book = cards.find((c): c is WorkPlanCard => c.type === 'work_plan');
@@ -155,7 +172,7 @@ describe('a Simple start turn', () => {
     expect(ctx.imagesFake.calls).toHaveLength(0);
   });
 
-  it('the Director’s own propose_work_plan offers the Book card once; a grown-up turn asking for "book" gets the run', async () => {
+  it('the Director’s own propose_work_plan brings the Book card once, with the reply, never in the middle of the turn', async () => {
     const session = newSession(blank());
     const llm = scriptedLlm({
       director: [
@@ -174,8 +191,10 @@ describe('a Simple start turn', () => {
     const gctx = testContext(grown);
     const turn = createDirectorTurn({ userText: 'draw everything', drawIntent: 'explicit' });
     const tool = buildDirectorTools(gctx, turn).find((t) => t.spec.function.name === 'propose_work_plan')!;
-    await tool.execute({ kind: 'book' });
-    expect(grown.doc.workPlan?.kind).toBe('run');
+    await tool.execute({});
+    // The tool only asks for it: the plan, its card and the reply are one commit at the end of the turn.
+    expect(turn.bookAsked).toBe(true);
+    expect(grown.doc.workPlan).toBeUndefined();
   });
 
   it('a Simple start is offered the Book card without a draw word; other turns still need one', () => {
@@ -225,7 +244,7 @@ describe('the Book card’s offer', () => {
     const plan = await offerBook(ctx);
     const before = planTotalUsd(plan.steps);
     session.commit([{ op: 'format', patch: { pageCount: 8 } }], { origin: 'user', label: 'Changed to 8 pages' });
-    expect(await refreshOfferedBook(ctx)).toBe(true);
+    expect(await refreshOfferedBook(ctx)).toMatchObject({ changed: true, closed: false, wasUsd: before });
     const now = session.doc.workPlan!;
     expect(now).toMatchObject({ id: plan.id, cardId: plan.cardId, status: 'proposed', kind: 'book' });
     expect(now.steps.find((s) => s.kind === 'pages')).toMatchObject({ count: 8, label: 'Draw 8 pages' });
@@ -234,7 +253,7 @@ describe('the Book card’s offer', () => {
     expect(planTotalUsd(now.steps)).toBeGreaterThan(before);
     expect(findWorkPlanCard(session.doc, plan.id)?.card.closed).toBeUndefined();
     const rev = session.doc.rev;
-    expect(await refreshOfferedBook(ctx)).toBe(false);
+    expect(await refreshOfferedBook(ctx)).toEqual({ changed: false, closed: false });
     expect(session.doc.rev).toBe(rev);
   });
 
@@ -282,8 +301,8 @@ describe('the Book card’s offer', () => {
   it('never re-quotes a plan that is not an offered book', async () => {
     const ctx = testContext(newSession(plannedDoc()));
     await proposeWorkPlan(ctx, 'run', { origin: 'job' });
-    expect(await refreshOfferedBook(ctx)).toBe(false);
-    expect(await refreshOfferedBook(testContext(newSession(blank())))).toBe(false);
+    expect(await refreshOfferedBook(ctx)).toEqual({ changed: false, closed: false });
+    expect(await refreshOfferedBook(testContext(newSession(blank())))).toEqual({ changed: false, closed: false });
   });
 
   it('a book the payer cannot cover says which shorter book fits; none fits is an empty note; unknown says nothing', async () => {

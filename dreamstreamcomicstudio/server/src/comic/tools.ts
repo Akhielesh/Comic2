@@ -43,8 +43,7 @@ import {
   type RefAsset,
   type RefOwner,
   type RenderTarget,
-  type StyleBible,
-  type WorkPlanKind
+  type StyleBible
 } from '../../../shared/comic/doc.js';
 import { withPlanCounts } from '../../../shared/comic/settle.js';
 import { isYouDecide } from '../../../shared/comic/chipPolicy.js';
@@ -98,10 +97,16 @@ import {
   QUALITY_TIERS,
   billedLlm,
   confirmPolicyFor,
+  gateDecision,
   neverAskOffFor,
   imageRouteFor,
   newTextSpendTracker,
+  nextStepsFor,
+  openPlanGate,
+  pendingUsdOf,
   planPages,
+  priceBookWithin,
+  quoteSpendFor,
   recordTextSpend,
   repricePlan,
   sanitizeFormatPatch,
@@ -141,8 +146,8 @@ import { personWords } from './style/read.js';
 import { DEFAULT_LOOKS, MAX_LOOKS, MIN_LOOKS, drawnLooksRedirect, styleLooksAsk } from './styleAsk.js';
 import { StudioError, type StudioContext } from './types.js';
 import { analyzeSource } from './writer.js';
-import { remainingSteps, runStepsFor } from '../../../shared/comic/workPlan.js';
-import { proposeWorkPlan } from './workPlan.js';
+import { offerOpen, remainingSteps } from '../../../shared/comic/workPlan.js';
+import { hasStory, offerKindOf, planNeedsFor, planOptsFor } from './workPlan.js';
 import { turnVoiceOf, type TurnVoice } from './voice.js';
 import { LENGTH_CARD_TITLE } from './bookShapeTurn.js';
 import { studioLine } from './voice/lines/index.js';
@@ -200,6 +205,9 @@ export interface DirectorTurn {
   drawIntent: 'explicit' | 'redraw' | 'none';
   /** plan_pages/revise_pages ran this turn: drawing it waits for Approve on the plan card, unless SKIP_REVIEW_RE. */
   plannedThisTurn: boolean;
+  /** The Director asked for the Book card (propose_work_plan, or drawing the whole comic): the reply ends on it
+   *  (workPlan.ts offerForReply), and nothing else is started this turn. */
+  bookAsked?: boolean;
   /** Current attachments + carried unassigned images (numbering continues). */
   images: RefAsset[];
   /** What the user is looking at / has selected (balloons, page, panel). */
@@ -625,6 +633,8 @@ export const planned = (turn: DirectorTurn, outcome: Awaited<ReturnType<typeof p
  */
 export const repricedPlan = async (ctx: StudioContext, turn: DirectorTurn, before: ComicDoc): Promise<string> => {
   if (planReviewOf(turn).skipReview) return '';
+  // The Book card follows the comic by itself: it moves into this reply, priced for the pages there are now.
+  if (offerOpen(ctx.session.doc)) return BOOK_COMES;
   const offer = await repricePlan(ctx, before, { confirmed: false, origin: 'director', ...(ctx.caps ? { caps: ctx.caps } : {}) });
   if (!offer) return '';
   turn.cards = turn.cards.filter((c) => !((c.type === 'gate' || c.type === 'breakdown') && c.gateId === offer.replaced));
@@ -658,6 +668,30 @@ export const planCarries = (doc: ComicDoc, action: { type: string; pageIds?: str
     : null;
 };
 
+/** What the Director hears when its reply will end on the Book card. */
+const BOOK_COMES = 'The Book card comes with your reply: what will be made, its price and the one Approve. Nothing is drawn until the user approves it. Say what changed or what comes next in one line and stop; never state its price and never call render_pages for it.';
+
+/** The approved run has the comic: it draws its own steps, and nothing is offered beside it. */
+const isPlanBusy = (doc: ComicDoc): boolean => doc.workPlan?.status === 'running' || doc.workPlan?.status === 'paused';
+
+/**
+ * Drawing the whole comic is the Book card's work, never an approval of its own (simple-creation.md § One offer): a draw
+ * of every page left that would wait for an Approve anyway. Pages named one by one, a new take, a tamer one, overfull
+ * pages asked for by number and a handmade book keep their own; so does "never ask", which waits for nothing. In a turn
+ * that wrote pages, everything that draws waits for that card.
+ */
+async function drawsWholeBook(ctx: StudioContext, turn: DirectorTurn, action: { type: string }, forceGate?: Gate['reason']): Promise<boolean> {
+  const doc = ctx.session.doc;
+  // Pages were written in this turn: their Book card is on its way with the reply, so nothing at all is drawn before it.
+  if (turn.plannedThisTurn && !planReviewOf(turn).skipReview && !doc.handmade && doc.planStatus === 'draft' && offerKindOf(doc) === 'book' && !isPlanBusy(doc)) return true;
+  if (action.type !== 'render_pages' || doc.handmade || offerKindOf(doc) !== 'book' || doc.workPlan?.status === 'paused') return false;
+  const draw = action as Extract<SpendAction, { type: 'render_pages' }>;
+  if (draw.pageIds?.length || draw.force || draw.safe || draw.drawOverfull?.length) return false;
+  if (offerOpen(doc)) return true;
+  const reason = gateDecision(doc, await quoteSpendFor(ctx, draw), false, { pendingUsd: pendingUsdOf(ctx.session), priorUsd: turn.spentUsd, forceGate, action: draw, governed: neverAskOffFor(ctx, { caps: ctx.caps }) });
+  return !!reason;
+}
+
 async function spend(
   ctx: StudioContext,
   turn: DirectorTurn,
@@ -677,6 +711,12 @@ async function spend(
   // Never beyond the approved plan: its own steps are its to run.
   const carried = planCarries(ctx.session.doc, action);
   if (carried) return carried;
+  if (await drawsWholeBook(ctx, turn, action, forceGate)) {
+    turn.bookAsked = true;
+    turn.gated = true;
+    turn.outcome = 'gated';
+    return BOOK_COMES;
+  }
   // priorUsd lets the 'big' gate weigh this spend against what the turn has already started,
   // not just this one call — so N small edits in a turn still gate once their total is "big".
   const started = await startAction(ctx, action, {
@@ -2272,54 +2312,56 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
     // Core since wave 2 B-TOOL (plan §3 B3): dialogue never depends on GROUP_HINTS. offer_next is not core: it takes a
     // seat the feature groups leave free (buildTurnToolset), so it never trims a group a sentence needs.
     dialogueEditTool(ctx, state),
-    // Plan of work: offered only when the turn asks for drawing (or what it costs) while the comic has two or more steps
-    // of work left and no plan is running, so it never takes a seat a lettering or page edit needs.
+    // The Book card: offered only when the turn asks for drawing (or what it costs) while there is work left and no plan
+    // is running, so it never takes a seat a lettering or page edit needs. A turn that changes the book needs no tool: the
+    // card follows by itself (workPlan.ts offerForReply).
     ...(workPlanOffered(doc(), state) ? [workPlanTool(ctx, state)] : [])
   ];
 }
 
 /**
  * The director gets propose_work_plan: the turn asks to draw (or what drawing would cost), or is a Simple start (whose
- * whole point is the Book card), the comic has work of two or more steps left (plan, sheets, pages, cover) and no plan
- * of work is running. Without a turn, the doc's half alone.
+ * whole point is the Book card), there is something left to make (a finished comic: two or more steps, one is started
+ * directly) and no plan of work is running. Without a turn, the doc's half alone.
  */
 export const workPlanOffered = (doc: ComicDoc, turn?: Pick<DirectorTurn, 'drawIntent' | 'userText' | 'simpleStart'>): boolean =>
   !doc.handmade &&
   doc.workPlan?.status !== 'running' &&
   (!turn || !!turn.simpleStart || turn.drawIntent !== 'none' || PRICE_QUESTION_RE.test(turn.userText)) &&
-  runStepsFor(doc).filter((n) => n.kind !== 'ready').length >= 2;
+  planWorth(doc);
 
-/** The plan kind a turn offers: a Simple start's Book card, else the comic's run. */
-export const turnPlanKind = (turn: Pick<DirectorTurn, 'simpleStart'>): WorkPlanKind => (turn.simpleStart ? 'book' : 'run');
+/** There is enough left for one card: any paid step of a comic that is not drawn yet, two or more of one that is. */
+const planWorth = (doc: ComicDoc, opts: Parameters<typeof planNeedsFor>[2] = {}): boolean => {
+  const kind = offerKindOf(doc);
+  return planNeedsFor(kind, doc, opts).filter((n) => n.kind !== 'ready').length >= (kind === 'book' ? 1 : 2);
+};
 
 /**
- * propose_work_plan (live-agent.md § Plan of work): FREE. Work of two or more steps is offered as ONE card the user
- * approves once; the server then runs every step itself, each off the previous one's completion. Refused while another
- * approval from this turn or an open gate waits; once offered, nothing else spends this turn (turn.gated).
+ * propose_work_plan (live-agent.md § Plan of work): FREE. All the work left is offered as ONE card the user approves
+ * once; the server then runs every step itself, each off the previous one's completion. The tool only asks for the card:
+ * it is priced and put up with the reply, for the book as the whole turn leaves it. Refused while another approval from
+ * this turn or an open gate waits; once asked for, nothing else spends this turn (turn.gated).
  */
 export function workPlanTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
   return define(
     'propose_work_plan',
     'free',
-    'Offer ALL the work left (plan, cast sheets, pages, cover) as one plan the user approves once, for any ask of 2+ steps ("make the whole comic", "draw everything", "what would it all cost"). Say its total in one line and stop. A one-step ask is not a plan: start it directly (it states its cost). A Simple start offers its Book card (kind "book").',
-    schema({ kind: S('"book" for a Simple start’s Book card, else "run" (the default).', { enum: ['run', 'book'] }) }),
-    async (args) => {
+    'Bring up the Book card: ALL the work left (writing, characters, pages, cover), its price and one Approve. For "make the whole comic", "draw everything", "what would it cost", a yes to drawing, and a Simple start (kind "book"). It comes with your reply: never state its price, and stop after it.',
+    schema({ kind: S('Always "book".', { enum: ['run', 'book'] }) }),
+    () => {
       if (turn.gated) return 'Refused: something from this turn already waits for the user’s approval. Stop here.';
       const d = ctx.session.doc;
-      if (d.gate?.status === 'open') return 'Refused: an approval card is already open. Ask the user to answer it first.';
-      const hasStory = !!(d.pages.length || d.brief.premise || d.brief.logline || d.source.script || d.cast.length || d.brief.notes.length);
-      if (!hasStory) throw argError('Nothing to plan yet — capture the story (brief, cast or source) first.');
-      // The Book card is a Simple start's own; any other turn offers the comic's run, whatever the model asked for.
-      const kind: WorkPlanKind = args.kind === 'book' && turn.simpleStart ? 'book' : turnPlanKind(turn);
-      const out = await proposeWorkPlan(ctx, kind, {
-        collectCard: (c) => turn.cards.push(c),
-        collectNextSteps: (steps) => pushNextSteps(turn, steps),
-        origin: 'director'
-      });
-      if (!out.ok) return `Not offered: ${out.reason}`;
+      if (d.gate?.status === 'open' && !openPlanGate(d)) return 'Refused: an approval card is already open. Ask the user to answer it first.';
+      if (!hasStory(d)) throw argError('Nothing to plan yet — capture the story (brief, cast or source) first.');
+      if (!planWorth(d, planOptsFor(ctx))) {
+        return planNeedsFor(offerKindOf(d), d, planOptsFor(ctx)).some((n) => n.kind !== 'ready')
+          ? 'Not offered: One step is left: start it directly (it states its cost), no card needed.'
+          : 'Not offered: Nothing is left to do: the comic is drawn and current.';
+      }
+      turn.bookAsked = true;
       turn.gated = true;
       turn.outcome = 'gated';
-      return `${out.summary} The user approves it once on the card, then every step runs by itself (a step stops only if the plan grows, a price moves, credit runs short, or they asked to see something first). Say the total in one line and stop.`;
+      return BOOK_COMES;
     }
   );
 }
@@ -2932,6 +2974,16 @@ export const OFFER_NEXT_MAX = 2;
 export const OFFER_NEXT_ACTIVITY = 'Suggesting what next';
 const offeredThisTurn = new WeakMap<DirectorTurn, number>();
 
+/** The studio's own step a chip names in words ("Plan the pages", "Draw page 3 to 8" is not one), or null. */
+const knownWork = (label: string): 'plan_pages' | 'render_pages' | 'render_cover' | 'render_sheets' | null => {
+  const t = label.toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/^(?:plan|write)(?: out)?(?: all)?(?: the| my| our)? (?:pages|story pages|page plan)$/.test(t)) return 'plan_pages';
+  if (/^(?:make|draw|do|create)(?: the| my| our)? cover$/.test(t)) return 'render_cover';
+  if (/^draw(?: the| my| our)? (?:characters|cast)$/.test(t)) return 'render_sheets';
+  if (/^(?:start drawing|(?:ok |yes )?draw it|(?:draw|make|start|render)(?: all)?(?: of)?(?: the| my| our)?(?: whole| rest of the| other| remaining)? (?:pages|comic|book|everything|rest)(?: now)?)$/.test(t)) return 'render_pages';
+  return null;
+};
+
 /**
  * offer_next (plan §3 A4): up to 2 free `say` chips that follow what was just asked. A chip only ever SENDS words: it
  * carries no action, so it can never spend (a chip whose words ask for spend meets the normal gate when sent). It does
@@ -2943,7 +2995,7 @@ export function offerNextTool(ctx: StudioContext, turn: DirectorTurn): DirectorT
     'free',
     'Offer 1–2 tappable replies that follow this turn (they send their words, never buy). Does not end your turn.',
     schema({ chips: A({ type: 'string' }, '1–2 short replies (≤ 40 chars).') }, ['chips']),
-    (args) => {
+    async (args) => {
       const view = costFormatterFor(ctx).view;
       const words = (v: unknown, max: number) => governDollars(text(v, max), view);
       const chips: NextStep[] = (Array.isArray(args.chips) ? args.chips : [])
@@ -2963,6 +3015,20 @@ export function offerNextTool(ctx: StudioContext, turn: DirectorTurn): DirectorT
         })
         .filter((c): c is NextStep => !!c?.label);
       if (!chips.length) throw argError('Pass 1–2 chips: {label, say}.');
+      // A chip that names a step the studio has is that step, with its price on it; never words that only lead to a price.
+      const d = ctx.session.doc;
+      const known = chips.map((c) => knownWork(c.label));
+      if (known.some(Boolean)) {
+        const onCard = !d.handmade && (offerOpen(d) || !!turn.bookAsked || turn.plannedThisTurn || !!turn.simpleStart);
+        const steps = onCard ? [] : nextStepsFor(d, { byok: spendIsByok(ctx.keys), prices: await priceBookWithin(ctx) });
+        for (let i = chips.length - 1; i >= 0; i -= 1) {
+          if (!known[i]) continue;
+          const step = steps.find((s) => s.action?.type === known[i]);
+          if (step) chips[i] = step;
+          else chips.splice(i, 1);
+        }
+        if (!chips.length) return `Not offered: ${onCard ? 'the Book card has that button, with its price' : 'there is nothing to do there now'}. Answer now.`;
+      }
       const room = OFFER_NEXT_MAX - (offeredThisTurn.get(turn) ?? 0);
       if (room <= 0) throw argError(`You already offered ${OFFER_NEXT_MAX} chips this turn.`);
       const before = turn.nextSteps.length;
@@ -2970,7 +3036,7 @@ export function offerNextTool(ctx: StudioContext, turn: DirectorTurn): DirectorT
       const added = turn.nextSteps.slice(before);
       offeredThisTurn.set(turn, (offeredThisTurn.get(turn) ?? 0) + added.length);
       if (!added.length) return 'Those chips are already offered. Keep going, or answer now.';
-      return `Offered ${added.map((c) => `"${c.label}"`).join(' and ')} under your reply (free taps that send their words). Keep going, or answer now.`;
+      return `Offered ${added.map((c) => `"${c.label}"`).join(' and ')} under your reply. Keep going, or answer now.`;
     }
   );
 }

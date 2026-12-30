@@ -1070,14 +1070,14 @@ const workPlanSummary = (card: WorkPlanCard, doc: ComicDoc): SettledSummary => {
   const steps = Array.isArray(card.steps) ? card.steps.length : 0;
   switch (workPlanEnd(card, doc)) {
     case 'done':
-      return { text: `Plan of work · done${steps ? ` · ${plural(steps, 'step')}` : ''}`, tone: 'done' };
+      return { text: `Done${steps ? ` · ${plural(steps, 'step')}` : ''}`, tone: 'done' };
     case 'declined':
-      return { text: 'Plan of work · not now', tone: 'quiet' };
+      return { text: 'Your book · not now', tone: 'quiet' };
     case 'ended':
-      return { text: 'Plan of work · ended', tone: 'quiet' };
+      return { text: 'Stopped here. What is drawn is kept.', tone: 'quiet' };
     case 'replaced':
     default:
-      return { text: 'Plan of work · replaced by a fresh one', tone: 'quiet' };
+      return { text: 'A newer price replaced this one', tone: 'quiet' };
   }
 };
 

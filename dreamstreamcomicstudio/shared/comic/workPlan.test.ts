@@ -5,7 +5,6 @@ import { createEmptyDoc, emptyRender, normalizeDoc, normalizeWorkPlan, normalize
 import { applyOps } from './ops';
 import {
   BOOK_SHEET_ROOM,
-  bookHappens,
   bookPlanFor,
   ceilingFor,
   checkpointLabel,
@@ -15,6 +14,7 @@ import {
   offerFaceOf,
   offerOpen,
   offerWaits,
+  pagesFirstRow,
   overCeiling,
   planGrew,
   planMaxUsd,
@@ -352,17 +352,11 @@ describe('the book kind (KID-4: Make my comic)', () => {
     expect(planGrew({ steps: [step('sheets', 0.04, { count: 2 })] }, [{ kind: 'sheets', count: 3 }])).toBe(true);
   });
 
-  it('says what happens in the card’s own words', () => {
-    const steps = [step('plan', 0.01), step('sheets', 0.04, { count: 1 }), step('pages', 0.2, { count: 4 }), step('cover', 0.05)];
-    expect(bookHappens(steps, ['Bo'])).toBe('I write the story · I draw Bo · I draw 4 pages and a cover');
-    expect(bookHappens([step('sheets', 0.04, { count: 2 })], ['Bo', 'Tam'])).toBe('I draw Bo and Tam');
-    expect(bookHappens([step('sheets', 0.04, { count: 3 })], ['Bo', 'Tam', 'Kit'])).toBe('I draw Bo and 2 friends');
-    expect(bookHappens([step('sheets', 0.04, { count: 2 })], [])).toBe('I draw 2 characters');
-    expect(bookHappens([step('cover', 0.05)], [])).toBe('I draw the cover');
-    expect(bookHappens([], ['Bo'])).toBe('');
-    // One picture names only the first friend (never "Bo and 0 friends"); a row before the story names anyone.
-    expect(bookHappens([step('sheets', 0.02, { count: 1 })], ['Bo', 'Crowd'])).toBe('I draw Bo');
-    expect(bookHappens([step('sheets', 0.02, { count: 1 })], [])).toBe('I draw the hero');
+  it('"Show me the pages before you draw" stops at the first paid row after the writing; with nothing to write there is none', () => {
+    const steps = [step('read', 0.01), step('plan', 0.01), step('ready', 0), step('sheets', 0.04, { count: 1 }), step('pages', 0.2, { count: 4 })];
+    expect(pagesFirstRow(steps)?.kind).toBe('sheets');
+    expect(pagesFirstRow([step('plan', 0.01), step('pages', 0.2, { count: 4 })])?.kind).toBe('pages');
+    expect(pagesFirstRow([step('sheets', 0.04), step('pages', 0.2)])).toBeUndefined();
   });
 
   it('an idea alone (no cast yet) still gets the hero’s picture row, so the writer’s cast is the book approved', () => {
@@ -484,7 +478,7 @@ describe('the style read row (STY-2: What I learned from your drawings)', () => 
     expect(runStepsFor(reading, { styleRead: true })[0].kind).toBe('plan');
   });
 
-  it('words: run, book, the live line, the noun, the detail, the checkpoint and "What happens"', () => {
+  it('words: run, book, the live line, the noun, the detail, and the checkpoint', () => {
     expect(stepLabel('read', 3)).toBe('Learn the style from your 3 drawings');
     expect(stepLabel('read', 1)).toBe('Learn the style from your drawing');
     expect(stepLabel('read', 3, 'book')).toBe('Study your drawings');
@@ -493,9 +487,6 @@ describe('the style read row (STY-2: What I learned from your drawings)', () => 
     const plan = { steps: [step('read', 0.01, { count: 2 }), step('plan', 0.02)] };
     expect(checkpointLabel(plan, plan.steps[1])).toBe('Show me what you learned first');
     expect(checkpointable(plan, plan.steps[0])).toBe(false);
-    const steps = [step('read', 0.01, { count: 2 }), step('plan', 0.01), step('sheets', 0.04, { count: 1 }), step('pages', 0.2, { count: 4 }), step('cover', 0.05)];
-    expect(bookHappens(steps, ['Bo'])).toBe('I study your drawings · I write the story · I draw Bo · I draw 4 pages and a cover');
-    expect(bookHappens([step('read', 0.01, { count: 1 })], [])).toBe('I study your drawing');
     // A shorter book keeps the read as it is (it does not scale with the pages).
     expect(scaledBookTotal([step('read', 0.01), step('pages', 0.8, { count: 8 })], 8, 4)).toBeCloseTo(0.41, 4);
   });

@@ -243,12 +243,15 @@ describe('plan tools', () => {
     vi.mocked(writePagePlan).mockResolvedValue({ pages: fresh, newCast: [], model: 'w' });
     const out = await call('plan_pages', { instructions: 'snappy' });
     expect(out).toMatch(/^Planned 3 pages: 1\. Beat 1 \(3 panels\)/);
-    // The pages, the price of drawing them and Approve (one card in the studio). It waits, so the turn starts nothing else.
-    const gateId = ctx.session.doc.gate!.id;
-    expect(turn.cards).toMatchObject([{ type: 'breakdown', view: 'plan', gateId }, { type: 'gate', gateId }]);
-    expect(ctx.session.doc.gate).toMatchObject({ status: 'open', reason: 'plan_review', action: { type: 'render_pages', includeCover: true } });
+    // The pages; their price and Approve are the Book card the reply ends on (director.ts), so there is no gate of their own.
+    expect(turn.cards).toMatchObject([{ type: 'breakdown', view: 'plan' }]);
+    expect(ctx.session.doc.gate ?? null).toBeNull();
     expect(turn.plannedThisTurn).toBe(true);
+    // It waits for that Approve: nothing at all is started in this turn.
+    expect(await call('render_character_sheets', {})).toMatch(/^The Book card comes with your reply/);
     expect(turn.gated).toBe(true);
+    expect(await call('render_pages', {})).toMatch(/^Refused: a spend from this turn is already waiting/);
+    expect(ctx.imagesFake.calls).toHaveLength(0);
   });
 
   it('caps paid writer runs per turn', async () => {
@@ -404,8 +407,10 @@ describe('spend tools', () => {
   it('"never ask" still shows a draft plan before the first drawing (code-studio-never-ask-bypasses-approve)', async () => {
     setup(plannedDoc(), [], { userText: 'draw all the pages', drawIntent: 'explicit' });
     const out = await call('render_pages', {});
-    expect(out).not.toMatch(/^Started drawing/);
-    expect(ctx.session.doc.gate).toMatchObject({ status: 'open', reason: 'plan_review' });
+    // On the Book card, never on a gate beside it.
+    expect(out).toMatch(/^The Book card comes with your reply/);
+    expect(turn).toMatchObject({ bookAsked: true, gated: true });
+    expect(ctx.session.doc.gate ?? null).toBeNull();
     expect(ctx.imagesFake.calls).toHaveLength(0);
   });
 
@@ -427,7 +432,7 @@ describe('spend tools', () => {
   it('edit_page requires a drawn page; render_character_sheets resolves names', async () => {
     expect(await call('edit_page', { page: 1, instruction: 'night' })).toMatch(/^Error: Page 1 isn't drawn yet/);
     expect(await call('render_character_sheets', { names: ['Ghost'] })).toMatch(/^Error: Unknown: Ghost/);
-    expect(await call('render_character_sheets', { names: ['maya', 'Spice Market'] })).toMatch(/^Started drawing 1 character sheet \+ 1 location sheet/);
+    expect(await call('render_character_sheets', { names: ['maya', 'Spice Market'] })).toMatch(/^Started drawing 1 character and 1 place/);
     await ctx.settled();
     expect(ctx.session.doc.cast[0].sheet.status).toBe('ready');
     expect(ctx.session.doc.places[0].sheet.status).toBe('ready');
@@ -642,9 +647,10 @@ describe('render_pages semantics (bug: re-render of a ready page)', () => {
     vi.mocked(writePagePlan).mockResolvedValue({ pages: plannedDoc().pages, newCast: [], model: 'w' });
     setup(plannedDoc(), [], { userText: 'plan and draw it', drawIntent: 'explicit' });
     await call('plan_pages', {});
-    // The plan is on its card already, with its price: a draw in the same turn adds nothing and starts nothing.
-    expect(await call('render_pages', {})).toMatch(/^Refused: a spend from this turn is already waiting for the user to approve it/);
-    expect(ctx.session.doc.gate).toMatchObject({ status: 'open', reason: 'plan_review' });
+    // The Book card comes with the reply, with its price: a draw in the same turn adds nothing and starts nothing.
+    expect(await call('render_pages', {})).toMatch(/^The Book card comes with your reply/);
+    expect(await call('render_pages', { pages: [1] })).toMatch(/^Refused: a spend from this turn is already waiting for the user to approve it/);
+    expect(ctx.session.doc.gate ?? null).toBeNull();
     expect(ctx.imagesFake.calls).toHaveLength(0);
     setup(plannedDoc(), [], { userText: 'plan it and just draw it now', drawIntent: 'explicit' });
     await call('plan_pages', {});

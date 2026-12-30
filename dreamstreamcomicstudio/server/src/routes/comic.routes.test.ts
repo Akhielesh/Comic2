@@ -257,7 +257,11 @@ const refusals = () => infoLines().filter((l) => l.event === 'comic_stream_refus
 const BLOCKED: SafetyVerdict = { assessed: 'X', categories: ['graphic_gore'], by: 'qc', at: 1 };
 const ref = (path: string, extra: Partial<RefAsset> = {}): RefAsset => ({ path, source: 'upload', at: Date.now(), ...extra });
 
+// "You decide" on a new comic is the Book card with the voices on (comic.simpleStart.test.ts). The draft offer below is what
+// it brings with them off, and what a comic that already has one keeps.
 describe('owner-selected private director drafts', () => {
+  beforeEach(() => vi.stubEnv('COMIC_SIMPLE', 'off'));
+  afterEach(() => vi.unstubAllEnvs());
   const create = (body: unknown, user = 'user-1') => api('/api/comic/projects', { user, body });
   const start = (id: string, idea: string, expectedRev: number) =>
     stream(id, { kind: 'action', action: { type: 'start_director_draft', idea, expectedRev } });

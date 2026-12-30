@@ -45,6 +45,7 @@ import {
   type RenderTarget
 } from '../../../shared/comic/doc.js';
 import { canServeToOwner } from '../../../shared/comic/safety.js';
+import { bookOfferStands } from '../../../shared/comic/finish.js';
 import { gateClosedFor, gateStampOps } from '../../../shared/comic/settle.js';
 import { logger } from '../lib/logger.js';
 import { isLibraryPath, isPublicationPath, isQuarantinePath } from './storagePaths.js';
@@ -358,7 +359,10 @@ const interruptDraftOp = (draft: DirectorDraft): DocOp => {
 
 /** The line a plan of work paused by a restart leaves in the conversation. */
 export const WORK_PLAN_RESTART_TEXT =
-  'Your plan of work paused when the studio restarted. Anything already drawn is kept; nothing new starts until you press Resume on the plan’s card.';
+  'I stopped when the studio restarted. What is already drawn is kept. Tap Resume to carry on.';
+
+/** The line beside an offer whose card was not up when the studio restarted (recoveryOps). */
+export const WORK_PLAN_CARD_AGAIN_TEXT = 'Here is your book. Nothing is spent until you approve.';
 
 export const recoveryOps = (doc: ComicDoc, opts: { now: number; allInFlight: boolean }): DocOp[] => {
   const ops: DocOp[] = [];
@@ -394,6 +398,15 @@ export const recoveryOps = (doc: ComicDoc, opts: { now: number; allInFlight: boo
     const steps = plan.steps.map((s) => (s.status === 'running' ? { ...s, status: 'todo' as const } : s));
     ops.push({ op: 'work_plan', plan: { ...plan, status: 'paused', steps, stop: { reason: 'stopped', at: opts.now } } });
     ops.push({ op: 'message', msg: { id: newId('msg'), role: 'assistant', text: WORK_PLAN_RESTART_TEXT, at: opts.now, ...(typeof plan.approvedAt === 'number' ? { runAt: plan.approvedAt } : {}) } });
+  }
+  // An offer whose card never came up: the studio restarted between pricing the book and showing it (offerAfterPages). The
+  // card is put up now, so the comic never waits for an Approve nobody can see.
+  const offer = doc.workPlan;
+  if (opts.allInFlight && offer && bookOfferStands(doc) && !doc.conversation.some((m) => m.cards?.some((c) => c.type === 'work_plan' && c.planId === offer.id))) {
+    ops.push({
+      op: 'message',
+      msg: { id: newId('msg'), role: 'assistant', text: WORK_PLAN_CARD_AGAIN_TEXT, at: opts.now, cards: [{ type: 'work_plan', id: offer.cardId ?? newId('card'), planId: offer.id, kind: offer.kind, steps: offer.steps }] }
+    });
   }
   // A Director turn still 'running' died with the process (RES-1): it becomes 'failed' with one line and a Try again that
   // continues it (resumeTurn.ts). What it did is in the comic already; nothing restarts by itself.

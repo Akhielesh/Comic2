@@ -8,6 +8,7 @@ import { newSession, plannedDoc, scriptedLlm, testContext } from './orchestrator
 import { buildTurnToolset, createDirectorTurn } from './tools.js';
 import { toolGroups } from './tools/index.js';
 import type { LlmRequest } from './types.js';
+import { offerForReply } from './workPlan.js';
 
 const panels = (n: number, count = 3): Page['panels'] => Array.from({ length: count }, (_, i) => ({ id: `pn_${n}_${i}`, n: i + 1, size: 'medium', shot: 'medium', action: `Maya passes stall ${n}.${i + 1}.`, castIds: [], lines: [] }));
 const book = (count: number, drawnTo = 0): ComicDoc => {
@@ -89,6 +90,7 @@ describe('make it longer', () => {
     const t = scene(book(4, 3), 'make it longer, 6 pages', [written([5, 6])]);
     const ids = ['pg_1', 'pg_2', 'pg_3', 'pg_4'];
     const before = bytes(t.session.doc.pages, ids);
+    const was = t.session.doc;
     const reply = await t.tool()!.execute({ pages: 6, what: 'They reach the lighthouse.' });
     expect(t.llm.calls).toHaveLength(1);
     expect(t.asked()).toContain('TASK: Write the new pages 5, 6.');
@@ -100,11 +102,16 @@ describe('make it longer', () => {
     expect(bytes(doc.pages, ids)).toEqual(before);
     expect(doc.pages[5].summary).toBe('New beat 6.');
     expect(reply).toContain('Added pages 5–6. The comic has 6 pages now. Every other page is exactly as it was.');
-    // Nothing is drawn: one approval, for page 4 and the two new ones.
+    // Nothing is drawn: one approval, for page 4 and the two new ones, on the Book card this reply ends on.
     expect(doc.planStatus).toBe('draft');
-    expect(doc.gate).toMatchObject({ status: 'open', reason: 'plan_review', action: { type: 'render_pages', pageIds: ['pg_4', doc.pages[4].id, doc.pages[5].id] } });
     expect(doc.pages.slice(3).every((p) => p.render.status === 'none')).toBe(true);
-    expect(t.turn.gated).toBe(true);
+    expect(doc.gate ?? null).toBeNull();
+    const offer = await offerForReply(t.ctx, { before: was, cards: t.turn.cards, planned: t.turn.plannedThisTurn });
+    expect(offer.state).toBe('offered');
+    t.session.commit(offer.ops);
+    expect(t.session.doc.workPlan).toMatchObject({ kind: 'book', status: 'proposed' });
+    expect(t.session.doc.workPlan!.steps.find((s) => s.kind === 'pages')).toMatchObject({ count: 3 });
+    expect(t.ctx.imagesFake.calls).toHaveLength(0);
   });
 
   it('puts them where they were asked for', async () => {
