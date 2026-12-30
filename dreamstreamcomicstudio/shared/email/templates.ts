@@ -367,7 +367,7 @@ const accountDeletion: Renderer = (params, brand) => {
   const notYou = `If you didn’t ask for this, sign in now and choose Keep my account, then change your password. You can also contact ${brand.supportEmail}.`;
   return {
     subject: `Your DreamStream account will be deleted ${on}`,
-    preheader: 'Sign back in before then to keep it.',
+    preheader: 'Changed your mind? Sign back in before then and choose Keep my account.',
     content: heading('Your account is set to be deleted') + paragraph(greetName(params)) + paragraph(escapeHtml(intro)) +
       infoBox(escapeHtml(when)) + paragraph(escapeHtml(cancel)) + button('Sign in to keep my account', url) + linkFallback(url) +
       muted(escapeHtml(notYou)),

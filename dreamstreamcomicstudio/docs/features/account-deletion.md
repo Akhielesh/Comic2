@@ -73,8 +73,8 @@ welcome-back screen's read at sign-in is never refused because the account asked
 | `POST /api/account/deletion` | `{ confirm: 'DELETE' }` | the status (`scheduled`); 400 `CONFIRM_REQUIRED`; 503 `NOT_AVAILABLE` before the SQL is applied |
 | `POST /api/account/deletion/cancel` | `{}` | `{ available: true, state: 'none', planEnded?, planEnding? }` (`planEnded: true` when the plan's period ran out during the 30 days, so it ended; `planEnding: true` when its renewal couldn't be turned back on); 409 `PURGING` once the purge has begun |
 
-Requests are idempotent: a second request returns the first (no second email, nothing hidden twice); a cancel with
-nothing to cancel is a no-op. `?details=1` answers an error when the details can't be read, never zeros.
+Requests are idempotent: a second request returns the first (no second email, nothing hidden twice; within ten minutes
+it leaves the rest to the first, which is still at it); a cancel with nothing to cancel is a no-op. `?details=1` answers an error when the details can't be read, never zeros.
 
 ## What a request does, in order
 
@@ -87,11 +87,14 @@ nothing to cancel is a no-op. `?details=1` answers an error when the details can
    A listed classic comic (no `comic_docs` row) is recorded apart, in `hidden.classic`: classic comics are never made
    public again (`classic_publish_gate_2026_11.sql`, `public-library.md`), so a cancel leaves it private. The cancel
    lists each Comic Studio comic again in its own block: a database guard that refuses one (42501) leaves that comic
-   unlisted and never rolls the cancel back, so Keep my account cannot fail on a listing. A comic that moderation acted
-   on during the 30 days stays as moderation left it.
+   unlisted and never rolls the cancel back, so Keep my account cannot fail on a listing. The listing says what it said
+   before (`hidden.listing`): a private comic's row follows its draft, which has not passed the publish check. A comic
+   that moderation took down during the 30 days (forced private, held, a published page withheld) stays down; a closed
+   appeal or a refused publish keeps nothing down.
    While a request stands, two triggers refuse to make anything of the account public (`account_deletion_keep_hidden`
    on `comic_publications` and `projects`): a publish that was already under way when the person asked cannot go live
-   after it. The request and every such write take the same per-account lock. The daily sweep of suspended artwork
+   after it. The request, the cancel and every such write take the same per-account lock. The triggers run after the
+   write, so the tables' own access rules answer first and nobody else learns that an account is leaving. The daily sweep of suspended artwork
    leaves these comics' pictures alone (`suspendedKeys` in `comic/publication/store.ts`), so Keep my account brings
    back whole comics; when it can't tell who asked to be deleted, it sweeps nothing suspended.
 2. **Running work stops** (`stopStudioWorkFor`, `server/src/comic/session.ts`): on each comic of the account, every
@@ -102,14 +105,17 @@ nothing to cancel is a no-op. `?details=1` answers an error when the details can
    touched, and the next request after Keep my account starts under a fresh controller.
 3. **The plan stops renewing** when a Stripe subscription would renew (`cancelSubscriptionAtPeriodEnd`), recorded as
    `renewal_stopped` so Keep my account can resume it (`resumeSubscriptionIfLive`; a subscription whose period ran out
-   meanwhile has ended, and the answer says `planEnded`). The purge ends any subscription still live either way.
-4. **The email**.
+   meanwhile has ended, and the answer says `planEnded`). It is recorded before Stripe is asked, so a lost answer never
+   leaves a kept account with a plan that ends; when Keep my account comes while Stripe is being asked, the request
+   turns the renewal back on itself. A plan the person had stopped before stays stopped. The purge ends any subscription
+   still live either way.
+4. **The email**, unless the account was kept in the meantime.
 5. **Every session ends**: `auth.admin.signOut(<caller's token>, 'global')`. `requireAuth` verifies each request with
    the auth server, so revoked sessions stop at once on every device. The app then signs out locally too.
 
 Steps 2 to 5 never undo step 1: a failure there is logged and the request stands. Steps 3 and 4 are owed until they are
-done (`renewal_due`, `notice_due`): a repeat request and the hourly pass below finish them, once each, also when the
-call that made the request was cut off. The email is tried for three days; the plan's stop until the purge ends it. An
+done (`renewal_due`, `notice_due`): the hourly pass below finishes them, once each, also when the call that made the
+request was cut off. It takes the ones tried longest ago first, so one that keeps failing never holds up the others. The email is tried for three days; the plan's stop until the purge ends it. An
 address that must not be written to, or a server without mail, settles the email without sending it.
 
 ## The purge (no timer)

@@ -32,7 +32,7 @@ const deps: DeletionDeps = {
       current = null;
       return { cancelled: true, renewalStopped: false };
     },
-    settle: async () => undefined,
+    settle: async () => true,
     owing: async () => [],
     claim: async () => [],
     progress: async () => undefined,
@@ -59,7 +59,7 @@ const deps: DeletionDeps = {
     calls.push(`email ${to}`);
   },
   stopWork: () => 0,
-  renewal: { stop: async () => false, resume: async () => 'resumed', cancelAll: async () => 0 },
+  renewal: { renews: async () => false, stop: async () => false, resume: async () => 'resumed', cancelAll: async () => 0 },
   connectors: { revokeAll: async () => 0 },
   apple: { revoke: async () => 'none' },
   editionKeys: async () => new Set<string>(),

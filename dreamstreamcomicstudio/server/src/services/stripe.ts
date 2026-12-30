@@ -685,7 +685,8 @@ export const reactivateSubscription = async (userId: string) => {
 /** Subscription states Stripe can still charge (or charge again). */
 const CHARGEABLE_SUBSCRIPTION_STATES = ['active', 'trialing', 'past_due', 'unpaid', 'incomplete', 'paused'];
 
-const isMissingStripeResource = (err: unknown): boolean => (err as { code?: unknown } | null)?.code === 'resource_missing';
+/** Stripe knows no such object: made with other keys, or deleted there. */
+export const isMissingStripeResource = (err: unknown): boolean => (err as { code?: unknown } | null)?.code === 'resource_missing';
 
 /**
  * Keep my account (docs/features/account-deletion.md): resume the renewal Delete my account stopped. 'ended' when the

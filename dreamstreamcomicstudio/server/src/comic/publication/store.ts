@@ -448,6 +448,16 @@ export function createSupabasePublicationStore(opts: { admin?: () => SupabaseCli
     },
 
     async suspendedKeys(limit, olderThanMs) {
+      // An account that asked to be deleted has its comics suspended for 30 days and may still be kept: its pictures wait
+      // for the purge (services/accountDeletion.ts). Read first: an account kept between the two reads is still left out,
+      // and one that asks between them has rows too young to sweep. When the whole list can't be read, nothing is swept.
+      const asked = await admin().from('account_deletions').select('user_id').limit(SUSPENDED_SCAN_ROWS);
+      const known = !asked.error || isMissingTable(asked.error);
+      const leaving = new Set(((asked.data as { user_id: unknown }[] | null) || []).map((r) => String(r.user_id)));
+      if (!known || leaving.size >= SUSPENDED_SCAN_ROWS) {
+        logger.warn('comic_publication_suspended_scan_failed', { code: known ? 'too_many' : pgCode(asked.error) });
+        return [];
+      }
       const { data, error } = await admin()
         .from('comic_publications')
         .select('asset_key, user_id')
@@ -461,16 +471,6 @@ export function createSupabasePublicationStore(opts: { admin?: () => SupabaseCli
         return [];
       }
       const rows = (Array.isArray(data) ? data : []) as Record<string, unknown>[];
-      if (!rows.length) return [];
-      // An account that asked to be deleted has its comics suspended for 30 days and may still be kept: its pictures wait
-      // for the purge (services/accountDeletion.ts). When the whole list can't be read, nothing is swept this time.
-      const asked = await admin().from('account_deletions').select('user_id').limit(SUSPENDED_SCAN_ROWS);
-      const known = !asked.error || isMissingTable(asked.error);
-      const leaving = new Set(((asked.data as { user_id: unknown }[] | null) || []).map((r) => String(r.user_id)));
-      if (!known || leaving.size >= SUSPENDED_SCAN_ROWS) {
-        logger.warn('comic_publication_suspended_scan_failed', { code: known ? 'too_many' : pgCode(asked.error) });
-        return [];
-      }
       return rows.filter((r) => !leaving.has(String(r.user_id ?? '')))
         .map((r) => String(r.asset_key ?? '')).filter((k) => /^[A-Za-z0-9]{22}$/.test(k)).slice(0, Math.max(1, limit));
     }

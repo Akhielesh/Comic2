@@ -151,16 +151,17 @@ describe('moderation maintenance reads (L11)', () => {
     const { admin, calls } = recordingAdmin(suspendedRows, { account_deletions: { data: [], error: null } });
     const keys = await createSupabasePublicationStore({ admin }).suspendedKeys!(2, Date.UTC(2026, 9, 22));
     expect(keys).toEqual([KEYS[0], KEYS[1]]);
+    // Who asked to go is read first: somebody who keeps the account between the two reads still counts as leaving.
     expect(calls).toEqual([
+      ['from', ['account_deletions']],
+      ['select', ['user_id']],
+      ['limit', [1000]],
       ['from', ['comic_publications']],
       ['select', ['asset_key, user_id']],
       ['eq', ['status', 'suspended']],
       ['not', ['asset_key', 'is', null]],
       ['lt', ['updated_at', '2026-10-22T00:00:00.000Z']],
       ['order', ['updated_at', { ascending: false }]],
-      ['limit', [1000]],
-      ['from', ['account_deletions']],
-      ['select', ['user_id']],
       ['limit', [1000]]
     ]);
     const failing = recordingAdmin({ data: null, error: { code: '08006' } });

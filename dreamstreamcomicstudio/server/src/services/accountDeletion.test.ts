@@ -93,11 +93,12 @@ function makeDeps(over: Partial<DeletionDeps> = {}, storageSeed: Record<string, 
         log.push('cancel');
         return { cancelled: true, renewalStopped: stopped };
       }),
-      settle: vi.fn(async (_id, done) => {
-        if (!current) return;
+      settle: vi.fn(async (request, done) => {
+        if (current?.status !== 'scheduled' || current.requested_at !== request.requested_at) return false;
         if (done.notice) current.notice_due = false;
         if (done.renewal) current.renewal_due = false;
-        if (done.renewalStopped) current.renewal_stopped = true;
+        if (done.renewalStopped !== undefined) current.renewal_stopped = done.renewalStopped;
+        return true;
       }),
       owing: vi.fn(async () => []),
       claim: vi.fn(async () => []),
@@ -136,6 +137,7 @@ function makeDeps(over: Partial<DeletionDeps> = {}, storageSeed: Record<string, 
       return 1;
     }),
     renewal: {
+      renews: vi.fn(async () => true),
       stop: vi.fn(async () => {
         log.push('renewal');
         return true;
@@ -212,8 +214,8 @@ describe('request', () => {
     const status = await requestDeletion({ userId: ADA, email: 'ada@example.test', jwt: 'jwt-1' }, deps);
     expect(status).toMatchObject({ available: true, state: 'scheduled', purgeAfter: '2027-01-09T12:00:00.000Z' });
     expect(log).toEqual(['request', 'stop', 'renewal', 'email', 'signout']);
-    expect(deps.store.settle).toHaveBeenCalledWith(ADA, { renewal: true, renewalStopped: true });
-    expect(deps.store.settle).toHaveBeenCalledWith(ADA, { notice: true });
+    expect(vi.mocked(deps.store.settle).mock.calls.map(([, done]) => done)).toEqual([{ renewalStopped: true }, { renewal: true }, { notice: true }]);
+    expect(await deps.store.read(ADA)).toMatchObject({ notice_due: false, renewal_due: false, renewal_stopped: true });
     expect(deps.sendNotice).toHaveBeenCalledWith({
       to: 'ada@example.test', userId: ADA, firstName: 'Ada', purgeDate: 'January 9, 2027',
       signInUrl: 'https://comics.dreamstreamstudio.ai/', comic: true, keptPrivate: 0
@@ -233,7 +235,7 @@ describe('request', () => {
   it('keeps the request when what follows it fails, and links the main studio for a main-app account', async () => {
     const { deps } = makeDeps({
       stopWork: () => { throw new Error('boom'); },
-      renewal: { stop: async () => { throw new Error('stripe down'); }, resume: async () => 'resumed', cancelAll: async () => 0 },
+      renewal: { renews: async () => true, stop: async () => { throw new Error('stripe down'); }, resume: async () => 'resumed', cancelAll: async () => 0 },
       auth: {
         signOutEverywhere: async () => { throw new Error('auth down'); },
         deleteUser: async () => 'deleted',
@@ -242,35 +244,56 @@ describe('request', () => {
     });
     const status = await requestDeletion({ userId: ADA, jwt: 'jwt-1' }, deps);
     expect(status.state).toBe('scheduled');
-    expect(deps.store.settle).not.toHaveBeenCalledWith(ADA, expect.objectContaining({ renewal: true }));
+    expect(await deps.store.read(ADA)).toMatchObject({ renewal_due: true, notice_due: false });
     expect(vi.mocked(deps.sendNotice).mock.calls[0][0]).toMatchObject({ to: 'ada@example.test', signInUrl: 'https://dreamstreamstudio.ai/', comic: false });
   });
 
-  it('tries to stop the renewal again on a repeat request when the first try failed', async () => {
+  it('tries to stop the renewal again on a later request when the first try failed', async () => {
     const { deps, log } = makeDeps();
     vi.mocked(deps.renewal.stop).mockRejectedValueOnce(new Error('stripe timeout'));
     await requestDeletion({ userId: ADA, email: 'ada@example.test', jwt: 'jwt-1' }, deps);
-    expect(deps.store.settle).toHaveBeenCalledTimes(1);
+    expect(await deps.store.read(ADA)).toMatchObject({ renewal_due: true });
+    const later = { ...deps, now: () => Date.parse('2026-12-10T12:10:00.000Z') };
     log.length = 0;
-    await requestDeletion({ userId: ADA, email: 'ada@example.test', jwt: 'jwt-2' }, deps);
+    await requestDeletion({ userId: ADA, email: 'ada@example.test', jwt: 'jwt-2' }, later);
     expect(log).toEqual(['request', 'stop', 'renewal', 'signout']);
-    expect(deps.store.settle).toHaveBeenLastCalledWith(ADA, { renewal: true, renewalStopped: true });
+    expect(await deps.store.read(ADA)).toMatchObject({ renewal_due: false, renewal_stopped: true });
     expect(deps.sendNotice).toHaveBeenCalledTimes(1);
     // Once stopped, a third request leaves the plan alone.
     log.length = 0;
-    await requestDeletion({ userId: ADA, email: 'ada@example.test', jwt: 'jwt-3' }, deps);
+    await requestDeletion({ userId: ADA, email: 'ada@example.test', jwt: 'jwt-3' }, later);
     expect(log).toEqual(['request', 'stop', 'signout']);
   });
 
-  it('an email that could not go out is sent by the next request, once', async () => {
+  it('an email that could not go out is sent by a later request, once', async () => {
     const { deps, log } = makeDeps();
     vi.mocked(deps.sendNotice).mockRejectedValueOnce(new Error('rate_limited'));
     expect((await requestDeletion({ userId: ADA, email: 'ada@example.test' }, deps)).state).toBe('scheduled');
-    expect(deps.store.settle).not.toHaveBeenCalledWith(ADA, { notice: true });
+    expect(await deps.store.read(ADA)).toMatchObject({ notice_due: true });
+    const later = { ...deps, now: () => Date.parse('2026-12-10T12:10:00.000Z') };
     log.length = 0;
-    await requestDeletion({ userId: ADA, email: 'ada@example.test' }, deps);
-    await requestDeletion({ userId: ADA, email: 'ada@example.test' }, deps);
+    await requestDeletion({ userId: ADA, email: 'ada@example.test' }, later);
+    await requestDeletion({ userId: ADA, email: 'ada@example.test' }, later);
     expect(log.filter((l) => l === 'email')).toHaveLength(1);
+  });
+
+  it('two requests at once send one email: the second leaves the rest to the first', async () => {
+    const { deps } = makeDeps();
+    await Promise.all([1, 2].map(() => requestDeletion({ userId: ADA, email: 'ada@example.test' }, deps)));
+    expect(deps.sendNotice).toHaveBeenCalledTimes(1);
+    expect(deps.renewal.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('a plan the person had already stopped, or one Stripe does not know, is not recorded as stopped for the request', async () => {
+    const own = makeDeps();
+    vi.mocked(own.deps.renewal.renews).mockResolvedValue(false);
+    await requestDeletion({ userId: ADA, email: 'ada@example.test' }, own.deps);
+    expect(own.deps.renewal.stop).not.toHaveBeenCalled();
+    expect(await own.deps.store.read(ADA)).toMatchObject({ renewal_due: false, renewal_stopped: false });
+    const unknown = makeDeps();
+    vi.mocked(unknown.deps.renewal.stop).mockResolvedValue(false);
+    await requestDeletion({ userId: ADA, email: 'ada@example.test' }, unknown.deps);
+    expect(await unknown.deps.store.read(ADA)).toMatchObject({ renewal_due: false, renewal_stopped: false });
   });
 
   it('the hourly pass finishes what a lost request still owes: the plan’s stop and the email', async () => {
@@ -288,16 +311,18 @@ describe('request', () => {
   });
 
   it('keeps owing the email while the address can’t be read, and stops trying after three days', async () => {
-    const { deps } = makeDeps();
+    const { deps, setRow } = makeDeps();
     const owed = row({ status: 'scheduled', requested_at: '2026-12-10T10:00:00.000Z', notice_due: true });
+    setRow(owed);
     vi.mocked(deps.store.owing).mockResolvedValue([owed]);
     vi.mocked(deps.auth.account).mockRejectedValueOnce(new Error('auth down'));
     await runDuePurges(deps);
     expect(deps.sendNotice).not.toHaveBeenCalled();
-    expect(deps.store.settle).not.toHaveBeenCalled();
+    // The try itself is noted (it goes to the back of the line), nothing else.
+    expect(vi.mocked(deps.store.settle).mock.calls).toEqual([[owed, {}]]);
     await runDuePurges({ ...deps, now: () => Date.parse(owed.requested_at) + NOTICE_RETRY_MS });
     expect(deps.sendNotice).not.toHaveBeenCalled();
-    expect(deps.store.settle).toHaveBeenCalledWith(ADA, { notice: true });
+    expect(deps.store.settle).toHaveBeenLastCalledWith(owed, { notice: true });
   });
 
   it('says so when the SQL is not applied', async () => {
@@ -319,6 +344,58 @@ describe('Keep my account', () => {
     // Nothing to cancel: a no-op.
     expect(await cancelDeletion(ADA, deps)).toEqual({ available: true, state: 'none' });
     expect(deps.renewal.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it('turns the renewal back on also when Stripe had stopped it but that could not be written down', async () => {
+    const { deps } = makeDeps();
+    const settle = vi.mocked(deps.store.settle).getMockImplementation()!;
+    vi.mocked(deps.store.settle).mockImplementation(async (request, done) => {
+      if (done.renewal) throw new Error('database down');
+      return settle(request, done);
+    });
+    await requestDeletion({ userId: ADA, email: 'a@example.test', jwt: 'j' }, deps);
+    // The next pass finds the plan stopped already, and must not take that for the person's own doing.
+    vi.mocked(deps.store.settle).mockImplementation(settle);
+    vi.mocked(deps.renewal.renews).mockResolvedValue(false);
+    vi.mocked(deps.store.owing).mockResolvedValueOnce([(await deps.store.read(ADA))!]);
+    await runDuePurges(deps);
+    expect(await deps.store.read(ADA)).toMatchObject({ renewal_due: false, renewal_stopped: true });
+    await cancelDeletion(ADA, deps);
+    expect(deps.renewal.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it('a Keep while the plan is being stopped leaves it renewing, and no email says the account will go', async () => {
+    const { deps, log } = makeDeps();
+    vi.mocked(deps.renewal.stop).mockImplementationOnce(async () => {
+      await cancelDeletion(ADA, deps);
+      log.push('stopped after the Keep');
+      return true;
+    });
+    await requestDeletion({ userId: ADA, email: 'a@example.test' }, deps);
+    expect(log).toEqual(['request', 'stop', 'cancel', 'resume', 'stopped after the Keep', 'resume']);
+    expect(deps.sendNotice).not.toHaveBeenCalled();
+  });
+
+  it('kept and asked for again while the plan was being stopped: the stop belongs to the new request', async () => {
+    const { deps, setRow } = makeDeps();
+    vi.mocked(deps.renewal.stop).mockImplementationOnce(async () => {
+      setRow(row({ status: 'scheduled', requested_at: '2026-12-10T12:01:00.000Z', notice_due: true, renewal_due: true }));
+      return true;
+    });
+    await requestDeletion({ userId: ADA, email: 'a@example.test' }, deps);
+    expect(deps.renewal.resume).not.toHaveBeenCalled();
+    expect(await deps.store.read(ADA)).toMatchObject({ renewal_due: false, renewal_stopped: true, notice_due: true });
+    expect(deps.sendNotice).not.toHaveBeenCalled();
+  });
+
+  it('a Keep before the email went out: it is not sent', async () => {
+    const { deps } = makeDeps();
+    vi.mocked(deps.auth.account).mockImplementationOnce(async () => {
+      await cancelDeletion(ADA, deps);
+      return { email: 'a@example.test', comic: true };
+    });
+    await requestDeletion({ userId: ADA, email: 'a@example.test' }, deps);
+    expect(deps.sendNotice).not.toHaveBeenCalled();
   });
 
   it('says when the plan ended during the 30 days, instead of promising it is back', async () => {

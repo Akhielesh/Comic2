@@ -28,7 +28,8 @@ alter default privileges in schema public grant all on tables to anon, authentic
 create table public.projects (
   id uuid primary key default gen_random_uuid(),
   user_id uuid,
-  name text,
+  name text not null,
+  state jsonb not null default '{}',
   is_public boolean default false,
   is_forced_private boolean default false
 );
@@ -76,6 +77,7 @@ create table public.project_moderation_actions (
   project_id uuid references public.projects(id) on delete cascade,
   owner_user_id uuid references auth.users(id) on delete set null,
   action text not null,
+  metadata jsonb not null default '{}',
   created_at timestamptz not null default now()
 );
 create table public.telemetry_events (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users(id) on delete set null, event_type text not null, ip text, user_agent text);
@@ -128,6 +130,7 @@ insert into public.projects (id, user_id, name, is_public, is_forced_private) va
   ('00000000-0000-4000-8000-000000000105', '00000000-0000-4000-8000-0000000000a1', 'Old classic', true, false),
   ('00000000-0000-4000-8000-000000000106', '00000000-0000-4000-8000-0000000000a1', 'Guarded', true, false),
   ('00000000-0000-4000-8000-000000000201', '00000000-0000-4000-8000-0000000000b2', 'Bens', true, false);
+update public.projects set state = '{"title": "Harbor"}' where id = '00000000-0000-4000-8000-000000000101';
 insert into public.comic_docs (project_id, user_id) values
   ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-0000000000a1'),
   ('00000000-0000-4000-8000-000000000102', '00000000-0000-4000-8000-0000000000a1'),
@@ -210,7 +213,8 @@ begin
     assert false, 'a comic was listed during the grace';
   exception when insufficient_privilege then null;
   end;
-  update public.projects set name = 'Harbor, renamed' where id = '00000000-0000-4000-8000-000000000101';
+  -- A save meanwhile writes the draft into the row, as it does for any private comic.
+  update public.projects set name = 'Harbor, a draft', state = '{"title": "Harbor, a draft"}' where id = '00000000-0000-4000-8000-000000000101';
   update public.comic_publications set status = 'unpublished' where id = '00000000-0000-4000-8000-000000000304';
   update public.comic_publications set status = 'live' where id = '00000000-0000-4000-8000-000000000304';
 
@@ -225,6 +229,7 @@ begin
   assert (select status from public.comic_publications where id = '00000000-0000-4000-8000-000000000302') = 'suspended', 'a forced-private comic stays hidden';
   assert (select status from public.comic_publications where id = '00000000-0000-4000-8000-000000000303') = 'suspended', 'a moderation suspension is never lifted';
   assert (select is_public from public.projects where id = '00000000-0000-4000-8000-000000000101'), 'Harbor listed again';
+  assert (select name = 'Harbor' and state = '{"title": "Harbor"}'::jsonb from public.projects where id = '00000000-0000-4000-8000-000000000101'), 'the listing says what it said, not what the draft says';
   assert not (select is_public from public.projects where id = '00000000-0000-4000-8000-000000000102'), 'a forced-private listing stays off';
   assert not (select is_public from public.projects where id = '00000000-0000-4000-8000-000000000103'), 'a private comic stays private';
   assert (select revoked_at from public.comic_shares where id = '00000000-0000-4000-8000-000000000401') is null, 'the link works again';
@@ -245,6 +250,25 @@ begin
   update public.comic_publications set status = 'live' where id = '00000000-0000-4000-8000-000000000301';
   update public.projects set is_public = true where id = '00000000-0000-4000-8000-000000000101';
   assert (select status from public.comic_publications where id = '00000000-0000-4000-8000-000000000301') = 'live', 'the owner publishes again once the account is kept';
+
+  -- What takes nothing down keeps nothing down: a closed appeal, a restored page, a refused publish, a page withheld from
+  -- the draft alone. A withheld page whose public copy went does.
+  perform public.account_deletion_request(ada);
+  insert into public.project_moderation_actions (project_id, owner_user_id, action, metadata)
+    select '00000000-0000-4000-8000-000000000101', ada, x, '{"effects": ["verdict_x", "quarantined"]}'
+      from unnest(array['appeal', 'appeal_resolved', 'restore_page', 'publish_blocked', 'withhold_page']) x;
+  perform public.account_deletion_cancel(ada);
+  assert (select status from public.comic_publications where id = '00000000-0000-4000-8000-000000000301') = 'live', 'a record that took nothing down does not keep the comic hidden';
+  assert (select is_public from public.projects where id = '00000000-0000-4000-8000-000000000101'), 'nor unlisted';
+  delete from public.project_moderation_actions;
+  perform public.account_deletion_request(ada);
+  insert into public.project_moderation_actions (project_id, owner_user_id, action, metadata) values
+    ('00000000-0000-4000-8000-000000000101', ada, 'withhold_page', '{"effects": ["verdict_x", "public_copy_removed", "paused"]}');
+  perform public.account_deletion_cancel(ada);
+  assert (select status from public.comic_publications where id = '00000000-0000-4000-8000-000000000301') = 'suspended', 'a comic with a page taken down stays hidden';
+  delete from public.project_moderation_actions;
+  update public.comic_publications set status = 'live' where id = '00000000-0000-4000-8000-000000000301';
+  update public.projects set is_public = true where id = '00000000-0000-4000-8000-000000000101';
 
   -- Claim: nothing is due inside the grace.
   perform public.account_deletion_request(ada);
@@ -435,5 +459,41 @@ begin
     assert has_function_privilege('service_role', fn, 'execute'), format('service_role cannot run %s', fn);
   end loop;
 end $$;
+
+-- Dee is still leaving. Eve, signed in, tries to list a comic in Dee's name: refused by the table's own rules, in the same
+-- words as for anybody else. Dee, who may know, is told why; and her private comics still save.
+-- (The classic gate refuses some of this first, for everybody alike; it is out of the way here.)
+drop trigger projects_guard_classic_publish on public.projects;
+alter table public.projects enable row level security;
+create policy "own projects" on public.projects for all using (auth.uid() = user_id);
+set role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000e5","role":"authenticated"}', false);
+do $$
+declare
+  said text;
+  dee constant uuid := '00000000-0000-4000-8000-0000000000d4';
+  ben constant uuid := '00000000-0000-4000-8000-0000000000b2';
+  who uuid;
+begin
+  foreach who in array array[dee, ben] loop
+    begin
+      insert into public.projects (user_id, name, is_public) values (who, 'Not mine', true);
+      assert false, 'a comic was made in somebody else''s name';
+    exception when insufficient_privilege then
+      get stacked diagnostics said = message_text;
+      assert said like 'new row violates row-level security policy%', format('a stranger learns something: %s', said);
+    end;
+  end loop;
+  perform set_config('request.jwt.claims', json_build_object('sub', dee, 'role', 'authenticated')::text, false);
+  begin
+    insert into public.projects (user_id, name, is_public) values (dee, 'Mine', true);
+    assert false, 'an account that is leaving listed a comic';
+  exception when insufficient_privilege then
+    get stacked diagnostics said = message_text;
+    assert said like 'This account is set to be deleted%', said;
+  end;
+  insert into public.projects (user_id, name) values (dee, 'Mine');
+end $$;
+reset role;
 
 \echo ACCOUNT_DELETION_OK

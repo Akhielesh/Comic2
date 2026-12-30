@@ -1,11 +1,12 @@
 // @vitest-environment node
-// The purge's first step: ending every subscription of an account that is going (docs/features/account-deletion.md).
+// Delete my account and Stripe: what the request stops, and the purge's first step, ending every subscription of an
+// account that is going (docs/features/account-deletion.md).
 // Synthetic ids; no call reaches Stripe.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const stripe = vi.hoisted(() => {
   process.env.STRIPE_SECRET_KEY = 'placeholder';
-  return { list: vi.fn(), retrieve: vi.fn(), cancel: vi.fn() };
+  return { list: vi.fn(), retrieve: vi.fn(), cancel: vi.fn(), update: vi.fn() };
 });
 vi.mock('stripe', () => ({ default: class { subscriptions = stripe; } }));
 
@@ -19,6 +20,7 @@ vi.mock('./supabase.js', () => ({
   })
 }));
 
+import { defaultDeps } from './accountDeletion.js';
 import { cancelSubscriptionsForDeletedAccount } from './stripe.js';
 
 const missing = Object.assign(new Error('No such customer'), { code: 'resource_missing' });
@@ -31,6 +33,29 @@ beforeEach(() => {
   stripe.list.mockReset().mockReturnValue(listing([]));
   stripe.retrieve.mockReset().mockImplementation(async (id: string) => ({ id, status: 'active' }));
   stripe.cancel.mockReset().mockResolvedValue({});
+  stripe.update.mockReset();
+});
+
+describe('stopping the renewal when the account is asked to go', () => {
+  it('only a paid plan that would renew', async () => {
+    const { renewal } = defaultDeps();
+    const paid = { plan_tier: 'plus', stripe_subscription_id: 'sub_plan', stripe_status: 'active', cancel_at_period_end: false };
+    db.plan = paid;
+    expect(await renewal.renews('u-1')).toBe(true);
+    for (const other of [null, { ...paid, cancel_at_period_end: true }, { ...paid, stripe_status: 'canceled' }, { ...paid, plan_tier: 'free' }]) {
+      db.plan = other;
+      expect(await renewal.renews('u-1')).toBe(false);
+    }
+  });
+
+  it('a subscription Stripe doesn’t know is nothing to stop, not a failure that comes back for ever', async () => {
+    const { renewal } = defaultDeps();
+    stripe.update.mockRejectedValueOnce(missing);
+    expect(await renewal.stop('u-1')).toBe(false);
+    stripe.update.mockRejectedValueOnce(new Error('Stripe is down'));
+    await expect(renewal.stop('u-1')).rejects.toThrow('Stripe is down');
+    expect(stripe.update).toHaveBeenCalledWith('sub_plan', { cancel_at_period_end: true });
+  });
 });
 
 describe('ending the subscriptions of an account that is going', () => {

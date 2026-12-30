@@ -3,8 +3,8 @@
 // Request: one SQL transaction records it and hides the account's public surface (server/sql/account_deletion.sql),
 // then, best effort: running studio work stops (like Stop), the plan stops renewing, one plain email says when it
 // becomes permanent and how to cancel, and every session is revoked (requireAuth asks the auth server per request, so
-// revoked sessions stop at once). The email and the plan are owed until they are done (`notice_due`, `renewal_due`): a
-// repeated request or the hourly pass tries again. Cancel (Keep my account) restores exactly what the request hid.
+// revoked sessions stop at once). The email and the plan are owed until they are done (`notice_due`, `renewal_due`): the
+// hourly pass tries again. Cancel (Keep my account) restores exactly what the request hid.
 //
 // Purge: no timer (CLAUDE.md "Keep it sleepable"). accountPurgeOnRequest runs a pass on real traffic at most once an
 // hour, after the response is handed on, and once at boot. A pass claims at most PURGE_BATCH due accounts and works
@@ -27,7 +27,7 @@ import { disconnectAccountConnector } from '../connectors/disconnect.js';
 import { listConnections } from '../connectors/store.js';
 import { revokeAppleSignIn, type AppleRevocation } from './appleLoginAccounts.js';
 import { sendEmail } from './mailer.js';
-import { cancelSubscriptionAtPeriodEnd, cancelSubscriptionsForDeletedAccount, isStripeConfigured, resumeSubscriptionIfLive } from './stripe.js';
+import { cancelSubscriptionAtPeriodEnd, cancelSubscriptionsForDeletedAccount, isMissingStripeResource, isStripeConfigured, resumeSubscriptionIfLive } from './stripe.js';
 import { getSupabaseAdmin, getSupabaseCapabilityStatus } from './supabase.js';
 
 // ── Ports ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -64,9 +64,15 @@ export interface DeletionStore {
   read(userId: string): Promise<DeletionRow | null>;
   request(userId: string, days: number): Promise<{ row: DeletionRow; created: boolean }>;
   cancel(userId: string): Promise<{ cancelled: boolean; renewalStopped: boolean }>;
-  /** What a request still owes is done; `renewalStopped` when there was a plan to stop. */
-  settle(userId: string, done: { notice?: true; renewal?: true; renewalStopped?: boolean }): Promise<void>;
-  /** Scheduled requests from before `askedBefore` that still owe their email or their plan's stop, the oldest first. */
+  /**
+   * Write down what a request no longer owes, and whether its plan's renewal was stopped for it. Only on this very
+   * request while it is still scheduled: false when it was kept meanwhile (or asked again), or its purge has begun.
+   */
+  settle(request: Pick<DeletionRow, 'user_id' | 'requested_at'>, done: { notice?: true; renewal?: true; renewalStopped?: boolean }): Promise<boolean>;
+  /**
+   * Scheduled requests from before `askedBefore` that still owe their email or their plan's stop, the one tried longest
+   * ago first (every `settle` counts as a try), so one that keeps failing never stands in the way of the others.
+   */
   owing(limit: number, askedBefore: string): Promise<DeletionRow[]>;
   claim(limit: number, leaseSeconds: number): Promise<DeletionRow[]>;
   progress(userId: string, patch: { purge_step?: PurgeStep; lease_until?: string | null; last_error?: string | null; attempts?: number }): Promise<void>;
@@ -118,7 +124,9 @@ export interface DeletionDeps {
   sendNotice(input: { to: string; userId: string; firstName?: string; purgeDate: string; signInUrl: string; comic: boolean; keptPrivate: number }): Promise<void>;
   stopWork(userId: string): number;
   renewal: {
-    /** Stop a renewing plan at its period end (the request). True when one was stopped. */
+    /** A paid plan would renew. False also for one the person had stopped: Keep my account must not turn that back on. */
+    renews(userId: string): Promise<boolean>;
+    /** Stop the renewing plan at its period end (the request). False when Stripe knows no such subscription. */
     stop(userId: string): Promise<boolean>;
     /** Keep my account: resume it. 'ended' when the subscription ended meanwhile (its period ran out). */
     resume(userId: string): Promise<'resumed' | 'ended'>;
@@ -220,6 +228,25 @@ export async function deletionStatus(userId: string, opts: { details?: boolean }
 const signInUrlFor = (comic: boolean): string => (comic ? `${COMICS_ORIGIN}/` : `${APP_PUBLIC_URL}/`);
 
 /**
+ * The request's plan stops renewing. "Stopped for this request" is written down before Stripe is asked, so Keep my
+ * account turns the renewal back on also when Stripe's answer or this process was lost in between. False when the
+ * account was kept meanwhile: a stop that still went through is taken back here, because the Keep came too early to.
+ */
+async function stopRenewal(row: DeletionRow, d: DeletionDeps): Promise<boolean> {
+  const renews = await d.renewal.renews(row.user_id);
+  if (renews && !(await d.store.settle(row, { renewalStopped: true }))) return false;
+  const stopped = renews && (await d.renewal.stop(row.user_id));
+  if (await d.store.settle(row, { renewal: true, ...(renews && !stopped ? { renewalStopped: false } : {}) })) return true;
+  if (stopped) {
+    const now = await d.store.read(row.user_id);
+    // Asked again meanwhile: the stop is that request's now. Kept: nobody else would turn the renewal back on.
+    if (now?.status === 'scheduled') await d.store.settle(now, { renewal: true, renewalStopped: true });
+    else if (!now) await d.renewal.resume(row.user_id);
+  }
+  return false;
+}
+
+/**
  * What a request still owes the person: the plan stops renewing, and one email names the day. Each is settled once it is
  * done, so it happens once; a failure is logged and stays owed.
  */
@@ -227,8 +254,7 @@ async function finishRequest(row: DeletionRow, email: string | undefined, d: Del
   if (row.status !== 'scheduled') return;
   if (row.renewal_due) {
     try {
-      const renewalStopped = await d.renewal.stop(row.user_id);
-      await d.store.settle(row.user_id, { renewal: true, renewalStopped });
+      if (!(await stopRenewal(row, d))) return;
     } catch (err) {
       logger.warn('account_deletion_renewal_stop_failed', { message: errorMessage(err) });
     }
@@ -241,6 +267,9 @@ async function finishRequest(row: DeletionRow, email: string | undefined, d: Del
       });
       const to = email || account?.email;
       if (to && d.now() - Date.parse(row.requested_at) < NOTICE_RETRY_MS) {
+        // Still so? Somebody who has just kept the account must not read that it will be deleted.
+        const now = await d.store.read(row.user_id);
+        if (now?.status !== 'scheduled' || now.requested_at !== row.requested_at || !now.notice_due) return;
         await d.sendNotice({
           to,
           userId: row.user_id,
@@ -251,7 +280,7 @@ async function finishRequest(row: DeletionRow, email: string | undefined, d: Del
           keptPrivate: row.kept_private
         });
       }
-      await d.store.settle(row.user_id, { notice: true });
+      await d.store.settle(row, { notice: true });
     } catch (err) {
       logger.warn('account_deletion_notice_failed', { message: errorMessage(err) });
     }
@@ -276,7 +305,7 @@ export async function requestDeletion(
     throw err;
   }
   noteAvailability(true, d.now());
-  const { row } = result;
+  const { row, created } = result;
 
   // Stop what is running now: a picture already drawing finishes and is kept, nothing new starts or is charged.
   try {
@@ -286,7 +315,9 @@ export async function requestDeletion(
     logger.warn('account_deletion_stop_failed', { message: errorMessage(err) });
   }
 
-  await finishRequest(row, input.email, d);
+  // A second request right after the first leaves the rest to that one, or both would send the email. Was that one cut
+  // off, the hourly pass finishes it.
+  if (created || d.now() - Date.parse(row.requested_at) >= FINISHING_MS) await finishRequest(row, input.email, d);
 
   // Last: every session ends, this one included (the app signs out locally on the answer).
   if (input.jwt) {
@@ -461,7 +492,10 @@ export async function runDuePurges(d: DeletionDeps = defaultDeps()): Promise<Pur
   const out: PurgeOutcome[] = [];
   for (const row of rows) out.push(await purgeAccount(row, d));
   const askedBefore = new Date(d.now() - FINISHING_MS).toISOString();
-  for (const row of await d.store.owing(OWING_BATCH, askedBefore)) await finishRequest(row, undefined, d);
+  for (const row of await d.store.owing(OWING_BATCH, askedBefore)) {
+    // Noted before the try, so that a request which fails every time goes to the back of the line.
+    if (await d.store.settle(row, {})) await finishRequest(row, undefined, d);
+  }
   return out;
 }
 
@@ -572,20 +606,22 @@ export function supabaseDeletionStore(db: () => Db = getSupabaseAdmin): Deletion
       const first = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | undefined;
       return { cancelled: first?.cancelled === true, renewalStopped: first?.renewal_stopped === true };
     },
-    async settle(userId, done) {
+    async settle(request, done) {
       const patch = {
         ...(done.notice ? { notice_due: false } : {}),
         ...(done.renewal ? { renewal_due: false } : {}),
-        ...(done.renewalStopped ? { renewal_stopped: true } : {}),
+        ...(done.renewalStopped === undefined ? {} : { renewal_stopped: done.renewalStopped }),
         updated_at: new Date().toISOString()
       };
-      const { error } = await db().from('account_deletions').update(patch).eq('user_id', userId);
+      const { data, error } = await db().from('account_deletions').update(patch)
+        .eq('user_id', request.user_id).eq('requested_at', request.requested_at).eq('status', 'scheduled').select('user_id');
       if (error) fail(error);
+      return Array.isArray(data) && data.length > 0;
     },
     async owing(limit, askedBefore) {
       const { data, error } = await db().from('account_deletions').select(ROW_COLUMNS)
         .eq('status', 'scheduled').lt('requested_at', askedBefore).or('notice_due.is.true,renewal_due.is.true')
-        .order('requested_at', { ascending: true }).limit(limit);
+        .order('updated_at', { ascending: true }).limit(limit);
       if (error) fail(error);
       return ((data as Record<string, unknown>[] | null) || []).map(asRow);
     },
@@ -725,14 +761,22 @@ export function defaultDeps(): DeletionDeps {
     },
     stopWork: stopStudioWorkFor,
     renewal: {
-      async stop(userId) {
+      async renews(userId) {
         if (!isStripeConfigured()) return false;
         const { data, error } = await getSupabaseAdmin().from('user_plan_subscriptions')
           .select('plan_tier,stripe_subscription_id,stripe_status,cancel_at_period_end').eq('user_id', userId).maybeSingle();
         if (error) throw new Error(`The plan could not be read: ${error.message}`);
-        if (!data || !renews(data as Record<string, unknown>)) return false;
-        await cancelSubscriptionAtPeriodEnd(userId);
-        return true;
+        return !!data && renews(data as Record<string, unknown>);
+      },
+      async stop(userId) {
+        try {
+          await cancelSubscriptionAtPeriodEnd(userId);
+          return true;
+        } catch (err) {
+          // Made with other keys, or deleted at Stripe: nothing there could renew, now or on a later try.
+          if (isMissingStripeResource(err)) return false;
+          throw err;
+        }
       },
       async resume(userId) {
         return isStripeConfigured() ? resumeSubscriptionIfLive(userId) : 'resumed';

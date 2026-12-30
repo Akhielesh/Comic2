@@ -80,6 +80,7 @@ declare
   v_classic uuid[] := '{}';
   v_shares uuid[] := '{}';
   v_ventures uuid[] := '{}';
+  v_listing jsonb := '{}';
   v_after timestamptz := v_now + make_interval(days => p_days);
 begin
   if p_user is null or p_days is null or p_days not between 1 and 90 then
@@ -105,6 +106,10 @@ begin
     -- Every listing goes at once. A Comic Studio comic (a comic_docs row) is listed again on a cancel; a classic comic
     -- never becomes public again (the classic publish gate), so it is recorded apart and stays private.
     if to_regclass('public.comic_docs') is not null then
+      -- What the listings say now: a private comic's row follows its draft, and a cancel must not put that on show.
+      select coalesce(jsonb_object_agg(p.id, jsonb_build_object('name', p.name, 'state', p.state)), '{}') into v_listing
+        from public.projects p where p.user_id = p_user and coalesce(p.is_public, false)
+         and exists (select 1 from public.comic_docs d where d.project_id = p.id);
       with hid as (
         update public.projects p set is_public = false
          where p.user_id = p_user and coalesce(p.is_public, false)
@@ -140,11 +145,13 @@ begin
   values (p_user, 'scheduled', v_now,
     greatest(v_after, date_trunc('day', v_after at time zone 'utc') at time zone 'utc' + interval '12 hours'),
     jsonb_build_object('publications', to_jsonb(v_pubs), 'projects', to_jsonb(v_projects), 'classic', to_jsonb(v_classic),
-      'shares', to_jsonb(v_shares), 'ventures', to_jsonb(v_ventures)), v_now)
+      'listing', v_listing, 'shares', to_jsonb(v_shares), 'ventures', to_jsonb(v_ventures)), v_now)
   returning * into v_row;
   return query select v_row, true;
 end $$;
 
+-- After the write, not before it: the table's own access rules come first, so a write in somebody else's name is refused
+-- like any other and never says that an account is leaving.
 create or replace function public.account_deletion_keep_hidden()
 returns trigger
 language plpgsql security definer set search_path = '' as $$
@@ -155,19 +162,19 @@ begin
   if exists (select 1 from public.account_deletions d where d.user_id = new.user_id) then
     raise exception 'This account is set to be deleted, so nothing of it can be made public.' using errcode = '42501';
   end if;
-  return new;
+  return null;
 end $$;
 
 do $$
 begin
   if to_regclass('public.comic_publications') is not null then
     drop trigger if exists comic_publications_account_deletion on public.comic_publications;
-    create trigger comic_publications_account_deletion before insert or update of status on public.comic_publications
+    create trigger comic_publications_account_deletion after insert or update of status on public.comic_publications
       for each row when (new.status = 'live') execute function public.account_deletion_keep_hidden();
   end if;
   if to_regclass('public.projects') is not null then
     drop trigger if exists projects_account_deletion on public.projects;
-    create trigger projects_account_deletion before insert or update of is_public on public.projects
+    create trigger projects_account_deletion after insert or update of is_public on public.projects
       for each row when (new.is_public) execute function public.account_deletion_keep_hidden();
   end if;
 end $$;
@@ -181,6 +188,8 @@ declare
   v_id uuid;
   v_moderated uuid[] := '{}';
 begin
+  -- The request's lock, before the row like there: an ask and a keep at the same moment wait for each other.
+  perform pg_advisory_xact_lock(hashtextextended('account_deletion:' || p_user::text, 0));
   select * into v_row from public.account_deletions d where d.user_id = p_user for update;
   if not found then
     return query select true, false;
@@ -194,8 +203,11 @@ begin
   delete from public.account_deletions d where d.user_id = p_user;
 
   if to_regclass('public.project_moderation_actions') is not null then
+    -- Only what takes a comic down. A closed appeal, a restored page or a refused publish changes nothing public.
     v_moderated := array(select distinct a.project_id from public.project_moderation_actions a
-      where a.owner_user_id = p_user and a.created_at >= v_row.requested_at and a.project_id is not null);
+      where a.owner_user_id = p_user and a.created_at >= v_row.requested_at and a.project_id is not null
+        and (a.action in ('force_private', 'auto_hold')
+          or (a.action = 'withhold_page' and coalesce(a.metadata->'effects', '[]'::jsonb) ?| array['paused', 'public_copy_removed', 'public_copy_remove_failed'])));
   end if;
   if to_regclass('public.comic_publications') is not null then
     v_ids := array(select jsonb_array_elements_text(coalesce(v_row.hidden->'publications', '[]'::jsonb))::uuid);
@@ -211,7 +223,8 @@ begin
     v_ids := array(select jsonb_array_elements_text(coalesce(v_row.hidden->'projects', '[]'::jsonb))::uuid);
     foreach v_id in array v_ids loop
       begin
-        update public.projects p set is_public = true
+        update public.projects p set is_public = true, name = coalesce(v_row.hidden->'listing'->v_id::text->>'name', p.name),
+               state = coalesce(v_row.hidden->'listing'->v_id::text->'state', p.state)
          where p.id = v_id and p.user_id = p_user and not coalesce(p.is_public, false)
            and not coalesce(p.is_forced_private, false) and not (p.id = any(v_moderated))
            and exists (select 1 from public.comic_docs d where d.project_id = p.id);
