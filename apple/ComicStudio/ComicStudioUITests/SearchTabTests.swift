@@ -46,7 +46,7 @@ final class SearchTabTests: XCTestCase {
         let app = launchApp(environment: environment)
         // The Library has read the series before the first letter.
         XCTAssertTrue(app.seriesShelfTitle.waitToExist(timeout: 30))
-        app.tab("Search").tap()
+        show(app.tab("Search"))
         let field = app.searchFields.first, row = app.foundSeries(SeriesScript.series)
         XCTAssertTrue(field.waitToExist(timeout: 15))
         field.tapToType()
@@ -82,7 +82,7 @@ final class SearchTabTests: XCTestCase {
 
         let large = launchApp(environment: environment.inTheDark, arguments: UITestLaunch.largestTextArguments)
         XCTAssertTrue(large.seriesShelfTitle.waitToExist(timeout: 30))
-        large.tab("Search").tap()
+        show(large.tab("Search"))
         let largeField = large.searchFields.first, largeRow = large.foundSeries(SeriesScript.series)
         XCTAssertTrue(largeField.waitToExist(timeout: 15))
         largeField.tapToType()
