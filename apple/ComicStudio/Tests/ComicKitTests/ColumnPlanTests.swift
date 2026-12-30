@@ -416,6 +416,31 @@ final class ColumnPlanTests: XCTestCase {
         }
     }
 
+    /// The transcript's sheet covers half of the screen, and the End card behind it cannot be seen. So neither the last
+    /// panel that is read above the sheet, nor a finger that moves it a little further, ends the comic.
+    func testTheEndCardCountsOnlyWhereItCanBeSeen() throws {
+        for (screen, belowTheComic) in [(phone, 34.0), (small, 0)] {
+            let plan = plan(3, on: screen), covered = screen.height / 2 - belowTheComic
+            let art = CGRect(x: 0, y: plan.top(of: 2), width: screen.columnWidth, height: plan.height(of: 2))
+            let page = PanelGuide.Page(art: art, screen: CGSize(width: screen.width, height: screen.height),
+                                       above: screen.top + 52, below: screen.height / 2, length: plan.length, canZoom: false,
+                                       line: screen.line)
+            for panel in [(0.7, 0.3), (0.8, 0.2), (0.9, 0.1)] {
+                let place = try XCTUnwrap(NarrationPlace(x: 0, y: panel.0, width: 1, height: panel.1))
+                let start = LeafFraming(scale: 1, x: 0, y: plan.offset(of: self.page(2)))
+                let offset = try XCTUnwrap(PanelGuide.framing(for: place, on: page, from: start)).y
+                XCTAssertEqual(plan.position(at: offset, covered: covered), self.page(2), "\(panel)")
+                XCTAssertEqual(plan.position(at: offset + 10, covered: covered), self.page(2), "\(panel)")
+                XCTAssertFalse(plan.spot(at: offset, covered: covered).position.isAtEnd)
+                XCTAssertFalse(plan.rest(at: offset, covered: covered).spot.position.isAtEnd)
+            }
+            let half = plan.top(of: 3) - (screen.height - covered) / 2
+            XCTAssertEqual(plan.position(at: half, covered: covered), self.page(2))
+            XCTAssertTrue(plan.position(at: half + 1, covered: covered).isAtEnd, "most of what can be seen")
+            XCTAssertTrue(plan.position(at: half + 1).isAtEnd, "and it stays the end once the sheet has gone")
+        }
+    }
+
     // MARK: Reports and requests
 
     /// The column and the reader around it, as the app wires them: every report comes back as the reader's page.

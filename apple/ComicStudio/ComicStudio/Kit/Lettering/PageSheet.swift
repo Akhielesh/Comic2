@@ -131,6 +131,13 @@ public struct SheetPlaces: Equatable, Sendable {
 
     // MARK: Read to me
 
+    /// Where a line counts as passed once it has gone off the top: its panel, so that one is read as a whole. On a page
+    /// that is one panel, or has none that are measured, that would be the whole page, so there its balloon counts.
+    public func start(of line: NarrationLine, in script: NarrationScript) -> NarrationPlace? {
+        let panel = line.place.flatMap(place)
+        return panel?.isWholePage == false ? panel : balloon(of: line, in: script) ?? panel
+    }
+
     /// What the ring goes round.
     public enum Mark: Equatable, Sendable {
         case balloon(NarrationPlace)

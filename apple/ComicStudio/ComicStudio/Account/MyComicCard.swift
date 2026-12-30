@@ -66,7 +66,10 @@ struct MyComicCard: View {
         .hoverEffect(.highlight)
         .contextMenu { menu }
         .confirmationDialog(Text(question), isPresented: $asksToDelete, titleVisibility: .visible) {
-            Button("Delete comic", role: .destructive) { deletion?.delete(comic) }
+            Button("Delete comic", role: .destructive) {
+                if let slug = comic.slug { offlineAsk?.forget(slug) }
+                deletion?.delete(comic)
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This can’t be undone.")

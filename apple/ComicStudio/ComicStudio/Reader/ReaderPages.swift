@@ -513,7 +513,7 @@ struct ReaderPages: View {
                        wentBackTo: wentBackNow) { spot, script in
             guard !spot.position.isAtEnd, pages.indices.contains(spot.position.page) else { return nil }
             let places = images.places(of: pages[spot.position.page])
-            return script.line(of: spot.position.page, above: spot.above, place: places.place(of:))?.id
+            return script.line(of: spot.position.page, above: spot.above) { places.start(of: $0, in: script) }?.id
         }
     }
 

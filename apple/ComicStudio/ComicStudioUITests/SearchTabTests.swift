@@ -94,8 +94,9 @@ final class SearchTabTests: XCTestCase {
         attachDesignScreenshot(large, named: "search-series-largest-dark")
         // A comic of the series says which issue it is.
         largeField.tapToType()
-        largeField.typeText("zebra")
+        largeField.typeText("zebra\n")
         let largeClear = large.buttons["search.clear"]
+        XCTAssertTrue(comesTrue(within: 15) { large.keyboards.count == 0 })
         bringCoverIntoReach(largeClear, in: large)
         largeClear.tap()
         largeField.tapToType()

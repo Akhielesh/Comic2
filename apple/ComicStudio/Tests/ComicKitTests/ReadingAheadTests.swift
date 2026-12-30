@@ -26,7 +26,7 @@ final class ReadingAheadTests: XCTestCase {
         XCTAssertFalse(isAllowed { $0.isInFront = false }, "in the background, or under another comic")
     }
 
-    func testInTheBackgroundOnlyWhatCanBeReadAgainAtNoCostIsGivenUp() {
+    func testInTheBackgroundOnlyWhatIsOnThisDeviceIsGivenUp() {
         func givesUp(isPlaying: Bool = false, isKeepable: Bool = true, _ connection: ReadingConnection) -> Bool {
             ReadingAhead.givesUpPages(isPlaying: isPlaying, isKeepable: isKeepable, connection: connection)
         }
@@ -34,7 +34,7 @@ final class ReadingAheadTests: XCTestCase {
         XCTAssertTrue(givesUp(.cellular))
         XCTAssertTrue(givesUp(.offline), "its pages are files on this device")
         XCTAssertFalse(givesUp(.lowData), "the smaller files are never kept")
-        XCTAssertTrue(givesUp(isKeepable: false, .unmetered))
+        XCTAssertFalse(givesUp(isKeepable: false, .unmetered), "its links may have run out by the return")
         XCTAssertFalse(givesUp(isKeepable: false, .cellular), "each look at another app would download them again")
         XCTAssertFalse(givesUp(isKeepable: false, .lowData))
         XCTAssertFalse(givesUp(isKeepable: false, .offline), "the person's own comic, on a plane")

@@ -138,8 +138,9 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
     }
 
     /// The reader shows another page or edition, or the book was refreshed. A page that was only scrolled to does not take
-    /// the voice along; `settle` does. On any other it goes on from `line`, or from the page's first.
-    func follow(_ reading: NarrationReading, isScrolled: Bool, from line: String?) {
+    /// the voice along; `settle` does. On any other it goes on from `line`, or from the page's first; on its own page it
+    /// keeps its line where a column only went on by a part of a screen (`goesOn`).
+    func follow(_ reading: NarrationReading, isScrolled: Bool, goesOn: Bool, from line: String?) {
         guard queue.isActive else { return }
         if reading.script != queue.script {
             timeline = reading.script.edition == queue.script.edition
@@ -148,7 +149,8 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         self.reading = reading
         nowPlaying.retitle(reading.title, album: reading.album)
         send { queue in
-            queue.replace(reading.script) + queue.pageShown(reading.page, scrolled: isScrolled, line: line)
+            queue.replace(reading.script)
+                + queue.pageShown(reading.page, scrolled: isScrolled, goesOn: goesOn, line: line)
         }
     }
 

@@ -56,6 +56,20 @@ final class PageSheetTests: XCTestCase {
 
     // MARK: Read to me's ring and view
 
+    /// Where a reading begins once a part of the page has gone off the top.
+    func testALineHasGoneWithItsPanelAndOnAPageOfOnePanelWithItsBalloon() throws {
+        let whole = try XCTUnwrap(NarrationPlace(x: 0, y: 0, width: 1, height: 1))
+        let half = try XCTUnwrap(NarrationPlace(x: 0, y: 0.5, width: 1, height: 0.5))
+        let balloon = try XCTUnwrap(NarrationPlace(x: 0.1, y: 0.6, width: 0.3, height: 0.1))
+        let drawing = try LetterDrawing(Data("""
+        {"v":1,"w":1000,"h":1500,"list":[],"lines":[["a",0.1,0.6,0.3,0.1],["b",0.1,0.6,0.3,0.1],["c",0.1,0.6,0.3,0.1]]}
+        """.utf8))
+        let script = queue([("a", whole), ("b", half), ("c", nil), ("d", whole)]).script
+        let places = SheetPlaces.measured.with(drawing.lines, of: "p1", in: "en")
+        XCTAssertEqual(script.lines[0..<4].map { places.start(of: $0, in: script) }, [balloon, half, balloon, whole])
+        XCTAssertNil(SheetPlaces.none.start(of: script.lines[1], in: script), "nothing is measured on this picture")
+    }
+
     private func recorded(_ name: String) throws -> Data {
         let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: "json"))
         let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])

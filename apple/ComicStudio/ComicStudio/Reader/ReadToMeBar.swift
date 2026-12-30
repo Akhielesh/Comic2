@@ -252,6 +252,7 @@ private struct ReadToMeLifecycle: ViewModifier {
         // Gone back to the exact place, the reading begins there too.
         let spot = context.turnedBy == .wayBack ? context.column?.wentBackTo : nil
         narrator.follow(reading, isScrolled: context.turnedBy == .scroll,
+                        goesOn: context.column != nil && context.turnedBy == .edgeTap,
                         from: spot.flatMap { context.column?.line($0, reading.script) })
     }
 

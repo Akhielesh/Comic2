@@ -72,9 +72,11 @@ final class NarrationScriptTests: XCTestCase {
         XCTAssertEqual(line(0.2), "p:l1", "all of the first has gone")
         XCTAssertEqual(line(0.55), "p:l2")
         XCTAssertEqual(line(0.99), "p:l3")
-        XCTAssertEqual(line(1), "p:l0", "no such line")
+        XCTAssertEqual(line(1), "p:l3", "all of them have gone, and the last one is the nearest")
         // On a picture drawn for this screen the panels lie elsewhere.
-        let place = script.line(of: 1, above: 0.3) { NarrationPlace(x: 0, y: $0.y / 2, width: 1, height: $0.height / 2) }
+        let place = script.line(of: 1, above: 0.3) { line in
+            line.place.flatMap { NarrationPlace(x: 0, y: $0.y / 2, width: 1, height: $0.height / 2) }
+        }
         XCTAssertEqual(place?.id, "p:l2")
     }
 

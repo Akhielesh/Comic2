@@ -127,8 +127,7 @@ struct PublishedSetPage: View {
                 HiddenComicNotice(comic: justHidden) { self.justHidden = nil }
                     .transition(.opacity)
             }
-            // The place of what `keepsOffline` says over this page, so that neither covers the other.
-            if let words = offlineAsk?.note { NoticeCapsule(words: words).hidden() }
+            OfflineNoteRoom()
         }
         .padding(16)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: notice.words)

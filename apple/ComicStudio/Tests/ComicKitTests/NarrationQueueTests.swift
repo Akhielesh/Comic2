@@ -432,6 +432,22 @@ final class NarrationQueueTests: XCTestCase {
         XCTAssertEqual(summary(queue.nextPage()), ["silence", "speak 2"], "that page is there already")
     }
 
+    func testATapOrAKeyBackOntoTheVoicesOwnPageKeepsItsLine() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 1, line: "p1:l2")
+        _ = queue.pageShown(0, scrolled: true)
+        XCTAssertEqual(queue.settled(on: 0, inSight: 0..<2), [], "its page is still in sight")
+        XCTAssertEqual(queue.pageShown(1, goesOn: true), [], "the sentence is not cut")
+        XCTAssertEqual(queue.line?.id, "p1:l2")
+        XCTAssertEqual(queue.settled(on: 1, inSight: 1..<2), [])
+        // A page that is asked for by name begins again, and so does one the voice is not on.
+        _ = queue.pageShown(0, scrolled: true)
+        XCTAssertEqual(summary(queue.pageShown(1)), ["silence", "wait \(settle)"])
+        XCTAssertEqual(queue.line?.id, "p1:l1")
+        XCTAssertEqual(summary(queue.pageShown(3, goesOn: true)), ["silence", "wait \(settle)"])
+        XCTAssertEqual(queue.line?.id, "p3:l3")
+    }
+
     func testTheVoicesOwnNextPageStaysWhereThePersonHasItAlready() {
         var queue = NarrationQueue()
         let first = queue.start(book(skipsSoundEffects: true), page: 0, line: "cover:tagline")

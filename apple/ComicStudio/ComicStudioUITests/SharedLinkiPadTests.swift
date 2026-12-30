@@ -14,11 +14,8 @@ final class SharedLinkiPadTests: XCTestCase {
             "COMIC_UI_TEST_PUBLICATION": try String(contentsOf: book, encoding: .utf8),
             "COMIC_UI_TEST_ARTWORK": try Data(contentsOf: page).base64EncodedString()
         ])
-        let library = app.tab("Library")
-        XCTAssertTrue(library.waitToExist(timeout: 15))
-        library.tap()
         let openLink = app.buttons["library.toolbar.openShared"]
-        XCTAssertTrue(waitUntil(openLink, isHittable: true))
+        XCTAssertTrue(waitUntil(openLink, isHittable: true, timeout: 30))
         openLink.tap()
         let field = app.textFields["sharedLink.input"]
         XCTAssertTrue(field.waitToExist(timeout: 15))

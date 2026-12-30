@@ -127,7 +127,6 @@ private struct LibraryScreenSupport: ViewModifier {
             .environment(screen)
             .environment(screen.notice)
             .environment(\.openLibraryComic, open)
-            .keepsOffline()
             .overlay(alignment: .bottom) {
                 VStack(spacing: 8) {
                     if let words = screen.notice.words { NoticeCapsule(words: words) }
@@ -139,9 +138,11 @@ private struct LibraryScreenSupport: ViewModifier {
                         RemovedFromShelfNotice(comic: comic) { screen.justRemoved = nil }
                             .transition(.opacity)
                     }
+                    OfflineNoteRoom()
                 }
                 .padding(16)
             }
+            .keepsOffline()
             .blocksCreators()
             .animation(.easeOut(duration: 0.2), value: screen.notice.words)
             .animation(.easeOut(duration: 0.2), value: screen.justHidden)

@@ -253,6 +253,11 @@ final class MyComicsStore {
             comics = list
             keep(list, for: person)
         }
+        // Also one that was made private again: its copy can still be here.
+        if let slug = comic.slug {
+            LibraryStore.shared.forgetPlace(in: slug)
+            Task { await OfflineLibrary.shared.remove(slug) }
+        }
         guard let id = UUID(uuidString: comic.id) else { return }
         StudioSession.shared.forget(id)
         StudioRunFollower.shared.forget(id)

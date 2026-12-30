@@ -49,13 +49,12 @@ public struct ReadingAhead: Equatable, Sendable {
     public init() {}
 
     /// Whether the reader gives up the pages that are not on the screen when the app goes to the background. Not while
-    /// the voice reads on, and only what can be read again at no cost: a comic that leaves nothing on this device has to
-    /// be downloaded for it, and so do the smaller files of Low Data Mode, which are never kept.
+    /// the voice reads on, and only what is on this device to be read again: a comic that leaves nothing here has to be
+    /// downloaded for it, from links that may have run out by then, and so do the smaller files of Low Data Mode.
     public static func givesUpPages(isPlaying: Bool, isKeepable: Bool, connection: ReadingConnection) -> Bool {
         guard !isPlaying else { return false }
         switch connection {
-        case .unmetered: return true
-        case .cellular, .offline: return isKeepable
+        case .unmetered, .cellular, .offline: return isKeepable
         case .lowData: return false
         }
     }

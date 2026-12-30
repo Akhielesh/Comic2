@@ -146,8 +146,8 @@ final class SharedComicLinkTests: XCTestCase {
         typeLink("https://comics.dreamstreamstudio.ai/?view=studio&id=dddddddd-eeee-4fff-8aaa-bbbbbbbbbbbb", in: app)
         XCTAssertTrue(says("This link opens a comic in the studio.", in: app))
         attachDesignScreenshot(app, named: "shared-link-studio-ax5-dark")
-        scroll(app, to: button)
-        button.tap()
+        // With words this large the button lies under the keyboard, whose Go does the same.
+        app.textFields["sharedLink.input"].typeText("\n")
         let library = app.buttons["studioLink.library"]
         XCTAssertTrue(library.waitToExist(timeout: 15), "It is not in this account, and that is said.")
         XCTAssertTrue(app.staticTexts["This comic isn’t in your account."].exists)

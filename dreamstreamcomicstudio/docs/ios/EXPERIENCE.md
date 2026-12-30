@@ -1117,7 +1117,7 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Context menus; Previews |
-| VoiceOver | The same choices are custom actions on the cover, in this order: **Read**, **Read to me**, **Start over** (once it was begun), **Keep offline** (or **Remove download**), **Share**, **Like** (or **Unlike**), **Start a comic like this** (where the look may be borrowed), **Remove from Continue reading** (on that shelf only, also for a next issue that is offered there), **Report**, **Hide this comic**, **Block this creator** (signed out, **Sign in to block a creator**). The system menu has the same choices An issue on its series' page has the same choices as custom actions, without Start over, Like and Start a comic like this, and with **Copy link**. |
+| VoiceOver | The same choices are custom actions on the cover, in this order: **Read**, **Read to me**, **Start over** (once it was begun), **Keep offline** (or **Remove download**), **Share**, **Like** (or **Unlike**), **Start a comic like this** (where the look may be borrowed), **Remove from Continue reading** (on that shelf only, also for a next issue that is offered there), **Report**, **Hide this comic**, **Block this creator** (signed out, **Sign in to block a creator**). The system menu has the same choices. An issue on its series' page has the same choices as custom actions, without Start over, Like and Start a comic like this, and with **Copy link**. |
 | Rotors and actions | The Actions rotor lists them |
 | AX5 | The system menu wraps; the preview shrinks to the cover alone |
 | Voice Control | "Show menu" (the system's); each item by its title |
@@ -1765,8 +1765,8 @@ a low-power device. No haptic on a normal turn.
   close by is drawn again where that makes it sharper, within 18 MB. A page that fails says so in its own place, and the
   others still scroll.
 - Images are downsampled with ImageIO to the screen's pixel size; a window of three decoded pages. In the background
-  only the pages on the screen stay decoded. The others stay too while Read to me plays, in Low Data Mode, and without a
-  free connection for a comic that leaves nothing on this device: they would have to be downloaded again.
+  only the pages on the screen stay decoded. The others stay too while Read to me plays, in Low Data Mode, and for a
+  comic that leaves nothing on this device: they would have to be downloaded again.
 
 ### 5.5 Spreads, orientation and webtoons
 
@@ -1778,7 +1778,8 @@ a low-power device. No haptic on a normal turn.
 - Strips never pair.
 - A vertical (webtoon) comic is one column that scrolls: the cover, the pages and the End card under one another without
   gaps, as wide as the screen up to 700 pt and in the middle beyond that. The page at a line in the upper part of the
-  screen is the one being read. The comic is finished once the End card fills more than half of the screen. Every page
+  screen is the one being read. The comic is finished once the End card fills more than half of the screen that can be
+  seen: what the transcript's sheet or Read to me's bar covers does not count. Every page
   keeps its place from the first moment, by its own shape or by that of the other pages, and what is being read stays
   still when a page above it turns out taller or shorter. A page whose picture turns out longer than its blank is read
   from its top; somebody who scrolled back up to it sees its end. In another edition a page keeps its place until the
@@ -1880,11 +1881,13 @@ still reads the transcript.
   column come to rest without that page, the reading goes along, to the first line that is in sight there. While they
   are still scrolling away, the voice does not turn to its next page: it waits for the column to come to rest, for about
   four and a half seconds at most. Turning the phone, resizing the window or opening the transcript beside the pages
-  never moves the reading. A tap at the side, a key, the page control and the list of pages take it along at once. When
+  never moves the reading. A tap at the side, a key, the page control and the list of pages take it along at once; a tap
+  or a key that only comes back to the voice's own page leaves it at its line. When
   VoiceOver comes on, the pages are turned one by one, and the reading goes to the page shown. At the End card the voice
   waits, and scrolling back lets it go on with the same line.
-- In a vertical comic a reading starts where the person looks: at the first line whose panel is not off the top. Without
-  measured panels it starts at the page's first line.
+- In a vertical comic a reading starts where the person looks: at the first line whose panel is not off the top. On a
+  page that is one panel, or where no panel is measured, the line's balloon counts. With everything off the top it is the
+  page's last line whose place is known, and where none is known the page's first line.
 - New words for the same comic (sound effects switched, a refreshed comic) keep the line, whatever page is shown. After
   a relaunch the reading of a vertical comic is back on its own line, also when another page shows, and Play brings its
   page into sight.

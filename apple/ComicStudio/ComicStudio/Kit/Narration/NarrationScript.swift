@@ -183,15 +183,15 @@ public struct NarrationScript: Equatable, Sendable {
     }
 
     /// The line a reading begins with when so much of the page (`above`, a part of its height) has gone off the top: the
-    /// first one whose panel is not all up there. The page's first line where no panel is measured, or all of them are
-    /// up there; nil on a page with no words. `place` is where a panel is on the picture that shows.
+    /// first one whose place is not all up there, and the last of them where all are. The page's first line where no place
+    /// is known; nil on a page with no words. `place` is where a line is on the picture that shows.
     public func line(of page: Int, above: Double,
-                     place: (NarrationPlace) -> NarrationPlace? = { $0 }) -> NarrationLine? {
+                     place: (NarrationLine) -> NarrationPlace? = { $0.place }) -> NarrationLine? {
         guard pages.indices.contains(page), let first = lines[pages[page].lines].first else { return nil }
-        let placed = lines[pages[page].lines].compactMap { line in line.place.flatMap(place).map { (line, $0) } }
-        // What comes before the first panel has not been passed as long as that panel has not.
-        guard let seen = placed.firstIndex(where: { $0.1.y + $0.1.height > above + 0.000_001 }), seen > 0 else { return first }
-        return placed[seen].0
+        let placed = lines[pages[page].lines].compactMap { line in place(line).map { (line, $0) } }
+        // What comes before the first place has not been passed as long as that place has not.
+        let seen = placed.firstIndex { $0.1.y + $0.1.height > above + 0.000_001 } ?? placed.count - 1
+        return seen > 0 ? placed[seen].0 : first
     }
 
     /// Where the voice goes next, one page at a time, so a page with no words is seen too. Nil at the end of the book.

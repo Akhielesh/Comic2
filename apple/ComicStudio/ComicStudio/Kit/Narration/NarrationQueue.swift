@@ -280,16 +280,20 @@ public struct NarrationQueue: Equatable, Sendable {
     }
 
     /// The reader shows this page. The reading's own turns come back here too and change nothing. The voice stays with
-    /// its line when the page was only `scrolled` to: `settled` says whether it goes along. `line` is where the person
+    /// its line when the page was only `scrolled` to: `settled` says whether it goes along. So it does when a tap at the
+    /// side or a key `goesOn` by a part of a screen and comes back to the voice's own page. `line` is where the person
     /// looks, when that is not the page's beginning.
-    public mutating func pageShown(_ page: Int, scrolled: Bool = false, line id: String? = nil) -> [Command] {
+    public mutating func pageShown(_ page: Int, scrolled: Bool = false, goesOn: Bool = false,
+                                   line id: String? = nil) -> [Command] {
         guard isActive, page != shownPage, let first = start(of: page, line: id) else { return [] }
+        let isOwn = page == script.page(of: stop)
+        let keepsLine = !isReady && (scrolled || goesOn && isAside && isOwn)
         shownPage = page
         waitsElsewhere = false
         isScrolling = scrolled
         waits = 0
-        isAside = scrolled && !isReady && page != script.page(of: stop)
-        return scrolled && !isReady ? [] : move(to: first, settles: true)
+        isAside = keepsLine && !isOwn
+        return keepsLine ? [] : move(to: first, settles: true)
     }
 
     /// The person has let the column come to rest with this page at the reading line and with these in sight. Once the

@@ -74,13 +74,16 @@ final class OfflineAsk {
     }
 
     func keep(_ slug: String, fromMenu: Bool) {
-        guard checking == nil else { return }
+        guard checking != slug else { return }
         begins()
         checking = slug
         if fromMenu { show("Checking the size…", for: 12) }
-        Task {
+        measuring = Task {
             let offer = await OfflineLibrary.shared.offer(slug)
             let hasRoom = await hasRoom()
+            guard !Task.isCancelled else { return }
+            // From here on it is no check any more, and what comes next does not end it.
+            measuring = nil
             checking = nil
             if fromMenu { note = nil }
             switch offer {
@@ -106,7 +109,7 @@ final class OfflineAsk {
     /// All of a series that is not here yet, with one question. `list` must not hold on to this.
     func keepAll(_ list: @escaping SeriesNow) {
         let series = list()
-        guard checking == nil, checkingAll == nil, !series.comics.isEmpty else { return }
+        guard checkingAll == nil, !series.comics.isEmpty else { return }
         begins()
         checkingAll = series.id
         // As long as it takes: a long series is asked for a few comics at a time.
@@ -180,10 +183,30 @@ final class OfflineAsk {
         room.asked(under: topLayer)
         isAsking = false
         waiting = nil
+        endCheck()
+    }
+
+    private func endCheck() {
         measuring?.cancel()
-        guard checkingAll != nil else { return }
+        measuring = nil
+        guard checking != nil || checkingAll != nil else { return }
+        checking = nil
         checkingAll = nil
         note = nil
+    }
+
+    /// The person has signed out. What they asked for is not for whoever comes next.
+    func forget() {
+        endCheck()
+        isAsking = false
+        waiting = nil
+        note = nil
+    }
+
+    /// The person is deleting this comic, so there is nothing more to ask about it.
+    func forget(_ slug: String) {
+        if case .keep(slug, _)? = waiting { waiting = nil }
+        if checking == slug { endCheck() }
     }
 
     func app(isActive: Bool) {
@@ -272,7 +295,7 @@ final class OfflineAsk {
 
     /// Whether an alert can show now. What is still leaving the screen gets the time to go first.
     private func hasRoom() async -> Bool {
-        while !isCovered {
+        while !isCovered, !Task.isCancelled {
             let pause = room.pause(now: Date())
             guard pause > 0 else { return true }
             try? await Task.sleep(for: .seconds(pause))
@@ -307,6 +330,16 @@ extension View {
     /// sheet or a question of its own up, which this one has to wait for.
     func keepsOffline(showsModal: Bool = false) -> some View {
         modifier(OfflineAsking(showsModal: showsModal, isScreen: true))
+    }
+}
+
+/// Under a screen's own notes: the place of what `keepsOffline` says over the same screen, so that neither covers the
+/// other.
+struct OfflineNoteRoom: View {
+    @Environment(OfflineAsk.self) private var ask: OfflineAsk?
+
+    var body: some View {
+        if let words = ask?.note { NoticeCapsule(words: words).hidden() }
     }
 }
 
@@ -349,6 +382,7 @@ private struct OfflineAsking: ViewModifier {
             .onChange(of: showsModal, initial: true) { _, shows in ask.screen(showsModal: shows) }
             .onChange(of: presentations.layers) { ask.screenMoved() }
             .onChange(of: scenePhase, initial: true) { _, phase in ask.app(isActive: isScreen && phase == .active) }
+            .onChange(of: AccountSession.shared.user?.id) { before, _ in if before != nil { ask.forget() } }
             .onChange(of: OfflineLibrary.shared.endedBatch) { ask.tellEnd() }
             // What ended while a question or another note was up is said once that has gone.
             .onChange(of: ask.isAsking) { _, asks in if !asks { ask.screenMoved() } }

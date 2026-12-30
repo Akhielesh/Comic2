@@ -113,10 +113,12 @@ public struct ColumnPlan: Equatable, Sendable {
         return max(0, low - 1)
     }
 
-    /// The page at the reading line. The comic is at its end once the End card fills more than half of the screen.
-    public func position(at offset: Double, scale: Double = 1) -> ReaderPosition {
+    /// The page at the reading line. The comic is at its end once the End card fills more than half of the screen that can
+    /// be seen: so much of its bottom is `covered` by Read to me's bar or by the transcript's sheet.
+    public func position(at offset: Double, covered: Double = 0, scale: Double = 1) -> ReaderPosition {
         let last = max(0, count - 1)
-        if offset + screen.height - tops[count] * scale > screen.height / 2 {
+        let seen = max(1, screen.height - covered)
+        if offset + seen - tops[count] * scale > seen / 2 {
             return ReaderPosition(page: last, isAtEnd: true)
         }
         return ReaderPosition(page: min(last, row(at: (offset + screen.line) / scale)))
@@ -197,12 +199,12 @@ public struct ColumnPlan: Equatable, Sendable {
         public let inSight: Range<Int>
     }
 
-    public func rest(at offset: Double, scale: Double = 1) -> Rest {
-        Rest(spot: spot(at: offset, scale: scale), inSight: pages(at: offset, scale: scale))
+    public func rest(at offset: Double, covered: Double = 0, scale: Double = 1) -> Rest {
+        Rest(spot: spot(at: offset, covered: covered, scale: scale), inSight: pages(at: offset, scale: scale))
     }
 
-    public func spot(at offset: Double, scale: Double = 1) -> Spot {
-        let position = position(at: offset, scale: scale)
+    public func spot(at offset: Double, covered: Double = 0, scale: Double = 1) -> Spot {
+        let position = position(at: offset, covered: covered, scale: scale)
         guard !position.isAtEnd else { return Spot(position: position, share: 0) }
         let into = (offset + screen.top) / scale - tops[position.page]
         let part = into < 0 ? (screen.line - screen.top) / scale : height(of: position.page)

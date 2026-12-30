@@ -25,7 +25,7 @@ struct ReaderColumn: UIViewControllerRepresentable {
     /// How far down `position` the person was when they left it, where they are going back to it; its top otherwise.
     let spot: ColumnPlan.Spot?
     let screen: ColumnPlan.Screen
-    /// What Read to me's bar covers of it at the bottom.
+    /// What Read to me's bar or the transcript's sheet covers of it at the bottom.
     let covered: Double
     let colorScheme: ColorScheme
     let paper: UIColor
@@ -96,6 +96,8 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
     private var environmentValues: EnvironmentValues
     private var place: ColumnPlace
     private var plan: ColumnPlan?
+    /// What was covered of it at the bottom when it was last laid out.
+    private var covered = 0.0
     /// The pages near the screen, and the End card under the number after the last one.
     private var rows: [Int: UIHostingController<AnyView>] = [:]
     /// The shapes of the pages. In another edition a page keeps the one it had until its new picture is there.
@@ -252,6 +254,9 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
             return
         }
         let new = planNow()
+        // A phone that is turned puts the sheet away, and what it covered until then still says where the person was.
+        let wasCovered = covered
+        covered = column.covered
         guard new != plan else { return }
         // Where it is, or is on its way to: that page has been reported already.
         let there = guide.isCalled ? guide.destination : y
@@ -268,7 +273,7 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
             return
         }
         // At first, or on another screen: the page that was on its way, or the one being read and how far down it.
-        let spot = goal == nil && plan?.count == new.count ? plan?.spot(at: there, scale: scale) : nil
+        let spot = goal == nil && plan?.count == new.count ? plan?.spot(at: there, covered: wasCovered, scale: scale) : nil
         let target = spot.map { new.offset(of: $0) } ?? goal?.offset(in: new) ?? new.offset(of: place.here)
         guide.left()
         guide.readingLine = new.screen.line
@@ -390,6 +395,8 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
         isHeld = false
         stopCoasting()
         endZoom()
+        // Read to me follows again from there, also on the page it was already reading.
+        guide.left()
         let goal = Goal(position: place.here, spot: column.spot.flatMap { $0.position == place.here ? $0 : nil })
         called = goal
         slide(to: goal.offset(in: plan))
@@ -479,7 +486,7 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
             }
             let isByHand = self.isMovedByHand
             self.isMovedByHand = false
-            self.column.onRest(plan.rest(at: self.y, scale: self.scale), isByHand)
+            self.column.onRest(plan.rest(at: self.y, covered: self.column.covered, scale: self.scale), isByHand)
         }
     }
 
@@ -487,7 +494,7 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
     private var isArriving: Bool { guide.isCalled && abs(y - guide.destination) < 0.5 }
 
     fileprivate var spotNow: ColumnPlan.Spot? {
-        plan?.spot(at: guide.isCalled ? guide.destination : y, scale: scale)
+        plan?.spot(at: guide.isCalled ? guide.destination : y, covered: column.covered, scale: scale)
     }
 
     /// The person has the column now, and it stays where they put it.
@@ -507,7 +514,7 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
     /// Says which page is being read, when that is another one than before.
     private func report() {
         guard let plan else { return }
-        let position = plan.position(at: y, scale: scale)
+        let position = plan.position(at: y, covered: column.covered, scale: scale)
         if place.reached(position) { column.onPage(position, .scroll) }
     }
 
@@ -519,7 +526,7 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
                                  scale: scale)
         stopCoasting()
         personMoves()
-        let position = plan.position(at: target, scale: scale)
+        let position = plan.position(at: target, covered: column.covered, scale: scale)
         if place.reached(position) { column.onPage(position, .edgeTap) }
         slide(to: target)
     }
