@@ -67,6 +67,18 @@ final class ReleaseWordsTests: XCTestCase {
         XCTAssertEqual(heading(.outNow), "Out now · Issue 3 of Moon Pirates")
     }
 
+    func testAComicTheServerHoldsBackIsAlmostHereUntilItHasAnotherDate() {
+        let release = Date(timeIntervalSince1970: 1_800_000_000)
+        func stage(at now: Date, heldBack: Date?) -> ReleaseWords.Stage {
+            ReleaseWords.Stage(release: release, now: now, heldBack: heldBack)
+        }
+        XCTAssertEqual(stage(at: release - 1, heldBack: nil), .comingSoon)
+        XCTAssertEqual(stage(at: release, heldBack: nil), .outNow)
+        XCTAssertEqual(stage(at: release + 60, heldBack: release), .almostHere)
+        XCTAssertEqual(stage(at: release + 60, heldBack: release - 3_600), .outNow, "That was said of the date before.")
+        XCTAssertEqual(stage(at: release - 1, heldBack: release), .comingSoon, "The device's clock was set back.")
+    }
+
     func testAComicThatIsNoIssueHasTheWordsAlone() {
         XCTAssertEqual(ReleaseWords.Stage.allCases.map { ReleaseWords.heading($0, issue: nil, of: nil) },
                        ["Coming soon", "Almost here", "Out now"])

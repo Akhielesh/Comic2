@@ -13,13 +13,14 @@ struct ComingSoonPage: View {
     @State private var now = ReleaseClock.now
     @State private var reading: Task<Void, Never>?
     @State private var answer: ReleaseAnswer?
+    /// Kept apart from `answer`: a later tap that finds no connection does not make the comic any more out.
+    @State private var heldBack: Date?
     @State private var event: CalendarSheet.Entry?
 
     private var isOut: Bool { teaser.releaseAt <= now }
 
     private var stage: ReleaseWords.Stage {
-        guard isOut else { return .comingSoon }
-        return answer == .notYet(teaser.releaseAt) ? .almostHere : .outNow
+        ReleaseWords.Stage(release: teaser.releaseAt, now: now, heldBack: heldBack)
     }
 
     var body: some View {
@@ -76,6 +77,7 @@ struct ComingSoonPage: View {
                 let new = await read()
                 guard !Task.isCancelled else { return }
                 reading = nil
+                if case .notYet(let date) = new { heldBack = date }
                 answer = new
                 if let new { AccessibilityNotification.Announcement(new.words).post() }
             }

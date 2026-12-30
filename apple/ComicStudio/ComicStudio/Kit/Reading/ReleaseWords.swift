@@ -57,9 +57,19 @@ public struct ReleaseWords: Sendable {
     /// Where a comic stands on its own page.
     public enum Stage: CaseIterable, Sendable {
         case comingSoon
-        /// Its minute has come by this device's clock, and the server has just said that it is not out yet.
+        /// Its minute has come by this device's clock, and the server has said that it is not out yet.
         case almostHere
         case outNow
+
+        /// `heldBack`: the date of which the server last said that it is still to come. Nothing but another date takes
+        /// that back.
+        public init(release: Date, now: Date, heldBack: Date?) {
+            guard release <= now else {
+                self = .comingSoon
+                return
+            }
+            self = heldBack == release ? .almostHere : .outNow
+        }
 
         var words: String {
             switch self {
