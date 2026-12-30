@@ -13,6 +13,14 @@ struct ReaderLeafLayout: Equatable {
     let roomBelow: CGFloat
     /// What covers the top and the bottom of the surface while the bars show.
     let covered: EdgeInsets
+    /// The room of a page that stands alone, without what Read to me's bar or a transcript under it takes from it.
+    let room: CGSize
+    let manner: PageManner
+
+    /// How a page of this shape lies: every view asks here. Read to me's bar coming or going never changes it.
+    func fit(aspect: Double) -> PageFit {
+        PageFit(pageAspect: aspect, manner: manner, width: Double(room.width), height: Double(room.height))
+    }
 
     /// The page's place on the surface.
     func region(for position: Int, in visible: Range<Int>, rightToLeft: Bool) -> CGRect {
@@ -134,7 +142,7 @@ private struct ReaderPageView: View {
         } else if images.needsOriginal(page) {
             composed
         } else if let picture = page.picture {
-            let fit = PageFit(pageAspect: aspect(picture))
+            let fit = layout.fit(aspect: aspect(picture))
             ReaderPageArt(page: page, image: images.page(picture), places: images.places(of: page), fit: fit, limit: size,
                           lastNumber: lastNumber, palette: palette, actions: actions, covered: layout.covered,
                           canZoom: fit == .whole, noteRoom: room)
@@ -186,7 +194,10 @@ private struct ReaderPageView: View {
 
     private func aspect(_ picture: ReaderPicture) -> Double {
         let image = images.page(picture)
-        guard let size = (image.picture ?? image.standIn)?.size, size.height > 0 else { return 0 }
+        guard let size = (image.picture ?? image.standIn)?.size, size.height > 0 else {
+            // A page of a vertical comic is as wide as the others while it is on its way.
+            return layout.manner.isVertical ? images.pageAspect ?? 0 : 0
+        }
         return Double(size.width / size.height)
     }
 }
@@ -204,7 +215,7 @@ private struct ReaderPageArt: View {
     let palette: ReaderPalette
     let actions: ReaderPageActions
     let covered: EdgeInsets
-    /// Whether the page may come closer to a panel. A strip scrolls instead.
+    /// Whether the page may come closer to a panel. One that is longer than the screen scrolls instead.
     let canZoom: Bool
     /// What the bars cover of the whole page. A page with buttons under its art keeps that room itself.
     var noteRoom = EdgeInsets()
@@ -293,7 +304,7 @@ private struct ReaderArtFrame: ViewModifier {
         let width = min(limit.width, limit.height * aspect)
         content
             .frame(width: fit == .whole ? width : nil, height: fit == .whole ? width / max(0.01, aspect) : nil)
-            .frame(maxWidth: fit == .whole ? nil : 700)
+            .frame(maxWidth: fit == .whole ? nil : CGFloat(PageFit.widest))
     }
 }
 

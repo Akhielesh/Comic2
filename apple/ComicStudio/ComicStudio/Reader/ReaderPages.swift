@@ -88,6 +88,8 @@ struct ReaderPages: View {
     @Environment(\.displayScale) private var displayScale
     @ScaledMetric(relativeTo: .body) private var minimumWidth: CGFloat = 244
 
+    /// How much of the height the transcript has under the page.
+    private static let transcriptShare: CGFloat = 0.4
     /// Beside the page, and never more than half of a phone on its side.
     private var transcriptWidth: CGFloat { size.width > 0 ? min(340, size.width / 2) : 340 }
 
@@ -162,7 +164,7 @@ struct ReaderPages: View {
                     .overlay(alignment: .leading) { Divider().ignoresSafeArea() }
             } else if isTranscriptBelow {
                 transcript
-                    .containerRelativeFrame(.vertical) { height, _ in height * 0.4 }
+                    .containerRelativeFrame(.vertical) { height, _ in height * Self.transcriptShare }
                     .background(DSColor.paper, ignoresSafeAreaEdges: .all)
                     .overlay(alignment: .top) { Divider() }
             }
@@ -346,17 +348,23 @@ struct ReaderPages: View {
                           width: max(1, size.width - insets.leading - trailing),
                           height: max(1, size.height - top - bottom))
         let fold = activeDivision(in: geometry)?.offsetBy(dx: -area.minX, dy: -area.minY)
+        let manner = PageManner(kind: book.kind)
         let fits = fold != nil ? widthClass != .compact : SpreadReadability.prefersSpread(
             width: Double(area.width), height: Double(area.height), pageAspect: images.pageAspect ?? 2.0 / 3.0,
             minimumPageWidth: Double(minimumWidth))
         let regions = ComicReadingArea(size: area.size, division: fold, minimumPageWidth: minimumWidth,
-                                       allowsSpreads: fits && !typeSize.isAccessibilitySize)
+                                       allowsSpreads: manner.pairs && fits && !typeSize.isAccessibilitySize)
         // Bars that stay have their room from the area already. The others count also while they are hidden, so the
         // panel Read to me has brought closer stays clear of them, and still, when they come back.
         let covered = EdgeInsets(top: area.minY + (barsStay ? 0 : 52), leading: 0,
                                  bottom: size.height - area.maxY + (barsStay ? 0 : controlsHeight), trailing: 0)
+        // What the page would have without the transcript under it and Read to me's bar.
+        let tallest = (isTranscriptBelow ? size.height / (1 - Self.transcriptShare) : size.height)
+            - top - insets.bottom - (barsStay ? controlsHeight : 0)
+        let room = CGSize(width: regions.single.width, height: regions.single.height + max(0, tallest - area.height))
         return ReaderLeafLayout(surface: size, area: area, regions: regions, roomAbove: barsStay ? 0 : 52,
-                                roomBelow: barsStay ? 12 : max(72, controlsHeight + 12), covered: covered)
+                                roomBelow: barsStay ? 12 : max(72, controlsHeight + 12), covered: covered,
+                                room: room, manner: manner)
     }
 
     private func leaf(at index: Int, in leaves: ReaderLeaves, layout: ReaderLeafLayout,
@@ -554,14 +562,14 @@ struct ReaderPages: View {
     }
 
     /// The page as `ReaderPageArt` lays it out, or nil where its panels cannot come closer: it has no art here, or it
-    /// is a strip that scrolls. `visible` are the pages on its leaf.
+    /// scrolls. `visible` are the pages on its leaf.
     private func panelRoom(of index: Int, in visible: Range<Int>) -> PanelGuide.Page? {
         let page = pages[index]
         guard let laidOut, let picture = page.picture, !page.hasReaderControls(images: images) else { return nil }
         let shown = images.page(picture)
         let size = (shown.picture ?? shown.standIn)?.size
         let aspect = size.map { Double($0.width / max(1, $0.height)) } ?? images.pageAspect ?? 2.0 / 3.0
-        guard aspect > 0, PageFit(pageAspect: aspect) == .whole else { return nil }
+        guard aspect > 0, laidOut.fit(aspect: aspect) == .whole else { return nil }
         let art = laidOut.regions.wholePage(aspect: aspect, at: index, in: visible, rightToLeft: book.isRightToLeft)
         return PanelGuide.Page(art: CGRect(origin: .zero, size: art), screen: laidOut.surface,
                                above: Double(laidOut.covered.top), below: Double(laidOut.covered.bottom),
@@ -613,13 +621,20 @@ struct ReaderPages: View {
         }
         // Letters are drawn sharper for somebody who comes closer, and Read to me goes from panel to panel.
         let isClose = isCloser || isReadingAloud
-        let place = LetterPlace(width: pageRoom.width, height: pageRoom.height, scale: displayScale, isClose: isClose,
+        let place = LetterPlace(width: letterRoom.width, height: letterRoom.height, scale: displayScale, isClose: isClose,
                                 pages: visible.count)
         return Preparation(decoded: pictures(window.decoded), visible: Set(pictures(visible)),
                            mayFetch: Set(pictures(window.mayFetch)),
                            visibleFile: window.visibleFile, neighbourFile: window.neighbourFile,
                            fetchesFramesAhead: window.fetchesFramesAhead,
                            longestSide: max(size.width, size.height) * displayScale, place: place)
+    }
+
+    /// A page of a vertical comic that fills the width is as tall as it wants to be, so its letters are drawn for that.
+    private var letterRoom: CGSize {
+        guard let laidOut, laidOut.manner.isVertical, let aspect = images.pageAspect,
+              laidOut.fit(aspect: aspect) == .width else { return pageRoom }
+        return CGSize(width: min(pageRoom.width, PageFit.widest), height: 100_000)
     }
 
     /// Low Data Mode does not make the pages of a comic that is kept offline any smaller: they are here.
