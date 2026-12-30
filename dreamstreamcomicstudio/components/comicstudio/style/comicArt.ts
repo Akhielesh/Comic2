@@ -65,9 +65,10 @@ export const bestPictures = (doc: ComicDoc, pictures: readonly ComicPicture[], c
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** "the cover and 10 pages" · "the cover" · "3 pages": what is drawn in this comic, in words ('' when nothing is). */
-export const drawnWords = (doc: ComicDoc): string => {
-  const pages = doc.pages.filter((p) => p.render.status === 'ready' && !!p.render.asset?.path).length;
+/** "the cover and 10 pages" · "the cover" · "3 pages": what is drawn in this comic, in words ('' when nothing is).
+ *  `except`: a page a chosen look's picture replaces, so it isn't one that stays. */
+export const drawnWords = (doc: ComicDoc, except?: string): string => {
+  const pages = doc.pages.filter((p) => p.id !== except && p.render.status === 'ready' && !!p.render.asset?.path).length;
   const cover = doc.cover?.render?.status === 'ready' && !!doc.cover.render.asset?.path;
   if (cover && pages) return `the cover and ${plural(pages, 'page')}`;
   if (cover) return 'the cover';

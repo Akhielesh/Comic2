@@ -213,7 +213,8 @@ steps, then suggestions, then the fallback):
   - the comic's open gate;
   - a proposed plan of work;
   - an unanswered draft offer;
-  - an unresolved conflict.
+  - an unresolved conflict;
+  - looks drawn, or drawing, with none used yet.
 - **An answered question blocks nothing.** A typed reply takes the chips away at once, as before.
 - **A Picked card blocks nothing either** (KID-2): it reports a choice already made.
 
@@ -224,7 +225,9 @@ steps, then suggestions, then the fallback):
 - **No fillers for anyone:** "Make it funnier" and "Add a twist on the last page" spend a turn without moving the comic
   on.
 - **Young and simple:**
-  - "Pick a look" (free; it opens the Style tab's Look picker) instead of the paid "Show me 3 styles".
+  - "Pick a look" (free; it opens the Style tab's Look picker) while the pages are not written. Once page 1 is, the
+    same chip as every voice: "See page 1 in 4 looks", with its price (comic-studio-v4.md § Choosing a look). The
+    young voice reads that a picture is not drawn again, never that it is not paid again.
   - No character-sheet chips before there is a plan.
   - Once the comic is done: **Read to me · Read it · Make another** for a young creator, **Read it · Read to me · Make
     another** for a simple one (fn-readaloud). "Read to me" (`READ_TO_ME`, `open_reader {immersive: true, readAloud:
@@ -764,8 +767,8 @@ dollars. Running, paused and closed, the book keeps the plan of work's stepper r
 
 **The pickers** (`PicturePicker`) open on the bottom sheet at its half detent on a phone (pull up for full; a short
 picker rests at its own height) and a popover elsewhere; Escape closes one
-and puts the focus back on its tile. Look offers three sample looks a page ("Different ones" brings the next three) and
-"Your drawing" when there are drawings. Length offers the book lengths, 4 · 6 · 8 pages (4 is a young creator's default), with the
+and puts the focus back on its tile. Look offers the looks drawn for this comic first (a tap uses one, free, as on the looks card), then three sample looks a
+page ("Different ones" brings the next three) and "Your drawing" when there are drawings. Length offers the book lengths, 4 · 6 · 8 pages (4 is a young creator's default), with the
 comic's own count when it is none of them: the one `BOOK_LENGTHS` list in `shared/comic/bookShape.ts` (owner decision 5),
 which the server's shorter book that fits (`shortBookOf`) reads too, so a change to a shape's lengths reaches both. Friends renames (typed or said), adds and takes out a friend, and stays open for the
 next one; a row shows the stored name whenever it is not being typed in (so an Undo brings the old name back). Each pick

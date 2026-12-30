@@ -15,7 +15,7 @@ vi.mock('../../chat/DictationButton', () => ({
 }));
 
 import type { StudioCaps } from '../../../shared/comic/capabilities';
-import { emptyRender, type Character, type ComicDoc, type WorkPlan, type WorkPlanCard as WorkPlanCardData, type WorkStep } from '../../../shared/comic/doc';
+import { emptyRender, type Character, type ComicDoc, type StyleOption, type WorkPlan, type WorkPlanCard as WorkPlanCardData, type WorkStep } from '../../../shared/comic/doc';
 import { applyOps, type DocOp } from '../../../shared/comic/ops';
 import { stepLabel } from '../../../shared/comic/workPlan';
 import { WorkPlanCard } from '../conversation/cards/WorkPlanCard';
@@ -80,7 +80,8 @@ const docWith = (plan: WorkPlan | undefined, over: Partial<ComicDoc> = {}): Comi
       logline: 'Bo builds a kite that flies to the moon.'
     },
     format: { ...base.format, pageCount: 4 },
-    style: { ...base.style, presetId: 'watercolor-storybook', refs: [] },
+    // A start draws no looks of its own; a book that has some is "the drawn looks in the Look picker" below.
+    style: { ...base.style, presetId: 'watercolor-storybook', refs: [], options: [] },
     cast: [friend('c_bo', 'Bo', 'lead'), friend('c_pip', 'Pip', 'support')],
     workPlan: plan,
     ...over
@@ -145,6 +146,50 @@ describe('Book card words', () => {
     expect(first).toHaveLength(3);
     expect(next).toHaveLength(3);
     expect(next).not.toEqual(first);
+  });
+});
+
+describe('the drawn looks in the Look picker', () => {
+  const drawnDoc = (): ComicDoc => {
+    const doc = docWith(bookOf());
+    const look = (id: string, name: string, ready = true): StyleOption => ({
+      id,
+      name,
+      spec: `${name} words`,
+      ...(doc.pages[0] ? { pageId: doc.pages[0].id } : {}),
+      render: ready ? { status: 'ready', history: [], asset: { path: `u/x/${id}.webp`, source: 'generated', at: 1 } } : { status: 'failed', history: [], error: 'busy' }
+    });
+    return { ...doc, style: { ...doc.style, presetId: undefined, lead: undefined, refs: [], status: 'drafted', options: [look('lk_1', 'Noir ink'), look('lk_2', 'Webtoon'), look('lk_3', 'Retro pop', false)] } };
+  };
+  const looksOf = (doc: ComicDoc, extra: Parameters<typeof makeFakeStudio>[0] = {}) => {
+    const studio = makeFakeStudio({ doc, byok: true, ...extra });
+    render(<BookCard plan={doc.workPlan!} studio={studio} pickerPresentation="popover" initialPicker="look" />);
+    return { studio, tiles: within(screen.getByRole('radiogroup', { name: 'Looks' })).getAllByRole('radio') };
+  };
+
+  it('come first, the ones that came out; a tap is the look card’s own free choice, said on the card', async () => {
+    const { studio, tiles } = looksOf(drawnDoc());
+    expect(tiles.map((t) => t.getAttribute('data-picker-tile')).slice(0, 2)).toEqual(['lk_1', 'lk_2']);
+    expect(tiles.some((t) => t.getAttribute('data-picker-tile') === 'lk_3')).toBe(false);
+    fireEvent.click(tiles[1]);
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'lk_2' }));
+    expect(await screen.findByText(/Your book now uses Webtoon/)).toBeInTheDocument();
+  });
+
+  it('a refused choice is never said to have happened', async () => {
+    const act = vi.fn(async () => ({ ok: false, gated: false, aborted: false, retryable: false, error: 'That look is no longer available.' }));
+    const { tiles } = looksOf(drawnDoc(), { act: act as never });
+    fireEvent.click(tiles[0]);
+    await waitFor(() => expect(act).toHaveBeenCalled());
+    expect(screen.queryByText(/Your book now uses/)).toBeNull();
+  });
+
+  it('the chosen one shows its picture on the Look tile and is checked', () => {
+    const doc = drawnDoc();
+    const [one] = doc.style.options;
+    const { tiles } = looksOf({ ...doc, style: { ...doc.style, status: 'locked', name: one.name, spec: one.spec, board: one.render.asset, chosen: true } });
+    expect(tiles[0]).toHaveAttribute('aria-checked', 'true');
+    expect(document.querySelector('[data-book-tiles] img')).toHaveAttribute('src', expect.stringContaining('lk_1'));
   });
 });
 
@@ -320,6 +365,7 @@ describe('Book card', () => {
     const drawn = docWith(bookOf(), {
       style: {
         ...makeSampleDoc().style,
+        options: [],
         presetId: undefined,
         refs: [drawingRef]
       }
@@ -356,7 +402,7 @@ describe('Book card', () => {
   it('"Your drawing" is a real pick: it takes the sample look away (the drawings stay), with its own Undo', async () => {
     const seen: { doc?: ComicDoc } = {};
     const start = docWith(bookOf(), {
-      style: { ...makeSampleDoc().style, status: 'drafted', presetId: 'watercolor-storybook', name: 'Watercolor', spec: 'Soft washes', refs: [drawingRef] }
+      style: { ...makeSampleDoc().style, options: [], status: 'drafted', presetId: 'watercolor-storybook', name: 'Watercolor', spec: 'Soft washes', refs: [drawingRef] }
     });
     render(<LiveBook start={start} caps={SIMPLE} seen={seen} />);
     fireEvent.click(screen.getByRole('button', { name: /^Look: / }));
@@ -380,7 +426,7 @@ describe('Book card', () => {
     const ON = { ...SIMPLE, styleSamples: true } as StudioCaps;
     // As the Simple start leaves it: the drawing in Style, leading, the look drafted (no preset).
     const start = docWith(bookOf(), {
-      style: { ...makeSampleDoc().style, status: 'drafted', presetId: undefined, name: undefined, spec: '', board: undefined, refs: [drawingRef], lead: 'samples', strength: 'exact' }
+      style: { ...makeSampleDoc().style, options: [], status: 'drafted', presetId: undefined, name: undefined, spec: '', board: undefined, refs: [drawingRef], lead: 'samples', strength: 'exact' }
     });
     render(<LiveBook start={start} caps={ON} seen={seen} />);
     expect(screen.getByRole('button', { name: 'Look: Like your drawing. Your drawing guides the look. Change' })).toBeInTheDocument();
@@ -428,7 +474,7 @@ describe('Book card', () => {
       }) as never;
     // As the create route leaves it (styleSource): the kit's crops in Style, leading at Inspired, no preset.
     const start = docWith(bookOf(), {
-      style: { ...makeSampleDoc().style, status: 'drafted', presetId: undefined, name: undefined, spec: '', board: undefined, refs: [crop(1), crop(2)], lead: 'samples', strength: 'inspired' }
+      style: { ...makeSampleDoc().style, options: [], status: 'drafted', presetId: undefined, name: undefined, spec: '', board: undefined, refs: [crop(1), crop(2)], lead: 'samples', strength: 'inspired' }
     });
     render(<LiveBook start={start} caps={ON} seen={seen} />);
     const tile = screen.getByRole('button', { name: "Look: West of the Glass Hills. A Studio Original's look. Change" });

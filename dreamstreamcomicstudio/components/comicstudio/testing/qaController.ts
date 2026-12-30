@@ -42,7 +42,7 @@ export type QaSurface = (typeof QA_SURFACES)[number];
  * `queued` (agent-editor plan §3 A1): the director is working and Up next holds QA_QUEUE_NOTES, with every queue member
  * live (edit, move, remove, Send now), so the harness can screenshot Up next, its chip and its sheet.
  * `conflict` (§3 A3): the last reply carries a two-item conflict card (qaConflictCard) with the conflict guard on.
- * `looks` (stylepick SC-1): the last reply carries a "Styles that fit" card and an open question with preset pictures
+ * `looks` (stylepick SC-1): the last reply carries a "Looks that fit" card and an open question with preset pictures
  * (withQaLooks), so every chat surface that paints a look can be measured.
  */
 export const QA_STATES = ['idle', 'loading', 'load-error', 'streaming', 'failed-send', 'error', 'busy', 'queued', 'conflict', 'looks'] as const;

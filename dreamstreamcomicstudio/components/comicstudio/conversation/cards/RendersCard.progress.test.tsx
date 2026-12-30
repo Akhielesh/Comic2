@@ -449,7 +449,7 @@ describe('one page', () => {
 });
 
 describe('other runs read the same way', () => {
-  it('pages and the cover; sheets; style options', () => {
+  it('pages and the cover; sheets; looks', () => {
     const doc = runDoc(['drawn', 'drawing', 'queued']);
     doc.cover = { ...doc.cover, render: { status: 'queued', history: [], updatedAt: T0 } };
     const withCover: Card = { type: 'renders', id: 'card_cover', label: 'Drawing pages 1–3 and the cover', targets: [...doc.pages.map((p) => ({ kind: 'page' as const, id: p.id })), { kind: 'cover' as const }] };
@@ -464,8 +464,8 @@ describe('other runs read the same way', () => {
     b.unmount();
 
     const styles = makeSampleDoc(); // opt_a drawn, opt_b drawing, opt_c failed
-    const c = show(styles, { type: 'renders', id: 'card_styles', label: 'Drawing 3 style options', targets: styles.style.options.map((o) => ({ kind: 'style_option' as const, id: o.id })) });
-    expect(c.container.querySelector('[data-progress-headline]')).toHaveTextContent(/^Drawing style options · 1 of 3 · Pastel/);
+    const c = show(styles, { type: 'renders', id: 'card_styles', label: 'Drawing 3 looks', targets: styles.style.options.map((o) => ({ kind: 'style_option' as const, id: o.id })) });
+    expect(c.container.querySelector('[data-progress-headline]')).toHaveTextContent(/^Drawing looks · 1 of 3 · Pastel/);
     expect(c.container.querySelector('[data-renders-failed]')).toHaveTextContent(/“Retro” didn’t draw/);
   });
 

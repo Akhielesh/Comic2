@@ -103,6 +103,7 @@ import {
   PRO_EDIT_OPS_PATCHABLE,
   PRO_PAGE_PATCH_OPS,
   applyOp,
+  applyOps,
   clampBalloonPatch,
   isSpendAction,
   layoutFixOps,
@@ -116,6 +117,7 @@ import {
   type SpendAction,
   type StudioAction
 } from '../../../shared/comic/ops.js';
+import { chosenLookId, isKeptLook, looksWaiting, pageSigOf } from '../../../shared/comic/keptLook.js';
 import { checkPagePlan } from '../../../shared/comic/pagePlanCheck.js';
 import type { OutageOption, RunPreflight } from '../../../shared/comic/modelHealth.js';
 import type { OpsOrigin } from '../../../shared/comic/events.js';
@@ -275,7 +277,7 @@ import { sayLine, youngCreatorFor } from './voice.js';
 import { finishingCardsOf, offerFinishingFor } from './finishing.js';
 import { VOICE_CHOICES, type Voice } from '../../../shared/comic/voice.js';
 import { normalizeNoteQuiet } from '../../../shared/comic/noteQuiet.js';
-import { voiceSteps } from '../../../shared/comic/chipPolicy.js';
+import { PICK_A_LOOK, voiceSteps } from '../../../shared/comic/chipPolicy.js';
 import type { LineKey } from './voice/lines/index.js';
 import { mergeRevisedPages, PLAN_WRITER_PASSES, proposeStyleDirections, REVISION_WRITER_PASSES, WRITER_SOURCE_LIMIT, SINGLE_CALL_PAGES, MAX_PAGES, writePagePlan } from './writer.js';
 import { planActivityLabel } from './planLayout.js';
@@ -287,6 +289,8 @@ import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js'
 import { composedLayoutsOn, isComposed } from '../../../shared/comic/composition/family.js';
 import { pageDoctor } from '../../../shared/comic/ideas/doctor.js';
 import { milestoneIdeasCard } from './ideas.js';
+import { pageLooksOf } from '../../../shared/comic/pageLooks.js';
+import { keepLookAsPage, lookDoc, lookOps, lookUndo, restampKeptPage } from './lookPage.js';
 import { cellsMode, cellsOn, cellsOf, guideCutOps, withoutCellsPlan, type Cell, type CellsVerdict } from '../../../shared/comic/composition/cells.js';
 import { compositionById, homeFamily } from '../../../shared/comic/composition/catalog.js';
 import { measureCells } from './panelize/cells.js';
@@ -640,7 +644,7 @@ export const steppedBackText = (newest: string, used: string): string =>
 
 /** The same for a run of style tests in a comic whose pages are drawn with another model: only the tests moved. */
 export const swatchSteppedBackText = (newest: string, used: string): string =>
-  `${newest} isn't available with this key yet, so the style tests are drawn with ${used}. They cost no more, and your comic keeps its own model.`;
+  `${newest} isn't available with this key yet, so the looks are drawn with ${used}. They cost no more, and your comic keeps its own model.`;
 
 /** The chip under G and H: opens the picker (changing still needs the confirm). */
 export const SEE_OTHER_MODELS_STEP: NextStep = { label: 'See other models', client: { type: 'open_model_picker' } };
@@ -1178,6 +1182,8 @@ const coverWanted = (doc: ComicDoc, force?: boolean): boolean => (force ? doc.bo
 // Count what the runner will actually draw: the named looks (presets first, then sanitized directions; invalid ones
 // are dropped), else the asked count (2–6), else 3. Mirrors RenderRun.styleOptions.
 const styleDirections = (action: Extract<SpendAction, { type: 'render_style_options' }>) => resolveStyleDirections(action);
+/** "This page in 4 looks" draws that page once per look, so it is priced, sized, checked and access-checked as a page. */
+const looksKind = (action: Extract<SpendAction, { type: 'render_style_options' }>): ImageJobKind => (action.pageId ? 'page' : 'style_option');
 /** The looks the writer is asked for when none are named. */
 const styleProposalCount = (action: Extract<SpendAction, { type: 'render_style_options' }>): number =>
   typeof action.count === 'number' && Number.isFinite(action.count)
@@ -1364,7 +1370,7 @@ export function estimateSpendAction(doc: ComicDoc, action: GatedSpend, byok: boo
   const jobs: { kind: ImageJobKind; count: number; label?: string }[] = [];
   switch (action.type) {
     case 'render_style_options':
-      jobs.push({ kind: 'style_option', count: styleDirectionCount(action), label: 'style options' });
+      jobs.push({ kind: looksKind(action), count: styleDirectionCount(action), label: 'looks' });
       break;
     case 'render_sheets': {
       const { characters, places } = sheetTargets(doc, action);
@@ -1388,7 +1394,7 @@ export function estimateSpendAction(doc: ComicDoc, action: GatedSpend, byok: boo
     // Writer text spend for proposing style directions (shared with the client's StylePanel quote), at what it
     // really costs (the book's text rates, never under STYLE_DIRECTIONS_USD).
     const usd = styleDirectionsQuoteUsd(byok, prices);
-    return { ...est, usd: round4(est.usd + usd), lines: [...est.lines, { label: 'style directions', count: 1, usd }] };
+    return { ...est, usd: round4(est.usd + usd), lines: [...est.lines, { label: 'choosing the looks', count: 1, usd }] };
   }
   return est;
 }
@@ -1963,6 +1969,11 @@ const describeSpend = (doc: ComicDoc, action: GatedSpend): SpendPlan => {
       // Named looks say their names; a count alone is the writer's picks for this story (stylepick SC-0).
       const named = styleDirections(action);
       const n = styleDirectionCount(action);
+      if (action.pageId) {
+        // "Page 1 in 4 looks": the page itself, once in each look, so the picture they choose can be the page.
+        const where = `page ${findPage(doc, action.pageId)?.n ?? '?'} in ${plural(n, 'look')}`;
+        return { what: `${where}${named.length ? `: ${joinList(named.map((d) => d.name))}` : ' picked for your story'}`, title: capitalize(where), kind: 'page' };
+      }
       return named.length
         ? { what: `${plural(n, 'look')}: ${joinList(named.map((d) => d.name))}`, title: `Draw ${plural(n, 'look')} of your comic?`, kind: 'style_option' }
         : { what: `${plural(n, 'look')} picked for your story`, title: `Draw ${plural(n, 'look')} picked for your story?`, kind: 'style_option' };
@@ -2226,7 +2237,13 @@ const validateSpendAction = (doc: ComicDoc, action: GatedSpend): string | null =
       return null;
     case 'render_style_options':
       // One batch at a time: a second would mix with looks that are still being paid for.
-      if (doc.style.options.some((o) => isBusy(o.render))) return 'Style options are still drawing — pick one when they land, then ask for more if none fits.';
+      if (doc.style.options.some((o) => isBusy(o.render))) return 'The looks are still drawing. Choose one when they land, then ask for more if none fits.';
+      if (action.pageId !== undefined) {
+        const page = typeof action.pageId === 'string' ? findPage(doc, action.pageId) : undefined;
+        if (!page) throw badRequest('That page is no longer in the plan.');
+        if (!page.panels.length) return `Page ${page.n} has nothing on it yet, so there is nothing to draw in each look. Write the page first.`;
+        if (isBusy(page.render)) return `Page ${page.n} is still drawing. Ask to see it in other looks when it's done.`;
+      }
       return null;
     case 'render_cover':
       if (handmadeCoverLocked(doc)) return HANDMADE_COVER_REFUSAL;
@@ -2670,7 +2687,8 @@ function decideSpend(ctx: StudioContext, action: GatedSpend, opts: RunActionOpti
       : opts.quoteBook && normalReason !== 'budget'
         ? 'plan_review'
         : normalReason;
-  if (reason) return done(createGate(ctx, action, estimate, reason, opts, { staleFrom: stale ? (action.quotedUsd as number) : opts.staleFrom, prices }));
+  // A quote of 0 is a tap that asks for the card itself ("See page 1 in 4 looks"): no price moved, so none is named.
+  if (reason) return done(createGate(ctx, action, estimate, reason, opts, { staleFrom: stale && action.quotedUsd ? action.quotedUsd : opts.staleFrom, prices }));
   return { kind: 'go', plan, spec, byok, estimate };
 }
 
@@ -2680,7 +2698,7 @@ const runKinds = (action: GatedSpend): ImageJobKind[] => {
     case 'fix_panel':
       return ['panel'];
     case 'render_style_options':
-      return ['style_option'];
+      return [looksKind(action)];
     case 'render_sheets':
       return ['sheet', 'place'];
     case 'render_pages':
@@ -2940,7 +2958,9 @@ async function startSpend(ctx: StudioContext, action: GatedSpend, opts: RunActio
   const open = doc.gate;
   const asked = open?.reason === 'plan_review' && open.action.type === 'render_pages' ? { ...open.action, includeCover: false } : open?.action;
   if (open?.status === 'open' && asked && gateMootedBy(doc, asked, action)) {
-    commitGate(ctx, { ...open, status: 'declined' }, 'job', { kind: 'close', status: 'superseded', by: 'system' });
+    // The Approve on the looks card with a look swapped for another: the same page, count and price, so it IS that approval.
+    const swapped = opts.confirmed && action.type === 'render_style_options' && asked.type === 'render_style_options' && !!action.pageId && action.pageId === asked.pageId && styleDirectionCount(action) === styleDirectionCount(asked);
+    commitGate(ctx, { ...open, status: swapped ? 'approved' : 'declined' }, 'job', { kind: 'close', status: swapped ? 'approved' : 'superseded', by: swapped ? 'user' : 'system' });
   }
 
   // "Render all" left overfull pages out of this run and its quote: say so now, with free fixes first.
@@ -3206,6 +3226,8 @@ interface ImageJob {
   assertCurrent?: () => void;
   /** Page id to QC + letter after the image lands. */
   qcPageId?: string;
+  /** "This page in 4 looks": the page this look's picture draws (target = the look; kind 'page', so it is that page's job). */
+  lookPageId?: string;
   /** Implicit request (draw what is missing or out of date): reuse rules R2/R3/R7 apply. */
   implicit: boolean;
   /** Start with the safe-take compile (explicit "Redraw safer"). */
@@ -3339,6 +3361,9 @@ type RefAssetLike = ComicDoc['cast'][number]['refs'][number];
 
 /** Lazy checks in flight per session (two parallel pages sharing a photo check it once). */
 const refChecks = new WeakMap<StudioSessionApi, Map<string, Promise<'allow' | 'block' | 'unavailable'>>>();
+
+/** The page a job draws: its target, or the page a look's picture draws. */
+const drawnPageId = (job: Pick<ImageJob, 'target' | 'lookPageId'>): string | undefined => job.lookPageId ?? (job.target.kind === 'page' ? job.target.id : undefined);
 
 class RenderRun {
   private readonly session: StudioSessionApi;
@@ -3511,6 +3536,18 @@ class RenderRun {
     return commitAs(this.ctx, ops, 'job', label);
   }
 
+  /**
+   * A character picture landing: a page that is a chosen look's picture was drawn before that character had one, and the
+   * character was drawn to match it, so it stays current in the same commit (lookPage.ts restampKeptPage).
+   */
+  private withKeptPages(job: ImageJob, ops: DocOp[]): DocOp[] {
+    const before = this.session.doc;
+    const kept = job.target.kind === 'sheet' ? before.pages.filter((p) => isKeptLook(before, p)) : [];
+    if (!kept.length) return ops;
+    const after = applyOps(before, ops);
+    return [...ops, ...kept.flatMap((p) => restampKeptPage(before, after, p.id))];
+  }
+
   /** VIS-3: the pins a fix drew go when it lands, with their doodles (pins.ts pinsLandedOps, read at landing). */
   private pinsLanded(pageId: string, ids: readonly string[]): DocOp[] {
     const page = findPage(this.session.doc, pageId);
@@ -3676,11 +3713,10 @@ class RenderRun {
   }
 
   async styleOptions(action: Extract<SpendAction, { type: 'render_style_options' }>): Promise<void> {
-    const end = activity(this.ctx, 'Finding style directions', 'text');
-    let directions: { name: string; spec: string }[];
-    try {
-      directions = resolveStyleDirections(action);
-      if (!directions.length) {
+    let directions = resolveStyleDirections(action);
+    if (!directions.length) {
+      const end = activity(this.ctx, 'Choosing looks for your story', 'text');
+      try {
         // The writer call is awaited before the progress card exists: too late to ride the reply.
         this.hostable = false;
         const tracker = newTextSpendTracker();
@@ -3695,62 +3731,55 @@ class RenderRun {
           // Never more looks than were quoted and approved.
           directions = sanitizeDirections(proposed.options).slice(0, count);
         } finally {
-          recordTextSpend(this.ctx, tracker, 'style', 'Style directions');
+          recordTextSpend(this.ctx, tracker, 'style', 'Choosing the looks');
         }
+        end(true);
+      } catch (err) {
+        end(false);
+        const error = asStudioError(err);
+        if (error.code === 'CANCELLED') return;
+        await this.post(`I couldn't come up with looks: ${error.userMessage}`, [noticeCard('error', error.userMessage)]);
+        return;
       }
-      end(true);
-    } catch (err) {
-      end(false);
-      const error = asStudioError(err);
-      if (error.code === 'CANCELLED') return;
-      await this.post(`I couldn't come up with style directions: ${error.userMessage}`, [noticeCard('error', error.userMessage)]);
-      return;
     }
     if (!directions.length) {
-      await this.post("I couldn't come up with style directions this time — pick a preset in Style instead.", [noticeCard('warn', 'No usable style directions came back.')]);
+      await this.post("I couldn't come up with looks this time. Pick one in the Style tab instead.", [noticeCard('warn', 'No looks came back.')]);
       return;
     }
     // Another batch committed while we were proposing: one batch draws at a time.
     if (this.session.doc.style.options.some((o) => isBusy(o.render))) {
-      await this.post('Another set of style options is already drawing — pick from those, then ask for more if none fits.', [noticeCard('info', 'Style options are already drawing.')]);
+      await this.post('Another set of looks is already drawing. Choose from those, then ask for more if none fits.', [noticeCard('info', 'Looks are already drawing.')]);
+      return;
+    }
+    const page = action.pageId ? findPage(this.session.doc, action.pageId) : undefined;
+    if (action.pageId && !page) {
+      await this.post('That page is no longer in the plan, so nothing was drawn.', [noticeCard('info', 'That page is no longer in the plan.')]);
       return;
     }
     const at = Date.now();
+    // What this page's panels and lines are now: a look's picture can become the page only while they stay the same.
+    const pageSig = page ? pageSigOf(this.session.doc, page) : undefined;
+    const looks = directions.map((d) => {
+      const colorMode = d.colorMode ?? (page ? this.session.doc.format.colorMode : undefined);
+      return { name: d.name, spec: d.spec, ...(page ? { pageId: page.id, pageSig } : {}), ...(colorMode ? { colorMode } : {}) };
+    });
     // Per-option retry: every requested direction matches an existing not-ready option, so redraw those in place.
     const existing = this.session.doc.style.options;
-    const matched = directions.map((d) => existing.find((o) => o.name === d.name && o.spec === d.spec && o.render.status !== 'ready'));
+    const matched = looks.map((d) => existing.find((o) => o.name === d.name && o.spec === d.spec && (o.pageId ?? '') === (d.pageId ?? '') && o.render.status !== 'ready'));
     const isRetry = matched.every((m): m is NonNullable<typeof m> => !!m) && new Set(matched.map((m) => m!.id)).size === matched.length;
-    const options = isRetry
-      ? matched.map((m, i) => ({ id: m!.id, name: directions[i].name, spec: directions[i].spec }))
-      : directions.map((d) => ({ id: newId('so'), ...d }));
+    const options = looks.map((look, i) => ({ id: isRetry ? matched[i]!.id : newId('so'), ...look }));
     // New looks go after the ones that have a picture: those were paid for and stay to compare. Only boards that never
     // drew make room.
     const drawn = existing.filter((o) => !!o.render.asset?.path || !!o.render.history?.length);
     const room: DocOp[] =
       isRetry || drawn.length === existing.length
         ? []
-        : [{ op: 'style_options_clear' }, ...drawn.map((o): DocOp => ({ op: 'style_option', id: o.id, patch: { name: o.name, spec: o.spec, render: o.render } }))];
-    this.commit([
-      ...room,
-      ...options.map((o): DocOp => ({ op: 'style_option', id: o.id, patch: { name: o.name, spec: o.spec, render: { status: 'none', history: [], updatedAt: at } } }))
-    ]);
-    const jobs = options.map(
-      (o): ImageJob => ({
-        target: { kind: 'style_option', id: o.id },
-        kind: 'style_option',
-        spend: 'style',
-        label: `Style: ${o.name}`,
-        activityLabel: `Drawing “${o.name}”`,
-        compile: (doc, opts) => {
-          const option = doc.style.options.find((x) => x.id === o.id);
-          if (!option) throw badRequest('That style option was replaced.');
-          return compileStyleOption(doc, option, this.compileOpts(opts));
-        },
-        prev: { status: 'none', hasAsset: false },
-        implicit: true
-      })
-    );
-    await this.run(jobs, `Drawing ${plural(jobs.length, 'style option')}`, async () => {
+        : [{ op: 'style_options_clear' }, ...drawn.map(({ id, ...o }): DocOp => ({ op: 'style_option', id, patch: o }))];
+    // New looks are theirs to choose from, whatever the comic had before; trying a failed one again asks nothing new.
+    const open: DocOp[] = isRetry ? [] : [{ op: 'style', patch: { chosen: false } }];
+    this.commit([...open, ...room, ...options.map(({ id, ...o }): DocOp => ({ op: 'style_option', id, patch: { ...o, render: { status: 'none', history: [], updatedAt: at } } }))]);
+    const jobs = options.map((o): ImageJob => (page ? this.lookPageJob(page, o) : this.sampleLookJob(o)));
+    await this.run(jobs, page ? `Drawing page ${page.n} in ${plural(jobs.length, 'look')}` : `Drawing ${plural(jobs.length, 'look')}`, async () => {
       await Promise.all(jobs.map((j) => this.runJob(j)));
     });
   }
@@ -3760,6 +3789,48 @@ class RenderRun {
   private prevOf(target: RenderTarget): ImageJob['prev'] {
     const r = getRender(this.session.doc, target);
     return { status: r?.status || 'none', ...(r?.error ? { error: r.error } : {}), hasAsset: !!r?.asset?.path };
+  }
+
+  /** A look as a small sample of the story: one picture, never a page. */
+  private sampleLookJob(o: { id: string; name: string }): ImageJob {
+    return {
+      target: { kind: 'style_option', id: o.id },
+      kind: 'style_option',
+      spend: 'style',
+      label: `Look: ${o.name}`,
+      activityLabel: `Drawing “${o.name}”`,
+      compile: (doc, opts) => {
+        const option = doc.style.options.find((x) => x.id === o.id);
+        if (!option) throw badRequest('That look was replaced.');
+        return compileStyleOption(doc, option, this.compileOpts(opts));
+      },
+      prev: { status: 'none', hasAsset: false },
+      implicit: true
+    };
+  }
+
+  /**
+   * A look as the page itself: drawn by the page's own compiler from the comic as it would be in that look, at the page's
+   * model, size and layout, so the one they choose can be kept as the page. Never the page before it as a reference: that
+   * one is in the look the comic has now.
+   */
+  private lookPageJob(page: Page, o: { id: string; name: string; spec: string; colorMode?: ComicDoc['format']['colorMode'] }): ImageJob {
+    return {
+      target: { kind: 'style_option', id: o.id },
+      kind: 'page',
+      spend: 'style',
+      lookPageId: page.id,
+      label: `Look: ${o.name}`,
+      activityLabel: `Drawing page ${page.n} in “${o.name}”`,
+      docFor: (doc) => lookDoc(doc, o),
+      compile: (doc, opts) => {
+        const now = findPage(doc, page.id);
+        if (!now) throw badRequest(`Page ${page.n} is no longer in the plan.`);
+        return compilePage(doc, now, { ...this.compileOpts(opts), ...(opts.layoutGuide ? { layoutGuide: true } : {}), ...(opts.layoutGuide && opts.cells ? { cells: opts.cells } : {}) });
+      },
+      prev: { status: 'none', hasAsset: false },
+      implicit: true
+    };
   }
 
   private sheetJob(c: Character, force: boolean): ImageJob {
@@ -4140,7 +4211,7 @@ class RenderRun {
     if (drawn.length) {
       const partial = drawn.length < total && total > 1;
       parts.push(
-        partial && drawn.every((r) => r.job.kind === 'page') && jobs.every((j) => j.kind === 'page')
+        partial && drawn.every((r) => r.job.kind === 'page') && jobs.every((j) => j.kind === 'page' && j.target.kind === 'page')
           ? `${drawn.length} of ${total} pages are ready (${this.cost(this.spentUsd)}): ${noun(drawn)}.`
           : `${capitalize(noun(drawn))} ${are(drawn)} ready (${this.cost(this.spentUsd)}).`
       );
@@ -4195,7 +4266,7 @@ class RenderRun {
     if (!drawn.length && !reused.length && !blockedR.length && !failedAll.length && !skipped.length) parts.push('Nothing was drawn.');
     if (failed.length && !this.stopReason) parts.push('Retry from the board or ask me to try again.');
     const doc = this.session.doc;
-    const drewPages = [...drawn, ...reused].some((r) => r.job.kind === 'page');
+    const drewPages = [...drawn, ...reused].some((r) => r.job.kind === 'page' && r.job.target.kind === 'page');
     // A run that stopped (money ran out, or was refused) never suggests the next paid step.
     if (drewPages && !failedAll.length && !this.stopReason && doc.cover.render.status !== 'ready' && !isBusy(doc.cover.render) && !jobs.some((j) => j.kind === 'cover')) {
       parts.push('Want the cover next?');
@@ -4703,11 +4774,11 @@ class RenderRun {
     const balloonsBefore = job.target.kind === 'page' ? findPage(doc, job.target.id)?.balloons : undefined;
     // Un-busy first (render_use is a no-op on a busy target), then swap in the version.
     this.commit(
-      [
+      this.withKeptPages(job, [
         { op: 'render', target: job.target, patch: { status: restoredStatus(job.prev), error: undefined, updatedAt: Date.now() } },
         { op: 'render_use', target: job.target, path: match.path, at: Date.now() },
         this.reuseSpend(job, saved, match.version.model)
-      ],
+      ]),
       'Reuse version'
     );
     this.releaseShare(saved);
@@ -4843,7 +4914,7 @@ class RenderRun {
     // A copied picture in the wrong frame gets the same honest notice and free Fit chip as a fresh one.
     const aspect = this.checkAspect(job, prepared.compiled, asset);
     this.commit(
-      [
+      this.withKeptPages(job, [
         {
           op: 'render',
           target: job.target,
@@ -4865,7 +4936,7 @@ class RenderRun {
         this.reuseSpend(job, saved, model),
         // The copy has the same job hash, so the same model: it is this comic's image like a fresh one.
         ...this.lockOps(job, prepared.compiled.spec)
-      ],
+      ]),
       'Reuse drawing'
     );
     if (prepared.samplesNote) this.notices.push(noticeCard('warn', prepared.samplesNote));
@@ -5230,7 +5301,7 @@ class RenderRun {
     const pinOps = job.pins ? landedOps.filter((op) => op.op === 'page') : [];
     const take = this.takeUndoFor(job, asset.path, prepared.meta.parentPath ?? getRender(prepared.docAtCompile, job.target)?.asset?.path, lightOps, pinOps);
     session.commit(
-      [
+      this.withKeptPages(job, [
         {
           op: 'render',
           target: job.target,
@@ -5252,7 +5323,7 @@ class RenderRun {
         ...lightOps,
         ...this.cellsLandedOps(job, cellsCut, asset.path),
         ...this.lockOps(job, compiled.spec, picked.model, result.modelVersion)
-      ],
+      ]),
       { origin: 'job', ...(take ? { label: take.label, undo: take.undo } : {}) }
     );
     // A scheduled run's next page may start now (settle 'stored'; B7).
@@ -5390,6 +5461,10 @@ class RenderRun {
           capped ? undefined : imageCheck()
         ]);
         verdict = mergeRenderVerdicts(lettered.safety, checked);
+      } else if (job.lookPageId) {
+        // Priced as the page, so checked as the page: the report waits on the look and goes with it when it is chosen.
+        const [read, checked] = await Promise.all([this.checkLookPage(job, asset, dataUrl).finally(() => (qcMs = Date.now() - startedAt)), imageCheck()]);
+        verdict = mergeRenderVerdicts(read, checked);
       } else {
         verdict = await imageCheck();
       }
@@ -5437,6 +5512,45 @@ class RenderRun {
   }
 
   /**
+   * The page check of a look's picture ("Page 1 in 4 looks"): the same reading a page gets, of the page as it is in that
+   * look, stored on the look while it still shows this picture. Nothing is lettered: a look is not on the page yet.
+   * Never throws; resolves the check's safety verdict, or undefined when it gave none.
+   */
+  private async checkLookPage(job: ImageJob, asset: AssetRef, dataUrl: string): Promise<SafetyVerdict | undefined> {
+    const { ctx } = this;
+    const doc = job.docFor ? job.docFor(ctx.session.doc) : ctx.session.doc;
+    const page = findPage(doc, job.lookPageId!);
+    if (!page || this.signal.aborted) return undefined;
+    const end = activity(ctx, `Checking ${job.label.replace(/^Look: /, '')}`, 'text');
+    const tracker = newTextSpendTracker();
+    let read = false;
+    try {
+      const extras = await checkExtras(ctx, doc, page, this.signal);
+      const analysis = await analyzePageRender({
+        ...extras,
+        doc,
+        page,
+        dataUrl,
+        llm: billedLlm(ctx, { stage: 'qc', operation: 'comic.text.vision', tracker }),
+        signal: this.signal,
+        ...(p5FlagOn('qcV2', ctx.caps?.admin === true) ? { qcV2: { previousMarks: lastTrustedMarks(page) } } : {})
+      });
+      read = true;
+      const now = getRender(ctx.session.doc, job.target);
+      if (now?.asset?.path === asset.path && !now.qc) this.commit([{ op: 'render', target: job.target, patch: { qc: findingsFor(ctx, analysis.qc, doc, page) } }]);
+      end(true);
+      return analysis.safety;
+    } catch (err) {
+      end(false);
+      const error = asStudioError(err);
+      if (error.code !== 'CANCELLED') logger.warn('comic_look_check_failed', { projectId: ctx.projectId, target: renderTargetKey(job.target), code: error.code, message: error.message });
+      return undefined;
+    } finally {
+      recordCheckSpend(ctx, tracker, { label: `Check ${job.label.toLowerCase()}`, fallbackUsd: QC_USD_PER_PAGE, ok: read });
+    }
+  }
+
+  /**
    * models.md §3.4 item 1: the job runs on resolveJobFor(pin, kind). The compilers resolve swatches on the cheap
    * style model whatever the lock says; once a comic is locked its swatches use the locked model at its nearest 1K
    * (§2.1), so the compiled job is re-targeted (same prompt, the locked spec's resolution and nearest aspect).
@@ -5463,10 +5577,11 @@ class RenderRun {
 
   /**
    * models.md §3.4 item 3: the op that sets the lock, committed in the SAME batch as the comic's first image (a
-   * legacy doc's derived lock is persisted the same way, origin 'migrated'). Style swatches never lock.
+   * legacy doc's derived lock is persisted the same way, origin 'migrated'). A look never locks: only the one they
+   * choose does, when it becomes the page (lookPage.ts keepLookAsPage).
    */
   private lockOps(job: ImageJob, spec: ImageModelSpec, providerModel?: string, reported?: string): DocOp[] {
-    if (job.kind === 'style_option') return [];
+    if (job.target.kind === 'style_option') return [];
     const live = this.session.doc;
     if (live.imageModel) return [];
     const derived = deriveLock(live);
@@ -5533,12 +5648,13 @@ class RenderRun {
     // guide on by itself: the guide is what the unapproved A/B part 1 tests (PD-8), and it takes a reference slot.
     const guideFlag = layoutGuideEnabled();
     const framed = guideFlag && job.followFrames && job.target.kind === 'page' ? framedBoxes(findPage(docAtCompile, job.target.id)) : null;
-    const classicGuide = job.kind === 'page' && job.target.kind === 'page' && guideFlag;
+    const classicGuide = job.kind === 'page' && guideFlag;
     // Drawn to the layout (LAY-2; page-compositions.md § Drawn to the layout): a page this person draws into cells sends
     // the cells guide (grey cells on white, no borders) whatever COMIC_LAYOUT_GUIDE says, and its prompt asks for cells.
     // A page with a cells plan drawn any other way (composed pages off for this person, no slot for the
     // guide, a guide that could not be made) compiles from its fallback row sentence (withoutCellsPlan): never a failure.
-    const cellsPage = job.kind === 'page' && job.target.kind === 'page' ? findPage(docAtCompile, job.target.id) : undefined;
+    const drawnId = drawnPageId(job);
+    const cellsPage = job.kind === 'page' && drawnId ? findPage(docAtCompile, drawnId) : undefined;
     // LAY-3: "Redraw page N to fit" (followFrames) on a page drawn into cells draws its cells, which are its frames.
     let cells: Cell[] | null = cellsPage && cellsMode(docAtCompile, cellsPage, this.ctx.caps) ? cellsOf(docAtCompile, cellsPage) : null;
     const rowsDoc = cellsPage ? withoutCellsPlan(docAtCompile, cellsPage.id) : docAtCompile;
@@ -5571,7 +5687,7 @@ class RenderRun {
         compiled = compileWith(missing.size ? withoutAssets(sourceDoc(), missing) : sourceDoc());
       }
       if (guideOn && !guide && compiled.references.some((r) => r.path === LAYOUT_REFERENCE_PATH)) {
-        const pg = job.target.kind === 'page' ? findPage(docAtCompile, job.target.id) : undefined;
+        const pg = drawnId ? findPage(docAtCompile, drawnId) : undefined;
         guide = !pg
           ? null
           : cells
@@ -5781,7 +5897,8 @@ class RenderRun {
    */
   private async poseGuideImage(job: ImageJob, path: string, doc: ComicDoc, aspect: AspectRatio, cells: readonly Cell[] | null): Promise<{ dataUrl: string; key: string } | null> {
     const [panelId, castId] = path.slice(POSE_REFERENCE_PREFIX.length).split(':');
-    const page = job.target.kind === 'page' ? findPage(doc, job.target.id) : undefined;
+    const drawnId = drawnPageId(job);
+    const page = drawnId ? findPage(doc, drawnId) : undefined;
     const at = page ? page.panels.findIndex((p) => p.id === panelId) : -1;
     const guide = at >= 0 ? page!.panels[at].direction?.cast?.[castId]?.poseGuide : undefined;
     if (!page || !guide?.j) return null;
@@ -5847,7 +5964,8 @@ class RenderRun {
     const refPaths = reported ?? attached.filter((p) => userRefs.has(p));
     // Ship 2 (pro plan §5.2, I3): what this drawing was made from (parts: per-panel fingerprints), which anchors it
     // really attached, and the job's own extra meta (a panel fix copies its parent's cuts). Never hashed.
-    const pageNow = job.target.kind === 'page' ? findPage(docAtCompile, job.target.id) : undefined;
+    const drawnId = drawnPageId(job);
+    const pageNow = drawnId ? findPage(docAtCompile, drawnId) : undefined;
     let parts = pageNow && (job.kind === 'page' || derived) ? partsOf(docAtCompile, pageNow) : undefined;
     // An edit draws on its base drawing: what the page's hash reads beyond its panels (style, layout, in-art lines, the
     // cast's sheets) is still the base's, so a later one-panel redraw never reads it as drawn (VIS-1 direct/redrawMeta).
@@ -6131,13 +6249,15 @@ const unavailableReasonOf = (r: JobResult): string | undefined => {
 
 const describeJobs = (jobs: ImageJob[]): string => {
   const count = (kind: ImageJobKind | ImageJobKind[]) => jobs.filter((j) => (Array.isArray(kind) ? kind.includes(j.kind) : j.kind === kind)).length;
-  const pages = jobs.filter((j) => j.kind === 'page');
+  // A look is a look, whether it is a small sample or the page itself (kind 'page', target the look).
+  const looks = jobs.filter((j) => j.target.kind === 'style_option').length;
+  const pages = jobs.filter((j) => j.target.kind === 'page' && j.kind === 'page');
   const pageNs = pages.map((j) => Number(/(\d+)$/.exec(j.label)?.[1])).filter((n) => Number.isFinite(n)).map((n) => ({ n }));
   const parts = [
     pages.length === 1 ? pages[0].label.toLowerCase() : pages.length ? (pageNs.length === pages.length ? pagesPhrase(pageNs) : plural(pages.length, 'page')) : '',
     count('edit') ? (count('edit') === 1 ? jobs.find((j) => j.kind === 'edit')!.label.toLowerCase().replace(/^edit /, 'the edit of ') : plural(count('edit'), 'edit')) : '',
     count(['sheet', 'place']) ? plural(count(['sheet', 'place']), 'sheet') : '',
-    count('style_option') ? plural(count('style_option'), 'style option') : '',
+    looks ? plural(looks, 'look') : '',
     count('cover') ? 'the cover' : ''
   ].filter(Boolean);
   if (parts.length <= 1) return parts[0] || 'nothing';
@@ -6177,6 +6297,28 @@ export interface LetterResult {
   /** Why the vision call didn't run or failed (not on cancel): the paid re-check says so honestly. */
   visionError?: StudioError;
 }
+
+/** What a page check cost, in the ledger and in the observed calls (a page's own check, or a look's picture of it). */
+const recordCheckSpend = (ctx: StudioContext, tracker: ReturnType<typeof newTextSpendTracker>, check: { label: string; fallbackUsd: number; ok: boolean }): void => {
+  if (tracker.calls && !tracker.usd && tracker.estimated) tracker.usd = chargedUsd(check.fallbackUsd, tracker.byok);
+  recordTextSpend(ctx, tracker, 'qc', check.label);
+  if (!tracker.calls) return;
+  // M1-CATALOG's observed QC median reads these rows (kind 'qc', the vision model, no resolution).
+  const route = resolveTextRoute('vision', ctx.keys)?.route;
+  recordImageCall({
+    userId: ctx.userId,
+    projectId: ctx.projectId,
+    modelId: tracker.model || 'vision',
+    ...(route ? { route } : {}),
+    kind: 'qc',
+    res: null,
+    outcome: check.ok ? 'ok' : 'failed',
+    // The provider's own figure only when it reported one (the tracker holds the charged amount).
+    providerCostUsd: tracker.estimated ? null : round4(tracker.usd / (tracker.byok ? 1 : PLATFORM_MARKUP)),
+    billedUsd: tracker.usd,
+    byok: tracker.byok
+  });
+};
 
 /**
  * Run the vision pass on a page image and commit its QC report + balloons. Never throws:
@@ -6286,25 +6428,11 @@ export async function letterPage(
         logger.warn('comic_page_qc_failed', { projectId: ctx.projectId, pageId, code: error.code, message: error.message });
       }
     } finally {
-      if (tracker.calls && !tracker.usd && tracker.estimated) tracker.usd = chargedUsd(QC_USD_PER_PAGE + (coverRead ? HANDMADE_QC_EXTRA_USD : 0) + (directed ? DIRECTED_CHECK_EXTRA_USD : 0), tracker.byok);
-      recordTextSpend(ctx, tracker, 'qc', `Check page ${page.n}`);
-      // M1-CATALOG's observed QC median reads these rows (kind 'qc', the vision model, no resolution).
-      if (tracker.calls) {
-        const route = resolveTextRoute('vision', ctx.keys)?.route;
-        recordImageCall({
-          userId: ctx.userId,
-          projectId: ctx.projectId,
-          modelId: tracker.model || 'vision',
-          ...(route ? { route } : {}),
-          kind: 'qc',
-          res: null,
-          outcome: visionRan ? 'ok' : 'failed',
-          // The provider's own figure only when it reported one (the tracker holds the charged amount).
-          providerCostUsd: tracker.estimated ? null : round4(tracker.usd / (tracker.byok ? 1 : PLATFORM_MARKUP)),
-          billedUsd: tracker.usd,
-          byok: tracker.byok
-        });
-      }
+      recordCheckSpend(ctx, tracker, {
+        label: `Check page ${page.n}`,
+        fallbackUsd: QC_USD_PER_PAGE + (coverRead ? HANDMADE_QC_EXTRA_USD : 0) + (directed ? DIRECTED_CHECK_EXTRA_USD : 0),
+        ok: visionRan
+      });
     }
   }
   // Re-read: lines may have been edited while the check ran.
@@ -6494,6 +6622,13 @@ const sanitizeDirections = (raw: unknown): { name: string; spec: string }[] =>
     .filter((d) => d.name && d.spec)
     .slice(0, MAX_STYLE_DIRECTIONS);
 
+/** A look a run draws: a ready-made one also brings the colours it is drawn in (black and white for some). */
+interface LookDirection {
+  name: string;
+  spec: string;
+  colorMode?: ComicDoc['format']['colorMode'];
+}
+
 /**
  * A preset drawn as a look: its spec plus its colours and avoid list, so the test (and the style it locks when picked)
  * holds what use_preset would apply. Deterministic, so a failed look's re-send still matches its option.
@@ -6503,22 +6638,30 @@ const presetLookSpec = (preset: StylePreset): string => {
   return [preset.spec, colours ? `Palette: ${colours}.` : '', preset.avoid.length ? `Avoid: ${preset.avoid.join(', ')}.` : ''].filter(Boolean).join(' ');
 };
 
+const presetLook = (preset: StylePreset): LookDirection => ({ name: preset.name, spec: presetLookSpec(preset), colorMode: preset.colorMode || 'color' });
+
 /** Known preset ids (deduped) as looks drawn from the preset's own name and spec (server text: never screened). */
-const presetDirections = (raw: unknown): { name: string; spec: string }[] => {
+const presetDirections = (raw: unknown): LookDirection[] => {
   const seen = new Set<string>();
-  const out: { name: string; spec: string }[] = [];
+  const out: LookDirection[] = [];
   for (const id of Array.isArray(raw) ? raw : []) {
     const preset = typeof id === 'string' ? getStylePreset(id.trim()) : undefined;
     if (!preset || seen.has(preset.id)) continue;
     seen.add(preset.id);
-    out.push({ name: preset.name, spec: presetLookSpec(preset) });
+    out.push(presetLook(preset));
   }
   return out;
 };
 
+/** A look named by its words that is a ready-made one (a failed one tried again) keeps that one's colours. */
+const withPresetColours = (d: { name: string; spec: string }): LookDirection => {
+  const preset = STYLE_PRESETS.find((p) => p.name === d.name && presetLookSpec(p) === d.spec);
+  return preset ? presetLook(preset) : d;
+};
+
 /** The looks a style run names: presets first, then directions, at most MAX_STYLE_DIRECTIONS in all. */
-const resolveStyleDirections = (action: Extract<SpendAction, { type: 'render_style_options' }>): { name: string; spec: string }[] =>
-  [...presetDirections(action.presetIds), ...sanitizeDirections(action.directions)].slice(0, MAX_STYLE_DIRECTIONS);
+const resolveStyleDirections = (action: Extract<SpendAction, { type: 'render_style_options' }>): LookDirection[] =>
+  [...presetDirections(action.presetIds), ...sanitizeDirections(action.directions).map(withPresetColours)].slice(0, MAX_STYLE_DIRECTIONS);
 
 const sanitizeBox = (raw: unknown): Box | undefined => {
   if (!isObject(raw)) return undefined;
@@ -6534,25 +6677,76 @@ const sanitizeBox = (raw: unknown): Box | undefined => {
   return { x: round4(x), y: round4(y), w: round4(w), h: round4(h) };
 };
 
+/**
+ * Use one of the drawn looks. One commit with its Undo and no message: the card marks the choice and says the rest. A
+ * look drawn as a page ("Page 1 in 4 looks") becomes that page, so it is not paid again; when it can't (the page changed
+ * since, or would be drawn on another model now), only the look is used and the page is drawn with the book.
+ */
 function pickStyle(ctx: StudioContext, optionId: string, opts: RunActionOptions, prices?: PriceBook, switchFrom?: 'samples'): ActionOutcome {
   const doc = ctx.session.doc;
   const option = doc.style.options.find((o) => o.id === optionId);
-  if (!option) throw badRequest('That style option is no longer available.');
-  if (isBusy(option.render)) throw new StudioError('BAD_REQUEST', `“${option.name}” is still drawing — pick it when it's done.`, { status: 409 });
+  if (!option) throw badRequest('That look is no longer available.');
+  if (isBusy(option.render)) throw new StudioError('BAD_REQUEST', `“${option.name}” is still drawing. Use it when it's done.`, { status: 409 });
+  if (option.pageId && option.render.asset?.safety?.pending) throw new StudioError('BAD_REQUEST', `“${option.name}” is still being checked. Use it in a moment.`, { status: 409 });
   // Your drawings lead (style-from-drawings.md): a drawn look replaces them only when the person picked it (the studio's
   // style controls send switchFrom on a tap); the drawings stay in Style and Undo brings the lead back.
   if (samplesLed(doc, styleSamplesOn(ctx.caps)) && switchFrom !== 'samples') {
     const message = `Your drawings lead this comic's look, so “${option.name}” wasn't set. Pick it in Style to draw in it instead (your drawings stay in Style).`;
     return { status: 'blocked', message, code: 'CONFLICT' };
   }
-  const unlead: DocOp[] = doc.style.lead === 'samples' ? [{ op: 'style_lead', lead: null }] : [];
-  const board = option.render.status === 'ready' ? option.render.asset : undefined;
-  const origin = originOf(opts);
-  commitAs(ctx, [{ op: 'style', patch: { status: 'locked', name: option.name, spec: option.spec, board, presetId: undefined, palette: undefined, linework: undefined } }, ...unlead], origin, 'Pick style');
-  const kept = unlead.length ? ' Your drawings are kept in Style.' : '';
-  const steps = nextStepsFor(ctx.session.doc, { byok: spendIsByok(ctx.keys), prices });
-  deliver(ctx, opts, `${sayLine(ctx, ctx.session.doc, 'style_locked', { name: option.name }, option.id)}${kept}`, [], steps);
-  return { status: 'done', message: `Locked the style “${option.name}”.${kept}`, nextSteps: steps };
+  const picture = option.render.status === 'ready' && option.render.asset && canServeToOwner(option.render.asset) ? option.render.asset : undefined;
+  const { spec, resolution } = resolveJobFor(runPinOf(doc), 'page');
+  const keep = keepLookAsPage(doc, option, { modelId: spec.id, resolution });
+  const page = option.pageId ? findPage(doc, option.pageId) : undefined;
+  const steps = () => nextStepsFor(ctx.session.doc, { byok: spendIsByok(ctx.keys), prices });
+  if (chosenLookId(doc) === option.id && doc.style.lead !== 'samples' && (!page || !keep.kept || (page.render.asset?.path === keep.path && !isPageStale(doc, page)))) {
+    return { status: 'done', message: `The book already uses “${option.name}”.`, nextSteps: steps() };
+  }
+  const ops: DocOp[] = [...lookOps(doc, option, picture), ...(keep.kept ? keep.ops : [])];
+  const drawnBefore = doc.pages.filter((p) => p.render.status === 'ready' && !isPageStale(doc, p)).map((p) => p.id);
+  const byPerson = !opts.collectCard;
+  ctx.session.commit(ops, { ...(originOf(opts) ? { origin: originOf(opts) } : {}), label: `look: ${option.name}`, ...(byPerson ? { undo: lookUndo(doc, ops, keep.kept ? keep.pageId : undefined) } : {}) });
+  if (keep.kept) void ctx.track(letterKeptPage(ctx, keep.pageId, keep.path));
+  const after = ctx.session.doc;
+  const old = after.pages.filter((p) => drawnBefore.includes(p.id) && isPageStale(after, p));
+  const message = [
+    `Your book now uses “${option.name}”.`,
+    page ? (keep.kept ? `Page ${page.n} is this picture, and it is not paid again.` : `Page ${page.n} will be drawn with the book.`) : '',
+    old.length ? `${capitalize(pagesPhrase(old))} ${old.length === 1 ? 'keeps' : 'keep'} the look ${old.length === 1 ? 'it was' : 'they were'} drawn in until ${old.length === 1 ? 'it is' : 'they are'} drawn again.` : '',
+    doc.style.lead === 'samples' ? 'Your drawings are kept in Style.' : ''
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const next = steps();
+  if (!byPerson) opts.collectNextSteps?.(next);
+  return { status: 'done', message, nextSteps: next };
+}
+
+/**
+ * A look's picture that became a page: its panels are cut and its words lettered from the check it already had ($0; one
+ * that was never checked is lettered from the layout). Tracked, never awaited, and it never fails the choice.
+ */
+async function letterKeptPage(ctx: StudioContext, pageId: string, path: string): Promise<void> {
+  try {
+    const { signal } = ctx.session.abort;
+    const checked = !!findPage(ctx.session.doc, pageId)?.render.qc;
+    const dataUrl = await ctx.assets.loadDataUrl(path).catch(() => null);
+    const page = findPage(ctx.session.doc, pageId);
+    if (!page || page.render.asset?.path !== path) return;
+    const cells = dataUrl && cellsMode(ctx.session.doc, page, ctx.caps) ? cellsOf(ctx.session.doc, page) : null;
+    const entry = page.composition ? compositionById(page.composition.id) : undefined;
+    const verdict = cells?.length && dataUrl ? await measureCells(dataUrl, cells, { projectId: ctx.projectId, pageId, ...(entry ? { family: homeFamily(entry), composition: entry.id } : {}) }).catch(() => null) : null;
+    const now = findPage(ctx.session.doc, pageId);
+    if (!now || now.render.asset?.path !== path) return;
+    if (cells && verdict) {
+      const cut = guideCutOps(now, path, cells, verdict, Date.now());
+      if (cut.length) commitAs(ctx, cut, 'job');
+    }
+    // Never a paid reading here: without a stored report the picture is not handed over, only the layout letters it.
+    await letterPage(ctx, pageId, checked ? dataUrl : null, signal, () => undefined);
+  } catch (err) {
+    logger.warn('comic_kept_look_letter_failed', { projectId: ctx.projectId, pageId, message: (err as Error)?.message });
+  }
 }
 
 function approvePlan(ctx: StudioContext, opts: RunActionOptions): ActionOutcome {
@@ -7750,6 +7944,7 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
             linework: clearable((v) => str(v, 300)),
             avoid: clearable((v) => strList(v, 12, 120)),
             presetId: (v) => (v === null ? null : typeof v === 'string' && getStylePreset(v) ? v : undefined),
+            chosen: clearable((v) => (typeof v === 'boolean' ? v : DROP)),
             refs: assetList(known, restore),
             board: (v) => (v === null ? null : assetList(known)([v])?.[0])
           },
@@ -8196,6 +8391,23 @@ const topIdeaChip = (doc: ComicDoc): string | null => {
 };
 
 /**
+ * The one chip about the look, until the person has chosen one. Before the pages are written it is the free picker. Once
+ * they are, and nothing is drawn yet, it is page 1 itself in four looks, with its price: a tap opens the approval (a
+ * quote of 0 always asks), where the looks are named and can be swapped. Nothing while looks are drawing or wait for a
+ * choice, while the person's drawings lead, or in a handmade book.
+ */
+export function lookStepFor(doc: ComicDoc, opts: { byok?: boolean; prices?: PriceBook } = {}): NextStep | null {
+  const { style } = doc;
+  if (doc.handmade || samplesLed(doc, true) || style.chosen || style.status === 'locked') return null;
+  if (style.options.some((o) => isBusy(o.render)) || looksWaiting(doc)) return null;
+  if (doc.planStatus === 'none' || !doc.pages.length) return style.spec || style.options.length ? null : PICK_A_LOOK;
+  const action = pageLooksOf(doc);
+  if (!action) return null;
+  const { usd } = estimateSpendAction(doc, action, !!opts.byok, opts.prices);
+  return { label: `See page 1 in ${plural(action.presetIds.length, 'look')}`, action: { ...action, quotedUsd: 0 }, usd };
+}
+
+/**
  * 2–4 acting chips from doc state (deterministic, $0). They follow the forward motion
  * idea → style → cast → plan → draw → cover → read → share, and they act: a spend chip
  * carries its action and quote (a tap is the confirmation; a stale quote re-gates), at the request's PriceBook
@@ -8224,8 +8436,8 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
 
   const pagesBusy = doc.pages.some((p) => isBusy(p.render));
   const castBusy = doc.cast.some((c) => isBusy(c.sheet));
-  // Never offered over the comic's own drawings leading its look (style-from-drawings.md).
-  if (!samplesLed(doc, true) && (doc.style.status === 'empty' || (doc.style.status === 'drafted' && !doc.style.options.length && !doc.style.spec))) add(say('Show me 3 styles'));
+  const look = lookStepFor(doc, { byok, prices });
+  if (look && !look.action) add(look);
   if (!doc.cast.length) add(say('Suggest a cast'));
   if (doc.style.status !== 'empty' && !castBusy && doc.cast.some(needsSheet) && doc.planStatus === 'none') add(spend('Draw the character sheets', { type: 'render_sheets' }));
   if (doc.planStatus === 'none') add({ label: 'Plan the pages', action: { type: 'plan_pages' }, usd: planPagesUsd(doc, byok, prices) });
@@ -8241,12 +8453,14 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
     const label = (verb: string, plain: string) => (heldBack.length ? `${verb} ${plural(drawing, 'page')} (${pagesPhrase(heldBack)} held back)` : plain);
     if (doc.planStatus === 'draft') {
       add(spend(label('Approve & draw', every ? 'Approve & draw all' : 'Approve & draw the rest'), { type: 'render_pages' }));
+      if (look?.action) add(look);
       // The page doctor's best idea by its name (ideas.ts takeIdeaByName does it), never a fixed suggestion.
       const idea = topIdeaChip(doc);
       if (idea) add(say(idea));
     } else if (doc.planStatus === 'approved') {
       if (undrawn.length) add(spend(label('Draw', every ? 'Draw all pages' : 'Draw the remaining pages'), { type: 'render_pages' }));
       else if (stale.length) add(spend(label('Redraw', 'Redraw the out-of-date pages'), { type: 'render_pages' }));
+      if (look?.action) add(look);
     }
     // Every page left to draw is held back: no draw chip ($0 to draw), so point at the free fix instead.
     if (heldBack.length && !drawing) {

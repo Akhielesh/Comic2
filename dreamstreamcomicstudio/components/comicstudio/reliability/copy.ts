@@ -108,7 +108,7 @@ export const troubleReason = (health: ModelHealth | undefined): string | undefin
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export interface BlockedWhat {
-  /** "The style tests", "Page 3", "The cover". */
+  /** "The looks", "Page 3", "The cover". */
   label: string;
   /** Takes "were" rather than "was". */
   plural: boolean;
@@ -121,7 +121,7 @@ export const blockedWhat = (action: StudioAction | undefined, pageNumber?: (page
   if (!action) return one('That run');
   switch (action.type) {
     case 'render_style_options':
-      return action.directions?.length === 1 ? one('The style test') : many('The style tests');
+      return action.directions?.length === 1 ? one('The look') : many('The looks');
     case 'render_sheets':
       return action.characterIds?.length === 1 ? one('The character sheet') : many('The character sheets');
     case 'render_pages': {
@@ -150,7 +150,7 @@ export const blockedWhat = (action: StudioAction | undefined, pageNumber?: (page
 
 const RATE_LIMIT_CODES: ReadonlySet<string> = new Set(['RATE_LIMIT', '429']);
 
-/** The failed renders an outage card's action names (pages, cover, sheets, style tests), for their Details facts. */
+/** The failed renders an outage card's action names (pages, cover, sheets, looks), for their Details facts. */
 const blockedRenders = (doc: ComicDoc | null | undefined, action: StudioAction | undefined): RenderState[] => {
   if (!doc || !action) return [];
   switch (action.type) {

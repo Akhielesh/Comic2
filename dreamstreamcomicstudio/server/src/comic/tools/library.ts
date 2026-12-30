@@ -14,13 +14,14 @@
 
 import { newId, type Card, type ComicDoc } from '../../../../shared/comic/doc.js';
 import { STYLE_PRESETS, getStylePreset, rankPresets, type RankOptions } from '../../../../shared/comic/stylePresets.js';
-import { firstComicOf, styleSamplesOn } from '../../../../shared/comic/capabilities.js';
+import { styleSamplesOn } from '../../../../shared/comic/capabilities.js';
+import { isSampleLook } from '../../../../shared/comic/sampleLooks.js';
 import { samplesLed } from '../../../../shared/comic/style/sampleSet.js';
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
 import type { DirectorTurn } from '../tools.js';
-import { drawnLooksRedirect, styleLooksAsk } from '../styleAsk.js';
+import { drawnLooksRedirect, namesLook, styleLooksAsk } from '../styleAsk.js';
 import type { StudioContext } from '../types.js';
-import { FREE_NOTE, runUsePreset } from '../actions/library.js';
+import { runUsePreset } from '../actions/library.js';
 import { turnBookShape } from '../bookShapeTurn.js';
 
 export const MAX_SUGGESTED_PRESETS = 6;
@@ -30,8 +31,8 @@ const NOTE_MAX = 200;
 const presetList = () => STYLE_PRESETS.map((p) => p.id).join(', ');
 
 /**
- * Validate preset ids from the model (dedupe, cap, known only); undefined ⇒ rankPresets picks. `opts.withSampleArt`
- * (a young or simple voice, KID-3): the picks are looks the app ships sample art for, so the card shows pictures;
+ * Validate preset ids from the model (dedupe, cap, known only); undefined ⇒ rankPresets picks. `opts.withSampleArt`:
+ * the picks are looks the app ships sample art for, and among named ones those lead, so the card shows pictures first;
  * `opts.audience`: the turn's kids book, so the card ranks as the draft's own look does (never a grim look first).
  */
 export function parsePresetIds(doc: ComicDoc, raw: unknown, opts: RankOptions = {}): string[] {
@@ -47,7 +48,8 @@ export function parsePresetIds(doc: ComicDoc, raw: unknown, opts: RankOptions = 
   }
   if (unknown.length) throw toolArgError(`Unknown preset${unknown.length > 1 ? 's' : ''} ${unknown.join(', ')}. Use ids from: ${presetList()}.`);
   if (!ids.length) throw toolArgError(`presetIds must list 1–${MAX_SUGGESTED_PRESETS} preset ids from: ${presetList()}.`);
-  return ids.slice(0, MAX_SUGGESTED_PRESETS);
+  const shown = ids.slice(0, MAX_SUGGESTED_PRESETS);
+  return opts.withSampleArt ? [...shown.filter(isSampleLook), ...shown.filter((id) => !isSampleLook(id))] : shown;
 }
 
 const cleanNote = (raw: unknown): string | undefined => {
@@ -87,20 +89,18 @@ function suggestPresetsTool(ctx: StudioContext, turn: DirectorTurn): DirectorToo
       if (ask) throw toolArgError(drawnLooksRedirect(ask));
       const doc = ctx.session.doc;
       const v = turn.voice;
-      // A young or simple voice sees pictures, not names; so does a first comic (fn-coach: the free looks with their
-      // sample art, first-comic-coach.md), through the same ranker's withSampleArt filter.
-      const pictures = (!!v && (v.young || v.voice === 'young' || v.voice === 'simple')) || firstComicOf(ctx.caps);
+      // Looks are chosen by eye: everyone sees the ones with a real sample picture first (the card links to the rest).
       // The book this turn is for (a kids audience in the brief or the words, or a young creator): ranked by its
       // audience, as the draft's own look is (pickDefaultPreset), so both lead with the same kid looks.
       const audience = v ? turnBookShape(ctx, doc, v, turn.userText || '')?.audience : undefined;
-      const ids = parsePresetIds(doc, args.presetIds, { withSampleArt: pictures, ...(audience ? { audience } : {}) });
+      const ids = parsePresetIds(doc, args.presetIds, { withSampleArt: true, ...(audience ? { audience } : {}) });
       const note = cleanNote(args.note);
       const card = stylePresetsCard(ids, note);
       const existing = turn.cards.findIndex((c) => c.type === 'style_presets');
       if (existing >= 0) turn.cards.splice(existing, 1, card);
       else turn.cards.push(card);
       const names = ids.map((id) => getStylePreset(id)!.name);
-      return `Showing ${names.length} style${names.length === 1 ? '' : 's'} as a card: ${names.join(', ')}. Tapping one sets it (${FREE_NOTE.toLowerCase().replace(/\.$/, '')}). Say one short sentence about why these fit; don't list them again.`;
+      return `Showing ${names.length} look${names.length === 1 ? '' : 's'} as a card: ${names.join(', ')}. Tapping one uses it (free, nothing is drawn). Say one short sentence about why these fit; don't list them again.`;
     }
   );
 }
@@ -127,7 +127,7 @@ function usePresetTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
       if (ask) throw toolArgError(drawnLooksRedirect(ask));
       const started = await runUsePreset(
         ctx,
-        { type: 'use_preset', presetId, ...(args.withBoard === true ? { withBoard: true } : {}) },
+        { type: 'use_preset', presetId, named: namesLook(turn.userText, getStylePreset(presetId)!.name), ...(args.withBoard === true ? { withBoard: true } : {}) },
         { confirmed: true, origin: 'director', collectCard: (c) => turn.cards.push(c), collectNextSteps: (s) => turn.nextSteps.push(...s) }
       );
       return started.outcome.message;
@@ -155,5 +155,5 @@ export const libraryToolGroup: ToolGroup = {
       .map((id) => getStylePreset(id)!.name);
     return [`Style presets that fit this story: ${top.join(', ')} (suggest_presets shows them free).`];
   },
-  activity: { suggest_presets: 'Picking styles that fit', use_preset: 'Setting the style' }
+  activity: { suggest_presets: 'Picking looks that fit', use_preset: 'Setting the look' }
 };

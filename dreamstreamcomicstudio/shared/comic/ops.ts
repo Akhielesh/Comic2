@@ -2401,7 +2401,16 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
     case 'style_option': {
       const existing = doc.style.options.find((o) => o.id === op.id);
       if (!existing) {
-        const option: StyleOption = { id: op.id, name: op.patch.name || 'Style', spec: op.patch.spec || '', render: op.patch.render || emptyRender() };
+        const { pageId, pageSig, colorMode } = op.patch;
+        const option: StyleOption = {
+          id: op.id,
+          name: op.patch.name || 'Style',
+          spec: op.patch.spec || '',
+          render: op.patch.render || emptyRender(),
+          // "This page in 4 looks": which page the picture draws, and what its panels and lines were (keptLook.ts).
+          ...(pageId ? { pageId, ...(pageSig ? { pageSig } : {}) } : {}),
+          ...(colorMode ? { colorMode } : {})
+        };
         return { ...doc, style: { ...doc.style, options: [...doc.style.options, option] } };
       }
       const { render: renderPatch, ...rest } = op.patch;

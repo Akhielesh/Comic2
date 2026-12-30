@@ -157,7 +157,7 @@ export const runNoun = (kind: RunKind): string => {
     case 'cast':
       return 'sheets';
     case 'styles':
-      return 'style options';
+      return 'looks';
     case 'cover':
       return 'the cover';
     default:
@@ -165,7 +165,7 @@ export const runNoun = (kind: RunKind): string => {
   }
 };
 
-/** A count of the run's kind: "8 pages", "3 style options", "9 images". */
+/** A count of the run's kind: "8 pages", "3 looks", "9 images". */
 const countOf = (n: number, kind: RunKind): string => {
   const word: Record<RunKind, [string, string]> = {
     pages: ['page', 'pages'],
@@ -173,7 +173,7 @@ const countOf = (n: number, kind: RunKind): string => {
     sheets: ['character sheet', 'character sheets'],
     places: ['place', 'places'],
     cast: ['sheet', 'sheets'],
-    styles: ['style option', 'style options'],
+    styles: ['look', 'looks'],
     cover: ['image', 'images'],
     mixed: ['image', 'images']
   };

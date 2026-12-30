@@ -619,7 +619,7 @@ describe('a preset’s sample picture (COMIC_LIBRARY_PRESET_BOARD)', () => {
     expect(kitRefs(doc())).toEqual([]);
     expect(presetArtLed(doc())).toBe(true);
     await ctx.settled();
-    // The Style panel's Undo re-adds the look the tap replaced (PresetLookRow: library_use original:<key>).
+    // The Style panel's Undo re-adds the look the tap replaced (library_use original:<key>).
     const back = await startAction(ctx, { type: 'library_use', itemId: 'original:harbor' }, { confirmed: true, origin: 'user' });
     expect(back.outcome).toMatchObject({ status: 'done' });
     expect(kitRefs(doc())).toHaveLength(HARBOR.crops.length);

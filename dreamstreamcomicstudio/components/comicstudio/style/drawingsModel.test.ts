@@ -174,7 +174,7 @@ describe('the words', () => {
     expect(DRAWINGS_COPY.inStyle(1)).toBe('1 drawing in Look');
     expect(DRAWINGS_COPY.pagesLine(3)).toBe('Drawn from 3 of your drawings');
     expect(DRAWINGS_COPY.pagesLine(1)).toBe('Drawn from 1 of your drawings');
-    expect(DRAWINGS_COPY.nowUsing('Modern heroic')).toBe('Now using “Modern heroic”. Your drawings are kept in Look.');
+    expect(DRAWINGS_COPY.nowUsing('Modern heroic')).toBe('Your book now uses “Modern heroic”. Your drawings are kept in Look.');
     expect(DRAWINGS_COPY.nudge).toBe('Draw my comic like these drawings?');
     expect(DRAWINGS_COPY.star(2)).toBe('Send drawing 2 first');
     expect(DRAWINGS_COPY.hide(2, 'photo')).toBe("Keep photo 2 but don't send it");

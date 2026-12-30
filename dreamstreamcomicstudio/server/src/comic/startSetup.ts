@@ -90,9 +90,10 @@ export const startLookOps = (doc: ComicDoc, read: StartRead): { ops: DocOp[]; pr
   const look = read.picked.look;
   if (!look) return { ops: [] };
   const preset = getStylePreset(look.presetId);
-  if (preset) return { ops: presetStyleOps(doc, preset), presetId: preset.id };
+  // Their own pick on the start form: nothing asks about the look again (style.chosen).
+  if (preset) return { ops: [...presetStyleOps(doc, preset), { op: 'style', patch: { chosen: true } }], presetId: preset.id };
   const spec = look.spec ?? look.name;
-  const ops: DocOp[] = [{ op: 'style', patch: { status: 'drafted', name: look.name, spec } }];
+  const ops: DocOp[] = [{ op: 'style', patch: { status: 'drafted', name: look.name, spec, chosen: true } }];
   if (/\bblack[- ]and[- ]white\b/i.test(spec) && doc.format.colorMode !== 'bw') ops.push({ op: 'format', patch: { colorMode: 'bw' } });
   return { ops };
 };

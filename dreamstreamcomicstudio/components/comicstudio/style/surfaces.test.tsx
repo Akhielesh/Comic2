@@ -4,7 +4,7 @@
 // page says "Drawn from 3 of your drawings" (VersionMeta.refPaths); and a tap on a chat card's look while the drawings
 // lead asks with switchFrom 'samples'. Flag off: each surface exactly as before.
 import React from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComicDoc, RefAsset } from '../../../shared/comic/doc';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities';
@@ -80,24 +80,29 @@ describe('a drawn page says how many of your drawings it carried', () => {
 });
 
 describe('a chat card’s look while the drawings lead', () => {
-  const ledDoc = (d: ComicDoc): ComicDoc => ({ ...d, style: { ...d.style, refs: [pic('u/s/d1.png', false)], lead: 'samples' } });
+  const undrawn = (d: ComicDoc): ComicDoc => ({ ...d, pages: d.pages.map((p) => ({ ...p, render: { status: 'none', history: [] } })) });
+  const ledDoc = (d: ComicDoc): ComicDoc => undrawn({ ...d, style: { ...d.style, refs: [pic('u/s/d1.png', false)], lead: 'samples' } });
 
-  it('Styles that fit: use_preset says the person asked to switch from their drawings', () => {
+  it('Looks that fit: use_preset says the person asked to switch from their drawings', () => {
     const studio = makeFakeStudio({ doc: ledDoc(makeChatDoc()), caps: ON });
     render(<CardRenderer card={{ type: 'style_presets', id: 'c1', presetIds: ['noir-ink', 'cartoon-strip'] }} studio={studio} />);
     fireEvent.click(screen.getByRole('radio', { name: /^Cartoon strip/ }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'use_preset', presetId: 'cartoon-strip', switchFrom: 'samples' });
   });
 
-  it('the style boards: pick_style with switchFrom; not led, exactly as before', () => {
+  it('the drawn looks: pick_style with switchFrom; not led, without it', async () => {
+    const use = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'See Inky noir large' }));
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Use this look' }));
+    };
     const led = makeFakeStudio({ doc: ledDoc(makeChatDoc()), caps: ON });
     const a = render(<CardRenderer card={{ type: 'style_choice', id: 'sc' }} studio={led} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Use the Inky noir style' }));
-    expect(led.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'opt_a', switchFrom: 'samples' });
+    await use();
+    await waitFor(() => expect(led.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'opt_a', switchFrom: 'samples' }));
     a.unmount();
-    const plain = makeFakeStudio({ doc: makeChatDoc(), caps: ON });
+    const plain = makeFakeStudio({ doc: undrawn(makeChatDoc()), caps: ON });
     render(<CardRenderer card={{ type: 'style_choice', id: 'sc' }} studio={plain} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Use the Inky noir style' }));
-    expect(plain.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'opt_a' });
+    await use();
+    await waitFor(() => expect(plain.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'opt_a' }));
   });
 });

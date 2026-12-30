@@ -706,6 +706,8 @@ export interface StyleOption {
   pageId?: string;
   /** What that page's panels and lines were when it was drawn (no look, no character pictures): keptLook.ts pageSigOf. */
   pageSig?: string;
+  /** The colour mode it is drawn in: a ready-made look's own, or a page look's as drawn. Absent = the comic's. */
+  colorMode?: Format['colorMode'];
 }
 
 /** The page plan a newer one replaced: words only, no pictures. One is kept, so it can be brought back for free. */
@@ -734,6 +736,9 @@ export interface StyleBible {
   /** Things the art must never do ("no photorealism", "no gore"). */
   avoid?: string[];
   presetId?: string;
+  /** true = the person chose this look themselves (no chip asks them to pick one); false = new looks were drawn for them
+   *  and they have not chosen yet; absent = nobody said (older comics, a look the Director picked). Never hashed. */
+  chosen?: boolean;
   /** User-supplied style reference images. */
   refs: RefAsset[];
   /** The locked style board — the canonical visual anchor for every render. */
@@ -4787,7 +4792,7 @@ export const targetLabel = (doc: ComicDoc, target: RenderTarget): string => {
       return p ? p.name.toUpperCase() : 'Place';
     }
     default:
-      return 'Style option';
+      return 'Look';
   }
 };
 

@@ -807,8 +807,8 @@ describe('runDirectorTurn — never silent (contract §12.2)', () => {
     await runDirectorTurn(ctxRef, { text: 'show me some styles', attachments: [] });
     const assistant = session.doc.conversation.filter((m) => m.role === 'assistant');
     expect(assistant.some((m) => /kicked off/.test(m.text))).toBe(false);
-    const reply = assistant.find((m) => /^3 style tests didn't come through/.test(m.text))!;
-    expect(reply.text).toBe("3 style tests didn't come through — the image service had a problem. Nothing new was drawn — tap Try again or ask me to retry.");
+    const reply = assistant.find((m) => /^3 looks didn't come through/.test(m.text))!;
+    expect(reply.text).toBe("3 looks didn't come through — the image service had a problem. Nothing new was drawn — tap Try again or ask me to retry.");
     expect(reply.nextSteps?.[0]).toMatchObject({ label: 'Try again', action: { type: 'render_style_options' } });
     await ctxRef.settled();
   });

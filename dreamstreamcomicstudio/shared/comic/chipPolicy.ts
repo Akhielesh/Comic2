@@ -6,14 +6,15 @@
 // would show.
 
 import { isPageStale, type Card, type ComicDoc, type NextStep } from './doc.js';
+import { looksWaiting } from './keptLook.js';
 import { planButtonPassed, writeAgainOf } from './planAsk.js';
 import { VOICES, voiceProfile, type Voice } from './voice.js';
 
 /** The chips each voice offers: read from the one profile (voiceProfile), never a second copy of the numbers. */
 export const CHIP_CAPS: Readonly<Record<Voice, number>> = Object.fromEntries(VOICES.map((v) => [v, voiceProfile(v).chips])) as Record<Voice, number>;
 
-/** The doc state a card's openness reads (the open gate, the plan of work). */
-export type ChipDocView = (Pick<ComicDoc, 'gate' | 'workPlan'> & Partial<Pick<ComicDoc, 'keptPlan'>>) | null | undefined;
+/** The doc state a card's openness reads (the open gate, the plan of work, the kept plan, the looks and the one in use). */
+export type ChipDocView = (Pick<ComicDoc, 'gate' | 'workPlan'> & Partial<Pick<ComicDoc, 'keptPlan' | 'style'>>) | null | undefined;
 
 /** A card that waits for the person's answer (its own buttons are the next step). */
 export const isBlockingCard = (card: Card | null | undefined, doc: ChipDocView): boolean => {
@@ -29,6 +30,9 @@ export const isBlockingCard = (card: Card | null | undefined, doc: ChipDocView):
       return !card.closed && !!doc?.workPlan && doc.workPlan.id === card.planId && doc.workPlan.status === 'proposed';
     case 'draft_offer':
       return !card.answer;
+    case 'style_choice':
+      // Looks drawn (or drawing) and none used yet: choosing one is the next step.
+      return !!doc?.style && looksWaiting({ style: doc.style });
     case 'conflict':
       return Array.isArray(card.items) && card.items.some((item) => item && !item.resolved);
     case 'notice': {
@@ -102,7 +106,7 @@ export const offersYouDecide = (card: Card | null | undefined): boolean =>
 /** Filler chips no voice offers: they spend a turn without moving the comic on. */
 const FILLER_RE = /^(?:make it funnier|add a twist on the last page)$/i;
 
-/** "Pick a look": the free Look picker on the Style tab, in place of the paid "Show me 3 styles" (young and simple). */
+/** "Pick a look": the free Look picker on the Style tab, in every voice until a look is chosen. */
 export const PICK_A_LOOK: NextStep = { label: 'Pick a look', client: { type: 'open_tab', tab: 'style' }, usd: 0 };
 /** "Make another": a new comic (young and simple, once the comic is done). Free. */
 export const MAKE_ANOTHER: NextStep = { label: 'Make another', client: { type: 'new_comic' } };
@@ -124,7 +128,8 @@ export const doneSteps = (voice: 'young' | 'simple'): readonly NextStep[] =>
 /** The doc a chip table reads (the live comic; null while none is open). */
 export type ChipDocFacts = ComicDoc | null | undefined;
 
-const isStylesStep = (s: NextStep): boolean => s.action?.type === 'render_style_options' || /^show me 3 styles$/i.test(s.label.trim());
+/** Small samples of looks. "See page 1 in 4 looks" is not one: its pictures are the page, so no free picker stands in for it. */
+const isStylesStep = (s: NextStep): boolean => (s.action?.type === 'render_style_options' && !s.action.pageId) || /^show me 3 styles$/i.test(s.label.trim());
 const isSheetsStep = (s: NextStep): boolean => s.action?.type === 'render_sheets';
 /** "Read to me": the reader opening to read aloud (READ_TO_ME, or those words alone). */
 export const isReadToMeStep = (s: NextStep | null | undefined): boolean =>

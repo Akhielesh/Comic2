@@ -98,7 +98,7 @@ const targetLabelOf = (doc: ComicDoc, t: RenderTarget): string => {
       return p ? p.name.toUpperCase() : 'Place';
     }
     default:
-      return 'Style option';
+      return 'Look';
   }
 };
 

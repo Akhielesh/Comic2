@@ -77,8 +77,8 @@ Mobile: one column with a `Chat | Board` segmented switch; the composer stays do
 2. User talks. The director **immediately writes what it understood** into the doc
    (brief, cast, places, format, style direction) and replies briefly with what it
    captured + the single most useful next question, as tappable option chips.
-3. **Style**: pick a preset (Style panel) or let the director propose 3 directions →
-   3 cheap style boards (~$0.13) render live in a `style_choice` card → tap to lock.
+3. **Look**: use one of the ready looks for free, or, once page 1 is written, see "Page 1 in 4 looks" and use the one
+   you like: its picture becomes page 1 ("Choosing a look" below).
 4. **Cast sheets** render for leads/supports (model sheet: turnaround + expressions).
 5. **Plan**: the director writes page scripts (layout, panels, shots, cast, dialogue)
    → `plan` card + the Pages board show them. User edits by talking ("make page 2 a
@@ -468,10 +468,45 @@ is deterministic and free, and each idea it can show carries edits the planner a
   'Storybook watercolor' and 'Cozy anime' stay as stored; the stylePresets contract changes are accepted
   (`StylePreset.tags` is required; the medium tags gain a fifth value, 'pastel'; anchors are 4:5, not 1:1, a prompt
   hash change, with no library rows in production to redraw). `COMIC_LIBRARY_PRESET_BOARD` stays a boolean, off
-  (docs/infrastructure/ENV_MATRIX.md); its staged form is deferred.
+  (docs/infrastructure/ENV_MATRIX.md); its staged form is deferred. The looks with a real sample picture come first;
+  "All looks" shows the rest. How a look is chosen: "Choosing a look" below.
 - **Quality**: Draft / Standard / Pro with model nickname, per-page price, speed.
 The director can also *open* a panel for the user by emitting an `options` card.
 Changing a panel = a `patch` action (instant, no LLM), and the director sees it next turn.
+
+### Choosing a look
+One word for it, "look", and one verb, "use". Two ways, depending on whether there is a page to show it on.
+
+- **Before pages are written: the free look picker** (the Style panel, the Style tab, the "Looks that fit" card, the
+  Book card's Look tile). A tap uses a ready look; nothing is drawn. The quiet chip is "Pick a look".
+- **Once page 1 is written and no page is drawn: "See page 1 in 4 looks"**, one quiet chip with its price
+  (`jobs.ts lookStepFor`), the same offer in the Style panel and the Style tab, and the Director's `propose_styles` when
+  someone asks for it in words. `shared/comic/pageLooks.ts` names the page and the four looks by one rule for all of
+  them: the comic's own look first, then the best fits. Never in a handmade book, or while the person's drawings lead.
+- **Before Approve** the card names the four looks with their sample pictures (`LooksInGate.tsx`). Any of them can be
+  swapped, which is free and keeps the price; Approve sends the looks the card shows. An offer always opens this card:
+  its `quotedUsd` is 0, which no price passes.
+- **What is drawn is the page itself**: the page's own prompt with each look in it, on the comic's own page model, at the
+  page's size and price, with the page's checks. The option keeps `pageId` and `pageSig`.
+- **The looks card** (`StyleChoiceCard.tsx`, "Page 1 in 4 looks"): two by two on a phone, four in a row on a wide card,
+  at the book's shape, each under its look's name. A tap opens a picture large with previous, next and **Use this look**
+  (`LookViewer.tsx`, loaded on the first tap); looking never chooses. Looks that did not come out are tried again
+  together, as what they were (`lookRetries`). "See 4 other looks" shows the ones this page was not shown in yet.
+- **Choosing posts nothing.** The card marks the look, and one line under it says "Your book now uses Noir ink · Undo";
+  another choice rewrites that line. Undo shows only while the newest thing it would take back is that choice.
+- **The picture becomes page 1** in the same commit, so it is not drawn or paid again, while the page is still what the
+  picture shows (`keptLook.ts pageSigOf`: its panels, who is on it, where it happens and its shape; never the look, its
+  colours or the characters' pictures). When the characters' first pictures land later, the page stays current
+  (`restampKeptPage`); the card says beforehand that faces may change a little once they are drawn. If the page changed
+  since, or the comic would draw it at another size or on another model, only the look is used and the page is drawn with
+  the book.
+- **With other pages drawn it asks once**: how many keep the look they were drawn in, and that nothing is drawn again
+  until it is asked for. A new look takes the old one's colours and "never draw" words with it; the person's own words
+  stay.
+- `style.chosen` says whether the person chose (true), or looks were drawn since and wait for them (false). Comics from
+  before it have neither, and there a set waits only while the comic has no look (`looksWaiting`).
+- **Small samples of one moment** (three pictures of the story, 1K) are still there before the pages are written, on the
+  Style tab ("Draw 3 looks") and when someone asks in words. Their card says "quick samples, pages may differ a little".
 
 ### The conversation's two widths
 Words, questions and the composer sit on one centred measure of 46rem; cards made of pictures (the book, looks, cast,
@@ -496,7 +531,7 @@ simple voices. Their order is the same in every voice, and nothing opened from t
 - **Drafting** is a row of + in hands-on mode, the normal state. A slim line above the conversation appears only while
   the Director leads, is planning or is paused (`DirectorDraftControl.tsx`).
 - Phones in landscape (`single-rail`) keep the box and every control on one row (height is the scarce thing there).
-- Cards in the conversation size to the column as well: the "Styles that fit" tiles are two across, three once the
+- Cards in the conversation size to the column as well: the "Looks that fit" tiles are two across, three once the
   card is 22rem wide, and the empty conversation's starters go two across from 22rem (CSS container queries on the
   card and on the empty state; Tailwind arbitrary `[@container(min-width:…)]` variants). Next-step chips wrap their
   price or usage badge under the label only when the two do not fit on one line, instead of breaking the label letter
@@ -824,8 +859,9 @@ Art style: {style.spec}
 {legend: author's reference photos/drawings first ("match the face and features"), then style board}
 ```
 
-### 6.4 Style option (4:5, NB 2.1 @1K)
-A single key-moment illustration of *this* story in the candidate style:
+### 6.4 A look (a small sample: 4:5, NB 2.1 @1K; a page: that page)
+A look with a `pageId` is the page's own prompt (6.2) in that look, at the page's model, shape and size ("Choosing a
+look"). A small sample is a single key-moment illustration of *this* story in the candidate style:
 ```
 Style test for a comic: one striking, cover-quality illustration of this moment:
 {premise/logline-derived key moment}. Feature {lead look.summary} (no specific likeness

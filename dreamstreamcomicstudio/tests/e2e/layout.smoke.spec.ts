@@ -424,7 +424,7 @@ test.describe('composer fits @smoke @composer', () => {
   test('the style picker sizes its tiles to its card', async ({ qa, page }) => {
     await qa.open({ surface: 'studio', fixture: 'heist-12p', state: 'looks' });
     await qa.toChat();
-    const group = page.getByRole('radiogroup', { name: 'Pick a style' }).first();
+    const group = page.getByRole('radiogroup', { name: 'Pick a look' }).first();
     await expect(group, 'the looks state shows the style picker').toBeAttached();
     await group.scrollIntoViewIfNeeded();
     await qa.settle(300);
