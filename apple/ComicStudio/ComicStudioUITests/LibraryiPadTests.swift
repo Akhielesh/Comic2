@@ -51,7 +51,7 @@ final class LibraryiPadTests: XCTestCase {
     func testTheAccountSheetAndAComicsMenuOpenAndClose() throws {
         continueAfterFailure = false
         let app = try launchLibrary()
-        let account = app.buttons["shell.account"]
+        let account = app.buttons.matching(identifier: "shell.account").first
         XCTAssertTrue(waitUntil(account, isHittable: true))
         account.tap()
         let done = app.buttons["account.done"]
@@ -62,13 +62,16 @@ final class LibraryiPadTests: XCTestCase {
         let cover = app.buttons.matching(identifier: parrot).first
         bringCoverIntoReach(cover, in: app)
         cover.press(forDuration: 1.2)
-        let hide = app.comicMenuItem("comic.hide", named: "Hide this comic")
-        XCTAssertTrue(hide.waitToExist(timeout: Self.wait))
-        XCTAssertTrue(app.comicMenuItem("comic.openWindow", named: "Open in New Window").exists,
+        XCTAssertTrue(app.comicMenuItem("comic.openWindow", named: "Open in New Window").waitToExist(timeout: Self.wait),
                       "An iPad shows several windows, so a comic can have one of its own.")
         attachDesignScreenshot(app, named: "ipad-comic-menu")
-        // The margin beside the shelves: a tap there closes the menu and does nothing else.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.985, dy: 0.5)).tap()
+        let hide = reportOrHideItem("comic.hide", named: "Hide this comic", in: app)
+        // The margin beside the shelves: a tap there closes the menu and does nothing else. Where the first one closes
+        // only the step further in, a second one closes the rest.
+        for _ in 0..<2 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.985, dy: 0.5)).tap()
+            if waitUntil(cover, isHittable: true, timeout: 5) { break }
+        }
         waitForDismissal(of: hide)
         XCTAssertTrue(waitUntil(cover, isHittable: true), "The Library is as it was.")
     }
@@ -77,11 +80,14 @@ final class LibraryiPadTests: XCTestCase {
     func testTheLibraryPassesTheAccessibilityAudit() throws {
         continueAfterFailure = false
         let app = try launchLibrary()
-        // The Library is at its top, so what is above its first row is iPadOS's own tab bar and sidebar button.
-        let firstRow = app.buttons["shell.account"].frame.minY
+        // The Library is at its top, so what is above its name is the bar: iPadOS's own tabs and sidebar button, and
+        // three buttons of ours, which are looked at.
+        let ours: Set = ["library.filter", "library.create", "shell.account"]
+        for name in ours { XCTAssertTrue(app.buttons.matching(identifier: name).first.isHittable, name) }
+        let name = app.staticTexts["library.title"].frame.minY
         try auditShelves(of: app, named: "Library on iPad", alsoSkipping: { issue in
             guard let element = issue.element else { return false }
-            return element.frame.maxY <= firstRow
+            return element.frame.maxY <= name && !ours.contains(element.identifier)
         })
     }
 

@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// The Library, the app's first screen: the published comics on shelves, drawn at once from the copy kept on the
 /// device and brought up to date behind it (EXPERIENCE § 2.3 and 4.6.1). It is the root of the shell's Library stack,
@@ -7,40 +6,49 @@ import UIKit
 @MainActor
 struct DreamStreamLibrary: View {
     let onOpen: (URL) -> Void
-    let onPaste: () -> Void
     let onCreate: () -> Void
     /// From the first-run card: the sign-in sheet with its reason, then a new comic.
     let onGetStarted: () -> Void
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.shellScrollToTopRequests) private var scrollToTopRequests
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.horizontalSizeClass) private var width
     @Environment(PresentationStack.self) private var presentations
     @State private var screen = LibraryScreen()
     @Bindable private var filters = LibraryFilterStore.shared
     /// What is at the top of the screen; nil at the masthead.
     @State private var place: LibraryPlace?
+    @State private var showsBarTitle = false
     /// Whether what is kept offline comes first. Each window has its own, for one that comes on screen moves nothing in
     /// another.
     @State private var offlineShelf = OfflineShelfChoice()
+    /// Where the first-run card stands, for as long as it does.
+    @State private var firstRunStands: FirstRunPlace?
+
+    /// An inline bar's height, on every iPhone.
+    private static let barHeight: CGFloat = 44
 
     private var store: LibraryStore { .shared }
     private var firstRun: FirstRunCardStore { .shared }
     private var session: AccountSession { .shared }
     private var filter: LibraryFilter { filters.filter }
-    /// The first-run card asks for a sign-in too, and one of them at a time is enough.
-    private var showsFirstRun: Bool { firstRun.isShown && session.signedOutNotice == nil }
+    private var firstRunPlace: FirstRunPlace? {
+        // The card asks for a sign-in as the notice does, and one of them at a time is enough.
+        let isShown = firstRun.isShown && session.signedOutNotice == nil
+        return FirstRunPlace(isShown: isShown, hasFeatured: isShown && store.featured != nil,
+                             hasAnswered: store.hasAnswered, now: firstRunStands)
+    }
 
     var body: some View {
         GeometryReader { geometry in
             let metrics = LibraryMetrics(width: geometry.size.width)
+            // The masthead has gone when it is above this: the lower edge of the bar.
+            let edge = geometry.frame(in: .global).minY
             ScrollViewReader { proxy in
                 ScrollView {
                     // Every shelf is a child of this one stack: `KeptPlace` finds the shelf at the top among them.
                     VStack(alignment: .leading, spacing: 32) {
                         VStack(alignment: .leading, spacing: 12) {
-                            LibraryMasthead(filter: $filters.filter, onPaste: onPaste, onCreate: onCreate,
-                                            isInCorner: !hasTabBarOnTop)
+                            LibraryMasthead(filter: filter, edge: edge, isOutOfSight: $showsBarTitle)
                             if let notice = session.signedOutNotice {
                                 LibrarySignedOutNote(message: notice, onSignIn: signIn)
                                     .transition(.opacity)
@@ -49,15 +57,12 @@ struct DreamStreamLibrary: View {
                             InstalledCopyLine()
                         }
                         .padding(.horizontal, metrics.margin)
+                        // A part of the first item, so that going back to it goes to the very top.
+                        .padding(.top, 4)
                         // The first comic stands closer to the masthead than the shelves do to one another.
                         .padding(.bottom, -16)
                         .id(LibraryPlace.top)
-                        if showsFirstRun {
-                            FirstRunCard(metrics: metrics, onStart: getStarted, onDismiss: endFirstRun)
-                                .padding(.horizontal, metrics.margin)
-                                .transition(.opacity)
-                                .id(LibraryPlace.firstRun)
-                        }
+                        if firstRunPlace == .first { firstRunCard(metrics) }
                         catalog(metrics, height: geometry.size.height)
                     }
                     .scrollTargetLayout()
@@ -68,7 +73,6 @@ struct DreamStreamLibrary: View {
                 .modifier(KeptPlace("library.place", top: $place, first: .top, isReady: !store.catalog.isEmpty))
                 .refreshable { await refresh() }
                 .dsOnScrolledByHand(orTouched: true) { decideOfflineShelf { $0.isTouched() } }
-                .overlay(alignment: .top) { statusBarPaper(height: geometry.safeAreaInsets.top) }
                 // R21: tapping the Library tab while it shows its root scrolls back to the masthead.
                 .onChange(of: scrollToTopRequests) { _, _ in
                     withAnimation(reduceMotion ? nil : .default) {
@@ -79,8 +83,7 @@ struct DreamStreamLibrary: View {
         }
         .background(DSColor.paper.ignoresSafeArea())
         .tint(DSColor.ink)
-        .navigationTitle("Library")
-        .toolbar(.hidden, for: .navigationBar)
+        .modifier(LibraryBar(filter: $filters.filter, showsTitle: showsBarTitle, onCreate: onCreate))
         .libraryScreens(screen, filter: filter, open: onOpen)
         .dsHaptic(.filterChosen, trigger: filters.choices)
         .onAppear(perform: comeBack)
@@ -103,6 +106,16 @@ struct DreamStreamLibrary: View {
             decideOfflineShelf { $0.learns(isOffline: isOffline) }
         }
         .onChange(of: session.phase, initial: true) { _, phase in firstRun.meet(phase) }
+        .onChange(of: firstRunPlace, initial: true) { _, place in
+            if firstRunStands != place { firstRunStands = place }
+        }
+    }
+
+    private func firstRunCard(_ metrics: LibraryMetrics) -> some View {
+        FirstRunCard(metrics: metrics, onStart: getStarted, onDismiss: endFirstRun)
+            .padding(.horizontal, metrics.margin)
+            .transition(.opacity)
+            .id(LibraryPlace.firstRun)
     }
 
     private func endFirstRun() {
@@ -116,26 +129,6 @@ struct DreamStreamLibrary: View {
 
     private func signIn() {
         presentations.present(SignInLayer(reason: .account))
-    }
-
-    /// Whether the system's tab bar is along the top: in a wide iPad or Mac window, from iPadOS 18 on. Everywhere else it
-    /// is at the bottom (`AppShell`).
-    private var hasTabBarOnTop: Bool {
-        guard #available(iOS 18.0, macCatalyst 18.0, *) else { return false }
-        return width == .regular && UIDevice.current.userInterfaceIdiom != .phone
-    }
-
-    /// Paper behind the clock and the battery. This page has no navigation bar to stand behind them, so its covers
-    /// would run straight under them. Where the tab bar is up there too, the top edge stays the system's.
-    @ViewBuilder
-    private func statusBarPaper(height: CGFloat) -> some View {
-        if !hasTabBarOnTop {
-            DSColor.paper
-                .frame(height: height)
-                .offset(y: -height)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
     }
 
     private func comeBack() {
@@ -181,11 +174,13 @@ struct DreamStreamLibrary: View {
         // Library features (EXPERIENCE § 2.2).
         ForEach(shelves.filter(\.kind.opensReader), id: \.place) { shelf in row(shelf, metrics, height) }
         if let featured {
-            LibraryHero(comic: featured, metrics: metrics, hasFilledControl: !showsFirstRun,
-                        isShort: LibraryMetrics.isShort(height: height))
+            LibraryHero(comic: featured, metrics: metrics,
+                        // The bar is a part of the room between the clock and the tab bar.
+                        isShort: LibraryMetrics.isShort(height: height + Self.barHeight))
                 .padding(.horizontal, metrics.margin)
                 .id(LibraryPlace.featured)
         }
+        if firstRunPlace == .underFeatured { firstRunCard(metrics) }
         // What is said about the Originals follows them.
         ForEach(shelves.filter { $0.kind == .originals }, id: \.place) { shelf in row(shelf, metrics, height) }
         if let trouble = store.originalsTrouble, !store.showsKeptCopyOffline {
@@ -249,7 +244,10 @@ struct DreamStreamLibrary: View {
 
     @ViewBuilder
     private var nothingToShow: some View {
-        if filter == .kidsFriendly && !store.catalog.isEmpty {
+        if filter == .kidsFriendly && !store.catalog.isEmpty && store.catalog.nextOffset != nil {
+            // Load more comics stands right under it (`membersEnd`).
+            ContentUnavailableView("None among the newest comics.", systemImage: "books.vertical")
+        } else if filter == .kidsFriendly && !store.catalog.isEmpty {
             ContentUnavailableView {
                 Label("No kids-friendly comics yet.", systemImage: "books.vertical")
             } actions: {

@@ -145,18 +145,33 @@ private struct LibraryCoverCell: View {
                     // cells stay one height.
                     LibraryProgress(fraction: item.progress ?? 0).opacity(item.progress == nil ? 0 : 1)
                 }
-                Text(item.comic.title)
-                    .font(.system(.subheadline, design: .serif, weight: .bold))
-                    .foregroundStyle(DSColor.ink)
-                    .lineLimit(2, reservesSpace: true)
-                LibraryFacts(item: item)
-                    .font(.caption)
-                    .foregroundStyle(DSColor.muted)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                ZStack(alignment: .topLeading) {
+                    // The height of a title on two lines and its facts. What a shorter title leaves of it stays under
+                    // the facts, not between the two.
+                    words(title: Text(verbatim: " "), facts: Text(verbatim: " "), reservesSpace: true)
+                        .hidden()
+                        .accessibilityHidden(true)
+                    words(title: Text(item.comic.title), facts: LibraryFacts(item: item), reservesSpace: false)
+                }
             }
             .multilineTextAlignment(.leading)
             .frame(width: cover.width, alignment: .leading)
+        }
+    }
+
+    private func words(title: Text, facts: some View, reservesSpace: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            title
+                .font(.system(.subheadline, design: .serif, weight: .bold))
+                .foregroundStyle(DSColor.ink)
+                .lineLimit(2, reservesSpace: reservesSpace)
+                // A little smaller rather than cut.
+                .minimumScaleFactor(0.85)
+            facts
+                .font(.caption)
+                .foregroundStyle(DSColor.muted)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
     }
 }
@@ -248,6 +263,8 @@ struct LibraryProgress: View {
     var body: some View {
         Capsule()
             .fill(DSColor.controlEdge.opacity(0.4))
+            // The track alone is too pale to be seen by everyone; its edge is not.
+            .overlay { Capsule().strokeBorder(DSColor.controlEdge, lineWidth: 1) }
             .frame(height: 4)
             .overlay(alignment: .leading) {
                 GeometryReader { geometry in

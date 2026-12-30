@@ -16,7 +16,7 @@ public enum IncomingLink: Equatable, Sendable {
     case other
 
     /// The hosts a comic's link has. The site sends each of these addresses on to the one that shows it.
-    private static let hosts: Set<String> = [
+    fileprivate static let hosts: Set<String> = [
         DreamStreamHosts.comicsHost, "comic.dreamstreamstudio.ai", "dreamstreamstudio.ai", "www.dreamstreamstudio.ai"
     ]
 
@@ -151,6 +151,76 @@ extension IncomingLink: CustomStringConvertible, CustomDebugStringConvertible, C
 
     public var debugDescription: String { description }
     public var customMirror: Mirror { Mirror(self, children: [], displayStyle: .enum) }
+}
+
+/// What stands in the search field: words to look for, or an address. An address is never looked for, sent, remembered or
+/// kept, also while it is still being typed or when it is wrong, so there are no `words` then and nothing of it is
+/// printed.
+public struct SearchEntry: Equatable, Sendable {
+    /// The words as they are searched and kept; empty for an address.
+    public let words: String
+    /// What the address leads to; nil for words.
+    public let link: IncomingLink?
+    /// The link itself, taken out of the words around it; nil while there is none that leads anywhere.
+    public let address: Redacted<String>?
+    /// What the rule about a link still being typed goes by.
+    private let text: Redacted<String>
+
+    public init(_ text: String) {
+        self.text = Redacted(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard Self.holdsAddress(text) else {
+            (words, link, address) = (LibrarySearch.tidy(text), nil, nil)
+            return
+        }
+        let found = IncomingLink.field(pasting: text)
+        let link = IncomingLink(address: found)
+        (words, self.link, address) = ("", link, link == .other ? nil : Redacted(found))
+    }
+
+    /// Whether that is a comic in the studio, which may have to be asked about first.
+    public var leadsToStudio: Bool {
+        if case .studio = link { return true }
+        return false
+    }
+
+    /// No title begins like one or names one of our hosts, whatever else stands around it.
+    private static func holdsAddress(_ text: String) -> Bool {
+        let text = LibrarySearch.fold(text)
+        return ["https://", "http://"].contains { text.contains($0) } || IncomingLink.hosts.contains { text.contains($0) }
+    }
+
+    /// The one row that stands in the place of results.
+    public struct Row: Equatable, Sendable {
+        public let title: String
+        public let facts: String?
+    }
+
+    /// Nil for words, and for an address that leads nowhere. My comics opens without a connection too.
+    public func row(isOffline: Bool, isKept: Bool) -> Row? {
+        let isOutOfReach = isOffline && !isKept && link != .myComics
+        switch link {
+        case .comic:
+            return Row(title: "Open this comic", facts: isOutOfReach ? OfflineSeveral.needsConnection : nil)
+        case .studio, .myComics, .shared:
+            guard let link else { return nil }
+            return Row(title: link.button, facts: isOutOfReach ? OfflineSeveral.needsConnection : link.sentence)
+        case .other, nil:
+            return nil
+        }
+    }
+
+    /// The line under the field about an address that leads nowhere, as the form for a link has it.
+    public func trouble(isLeft: Bool) -> String? {
+        guard link == .other, IncomingLink.other.isSaid(of: text.value, isLeft: isLeft) else { return nil }
+        return IncomingLink.other.sentence
+    }
+}
+
+extension SearchEntry: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    /// The kind alone, also of words: what somebody looks for is not for a log either.
+    public var description: String { link?.description ?? "words" }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: [], displayStyle: .struct) }
 }
 
 /// What a link to a comic in the studio does next.

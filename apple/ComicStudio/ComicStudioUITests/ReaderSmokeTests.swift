@@ -25,11 +25,7 @@ final class ReaderSmokeTests: XCTestCase {
         let library = app.tabBars.buttons["Library"]
         XCTAssertTrue(library.waitToExist(timeout: 15))
         library.tap()
-        let openShared = app.buttons["library.toolbar.openShared"]
-        XCTAssertTrue(openShared.waitToExist(timeout: 15))
-        openShared.tap()
-        let input = app.textFields["sharedLink.input"]
-        XCTAssertTrue(input.waitToExist(timeout: 15))
+        let input = openSharedLinkForm(in: app)
         input.tapToType()
         input.typeText("https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?p=2&lang=hi")
         app.buttons["sharedLink.preview"].tap()

@@ -119,6 +119,131 @@ final class IncomingLinkTests: XCTestCase {
         }
     }
 
+    // MARK: In the search field
+
+    private static let wrong = "That isn’t a DreamStream comic link. Copy it again from the comic’s Share button."
+
+    /// Nothing of an address may reach the catalog, Recent or the words a window keeps: all three take `words`.
+    private func assertIsAddress(_ text: String, _ link: IncomingLink, _ message: String = "", line: UInt = #line) {
+        let entry = SearchEntry(text)
+        XCTAssertEqual(entry.words, "", message, line: line)
+        XCTAssertEqual(entry.link, link, message, line: line)
+        XCTAssertEqual(entry.address == nil, link == .other, message, line: line)
+        XCTAssertEqual(entry.row(isOffline: false, isKept: false) == nil, link == .other, message, line: line)
+    }
+
+    func testALinkInTheSearchFieldIsNeverSearchedFor() throws {
+        let uuid = try XCTUnwrap(UUID(uuidString: id))
+        assertIsAddress(comic, .comic)
+        assertIsAddress("  \(comic)?p=3&lang=hi\n", .comic)
+        assertIsAddress(studio, .studio(.comic(uuid)))
+        assertIsAddress("https://dreamstreamstudio.ai/?view=dashboard", .myComics)
+        assertIsAddress(shared, .shared(Redacted(try XCTUnwrap(URL(string: shared)))))
+        // A comic's link comes before any other, as in the form.
+        assertIsAddress("\(shared) \(comic)", .comic)
+    }
+
+    func testALinkAmongOtherWordsIsTakenOutOfThem() {
+        let entry = SearchEntry("Read “The Lantern”:\n\(comic)?p=2. It is short")
+        XCTAssertEqual(entry.words, "")
+        XCTAssertEqual(entry.link, .comic)
+        XCTAssertEqual(entry.address?.value, comic + "?p=2")
+        XCTAssertEqual(SearchEntry(shared + "/?utm=x").address?.value, shared + "/?utm=x")
+        // The words searched for stop at 80 letters, which may be before the address, or in the middle of it.
+        let long = String(repeating: "fox ", count: 25)
+        assertIsAddress(long + comic, .comic)
+        assertIsAddress(long.prefix(72) + comic, .comic)
+        assertIsAddress("fox" + comic, .other, "with no space before it")
+        assertIsAddress(long + "https://example.com/c/Ab3dEf6hIj9kLm2nP", .other)
+    }
+
+    func testALinkStillBeingTypedIsNotSearchedFor() {
+        for address in [comic + "?p=12&lang=hi", studio, shared] {
+            for end in address.indices where address[..<end].count >= "https://".count {
+                let entry = SearchEntry(String(address[..<end]))
+                XCTAssertEqual(entry.words, "", String(address[..<end]))
+                XCTAssertNotNil(entry.link, String(address[..<end]))
+            }
+        }
+        // What comes before that is no address yet, and says nothing about anybody's comic.
+        XCTAssertEqual(SearchEntry("https:/").words, "https:/")
+        XCTAssertNil(SearchEntry("https:/").link)
+        assertIsAddress(comic.dropLast() + "", .other, "one letter is missing")
+        assertIsAddress(comic + "x", .other, "one letter too many")
+    }
+
+    func testAnyAddressStaysOutOfTheSearch() {
+        for address in [
+            // Our own front page and pages, a foreign one, and ours without its beginning.
+            "https://comics.dreamstreamstudio.ai", "https://dreamstreamstudio.ai/", "https://dreamstreamstudio.ai/models",
+            "https://example.com/c/Ab3dEf6hIj9kLm2nP", "http://example.com", "HTTPS://EXAMPLE.COM", "http://", "https://",
+            "comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP", "DreamStreamStudio.ai/share/" + token,
+            "//www.dreamstreamstudio.ai/share/" + token, "atlas.dreamstreamstudio.ai", "http://" + comic.dropFirst(8),
+            "see comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP", "https:// " + comic.dropFirst(8),
+            "ｈｔｔｐｓ：／／example.com", "https%3A%2F%2Fdreamstreamstudio.ai%2Fshare%2F" + token
+        ] { assertIsAddress(address, .other, address) }
+    }
+
+    func testATitleIsSearchedForAsBefore() {
+        for title in ["Fox", "Day/Night", "1/2 Moon", "Comic: The Beginning", "http", "https", "://", "Dream Stream",
+                      "DreamStream Studio", "c/Ab3dEf6hIj9kLm2nP", "www.moon", "Moon.ai", "Café  noir "] {
+            let entry = SearchEntry(title)
+            XCTAssertEqual(entry.words, LibrarySearch.tidy(title), title)
+            XCTAssertNil(entry.link, title)
+            XCTAssertNil(entry.address, title)
+            XCTAssertNil(entry.row(isOffline: true, isKept: false), title)
+            XCTAssertNil(entry.trouble(isLeft: true), title)
+        }
+        XCTAssertEqual(SearchEntry(" \n").words, "")
+        XCTAssertNil(SearchEntry("").link)
+    }
+
+    func testTheRowSaysWhatALinkOpens() {
+        func row(_ text: String, isOffline: Bool = false, isKept: Bool = false) -> [String?] {
+            let row = SearchEntry(text).row(isOffline: isOffline, isKept: isKept)
+            return [row?.title, row?.facts]
+        }
+        let mine = "https://dreamstreamstudio.ai/?view=dashboard"
+        XCTAssertEqual(row(comic), ["Open this comic", nil])
+        XCTAssertEqual(row(studio), ["Open in the studio", "This link opens a comic in the studio."])
+        XCTAssertEqual(row(mine), ["Open My comics", "This link opens My comics."])
+        XCTAssertEqual(row(shared), ["Open in browser", "This is a read-only link. It opens in your browser."])
+        XCTAssertEqual(row(comic, isOffline: true), ["Open this comic", "Needs a connection"])
+        XCTAssertEqual(row(comic, isOffline: true, isKept: true), ["Open this comic", nil])
+        XCTAssertEqual(row(studio, isOffline: true), ["Open in the studio", "Needs a connection"])
+        XCTAssertEqual(row(shared, isOffline: true), ["Open in browser", "Needs a connection"])
+        XCTAssertEqual(row(mine, isOffline: true), ["Open My comics", "This link opens My comics."])
+    }
+
+    func testAnAddressThatLeadsNowhereSaysSoAsInTheForm() {
+        func trouble(_ text: String, isLeft: Bool = false) -> String? { SearchEntry(text).trouble(isLeft: isLeft) }
+        XCTAssertNil(trouble("http://"))
+        XCTAssertEqual(trouble("http://", isLeft: true), Self.wrong)
+        XCTAssertEqual(trouble("https://"), Self.wrong)
+        XCTAssertEqual(trouble("https://example.com"), Self.wrong)
+        XCTAssertEqual(trouble("https://comics.dreamstreamstudio.ai/"), Self.wrong)
+        for link in [comic, studio, shared] { XCTAssertNil(trouble(link, isLeft: true)) }
+    }
+
+    /// A failed check, a print and a dump of the search show neither an address nor the words.
+    func testNoSearchIsPrinted() {
+        let texts = [comic, studio, shared, String(shared.dropLast(4)), "Look: \(comic)",
+                     "comics.dreamstreamstudio.ai/share/" + token, "https://example.com/" + token, "Moonlight " + token]
+        for entry in texts.map(SearchEntry.init) {
+            var dumped = ""
+            dump(entry, to: &dumped)
+            var dumpedInside = ""
+            dump(["entry": Optional(entry)], to: &dumpedInside)
+            for text in ["\(entry)", String(reflecting: entry), String(describing: Optional(entry)), "\([entry])", dumped,
+                         dumpedInside, entry.address.map { "\($0)" } ?? "", entry.trouble(isLeft: true) ?? "",
+                         entry.row(isOffline: false, isKept: false).map { "\($0)" } ?? ""] {
+                for secret in [token, String(token.prefix(20)), id, "Ab3dEf6hIj9kLm2nP", "http", "Moonlight"] {
+                    XCTAssertFalse(text.contains(secret), text)
+                }
+            }
+        }
+    }
+
     // MARK: A comic in the studio
 
     func testOnlyAClearNoKeepsTheStudioClosed() {

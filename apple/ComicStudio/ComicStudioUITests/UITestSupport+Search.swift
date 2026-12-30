@@ -45,8 +45,7 @@ extension XCTestCase {
         return String(decoding: try JSONSerialization.data(withJSONObject: ["routes": routes]), as: UTF8.self)
     }
 
-    /// Chooses Kids-friendly in the Library: in the menu beside New comic, or at the accessibility text sizes in the one
-    /// beside the account.
+    /// Chooses Kids-friendly in the Library, in the bar's menu.
     @MainActor
     func chooseKidsFriendly(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let filter = libraryFilter(in: app)
@@ -60,8 +59,7 @@ extension XCTestCase {
     /// The Library's filter, whose value is the choice.
     @MainActor
     func libraryFilter(in app: XCUIApplication) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "identifier == %@ OR identifier == %@",
-                                         "library.filter", "library.more")).first
+        app.buttons.matching(identifier: "library.filter").first
     }
 
     /// Taps the element with this name, for one that is a button on one system and something else on another: a menu's

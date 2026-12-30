@@ -1,7 +1,7 @@
 import XCTest
 
-/// Open shared link on iPad: a sheet over the Library with the same form as on iPhone. The comic comes in its place, and
-/// closing the comic leaves the Library.
+/// Open shared link on iPad: a sheet over Search with the same form as on iPhone. The comic comes in its place, and
+/// closing the comic leaves Search as it was.
 final class SharedLinkiPadTests: XCTestCase {
     @MainActor
     func testTheFormIsASheetAndTheComicComesInItsPlace() throws {
@@ -14,13 +14,14 @@ final class SharedLinkiPadTests: XCTestCase {
             "COMIC_UI_TEST_PUBLICATION": try String(contentsOf: book, encoding: .utf8),
             "COMIC_UI_TEST_ARTWORK": try Data(contentsOf: page).base64EncodedString()
         ])
-        let openLink = app.buttons["library.toolbar.openShared"]
-        XCTAssertTrue(waitUntil(openLink, isHittable: true, timeout: 30))
-        openLink.tap()
-        let field = app.textFields["sharedLink.input"]
-        XCTAssertTrue(field.waitToExist(timeout: 15))
+        XCTAssertTrue(app.buttons["library.featured"].waitToExist(timeout: 30))
+        tapWhatIsNamed("Search", in: app)
+        let openLink = app.openSharedLinkRow
+        XCTAssertTrue(waitUntil(openLink, isHittable: true))
+        attachDesignScreenshot(app, named: "ipad-search")
+        let field = openSharedLinkForm(in: app)
         XCTAssertLessThan(app.navigationBars["Open shared link"].frame.width, app.frame.width - 100,
-                          "It is a sheet, with the Library around it.")
+                          "It is a sheet, with Search around it.")
         attachDesignScreenshot(app, named: "ipad-shared-link-form")
 
         field.tapToType()

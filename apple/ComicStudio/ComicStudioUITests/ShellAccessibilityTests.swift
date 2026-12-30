@@ -34,23 +34,24 @@ final class ShellAccessibilityTests: XCTestCase {
         let library = app.tab("Library")
         XCTAssertTrue(library.waitToExist(timeout: 15))
         library.tap()
-        XCTAssertTrue(app.buttons["library.toolbar.openShared"].waitToExist(timeout: 15))
-        XCTAssertTrue(app.buttons["library.toolbar.openShared"].isHittable)
-        XCTAssertTrue(app.buttons["shell.account"].isHittable, "The avatar stays reachable at AX5.")
-        let filter = app.buttons["library.more"]
-        XCTAssertTrue(filter.isHittable, "The filter is in a menu beside the avatar.")
+        let filter = app.buttons["library.filter"], create = app.buttons["library.create"]
+        let account = app.buttons.matching(identifier: "shell.account").first
+        XCTAssertTrue(waitUntil(filter, isHittable: true), "The filter stays reachable at AX5.")
         XCTAssertEqual(filter.value as? String, "All comics")
+        XCTAssertTrue(create.exists && create.isHittable, "New comic stays reachable at AX5.")
+        XCTAssertGreaterThanOrEqual(create.frame.width.rounded(), 44)
+        XCTAssertGreaterThanOrEqual(create.frame.height.rounded(), 44)
+        XCTAssertTrue(account.exists && account.isHittable, "The avatar stays reachable at AX5.")
         let name = app.staticTexts["library.title"]
         XCTAssertTrue(name.exists)
-        XCTAssertGreaterThan(name.frame.height, 60, "The Library's name grows with the text size.")
-        XCTAssertFalse(name.frame.insetBy(dx: 1, dy: 1).intersects(app.buttons["library.toolbar.openShared"].frame),
-                       "At AX5 the name has room of its own, so no word breaks.")
+        // At the default size the line is about 63 points high.
+        XCTAssertGreaterThan(name.frame.height, 72, "The Library's name grows with the text size.")
+        for button in [filter, create, account] {
+            XCTAssertFalse(name.frame.insetBy(dx: 1, dy: 1).intersects(button.frame),
+                           "At AX5 the name has a line of its own, so no word breaks.")
+        }
         XCTAssertLessThanOrEqual(name.frame.maxX, app.frame.maxX)
-        let create = app.buttons["library.create"]
-        XCTAssertTrue(create.exists && create.isHittable, "New comic stays reachable at AX5.")
-        XCTAssertGreaterThan(app.staticTexts.matching(identifier: "New comic").first.frame.height, 30,
-                             "New comic grows with the text size.")
-        XCTAssertLessThan(create.frame.maxY, app.frame.height * 0.45, "The first cover starts above the middle.")
+        XCTAssertLessThan(name.frame.maxY, app.frame.height * 0.4, "The first cover, under it, starts above the middle.")
         attachDesignScreenshot(app, named: "library-ax5")
 
         show(app.tab("My comics"))
@@ -72,7 +73,7 @@ final class ShellAccessibilityTests: XCTestCase {
         // the audit above leaves out, grow with the text at AX5. The fox's card is the first shelf book of 15 pages.
         // Slow swipes carry no momentum, so none carries a line past the screen.
         show(app.tab("Library"))
-        XCTAssertTrue(app.buttons["library.toolbar.openShared"].waitToExist(timeout: 15))
+        XCTAssertTrue(filter.waitToExist(timeout: 15))
         let title = app.staticTexts.matching(identifier: "The Fox Who Borrowed Tomorrow").first
         let metadata = app.staticTexts.matching(identifier: "15 pages · Rated PG").first
         for _ in 0..<25 {

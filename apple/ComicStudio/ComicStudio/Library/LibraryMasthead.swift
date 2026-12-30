@@ -1,163 +1,101 @@
 import SwiftUI
 
-/// The top of the Library, in two rows so that the covers start high on the screen: its name with the way to a shared
-/// link and to the account, then which comics the shelves show and New comic. At the accessibility text sizes the filter
-/// is in a menu beside the account.
+/// The top of the Library's page, as My comics has it: the name, a heavy rule and, while the filter is on, what the
+/// shelves show. Like the system's own large titles the name stops growing before the text under it does, and leaves the
+/// first screen to the comics.
 struct LibraryMasthead: View {
-    @Binding var filter: LibraryFilter
-    let onPaste: () -> Void
-    let onCreate: () -> Void
-    /// Nothing of the system's is above it, so it starts in the window's own corner.
-    var isInCorner = false
-    @Environment(\.dynamicTypeSize) private var typeSize
+    static let title = "Library"
 
-    private var isAccessibilitySize: Bool { typeSize.isAccessibilitySize }
+    let filter: LibraryFilter
+    /// The lower edge of the bar, in the window: above it the name has gone.
+    let edge: CGFloat
+    @Binding var isOutOfSight: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 6) {
-                name
+            VStack(alignment: .leading, spacing: 7) {
+                MastheadTitle(Self.title)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .accessibilityHint("DreamStream Comic Studio")
+                    .accessibilityIdentifier("library.title")
                 Rectangle().fill(DSColor.ink).frame(height: 2)
             }
-            if isAccessibilitySize {
-                newComicButton
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 0) {
-                        filterMenu.fixedSize()
-                        Spacer(minLength: 12)
-                        newComicButton.fixedSize()
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        filterMenu
-                        newComicButton
-                    }
-                }
+            .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < edge } action: { isOutOfSight = $0 }
+            // Under the rule, so that neither the name nor the rule moves when the filter changes.
+            if filter != .all {
+                Text(filter.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(DSColor.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("library.filter.shown")
             }
         }
-        .foregroundStyle(DSColor.ink)
     }
+}
 
-    // MARK: The name's row
+/// The Library's bar: its name once the masthead has gone under it, then the filter, New comic and the account, in the
+/// same corner as in My comics. A link somebody has is opened from Search, or with ⌘⇧O.
+struct LibraryBar: ViewModifier {
+    @Binding var filter: LibraryFilter
+    let showsTitle: Bool
+    let onCreate: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @ViewBuilder private var name: some View {
-        if isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 0) {
-                ViewThatFits(in: .horizontal) {
-                    nameLine { title.fixedSize() }
-                    // The name keeps its size and takes the line under the buttons.
-                    VStack(alignment: .leading, spacing: 0) {
-                        nameLine { EmptyView() }
-                        title
-                    }
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(LibraryMasthead.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(LibraryMasthead.title)
+                        .font(.headline)
+                        .foregroundStyle(DSColor.ink)
+                        .opacity(showsTitle ? 1 : 0)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: showsTitle)
+                        .accessibilityHidden(true)
                 }
-                if filter != .all {
-                    Text(filter.title)
-                        .font(.subheadline.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    filterMenu
+                    newComicButton
+                    // Last, so it stays in the corner whatever stands beside it.
+                    AccountAvatarButton()
+                        .accessibilityShowsLargeContentViewer { Label("Account", systemImage: "person.crop.circle") }
                 }
             }
-        } else {
-            nameLine { title }
-        }
-    }
-
-    private var title: some View {
-        MastheadTitle("Library")
-            .accessibilityHint("DreamStream Comic Studio")
-            .accessibilityIdentifier("library.title")
-    }
-
-    private func nameLine(@ViewBuilder _ title: () -> some View) -> some View {
-        HStack(spacing: isAccessibilitySize ? 0 : 4) {
-            title()
-            Spacer(minLength: 8)
-            openSharedButton
-            if isAccessibilitySize { moreMenu }
-            accountButton
-        }
-        .dsClearOfWindowControls(isInCorner ? .leading : [], sizeToFit: true)
-    }
-
-    /// These stay the size a system bar gives its buttons, and like those show large on a long press.
-    private var glyphSize: CGFloat { isAccessibilitySize ? 48 : 44 }
-
-    private var openSharedButton: some View {
-        // ⌘⇧O is declared once, in AppCommands (R26).
-        Button(action: onPaste) {
-            // A plain button takes taps only where its label draws (here the glyph); the content shape makes the whole
-            // square the target, as the account button beside it does.
-            Image(systemName: "link")
-                .font(.headline)
-                .frame(width: glyphSize, height: glyphSize)
-                .contentShape(Rectangle())
-                .hoverEffect(.highlight)
-        }
-        .buttonStyle(.plain)
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .accessibilityShowsLargeContentViewer { Label("Open shared link", systemImage: "link") }
-        .accessibilityLabel("Open shared link")
-        .accessibilityInputLabels(["Open shared link", "Open link", "Link"])
-        .accessibilityIdentifier("library.toolbar.openShared")
-    }
-
-    private var moreMenu: some View {
-        Menu {
-            Toggle(LibraryFilter.kidsFriendly.title, isOn: Binding(
-                get: { filter == .kidsFriendly }, set: { filter = $0 ? .kidsFriendly : .all }
-            ))
-            .accessibilityIdentifier("library.filter")
-        } label: {
-            Image(systemName: "ellipsis.circle")
-                .font(.title3)
-                .frame(width: glyphSize, height: glyphSize)
-                .contentShape(Rectangle())
-        }
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .accessibilityShowsLargeContentViewer { Label("Filter", systemImage: "ellipsis.circle") }
-        .accessibilityLabel("Filter")
-        .accessibilityValue(filter.title)
-        .accessibilityHint("Changes which comics the shelves show.")
-        .accessibilityInputLabels(["Filter", "More"])
-        .accessibilityIdentifier("library.more")
-    }
-
-    private var accountButton: some View {
-        AccountAvatarButton()
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .frame(minWidth: glyphSize, minHeight: glyphSize)
-            .accessibilityShowsLargeContentViewer { Label("Account", systemImage: "person.crop.circle") }
-    }
-
-    // MARK: The row under it
-
-    private var newComicButton: some View {
-        Button(action: onCreate) { LibrarySecondaryLabel(title: "New comic", systemImage: "square.and.pencil") }
-            .buttonStyle(.plain)
-            .accessibilityInputLabels(["New comic", "Create comic"])
-            .accessibilityIdentifier("library.create")
     }
 
     private var filterMenu: some View {
-        Menu {
+        let symbol = filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill"
+        return Menu {
             Picker("Filter", selection: $filter) {
                 ForEach(LibraryFilter.allCases) { choice in
                     Text(choice.title).tag(choice)
                 }
             }
         } label: {
-            HStack(spacing: 6) {
-                Text(filter.title)
-                Image(systemName: "chevron.down").imageScale(.small)
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(DSColor.ink)
-            .frame(minHeight: 48)
-            .contentShape(Rectangle())
+            glyph("Filter", symbol)
         }
+        // The bar's symbols keep their size at the largest text, so a long press shows what they are.
+        .accessibilityShowsLargeContentViewer { Label("Filter", systemImage: symbol) }
         .accessibilityLabel("Filter")
         .accessibilityValue(filter.title)
         .accessibilityHint("Changes which comics the shelves show.")
         .accessibilityIdentifier("library.filter")
+    }
+
+    private var newComicButton: some View {
+        Button(action: onCreate) { glyph("New comic", "plus") }
+            .accessibilityShowsLargeContentViewer { Label("New comic", systemImage: "plus") }
+            .accessibilityLabel("New comic")
+            .accessibilityInputLabels(["New comic", "Create comic", "Plus"])
+            .accessibilityIdentifier("library.create")
+    }
+
+    private func glyph(_ name: String, _ symbol: String) -> some View {
+        Label(name, systemImage: symbol)
+            .labelStyle(.iconOnly)
+            .imageScale(.large)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
     }
 }
