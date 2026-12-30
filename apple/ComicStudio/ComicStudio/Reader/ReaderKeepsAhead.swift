@@ -68,6 +68,8 @@ private struct ReaderKeepsAhead: ViewModifier {
 
     @State private var ahead = ReadingAhead()
     @State private var work = ReaderAheadWork()
+    /// A reader under another one stays at rest, also when the app comes back. It wakes when it is uncovered.
+    @State private var isShown = false
     @Environment(\.publicationContent) private var content
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.presentedLayer) private var layer
@@ -119,11 +121,13 @@ private struct ReaderKeepsAhead: ViewModifier {
                       (try? await Task.sleep(for: .seconds(ReadingAhead.stay))) != nil else { return }
                 ahead.stayed()
             }
+            .onAppear { isShown = true }
+            .onDisappear { isShown = false }
             // Only a real move to the background: Control Center and a call leave the scene inactive.
             .onChange(of: scenePhase) { old, new in
                 if new == .background {
                     if !(isReadingAloud && PublishedNarrator.current?.isPlaying == true) { images.trim() }
-                } else if old == .background {
+                } else if old == .background, isShown {
                     images.resume()
                 }
             }

@@ -218,6 +218,16 @@ final class OfflineRulesTests: XCTestCase {
                        "1 of 4 issues kept offline. There isn’t enough room on this iPhone.")
     }
 
+    func testARowSaysWhatItsMarkShows() {
+        XCTAssertNil(OfflineWords.spokenMark(.notKept))
+        XCTAssertNil(OfflineWords.spokenMark(.unfinished))
+        XCTAssertEqual(OfflineWords.spokenMark(.kept), "kept offline")
+        XCTAssertEqual(OfflineWords.spokenMark(.downloading(done: 2, of: 5, .allowed)), "downloading, 40 percent")
+        XCTAssertEqual(OfflineWords.spokenMark(.downloading(done: 2, of: 5, .needsWiFi)), "waiting for Wi-Fi")
+        XCTAssertEqual(OfflineWords.spokenMark(.downloading(done: 2, of: 5, .needsConnection)),
+                       "waiting for a connection")
+    }
+
     func testStatesInWords() {
         XCTAssertNil(OfflineWords.state(.notKept, bytes: 5))
         XCTAssertEqual(OfflineWords.state(.downloading(done: 5, of: 20, .allowed), bytes: 0), "Downloading, 25%")
