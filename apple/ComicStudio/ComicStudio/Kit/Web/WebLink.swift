@@ -120,7 +120,7 @@ public struct WebLink: Sendable, Equatable {
 
     /// `^/c/[A-Za-z0-9]{17}(?:/[a-z0-9-]{1,80})?/?$`, the pattern `PublishedComicLink` uses, without a regular
     /// expression so it reads the same on every platform.
-    private static func isReaderRoute(_ path: String) -> Bool {
+    static func isReaderRoute(_ path: String) -> Bool {
         guard path.hasPrefix("/c/") else { return false }
         let rest = Array(path.utf8.dropFirst(3))
         guard rest.count >= 17, rest.prefix(17).allSatisfy(isASCIILetterOrDigit) else { return false }
