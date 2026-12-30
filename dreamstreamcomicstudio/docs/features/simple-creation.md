@@ -685,6 +685,16 @@ and looks). There is no Simple or Full to choose, and nothing waits for the caps
   manga, webtoon, picture book. A chip fills in as the person types ("a funny 12-page manga") and says "your words"; from
   what they saved with Remember for my next comics ("your usual", never for a young creator); from a Library book ("Like
   The Harbor That Listened"); or from their drawings. A pick wins over all of these, and the first tile takes it back.
+- **One line under the chips about the length**, only when there is something to say (`lengthNote`):
+  - The words come to ask for another count than the one picked: "You wrote 15 pages. Use 15 or 8?" with a tap for each.
+    Until it is answered the Length chip shows the words' count, and that is what Make my comic sends (the picked count
+    leaves the Format line). A pick made while the chip already showed the words' count is the answer, so it is not asked
+    again until the words say another number. A draft opened again asks again.
+  - A range is read as its middle ("15-20 pages" makes 18, and any pick inside it agrees); "8 or 10 pages" takes the
+    first. The line says what it comes to.
+  - A limit is said as a limit: "You wrote 30 pages. Your comic can have up to 12."
+  - A pasted script's own PAGE headings count the same way. A length word ("a short story") and words the reader does not
+    understand (another language) never ask: the pick stands.
 - **Make my comic**, ink (never the spark: it spends nothing), with "You’ll see your whole book and what it costs first.
   Nothing is drawn until you say yes." It waits for words or a ready drawing, and while drawings are getting ready.
   Drawings alone ask for "Make a comic from my drawings." Ctrl or Cmd+Enter makes it from the box.
@@ -694,7 +704,8 @@ and looks). There is no Simple or Full to choose, and nothing waits for the caps
   nothing.
 
 On a phone it is one column with Make my comic docked at the foot, and the ideas step aside while the keyboard is up. A
-phone held sideways puts the box beside the ideas.
+phone held sideways puts the box beside the ideas. The two floating buttons (the assistant and Send feedback) step aside
+while the form is open, on every width, so nothing covers the dock (`App.tsx` `newComicOpen`).
 
 **The idea is one text**: the person's words, then one line for each pick ("Format: 8-page manga.", "Feel: Funny.",
 "Look: Retro pop."), the convention the Library, Chat and Studio paths already write. The box shows the words and the

@@ -130,8 +130,30 @@ describe('the tip that is due', () => {
     const answered = ask([{ type: 'options', id: 'q', question: 'Which ending?', choices: [{ id: 'a', label: 'Happy' }] }]);
     expect(coachQuiet({ ...answered, conversation: [...answered.conversation, { id: 'gm_u2', role: 'user', text: 'Happy', at: QA_NOW }] })).toBe(false);
     const view = coachView({ firstComic: true, prefs: undefined, voice: 'balanced', facts: stageFacts(doc), doc: ask([{ type: 'options', id: 'q', question: 'Which?', choices: [{ id: 'a', label: 'A' }] }]) });
-    expect(view.sentence).toBeTruthy();
-    expect(view.tip).toBeNull();
+    // The question says what to do: the coach's line steps back with its tips.
+    expect(view).toEqual({ step: null, sentence: null, tip: null });
+  });
+});
+
+describe('quiet while something waits', () => {
+  const doc = drawnDoc();
+  const show = (next: StageFacts['next'], over: Partial<ComicDoc> = {}) =>
+    coachView({ firstComic: true, prefs: undefined, voice: 'balanced', facts: facts({ stage: 'draw', done: ['story', 'style', 'plan'], pages: 4, planned: 4, next }), doc: { ...doc, ...over } }).sentence;
+
+  it.each(['review_estimate', 'review_work_plan', 'resume_work_plan', 'answer_director', 'top_up', 'resume_draft', 'pick_look'] as const)('says nothing while the next step is %s', (next) => {
+    expect(show(next)).toBeNull();
+  });
+
+  it('never says "Approve once" beside a price that waits, whatever the strip’s step is', () => {
+    expect(show('draw_pages', { gate: { ...(makeQaDoc('heist-12p').gate ?? ({} as never)), status: 'open' } })).toBeNull();
+    expect(show('watch_drawing', { workPlan: { ...({} as NonNullable<ComicDoc['workPlan']>), status: 'proposed' } })).toBeNull();
+  });
+
+  it('speaks again once nothing waits, in a young creator’s words too', () => {
+    expect(show('draw_pages')).toBe('Approve once and your pages draw.');
+    const young = (next: StageFacts['next']) => coachView({ firstComic: true, prefs: undefined, voice: 'balanced', young: true, facts: facts({ stage: 'style', done: ['story'], looks: 3, next }), doc }).sentence;
+    expect(young('pick_look')).toBeNull();
+    expect(young('choose_look')).toBe(coachSentence('style', 'young'));
   });
 });
 

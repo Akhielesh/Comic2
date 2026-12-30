@@ -46,14 +46,14 @@ describe('the Style drawer opens on Your drawings', () => {
 
   it('flag on: the tile leads the drawer, without a second Add', () => {
     render(<RefsDrawer studio={makeStudio(doc, { caps: ON })} owner={{ kind: 'style' }} open onClose={vi.fn()} />);
-    expect(screen.getByRole('heading', { name: '2 drawings in Style' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '2 drawings in Look' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add drawings' })).toBeNull();
     expect(screen.getByRole('button', { name: /Add photos/ })).toBeInTheDocument();
   });
 
   it('flag off: the drawer as before', () => {
     render(<RefsDrawer studio={makeStudio(doc)} owner={{ kind: 'style' }} open onClose={vi.fn()} />);
-    expect(screen.queryByRole('heading', { name: /drawings in Style/ })).toBeNull();
+    expect(screen.queryByRole('heading', { name: /drawings in Look/ })).toBeNull();
   });
 });
 

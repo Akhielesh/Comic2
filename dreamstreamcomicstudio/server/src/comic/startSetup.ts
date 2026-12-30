@@ -37,7 +37,9 @@ export const startFormatOps = (doc: ComicDoc, read: StartRead, shape: BookShape 
   const fam = doc.format;
   const kidsKind = shape && read.said.kind !== 'webtoon' && read.said.kind !== 'strip' ? shape.kind : undefined;
   const kind = read.picked.kind ?? kidsKind ?? read.said.kind ?? shape?.kind;
-  const pages = read.picked.pages ?? shape?.pages ?? read.said.pages;
+  // The length the form's chip showed: the pick, else what the words ask for (a range's middle and a script's own pages
+  // too, within the same limits), else the kids book's own.
+  const pages = read.picked.pages ?? read.said.pages ?? shape?.pages;
   const wanted: Partial<Format> = { ...(kind ? pageOf(read, kind) : {}), ...(pages ? { pageCount: pages } : {}) };
 
   let designId = undefined as ReturnType<typeof draftDesignOf>;

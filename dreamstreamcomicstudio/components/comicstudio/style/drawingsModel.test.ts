@@ -89,7 +89,7 @@ describe('a Library look in Style (a Studio Original’s crops, a preset’s pre
 
   it('the words: the look by name, its removal never says “uploads”', () => {
     expect(DRAWINGS_COPY.lookLed('Harbor Lights')).toBe('Led by the look of Harbor Lights');
-    expect(DRAWINGS_COPY.lookInStyle('Harbor Lights')).toBe('The look of Harbor Lights is in Style');
+    expect(DRAWINGS_COPY.lookInStyle('Harbor Lights')).toBe('The look of Harbor Lights is kept here');
     expect(DRAWINGS_COPY.removeLook('Harbor Lights')).toBe('Remove the look of Harbor Lights');
     expect(DRAWINGS_COPY.lookOff('Harbor Lights', true)).toBe('The look of Harbor Lights is off. Your drawings lead.');
     expect(DRAWINGS_COPY.lookOff('Harbor Lights', false)).toBe('The look of Harbor Lights is off.');
@@ -171,10 +171,10 @@ describe('pageDrawingsCount', () => {
 describe('the words', () => {
   it('reads as the brief says', () => {
     expect(DRAWINGS_COPY.led(3)).toBe('Led by your drawings (3)');
-    expect(DRAWINGS_COPY.inStyle(1)).toBe('1 drawing in Style');
+    expect(DRAWINGS_COPY.inStyle(1)).toBe('1 drawing in Look');
     expect(DRAWINGS_COPY.pagesLine(3)).toBe('Drawn from 3 of your drawings');
     expect(DRAWINGS_COPY.pagesLine(1)).toBe('Drawn from 1 of your drawings');
-    expect(DRAWINGS_COPY.nowUsing('Modern heroic')).toBe('Now using “Modern heroic”. Your drawings are kept in Style.');
+    expect(DRAWINGS_COPY.nowUsing('Modern heroic')).toBe('Now using “Modern heroic”. Your drawings are kept in Look.');
     expect(DRAWINGS_COPY.nudge).toBe('Draw my comic like these drawings?');
     expect(DRAWINGS_COPY.star(2)).toBe('Send drawing 2 first');
     expect(DRAWINGS_COPY.hide(2, 'photo')).toBe("Keep photo 2 but don't send it");

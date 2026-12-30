@@ -230,6 +230,9 @@ test.describe('studio layout', () => {
   test('FX-15: Enter on Approve keeps focus there; a second Enter sends nothing', async ({ qa, page }) => {
     await qa.open({ surface: 'studio', fixture: 'heist-12p', tab: 'pages' });
     await qa.toBoard();
+    // Beside the chat the approval is only pointed at; with the chat hidden it stands in the stage row (or on the board).
+    const boardOnly = page.getByRole('radio', { name: 'Board only' });
+    if (await boardOnly.isVisible().catch(() => false)) await boardOnly.click();
     const approve = page.locator('[data-gate-banner] button', { hasText: /^Approve$/ }).first();
     test.skip(!(await approve.isVisible().catch(() => false)), 'no approval banner on this layout');
     await qa.clearOps();

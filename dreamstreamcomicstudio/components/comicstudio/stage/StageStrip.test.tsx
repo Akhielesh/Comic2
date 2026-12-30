@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { createEmptyDoc, type AssetRef, type ComicDoc, type Page, type RenderState } from '../../../shared/comic/doc';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import type { FormFactor } from '../mobile/formFactor';
-import { stageFacts } from '../../../shared/comic/stage';
+import { stageFacts, stageView } from '../../../shared/comic/stage';
 import { pageProgress } from '../board/boardModel';
 import { makeSampleDoc } from '../board/__fixtures__/sampleDoc';
 import { StageStrip } from './StageStrip';
@@ -115,6 +115,45 @@ describe('StageStrip', () => {
     fireEvent.click(review);
     expect(gated.onGo).toHaveBeenLastCalledWith('approval');
     expect(strip().textContent).not.toMatch(/\$|¢|\d+\s?%/);
+  });
+
+  it('with the chat on screen an approval or a plan of work is only pointed at, in one row and in the compact one', () => {
+    const doc = createEmptyDoc('c1', 'Night ferry', NOW);
+    doc.brief.premise = 'A ferry.';
+    doc.gate = { id: 'g1', action: { type: 'render_pages' }, title: 'Draw', summary: '', estimateUsd: 0.4, imageCount: 12, model: 'm', createdAt: NOW, status: 'open', reason: 'policy' };
+    const plan = drawing(0);
+    plan.workPlan = { id: 'wp_1', kind: 'run', status: 'proposed', createdAt: NOW, steps: [{ id: 's1', kind: 'pages', label: 'Draw 12 pages', count: 12, usd: 0.4, status: 'todo' }] };
+    for (const waiting of [doc, plan]) {
+      const onGo = vi.fn();
+      const ui = (ff: FormFactor, chatShown: boolean) => (
+        <FormFactorProvider value={ff}>
+          <StageStrip doc={waiting} onGo={onGo} chatShown={chatShown} />
+        </FormFactorProvider>
+      );
+      const view = render(ui(DESK, true));
+      const button = within(strip()).getByRole('button', { name: 'Waiting for your yes in the chat' });
+      expect(within(strip()).queryByText(/^Next:/)).toBeNull();
+      expect(strip().textContent).not.toMatch(/\$/);
+      fireEvent.click(button);
+      expect(onGo).toHaveBeenLastCalledWith('approval');
+      // The chat goes out of sight: the step says what to do again.
+      view.rerender(ui(DESK, false));
+      expect(within(strip()).queryByRole('button', { name: /Waiting/ })).toBeNull();
+      expect(within(strip()).getByRole('button', { name: /^Next: review the / })).toBeInTheDocument();
+      // Compact: the button's name is its two lines, as they are read.
+      view.rerender(ui(PHONE, true));
+      expect(within(strip()).getByRole('button', { name: `${stageView(stageFacts(waiting)).summary} · Waiting for your yes in the chat` })).toBeInTheDocument();
+      cleanup();
+    }
+  });
+
+  it('any other next step reads the same beside the chat', () => {
+    render(
+      <FormFactorProvider value={DESK}>
+        <StageStrip doc={drawing(6)} onGo={vi.fn()} chatShown />
+      </FormFactorProvider>
+    );
+    expect(within(strip()).getByRole('button', { name: 'Next: draw the rest' })).toBeInTheDocument();
   });
 
   it('a published comic the server says is behind asks to publish the changes, in the Share sheet', () => {

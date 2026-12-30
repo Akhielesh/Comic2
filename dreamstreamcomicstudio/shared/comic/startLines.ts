@@ -5,10 +5,12 @@
 // comic up from the same lines (server simpleStart.ts), so a chip is what the comic becomes, not a hint a model may miss.
 //
 // What the words themselves ask for ("a 12-page manga about …", "keep it funny", a script with PAGE 1 to PAGE 6) is read
-// too, conservatively: a story about someone who reads manga asks for nothing. A line always wins over the words.
+// too, conservatively: a story about someone who reads manga asks for nothing. A line always wins over the words. The one
+// thing asked instead of decided is the length: words that come to ask for another page count than the one picked
+// (lengthAsks), where New comic says so and sends the words' own count unless the person answers.
 // Pure: no I/O.
 
-import { bookShapeFor, type BookShape } from './bookShape.js';
+import { bookShapeFor, pagesWords, type BookShape } from './bookShape.js';
 import { DEFAULT_FORMAT, type AspectRatio, type ComicKind } from './doc.js';
 import { GROWN_LENGTHS, lengthWordOf, statedPageCount, youngAsk } from './draftLength.js';
 import { splitIdea, valueOf, type StartLines } from './ideaLines.js';
@@ -273,6 +275,50 @@ export const scriptPages = (words: string): number | undefined => {
   return seen.size;
 };
 
+/** A page count the words ask for. */
+export interface PagesWritten {
+  /** As it was written, in figures: "15 pages", "15 to 20 pages". */
+  text: string;
+  /** What it comes to, within the limits: the count, a range's middle, the first of two ("8 or 10 pages"). */
+  pages: number;
+  /** A range's two ends. */
+  from?: number;
+  to?: number;
+  /** The most this comic can have, when the words ask for more. */
+  limit?: number;
+  /** Counted from a pasted script's own PAGE headings. */
+  script?: true;
+}
+
+const COUNT_TOKEN = '(\\d{1,3}|(?:twenty|thirty)[ -][a-z]+|[a-z]+)';
+const RANGE_RE = new RegExp(`\\b(between\\s+)?${COUNT_TOKEN}\\s*([-‐‑–—]|to|or|and)\\s*${COUNT_TOKEN}([ ‐‑-]pages?\\b)`, 'gi');
+const countOf = (token: string): number | undefined => (/^\d/.test(token) ? Number(token) : statedPageCount(`make it ${token} pages`));
+
+/**
+ * The page count the words ask for, before any limit ("a 15-page comic", "15 to 20 pages", a script's own pages), or
+ * undefined. A range is read by the same rules as one count (draftLength.ts statedPageCount): it asks only where a count
+ * in its place would.
+ */
+const pagesAsked = (words: string): (Omit<PagesWritten, 'limit'> & { pages: number }) | undefined => {
+  const ranges: { from: number; to: number; pages: number; way: string }[] = [];
+  const flat = words.slice(0, WORDS_READ).replace(RANGE_RE, (whole: string, between: string | undefined, a: string, way: string, b: string, tail: string) => {
+    if ((way.toLowerCase() === 'and') !== !!between) return whole;
+    const [one, two] = [countOf(a), countOf(b)];
+    if (!one || !two || one === two) return whole;
+    const either = way.toLowerCase() === 'or';
+    const pages = either ? one : Math.round((one + two) / 2);
+    ranges.push({ from: Math.min(one, two), to: Math.max(one, two), pages, way: either ? `${one} or ${two}` : `${Math.min(one, two)} to ${Math.max(one, two)}` });
+    return `${pages}${tail}`;
+  });
+  const pages = statedPageCount(flat);
+  if (pages) {
+    const range = ranges.filter((r) => r.pages === pages).pop();
+    return range ? { text: `${range.way} pages`, pages, from: range.from, to: range.to } : { text: pagesWords(pages), pages };
+  }
+  const script = scriptPages(words);
+  return script ? { text: pagesWords(script), pages: script, script: true } : undefined;
+};
+
 // ── The start, whole ────────────────────────────────────────────────────────────────────────────
 
 export interface StartRead {
@@ -282,6 +328,8 @@ export interface StartRead {
   picked: StartFormat & { feel?: StartFeelId; look?: StartLook };
   /** What the words ask for (never repeated by a pick). */
   said: { kind?: ComicKind; pages?: number; feel?: StartFeelId };
+  /** The page count written in the words, when there is one (a length word, "a short story", is only in `said`). */
+  wrote?: PagesWritten;
   /** The kids book this start makes, when the reader is young (null: a grown-up book). */
   shape: BookShape | null;
 }
@@ -307,16 +355,45 @@ export const readStart = (idea: string, opts: StartReadOptions = {}): StartRead 
   const kind = forReader && asked !== 'webtoon' && asked !== 'strip' ? forReader.kind : asked;
   const lengths = shape?.lengths ?? GROWN_LENGTHS;
   const word = lengthWordOf(words.slice(0, WORDS_READ));
-  const length =
-    clamp(statedPageCount(words.slice(0, WORDS_READ))) ?? clamp(scriptPages(words)) ?? (word ? clamp(word === 'short' ? lengths[0] : lengths[2]) : forReader ? clamp(forReader.pages) : undefined);
+  const asks = pagesAsked(words);
+  const fits = clamp(asks?.pages);
+  const wrote: PagesWritten | undefined = asks && fits ? { ...asks, pages: fits, ...(fits < asks.pages ? { limit: fits } : {}) } : undefined;
+  const length = wrote?.pages ?? (word ? clamp(word === 'short' ? lengths[0] : lengths[2]) : forReader ? clamp(forReader.pages) : undefined);
   const mood = feelAsked(words);
   return {
     words,
     lines,
     picked: { ...line, ...(pages ? { pages } : {}), ...(feel ? { feel } : {}), ...(look ? { look } : {}) },
     said: { ...(kind ? { kind } : {}), ...(length ? { pages: length } : {}), ...(mood ? { feel: mood } : {}) },
+    ...(wrote ? { wrote } : {}),
     shape
   };
+};
+
+/**
+ * The words ask for another length than the one picked, and nobody has said which. `known` is the count the words asked
+ * for (PagesWritten.text) when the length was last picked: that pick was made with it in view, so it is the answer. A pick
+ * inside a written range agrees with it.
+ */
+export const lengthAsks = (read: Pick<StartRead, 'picked' | 'wrote'>, known?: string): boolean => {
+  const { wrote } = read;
+  const picked = read.picked.pages;
+  if (!wrote || !picked || picked === wrote.pages || known === wrote.text) return false;
+  return !(wrote.from && wrote.to && picked >= wrote.from && picked <= wrote.to);
+};
+
+/** What New comic says under the Length choice: the question (`use`: the words' count, then the pick), a limit, a range. */
+export interface LengthNote {
+  text: string;
+  use?: readonly [number, number];
+}
+export const lengthNote = (read: Pick<StartRead, 'picked' | 'wrote'>, known?: string): LengthNote | null => {
+  const { wrote } = read;
+  if (!wrote) return null;
+  const said = `${wrote.script ? 'Your script has' : 'You wrote'} ${wrote.text}.${wrote.limit ? ` Your comic can have up to ${wrote.limit}.` : ''}`;
+  if (lengthAsks(read, known)) return { text: `${said} Use ${wrote.pages} or ${read.picked.pages}?`, use: [wrote.pages, read.picked.pages!] };
+  if (read.picked.pages) return null;
+  return wrote.limit ? { text: said } : wrote.from ? { text: `${said} We’ll make ${wrote.pages}.` } : null;
 };
 
 /** The looks offered to this reader: a kids book leaves the grim ones out (still there when named in words). */

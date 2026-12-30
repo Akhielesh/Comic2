@@ -227,7 +227,7 @@ const DESTINATION_HINT: Readonly<Record<TaskDestination, string>> = {
   share: 'Opens the comic’s Share sheet',
   bench: 'Opens the comic’s handmade book',
   story: 'Opens the comic’s Story tab',
-  style: 'Opens the comic’s Style tab',
+  style: 'Opens the comic’s Look tab',
   pages: 'Opens the comic’s Pages tab',
   cast: 'Opens the comic’s Cast tab',
   languages: 'Opens the comic’s Languages tab',

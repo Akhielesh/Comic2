@@ -16,7 +16,10 @@
 //    and scrolls away with the work.
 // In the one-row layout this strip is the studio's one status surface: an open approval takes the place of the status and
 // the next step (`gate`: the board's own banner, so its price, its budget warning and its double-approve guards are the
-// same everywhere), and the board puts its own tools in the row (`toolsRef`) instead of a heading above the pages.
+// same everywhere) while the conversation, where its card is, is out of sight. With the conversation on screen
+// (`chatShown`) the card there is the one place to say yes: the next step reads "Waiting for your yes in the chat" and a
+// tap brings that card into view. The board puts its own tools in the row (`toolsRef`) instead of a heading above the
+// pages.
 // A finished book has no stages left to show: at rest (published, nothing to do) there is no strip at all, and the word is
 // under the comic's name (ComicStudio.tsx); with something to do (changes to publish, a page drawing again) it is one
 // line with that step, no ticks and no map.
@@ -32,7 +35,7 @@ import { CLIP_TEXT, FOCUS_RING, MUTED } from '../../chat/studioDesign';
 import type { FormFactor } from '../mobile/formFactor';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { StageMapButton } from './StageMap';
-import { bookAtRest, bookFinished, PLACE_HINT, StageMarks } from './stageMarks';
+import { bookAtRest, bookFinished, PLACE_HINT, StageMarks, waitsForYes, YES_WAITS_IN_CHAT } from './stageMarks';
 
 /** From this width the named stages and the status share one row. */
 export const STAGE_STRIP_ONE_ROW_MIN = 768;
@@ -51,13 +54,15 @@ export interface StageStripProps {
   young?: boolean;
   /** Open where a stage, or the next step, is worked. */
   onGo: (place: StagePlace) => void;
-  /** The open approval, in the one-row layout: it is the next step, so it stands where the next step does. */
+  /** The open approval, in the one-row layout and with the conversation hidden: it stands where the next step does. */
   gate?: React.ReactNode;
+  /** The conversation is on screen: a card that waits for a yes is there, so the strip only points at it. */
+  chatShown?: boolean;
   /** Where the board on screen puts its tools in the row (it portals them in). */
   toolsRef?: React.Ref<HTMLDivElement>;
 }
 
-export function StageStrip({ doc, behind, young, onGo, gate, toolsRef }: StageStripProps) {
+export function StageStrip({ doc, behind, young, onGo, gate, chatShown = false, toolsRef }: StageStripProps) {
   const ff = useFormFactor();
   const facts = useMemo(() => stageFacts(doc, { behind, young }), [doc, behind, young]);
   const view = useMemo(() => stageView(facts), [facts]);
@@ -69,6 +74,8 @@ export function StageStrip({ doc, behind, young, onGo, gate, toolsRef }: StageSt
   const marksOnly = !!gate && !finished && ff.width < GATE_NAMED_STAGES_MIN;
   // "All pages drawn" is what published means, so beside "publish your changes" the word is enough.
   const wordOnly = finished && view.next.key === 'update_published';
+  // The next step in words, one sentence for the button, its name and the spoken line.
+  const nextText = chatShown && waitsForYes(view.next.key) ? YES_WAITS_IN_CHAT : `Next: ${lowerFirst(view.next.label)}`;
 
   // A polite word when the stage itself changes (never on each page drawn: the run's own card speaks for those).
   const stageKey = `${view.stage}:${view.complete}`;
@@ -77,8 +84,8 @@ export function StageStrip({ doc, behind, young, onGo, gate, toolsRef }: StageSt
   useEffect(() => {
     if (lastStage.current === stageKey) return;
     lastStage.current = stageKey;
-    setSaid(`${view.word}. Next: ${lowerFirst(view.next.label)}.`);
-  }, [stageKey, view.word, view.next.label]);
+    setSaid(`${view.word}. ${nextText}.`);
+  }, [stageKey, view.word, nextText]);
 
   if (!gate && bookAtRest(facts)) return null;
 
@@ -138,7 +145,7 @@ export function StageStrip({ doc, behind, young, onGo, gate, toolsRef }: StageSt
   );
   const nextWords = (
     <>
-      <span className={oneRow ? CLIP_TEXT : undefined}>Next: {lowerFirst(view.next.label)}</span>
+      <span className={oneRow ? CLIP_TEXT : undefined}>{nextText}</span>
       <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
     </>
   );
@@ -205,7 +212,7 @@ export function StageStrip({ doc, behind, young, onGo, gate, toolsRef }: StageSt
             type="button"
             onClick={() => onGo(view.next.place)}
             // The two lines it shows, as one sentence (the visible words, in order).
-            aria-label={wordOnly ? `${view.word} · Next: ${lowerFirst(view.next.label)}` : view.line}
+            aria-label={`${wordOnly ? view.word : view.summary} · ${nextText}`}
             aria-describedby={hintId}
             data-stage-next={view.next.key}
             className={cn('flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center rounded-[var(--ds-radius-control)] px-1.5 text-left text-[12px] leading-4 hover:bg-[var(--ds-hover)]', FOCUS_RING)}

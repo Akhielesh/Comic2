@@ -157,6 +157,78 @@ describe('StartComic', () => {
     expect(chip('format')).toHaveAccessibleName('Format: Manga, from your words');
   });
 
+  describe('words that ask for another length than the one picked', () => {
+    const line = () => document.querySelector('[data-length-note]');
+    const tap = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: 'Which length' })).getByRole('button', { name }));
+
+    it('are asked about on one line with two taps; sent without an answer, the words win', async () => {
+      const onMake = vi.fn();
+      renderAt(AT_390, <Page onMake={onMake} first="A goose who guards a lighthouse" />);
+      await choose('length', /^8 pages/);
+      expect(line()).toBeNull();
+      type('A goose who guards a lighthouse, 15 pages');
+      expect(screen.getByText('You wrote 15 pages. Use 15 or 8?')).toHaveAttribute('role', 'status');
+      // The chip shows what would be made now, never the count that would be left behind.
+      expect(chip('length')).toHaveAccessibleName('Length: 15 pages, from your words');
+      for (const b of within(screen.getByRole('group', { name: 'Which length' })).getAllByRole('button')) expect(b.className).toContain('coarse:min-h-[var(--ds-density-touch)]');
+      fireEvent.click(makeButton());
+      expect(onMake.mock.calls[0][0].text).toBe('A goose who guards a lighthouse, 15 pages');
+    });
+
+    it('the pick kept: it goes along, the line goes, and the same words never ask again', async () => {
+      const onMake = vi.fn();
+      renderAt(AT_1440, <Page onMake={onMake} first="A goose who guards a lighthouse" />);
+      await choose('length', /^8 pages/);
+      type('A goose who guards a lighthouse, 15 pages');
+      tap('8 pages');
+      expect(line()).toBeNull();
+      expect(chip('length')).toHaveAccessibleName('Length: 8 pages');
+      expect(document.activeElement).toBe(chip('length'));
+      type('A goose who guards a lighthouse, 15 pages, at night');
+      expect(line()).toBeNull();
+      fireEvent.click(makeButton());
+      expect(splitIdea(onMake.mock.calls[0][0].text).lines).toEqual({ format: 'Format: 8 pages.' });
+      // Another number is another question.
+      type('A goose who guards a lighthouse, 12 pages, at night');
+      expect(screen.getByText('You wrote 12 pages. Use 12 or 8?')).toBeInTheDocument();
+    });
+
+    it('the words kept: the pick goes', async () => {
+      const seen = vi.fn();
+      renderAt(AT_1440, <Page seen={seen} first="A goose who guards a lighthouse" />);
+      await choose('length', /^8 pages/);
+      type('A goose who guards a lighthouse, 15 pages');
+      tap('15 pages');
+      expect(line()).toBeNull();
+      expect(chip('length')).toHaveAccessibleName('Length: 15 pages, from your words');
+      expect(seen).toHaveBeenLastCalledWith('A goose who guards a lighthouse, 15 pages');
+    });
+
+    it('a draft opened again asks again, and other picks stay with the words’ length', async () => {
+      const onMake = vi.fn();
+      renderAt(AT_1440, <Page onMake={onMake} first={'A goose manga, 15-20 pages.\n\nFormat: 8-page webtoon.'} usual={{ look: 'Look: Noir ink.' }} />);
+      expect(screen.getByText('You wrote 15 to 20 pages. Use 18 or 8?')).toBeInTheDocument();
+      await choose('feel', /^Cozy/);
+      expect(line()).toHaveAttribute('data-length-note', 'asks');
+      fireEvent.click(makeButton());
+      expect(splitIdea(onMake.mock.calls[0][0].text).lines).toEqual({ format: 'Format: webtoon.', feel: 'Feel: Cozy.', look: 'Look: Noir ink.' });
+    });
+
+    it('a limit is said as a limit, with nothing to answer', () => {
+      renderAt(AT_1440, <Page young first="A goose comic, 30 pages" />);
+      expect(screen.getByText('You wrote 30 pages. Your comic can have up to 12.')).toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: 'Which length' })).toBeNull();
+      expect(chip('length')).toHaveAccessibleName('Length: 12 pages, from your words');
+    });
+
+    it('another language is not guessed at: the pick stands, unasked', async () => {
+      renderAt(AT_1440, <Page first="Un cómic de 15 páginas sobre un faro" />);
+      await choose('length', /^8 pages/);
+      expect(line()).toBeNull();
+      expect(chip('length')).toHaveAccessibleName('Length: 8 pages');
+    });
+  });
+
   it('the format picker shows a little page of each kind', async () => {
     renderAt(AT_1440, <Page />);
     fireEvent.click(chip('format'));

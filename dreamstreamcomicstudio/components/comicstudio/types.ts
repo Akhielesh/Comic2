@@ -288,6 +288,8 @@ export interface StudioController {
   /** Board navigation (cards and the director can focus a tab/target). */
   tab: StudioTab;
   setTab(tab: StudioTab): void;
+  /** Tabs the work changed since they were last open (a dot, until opened). Optional: absent = none. */
+  changedTabs?: ReadonlySet<StudioTab>;
   focusedPageId: string | null;
   openPage(pageId: string | null): void;
   /** Render targets currently queued/rendering (for spinners). */

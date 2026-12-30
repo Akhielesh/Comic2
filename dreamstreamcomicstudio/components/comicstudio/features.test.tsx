@@ -227,7 +227,7 @@ describe('BoardPane + tab registry', () => {
       .getAllByRole('tab')
       .map((t) => t.textContent?.replace(/\d.*$/, '').trim());
     // languages is hidden (no edition); media sits between Pages (400) and Read (900).
-    expect(tabs).toEqual(['Story', 'Cast', 'Style', 'Pages', 'Media', 'Read']);
+    expect(tabs).toEqual(['Story', 'Cast', 'Look', 'Pages', 'Media', 'Read']);
 
     fireEvent.click(screen.getByRole('tab', { name: 'Media' }));
     expect(studio.setTab).toHaveBeenCalledWith('media');
@@ -244,6 +244,6 @@ describe('BoardPane + tab registry', () => {
     const names = within(screen.getByRole('tablist', { name: 'Board' }))
       .getAllByRole('tab')
       .map((t) => t.textContent?.replace(/\d.*$/, '').trim());
-    expect(names).toEqual(['Story', 'Cast', 'Style', 'Pages', 'Languages', 'Media', 'Read']);
+    expect(names).toEqual(['Story', 'Cast', 'Look', 'Pages', 'Languages', 'Media', 'Read']);
   });
 });

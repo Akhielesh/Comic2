@@ -1571,6 +1571,9 @@ const App: React.FC = () => {
   // The comics host's own views (the landing; signed out, sign-in, Privacy, Terms and the Library) carry no floating
   // widgets, as the studio carries none: nothing sits over the art or the sign-in form.
   const showUniversalAssistant = assistant.mounted && chrome.widgets && !comicsDashboard;
+  // The New comic form fills its page, and on a phone Make my comic is docked where the two floating buttons sit: both step
+  // aside while it is open (an assistant or feedback window already open stays).
+  const newComicOpen = effectiveView === 'dashboard' && newComicForm;
   // The quick-finder works app-wide (including the chat view — select an answer to
   // explain it), except on the bare auth/share screens.
   const showQuickFinder = effectiveView !== 'auth-callback' && effectiveView !== 'auth' && effectiveView !== 'shared' && effectiveView !== 'publiccomic';
@@ -1578,7 +1581,7 @@ const App: React.FC = () => {
   // surface (it has its own inline feedback) and on the bare auth-callback / shared
   // viewer screens.
   // The v4 Comic Studio keeps its composer docked at the bottom, where the pill would sit on it.
-  const showFeedbackWidget = chrome.widgets && !comicsDashboard && effectiveView !== 'auth-callback' && effectiveView !== 'shared' && effectiveView !== 'chat' && effectiveView !== 'comicstudio' && effectiveView !== 'images' && effectiveView !== 'publiccomic';
+  const showFeedbackWidget = chrome.widgets && !comicsDashboard && !newComicOpen && effectiveView !== 'auth-callback' && effectiveView !== 'shared' && effectiveView !== 'chat' && effectiveView !== 'comicstudio' && effectiveView !== 'images' && effectiveView !== 'publiccomic';
   // Owner detection needs no request: the signed-in user's own listing rows carry their share slug.
   const publicComicIsOwner =
     !!publicComicRoute?.slug &&
@@ -1977,7 +1980,7 @@ const App: React.FC = () => {
             <UniversalAssistant
               key={user?.id ?? 'guest'}
               currentView={effectiveView}
-              hideLauncher={assistant.hideLauncher}
+              hideLauncher={assistant.hideLauncher || newComicOpen}
               activeProject={activeProject}
               projects={projects}
               onUpdateProject={updateProject}

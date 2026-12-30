@@ -5,14 +5,14 @@
 
 import React from 'react';
 import { Check } from 'lucide-react';
-import { COMIC_STAGES, type StageFacts, type StagePlace, type StageStep } from '../../../shared/comic/stage';
+import { COMIC_STAGES, type StageFacts, type StageNextKey, type StagePlace, type StageStep } from '../../../shared/comic/stage';
 import { cn } from '../../../lib/utils';
 import { MUTED } from '../../chat/studioDesign';
 
 /** Where each place is, in words: the next step's description (the side panel and the stage map read it too). */
 export const PLACE_HINT: Readonly<Record<StagePlace, string>> = {
   story: 'Opens the Story tab',
-  style: 'Opens the Style tab',
+  style: 'Opens the Look tab',
   pages: 'Opens the Pages tab',
   read: 'Opens the Read tab',
   approval: 'Shows the approval in the conversation',
@@ -21,6 +21,15 @@ export const PLACE_HINT: Readonly<Record<StagePlace, string>> = {
   share: 'Opens the Share sheet',
   bench: 'Opens the handmade book'
 };
+
+/**
+ * The next step is the person's yes on a card in the conversation: the price of a start, or a plan of work. Where that
+ * card is on screen, the frame around the chat only points at it (one place to say yes, and one price).
+ */
+export const waitsForYes = (key: StageNextKey): boolean => key === 'review_estimate' || key === 'review_work_plan';
+/** What the frame says then: in the stage strip beside the chat, and in short under the comic's name on a phone. */
+export const YES_WAITS_IN_CHAT = 'Waiting for your yes in the chat';
+export const YES_WAITS = 'Waiting for your yes';
 
 /** Drawn and published: the five stages have nothing left to say, so nothing on the screen ticks them off again. */
 export const bookFinished = (facts: Pick<StageFacts, 'done'>): boolean => facts.done.length === COMIC_STAGES.length;

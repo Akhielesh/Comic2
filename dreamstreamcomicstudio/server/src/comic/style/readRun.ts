@@ -62,7 +62,7 @@ export const styleReadUnavailable = (ctx: Pick<StudioContext, 'session' | 'caps'
   const doc = ctx.session.doc;
   if (!styleSamplesOn(ctx.caps)) return 'Learning the style from your drawings isn’t available yet.';
   if (doc.handmade) return 'A handmade book is drawn from its own pages; its look is set on the bench.';
-  if (!handSamplesOf(doc).length) return 'Add a drawing to Style first: I learn the look from your drawings.';
+  if (!handSamplesOf(doc).length) return 'Add a drawing to Look first: I learn the look from your drawings.';
   if (doc.style.lead !== 'samples') return 'Let your drawings lead the look first (Style → Your drawings), then I can learn from them.';
   if (!resolveTextRoute('vision', ctx.keys)) return 'Learning from your drawings needs an AI key: connect a Gemini or OpenRouter key in Settings → API keys.';
   return null;
