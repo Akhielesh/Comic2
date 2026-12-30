@@ -24,10 +24,17 @@
 //   budget     the next paid step would cross the comic's budget cap;
 //   checkpoint the person ticked "Show me first" on the next step.
 // The balance check ('credit') and a failed step ('failed') are outcomes of running a step, not of nextStep.
+//
+// The one offer (docs/features/simple-creation.md § One offer): until a comic is drawn, the Book card is the only thing that
+// starts a paid run of it. offerOpen says it is up, offerWaits says what it waits for (a question, a look, the writer), and
+// every button that would draw the comic outside it, in the chat and on the board, reads them. Nothing of it is stored.
 
-import type { ComicDoc, WorkPlan, WorkPlanStopReason, WorkStep, WorkStepKind } from './doc.js';
+import type { Card, ComicDoc, Msg, NextStep, WorkPlan, WorkPlanStopReason, WorkStep, WorkStepKind } from './doc.js';
+import { bookOf } from './doc.js';
+import { bookOfferStands } from './finish.js';
 import { splitHeldBack } from './pagePlanCheck.js';
 import { coverNeedsDraw, pageTargets, sheetTargets } from './plan.js';
+import { buildSettleIndex, settleOf, type SettleIndex } from './settle.js';
 import { styleReadDue } from './style/traits.js';
 
 const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
@@ -59,6 +66,119 @@ export const isPlanLive = (plan: Pick<WorkPlan, 'status'> | null | undefined): b
 /** The rows still to run (not done), in order. */
 export const remainingSteps = (plan: Pick<WorkPlan, 'steps'>): WorkStep[] => plan.steps.filter((s) => s.status !== 'done');
 
+// ── The one offer ────────────────────────────────────────────────────────────
+
+/** The comic's offer is up with something paid still to do: nothing else may start drawing it. */
+export const offerOpen = (doc: Pick<ComicDoc, 'pages' | 'workPlan'>): boolean =>
+  bookOfferStands(doc) && doc.workPlan!.steps.some((s) => s.status !== 'done' && isPaidStep(s));
+
+/** What the Book card waits for, so it shows one line instead of its Approve. */
+export type OfferWait = 'writing' | 'looks' | 'question';
+
+export const OFFER_WAIT_WORDS: Readonly<Record<OfferWait, string>> = {
+  writing: 'I’m writing the pages now. The card comes back with the price.',
+  looks: 'Your book waits for your look.',
+  question: 'Your book waits for your answer.'
+};
+
+const listOf = <T>(v: readonly T[] | undefined | null): readonly T[] => (Array.isArray(v) ? v : []);
+const LOOK_BUSY: ReadonlySet<string> = new Set(['queued', 'rendering']);
+
+/** A paid rewrite of the pages, waiting for its button (server jobs.ts planPages asks before it replaces a plan). */
+const asksToRewrite = (action: unknown): boolean =>
+  !!action && typeof action === 'object' && (action as { type?: unknown }).type === 'plan_pages' && (action as { replaces?: unknown }).replaces === true;
+
+const cardAsksToRewrite = (card: Card): boolean => {
+  if (card.type === 'notice') return listOf(card.fixes).some((f) => asksToRewrite(f?.action));
+  if (card.type === 'options') return !listOf(card.answered).length && listOf(card.choices).some((c) => asksToRewrite(c?.action));
+  return false;
+};
+
+/** One of the drawn looks is the comic's look now: the choice is made. */
+const lookPicked = (doc: ComicDoc): boolean => {
+  const { status, spec, options } = doc.style;
+  return status === 'locked' && !!spec && listOf(options).some((o) => o?.spec === spec);
+};
+
+/**
+ * What the offered book waits for, or null when its Approve is ready: the writer is at work on the pages (`live.planning`,
+ * StudioSession.planning), a price or a choice of looks is open, or another paid question is. Never stored: answer it, pick
+ * a look, or send another message, and the card is back by itself. The server asks the same function before an Approve
+ * spends, so a stale tab cannot approve a book that is changing.
+ *
+ * Only what came after the card counts: messages are read from the newest back to the one that carries the offer, and the
+ * person's own message ends the search (a newer message is their answer).
+ */
+export const offerWaits = (doc: ComicDoc, live: { planning?: boolean } = {}): OfferWait | null => {
+  const plan = doc?.workPlan;
+  if (!plan || plan.status !== 'proposed') return null;
+  if (live.planning) return 'writing';
+  if (plan.kind !== 'book') return null;
+  if (doc.gate?.status === 'open') return doc.gate.action?.type === 'render_style_options' ? 'looks' : 'question';
+  if (listOf(doc.style?.options).some((o) => LOOK_BUSY.has(o?.render?.status))) return 'looks';
+  const conv = listOf(doc.conversation);
+  let index: SettleIndex | null = null;
+  const isLive = (m: Msg, c: Card): boolean => {
+    index ??= buildSettleIndex(doc);
+    const state = settleOf(index, m, c)?.state;
+    return state === 'open' || state === 'live';
+  };
+  for (let i = conv.length - 1; i >= 0; i -= 1) {
+    const m = conv[i];
+    if (!m) continue;
+    if (m.role === 'user') return null;
+    const cards = listOf(m.cards).filter((c): c is Card => !!c && typeof c === 'object');
+    const steps: readonly NextStep[] = listOf(m.nextSteps);
+    const offered = cards.some((c) => c.type === 'work_plan' && c.planId === plan.id);
+    if (cards.some((c) => c.type === 'style_choice' && isLive(m, c)) && listOf(doc.style?.options).some((o) => o?.render?.status === 'ready') && !lookPicked(doc)) return 'looks';
+    if (offered) return null;
+    if (cards.some((c) => c.type === 'style_presets' && !c.picked && isLive(m, c)) && doc.style?.status !== 'locked') return 'looks';
+    if (cards.some(cardAsksToRewrite) || steps.some((s) => asksToRewrite(s?.action))) return 'question';
+  }
+  return null;
+};
+
+/** What the Book card shows of the comic, as one string: pages, look, characters and the parts of the book. */
+export const offerFaceOf = (doc: ComicDoc): string => {
+  const { premieredAt: _p, ...book } = bookOf(doc);
+  const style = doc.style;
+  return JSON.stringify([
+    doc.pages.length || doc.format.pageCount,
+    [style.name ?? '', style.presetId ?? '', style.spec ?? '', style.lead ?? '', style.board?.path ?? ''],
+    doc.cast.map((c) => [c.id, c.name, c.tier]),
+    book
+  ]);
+};
+
+/** The rows of two offers say the same work: the same kinds, in order, with the same counts. */
+const sameRows = (a: readonly Pick<WorkStep, 'kind' | 'count'>[], b: readonly Pick<WorkStep, 'kind' | 'count'>[]): boolean =>
+  a.length === b.length && a.every((s, i) => s.kind === b[i].kind && (s.count ?? 0) === (b[i].count ?? 0));
+
+/** A fresh offer differs from the one on the card in what it does or what it costs (past the money tolerance, either way). */
+export const offerDiffers = (before: Pick<WorkPlan, 'steps'>, now: Pick<WorkPlan, 'steps'>): boolean => {
+  const [was, is] = [planTotalUsd(before.steps), planTotalUsd(now.steps)];
+  return !sameRows(before.steps, now.steps) || priceMoved(was, is) || priceMoved(is, was);
+};
+
+/**
+ * What the reply that moved the card says about its price, or null when it is the same money: "12 pages now, so it went
+ * from about $1.90 to $2.60." `cost` is the reader's own cost words (a share of usage never becomes dollars).
+ */
+export const wasLine = (was: WorkPlan['was'], nowUsd: number, cost: (usd: number) => string): string | null => {
+  if (!was) return null;
+  const [from, to] = [cost(was.usd), cost(nowUsd)];
+  if (from === to) return null;
+  const why =
+    was.reason === 'pages' && was.n
+      ? `${plural(was.n, 'page')} now, so it`
+      : was.reason === 'characters' && was.n
+        ? `${plural(was.n, 'character')} to draw now, so it`
+        : was.reason === 'look'
+          ? 'With the new look it'
+          : 'The price';
+  return `${why} went from ${from} to ${to}.`;
+};
+
 // ── Derivation: the 'run' kind ───────────────────────────────────────────────
 
 /** One step a comic needs now, before it is priced. */
@@ -77,6 +197,9 @@ export interface PlanNeedOpts {
 /** The page count a plan would be written for. */
 const plannedPageCount = (doc: Pick<ComicDoc, 'format'>): number => Math.max(1, Math.round(doc.format.pageCount || 1));
 
+/** The cover is still to draw: missing or out of date, and the person has not said the comic has none. */
+export const coverStillToDraw = (doc: ComicDoc): boolean => bookOf(doc).cover !== 'none' && coverNeedsDraw(doc);
+
 /**
  * The comic's own steps as it stands, in run order: read the drawings (they lead, the set has no current read, and
  * there is something to draw with it), write the page plan (none yet), draw the cast sheets that are missing, draw the
@@ -93,7 +216,7 @@ export const runStepsFor = (doc: ComicDoc, opts: PlanNeedOpts = {}): StepNeed[] 
   if (sheets) needs.push({ kind: 'sheets', count: sheets });
   const pages = planned ? splitHeldBack(doc, pageTargets(doc).map((p) => p.id)).draw.length : plannedPageCount(doc);
   if (pages) needs.push({ kind: 'pages', count: pages });
-  if (coverNeedsDraw(doc)) needs.push({ kind: 'cover' });
+  if (coverStillToDraw(doc)) needs.push({ kind: 'cover' });
   const reads = opts.styleRead && needs.length ? styleReadDue(doc) : 0;
   if (reads) needs.unshift({ kind: 'read', count: reads });
   if (needs.length) needs.push({ kind: 'ready' });
@@ -141,7 +264,7 @@ const bookStepLabel = (kind: WorkStepKind, n: number): string => {
 };
 
 /**
- * A row's label: "Learn the style from your 3 drawings", "Plan 8 pages", "Cast sheets (3)", "Draw 8 pages", "Cover",
+ * A row's label: "Learn the style from your 3 drawings", "Plan 8 pages", "Character pictures (3)", "Draw 8 pages", "Cover",
  * "Ready to publish" (a book's own words).
  */
 export const stepLabel = (kind: WorkStepKind, count?: number, planKind: WorkPlan['kind'] = 'run'): string => {
@@ -153,7 +276,7 @@ export const stepLabel = (kind: WorkStepKind, count?: number, planKind: WorkPlan
     case 'plan':
       return `Plan ${plural(n, 'page')}`;
     case 'sheets':
-      return `Cast sheets (${n})`;
+      return `Character pictures (${n})`;
     case 'pages':
       return `Draw ${plural(n, 'page')}`;
     case 'cover':
@@ -173,7 +296,7 @@ export const stepDetail = (step: Pick<WorkStep, 'kind'>): string | null => {
 };
 
 /**
- * What a row does, as the object of a sentence: "the page plan", "the cast sheets", "drawing 8 pages", "the cover"
+ * What a row does, as the object of a sentence: "writing the pages", "the character pictures", "drawing 8 pages", "the cover"
  * ("Not enough credit, so I haven't started drawing 8 pages").
  */
 export const stepNoun = (step: Pick<WorkStep, 'kind' | 'count'>): string => {
@@ -181,9 +304,9 @@ export const stepNoun = (step: Pick<WorkStep, 'kind' | 'count'>): string => {
     case 'read':
       return step.count === 1 ? 'reading your drawing' : 'reading your drawings';
     case 'plan':
-      return 'the page plan';
+      return 'writing the pages';
     case 'sheets':
-      return step.count === 1 ? 'the cast sheet' : 'the cast sheets';
+      return step.count === 1 ? 'the character picture' : 'the character pictures';
     case 'pages':
       return `drawing ${plural(Math.max(1, step.count ?? 1), 'page')}`;
     case 'cover':
@@ -200,9 +323,9 @@ export const runningLabel = (kind: WorkStepKind): string => {
     case 'read':
       return 'Looking at your drawings';
     case 'plan':
-      return 'Writing the page plan';
+      return 'Writing the pages';
     case 'sheets':
-      return 'Drawing cast sheets';
+      return 'Drawing the characters';
     case 'pages':
       return 'Drawing pages';
     case 'cover':
@@ -237,7 +360,7 @@ export const checkpointLabel = (plan: Pick<WorkPlan, 'steps'>, step: WorkStep): 
 export const stopHeadline = (reason: WorkPlanStopReason): string => {
   switch (reason) {
     case 'grew':
-      return 'The plan grew';
+      return 'There is more to draw now';
     case 'price':
       return 'Prices moved';
     case 'credit':
@@ -245,7 +368,7 @@ export const stopHeadline = (reason: WorkPlanStopReason): string => {
     case 'budget':
       return 'Budget reached';
     case 'checkpoint':
-      return 'Your checkpoint';
+      return 'You asked to look first';
     case 'failed':
       return 'A step didn’t finish';
     case 'style_check':

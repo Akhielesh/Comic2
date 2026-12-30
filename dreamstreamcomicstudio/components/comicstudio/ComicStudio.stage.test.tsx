@@ -139,7 +139,7 @@ describe('the studio stage strip', () => {
     mountAt(PHONE, studio);
     toBoard();
     expect(pane('chat')).toHaveAttribute('inert');
-    fireEvent.click(within(strip()).getByRole('button', { name: 'Style · Not chosen yet · Next: review the estimate' }));
+    fireEvent.click(within(strip()).getByRole('button', { name: 'Look · Not chosen yet · Next: check the price' }));
     expect(pane('chat')).not.toHaveAttribute('inert');
     const card = within(pane('chat')).getByRole('region', { name: 'Spend approval' });
     expect(card).toHaveFocus();

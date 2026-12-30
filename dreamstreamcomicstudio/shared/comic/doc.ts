@@ -2106,7 +2106,18 @@ export interface WorkPlan {
   left?: { pct?: number; usd?: number };
   /** A book offer the payer cannot cover (KID-4): `fits` is the shorter book length that would, when one does. */
   short?: { fits?: number };
+  /** The offer moved into this reply because its price changed: what it cost before (charged dollars) and why (`n`: the
+   *  pages or characters it has now). The card says it once, in the reply that moved it; a change made on the card itself
+   *  drops it. Absent on an offer whose price did not move. */
+  was?: WorkPlanWas;
 }
+export type WorkPlanWasReason = 'pages' | 'characters' | 'look' | 'price';
+export interface WorkPlanWas {
+  usd: number;
+  reason: WorkPlanWasReason;
+  n?: number;
+}
+const WORK_PLAN_WAS: readonly WorkPlanWasReason[] = ['pages', 'characters', 'look', 'price'];
 
 /** The card that offers a plan of work. `steps` is the plan as offered (an old card still reads its rows); the live
  *  card follows doc.workPlan while it is this plan. `closed` is stamped (message_patch) once the plan stops being the
@@ -4001,6 +4012,14 @@ export const normalizeWorkPlan = (v: unknown): WorkPlan | undefined => {
   if (isObject(v.short)) {
     const fits = v.short.fits;
     plan.short = typeof fits === 'number' && Number.isInteger(fits) && fits >= 1 && fits <= DOC_LIMITS.pages ? { fits } : {};
+  }
+  if (isObject(v.was)) {
+    // Words only: a value this version does not know is dropped, and the offer stays as it is.
+    const usd = workUsd(v.was.usd);
+    const n = v.was.n;
+    if (usd !== undefined && WORK_PLAN_WAS.includes(v.was.reason as WorkPlanWasReason)) {
+      plan.was = { usd, reason: v.was.reason as WorkPlanWasReason, ...(typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 999 ? { n } : {}) };
+    }
   }
   return plan;
 };

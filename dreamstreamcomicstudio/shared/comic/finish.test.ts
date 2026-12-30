@@ -13,6 +13,7 @@ import {
   completedAt,
   dedicationFor,
   finishInProgress,
+  bookOfferStands,
   PREMIERE_SINCE,
   premiereDue,
   titleIdeas
@@ -163,6 +164,18 @@ describe('the premiere', () => {
       expect(premiereDue({ ...done, workPlan: plan(status) })).toBe(false);
     }
     for (const status of ['done', 'declined', 'replaced'] as const) expect(premiereDue({ ...done, workPlan: plan(status) })).toBe(true);
+    // A book offer is over once every page is drawn, however it was drawn (a board button, an older card): "Your comic
+    // is ready" never waits on a card that has nothing left to offer.
+    const book = (status: NonNullable<ComicDoc['workPlan']>['status']): ComicDoc['workPlan'] => ({ ...plan(status)!, kind: 'book' });
+    expect(bookOfferStands({ ...done, workPlan: book('proposed') })).toBe(false);
+    expect(premiereDue({ ...done, workPlan: book('proposed') })).toBe(true);
+    expect(finishInProgress({ ...done, workPlan: book('running') })).toBe(true);
+    // With a page still to draw it stands, and so does an older plan of work on a finished comic.
+    const half = docWith({ pages: [drawnPage(1), { ...drawnPage(2), render: { status: 'failed', history: [] } }] });
+    expect(bookOfferStands({ ...half, workPlan: book('proposed') })).toBe(true);
+    expect(bookOfferStands({ ...done, workPlan: plan('proposed') })).toBe(true);
+    expect(bookOfferStands({ ...half, workPlan: book('declined') })).toBe(false);
+    expect(bookOfferStands({ pages: undefined as never, workPlan: book('proposed') })).toBe(true);
     // The plan's cover step queued or drawing after the last page landed.
     expect(premiereDue({ ...done, cover: { ...done.cover, render: { status: 'queued', history: [] } } })).toBe(false);
     expect(premiereDue({ ...done, cover: { ...done.cover, render: { status: 'rendering', history: [] } } })).toBe(false);
