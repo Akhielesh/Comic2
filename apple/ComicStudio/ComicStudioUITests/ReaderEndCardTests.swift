@@ -53,7 +53,10 @@ final class ReaderEndCardTests: XCTestCase {
         XCTAssertEqual(credits.label, "Words and pictures by the Rao family")
         XCTAssertTrue(starring.exists, "The cover gives way to the cast's names.")
         XCTAssertEqual(starring.label, "Starring Kamali, Ammu and Bo")
-        XCTAssertTrue(waitUntil(app.buttons["reader.end.more"], isHittable: true),
+        // A button under the bottom bar counts as hittable too.
+        let more = app.buttons["reader.end.more"], bar = app.buttons["reader.previousPage"]
+        XCTAssertTrue(more.waitToExist(timeout: Self.wait))
+        XCTAssertTrue(comesTrue(within: Self.wait) { more.frame.maxY <= bar.frame.minY },
                       "The whole card shows without scrolling.")
         attachDesignScreenshot(app, named: "end-card-credits")
 
