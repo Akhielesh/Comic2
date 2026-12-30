@@ -394,6 +394,8 @@ struct ReaderEndCard: View {
                 }
             }
             .disabled(!way.isOn)
+            // While it is off a tap on it does nothing. The paper behind it would take the tap and turn back.
+            .gesture(TapGesture(), including: way.isOn ? .subviews : .all)
             .accessibilityHint(way.isOn ? way.hint : OwnComicWayOn.needsConnection)
             .accessibilityInputLabels(way.names)
             .accessibilityIdentifier("reader.end.onward")
