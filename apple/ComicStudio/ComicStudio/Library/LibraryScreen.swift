@@ -276,10 +276,12 @@ struct LibraryComicActions {
         shelf == .continueReading ? { screen.removeFromContinueReading(comic) } : nil
     }
 
-    @ViewBuilder private var removeItem: some View {
+    /// A group of its own in the menu.
+    @ViewBuilder private var removeGroup: some View {
         if let remove {
             Button(action: remove) { Label(Self.removeTitle, systemImage: "minus.circle") }
                 .accessibilityIdentifier("comic.removeFromContinueReading")
+            Divider()
         }
     }
 
@@ -317,6 +319,8 @@ struct LibraryComicActions {
         Task { _ = await StudioShareSheet().open(request, over: view) }
     }
 
+    /// Reading first, then having the comic and handing it on, and last, one step further in, what is about not wanting
+    /// to see it. Share… can copy the link, so only VoiceOver's actions have that by itself.
     @ViewBuilder var menu: some View {
         Button { read() } label: { Label(readTitle, systemImage: "book") }
         if canReadToMe {
@@ -328,13 +332,18 @@ struct LibraryComicActions {
             }
         }
         windowItem
+        Divider()
         KeepOfflineMenuItem(slug: comic.id, ask: offlineAsk)
         LibraryShareLink(comic: comic)
-        Button { screen.copyLink(to: comic) } label: { Label("Copy link", systemImage: "link") }
         startLikeThisItem
         Divider()
-        removeItem
-        ComicSafetyItems(safety: safety)
+        removeGroup
+        Menu {
+            ComicSafetyItems(safety: safety)
+        } label: {
+            Label("Report or hide", systemImage: "flag")
+        }
+        .accessibilityIdentifier("comic.reportOrHide")
     }
 }
 
