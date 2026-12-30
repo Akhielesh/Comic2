@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds and tests the Apple app. One mode per CI cell (README, Verification):
-#   package         the source lint and its self-test, the ui_plan self-test, and the Swift package tests (ComicKit,
-#                   the published-comic contract and the fold recognizer)
+#   package         the source lint and its self-test, the ui_plan self-test, that the lettering engine is as new as the
+#                   web's lettering code, and the Swift package tests (ComicKit, the published-comic contract, the fold
+#                   recognizer and, on a Mac, the lettering itself)
 #   iphone          the full offline UI suite on the newest iPhone runtime; UI_SHARD=k/n runs one shard of it
 #   iphone-xcode16  the smoke UI tests with Xcode 16.4 on iOS 18.5
 #   iphone-ios17    the smoke UI tests on an iOS 17 runtime (Xcode 16)
@@ -31,6 +32,8 @@ static_checks() {
   bash scripts/lint-swift.sh --self-test
   bash scripts/lint-swift.sh
   python3 scripts/ui_plan.py --self-test
+  python3 scripts/check-lettering.py --self-test
+  python3 scripts/check-lettering.py
   python3 scripts/testflight.py --self-test
   ./Install-on-iPhone.command --self-test
 }
@@ -160,7 +163,9 @@ PYTHON
 }
 
 # Runs the UI test classes ui_plan.py selects on one destination, then gates on the result bundle:
-# 0 failed, 0 skipped, and at least as many passed as the selected classes declare.
+# 0 failed, 0 skipped, and at least as many passed as the selected classes declare. A test that went on after a failure
+# it expects has passed too, and the line says how many did: only startApp and quitApp in UITestSupport.swift expect any,
+# when XCTest loses touch with an app that starts or closes. Whatever else goes wrong there fails the test.
 run_ui() {
   local destination="$1" selection="$2" shard="${3:-}" plan only_testing expected screens result
   plan=$(python3 scripts/ui_plan.py --select "$selection" ${shard:+--shard "$shard"})
@@ -185,12 +190,15 @@ import sys
 
 expected, label = int(sys.argv[1]), sys.argv[2]
 summary = json.load(sys.stdin)
-passed, failed, skipped = (int(summary.get(key) or 0) for key in ("passedTests", "failedTests", "skippedTests"))
+keys = ("passedTests", "expectedFailures", "failedTests", "skippedTests")
+passed, expecting, failed, skipped = (int(summary.get(key) or 0) for key in keys)
+passed += expecting
 start, finish = summary.get("startTime"), summary.get("finishTime")
 took = ""
 if isinstance(start, (int, float)) and isinstance(finish, (int, float)):
     took = " in %.1f minutes" % ((finish - start) / 60)
-line = "UI tests, %s: %d passed, %d failed, %d skipped%s; %d must pass." % (label, passed, failed, skipped, took, expected)
+after = " (%d after an expected failure)" % expecting if expecting else ""
+line = "UI tests, %s: %d passed%s, %d failed, %d skipped%s; %d must pass." % (label, passed, after, failed, skipped, took, expected)
 print(line)
 if os.environ.get("GITHUB_STEP_SUMMARY"):
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as step_summary:

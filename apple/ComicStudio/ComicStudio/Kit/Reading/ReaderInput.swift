@@ -24,6 +24,14 @@ public enum ReaderTapZone: Equatable, Sendable {
 
 public enum ReaderKey: CaseIterable, Sendable {
     case leftArrow, rightArrow, space, shiftSpace, pageUp, pageDown, home, end
+
+    /// While a panel is close these go to the next one. The others say in their names where they lead.
+    public var stepsPanels: Bool {
+        switch self {
+        case .leftArrow, .rightArrow, .space, .shiftSpace: return true
+        case .pageUp, .pageDown, .home, .end: return false
+        }
+    }
 }
 
 public enum ReaderMove: Equatable, Sendable {
@@ -45,10 +53,28 @@ public enum ReaderMove: Equatable, Sendable {
 /// What turned the page.
 public enum ReaderTurnSource: CaseIterable, Sendable {
     case swipe, edgeTap, fold, controls, keyboard, narration
+    /// VoiceOver's Pages rotor, which goes to the page itself.
+    case rotor
+    /// A panel has come closer on the other page of an open spread.
+    case panel
+
+    /// Whether the person has turned a page, which ends a look inside and starts a finished comic again.
+    public var turnsPage: Bool { self != .panel }
+
+    /// Whether the reader says the new page's name to VoiceOver. Read to me says a page itself when its voice is quiet,
+    /// and the rotor reads the page it lands on.
+    public func saysPage(isAtEnd: Bool) -> Bool {
+        switch self {
+        case .narration: return isAtEnd
+        case .rotor, .panel: return false
+        case .swipe, .edgeTap, .fold, .controls, .keyboard: return true
+        }
+    }
 }
 
 /// When the reader's bars show (§ 5.1). Turning by hand on the page hides them. A page Read to me turned leaves them
 /// as they are, so its controls neither vanish nor come up over the art. The End card and any key bring them back.
+/// Read to me puts them away as it begins, so only its player stays over the page, and brings them back when it ends.
 public struct ReaderChromeState: Equatable, Sendable {
     public private(set) var isShown = true
 
@@ -70,13 +96,32 @@ public struct ReaderChromeState: Equatable, Sendable {
         switch source {
         case .swipe, .edgeTap, .fold: isShown = false
         case .keyboard: isShown = true
-        case .controls, .narration: break
+        case .controls, .narration, .rotor, .panel: break
+        }
+    }
+
+    /// Read to me has come on or gone. A reading that comes back paused after a launch leaves the bars up: nobody asked
+    /// for it a moment ago.
+    public mutating func reading(isOn: Bool, isPlaying: Bool) {
+        if !isOn {
+            isShown = true
+        } else if isPlaying {
+            isShown = false
         }
     }
 }
 
 /// The scrubber's track (§ 5.1). It runs in the reading direction: a right-to-left book starts at the right.
 public enum PageScrubber {
+    /// The page control opens every page when it is tapped, so a finger scrubs only once it has gone this far sideways.
+    public static let reach = 8.0
+    /// In a row this wide the track lies open beside the page's number, and every touch on it scrubs.
+    public static let openFrom = 700.0
+
+    public static func begins(x: Double, y: Double) -> Bool {
+        abs(x) >= reach && abs(x) > abs(y)
+    }
+
     public static func position(x: Double, width: Double, count: Int, rightToLeft: Bool) -> Int {
         guard count > 1, width > 0 else { return 0 }
         let share = min(1, max(0, x / width))
@@ -91,12 +136,12 @@ public enum PageScrubber {
     }
 }
 
-/// The place in the book as the bars say it: by the page's own number, as the page itself does. The cover is not
-/// numbered, so a count of positions would say another number than the page.
+/// How long the book is, as the bars say it after "Page 3": by the pages' own numbers, as the page itself does. The
+/// cover is not numbered, so a count of positions would say another number than the page. The cover and The End have
+/// their names only.
 public enum PageCount {
-    public static func text(number: Int, lastNumber: Int, isAtEnd: Bool) -> String {
-        if isAtEnd { return "The End" }
-        return number == 0 ? "Cover" : "\(number) of \(max(number, lastNumber))"
+    public static func text(number: Int, lastNumber: Int, isAtEnd: Bool) -> String? {
+        isAtEnd || number == 0 ? nil : "of \(max(number, lastNumber))"
     }
 }
 

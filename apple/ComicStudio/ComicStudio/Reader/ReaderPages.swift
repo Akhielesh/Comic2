@@ -20,19 +20,27 @@ struct ReaderPages: View {
     let language: String
     let images: ReaderPageImages
     let connection: ReadingConnection
-    let nextStory: LibraryComic?
+    let nextStory: ReaderNextStory
     let palette: ReaderPalette
     let colorScheme: ColorScheme
     /// No sheet covers the pages.
     let isReading: Bool
     let showsChrome: Bool
+    /// The comic's id, when reading it leaves a place on this device.
+    let keptComic: String?
     /// The bars never hide.
     let barsStay: Bool
     let transcriptPlace: TranscriptPlace
     @Binding var showsTranscript: Bool
+    /// This comic, just after it was hidden, while Undo is offered.
+    @Binding var justHidden: HiddenComics.Entry?
 
     let move: (ReaderPosition, ReaderTurnSource) -> Void
+    /// Remembers where the reader is and what is kept of it. The answer puts all of it back.
+    let rememberPlace: () -> () -> Void
     let toggleChrome: () -> Void
+    /// Read to me has come on or gone.
+    let readingChanged: (_ isOn: Bool, _ isPlaying: Bool) -> Void
     /// The last page is on screen beside the one whose place is kept.
     let sawLastPage: () -> Void
     /// The transcript's sheet has gone, so another may come.
@@ -40,16 +48,29 @@ struct ReaderPages: View {
     let choosePage: () -> Void
     let openOriginal: (PublishedBookPage) -> Void
     let openWeb: (PublishedBookPage) -> Void
-    let openNext: (LibraryComic) -> Void
+    let openNext: (LibraryComic, _ aloud: Bool) -> Void
     let goToLibrary: () -> Void
     let startLikeThis: (() -> Void)?
+    let close: () -> Void
 
     @State private var usesSpreads = false
+    /// The room a page's letters are drawn for: one side of a spread where the book has them, so they are not drawn again
+    /// for a page that stands alone. It stays the same when the bars come and go.
+    @State private var pageRoom = CGSize.zero
     @State private var insets = EdgeInsets()
     @State private var size = CGSize.zero
     @State private var controlsHeight: CGFloat = 0
     @State private var isZoomed = false
     @State private var isReadingAloud = false
+    /// The panel that shows closer: the tour's, or the one VoiceOver has asked for.
+    @State private var panelAskedFor: ReaderPanelPlace?
+    /// A double tap has brought a panel closer, and taps at the side go on from there.
+    @State private var tour: PanelTour?
+    /// How the pages lie on the screen, for the panels a tour comes to.
+    @State private var laidOut: ReaderLeafLayout?
+    /// The voice brought the End card, so there it offers to read on.
+    @State private var endedByVoice = false
+    @State private var noteHeight: CGFloat = 0
     @State private var movingForward = true
     @State private var paperCommits = 0
     @State private var tips = ReaderTips()
@@ -73,6 +94,9 @@ struct ReaderPages: View {
         return PageTurnRendering(style: style, reduceMotion: reduceMotion, lowPower: isLowPower)
     }
 
+    /// Read to me's bar goes on under a transcript beside the page, where the row does not.
+    private var rowJoinsPlayer: Bool { isReadingAloud && showsChrome && !isTranscriptBeside }
+
     private var isTranscriptBeside: Bool { showsTranscript && transcriptPlace == .beside }
     private var isTranscriptBelow: Bool { showsTranscript && transcriptPlace == .below && !leavesOutTranscript }
 
@@ -91,7 +115,7 @@ struct ReaderPages: View {
         let readToMe = ReadToMeContext(book: book, pages: pages, index: position.page, language: language,
                                        isReading: isReading && !position.isAtEnd,
                                        turn: { page in turn(to: page, by: .narration) },
-                                       creator: facts.creator,
+                                       creator: facts.creator, keptComic: keptComic,
                                        finished: { finishReading() })
         let arrangement = transcriptPlace == .beside ? AnyLayout(HStackLayout(spacing: 0))
             : AnyLayout(VStackLayout(spacing: 0))
@@ -101,13 +125,25 @@ struct ReaderPages: View {
                     .ignoresSafeArea()
                 if showsChrome {
                     VStack(spacing: 0) {
-                        ReaderTipPlace(tips: tips, palette: palette)
+                        if let hidden {
+                            HiddenComicNotice(comic: hidden) { withAnimation(noteMotion) { justHidden = nil } }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { noteHeight = $0 }
+                                .transition(.opacity)
+                        } else {
+                            ReaderTipPlace(tips: tips, palette: palette)
+                        }
                         ReaderPageControls(book: book, pages: pages, position: position, leaves: leaves, images: images,
-                                           palette: palette, readToMe: readToMe,
+                                           palette: palette, readToMe: readToMe, joinsPlayer: rowJoinsPlayer,
                                            turn: { turn(forward: $0, by: .controls) },
                                            select: { select($0, by: .controls) },
-                                           choosePage: choosePage,
-                                           showTranscript: leavesOutTranscript ? nil : { showsTranscript.toggle() })
+                                           choosePage: {
+                                               endTour()
+                                               choosePage()
+                                           },
+                                           showTranscript: leavesOutTranscript ? nil : { showsTranscript.toggle() },
+                                           close: close)
                             // Without the tip, which comes and goes: the page never moves for it.
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
                     }
@@ -130,16 +166,28 @@ struct ReaderPages: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .background { WindowInsetsReader(insets: $insets).allowsHitTesting(false) }
         .background {
-            ReaderKeyboard(rightToLeft: book.isRightToLeft) { key in perform(key) }
+            ReaderKeyboard(rightToLeft: book.isRightToLeft) { perform($0, byPanel: $1) }
                 .disabled(!isReading)
         }
+        .focusedSceneValue(\.wholePageCommand, tour != nil && panelAskedFor != nil && isReading
+                           ? ScreenCommand { endTour() } : nil)
         .sheet(isPresented: transcriptSheet, onDismiss: transcriptClosed) {
             transcript
                 .presentationDetents([.medium, .large])
                 .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
         .dsHaptic(.paperTurnCommitted, trigger: paperCommits)
-        .readToMeLifecycle(readToMe, palette: palette, isOn: $isReadingAloud)
+        .readToMeLifecycle(readToMe, palette: palette, joinsRow: rowJoinsPlayer) { isOn, isPlaying in
+            isReadingAloud = isOn
+            if isOn { endTour() }
+            readingChanged(isOn, isPlaying)
+        }
+        .onChange(of: position) {
+            // The tour goes on where it has turned the page itself.
+            if let tour, visible.contains(tour.stop.page) { return }
+            showWholePage()
+        }
+        .onChange(of: laidOut) { refitTour() }
         .onChange(of: preparation, initial: true) { _, wanted in prepare(wanted) }
         .task(id: ahead) {
             // Pages turned quickly go first: only the place where the reader stays is prepared further.
@@ -152,11 +200,23 @@ struct ReaderPages: View {
             guard tips.isDue, (try? await Task.sleep(for: .seconds(1.5))) != nil else { return }
             tips.offer()
         }
+        .task(id: nextStory.offer?.comic) {
+            // The End card arrives with the cover on it.
+            guard let comic = nextStory.offer?.comic, size.width > 0 else { return }
+            _ = await CoverImageLoader.shared.image(for: CoverRequest(
+                comic: comic, longEdge: ReaderEndCard.longEdge(of: comic, on: size), displayScale: displayScale))
+        }
+        .onChange(of: position.isAtEnd) { _, isAtEnd in
+            if !isAtEnd { endedByVoice = false }
+        }
         .onChange(of: placeBesideLastPage, initial: true) { _, place in
             if place != nil { sawLastPage() }
         }
         .onChange(of: connection) { old, new in
-            if old == .offline && new != .offline { images.retryMissing() }
+            guard old == .offline && new != .offline else { return }
+            // The pages are asked for in the files this connection gets.
+            prepare(preparation)
+            images.retryMissing()
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
             .receive(on: DispatchQueue.main)) { _ in
@@ -169,8 +229,15 @@ struct ReaderPages: View {
 
     private var transcript: some View {
         ReaderTranscriptPanel(pages: visible.isEmpty ? [pages[position.page]] : visible.map { pages[$0] },
-                              language: language, close: { showsTranscript = false })
+                              language: language, coversPlayer: transcriptPlace == .sheet,
+                              close: { showsTranscript = false })
     }
+
+    private var hidden: HiddenComics.Entry? {
+        justHidden.flatMap { HiddenComicsStore.shared.isHidden($0.id) ? $0 : nil }
+    }
+
+    private var noteMotion: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.2) }
 
     /// The place kept while the last page shows beside it; it changes whenever that place is kept again.
     private var placeBesideLastPage: String? {
@@ -190,10 +257,16 @@ struct ReaderPages: View {
             showTranscript: { showsTranscript = true },
             openOriginal: openOriginal,
             openWeb: openWeb,
-            retry: { images.retry($0) }
+            retry: { images.retry($0) },
+            panel: panelAskedFor,
+            zoomToPanel: { zoomToPanel(of: $0) },
+            showWholePage: {
+                showWholePage()
+                UIAccessibility.post(notification: .announcement, argument: "Whole page")
+            }
         )
         return ReaderPager(
-            leaves: leaves, index: index, rendering: rendering, rightToLeft: book.isRightToLeft,
+            leaves: leaves, index: index, position: position, rendering: rendering, rightToLeft: book.isRightToLeft,
             colorScheme: colorScheme, paper: palette.surround,
             leaf: { leaf(at: $0, in: leaves, layout: layout, actions: actions) },
             hasControls: { leaf in
@@ -204,13 +277,26 @@ struct ReaderPages: View {
             onTurn: { leaf, source in
                 if let target = leaves.position(at: leaf, from: position) { go(to: target, by: source) }
             },
+            onRotor: { go(to: $0, by: .rotor) },
+            nameOfPage: { pages[$0].artworkIdentifier },
             onMiddleTap: { tappedMiddle() },
+            doubleTap: { doubleTap(at: $0) },
+            onDoubleTap: { double in
+                if case .panel(let stop) = double { show(stop) } else { showWholePage() }
+            },
+            onSideTap: { forward in
+                guard tour != nil else { return false }
+                step(forward: forward, by: .edgeTap)
+                return true
+            },
+            wayBack: { wayBack(to: $0) },
             onZoomChange: { zoomed in
                 isZoomed = zoomed
-                // While it is read aloud, the reading may have done the zooming.
-                if zoomed && !isReadingAloud { tips.learned(.doubleTap) }
+                // The person has taken the page into their own hands, and it stays where they put it.
+                if zoomed { endTour() }
             },
-            onPaperCommit: { paperCommits += 1 }
+            onPaperCommit: { paperCommits += 1 },
+            onEscape: close
         )
         // By the page, not the leaf: opening the fold makes leaves of two pages, which gives the same page another leaf.
         .foldPageTurning(page: position.isAtEnd ? pages.count : position.page,
@@ -219,6 +305,10 @@ struct ReaderPages: View {
             turn(forward: true, by: .fold)
         }
         .onChange(of: layout.regions.hasSpread, initial: true) { _, spread in usesSpreads = spread }
+        .onChange(of: (layout.regions.hasSpread ? layout.regions.leading : layout.regions.single).size, initial: true) { _, room in
+            pageRoom = room
+        }
+        .onChange(of: layout, initial: true) { _, layout in laidOut = layout }
     }
 
     private func layout(in geometry: GeometryProxy) -> ReaderLeafLayout {
@@ -244,7 +334,7 @@ struct ReaderPages: View {
         let covered = EdgeInsets(top: area.minY + (barsStay ? 0 : 52), leading: 0,
                                  bottom: size.height - area.maxY + (barsStay ? 0 : controlsHeight), trailing: 0)
         return ReaderLeafLayout(surface: size, area: area, regions: regions, roomAbove: barsStay ? 0 : 52,
-                                roomBelow: barsStay ? 12 : max(116, controlsHeight + 12), covered: covered)
+                                roomBelow: barsStay ? 12 : max(72, controlsHeight + 12), covered: covered)
     }
 
     private func leaf(at index: Int, in leaves: ReaderLeaves, layout: ReaderLeafLayout,
@@ -252,9 +342,10 @@ struct ReaderPages: View {
         let visible = leaves.pages(at: index)
         guard !visible.isEmpty else {
             return AnyView(ReaderEndCard(title: book.title(in: language), creator: facts.creator, shareURL: shareURL,
-                                         next: nextStory, layout: layout, palette: palette, openNext: openNext,
-                                         readAgain: { select(0, by: .controls) }, goToLibrary: goToLibrary,
-                                         startLikeThis: startLikeThis)
+                                         next: nextStory, endedByVoice: endedByVoice, layout: layout,
+                                         noteHeight: hidden == nil ? 0 : noteHeight, palette: palette,
+                                         openNext: openNext, readAgain: { select(0, by: .controls) },
+                                         goToLibrary: goToLibrary, startLikeThis: startLikeThis)
                 // The outer quarters turn here too, so a tap goes back to the last page.
                 .contentShape(Rectangle())
                 .onTapGesture { point in
@@ -268,8 +359,8 @@ struct ReaderPages: View {
     }
 
     private func isReady(_ page: PublishedBookPage) -> Bool {
-        guard !page.isWithheld, let url = page.imageURL else { return true }
-        return images.page(url).isSettled
+        guard let picture = page.picture else { return true }
+        return images.page(picture).isSettled
     }
 
     // MARK: Turning
@@ -287,21 +378,39 @@ struct ReaderPages: View {
     }
 
     private func go(to target: ReaderPosition, by source: ReaderTurnSource) {
+        endTour()
         guard target != position else { return }
         movingForward = target.isAtEnd || target.page > position.page
         move(target, source)
     }
 
+    /// VoiceOver's Zoom to panel: the page's first panel, then each one after it, then the whole page again.
+    private func zoomToPanel(of page: PublishedBookPage) {
+        let next = panelAskedFor.flatMap { $0.page == page.id ? $0.index + 1 : nil } ?? 0
+        let place = page.panels.indices.contains(next) ? ReaderPanelPlace(page: page.id, index: next, place: page.panels[next]) : nil
+        tour = nil
+        panelAskedFor = place
+        UIAccessibility.post(notification: .announcement,
+                             argument: place == nil ? "Whole page" : "Panel \(next + 1) of \(page.panels.count)")
+    }
+
     /// The voice has read the last line: on to the End card.
     private func finishReading() {
         guard !pages.isEmpty else { return }
-        go(to: ReaderPosition(page: pages.count - 1, isAtEnd: true), by: .narration)
+        endedByVoice = true
+        // Not through `go`: a reading that began on the End card still knows the position of that moment.
+        movingForward = true
+        move(ReaderPosition(page: pages.count - 1, isAtEnd: true), .narration)
     }
 
-    private func perform(_ key: ReaderMove) {
+    private func perform(_ key: ReaderMove, byPanel: Bool) {
         switch key {
-        case .next: turn(forward: true, by: .keyboard)
-        case .previous: turn(forward: false, by: .keyboard)
+        case .next, .previous:
+            if byPanel && tour != nil {
+                step(forward: key == .next, by: .keyboard)
+            } else {
+                turn(forward: key == .next, by: .keyboard)
+            }
         case .first: select(0, by: .keyboard)
         case .last: select(pages.count - 1, by: .keyboard)
         }
@@ -309,10 +418,13 @@ struct ReaderPages: View {
 
     private func tapped(_ zone: ReaderTapZone) {
         // A zoomed page is being looked at, so no tap on it turns.
-        switch isZoomed ? .middle : zone {
-        case .middle: tappedMiddle()
-        case .next: turn(forward: true, by: .edgeTap)
-        case .previous: turn(forward: false, by: .edgeTap)
+        let zone = isZoomed ? .middle : zone
+        if zone == .middle {
+            tappedMiddle()
+        } else if tour != nil {
+            step(forward: zone == .next, by: .edgeTap)
+        } else {
+            turn(forward: zone == .next, by: .edgeTap)
         }
     }
 
@@ -321,12 +433,120 @@ struct ReaderPages: View {
         toggleChrome()
     }
 
+    // MARK: From panel to panel
+
+    /// What a double tap does at a place on the page. Read to me leads the view itself, so there it is the page's own
+    /// zoom, as it is where the page has no panel.
+    private func doubleTap(at spot: ReaderSpot?) -> ReaderDoubleTap {
+        if panelAskedFor != nil { return .wholePage }
+        guard !isReadingAloud, let spot, let index = visible.first(where: { pages[$0].id == spot.page }),
+              let panel = PanelTour.panel(at: spot.point, of: pages[index].panels, art: spot.art) else {
+            return .finger(onPanel: false)
+        }
+        guard let room = panelRoom(of: index, in: visible),
+              PanelGuide.comesCloser(pages[index].panels[panel], on: room) else { return .finger(onPanel: true) }
+        return .panel(PanelTour.Stop(page: index, panel: panel, isCloser: true))
+    }
+
+    private func show(_ stop: PanelTour.Stop) {
+        let page = pages[stop.page]
+        tour = PanelTour(stop: stop)
+        panelAskedFor = stop.isCloser
+            ? ReaderPanelPlace(page: page.id, index: stop.panel, place: page.panels[stop.panel]) : nil
+        if stop.isCloser { tips.learned(.doubleTap) }
+        // In a spread the place goes along to the page being read, so closing the spread stays on it.
+        move(ReaderPosition(page: stop.page), .panel)
+    }
+
+    private func showWholePage() {
+        tour = nil
+        panelAskedFor = nil
+    }
+
+    /// A panel VoiceOver has asked for stays.
+    private func endTour() {
+        if tour != nil { showWholePage() }
+    }
+
+    /// The tour's next panel, or the one before; after the page's last one, the page that follows.
+    private func step(forward: Bool, by source: ReaderTurnSource) {
+        guard let tour else { return }
+        let target = leaves.turning(forward: forward, from: position)
+        let hasMore = target.map { !$0.isAtEnd } ?? false
+        switch tour.step(forward: forward, on: tourPages(at: leaves.index(of: position)), hasMore: hasMore) {
+        case .show(let stop):
+            show(stop)
+            // Going on by hand puts the bars away, as a turn does.
+            if source == .edgeTap, showsChrome, !barsStay { toggleChrome() }
+        case .wholePage:
+            endTour()
+        case .turn:
+            guard let target else { return }
+            guard hasMore, let stop = PanelTour.arriving(forward: forward, on: tourPages(at: leaves.index(of: target))) else {
+                return go(to: target, by: source)
+            }
+            go(to: ReaderPosition(page: stop.page), by: source)
+            show(stop)
+        }
+    }
+
+    /// For a first tap at the side: once a second one follows, the two were a double tap at `place`, and no page has
+    /// turned.
+    private func wayBack(to place: ReaderPosition) -> () -> Void {
+        let putBack = rememberPlace()
+        return {
+            endTour()
+            movingForward = true
+            putBack()
+            // While a page curls, the reader may be ahead of the page under the finger by a turn of its own.
+            move(place, .edgeTap)
+        }
+    }
+
+    /// Another shape of the screen brings other panels closer.
+    private func refitTour() {
+        guard let tour, visible.contains(tour.stop.page) else { return }
+        let stop = tour.refitted(on: tourPages(at: leaves.index(of: position)))
+        if stop != tour.stop { show(stop) }
+    }
+
+    private func tourPages(at leaf: Int) -> [PanelTour.Page] {
+        let visible = leaves.pages(at: leaf)
+        return visible.map { PanelTour.Page(index: $0, panels: pages[$0].panels, room: panelRoom(of: $0, in: visible)) }
+    }
+
+    /// The page as `ReaderPageArt` lays it out, or nil where its panels cannot come closer: it has no art here, a strip
+    /// scrolls, and words set outside the art would leave the screen. `visible` are the pages on its leaf.
+    private func panelRoom(of index: Int, in visible: Range<Int>) -> PanelGuide.Page? {
+        let page = pages[index]
+        guard let laidOut, let picture = page.picture, page.storyPlate == nil,
+              !page.hasReaderControls(images: images) else { return nil }
+        let shown = images.page(picture)
+        let size = (shown.picture ?? shown.standIn)?.size
+        let aspect = size.map { Double($0.width / max(1, $0.height)) } ?? images.pageAspect ?? 2.0 / 3.0
+        guard aspect > 0, PageFit(hasWordsBelow: false, pageAspect: aspect) == .whole else { return nil }
+        let art = laidOut.regions.wholePage(aspect: aspect, at: index, in: visible, rightToLeft: book.isRightToLeft)
+        return PanelGuide.Page(art: CGRect(origin: .zero, size: art), screen: laidOut.surface,
+                               above: Double(laidOut.covered.top), below: Double(laidOut.covered.bottom),
+                               length: Double(laidOut.surface.height), canZoom: true)
+    }
+
+    /// Where no panel can come closer, the tip about it would not be true.
+    private var hasCloserPanel: Bool {
+        tourPages(at: leaves.index(of: position)).contains { page in
+            guard let room = page.room else { return false }
+            return page.panels.contains { PanelGuide.comesCloser($0, on: room) }
+        }
+    }
+
     private var letsTipShow: Bool {
-        guard tips.isDue || tips.shown != nil else { return false }
+        // The note about a hidden comic stands in the tip's place.
+        guard tips.isDue || tips.shown != nil, hidden == nil else { return false }
+        if tips.current == .doubleTap, !hasCloserPanel { return false }
         let showsArt = !visible.isEmpty && visible.allSatisfy { position in
             let page = pages[position]
-            guard !page.isWithheld, !page.needsWebRenderer, let url = page.imageURL else { return false }
-            return images.page(url).picture != nil
+            guard !images.needsOriginal(page), let picture = page.picture else { return false }
+            return images.page(picture).picture != nil
         }
         return ReaderHints.Moment(showsControls: showsChrome, controlsStay: barsStay,
                                   isCovered: !isReading || showsTranscript, isReadingAloud: isReadingAloud,
@@ -336,21 +556,36 @@ struct ReaderPages: View {
     // MARK: Keeping pages ready
 
     private struct Preparation: Equatable {
-        let decoded: [URL]
-        let visible: Set<URL>
-        let mayFetch: Set<URL>
+        let decoded: [ReaderPicture]
+        let visible: Set<ReaderPicture>
+        let mayFetch: Set<ReaderPicture>
+        let visibleFile: PageFile
+        let neighbourFile: PageFile
         let longestSide: CGFloat
+        let place: LetterPlace
     }
 
     private var preparation: Preparation {
+        let isCloser = isZoomed || tour != nil || visible.contains { pages[$0].id == panelAskedFor?.page }
         let window = PagePrefetchWindow(leaves: leaves, current: leaves.index(of: position), connection: connection,
-                                        movingForward: movingForward)
-        func urls(_ positions: some Sequence<Int>) -> [URL] {
-            positions.compactMap { pages[$0].isWithheld ? nil : pages[$0].imageURL }
+                                        movingForward: movingForward, isCloser: isCloser || isKept)
+        func pictures(_ positions: some Sequence<Int>) -> [ReaderPicture] {
+            positions.compactMap { pages[$0].picture }
         }
-        return Preparation(decoded: urls(window.decoded), visible: Set(urls(visible)),
-                           mayFetch: Set(urls(window.mayFetch)),
-                           longestSide: max(size.width, size.height) * displayScale)
+        // Letters are drawn sharper for somebody who comes closer, and Read to me goes from panel to panel.
+        let isClose = isCloser || isReadingAloud
+        let place = LetterPlace(width: pageRoom.width, height: pageRoom.height, scale: displayScale, isClose: isClose,
+                                pages: visible.count)
+        return Preparation(decoded: pictures(window.decoded), visible: Set(pictures(visible)),
+                           mayFetch: Set(pictures(window.mayFetch)),
+                           visibleFile: window.visibleFile, neighbourFile: window.neighbourFile,
+                           longestSide: max(size.width, size.height) * displayScale, place: place)
+    }
+
+    /// Low Data Mode does not make the pages of a comic that is kept offline any smaller: they are here.
+    private var isKept: Bool {
+        guard connection == .lowData, let keptComic else { return false }
+        return OfflineLibrary.shared.state(of: keptComic) == .kept
     }
 
     /// The next pages' files, which are kept on this device without being decoded, so reading goes on when the connection
@@ -362,8 +597,9 @@ struct ReaderPages: View {
 
     private func prepare(_ wanted: Preparation) {
         // Before the first layout the size to decode for is not known.
-        guard wanted.longestSide > 0 else { return }
+        guard wanted.longestSide > 0, wanted.place.width > 0 else { return }
         images.keep(wanted.decoded, visible: wanted.visible, mayFetch: wanted.mayFetch,
-                    longestSide: wanted.longestSide, load: content.loadArtwork)
+                    visibleFile: wanted.visibleFile, neighbourFile: wanted.neighbourFile,
+                    longestSide: wanted.longestSide, place: wanted.place, from: content)
     }
 }

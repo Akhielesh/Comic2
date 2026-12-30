@@ -10,6 +10,8 @@ enum AccountScenario {
 
     static let marketID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
     static let lighthouseID = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
+    /// Where it is published.
+    static let lighthouseSlug = "Li3gHt5hOuSe7gRdN"
 
     private static let service = "bdjfmxfmhqhzvgrhbbzm.supabase.co"
     private static let api = "dreamstreamstudio.ai"
@@ -47,35 +49,49 @@ enum AccountScenario {
         ]
     }
 
-    /// The two-step code: which authenticator apps there are, the challenge and its answer.
-    static var code: [[String: Any]] {
+    static let wrongCode: [String: Any] = [
+        "status": 422, "body": ["code": 422, "error_code": "mfa_verification_failed", "msg": "Invalid TOTP code entered"]
+    ]
+
+    /// The two-step code: which authenticator apps there are, the challenge and what each code sent is answered.
+    static func code(_ answers: [[String: Any]]) -> [[String: Any]] {
         [
             ["method": "GET", "host": service, "path": "/auth/v1/user",
              "steps": [["status": 200, "body": mira(twoStep: true)] as [String: Any]]],
             ["method": "POST", "host": service, "path": "/auth/v1/factors/factor-1/challenge",
              "steps": [["status": 200, "body": ["id": "challenge-1"]] as [String: Any]]],
             ["method": "POST", "host": service, "path": "/auth/v1/factors/factor-1/verify",
-             "steps": [session(twoStep: true)]]
+             "steps": answers]
         ]
     }
 
     /// Two comics: the older one waits for Mira, so it comes first.
     static var comics: [[String: Any]] {
-        let stage: [String: Any] = [
-            "v": 1, "stage": "draw", "done": ["story", "style", "plan"], "pages": 4, "planned": 4, "drawn": 2,
-            "current": 2, "outOfDate": 0, "drawing": 0, "withheld": 0, "failed": 0, "redrawing": 0, "redrawFailed": 0,
-            "looks": 0, "paused": false, "next": "review_estimate"
-        ]
-        return [
+        comics(market: ["v": 1, "attention": "approval", "working": false, "stage": stage(next: "review_estimate")])
+    }
+
+    /// Two comics: the last two pages of the older one are being drawn, and neither waits for Mira.
+    static var comicsBeingDrawn: [[String: Any]] {
+        comics(market: ["v": 1, "working": true, "stage": stage(drawing: 2, next: "watch_drawing")])
+    }
+
+    /// Two of four pages are drawn.
+    private static func stage(drawing: Int = 0, next: String) -> [String: Any] {
+        ["v": 1, "stage": "draw", "done": ["story", "style", "plan"], "pages": 4, "planned": 4, "drawn": 2,
+         "current": 2, "outOfDate": 0, "drawing": drawing, "withheld": 0, "failed": 0, "redrawing": 0,
+         "redrawFailed": 0, "looks": 0, "paused": false, "next": next]
+    }
+
+    private static func comics(market activity: [String: Any]) -> [[String: Any]] {
+        [
             table("projects", rows: [
-                ["id": lighthouseID, "name": "The Lighthouse Garden", "is_public": true,
+                ["id": lighthouseID, "name": "The Lighthouse Garden", "is_public": true, "slug": lighthouseSlug,
                  "updated_at": "2026-12-20T09:41:07.123456+00:00"],
                 ["id": marketID, "name": "Night Market", "is_public": false,
                  "updated_at": "2026-12-19T09:41:07.123456+00:00", "pages": 4, "drawn": 2]
             ]),
             table("comic_docs", rows: [
-                ["project_id": marketID,
-                 "listing": ["activity": ["v": 1, "attention": "approval", "working": false, "stage": stage] as [String: Any]]]
+                ["project_id": marketID, "listing": ["activity": activity]]
             ]),
             table("profiles", rows: [["username": "mira_draws"]]),
             ["method": "GET", "host": api, "path": "/api/account/deletion",
@@ -83,14 +99,28 @@ enum AccountScenario {
         ]
     }
 
+    /// The server says that this is an under-13 account.
+    static var youngCreator: [String: Any] {
+        ["method": "GET", "host": api, "path": "/api/comic/caps",
+         "steps": [["status": 200, "body": ["caps": ["youngCreator": true]]] as [String: Any]]]
+    }
+
     static func table(_ name: String, rows: [[String: Any]]) -> [String: Any] {
-        ["method": "GET", "host": service, "path": "/rest/v1/\(name)",
-         "steps": [["status": 200, "body": rows] as [String: Any]]]
+        table(name, method: "GET", steps: [["status": 200, "body": rows]])
+    }
+
+    static func table(_ name: String, method: String, steps: [[String: Any]]) -> [String: Any] {
+        ["method": method, "host": service, "path": "/rest/v1/\(name)", "steps": steps]
+    }
+
+    /// What My comics reads of the table, answer by answer. The Library reads the community's comics at the same address,
+    /// and would take one of them.
+    static func ownTable(_ name: String, steps: [[String: Any]]) -> [String: Any] {
+        table(name, method: "GET", steps: steps).merging(["query": "user_id=eq."]) { _, new in new }
     }
 
     static func table(_ name: String, status: Int) -> [String: Any] {
-        ["method": "GET", "host": service, "path": "/rest/v1/\(name)",
-         "steps": [["status": status, "body": [String: Any]()] as [String: Any]]]
+        table(name, method: "GET", steps: [["status": status, "body": [String: Any]()]])
     }
 }
 
@@ -103,6 +133,11 @@ extension XCUIApplication {
     /// The step a card of My comics offers.
     func myComicNextStep(_ id: String) -> XCUIElement {
         buttons["myComics.next.\(id)"]
+    }
+
+    /// Read on a card of My comics.
+    func myComicRead(_ id: String) -> XCUIElement {
+        buttons["myComics.read.\(id)"]
     }
 }
 

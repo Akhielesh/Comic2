@@ -8,6 +8,9 @@ struct LibraryShelfRow: View {
     var filter: LibraryFilter = .all
     /// Names this row's covers among the others on screen, for the zoom.
     var place: String
+    /// The height of the screen the shelf scrolls into, where it is one of many: then its covers wait until it is near.
+    var screen: CGFloat?
+    @State private var nearness = NearShelves()
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .caption) private var textScale: CGFloat = 1
 
@@ -30,6 +33,13 @@ struct LibraryShelfRow: View {
                 covers
             }
         }
+        .environment(\.loadsCovers, screen == nil || nearness.isNear)
+        .onGeometryChange(for: Bool.self) { [screen] row in
+            let frame = row.frame(in: .scrollView(axis: .vertical))
+            return NearShelves.isNear(top: frame.minY, bottom: frame.maxY, screen: screen ?? 0)
+        } action: { isNear in
+            nearness.moved(isNear: isNear)
+        }
     }
 
     private var covers: some View {
@@ -37,7 +47,7 @@ struct LibraryShelfRow: View {
             LazyHStack(alignment: .top, spacing: 16) {
                 ForEach(shelf.items) { item in
                     LibraryCoverCell(item: item, place: coverPlace(item),
-                                     coverHeight: metrics.coverHeight * min(textScale, 1.5),
+                                     cover: metrics.shelfCover(of: item.comic, textScale: textScale),
                                      continuesReading: continuesReading)
                 }
             }
@@ -100,19 +110,14 @@ struct LibraryShelfRow: View {
 private struct LibraryCoverCell: View {
     let item: LibraryShelf.Item
     let place: String
-    let coverHeight: CGFloat
+    let cover: CGSize
     let continuesReading: Bool
-
-    /// A landscape Original keeps its own shape beside the portrait covers.
-    private var coverWidth: CGFloat {
-        item.comic.isOriginal && item.comic.isLandscape ? coverHeight * 1.5 : coverHeight * 2 / 3
-    }
 
     var body: some View {
         LibraryComicLink(comic: item.comic, place: place, continuesReading: continuesReading) {
             VStack(alignment: .leading, spacing: 4) {
-                LibraryCoverArt(comic: item.comic, longEdge: max(coverHeight, coverWidth))
-                    .frame(width: coverWidth, height: coverHeight)
+                LibraryCoverArt(comic: item.comic, longEdge: max(cover.width, cover.height))
+                    .frame(width: cover.width, height: cover.height)
                     .libraryZoomSource(item.comic, place: place)
                     .padding(.bottom, 4)
                 if continuesReading {
@@ -130,7 +135,7 @@ private struct LibraryCoverCell: View {
                     .minimumScaleFactor(0.8)
             }
             .multilineTextAlignment(.leading)
-            .frame(width: coverWidth, alignment: .leading)
+            .frame(width: cover.width, alignment: .leading)
         }
     }
 }

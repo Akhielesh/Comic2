@@ -12,7 +12,8 @@ extension XCUIApplication {
     }
 
     /// Opens the shelf that lists the comics on this device, the On device tab while it exists, otherwise My comics
-    /// (its "On this iPhone" section), and scrolls until `item` can be tapped.
+    /// (its "On this iPhone" section), and scrolls until `item` can be tapped. Slow swipes carry no momentum, so none
+    /// carries it past the screen, and off the screen it is not asked whether it can be tapped (see waitUntil).
     @MainActor
     func openOnDeviceShelf(showing item: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         let tabBar = tabBars.first
@@ -20,20 +21,24 @@ extension XCUIApplication {
         let onDevice = tabBar.buttons["On device"]
         (onDevice.exists ? onDevice : tabBar.buttons["My comics"]).tap()
         for _ in 0..<8 {
-            if item.waitToExist(timeout: 2) && item.isHittable { return }
-            swipeUp()
+            if item.waitToExist(timeout: 2) && !item.frame.isEmpty && frame.intersects(item.frame) && item.isHittable {
+                return
+            }
+            swipeUp(velocity: .slow)
         }
         XCTAssertTrue(item.exists && item.isHittable, "The on-device comic is not on the shelf.", file: file, line: line)
     }
 
-    /// Runs the system accessibility audit on the on-device screen now shown (M1 plan § 3.1). Only issues on controls
-    /// the system draws are skipped, because the app cannot change how they look, size or scale:
+    /// Runs the system accessibility audit on the on-device screen now shown (M1 plan § 3.1). Skipped are issues on
+    /// controls the system draws, because the app cannot change how they look, size or scale, and one of the app's own:
     /// - the tab bar, which iOS 26 also floats over the content;
     /// - the navigation bar with its title and back button, and the search field `.searchable` draws;
     /// - the segmented control, whose `UISegmentedControl` does not grow with Dynamic Type;
     /// - a confirmation dialog or alert, drawn by UIKit around the app's words. `dialog` names the dialog's own
     ///   buttons and texts, since its container type changes between iOS releases; while it is up, text detection's
     ///   reports with no element (the dimmed screen behind it) are skipped too;
+    /// - the Dynamic Type of the name My comics has over it, which stops growing before the text under it does, as the
+    ///   system's own titles do; `ShellAccessibilityTests` checks its growth at the largest size;
     /// - the contrast of a disabled control (the reader's Next on its last page), which the system dims on purpose
     ///   and contrast rules exempt as inactive. Every other issue on it still fails.
     @MainActor
@@ -51,6 +56,7 @@ extension XCUIApplication {
                 return !dialog.isEmpty && issue.auditType == .elementDetection
             }
             if issue.auditType == .contrast && !element.isEnabled { return true }
+            if issue.auditType == .dynamicType && element.identifier == "myComics.masthead" { return true }
             let frame = element.frame
             return systemAreas.contains { $0.contains(frame) }
         }

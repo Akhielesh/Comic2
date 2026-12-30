@@ -37,7 +37,7 @@ public enum SignInProblem: Error, Sendable, Equatable {
             return "Too many tries. For your safety, wait 15 minutes before trying another recovery code."
         case .checkFailed: return "Couldn’t check. Try again."
         case .tooManyTries: return "Too many tries. Wait a minute, then try again."
-        case .accountUnavailable: return "This account can’t sign in right now. Write to us from Account, Help."
+        case .accountUnavailable: return "This account can’t sign in right now. Write to us from Account › Help."
         case .tookTooLong: return "That took too long. Let’s start again."
         case .offline: return "You’re offline. Connect to sign in."
         case .dropped: return "Couldn’t finish signing in. Try again."

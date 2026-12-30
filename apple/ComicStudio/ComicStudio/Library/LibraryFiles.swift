@@ -1,6 +1,7 @@
 import Foundation
 
-/// The Library's own files on this device: the kept copy of the catalog, the reading log and the recent searches.
+/// The Library's own files on this device: the kept copy of the catalog, the reading log, the recent searches, the
+/// filter and today's Original.
 /// Reading is immediate, because the first frame is drawn from the kept copy; writing is in order, off the main
 /// thread.
 struct LibraryFiles: Sendable {
@@ -8,6 +9,10 @@ struct LibraryFiles: Sendable {
         case catalog = "catalog.json"
         case reading = "reading.json"
         case searches = "searches.json"
+        /// Which comics the shelves show.
+        case filter = "filter.json"
+        /// The Original the Library opens with today.
+        case daily = "daily.json"
     }
 
     private let folder: URL?

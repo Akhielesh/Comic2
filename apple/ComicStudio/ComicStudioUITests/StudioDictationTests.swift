@@ -49,7 +49,8 @@ final class StudioDictationTests: XCTestCase {
         continueAfterFailure = false
         let app = launchApp(environment: [
             "COMIC_UI_TEST_STUDIO_PAGE": Self.page,
-            "COMIC_UI_TEST_DICTATION": "A fox|A fox paints|A fox paints the moon"
+            "COMIC_UI_TEST_DICTATION": "A fox|A fox paints|A fox paints the moon",
+            AccountScenario.accountKey: "signedIn"
         ], arguments: arguments)
         app.openStudioWorkspace()
         XCTAssertTrue(app.webViews.staticTexts["Dictation: offered"].waitToExist(timeout: 30),

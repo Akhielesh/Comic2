@@ -1,11 +1,24 @@
 import SwiftUI
 import UIKit
 
+/// What two taps on one place do.
+enum ReaderDoubleTap: Equatable {
+    /// This panel comes closer.
+    case panel(PanelTour.Stop)
+    /// A panel is close: back to the whole page.
+    case wholePage
+    /// The page comes closer around the finger, or back to its size. `onPanel`: on a panel that already shows as large as
+    /// it can without leaving the screen.
+    case finger(onPanel: Bool)
+}
+
 /// The surface that turns the book's leaves: it follows the finger, animates turns asked for from outside, zooms, and
 /// reports taps. The SwiftUI side owns the position; the pager shows `index` and reports every turn made by hand.
 struct ReaderPager: UIViewControllerRepresentable {
     let leaves: ReaderLeaves
     let index: Int
+    /// The page itself: in a spread, the one of the two whose place is kept.
+    let position: ReaderPosition
     let rendering: PageTurnRendering
     let rightToLeft: Bool
     let colorScheme: ColorScheme
@@ -17,10 +30,25 @@ struct ReaderPager: UIViewControllerRepresentable {
     /// Whether a leaf's artwork is decoded, or has failed: a failed page never holds a turn.
     let isReady: (Int) -> Bool
     let onTurn: (Int, ReaderTurnSource) -> Void
+    /// VoiceOver's Pages rotor has gone to a page.
+    let onRotor: (ReaderPosition) -> Void
+    /// The accessibility identifier of a page's artwork.
+    let nameOfPage: (Int) -> String
     let onMiddleTap: () -> Void
+    /// What a double tap does now at a place on the shown leaf.
+    let doubleTap: (ReaderSpot?) -> ReaderDoubleTap
+    /// A double tap asked for a panel or the whole page. The page's own zoom is the pager's.
+    let onDoubleTap: (ReaderDoubleTap) -> Void
+    /// A tap at the side; true when it went to another panel instead of turning.
+    let onSideTap: (_ forward: Bool) -> Bool
+    /// Asked before a first tap at the side does anything: the way back to this place, for when that tap turns out to be
+    /// half of a double tap.
+    let wayBack: (ReaderPosition) -> () -> Void
     let onZoomChange: (Bool) -> Void
     /// A Paper turn under the finger crossed the point where it will turn.
     let onPaperCommit: () -> Void
+    /// VoiceOver's two-finger scrub closes the comic.
+    let onEscape: () -> Void
 
     func makeUIViewController(context: Context) -> ReaderPagerController {
         ReaderPagerController(pager: self, environment: context.environment)
@@ -54,6 +82,16 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
         var isForward: Bool { to > from }
     }
 
+    /// The first of what may be two taps at the side.
+    private struct SideTap {
+        let place: CGPoint
+        /// Where the reader was before it, and how to be there again.
+        let leaf: Int
+        let goBack: () -> Void
+        /// What a second one does.
+        let double: ReaderDoubleTap
+    }
+
     private static let perspective: CGFloat = 1600
     /// How long a tapped turn waits for the next page to be decoded.
     private static let readyWait = 0.3
@@ -71,6 +109,14 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
     private var curlPassedCommit = false
     /// The leaf asked for while a page was still curling; it is turned to once that page lands.
     private var queuedLeaf: Int?
+    private var sideTaps = EdgeTaps()
+    private var sideTap: SideTap?
+    /// The touch the side was given last.
+    private var sideTouch: EdgeTaps.Tap?
+    /// A double tap at the side while the page was still curling; its turn is taken back once the page lands.
+    private var queuedTakeBack: SideTap?
+    /// Where the Pages rotor is, until the reader around the pager knows.
+    private var rotorPosition: ReaderPosition?
 
     private let pan = UIPanGestureRecognizer()
     private let edgeTap = UITapGestureRecognizer()
@@ -94,6 +140,7 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
         surface.clipsToBounds = true
         surface.scroll = { [weak self] forward in self?.turnFromVoiceOver(forward: forward) ?? false }
         surface.isRightToLeft = { [weak self] in self?.pager.rightToLeft ?? false }
+        surface.keepsTouch = { [weak self] point, time in self?.keepsTouch(at: point, time: time) ?? false }
         view = surface
     }
 
@@ -113,6 +160,11 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
             recognizer.delegate = self
             view.addGestureRecognizer(recognizer)
         }
+        view.accessibilityCustomRotors = [
+            UIAccessibilityCustomRotor(name: "Pages") { [weak self] search in
+                self?.turnFromRotor(forward: search.searchDirection == .next)
+            }
+        ]
         applyAppearance()
         rebuild()
     }
@@ -122,6 +174,10 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
     func update(_ newPager: ReaderPager, environment: EnvironmentValues) {
         let old = pager
         pager = newPager
+        if newPager.position != old.position {
+            rotorPosition = nil
+            queuedTakeBack = nil
+        }
         environmentValues = environment
         guard isViewLoaded else {
             shown = newPager.index
@@ -160,6 +216,8 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
     /// edition has other pages) or Paper is chosen or left.
     private func rebuild() {
         stopTurn()
+        sideTap = nil
+        queuedTakeBack = nil
         if let curl {
             curl.willMove(toParent: nil)
             curl.view.removeFromSuperview()
@@ -348,6 +406,8 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
         finishTurn()
         let from = shown
         leafControllers[from]?.willTurnAway()
+        // It goes as it lies, also while the next page is waited for.
+        leafControllers[from]?.isAtRest = false
         shown = target
         if pager.rendering == .instant || view.window == nil {
             settle()
@@ -378,6 +438,74 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
         guard pager.leaves.leaves.indices.contains(target) else { return false }
         pager.onTurn(target, .controls)
         return true
+    }
+
+    // MARK: VoiceOver
+
+    override func accessibilityPerformEscape() -> Bool {
+        pager.onEscape()
+        return true
+    }
+
+    /// Two fingers tapped twice: Read to me, while it is on. Without it the gesture is the system's, for music.
+    override func accessibilityPerformMagicTap() -> Bool {
+        guard let narrator = environmentValues.readToMeNarrator, narrator.queue.isActive else {
+            return super.accessibilityPerformMagicTap()
+        }
+        narrator.togglePlay()
+        return true
+    }
+
+    /// The next page of the rotor, on screen at once: VoiceOver goes to what it is given, so there is no turn to watch.
+    private func turnFromRotor(forward: Bool) -> UIAccessibilityCustomRotorItemResult? {
+        guard !curlIsMoving,
+              let target = pager.leaves.entry(forward: forward, from: rotorPosition ?? pager.position) else { return nil }
+        let leaf = pager.leaves.index(of: target)
+        if leaf != shown { jump(to: leaf) }
+        guard let controller = leafControllers[shown] else { return nil }
+        controller.view.layoutIfNeeded()
+        rotorPosition = target
+        pager.onRotor(target)
+        // A page that is still on its way has no picture to go to yet, only its place.
+        let picture = target.isAtEnd ? nil : Self.element(in: controller.view, named: pager.nameOfPage(target.page))
+        let place: NSObject = picture ?? Self.element(in: controller.view, named: nil) ?? controller.view
+        return UIAccessibilityCustomRotorItemResult(targetElement: place, targetRange: nil)
+    }
+
+    private func jump(to target: Int) {
+        guard let curl else {
+            finishTurn()
+            shown = target
+            settle()
+            return
+        }
+        let from = shown
+        leafControllers[from]?.willTurnAway()
+        leafControllers[from]?.isAtRest = false
+        shown = target
+        curl.setViewControllers([leafController(at: target)],
+                                direction: (target > from) != pager.rightToLeft ? .forward : .reverse, animated: false)
+        curlLanded()
+    }
+
+    /// The element with this identifier, or without a name the first there is. SwiftUI's elements are not views, so the
+    /// search goes the way VoiceOver does.
+    private static func element(in root: NSObject, named name: String?) -> NSObject? {
+        if let name {
+            if (root as? UIAccessibilityIdentification)?.accessibilityIdentifier == name { return root }
+        } else if root.isAccessibilityElement {
+            return root
+        }
+        var parts = root.accessibilityElements ?? []
+        if parts.isEmpty {
+            let count = root.accessibilityElementCount()
+            if count != NSNotFound { parts = (0..<max(0, count)).compactMap { root.accessibilityElement(at: $0) } }
+        }
+        if parts.isEmpty, let view = root as? UIView { parts = view.subviews }
+        for case let part as NSObject in parts {
+            if let found = element(in: part, named: name) { return found }
+        }
+        return nil
     }
 
     // MARK: The finger
@@ -449,11 +577,54 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
         animator.startAnimation()
     }
 
+    /// The page turns at once. Only when a second tap follows does it come to light that the two were a double tap.
     @objc private func tappedEdge(_ recognizer: UITapGestureRecognizer) {
-        let zone = zone(at: recognizer.location(in: view))
+        guard let touch = sideTouch else { return }
+        if let first = sideTap, sideTaps.completes(touch) {
+            sideTaps.tapped(touch, opens: false)
+            takeBack(first)
+            return
+        }
+        let place = CGPoint(x: touch.x, y: touch.y)
+        let zone = zone(at: place)
+        guard zone != .middle else { return }
+        let double = pager.doubleTap(spot(at: place))
+        sideTaps.tapped(touch, opens: double != .finger(onPanel: false))
+        // The reader may be a page ahead already, waiting for a curl to land.
+        let position = pager.leaves.position(at: shown, from: pager.position) ?? pager.position
+        sideTap = SideTap(place: place, leaf: shown, goBack: pager.wayBack(position), double: double)
+        queuedTakeBack = nil
+        guard !pager.onSideTap(zone == .next) else { return }
         let target = shown + (zone == .next ? 1 : -1)
-        guard zone != .middle, pager.leaves.leaves.indices.contains(target) else { return }
+        guard pager.leaves.leaves.indices.contains(target) else { return }
         pager.onTurn(target, .edgeTap)
+    }
+
+    /// What the first of two taps at the side did is undone, and the two do what a double tap does there.
+    private func takeBack(_ first: SideTap) {
+        // The page curl has to let go of its pages first.
+        guard !curlIsMoving else {
+            queuedTakeBack = first
+            return
+        }
+        queuedTakeBack = nil
+        if first.leaf != shown { jump(to: first.leaf) }
+        first.goBack()
+        perform(first.double, at: first.place)
+    }
+
+    private func perform(_ double: ReaderDoubleTap, at place: CGPoint) {
+        guard case .finger = double else {
+            pager.onDoubleTap(double)
+            return
+        }
+        guard let controller = leafControllers[shown] else { return }
+        controller.toggleZoom(at: view.convert(place, to: controller.view), animated: pager.rendering != .instant)
+    }
+
+    private func spot(at place: CGPoint) -> ReaderSpot? {
+        guard let controller = leafControllers[shown] else { return nil }
+        return controller.spot(at: view.convert(place, to: controller.view))
     }
 
     @objc private func tappedMiddle(_ recognizer: UITapGestureRecognizer) {
@@ -461,9 +632,10 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
     }
 
     @objc private func doubleTapped(_ recognizer: UITapGestureRecognizer) {
-        guard let controller = leafControllers[shown] else { return }
-        controller.toggleZoom(at: recognizer.location(in: controller.view),
-                              animated: pager.rendering != .instant)
+        let place = recognizer.location(in: view)
+        // A page the person has zoomed goes back to its size, wherever the finger is.
+        let isZoomed = leafControllers[shown]?.isZoomed == true
+        perform(isZoomed ? .finger(onPanel: false) : pager.doubleTap(spot(at: place)), at: place)
     }
 
     private func zone(at point: CGPoint) -> ReaderTapZone {
@@ -472,11 +644,28 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
 
     func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         guard recognizer !== pan else { return true }
+        let place = touch.location(in: view)
+        let tap = EdgeTaps.Tap(time: touch.timestamp, x: Double(place.x), y: Double(place.y))
+        // The second half of a double tap goes where the first one went, also over the line between side and middle, and
+        // on whatever page the first one turned to.
+        let isSecondAtSide = sideTap != nil && sideTaps.completes(tap)
         // A leaf with buttons takes its own taps, the ones beside its buttons too.
-        guard !pager.hasControls(shown) else { return false }
-        let isZoomed = leafControllers[shown]?.isZoomed == true
-        let isMiddle = zone(at: touch.location(in: view)) == .middle
-        return recognizer === edgeTap ? !isZoomed && !isMiddle : isZoomed || isMiddle
+        guard isSecondAtSide || !pager.hasControls(shown) else { return false }
+        // On a zoomed page the middle is everywhere.
+        let isInMiddle = leafControllers[shown]?.isZoomed == true || zone(at: place) == .middle
+        let isSide = isSecondAtSide || !(isInMiddle || sideTaps.completesInMiddle(tap))
+        if recognizer === edgeTap {
+            if isSide { sideTouch = tap }
+        } else if recognizer === doubleTap, isInMiddle, !isSide {
+            sideTaps.touchedMiddle(tap)
+        }
+        return recognizer === edgeTap ? isSide : !isSide
+    }
+
+    /// The page a first tap at the side has turned to may have a button under the second one, which does not mean it.
+    private func keepsTouch(at point: CGPoint, time: TimeInterval) -> Bool {
+        sideTap != nil && pager.hasControls(shown)
+            && sideTaps.completes(EdgeTaps.Tap(time: time, x: Double(point.x), y: Double(point.y)))
     }
 
     func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
@@ -554,7 +743,13 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
         }
         let next = queuedLeaf
         queuedLeaf = nil
-        if let next, next != shown { curlTo(next) } else { readyCurl() }
+        if let first = queuedTakeBack {
+            takeBack(first)
+        } else if let next, next != shown {
+            curlTo(next)
+            return
+        }
+        readyCurl()
     }
 
     /// The system asks for the next page as the curl starts. It is laid out before that, so the finger does not wait.
@@ -617,6 +812,7 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
         shown = leaf.index
         // The finger's turn is the latest word, over one asked for while the page was curling.
         queuedLeaf = nil
+        queuedTakeBack = nil
         pager.onTurn(leaf.index, .swipe)
         Task { @MainActor [weak self] in self?.curlLanded() }
     }
@@ -631,6 +827,13 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
 private final class ReaderPagerSurface: UIView {
     var scroll: ((_ forward: Bool) -> Bool)?
     var isRightToLeft: (() -> Bool)?
+    /// Whether a touch is the pager's, whatever lies under it.
+    var keepsTouch: ((CGPoint, TimeInterval) -> Bool)?
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if let event, bounds.contains(point), keepsTouch?(point, event.timestamp) == true { return self }
+        return super.hitTest(point, with: event)
+    }
 
     override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
         let rightToLeft = isRightToLeft?() ?? false

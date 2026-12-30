@@ -152,6 +152,19 @@ public struct ComicStage: Codable, Sendable, Equatable {
         }
     }
 
+    /// Whether pages are being drawn, or drawn again, rather than written or planned.
+    var isDrawing: Bool { stage == .draw || drawing > 0 || redrawing > 0 }
+
+    /// Pages with a picture on its way, a first one or a new one.
+    var waiting: Int { drawing + redrawing }
+
+    /// The progress while the Studio is at work, with the pages on their way: "2 of 4 pages drawn, 1 being drawn". The
+    /// pages being drawn again are in the progress already.
+    var progressNow: String {
+        guard drawing > 0, stage == .draw || stage == .publish, next != "follow_planning" else { return progress }
+        return progress + ", \(drawing) being drawn"
+    }
+
     static func pagesDrawn(_ drawn: Int, of pages: Int) -> String {
         guard drawn >= pages else { return "\(drawn) of \(plural(pages, "page")) drawn" }
         return pages == 1 ? "1 page drawn" : "All \(pages) pages drawn"

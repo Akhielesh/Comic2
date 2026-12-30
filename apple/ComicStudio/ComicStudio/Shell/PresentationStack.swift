@@ -21,6 +21,8 @@ final class PresentationStack {
     /// When each shown layer joined the stack, and which of them have appeared on screen.
     @ObservationIgnored private var shownAt: [UUID: ContinuousClock.Instant] = [:]
     @ObservationIgnored private var appeared: Set<UUID> = []
+    /// The window these layers are in, for what UIKit has to show.
+    @ObservationIgnored weak var window: UIWindow?
 
     /// The shown layer at `level` (0 is the root), if any.
     func layer(at level: Int) -> PresentedLayer? {
@@ -81,6 +83,21 @@ final class PresentationStack {
         layers.entries.contains { $0.linkPolicy == .routeAfter }
     }
 
+    /// Whether this screen is in the stack already.
+    func shows(_ screen: any Presentable.Type) -> Bool {
+        shows(screen, above: -1)
+    }
+
+    /// Whether this screen lies somewhere over the layer at `level`.
+    func shows(_ screen: any Presentable.Type, above level: Int) -> Bool {
+        layers.entries.dropFirst(level + 1).contains { views[$0.id]?.screen == ObjectIdentifier(screen) }
+    }
+
+    /// Whether the layer at `level` shows this screen.
+    func shows(_ screen: any Presentable.Type, at level: Int) -> Bool {
+        layer(at: level)?.screen == ObjectIdentifier(screen)
+    }
+
     /// Whether `closeAll` would close what is shown now.
     var letsAllClose: Bool {
         !layers.holdsLinks && layers.waiting == nil
@@ -130,6 +147,18 @@ final class PresentationStack {
         return outcome
     }
 
+    /// Presents `item` over what is shown, as `present` does, but waits for a sheet that has to finish first, such as the
+    /// one for signing in. What is under that sheet stays.
+    @discardableResult
+    func presentWhenFree(_ item: some Presentable) -> Bool {
+        dropLayersThatNeverAppeared()
+        let layer = PresentedLayer(item)
+        views[layer.id] = layer
+        let kept = layers.presentWhenFree(layer.entry) != .refused
+        syncViews()
+        return kept
+    }
+
     /// A modal a screen shows outside the stack (`key` names it, such as the Files picker) came up or closed: links
     /// wait while it is up and are routed once it has gone (R33). Use `holdsLinks(while:key:)` rather than calling
     /// this directly.
@@ -139,9 +168,18 @@ final class PresentationStack {
         afterChange()
     }
 
-    /// Nobody is signed in any more: a Studio that waits for the sheets to close would only ask to sign in again.
+    /// Words typed in a shown layer are not kept yet, or are now. Use `holdsUnsavedWork(while:key:)` rather than calling
+    /// this directly.
+    func setUnsavedWork(_ key: String, isThere: Bool) {
+        guard layers.unsavedWork.contains(key) != isThere else { return }
+        layers.setUnsavedWork(key, isThere: isThere)
+    }
+
+    /// Nobody is signed in any more: a Studio, or a new comic, that waits for the sheets to close would only ask to sign
+    /// in again.
     func forgetHeldWorkspace() {
-        guard let held = layers.held, views[held.id]?.route == .workspace else { return }
+        guard let held = layers.held, let layer = views[held.id],
+              layer.route == .workspace || layer.screen == ObjectIdentifier(NewComicLayer.self) else { return }
         layers.forgetHeld()
         syncViews()
     }
@@ -235,6 +273,28 @@ extension View {
     func holdsLinks(while isShown: Bool, key: String) -> some View {
         modifier(OutsideModalHold(isShown: isShown, key: key))
     }
+
+    /// For a page with something typed and not kept yet: a link waits, and a swipe down, ⌘W and Escape leave the page
+    /// open. Its own Back has to ask.
+    func holdsUnsavedWork(while isThere: Bool, key: String) -> some View {
+        modifier(UnsavedWorkHold(isThere: isThere, key: key))
+    }
+}
+
+private struct UnsavedWorkHold: ViewModifier {
+    let isThere: Bool
+    let key: String
+    @Environment(PresentationStack.self) private var presentations
+
+    func body(content: Content) -> some View {
+        content
+            .holdsLinks(while: isThere, key: key)
+            .interactiveDismissDisabled(isThere)
+            .onChange(of: isThere, initial: true) { _, isThere in
+                presentations.setUnsavedWork(key, isThere: isThere)
+            }
+            .onDisappear { presentations.setUnsavedWork(key, isThere: false) }
+    }
 }
 
 private struct OutsideModalHold: ViewModifier {
@@ -323,6 +383,26 @@ private struct PresentedLayerView: View {
             content.presentationDetents([.large]).dsFormSheetSizing()
         case .gate:
             content.interactiveDismissDisabled()
+        }
+    }
+}
+
+/// Tells which window it is in.
+struct WindowFinder: UIViewRepresentable {
+    let found: (UIWindow?) -> Void
+
+    func makeUIView(context: Context) -> Finder { Finder() }
+
+    func updateUIView(_ view: Finder, context: Context) { view.found = found }
+
+    final class Finder: UIView {
+        var found: ((UIWindow?) -> Void)? {
+            didSet { found?(window) }
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            found?(window)
         }
     }
 }

@@ -6,7 +6,8 @@ import Foundation
 struct OfflineReading: Sendable {
     let network: PublicationNetwork
 
-    /// With a copy at hand the server gets this long before the copy opens. Its answer still counts when it comes later.
+    /// With a copy at hand the server gets this long before the copy opens. Its answer still counts when it comes
+    /// later.
     private static let patience: Double = 4
 
     /// An answer whose meaning for the copy has been carried out.
@@ -45,10 +46,34 @@ struct OfflineReading: Sendable {
     func artwork(_ url: URL) async throws -> Data {
         let access = await OfflineLibrary.shared.access()
         if let kept = await access.store.data(at: url, isReading: true, for: access.owner) { return kept }
-        let data = try await network.artwork(url)
+        // The comic's own page may have it, or be fetching it.
+        let held = await HeldComics.shared.pictureOnItsWay(at: url)
+        let data: Data
+        if let held { data = held } else { data = try await network.artwork(url) }
         // The reader gets its page now; it does not wait for the copy to be written.
         Task(priority: .utility) { await access.store.keep(data, at: url, for: access.owner) }
         return data
+    }
+
+    /// A page's file when it is on this device, kept or just read by the comic's own page. Nothing is downloaded.
+    func artworkHere(_ url: URL) async -> Data? {
+        let access = await OfflineLibrary.shared.access()
+        if let kept = await access.store.data(at: url, isReading: true, for: access.owner) { return kept }
+        guard let held = await HeldComics.shared.picture(at: url) else { return nil }
+        Task(priority: .utility) { await access.store.keep(held, at: url, for: access.owner) }
+        return held
+    }
+
+    /// A page as the comic's own page shows it before anybody reads, or a smaller copy of one. It may be held for a
+    /// moment and is not kept: what was only looked at takes no room on the device, and does not count as saved.
+    func glimpse(_ url: URL) async throws -> Data {
+        if let held = await HeldComics.shared.pictureOnItsWay(at: url) { return held }
+        // A kept comic has its pages' own files, which are as good as their smaller copies.
+        let own = OfflineFile.fullSize(of: url)
+        if let held = await HeldComics.shared.picture(at: own) { return held }
+        let access = await OfflineLibrary.shared.access()
+        if let kept = await access.store.data(at: own, isReading: false, for: access.owner) { return kept }
+        return try await HeldComics.shared.fetch(url) { try await network.artwork(url) }
     }
 
     /// Recordings are kept with a comic the person asked for, not by listening.

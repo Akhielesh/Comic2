@@ -2,12 +2,13 @@ import Accessibility
 import SwiftUI
 import UIKit
 
-/// R23, EXPERIENCE § 4.6.2: Search. Before typing it offers the last searches, the Library's art styles and the Studio
-/// Originals. While typing, the comics already on the device answer at once (title, creator, style and synopsis,
-/// `Kit/Library/LibrarySearch.swift`), and after a short pause the catalog adds titles from further down the Library.
+/// R23, EXPERIENCE § 4.6.2: Search. Before typing it offers the last searches, the Studio Originals and the Library's
+/// art styles, each with a cover. While typing, the comics already on the device answer at once (title, creator, style
+/// and synopsis, `Kit/Library/LibrarySearch.swift`), and after a short pause the catalog adds titles from further down
+/// the Library.
 /// Somebody signed in can search their own comics instead (`MyComicsSearch`).
 struct SearchTab: View {
-    /// Set by ⌘F; the tab focuses its field and clears the request.
+    /// Set by ⌘F and by a second tap on the tab; the tab focuses its field and clears the request.
     @Binding var focusRequested: Bool
     let onBrowseLibrary: () -> Void
     @Environment(PresentationStack.self) private var presentations
@@ -17,8 +18,13 @@ struct SearchTab: View {
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var query = ""
+    /// The words typed for the Library, which a window that comes back still has (EXPERIENCE § 2.8). What somebody
+    /// looks for among their own comics is never kept.
+    @SceneStorage("search.words") private var keptWords = ""
+    @State private var hasComeBack = false
     @State private var place = SearchPlace.library
     @State private var isSearching = false
+    @FocusState private var isTyping: Bool
     @State private var screen = LibraryScreen()
     /// The query the catalog has answered, or failed to.
     @State private var answered = ""
@@ -39,7 +45,6 @@ struct SearchTab: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 32) {
-                        Color.clear.frame(height: 0).id(Self.top)
                         if isSignedIn {
                             SearchPlacePicker(place: $place)
                                 .padding(.horizontal, metrics.margin)
@@ -53,8 +58,11 @@ struct SearchTab: View {
                             results(metrics)
                         }
                     }
+                    // The bar leaves 12 points under the field already.
+                    .padding(.top, 4)
                     .padding(.bottom, 32)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .id(Self.top)
                 }
                 .scrollDismissesKeyboard(.immediately)
                 .onChange(of: scrollToTopRequests) { _, _ in
@@ -71,6 +79,7 @@ struct SearchTab: View {
         // next change of layout. In the bar the title takes no line, and the covers start higher.
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, isPresented: $isSearching, placement: fieldPlacement, prompt: "Search comics")
+        .dsSearchFocused($isTyping)
         .autocorrectionDisabled()
         .onSubmit(of: .search) {
             // Recent stays on the device when the person signs out, so their own titles are not kept in it.
@@ -80,12 +89,20 @@ struct SearchTab: View {
         .task(id: Lookup(words: words, attempt: attempt, isInLibrary: !searchesMyComics)) { await askCatalog() }
         .onAppear {
             isShown = true
+            bringBackWords()
             focusIfRequested()
             comeBack()
         }
         .onDisappear {
             isShown = false
             keepSearch()
+        }
+        .onChange(of: words) { _, words in
+            if !searchesMyComics { keptWords = words }
+        }
+        // The same words, now looked for in the Library.
+        .onChange(of: place) { _, _ in
+            if isSignedIn, !searchesMyComics { keptWords = words }
         }
         // While a comic's page still covers the field, the request waits for the root to come back.
         .onChange(of: focusRequested) { _, _ in
@@ -124,17 +141,26 @@ struct SearchTab: View {
         store.refreshIfNeeded()
     }
 
+    private func bringBackWords() {
+        guard !hasComeBack else { return }
+        hasComeBack = true
+        if WindowRestoration.isOn, query.isEmpty { query = keptWords }
+    }
+
     private func focusIfRequested() {
         guard focusRequested else { return }
         focusRequested = false
         isSearching = true
+        // The search stays on when scrolling puts the keyboard away.
+        isTyping = true
     }
 
     // MARK: Before typing
 
     @ViewBuilder
     private func beforeTyping(_ metrics: LibraryMetrics) -> some View {
-        let recent = store.recent.queries
+        // More may be kept from an earlier version.
+        let recent = Array(store.recent.queries.prefix(RecentSearches.limit))
         let styles = LibraryShelves.styles(in: store.catalog.comics)
         if recent.isEmpty && store.catalog.isEmpty {
             ContentUnavailableView {
@@ -149,14 +175,14 @@ struct SearchTab: View {
                 .libraryReadableWidth()
                 .padding(.horizontal, metrics.margin)
         }
-        if !styles.isEmpty {
-            styleList(styles, metrics)
-                .padding(.horizontal, metrics.margin)
-        }
         if !store.catalog.originals.isEmpty {
             LibraryShelfRow(shelf: LibraryShelf(kind: .originals, title: "Studio Originals",
                                                 items: store.catalog.originals.map { .init(comic: $0) }),
                             metrics: metrics, place: "search/originals")
+        }
+        if !styles.isEmpty {
+            styleList(styles, metrics)
+                .padding(.horizontal, metrics.margin)
         }
     }
 
@@ -176,7 +202,8 @@ struct SearchTab: View {
                         .font(.body)
                         .foregroundStyle(DSColor.ink)
                         .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                        .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .hoverEffect(.highlight)
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Searches again.")
@@ -221,11 +248,18 @@ struct SearchTab: View {
         }
     }
 
+    private static let styleCover = CGSize(width: 44, height: 66)
+
     /// A style with one comic opens that comic; a list of one would only be in the way.
     private func styleRow(_ style: LibraryShelves.Style) -> some View {
         NavigationLink(value: route(for: style)) {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 12) {
+                HStack(spacing: 14) {
+                    // From the comics already here; nothing is asked for it.
+                    if let comic = style.newest {
+                        LibraryCoverArt(comic: comic, longEdge: Self.styleCover.height, alignment: .center)
+                            .frame(width: Self.styleCover.width, height: Self.styleCover.height)
+                    }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(style.name)
                             .font(.system(.headline, design: .serif, weight: .bold))
@@ -246,7 +280,8 @@ struct SearchTab: View {
                 Divider()
             }
             .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .hoverEffect(.highlight)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

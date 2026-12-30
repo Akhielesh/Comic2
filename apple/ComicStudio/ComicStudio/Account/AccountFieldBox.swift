@@ -50,6 +50,7 @@ struct AccountFieldBox<Field: Hashable, Content: View>: View {
 /// What went wrong, in one line.
 struct AccountProblemLine: View {
     let text: String
+    var id = "account.problem"
 
     var body: some View {
         Label(text, systemImage: "exclamationmark.circle")
@@ -60,7 +61,7 @@ struct AccountProblemLine: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(text)
             .accessibilityAddTraits(.isStaticText)
-            .accessibilityIdentifier("account.problem")
+            .accessibilityIdentifier(id)
     }
 }
 

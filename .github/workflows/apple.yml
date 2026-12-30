@@ -15,7 +15,7 @@ on:
     paths:
       - 'apple/ComicStudio/**'
       - '.github/workflows/apple.yml'
-      # The Kit tests compare the app's words with these two.
+      # The Kit tests compare the app's words with these two, which seldom change, and with a few more when the app does.
       - 'dreamstreamcomicstudio/shared/accountDeletion.ts'
       - 'dreamstreamcomicstudio/components/account/DeleteAccount.tsx'
   pull_request:

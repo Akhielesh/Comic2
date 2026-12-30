@@ -148,6 +148,20 @@ public struct AccountServiceClient: Sendable {
         return signed(URLRequest(url: parts.url ?? origin), access: access)
     }
 
+    /// A new picture in the public bucket, sent as the web's library sends it: never in the place of a file that is
+    /// there, and for browsers to keep for a year, as its name is never used again.
+    func uploadRequest(_ path: String, jpeg: Data, access: Redacted<String>) -> URLRequest {
+        var parts = URLComponents(url: origin, resolvingAgainstBaseURL: false) ?? URLComponents()
+        parts.path = "/storage/v1/object/" + AvatarAddress.bucket + "/" + path
+        var request = signed(URLRequest(url: parts.url ?? origin), access: access)
+        request.httpMethod = "POST"
+        request.httpBody = jpeg
+        request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
+        request.setValue("max-age=31536000", forHTTPHeaderField: "Cache-Control")
+        request.setValue("false", forHTTPHeaderField: "x-upsert")
+        return request
+    }
+
     func request(_ path: String, query: String? = nil, access: Redacted<String>? = nil) -> URLRequest {
         var parts = URLComponents(url: origin, resolvingAgainstBaseURL: false) ?? URLComponents()
         parts.percentEncodedPath = "/auth/v1/" + path
@@ -277,6 +291,11 @@ public enum SignInForm {
     /// The digits of a typed or pasted code, at most six.
     public static func codeDigits(_ text: String) -> String {
         String(text.compactMap(\.wholeNumberValue).filter { (0...9).contains($0) }.map(String.init).joined().prefix(6))
+    }
+
+    /// Whether these are all the digits of a code from an authenticator app.
+    public static func isWholeCode(_ code: String) -> Bool {
+        code.count == 6 && codeDigits(code) == code
     }
 
     /// A recovery code has 12 letters and digits; spaces and dashes are how people copy it.

@@ -1,9 +1,9 @@
 import XCTest
 
 /// The shell on every iPhone lane (iOS 17's `tabItem` tab bar, the iOS 18.5 SDK and iOS 26's): three tabs and no
-/// Studio tab; New comic opens the workspace full screen with Close first and Close returns; tapping the shown tab
-/// pops its stack to the root. The network is scripted away; the workspace's web content may load or not, and only the
-/// native frame around it is checked.
+/// Studio tab; New comic asks for the story and then opens the workspace full screen with Close first, and Close
+/// returns; tapping the shown tab pops its stack to the root. The network is scripted away and the studio is a test
+/// page; only the native frame around it is checked.
 final class ShellSmokeTests: XCTestCase {
     @MainActor
     func testThreeTabsAndNoStudioTab() throws {
@@ -21,6 +21,7 @@ final class ShellSmokeTests: XCTestCase {
         XCTAssertTrue(isShown(myComics))
         XCTAssertTrue(app.buttons["myComics.signIn"].waitToExist(timeout: 15))
         XCTAssertTrue(app.buttons["shell.account"].exists, "My comics' top bar carries the account avatar.")
+        XCTAssertFalse((myComics.value as? String ?? "").contains(where: \.isNumber), "Signed out, nothing waits.")
 
         app.tab("Search").tap()
         XCTAssertTrue(app.searchFields.first.waitToExist(timeout: 15), "The Search tab shows its field.")
@@ -32,16 +33,24 @@ final class ShellSmokeTests: XCTestCase {
     @MainActor
     func testNewComicOpensTheWorkspaceWithCloseFirst() throws {
         continueAfterFailure = false
-        let app = launchApp()
+        let app = launchApp(environment: [
+            AccountScenario.accountKey: "signedIn",
+            "COMIC_UI_TEST_STUDIO_PAGE": "<!doctype html><title>Studio</title><h1>Studio</h1>"
+        ])
         let myComics = app.tab("My comics")
         XCTAssertTrue(myComics.waitToExist(timeout: 15))
         myComics.tap()
         let newComic = app.buttons["myComics.newComic"]
         XCTAssertTrue(newComic.waitToExist(timeout: 15))
         newComic.tap()
+        let goOn = app.buttons["newComic.continue"]
+        XCTAssertTrue(goOn.waitToExist(timeout: 15), "New comic asks for the story first.")
+        XCTAssertFalse(goOn.isEnabled, "There is nothing to open the Studio with yet.")
+        attachDesignScreenshot(app, named: "new-comic")
+        app.chooseFirstStory()
 
         let close = app.buttons["workspace.close"]
-        XCTAssertTrue(close.waitToExist(timeout: 15), "New comic opens the workspace.")
+        XCTAssertTrue(close.waitToExist(timeout: 15), "Continue opens the workspace.")
         XCTAssertTrue(close.isHittable)
         XCTAssertEqual(app.buttons.first.identifier, "workspace.close", "Close Studio comes first.")
         XCTAssertEqual(close.label, "Close Studio")
@@ -61,29 +70,20 @@ final class ShellSmokeTests: XCTestCase {
     @MainActor
     func testTappingTheShownTabPopsToItsRoot() throws {
         continueAfterFailure = false
-        let app = launchApp()
-        let myComics = app.tab("My comics")
-        XCTAssertTrue(myComics.waitToExist(timeout: 15))
-        myComics.tap()
-        let signIn = app.buttons["myComics.signIn"]
-        XCTAssertTrue(signIn.waitToExist(timeout: 15))
+        let app = launchApp(environment: ["COMIC_UI_TEST_SCENARIO": try libraryScenario()])
+        let library = app.tab("Library")
+        XCTAssertTrue(library.waitToExist(timeout: 15))
+        library.tap()
+        // A comic's page keeps the tab bar; a comic kept on this device has the whole screen to itself.
+        let about = app.buttons["library.featured.about"]
+        XCTAssertTrue(about.waitToExist(timeout: 15))
+        XCTAssertTrue(waitUntil(about, isHittable: true))
+        about.tap()
+        XCTAssertTrue(app.staticTexts["comic.title"].waitToExist(timeout: 15), "About pushes the comic's page on the Library's stack.")
+        XCTAssertTrue(waitUntil(about, isHittable: false))
 
-        // A comic on this device to push; a Debug build can make one when the simulator has none.
-        let item = app.buttons
-            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "localLibrary.comic.")).first
-        if !item.waitToExist(timeout: 3) {
-            app.buttons["myComics.newDraft"].tap()
-            let save = app.buttons["localEditor.save"]
-            XCTAssertTrue(save.waitToExist(timeout: 15))
-            save.tap()
-            XCTAssertTrue(item.waitToExist(timeout: 15))
-        }
-        XCTAssertTrue(waitUntil(item, isHittable: true))
-        item.tap()
-        XCTAssertTrue(waitUntil(signIn, isHittable: false), "Opening an on-device comic pushes it on My comics' stack.")
-
-        myComics.tap()
-        XCTAssertTrue(waitUntil(signIn, isHittable: true), "Tapping the shown tab pops its stack to the root.")
-        XCTAssertTrue(isShown(myComics))
+        library.tap()
+        XCTAssertTrue(waitUntil(about, isHittable: true), "Tapping the shown tab pops its stack to the root.")
+        XCTAssertTrue(isShown(library))
     }
 }

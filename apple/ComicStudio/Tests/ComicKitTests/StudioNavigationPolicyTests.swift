@@ -32,6 +32,8 @@ final class StudioNavigationPolicyTests: XCTestCase {
 
     private static let comics = "https://comics.dreamstreamstudio.ai"
     private static let slug = "Ab3dEf6hIj9kLm2nP"
+    private static let blob = "blob:https://comics.dreamstreamstudio.ai/9b2f"
+    private static let picture = "data:image/png;base64,AAAA"
 
     private static func row(_ surface: StudioWebSurface, _ url: String, _ target: WebNavigationTarget,
                             _ cause: WebNavigationCause, from source: Source = .comicsMain, storefront: String? = nil,
@@ -45,12 +47,13 @@ final class StudioNavigationPolicyTests: XCTestCase {
         case .reader: decision = .openPublication(parsed)
         case .sheet: decision = .showInSafariSheet(parsed)
         case .outside: decision = .openOutside(parsed)
+        case .download: decision = .download
         }
         return Row(line: line, surface: surface, url: url, target: target, cause: cause, source: source,
                    storefront: storefront, download: download, expected: decision)
     }
 
-    private enum Expected { case allow, cancel, inPlace, reader, sheet, outside }
+    private enum Expected { case allow, cancel, inPlace, reader, sheet, outside, download }
 
     private static let rows: [Row] = [
         // The Studio's main frame stays on the comics site.
@@ -121,10 +124,39 @@ final class StudioNavigationPolicyTests: XCTestCase {
         row(.studio, "mailto:help@example.com", .mainFrame, .linkTap, from: .comicsFrame, .cancel),
         row(.studio, "mailto:help@example.com", .mainFrame, .other, .cancel),
         row(.studio, "tel:+15555550100", .mainFrame, .formSubmit, .cancel),
-        // Downloads (P3b), other schemes and blank pages are dropped.
-        row(.studio, "blob:https://comics.dreamstreamstudio.ai/9b2f", .mainFrame, .linkTap, .cancel),
-        row(.studio, "data:image/png;base64,AAAA", .mainFrame, .linkTap, .cancel),
-        row(.studio, comics + "/files/page.png", .mainFrame, .linkTap, download: true, .cancel),
+        // A file the Studio's own page asks to save: made in the page, or kept on the comics site.
+        row(.studio, blob, .mainFrame, .linkTap, download: true, .download),
+        row(.studio, blob, .mainFrame, .other, download: true, .download),
+        row(.studio, blob, .newWindow, .linkTap, download: true, .download),
+        row(.studio, "BLOB:HTTPS://Comics.DreamStreamStudio.ai/9b2f", .mainFrame, .linkTap, download: true, .download),
+        row(.studio, picture, .mainFrame, .linkTap, download: true, .download),
+        row(.studio, comics + "/files/page.png", .mainFrame, .linkTap, download: true, .download),
+        // ... never for a frame, for another page, or for a file from elsewhere ...
+        row(.studio, blob, .subframe, .linkTap, download: true, .cancel),
+        row(.studio, blob, .mainFrame, .linkTap, from: .comicsFrame, download: true, .cancel),
+        row(.studio, blob, .mainFrame, .linkTap, from: .turnstileFrame, download: true, .cancel),
+        row(.studio, blob, .mainFrame, .linkTap, from: .none, download: true, .cancel),
+        row(.studio, picture, .mainFrame, .linkTap, from: .comicsFrame, download: true, .cancel),
+        row(.studio, picture, .subframe, .other, download: true, .cancel),
+        row(.studio, comics + "/files/page.png", .mainFrame, .linkTap, from: .appLoad, download: true, .cancel),
+        row(.studio, "blob:https://example.com/9b2f", .mainFrame, .linkTap, download: true, .cancel),
+        row(.studio, "blob:http://comics.dreamstreamstudio.ai/9b2f", .mainFrame, .linkTap, download: true, .cancel),
+        row(.studio, "blob:https://comics.dreamstreamstudio.ai:8443/9b2f", .mainFrame, .linkTap, download: true, .cancel),
+        row(.studio, "blob:https://comics.dreamstreamstudio.ai.example.com/9b2f", .mainFrame, .linkTap, download: true,
+            .cancel),
+        row(.studio, "blob:null/9b2f", .mainFrame, .linkTap, download: true, .cancel),
+        row(.studio, "https://example.com/page.png", .mainFrame, .linkTap, download: true, .cancel),
+        row(.studio, "http://comics.dreamstreamstudio.ai/files/page.png", .mainFrame, .linkTap, download: true, .cancel),
+        row(.studio, "https://openrouter.ai/settings/credits", .newWindow, .linkTap, storefront: "USA", download: true,
+            .cancel),
+        row(.studio, "file:///tmp/page.html", .mainFrame, .linkTap, download: true, .cancel),
+        row(.studio, "javascript:alert(1)", .mainFrame, .linkTap, download: true, .cancel),
+        row(.studio, "mailto:help@example.com", .mainFrame, .linkTap, download: true, .cancel),
+        row(.studio, "about:blank", .mainFrame, .other, download: true, .cancel),
+        // ... and none of them is a page to go to. Other schemes and blank pages are dropped too.
+        row(.studio, blob, .mainFrame, .linkTap, .cancel),
+        row(.studio, picture, .mainFrame, .linkTap, .cancel),
+        row(.studio, blob, .newWindow, .linkTap, .cancel),
         row(.studio, "javascript:alert(1)", .mainFrame, .linkTap, .cancel),
         row(.studio, "itms-apps://apps.apple.com/app/id1", .mainFrame, .linkTap, .cancel),
         row(.studio, "file:///tmp/page.html", .mainFrame, .linkTap, .cancel),
@@ -139,7 +171,7 @@ final class StudioNavigationPolicyTests: XCTestCase {
         row(.studio, "https://www.youtube.com/embed/x", .subframe, .other, .cancel),
         row(.studio, "http://challenges.cloudflare.com/x", .subframe, .other, .cancel),
         row(.studio, "https://challenges.cloudflare.com:8443/x", .subframe, .other, .cancel),
-        row(.studio, "blob:https://comics.dreamstreamstudio.ai/9b2f", .subframe, .other, .cancel),
+        row(.studio, blob, .subframe, .other, .cancel),
         row(.studio, "https://openrouter.ai/settings/credits", .subframe, .other, storefront: "USA", .cancel),
         row(.studio, comics + "/", .subframe, .other, download: true, .cancel),
         // New windows never open: comics pages load in place, the rest is a link off the site.
@@ -170,7 +202,12 @@ final class StudioNavigationPolicyTests: XCTestCase {
         row(.publication, comics + "/", .newWindow, .linkTap, .cancel),
         row(.publication, "https://example.com/", .newWindow, .linkTap, .sheet),
         row(.publication, comics + "/c/\(slug)/embed", .subframe, .other, .allow),
-        row(.publication, "https://example.com/", .subframe, .other, .cancel)
+        row(.publication, "https://example.com/", .subframe, .other, .cancel),
+        // It gives no files: only the Studio's page does.
+        row(.publication, blob, .mainFrame, .linkTap, download: true, .cancel),
+        row(.publication, picture, .mainFrame, .linkTap, download: true, .cancel),
+        row(.publication, comics + "/c/\(slug)", .mainFrame, .linkTap, download: true, .cancel),
+        row(.publication, blob, .subframe, .linkTap, download: true, .cancel)
     ]
 
     func testEveryRowOfTheNavigationTable() {
@@ -183,6 +220,23 @@ final class StudioNavigationPolicyTests: XCTestCase {
             XCTAssertEqual(decision, row.expected, "\(row.surface) \(row.target) \(row.cause) \(row.url)",
                            line: row.line)
         }
+    }
+
+    /// What answers a download is looked at again: an address on the comics site can lead on to another site.
+    func testADownloadIsKeptOnlyWhenTheStudiosOwnFileAnswers() {
+        func keeps(_ url: String?, _ status: Int?) -> Bool {
+            StudioNavigationPolicy.isStudioFile(answeredFrom: url.flatMap { URL(string: $0) }, status: status)
+        }
+        XCTAssertTrue(keeps(Self.blob, nil))
+        XCTAssertTrue(keeps(Self.blob, 200))
+        XCTAssertTrue(keeps(Self.picture, nil))
+        XCTAssertTrue(keeps(nil, nil), "WebKit names no address for a file made in the page.")
+        XCTAssertTrue(keeps(Self.comics + "/files/page.png", 200))
+        XCTAssertTrue(keeps(Self.comics + "/files/page.png", 206))
+        XCTAssertFalse(keeps(Self.comics + "/files/page.png", 404), "An error page is not the file.")
+        XCTAssertFalse(keeps(Self.comics + "/files/page.png", 503))
+        XCTAssertFalse(keeps("https://example.com/page.png", 200))
+        XCTAssertFalse(keeps(nil, 200))
     }
 
     func testOnlyTopUpPagesInANewWindowAskForTheStorefront() {

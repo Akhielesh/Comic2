@@ -54,6 +54,30 @@ final class ReaderLeavesTests: XCTestCase {
         XCTAssertEqual(PagePrefetchWindow(leaves: book, current: 2, connection: .lowData).mayFetch, [2, 3])
     }
 
+    func testLowDataModeGetsSmallerFilesUntilSomebodyComesCloserAndNoConnectionTheMediumOne() {
+        let book = ReaderLeaves(pageCount: 6, usesSpreads: false)
+        for connection in [ReadingConnection.unmetered, .cellular] {
+            for isCloser in [false, true] {
+                let window = PagePrefetchWindow(leaves: book, current: 2, connection: connection, isCloser: isCloser)
+                XCTAssertEqual(window.visibleFile, .full, "\(connection)")
+                XCTAssertEqual(window.neighbourFile, .full, "\(connection)")
+            }
+        }
+        let saving = PagePrefetchWindow(leaves: book, current: 2, connection: .lowData)
+        XCTAssertEqual(saving.visibleFile, .medium)
+        XCTAssertEqual(saving.neighbourFile, .small)
+        let closer = PagePrefetchWindow(leaves: book, current: 2, connection: .lowData, isCloser: true)
+        XCTAssertEqual(closer.visibleFile, .full)
+        XCTAssertEqual(closer.neighbourFile, .small, "coming closer to one page says nothing about the next")
+        for isCloser in [false, true] {
+            let away = PagePrefetchWindow(leaves: book, current: 2, connection: .offline, isCloser: isCloser)
+            XCTAssertEqual(away.visibleFile, .medium, "no full file can come, and the medium one may be here")
+            XCTAssertEqual(away.neighbourFile, .medium)
+        }
+        XCTAssertLessThan(PageFile.small, .medium)
+        XCTAssertLessThan(PageFile.medium, .full)
+    }
+
     func testTheWindowStopsAtBothEndsAndHoldsWholeSpreads() {
         let book = ReaderLeaves(pageCount: 6, usesSpreads: true)
         XCTAssertEqual(PagePrefetchWindow(leaves: book, current: 0, connection: .cellular).decoded, [0, 1, 2])
@@ -91,5 +115,21 @@ final class ReaderLeavesTests: XCTestCase {
         XCTAssertTrue(PageLoadProblem.isCancellation(CancellationError()))
         XCTAssertTrue(PageLoadProblem.isCancellation(URLError(.cancelled)))
         XCTAssertFalse(PageLoadProblem.isCancellation(URLError(.timedOut)))
+    }
+
+    func testThePagesRotorGoesThroughEveryPageAlsoTwoToALeaf() {
+        for usesSpreads in [false, true] {
+            let leaves = ReaderLeaves(pageCount: 5, usesSpreads: usesSpreads)
+            var here = ReaderPosition(page: 0)
+            var seen = [here]
+            while let next = leaves.entry(forward: true, from: here) {
+                here = next
+                seen.append(next)
+            }
+            XCTAssertEqual(seen, (0..<5).map { ReaderPosition(page: $0) } + [ReaderPosition(page: 4, isAtEnd: true)])
+            XCTAssertEqual(leaves.entry(forward: false, from: here), ReaderPosition(page: 4), "back from The End")
+            XCTAssertNil(leaves.entry(forward: false, from: ReaderPosition(page: 0)))
+        }
+        XCTAssertNil(ReaderLeaves(pageCount: 0, usesSpreads: false).entry(forward: true, from: ReaderPosition(page: 0)))
     }
 }

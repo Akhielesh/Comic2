@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Studio files test page</title>
+<style>
+  body { font: 17px -apple-system, system-ui, sans-serif; margin: 24px; padding-top: calc(env(safe-area-inset-top) + 56px); }
+  button { display: block; box-sizing: border-box; width: 100%; min-height: 44px; margin: 12px 0; font: inherit; }
+</style>
+</head>
+<body>
+<h1>Studio files test page</h1>
+<p id="count">Loading</p>
+<button id="book" type="button">Save the book</button>
+<button id="picture" type="button">Save the picture</button>
+<button id="two" type="button">Save two pages</button>
+<button id="gone" type="button">Save what is gone</button>
+<script>
+  // A link the page clicks itself, as the Studio's own downloads are.
+  const save = (href, name) => {
+    const link = document.createElement('a');
+    link.href = href;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+  };
+  const pdf = () => URL.createObjectURL(new Blob([[
+    '%PDF-1.4',
+    '1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj',
+    '2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj',
+    '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]/Contents 4 0 R>>endobj',
+    '4 0 obj<</Length 24>>stream',
+    '40 40 120 220 re 4 w S  ',
+    'endstream endobj',
+    'trailer<</Root 1 0 R/Size 5>>',
+    '%%EOF',
+  ].join('\n')], { type: 'application/pdf' }));
+  const png = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#246';
+    context.fillRect(8, 8, 48, 48);
+    return canvas.toDataURL('image/png');
+  };
+  // A page that went anywhere starts to count again.
+  let asked = 0;
+  const count = () => { document.getElementById('count').textContent = 'Asked for: ' + asked; };
+  const on = (id, action) => document.getElementById(id).addEventListener('click', () => {
+    action();
+    asked += 1;
+    count();
+  });
+  on('book', () => save(pdf(), 'The Lantern Thief.pdf'));
+  on('picture', () => save(png(), 'The Lantern Thief QR.png'));
+  // Not both at once: WebKit can drop a link it has not answered yet for the next one.
+  on('two', () => {
+    save(pdf(), 'Page 1.pdf');
+    setTimeout(() => save(pdf(), 'Page 2.pdf'), 1000);
+  });
+  on('gone', () => save('blob:' + location.origin + '/00000000-0000-4000-8000-000000000000', 'Gone.pdf'));
+  count();
+</script>
+</body>
+</html>

@@ -44,6 +44,9 @@ struct ReaderPalette {
     /// The reader's controls are ink, like the rest of the app.
     var accent: Color { ink }
 
+    /// The edge of an outlined button. The app's own is too faint on the reader's paper.
+    var controlEdge: Color { ink.opacity(0.6) }
+
     @MainActor
     init(colorScheme: ColorScheme) {
         let isNight = colorScheme == .dark

@@ -30,8 +30,17 @@ final class KeepOfflineTests: XCTestCase {
         XCTAssertTrue(size.exists, "The size comes before the download.")
         attachDesignScreenshot(app, named: "keep-offline-question")
         question.buttons["Keep offline"].tap()
-        XCTAssertTrue(app.buttons["comic.offline.remove"].waitToExist(timeout: 15), "The comic is kept.")
+        let isKept = app.buttons["comic.offline.kept"]
+        XCTAssertTrue(isKept.waitToExist(timeout: 15), "The comic is kept.")
         attachDesignScreenshot(app, named: "kept-offline")
+        XCTAssertTrue(waitUntil(isKept, isHittable: true))
+        isKept.tap()
+        let remove = app.comicMenuItem("comic.offline.remove", named: "Remove download")
+        XCTAssertTrue(remove.waitToExist(timeout: 15), "The copy can be removed where it was kept.")
+        // The margin beside the page: a tap there closes the menu and does nothing else.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.985, dy: 0.5)).tap()
+        waitForDismissal(of: remove)
+        XCTAssertTrue(waitUntil(isKept, isHittable: true), "Closing the menu keeps the copy.")
 
         // Back to the Library. The account is at the top of what scrolls, above the comic just opened.
         app.navigationBars.buttons.first.tap()

@@ -22,7 +22,7 @@ final class ProfileModel {
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private let session = AccountSession.shared
 
-    static let savedWords = "Profile updated successfully."
+    static let savedWords = "Your profile is saved."
 
     init() {
         let session = AccountSession.shared
@@ -64,6 +64,7 @@ final class ProfileModel {
         if fields.username == saved.username { fields.username = fresh.username }
         saved = fresh
         await session.take(person)
+        await session.readPublicProfile()
     }
 
     // MARK: Saving

@@ -1,8 +1,9 @@
 import SwiftUI
 import UIKit
 
-/// Profile, in Account (EXPERIENCE § 2.6): the name and @name, which can be changed here by the web's rules, and the
-/// email and way in, which are facts. Saving sends those two and nothing else of the profile.
+/// Profile, in Account (EXPERIENCE § 2.6): the photo, the name and the @name, which can be changed here by the web's
+/// rules, and the email and way in, which are facts. The photo is saved as soon as it is chosen; Save sends the name and
+/// the @name and nothing else of the profile.
 struct AccountProfilePage: View {
     var body: some View {
         AccountPersonPage { ProfileForm(person: $0) }
@@ -16,11 +17,18 @@ private struct ProfileForm: View {
     @State private var model = ProfileModel()
     @State private var network = NetworkStatus.shared
     @State private var wasAway = false
+    @State private var asksToDiscard = false
     @FocusState private var focus: ProfileFields.Field?
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         List {
+            Section {
+                ProfilePhotoRow(person: person)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+            }
             Section {
                 name.listRowSeparator(.hidden)
                 username.listRowSeparator(.hidden)
@@ -28,12 +36,19 @@ private struct ProfileForm: View {
             }
             Section {
                 if let email = person.email { fact("Email", email, id: "profile.email") }
-                if let method = person.signInMethod { fact("How you sign in", method, id: "profile.method") }
+                if let way = person.signInWay { fact("How you sign in", way, id: "profile.method") }
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        // A link would close Account, and what was typed is only here.
-        .holdsLinks(while: model.hasChanges || model.isSaving, key: "account.profile")
+        // What was typed is only here: nothing closes the page over it without asking.
+        .holdsUnsavedWork(while: model.hasChanges || model.isSaving, key: "account.profile")
+        .navigationBarBackButtonHidden(model.hasChanges)
+        .toolbar {
+            if model.hasChanges {
+                ToolbarItem(placement: .topBarLeading) { back }
+            }
+        }
+        .onChange(of: model.hasChanges) { _, hasChanges in if !hasChanges { asksToDiscard = false } }
         .refreshable { await model.refresh() }
         .task { await model.refresh() }
         .onChange(of: scenePhase) { _, phase in
@@ -54,6 +69,23 @@ private struct ProfileForm: View {
         .onChange(of: model.saves) { _, _ in
             focus = nil
             UIAccessibility.post(notification: .announcement, argument: ProfileModel.savedWords)
+        }
+    }
+
+    /// Stands in for the system's Back only while there is something to lose, so an untouched page keeps the system's
+    /// button and its swipe. A save under way finishes without the page.
+    private var back: some View {
+        Button {
+            if model.isSaving { dismiss() } else { asksToDiscard = true }
+        } label: {
+            BackButtonLabel(title: "Account")
+        }
+        .accessibilityLabel("Back")
+        .accessibilityInputLabels(["Back", "Account"])
+        .accessibilityIdentifier("profile.back")
+        .confirmationDialog("Discard changes?", isPresented: $asksToDiscard, titleVisibility: .visible) {
+            Button("Discard", role: .destructive) { dismiss() }
+            Button("Keep editing", role: .cancel) {}
         }
     }
 
@@ -113,13 +145,8 @@ private struct ProfileForm: View {
     // MARK: Facts
 
     private func fact(_ title: String, _ value: String, id: String) -> some View {
-        LabeledContent {
-            Text(verbatim: value).foregroundStyle(DSColor.muted)
-        } label: {
-            Text(title).foregroundStyle(DSColor.ink)
-        }
-        .frame(minHeight: 44)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier(id)
+        AccountRowLabel(title: title, value: value)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier(id)
     }
 }

@@ -17,6 +17,9 @@
 <p id="context"></p>
 <p id="count">Panels: 0</p>
 <p id="dialog">Dialog closed</p>
+<p id="place"></p>
+<p id="account"></p>
+<button id="me" type="button">Open the account</button>
 <button id="add" type="button">Add a panel</button>
 <button id="open" type="button">Open a dialog</button>
 <button id="show" type="button">Show the header</button>
@@ -48,9 +51,14 @@
   document.getElementById('show').addEventListener('click', () => { header.hidden = false; });
   document.getElementById('hide').addEventListener('click', () => { header.style.visibility = 'hidden'; });
   document.getElementById('leave').addEventListener('click', () => ask('nav.leave'));
+  say('place', 'Place: ' + location.search);
+  document.getElementById('me').addEventListener('click', async () => {
+    const answer = await ask('nav.account');
+    say('account', 'Account: ' + answer.status);
+  });
   (async () => {
     try {
-      const actions = ['bridge.hello', 'app.context', 'nav.state', 'nav.leave', 'notify.ask'];
+      const actions = ['bridge.hello', 'app.context', 'nav.state', 'nav.leave', 'nav.account', 'notify.ask'];
       const hello = await ask('bridge.hello', { version: 2, actions });
       const context = await ask('app.context');
       const refused = await ask('notify.ask', { reason: 'approved_run' });

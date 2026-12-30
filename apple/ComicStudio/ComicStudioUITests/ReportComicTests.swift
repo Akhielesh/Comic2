@@ -37,6 +37,7 @@ final class ReportComicTests: XCTestCase {
         note.tapToType()
         note.typeText("The second panel")
         XCTAssertTrue(send.isEnabled)
+        XCTAssertTrue(comesTrue(within: 15) { note.frame.maxY <= send.frame.minY }, "The note stays in sight.")
         attachDesignScreenshot(app, named: "report-comic")
         send.tap()
 

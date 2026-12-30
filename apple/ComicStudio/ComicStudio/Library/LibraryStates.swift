@@ -14,6 +14,35 @@ struct LibraryOfflineLine: View {
     }
 }
 
+/// Why the person is signed out, when they did not sign out themselves, and the way back in. Whatever signed them out
+/// has announced it already, so nothing is announced here.
+struct LibrarySignedOutNote: View {
+    let message: String
+    let onSignIn: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(DSColor.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("library.signedOut")
+            Button(action: onSignIn) {
+                Text("Sign in")
+                    .font(.subheadline.weight(.semibold))
+                    .underline()
+                    .foregroundStyle(DSColor.ink)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .hoverEffect(.highlight)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("library.signedOut.signIn")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// What could not be loaded, and Try again. What was there stays above it.
 struct LibraryTroubleNote: View {
     let message: String

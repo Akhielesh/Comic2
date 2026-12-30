@@ -39,8 +39,7 @@ final class FirstRunCardTests: XCTestCase {
         let app = launchApp(environment: [
             Self.key: "fresh",
             "COMIC_UI_TEST_SCENARIO": try AccountScenario.json([token] + AccountScenario.comics),
-            AccountScenario.personCheckKey: "passes",
-            "COMIC_UI_TEST_STUDIO_PAGE": "<!doctype html><title>Studio</title><h1>Studio</h1>"
+            AccountScenario.personCheckKey: "passes"
         ])
         let start = app.buttons["library.firstRun.start"]
         XCTAssertTrue(start.waitToExist(timeout: 30))
@@ -53,7 +52,8 @@ final class FirstRunCardTests: XCTestCase {
         let password = app.secureTextFields["signIn.password"]
         password.tapToType()
         password.typeText("mira's password\n")
-        XCTAssertTrue(app.buttons["workspace.close"].waitToExist(timeout: 30), "Signed in, the Studio opens.")
+        // The person check starts a process for its page, which a busy Mac can take half a minute over.
+        XCTAssertTrue(app.buttons["newComic.continue"].waitToExist(timeout: 90), "Signed in, New comic opens.")
     }
 
     @MainActor
@@ -64,7 +64,8 @@ final class FirstRunCardTests: XCTestCase {
         let title = app.staticTexts["library.firstRun.title"]
         XCTAssertTrue(title.waitToExist(timeout: 30))
         let start = app.buttons["library.firstRun.start"]
-        for _ in 0..<4 where !waitUntil(start, isHittable: true, timeout: 3) {
+        for _ in 0..<4 {
+            if waitUntil(start, isHittable: true, timeout: 3) { break }
             app.swipeUp(velocity: .slow)
         }
         XCTAssertTrue(waitUntil(start, isHittable: true))

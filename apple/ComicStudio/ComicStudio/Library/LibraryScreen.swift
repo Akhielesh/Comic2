@@ -1,4 +1,3 @@
-import Accessibility
 import SwiftUI
 import UIKit
 
@@ -17,10 +16,9 @@ final class LibraryScreen {
     /// The same comic can be on several shelves, and a zoom needs exactly one source, so only the cover that was used
     /// carries the comic's own id.
     private(set) var zoomPlace: String?
-    private(set) var notice: String?
+    let notice = ShortNotice()
     /// The comic hidden last, while Undo is offered for it.
     var justHidden: HiddenComics.Entry?
-    @ObservationIgnored private var noticeEnd: Task<Void, Never>?
 
     /// Opens the reader at the person's saved page, or at the cover when they start over.
     func read(_ comic: LibraryComic, from place: String?, startingOver: Bool = false, open: OpenLibraryComic) {
@@ -31,7 +29,7 @@ final class LibraryScreen {
 
     func copyLink(to comic: LibraryComic) {
         UIPasteboard.general.url = comic.link
-        show("Link copied")
+        notice.show("Link copied")
     }
 
     func hide(_ comic: LibraryComic) {
@@ -41,16 +39,6 @@ final class LibraryScreen {
             justHidden = entry
         }
         HiddenComicNotice.announce(entry)
-    }
-
-    private func show(_ text: String) {
-        notice = text
-        AccessibilityNotification.Announcement(text).post()
-        noticeEnd?.cancel()
-        noticeEnd = Task {
-            try? await Task.sleep(for: .seconds(2))
-            if !Task.isCancelled { notice = nil }
-        }
     }
 }
 
@@ -108,21 +96,12 @@ private struct LibraryScreenSupport: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(screen)
+            .environment(screen.notice)
             .environment(\.openLibraryComic, open)
             .keepsOffline()
             .overlay(alignment: .bottom) {
                 VStack(spacing: 8) {
-                    if let notice = screen.notice {
-                        Text(notice)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(DSColor.onInk)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(DSColor.ink, in: Capsule())
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                            .transition(.opacity)
-                    }
+                    if let words = screen.notice.words { NoticeCapsule(words: words) }
                     if let comic = screen.justHidden, HiddenComicsStore.shared.isHidden(comic.id) {
                         HiddenComicNotice(comic: comic) { screen.justHidden = nil }
                             .transition(.opacity)
@@ -130,7 +109,7 @@ private struct LibraryScreenSupport: ViewModifier {
                 }
                 .padding(16)
             }
-            .animation(.easeOut(duration: 0.2), value: screen.notice)
+            .animation(.easeOut(duration: 0.2), value: screen.notice.words)
             .animation(.easeOut(duration: 0.2), value: screen.justHidden)
     }
 }
@@ -143,7 +122,8 @@ private struct LibraryDestination: View {
         switch route {
         case .comic(let id, _):
             LibraryComicPage(id: id, filter: filter)
-        case .shelf(let kind, let filter):
+        case .shelf(let kind, _):
+            // The filter as it is now: a sign-in or another window can change it while this page is open.
             LibraryShelfPage(kind: kind, filter: filter)
         }
     }
@@ -189,6 +169,8 @@ struct LibraryComicActions {
     let offlineAsk: OfflineAsk?
     /// Opens the comic in a window of its own; nil where there is only one.
     let openWindow: (@MainActor (LibraryComic) -> Void)?
+    /// Starts a comic with an Original's look (`\.startComicLike`).
+    let startLike: ((String) -> Void)?
 
     private var savedPage: Int? { LibraryStore.shared.reading.unfinishedPage(of: comic) }
 
@@ -236,6 +218,35 @@ struct LibraryComicActions {
         }
     }
 
+    static let startLikeThisTitle = "Start a comic like this"
+
+    /// Only a Studio Original lends its look.
+    private var startLikeThis: (() -> Void)? {
+        guard comic.isOriginal, let startLike else { return nil }
+        return { startLike(comic.id) }
+    }
+
+    @ViewBuilder var startLikeThisItem: some View {
+        if let startLikeThis {
+            Button(action: startLikeThis) { Label(Self.startLikeThisTitle, systemImage: "paintbrush") }
+                .accessibilityHint("Opens the studio with this art style.")
+                .accessibilityIdentifier("comic.startLikeThis")
+        }
+    }
+
+    /// Share, and what an Original offers besides, among VoiceOver's actions.
+    @ViewBuilder var otherWaysToUse: some View {
+        Button("Share") { share() }
+        if let startLikeThis { Button(Self.startLikeThisTitle, action: startLikeThis) }
+    }
+
+    /// The system's share button only answers a tap, so VoiceOver's action opens the sheet itself.
+    private func share() {
+        guard let view = presentations.window?.rootViewController?.view else { return }
+        let request = StudioShareRequest(title: comic.title, url: comic.link, text: nil)
+        Task { _ = await StudioShareSheet().open(request, over: view) }
+    }
+
     @ViewBuilder var menu: some View {
         Button { read() } label: { Label(readTitle, systemImage: "book") }
         if canReadToMe {
@@ -243,13 +254,14 @@ struct LibraryComicActions {
         }
         if savedPage != nil {
             Button { read(startingOver: true) } label: {
-                Label("Start from the beginning", systemImage: "arrow.counterclockwise")
+                Label("Start over", systemImage: "arrow.counterclockwise")
             }
         }
         windowItem
         KeepOfflineMenuItem(slug: comic.id, ask: offlineAsk)
         LibraryShareLink(comic: comic)
         Button { screen.copyLink(to: comic) } label: { Label("Copy link", systemImage: "link") }
+        startLikeThisItem
         Divider()
         ComicSafetyItems(safety: safety)
     }
@@ -267,6 +279,7 @@ struct LibraryComicLink<Content: View>: View {
     @Environment(PresentationStack.self) private var presentations
     @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
     @Environment(\.openLibraryComic) private var open
+    @Environment(\.startComicLike) private var startComicLike
     @OpenComicWindow private var openInNewWindow
 
     var body: some View {
@@ -280,6 +293,7 @@ struct LibraryComicLink<Content: View>: View {
             .accessibilityActions { actions.otherWaysToRead }
             .accessibilityAction(named: actions.keepOffline.title) { actions.keepOffline.run() }
             .accessibilityAction(named: "Copy link") { screen.copyLink(to: comic) }
+            .accessibilityActions { actions.otherWaysToUse }
             .accessibilityAction(named: ComicSafetyItems.reportTitle) { actions.safety.report() }
             .accessibilityAction(named: ComicSafetyItems.hideTitle) { actions.safety.hide() }
             .contextMenu {
@@ -301,7 +315,7 @@ struct LibraryComicLink<Content: View>: View {
 
     private var actions: LibraryComicActions {
         LibraryComicActions(comic: comic, place: place, screen: screen, open: open, presentations: presentations,
-                            offlineAsk: offlineAsk, openWindow: openInNewWindow)
+                            offlineAsk: offlineAsk, openWindow: openInNewWindow, startLike: startComicLike)
     }
 }
 
@@ -313,6 +327,8 @@ struct LibraryShareLink: View {
         // Every Original's cover is in the app.
         if comic.isOriginal {
             ShareLink(item: comic.link, preview: SharePreview(comic.title, image: Image("Cover-" + comic.id)))
+        } else if let cover = CoverImageLoader.shared.inMemory(comic) {
+            ShareLink(item: comic.link, preview: SharePreview(comic.title, image: Image(uiImage: cover)))
         } else {
             ShareLink(item: comic.link, preview: SharePreview(comic.title))
         }
@@ -376,15 +392,6 @@ struct LibrarySecondaryLabel: View {
             if let systemImage { Image(systemName: systemImage).accessibilityHidden(true) }
             Text(title).multilineTextAlignment(.leading)
         }
-        .font(.subheadline.weight(.semibold))
-        .foregroundStyle(DSColor.ink)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .frame(minHeight: 48)
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DSColor.controlEdge, lineWidth: 1)
-        }
-        .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .hoverEffect(.highlight)
+        .dsOutlined()
     }
 }

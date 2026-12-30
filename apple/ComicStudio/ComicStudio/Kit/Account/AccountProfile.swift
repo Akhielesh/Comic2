@@ -3,8 +3,8 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// What the Profile page edits: the one name every studio shows, and the @name. The rules and the words are the web's
-/// (`shared/accountName.ts` and Settings, Profile).
+/// What the Profile page edits: the one name every studio shows, and the @name. The rules are the web's
+/// (`shared/accountName.ts` and Settings, Profile); what is wrong with a field is said in the app's own voice.
 public struct ProfileFields: Sendable, Equatable {
     public enum Field: Sendable, Hashable {
         case name, username
@@ -49,8 +49,8 @@ public struct ProfileFields: Sendable, Equatable {
     /// about until it is changed.
     public func problem(over saved: ProfileFields) -> ProfileProblem? {
         let wanted = cleaned
-        if wanted.name.isEmpty { return ProfileProblem(field: .name, message: "Name is required.") }
-        if wanted.username.isEmpty { return ProfileProblem(field: .username, message: "Username is required.") }
+        if wanted.name.isEmpty { return ProfileProblem(field: .name, message: "Add your name.") }
+        if wanted.username.isEmpty { return ProfileProblem(field: .username, message: "Add a username.") }
         if wanted.username != saved.cleaned.username, !SignupProfile(username: wanted.username).isUsernameValid {
             return .usernameRule
         }
@@ -90,7 +90,7 @@ public struct ProfileProblem: Error, Sendable, Equatable {
     }
 
     static let usernameRule = ProfileProblem(
-        field: .username, message: "Username must be 3-20 chars and use only letters, numbers, or underscore."
+        field: .username, message: "Use 3–20 letters, numbers or underscores."
     )
     static let usernameTaken = ProfileProblem(field: .username, message: "That username is taken.")
 
@@ -101,13 +101,13 @@ public struct ProfileProblem: Error, Sendable, Equatable {
             if failure.code == "23514" { return usernameRule }
         }
         return ProfileProblem(field: .username, message: try isOffline(error)
-            ? "You seem to be offline. Your username wasn’t saved."
+            ? "You’re offline. Your username wasn’t saved."
             : "Couldn’t save your username right now. Try again.")
     }
 
     static func name(_ error: Error) throws -> ProfileProblem {
         if try isOffline(error) {
-            return ProfileProblem(field: .name, message: "You seem to be offline. Your name wasn’t saved.")
+            return ProfileProblem(field: .name, message: "You’re offline. Your name wasn’t saved.")
         }
         // The route writes these two for people. Any other answer may hold words that are not.
         if let failure = error as? APIFailure, failure.status == 400 || failure.status == 503,
@@ -117,10 +117,46 @@ public struct ProfileProblem: Error, Sendable, Equatable {
         return ProfileProblem(field: .name, message: "Couldn’t save your name right now. Try again.")
     }
 
-    private static func isOffline(_ error: Error) throws -> Bool {
+    /// A cancel or an ended session is thrown on: it is not about what was sent.
+    static func isOffline(_ error: Error) throws -> Bool {
         if error is AccountKeeper.Ending { throw error }
         guard let problem = SignInProblem.from(error) else { throw CancellationError() }
         return problem == .offline
+    }
+}
+
+/// Why the photo was not changed, in words for the person.
+public enum AvatarProblem: Error, Sendable, Equatable, CaseIterable {
+    case offline
+    case notSaved
+    case notRemoved
+    /// What was chosen is no picture the device can read.
+    case unreadable
+
+    public var message: String {
+        switch self {
+        case .offline: return "You’re offline. Your photo wasn’t changed."
+        case .notSaved: return "Couldn’t save your photo right now. Try again."
+        case .notRemoved: return "Couldn’t remove your photo right now. Try again."
+        case .unreadable: return "That picture can’t be used. Choose another one."
+        }
+    }
+
+    /// Why `error` kept a photo from being saved, or from being taken away.
+    public init(_ error: Error, isRemoving: Bool) throws {
+        self = try ProfileProblem.isOffline(error) ? .offline : isRemoving ? .notRemoved : .notSaved
+    }
+}
+
+/// What the account's public profile says of the person.
+public struct PublicProfile: Sendable, Equatable {
+    public let username: String?
+    /// Nil also for a photo kept somewhere the app shows none from (`AvatarAddress`).
+    public let avatarURL: URL?
+
+    public init(username: String?, avatarURL: URL?) {
+        self.username = username
+        self.avatarURL = avatarURL
     }
 }
 
@@ -143,14 +179,22 @@ extension AccountUser {
             id: id, email: email, isEmailConfirmed: isEmailConfirmed, username: username ?? self.username,
             firstName: words == nil ? firstName : words?.first,
             lastName: words == nil ? lastName : words?.dropFirst().first,
-            displayName: name ?? displayName, providers: providers, factors: factors
+            displayName: name ?? displayName, avatarURL: avatarURL, providers: providers, factors: factors
+        )
+    }
+
+    /// The same person with another photo, or none.
+    public func with(avatarURL: URL?) -> AccountUser {
+        AccountUser(
+            id: id, email: email, isEmailConfirmed: isEmailConfirmed, username: username, firstName: firstName,
+            lastName: lastName, displayName: displayName, avatarURL: avatarURL, providers: providers, factors: factors
         )
     }
 }
 
 extension SignedInAPI {
     /// The person as the account has them now: the account service's word on the email, the ways in and two-step
-    /// sign-in, under the name and @name that every studio shows.
+    /// sign-in, under the name and @name that every studio shows. It says nothing of the photo (`publicProfile`).
     public func person() async throws -> AccountUser {
         struct Answer: Decodable {
             struct Account: Decodable {
@@ -239,5 +283,38 @@ extension SignedInAPI {
         let answer = try JSONDecoder().decode(Answer.self, from: data)
         guard answer.ok else { throw SignInProblem.unavailable }
         return AccountUser.filled(answer.name) ?? name
+    }
+
+    // MARK: The photo
+
+    /// Puts a new photo in the person's own folder, as the web does, and answers with its address. Nothing shows it
+    /// until `saveAvatar` has it. Sent once: when the answer is lost the file may be there, and trying again is the
+    /// person's to decide.
+    public func uploadAvatar(_ jpeg: Data, named id: UUID = UUID(), for person: String) async throws -> URL {
+        guard let path = AvatarAddress.path(of: person, photo: id) else { throw SignInProblem.unavailable }
+        _ = try await send(policy: .once) { tokens in
+            service.uploadRequest(path, jpeg: jpeg, access: try tokens.of(person).access)
+        }
+        return AvatarAddress.url(of: path)
+    }
+
+    /// Makes the picture at `url` the photo of `person`, or takes the photo away (nil). The one before stays in its
+    /// folder, as on the web. The answer holds the changed row, as for the @name.
+    public func saveAvatar(url: URL?, for person: String) async throws {
+        struct Row: Decodable { let avatar_url: String? }
+        // A dictionary, which sends the null that takes a photo away. A struct would leave the name out.
+        let body = try JSONEncoder().encode(["avatar_url": url?.absoluteString])
+        let data = try await send(policy: .idempotent) { tokens in
+            var request = service.restRequest("profiles", query: [
+                URLQueryItem(name: "id", value: "eq.\(person)"),
+                URLQueryItem(name: "select", value: "avatar_url")
+            ], access: try tokens.of(person).access)
+            request.httpMethod = "PATCH"
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("return=representation", forHTTPHeaderField: "Prefer")
+            return request
+        }
+        guard try !JSONDecoder().decode([Row].self, from: data).isEmpty else { throw SignInProblem.unavailable }
     }
 }

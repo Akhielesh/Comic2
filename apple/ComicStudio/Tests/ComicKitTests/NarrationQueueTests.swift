@@ -377,6 +377,28 @@ final class NarrationQueueTests: XCTestCase {
         XCTAssertEqual(summary(queue.play()), ["speak 2"])
     }
 
+    func testTheWordsAreOthersInAnotherEditionAndTheSameAfterARefresh() {
+        var queue = NarrationQueue()
+        XCTAssertNil(queue.passage)
+        _ = queue.start(book(), page: 0)
+        let title = queue.passage
+        XCTAssertNotNil(title)
+        _ = queue.replace(book(clips: true))
+        XCTAssertEqual(queue.passage, title, "a recording was added; the words are read on")
+        _ = queue.pause()
+        XCTAssertEqual(queue.passage, title)
+        _ = queue.play()
+        _ = queue.nextLine()
+        let tagline = queue.passage, line = queue.line
+        XCTAssertNotEqual(tagline, title)
+        _ = queue.replace(book(edition: "hi"))
+        XCTAssertEqual(queue.line, line, "a line this edition does not translate")
+        XCTAssertNotEqual(queue.passage, tagline, "it is read from its start again all the same")
+        _ = queue.previousLine()
+        XCTAssertEqual(queue.line?.id, "cover:title")
+        XCTAssertNotEqual(queue.passage, title)
+    }
+
     func testAnEditionWithoutTheLineGoesToTheNextOneItHas() {
         let other = Script(edition: "hi", pages: [.init(id: "p1", lines: [words("l2", "धम्म", language: "hi", kind: .sfx)]),
                                                   .init(id: "p3", lines: [words("l3", "घर", language: "hi")])])
@@ -564,5 +586,66 @@ final class NarrationQueueTests: XCTestCase {
         // A new reading does not answer to the old one's tokens.
         _ = queue.start(book(), page: 0)
         XCTAssertEqual(queue.lineFinished(token(first), now: noon), [])
+    }
+
+    // MARK: Starting on a line
+
+    func testReadingStartsOnTheLineThatWasChosen() {
+        var queue = NarrationQueue()
+        XCTAssertEqual(summary(queue.start(book(), page: 1, line: "p1:l2")), ["speak 3"])
+        XCTAssertEqual(queue.line?.id, "p1:l2")
+        // The other page of a spread: the reading turns to it as it would by itself.
+        var spread = NarrationQueue()
+        XCTAssertEqual(summary(spread.start(book(), page: 1, line: "p3:l3")), ["turn 3", "wait \(settle)"])
+        // Sound effects are left out, so the line is not in the script: from the page, as ever.
+        var quiet = NarrationQueue()
+        XCTAssertEqual(summary(quiet.start(book(skipsSoundEffects: true), page: 1, line: "p1:l2")), ["speak 2"])
+    }
+
+    func testAChosenLineIsReadAtOnceAlsoOutOfAPause() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 0)
+        _ = queue.pause()
+        XCTAssertEqual(summary(queue.read(from: "cover:tagline")), ["silence", "speak 1"])
+        XCTAssertTrue(queue.isPlaying)
+        XCTAssertEqual(queue.read(from: "gone"), [])
+        XCTAssertEqual(queue.line?.id, "cover:tagline")
+        var idle = NarrationQueue()
+        XCTAssertEqual(idle.read(from: "p1:l1"), [])
+    }
+
+    // MARK: Coming back after a launch
+
+    func testAReadingComesBackPausedOnItsLineAndStaysQuiet() {
+        var queue = NarrationQueue()
+        queue.comeBack(to: "p1:l2", in: book(), page: 1)
+        XCTAssertEqual(queue.status, .paused)
+        XCTAssertEqual(queue.line?.id, "p1:l2")
+        XCTAssertEqual(queue.progress.line, 4)
+        XCTAssertEqual(queue.waitFinished(1, now: noon), [], "nothing is under way")
+        XCTAssertEqual(summary(queue.play()), ["speak 3"])
+    }
+
+    func testAReadingEndedInTheBreathBeforeATurnComesBackOnTheNextPagesLine() {
+        let twoPages = Script(edition: "en", pages: [.init(id: "p1", lines: [words("l1", "One.")]),
+                                                     .init(id: "p2", lines: [words("l2", "Two.")])])
+        var queue = NarrationQueue()
+        queue.comeBack(to: "p2:l2", in: twoPages, page: 0)
+        XCTAssertEqual(queue.status, .paused)
+        XCTAssertTrue(queue.canGoToNextPage, "the page has not turned yet")
+        XCTAssertEqual(summary(queue.play()), ["turn 1", "wait \(settle)"])
+    }
+
+    func testNothingComesBackToAnotherPageOrALineThatIsGone() {
+        for (line, page) in [("p3:l3", 0), ("cover:title", 3), ("p1:gone", 1), ("p1:l1", 9)] {
+            var queue = NarrationQueue()
+            queue.comeBack(to: line, in: book(), page: page)
+            XCTAssertFalse(queue.isActive, "\(line) on page \(page)")
+        }
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 0)
+        let before = queue
+        queue.comeBack(to: "p1:l1", in: book(), page: 1)
+        XCTAssertEqual(queue, before, "a reading that is on goes on")
     }
 }

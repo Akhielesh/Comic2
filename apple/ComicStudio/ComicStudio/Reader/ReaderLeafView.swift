@@ -21,6 +21,13 @@ struct ReaderLeafLayout: Equatable {
     }
 }
 
+/// A panel the reader has been asked to show closer.
+struct ReaderPanelPlace: Equatable {
+    let page: String
+    let index: Int
+    let place: NarrationPlace
+}
+
 /// What a page can ask of the reader.
 struct ReaderPageActions {
     let turn: (_ forward: Bool) -> Void
@@ -28,7 +35,11 @@ struct ReaderPageActions {
     let showTranscript: () -> Void
     let openOriginal: (PublishedBookPage) -> Void
     let openWeb: (PublishedBookPage) -> Void
-    let retry: (URL) -> Void
+    let retry: (ReaderPicture) -> Void
+    /// The panel that shows closer now, on this page or another.
+    let panel: ReaderPanelPlace?
+    let zoomToPanel: (PublishedBookPage) -> Void
+    let showWholePage: () -> Void
 }
 
 /// One page or a spread, laid out on the whole surface. It is as wide as the surface and at least as tall; a page
@@ -86,8 +97,8 @@ extension PublishedBookPage {
     @MainActor
     func hasReaderControls(images: ReaderPageImages) -> Bool {
         if isWithheld { return false }
-        guard !needsWebRenderer, let imageURL else { return true }
-        return images.page(imageURL).problem != nil && images.page(imageURL).picture == nil
+        guard !images.needsOriginal(self), let picture else { return true }
+        return images.page(picture).problem != nil && images.page(picture).picture == nil
     }
 }
 
@@ -116,21 +127,21 @@ private struct ReaderPageView: View {
     @ViewBuilder
     private var content: some View {
         if page.isWithheld {
-            ReaderPageNote(title: "This page is not shown", symbol: "eye.slash", page: page)
+            ReaderPageNote(title: "This page is not shown", symbol: "eye.slash", page: page, palette: palette)
                 .padding(room)
-        } else if page.needsWebRenderer {
+        } else if images.needsOriginal(page) {
             composed
-        } else if let url = page.imageURL {
+        } else if let picture = page.picture {
             if let plate = page.storyPlate {
-                PublishedStoryPage(plate: plate) { art(url, fit: .width) }
+                PublishedStoryPage(plate: plate) { art(picture, fit: .width) }
                     .frame(maxWidth: 700)
                     // Room to scroll the last line clear of the bars.
                     .padding(room)
             } else {
-                art(url, fit: PageFit(hasWordsBelow: false, pageAspect: aspect(url)), noteRoom: room)
+                art(picture, fit: PageFit(hasWordsBelow: false, pageAspect: aspect(picture)), noteRoom: room)
             }
         } else {
-            ReaderPageNote(title: "This page has no picture", symbol: "photo", page: page) {
+            ReaderPageNote(title: "This page has no picture", symbol: "photo", page: page, palette: palette) {
                 Button("Open in browser") { actions.openWeb(page) }
             }
             .padding(room)
@@ -140,14 +151,15 @@ private struct ReaderPageView: View {
     /// The original layout is a web page, so without a connection the words are the transcript's.
     private var isOffline: Bool { OfflineLibrary.shared.connection == .none }
 
-    /// A page whose lettering or motion only the web's layout can draw: its art, and the way to the original.
+    /// A page only the web's layout can put together, or whose letters could not be drawn here: its art, and the way to
+    /// the original.
     private var composed: some View {
         VStack(spacing: 14) {
-            if let url = page.imageURL {
-                ReaderPageArt(page: page, image: images.page(url), fit: .whole,
+            if let picture = page.picture {
+                ReaderPageArt(page: page, image: images.page(picture), fit: .whole,
                               limit: CGSize(width: size.width,
                                             height: max(120, size.height - 190 - layout.roomAbove - layout.roomBelow)),
-                              lastNumber: lastNumber, actions: actions, covered: layout.covered, canZoom: false)
+                              lastNumber: lastNumber, palette: palette, actions: actions, covered: layout.covered, canZoom: false)
             }
             Group {
                 if isOffline {
@@ -156,8 +168,7 @@ private struct ReaderPageView: View {
                     Button("Read original layout", systemImage: "book") { actions.openOriginal(page) }
                 }
             }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
+            .buttonStyle(OutlineButtonStyle(words: palette.ink, edge: palette.controlEdge))
             Text(isOffline ? "This page’s lettering needs a connection. Its words are in the transcript."
                  : "This page’s lettering shows in its original layout.")
                 .font(.subheadline)
@@ -169,13 +180,13 @@ private struct ReaderPageView: View {
         .padding(room)
     }
 
-    private func art(_ url: URL, fit: PageFit, noteRoom: EdgeInsets = EdgeInsets()) -> some View {
-        ReaderPageArt(page: page, image: images.page(url), fit: fit, limit: size, lastNumber: lastNumber,
-                      actions: actions, covered: layout.covered, canZoom: fit == .whole, noteRoom: noteRoom)
+    private func art(_ picture: ReaderPicture, fit: PageFit, noteRoom: EdgeInsets = EdgeInsets()) -> some View {
+        ReaderPageArt(page: page, image: images.page(picture), fit: fit, limit: size, lastNumber: lastNumber,
+                      palette: palette, actions: actions, covered: layout.covered, canZoom: fit == .whole, noteRoom: noteRoom)
     }
 
-    private func aspect(_ url: URL) -> Double {
-        let image = images.page(url)
+    private func aspect(_ picture: ReaderPicture) -> Double {
+        let image = images.page(picture)
         guard let size = (image.picture ?? image.standIn)?.size, size.height > 0 else { return 0 }
         return Double(size.width / size.height)
     }
@@ -189,12 +200,17 @@ private struct ReaderPageArt: View {
     let fit: PageFit
     let limit: CGSize
     let lastNumber: Int
+    let palette: ReaderPalette
     let actions: ReaderPageActions
     let covered: EdgeInsets
     /// Whether Read to me may come closer to a panel. Words set outside the art would leave the screen.
     let canZoom: Bool
     /// What the bars cover of the whole page. A page with words or buttons under its art keeps that room itself.
     var noteRoom = EdgeInsets()
+    /// The page's place was empty for a moment, so its picture fades in.
+    @State private var wasEmpty = false
+
+    private var panel: NarrationPlace? { actions.panel?.page == page.id ? actions.panel?.place : nil }
 
     var body: some View {
         // The small copy only stands in while the page is on its way; once that failed, the page says so.
@@ -203,15 +219,18 @@ private struct ReaderPageArt: View {
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .accessibilityIgnoresInvertColors()
-                .narrationHighlight(page: page, covered: covered, canZoom: canZoom)
+                .narrationHighlight(page: page, covered: covered, canZoom: canZoom, askedFor: panel)
                 .modifier(ReaderArtFrame(fit: fit, limit: limit, aspect: picture.size.width / max(1, picture.size.height)))
-                .modifier(ReaderPageAccessibility(page: page, lastNumber: lastNumber, actions: actions))
+                .modifier(ReaderPageAccessibility(page: page, lastNumber: lastNumber, actions: actions,
+                                                  hasPanels: canZoom && !page.panels.allSatisfy(\.isWholePage),
+                                                  isCloser: panel != nil))
+                .modifier(ReaderArtArrival(isLate: wasEmpty))
         } else if let problem = image.problem {
             ReaderPageNote(title: problem == .offline ? "You’re offline" : "This page couldn’t load",
                            symbol: problem == .offline ? "wifi.slash" : "photo",
                            message: problem == .offline ? "This page isn’t saved for offline reading. It shows by itself once you’re back online." : nil,
-                           page: page) {
-                Button("Try again") { if let url = page.imageURL { actions.retry(url) } }
+                           page: page, palette: palette) {
+                Button("Try again") { if let picture = page.picture { actions.retry(picture) } }
                     .accessibilityIdentifier("reader.page.retry")
                 if problem == .failed {
                     Button("Open in browser") { actions.openWeb(page) }
@@ -221,7 +240,21 @@ private struct ReaderPageArt: View {
         } else {
             ReaderPagePlaceholder(label: page.readerLabel)
                 .modifier(ReaderArtFrame(fit: fit, limit: limit, aspect: 2.0 / 3.0))
+                .onAppear { wasEmpty = true }
         }
+    }
+}
+
+/// A picture that comes after its place was on the screen fades in. One that is ready is there at once.
+private struct ReaderArtArrival: ViewModifier {
+    let isLate: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hasArrived = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isLate && !hasArrived && !reduceMotion ? 0 : 1)
+            .onAppear { withAnimation(.easeOut(duration: 0.2)) { hasArrived = true } }
     }
 }
 
@@ -241,11 +274,18 @@ private struct ReaderArtFrame: ViewModifier {
 }
 
 /// How VoiceOver reads a page: one element with the page's number, its words in reading order, each in its own
-/// language, and the turns as actions.
+/// language, and what can be done with it as actions, the turns first. The pager adds the Pages rotor.
 private struct ReaderPageAccessibility: ViewModifier {
     let page: PublishedBookPage
     let lastNumber: Int
     let actions: ReaderPageActions
+    /// The page has panels to go through.
+    let hasPanels: Bool
+    /// One of them fills the screen.
+    let isCloser: Bool
+
+    @Environment(\.readToMeActions) private var readToMe
+    @Environment(\.isReadingAloud) private var isReadingAloud
 
     func body(content: Content) -> some View {
         content
@@ -261,14 +301,26 @@ private struct ReaderPageAccessibility: ViewModifier {
                 @unknown default: break
                 }
             }
-            .accessibilityAction(named: "Next page") { actions.turn(true) }
-            .accessibilityAction(named: "Previous page") { actions.turn(false) }
-            .accessibilityAction(named: "Show transcript") { actions.showTranscript() }
-            .accessibilityIdentifier(page.readerLabel + " artwork")
+            .accessibilityActions {
+                Button("Next page") { actions.turn(true) }
+                Button("Previous page") { actions.turn(false) }
+                if let readToMe {
+                    Button(isReadingAloud ? "Stop reading" : "Read to me", action: readToMe.toggle)
+                }
+                Button("Show transcript", action: actions.showTranscript)
+                if hasPanels {
+                    Button("Zoom to panel") { actions.zoomToPanel(page) }
+                    if isCloser { Button("Whole page", action: actions.showWholePage) }
+                }
+            }
+            .accessibilityIdentifier(page.artworkIdentifier)
     }
 }
 
 extension PublishedBookPage {
+    /// The picture's name for VoiceOver's rotor and the UI tests.
+    var artworkIdentifier: String { readerLabel + " artwork" }
+
     /// "Page 5 of 12", or "Cover".
     func spokenLabel(lastNumber: Int) -> String {
         number == 0 ? readerLabel : "\(readerLabel) of \(max(number, lastNumber))"
@@ -313,14 +365,16 @@ private struct ReaderPageNote<Actions: View>: View {
     let symbol: String
     var message: String?
     let page: PublishedBookPage
+    let palette: ReaderPalette
     @ViewBuilder let actions: () -> Actions
 
-    init(title: String, symbol: String, message: String? = nil, page: PublishedBookPage,
+    init(title: String, symbol: String, message: String? = nil, page: PublishedBookPage, palette: ReaderPalette,
          @ViewBuilder actions: @escaping () -> Actions) {
         self.title = title
         self.symbol = symbol
         self.message = message
         self.page = page
+        self.palette = palette
         self.actions = actions
     }
 
@@ -338,8 +392,7 @@ private struct ReaderPageNote<Actions: View>: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
             VStack(spacing: 10) { actions() }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
+                .buttonStyle(OutlineButtonStyle(words: palette.ink, edge: palette.controlEdge))
         }
         .padding(24)
         .frame(maxWidth: 420)
@@ -347,7 +400,7 @@ private struct ReaderPageNote<Actions: View>: View {
 }
 
 extension ReaderPageNote where Actions == EmptyView {
-    init(title: String, symbol: String, page: PublishedBookPage) {
-        self.init(title: title, symbol: symbol, page: page) { EmptyView() }
+    init(title: String, symbol: String, page: PublishedBookPage, palette: ReaderPalette) {
+        self.init(title: title, symbol: symbol, page: page, palette: palette) { EmptyView() }
     }
 }

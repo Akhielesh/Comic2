@@ -182,9 +182,9 @@ public actor AccountKeeper {
         do {
             var next = try await client.refresh(old.refresh)
             guard generation == started else { return try newest() }
-            // The service knows only the @name of the sign-up. The kept one was read or saved since.
+            // The service knows only the @name of the sign-up, and no photo. The kept ones were read or saved since.
             if let kept = tokens?.user, kept.id == next.user.id {
-                next = next.with(next.user.with(username: kept.username))
+                next = next.with(next.user.with(username: kept.username).with(avatarURL: kept.avatarURL))
             }
             tokens = next
             store.save(next)

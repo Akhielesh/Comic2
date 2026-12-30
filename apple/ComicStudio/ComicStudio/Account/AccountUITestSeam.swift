@@ -5,6 +5,8 @@ import Foundation
 /// in memory, so a test never reads or leaves one in the simulator's Keychain.
 /// - `COMIC_UI_TEST_ACCOUNT`: `signedIn` starts as an invented person; `owesCode` starts with their two-step code due.
 /// - `COMIC_UI_TEST_PERSON_CHECK`: `passes` answers the person check with a made-up token instead of loading its page.
+/// - `COMIC_UI_TEST_PHOTO`: a picture in base64, for the file of every profile photo and for what the photo picker, which
+///   a test cannot drive, would have given. A photo saved in such a test always has the same name.
 enum AccountUITestSeam {
     static var store: (any AccountTokenStore)? {
         guard DebugLaunchRoute.isUITestLaunch else { return nil }
@@ -21,6 +23,15 @@ enum AccountUITestSeam {
           {v: 1, t: "turnstile", action: "native_signin", token: "ui-test-check"});
         </script>
         """
+    }
+
+    static var photo: Data? {
+        guard DebugLaunchRoute.isUITestLaunch else { return nil }
+        return ProcessInfo.processInfo.environment["COMIC_UI_TEST_PHOTO"].flatMap { Data(base64Encoded: $0) }
+    }
+
+    static var photoName: UUID? {
+        photo == nil ? nil : UUID(uuidString: "0C7C7F5E-1A2B-4C3D-8E4F-5A6B7C8D9E0F")
     }
 
     private static func tokens(owesCode: Bool) -> AccountTokens {

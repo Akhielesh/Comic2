@@ -63,5 +63,14 @@ final class AccountPagesTests: XCTestCase {
         XCTAssertTrue(app.buttons["account.help.problem"].exists)
         attachDesignScreenshot(app, named: "account-help")
         try auditAccessibility(of: app) { $0.isListRowMovedOffScreen }
+        app.navigationBars["Help"].buttons.first.tap()
+
+        let thanks = app.buttons["account.acknowledgements"]
+        XCTAssertTrue(waitUntil(thanks, isHittable: true))
+        thanks.tap()
+        XCTAssertTrue(app.buttons["acknowledgements.OFL-1.1"].waitToExist(timeout: Self.wait),
+                      "The typefaces' licenses are in the app.")
+        attachDesignScreenshot(app, named: "acknowledgements")
+        try auditAccessibility(of: app) { $0.isListRowMovedOffScreen }
     }
 }

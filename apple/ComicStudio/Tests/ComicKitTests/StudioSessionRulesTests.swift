@@ -60,6 +60,32 @@ final class StudioSessionRulesTests: XCTestCase {
         XCTAssertEqual(StudioPath.newComic(idea: "   ").string, "/?view=dashboard")
     }
 
+    func testTheLongestIdeaIsCountedAsTheWebCountsIt() {
+        // The web drops a longer one whole, and a person's words with it.
+        XCTAssertNotEqual(StudioPath.newComic(idea: String(repeating: "🦊", count: 2_000)), .comics)
+        XCTAssertEqual(StudioPath.newComic(idea: String(repeating: "🦊", count: 2_001)), .comics)
+        let longest = StudioPath.newComic(starter: "paper-boat", idea: String(repeating: "字", count: 4_000))
+        XCTAssertEqual(StudioPath(longest.string), longest, "An idea that takes the most room still opens.")
+    }
+
+    func testWhatWasAskedForKeepsItsWords() throws {
+        for path in [StudioPath.home, .comics, .newComic(look: "DSOriginalWest001"),
+                     .newComic(starter: "paper-boat", idea: "A fox & a lighthouse + 100% fog")] {
+            XCTAssertEqual(StudioPath(asked: path.url), path)
+        }
+        XCTAssertNil(StudioPath(asked: try XCTUnwrap(URL(string: "https://example.com/?view=dashboard"))))
+        XCTAssertNil(StudioPath(asked: try XCTUnwrap(URL(string: "https://comics.dreamstreamstudio.ai/c/harbor-lantern"))))
+    }
+
+    func testOnlyAPathWithSomethingInItStartsAComic() {
+        XCTAssertTrue(StudioPath.newComic(look: "DSOriginalWest001").startsComic)
+        XCTAssertTrue(StudioPath.newComic(starter: "paper-boat").startsComic)
+        XCTAssertTrue(StudioPath.newComic(idea: "a fox").startsComic)
+        XCTAssertFalse(StudioPath.newComic().startsComic, "The web shows somebody's own comics there.")
+        XCTAssertFalse(StudioPath.home.startsComic)
+        XCTAssertFalse(StudioPath("/?view=studio&id=" + comic)?.startsComic ?? true)
+    }
+
     func testComingBackNeverRepeatsWhatActsOnce() throws {
         func place(_ address: String) throws -> String? {
             StudioPath(resuming: try XCTUnwrap(URL(string: address)))?.string
@@ -186,6 +212,8 @@ final class StudioSessionRulesTests: XCTestCase {
         for state in [nil, StudioNavState(canGoBack: true, modalOpen: false),
                       StudioNavState(canGoBack: false, modalOpen: true),
                       StudioNavState(canGoBack: false, modalOpen: false)] {
+            XCTAssertEqual(StudioBack.step(state, hasFailed: true), .closeWorkspace,
+                           "A page that did not load has no Back of its own.")
             XCTAssertEqual(StudioBack.step(state, isOpening: true), .closeWorkspace,
                            "What the hidden page would do nobody would see.")
         }
@@ -199,23 +227,48 @@ final class StudioSessionRulesTests: XCTestCase {
             StudioRun(comicID: id, runID: name, kind: .pages, phase: phase, done: done, total: 4, needsYou: needsYou)
         }
         var runs = StudioRuns()
-        XCTAssertNil(runs.current)
+        XCTAssertNil(runs.live)
         runs.note(run("a", .started, 0))
         runs.note(run("b", .started, 0))
         runs.note(run("a", .progress, 2))
         XCTAssertEqual(runs.all.count, 2)
-        XCTAssertEqual(runs.current?.done, 2)
+        XCTAssertEqual(runs.live?.done, 2)
         runs.note(run("a", .settled, 4, needsYou: true))
-        XCTAssertEqual(runs.current?.runID, "b", "A run still going comes before one that settled.")
+        XCTAssertEqual(runs.live?.runID, "b", "A run still going comes before one that settled.")
         XCTAssertTrue(runs.all.allSatisfy(\.needsYou), "The comic waits for the person, whichever run said so.")
+        runs.clearSettled()
+        XCTAssertEqual(runs.all.map(\.runID), ["b"])
         runs.note(run("b", .settled, 4))
-        XCTAssertEqual(runs.current?.runID, "b")
-        runs.clear(run("b", .settled, 4).id)
-        runs.clear(run("a", .settled, 4).id)
-        XCTAssertNil(runs.current)
-        for index in 0..<30 { runs.note(run("n\(index)", .settled, 4)) }
+        XCTAssertNil(runs.live)
+        runs.note(run("c", .started, 0))
+        let other = StudioRun(comicID: UUID(), runID: "z", kind: .cover, phase: .started, done: 0, total: 1, needsYou: false)
+        runs.note(other)
+        runs.clear(comic: id)
+        XCTAssertEqual(runs.all, [other])
+        for index in 0..<30 { runs.note(run("n\(index)", .started, 0)) }
         XCTAssertEqual(runs.all.count, StudioRuns.most)
-        XCTAssertEqual(runs.current?.runID, "n29")
+        XCTAssertEqual(runs.live?.runID, "n29")
+    }
+
+    func testAComicIsWorkedOnUntilItsLastRunHasEnded() throws {
+        let market = try XCTUnwrap(UUID(uuidString: comic))
+        let other = UUID()
+        func run(_ id: UUID, _ name: String, _ phase: StudioRun.Phase) -> StudioRun {
+            StudioRun(comicID: id, runID: name, kind: .pages, phase: phase, done: 0, total: 4, needsYou: false)
+        }
+        var runs = StudioRuns()
+        XCTAssertFalse(runs.isLive(in: market))
+        runs.note(run(market, "a", .started))
+        runs.note(run(market, "b", .started))
+        runs.note(run(other, "c", .started))
+        XCTAssertTrue(runs.isLive(in: market), "Also when the latest news is of another comic.")
+        runs.note(run(market, "a", .settled))
+        XCTAssertTrue(runs.isLive(in: market))
+        runs.note(run(market, "b", .settled))
+        XCTAssertFalse(runs.isLive(in: market))
+        XCTAssertTrue(runs.isLive(in: other))
+        runs.clear(comic: other)
+        XCTAssertFalse(runs.isLive(in: other))
     }
 
     // MARK: Coming back

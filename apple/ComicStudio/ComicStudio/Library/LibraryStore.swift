@@ -11,6 +11,8 @@ final class LibraryStore {
     /// Everything the catalog answered and every comic read here, the hidden ones too.
     private var whole: LibraryCatalog
     private var readingLog: ReadingLog
+    /// The log with the places from the person's account in it, while they sync them.
+    private var everyPlace = ReadingLog()
     private(set) var recent: RecentSearches
     private(set) var originalsTrouble: LibraryTrouble?
     private(set) var membersTrouble: LibraryTrouble?
@@ -27,6 +29,9 @@ final class LibraryStore {
     private var found: [LibraryComic] = []
     /// What a comic's own page learned, by slug.
     private(set) var details: [String: ComicDetails] = [:]
+    private var daily: DailyOriginal
+    /// The Originals read to their End card on this device.
+    private var finished: Set<String> = []
 
     @ObservationIgnored private let files: LibraryFiles
     @ObservationIgnored private var refreshing: Task<Void, Never>?
@@ -38,7 +43,10 @@ final class LibraryStore {
         whole = kept ?? LibraryCatalog(originals: Self.firstLaunchComics)
         readingLog = files.read(.reading, as: ReadingLog.self) ?? ReadingLog()
         recent = files.read(.searches, as: RecentSearches.self) ?? RecentSearches()
+        daily = files.read(.daily, as: DailyOriginal.self) ?? DailyOriginal(today: Self.firstDay)
+        ReadingPlaceStore().takeTimes(from: readingLog)
         noteReading()
+        chooseFeatured()
     }
 
     private static var firstLaunchComics: [LibraryComic] {
@@ -56,8 +64,8 @@ final class LibraryStore {
     /// The catalog for the shelves, without the comics the person hid.
     var catalog: LibraryCatalog { whole.without(hidden) }
 
-    /// Where the person is in what they read, without the hidden comics on Continue reading.
-    var reading: ReadingLog { readingLog.without(hidden) }
+    /// Where the person is in what they read, here or on another device, without the hidden comics on Continue reading.
+    var reading: ReadingLog { everyPlace.without(hidden) }
 
     /// Everything Search looks through on the device.
     var searchable: [LibraryComic] {
@@ -68,6 +76,56 @@ final class LibraryStore {
     /// There are comics, and the person hid every one of them.
     var hidesEverything: Bool { catalog.isEmpty && !whole.isEmpty }
 
+    // MARK: The comic the Library opens with
+
+    /// Today's Original. It was chosen when the Library came on screen and stays while it is there, unless it is hidden,
+    /// withdrawn or not what the filter shows.
+    var featured: LibraryComic? {
+        let catalog = catalog
+        let filter = LibraryFilterStore.shared.filter
+        if let id = daily.comic, let comic = catalog.comic(id), filter.includes(comic) { return comic }
+        return LibraryShelves.featured(in: catalog, reading: reading, finished: finished, filter: filter,
+                                       day: daily.number, now: Date())
+    }
+
+    /// The Library comes on screen: another day has another Original, and so has one the person has started meanwhile.
+    func chooseFeatured() {
+        finished = finishedOriginals()
+        var next = daily
+        next.choose(in: catalog, reading: reading, finished: finished, filter: LibraryFilterStore.shared.filter,
+                    today: Self.today, now: Date())
+        guard next != daily else { return }
+        daily = next
+        files.write(next, as: .daily)
+    }
+
+    private func finishedOriginals() -> Set<String> {
+        #if DEBUG && targetEnvironment(simulator)
+        // What an earlier test read to its end is not this one's.
+        if DebugLaunchRoute.isUITestLaunch { return [] }
+        #endif
+        let places = ReadingPlaceStore()
+        let account = ReadingSyncStore.shared
+        return Set(whole.originals.map(\.id).filter { places.isFinished($0, account: account.place(in: $0)) })
+    }
+
+    private static var today: Int {
+        #if DEBUG && targetEnvironment(simulator)
+        // COMIC_UI_TEST_DAY is the day of a UI test, counted from the first one: 0 opens with the first Original.
+        if DebugLaunchRoute.isUITestLaunch {
+            return ProcessInfo.processInfo.environment["COMIC_UI_TEST_DAY"].flatMap(Int.init) ?? 0
+        }
+        #endif
+        return DailyOriginal.day(of: Date())
+    }
+
+    private static var firstDay: Int {
+        #if DEBUG && targetEnvironment(simulator)
+        if DebugLaunchRoute.isUITestLaunch { return 0 }
+        #endif
+        return today
+    }
+
     // MARK: The catalog
 
     /// The network is known to be away and there are comics to show meanwhile.
@@ -75,8 +133,8 @@ final class LibraryStore {
         !whole.isEmpty && (originalsTrouble == .offline || membersTrouble == .offline)
     }
 
-    /// On appearing and on coming back to the app: once after launch, then only when the catalog is ten minutes old, or to
-    /// make good a read that failed meanwhile.
+    /// On appearing and on coming back to the app: once after launch, then only when the catalog is ten minutes old, or
+    /// to make good a read that failed meanwhile.
     func refreshIfNeeded() {
         guard refreshing == nil else { return }
         if hasAnswered { catchUp() } else { Task { await refresh() } }
@@ -85,6 +143,7 @@ final class LibraryStore {
     /// The connection is back: what failed without it is read once more, and the covers on screen that are missing try
     /// again.
     func connectionReturned() {
+        ReadingSyncStore.shared.comeBack()
         // Nothing has been asked for yet; the first screen that shows comics asks.
         guard hasAnswered || refreshing != nil else { return }
         coverRound += 1
@@ -208,9 +267,9 @@ final class LibraryStore {
         }
     }
 
-    /// A read, asked again quietly while the server wakes or the connection comes and goes (R18). Only a device known to
-    /// have no connection is not waited for: its return asks again (`connectionReturned`). The first moment after the app
-    /// comes back can look the same, so the error alone is not believed.
+    /// A read, asked again quietly while the server wakes or the connection comes and goes (R18). Only a device known
+    /// to have no connection is not waited for: its return asks again (`connectionReturned`). The first moment after
+    /// the app comes back can look the same, so the error alone is not believed.
     nonisolated private static func answer<Value: Sendable>(
         _ read: @Sendable () async throws -> Value
     ) async -> Result<Value, LibraryTrouble> {
@@ -249,32 +308,60 @@ final class LibraryStore {
         keep(next)
     }
 
+    /// Whether this device keeps a place of its own in the comic. The account's place knows no edition, so a comic read
+    /// only elsewhere still asks which one.
+    func keepsPlace(in id: String) -> Bool {
+        readingLog.places.contains { $0.comic == id }
+    }
+
+    /// The places from the person's account have changed, or are gone with them.
+    func takeAccountPlaces() {
+        let places = ReadingPlaceStore()
+        let next = readingLog.with(ReadingSyncStore.shared.places) { places.record(for: $0) }
+        if next != everyPlace { everyPlace = next }
+    }
+
     /// Asks whether the comics that Continue reading shows from their kept cards alone are still listed. A comic that
-    /// is not leaves nothing behind, as in the reader. Asked once: nobody waits for it, and the next refresh asks again.
+    /// is not leaves nothing behind, as in the reader. Asked once: nobody waits for it, and the next refresh asks
+    /// again.
     private func confirmReading() async {
-        let asked = readingLog.unconfirmed(in: whole, now: Date())
+        let asked = everyPlace.unconfirmed(in: whole, now: Date())
         guard !asked.isEmpty,
               let listed = try? await PublicCatalog.members(slugs: asked, transport: AppTransport.shared) else { return }
+        // A comic may be open in another window meanwhile.
+        noteReading()
         var next = readingLog
-        for slug in next.confirm(asked, listed: listed) { ReadingPlaceStore().forget(slug) }
+        let gone = next.confirm(asked, listed: listed)
+        for slug in gone { ReadingPlaceStore().forget(slug) }
         keep(next)
+        for slug in gone { ReadingSyncStore.shared.forget(slug) }
     }
 
     private func keep(_ next: ReadingLog) {
+        // The reader may have moved on in a comic without a change here, as when it was finished.
+        defer { takeAccountPlaces() }
         guard next != readingLog else { return }
         readingLog = next
         files.write(next, as: .reading)
     }
 
-    /// The comic's own page was told that the comic is gone or refused.
+    /// The comic is gone or refused, or shows only to people with its link: nothing of it stays here.
     func forgetPlace(in id: String) {
+        details[id] = nil
+        HeldComics.shared.forget(id)
         ReadingPlaceStore().forget(id)
+        ReadingSyncStore.shared.forget(id)
         noteReading()
         forgottenRound += 1
     }
 
+    /// Whether there is anything for `forgetReading` to forget.
+    var keepsReading: Bool {
+        !ReadingHistory().isEmpty || !readingLog.places.isEmpty || !readingLog.cards.isEmpty
+    }
+
     /// Clear reading history (Account, Reading): every place on this device, the hidden comics' too, and the cards kept
-    /// with them.
+    /// with them. What the account has is cleared there.
     func forgetReading() {
         ReadingHistory().clear()
         keep(ReadingLog())
@@ -346,31 +433,56 @@ final class LibraryStore {
     }
 }
 
-/// What only the published comic itself says: its languages and whether it can be read aloud.
+/// What only the published comic itself says: its languages, whether it can be read aloud and how its first pages look.
 struct ComicDetails: Equatable, Sendable {
     let title: String
     let summary: String
     let rating: String?
     let pages: Int
-    /// The editions' names, in English as everywhere in the app, the author's own language first.
-    let languages: [String]
+    /// The cover the reader shows, for a comic the Library has no card of any more.
+    let cover: URL?
+    /// The editions' language tags, the author's own language first, and the one the comic opens in by itself.
+    let editions: [String]
+    let originalEdition: String
     let readsAloud: Bool
     let readsRightToLeft: Bool
+    let lookInside: [LookInside.Page]
+    /// The width of a page over its height, when it is known before a picture is here.
+    let pageShape: Double?
 
-    static func load(_ link: PublishedComicLink) async throws -> ComicDetails {
-        #if DEBUG && targetEnvironment(simulator)
-        let content = PublicationContentSource.simulatorSource
-        #else
-        let content = PublicationContentSource.live
-        #endif
-        let book = try await content.loadBook(link)
-        let english = Locale(identifier: "en")
-        return ComicDetails(
-            title: book.preview.title, summary: book.preview.synopsis, rating: book.preview.rating,
-            pages: book.preview.pageCount,
-            languages: book.languages.map { english.localizedString(forIdentifier: $0) ?? $0 },
-            readsAloud: book.pages(in: book.selectedLanguage).contains { !$0.isWithheld && !$0.narrationLines.isEmpty },
-            readsRightToLeft: book.isRightToLeft
-        )
+    /// The editions' names, in English as everywhere in the app.
+    var languages: [String] { editions.map(ReaderEditionMenu.name(of:)) }
+
+    init(_ book: PublishedBook) {
+        let pages = book.pages(in: book.defaultLanguage)
+        title = book.preview.title
+        summary = book.preview.synopsis
+        rating = book.preview.rating
+        self.pages = book.preview.pageCount
+        cover = pages.first { $0.number == 0 }?.imageURL
+        editions = book.languages
+        originalEdition = book.defaultLanguage
+        readsAloud = pages.contains { !$0.isWithheld && !$0.narrationLines.isEmpty }
+        readsRightToLeft = book.isRightToLeft
+        lookInside = LookInside.first(of: pages.compactMap {
+            LookInside.Page(number: $0.number, picture: $0.imageURL, letters: $0.letters, isWithheld: $0.isWithheld,
+                            needsWebRenderer: $0.needsWebRenderer)
+        })
+        pageShape = book.pageShape
+    }
+
+    /// Reads the published comic. With `policy` `.safe` a waking studio or a dropped connection is asked again quietly,
+    /// as in the reader; without any connection there is nothing to wait for. The book is held for the reader, which
+    /// often opens it next.
+    static func load(_ link: PublishedComicLink, policy: RequestPolicy) async throws -> ComicDetails {
+        let content = PublicationContentSource.current
+        let book = try await QuietRetry.run(policy: policy, sleep: { seconds in
+            guard await !NetworkStatus.shared.isOffline else { throw PublishedComicError.temporarilyUnavailable }
+            try await QuietRetry.taskSleep(seconds)
+        }, classify: PublishedComicError.outcome(of:)) {
+            try await content.loadBook(link)
+        }
+        await HeldComics.shared.keep(book, for: link)
+        return ComicDetails(book)
     }
 }
