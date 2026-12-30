@@ -84,6 +84,9 @@ final class ReaderPageImage {
     fileprivate(set) var lacksLetters = false
     /// Where the panels are on a sheet the app has drawn, by their names.
     fileprivate(set) var panels: [SheetDrawing.Panel] = []
+    /// Where the balloons are that the app has lettered on this picture. They go with it: a picture that is borrowed from
+    /// another language has none of this page's.
+    fileprivate(set) var lines: [LetterDrawing.Line] = []
     /// Where the picture with letters was drawn for.
     @ObservationIgnored fileprivate var place: LetterPlace?
     /// The small copy is the page as it was lettered before, until its own is there.
@@ -174,13 +177,14 @@ final class ReaderPageImages {
         page.needsWebRenderer || page.picture.map { self.page($0).lacksLetters } == true
     }
 
-    /// Where the page's panels are on the picture it shows.
+    /// Where the page's panels and balloons are on the picture it shows.
     func places(of page: PublishedBookPage) -> SheetPlaces {
         guard let picture = page.picture else { return .none }
         let shown = self.page(picture)
-        if picture.sheet != nil, !shown.lacksLetters { return SheetPlaces(page.panelNames, on: shown.panels) }
         // Frames are places on the finished page. Alone, its drawing has them elsewhere.
-        return page.isFramed ? .none : .measured
+        let panels: SheetPlaces = picture.sheet != nil && !shown.lacksLetters ? SheetPlaces(page.panelNames, on: shown.panels)
+            : page.isFramed ? .none : .measured
+        return picture.drawn.map { panels.with(shown.lines, of: page.id, in: $0.language) } ?? panels
     }
 
     /// The page's panels in reading order, on the picture it shows.
@@ -222,6 +226,7 @@ final class ReaderPageImages {
             if page.lacksLetters || page.borrowsStandIn || page.hasLargeStandIn, !leaving.contains(picture) {
                 page.standIn = nil
                 page.panels = []
+                page.lines = []
                 page.lacksLetters = false
             }
         }
@@ -311,6 +316,7 @@ final class ReaderPageImages {
         page.standIn = UIImage(cgImage: made.small)
         page.lacksLetters = !made.hasLetters
         page.panels = made.panels
+        page.lines = made.lines
         page.borrowsStandIn = false
         page.hasLargeStandIn = isLarge
         if shapes[picture] == nil { noteShape(of: made.small, as: picture) }
@@ -323,6 +329,7 @@ final class ReaderPageImages {
         for picture in standIns.letGo(downTo: limit, needed: Set(window)) {
             pages[picture]?.standIn = nil
             pages[picture]?.panels = []
+            pages[picture]?.lines = []
         }
     }
 

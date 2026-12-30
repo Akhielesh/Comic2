@@ -30,7 +30,9 @@ struct PublicationNetwork: Sendable {
     /// next one and the last one stays, so a test sees how often a link was asked for. A slug without any is gone.
     /// COMIC_UI_TEST_ARTWORK and COMIC_UI_TEST_AUDIO every page's and every line's file. With COMIC_UI_TEST_ARTWORK_ONLY
     /// `small` only the pages' small copies are answered. COMIC_UI_TEST_ARTWORK_FAILS (`<part of a name>:6`) refuses the
-    /// files with that name the first six times they are asked for. COMIC_UI_TEST_NETWORK `none` has no connection at all.
+    /// files with that name the first six times they are asked for. COMIC_UI_TEST_ARTWORK_LATE (`<part of a name>`) keeps
+    /// them on their way, small copies included, until the test lets them come (`LateArtwork`). COMIC_UI_TEST_NETWORK
+    /// `none` has no connection at all.
     static var simulator: Self {
         let environment = ProcessInfo.processInfo.environment
         if environment["COMIC_UI_TEST_NETWORK"] == "none" { return .none }
@@ -52,6 +54,7 @@ struct PublicationNetwork: Sendable {
                 }
             },
             artwork: { url in
+                try await LateArtwork.shared?.arrives(url)
                 guard let artwork, !onlySmall || url.path.hasSuffix("-w480.webp"),
                       FailingArtwork.shared?.fails(url) != true else {
                     throw PublishedComicError.unavailable
@@ -89,6 +92,31 @@ struct PublicationNetwork: Sendable {
                 left -= 1
                 return true
             }
+        }
+    }
+
+    /// A page whose picture is on its way until `ai.dreamstreamstudio.comicstudio.artwork` is posted to the simulator, as
+    /// UITestLook hears of a new look: a time in seconds could be over before a busy Mac has looked at the page.
+    private final class LateArtwork: @unchecked Sendable {
+        static let shared = ProcessInfo.processInfo.environment["COMIC_UI_TEST_ARTWORK_LATE"].map(LateArtwork.init)
+        private let lock = NSLock()
+        private let name: String
+        private var isHeld = true
+
+        init(_ name: String) {
+            self.name = name
+            CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+                LateArtwork.shared?.letGo()
+            }, "ai.dreamstreamstudio.comicstudio.artwork" as CFString, nil, .deliverImmediately)
+        }
+
+        func arrives(_ url: URL) async throws {
+            guard url.lastPathComponent.contains(name) else { return }
+            while lock.withLock({ isHeld }) { try await Task.sleep(for: .milliseconds(200)) }
+        }
+
+        private func letGo() {
+            lock.withLock { isHeld = false }
         }
     }
 

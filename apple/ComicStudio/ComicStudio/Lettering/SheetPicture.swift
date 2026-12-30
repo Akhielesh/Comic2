@@ -84,7 +84,8 @@ private actor SheetPress {
             let smallSize = LetteredPicture.small(aspect: aspect, side: smallPixels)
             let picture = try sheet(page, size: onlySmall ? smallSize : place.pixels(aspect: aspect), files: files)
             let small = try onlySmall ? picture : LetteredPicture.sheet(smallSize, over: picture)
-            return LetteredPicture(picture: onlySmall ? nil : picture, small: small, hasLetters: true, panels: page.sheet.panels)
+            return LetteredPicture(picture: onlySmall ? nil : picture, small: small, hasLetters: true, panels: page.sheet.panels,
+                                   lines: drawing.lines)
         }
     }
 

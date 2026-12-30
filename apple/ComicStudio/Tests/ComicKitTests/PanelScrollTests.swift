@@ -35,4 +35,40 @@ final class PanelScrollTests: XCTestCase {
     func testBarsThatFillTheScreenMoveNothing() {
         XCTAssertNil(PanelScroll.offset(panel: 300...400, current: 0, screen: 250, above: 72, below: 200, page: 900))
     }
+
+    // MARK: A balloon
+
+    /// The same page and phone: 395 points are free, from 72 to 467, and the page ends at 1 333.
+    private func reveal(_ balloon: ClosedRange<Double>, from current: Double) -> Double? {
+        PanelScroll.reveal(balloon, current: current, screen: 667, above: 72, below: 200, page: 2_000)
+    }
+
+    func testABalloonInSightLeavesThePageStill() {
+        XCTAssertNil(reveal(80...400, from: 0))
+        XCTAssertNil(reveal(72...467, from: 0), "it fills the room exactly")
+    }
+
+    func testThePageGoesNoFartherThanTheBalloonNeeds() {
+        XCTAssertEqual(reveal(500...560, from: 0), 93, "its foot stands on the lower bar")
+        XCTAssertEqual(reveal(1_500...1_560, from: 1_000), 1_093)
+        XCTAssertEqual(reveal(700...760, from: 1_000), 628, "back up, its head under the upper bar")
+    }
+
+    func testABalloonTallerThanTheRoomStartsAtItsTop() {
+        XCTAssertEqual(reveal(700...1_300, from: 0), 628)
+        XCTAssertNil(reveal(700...1_300, from: 628))
+    }
+
+    func testABalloonAtThePagesOwnEndsTakesThePageToThemAndNotBeyond() {
+        XCTAssertEqual(reveal(20...60, from: 300), 0)
+        XCTAssertNil(reveal(20...60, from: 0))
+        XCTAssertEqual(reveal(1_940...1_980, from: 700), 1_333)
+        XCTAssertNil(reveal(1_940...1_980, from: 1_333))
+    }
+
+    func testBarsThatFillTheScreenMoveNoBalloon() {
+        XCTAssertNil(PanelScroll.reveal(300...400, current: 0, screen: 250, above: 72, below: 200, page: 2_000))
+        XCTAssertNil(PanelScroll.reveal(300...400, current: 0, screen: 667, above: 72, below: 200, page: 600),
+                     "a page that fits has nowhere to go")
+    }
 }
