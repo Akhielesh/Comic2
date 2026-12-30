@@ -3,7 +3,7 @@
 // verb, typos included) versus a WHICH-look question, an ask to browse the free presets, words about looks already
 // there, a lettering style, or words about other things.
 import { describe, expect, it } from 'vitest';
-import { styleLooksAsk } from './styleAsk.js';
+import { drawnLooksRedirect, styleLooksAsk } from './styleAsk.js';
 
 describe('styleLooksAsk', () => {
   it.each([
@@ -68,6 +68,72 @@ describe('styleLooksAsk', () => {
     "don't draw yet. which styles fit?",
     '',
     '   '
+  ])('%s → no', (text) => {
+    expect(styleLooksAsk(text)).toBeNull();
+  });
+
+  // One page of the comic in several looks: the page comes back, and the clearest number in the whole message wins.
+  it.each([
+    ['page 1 in 4 styles', 4, 1],
+    ['page one four ways', 4, 1],
+    ['draw page 2 three different ways', 3, 2],
+    ['show the first page 3 ways', 3, 1],
+    ['page 3 in 5 looks please', 5, 3],
+    ['I want to see my first page in different looks', 4, 1],
+    ['Show me some looks. It must be a real page.', 3, 1],
+    ['Can we see some looks for the opening page? Maybe 5 looks.', 5, 1],
+    ['lets comapre stlyes on the opening page, five diferent sytles', 5, 1],
+    ['I would like a reference picture of page 1', 4, 1]
+  ])('%s → %i looks of page %i', (text, count, page) => {
+    expect(styleLooksAsk(text)).toEqual({ count, clamped: false, page });
+  });
+
+  it('counts the looks a message names, and hands them back', () => {
+    expect(styleLooksAsk('page 1 in noir, manga and watercolor')).toEqual({ count: 3, clamped: false, page: 1, named: ['noir', 'manga', 'watercolor'] });
+    expect(styleLooksAsk('Show me page 2 in noir ink and webtoon')).toEqual({ count: 2, clamped: false, page: 2, named: ['noir ink', 'webtoon'] });
+    expect(drawnLooksRedirect(styleLooksAsk('page 1 in noir, manga and watercolor')!)).toContain('page 1 and count 3 (and presetIds or directions only for looks they named: noir, manga, watercolor)');
+  });
+
+  it.each([
+    ['show me 4 sample images', 4],
+    ['Generate a sample image for me', 3],
+    ['can you make 3 refrence pictures for the style', 3],
+    ['show me smaple imges of the comic', 3],
+    ['show me 3 stiles', 3],
+    ['4 loks please', 4],
+    ['first draw a sample image so I can see what it would be like', 3]
+  ])('near spellings and sample pictures: %s → %i', (text, count) => {
+    expect(styleLooksAsk(text)).toEqual({ count, clamped: false });
+  });
+
+  it('keeps two requests apart: page 2 is drawn, the looks are of no page', () => {
+    expect(styleLooksAsk('draw page 2 and show me 3 looks')).toEqual({ count: 3, clamped: false });
+    expect(styleLooksAsk('change to 3 looks and 8 pages')).toEqual({ count: 3, clamped: false });
+  });
+
+  it.each([
+    // A number of something else is never a number of looks.
+    'draw 4 pages in a noir style',
+    'make page 3 4 panels in this style',
+    'draw 3 friends with different looks',
+    '4 ways to end page 1',
+    // One look, or two drawings, is no set of looks.
+    'draw page 1 in ink and pencil',
+    'draw page 1 in noir, not manga',
+    'draw page 1 in noir and page 2 in manga',
+    'make page 1 in the same style as page 2',
+    'I like the look, draw pages 1 to 4',
+    // Pictures the person brought, or of something in the story.
+    'use this reference image',
+    'I uploaded 3 sample images of my dog',
+    'I have 2 sample images',
+    'make a sample image of the castle',
+    'can I hear some voice samples',
+    // Real words close to a look word.
+    'draw 3 mages',
+    'draw 4 books on the shelf',
+    'keep it simple, 3 images',
+    'she is a stylist with 3 hairstyles'
   ])('%s → no', (text) => {
     expect(styleLooksAsk(text)).toBeNull();
   });
