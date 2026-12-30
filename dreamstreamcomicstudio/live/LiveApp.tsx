@@ -20,8 +20,7 @@ import { sweepDiscardedRecordings } from './components/SaveSheet';
 import { findMyEvent } from './events';
 import type { Nav } from './nav';
 import { pullPrefsFromCloud } from './sync';
-import { setThemePreference } from '../services/theme';
-import { ACCENTS, applyAppearance, loadAppearance, saveAppearance, useLiveTheme, type Appearance } from './theme';
+import { ACCENTS, applyAppearance, flipLook, loadAppearance, saveAppearance, useLiveTheme, type Appearance } from './theme';
 import { CreateView } from './views/CreateView';
 import { DashboardView } from './views/DashboardView';
 import { EventPage } from './views/EventPage';
@@ -38,14 +37,13 @@ import { useCalls } from './calls/callCenter';
 import { CallHost } from './views/calls/CallHost';
 import { InviteHost } from './views/monitor/InviteHost';
 import { openInvite } from './monitor/invite';
-import { StudiosCard } from './components/StudiosCard';
+import { StudioSwitch } from './components/StudioSwitch';
 import { isMissed, CALLS_SEEN_KEY } from './views/callsBadge';
 import { StudioView } from './views/StudioView';
 import { SummaryView } from './views/SummaryView';
 import { ViewerView } from './views/ViewerView';
 import { Icon } from './ui/icons';
 import { LiveLegalLinks } from './ui/legalLinks';
-import { StreamStudioLogo } from './ui/logo';
 import { ScreenBoundary } from './ui/ScreenBoundary';
 import { Avatar, Btn, cx, useToasts, type PushToast } from './ui/primitives';
 import { askForCode, StepUpHost } from './views/account/StepUp';
@@ -176,6 +174,7 @@ const TOUR_FOR: Partial<Record<Route['view'], TourId>> = {
 /** Avatar button + menu: sign in / create, or who you are + sign out. */
 function AccountButton({ onSettings, push, compact }: { onSettings: () => void; push: PushToast; compact?: boolean }) {
   const account = useAccount();
+  const theme = useLiveTheme();
   const [menu, setMenu] = useState(false);
   if (account.status === 'needs_mfa') {
     // Password given, two-step code still owed: finishing is the one thing to do.
@@ -226,11 +225,14 @@ function AccountButton({ onSettings, push, compact }: { onSettings: () => void; 
             <b>{name}</b>
             <span className="faint">{account.email}</span>
           </div>
-          <StudiosCard compact />
           {account.status === 'needs_code' && (
             <button role="menuitem" onClick={() => { setMenu(false); openAuth('code'); }}><Icon name="lock" size={15} />Enter welcome code</button>
           )}
           <button role="menuitem" onClick={() => { setMenu(false); onSettings(); }}><Icon name="user" size={15} />Account &amp; sync</button>
+          {/* The rail has this switch; phones have no rail. */}
+          {compact && (
+            <button role="menuitem" onClick={() => { setMenu(false); flipLook(); }}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={15} />{theme === 'dark' ? 'Light mode' : 'Dark mode'}</button>
+          )}
           <button role="menuitem" onClick={() => { setMenu(false); openHelp(); }}><Icon name="help" size={15} />Help &amp; tours</button>
           <button role="menuitem" onClick={() => { setMenu(false); location.hash = '#/settings?s=security'; }}><Icon name="shield" size={15} />Security</button>
           <button role="menuitem" onClick={() => {
@@ -484,9 +486,7 @@ export function LiveApp() {
       {!fullBleed && (
         <nav className={cx('rail', !railOpen && 'slim')} aria-label="Main">
           <div className="rail-top">
-            <button className="rail-logo" onClick={() => nav.dashboard()}>
-              <StreamStudioLogo />
-            </button>
+            <StudioSwitch onHome={() => nav.dashboard()} />
             <button className="rail-collapse" onClick={() => setRailOpen((o) => !o)} aria-label={railOpen ? 'Collapse navigation' : 'Expand navigation'}>
               <Icon name={railOpen ? 'chevronLeft' : 'chevronRight'} size={16} />
             </button>
@@ -513,7 +513,7 @@ export function LiveApp() {
           <div className="rail-foot">
             <button
               className="nav-item"
-              onClick={() => setThemePreference(theme === 'dark' ? 'light' : 'dark')}
+              onClick={flipLook}
             >
               <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
               <span className="nav-label">{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
@@ -553,7 +553,7 @@ export function LiveApp() {
       {/* Phones: compact top bar (brand + account) and a thumb-reach bottom tab bar. */}
       {!fullBleed && (
         <header className="mtop">
-          <button className="rail-logo" onClick={() => nav.dashboard()}><StreamStudioLogo /></button>
+          <StudioSwitch onHome={() => nav.dashboard()} />
           <span className="spacer" />
           <AccountButton onSettings={() => nav.settings()} push={push} compact />
         </header>

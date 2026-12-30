@@ -17,8 +17,10 @@ import { STREAM_HOST_ON, screenOfHash } from '@/shared/streamHost';
 import { ON_STREAM_HOST } from '../../host';
 import { Icon } from '../../ui/icons';
 import { LiveLegalLinks } from '../../ui/legalLinks';
-import { StreamStudioLogo, StreamStudioMark } from '../../ui/logo';
-import { Avatar, Btn, type PushToast } from '../../ui/primitives';
+import { StreamStudioMark } from '../../ui/logo';
+import { Avatar, Btn, IconBtn, type PushToast } from '../../ui/primitives';
+import { StudioSwitch } from '../../components/StudioSwitch';
+import { flipLook, useLiveTheme } from '../../theme';
 import { askForCode } from './StepUp';
 import './account.css';
 
@@ -65,15 +67,20 @@ function GateSplash({ finishing }: { finishing?: boolean }) {
 /** The card every gate screen shares. Focus lands on its heading (unless a sheet already has it). */
 function GatePage({ title, children, linkNote = true }: { title: string; children: React.ReactNode; linkNote?: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const dark = useLiveTheme() === 'dark';
   useEffect(() => {
     const active = document.activeElement;
     if (active instanceof HTMLElement && active.closest('[role="dialog"]')) return;
     heading.current?.focus({ preventScroll: true });
   }, []);
   return (
-    <main className="gate-page" aria-labelledby="gate-title">
-      <div className="card card-pad gate-card">
-        <div className="gate-brand"><StreamStudioLogo /></div>
+    <div className="gate-page">
+      {/* The studio menu and the look, where every other studio has them: nobody is stuck here without an account. */}
+      <header className="gate-top">
+        <StudioSwitch />
+        <IconBtn name={dark ? 'sun' : 'moon'} label={dark ? 'Light mode' : 'Dark mode'} onClick={flipLook} />
+      </header>
+      <main className="card card-pad gate-card" aria-labelledby="gate-title">
         <h1 id="gate-title" ref={heading} tabIndex={-1} className="serif">{title}</h1>
         {children}
         {linkNote && (
@@ -85,13 +92,13 @@ function GatePage({ title, children, linkNote = true }: { title: string; childre
             </span>
           </p>
         )}
-      </div>
+      </main>
       <div className="gate-foot">
         {/* The main front page's escape hatch (?home=1): the bare '/' sends a browser without the member hint to Comic Studio. */}
         <a href={mainAppUrl('/?home=1')}>DreamStream home</a>
         <LiveLegalLinks compact />
       </div>
-    </main>
+    </div>
   );
 }
 

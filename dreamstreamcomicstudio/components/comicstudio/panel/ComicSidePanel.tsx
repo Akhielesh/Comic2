@@ -5,18 +5,24 @@
 //   Inside a comic: the way back, unless the header above already has it (backInHeader), then the comic's own sections
 //   (ComicSection) and, where there is room for whole rows, your other comics. The comic's name, stage and next step are
 //   the header's and the status row's; the panel leaves them there.
-//   At the foot, everywhere: one short row with the other places (Images, Chat, Library, More).
+//   Inside a comic it starts with the studio menu (components/nav), which the studio's own header has no room for; every
+//   other screen has it in the header above.
+//   At the foot, everywhere: one short row with Comic Studio's other places (Images, Library, More).
 // Ink only: no hue, no ultramarine, no wash, no spark, no price (tests/config/sparkGuard and colourUseGuard hold the
 // panel to the ink-only navigation rule). New comic is the My comics view's one fill, an outline on its own view, and
 // a plain row anywhere else, so every view keeps one fill.
 
 import React from 'react';
-import { ArrowLeft, BookOpen, Bug, CircleHelp, Image as ImageIcon, Layers, MessageCircle, MoreHorizontal, Plus } from 'lucide-react';
+import { ArrowLeft, Bug, CircleHelp, Grip, Layers, MoreHorizontal, Plus } from 'lucide-react';
 import type { Project } from '../../../types';
 import type { ComicStageRow } from '../../../services/comicWorkspaceActivity';
 import { cn } from '../../../lib/utils';
 import { CLIP_TEXT } from '../../chat/studioDesign';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../../ds/Menu';
+import { COMIC_HOME_LABEL } from '../../comicshost/ComicStudioBrand';
+import { PLACE_ICON } from '../../nav/placeIcons';
+import { StudioBrand, StudioSwitcher, type OwnPlaces } from '../../nav/StudioSwitcher';
+import { inAppWebView } from '../../../services/appHost';
 import { openFeedbackReport } from '../../../services/openFeedbackReport';
 import { PanelComics } from './PanelComics';
 import type { PanelCurrentComic } from './panelModel';
@@ -139,11 +145,14 @@ export function ComicSidePanel({ place, links, onMyComics, comic, comicSection, 
   const places: Destination[] = links
     ? ([
         inComic && { key: 'new', label: 'New comic', short: 'New', icon: <Plus aria-hidden />, onClick: links.onNewComic },
-        links.onImages && { key: 'images', label: 'Images', icon: <ImageIcon aria-hidden />, onClick: links.onImages, current: place === 'images' },
-        links.onChat && { key: 'chat', label: 'Chat', icon: <MessageCircle aria-hidden />, onClick: links.onChat },
-        { key: 'library', label: 'Library', icon: <BookOpen aria-hidden />, onClick: links.onLibrary }
+        links.onImages && { key: 'images', label: 'Images', icon: <PLACE_ICON.images aria-hidden />, onClick: links.onImages, current: place === 'images' },
+        // On the web, Chat is in the studio menu. The iPhone and iPad app has no such menu, so there it stays here.
+        inAppWebView() && links.onChat && { key: 'chat', label: 'Chat', icon: <PLACE_ICON.chat aria-hidden />, onClick: links.onChat },
+        { key: 'library', label: 'Library', icon: <PLACE_ICON.library aria-hidden />, onClick: links.onLibrary }
       ].filter(Boolean) as Destination[])
     : [];
+  // Inside a comic, the studio menu opens these places the comic's own way (it closes its drawer first).
+  const own: OwnPlaces = { comics: myComics, images: links?.onImages, chat: links?.onChat, library: links?.onLibrary };
   const help: Destination[] = [
     inComic && onGuide
       ? { key: 'guide', label: 'Studio guide', icon: <CircleHelp aria-hidden />, onClick: onGuide }
@@ -182,6 +191,7 @@ export function ComicSidePanel({ place, links, onMyComics, comic, comicSection, 
   if (compact) {
     return (
       <nav id={id} aria-label={PANEL_LABEL} data-comic-panel="rail" className={cn('flex h-full min-h-0 flex-col items-center gap-1 overflow-y-auto overscroll-contain py-1.5', className)}>
+        {inComic && <StudioSwitcher place="comics" own={own} icon={<Grip className="h-4 w-4 shrink-0" aria-hidden />} className={cn(RAIL_ITEM, PANEL_ROW_IDLE)} />}
         {myComicsButton}
         {inComic ? comicSection : newComicButton}
         {links && (
@@ -229,6 +239,8 @@ export function ComicSidePanel({ place, links, onMyComics, comic, comicSection, 
     <nav id={id} aria-label={PANEL_LABEL} data-comic-panel="open" className={cn('flex h-full min-h-0 min-w-0 flex-col overflow-hidden', className)}>
       {inComic ? (
         <>
+          {/* Inside the app there is no studio menu, and the panel keeps its height for the comic. */}
+          <StudioBrand place="comics" homeLabel={COMIC_HOME_LABEL} onHome={myComics} own={own} className="shrink-0 px-3 pt-1.5" inApp={<></>} />
           {/* The sections take what they need (a long book scrolls); your other comics have what is left, in whole rows. */}
           <div className="flex min-h-0 min-w-0 shrink flex-col gap-0.5 overflow-y-auto overscroll-contain p-1.5" data-panel-sections>
             {myComicsButton}

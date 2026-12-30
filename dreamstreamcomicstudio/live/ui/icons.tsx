@@ -5,6 +5,7 @@ const P = (d: string, extra?: Record<string, unknown>) => h('path', { d, ...(ext
 
 const ICONS: Record<string, React.ReactElement[]> = {
   // nav
+  apps: [P('M5 5h.01M12 5h.01M19 5h.01M5 12h.01M12 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01', { strokeWidth: 3 })],
   grid: [P('M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z')],
   broadcast: [P('M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2'), P('M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4'), h('circle', { cx: 12, cy: 12, r: 2, fill: 'currentColor', stroke: 'none' })],
   sliders: [P('M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6')],

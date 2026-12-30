@@ -3,11 +3,15 @@ import {
   Plus, MoreVertical, MoreHorizontal, Trash2, Pencil, ArrowLeft, GitBranch, Check, X,
   FolderPlus, ChevronDown, ChevronRight, FolderInput, Loader2, Search, Library,
   LayoutDashboard, LayoutGrid, Wrench, Settings, PanelLeftClose, PanelLeftOpen,
-  Sun, Moon, Monitor
+  Sun, Moon, Monitor, Grip, User as UserIcon
 } from 'lucide-react';
 import type { ChatSession, ChatProject } from '../../services/chatStorage';
 import { iconByName, colorByKey } from '../../services/chatProjectStyle';
 import { useTheme, type ThemePreference } from '../../services/theme';
+import { inAppWebView } from '../../services/appHost';
+import { useAccount } from '../account/AccountContext';
+import { requestAccountSettings } from '../account/accountNav';
+import { StudioBrand, StudioSwitcher } from '../nav/StudioSwitcher';
 import { IconButton } from '../ds/IconButton';
 import { isImeComposing } from '../ds/enterKey';
 import {
@@ -305,7 +309,7 @@ const bucketOf = (ts: number, startOfToday: number): RecentBucket => {
 };
 
 // ---------------------------------------------------------------------------
-// Footer account menu — avatar dot + identity + theme & exit actions.
+// Footer account menu — avatar dot + identity + theme, Chat's settings and the account's.
 // ---------------------------------------------------------------------------
 
 const THEME_OPTIONS: { value: ThemePreference; label: string; icon: React.FC<{ className?: string }> }[] = [
@@ -321,6 +325,7 @@ const FooterAccount: React.FC<{
   onBack: () => void;
 }> = ({ userName, subLine, onEditMemory, onBack }) => {
   const { preference, setPreference } = useTheme();
+  const { person } = useAccount();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -342,18 +347,26 @@ const FooterAccount: React.FC<{
           ))}
           <div className="border-t border-[var(--ds-hairline)] my-1" />
           <button onClick={() => { setOpen(false); onEditMemory(); }} className={SIDE_MENU_ITEM}>
-            <Settings className="w-3.5 h-3.5" /> Settings
+            <Settings className="w-3.5 h-3.5" /> Chat settings
           </button>
-          <button onClick={() => { setOpen(false); onBack(); }} className={SIDE_MENU_ITEM}>
-            <ArrowLeft className="w-3.5 h-3.5" /> Back to app
-          </button>
+          {person && (
+            <button onClick={() => { setOpen(false); requestAccountSettings('profile'); }} className={SIDE_MENU_ITEM}>
+              <UserIcon className="w-3.5 h-3.5" /> Account and settings
+            </button>
+          )}
+          {/* Everywhere else the studio menu at the top leads out; the iPhone and iPad app has none. */}
+          {inAppWebView() && (
+            <button onClick={() => { setOpen(false); onBack(); }} className={SIDE_MENU_ITEM}>
+              <ArrowLeft className="w-3.5 h-3.5" /> Back to app
+            </button>
+          )}
         </div>
       )}
       <button
         ref={triggerRef}
         onClick={() => setOpen((v) => !v)}
         className={`w-full flex items-center gap-2.5 rounded-lg px-2 py-1.5 ${DENSITY.coarse} hover:bg-[var(--ds-hover)] ${TRANSITION} ${FOCUS_RING} text-left`}
-        title="Account, theme & exit"
+        title="Account, theme and settings"
         aria-expanded={open}
       >
         <span className={`w-7 h-7 rounded-full ${ACCENT_BG} text-white flex items-center justify-center text-[11px] font-semibold shrink-0`} aria-hidden>
@@ -465,6 +478,7 @@ const ChatSidebarView: React.FC<ChatSidebarProps> = ({
   if (slim) {
     return (
       <div className={`w-12 shrink-0 h-full flex flex-col items-center border-r border-[var(--ds-hairline)] ${SIDEBAR_BG} py-3 gap-1.5 transition-all duration-200`}>
+        <StudioSwitcher place="chat" icon={<Grip className="w-4 h-4" aria-hidden />} className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN}`} />
         <button onClick={() => setSlimPersist(false)} title="Expand sidebar" aria-label="Expand sidebar" className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN}`}>
           <PanelLeftOpen className="w-4 h-4" />
         </button>
@@ -484,9 +498,11 @@ const ChatSidebarView: React.FC<ChatSidebarProps> = ({
         <button onClick={onEditMemory} title="Settings, memory, agents & tools" aria-label="Settings" className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN} ${hasMemory ? 'bg-[var(--ds-accent-soft)]' : ''}`}>
           <Settings className="w-4 h-4" />
         </button>
-        <button onClick={onBack} title="Back to app" aria-label="Back to app" className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN}`}>
-          <ArrowLeft className="w-4 h-4" />
-        </button>
+        {inAppWebView() && (
+          <button onClick={onBack} title="Back to app" aria-label="Back to app" className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN}`}>
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+        )}
       </div>
     );
   }
@@ -495,7 +511,7 @@ const ChatSidebarView: React.FC<ChatSidebarProps> = ({
     <div className={`w-64 max-w-[85vw] shrink-0 h-full flex flex-col border-r border-[var(--ds-hairline)] ${SIDEBAR_BG} transition-all duration-200`}>
       {/* Brand row */}
       <div className="flex items-center justify-between px-3 pt-3 pb-1">
-        <span className={`text-[13px] font-semibold tracking-tight ${INK}`}>Chat Studio</span>
+        <StudioBrand place="chat" inApp={<span className={`text-[13px] font-semibold tracking-tight ${INK}`}>Chat Studio</span>} />
         <IconButton label="Collapse sidebar" size="sm" onClick={() => setSlimPersist(true)} className={MUTED}>
           <PanelLeftClose className="size-4" />
         </IconButton>

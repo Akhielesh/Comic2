@@ -23,11 +23,19 @@
 .rail-collapse:hover { background: var(--hover); color: var(--text); }
 .rail.slim .rail-collapse { margin-left: 0; }
 .logo-text { white-space: nowrap; }
-.rail.slim .logo-text { display: none; }
+.rail.slim .logo-text, .rail.slim .sw-btn svg:nth-child(2) { display: none; }
+.rail.slim .studio-sw { flex-direction: column; }
+.rail.slim .sw-btn svg:last-child { display: block; }
 .rail-logo { display: flex; align-items: center; gap: 10px; padding: 6px 8px 4px; font-weight: 700; font-size: 15.5px; letter-spacing: -.01em; cursor: pointer; border: none; background: none; color: inherit; font-family: inherit; }
 .rail-logo .orb { width: 26px; height: 26px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; flex: none; }
 .rail-logo .orb::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--on-accent); }
 .rail-logo .sub { color: var(--muted); font-weight: 500; }
+.studio-sw { display: flex; align-items: center; min-width: 0; }
+.studio-sw .rail-logo { padding: 6px 4px; }
+.sw-btn { display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 4px 6px; border: none; border-radius: var(--r-xs); background: none; color: inherit; font-family: inherit; font-size: 14px; font-weight: 600; line-height: 1.25; text-align: left; cursor: pointer; }
+.sw-btn:hover, .sw-btn[aria-expanded=true] { background: var(--hover); }
+.sw-btn small { display: block; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.sw-btn svg:last-child { display: none; }
 .rail-nav { display: flex; flex-direction: column; gap: 2px; margin-top: 22px; }
 .rail.slim .rail-nav { margin-top: 18px; align-items: center; width: 100%; }
 .nav-item {
@@ -57,7 +65,9 @@
 @media (max-width: 880px) {
   .rail { width: 64px; padding: 18px 10px; align-items: center; }
   .rail .logo-text, .rail .nav-label, .rail .nav-sect, .rail .rail-user .ru-txt, .rail .rail-collapse { display: none; }
-  .rail .rail-top { flex-direction: column; gap: 10px; padding: 0; }
+  .rail .rail-top, .rail .studio-sw { flex-direction: column; gap: 10px; padding: 0; }
+  .rail .sw-btn svg:nth-child(2) { display: none; }
+  .rail .sw-btn svg:last-child { display: block; }
   .rail .rail-nav { margin-top: 18px; align-items: center; width: 100%; }
   .rail .nav-item { width: 42px; height: 42px; justify-content: center; padding: 0; gap: 0; }
 }

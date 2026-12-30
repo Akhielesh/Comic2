@@ -130,7 +130,7 @@ export const ComicsHeader: React.FC<ComicsHeaderProps> = ({
       <ChevronLeft size={18} aria-hidden />
     </IconButton>
   ) : (
-    <ComicStudioBrand onHome={onGoHome} />
+    <ComicStudioBrand onHome={onGoHome} onOpenChange={(opened) => opened && setOpen(false)} />
   );
 
   // From lg: the section links on the landing, and the Library on every page (marked when it is the page).

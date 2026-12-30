@@ -57,7 +57,7 @@ describe('ChatSidebar on touch', () => {
     for (const name of [/New chat/, /^Search/, /^Library$/, /^Dashboards$/, /^More$/]) {
       expect(screen.getByRole('button', { name }).className, String(name)).toContain(TOUCH);
     }
-    expect(screen.getByTitle('Account, theme & exit').className).toContain(TOUCH);
+    expect(screen.getByTitle('Account, theme and settings').className).toContain(TOUCH);
     const collapse = screen.getByRole('button', { name: 'Collapse sidebar' });
     expect(collapse.className).toContain(TOUCH);
     expect(collapse.className).toContain(SQUARE);
@@ -69,7 +69,7 @@ describe('ChatSidebar on touch', () => {
   it('the folded rail’s buttons are named 44 px squares', () => {
     sidebar();
     fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
-    for (const name of ['Expand sidebar', 'New chat', 'Search', 'Library', 'Dashboards', 'Settings', 'Back to app']) {
+    for (const name of ['DreamStream Chat Studio, switch studio', 'Expand sidebar', 'New chat', 'Search', 'Library', 'Dashboards', 'Settings']) {
       const b = screen.getByRole('button', { name });
       expect(b.className, name).toContain(TOUCH);
       expect(b.className, name).toContain(SQUARE);

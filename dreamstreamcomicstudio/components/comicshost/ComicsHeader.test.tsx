@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RADIUS_ROUND } from '../chat/studioDesign';
+import { StudioNavProvider } from '../nav/StudioNav';
 import { ComicsHeader, type ComicsHeaderProps } from './ComicsHeader';
 import { ComicsMark } from './ComicsMark';
 import { AccountProvider } from '../account/AccountContext';
@@ -62,13 +63,13 @@ describe('ComicsHeader', () => {
     }
   });
 
-  it('the lockup names the suite and product beside the canonical DreamStream mark', () => {
-    render(<ComicsHeader {...props()} />);
+  it('the canonical DreamStream mark is home, and the studio menu beside it names the suite and the product', () => {
+    render(<StudioNavProvider value={{ current: 'comics', signedIn: false, staff: false, open: null, goHome: vi.fn(), signIn: vi.fn() }}><ComicsHeader {...props()} /></StudioNavProvider>);
     const home = screen.getByRole('button', { name: 'DreamStream Comic Studio, home' });
-    const visible = (home.textContent ?? '').replace(/\s+/g, ' ').trim();
-    expect(visible).toBe('DreamStream Comic Studio');
     expect(home.querySelector('img')).toHaveAttribute('src', '/stream-studio.svg');
-    expect(home.getAttribute('aria-label')?.startsWith(visible)).toBe(true);
+    const menu = screen.getByRole('button', { name: 'DreamStream Comic Studio, switch studio' });
+    expect([...menu.querySelectorAll('span span')].map((line) => line.textContent)).toEqual(['DreamStream', 'Comic Studio']);
+    expect(home.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('the lockup is the Comic Studio home link', () => {

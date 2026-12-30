@@ -90,9 +90,8 @@
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
   padding: 24px 16px calc(24px + env(safe-area-inset-bottom)); background: var(--bg);
 }
+.gate-top { align-self: stretch; display: flex; align-items: center; justify-content: space-between; margin: calc(-14px + env(safe-area-inset-top)) 0 auto; }
 .gate-card { width: 100%; max-width: 460px; }
-.gate-brand { margin-bottom: 18px; font-weight: 700; font-size: 15.5px; letter-spacing: -.01em; }
-.gate-brand .sub { color: var(--muted); font-weight: 500; }
 .gate-card h1 { font-size: 26px; margin: 0 0 8px; line-height: 1.2; }
 /* Focus is moved here for screen readers; the heading isn't a control, so no ring. */
 .gate-card h1:focus { outline: none; }
@@ -116,7 +115,7 @@
 .gate-who-text span { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
 .gate-who-text .faint { font-size: 11.5px; color: var(--muted); }
 /* Muted, not faint: small text on the canvas keeps AA contrast in both themes. */
-.gate-foot { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 12px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.gate-foot { margin-bottom: auto; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 12px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .gate-foot .legal-links { color: inherit; }
 .gate-foot > a { color: inherit; text-decoration: none; }
 .gate-foot > a:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }

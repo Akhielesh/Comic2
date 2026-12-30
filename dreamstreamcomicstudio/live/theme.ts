@@ -3,7 +3,7 @@
  * docs/features/one-look.md); accent, density and corners are Stream Studio's own and saved here.
  */
 import { useSyncExternalStore } from 'react';
-import { adoptOldLook, initTheme, loadThemePreference, resolveIsDark, subscribeThemePreference } from '../services/theme';
+import { adoptOldLook, initTheme, loadThemePreference, setThemePreference, resolveIsDark, subscribeThemePreference } from '../services/theme';
 
 export type Theme = 'light' | 'dark';
 export type Density = 'calm' | 'pro';
@@ -95,6 +95,9 @@ const subscribeTheme = (notify: () => void): (() => void) => {
 };
 
 /** Light or dark now, following a change made in any studio, tab or address, and the device under System. */
+/** Light and dark, one press: the choice for every DreamStream studio. */
+export const flipLook = (): void => setThemePreference(currentTheme() === 'dark' ? 'light' : 'dark');
+
 export const useLiveTheme = (): Theme => useSyncExternalStore(subscribeTheme, currentTheme, () => 'light');
 
 /** The browser's own bar around the page: the page colour (live/styles/tokens.css --bg). */

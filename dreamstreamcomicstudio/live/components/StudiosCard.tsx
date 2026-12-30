@@ -21,7 +21,6 @@ const BADGE: Record<StudioAccess['status'], { text: string; icon: string }> = {
   locked: { text: 'Locked', icon: 'lock' },
 };
 
-/** Shared by the Settings card and the account menu. */
 export function useAccountAccess(): AccountAccess | null | undefined {
   const account = useAccount();
   const [data, setData] = useState<AccountAccess | null | undefined>(undefined);
@@ -66,23 +65,10 @@ export function go(href: string): void {
   location.assign(href);
 }
 
-export function StudiosCard({ compact }: { compact?: boolean }) {
+export function StudiosCard() {
   const data = useAccountAccess();
-  if (data === undefined) return <div className="skeleton" style={{ height: compact ? 44 : 180 }} aria-label="Loading your studios" />;
-  if (data === null) return compact ? null : <p className="faint" style={{ fontSize: 13 }}>Couldn’t load your studios right now.</p>;
-  if (compact) {
-    return (
-      <div className="studio-chips" aria-label="Your studios">
-        {data.studios.map((s) => (
-          <button key={s.id} className={cx('studio-chip', `st-${s.status}`)} onClick={() => go(s.action?.href ?? s.href)} title={`${s.label} — ${s.detail}`}>
-            <Icon name={ICON[s.id]} size={14} />
-            <span>{s.label.replace(' & family calls', '')}</span>
-            <i aria-label={BADGE[s.status].text} />
-          </button>
-        ))}
-      </div>
-    );
-  }
+  if (data === undefined) return <div className="skeleton" style={{ height: 180 }} aria-label="Loading your studios" />;
+  if (data === null) return <p className="faint" style={{ fontSize: 13 }}>Couldn’t load your studios right now.</p>;
   return (
     <div className="studios-card" data-tour="your-studios">
       <div className="studios-head">

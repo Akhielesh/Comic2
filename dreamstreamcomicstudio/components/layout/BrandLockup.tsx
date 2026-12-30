@@ -16,6 +16,8 @@ interface BrandLockupProps {
   label?: string;
   /** Show the suffix at every width (a product lockup such as "Comic Studio", one line). Default: DS-2's rule. */
   suffixAlways?: boolean;
+  /** The mark alone (the studio menu beside it says the name: components/nav/StudioSwitcher.tsx). */
+  markOnly?: boolean;
 }
 
 /** The DreamStream mark: the checked-in app icon (public/stream-studio.svg, the source of every app icon). */
@@ -34,12 +36,13 @@ export const BrandLockup: React.FC<BrandLockupProps> = ({
   name = 'DreamStream',
   suffix = 'Studio',
   label = 'DreamStream Studio, home',
-  suffixAlways = false
+  suffixAlways = false,
+  markOnly = false
 }) => {
   const content = (
     <>
       {mark ?? <img src={BRAND_MARK_SRC} alt="" width={28} height={28} draggable={false} className="size-7 shrink-0 select-none" />}
-      <span className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap leading-none">
+      {!markOnly && <span className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap leading-none">
         <span className={cn('text-[length:var(--ds-text-md)] font-semibold tracking-[-0.01em]', INK)}>{name}</span>
         {/* A real space between the two words: the flex gap draws it, but the text a screen reader and axe compare
             with the button's aria-label ("Comic Studio, home") must read "Comic Studio", not "ComicStudio". */}
@@ -47,7 +50,7 @@ export const BrandLockup: React.FC<BrandLockupProps> = ({
         {/* DS-2's rule read `min-[380px]:inline`, which this config's raw screens compile to nothing (the suffix never
             showed); `medium` (600 px) is the first named screen with room for it beside the main site's header. */}
         <span className={cn(suffixAlways ? 'inline text-[length:var(--ds-text-md)] font-medium' : 'hidden text-[length:var(--ds-text-md)] font-medium medium:inline', MUTED)}>{suffix}</span>
-      </span>
+      </span>}
     </>
   );
 
@@ -61,7 +64,7 @@ export const BrandLockup: React.FC<BrandLockupProps> = ({
         className={`${cn(
           '-ml-1 flex min-w-0 items-center gap-2 px-1 py-1 transition-opacity duration-[var(--ds-motion-fast)] hover:opacity-80',
           RADIUS_CONTROL,
-          DENSITY.coarse,
+          markOnly ? cn('shrink-0 justify-center', DENSITY.coarseSquare) : DENSITY.coarse,
           className
         )} ${FOCUS_RING}`}
       >

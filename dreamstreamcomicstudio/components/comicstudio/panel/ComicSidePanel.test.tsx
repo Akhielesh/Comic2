@@ -61,7 +61,7 @@ describe('the frame’s side panel: open, rail, remembered', () => {
     const goTo = within(panel()).getByRole('list', { name: 'Go to' });
     const parts = [within(panel()).getByRole('button', { name: 'My comics' }), within(panel()).getByRole('button', { name: 'New comic' }), within(panel()).getByRole('group', { name: 'Your comics' }), goTo];
     for (let i = 1; i < parts.length; i += 1) expect(parts[i - 1].compareDocumentPosition(parts[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(goTo).getAllByRole('button').map((b) => b.textContent)).toEqual(['Images', 'Chat', 'Library', 'More']);
+    expect(within(goTo).getAllByRole('button').map((b) => b.textContent)).toEqual(['Images', 'Library', 'More']);
     fireEvent.pointerDown(within(goTo).getByRole('button', { name: 'More' }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
     expect(screen.getByRole('menuitem', { name: 'Studio guide' })).toHaveAttribute('href', '/?tour=1');
     expect(screen.getByRole('menuitem', { name: 'Report a problem' })).toBeInTheDocument();
@@ -70,7 +70,7 @@ describe('the frame’s side panel: open, rail, remembered', () => {
     const rail = panel();
     expect(rail).toHaveAttribute('data-comic-panel', 'rail');
     expect(rail.closest('aside')?.className).toContain('comic-workspace-rail');
-    for (const name of ['My comics', 'New comic', 'Images', 'Chat', 'Library']) expect(within(rail).getByRole('button', { name })).toHaveAttribute('title', name);
+    for (const name of ['My comics', 'New comic', 'Images', 'Library']) expect(within(rail).getByRole('button', { name })).toHaveAttribute('title', name);
     expect(within(rail).queryByRole('group', { name: 'Your comics' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Expand project navigation' })).toHaveAttribute('aria-controls', rail.id);
     expect(localStorage.getItem(PANEL_PREFERENCE_KEY)).toBe('closed');
@@ -210,12 +210,28 @@ describe('keyboard, focus order and the phone drawer', () => {
     vi.unstubAllGlobals();
   });
 
-  it('inside a comic the rail keeps its tabs whole: New comic and one More button hold every other place', () => {
+  it('inside the iPhone and iPad app, which has no studio menu, the foot keeps Chat', () => {
+    const app = window as unknown as { webkit?: unknown };
+    app.webkit = { messageHandlers: { dsBridge: { postMessage: vi.fn() } } };
+    try {
+      const nav = links();
+      render(<ComicSidePanel place="comic" links={nav} comicSection={<p>Sections</p>} />);
+      expect(screen.queryByRole('button', { name: /switch studio/ })).toBeNull();
+      const foot = within(screen.getByRole('list', { name: 'Go to' }));
+      expect(foot.getAllByRole('button').map((b) => b.textContent)).toEqual(['New', 'Images', 'Chat', 'Library', 'More']);
+      fireEvent.click(foot.getByRole('button', { name: 'Chat' }));
+      expect(nav.onChat).toHaveBeenCalledTimes(1);
+    } finally {
+      delete app.webkit;
+    }
+  });
+
+  it('inside a comic the rail keeps its tabs whole: the studio menu, New comic and one More button hold every other place', () => {
     comicPanel(vi.fn(), { compact: true, backInHeader: true });
     const buttons = within(panel()).getAllByRole('button').map((b) => b.getAttribute('aria-label'));
-    expect(buttons).toEqual(['Ask the Director', 'New comic', 'More']);
+    expect(buttons).toEqual(['DreamStream Comic Studio, switch studio', 'Ask the Director', 'New comic', 'More']);
     fireEvent.pointerDown(within(panel()).getByRole('button', { name: 'More' }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Images', 'Chat', 'Library', 'Studio guide', 'Report a problem']);
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Images', 'Library', 'Studio guide', 'Report a problem']);
   });
 
   it('inside a comic the Studio guide opens there instead of leaving for the tour (fn-coach)', () => {
@@ -272,8 +288,8 @@ describe('keyboard, focus order and the phone drawer', () => {
     expect(navigation.onOpenStudioWork).toHaveBeenCalledWith('b');
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(toggle);
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Project navigation' })).getByRole('button', { name: 'Chat' }));
-    expect(navigation.onChat).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Project navigation' })).getByRole('button', { name: 'Images' }));
+    expect(navigation.onImages).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 

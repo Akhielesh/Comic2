@@ -45,6 +45,15 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 
 ## Log
 
+### 2026-12-30 · Web · One studio menu, and it is not in the app
+
+- **Every web studio now has the same menu at the top left** ([how it works](../features/studio-switcher.md)): Comic Studio,
+  Images, Chat Studio, Stream Studio, Library and Models, one list in one order. The drop-down on the main site, the header
+  that slid over Chat and the panel's own Chat link are gone.
+- **Inside the app nothing changes.** `inAppWebView()` hides the menu; the comics pages show the plain Comic Studio mark
+  and name there, and the panel's foot keeps its Chat, as before.
+- **Nothing for the app to do.** If the app wants to offer the other studios, use these six names and this order.
+
 ### 2026-12-30 · Web · One look for every studio
 
 - **Light, Dark, Paper or System is one choice for every DreamStream address** ([how it works](../features/one-look.md),

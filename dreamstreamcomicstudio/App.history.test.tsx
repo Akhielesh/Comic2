@@ -556,9 +556,9 @@ describe('App: system Back from a comic', { timeout: 40_000 }, () => {
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'Models' }, SLOW)).toBeInTheDocument();
     const length = window.history.length;
-    // The header's Comic menu → Library.
-    fireEvent.click(screen.getByRole('button', { name: 'Comic' }));
-    fireEvent.click((await screen.findAllByText('Library', undefined, SLOW))[0]);
+    // The studio menu → Library.
+    fireEvent.click(screen.getByRole('button', { name: 'DreamStream Models, switch studio' }));
+    fireEvent.click(await screen.findByRole('link', { name: /^Library/ }, SLOW));
     // The catalog stays, and so does its address, until the Library can be shown.
     await waitFor(() => expect(`${window.location.pathname}${search()}`).toBe('/?view=gallery'), SLOW);
     expect(window.history.length).toBe(length + 1);

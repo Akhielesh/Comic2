@@ -26,7 +26,7 @@ const decls = (body: string): Record<string, string> =>
   );
 
 const shell = decls(ruleBody(readFileSync(path.join(HERE, 'comicsShell.css'), 'utf8'), '.comics-shell-width'));
-const lockup = decls(ruleBody(readFileSync(path.join(HERE, 'comicsShell.css'), 'utf8'), '.comics-shell-width .comic-suite-lockup'));
+const lockup = decls(ruleBody(readFileSync(path.join(HERE, 'comicsShell.css'), 'utf8'), ".comics-shell-width [data-slot='brand-lockup']"));
 const landing = decls(ruleBody(readFileSync(path.join(HERE, 'comicsLanding.css'), 'utf8'), '.comics-landing-column'));
 
 /** The column the rule lays out in a container `w` px wide (the CSS, in numbers). */

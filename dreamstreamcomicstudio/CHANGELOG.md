@@ -6,6 +6,10 @@ All notable user-facing changes. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **One studio menu, in the same place everywhere.** The top left of every studio now says where you are and opens one
+  list: Comic Studio, Images, Chat Studio, Stream Studio, Library and Models. It is the same list with the same names on
+  the main site, in Chat, in Comic Studio (inside a comic too) and in Stream Studio, which had no way to the others. A place
+  that opens at another DreamStream address says so first. On a small phone, Stream Studio's dashboard no longer runs off the side.
 - **Report this picture, in your own comics.** If a picture the studio drew for you isn't right to have, the ⋯ menu of
   that page or the cover can report it: pick a reason, add a note if you like, and send it. It goes to the people who
   review reports. Your comic stays as it is, and reporting costs nothing.
