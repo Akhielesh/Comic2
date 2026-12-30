@@ -110,6 +110,11 @@ final class VerticalComicTests: XCTestCase {
         ], arguments: UITestLaunch.largestTextArguments)
         let retry = app.buttons["reader.page.retry"], next = app.buttons["reader.nextPage"]
         XCTAssertTrue(retry.waitToExist(timeout: 30), "The page says that it could not load.")
+        // At this size the words open with the comic, under the page. Without them the column has the whole screen.
+        let done = app.buttons["reader.transcript.done"]
+        XCTAssertTrue(waitUntil(done, isHittable: true))
+        done.tap()
+        waitForDismissal(of: done)
         let isInReach = { retry.exists && (0.1...0.65).contains(retry.frame.midY / app.frame.height) }
         XCTAssertTrue(push(app, until: isInReach), "All of the note can be scrolled into sight.")
         attachDesignScreenshot(app, named: "vertical-comic-note-largest-text-dark")
