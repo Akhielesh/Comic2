@@ -245,7 +245,7 @@ struct BlockMenuItem: View {
     let action: BlockAction
 
     var body: some View {
-        Button(action: action.run) {
+        Button(role: action.offer == .block ? .destructive : nil, action: action.run) {
             Label(action.title, systemImage: action.isUnblock ? "hand.raised.slash" : "hand.raised")
         }
         .accessibilityHint(hint)
