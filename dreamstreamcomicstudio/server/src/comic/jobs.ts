@@ -1170,8 +1170,8 @@ export const sheetTargets = (
   };
 };
 
-/** Whether a render_pages `includeCover` draws the cover now (forced: any idle cover; else undrawn or out of date). */
-const coverWanted = (doc: ComicDoc, force?: boolean): boolean => (force ? !isBusy(doc.cover.render) : coverNeedsDraw(doc));
+/** Whether a render_pages `includeCover` draws the cover now (forced: any idle cover; else undrawn or out of date). Never in a book without one. */
+const coverWanted = (doc: ComicDoc, force?: boolean): boolean => (force ? doc.book?.cover !== 'none' && !isBusy(doc.cover.render) : coverNeedsDraw(doc));
 
 // Count what the runner will actually draw: the named looks (presets first, then sanitized directions; invalid ones
 // are dropped), else the asked count (2–6), else 3. Mirrors RenderRun.styleOptions.

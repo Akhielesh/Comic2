@@ -20,6 +20,7 @@ import { answerIsMessage, cardSettle, finishingPicks, isPassed, matchChoices, ou
 import { STEER_LIMITS, type StudioFocus } from '../../../shared/comic/events.js';
 import { DOC_LIMITS } from '../../../shared/comic/limits.js';
 import { aspectFromSize, aspectMatches, resolveImageJob } from '../../../shared/comic/models.js';
+import { bookHasCover } from '../../../shared/comic/book.js';
 import { unitPrice } from '../../../shared/comic/plan.js';
 import { deriveLock, type PriceBook } from '../../../shared/comic/modelLock.js';
 import { costFormatter, costFormatterFor, governCard, governDollars, type CostFormatter } from './costText.js';
@@ -425,7 +426,9 @@ function summaryBody(doc: ComicDoc, compact: boolean, book = ''): string {
     lines.push('Plan: none yet');
   }
   lines.push(
-    `Cover: ${renderWord(doc.cover.render.status)}${doc.cover.title ? ` (title “${clip(doc.cover.title, 80)}”)` : ''}${(doc.cover.lettering ?? 'in_art') === 'overlay' ? ', title lettered on top (free edits)' : ''}`
+    !bookHasCover(doc)
+      ? 'Cover: none, their choice'
+      : `Cover: ${renderWord(doc.cover.render.status)}${doc.cover.title ? ` (title “${clip(doc.cover.title, 80)}”)` : ''}${(doc.cover.lettering ?? 'in_art') === 'overlay' ? ', title lettered on top (free edits)' : ''}`
   );
   return lines.join('\n');
 }

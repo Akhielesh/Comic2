@@ -288,7 +288,7 @@ export function quoteRenderPages(
     }
   }
   const sheets = missingSheetsFor(doc, pages);
-  const cover = !!opts.includeCover && (opts.force ? !isBusy(doc.cover.render) : coverNeedsDraw(doc));
+  const cover = !!opts.includeCover && (opts.force ? doc.book?.cover !== 'none' && !isBusy(doc.cover.render) : coverNeedsDraw(doc));
   const lock = lockFor(doc, opts.lock);
   const est = estimateJobs(
     [

@@ -387,6 +387,14 @@ describe('PagesTab', () => {
     }
   });
 
+  it('"No cover": the pages stand without a cover card, so nothing offers to draw one', () => {
+    const base = gatedDoc(gateFor({ type: 'render_pages' }));
+    const studio = dollarStudio({ ...base, book: { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true, cover: 'none' } });
+    render(<PagesTab studio={studio} doc={studio.doc!} />);
+    expect(screen.queryByTestId('cover-card')).toBeNull();
+    expect(screen.getByRole('switch', { name: 'No cover' })).toBeChecked();
+  });
+
   it('an approval that also draws the cover: the cover card waits too, without its price', () => {
     const studio = dollarStudio(gatedDoc(gateFor({ type: 'render_pages', includeCover: true })));
     render(<PagesTab studio={studio} doc={studio.doc!} />);

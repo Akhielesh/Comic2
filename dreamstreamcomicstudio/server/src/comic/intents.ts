@@ -177,15 +177,17 @@ export function bookStatusLine(doc: ComicDoc): string {
   const cover = doc.cover.render;
   // Same cover wording as the breakdown tool (tools/breakdown.ts): out of date / failed / drawing / not drawn.
   parts.push(
-    cover.status === 'ready'
-      ? isTargetStale(doc, { kind: 'cover' })
-        ? 'cover out of date'
-        : 'cover drawn'
-      : cover.status === 'queued' || cover.status === 'rendering'
-        ? 'cover drawing'
-        : cover.status === 'failed'
-          ? 'cover failed'
-          : 'cover not drawn yet'
+    doc.book?.cover === 'none'
+      ? 'no cover, as you chose'
+      : cover.status === 'ready'
+        ? isTargetStale(doc, { kind: 'cover' })
+          ? 'cover out of date'
+          : 'cover drawn'
+        : cover.status === 'queued' || cover.status === 'rendering'
+          ? 'cover drawing'
+          : cover.status === 'failed'
+            ? 'cover failed'
+            : 'cover not drawn yet'
   );
   return `${parts.join(' · ')}.`;
 }

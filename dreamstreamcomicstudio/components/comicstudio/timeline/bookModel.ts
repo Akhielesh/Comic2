@@ -9,7 +9,7 @@
 
 import { castPlateMembers } from '../../../shared/comic/finish';
 import { previouslyText, seriesOf } from '../../../shared/comic/release/set';
-import { aspectMismatch, bookSequence, closingWords, continuityHint, versionList as sharedVersionList, type BookSlot, type BookSlotKind } from '../../../shared/comic/book';
+import { aspectMismatch, bookHasCover, bookSequence, closingWords, continuityHint, versionList as sharedVersionList, type BookSlot, type BookSlotKind } from '../../../shared/comic/book';
 import {
   archiveOf,
   bookOf,
@@ -325,7 +325,7 @@ export const STATUS_TEXT: Record<BookSlot['status'], string> = {
  */
 export function dockSummary(doc: ComicDoc): string {
   if (!doc.pages.length) return 'No pages yet';
-  return bookClips(doc).find((c) => c.kind === 'cover')?.drawn ? '' : 'No cover yet';
+  return !bookHasCover(doc) || bookClips(doc).find((c) => c.kind === 'cover')?.drawn ? '' : 'No cover yet';
 }
 
 /** One forced redraw of a page or the cover for this user (markup unless own key), at their PriceBook when given. */

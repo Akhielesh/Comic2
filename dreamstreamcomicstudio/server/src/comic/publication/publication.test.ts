@@ -842,7 +842,7 @@ describe('publish', () => {
   it('the name a young creator typed stays at home, on a link too; an account whose age is not known is treated the same', async () => {
     const session = ctx.session as unknown as Parameters<typeof testContext>[0];
     (session as unknown as { doc: ComicDoc }).doc.book = { titlePage: false, endPage: true, backCover: 'auto', firstPageRight: true, uniformTrim: true, auto: [], author: 'Mina Vale' };
-    for (const caps of [{ youngCreator: true }, { ratingCeiling: 'PG' as const }]) {
+    for (const caps of [{ youngCreator: true as const }, { ratingCeiling: 'PG' as const }]) {
       await publish(testContext(session, { assets, caps: { ...(ctx.caps ?? DEFAULT_CAPS), ...caps } }), { visibility: 'unlisted' });
       expect(JSON.stringify(store.rows.get('proj-1')!.snapshot)).not.toContain('Mina Vale');
     }

@@ -27,7 +27,7 @@ import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from './cellsModel';
 import { CellsSweep } from './CellsSweep';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience';
 import { layoutCaptionOf } from '../../../shared/comic/composition/change';
-import { aspectMismatch, closingWords } from '../../../shared/comic/book';
+import { aspectMismatch, bookHasCover, closingWords } from '../../../shared/comic/book';
 import type { BookPatch } from '../../../shared/comic/ops';
 import { planUsd } from '../../../shared/comic/priceBook';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
@@ -1287,18 +1287,21 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
         </p>
       )}
       <div className={GRID[density]} data-pages-grid={density}>
-        <CoverCard
-          studio={studio}
-          doc={doc}
-          byok={byok}
-          cost={cost}
-          rating={rating}
-          compact={compact}
-          onMenu={(anchor) => openMenu('cover', anchor)}
-          textOpen={coverText}
-          onTextOpenChange={setCoverText}
-          waiting={!!gateTargets?.cover}
-        />
+        {/* A book without a cover has no card for one: Book, below, brings it back. */}
+        {bookHasCover(doc) && (
+          <CoverCard
+            studio={studio}
+            doc={doc}
+            byok={byok}
+            cost={cost}
+            rating={rating}
+            compact={compact}
+            onMenu={(anchor) => openMenu('cover', anchor)}
+            textOpen={coverText}
+            onTextOpenChange={setCoverText}
+            waiting={!!gateTargets?.cover}
+          />
+        )}
         {pages.map((page) => (
           <PageCard
             key={page.id}

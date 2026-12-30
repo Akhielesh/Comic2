@@ -84,7 +84,7 @@ import { layoutFitFix } from '../../../shared/comic/layoutFit';
 import { needMeter } from '../../../shared/comic/density';
 import { letteringAspect } from '../../../shared/comic/lettering/layout';
 import { panelWords, textUnitFor, unitCount, type TextUnit } from '../../../shared/comic/panelRules';
-import { aspectMismatch, continuityHint } from '../../../shared/comic/book';
+import { aspectMismatch, bookHasCover, continuityHint } from '../../../shared/comic/book';
 import { canServeToOwner, effectiveRating } from '../../../shared/comic/safety';
 import { ACCENT_SOFT_BG, FOCUS_RING, FOCUS_RING_FLUSH, PRESS, RADIUS_CONTROL, RADIUS_PILL, TONE_CHIP, TONE_FILL, TONE_SURFACE, TONE_TEXT, TRANSITION, WRAP_TEXT } from '../../chat/studioDesign';
 import { byokFromDoc, cssAspect, plural } from '../board/boardModel';
@@ -495,7 +495,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
     },
     [card.id]
   );
-  const showCover = !scope.ids && !!doc && (spec.cover ?? (doc.pages.length > 1 || doc.cover.render.status !== 'none'));
+  const showCover = !scope.ids && !!doc && bookHasCover(doc) && (spec.cover ?? (doc.pages.length > 1 || doc.cover.render.status !== 'none'));
 
   // Kids read the plain layout names and reasons (the Layout sheet's and the plan card's words).
   const kidsLayouts = doc ? layoutAudienceOf(doc, studio.caps) : false;
