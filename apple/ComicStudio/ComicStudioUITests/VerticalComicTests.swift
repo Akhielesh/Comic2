@@ -94,6 +94,37 @@ final class VerticalComicTests: XCTestCase {
         XCTAssertTrue(comesTrue(within: Self.wait) { self.beginsAtTheTop(3, in: app) })
     }
 
+    /// Somebody who listens can nudge the column and keep the line. Once its page has left the screen, the reading goes
+    /// along.
+    @MainActor
+    func testReadToMeKeepsItsLineWhileItsPageIsInSight() throws {
+        continueAfterFailure = false
+        let app = launchReader(link: link + "?p=1&lang=en", publication: try spokenVerticalBook(), artwork: longPicture(),
+                               audio: try silentRecording())
+        let readToMe = app.buttons["reader.readToMe"]
+        XCTAssertTrue(readToMe.waitToExist(timeout: 30))
+        XCTAssertTrue(comesTrue(within: Self.wait) { self.beginsAtTheTop(1, in: app) })
+        readToMe.tap()
+        pauseReading(in: app, timeout: Self.wait)
+        let line = app.staticTexts["readToMe.line"]
+        XCTAssertTrue(line.waitToExist(timeout: Self.wait))
+        let first = line.label
+        XCTAssertTrue(first.hasSuffix("of page 1."), "It begins where the person looks: \(first)")
+
+        XCTAssertTrue(push(app, by: 0.25) { self.isBeingRead(2, in: app) })
+        XCTAssertGreaterThan(columnPage(1, in: app).frame.maxY, 0, "The end of the first page still shows.")
+        XCTAssertFalse(comesTrue(within: 3) { line.label != first }, "The voice keeps its line: \(line.label)")
+        // The bars say the page that is under the eyes, also while the voice is on the one before.
+        showReaderBars(on: "Page 2", in: app)
+        XCTAssertEqual(line.label, first)
+        attachDesignScreenshot(app, named: "vertical-comic-read-to-me")
+
+        let page = columnPage(1, in: app)
+        XCTAssertTrue(push(app, by: 0.25) { !page.exists || page.frame.maxY < 0 })
+        XCTAssertTrue(comesTrue(within: Self.wait) { line.label.hasSuffix("of page 2.") }, "It goes along: \(line.label)")
+        XCTAssertEqual(app.buttons["readToMe.playPause"].label, "Play", "Scrolling does not start the voice.")
+    }
+
     /// At the largest text size and in the dark: a page whose picture does not come says so in its own place, the others
     /// scroll past it, and it can be tried again.
     @MainActor

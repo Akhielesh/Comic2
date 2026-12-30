@@ -23,6 +23,50 @@ final class ReaderPageControlTests: XCTestCase {
         XCTAssertTrue(next.isEnabled, "After the last page comes the End card.")
     }
 
+    /// After a jump one tap leads back, and after the next ordinary turn nothing is left of it.
+    @MainActor
+    func testAJumpOffersTheWayBackUntilTheNextTurn() throws {
+        continueAfterFailure = false
+        let environment = [
+            UITestLaunch.openURLKey: "https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?p=4&lang=en",
+            "COMIC_UI_TEST_PUBLICATION": try ninePageFixture(),
+            "COMIC_UI_TEST_ARTWORK": twoPanelArtwork().base64EncodedString()
+        ]
+        let app = launchApp(environment: environment)
+        let page = app.buttons["Page 4"], back = app.buttons["reader.wayBack"]
+        XCTAssertTrue(page.waitToExist(timeout: 30))
+        XCTAssertFalse(back.exists)
+        page.press(forDuration: 0.1, thenDragTo: app.buttons["reader.nextPage"])
+        XCTAssertTrue(app.buttons["Page 9"].waitToExist(timeout: Self.wait))
+        XCTAssertTrue(waitUntil(back, isHittable: true))
+        XCTAssertEqual(back.label, "Back to page 4")
+        XCTAssertLessThanOrEqual(back.frame.maxY, app.buttons["reader.previousPage"].frame.minY + 1)
+        attachDesignScreenshot(app, named: "reader-way-back")
+        try auditControls(["reader.wayBack"], of: app)
+        back.tap()
+        XCTAssertTrue(page.waitToExist(timeout: Self.wait), "It leads to the page the jump began on.")
+        waitForDismissal(of: back)
+
+        page.press(forDuration: 0.1, thenDragTo: app.buttons["reader.nextPage"])
+        XCTAssertTrue(back.waitToExist(timeout: Self.wait))
+        app.buttons["reader.previousPage"].tap()
+        XCTAssertTrue(app.buttons["Page 8"].waitToExist(timeout: Self.wait))
+        waitForDismissal(of: back)
+
+        // At the largest text size, in the dark. The words open with the comic, under the page.
+        let large = launchApp(environment: environment.inTheDark, arguments: UITestLaunch.largestTextArguments)
+        let done = large.buttons["reader.transcript.done"], largeBack = large.buttons["reader.wayBack"]
+        XCTAssertTrue(waitUntil(done, isHittable: true, timeout: 30))
+        done.tap()
+        waitForDismissal(of: done)
+        large.buttons["Page 4"].press(forDuration: 0.1, thenDragTo: large.buttons["reader.nextPage"])
+        XCTAssertTrue(waitUntil(largeBack, isHittable: true))
+        XCTAssertLessThanOrEqual(largeBack.frame.maxY, large.buttons["reader.previousPage"].frame.minY + 1,
+                                 "It stands over the page controls and covers none of them.")
+        XCTAssertTrue(large.frame.contains(largeBack.frame), "All of it is on the screen.")
+        attachDesignScreenshot(large, named: "reader-way-back-largest-dark")
+    }
+
     /// Every page comes in a small copy as well. Here nothing else comes: the list of pages is full of pictures, and the
     /// page itself shows the small one instead of a problem.
     @MainActor

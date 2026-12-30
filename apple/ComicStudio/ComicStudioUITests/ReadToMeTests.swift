@@ -58,11 +58,12 @@ final class ReadToMeTests: XCTestCase {
         XCTAssertTrue(transcript.waitToExist(timeout: 30))
         transcript.tap()
         XCTAssertTrue(transcriptLine(chosen, in: app).waitToExist(timeout: Self.wait))
+        // The transcript has a Play of its own over the words, before anything is read as well.
+        let play = app.buttons["reader.transcript.play"]
+        XCTAssertTrue(play.waitToExist(timeout: Self.wait))
+        XCTAssertEqual(play.label, "Play")
         transcriptLine(chosen, in: app).tap()
-        // While something is read, the transcript has the voice's Pause or Play over the words.
-        let voice = NSPredicate(format: "(label == 'Pause' OR label == 'Play') AND identifier != %@", "readToMe.playPause")
-        XCTAssertFalse(comesTrue(within: 3) { app.buttons.matching(voice).first.exists },
-                       "A tap must not start a voice nobody asked for.")
+        XCTAssertFalse(comesTrue(within: 3) { play.label != "Play" }, "A tap must not start a voice nobody asked for.")
         let done = app.buttons["reader.transcript.done"]
         done.tap()
         waitForDismissal(of: done)
@@ -77,7 +78,8 @@ final class ReadToMeTests: XCTestCase {
         transcript.tap()
         XCTAssertTrue(transcriptLine(chosen, in: app).waitToExist(timeout: Self.wait))
         transcriptLine(chosen, in: app).tap()
-        let pause = app.buttons.matching(voice).matching(NSPredicate(format: "label == %@", "Pause")).first
+        let pause = app.buttons.matching(identifier: "reader.transcript.play")
+            .matching(NSPredicate(format: "label == %@", "Pause")).first
         XCTAssertTrue(pause.waitToExist(timeout: Self.wait), "A tap on a line reads on.")
         pause.tap()
         done.tap()

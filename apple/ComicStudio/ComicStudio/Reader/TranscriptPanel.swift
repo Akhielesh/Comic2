@@ -191,7 +191,7 @@ private struct TranscriptPlayButton: View {
         .accessibilityLabel(isPlaying ? "Pause" : "Play")
         .accessibilityHint(isPlaying ? "Pauses Read to me." : isOn ? "Goes on with Read to me."
                            : "Reads this comic aloud from this page.")
-        .accessibilityAddTraits(.startsMediaSession)
+        .accessibilityAddTraits(isPlaying ? [] : .startsMediaSession)
         .accessibilityIdentifier("reader.transcript.play")
     }
 }

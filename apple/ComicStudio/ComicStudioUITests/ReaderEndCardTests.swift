@@ -126,6 +126,69 @@ final class ReaderEndCardTests: XCTestCase {
                           "The two buttons stand one over the other.")
     }
 
+    /// All of a comic can be read in its transcript. At the End card the words step aside by themselves, and on the way
+    /// back they are there again.
+    @MainActor
+    func testTheTranscriptTurnsThePagesAndStepsAsideAtTheEnd() throws {
+        continueAfterFailure = false
+        let environment = [
+            "COMIC_UI_TEST_SCENARIO": try libraryScenario(),
+            UITestLaunch.openURLKey: "https://comics.dreamstreamstudio.ai/c/DSOriginalBird001?p=1&lang=en",
+            "COMIC_UI_TEST_PUBLICATION": try parrotBook { document in
+                guard let page = (document["pages"] as? [[String: Any]])?.first else { return }
+                document["pages"] = (1...3).map { number in
+                    page.merging(["id": "page-\(number)", "n": number, "panels": [["lines": [
+                        ["id": "page-\(number)-line-1", "kind": "caption", "text": "The words of page \(number)."]
+                    ]]]] as [String: Any]) { $1 }
+                }
+            },
+            "COMIC_UI_TEST_ARTWORK": twoPanelArtwork().base64EncodedString()
+        ]
+        let app = launchApp(environment: environment)
+        let transcript = app.buttons["Transcript"]
+        XCTAssertTrue(transcript.waitToExist(timeout: 30))
+        transcript.tap()
+        let done = app.buttons["reader.transcript.done"], play = app.buttons["reader.transcript.play"]
+        XCTAssertTrue(waitUntil(done, isHittable: true))
+        XCTAssertTrue(play.waitToExist(timeout: Self.wait))
+        XCTAssertEqual(play.label, "Play", "A reading can begin here.")
+        XCTAssertFalse(app.buttons["reader.transcript.previous"].isEnabled, "Nothing comes before the first page.")
+        attachDesignScreenshot(app, named: "transcript-head")
+        try auditControls(["reader.transcript.next", "reader.transcript.play", "reader.transcript.done"], of: app)
+        readToTheEnd(of: app)
+        XCTAssertTrue(waitUntil(app.buttons["reader.end.readAgain"], isHittable: true), "The card is free to use.")
+        app.buttons["reader.previousPage"].tap()
+        XCTAssertTrue(waitUntil(done, isHittable: true), "Nobody has closed it.")
+        XCTAssertTrue(transcriptLine("The words of page 3.", in: app).waitToExist(timeout: Self.wait))
+
+        // At the largest text size, in the dark: the words open with the comic, under the page.
+        let large = launchApp(environment: environment.inTheDark, arguments: UITestLaunch.largestTextArguments)
+        let next = large.buttons["reader.transcript.next"], largeDone = large.buttons["reader.transcript.done"]
+        XCTAssertTrue(waitUntil(next, isHittable: true, timeout: 30))
+        XCTAssertGreaterThan(next.frame.height, 47)
+        XCTAssertGreaterThan(largeDone.frame.maxX, next.frame.maxX)
+        XCTAssertLessThanOrEqual(largeDone.frame.maxX, large.frame.maxX, "The row fits the screen.")
+        attachDesignScreenshot(large, named: "transcript-head-largest-dark")
+        readToTheEnd(of: large)
+        attachDesignScreenshot(large, named: "transcript-aside-largest-dark")
+        large.buttons["reader.previousPage"].tap()
+        XCTAssertTrue(waitUntil(largeDone, isHittable: true))
+    }
+
+    /// From page 1 through the three pages with the transcript's own button, and on to the End card.
+    @MainActor
+    private func readToTheEnd(of app: XCUIApplication) {
+        let next = app.buttons["reader.transcript.next"], done = app.buttons["reader.transcript.done"]
+        for page in 1...3 {
+            XCTAssertTrue(transcriptLine("The words of page \(page).", in: app).waitToExist(timeout: Self.wait))
+            XCTAssertTrue(waitUntil(next, isHittable: true))
+            next.tap()
+        }
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "reader.end").first
+            .waitToExist(timeout: Self.wait))
+        waitForDismissal(of: done)
+    }
+
     /// Past the three pages of the series' issue.
     @MainActor
     private func turnToTheEnd(of app: XCUIApplication) {
