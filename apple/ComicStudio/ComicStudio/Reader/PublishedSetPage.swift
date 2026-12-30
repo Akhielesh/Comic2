@@ -13,8 +13,10 @@ struct PublishedSetPage: View {
     private var kind: String { page.isCollection ? "collection" : "series" }
 
     private var plan: SeriesPlan {
-        // The reader over this page writes the places down; the page looks at them again when that reader has gone.
+        // The reader over this page writes the places down; the page looks at them again when that reader has gone, and
+        // when one in another window has.
         _ = presentations.layers.entries.count
+        _ = LibraryStore.shared.reading
         let places = ReadingPlaceStore()
         let account = ReadingSyncStore.shared
         return SeriesPlan(page.issues, isCollection: page.isCollection, showsUpcoming: page.showsUpcoming,
@@ -94,6 +96,9 @@ struct PublishedSetPage: View {
         guard let url = DreamStreamHosts.publicComicLink(issue.slug) else { return }
         // The issue's own way back here, and its next issue, need no other read of the series.
         HeldSets.shared.keep(page, for: link)
+        // Continue reading has it then, as a comic that is opened anywhere else.
+        if !page.leavesNoTrace, issue.isOut(at: now),
+           let comic = LibraryStore.shared.comic(issue.slug) ?? issue.comic { LibraryStore.shared.opened(comic) }
         if !presentations.closeReader(backTo: issue.slug, isReading: true) {
             presentations.present(ReaderLayer(url: url, collection: page.isCollection ? page : nil))
         }

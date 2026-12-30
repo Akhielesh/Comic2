@@ -856,7 +856,7 @@ struct ReaderScreen: View {
             openNext: { story, aloud in
                 guard let next = PublishedComicLink(story.link.absoluteString) else { return }
                 // One that opens from its link alone is not put on Continue reading.
-                if !nextLeavesNoTrace { LibraryStore.shared.opened(story) }
+                if !nextLeavesNoTrace { LibraryStore.shared.opened(LibraryStore.shared.comic(story.id) ?? story) }
                 if aloud { ReadToMeRequest.shared.ask(for: next.slug, in: presentations) }
                 open(next)
             },
