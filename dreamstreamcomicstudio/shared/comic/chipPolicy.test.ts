@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHIP_CAPS, chipPolicy, FIX_A_PAGE, isBlockingCard, isOwnNoteStep, WHAT_WOULD_YOU_CHANGE } from './chipPolicy.js';
+import { CHIP_CAPS, chipPolicy, FIX_A_PAGE, isBlockingCard, isOwnNoteStep, opensPages, READ_THE_PAGES, WHAT_WOULD_YOU_CHANGE } from './chipPolicy.js';
 import type { Card, Gate, NextStep, WorkPlan } from './doc.js';
 
 const chips = ['a', 'b', 'c', 'd', 'e', 'f'];
@@ -47,7 +47,7 @@ describe('chipPolicy', () => {
     expect(chipPolicy(chips, { voice: 'balanced', cards: [ask], doc: { gate: null } })).toEqual([]);
     const kept = { id: 'kp_1', at: 5, pageCount: 12, castAdded: [], pages: [] };
     expect(isBlockingCard(ask, { gate: null, keptPlan: kept })).toBe(false);
-    expect(chipPolicy(chips, { voice: 'balanced', cards: [ask], doc: { gate: null, keptPlan: kept } })).toHaveLength(3);
+    expect(chipPolicy(chips, { voice: 'balanced', cards: [ask], doc: { gate: null, keptPlan: kept } })).toHaveLength(2);
     // Any other notice is news, never a question.
     expect(isBlockingCard({ ...ask, fixes: [{ label: 'Take Bo out', free: true, action: { type: 'patch', ops: [] } }] }, { gate: null })).toBe(false);
   });
@@ -83,6 +83,14 @@ describe('what stays beside a card that waits', () => {
 
   it('beside an Approve: only the free “What would you change?” and the person’s own notes', () => {
     expect(chipPolicy(steps, { voice: 'balanced', cards: [open], doc }).map((s) => s.label)).toEqual(['What would you change?', 'Send my note']);
+  });
+
+  it('pages just written can be read before they are paid for: beside an Approve, never beside a question', () => {
+    const asked: Card = { type: 'options', id: 'c1', question: 'Which?', choices: [{ id: 'o1', label: 'A' }] };
+    const read = [READ_THE_PAGES, ...steps];
+    expect(chipPolicy(read, { voice: 'young', cards: [open], doc }).map((s) => s.label)).toEqual(['Read the pages', 'What would you change?', 'Send my note']);
+    expect(chipPolicy(read, { voice: 'balanced', cards: [asked], doc }).map((s) => s.label)).toEqual(['Send my note']);
+    expect([READ_THE_PAGES, FIX_A_PAGE, WHAT_WOULD_YOU_CHANGE].map(opensPages)).toEqual([true, true, false]);
   });
 
   it('beside a question: only the person’s own notes', () => {

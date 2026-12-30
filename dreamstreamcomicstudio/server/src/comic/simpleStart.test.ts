@@ -11,7 +11,7 @@ import { LENGTH_CARD_TITLE } from './bookShapeTurn.js';
 import { runDirectorTurn } from './director.js';
 import { JOB_TIMINGS, NEVER_ASK_YOUNG_TEXT, sanitizePatchOps, startAction } from './jobs.js';
 import { newSession, plannedDoc, scriptedLlm, testContext, type ScriptStep, type TestContext } from './orchestrator.fakes.js';
-import { SIMPLE_SET_UP_LABEL, SIMPLE_START_RULE, simpleDefaultsFor, simpleDelegationOf, simpleStartOf } from './simpleStart.js';
+import { pickedLine, SIMPLE_SET_UP_LABEL, SIMPLE_START_RULE, simpleDefaultsFor, simpleDelegationOf, simpleStartOf, startPagesAsked } from './simpleStart.js';
 import { buildDirectorTools, createDirectorTurn, workPlanOffered } from './tools.js';
 import { turnVoiceOf, voiceFor } from './voice.js';
 import { logger } from '../lib/logger.js';
@@ -51,6 +51,28 @@ beforeEach(() => {
   JOB_TIMINGS.turnLockWaitMs = 20;
   vi.spyOn(console, 'info').mockImplementation(() => undefined);
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+});
+
+describe('what the studio says it picked', () => {
+  const said = (text: string, over: Partial<ComicDoc['format']> = {}) => {
+    const doc = blank();
+    doc.format = { ...doc.format, pageCount: 12, ...over };
+    doc.style = { ...doc.style, name: 'Noir ink', presetId: 'noir' };
+    return pickedLine(doc, { look: 'noir', pages: startPagesAsked({ caps: SIMPLE }, doc, turnVoiceOf({ caps: SIMPLE }, doc, { text }), text) });
+  };
+  it('claims only what it chose: never a length the person asked for, in words or on New comic', () => {
+    expect(said('a lighthouse keeper finds a letter')).toBe('I picked 12 pages and Noir ink for you.');
+    expect(said('make me a comic of about 15 pages', { pageCount: 15 })).toBe('I picked Noir ink for you.');
+    expect(said('make me a comic of about 15 pages')).toBe('I picked Noir ink for you.');
+    expect(said('a lighthouse keeper finds a letter\n\nFormat: 8-page comic.', { pageCount: 8 })).toBe('I picked Noir ink for you.');
+  });
+  it('with nothing picked it says what the book is, and “as you asked” only when it is', () => {
+    const doc = blank();
+    doc.format = { ...doc.format, pageCount: 8 };
+    doc.style = { ...doc.style, name: 'Noir ink', presetId: 'noir' };
+    expect(pickedLine(doc, { pages: 8 })).toBe('8 pages in Noir ink, as you asked.');
+    expect(pickedLine(doc, { pages: 15 })).toBe('8 pages in Noir ink.');
+  });
 });
 
 describe('simpleStartOf', () => {

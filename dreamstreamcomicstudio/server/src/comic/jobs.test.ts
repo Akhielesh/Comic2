@@ -978,7 +978,7 @@ describe('suggestNextSteps', () => {
     expect(suggestNextSteps(draft)).toContain('Draw all pages');
     const noStyle = { ...draft, style: { status: 'empty' as const, refs: [], options: [] } };
     // The pages are written: the look is offered on page 1 itself, after the way to draw them all.
-    expect(suggestNextSteps(noStyle).slice(0, 2)).toEqual(['Approve & draw all', 'See page 1 in 4 looks']);
+    expect(suggestNextSteps(noStyle).slice(0, 2)).toEqual(['Draw all pages', 'See page 1 in 4 looks']);
     // Before that it is the free picker.
     expect(suggestNextSteps({ ...noStyle, pages: [], planStatus: 'none' as const })[0]).toBe('Pick a look');
     const done = plannedDoc();

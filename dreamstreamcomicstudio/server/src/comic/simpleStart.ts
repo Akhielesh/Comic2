@@ -52,19 +52,18 @@ export const simpleStartRule = (voice: TurnVoice['voice']): string =>
 
 /**
  * The studio's own sentence under the first story: "I picked 12 pages and Noir ink for you." Only what the studio really
- * chose: a length or a look the person named (or their own drawings) is theirs, and is not claimed. With nothing picked it
- * says what the book is, as they asked.
+ * chose: a length (`pages`, startPagesAsked) or a look the person named (or their own drawings) is theirs, and is not
+ * claimed. With nothing picked it says what the book is, as they asked.
  */
-export const pickedLine = (doc: ComicDoc, picked: { look?: string } = {}): string => {
+export const pickedLine = (doc: ComicDoc, picked: { look?: string; pages?: number } = {}): string => {
   const n = doc.pages.length || Math.max(1, Math.round(doc.format.pageCount || 1));
   const pages = `${n} page${n === 1 ? '' : 's'}`;
   const look = doc.style.name?.trim();
-  const ours = [
-    ...(doc.format.pageCountBy === 'person' ? [] : [pages]),
-    ...(look && picked.look && doc.style.presetId === picked.look ? [look] : [])
-  ];
+  const asked = doc.format.pageCountBy === 'person' ? n : picked.pages;
+  const ours = [...(asked === undefined ? [pages] : []), ...(look && picked.look && doc.style.presetId === picked.look ? [look] : [])];
   if (ours.length) return `I picked ${ours.join(' and ')} for you.`;
-  return look && doc.style.lead !== 'samples' ? `${pages} in ${look}, as you asked.` : `${pages}, as you asked.`;
+  const book = look && doc.style.lead !== 'samples' ? `${pages} in ${look}` : pages;
+  return asked === n ? `${book}, as you asked.` : `${book}.`;
 };
 
 /**
@@ -137,6 +136,15 @@ const heroOnly = (drawn: { ops: DocOp[]; card: Card }, voice: TurnVoice['voice']
   return { ops, card: { ...drawn.card, question: plain ? 'Your drawing is the hero.' : 'I used your drawing for the hero.', ...(pick ? { picked: pick.id } : {}) } };
 };
 
+/** What the start is read with: whose book it is, and the most pages it can have. */
+const startReadOpts = (ctx: Pick<StudioContext, 'caps'>, tv: Pick<TurnVoice, 'voice' | 'young'>) => ({ young: tv.young || tv.voice === 'young', maxPages: ctx.caps?.maxPages ?? DOC_LIMITS.pages });
+
+/** The length the person chose for a new comic, on New comic or in their own words, as the book can have it; else undefined. */
+export const startPagesAsked = (ctx: Pick<StudioContext, 'caps'>, doc: ComicDoc, tv: Pick<TurnVoice, 'voice' | 'young'>, text: string): number | undefined => {
+  const read = readStart(wholeStart(doc, text), startReadOpts(ctx, tv));
+  return read.picked.pages ?? read.wrote?.pages;
+};
+
 /**
  * The Simple start's free set-up for the comic as it stands: the format, length and feel the start chose and the
  * reader's book shape (only while the format is untouched), then the look it picked, else the drawings as the look and the hero (the same ops and Picked card a drawing gets at the end of any
@@ -150,7 +158,7 @@ export const simpleDefaultsFor = (
   text: string,
   images: readonly RefAsset[]
 ): SimpleDefaults => {
-  const read = readStart(wholeStart(doc, text), { young: tv.young || tv.voice === 'young', maxPages: ctx.caps?.maxPages ?? DOC_LIMITS.pages });
+  const read = readStart(wholeStart(doc, text), startReadOpts(ctx, tv));
   const ops: DocOp[] = [];
   let sim = doc;
   const add = (next: DocOp[]) => {

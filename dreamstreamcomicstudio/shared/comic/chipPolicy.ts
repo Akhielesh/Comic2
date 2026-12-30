@@ -61,6 +61,11 @@ const asksForChange = (s: NextStep | null | undefined): boolean => !!s && s.say 
 
 /** "Fix a page": opens the pages (free). The quiet other beside the next step once a run has drawn. */
 export const FIX_A_PAGE: NextStep = { label: 'Fix a page', client: { type: 'open_tab', tab: 'pages' } };
+/** "Read the pages": the pages just written, a tap away from the Approve that asks to draw them (free). */
+export const READ_THE_PAGES: NextStep = { label: 'Read the pages', client: { type: 'open_tab', tab: 'pages' } };
+const isReadPagesStep = (s: NextStep | null | undefined): boolean => s?.label === READ_THE_PAGES.label && opensPages(s);
+/** A chip that only brings the pages on screen: nothing to offer while they already are. */
+export const opensPages = (s: NextStep | null | undefined): boolean => s?.client?.type === 'open_tab' && s.client.tab === 'pages' && !s.action;
 const isFixStep = (s: NextStep): boolean => s.label === FIX_A_PAGE.label && s.client?.type === 'open_tab';
 
 /** "Keep it": the picture just drawn again stays. The chat answers it on this device (nothing is sent, nothing is spent)
@@ -100,7 +105,7 @@ export const chipPolicy = <T>(chips: readonly T[], input: ChipPolicyInput<T>): T
   if (blocking.length) {
     const approval = blocking.every((c) => c!.type === 'gate' || c!.type === 'work_plan');
     const change = approval ? chips.find((c) => asksForChange(stepOf(c))) : undefined;
-    return chips.filter((c) => c === change || isPlanStep(stepOf(c)) || isOwnNoteStep(stepOf(c)));
+    return chips.filter((c) => c === change || (approval && isReadPagesStep(stepOf(c))) || isPlanStep(stepOf(c)) || isOwnNoteStep(stepOf(c)));
   }
   const cap = CHIP_CAPS[input.voice] ?? CHIP_CAPS.balanced;
   let counted = 0;

@@ -49,7 +49,7 @@ import { cx } from './ui';
 import { Button } from '../../ds/Button';
 import { Collapse } from '../../ds/Collapse';
 import { readBackOf, shapeReply, shownFor, sourceTailOf } from '../../../shared/comic/voice';
-import { chipPolicy, isBlockingCard, isKeepStep, isReadToMeStep, stepsOnceDecided, voiceChips } from '../../../shared/comic/chipPolicy';
+import { chipPolicy, isBlockingCard, isKeepStep, isReadToMeStep, opensPages, stepsOnceDecided, voiceChips } from '../../../shared/comic/chipPolicy';
 import { hidesOnScreen } from '../../../shared/comic/replyShape';
 import { keepTake, useTakeKept } from './keptTakes';
 import { useHasVoice } from '../../../services/speech';
@@ -675,7 +675,8 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
   const wentBack = !!take?.earlier && !!studio.doc && currentPathOf(msg, studio.doc) === take.earlier;
   const decided = !!take && (kept || wentBack);
   const askedByCard = !!take && !decided && liveCards.some((c) => c.type === 'change');
-  const offered = chipsFor(msg, studio.doc, { fallback: true });
+  // With the pages on screen beside the chat, a chip that only opens them would do nothing.
+  const offered = chipsFor(msg, studio.doc, { fallback: true }).filter((c) => !(studio.pagesInView && opensPages(c.step)));
   const chips = showSuggestions && !askedByCard
     ? chipPolicy(
         voiceChips(decided ? stepsOnceDecided(offered, (c) => c.step) : offered, sv.voice, studio.doc, (c) => c.step, (step) => ({ step })).filter((c) => canReadAloud || !isReadToMeStep(c.step)),

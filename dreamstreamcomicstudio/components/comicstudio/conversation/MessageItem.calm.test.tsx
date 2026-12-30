@@ -6,7 +6,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Card, ComicDoc, Gate, Msg, NextStep, RenderState } from '../../../shared/comic/doc';
-import { KEEP_IT } from '../../../shared/comic/chipPolicy';
+import { KEEP_IT, READ_THE_PAGES } from '../../../shared/comic/chipPolicy';
 import { __resetKeptTakes, isTakeKept } from './keptTakes';
 import { AssistantMessage } from './MessageItem';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices, showUsagePrices, type FakeStudio } from './testing/fixtures';
@@ -78,6 +78,16 @@ describe('the chips: one main step, one quiet other', () => {
     show(msg('Your pages are drawn.', { nextSteps: [cover, { label: 'Fix a page', client: { type: 'open_tab', tab: 'pages' }, usd: 0 }] }));
     expect(steps()).toEqual(['main: Make the cover, ≈$0.07', 'quiet: Fix a page']);
     expect(screen.getByRole('group', { name: 'Next steps' })).not.toHaveTextContent('Free');
+  });
+
+  it('a chip that only opens the pages is not offered while they are on screen beside the chat', () => {
+    const m = msg('Your pages are written.', { cards: [gateCard], nextSteps: [READ_THE_PAGES, cover] });
+    const doc = makeSampleDoc({ gate });
+    const { unmount } = show(m, makeFakeStudio({ doc }));
+    expect(labels()).toEqual(['Read the pages']);
+    unmount();
+    show(m, makeFakeStudio({ doc, pagesInView: true }));
+    expect(labels()).toEqual([]);
   });
 
   it('people who see a share of their usage never see dollars', () => {

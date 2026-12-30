@@ -49,6 +49,20 @@ describe('ComicPageView', () => {
     expect(container.querySelectorAll('[data-testid="balloon"]').length).toBe(0);
   });
 
+  it('a page number waits for the drawing: over a plan sketch it would cover the plan’s own words', () => {
+    const doc = makeSampleDoc((d) => (d.book = { ...d.book!, pageNumbers: true }));
+    const { container, unmount } = render(<ComicPageView doc={doc} page={doc.pages[1]} />);
+    expect(container.querySelector('[data-plate="furniture"]')).toBeNull();
+    expect(screen.getByRole('img', { name: 'Page 2 plan sketch' })).toBeInTheDocument();
+    unmount();
+    const drawn = makeSampleDoc((d) => {
+      d.book = { ...d.book!, pageNumbers: true };
+      d.pages[0].render.asset = { path: 'u/p.png', source: 'generated', at: 0 };
+    });
+    const view = render(<ComicPageView doc={drawn} page={drawn.pages[0]} imageUrl="https://cdn.test/p1.png" />);
+    expect(view.container.querySelector('[data-plate="furniture"]')).toHaveTextContent('1');
+  });
+
   it('the plan sketch draws a slanted panel slanted, and keeps its words inside it', () => {
     const doc = makeSampleDoc();
     const page = doc.pages[1];

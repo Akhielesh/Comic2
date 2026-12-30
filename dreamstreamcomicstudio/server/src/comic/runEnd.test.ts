@@ -11,7 +11,7 @@ import { VOICE_CHOICES, type Voice } from '../../../shared/comic/voice.js';
 import { costFormatter, DOLLAR_VIEW } from './costText.js';
 import { commitWithMessage, JOB_TIMINGS, nextStepsFor, startAction, type RunActionOptions } from './jobs.js';
 import { fakeImages, newSession, plannedDoc, testContext, type TestContext } from './orchestrator.fakes.js';
-import { afterDrawingSteps, carriedRun, costSentence, lookSentence, resultInReply, runMessage, saidRanges, startedLine } from './runEnd.js';
+import { afterDrawingSteps, carriedRun, costSentence, finishedStory, lookSentence, resultInReply, runMessage, saidRanges, startedLine } from './runEnd.js';
 import type { StudioSession } from './session.js';
 import { StudioError } from './types.js';
 import { studioLine, withoutStudioLine } from './voice/lines/index.js';
@@ -347,6 +347,26 @@ describe('one approval, one message', () => {
     const other = setup(ran());
     commitWithMessage(other.ctx, { confirmed: false, origin: 'job', runAt: 100 }, [], 'Approve the rest.', [{ type: 'notice', id: 'n1', tone: 'warn', text: 'x' }], []);
     expect(conv(other.session)).toHaveLength(2);
+  });
+});
+
+describe('a finished book says so once', () => {
+  const END = 'Your comic is finished. It cost about 29% of your usage in all.';
+  it('what each step drew and cost gives way to the closing line', () => {
+    expect(
+      finishedStory('3 character pictures are drawn. That took about 3.5% of your usage.\n\nAll 12 pages are drawn. That took about 14% of your usage.\n\nThe cover is drawn. That cost $0.07.', END)
+    ).toBe(END);
+  });
+
+  it('the Director’s words come first, a page to look at last; what came back free or went wrong is kept', () => {
+    expect(finishedStory('Here we go!\n\nAll 12 pages are drawn. That cost about $1.10. Have a look at page 7: it came out differently from the plan.', END)).toBe(
+      `Here we go!\n\n${END}\n\nHave a look at page 7: it came out differently from the plan.`
+    );
+    const free = 'Page 2 is back from an earlier version, so it was free.';
+    expect(finishedStory(free, END)).toBe(`${free}\n\n${END}`);
+    const some = '3 of 4 pages are drawn: pages 1 to 3. Page 4 could not be drawn.';
+    expect(finishedStory(some, END)).toBe(`${some}\n\n${END}`);
+    expect(finishedStory('No picture could be kept, and the tries were still charged. That cost $0.20.', END)).toContain('That cost $0.20.');
   });
 });
 

@@ -81,11 +81,11 @@ export const BookPartsRow: React.FC<BookPartsRowProps> = ({ doc, urlFor, classNa
           <div className="mt-1 flex min-w-0 items-end gap-1.5 overflow-hidden" data-testid="book-parts-pages">
             {parts.map((p) =>
               p.kind === 'pages' ? (
-                <span key="pages" className="-my-1 -mx-1 shrink-0">
+                <span key="pages" className="-mt-1 -mx-1 shrink-0">
                   <PagesGlyph count={bookPageCount(doc)} size={44} />
                 </span>
               ) : (
-                <Leaf key={p.kind} doc={doc} kind={p.kind} path={p.slots[0]?.asset?.path} urlFor={urlFor} className="mb-1 h-8" />
+                <Leaf key={p.kind} doc={doc} kind={p.kind} path={p.slots[0]?.asset?.path} urlFor={urlFor} className="mb-px h-8" />
               )
             )}
           </div>

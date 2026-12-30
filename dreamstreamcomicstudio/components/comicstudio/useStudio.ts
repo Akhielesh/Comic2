@@ -280,6 +280,8 @@ export interface ComicStudioController extends StudioController {
    * resolves a SendOutcome as soon as it is decided (plan §3 A1); test fakes may resolve void (read it as 'sent').
    */
   send(text: string, opts?: MessageSendOptions | PendingAttachment[]): Promise<SendOutcome | void>;
+  /** The comic's pages are on screen beside the chat (the shell says so): a chip that only opens them is not offered. */
+  pagesInView?: boolean;
   /** A director turn is streaming (the composer waits; actions may still run). */
   messageBusy: boolean;
   /** The user's message, shown until the server records it (or marked failed). */
@@ -2497,7 +2499,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   const queueOn = liveQueueOn(caps);
   const queueState = queueOf(state);
   const turnLocked = isTurnLocked(state);
-  const writingPages = isPlanning(state);
+  // Asked for with a button (its own stream) or in the chat (the writer's progress says so): either way they are being written.
+  const writingPages = isPlanning(state) || !!state.planPreview;
   const queueNotes = queueState.notes;
   // The creator's last message failed before the server took it: the drain must not put a new message in its place.
   const pendingFailed = state.pendingMessage?.status === 'failed';

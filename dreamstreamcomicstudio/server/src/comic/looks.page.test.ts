@@ -390,7 +390,8 @@ describe('the chip and the approval', () => {
     expect(outcome.status).toBe('gated');
     const gate = ctx.session.doc.gate!;
     expect(gate).toMatchObject({ status: 'open', title: 'Page 1 in 4 looks', imageCount: 4 });
-    expect(gate.summary).toMatch(/^page 1 in 4 looks: [^,]+, [^,]+, [^,]+ and [^,]+ on /);
+    // The looks by name and the price; never a model's name.
+    expect(gate.summary).toMatch(/^Page 1 in 4 looks: [^,]+, [^,]+, [^,]+ and [^,·]+ · ≈ \$\d/);
     expect(gate.estimateUsd).toBeCloseTo(step.usd!, 4);
     expect(JSON.stringify(ctx.session.doc.conversation)).not.toMatch(/\$0\.00|was \$0/);
     expect(ctx.imagesFake.calls).toHaveLength(0);

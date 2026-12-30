@@ -98,9 +98,10 @@ describe('message → plan → draw → nothing → publish → slug → transla
     expect(session.doc.planInputHash).toMatch(/\S/); // R5 persisted (plan_input_hash op), survives a reload
     const planReply = lastAssistant(session.doc);
     expect(planReply.text).toMatch(/plan/i);
-    // The pages first, then the one card with the price and Approve.
+    // One card, with the price and Approve; the pages are one free tap away beside it.
     const types = (planReply.cards || []).map((c) => c.type);
-    expect(types.filter((t) => t === 'breakdown' || t === 'work_plan')).toEqual(['breakdown', 'work_plan']);
+    expect(types.filter((t) => t === 'breakdown' || t === 'work_plan')).toEqual(['work_plan']);
+    expect(planReply.nextSteps?.[0]).toEqual({ label: 'Read the pages', client: { type: 'open_tab', tab: 'pages' } });
     expect(ctx.imagesFake.calls).toHaveLength(0);
 
     // ── 2. draw: the same offer, moved under the reply that asked for it ──

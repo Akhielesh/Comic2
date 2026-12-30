@@ -601,6 +601,7 @@ describe('the one offer (Book card)', () => {
     const share = (n: number) => `${Math.max(1, Math.round(n * 10))}% of your usage`;
     expect(wasLine({ usd: 1.9, reason: 'pages', n: 12 }, 2.6, usd)).toBe('12 pages now, so it went from $1.90 to $2.60.');
     expect(wasLine({ usd: 1.9, reason: 'characters', n: 1 }, 2.0, usd)).toBe('1 character to draw now, so it went from $1.90 to $2.00.');
+    expect(wasLine({ usd: 1.9, reason: 'written' }, 1.8, usd)).toBe('Your pages are written, so it went from $1.90 to $1.80.');
     expect(wasLine({ usd: 1.9, reason: 'look' }, 1.4, usd)).toBe('With the new look it went from $1.90 to $1.40.');
     expect(wasLine({ usd: 1.9, reason: 'price' }, 2.4, share)).toBe('The price went from 19% of your usage to 24% of your usage.');
     expect(wasLine({ usd: 1.9, reason: 'pages', n: 12 }, 1.92, share)).toBeNull();

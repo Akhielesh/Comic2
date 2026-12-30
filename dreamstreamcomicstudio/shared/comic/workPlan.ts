@@ -173,9 +173,11 @@ export const wasLine = (was: WorkPlan['was'], nowUsd: number, cost: (usd: number
       ? `${plural(was.n, 'page')} now, so it`
       : was.reason === 'characters' && was.n
         ? `${plural(was.n, 'character')} to draw now, so it`
-        : was.reason === 'look'
-          ? 'With the new look it'
-          : 'The price';
+        : was.reason === 'written'
+          ? 'Your pages are written, so it'
+          : was.reason === 'look'
+            ? 'With the new look it'
+            : 'The price';
   return `${why} went from ${from} to ${to}.`;
 };
 

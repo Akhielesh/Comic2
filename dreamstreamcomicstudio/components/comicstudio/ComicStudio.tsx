@@ -1341,6 +1341,7 @@ export const ComicStudioShell: React.FC<
     };
     return {
       ...studio,
+      pagesInView: !phone && paneMode !== 'chat' && studio.tab === 'pages',
       setTab: (tab: BoardTab) => {
         setTab(tab);
         showBoard();
@@ -1352,7 +1353,7 @@ export const ComicStudioShell: React.FC<
       runClientAction: go,
       runNextStep: async (step: NextStep) => (step?.client && !step.action ? go(step.client) : studio.runNextStep(step))
     };
-  }, [studio, doc, phone, canRead, setTab, openPage, runClientAction, showBoard, onRead, revealInChat]);
+  }, [studio, doc, phone, paneMode, canRead, setTab, openPage, runClientAction, showBoard, onRead, revealInChat]);
   // A page image that fails (an expired signed URL) asks for fresh URLs — at most once per
   // READER_REFRESH_MS. A genuinely broken image must never become an error → refresh → reload →
   // error loop that hammers /api and keeps the sleeping backend awake.
@@ -1421,7 +1422,9 @@ export const ComicStudioShell: React.FC<
     // A young creator's coach reads everyday words and shows no tips, whatever voice they picked (the strip's `young`).
     young: youngReader,
     editorPageId: studio.focusedPageId && studio.tab === 'pages' ? studio.focusedPageId : null,
-    readerOpen
+    readerOpen,
+    pagesHidden: (phone ? view !== 'board' : paneMode === 'chat') || studio.tab !== 'pages',
+    phoneChat: phone && view === 'chat'
   });
   const [guideOpen, setGuideOpen] = useState(false);
 

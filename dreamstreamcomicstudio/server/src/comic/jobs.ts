@@ -224,7 +224,7 @@ import { recordImageCall } from './billing.js';
 import { planCheckGate, sanitizeDrawOverfull, type HeldBackPage, type PlanGateResult } from './planCheckGate.js';
 import { identityNoticesEnabled, qcNoticeFor } from './qcNotice.js';
 import { joinList } from './replies.js';
-import { afterDrawingSteps, afterRedrawSteps, carriedRun, costSentence, isSingleRedraw, lookSentence, pointerLine, resultInReply, runMessage, saidRanges, startedLine, type Attention } from './runEnd.js';
+import { afterDrawingSteps, afterRedrawSteps, carriedRun, costSentence, finishedStory, isSingleRedraw, lookSentence, pointerLine, resultInReply, runMessage, saidRanges, startedLine, type Attention } from './runEnd.js';
 import { LAYOUT_REFERENCE_PATH, layoutGuideEnabled, renderLayoutGuide, tryRenderCellsGuide, tryRenderPageLayoutGuide, type LayoutGuideImage } from './panelize/wireframe.js';
 // --- Ship 2 (pro plan §5.3, §10 K2b): seams into the packages that own each step (stubs until they land) ---
 import { followedOf, type FollowedItem } from '../../../shared/comic/direct/followed.js';
@@ -1622,7 +1622,7 @@ const deliver = (ctx: StudioContext, opts: RunActionOptions, text: string, cards
  * Commit `ops` and an assistant message in ONE batch (one rev bump), the message in this user's cost terms. A
  * director turn gets the cards and chips in its own message instead (the ops are committed on their own then).
  */
-export const commitWithMessage = (ctx: StudioContext, opts: RunActionOptions, ops: DocOp[], text: string, cards: Card[], steps?: NextStep[], label?: string): void => {
+export const commitWithMessage = (ctx: StudioContext, opts: RunActionOptions, ops: DocOp[], text: string, cards: Card[], steps?: NextStep[], label?: string, closes = false): void => {
   if (opts.collectCard) {
     if (ops.length) commitAs(ctx, ops, originOf(opts), label);
     deliver(ctx, opts, text, cards, steps);
@@ -1633,7 +1633,9 @@ export const commitWithMessage = (ctx: StudioContext, opts: RunActionOptions, op
   const told = opts.origin === 'job' && !cards.length ? runMessage(ctx.session.doc, opts.runAt) : null;
   const drewPages = !!told?.cards?.some((c) => c.type === 'renders' && c.targets.some((t) => t.kind === 'page'));
   const next = dedupeSteps([...(told?.nextSteps ?? []), ...(drewPages ? afterDrawingSteps(ctx.session.doc, steps ?? []) : (steps ?? []))]);
-  const own = governMsg(ctx, told ? assistantMessage(`${told.text}\n\n${text}`, told.cards, next) : assistantMessage(text, cards, steps));
+  // A finished book (`closes`) says so once: what each step drew and cost gives way to the line that says it all.
+  const story = !told ? text : closes ? finishedStory(told.text, text) : `${told.text}\n\n${text}`;
+  const own = governMsg(ctx, told ? assistantMessage(story, told.cards, next) : assistantMessage(text, cards, steps));
   commitAs(ctx, [...ops, { op: 'message', msg: stampRunAt(opts, told ? { ...own, id: told.id } : own) }], opts.origin ?? 'job', label);
 };
 

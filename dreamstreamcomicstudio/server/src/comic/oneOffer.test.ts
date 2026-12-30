@@ -140,6 +140,21 @@ describe('the reply carries the card', () => {
     expect(ctx.imagesFake.calls).toHaveLength(0);
   });
 
+  it('the reason fits the way the price moved: writing that is done explains a lower price, one more character never does', async () => {
+    const written = plannedDoc();
+    // The same book before its pages were written, with one character fewer to draw.
+    const before: ComicDoc = { ...written, pages: [], planStatus: 'none', cast: written.cast.slice(0, 1), format: { ...written.format, pageCount: written.pages.length } };
+    const session = newSession(before);
+    const ctx = testContext(session, { caps: SIMPLE });
+    const first = await offered(ctx);
+    const old = session.doc;
+    const now = newSession({ ...written, workPlan: old.workPlan, conversation: old.conversation });
+    const next = await offerForReply(testContext(now, { caps: SIMPLE }), { before: old, cards: [], planned: true });
+    now.commit(next.ops, { origin: 'director' });
+    const [from, to] = [planTotalUsd(first.steps), planTotalUsd(now.doc.workPlan!.steps)];
+    expect(now.doc.workPlan!.was).toMatchObject({ usd: from, reason: to > from ? 'characters' : 'written' });
+  });
+
   it('a reply that changed nothing leaves the card where it is and offers one quiet way back', async () => {
     const session = newSession(idea());
     const llm = scriptedLlm({ director: [{ text: 'A kettle whistles when the steam pushes through its spout.' }] });

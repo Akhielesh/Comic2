@@ -89,6 +89,24 @@ export function runMessage(doc: Pick<ComicDoc, 'conversation'>, runAt: number | 
   return typeof runAt === 'number' && Number.isFinite(runAt) && last?.role === 'assistant' && last.runAt === runAt && !!last.cards?.some((c) => c.type === 'renders') ? last : null;
 }
 
+const DRAWN_RE = /^(?!No\b)[^:]*\b(?:is|are) drawn(?: again)?\.$/;
+const RUN_COST_RE = /^That (?:took|cost) .+\.$/;
+/**
+ * A finished book's message, told once: the Director's own words, then the closing line ("Your comic is finished. It cost
+ * about $1.30 in all."), then what is worth knowing about the pages (one to look at, one that came back free). What each
+ * step along the way said ("All 12 pages are drawn. That cost about $1.10.") gives way to that line.
+ */
+export function finishedStory(told: string, closing: string): string {
+  const words: string[] = [];
+  const notes: string[] = [];
+  for (const part of told.split(/\n{2,}/)) {
+    const said = part.split(/(?<=[.!?])\s+/);
+    if (said.some((s) => DRAWN_RE.test(s))) notes.push(said.filter((s) => !DRAWN_RE.test(s) && !RUN_COST_RE.test(s)).join(' '));
+    else words.push(part);
+  }
+  return [...words, closing, ...notes].filter((p) => p.trim()).join('\n\n');
+}
+
 /** What a plan's next step takes over from the step before it: its words, and its page and cover pictures. */
 export interface CarriedRun {
   id: string;

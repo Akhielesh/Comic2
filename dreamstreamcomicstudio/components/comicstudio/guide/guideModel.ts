@@ -66,10 +66,10 @@ export function coachStepOf(facts: StageFacts): CoachStep | null {
       // works on, never "Nothing is drawn yet".
       if (facts.drawn > 0) return 'fix';
       return facts.planned > 0 ? 'plan' : 'planning';
-    case 'draw': {
-      if (facts.drawn > 0) return 'fix';
-      return facts.drawing > 0 ? 'drawing' : 'approve';
-    }
+    case 'draw':
+      // While they draw, they draw: "tap a panel to fix it" comes when the pages have stopped moving.
+      if (facts.drawing > 0) return 'drawing';
+      return facts.drawn > 0 ? 'fix' : 'approve';
     default:
       return 'publish';
   }
@@ -117,6 +117,8 @@ export interface TipMoment {
   doc: ComicDoc;
   /** The page open in the page editor, if any. */
   editorPageId?: string | null;
+  /** The pages are not on screen (the board is closed, or shows another tab): nothing about a page is said yet. */
+  pagesHidden?: boolean;
 }
 
 const lettered = (doc: ComicDoc, pageId: string | null | undefined): boolean => {
@@ -132,7 +134,7 @@ export function tipDue(id: CoachTipId, m: TipMoment): boolean {
   const { facts } = m;
   switch (id) {
     case 'first_page':
-      return facts.drawn > 0;
+      return facts.drawn > 0 && facts.drawing === 0 && !m.pagesHidden;
     case 'first_balloon':
       return lettered(m.doc, m.editorPageId);
     case 'first_read':
@@ -195,6 +197,13 @@ export interface CoachInput {
   editorPageId?: string | null;
   /** The reader covers the studio: no tip. */
   readerOpen?: boolean;
+  /** TipMoment.pagesHidden. */
+  pagesHidden?: boolean;
+  /**
+   * A phone with the chat on screen: the header's own next step and the reply's buttons already say what the coach would,
+   * so it says nothing and the conversation keeps the room.
+   */
+  phoneChat?: boolean;
 }
 
 export interface CoachView {
@@ -212,20 +221,21 @@ export const coachVoiceOf = (voice: Voice, young: boolean | undefined): Voice =>
 
 /**
  * What the coach shows now. Nothing unless this is a first comic and the person has not skipped it, nothing on a
- * handmade book (the Book bench walks its own steps), nothing once the comic is published and nothing while something
+ * handmade book (the Book bench walks its own steps), nothing in a phone's chat (its header and the reply's buttons say the
+ * next step), nothing once the comic is published and nothing while something
  * waits for the person in the conversation (coachWaits). Tips only in the balanced and detailed voices and never for a
  * young creator (a young or simple first comic starts from KID-4's Simple start, where the sentence is enough), and
  * never with the reader open.
  */
 export function coachView(input: CoachInput): CoachView {
   const { facts, doc } = input;
-  if (!input.firstComic || input.prefs?.off || !facts || !doc || doc.handmade) return NONE;
+  if (!input.firstComic || input.prefs?.off || input.phoneChat || !facts || !doc || doc.handmade) return NONE;
   const step = coachStepOf(facts);
   if (!step || coachWaits(facts, doc)) return NONE;
   const voice = coachVoiceOf(input.voice, input.young);
   const sentence = coachSentence(step, voice);
   const tipsOn = voice !== 'young' && voice !== 'simple' && !input.readerOpen;
-  const tip = tipsOn ? nextCoachTip({ facts, doc, editorPageId: input.editorPageId }, input.prefs?.seen ?? []) : null;
+  const tip = tipsOn ? nextCoachTip({ facts, doc, editorPageId: input.editorPageId, pagesHidden: input.pagesHidden }, input.prefs?.seen ?? []) : null;
   return { step, sentence, tip };
 }
 

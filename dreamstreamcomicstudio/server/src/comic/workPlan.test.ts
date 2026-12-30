@@ -222,8 +222,8 @@ describe('approve: one Approve runs every step', () => {
     expect(after.spend.totalUsd).toBeLessThanOrEqual(after.workPlan!.ceiling!);
     expect(findWorkPlanCard(after, plan.id)?.card.closed).toBe('done');
     const last = after.conversation.at(-1)!;
-    // One approval, one message: what each step drew, the pages and the cover in one row, then the line that closes it.
-    expect(last.text).toMatch(/^2 character pictures are drawn\. .*\n\nAll 3 pages are drawn\. .*\n\nThe cover is drawn\. .*\n\nYour comic is finished\. It cost /s);
+    // One approval, one message: the pages and the cover in one row, and one line that says it is finished and what it cost.
+    expect(last.text).toMatch(/^Your comic is finished\. It cost [^\n]+ in all\.\n\nHave a look at pages 1, 2 and 3: they came out differently from the plan\.$/);
     expect(last.cards!.map((c) => c.type)).toEqual(['renders']);
     expect((last.cards![0] as Extract<Card, { type: 'renders' }>).targets.map((t) => t.kind)).toEqual(['page', 'page', 'page', 'cover']);
     expect(after.conversation.filter((m) => m.runAt === runAt)).toHaveLength(1);
@@ -749,7 +749,7 @@ describe('done', () => {
     expect(session.doc.workPlan).toMatchObject({ id: plan.id, status: 'done' });
     expect(session.doc.pages.find((p) => p.id === 'pg_3')?.render.status).not.toBe('ready');
     const last = session.doc.conversation.at(-1)!;
-    expect(last.text).toMatch(/\n\nI drew everything I could\./);
+    expect(last.text).toMatch(/^I drew everything I could\./m);
     expect(last.text).toContain("Page 3 isn't drawn yet");
     expect(last.text).not.toMatch(/ready to read and publish/);
   });

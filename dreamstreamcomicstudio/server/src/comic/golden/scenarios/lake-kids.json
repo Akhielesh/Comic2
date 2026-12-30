@@ -64,7 +64,7 @@
           }
         }
       ],
-      "expect": { "replyIncludes": "The plan is 1 page: ", "cards": ["breakdown", "work_plan"], "imageCalls": 0, "newSpendUsd": 0 }
+      "expect": { "replyIncludes": "The plan is 1 page: ", "cards": ["work_plan"], "imageCalls": 0, "newSpendUsd": 0 }
     },
     {
       "action": { "type": "render_pages" },

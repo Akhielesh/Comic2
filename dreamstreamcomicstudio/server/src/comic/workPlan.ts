@@ -591,15 +591,20 @@ export async function bookDrawingStarted(ctx: StudioContext): Promise<void> {
 export const hasStory = (doc: ComicDoc): boolean =>
   !!(doc.brief.premise?.trim() || doc.brief.logline?.trim() || doc.source.script?.trim() || doc.cast.length || doc.pages.length || doc.brief.notes.length);
 
-/** What the reply that moves the card says changed its price: the pages, the characters, the look, else just the price. */
+/** What the reply that moves the card says changed its price: the pages, the characters, the writing that is done, the look, else just the price. */
 const wasOf = (before: ComicDoc, was: WorkPlan, now: ComicDoc, next: WorkPlan): WorkPlan['was'] | undefined => {
   if (!offerDiffers(was, next) || planTotalUsd(was.steps) === planTotalUsd(next.steps)) return undefined;
   const usd = planTotalUsd(was.steps);
   const count = (steps: readonly WorkStep[], kind: WorkStepKind) => steps.find((s) => s.kind === kind)?.count ?? 0;
-  const pages = count(next.steps, 'pages');
-  if (pages && pages !== count(was.steps, 'pages')) return { usd, reason: 'pages', n: pages };
-  const characters = count(next.steps, 'sheets');
-  if (characters && characters !== count(was.steps, 'sheets')) return { usd, reason: 'characters', n: characters };
+  // More of something explains a higher price and fewer a lower one; the other way round it explains nothing.
+  const dearer = planTotalUsd(next.steps) > usd;
+  const explains = (kind: WorkStepKind) => {
+    const [a, b] = [count(was.steps, kind), count(next.steps, kind)];
+    return b > 0 && a !== b && b > a === dearer;
+  };
+  if (explains('pages')) return { usd, reason: 'pages', n: count(next.steps, 'pages') };
+  if (explains('sheets')) return { usd, reason: 'characters', n: count(next.steps, 'sheets') };
+  if (!dearer && was.steps.some((s) => s.kind === 'plan') && !next.steps.some((s) => s.kind === 'plan')) return { usd, reason: 'written' };
   const look = (d: ComicDoc) => JSON.stringify([d.style.spec ?? '', d.style.presetId ?? '', d.style.lead ?? '']);
   return { usd, reason: look(before) !== look(now) ? 'look' : 'price' };
 };
@@ -1282,7 +1287,7 @@ async function finishPlan(ctx: StudioContext, plan: WorkPlan, say: RunActionOpti
   const held = doc.handmade ? null : planCheckGate(doc, pageTargets(doc).map((p) => p.id));
   const text = held?.heldBack.length && held.notice ? `I drew everything I could.${total} ${held.notice}` : `Your comic is finished.${total}`;
   const steps = nextStepsFor(doc, { byok: spendIsByok(ctx.keys), prices: await priceBookWithin(ctx) });
-  commitWithMessage(ctx, say, planOps(doc, done, 'done'), inVoice(ctx, text), [], steps);
+  commitWithMessage(ctx, say, planOps(doc, done, 'done'), inVoice(ctx, text), [], steps, undefined, true);
   logger.info('comic_work_plan_done', { projectId: ctx.projectId, steps: done.steps.length });
 }
 

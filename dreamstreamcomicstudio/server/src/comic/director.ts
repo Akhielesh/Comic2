@@ -27,7 +27,7 @@ import { unitPrice } from '../../../shared/comic/plan.js';
 import { deriveLock, type PriceBook } from '../../../shared/comic/modelLock.js';
 import { costFormatter, costFormatterFor, governCard, governDollars, type CostFormatter } from './costText.js';
 import { effectiveRating, type ContentRating } from '../../../shared/comic/safety.js';
-import { chipPolicy, isBlockingCard } from '../../../shared/comic/chipPolicy.js';
+import { chipPolicy, isBlockingCard, READ_THE_PAGES } from '../../../shared/comic/chipPolicy.js';
 import { askedIdeasNote, asksForIdeas, ideasNow, ideasTurnCard, planIdeasNote, takeIdeaByName } from './ideas.js';
 import { hasNoticedMark, noticedMarkTail, noticedOf, stripNoticedMark, type Noticed } from '../../../shared/comic/noticed.js';
 import { directorNotes } from '../../../shared/comic/directorNotes.js';
@@ -73,7 +73,7 @@ import { firstComicVoice, turnIntentFor, turnRating, turnVoiceOf, viewingLine, v
 import type { Voice } from '../../../shared/comic/voice.js';
 import { studioLine } from './voice/lines/index.js';
 import { setUpBook, turnBookShape, type BookSetUp } from './bookShapeTurn.js';
-import { applySimpleDefaults, pickedLine, simpleStartOf, simpleStartRule } from './simpleStart.js';
+import { applySimpleDefaults, pickedLine, simpleStartOf, simpleStartRule, startPagesAsked } from './simpleStart.js';
 import { asksForBook, offerForReply } from './workPlan.js';
 import { approvalPrices, shapeTurn, withoutApprovalPrice, withQuietSteps } from './replyEnd.js';
 import { saysAlready, SEE_YOUR_BOOK, WHAT_WOULD_YOU_CHANGE, withoutRepeats } from '../../../shared/comic/replyShape.js';
@@ -1483,7 +1483,7 @@ async function directorTurnBody(
   // The comic with this reply's offer in it: what the cards, the chips and the words of the reply are shaped by.
   const withOffer = offered.ops.length ? applyOps(ctx.session.doc, offered.ops) : ctx.session.doc;
   // What the studio picked for a new comic, always shown beside its first Book card (never folded, never a price).
-  if (turn.simpleStart && offered.state === 'offered' && !cut) always.push(pickedLine(ctx.session.doc, { look: ownLook }));
+  if (turn.simpleStart && offered.state === 'offered' && !cut) always.push(pickedLine(ctx.session.doc, { look: ownLook, pages: startPagesAsked(ctx, ctx.session.doc, tv, userText) }));
   // The card is further up and nothing about it changed: one quiet, free way back to it.
   if (offered.state === 'same' && !cut && offerOpen(withOffer) && !offerWaits(withOffer)) quiet.push(SEE_YOUR_BOOK);
   // What the turn changed, each change with its own Undo (also on a Stopped or failed turn: what changed before the stop
@@ -1561,6 +1561,8 @@ async function directorTurnBody(
   const calmed = shapeTurn(cards, { doc: withOffer, text, ...(receipt ? { receipt } : {}), asked });
   cards.splice(0, cards.length, ...calmed.cards);
   quiet.unshift(...calmed.steps);
+  // Pages written this turn are read before they are paid for: one quiet tap beside the Book card's Approve.
+  if (planned && !cut && offerOpen(withOffer) && !cards.some((c) => c.type === 'breakdown')) quiet.unshift(READ_THE_PAGES);
   // Governed users never read dollars, whoever wrote them (a template, or the model) — in the reply
   // and on its cards (ask_user options carry prices the model writes; hosted job notices too).
   if (cost.governed) {
