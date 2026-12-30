@@ -251,9 +251,10 @@ steps, then suggestions, then the fallback):
 
 ## 7. The recap
 
-The early recap line and the recap card show for balanced and detailed only. A reply carries one recap at most: the
-card shows only when the words have none (the model's own "Got it — …", the studio's early recap line, or the
-composed reply's recap). The studio hides older recap cards for young and simple (`RecapCard` reads `useVoice`).
+The early recap line opens a reply for balanced and detailed only, and never beside a Simple start's own story. The recap
+card is no longer posted by itself: it comes when the person asks what is set so far ("what have you got?"), for balanced
+and detailed. The receipt and the comic's own tabs tell the rest. The studio hides older recap cards for young and simple
+(`RecapCard` reads `useVoice`).
 
 ## 8. The hint
 
