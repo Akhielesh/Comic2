@@ -279,8 +279,7 @@ private struct ReaderPageArt: View {
                 // Its place in a column is on whole pixels, which its own shape is not.
                 .modifier(ReaderShape(isFree: isInColumn))
                 .accessibilityIgnoresInvertColors()
-                .narrationHighlight(page: page, places: places, covered: covered, canZoom: canZoom, askedFor: panel,
-                                    isInColumn: isInColumn)
+                .narrationHighlight(page: page, places: places, covered: covered, canZoom: canZoom, askedFor: panel)
                 .modifier(ReaderArtFrame(fit: fit, limit: limit, aspect: picture.size.width / max(1, picture.size.height)))
                 .modifier(ReaderPageAccessibility(page: page, lastNumber: lastNumber, actions: actions,
                                                   hasPanels: canZoom && !places.places(of: page.panels).allSatisfy(\.isWholePage),

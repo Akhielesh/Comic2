@@ -167,4 +167,62 @@ final class LetterDrawingTests: XCTestCase {
         assertRefused(nested(LetterDrawing.Limits.layers + 1), .tooMuch)
         XCTAssertThrowsError(try drawing(nested(200)))
     }
+
+    // MARK: Where the lines stand
+
+    private func lines(_ list: String) throws -> [LetterDrawing.Line] {
+        let page = try LetterDrawing(Data(#"{"v":1,"w":1000,"h":1500,"list":[{"k":"cut","p":[]}],"lines":\#(list)}"#.utf8))
+        XCTAssertEqual(page.commands.count, 1, "the page is painted, whatever is wrong with its places")
+        return page.lines
+    }
+
+    func testEveryLineOfAPageHasItsPlace() throws {
+        let page = try recorded("kinds")
+        XCTAssertEqual(page.lines.map(\.id), (0..<6).map { "p1_l\($0)" })
+        XCTAssertEqual(try recorded("words-ar").lines.count, 6)
+        // The caption's box is drawn at 60, 60 and is 360 by 47, with half of its line around it.
+        let caption = page.lines[0].place
+        XCTAssertEqual(caption.x * 1_000, 58.6, accuracy: 0.01)
+        XCTAssertEqual(caption.y * 1_500, 58.6, accuracy: 0.01)
+        XCTAssertEqual(caption.width * 1_000, 362.8, accuracy: 0.01)
+        XCTAssertEqual(caption.height * 1_500, 49.8, accuracy: 0.01)
+        XCTAssertTrue(page.lines.allSatisfy { $0.place.height < 0.1 }, "the tails, which are a fifth of the page, do not count")
+        XCTAssertEqual(try recorded("cover-magazine").lines, [], "a title is no balloon")
+    }
+
+    func testATurnedBalloonAndLinkedOnesHavePlacesOfTheirOwn() throws {
+        let page = try recorded("joined")
+        XCTAssertEqual(page.lines.count, 6)
+        XCTAssertEqual(Set(page.lines.map(\.id)).count, 6)
+        // Turned by 14 degrees it is much taller than the line of words in it.
+        let turned = try XCTUnwrap(page.lines.first { $0.id == "p1_l5" }).place
+        XCTAssertGreaterThan(turned.height * 1_500, turned.width * 1_000 * 0.3)
+    }
+
+    func testAPlaceThatIsWrongIsLeftOut() throws {
+        let good = #"["a",0.1,0.2,0.3,0.4]"#
+        for wrong in [
+            "null", "7", "[]", #"["b"]"#, #"["b",0.1,0.2,0.3]"#, #"["b",0.1,0.2,0.3,0.4,0.5]"#, #"["b",0.1,0.2,"wide",0.4]"#,
+            "[1,0.1,0.2,0.3,0.4]", #"["",0.1,0.2,0.3,0.4]"#, #"{"id":"b"}"#,
+            #"["b",1.2,0.2,0.3,0.4]"#, #"["b",0.1,-0.9,0.3,0.4]"#,     // beside the page
+            #"["b",0.1,0.2,0,0.4]"#, #"["b",0.1,0.2,0.3,-0.4]"#        // without an area
+        ] {
+            XCTAssertEqual(try lines("[\(wrong),\(good)]").map(\.id), ["a"], wrong)
+        }
+        // Nobody can tell which of two is the line's own.
+        XCTAssertEqual(try lines(#"[["b",0.1,0.2,0.3,0.4],\#(good),["b",0.5,0.2,0.3,0.4]]"#).map(\.id), ["a"])
+        for list in ["null", "[]", "{}", "7", #""a""#] { XCTAssertEqual(try lines(list), [], list) }
+        XCTAssertEqual(try drawing("[]").lines, [], "an engine that says nothing of them")
+    }
+
+    func testAPlaceOverTheEdgeIsCutToThePage() throws {
+        let place = try XCTUnwrap(try lines(#"[["a",-0.05,0.95,0.3,0.2]]"#).first).place
+        XCTAssertEqual(place, NarrationPlace(x: 0, y: 0.95, width: 0.25, height: 0.05))
+    }
+
+    func testMorePlacesThanThereCanBeLinesAreNotBelieved() throws {
+        let many = { (count: Int) in "[" + (0..<count).map { #"["l\#($0)",0.1,0.2,0.3,0.4]"# }.joined(separator: ",") + "]" }
+        XCTAssertEqual(try lines(many(LetterDrawing.Limits.lines)).count, LetterDrawing.Limits.lines)
+        XCTAssertEqual(try lines(many(LetterDrawing.Limits.lines + 1)), [])
+    }
 }

@@ -7,14 +7,24 @@ import Foundation
 /// The engine ran a document that came from the network. So everything is checked before anything is painted, and a
 /// drawing with one thing wrong is not painted at all: a page never shows half of its words.
 public struct LetterDrawing: Equatable, Sendable {
+    /// Where the balloon, the caption or the drawn words of a line stand, without the tail.
+    public struct Line: Equatable, Sendable {
+        /// The line's name in the document, which is its own on this page.
+        public let id: String
+        public let place: NarrationPlace
+    }
+
     public let width: Double
     public let height: Double
     public let commands: [LetterCommand]
+    /// Only Read to me's ring goes by these, so a place that is wrong is left out and the page painted all the same.
+    public let lines: [Line]
 
-    public init(width: Double, height: Double, commands: [LetterCommand]) {
+    public init(width: Double, height: Double, commands: [LetterCommand], lines: [Line] = []) {
         self.width = width
         self.height = height
         self.commands = commands
+        self.lines = lines
     }
 
     public enum Refusal: Error, Equatable { case tooMuch, notUnderstood }
@@ -28,6 +38,8 @@ public struct LetterDrawing: Equatable, Sendable {
         public static let layers = 4
         /// The pictures of one page: its drawing, what its frames show, and one for each overlay.
         public static let pictures = 64
+        /// The engine letters no page with more lines. A longer list is not its own.
+        public static let lines = LetterSource.mostLines
         static let clips = 8
         static let stops = 16
         static let dashes = 16
@@ -47,6 +59,18 @@ public struct LetterDrawing: Equatable, Sendable {
         self.width = width
         self.height = height
         commands = try reader.commands(list.items)
+        lines = Self.lines(sheet.lines?.items ?? [])
+    }
+
+    /// The places that can be trusted: on the page, with an area, and the only one of their line.
+    private static func lines(_ items: [Sheet.Lines.Item]) -> [Line] {
+        guard items.count <= Limits.lines else { return [] }
+        let count = Dictionary(items.compactMap(\.id).map { ($0, 1) }, uniquingKeysWith: +)
+        return items.compactMap { item in
+            guard let id = item.id, !id.isEmpty, count[id] == 1, item.box.count == 4,
+                  let place = NarrationPlace(x: item.box[0], y: item.box[1], width: item.box[2], height: item.box[3]) else { return nil }
+            return Line(id: id, place: place)
+        }
     }
 }
 
@@ -303,9 +327,34 @@ private struct Sheet: Decodable {
         }
     }
 
+    /// Read one by one and without a word of protest: they are no part of the picture.
+    struct Lines: Decodable {
+        struct Item: Decodable {
+            let id: String?
+            let box: [Double]
+
+            init(from decoder: Decoder) {
+                guard var list = try? decoder.unkeyedContainer(), let id = try? list.decode(String.self) else {
+                    (id, box) = (nil, [])
+                    return
+                }
+                var box: [Double] = []
+                while !list.isAtEnd, box.count < 5, let number = try? list.decode(Double.self) { box.append(number) }
+                (self.id, self.box) = (id, list.isAtEnd ? box : [])
+            }
+        }
+
+        let items: [Item]
+
+        init(from decoder: Decoder) {
+            items = (try? [Item](from: decoder)) ?? []
+        }
+    }
+
     let v: Int
     let w, h: Double?
     let list: RawList?
+    let lines: Lines?
     // Of a whole page only.
     let cannot: String?
     let pictures: [Picture]?

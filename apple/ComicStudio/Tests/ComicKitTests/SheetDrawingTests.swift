@@ -153,6 +153,30 @@ final class SheetDrawingTests: XCTestCase {
         assertRefused(try sheet(panels: #"[["a",0,0,1]]"#))
     }
 
+    func testTheLinesOfAWholePageStandInItsPanels() throws {
+        let framed = try recorded("frames-other-pictures")
+        XCTAssertEqual(framed.drawing.lines.count, 6)
+        for line in framed.drawing.lines {
+            let (x, y) = (line.place.x + line.place.width / 2, line.place.y + line.place.height / 2)
+            XCTAssertTrue(framed.panels.contains {
+                ($0.frame.x...$0.frame.x + $0.frame.width).contains(x) && ($0.frame.y...$0.frame.y + $0.frame.height).contains(y)
+            }, line.id)
+        }
+        // On a designed page they lie on the drawing, which is smaller than the sheet and above its captions.
+        let designed = try recorded("design-story_under")
+        XCTAssertEqual(designed.drawing.lines.map(\.id).sorted(), ["p1_l1", "p1_l2", "p1_l3", "p1_l5"], "its two captions are set in type")
+        XCTAssertTrue(designed.drawing.lines.allSatisfy { $0.place.x > 0.07 && $0.place.y + $0.place.height < 0.84 })
+        XCTAssertEqual(try recorded("cast-4").drawing.lines, [])
+        XCTAssertEqual(try recorded("previously").drawing.lines, [])
+    }
+
+    func testAWrongPlaceCostsThePageNothing() throws {
+        for list in ["7", #"[["a",0.1]]"#, #"[["a",2,2,1,1]]"#, #"[null]"#] {
+            XCTAssertEqual(try sheet("[\(Self.picture)]", more: #","lines":\#(list)"#).drawing.lines, [], list)
+        }
+        XCTAssertEqual(try sheet(more: #","lines":[["a",0.1,0.2,0.3,0.4],"b"]"#).drawing.lines.map(\.id), ["a"])
+    }
+
     func testTheDrawingIsOneOfThePictures() throws {
         let page = try sheet(more: #","drawn":["a",0.5]"#)
         XCTAssertEqual(page.drawn, SheetDrawing.Drawn(name: "a", aspect: 0.5))

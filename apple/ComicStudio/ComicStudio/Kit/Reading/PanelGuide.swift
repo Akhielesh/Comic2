@@ -41,8 +41,37 @@ public struct LeafFraming: Equatable, Sendable {
     }
 }
 
-/// Read to me leads the eye (§ 5.9): where the view goes for the panel being read. A page shown whole comes closer
-/// until the panel fills the room between the bars; a page longer than the screen scrolls instead (`PanelScroll`).
+/// What is being read on a page, as far as its picture says where that is.
+public struct ReadingPlace: Equatable, Sendable {
+    public var panel: NarrationPlace?
+    /// The panel with every balloon of its own that reaches over its edge.
+    public var reach: NarrationPlace?
+    /// The balloon or caption that is to be in sight.
+    public var balloon: NarrationPlace?
+    /// About half of the lines have been read, of the panel's or, where the page is one panel, of the page's.
+    public var isInSecondHalf: Bool
+
+    public init(panel: NarrationPlace? = nil, reach: NarrationPlace? = nil, balloon: NarrationPlace? = nil,
+                isInSecondHalf: Bool = false) {
+        self.panel = panel
+        self.reach = reach
+        self.balloon = balloon
+        self.isInSecondHalf = isInSecondHalf
+    }
+}
+
+extension NarrationPlace {
+    /// The smallest place that holds both.
+    func joined(_ other: NarrationPlace) -> NarrationPlace {
+        let left = min(x, other.x), top = min(y, other.y)
+        return NarrationPlace(x: left, y: top, width: max(x + width, other.x + other.width) - left,
+                              height: max(y + height, other.y + other.height) - top) ?? self
+    }
+}
+
+/// Read to me leads the eye (§ 5.9): where the view goes for the line being read. A page shown whole comes closer until
+/// the line's panel fills the room between the bars; from balloon to balloon it would never rest. A page longer than the
+/// screen scrolls instead (`PanelScroll`), and there every balloon comes into sight.
 public enum PanelGuide {
     /// The page being read as it lies on its leaf, in points at its own size.
     public struct Page: Equatable, Sendable {
@@ -84,8 +113,11 @@ public enum PanelGuide {
     static let readablePage = 480.0
     /// So can a panel this large, whatever its page.
     static let readablePanel = 320.0
-    /// A box narrower than this share of the page's shorter side is a wrong measurement, not a panel.
+    /// A box narrower than this share of the page's shorter side is a wrong measurement, not a panel. A balloon can be as
+    /// small as a word, so this is no rule for it.
     static let sliver = 0.1
+    /// The ring round a balloon needs this much around it, and a hair of air.
+    static let ring = 8.0
 
     /// How long the view takes to a panel, and back to the whole page: within the breath before the page turns, with a
     /// little of it left over.
@@ -101,20 +133,20 @@ public enum PanelGuide {
     /// asked for comes closer also where the reading would find it large enough.
     public static func framing(for panel: NarrationPlace?, on page: Page, from current: LeafFraming,
                                isAskedFor: Bool = false) -> LeafFraming? {
-        let box = panel.flatMap { trustedBox(of: $0, on: page) }
+        framing(for: panel.map { ReadingPlace(panel: $0) }, on: page, from: current, isAskedFor: isAskedFor)
+    }
+
+    /// The same for a line, whose balloon may be known.
+    public static func framing(for reading: ReadingPlace?, on page: Page, from current: LeafFraming,
+                               isAskedFor: Bool = false) -> LeafFraming? {
         if page.isLongerThanTheScreen {
-            guard let box, current.scale < 1.01,
-                  var y = PanelScroll.offset(panel: Double(box.minY)...Double(box.maxY), current: current.y,
-                                             screen: Double(page.screen.height), above: page.above, below: page.below,
-                                             page: page.length) else { return nil }
-            if let line = page.line {
-                // The page that is read stays at the reading line, or the next touch would report the one before it.
-                y = max(0, min(max(y, Double(page.art.minY) - line), Double(page.art.maxY) - line - 1))
-                guard abs(y - current.y) >= 1 else { return nil }
-            }
+            guard let reading, current.scale < 1.01, let y = scrolled(to: reading, on: page, from: current.y) else { return nil }
             return LeafFraming(scale: 1, x: 0, y: y)
         }
-        guard page.canZoom, let box, isAskedFor || !isReadable(box, on: page) else { return .whole }
+        guard page.canZoom, let panel = reading?.panel, var box = trustedBox(of: panel, on: page),
+              isAskedFor || !isReadable(box, on: page) else { return .whole }
+        // The ring goes round the whole of a balloon, so none of the panel's is cut off.
+        if let reach = reading?.reach { box = box.union(frame(of: reach, on: page.art)) }
         let across = (margin, Double(page.screen.width) - margin)
         let down = (page.above + margin, Double(page.screen.height) - page.below - margin)
         guard across.0 < across.1, down.0 < down.1 else { return .whole }
@@ -127,6 +159,33 @@ public enum PanelGuide {
             y: offset(panel: (Double(box.minY), Double(box.maxY)), art: (Double(page.art.minY), Double(page.art.maxY)),
                       room: down, scale: scale)
         )
+    }
+
+    /// How far down a page longer than the screen goes for a line; nil where it is.
+    private static func scrolled(to reading: ReadingPlace, on page: Page, from current: Double) -> Double? {
+        let screen = Double(page.screen.height), room = screen - page.above - page.below
+        guard page.art.height > 0, room > 0 else { return nil }
+        let panel = reading.panel.flatMap { trustedBox(of: $0, on: page) }
+        var y = current
+        if let panel, Double(panel.height) <= room || (reading.balloon == nil && !reading.isInSecondHalf) {
+            y = PanelScroll.offset(panel: Double(panel.minY)...Double(panel.maxY), current: y, screen: screen,
+                                   above: page.above, below: page.below, page: page.length) ?? y
+        } else if reading.balloon == nil, reading.isInSecondHalf {
+            // Nothing says where the words are. The rest comes into sight once, for the rest of the lines.
+            let end = Double((panel ?? page.art).maxY)
+            y = PanelScroll.reveal(end...end, current: y, screen: screen, above: page.above, below: page.below,
+                                   page: page.length) ?? y
+        }
+        if let balloon = reading.balloon {
+            let box = frame(of: balloon, on: page.art).insetBy(dx: 0, dy: -ring)
+            y = PanelScroll.reveal(Double(box.minY)...Double(box.maxY), current: y, screen: screen, above: page.above,
+                                   below: page.below, page: page.length) ?? y
+        }
+        if let line = page.line {
+            // The page that is read stays at the reading line, or the next touch would report the one before it.
+            y = max(0, min(max(y, Double(page.art.minY) - line), Double(page.art.maxY) - line - 1))
+        }
+        return abs(y - current) < 1 ? nil : y
     }
 
     /// Whether a panel somebody asks for shows larger than on the whole page. One as wide as the page does not on a
@@ -145,9 +204,13 @@ public enum PanelGuide {
     /// Where a panel lies on the artwork, or nil for a sliver, which cannot be one.
     static func box(of panel: NarrationPlace, on art: CGRect) -> CGRect? {
         guard art.width > 0, art.height > 0 else { return nil }
-        let box = CGRect(x: art.minX + art.width * panel.x, y: art.minY + art.height * panel.y,
-                         width: art.width * panel.width, height: art.height * panel.height)
+        let box = frame(of: panel, on: art)
         return min(box.width, box.height) < sliver * min(art.width, art.height) ? nil : box
+    }
+
+    private static func frame(of place: NarrationPlace, on art: CGRect) -> CGRect {
+        CGRect(x: art.minX + art.width * place.x, y: art.minY + art.height * place.y,
+               width: art.width * place.width, height: art.height * place.height)
     }
 
     private static func isReadable(_ box: CGRect, on page: Page) -> Bool {
@@ -175,6 +238,8 @@ public struct PanelFollowing: Equatable, Sendable {
         /// It is read, and no panel is: between panels and pages, or paused until Play.
         case wholePage
         case panel(NarrationPlace)
+        /// A line, with all that is known of its place.
+        case line(ReadingPlace)
         case asked(NarrationPlace)
 
         var isAsked: Bool {
@@ -191,6 +256,12 @@ public struct PanelFollowing: Equatable, Sendable {
     private var isTheirs = false
 
     public init() {}
+
+    /// Whether the reading may move the view: not once it was switched off, and with Reduce Motion never a page that is
+    /// shown whole. A longer one goes on at once, without gliding, or its words would be out of sight.
+    public static func leads(followsPanels: Bool, reducesMotion: Bool, showsWholePage: Bool) -> Bool {
+        followsPanels && !(reducesMotion && showsWholePage)
+    }
 
     /// What the reading asks of the view on `page`. A page that is not being read has no say while another one is.
     public mutating func wants(_ wish: Wish, on page: String) {
@@ -218,17 +289,21 @@ public struct PanelFollowing: Equatable, Sendable {
 
     /// Where the leaf should go now from `current`, where it is or is on its way to; nil to leave it.
     public mutating func next(on page: PanelGuide.Page, from current: LeafFraming) -> LeafFraming? {
-        var panel: NarrationPlace?
-        if case .panel(let place) = wish, !isTheirs {
+        var reading: ReadingPlace?
+        switch wish {
+        case .panel(let place): reading = ReadingPlace(panel: place)
+        case .line(let place): reading = place
+        case .asked(let place): reading = ReadingPlace(panel: place)
+        case .nothing, .wholePage: break
+        }
+        if reading == nil || isTheirs {
+            guard isLeading else { return nil }
+            reading = nil
+        } else if !wish.isAsked {
             // A leaf that was zoomed before the reading came to it is the person's too.
             guard isLeading || current.scale < 1.01 else { return nil }
-            panel = place
-        } else if case .asked(let place) = wish, !isTheirs {
-            panel = place
-        } else if !isLeading {
-            return nil
         }
-        guard let target = PanelGuide.framing(for: panel, on: page, from: current, isAskedFor: wish.isAsked),
+        guard let target = PanelGuide.framing(for: reading, on: page, from: current, isAskedFor: wish.isAsked),
               !target.isNear(current) else { return nil }
         isLeading = true
         return target

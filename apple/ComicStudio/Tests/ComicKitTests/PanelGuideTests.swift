@@ -170,6 +170,156 @@ final class PanelGuideTests: XCTestCase {
         XCTAssertNil(framing(place(0, 0.8, 1, 0.1), on: strip, from: LeafFraming(scale: 2, x: 0, y: 700)))
     }
 
+    // MARK: The balloon on a page longer than the screen
+
+    /// A page as tall as two and a half screens, as it lies on its leaf: the camera's room above it, 59 points, and below
+    /// it the 160 that Read to me's bar takes. The reader's own bars, which hide while it reads, cover 52 more above and
+    /// 80 more below.
+    private let tall = PanelGuide.Page(art: CGRect(x: 0, y: 59, width: 393, height: 2_100),
+                                       screen: CGSize(width: 393, height: 852), above: 111, below: 240, length: 2_319,
+                                       canZoom: false)
+
+    /// Where the leaf goes for a line, and nil where it stays.
+    private func offset(_ reading: ReadingPlace, on page: PanelGuide.Page? = nil, from y: Double = 0) -> Double? {
+        PanelGuide.framing(for: reading, on: page ?? tall, from: LeafFraming(scale: 1, x: 0, y: y))?.y
+    }
+
+    /// Whether the whole of a place shows, clear of the camera and of Read to me's bar.
+    private func isInSight(_ place: NarrationPlace, on page: PanelGuide.Page, at y: Double) -> Bool {
+        let top = Double(page.art.minY) + Double(page.art.height) * place.y - y
+        return top >= 59 && top + Double(page.art.height) * place.height <= Double(page.screen.height) - 160
+    }
+
+    func testAPageThatIsOnePanelGoesAlongWithItsBalloons() throws {
+        let page = try XCTUnwrap(place(0, 0, 1, 1))
+        var y = 0.0
+        var moves = 0
+        for top in [0.01, 0.1, 0.2, 0.32, 0.5, 0.55, 0.75, 0.96] {
+            let balloon = try XCTUnwrap(place(0.1, top, 0.4, 0.03))
+            for panel in [page, nil] {
+                guard let next = offset(ReadingPlace(panel: panel, balloon: balloon), from: y) else { continue }
+                XCTAssertGreaterThan(next, y)
+                (y, moves) = (next, moves + 1)
+            }
+            XCTAssertTrue(isInSight(balloon, on: tall, at: y), "\(top)")
+        }
+        XCTAssertEqual(moves, 5, "three of them were in sight already")
+    }
+
+    func testAOneLineCaptionAtTheFootOfATallPageIsBroughtIntoSight() throws {
+        // 26 points high, which no panel could be. It ends where the page does.
+        let caption = try XCTUnwrap(place(0.05, 0.9876, 0.9, 0.0124))
+        for reading in [ReadingPlace(balloon: caption), ReadingPlace(panel: place(0, 0, 1, 1), balloon: caption),
+                        ReadingPlace(panel: place(0, 0.4, 1, 0.6), balloon: caption)] {
+            let y = try XCTUnwrap(offset(reading, from: 300))
+            XCTAssertTrue(isInSight(caption, on: tall, at: y))
+            XCTAssertEqual(y, 2_319 - 852, "the page's end, and nothing beyond it")
+            XCTAssertNil(offset(reading, from: y))
+        }
+    }
+
+    func testAPanelThatFitsIsBroughtThereWhole() throws {
+        let panel = try XCTUnwrap(place(0, 0.5, 1, 0.2)), balloon = try XCTUnwrap(place(0.1, 0.52, 0.3, 0.04))
+        let y = try XCTUnwrap(offset(ReadingPlace(panel: panel, balloon: balloon)))
+        XCTAssertEqual(y, offset(ReadingPlace(panel: panel)), "as without its balloon")
+        XCTAssertTrue(isInSight(panel, on: tall, at: y))
+        // One that reaches out of its panel comes along.
+        let outside = try XCTUnwrap(place(0.1, 0.3, 0.3, 0.22))
+        XCTAssertTrue(isInSight(outside, on: tall, at: try XCTUnwrap(offset(ReadingPlace(panel: panel, balloon: outside)))))
+    }
+
+    func testAPanelTallerThanTheRoomGoesFromBalloonToBalloon() throws {
+        // 840 points, where 501 are free.
+        let panel = try XCTUnwrap(place(0, 0.3, 1, 0.4))
+        let first = try XCTUnwrap(place(0.1, 0.32, 0.3, 0.04)), last = try XCTUnwrap(place(0.6, 0.64, 0.3, 0.04))
+        let y = try XCTUnwrap(offset(ReadingPlace(panel: panel, balloon: first)))
+        XCTAssertEqual(y, 59 + 2_100 * 0.36 + 8 - 612, accuracy: 0.001, "just far enough")
+        let next = try XCTUnwrap(offset(ReadingPlace(panel: panel, balloon: last), from: y))
+        XCTAssertTrue(isInSight(last, on: tall, at: next))
+        XCTAssertNil(offset(ReadingPlace(panel: panel, balloon: last), from: next))
+    }
+
+    func testWithoutPlacesTheRestOfThePageComesOnce() throws {
+        // Six lines on a page that is one drawing with its letters in it.
+        var y = 0.0
+        var stops: [Double] = []
+        for line in 0..<6 {
+            guard let next = offset(ReadingPlace(isInSecondHalf: 2 * line >= 6), from: y) else { continue }
+            y = next
+            stops.append(next)
+        }
+        XCTAssertEqual(stops, [2_319 - 852.0], "its end")
+
+        let panel = try XCTUnwrap(place(0, 0.3, 1, 0.4))
+        let top = try XCTUnwrap(offset(ReadingPlace(panel: panel)))
+        XCTAssertEqual(top, 59 + 630 - 111, "a panel taller than the room starts at its top")
+        XCTAssertEqual(offset(ReadingPlace(panel: panel, isInSecondHalf: true), from: top), 59 + 1_470 - 612)
+        // One that fits needs no second look.
+        let small = try XCTUnwrap(place(0, 0.5, 1, 0.2))
+        XCTAssertEqual(offset(ReadingPlace(panel: small, isInSecondHalf: true)), offset(ReadingPlace(panel: small)))
+    }
+
+    func testInAColumnThePageThatIsReadStaysAtTheReadingLine() throws {
+        // The second page of a vertical comic, between two others.
+        var page = tall
+        page.art = CGRect(x: 0, y: 1_000, width: 393, height: 700)
+        page.length = 6_000
+        page.line = 257
+        for top in [0.0, 0.3, 0.6, 0.9] {
+            let balloon = try XCTUnwrap(place(0.1, top, 0.5, 0.08))
+            for start in [941.0, 0, 2_000] {
+                let y = offset(ReadingPlace(balloon: balloon), on: page, from: start) ?? start
+                XCTAssertTrue(isInSight(balloon, on: page, at: y), "\(top)")
+                XCTAssertTrue((1_000..<1_700).contains(y + 257), "\(top) from \(start)")
+            }
+        }
+        // Not even for the end of a page, where a screen is so low that the bars leave little of it.
+        page.below = 700
+        XCTAssertEqual(offset(ReadingPlace(isInSecondHalf: true), on: page, from: 941), 1_442)
+        // A first page shorter than the way to the line leaves the column at its top.
+        page.art = CGRect(x: 0, y: 59, width: 393, height: 150)
+        XCTAssertNil(offset(ReadingPlace(balloon: place(0.1, 0.4, 0.5, 0.2), isInSecondHalf: true), on: page))
+    }
+
+    func testABalloonDoesNotMoveAPageShownWhole() throws {
+        let balloon = try XCTUnwrap(place(0.1, 0.9, 0.3, 0.05))
+        for panel in [nil, place(0, 0, 1, 1)] {
+            XCTAssertEqual(PanelGuide.framing(for: ReadingPlace(panel: panel, balloon: balloon, isInSecondHalf: true), on: phone,
+                                              from: .whole), .whole)
+        }
+        let panel = try XCTUnwrap(place(0, 0, 0.5, 0.5)), inside = try XCTUnwrap(place(0.1, 0.1, 0.3, 0.05))
+        XCTAssertEqual(PanelGuide.framing(for: ReadingPlace(panel: panel, reach: panel, balloon: inside), on: phone, from: .whole),
+                       framing(panel), "to the panel, whichever of its balloons is read")
+        // A balloon that reaches over the panel's edge is not cut off.
+        let over = try XCTUnwrap(place(0.35, 0.2, 0.25, 0.1))
+        let view = try XCTUnwrap(PanelGuide.framing(for: ReadingPlace(panel: panel, reach: panel.joined(over), balloon: over),
+                                                    on: phone, from: .whole))
+        XCTAssertGreaterThan(view.scale, 1)
+        XCTAssertLessThanOrEqual(shown(over, on: phone, in: view).maxX, 393 - PanelGuide.margin + 0.01)
+    }
+
+    func testAPageThatIsZoomedOrHasNoSizeYetStays() throws {
+        let reading = ReadingPlace(balloon: place(0.1, 0.9, 0.3, 0.05))
+        XCTAssertNil(PanelGuide.framing(for: reading, on: tall, from: LeafFraming(scale: 2, x: 0, y: 0)))
+        var page = tall
+        page.art = .zero
+        XCTAssertNil(offset(reading, on: page))
+        page = tall
+        page.above = 700
+        XCTAssertNil(offset(reading, on: page), "bars that leave no room")
+    }
+
+    func testWhoMayMoveThePage() {
+        for whole in [true, false] {
+            XCTAssertTrue(PanelFollowing.leads(followsPanels: true, reducesMotion: false, showsWholePage: whole))
+            XCTAssertFalse(PanelFollowing.leads(followsPanels: false, reducesMotion: false, showsWholePage: whole))
+            XCTAssertFalse(PanelFollowing.leads(followsPanels: false, reducesMotion: true, showsWholePage: whole))
+        }
+        XCTAssertFalse(PanelFollowing.leads(followsPanels: true, reducesMotion: true, showsWholePage: true))
+        XCTAssertTrue(PanelFollowing.leads(followsPanels: true, reducesMotion: true, showsWholePage: false),
+                      "the words of a longer page would be out of sight")
+    }
+
     // MARK: On the way
 
     func testAMoveStartsAndEndsWhereItSays() {
@@ -301,6 +451,17 @@ final class PanelGuideTests: XCTestCase {
         XCTAssertFalse(leaf.hears(.wholePage), "it stays where it was read before the turn")
         leaf.following.personMoved()
         XCTAssertFalse(leaf.hears(.panel(second)))
+    }
+
+    func testAPersonsScrollEndsTheFollowingOfBalloonsUntilTheNextPage() throws {
+        let first = ReadingPlace(balloon: place(0.1, 0.5, 0.3, 0.05)), second = ReadingPlace(balloon: place(0.1, 0.9, 0.3, 0.05))
+        var leaf = Leaf(page: tall)
+        XCTAssertTrue(leaf.hears(.line(first)))
+        leaf.following.personMoved()
+        leaf.framing.y = 0
+        XCTAssertFalse(leaf.hears(.line(second)))
+        XCTAssertFalse(leaf.hears(.line(first)))
+        XCTAssertTrue(leaf.hears(.line(second), on: "p2"))
     }
 
     // MARK: A panel asked for by name
