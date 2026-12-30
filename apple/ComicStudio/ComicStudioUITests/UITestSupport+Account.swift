@@ -104,8 +104,9 @@ enum AccountScenario {
         ["method": "GET", "host": api, "path": "/api/comic/projects/\(marketID)/reading", "steps": [step]]
     }
 
-    /// Night Market with its first two pages, of the four it will have, and the place they are kept in.
-    static func marketPages(_ picture: Data) -> [[String: Any]] {
+    /// Night Market with its first two pages, of the four it will have, and the place they are kept in. With `reports` the
+    /// server takes reports about its pictures.
+    static func marketPages(_ picture: Data, reports: Bool = false) -> [[String: Any]] {
         let folder = "pub/own0123456789abcdef012/"
         let signed = "/storage/v1/object/sign/comic-assets/"
         func page(_ number: Int, _ words: String) -> [String: Any] {
@@ -124,11 +125,12 @@ enum AccountScenario {
         for number in [1, 2] {
             urls["\(folder)page-\(number).webp"] = "https://\(service)\(signed)page-\(number).webp?token=ui-test"
         }
-        let answer: [String: Any] = [
+        var answer: [String: Any] = [
             "v": 1, "version": "0011223344556677", "urls": urls, "linksLastSec": 150, "doc": doc,
             "comic": ["id": marketID, "title": "Night Market", "description": "", "aspect": "2:3", "pageCount": 4,
                       "drawnPages": 2, "languages": ["en"], "defaultLang": "en", "webOnly": false] as [String: Any]
         ]
+        if reports { answer["reports"] = true }
         return [marketReading(["status": 200, "body": answer])] + [1, 2].map { number in
             ["method": "GET", "host": service, "path": "\(signed)page-\(number).webp",
              "steps": [["status": 200, "base64": picture.base64EncodedString()] as [String: Any]]]

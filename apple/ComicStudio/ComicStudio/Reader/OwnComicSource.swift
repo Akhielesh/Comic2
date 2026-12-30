@@ -13,6 +13,8 @@ final class OwnComicSource {
     /// The newest version that can be read here, and what the server calls it.
     private(set) var book: PublishedBook?
     private(set) var version: String?
+    /// The server takes reports about its pictures.
+    private(set) var takesReports = false
     /// How often there were new links since it opened.
     private(set) var renewals = 0
     /// Why the comic cannot be read on, though it was open.
@@ -60,6 +62,7 @@ final class OwnComicSource {
                     await files.open(manifest, audio: EditionTag.match(audio, in: book.languages))
                     self.book = book
                     version = manifest.version
+                    takesReports = manifest.takesReports
                     content.noticed(.asksForPage)
                 }
             }
@@ -91,6 +94,7 @@ final class OwnComicSource {
             guard let book = read.book else { return }
             self.book = book
             version = manifest.version
+            takesReports = manifest.takesReports
         case .renewed:
             if !isClosed { renewals += 1 }
         case .failed(let outcome):

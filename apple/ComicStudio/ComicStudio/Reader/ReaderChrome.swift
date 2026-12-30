@@ -455,7 +455,7 @@ struct ReaderMoreMenu: View {
     }
 
     private var hint: String {
-        if pageURL == nil { return "Reader settings." }
+        if pageURL == nil { return safety == nil ? "Reader settings." : "Reader settings, report a picture." }
         return offlineSlug == nil ? "Share, settings, report and more." : "Share, keep offline, settings, report."
     }
 }

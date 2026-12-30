@@ -703,7 +703,8 @@ struct ReaderScreen: View {
             close: { dismiss() }
         )
         .environment(\.colorScheme, roomScheme)
-        .environment(\.comicSafety, safety(for: book, of: comic))
+        // The End card of one's own comic has nothing to report or hide.
+        .environment(\.comicSafety, comic.own == nil ? safety(for: book, of: comic) : nil)
         .blocksCreators(blockAsk, showsModal: showsModal || showsTranscriptSheet)
         .environment(\.readsOwnComic, comic.own != nil)
     }
@@ -729,9 +730,19 @@ struct ReaderScreen: View {
     }
 
     /// Reporting and hiding the comic on screen, and blocking its creator. A report from the End card is about the whole
-    /// comic.
+    /// comic. In one's own comic a report is about the picture on screen, where there is one.
     private func safety(for book: PublishedBook, of comic: ReaderComic) -> ComicSafety? {
         let title = book.preview.title.isEmpty ? "Untitled comic" : book.preview.title
+        if let ownComic = comic.own {
+            let page = editions.pages(of: book, in: language).first { $0.place == pageNumber }
+            guard own?.takesReports == true, !isAtEnd, let page,
+                  let picture = OwnPicture(comic: ownComic.id, person: ownComic.person, pageID: page.id,
+                                           number: page.number, hasPicture: !page.files.isEmpty) else { return nil }
+            let subject = ReportSubject(picture: picture, title: title)
+            return ComicSafety(picture: picture.name) {
+                overPages { _ = presentations.present(ReportLayer(subject: subject)) }
+            }
+        }
         guard let slug = comic.slug else { return nil }
         let subject = ReportSubject(slug: slug, title: title, page: isAtEnd ? nil : ownNumber)
         return ComicSafety(slug: slug, canHide: !book.isUnlisted,

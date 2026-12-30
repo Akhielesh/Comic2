@@ -10,6 +10,8 @@ struct ComicSafety {
     let hide: () -> Void
     /// About its creator; nil where nothing can be done.
     var block: BlockAction?
+    /// In one's own comic, the picture that `report` is about: "Page 5". There is nothing else to offer there.
+    private(set) var picture: String?
 
     init(slug: String, canHide: Bool, report: @escaping () -> Void, hide: @escaping () -> Void,
          block: BlockAction? = nil) {
@@ -19,6 +21,11 @@ struct ComicSafety {
         self.hide = hide
         self.block = block
     }
+
+    init(picture: String, report: @escaping () -> Void) {
+        self.init(slug: "", canHide: false, report: report, hide: {})
+        self.picture = picture
+    }
 }
 
 /// The same as menu items. A comic that is not shown any more, opened from its link, offers the way back instead.
@@ -26,9 +33,24 @@ struct ComicSafetyItems: View {
     let safety: ComicSafety
 
     static let reportTitle = "Report this comic"
+    static let reportPictureTitle = "Report this picture"
     static let hideTitle = "Hide this comic"
 
     var body: some View {
+        if let picture = safety.picture {
+            Button { safety.report() } label: {
+                Text(Self.reportPictureTitle)
+                Text(verbatim: picture)
+                Image(systemName: "flag")
+            }
+            .accessibilityHint("Tells DreamStream what’s wrong with it.")
+            .accessibilityIdentifier("comic.reportPicture")
+        } else {
+            published
+        }
+    }
+
+    @ViewBuilder private var published: some View {
         Button { safety.report() } label: { Label(Self.reportTitle, systemImage: "flag") }
             .accessibilityHint("Tells DreamStream what’s wrong with it.")
             .accessibilityIdentifier("comic.report")
