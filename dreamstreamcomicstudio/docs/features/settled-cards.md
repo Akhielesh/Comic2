@@ -152,6 +152,9 @@ Two facts the live doc forgets are stamped on the card with `message_patch`. Eac
 | `session.ts` `recoveryOps`: open for longer than `GATE_EXPIRY_MS` (a day) | (gate op + stamp) | `expired`, by the system |
 
   A gate card the conversation does not show yet (a director turn still collecting its cards) is not stamped.
+- **"Write the pages again"** and **"Bring back the 12-page plan"** are never stamped: whether they still apply is read
+  from the comic (`planAsk.ts` `planButtonPassed`). The question's words stay and its button goes once the pages were
+  replaced; the chip goes once another plan is the kept one.
 - **Plan counts, `counts`:** `{ pages, panels }`, set by `withPlanCounts(card, doc)` where `jobs.ts` posts a book card:
   - the plan breakdown after `plan_pages`, and its unchanged-inputs reply;
   - the status breakdown of a "nothing to draw" reply.
