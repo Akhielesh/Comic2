@@ -3,9 +3,9 @@
 // AccountDeletionGate); here it is a notice, because nothing may cover a stream or a nursery that is running. Read when
 // the account is known and at each return to the tab until an answer arrives, never on a timer.
 import { useEffect, useState } from 'react';
-import { fetchDeletionStatus, keepAccount } from '@/services/accountDeletion';
 import { deletionDateLabel, keepAccountCopy, welcomeBackCopy, type DeletionStatus } from '@/shared/accountDeletion';
 import { useAccount } from '../../account';
+import { keepAccount, readDeletionStatus } from '../../accountDeletion';
 import { Icon } from '../../ui/icons';
 import { Btn, type PushToast } from '../../ui/primitives';
 
@@ -25,7 +25,7 @@ export function DeletionNotice({ push }: { push: PushToast }) {
     const read = () => {
       if (reading || !live || document.visibilityState === 'hidden') return;
       reading = true;
-      void fetchDeletionStatus(userId, { fresh: true }).then((answer) => {
+      void readDeletionStatus(userId).then((answer) => {
         reading = false;
         if (!live || !answer) return;
         document.removeEventListener('visibilitychange', read);

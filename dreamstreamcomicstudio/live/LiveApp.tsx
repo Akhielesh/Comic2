@@ -32,6 +32,10 @@ const MonitorCamera = lazy(() => import('./views/MonitorCamera').then((m) => ({ 
 const MonitorViewer = lazy(() => import('./views/MonitorViewer').then((m) => ({ default: m.MonitorViewer })));
 const MonitorJoin = lazy(() => import('./views/MonitorJoin').then((m) => ({ default: m.MonitorJoin })));
 const CallsView = lazy(() => import('./views/CallsView').then((m) => ({ default: m.CallsView })));
+// Only for somebody signed in. When it can't load, the page goes on without it: a stream or a camera matters more.
+const DeletionNotice = lazy<React.ComponentType<{ push: PushToast }>>(() =>
+  import('./views/account/DeletionNotice').then((m) => ({ default: m.DeletionNotice }), () => ({ default: () => null })),
+);
 import { useCalls } from './calls/callCenter';
 import { CallHost } from './views/calls/CallHost';
 import { InviteHost } from './views/monitor/InviteHost';
@@ -49,7 +53,6 @@ import { Avatar, Btn, cx, useToasts, type PushToast } from './ui/primitives';
 import { askForCode, StepUpHost } from './views/account/StepUp';
 import { confirmAndSignOutEverywhere } from './views/account/SecurityPanel';
 import { SecureAccount } from './views/account/SecureAccount';
-import { DeletionNotice } from './views/account/DeletionNotice';
 import { MfaNudge } from './views/account/MfaNudge';
 import { SignInGate } from './views/account/SignInGate';
 import { gateFor, holdsGuestPass, statusForGate } from './accessGate';
@@ -535,7 +538,11 @@ export function LiveApp() {
       )}
 
       <div className={cx('content', !fullBleed && 'has-tabbar')} style={fullBleed ? { minHeight: '100vh' } : undefined}>
-        {!fullBleed && <DeletionNotice push={push} />}
+        {!fullBleed && account.userId && (
+          <Suspense fallback={null}>
+            <DeletionNotice push={push} />
+          </Suspense>
+        )}
         {gate !== 'open' ? (
           <SignInGate gate={gate} view={route.view} finishing={authPending} push={push} />
         ) : (

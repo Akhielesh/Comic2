@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const account = vi.hoisted(() => ({ value: { status: 'member', userId: 'u1' } as { status: string; userId?: string } }));
 vi.mock('../../account', () => ({ useAccount: () => account.value }));
 const api = vi.hoisted(() => ({ status: vi.fn(), keep: vi.fn() }));
-vi.mock('@/services/accountDeletion', () => ({ fetchDeletionStatus: api.status, keepAccount: api.keep }));
+vi.mock('../../accountDeletion', () => ({ readDeletionStatus: api.status, keepAccount: api.keep }));
 
 import { DeletionNotice } from './DeletionNotice';
 
@@ -25,7 +25,7 @@ describe('DeletionNotice', () => {
   it('shows nothing for an account that is not being deleted, and asks nothing for somebody signed out', async () => {
     api.status.mockResolvedValue({ available: true, state: 'none' });
     const { container, unmount } = render(<DeletionNotice push={push} />);
-    await waitFor(() => expect(api.status).toHaveBeenCalledWith('u1', { fresh: true }));
+    await waitFor(() => expect(api.status).toHaveBeenCalledWith('u1'));
     expect(container).toBeEmptyDOMElement();
     unmount();
     api.status.mockClear();
