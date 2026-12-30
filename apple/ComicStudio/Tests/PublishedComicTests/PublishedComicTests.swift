@@ -19,14 +19,21 @@ final class PublishedComicTests: XCTestCase {
         XCTAssertEqual(PublishedComicLink("\(canonical)?p=1e3&lang=invalid")?.url.absoluteString, canonical)
     }
 
-    func testPastedWordsLeaveTheirLinkInTheField() {
-        XCTAssertEqual(PublishedComicLink.field(pasting: "\(canonical)?p=2&lang=hi"), "\(canonical)?p=2&lang=hi")
-        XCTAssertEqual(PublishedComicLink.field(pasting: "Read “The Lantern”:\n\(canonical)?p=2. See https://example.test/c/x"),
-                       "\(canonical)?p=2")
-        XCTAssertEqual(PublishedComicLink.field(pasting: "<\(canonical)>"), canonical)
-        XCTAssertEqual(PublishedComicLink.field(pasting: " no\nlink here "), "no link here")
-        XCTAssertEqual(PublishedComicLink.field(pasting: String(repeating: "a", count: 9000)).count, 600)
-        XCTAssertEqual(PublishedComicLink.field(pasting: ""), "")
+    /// The form and the links from outside go by `IncomingLink`, and what it calls a comic has to open.
+    func testTheAppSortsAComicsLinkAsTheReaderReadsIt() {
+        let long = canonical + "?x="
+        for address in [
+            canonical, canonical + "/", canonical + "/embed", canonical + "/spice-run/?p=2&lang=hi#extra",
+            " https://WWW.dreamstreamstudio.ai/c/\(slug)\n", "HTTPS://dreamstreamstudio.ai:443/c/\(slug)",
+            "https://comic.dreamstreamstudio.ai/c/\(slug)", "https://comics.dreamstreamstudio.ai./c/\(slug)",
+            "https://evil.test/c/\(slug)", "http://comics.dreamstreamstudio.ai/c/\(slug)",
+            "https://user@comics.dreamstreamstudio.ai/c/\(slug)", "https://comics.dreamstreamstudio.ai:9443/c/\(slug)",
+            "https://comics.dreamstreamstudio.ai/c/short", canonical + "x", canonical + "/a/b", canonical + "/Bad",
+            canonical + "%2Fembed", canonical + "//", "https://comics.dreamstreamstudio.ai/c/", "", "a comic", slug,
+            long + String(repeating: "a", count: 600 - long.count), long + String(repeating: "a", count: 601 - long.count)
+        ] {
+            XCTAssertEqual(IncomingLink(address: address) == .comic, PublishedComicLink(address) != nil, address)
+        }
     }
 
     func testRejectsForeignHostsCredentialsAndMalformedPaths() {

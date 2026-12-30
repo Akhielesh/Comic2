@@ -234,6 +234,38 @@ final class MyComicTests: XCTestCase {
         XCTAssertFalse(canStart(drawn: 4, slug: "AbCdEfGhIjKlMnOp1"), "its link is offered instead")
     }
 
+    func testWhatTheMenuOffersInItsOrder() throws {
+        let out = MyComic(id: "a", name: "A", updatedAt: now, isPublic: true, slug: "AbCdEfGhIjKlMnOp1", pages: 4, drawn: 4)
+        XCTAssertEqual(out.choices(opensWindows: true, mayBeDeleted: true),
+                       [.read, .open, .openInNewWindow, .keepOffline, .shareLink, .copyLink, .delete])
+        XCTAssertEqual(out.choices(opensWindows: false, mayBeDeleted: false),
+                       [.read, .open, .keepOffline, .shareLink, .copyLink], "An iPhone has one window for the app.")
+        XCTAssertEqual(out.choices(opensWindows: true, mayBeDeleted: true, isBeingDeleted: true), [])
+
+        let mine = MyComic(id: "a", name: "A", updatedAt: now, pages: 4, drawn: 2)
+        XCTAssertEqual(mine.choices(opensWindows: true, mayBeDeleted: true), [.read, .open, .startSharing, .delete])
+        let begun = MyComic(id: "a", name: "A", updatedAt: now)
+        XCTAssertEqual(begun.choices(opensWindows: true, mayBeDeleted: true), [.open, .delete])
+    }
+
+    func testOnlyAComicThatIsOutInTheOpenIsKeptOffline() throws {
+        let slug = "AbCdEfGhIjKlMnOp1"
+        func offers(_ comic: MyComic) -> Bool {
+            let choices = comic.choices(opensWindows: true, mayBeDeleted: false)
+            XCTAssertEqual(choices.contains(.keepOffline), choices.contains(.openInNewWindow), "Both go by the link.")
+            return choices.contains(.keepOffline)
+        }
+        XCTAssertTrue(offers(MyComic(id: "a", name: "A", updatedAt: now, isPublic: true, slug: slug)))
+        XCTAssertFalse(offers(MyComic(id: "a", name: "A", updatedAt: now, slug: slug)), "It is private again.")
+        // The server calls a comic public only while everybody can find it; one with an unlisted link is published all
+        // the same.
+        let unlisted = MyComic(id: "a", name: "A", updatedAt: now, slug: slug, pages: 4, drawn: 4,
+                               stage: stage("publish", done: everyStep, pages: 4, planned: 4, drawn: 4, next: "read"))
+        XCTAssertFalse(offers(unlisted))
+        let set = try JSONDecoder().decode(ComicSet.self, from: Data(#"{"kind":"series","count":2}"#.utf8))
+        XCTAssertFalse(offers(MyComic(id: "a", name: "A", updatedAt: now, isPublic: true, slug: slug, set: set)))
+    }
+
     func testWhichComicsCanBeDeleted() throws {
         func comic(set: ComicSet? = nil, isIssue: Bool? = false, needsYou: Bool = false, isWorking: Bool = false) -> MyComic {
             MyComic(id: "a", name: "A", updatedAt: now, set: set, isIssue: isIssue, needsYou: needsYou, isWorking: isWorking)

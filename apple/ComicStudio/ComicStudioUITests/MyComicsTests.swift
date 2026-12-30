@@ -1,8 +1,8 @@
 import XCTest
 
 /// My comics while signed in (EXPERIENCE § 2.2, § 4.6.19), with an invented person and a scripted list: what needs them
-/// comes first and is counted on the tab, a card opens the studio, Read opens what is there to read, a comic is deleted
-/// after a question, and a list that is slow or cannot be read says so.
+/// comes first and is counted on the tab, a card opens the studio, Read opens what is there to read, a published comic
+/// is offered to be kept offline, one is deleted after a question, and a list that is slow or cannot be read says so.
 final class MyComicsTests: XCTestCase {
     @MainActor
     func testTheListShowsWhatNeedsThePersonFirst() throws {
@@ -74,7 +74,8 @@ final class MyComicsTests: XCTestCase {
     }
 
     /// Read on the card: a published comic in the reader, and one of their own in the studio while the server does not
-    /// have the way to read it in the app yet. `OwnReaderTests` reads one here.
+    /// have the way to read it in the app yet. `OwnReaderTests` reads one here. Only the published one can be kept
+    /// offline.
     @MainActor
     func testReadOpensTheStudioOrTheReader() throws {
         continueAfterFailure = false
@@ -90,6 +91,31 @@ final class MyComicsTests: XCTestCase {
         ])
         let market = app.myComicRead(AccountScenario.marketID)
         XCTAssertTrue(market.waitToExist(timeout: 15))
+        let keep = app.comicMenuItem("comic.offline", named: "Keep offline")
+        let open = app.buttons["Open"]
+        let privateCard = app.myComic(AccountScenario.marketID)
+        XCTAssertTrue(waitUntil(privateCard, isHittable: true))
+        privateCard.press(forDuration: 1.2)
+        XCTAssertTrue(open.waitToExist(timeout: 15), "A long press opens the menu.")
+        XCTAssertFalse(keep.exists, "Only what everybody can find is kept offline.")
+        tapBeside(app)
+        waitForDismissal(of: open)
+
+        let card = app.myComic(AccountScenario.lighthouseID)
+        XCTAssertTrue(waitUntil(card, isHittable: true))
+        card.press(forDuration: 1.2)
+        XCTAssertTrue(keep.waitToExist(timeout: 15), "A published comic can be kept offline.")
+        XCTAssertLessThan(open.frame.midY, keep.frame.midY)
+        XCTAssertLessThan(keep.frame.midY, app.buttons["Copy link"].frame.midY, "It comes before sharing.")
+        attachDesignScreenshot(app, named: "my-comics-menu")
+        keep.tap()
+        let question = app.alerts.first
+        XCTAssertTrue(question.waitToExist(timeout: 30), "It asks first, as in the Library.")
+        XCTAssertTrue(question.buttons["Keep offline"].exists)
+        attachDesignScreenshot(app, named: "my-comics-keep-offline")
+        question.buttons["Cancel"].tap()
+        waitForDismissal(of: question)
+
         XCTAssertTrue(waitUntil(market, isHittable: true))
         market.tap()
         let close = app.buttons["workspace.close"]

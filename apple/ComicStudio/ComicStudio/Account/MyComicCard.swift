@@ -17,6 +17,9 @@ struct MyComicCard: View {
     @State private var asksToDelete = false
     @Environment(ShortNotice.self) private var notice: ShortNotice?
     @Environment(ComicDeletion.self) private var deletion: ComicDeletion?
+    /// The list's: this card's own question is whether to delete the comic.
+    @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
+    @OpenComicWindow private var openInNewWindow
     @Environment(PresentationStack.self) private var presentations
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityVoiceOverEnabled) private var hasVoiceOver
@@ -40,6 +43,10 @@ struct MyComicCard: View {
 
     private var canDelete: Bool {
         deletion != nil && isCurrent && comic.canBeDeleted && !StudioRunFollower.shared.isBusy(with: comic)
+    }
+
+    private var choices: [MyComicChoice] {
+        comic.choices(opensWindows: $openInNewWindow != nil, mayBeDeleted: canDelete, isBeingDeleted: isGoing)
     }
 
     var body: some View {
@@ -104,7 +111,7 @@ struct MyComicCard: View {
         .accessibilityHint("Opens it in the studio.")
         .accessibilityInputLabels([comic.title])
         .accessibilityIdentifier("myComics.comic.\(comic.id)")
-        .accessibilityActions { if !isGoing { actions } }
+        .accessibilityActions { actions(choices) }
     }
 
     private var spokenLabel: String {
@@ -112,21 +119,28 @@ struct MyComicCard: View {
         return work.spoken + "." + (comic.needsYou ? " Needs you." : "")
     }
 
+    /// The menu's choices in the menu's order. A double tap opens the comic.
     @ViewBuilder
-    private var actions: some View {
-        if let reading = comic.reading {
+    private func actions(_ choices: [MyComicChoice]) -> some View {
+        if choices.contains(.read), let reading = comic.reading {
             Button("Read") { read(reading) }
         }
-        if let step = comic.nextStep {
+        if !isGoing, let step = comic.nextStep {
             Button(step.words) { take(step) }
         }
         if let link = comic.link {
-            Button("Share link") { share(link) }
-            Button("Copy link") { copy(link) }
-        } else if comic.canStartSharing, !isOffline {
+            if choices.contains(.openInNewWindow) { Button(OpenComicWindow.title) { openWindow(link) } }
+            if choices.contains(.keepOffline), let slug = comic.slug, let offlineAsk {
+                let offline = KeepOfflineAction(slug: slug, ask: offlineAsk)
+                Button(offline.title, action: offline.run)
+            }
+            if choices.contains(.shareLink) { Button("Share link") { share(link) } }
+            if choices.contains(.copyLink) { Button("Copy link") { copy(link) } }
+        }
+        if choices.contains(.startSharing), !isOffline {
             Button("Share…") { open(on: .share) }
         }
-        if canDelete { Button("Delete") { asksToDelete = true } }
+        if choices.contains(.delete) { Button("Delete") { asksToDelete = true } }
     }
 
     /// Taps do not reach a card that is being deleted. The keyboard and VoiceOver still do.
@@ -217,11 +231,18 @@ struct MyComicCard: View {
     private func read(_ reading: ComicReading) {
         guard canRead else { return sayNeedsConnection() }
         guard !isGoing else { return }
-        // It comes first on Continue reading, also when they stop on the same page.
-        if case .published = reading, let slug = comic.slug, let known = LibraryStore.shared.comic(slug) {
-            LibraryStore.shared.opened(known)
-        }
+        if case .published = reading { noteOpened() }
         onRead(reading)
+    }
+
+    private func openWindow(_ link: URL) {
+        noteOpened()
+        $openInNewWindow?(link)
+    }
+
+    /// It comes first on Continue reading, also when they stop on the same page.
+    private func noteOpened() {
+        if let slug = comic.slug, let known = LibraryStore.shared.comic(slug) { LibraryStore.shared.opened(known) }
     }
 
     private func sayNeedsConnection() {
@@ -230,28 +251,42 @@ struct MyComicCard: View {
 
     // MARK: The menu
 
+    private var menu: some View {
+        ForEach(choices, id: \.self) { choice in item(choice) }
+    }
+
     /// A link that is there is shared from here. The app never makes one: that is for the Studio's own share settings.
     @ViewBuilder
-    private var menu: some View {
-        if let reading = comic.reading {
-            Button { read(reading) } label: {
+    private func item(_ choice: MyComicChoice) -> some View {
+        switch choice {
+        case .read:
+            Button { if let reading = comic.reading { read(reading) } } label: {
                 Text("Read")
                 if !canRead { Text(Self.needsConnection) }
                 Image(systemName: "book")
             }
             .disabled(!canRead)
-        }
-        Button { open(on: nil) } label: { Label("Open", systemImage: "square.and.pencil") }
-        if let link = comic.link {
-            ComicShareLink(link: link, title: comic.title, cover: MyComicsStore.shared.readyCover(of: comic)) {
-                Label("Share link", systemImage: "square.and.arrow.up")
+        case .open:
+            Button { open(on: nil) } label: { Label("Open", systemImage: "square.and.pencil") }
+        case .openInNewWindow:
+            Button { if let link = comic.link { openWindow(link) } } label: {
+                Label(OpenComicWindow.title, systemImage: OpenComicWindow.symbol)
             }
-            Button { copy(link) } label: { Label("Copy link", systemImage: "link") }
-        } else if comic.canStartSharing {
+            .accessibilityIdentifier("comic.openWindow")
+        case .keepOffline:
+            if let slug = comic.slug, let offlineAsk { KeepOfflineMenuItem(slug: slug, ask: offlineAsk) }
+        case .shareLink:
+            if let link = comic.link {
+                ComicShareLink(link: link, title: comic.title, cover: MyComicsStore.shared.readyCover(of: comic)) {
+                    Label("Share link", systemImage: "square.and.arrow.up")
+                }
+            }
+        case .copyLink:
+            Button { if let link = comic.link { copy(link) } } label: { Label("Copy link", systemImage: "link") }
+        case .startSharing:
             Button { open(on: .share) } label: { Label("Share…", systemImage: "square.and.arrow.up") }
                 .disabled(isOffline)
-        }
-        if canDelete {
+        case .delete:
             Divider()
             Button(role: .destructive) { asksToDelete = true } label: { Label("Delete…", systemImage: "trash") }
                 .accessibilityIdentifier("myComics.delete")

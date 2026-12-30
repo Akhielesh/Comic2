@@ -5,20 +5,39 @@ import UniformTypeIdentifiers
 // The reader's states around the comic: the link form, loading, a failure, and a book with no pages. `ReaderScreen`
 // decides which one shows and passes in what each button does.
 
-/// The form for a pasted share link. Open comic stays disabled until the text is a `/c/` link. Nothing is said about a
-/// link that is still being typed: only once it is longer than any link's beginning, or the field is left. The app never
-/// looks at the clipboard itself: the system's Paste button hands over what is on it when the person asks.
+/// The form for a comic's link (EXPERIENCE § 2.7). A pasted comic opens at once; one that is typed waits for Open comic
+/// or Go. Of a link to the studio, to My comics or to a read-only comic it says what it opens, and its button goes there
+/// (`IncomingLink`). Nothing is said to be wrong with a link that is still being typed. The app never looks at the
+/// clipboard itself: the system's Paste button hands over what is on it when the person asks.
 struct ReaderLinkForm: View {
     @Binding var input: String
     let open: () -> Void
 
     @State private var isLeft = false
+    /// Counts the taps on Paste, so that of two texts on their way the later one stays.
+    @State private var pastes = 0
+    /// Goes up once a pasted text is in the field.
+    @State private var arrivals = 0
+    /// What the field held when VoiceOver was last told about it.
+    @State private var told: String?
     @FocusState private var isTyping: Bool
+    @AccessibilityFocusState private var isOnButton: Bool
+    @Environment(\.openStudioLink) private var openStudioLink
+    @Environment(StudioLinkCheck.self) private var check: StudioLinkCheck?
+    @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let fade = Animation.easeOut(duration: 0.2)
+
+    private var link: IncomingLink { IncomingLink(address: input) }
+    private var sentence: String? { link.isSaid(of: input, isLeft: isLeft) ? link.sentence : nil }
+    /// Whether a comic of the studio's is the person's own is being asked.
+    private var isChecking: Bool { check?.isUnderWay ?? false }
 
     var body: some View {
         Form {
-            Section("Comic link") {
+            Section {
                 if typeSize.isAccessibilitySize {
                     field
                     pasteButton
@@ -28,17 +47,32 @@ struct ReaderLinkForm: View {
                         pasteButton.fixedSize()
                     }
                 }
-                if saysWhatIsWrong {
-                    Text("That isn’t a DreamStream comic link. Copy it again from the comic’s Share button.")
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("sharedLink.validation")
+            } header: {
+                Text("Comic link").foregroundStyle(DSColor.muted)
+            }
+            Section {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let sentence {
+                        Text(sentence)
+                            .foregroundStyle(DSColor.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                            // It has a fade of its own, for when nothing else may move.
+                            .transition(.opacity.animation(Self.fade))
+                            .accessibilityIdentifier("sharedLink.validation")
+                    }
+                    button
                 }
-                Button("Open comic", action: open)
-                    .disabled(PublishedComicLink(input) == nil)
-                    .accessibilityIdentifier("sharedLink.preview")
+                .animation(reduceMotion ? nil : Self.fade, value: sentence)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
             }
         }
+        // The reader has the new link only once the field's own change has gone through.
+        .onChange(of: arrivals) { _, _ in
+            if link.opensAtOnce(.pasted) { open() } else { tell() }
+        }
+        // A late answer opens nothing for somebody who has closed the form.
+        .onDisappear { check?.stop() }
     }
 
     private var field: some View {
@@ -52,19 +86,75 @@ struct ReaderLinkForm: View {
             .submitLabel(.go)
             .onSubmit {
                 isLeft = true
-                open()
+                // What opens now needs no words before it.
+                if link == .other { tell() } else { told = input }
+                follow()
             }
-            .onChange(of: isTyping) { _, isTyping in isLeft = !isTyping }
+            .onChange(of: isTyping) { _, isTyping in
+                isLeft = !isTyping
+                if isLeft { tell() }
+            }
+            .onChange(of: input) { _, input in
+                // The comic asked about is no longer the one in the field.
+                check?.stop()
+                // In an empty field the same link is a new one, and is told again.
+                if input.isEmpty { told = nil }
+            }
+    }
+
+    private var button: some View {
+        Button(action: follow) {
+            HStack(spacing: 10) {
+                if isChecking { ProgressView() }
+                Text(link.button)
+            }
+        }
+        .buttonStyle(OutlineButtonStyle(fillsWidth: true))
+        .disabled(link == .other || isChecking)
+        .accessibilityValue(isChecking ? "Looking for this comic" : "")
+        .accessibilityFocused($isOnButton)
+        .accessibilityIdentifier("sharedLink.preview")
+    }
+
+    private func follow() {
+        switch link {
+        case .comic:
+            open()
+        case .studio, .myComics:
+            if !isChecking { openStudioLink?(link) }
+        case .shared(let url):
+            openURL(url.value)
+            // Whoever has the link can read the comic, and the system keeps a picture of the screen the person leaves.
+            input = ""
+        case .other:
+            break
+        }
+    }
+
+    /// VoiceOver hears once what the form says about a link, and is then at the button that opens it.
+    private func tell() {
+        guard told != input else { return }
+        told = input
+        guard let sentence else { return }
+        var spoken = AttributedString(sentence)
+        // Reading the button out would cut it short.
+        spoken.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(spoken).post()
+        if link != .other { isOnButton = true }
     }
 
     /// The system draws its word in white, so it stands on the one ink that is dark enough in both appearances.
     private var pasteButton: some View {
         PasteButton(supportedContentTypes: [.url, .plainText]) { items in
             Task { @MainActor in
-                guard let text = await Self.text(of: items) else { return }
-                input = PublishedComicLink.field(pasting: text)
-                // Nobody is still typing: what is wrong with it can be said at once.
+                pastes += 1
+                let paste = pastes
+                guard let text = await Self.text(of: items), paste == pastes else { return }
+                input = IncomingLink.field(pasting: text)
+                // Nobody is still typing: what it opens, or what is wrong with it, can be said at once.
+                isTyping = false
                 isLeft = true
+                arrivals += 1
             }
         }
         .labelStyle(.titleOnly)
@@ -76,25 +166,23 @@ struct ReaderLinkForm: View {
         .accessibilityIdentifier("sharedLink.paste")
     }
 
-    /// A copied link can be there as a link, as words, or as both.
+    /// A copied link can be there as a link, as words, or as both. Where the link itself is none of ours, one may be among
+    /// the words.
     private static func text(of items: [NSItemProvider]) async -> String? {
-        for item in items where item.canLoadObject(ofClass: URL.self) {
-            let link = await withCheckedContinuation { loaded in
+        var link: String?
+        for item in items where link == nil && item.canLoadObject(ofClass: URL.self) {
+            link = await withCheckedContinuation { loaded in
                 _ = item.loadObject(ofClass: URL.self) { url, _ in loaded.resume(returning: url?.absoluteString) }
             }
-            if let link { return link }
         }
+        if let link, IncomingLink(address: link) != .other { return link }
         for item in items where item.canLoadObject(ofClass: String.self) {
             let words = await withCheckedContinuation { loaded in
                 _ = item.loadObject(ofClass: String.self) { words, _ in loaded.resume(returning: words) }
             }
             if let words { return words }
         }
-        return nil
-    }
-
-    private var saysWhatIsWrong: Bool {
-        !input.isEmpty && PublishedComicLink(input) == nil && (isLeft || input.count >= "https://".count)
+        return link
     }
 }
 
@@ -284,6 +372,23 @@ struct OwnReaderStopState: View {
     }
 
     private var message: String? { reason == .offline ? "This comic needs a connection." : nil }
+}
+
+/// A link to a comic in the studio that this account does not have. The server does not say whether there is one.
+struct ComicNotInAccountState: View {
+    let palette: ReaderPalette
+    let goToLibrary: () -> Void
+
+    var body: some View {
+        ReaderMessage(symbol: "book.closed", title: "This comic isn’t in your account.",
+                      message: "It may have been deleted, or belong to another account.", palette: palette) {
+            Button(action: goToLibrary) { ReaderPrimaryLabel(title: "Go to the Library", palette: palette) }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.defaultAction)
+                .accessibilityInputLabels(["Go to the Library", "Library"])
+                .accessibilityIdentifier("studioLink.library")
+        }
+    }
 }
 
 /// A book whose edition has no pages.
