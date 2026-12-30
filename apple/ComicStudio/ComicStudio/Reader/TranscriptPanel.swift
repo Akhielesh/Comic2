@@ -4,12 +4,12 @@ import UniformTypeIdentifiers
 
 /// The words of the page on screen as a script (§ 5.6): panel by panel in reading order, each line with who says it, in
 /// its own language. A sheet on iPhone, a panel beside the page where there is room. It follows the page as it turns and
-/// marks the line Read to me is reading, which goes on from any other line that is tapped.
+/// marks the line Read to me is reading, which goes on from any other line that is tapped. Its head turns the pages and
+/// plays, so a comic can be read here from beginning to end.
 struct ReaderTranscriptPanel: View {
     let pages: [PublishedBookPage]
     let language: String
-    /// It lies over Read to me's bar, so it can pause the voice itself.
-    let coversPlayer: Bool
+    let turns: TranscriptTurns
     let close: () -> Void
 
     @Environment(\.readToMeNarrator) private var narrator
@@ -19,23 +19,7 @@ struct ReaderTranscriptPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                Text(pages.first?.readerLabel ?? "Transcript")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 12)
-                if coversPlayer, let narrator { TranscriptPlayButton(narrator: narrator) }
-                Button(action: close) {
-                    Text("Done")
-                        .font(.body.weight(.semibold))
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityHint("Closes the transcript.")
-                .accessibilityIdentifier("reader.transcript.done")
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
+            TranscriptHead(name: pages.first?.readerLabel ?? "Transcript", turns: turns, close: close)
             Divider()
             ScrollViewReader { scroll in
                 ScrollView {
@@ -86,6 +70,80 @@ struct ReaderTranscriptPanel: View {
     }
 }
 
+/// Where the transcript's head can turn to; nil where there is no page to turn to.
+struct TranscriptTurns {
+    let previous: (() -> Void)?
+    let next: (() -> Void)?
+    /// The arrows point where the pages go.
+    let isRightToLeft: Bool
+}
+
+/// The page's name and everything the transcript needs of the reader. At the accessibility sizes the name has a row of its
+/// own over the buttons.
+private struct TranscriptHead: View {
+    let name: String
+    let turns: TranscriptTurns
+    let close: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.readToMeNarrator) private var narrator
+    @Environment(\.readToMeActions) private var readToMe
+
+    private var isLarge: Bool { typeSize.isAccessibilitySize }
+    private var target: CGFloat { isLarge ? 48 : 44 }
+
+    var body: some View {
+        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+            Text(name)
+                .font(.headline)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    turnButton(forward: false, action: turns.previous)
+                    turnButton(forward: true, action: turns.next)
+                }
+                // Both the arrows and their order go the way of the pages.
+                .environment(\.layoutDirection, turns.isRightToLeft ? .rightToLeft : .leftToRight)
+                if let narrator, let readToMe {
+                    TranscriptPlayButton(narrator: narrator, start: readToMe.toggle, target: target)
+                }
+                if isLarge { Spacer(minLength: 8) }
+                Button(action: close) {
+                    Text("Done")
+                        .font(.body.weight(.semibold))
+                        .lineLimit(1)
+                        .frame(minWidth: target, minHeight: target)
+                        .contentShape(Rectangle())
+                }
+                .padding(.leading, isLarge ? 0 : 4)
+                .accessibilityHint("Closes the transcript.")
+                .accessibilityIdentifier("reader.transcript.done")
+            }
+            .fixedSize(horizontal: !isLarge, vertical: true)
+        }
+        // A phone has little height left for the words under the page.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+    }
+
+    private func turnButton(forward: Bool, action: (() -> Void)?) -> some View {
+        Button { action?() } label: {
+            Image(systemName: forward == turns.isRightToLeft ? "chevron.left" : "chevron.right")
+                .frame(minWidth: target, minHeight: target)
+                .contentShape(Rectangle())
+        }
+        .disabled(action == nil)
+        .accessibilityLabel(forward ? "Next page" : "Previous page")
+        .accessibilityInputLabels(forward ? ["Next page", "Next"] : ["Previous page", "Previous"])
+        .accessibilityIdentifier(forward ? "reader.transcript.next" : "reader.transcript.previous")
+    }
+}
+
 /// Another page starts at its top. Within it the words go along with the reading, and no further than they have to: a
 /// line that is on screen stays where it is.
 @MainActor
@@ -114,17 +172,56 @@ private struct TranscriptFollower: View {
 @MainActor
 private struct TranscriptPlayButton: View {
     @ObservedObject var narrator: PublishedNarrator
+    /// Begins a reading with the page shown.
+    let start: () -> Void
+    let target: CGFloat
 
     var body: some View {
-        if narrator.queue.isActive {
-            let isPlaying = narrator.isPlaying
-            Button { narrator.togglePlay() } label: {
-                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+        let isPlaying = narrator.isPlaying
+        let isOn = narrator.queue.hasBegun
+        Button { narrator.queue.isActive ? narrator.togglePlay() : start() } label: {
+            // Both as wide, so the button beside it stays under the finger.
+            ZStack {
+                Image(systemName: "pause.fill").opacity(isPlaying ? 1 : 0)
+                Image(systemName: "play.fill").opacity(isPlaying ? 0 : 1)
             }
-            .accessibilityLabel(isPlaying ? "Pause" : "Play")
-            .accessibilityHint(isPlaying ? "Pauses Read to me." : "Goes on with Read to me.")
+            .frame(minWidth: target, minHeight: target)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(isPlaying ? "Pause" : "Play")
+        .accessibilityHint(isPlaying ? "Pauses Read to me." : isOn ? "Goes on with Read to me."
+                           : "Reads this comic aloud from this page.")
+        .accessibilityAddTraits(isPlaying ? [] : .startsMediaSession)
+        .accessibilityIdentifier("reader.transcript.play")
+    }
+}
+
+/// Brings the transcript's sheet back once what it gave way to has gone (`TranscriptGivesWay`).
+@MainActor
+struct TranscriptReturns: ViewModifier {
+    @Binding var givesWay: TranscriptGivesWay
+    /// A sheet of the reader's own, or a layer over it.
+    let isCovered: Bool
+
+    @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
+    @Environment(BlockAsk.self) private var blockAsk: BlockAsk?
+
+    private struct Wait: Equatable {
+        let givesWay: TranscriptGivesWay
+        let isCovered: Bool
+        /// A question looks something up before it is asked, and over a sheet it could not be.
+        let isLookingUp: Bool
+    }
+
+    func body(content: Content) -> some View {
+        let wait = Wait(givesWay: givesWay,
+                        isCovered: isCovered || offlineAsk?.isAsking == true || blockAsk?.isAsking == true,
+                        isLookingUp: offlineAsk?.checking != nil || blockAsk?.isWorking == true)
+        content.task(id: wait) {
+            givesWay.hears(isCovered: wait.isCovered)
+            guard givesWay != .no, !wait.isCovered, !wait.isLookingUp,
+                  (try? await Task.sleep(for: .seconds(givesWay.patience))) != nil else { return }
+            givesWay = .no
         }
     }
 }

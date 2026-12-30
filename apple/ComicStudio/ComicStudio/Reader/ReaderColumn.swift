@@ -7,6 +7,9 @@ final class ReaderColumnHand {
     fileprivate weak var controller: ReaderColumnController?
 
     func step(_ step: ColumnStep) { controller?.step(step) }
+
+    /// Where the column is, or is on its way to; nil before it is laid out.
+    var place: ColumnPlan.Spot? { controller?.spotNow }
 }
 
 /// A vertical comic as one column that scrolls: its pages under one another and the End card after them. `ColumnPlan`
@@ -19,6 +22,8 @@ struct ReaderColumn: UIViewControllerRepresentable {
     /// Their pictures' widths over their heights, as far as they are known.
     let shapes: [Double?]
     let position: ReaderPosition
+    /// How far down `position` the person was when they left it, where they are going back to it; its top otherwise.
+    let spot: ColumnPlan.Spot?
     let screen: ColumnPlan.Screen
     /// What Read to me's bar covers of it at the bottom.
     let covered: Double
@@ -32,8 +37,11 @@ struct ReaderColumn: UIViewControllerRepresentable {
     let end: () -> AnyView
     /// Whether a page holds buttons, which then gets every tap on it.
     let hasControls: (Int) -> Bool
-    /// The person has scrolled to another page.
-    let onPage: (ReaderPosition) -> Void
+    /// The person has gone to another page, and how. What the reading or the reader around the column asked for is not
+    /// said back.
+    let onPage: (ReaderPosition, ReaderTurnSource) -> Void
+    /// The column lies still again, and whether the person has moved it since it did last.
+    let onRest: (ColumnPlan.Rest, _ isByHand: Bool) -> Void
     /// Other pages are in sight.
     let onSight: (Range<Int>) -> Void
     let onScroll: () -> Void
@@ -63,6 +71,14 @@ struct ReaderColumn: UIViewControllerRepresentable {
 /// place too, so the words being read stay where they are, also while the column is still coasting.
 @MainActor
 final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGestureRecognizerDelegate {
+    /// A page that was asked for, and how far down it.
+    private struct Goal {
+        let position: ReaderPosition
+        let spot: ColumnPlan.Spot?
+
+        func offset(in plan: ColumnPlan) -> Double { spot.map { plan.offset(of: $0) } ?? plan.offset(of: position) }
+    }
+
     /// The first of what may be two taps at the side.
     private struct SideTap {
         let point: CGPoint
@@ -99,14 +115,17 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
     /// A double tap is taking the column closer or back.
     private var isTapZooming = false
     /// The page that was asked for last. It counts for as long as the column is on its way there.
-    private var called: ReaderPosition?
-    private var goal: ReaderPosition? { guide.isCalled ? called : nil }
+    private var called: Goal?
+    private var goal: Goal? { guide.isCalled ? called : nil }
     /// A page was asked for under a finger that holds the column. It goes there when the finger lets go.
     private var isHeld = false
     /// The bars have been asked to go, and still show.
     private var hasSaidScrolling = false
     private var inSight: Range<Int>?
     private var isSightDue = false
+    private var isRestDue = false
+    /// The person has moved the column since it lay still last.
+    private var isMovedByHand = false
     private weak var leaving: UIView?
 
     private var sideTaps = EdgeTaps()
@@ -188,7 +207,7 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
         if old.pages != new.pages { forget() }
         for (row, host) in rows { fill(host, with: row) }
         arrange()
-        if isAskedFor { go(to: new.position) }
+        if isAskedFor { goToPlace() }
     }
 
     private func applyAppearance() {
@@ -241,7 +260,7 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
                 new.correction(from: old, at: offset, scale: scale, fromBelow: place.isFromBelow)
             }
             let shift = correction(at: y)
-            let end = goal.map(new.offset(of:)) ?? guide.destination + correction(at: guide.destination)
+            let end = goal?.offset(in: new) ?? guide.destination + correction(at: guide.destination)
             if let first = sideTap?.offset { sideTap?.offset += CGFloat(correction(at: Double(first))) }
             plan = new
             lay(at: y + shift)
@@ -250,13 +269,14 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
         }
         // At first, or on another screen: the page that was on its way, or the one being read and how far down it.
         let spot = goal == nil && plan?.count == new.count ? plan?.spot(at: there, scale: scale) : nil
-        let target = spot.map { new.offset(of: $0) } ?? new.offset(of: goal ?? place.here)
+        let target = spot.map { new.offset(of: $0) } ?? goal?.offset(in: new) ?? new.offset(of: place.here)
         guide.left()
         guide.readingLine = new.screen.line
         plan = new
         endZoom()
         lay(at: target)
         guide.moveSoon()
+        restSoon()
     }
 
     private func lay(at target: Double) {
@@ -359,7 +379,8 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
 
     // MARK: Asked for from outside
 
-    private func go(to position: ReaderPosition) {
+    /// To the page the reader and the column have just agreed on.
+    private func goToPlace() {
         guard let plan else { return }
         // Not out from under a finger.
         guard !isInHand, !scroll.isZooming, !isTapZooming else {
@@ -369,8 +390,9 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
         isHeld = false
         stopCoasting()
         endZoom()
-        called = position
-        slide(to: plan.offset(of: position))
+        let goal = Goal(position: place.here, spot: column.spot.flatMap { $0.position == place.here ? $0 : nil })
+        called = goal
+        slide(to: goal.offset(in: plan))
     }
 
     /// The finger has let go.
@@ -379,7 +401,7 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
         // The scroll view is still finishing when it says so.
         DispatchQueue.main.async { [weak self] in
             guard let self, self.isHeld else { return }
-            self.go(to: self.place.here)
+            self.goToPlace()
         }
     }
 
@@ -388,11 +410,13 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
         let way = abs(target - y)
         guard isMoving, way > Double(Self.longestSlide * view.bounds.height) else {
             guide.go(to: target, isAnimated: isMoving && way >= 1)
+            if !guide.isCalled { restSoon() }
             return
         }
         // Pages chosen quickly one after the other share the first one's fade.
         let old = leaving == nil ? view.snapshotView(afterScreenUpdates: false) : nil
         guide.go(to: target, isAnimated: false)
+        restSoon()
         guard let old else { return }
         old.isUserInteractionEnabled = false
         view.addSubview(old)
@@ -413,6 +437,8 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
         guard !isArranging else { return }
         offset = scroll.contentOffset
         look()
+        // The guide says nothing when it has arrived.
+        if guide.isMovingIt, isArriving { restSoon() }
         guard !guide.isMovingIt, !scroll.isZooming, !isTapZooming, !isHeld else { return }
         personMoves()
         report()
@@ -425,22 +451,64 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
         letGo()
+        if !decelerate { restSoon() }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        restSoon()
+    }
+
+    /// The system has brought a button into sight for the keyboard.
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        restSoon()
+    }
+
+    /// Once what moves the column has finished, and unless something else moves it by then.
+    private func restSoon(after delay: TimeInterval = 0) {
+        guard !isRestDue else { return }
+        isRestDue = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            self.isRestDue = false
+            guard let plan = self.plan, !self.isHeld, !self.scroll.isDragging, !self.scroll.isDecelerating,
+                  !self.scroll.isZooming, !self.isTapZooming else { return }
+            // Its last frames may no longer move it by a whole pixel.
+            guard !self.guide.isCalled else {
+                if self.isArriving { self.restSoon(after: 0.05) }
+                return
+            }
+            let isByHand = self.isMovedByHand
+            self.isMovedByHand = false
+            self.column.onRest(plan.rest(at: self.y, scale: self.scale), isByHand)
+        }
+    }
+
+    /// The guide has all but reached the place that was asked for.
+    private var isArriving: Bool { guide.isCalled && abs(y - guide.destination) < 0.5 }
+
+    fileprivate var spotNow: ColumnPlan.Spot? {
+        plan?.spot(at: guide.isCalled ? guide.destination : y, scale: scale)
     }
 
     /// The person has the column now, and it stays where they put it.
     private func personMoves() {
-        called = nil
-        guide.personMoved()
+        personTakes()
         guard column.hidesBars, !hasSaidScrolling else { return }
         hasSaidScrolling = true
         column.onScroll()
+    }
+
+    private func personTakes() {
+        isMovedByHand = true
+        called = nil
+        guide.personMoved()
     }
 
     /// Says which page is being read, when that is another one than before.
     private func report() {
         guard let plan else { return }
         let position = plan.position(at: y, scale: scale)
-        if place.reached(position) { column.onPage(position) }
+        if place.reached(position) { column.onPage(position, .scroll) }
     }
 
     /// A tap at the side, or a key. The page it leads to is reported at once, and the column follows.
@@ -452,17 +520,18 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
         stopCoasting()
         personMoves()
         let position = plan.position(at: target, scale: scale)
-        if place.reached(position) { column.onPage(position) }
+        if place.reached(position) { column.onPage(position, .edgeTap) }
         slide(to: target)
     }
 
-    /// A tap on the clock.
+    /// A tap on the clock. It leaves the bars alone, because the way back stands on them.
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
         guard let plan, plan.count > 0, y > 0, !isTapZooming else { return false }
-        personMoves()
+        personTakes()
         endZoom()
         let first = ReaderPosition(page: 0)
-        if place.reached(first) { column.onPage(first) }
+        // Said before it moves, while where it was can still be told.
+        if place.reached(first) { column.onPage(first, .clock) }
         slide(to: 0)
         // The scroll view's own way there would stop at the first page whose height it did not know.
         return false
@@ -487,6 +556,7 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
         guard !isArranging else { return }
         isTapZooming = false
+        isMovedByHand = true
         offset = scroll.contentOffset
         // Almost back is back.
         if scale <= 1.01 { endZoom() }
@@ -495,6 +565,7 @@ final class ReaderColumnController: UIViewController, UIScrollViewDelegate, UIGe
         arrange()
         look()
         if isHeld { letGo() } else { report() }
+        restSoon()
     }
 
     private func updateZoomed() {

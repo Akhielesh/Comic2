@@ -43,6 +43,8 @@ struct ReaderScreen: View {
     /// The page on screen by its `place`. What is kept, sent or reported has `ownNumber`.
     @State private var pageNumber: Int?
     @State private var isAtEnd = false
+    /// What brought the reader to that page.
+    @State private var turnedBy = ReaderTurnSource.controls
     @State private var chrome = ReaderChromeState()
     @State private var images = ReaderPageImages()
     @State private var editions = ReaderEditionPages()
@@ -57,9 +59,13 @@ struct ReaderScreen: View {
     @State private var calendarEntry: CalendarSheet.Entry?
     @State private var browser: BrowserPage?
     @State private var choosingPage = false
+    @State private var chosenPage: Int?
     @State private var choosingEdition = false
     @State private var showsSettings = false
+    /// The person has it open. It may step aside meanwhile (`TranscriptStanding`).
     @State private var showsTranscript = false
+    @State private var transcriptGivesWay = TranscriptGivesWay.no
+    @State private var endCardStands = false
     /// What was asked for while the transcript's sheet was up: it shows once that sheet has gone.
     @State private var afterTranscript: (() -> Void)?
     /// Whether this window's transcript is open, and with which comic: a comic that comes back after the system ended
@@ -422,16 +428,19 @@ struct ReaderScreen: View {
                         isAccessibilitySize: typeSize.isAccessibilitySize)
     }
 
-    private var showsTranscriptSheet: Bool { showsTranscript && transcriptPlace == .sheet }
+    /// The transcript's sheet is up, and has not been asked to step aside.
+    private var showsTranscriptSheet: Bool {
+        transcriptPlace == .sheet && TranscriptStanding(isOpen: showsTranscript, place: .sheet, isAtEnd: endCardStands,
+                                                        givesWay: transcriptGivesWay).shows
+    }
 
-    /// Shows something over the pages. One sheet shows at a time, so the transcript's goes first.
+    /// Shows something over the pages. One sheet shows at a time, so the transcript's goes first, and is back once the
+    /// other has gone.
     private func overPages(_ show: @escaping () -> Void) {
-        guard showsTranscriptSheet else {
-            show()
-            return
-        }
-        afterTranscript = show
-        showsTranscript = false
+        let isInTheWay = showsTranscriptSheet
+        // Also while the End card has it step aside: a page chosen in the list brings it back.
+        if showsTranscript, transcriptPlace == .sheet { transcriptGivesWay = .asked }
+        if isInTheWay { afterTranscript = show } else { show() }
     }
 
     // MARK: Opening
@@ -445,6 +454,7 @@ struct ReaderScreen: View {
         language = ""
         pageNumber = nil
         isAtEnd = false
+        turnedBy = .controls
         nextStory = .looking
         missesSeries = false
         nextLeavesNoTrace = false
@@ -452,9 +462,12 @@ struct ReaderScreen: View {
         editionOffer = nil
         // Not the person's doing, so nothing is kept of it: the next comic opens its words once its edition is settled.
         showsTranscript = false
+        transcriptGivesWay = .no
+        endCardStands = false
         afterTranscript = nil
         isGlancing = false
         justHidden = nil
+        chosenPage = nil
         chrome = ReaderChromeState()
         images.clear()
         phase = .loading
@@ -624,6 +637,7 @@ struct ReaderScreen: View {
         choosingEdition = false
         showsSettings = false
         showsTranscript = false
+        transcriptGivesWay = .no
         afterTranscript = nil
         browser = nil
         calendarEntry = nil
@@ -783,7 +797,7 @@ struct ReaderScreen: View {
             let sheets = page
                 .sheet(isPresented: $choosingPage) {
                     ReaderPageChooser(pages: pages, current: index, images: images,
-                                      choose: { move(to: ReaderPosition(page: $0), by: .controls, in: book, of: comic) },
+                                      choose: { chosenPage = $0 },
                                       close: { choosingPage = false })
                 }
                 .sheet(isPresented: $showsSettings) {
@@ -804,7 +818,9 @@ struct ReaderScreen: View {
             sheets
                 .focusedSceneValue(\.editionCommand, isOnTop && book.languages.count > 1
                                    ? ScreenCommand { overPages { choosingEdition = true } } : nil)
-                .focusedSceneValue(\.transcriptCommand, isOnTop ? ScreenCommand { showsTranscript.toggle() } : nil)
+                // The End card has no words to show.
+                .focusedSceneValue(\.transcriptCommand,
+                                   isOnTop && !endCardStands ? ScreenCommand { showsTranscript.toggle() } : nil)
                 .readerKeepsScreenOn(keepsScreenOn && scenePhase == .active && isOnTop)
                 .onChange(of: book.webURL(page: pages[0].number, language: language), initial: true) { _, shown in
                     if let shown { linkChanged?(shown) }
@@ -839,11 +855,13 @@ struct ReaderScreen: View {
         ReaderPages(
             book: book, facts: ReaderBookFacts(book, slug: comic.slug),
             shareURL: book.webURL(page: pages[0].number, language: language),
-            pages: pages, position: ReaderPosition(page: index, isAtEnd: isAtEnd), language: language,
+            pages: pages, position: ReaderPosition(page: index, isAtEnd: isAtEnd), turnedBy: turnedBy, language: language,
             images: images, connection: connection.kind, renewals: own?.renewals ?? 0, nextStory: offeredStory,
             palette: palette, colorScheme: roomScheme, isReading: isReading, showsChrome: showsChrome,
             keptComic: keptComic(book, of: comic), isGlancing: isGlancing, barsStay: barsStay,
-            transcriptPlace: transcriptPlace, showsTranscript: $showsTranscript, justHidden: $justHidden,
+            transcriptPlace: transcriptPlace, showsTranscript: $showsTranscript, transcriptGivesWay: transcriptGivesWay,
+            endCardStands: $endCardStands, justHidden: $justHidden,
+            chosenPage: $chosenPage,
             move: { move(to: $0, by: $1, in: book, of: comic) },
             rememberPlace: { rememberPlace(in: comic) },
             toggleChrome: { withAnimation(chromeMotion) { chrome.toggle() } },
@@ -855,6 +873,8 @@ struct ReaderScreen: View {
                       let readAt = ReadingPlaceStore().sawLastPage(last, of: slug) else { return }
                 reached(last, in: book, slug: slug, at: readAt)
             },
+            // One that only steps aside is not up any more by the time this is said, and stays the person's choice.
+            closesTranscriptSheet: { if showsTranscriptSheet { showsTranscript = false } },
             transcriptClosed: {
                 let next = afterTranscript
                 afterTranscript = nil
@@ -882,6 +902,7 @@ struct ReaderScreen: View {
         // The End card of one's own comic has nothing to report or hide.
         .environment(\.comicSafety, comic.own == nil ? safety(for: book, of: comic) : nil)
         .environment(\.seriesWaysOn, comic.own == nil ? seriesWaysOn : nil)
+        .modifier(TranscriptReturns(givesWay: $transcriptGivesWay, isCovered: !isReading))
         .blocksCreators(blockAsk, showsModal: showsModal || showsTranscriptSheet)
         .environment(\.readsOwnComic, comic.own != nil)
     }
@@ -978,6 +999,7 @@ struct ReaderScreen: View {
         content.noticed(.asksForPage)
         pageNumber = page.place
         isAtEnd = target.isAtEnd
+        turnedBy = source
         if source.turnsPage { isGlancing = false }
         withAnimation(chromeMotion) { chrome.turned(by: source, isAtEnd: target.isAtEnd) }
         if target.isAtEnd {
@@ -1007,6 +1029,7 @@ struct ReaderScreen: View {
             guard lookup?.comic == comic, pageNumber != page || isAtEnd != wasAtEnd else { return }
             pageNumber = page
             isAtEnd = wasAtEnd
+            turnedBy = .edgeTap
             isGlancing = wasGlancing
             // The bars stay away, as after any tap at the side; the End card may have brought them.
             withAnimation(chromeMotion) { chrome.turned(by: .edgeTap, isAtEnd: wasAtEnd) }

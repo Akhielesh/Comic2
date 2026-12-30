@@ -59,12 +59,35 @@ extension XCTestCase {
         return page.frame.minY > -2 && page.frame.minY < app.frame.height * 0.16
     }
 
-    /// Pushes the column up, or down, by half a screen at a time until `isThere`. The finger comes to rest before it is
-    /// lifted, so nothing coasts on.
+    /// `verticalBook` with words of its own on every page, each with a recording: "Line 1 of page 2." and so on.
+    func spokenVerticalBook() throws -> String {
+        var book = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(try verticalBook().utf8)) as? [String: Any])
+        var document = try XCTUnwrap(book["doc"] as? [String: Any])
+        var urls = try XCTUnwrap(book["urls"] as? [String: String])
+        let recording = "pub/K1234567890abcdefghijk/audio-0123456789ab.wav"
+        urls[recording] = "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/" + recording
+        var recorded: [String: Any] = [:]
+        document["pages"] = try XCTUnwrap(document["pages"] as? [[String: Any]]).enumerated().map { index, page in
+            let lines = (1...3).map { line -> [String: Any] in
+                let id = "page-\(index + 1)-line-\(line)"
+                recorded[id] = ["path": recording, "ms": 30_000] as [String: Any]
+                return ["id": id, "kind": "caption", "text": "Line \(line) of page \(index + 1)."]
+            }
+            return page.merging(["panels": [["lines": lines]]]) { $1 }
+        }
+        document["castAudio"] = ["editions": ["en": recorded]]
+        book["doc"] = document
+        book["urls"] = urls
+        return String(decoding: try JSONSerialization.data(withJSONObject: book), as: UTF8.self)
+    }
+
+    /// Pushes the column up, or down, by `share` of a screen at a time until `isThere`. The finger comes to rest before
+    /// it is lifted, so nothing coasts on.
     @MainActor
-    func push(_ app: XCUIApplication, down: Bool = false, atMost pushes: Int = 8, until isThere: () -> Bool) -> Bool {
+    func push(_ app: XCUIApplication, down: Bool = false, by share: CGFloat = 0.5, atMost pushes: Int = 8,
+              until isThere: () -> Bool) -> Bool {
         let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
-        let high = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
+        let high = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65 - share))
         for _ in 0..<pushes {
             if isThere() { return true }
             (down ? high : low).press(forDuration: 0.05, thenDragTo: down ? low : high, withVelocity: .slow,

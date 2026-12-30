@@ -256,6 +256,30 @@ final class ColumnPlanTests: XCTestCase {
         XCTAssertEqual(upright.offset(of: turned.spot(at: there)), deep, accuracy: 0.01, "and back")
     }
 
+    /// The way back leads to the same words on a phone that has been turned meanwhile, and Read to me begins there.
+    func testARestSaysHowMuchOfThePageHasGoneAndWhatIsStillInSight() {
+        let upright = plan([2.0 / 3, 0.5, 0.5, 0.5])
+        let top = upright.rest(at: upright.offset(of: page(2)))
+        XCTAssertEqual(top.spot.position, page(2))
+        XCTAssertEqual(top.spot.above, 0)
+        XCTAssertEqual(top.inSight, 1..<4, "the end of page 1 lies under the camera")
+        // Page 2 begins below the top: nothing of it has gone.
+        XCTAssertEqual(upright.rest(at: upright.offset(of: page(2)) - 60).spot.above, 0)
+        let deep = upright.rest(at: upright.offset(of: page(2)) + 393)
+        XCTAssertEqual(deep.spot.above, 0.5, accuracy: 0.001)
+        XCTAssertEqual(deep.inSight, 2..<4)
+        for screen in [onItsSide, small, pad] {
+            let other = plan([2.0 / 3, 0.5, 0.5, 0.5], on: screen)
+            let there = other.rest(at: other.offset(of: deep.spot))
+            XCTAssertEqual(there.spot.position, page(2))
+            XCTAssertEqual(there.spot.above, 0.5, accuracy: 0.001)
+            XCTAssertEqual(upright.offset(of: there.spot), upright.offset(of: deep.spot), accuracy: 0.01, "and back")
+        }
+        let end = upright.rest(at: upright.furthest())
+        XCTAssertTrue(end.spot.position.isAtEnd)
+        XCTAssertEqual(end.spot.above, 0)
+    }
+
     func testAnotherScreenNeverLosesThePage() {
         let shapes: [Double?] = [2.0 / 3, 0.5, 0.1, 0.4, 0.5]
         for (old, new) in [(phone, onItsSide), (onItsSide, phone), (pad, small), (small, pad)] {
