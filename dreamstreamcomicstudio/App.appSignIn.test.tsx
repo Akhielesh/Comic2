@@ -134,7 +134,12 @@ describe('App inside the DreamStream iOS app: the sign-in hand-off', { timeout: 
     auth.user = USER;
     window.history.replaceState({}, '', '/?view=dashboard');
     const page = render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Account and settings' }, SLOW));
+    const trigger = await screen.findByRole('button', { name: 'Account and settings' }, SLOW);
+    // Awaited: New comic's form may still be loading (React `use`), and a sync act would drop that work and, with it,
+    // the panel's own arrival, so the panel would never show. A real click has no act.
+    await act(async () => {
+      fireEvent.click(trigger);
+    });
     // The panel is a lazy chunk too: its first open pays for its first transform.
     const dialog = await screen.findByRole('dialog', { name: 'Account and settings' }, SLOW);
     const signingIn = watchFor('Signing you in…');
