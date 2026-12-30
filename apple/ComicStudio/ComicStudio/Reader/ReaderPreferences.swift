@@ -9,7 +9,14 @@ enum ReaderPreferenceKey {
     static let room = "ComicStudio.reader.room"
     static let keepsScreenOn = "ComicStudio.reader.keepsScreenOn"
     /// The bars stay over a comic that is read by hand.
-    static let keepsButtons = "ComicStudio.reader.keepsButtons"
+    static let keepsButtons: String = {
+        let key = "ComicStudio.reader.keepsButtons"
+        #if DEBUG && targetEnvironment(simulator)
+        // Most UI tests wait for the bars to go, so none begins with what an earlier one chose.
+        if DebugLaunchRoute.isUITestLaunch { UserDefaults.standard.removeObject(forKey: key) }
+        #endif
+        return key
+    }()
     /// The tips that need no more showing (`ReaderHints`).
     static let knownHints = "ComicStudio.reader.knownHints"
 }
