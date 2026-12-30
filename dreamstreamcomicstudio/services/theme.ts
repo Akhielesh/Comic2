@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { announceComicMaterial, storeComicMaterial, type ComicTheme } from './comicMaterial';
+import { inAppWebView } from './appHost';
+import { announceComicMaterial, loadComicMaterial, storeComicMaterial, type ComicTheme } from './comicMaterial';
 import { switchDsTheme, type ThemeSwitchEnv } from './dsSkin';
 
 // The app theme: light (paper) / dark / system. The choice is persisted (KEY below; public/theme-boot.js
@@ -13,11 +14,13 @@ import { switchDsTheme, type ThemeSwitchEnv } from './dsSkin';
 // Dark + Paper pair. After every flip the look's own browser-chrome colours (index.html's two
 // `<meta name="theme-color" media>`) take the page's canvas, so the status bar follows the choice rather than
 // the OS; a screen that owns the colour for a while (the immersive reader's room) holds it. System follows the
-// OS from one listener initTheme() registers, whatever is mounted.
+// OS from one listener initTheme() registers, whatever is mounted. Inside the DreamStream iOS app (services/appHost.ts)
+// a studio where nobody has chosen a look reads as System, so it follows the device like the app around it; nothing is
+// stored for that, and public/theme-boot.js decides the same way.
 
 export type ThemePreference = 'light' | 'dark' | 'system';
 
-/** What a browser that never chose reads as (theme-boot.js spells the same value). */
+/** What a browser that never chose reads as (theme-boot.js spells the same value). Inside the app it is System: see unchosen. */
 export const THEME_DEFAULT: ThemePreference = 'light';
 
 const KEY = 'ds.theme.v1';
@@ -29,11 +32,14 @@ let unsaved: ThemePreference | undefined;
 
 const isPreference = (v: unknown): v is ThemePreference => v === 'light' || v === 'dark' || v === 'system';
 
+/** What no saved mode reads as: System inside the app, unless Paper (a light look) was chosen on its own. */
+const unchosen = (): ThemePreference => (inAppWebView() && loadComicMaterial() !== 'paper' ? 'system' : THEME_DEFAULT);
+
 export const loadThemePreference = (): ThemePreference => {
   if (unsaved) return unsaved;
   try {
     const v = localStorage.getItem(KEY);
-    return isPreference(v) ? v : THEME_DEFAULT;
+    return isPreference(v) ? v : unchosen();
   } catch {
     return THEME_DEFAULT;
   }
