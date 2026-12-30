@@ -222,8 +222,12 @@ extension XCTestCase {
     /// clipped text) on content the floating tab bar's glass is drawn over, as content scrolls under it by design:
     /// there the audit reads the glass, not the app's text. On iOS 26 and later a navigation bar's buttons are glass
     /// too: their contrast is skipped (Close on the sign-in sheet, reported there, measures 20 to 1), and so is their
-    /// Dynamic Type, as the system stops a bar's words growing at its own size and shows them large on a long press. A
-    /// caller may skip more, each with its reason at the call site. The test fails once, with every issue the audit
+    /// Dynamic Type, as the system stops a bar's words growing at its own size and shows them large on a long press.
+    /// The title lettered on a cover without a picture is no element of its own, as the card's name says it. The audit's
+    /// contrast check reads it all the same, mostly without naming an element. Some runs it does name one, with the whole
+    /// cover as its frame, for letters that stand out 18 to 1. So there the title is measured on the screen, and the
+    /// report counts when it is under 4.5 to 1.
+    /// A caller may skip more, each with its reason at the call site. The test fails once, with every issue the audit
     /// found.
     @MainActor
     func auditAccessibility(
@@ -243,9 +247,16 @@ extension XCTestCase {
         if #available(iOS 26.0, *) {
             glassBars = app.navigationBars.allElementsBoundByIndex.map(\.frame)
         }
+        // Taken first, as the audit may change the text size while it looks.
+        let screen = XCUIScreen.main.screenshot()
         var found: [String] = []
         try app.performAccessibilityAudit { issue in
             if let element = issue.element {
+                if issue.auditType == .contrast && element.isTitleOnPaperCover {
+                    let contrast = self.titleContrast(onCover: element.frame, in: app, on: screen)
+                    print("The title on the cover of '\(element.label)' measures \(contrast) to 1")
+                    if contrast >= 4.5 { return true }
+                }
                 if element.elementType == .searchField { return true }
                 if !tabBarFrame.isNull && tabBarFrame.contains(element.frame) { return true }
                 let readsPixels = issue.auditType == .contrast || issue.auditType == .elementDetection
@@ -269,6 +280,13 @@ extension XCTestCase {
 }
 
 extension XCUIElement {
+    /// Whether these are the words on a cover without a picture (`PaperCover`): their frame is the cover's, which is 0.77
+    /// as wide as it is tall. A line of text is never that tall for its width.
+    @MainActor
+    var isTitleOnPaperCover: Bool {
+        elementType == .staticText && frame.width >= 60 && abs(frame.width / max(frame.height, 1) - 0.77) < 0.02
+    }
+
     /// `waitForExistence` with the last look `comesTrue` gives every wait: a busy CI Mac does not end it halfway.
     @MainActor
     func waitToExist(timeout: TimeInterval) -> Bool {
