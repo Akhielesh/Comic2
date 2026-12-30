@@ -48,6 +48,14 @@ extension View {
     }
 }
 
+extension ReadToMeContext {
+    /// What tells the comic apart while the app runs, also one that leaves no place on this device.
+    var comicID: String? {
+        if let own = book.own { return ReaderComic.readAloudID(of: own.id) }
+        return book.webURL(page: 0, language: language).flatMap { PublishedComicLink($0.absoluteString)?.slug }
+    }
+}
+
 private struct ReadToMeWithdrawal: ViewModifier {
     let comic: String?
     @Environment(PresentationStack.self) private var screens
@@ -70,11 +78,7 @@ private struct ReadToMeOnRequest: ViewModifier {
     @Environment(\.publicationContent) private var source
     @Environment(PresentationStack.self) private var screens
 
-    private var comic: String? {
-        if let own = context.book.own { return ReaderComic.readAloudID(of: own.id) }
-        return context.book.webURL(page: 0, language: context.language)
-            .flatMap { PublishedComicLink($0.absoluteString)?.slug }
-    }
+    private var comic: String? { context.comicID }
 
     /// The request can be answered: these are its pages, nothing covers them and they have words.
     private var isDue: Bool {

@@ -31,6 +31,8 @@ struct ReaderPages: View {
     let showsChrome: Bool
     /// The comic's id, when reading it leaves a place on this device.
     let keptComic: String?
+    /// Opened from Look inside, and no page turned yet.
+    let isGlancing: Bool
     /// The bars never hide.
     let barsStay: Bool
     let transcriptPlace: TranscriptPlace
@@ -66,6 +68,9 @@ struct ReaderPages: View {
     @State private var size = CGSize.zero
     @State private var controlsHeight: CGFloat = 0
     @State private var isZoomed = false
+    /// Read to me's bar shows under the pages.
+    @State private var hasReadToMeBar = false
+    /// Its voice has begun, and plays or is paused.
     @State private var isReadingAloud = false
     /// The panel that shows closer: the tour's, or the one VoiceOver has asked for.
     @State private var panelAskedFor: ReaderPanelPlace?
@@ -86,8 +91,12 @@ struct ReaderPages: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.verticalSizeClass) private var heightClass
     @ScaledMetric(relativeTo: .body) private var minimumWidth: CGFloat = 244
+    @ScaledMetric(relativeTo: .callout) private var captionLine: CGFloat = 21
 
+    /// How much of the height the transcript has under the page.
+    private static let transcriptShare: CGFloat = 0.4
     /// Beside the page, and never more than half of a phone on its side.
     private var transcriptWidth: CGFloat { size.width > 0 ? min(340, size.width / 2) : 340 }
 
@@ -100,7 +109,7 @@ struct ReaderPages: View {
     }
 
     /// Read to me's bar goes on under a transcript beside the page, where the row does not.
-    private var rowJoinsPlayer: Bool { isReadingAloud && showsChrome && !isTranscriptBeside }
+    private var rowJoinsPlayer: Bool { hasReadToMeBar && showsChrome && !isTranscriptBeside }
 
     private var isTranscriptBeside: Bool { showsTranscript && transcriptPlace == .beside }
     private var isTranscriptBelow: Bool { showsTranscript && transcriptPlace == .below && !leavesOutTranscript }
@@ -108,7 +117,7 @@ struct ReaderPages: View {
     /// At the accessibility sizes Read to me's bar, the transcript under the page and the bottom bar would fill a phone
     /// and leave the page none of it. The bar shows the line being read, so the transcript waits until it closes.
     private var leavesOutTranscript: Bool {
-        isReadingAloud && transcriptPlace == .below && typeSize.isAccessibilitySize
+        hasReadToMeBar && transcriptPlace == .below && typeSize.isAccessibilitySize
     }
 
     private var transcriptSheet: Binding<Bool> {
@@ -121,7 +130,7 @@ struct ReaderPages: View {
                                        isReading: isReading && !position.isAtEnd,
                                        turn: { page in turn(to: page, by: .narration) },
                                        creator: facts.creator, keptComic: keptComic,
-                                       finished: { finishReading() })
+                                       finished: { finishReading() }, isAtEnd: position.isAtEnd, ready: ready)
         let arrangement = transcriptPlace == .beside ? AnyLayout(HStackLayout(spacing: 0))
             : AnyLayout(VStackLayout(spacing: 0))
         arrangement {
@@ -162,7 +171,7 @@ struct ReaderPages: View {
                     .overlay(alignment: .leading) { Divider().ignoresSafeArea() }
             } else if isTranscriptBelow {
                 transcript
-                    .containerRelativeFrame(.vertical) { height, _ in height * 0.4 }
+                    .containerRelativeFrame(.vertical) { height, _ in height * Self.transcriptShare }
                     .background(DSColor.paper, ignoresSafeAreaEdges: .all)
                     .overlay(alignment: .top) { Divider() }
             }
@@ -182,10 +191,11 @@ struct ReaderPages: View {
                 .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
         .dsHaptic(.paperTurnCommitted, trigger: paperCommits)
-        .readToMeLifecycle(readToMe, palette: palette, joinsRow: rowJoinsPlayer) { isOn, isPlaying in
-            isReadingAloud = isOn
-            if isOn { endTour() }
-            readingChanged(isOn, isPlaying)
+        .readToMeLifecycle(readToMe, palette: palette, joinsRow: rowJoinsPlayer) { showsBar, hasBegun, isPlaying in
+            hasReadToMeBar = showsBar
+            isReadingAloud = hasBegun
+            if hasBegun { endTour() }
+            readingChanged(showsBar, isPlaying)
         }
         .onChange(of: position) {
             // The tour goes on where it has turned the page itself.
@@ -245,6 +255,20 @@ struct ReaderPages: View {
         ReaderTranscriptPanel(pages: visible.isEmpty ? [pages[position.page]] : visible.map { pages[$0] },
                               language: language, coversPlayer: transcriptPlace == .sheet,
                               close: { showsTranscript = false })
+    }
+
+    /// Whether Read to me's bar opens with the comic, by all the reader knows of it.
+    private var ready: ReadyReading? {
+        // Decided once, so not before there is a screen to go by.
+        guard let laidOut, laidOut.surface.width > 0, laidOut.surface.height > 0 else { return nil }
+        let bar = ReadToMePlayerBar.height(line: captionLine, isAccessibilitySize: typeSize.isAccessibilitySize,
+                                           isCompact: heightClass == .compact)
+        // At the accessibility sizes a phone has no room for the bar and the transcript under the page together.
+        let hasRoom = transcriptPlace != .below && ReadyReading.leavesRoom(
+            width: laidOut.alone.width, height: laidOut.alone.height, bar: Double(bar),
+            pageAspect: images.pageAspect ?? 2.0 / 3.0)
+        return ReadyReading(isMeantForIt: book.opensReadAloud, hasWords: pages.contains(where: \.hasWordsToRead),
+                            usesVoiceOverOrSwitchControl: barsStay, isGlance: isGlancing, hasRoom: hasRoom)
     }
 
     private var hidden: HiddenComics.Entry? {
@@ -346,24 +370,31 @@ struct ReaderPages: View {
                           width: max(1, size.width - insets.leading - trailing),
                           height: max(1, size.height - top - bottom))
         let fold = activeDivision(in: geometry)?.offsetBy(dx: -area.minX, dy: -area.minY)
+        let manner = PageManner(kind: book.kind)
         let fits = fold != nil ? widthClass != .compact : SpreadReadability.prefersSpread(
             width: Double(area.width), height: Double(area.height), pageAspect: images.pageAspect ?? 2.0 / 3.0,
             minimumPageWidth: Double(minimumWidth))
         let regions = ComicReadingArea(size: area.size, division: fold, minimumPageWidth: minimumWidth,
-                                       allowsSpreads: fits && !typeSize.isAccessibilitySize)
+                                       allowsSpreads: manner.pairs && fits && !typeSize.isAccessibilitySize)
         // Bars that stay have their room from the area already. The others count also while they are hidden, so the
         // panel Read to me has brought closer stays clear of them, and still, when they come back.
         let covered = EdgeInsets(top: area.minY + (barsStay ? 0 : 52), leading: 0,
                                  bottom: size.height - area.maxY + (barsStay ? 0 : controlsHeight), trailing: 0)
+        // What the page would have without the transcript under it and Read to me's bar.
+        let tallest = (isTranscriptBelow ? size.height / (1 - Self.transcriptShare) : size.height)
+            - top - insets.bottom - (barsStay ? controlsHeight : 0)
+        let alone = PageRoom(width: Double(regions.single.width),
+                             height: Double(regions.single.height + max(0, tallest - area.height)), manner: manner)
         return ReaderLeafLayout(surface: size, area: area, regions: regions, roomAbove: barsStay ? 0 : 52,
-                                roomBelow: barsStay ? 12 : max(72, controlsHeight + 12), covered: covered)
+                                roomBelow: barsStay ? 12 : max(72, controlsHeight + 12), covered: covered,
+                                alone: alone)
     }
 
     private func leaf(at index: Int, in leaves: ReaderLeaves, layout: ReaderLeafLayout,
                       actions: ReaderPageActions) -> AnyView {
         let visible = leaves.pages(at: index)
         guard !visible.isEmpty else {
-            return AnyView(ReaderEndCard(title: book.title(in: language), creator: facts.creator, shareURL: shareURL,
+            return AnyView(ReaderEndCard(title: book.title(in: language), facts: facts, shareURL: shareURL,
                                          words: book.endWords, isOwn: book.own != nil,
                                          next: nextStory, endedByVoice: endedByVoice, layout: layout,
                                          noteHeight: hidden == nil ? 0 : noteHeight, palette: palette,
@@ -554,14 +585,14 @@ struct ReaderPages: View {
     }
 
     /// The page as `ReaderPageArt` lays it out, or nil where its panels cannot come closer: it has no art here, or it
-    /// is a strip that scrolls. `visible` are the pages on its leaf.
+    /// scrolls. `visible` are the pages on its leaf.
     private func panelRoom(of index: Int, in visible: Range<Int>) -> PanelGuide.Page? {
         let page = pages[index]
         guard let laidOut, let picture = page.picture, !page.hasReaderControls(images: images) else { return nil }
         let shown = images.page(picture)
         let size = (shown.picture ?? shown.standIn)?.size
         let aspect = size.map { Double($0.width / max(1, $0.height)) } ?? images.pageAspect ?? 2.0 / 3.0
-        guard aspect > 0, PageFit(pageAspect: aspect) == .whole else { return nil }
+        guard aspect > 0, laidOut.fit(aspect: aspect) == .whole else { return nil }
         let art = laidOut.regions.wholePage(aspect: aspect, at: index, in: visible, rightToLeft: book.isRightToLeft)
         return PanelGuide.Page(art: CGRect(origin: .zero, size: art), screen: laidOut.surface,
                                above: Double(laidOut.covered.top), below: Double(laidOut.covered.bottom),
@@ -586,7 +617,7 @@ struct ReaderPages: View {
             return images.page(picture).picture != nil
         }
         return ReaderHints.Moment(showsControls: showsChrome, controlsStay: barsStay,
-                                  isCovered: !isReading || showsTranscript, isReadingAloud: isReadingAloud,
+                                  isCovered: !isReading || showsTranscript, isReadingAloud: hasReadToMeBar,
                                   showsArt: showsArt).isCalm
     }
 
@@ -614,7 +645,7 @@ struct ReaderPages: View {
         // Letters are drawn sharper for somebody who comes closer, and Read to me goes from panel to panel.
         let isClose = isCloser || isReadingAloud
         let place = LetterPlace(width: pageRoom.width, height: pageRoom.height, scale: displayScale, isClose: isClose,
-                                pages: visible.count)
+                                pages: visible.count, alone: laidOut?.alone)
         return Preparation(decoded: pictures(window.decoded), visible: Set(pictures(visible)),
                            mayFetch: Set(pictures(window.mayFetch)),
                            visibleFile: window.visibleFile, neighbourFile: window.neighbourFile,

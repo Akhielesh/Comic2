@@ -82,7 +82,7 @@ private struct NarrationRing: View {
 
     private var place: NarrationPlace? {
         let queue = narrator.queue
-        guard let line = queue.line, queue.script.pages[line.page].id == pageID,
+        guard queue.hasBegun, let line = queue.line, queue.script.pages[line.page].id == pageID,
               let place = line.place.flatMap(places.place), !place.isWholePage else { return nil }
         return place
     }

@@ -1,7 +1,7 @@
 import XCTest
 
-/// After the last page of a Studio Original: the End card with the next issue of its series from a scripted catalog,
-/// Read again, and the way to the Library.
+/// After the last page of a Studio Original: the End card with who made it and the cast, the next issue of its series from
+/// a scripted catalog, Read again, and the way to the Library.
 final class ReaderEndCardTests: XCTestCase {
     private static let wait: TimeInterval = 15
 
@@ -24,13 +24,17 @@ final class ReaderEndCardTests: XCTestCase {
     @MainActor
     func testTheEndLeadsToTheNextStoryAndBackToTheStart() throws {
         continueAfterFailure = false
-        let bundle = Bundle(for: ReaderEndCardTests.self)
-        let metadata = try XCTUnwrap(bundle.url(forResource: "OriginalParrotPage", withExtension: "json"))
-        let image = try XCTUnwrap(bundle.url(forResource: "OriginalParrotPage", withExtension: "webp"))
+        let image = try XCTUnwrap(Bundle(for: ReaderEndCardTests.self).url(forResource: "OriginalParrotPage",
+                                                                           withExtension: "webp"))
+        let book = try parrotBook { document in
+            document["reader"] = ["credits": "Words and pictures by the Rao family"]
+            document["cast"] = [("Kamali", "lead"), ("Ammu", "support"), ("Festival crowd", "extra"), ("Bo", "support")]
+                .map { ["id": $0.0, "name": $0.0, "tier": $0.1] }
+        }
         let app = launchApp(environment: [
             "COMIC_UI_TEST_SCENARIO": try scenarioWithSeries(),
             UITestLaunch.openURLKey: "https://comics.dreamstreamstudio.ai/c/DSOriginalBird001?p=2&lang=en",
-            "COMIC_UI_TEST_PUBLICATION": try String(contentsOf: metadata, encoding: .utf8),
+            "COMIC_UI_TEST_PUBLICATION": book,
             "COMIC_UI_TEST_ARTWORK": try Data(contentsOf: image).base64EncodedString()
         ])
         let next = app.buttons["reader.nextPage"]
@@ -43,6 +47,18 @@ final class ReaderEndCardTests: XCTestCase {
         XCTAssertTrue(story.waitToExist(timeout: Self.wait))
         XCTAssertEqual(story.label, "Next: Issue 3, The Night Garden Atlas", "The series goes on.")
         XCTAssertFalse(next.isEnabled, "Nothing comes after the End card.")
+
+        let credits = app.staticTexts["reader.end.credits"], starring = app.staticTexts["reader.end.starring"]
+        XCTAssertTrue(credits.exists)
+        XCTAssertEqual(credits.label, "Words and pictures by the Rao family")
+        XCTAssertTrue(starring.exists, "The cover gives way to the cast's names.")
+        XCTAssertEqual(starring.label, "Starring Kamali, Ammu and Bo")
+        // A button under the bottom bar counts as hittable too.
+        let more = app.buttons["reader.end.more"], bar = app.buttons["reader.previousPage"]
+        XCTAssertTrue(more.waitToExist(timeout: Self.wait))
+        XCTAssertTrue(comesTrue(within: Self.wait) { more.frame.maxY <= bar.frame.minY },
+                      "The whole card shows without scrolling.")
+        attachDesignScreenshot(app, named: "end-card-credits")
 
         let again = app.buttons["reader.end.readAgain"]
         XCTAssertTrue(again.waitToExist(timeout: Self.wait))

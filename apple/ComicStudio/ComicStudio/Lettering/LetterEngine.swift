@@ -73,16 +73,22 @@ actor LetterEngine {
     /// file is here, and 0 before: then the document's record of it counts.
     nonisolated func page(_ letters: LetterSource, aspect: Double = 0, place: LetterPlace,
                           within seconds: Double = 20) async -> Result<Page, SheetDrawing.Cannot> {
-        let room = place.room
-        let request = Request(letters: letters, aspect: aspect, kind: .page(roomWidth: room.width, roomHeight: room.height))
-        return await value(within: seconds) {
+        await value(within: seconds) {
             do {
-                guard case (.page(let sheet), let faces) = try await self.answer(request) else { return .failure(.drawing) }
-                return .success(Page(sheet: sheet, faces: faces))
+                let page = try await self.planned(letters, aspect: aspect, room: place.room)
+                // Only now is its shape known, and with it whether it scrolls here, which makes it wider.
+                let own = place.room(aspect: page.sheet.drawing.width / page.sheet.drawing.height)
+                return .success(own == place.room ? page : try await self.planned(letters, aspect: aspect, room: own))
             } catch {
                 return .failure(error as? SheetDrawing.Cannot ?? .drawing)
             }
         } ?? .failure(.drawing)
+    }
+
+    private func planned(_ letters: LetterSource, aspect: Double, room: (width: Double, height: Double)) throws -> Page {
+        let request = Request(letters: letters, aspect: aspect, kind: .page(roomWidth: room.width, roomHeight: room.height))
+        guard case (.page(let sheet), let faces) = try answer(request) else { throw SheetDrawing.Cannot.drawing }
+        return Page(sheet: sheet, faces: faces)
     }
 
     /// Work on the engine's queue, for as long as anybody would wait. nil after that, or without an answer.

@@ -274,6 +274,24 @@ final class LetteringTests: XCTestCase {
         }
     }
 
+    /// A page that scrolls on an iPad on its side is planned for the width it is shown at, though its shape is only known
+    /// once it is planned.
+    func testAPageThatScrollsIsPlannedForItsOwnWidth() async throws {
+        let engine = LetterEngine(files: Self.files)
+        let letters = try wholePage("design-story_under").letters
+        func sheet(_ place: LetterPlace) async throws -> SheetDrawing { try await engine.page(letters, place: place).get().sheet }
+        func onItsSide(_ kind: String) -> LetterPlace {
+            LetterPlace(width: 1_180, height: 776, scale: 2,
+                        alone: PageRoom(width: 1_180, height: 776, manner: PageManner(kind: kind)))
+        }
+        let (scrolls, whole) = (try await sheet(onItsSide("webtoon")), try await sheet(onItsSide("comic")))
+        let (wide, small) = (try await sheet(LetterPlace(width: PageFit.widest, height: 100_000, scale: 2)),
+                             try await sheet(LetterPlace(width: 1_180, height: 776, scale: 2)))
+        XCTAssertEqual(scrolls, wide)
+        XCTAssertEqual(whole, small)
+        XCTAssertNotEqual(scrolls, whole, "the lines of its balloons are finer")
+    }
+
     /// The same measure as for letters. The words of the cast page and of the story so far are in the device's own
     /// typefaces, which the browser that painted the web's picture did not have, so there the rows with words are left out.
     func testThePainterPaintsTheWebsWholePage() throws {

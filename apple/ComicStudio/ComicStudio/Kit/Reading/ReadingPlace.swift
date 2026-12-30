@@ -207,7 +207,7 @@ public struct ReadingPlaceStore {
 
     /// The turn since then was none: the place, its time and a finished comic are again what they were.
     public func putBack(_ kept: Kept, of slug: String) {
-        forget(slug)
+        forgetPlace(of: slug)
         if let record = kept.record { write(record, for: slug) }
         if let page = kept.page { defaults.set(page, forKey: Self.pageKey(slug)) }
     }
@@ -226,6 +226,11 @@ public struct ReadingPlaceStore {
 
     /// A withdrawn, held or unlisted comic leaves nothing behind.
     public func forget(_ slug: String) {
+        forgetPlace(of: slug)
+        ClosedReadings(defaults: defaults).forget(slug)
+    }
+
+    private func forgetPlace(of slug: String) {
         defaults.removeObject(forKey: Self.pageKey(slug))
         defaults.removeObject(forKey: Self.recordKey(slug))
     }

@@ -13,6 +13,7 @@ struct ReadToMePlayerBar: View {
     let palette: ReaderPalette
     /// False while the reader's row lies on the bar: the line is on top of both then.
     let showsProgress: Bool
+    let close: () -> Void
 
     /// The controls stay together in the middle of a wide window.
     static let widest: CGFloat = 700
@@ -24,6 +25,14 @@ struct ReadToMePlayerBar: View {
     @Environment(\.verticalSizeClass) private var heightClass
 
     private var queue: NarrationQueue { narrator.queue }
+
+    /// How tall the bar is over the home indicator, where a line of its words is this tall: for whoever has to know
+    /// before there is one.
+    static func height(line: CGFloat, isAccessibilitySize: Bool, isCompact: Bool) -> CGFloat {
+        let words = 2 * line + 4
+        if isCompact { return 14 + max(56, isAccessibilitySize ? line + 4 : words) }
+        return 14 + (isAccessibilitySize ? words + 4 + 56 + 4 + 44 : max(44, words) + 4 + 56)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -144,24 +153,29 @@ struct ReadToMePlayerBar: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .keyboardShortcut(.space, modifiers: [])
+        .keyboardShortcut(key(.space))
         .accessibilityLabel(isPlaying ? "Pause" : "Play")
         .accessibilityValue("Line \(progress.line) of \(progress.count)")
         .accessibilityAddTraits(isPlaying ? [] : .startsMediaSession)
         .accessibilityAction(named: "Next line") { narrator.nextLine() }
         .accessibilityAction(named: "Previous line") { narrator.previousLine() }
-        .accessibilityAction(named: "Stop reading") { narrator.stop() }
+        .accessibilityAction(named: "Stop reading", close)
         .accessibilityIdentifier("readToMe.playPause")
     }
 
     private var previousLineButton: some View {
         control("Previous line", symbol: "backward.fill", id: "previousLine") { narrator.previousLine() }
-            .keyboardShortcut(isRightToLeft ? .rightArrow : .leftArrow, modifiers: [])
+            .keyboardShortcut(key(isRightToLeft ? .rightArrow : .leftArrow))
     }
 
     private var nextLineButton: some View {
         control("Next line", symbol: "forward.fill", id: "nextLine") { narrator.nextLine() }
-            .keyboardShortcut(isRightToLeft ? .leftArrow : .rightArrow, modifiers: [])
+            .keyboardShortcut(key(isRightToLeft ? .leftArrow : .rightArrow))
+    }
+
+    /// Before the first Play the keys still turn the pages.
+    private func key(_ equivalent: KeyEquivalent) -> KeyboardShortcut? {
+        queue.hasBegun ? KeyboardShortcut(equivalent, modifiers: []) : nil
     }
 
     // Named apart from the reader's own Previous page and Next page, which can be on screen with them.
@@ -176,7 +190,7 @@ struct ReadToMePlayerBar: View {
     }
 
     private var closeButton: some View {
-        control("Stop reading", symbol: "xmark", id: "close") { narrator.stop() }
+        control("Stop reading", symbol: "xmark", id: "close", action: close)
             .accessibilityInputLabels(["Stop reading", "Stop", "Close"])
     }
 
