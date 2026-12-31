@@ -19,7 +19,7 @@
 // archive eviction) is not an ask and moves nothing on. Exceptions: an open gate, a running render (on the latest renders card that
 // includes it), a running publish and a waiting "wait and retry" stay live however old they are. Live views (plan,
 // cast, renders, …) also settle when a newer card of the same kind arrives (kindKeyOf). Suggested looks nobody picked
-// settle to nothing at all: they disappear (isHiddenSettle). CARD_SETTLE_RULES
+// settle to nothing at all, and so does a Book card once a newer price replaced it (isHiddenSettle). CARD_SETTLE_RULES
 // names the rule of every card type; settle.turns.test.ts fails when a card type has none.
 //
 // Two facts the live doc forgets are stamped on the card by the server with `message_patch` (≤ about 120 bytes each):
@@ -115,6 +115,7 @@ export type SettleState = 'open' | 'live' | 'settled';
  * - options: 'picked' (a choice; this tab's answer too), 'answered' (a typed answer), 'skipped' (passed unanswered);
  * - conflict: 'resolved' (every item answered), 'left' (passed with items unresolved: the creator's edit stands);
  * - gate: 'closed' (closed or replaced; summaryOf reads the stamp); a gate's own breakdown: 'folded' into that line;
+ * - work_plan: 'closed' (done, not now, ended), or 'folded' into the newer card when a newer price replaced it;
  * - live views: 'newer' (a newer card of the same kind), 'passed'; style_presets also 'picked';
  * - publish: 'done' (published or declined).
  */
@@ -308,7 +309,7 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   publish: { kind: 'approval', settles: 'published, declined or failed, or moved past while pending', staysLive: 'while the publish runs' },
   work_plan: {
     kind: 'approval',
-    settles: 'replaced by a fresh card, declined, ended or done (stamped), or no longer the comic’s plan',
+    settles: 'declined, ended or done (stamped): one line; replaced by a fresh card or no longer the comic’s plan: nothing at all',
     staysLive: 'while doc.workPlan is its plan and offered, running or paused: the one Approve, then the run’s stepper'
   },
   breakdown: { kind: 'view', settles: 'a newer plan view, or moved past; a gate’s own breakdown folds into the gate', staysLive: 'a gate’s own breakdown, while its gate is open' },
@@ -582,7 +583,8 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
         if (plan.status === 'proposed') return OPEN;
         if (plan.status === 'running' || plan.status === 'paused') return LIVE;
       }
-      return settled('closed');
+      // Replaced, it is folded into the newer card: the chat shows one price, not the line of an old one above it.
+      return settled(workPlanEnd(card, doc) === 'replaced' ? 'folded' : 'closed');
     }
     case 'breakdown':
       if (card.gateId) return gateOpen(doc, card.gateId) ? LIVE : settled('folded');
@@ -870,14 +872,15 @@ export interface SettledSummary {
   about?: string;
 }
 
-/** A settled card that shows nothing: a gate's own breakdown, an offer nobody answered, looks nobody picked. */
+/** A settled card that shows nothing: a gate's own breakdown, an offer nobody answered, looks nobody picked. (A replaced
+ *  Book card shows nothing either; its words below are only for a list that asks what became of it.) */
 const HIDDEN: SettledSummary = Object.freeze({ text: '', tone: 'quiet', folded: true }) as SettledSummary;
 
 /**
- * Whether a settled card renders nothing at all (Q-SETTLE): a gate's own breakdown (folded into the gate's line), an
- * offer to draft the comic the conversation moved past, and suggested looks nobody picked. Everything else that settles
- * keeps its one line, a question that closed without an answer included (`closed` says why). MessageItem skips the
- * card's slot entirely.
+ * Whether a settled card renders nothing at all (Q-SETTLE): what is folded into another card (a gate's own breakdown, a
+ * Book card that a newer price replaced), an offer to draft the comic the conversation moved past, and suggested looks
+ * nobody picked. Everything else that settles keeps its one line, a question that closed without an answer included
+ * (`closed` says why). MessageItem skips the card's slot entirely.
  */
 export const isHiddenSettle = (card: Card | null | undefined, settle: CardSettle | null | undefined): boolean => {
   if (!settle || settle.state !== 'settled') return false;
@@ -1091,7 +1094,7 @@ export const finishingPicks = (card: { titles?: unknown }, doc: Pick<ComicDoc, '
   ].filter(Boolean);
 };
 
-/** "Plan of work · done · 5 steps" / "Plan of work · not now" / "Plan of work · ended" / "Plan of work · replaced by a fresh one". */
+/** "Done · 5 steps" / "Your book · not now" / "Stopped here. What is drawn is kept." A replaced one is not shown (isHiddenSettle). */
 const workPlanSummary = (card: WorkPlanCard, doc: ComicDoc): SettledSummary => {
   const steps = Array.isArray(card.steps) ? card.steps.length : 0;
   switch (workPlanEnd(card, doc)) {
