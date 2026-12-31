@@ -531,6 +531,11 @@ const SKIP_KEYS: ReadonlySet<string> = new Set([
   // PUB-4: the Extras' picked pictures (paths the sanitizer checks) and the print choices (enums).
   'altCovers', 'sketches', 'trim', 'paper'
 ]);
+/**
+ * Lists of ids inside one op, checked against the comic by its sanitizer (sanitize/flow.ts). A made-up id can spell
+ * anything: read as words, now and then one refused an Undo for language nobody wrote.
+ */
+const ID_LISTS: Partial<Record<DocOp['op'], ReadonlySet<string>>> = { pages_flow: new Set(['panels', 'gone']) };
 const isSkipKey = (k: string) => SKIP_KEYS.has(k) || /(?:Id|Ids|path|Path)$/.test(k);
 /** Categories that make a dialogue line wait for a rewrite (409) when they go past the rating. */
 const DIALOGUE_STRICT: ReadonlySet<SafetyCategory> = new Set(['language', 'hate', 'harassment', 'sexual', 'nudity', 'graphic_gore', 'self_harm', 'minor_sexual']);
@@ -546,11 +551,12 @@ const isNoteKey = (key: string, parent: string) => key === 'gloss' || (key === '
 /** Every free-text string inside one op with whether it is a translation note (ids, paths and styles skipped; bounded). */
 const opTextParts = (op: DocOp): Array<{ text: string; note: boolean }> => {
   const out: Array<{ text: string; note: boolean }> = [];
+  const idLists = ID_LISTS[op?.op];
   const walk = (value: unknown, key: string, parent: string, depth: number, note: boolean) => {
     if (out.length >= 400 || depth > 6 || value === null || value === undefined || isSkipKey(key)) return;
     const isNote = note || isNoteKey(key, parent);
     if (typeof value === 'string') {
-      if (value.trim().length >= 2) out.push({ text: value, note: isNote });
+      if (value.trim().length >= 2 && !idLists?.has(key)) out.push({ text: value, note: isNote });
       return;
     }
     if (Array.isArray(value)) {

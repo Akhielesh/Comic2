@@ -4,7 +4,6 @@ import type { Design3DArtifact } from '../../../../apiTypes';
 import { tidyNumber } from '../../../../shared/design3d/solve';
 import { reportLevel, type EngineCheck, type EngineReport } from '../../../../shared/design3d/engines';
 import '../../../../shared/design3d/engines/index';
-import { requestDesignOf } from '../../../../shared/design3d/session';
 import type { DesignSummary } from './useDesignSummary';
 import { cn } from '../../../../lib/utils';
 import { Button, COLLAPSE_SETTLE_MS, Collapse, IconButton, Segmented, useReducedMotion } from '../../../ds';
@@ -24,12 +23,14 @@ import { ToolConsole, ToolRail, type ToolId } from './ToolRail';
 import {
   NO_FILTER,
   SHORTCUTS,
+  filterOn,
   ghostedParts,
   groupFacets,
   hiddenParts,
   knownParts,
   leadingReports,
   materialFacets,
+  namesOf,
   partLevels,
   stageKeyAction,
   tintsOf,
@@ -95,6 +96,8 @@ const fileName = (title: string): string =>
     .slice(0, 60) || 'design';
 
 const EMPTY: ReadonlySet<string> = new Set();
+/** How many changed things the version line names before it counts the rest. */
+const MOST_NAMES = 8;
 const NO_BUILD: StageBuild = { share: 0, part: null, playing: false };
 const sameView = (a: StageView | null, b: StageView | null): boolean => a === b || (!!a && !!b && a.azimuth === b.azimuth && a.elevation === b.elevation && a.scale === b.scale);
 const sameBuild = (a: StageBuild, b: StageBuild): boolean => a.share === b.share && a.part === b.part && a.playing === b.playing;
@@ -245,11 +248,14 @@ export const Design3DWorkspace: React.FC<WorkspaceProps> = ({ data, summary, lay
   const onBuild = useCallback((b: StageBuild) => build.set(b), [build]);
   const onMeasure = useCallback((m: StageMeasure | null) => setMeasure(m), []);
 
-  const toggleHidden = (part: string) =>
+  const toggleHidden = (parts: readonly string[]) =>
     setHidden((cur) => {
       const next = new Set(cur);
-      if (next.has(part)) next.delete(part);
-      else next.add(part);
+      const show = parts.every((part) => next.has(part));
+      for (const part of parts) {
+        if (show) next.delete(part);
+        else next.add(part);
+      }
       return next;
     });
 
@@ -342,7 +348,7 @@ export const Design3DWorkspace: React.FC<WorkspaceProps> = ({ data, summary, lay
     const base = fileName(data.title);
     setBusy(kind);
     try {
-      if (kind === 'json') save(new Blob([JSON.stringify(requestDesignOf(data), null, 2)], { type: 'application/json' }), `${base}.json`);
+      if (kind === 'json') save(new Blob([JSON.stringify({ title: data.title, summary: data.summary, units: data.units, version: data.version, environment: data.environment, components: data.components, parts: data.parts }, null, 2)], { type: 'application/json' }), `${base}.json`);
       else if (!stage.current) return;
       else if (kind === 'stl') save(await stage.current.exportStl(), `${base}.stl`);
       else if (kind === 'glb') save(await stage.current.exportGlb(), `${base}.glb`);
@@ -402,12 +408,14 @@ export const Design3DWorkspace: React.FC<WorkspaceProps> = ({ data, summary, lay
 
   const working = useMemo(() => new Set<ToolId>([...(sectionOn ? (['section'] as const) : []), ...(explode > 0 ? (['explode'] as const) : [])]), [sectionOn, explode]);
 
-  const changedNames = [...changed].map((c) => data.parts.find((p) => p.id === c)?.name).filter(Boolean);
+  // A whole new machine is not news part by part: a few names, then how many more.
+  const changedNames = useMemo(() => namesOf(solved, changed), [solved, changed]);
+  const saidChanged = changedNames.length > MOST_NAMES ? [...changedNames.slice(0, MOST_NAMES), `${changedNames.length - MOST_NAMES} more`] : changedNames;
   const label = `3D model of ${data.title}: ${solved.parts.length} parts, ${summary.size}`;
   const live = layout === 'panel' || full || engaged;
   const fills = layout === 'panel' || full;
   const total = solved.parts.length;
-  const isolatedName = isolated ? solved.parts.find((p) => p.part.id === isolated)?.part.name : undefined;
+  const isolatedName = isolated ? namesOf(solved, [isolated])[0] : undefined;
   const tinted = tint?.report ?? null;
 
   const instrument = (
@@ -601,7 +609,7 @@ export const Design3DWorkspace: React.FC<WorkspaceProps> = ({ data, summary, lay
         <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-[12px] leading-5 text-[var(--ds-ink)]">
           <span className={cn(CHIP, CHIP_VARIANT.filled, 'tabular-nums')}>Version {data.version}</span>
           <span className="min-w-0 [overflow-wrap:anywhere]">
-            {changedNames.length > 0 && <>New or changed: {changedNames.join(', ')}. </>}
+            {changedNames.length > 0 && <>New or changed: {saidChanged.join(', ')}. </>}
             {data.removed?.length ? <>Taken out: {data.removed.join(', ')}.</> : null}
           </span>
         </p>
@@ -631,7 +639,7 @@ export const Design3DWorkspace: React.FC<WorkspaceProps> = ({ data, summary, lay
                 canFrame={live3d}
                 level={levels.get(inspected.part.id)}
                 changed={changed.has(inspected.part.id)}
-                onHide={() => toggleHidden(inspected.part.id)}
+                onHide={() => toggleHidden([inspected.part.id])}
                 onFrame={() => stage.current?.frame([inspected.part.id])}
                 onIsolate={() => setIsolated((cur) => (cur === inspected.part.id ? null : inspected.part.id))}
                 onClose={() => setSelected(null)}
@@ -676,7 +684,7 @@ export const Design3DWorkspace: React.FC<WorkspaceProps> = ({ data, summary, lay
           )}
           {/* A long list scrolls in its own box in a card (a design may have two hundred parts); the panel's details already scroll. */}
           <div className={cn('min-w-0', layout === 'card' && 'max-h-[30rem] overflow-y-auto pr-1')}>
-            <PartList solved={solved} order={order} selected={selected} hidden={hiddenNow} ghost={ghost} levels={levels} changed={changed} onSelect={selectInList} onToggleHidden={toggleHidden} />
+            <PartList solved={solved} order={order} selected={selected} hidden={hiddenNow} ghost={ghost} levels={levels} changed={changed} onSelect={selectInList} onToggleHidden={toggleHidden} finding={filterOn(filter)} />
           </div>
         </section>
       </div>

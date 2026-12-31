@@ -231,7 +231,8 @@ const finishClose = (id: string) => {
       }
     }
   }
-  if (!stack.length && !closing.size && typeof window !== 'undefined') window.setTimeout(() => !stack.length && !closing.size && stopListening(), 500);
+  // Nothing open: stop listening after a quiet spell, unless a layer closed since still waits to hear of its step.
+  if (!stack.length && !closing.size && typeof window !== 'undefined') window.setTimeout(() => !stack.length && !backStackSettling() && stopListening(), 500);
 };
 
 /** A layer closed from the UI: drop it now, and its history entry on the next tick (when on top). */

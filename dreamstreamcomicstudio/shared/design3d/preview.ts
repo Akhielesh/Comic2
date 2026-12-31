@@ -4,7 +4,7 @@
 
 import { partColor, type DesignPart, type Vec3 } from './spec.js';
 import { transformPoint, type Mat4, type SolvedDesign } from './solve.js';
-import { loftRings, outlineOf, wingHalves } from './shapes.js';
+import { loftRings, outlineOf, pipeHalf, pipeSteps, superRing, wingHalves } from './shapes.js';
 
 export interface PreviewFace {
   /** The outline in view-box units. */
@@ -191,29 +191,17 @@ const partFaces = (p: DesignPart, segments: number): Poly[] => {
       return faces;
     }
     case 'pipe': {
-      const path = p.path ?? [];
+      const [w, d] = pipeHalf(p);
+      const outline = superRing(2, 2, p.section ? (p.power ?? 6) : 2, 0, 0, p.section ? 8 : 6);
+      const all = pipeSteps(p, 0.4);
+      // A long, wound line (a spring) is thinned: the flat picture needs its run, not every step of it.
+      const every = Math.max(1, Math.ceil(all.length / 36));
+      const rings = all
+        .filter((_, i) => i % every === 0 || i === all.length - 1)
+        .map((q) => outline.map(([x, y]) => [0, 1, 2].map((c) => q.at[c] + (q.side[c] * x * w + q.up[c] * y * d) * q.scale) as Vec3));
       const faces: Poly[] = [];
-      for (let i = 1; i < path.length; i += 1) {
-        const a = path[i - 1];
-        const b = path[i];
-        const d: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-        const len = Math.hypot(...d) || 1;
-        const t: Vec3 = [d[0] / len, d[1] / len, d[2] / len];
-        const ref: Vec3 = Math.abs(t[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
-        const u: Vec3 = [t[1] * ref[2] - t[2] * ref[1], t[2] * ref[0] - t[0] * ref[2], t[0] * ref[1] - t[1] * ref[0]];
-        const un = Math.hypot(...u) || 1;
-        const u1: Vec3 = [(u[0] / un) * r, (u[1] / un) * r, (u[2] / un) * r];
-        const v1: Vec3 = [t[1] * u1[2] - t[2] * u1[1], t[2] * u1[0] - t[0] * u1[2], t[0] * u1[1] - t[1] * u1[0]];
-        const ring = (c: Vec3): Vec3[] => [
-          [c[0] + u1[0], c[1] + u1[1], c[2] + u1[2]],
-          [c[0] + v1[0], c[1] + v1[1], c[2] + v1[2]],
-          [c[0] - u1[0], c[1] - u1[1], c[2] - u1[2]],
-          [c[0] - v1[0], c[1] - v1[1], c[2] - v1[2]]
-        ];
-        const ra = ring(a);
-        const rb = ring(b);
-        for (let k = 0; k < 4; k += 1) faces.push([ra[k], rb[k], rb[(k + 1) % 4], ra[(k + 1) % 4]]);
-      }
+      for (let i = 1; i < rings.length; i += 1) for (let n = 0; n < outline.length; n += 1) faces.push([rings[i - 1][n], rings[i][n], rings[i][(n + 1) % outline.length], rings[i - 1][(n + 1) % outline.length]]);
+      if (rings.length) faces.push(rings[0], rings[rings.length - 1]);
       return faces;
     }
     default:

@@ -3,11 +3,12 @@
 import { describe, expect, it } from 'vitest';
 import type { EngineReport } from '../../../../shared/design3d/engines';
 import { normalizeDesignData } from '../../../../shared/design3d/normalize';
+import { createDesignSession } from '../../../../shared/design3d/session';
 import { solveDesign } from '../../../../shared/design3d/solve';
 import { DRONE_DESIGN_DEMO } from './demoDesign';
 import {
   NO_FILTER,
-  carriedBy,
+  assembliesOf,
   filterOn,
   ghostedParts,
   groupFacets,
@@ -21,8 +22,11 @@ import {
   matchingParts,
   materialFacets,
   measureSpans,
+  nameWithin,
+  namesOf,
   orderedParts,
   partLevels,
+  placeOf,
   scaleBar,
   sectionOffset,
   sectionWords,
@@ -126,9 +130,13 @@ describe('the part list', () => {
 });
 
 describe('what sits on what', () => {
-  it('lists what a part carries', () => {
-    expect(carriedBy(solved, 'arm').map((p) => p.part.id)).toEqual(['motor', 'landing-pad']);
-    expect(carriedBy(solved, 'lens')).toEqual([]);
+  const part = (id: string) => solved.parts.find((p) => p.part.id === id)!;
+
+  it('says what a part is on and what it carries', () => {
+    expect(placeOf(solved, part('arm')).carries.map((c) => c.part)).toEqual(['motor', 'landing-pad']);
+    expect(placeOf(solved, part('motor')).on).toEqual({ part: 'arm', name: part('arm').part.name });
+    expect(placeOf(solved, part('lens')).carries).toEqual([]);
+    expect(placeOf(solved, part('arm')).whole).toBeUndefined();
   });
 
   it('isolates a part with everything attached to it, down the chain', () => {
@@ -278,5 +286,45 @@ describe('the keyboard', () => {
 
   it('leaves every other key alone', () => {
     for (const key of ['5', '0', 'a', 'Enter', 'ArrowLeft', 'Tab', ' ', 'F5']) expect(stageKeyAction(key)).toBeNull();
+  });
+});
+
+describe('components', () => {
+  // A bike's front end, as the server sends it: a fork, a wheel and bars mounted on it, and one hand-written part.
+  const made = createDesignSession(null).apply({
+    components: [
+      { id: 'fork', name: 'Fork', use: 'fork' },
+      { id: 'wheel', name: 'Front wheel', use: 'wheel', on: 'fork.axle' },
+      { id: 'bars', name: 'Bars', use: 'handlebar', on: 'fork.clamp' }
+    ],
+    parts: [{ id: 'plate', name: 'Name plate', kind: 'box', size: [60, 4, 30], parent: 'fork', position: [0, -20, 40], material: 'aluminum' }]
+  }).data!;
+  const bike = solveDesign(normalizeDesignData(JSON.parse(JSON.stringify(made)))!);
+  const tyre = bike.parts.find((p) => p.part.id === 'wheel-tyre')!;
+
+  it('gathers every part under the component it belongs to', () => {
+    const whole = assembliesOf(bike);
+    expect([...whole.keys()].sort()).toEqual(['bars', 'fork', 'wheel']);
+    expect([...whole.values()].reduce((n, a) => n + a.parts.length, 0)).toBe(bike.parts.length - 1);
+    expect(nameWithin(tyre, whole.get('wheel'))).toBe('Tyre');
+    expect(nameWithin(tyre, undefined)).toBe(tyre.part.name);
+  });
+
+  it('names a component once, however many of its parts changed', () => {
+    expect(namesOf(bike, [...assembliesOf(bike).get('wheel')!.parts.map((p) => p.part.id), 'plate', 'gone'])).toEqual(['Front wheel', 'Name plate']);
+  });
+
+  it('says what a component is mounted on and what it carries', () => {
+    expect(placeOf(bike, tyre).whole?.name).toBe('Front wheel');
+    expect(placeOf(bike, tyre).on?.name).toBe('Fork');
+    const fork = bike.parts.find((p) => p.part.of === 'fork')!;
+    expect(placeOf(bike, fork).on).toBeUndefined();
+    expect(placeOf(bike, fork).carries.map((c) => c.name).sort()).toEqual(['Bars', 'Front wheel', 'Name plate']);
+  });
+
+  it('isolates the whole component with what is mounted on it', () => {
+    expect([...withAttached(bike, 'wheel-tyre')].every((id) => id.startsWith('wheel-'))).toBe(true);
+    expect(withAttached(bike, 'wheel-tyre').size).toBe(assembliesOf(bike).get('wheel')!.parts.length);
+    expect(withAttached(bike, bike.parts.find((p) => p.part.of === 'fork')!.part.id).size).toBe(bike.parts.length);
   });
 });

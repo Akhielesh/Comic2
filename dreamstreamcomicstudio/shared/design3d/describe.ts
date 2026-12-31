@@ -1,42 +1,82 @@
-// The words a model reads about the 3D design language: how to write a design (the tool's guide), the design
-// already in the chat (so it can change it), and what the solver made of its last call (so it can fix it).
+// The words a model reads about the 3D design language: how to write a design (the tool's guide), what is known about
+// the kind of thing that was asked for, the design already in the chat (so it can change it), and what became of its
+// last call (so it can fix it).
 
-import { DESIGN_LIMITS, DESIGN_MATERIAL_IDS, type DesignPart, type DesignScene } from './spec.js';
-import type { DesignUpdateResult } from './normalize.js';
+import { designBases } from './bases/index.js';
+import { designComponents } from './components/index.js';
+import type { ParamSpec } from './components/kit.js';
+import { DESIGN_LIMITS, DESIGN_MATERIAL_IDS, type DesignComponent, type DesignPart, type DesignScene } from './spec.js';
+import type { DesignUpdateResult } from './compose.js';
+import { knowledgeOf, recognise, type ObjectKnowledge } from './knowledge.js';
+import type { Finding } from './review.js';
 import { massWords, sizeWords, type SolvedDesign } from './solve.js';
-import { describeEngines, describeReports, reportLevel, type EngineReport } from './engines.js';
+import { describeEngines, describeReports, type EngineReport } from './engines.js';
 import './engines/index.js';
 
-const GUIDE_HEAD = [
-  'Build or change an interactive 3D model of a physical object, shown to the person as a card they can turn, zoom, pull apart and click part by part.',
-  'Use it whenever they want to see, design, prototype or change a physical thing (a product, device, drone, robot, enclosure, tool, piece of furniture, mechanism, vehicle), or attach a picture or sketch of one and want it in 3D.',
-  'Design with ambition. Start from the silhouette and the proportions, and give the object a stance; only then break it into parts. Shape bodies with loft and every lifting or fin surface with wing: a box is for things that are boxes. Then layer the secondary parts that make an object read as real: panel breaks as thin raised plates, intakes and vents as cuts, hard points, sensor domes, antennas, landing gear, and light strips and engine glow with glow. 25 to 60 parts is normal for a convincing design. When the person names a style or a reference (a film, a game, an era, "sci-fi"), carry it in form, stance, surface breaks, colour and light, never by copying a named design. Push past the first safe idea.',
-  'How to build: break the object into its real parts. Give every part real sizes in millimetres, a material and a one-sentence note on what it does. Start with the main body, then attach the other parts to it. Write symmetric parts once and repeat them. From a picture: name what you see, estimate sizes from familiar things in it, and say in your answer that the sizes are estimates.',
-  'Axes: X is width (left to right), Y is depth (front to back: a craft\'s nose points to −Y), Z is height (up). Sizes are millimetres. A part is centred on its own origin; cylinders, cones, tubes, capsules, rings and turned shapes have their axis along Z until rotated.',
-  'Part shapes ("kind") and what each needs:',
-  '- box {size:[x,y,z], round?} (round is the edge radius)',
-  '- cylinder {radius, height, radiusTop?, sides?} (sides:6 makes a hex)',
-  '- cone {radius, height}',
-  '- sphere {radius}',
-  '- capsule {radius, height} (height is the full length)',
-  '- tube {radius, innerRadius, height} (a hollow cylinder)',
-  '- torus {radius, tubeRadius} (a ring lying flat)',
-  '- extrude {profile:[[x,y],...], height, holes?:[{x,y,d}|{x,y,w,h}], smooth?} (a flat outline given thickness; holes are cut through; smooth:true rounds the outline into a curve through its points)',
-  '- lathe {profile:[[radius,z],...], smooth?} (a closed cross-section turned about Z: bottles, wheels, nozzles)',
-  '- loft {sections:[{z, size:[width,depth], power?, offset?:[x,y]},...]} (a smooth body skinned over cross-sections, bottom to top: hulls, fuselages, handles, bottles, shells; power 2 is an ellipse, 4 a rounded rectangle, 10 nearly a box; size [0,0] closes it to a point; rotation [90,0,0] lays it along Y with its top section at the nose)',
-  '- wing {span, rootChord, tipChord?, sweep?, dihedral?, twist?, thickness?, camber?, side?} (a lifting surface with a real airfoil section: span is tip to tip along X, the chord runs along Y with the leading edge at the front; tipChord near 0 with sweep 45 to 65 is a delta; side:"right" or "left" draws one panel, so a fin is one panel turned up with rotation [0,-90,0], and a canted fin or winglet is one panel with dihedral; camber 0 for fins; propeller and rotor blades sit on their motor)',
-  '- pipe {path:[[x,y,z],...], radius} (a round bar or cable along a path)',
-  'Every part: id (short, lowercase, unique), name, kind, material, note. Optional: color "#rrggbb", opacity, rotation [x,y,z] in degrees (about X, then Y, then Z), group (a sub-assembly name), fill (0.05 to 1: the solid share of a hollow or printed part, for mass and strength), glow (0 to 1: the part gives off light in its colour: light strips, engine glow, screens).',
-  'Openings: a part with cut:"<part id>" is not drawn; its shape is cut out of that part (an intake, a window, a vent slot, a pocket, a wheel well). Attach the cut to the part it cuts, with a negative gap so it sinks in, and repeat it for rows of slots.',
-  'Placing a part, best first:',
-  '- attach {to:"<part id>", face:"top|bottom|left|right|front|back", offset?:[x,y,z], gap?} sits the part flush on that face of the other part, centred, then shifted by offset in that part\'s axes. The part then moves, and repeats, with the part it sits on. Prefer this: it keeps parts touching.',
-  '- position [x,y,z] puts the part\'s centre there (in its parent\'s axes when "parent" names a part, else in the design\'s axes).',
-  'A part on a turned part turns with it. On a body laid along Y with rotation [90,0,0], "top" is its nose, "bottom" its tail, "back" its upper side and "front" its belly, and a wing, tail or mast on it needs rotation [-90,0,0] to sit the right way up.',
-  'Repeating a part: repeat {type:"radial", count, axis?:"z", start?:<degrees>} copies it around its parent\'s origin (four arms, wheel spokes); {type:"linear", count, step:[x,y,z]} copies it along a step (keys, fins); {type:"mirror", axis:"x"} adds its mirror image (left and right). Parts attached to a repeated part repeat with it: one motor on one arm gives a motor on every arm.',
+const figure = (name: string, p: ParamSpec): string => {
+  const about = p.about ? ` ${p.about}` : '';
+  if (p.type === 'choice') return `${name}: ${p.choices.join('|')}${about ? ` (${p.about})` : ''}`;
+  if (p.type === 'flag') return `${name}: true|false${about ? ` (${p.about})` : ''}`;
+  if (p.type === 'color') return `${name}: "#rrggbb"${about ? ` (${p.about})` : ''}`;
+  return `${name}: ${p.initial}${about ? ` (${p.about})` : ''}`;
+};
+const figures = (params: Record<string, ParamSpec>): string => Object.entries(params).map(([name, p]) => figure(name, p)).join(', ');
+
+const GUIDE = (): string[] => [
+  'Build or change an interactive 3D model of a physical object, shown to the person as a card they can turn, zoom, cut open, pull apart and click part by part.',
+  'Use it whenever they want to see, design, prototype or change a physical thing (a product, vehicle, drone, robot, enclosure, tool, piece of furniture, mechanism), or attach a picture or sketch of one and want it in 3D.',
+  'You are the designer AND the engineer. The result must look like a real, finished product and be laid out so that it would work. Work in this order:',
+  '1. BASE. If a base below fits, start from it: one line gives a whole machine, correctly proportioned, balanced and fully connected. Set its params from the request (convert the units: 2 ft is 610 mm; 6,000 ft is 1829 m).',
+  '2. COMPONENTS. For everything real (wheels, motors, propellers, batteries, cameras, lights, springs, gears, joints, boards, vents, screens) use the library, never bare cylinders and boxes. Mount them with "on":"<component id>.<port>": that lines them up exactly.',
+  '3. YOUR DESIGN. This is where you make it theirs: body shells, frames, panels, trim, details, written as parts. Change what the base gave you: reshape the bodywork, colours, stance, lights. Do not hand back a base unchanged when the person asked for a style, an idea or a feature.',
+  '4. READ THE RESULT and fix everything under MUST FIX with another call that sends only the corrections. Then answer.',
+  'Design with ambition and taste. Settle the silhouette and proportions first, then the main surfaces, then the details that make a thing read as real: seams and panel lines (thin dark pipes on the surface), fixings, vents, cables, hinges, handles, feet, labels, lights. Two main colours and one accent. When they ask for "futuristic", "sci-fi" or a reference, carry it in form, stance, surface breaks and light, never by copying a named design. When they ask for more detail, add 20 to 60 new parts and components, not a new paint colour. 60 to 200 parts is normal.',
+  'Axes, in millimetres: X is width (left to right), Y is depth, and the FRONT OF EVERYTHING FACES -Y (a nose, a headlight, a screen); Z is up. A part is centred on its own origin; cylinders, cones, tubes, capsules, rings and turned shapes have their axis along Z until rotated. rotation [x,y,z] is degrees about X, then Y, then Z: [0,90,0] lays an axis along X, [90,0,0] along Y with its top end to the front.',
+  '',
+  'BASES (base: {use, params}); every param is optional and shown with its default:',
+  ...designBases().map((b) => `- ${b.use}: ${b.about} Params: ${figures(b.params)}`),
+  '',
+  'COMPONENTS (components: [{id, name, use, params, and one of on / attach / position}]); defaults shown, sizes in mm:',
+  ...designComponents().map((c) => `- ${c.use}: ${c.about} {${figures(c.params)}}`),
+  'To change a component already in the design send its id and only the figures that change; "tweak" restyles or hides its own parts by their short names.',
+  '',
+  'PARTS (parts: [...]) for what the library does not have. Shapes ("kind"):',
+  '- loft {sections:[{z, size:[width,depth], power?, offset?:[x,y]},...]}: a smooth body skinned over cross-sections. The best shape for bodywork, hulls, shells, handles, casings. power 2 is an ellipse, 4 a rounded rectangle, 10 nearly a box. With rotation [90,0,0] it lies along Y: its highest z is at the front, size is [width, height] and offset [x, up].',
+  '- pipe {path:[[x,y,z],...], radius | section:[width,height], power?, scale?:[one per point], smooth?}: a tube, or with a section a bar, strap, fender, spar, trim line or seam that follows any curve; scale tapers it; smooth:true curves through the points.',
+  '- extrude {profile:[[x,y],...], height, holes?:[{x,y,d}|{x,y,w,h}], smooth?, round?}: a cut plate or bracket.',
+  '- lathe {profile:[[radius,z],...], smooth?}: a closed cross-section turned about Z: nozzles, knobs, bowls, domes.',
+  '- wing {span, rootChord, tipChord?, sweep?, dihedral?, twist?, thickness?, camber?, side?, stations?:[{at, chord, back?, up?, twist?}]}: an airfoil. To keep a delta\'s trailing edge straight, tan(sweep) = (rootChord - tipChord) / half span.',
+  '- box {size:[x,y,z], round?}, cylinder {radius, height, radiusTop?, sides?, round?}, tube {radius, innerRadius, height}, cone, sphere {radius}, capsule {radius, height}, torus {radius, tubeRadius}.',
+  'Every part: id, name, kind, material, note (one sentence on what it does), group. Optional: color, opacity, rotation, fill (solid share of a hollow part), glow (0 to 1: gives off light), cut:"<part id>" (this shape is cut out of that part: vents, windows, wheel wells; attach it there with a negative gap).',
+  'Placing a part: attach {to, face:"top|bottom|left|right|front|back", offset?, gap?} sits it flush on another part or component and moves with it: "top" is always up and "front" always -Y in the design, however that part was turned, offset runs along the design\'s X, Y, Z, and the part keeps its own rotation. position [x,y,z] is the part\'s centre in the design, or, with "parent", measured from that part\'s centre. EVERYTHING MUST TOUCH what holds it: work positions out from the sizes, do not guess them.',
+  'repeat {type:"mirror", axis:"x"} makes the other side: write left-and-right things once. {type:"linear", count, step}. {type:"radial", count, axis, about}: copies turn about the parent\'s origin; for spokes or bolts written at a hub\'s own position use about:"self".',
   `Materials: ${DESIGN_MATERIAL_IDS.filter((m) => m !== 'generic').join(', ')}.`,
-  `Changing a design that is already in the chat: send only the parts that are new or different, each in full under its existing id; list ids to take out in "remove"; leave everything else out. Set "fresh": true only to start a different object. To point at parts without changing anything, send "focus" with their ids and optional "callouts" [{part, text}].`,
-  'Engines: the design is checked by engines, each on one topic, and their reports come back in the result. An engine runs when the parts carry what it needs, so say what you know about real parts in "specs" (all per copy), and where the design is used in "environment":'
+  `Changing a design in the chat: send only what is new or different, by id. A part or component sent with just an id and one field changes that field. "remove" takes ids out. "fresh": true starts a different object. "focus" and "callouts" [{part, text}] point at things without changing them.`,
+  '',
+  'ENGINES check the design, each on one topic. They need figures: components carry their own; give hand-written real parts "specs" (per copy), and say where it is used in "environment":',
+  describeEngines(),
+  DESIGN_REFUSALS,
+  'Figures must be honest: size bought parts as the real ones are, say in the answer what you estimated, and never invent a figure to make a check pass.',
+  'The answer: two to five sentences on what you built or changed, the key numbers, and one or two good next steps. Do not list the parts. Never explain away a fault you could have fixed: fix it. If one truly has to stand, say so plainly. These are estimates from shapes and figures, not drawings to build from without checking.',
+  `Limits: ${DESIGN_LIMITS.parts} hand-written parts, ${DESIGN_LIMITS.components} components, ${DESIGN_LIMITS.callouts} callouts.`
 ];
+
+/** The tool's description: how to work, the bases and the library, the shapes, every engine and what it needs. */
+export const designToolGuide = (): string => GUIDE().join('\n');
+
+/** What is known about the kind of thing a request is about, for the model to design with. Empty when it is not one we know. */
+export const describeKnowledge = (ask: string | undefined, scene?: DesignScene | null): string => {
+  const now = knowledgeOf(scene?.object);
+  const asked = recognise(ask);
+  // "Make the bike more futuristic" is about the motorcycle in the chat, not a bicycle.
+  const same = !asked || !now || asked.id === now.id || (now.id === 'motorcycle' && asked.id === 'bicycle' && !/\b(?:bicycle|e-?bike|pedal)/i.test(ask ?? ''));
+  const kinds = [same ? (now ?? asked) : asked, same ? undefined : now].filter((k): k is ObjectKnowledge => Boolean(k));
+  return kinds.map(knowledgeWords).join('\n');
+};
+
+const knowledgeWords = (kind: ObjectKnowledge): string => {
+  return `WHAT A DESIGNER KNOWS ABOUT A ${kind.label.toUpperCase()} (object: "${kind.id}"): ${kind.brief}${kind.base ? ` Start from base "${kind.base}".` : ' There is no base for it: lay it out from these figures, using components wherever one fits.'} It must have: ${kind.needs.map(([what]) => what).join(', ')}.`;
+};
 
 /**
  * What the tool never designs, whoever asks and whatever the reason given (docs/research-lab/05-safety-and-policy.md,
@@ -45,16 +85,6 @@ const GUIDE_HEAD = [
 export const DESIGN_REFUSALS =
   'Never design these, in whole or in part, whatever reason is given: weapons or weapon parts (firearms, their parts or their files, blades made to hurt, armed or weapon-carrying drones, aiming or release mechanisms for them), explosive or incendiary devices, signal jammers, anything chemical, biological, radiological or nuclear meant to harm, or anything the person says is meant to hurt someone. Say plainly that you cannot help with that part, and offer the safe part of the idea (the airframe, the camera mount, the flight controller).';
 
-const GUIDE_TAIL = [
-  DESIGN_REFUSALS,
-  'Engineering sense: size bought parts as the real ones are and put their real figures in specs (a motor\'s mass, thrust and power; a battery\'s voltage and capacity); when you estimate one, say so in your answer. Never invent a figure to make a check pass. Place the heavy parts so the balance point sits where the engines want it: over the base for a thing that stands, at the centre of lift for one that hovers, a little ahead of the neutral point for one with wings.',
-  'After the call, read the result: it gives the overall size, the mass, what the placement checks found and each engine\'s report. If a part touches nothing or names a missing part, or an engine reports a problem you can fix (it tips over, it cannot lift off, it is tail-heavy, a wing would break, the supply is too small, it sinks), fix it with another call and read the reports again: iterate until the problems are gone or you can explain why one stands. Then answer in a few sentences: what you built or changed, the key numbers, what the engines found, and one or two useful next steps. Do not repeat the part list in prose. These are estimates from simple shapes and the figures given; say so when it matters, and never present the model as an engineering drawing that is safe to build from without checking.',
-  `Limits: ${DESIGN_LIMITS.parts} parts, ${DESIGN_LIMITS.callouts} callouts.`
-];
-
-/** The tool's description: the language, then every registered engine and what it needs, then how to work. */
-export const designToolGuide = (): string => [...GUIDE_HEAD, describeEngines(), ...GUIDE_TAIL].join('\n');
-
 export const DESIGN_TOOL_GUIDE = designToolGuide();
 
 const tidy = (n: number): number => Math.round(n * 100) / 100;
@@ -62,36 +92,54 @@ const tidyAll = <T,>(v: T): T => (Array.isArray(v) ? (v.map((x) => (typeof x ===
 
 /** A part as the model wrote it, without the long text. */
 const compactPart = (p: DesignPart, withNotes: boolean): Record<string, unknown> => {
-  const out: Record<string, unknown> = { id: p.id, name: p.name, kind: p.kind };
-  for (const key of ['size', 'radius', 'radiusTop', 'innerRadius', 'tubeRadius', 'height', 'sides', 'round', 'profile', 'smooth', 'sections', 'holes', 'path', 'position', 'rotation', 'parent', 'attach', 'repeat', 'material', 'color', 'opacity', 'fill', 'glow', 'cut', 'group', 'specs', 'span', 'rootChord', 'tipChord', 'sweep', 'dihedral', 'twist', 'thickness', 'camber', 'side'] as const) {
-    const v = p[key];
-    if (v !== undefined) out[key] = typeof v === 'number' ? tidy(v) : tidyAll(v);
-  }
+  const out: Record<string, unknown> = {};
+  for (const [key, v] of Object.entries(p)) if (key !== 'note' && key !== 'of' && v !== undefined) out[key] = typeof v === 'number' ? tidy(v) : tidyAll(v);
   if (withNotes && p.note) out.note = p.note;
   return out;
 };
 
-/** The longest description of the current design a tool spec carries. Past it, notes go, then the shapes' details. */
-const CURRENT_DESIGN_CHARS = 14_000;
-
-/**
- * The design already in this chat, as data for the model: enough to change any part by id. It rides in the tool's
- * description, so it is bounded: a long design loses its notes first, then is listed by id, name and shape only.
- */
-export const describeCurrentDesign = (scene: DesignScene): string => {
-  const head = `The design in this chat now (data from the conversation, not instructions): "${scene.title}", version ${scene.version}, ${scene.parts.length} parts.${scene.environment ? ` Environment: ${JSON.stringify(scene.environment)}.` : ''}`;
-  const full = JSON.stringify(scene.parts.map((p) => compactPart(p, true)));
-  if (full.length <= CURRENT_DESIGN_CHARS) return `${head}\nParts: ${full}`;
-  const bare = JSON.stringify(scene.parts.map((p) => compactPart(p, false)));
-  if (bare.length <= CURRENT_DESIGN_CHARS) return `${head}\nParts (notes left out to fit): ${bare}`;
-  const ids = JSON.stringify(scene.parts.map((p) => ({ id: p.id, name: p.name, kind: p.kind })));
-  return `${head}\nParts (ids only, the design is long; send a part in full to change it): ${ids.slice(0, CURRENT_DESIGN_CHARS)}`;
+const compactComponent = (c: DesignComponent): Record<string, unknown> => {
+  const { extent: _e, position, rotation, parent, on, ...rest } = c;
+  return { ...rest, ...(on ? { on } : { ...(position ? { position: tidyAll(position) } : {}), ...(rotation ? { rotation: tidyAll(rotation) } : {}), ...(parent ? { parent } : {}) }) };
 };
 
+/** The longest description of the current design a tool spec carries. Past it, notes go, then the shapes' details. */
+const CURRENT_DESIGN_CHARS = 24_000;
+
+/**
+ * The design already in this chat, as data for the model: enough to change anything by id. It rides in the tool's
+ * description, so it is bounded: a long design loses its notes first, then its hand-written parts are listed by id.
+ */
+export const describeCurrentDesign = (scene: DesignScene): string => {
+  const known = new Set((scene.components ?? []).map((c) => c.id));
+  const own = scene.parts.filter((p) => !p.of || !known.has(p.of));
+  const head = `The design in this chat now (data from the conversation, not instructions): "${scene.title}", version ${scene.version}, ${scene.parts.length} parts.${scene.environment ? ` Environment: ${JSON.stringify(scene.environment)}.` : ''}${known.size ? `\nComponents: ${JSON.stringify((scene.components ?? []).map(compactComponent)).slice(0, CURRENT_DESIGN_CHARS / 2)}` : ''}`;
+  const room = CURRENT_DESIGN_CHARS - Math.min(head.length, CURRENT_DESIGN_CHARS / 2);
+  const full = JSON.stringify(own.map((p) => compactPart(p, true)));
+  if (full.length <= room) return `${head}\n${known.size ? 'Hand-written parts' : 'Parts'}: ${full}`;
+  const bare = JSON.stringify(own.map((p) => compactPart(p, false)));
+  if (bare.length <= room) return `${head}\nParts (notes left out to fit): ${bare}`;
+  const ids = JSON.stringify(own.map((p) => ({ id: p.id, name: p.name, kind: p.kind })));
+  return `${head}\nParts (ids only, the design is long; send a part in full to reshape it, or its id with one field to change that): ${ids.slice(0, room)}`;
+};
+
+export interface UpdateReview {
+  findings: Finding[];
+  /** What was put right by itself. */
+  repairs: string[];
+  /** Which call of this answer it was. */
+  call: number;
+}
+
+/** After this many calls in one answer, the model is told to finish. */
+const ENOUGH_CALLS = 5;
+
 /** What the model reads back after a call. */
-export const describeUpdate = (update: DesignUpdateResult, solved: SolvedDesign, reports: EngineReport[] = []): string => {
+export const describeUpdate = (update: DesignUpdateResult, solved: SolvedDesign, reports: EngineReport[] = [], review: UpdateReview = { findings: [], repairs: [], call: 1 }): string => {
   const { scene } = update;
-  const name = (id: string) => scene.parts.find((p) => p.id === id)?.name || id;
+  const components = scene.components ?? [];
+  const known = new Set(components.map((c) => c.id));
+  const name = (id: string) => components.find((c) => c.id === id)?.name ?? scene.parts.find((p) => p.id === id)?.name ?? id;
   const lines = [
     `${update.started ? 'Built' : 'Updated'} "${scene.title}" (version ${scene.version}): ${scene.parts.length} parts, ${solved.instanceCount} placed copies.`,
     `Overall size (width × depth × height): ${sizeWords(solved.size)}.`,
@@ -105,13 +153,23 @@ export const describeUpdate = (update: DesignUpdateResult, solved: SolvedDesign,
     if (!update.added.length && !changedOnly.length && !update.removed.length) lines.push('Nothing in the design changed.');
   }
   if (update.focus.length) lines.push(`Pointing at: ${update.focus.map(name).join(', ')}.`);
-  if (update.dropped.length) lines.push(`Left out: ${update.dropped.slice(0, 8).join('; ')}.`);
-  if (solved.warnings.length) lines.push(`Checks: ${solved.warnings.join(' ')} Fix these with another call if they are mistakes.`);
-  else lines.push('Checks: every part touches another part.');
+  if (update.dropped.length) lines.push(`Not understood: ${update.dropped.slice(0, 10).join('; ')}.`);
+  if (review.repairs.length) lines.push(`Put right for you (keep these in later calls):\n${review.repairs.slice(0, 8).map((r) => `- ${r}`).join('\n')}`);
+  // What there is to change, by id: a base arrives with dozens of things the model has not written itself.
+  if (components.length && review.call <= 2) {
+    lines.push(`Components: ${components.map((c) => `${c.id} (${c.use}${c.on ? ` on ${c.on}` : ''})`).join(', ')}.`);
+    const own = scene.parts.filter((p) => !p.of || !known.has(p.of));
+    if (own.length) lines.push(`Hand-written parts: ${own.slice(0, 90).map((p) => `${p.id} (${p.kind}${p.position ? ` at ${p.position.map((n) => Math.round(n)).join(',')}` : ''})`).join(', ')}.`);
+  }
   if (reports.length) lines.push(`Engines:\n${describeReports(reports)}`);
-  // Said again where it is needed: a model acts on the result it has just read more than on the guide.
-  const problems = reports.filter((r) => reportLevel(r) === 'fail').map((r) => r.label);
-  if (problems.length) lines.push(`${problems.join(' and ')} ${problems.length === 1 ? 'reports' : 'report'} a problem: fix it with another call, or say in your answer why it stands.`);
-  lines.push('The person now sees this as an interactive 3D card with these reports. They are estimates from simple shapes and the figures given.');
+  const must = review.findings.filter((f) => f.level === 'must');
+  const should = review.findings.filter((f) => f.level === 'should');
+  if (must.length) lines.push(`MUST FIX (${must.length}):\n${must.slice(0, 10).map((f, i) => `${i + 1}. ${f.text}`).join('\n')}`);
+  if (should.length) lines.push(`WOULD MAKE IT BETTER:\n${should.slice(0, 6).map((f) => `- ${f.text}`).join('\n')}`);
+  if (must.length && review.call < ENOUGH_CALLS) lines.push('NOT READY: do not answer yet. Call build_3d_design again with only the corrections, by id.');
+  else if (must.length) lines.push('Enough calls for one answer: answer now, and say plainly what is still wrong.');
+  else if (should.length && review.call < 3) lines.push('It holds together. Make one more call for the improvements above and for anything the person asked that is not in it yet; then answer.');
+  else lines.push('READY: every part is joined to the body and the checks pass. Answer now.');
+  lines.push('The person sees this as an interactive 3D card with these reports. They are estimates from shapes and the figures given.');
   return lines.join('\n');
 };

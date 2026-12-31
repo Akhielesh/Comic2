@@ -3,7 +3,6 @@ import {
   BufferAttribute,
   BufferGeometry,
   CapsuleGeometry,
-  CatmullRomCurve3,
   CylinderGeometry,
   ExtrudeGeometry,
   Path,
@@ -15,8 +14,9 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { localBounds } from '../../../../shared/design3d/solve';
 import type { DesignPart } from '../../../../shared/design3d/spec';
-import { loftRings, outlineArea, outlineOf, wingHalves } from '../../../../shared/design3d/shapes';
+import { loftRings, outlineArea, outlineOf, pipeHalf, pipeSteps, superRing, wingHalves } from '../../../../shared/design3d/shapes';
 
 // A part's shape as triangles, in the part's own axes: Z up, centred the way shared/design3d/solve.ts
 // localBounds measures it. Every shape is a closed solid whose faces point outward, so lighting, a printer's
@@ -202,35 +202,55 @@ const wing = (p: DesignPart): BufferGeometry => {
   return soup.geometry();
 };
 
-/** A round bar along a path, closed at both ends. */
+/** A bar along a path, round or with a section of its own, closed at both ends. */
 const pipe = (p: DesignPart): BufferGeometry => {
-  const r = p.radius ?? 1;
-  const points = (p.path ?? []).map(([x, y, z]) => new Vector3(x, y, z));
-  const curve = new CatmullRomCurve3(points, false, 'catmullrom', 0.15);
-  const along = Math.min(160, Math.max(8, (points.length - 1) * 14));
-  const around = 16;
-  const frames = curve.computeFrenetFrames(along, false);
+  const steps = pipeSteps(p, (p.path?.length ?? 0) > 24 ? 0.6 : 1.6);
+  const [w, h] = pipeHalf(p);
+  const outline = superRing(2, 2, p.section ? (p.power ?? 6) : 2, 0, 0, p.section ? 28 : 18);
   const soup = new Soup();
-  const at = new Vector3();
-  const rows: number[][] = [];
-  for (let i = 0; i <= along; i += 1) {
-    curve.getPointAt(i / along, at);
-    const nx = frames.normals[i];
-    const bx = frames.binormals[i];
-    rows.push(
-      Array.from({ length: around }, (_, j) => {
-        const a = (j / around) * Math.PI * 2;
-        const cos = Math.cos(a) * r;
-        const sin = Math.sin(a) * r;
-        return soup.point(at.x + nx.x * cos + bx.x * sin, at.y + nx.y * cos + bx.y * sin, at.z + nx.z * cos + bx.z * sin);
-      })
-    );
-  }
+  const rows = steps.map((s) =>
+    outline.map(([x, y]) => soup.point(...([0, 1, 2].map((c) => s.at[c] + (s.side[c] * x * w + s.up[c] * y * h) * s.scale) as [number, number, number])))
+  );
   soup.skin(rows);
-  soup.fan(rows[0], true);
-  soup.fan(rows[rows.length - 1], false);
+  if (rows.length) {
+    soup.fan(rows[0], true);
+    soup.fan(rows[rows.length - 1], false);
+  }
   soup.outward();
   return soup.geometry();
+};
+
+/**
+ * The edge a real part has. Nothing made is dead sharp, and it is the light caught on the edges that makes a shape
+ * read as solid, so a part that does not say gets a hairline one: a small share of its thinnest side.
+ */
+const edgeOf = (p: DesignPart, thin: number): number => Math.min(p.round ?? Math.min(thin * 0.07, 2.4), thin / 2 - 1e-3);
+
+/** A cylinder or tube wall's outline with its corners broken by `c`: [radius, z] points. */
+const rounded = (corners: [number, number][], c: number, steps: number): [number, number][] => {
+  const out: [number, number][] = [];
+  const n = corners.length;
+  corners.forEach((at, i) => {
+    const from = corners[(i + n - 1) % n];
+    const to = corners[(i + 1) % n];
+    // A corner on the axis is the middle of a flat end, not an edge.
+    if (at[0] < TINY) {
+      out.push(at);
+      return;
+    }
+    const near = (other: [number, number]): [number, number] => {
+      const d = Math.hypot(other[0] - at[0], other[1] - at[1]) || 1;
+      const k = Math.min(c, d * 0.45) / d;
+      return [at[0] + (other[0] - at[0]) * k, at[1] + (other[1] - at[1]) * k];
+    };
+    const a = near(from);
+    const b = near(to);
+    for (let k = 0; k <= steps; k += 1) {
+      const t = k / steps;
+      out.push([(1 - t) ** 2 * a[0] + 2 * t * (1 - t) * at[0] + t * t * b[0], (1 - t) ** 2 * a[1] + 2 * t * (1 - t) * at[1] + t * t * b[1]]);
+    }
+  });
+  return out;
 };
 
 const build = (p: DesignPart): BufferGeometry => {
@@ -239,10 +259,16 @@ const build = (p: DesignPart): BufferGeometry => {
   switch (p.kind) {
     case 'box': {
       const [x, y, z] = p.size ?? [1, 1, 1];
-      return p.round ? new RoundedBoxGeometry(x, y, z, 4, Math.min(p.round, Math.min(x, y, z) / 2 - 1e-3)) : new BoxGeometry(x, y, z);
+      const edge = edgeOf(p, Math.min(x, y, z));
+      return edge > 0 ? new RoundedBoxGeometry(x, y, z, p.round ? 4 : 2, edge) : new BoxGeometry(x, y, z);
     }
     case 'cylinder':
-      return upright(new CylinderGeometry(p.radiusTop ?? r, r, h, p.sides ?? 56));
+      if (!p.sides) {
+        const top = p.radiusTop ?? r;
+        const edge = edgeOf(p, Math.min(h, r * 2, (top || r) * 2));
+        return turned(rounded([[0, -h / 2], [r, -h / 2], [top, h / 2], [0, h / 2]], edge, p.round ? 5 : 1), r > 60 ? 80 : 48);
+      }
+      return upright(new CylinderGeometry(p.radiusTop ?? r, r, h, p.sides));
     case 'cone':
       return upright(new CylinderGeometry(0, r, h, p.sides ?? 56));
     case 'sphere':
@@ -253,15 +279,8 @@ const build = (p: DesignPart): BufferGeometry => {
       return new TorusGeometry(r, p.tubeRadius ?? r / 4, 20, 72);
     case 'tube': {
       const inner = p.innerRadius ?? r * 0.8;
-      return turned(
-        [
-          [inner, -h / 2],
-          [r, -h / 2],
-          [r, h / 2],
-          [inner, h / 2]
-        ],
-        p.sides ?? 56
-      );
+      const wall: [number, number][] = [[inner, -h / 2], [r, -h / 2], [r, h / 2], [inner, h / 2]];
+      return turned(p.sides ? wall : rounded(wall, edgeOf(p, Math.min(h, r - inner)), p.round ? 4 : 1), p.sides ?? 64);
     }
     case 'lathe':
       return turned(
@@ -284,7 +303,10 @@ const build = (p: DesignPart): BufferGeometry => {
         }
         shape.holes.push(cut);
       }
-      return new ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: 24 }).translate(0, 0, -h / 2);
+      const { min, max } = localBounds(p);
+      const edge = edgeOf(p, Math.min(h, max[0] - min[0], max[1] - min[1]));
+      // The bevel is taken out of the plate, not added to it, so the size stays the one written.
+      return new ExtrudeGeometry(shape, { depth: h - edge * 2, bevelEnabled: edge > 0, bevelThickness: edge, bevelSize: edge, bevelOffset: -edge, bevelSegments: p.round ? 3 : 1, curveSegments: 24 }).translate(0, 0, -h / 2 + edge);
     }
     case 'loft':
       return loft(p);

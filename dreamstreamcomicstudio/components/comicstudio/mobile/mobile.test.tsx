@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import type { AssetRef, ComicDoc } from '../../../shared/comic/doc';
 import { DEFAULT_CAPS, proEditorV2On } from '../../../shared/comic/capabilities';
-import { HISTORY_LAYERS_KEY, LEAVE_SETTLE_MS, historyLayers, layerKey, leaveLayer, openLayers, popLayer, pushLayer, resetBackStack, useBackLayer } from './backStack';
+import { HISTORY_LAYERS_KEY, LEAVE_SETTLE_MS, backStackSettling, historyLayers, layerKey, leaveLayer, openLayers, popLayer, pushLayer, resetBackStack, useBackLayer } from './backStack';
 import { VARIANT_SCREEN_W, VARIANT_THUMB_W, heavyImageAttr, pickVariant, srcSetFor, variantWidthFor } from './media/imageVariants';
 import { BUDGET_DEFAULT, BUDGET_LOW, releasePlan, resetImageBudget, trackedImageCount, useImageBudget } from './media/imageBudget';
 import { useThemeColor } from './useThemeColor';
@@ -62,6 +62,29 @@ describe('backStack (the back gesture closes the top layer first)', () => {
     expect((window.history.state as Record<string, unknown>)[HISTORY_LAYERS_KEY]).toEqual(historyLayers());
     push.mockRestore();
     replace.mockRestore();
+  });
+
+  it('hears the step of a layer closed just before the quiet spell after an earlier close runs out', () => {
+    vi.useFakeTimers();
+    try {
+      const back = vi.spyOn(window.history, 'back').mockImplementation(() => undefined);
+      const landed = () => window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+      popLayer(pushLayer('sheet:first', vi.fn()));
+      vi.advanceTimersByTime(1);
+      landed();
+      expect(backStackSettling()).toBe(false);
+      // Half a second after that close the stack stops listening. Another one closes right before, and its step is under way.
+      vi.advanceTimersByTime(490);
+      popLayer(pushLayer('sheet:second', vi.fn()));
+      vi.advanceTimersByTime(1);
+      expect(back).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(20);
+      expect(backStackSettling()).toBe(true);
+      landed();
+      expect(backStackSettling()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // Leaving from the UI and THEN acting (the readers' Close / Library / legal links, mobile-reading hotfix): the

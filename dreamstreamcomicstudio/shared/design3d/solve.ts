@@ -5,12 +5,16 @@
 // 3. Repeat it (around an axis, along a step, or mirrored) and carry every copy of its parent through, so one
 //    motor written on one arm becomes four motors on four arms.
 // 4. Measure: the box around every copy, the whole design's size, each part's volume and mass, the balance point.
-// 5. Check: parts that name a part that is not there, parts that touch nothing, a design cut short by a limit.
+// 5. Check: parts that name a part that is not there, a design cut short by a limit. Whether the parts really touch
+//    is measured from their true shapes in measure.ts.
+//
+// A component (components/) is a frame: it is placed, attached and repeated like a part, has no shape of its own, and
+// carries the parts it is made of.
 //
 // Matrices are 16 numbers in column order (the layout three.js reads with Matrix4.fromArray).
 
-import { DESIGN_LIMITS, materialOf, type DesignAxis, type DesignFace, type DesignPart, type DesignRepeat, type DesignScene, type Vec3 } from './spec.js';
-import { loftRings, outlineArea, outlineOf, wingHalves } from './shapes.js';
+import { DESIGN_LIMITS, materialOf, type DesignMaterialId, type DesignAxis, type DesignComponent, type DesignFace, type DesignPart, type DesignRepeat, type DesignScene, type Vec3 } from './spec.js';
+import { loftRings, outlineArea, outlineOf, pipeHalf, pipeSteps, superRing, wingHalves } from './shapes.js';
 
 export type Mat4 = number[];
 
@@ -121,8 +125,16 @@ export const localBounds = (p: DesignPart): Bounds => {
       return { min: [-wide, -wide, Math.min(...zs)], max: [wide, wide, Math.max(...zs)] };
     }
     case 'pipe': {
-      const b = boundsOf(p.path ?? [[0, 0, 0]]);
-      return { min: [b.min[0] - r, b.min[1] - r, b.min[2] - r], max: [b.max[0] + r, b.max[1] + r, b.max[2] + r] };
+      const steps = pipeSteps(p);
+      if (!steps.length) return symmetric(r, r, r);
+      // The corners of the section's box at every step: exact for a flat strap, a shade generous for a round bar.
+      const [w, h] = pipeHalf(p);
+      return boundsOf(
+        steps.flatMap((q) => {
+          const reach = [0, 1, 2].map((k) => Math.hypot(q.side[k] * w, q.up[k] * h) * q.scale);
+          return [[q.at[0] - reach[0], q.at[1] - reach[1], q.at[2] - reach[2]], [q.at[0] + reach[0], q.at[1] + reach[1], q.at[2] + reach[2]]] as Vec3[];
+        })
+      );
     }
     default:
       return symmetric(0, 0, 0);
@@ -193,10 +205,16 @@ export const partVolume = (p: DesignPart): number => {
       return (Math.PI / 3) * Math.abs(sum);
     }
     case 'pipe': {
-      const path = p.path ?? [];
-      let length = 0;
-      for (let i = 1; i < path.length; i += 1) length += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1], path[i][2] - path[i - 1][2]);
-      return Math.PI * r * r * length;
+      const steps = pipeSteps(p);
+      const [w, d] = pipeHalf(p);
+      const area = p.section ? outlineArea(superRing(w * 2, d * 2, p.power ?? 6, 0, 0, 32)) : Math.PI * w * w;
+      let sum = 0;
+      for (let i = 1; i < steps.length; i += 1) {
+        const [a, b] = [steps[i - 1], steps[i]];
+        const long = Math.hypot(b.at[0] - a.at[0], b.at[1] - a.at[1], b.at[2] - a.at[2]);
+        sum += (area * long * (a.scale ** 2 + a.scale * b.scale + b.scale ** 2)) / 3;
+      }
+      return sum;
     }
     default:
       return 0;
@@ -207,8 +225,53 @@ export const partVolume = (p: DesignPart): number => {
 export const outerVolume = (p: DesignPart): number =>
   p.kind === 'tube' ? partVolume({ ...p, innerRadius: 0 }) : p.kind === 'extrude' ? partVolume({ ...p, holes: undefined }) : partVolume(p);
 
+/** The wall, in mm, of a big closed shape in this material when nobody says how it is made. Absent: it is solid. */
+const SHELL_MM: Partial<Record<DesignMaterialId | 'generic', number>> = {
+  aluminum: 3,
+  steel: 2,
+  stainless: 2,
+  titanium: 2,
+  carbon_fiber: 1.6,
+  abs: 2.5,
+  pla: 2.5,
+  petg: 2.5,
+  nylon: 2.5,
+  polycarbonate: 2.5,
+  acrylic: 3
+};
+
+/**
+ * How much of a part's shape is solid. What the design says; else, for a big closed body of metal, plastic or
+ * composite, the share a shell of ordinary wall takes: a tank cowl or an airframe is never a solid casting, and
+ * counting it as one made a motorbike weigh as much as a small car.
+ */
+export const solidShare = (p: DesignPart): number => {
+  if (p.fill !== undefined) return p.fill;
+  if (p.kind === 'tube' || p.kind === 'pipe' || p.kind === 'torus') return 1;
+  const wall = SHELL_MM[p.material ?? 'generic'];
+  if (!wall) return 1;
+  const b = localBounds(p);
+  const d = [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
+  const thin = Math.min(...d);
+  if (p.kind !== 'wing' && thin < 36) return 1;
+  if (p.kind === 'lathe' || p.kind === 'extrude') {
+    // Its own skin and volume: a rim or a frame plate is thin already, and is not hollowed a second time.
+    const pts = outlineOf(p);
+    let skin = p.kind === 'extrude' ? 2 * outlineArea(pts) : 0;
+    pts.forEach(([x, y], i) => {
+      const [u, v] = pts[(i + 1) % pts.length];
+      skin += Math.hypot(u - x, v - y) * (p.kind === 'extrude' ? (p.height ?? 0) : Math.PI * (Math.abs(x) + Math.abs(u)));
+    });
+    return Math.max(0.03, Math.min(1, (skin * wall) / Math.max(1e-9, partVolume(p))));
+  }
+  // Wall × skin ÷ volume, with the box around the shape standing for both.
+  const skin = 2 * (d[0] * d[1] + d[1] * d[2] + d[2] * d[0]);
+  const t = p.kind === 'wing' ? Math.min(wall * 0.6, thin / 4) : wall;
+  return Math.max(0.03, Math.min(1, (skin * t) / Math.max(1e-9, d[0] * d[1] * d[2])));
+};
+
 /** Grams for one copy: its real mass when known, else volume × the material's density × the solid share. */
-export const partMass = (p: DesignPart): number => p.specs?.massG ?? (partVolume(p) / 1000) * materialOf(p).density * (p.fill ?? 1);
+export const partMass = (p: DesignPart): number => p.specs?.massG ?? (partVolume(p) / 1000) * materialOf(p).density * solidShare(p);
 
 const FACE_AXIS: Record<DesignFace, { axis: 0 | 1 | 2; sign: 1 | -1 }> = {
   right: { axis: 0, sign: 1 },
@@ -229,7 +292,8 @@ export const attachPosition = (target: Bounds, turned: Bounds, face: DesignFace,
   return offset ? [pos[0] + offset[0], pos[1] + offset[1], pos[2] + offset[2]] : pos;
 };
 
-const repeats = (rep: DesignRepeat | undefined): Mat4[] => {
+/** The copies a repeat makes, as moves applied after the part is placed at `at`. */
+const repeats = (rep: DesignRepeat | undefined, at: Vec3): Mat4[] => {
   if (!rep) return [identity()];
   if (rep.type === 'mirror') return [identity(), mirror(rep.axis)];
   const out: Mat4[] = [];
@@ -240,7 +304,11 @@ const repeats = (rep: DesignRepeat | undefined): Mat4[] => {
   const sweep = rep.sweep ?? 360;
   // A full turn spaces the copies evenly; a part turn puts the first and the last at its two ends.
   const stepDeg = Math.abs(sweep) >= 360 ? 360 / rep.count : sweep / (rep.count - 1);
-  for (let k = 0; k < rep.count; k += 1) out.push(axisRotation(rep.axis ?? 'z', (rep.start ?? 0) + stepDeg * k));
+  const about = rep.about === 'self' ? at : rep.about;
+  for (let k = 0; k < rep.count; k += 1) {
+    const turn = axisRotation(rep.axis ?? 'z', (rep.start ?? 0) + stepDeg * k);
+    out.push(about ? multiply(translation(about), multiply(turn, translation([-about[0], -about[1], -about[2]]))) : turn);
+  }
   return out;
 };
 
@@ -260,13 +328,23 @@ export interface SolvedPart {
   mass: number;
   /** The part this one sits on or belongs to, when that part is in the design. */
   holder?: string;
+  /** The component it is part of, and what that component is. */
+  of?: string;
+  use?: string;
   instances: SolvedInstance[];
   /** Shapes cut out of this part, each placed in this part's own axes. */
   cuts?: { part: DesignPart; matrices: Mat4[] }[];
 }
 
+/** A component's frame, placed. */
+export interface SolvedFrame {
+  component: DesignComponent;
+  matrices: Mat4[];
+}
+
 export interface SolvedDesign {
   parts: SolvedPart[];
+  frames: SolvedFrame[];
   bounds: Bounds;
   /** Overall width (X), depth (Y) and height (Z) in mm. */
   size: Vec3;
@@ -281,24 +359,27 @@ export interface SolvedDesign {
   warnings: string[];
 }
 
-const touching = (a: Bounds, b: Bounds, tol: number): boolean =>
-  a.min[0] <= b.max[0] + tol && a.max[0] >= b.min[0] - tol && a.min[1] <= b.max[1] + tol && a.max[1] >= b.min[1] - tol && a.min[2] <= b.max[2] + tol && a.max[2] >= b.min[2] - tol;
-
 const list = (names: string[]): string => (names.length > 4 ? `${names.slice(0, 4).join(', ')} and ${names.length - 4} more` : names.join(', '));
 
-export const solveDesign = (scene: Pick<DesignScene, 'parts'>): SolvedDesign => {
+/** What is placed: a part, or a component's frame. */
+type Placed = Pick<DesignPart, 'id' | 'name' | 'position' | 'rotation' | 'parent' | 'attach' | 'repeat'>;
+
+export const solveDesign = (scene: Pick<DesignScene, 'parts' | 'components'>): SolvedDesign => {
   const warnings: string[] = [];
   // A shape that is cut out of another part is not a part of the design: it is placed on its target and taken away.
   const cutters = scene.parts.filter((p) => p.cut);
   const drawn = scene.parts.filter((p) => !p.cut);
-  const byId = new Map(drawn.map((p) => [p.id, p]));
-  const holderOf = (p: DesignPart): string | undefined => p.attach?.to ?? p.parent;
+  const components = scene.components ?? [];
+  const byId = new Map<string, Placed>([...components.map((c) => [c.id, c] as const), ...drawn.map((p) => [p.id, p] as const)]);
+  const partById = new Map(drawn.map((p) => [p.id, p]));
+  const frameById = new Map(components.map((c) => [c.id, c]));
+  const holderOf = (p: Placed): string | undefined => p.attach?.to ?? p.parent;
 
   // A part whose holder is missing, itself, or part of a loop is placed on its own.
   const missing: string[] = [];
   const looped: string[] = [];
   const holder = new Map<string, string>();
-  for (const p of drawn) {
+  for (const p of byId.values()) {
     const h = holderOf(p);
     if (!h) continue;
     if (!byId.has(h) || h === p.id) {
@@ -322,46 +403,58 @@ export const solveDesign = (scene: Pick<DesignScene, 'parts'>): SolvedDesign => 
   if (missing.length) warnings.push(`${list(missing)} ${missing.length === 1 ? 'names' : 'name'} a part that is not in the design, so ${missing.length === 1 ? 'it sits' : 'they sit'} at the centre.`);
   if (looped.length) warnings.push(`${list(looped)} ${looped.length === 1 ? 'is' : 'are'} attached in a loop or too deep, so ${looped.length === 1 ? 'it sits' : 'they sit'} at the centre.`);
 
-  const solved = new Map<string, SolvedPart>();
+  const placed = new Map<string, { local: Bounds; matrices: Mat4[] }>();
   let instanceCount = 0;
   let cut = false;
-  const place = (p: DesignPart): SolvedPart => {
-    const done = solved.get(p.id);
+  /** Every copy of a part or a frame, each as a matrix in the design's axes. */
+  const place = (id: string): { local: Bounds; matrices: Mat4[] } => {
+    const done = placed.get(id);
     if (done) return done;
-    const h = holder.get(p.id);
-    const parent = h ? place(byId.get(h) as DesignPart) : undefined;
-    const local = localBounds(p);
+    const p = byId.get(id) as Placed;
+    const frame = frameById.get(id);
+    const part = frame && !partById.has(id) ? undefined : partById.get(id);
+    const h = holder.get(id);
+    const parent = h ? place(h) : undefined;
+    const local: Bounds = part ? localBounds(part) : { min: frame?.extent[0] ?? [0, 0, 0], max: frame?.extent[1] ?? [0, 0, 0] };
     const turn = rotation(p.rotation);
-    const position: Vec3 =
-      p.attach && parent ? attachPosition(parent.local, transformBounds(turn, local), p.attach.face, p.attach.offset, p.attach.gap) : (p.position ?? [0, 0, 0]);
+    const position: Vec3 = p.attach && parent ? attachPosition(parent.local, transformBounds(turn, local), p.attach.face, p.attach.offset, p.attach.gap) : (p.position ?? [0, 0, 0]);
     const base = multiply(translation(position), turn);
-    const copies = repeats(p.repeat).map((m) => multiply(m, base));
-    const parents = parent ? parent.instances.map((i) => i.matrix) : [identity()];
-    const instances: SolvedInstance[] = [];
-    for (const pm of parents) {
+    const copies = repeats(p.repeat, position).map((m) => multiply(m, base));
+    const matrices: Mat4[] = [];
+    for (const pm of parent ? parent.matrices : [identity()]) {
       for (const cm of copies) {
-        if (instanceCount >= DESIGN_LIMITS.instances) {
+        if (part && instanceCount >= DESIGN_LIMITS.instances) {
           cut = true;
           break;
         }
-        const matrix = multiply(pm, cm);
-        const bounds = transformBounds(matrix, local);
-        instances.push({ matrix, bounds, center: centerOf(bounds) });
-        instanceCount += 1;
+        matrices.push(multiply(pm, cm));
+        if (part) instanceCount += 1;
       }
     }
+    const out = { local, matrices };
+    placed.set(id, out);
+    return out;
+  };
+  const solved = new Map<string, SolvedPart>();
+  const parts = drawn.map((p): SolvedPart => {
+    const { local, matrices } = place(p.id);
+    const h = holder.get(p.id);
     const out: SolvedPart = {
       part: p,
       local,
       size: [local.max[0] - local.min[0], local.max[1] - local.min[1], local.max[2] - local.min[2]],
       mass: partMass(p),
-      ...(h ? { holder: h } : {}),
-      instances
+      ...(h && partById.has(h) ? { holder: h } : {}),
+      ...(p.of ? { of: p.of, ...(frameById.has(p.of) ? { use: frameById.get(p.of)?.use } : {}) } : {}),
+      instances: matrices.map((matrix) => {
+        const bounds = transformBounds(matrix, local);
+        return { matrix, bounds, center: centerOf(bounds) };
+      })
     };
     solved.set(p.id, out);
     return out;
-  };
-  const parts = drawn.map(place);
+  });
+  const frames = components.map((component): SolvedFrame => ({ component, matrices: place(component.id).matrices }));
 
   const unplaced: string[] = [];
   for (const c of cutters) {
@@ -374,7 +467,7 @@ export const solveDesign = (scene: Pick<DesignScene, 'parts'>): SolvedDesign => 
     const turn = rotation(c.rotation);
     const position: Vec3 = c.attach ? attachPosition(target.local, transformBounds(turn, local), c.attach.face, c.attach.offset, c.attach.gap) : (c.position ?? [0, 0, 0]);
     const base = multiply(translation(position), turn);
-    const matrices = repeats(c.repeat).map((m) => multiply(m, base));
+    const matrices = repeats(c.repeat, position).map((m) => multiply(m, base));
     (target.cuts ??= []).push({ part: c, matrices });
     // The mass taken away: the cutter's volume, by the share of its box that lies inside the target's box.
     if (!target.part.specs?.massG) {
@@ -409,17 +502,9 @@ export const solveDesign = (scene: Pick<DesignScene, 'parts'>): SolvedDesign => 
     }
   }
 
-  // A part none of whose copies comes near another part is probably misplaced.
-  if (parts.length > 1) {
-    const tol = Math.max(0.5, Math.max(...size) * 0.01);
-    const apart = parts
-      .filter((p) => p.instances.length && !parts.some((q) => q !== p && p.instances.some((a) => q.instances.some((b) => touching(a.bounds, b.bounds, tol)))))
-      .map((p) => p.part.name);
-    if (apart.length) warnings.push(`${list(apart)} ${apart.length === 1 ? 'does' : 'do'} not touch any other part.`);
-  }
-
   return {
     parts,
+    frames,
     bounds,
     size,
     center: centerOf(bounds),

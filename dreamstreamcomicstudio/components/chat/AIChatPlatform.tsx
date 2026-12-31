@@ -68,7 +68,7 @@ import {
 } from '../../services/chatStreams';
 import { CHAT_OPEN_EVENT, chatAnswered, watchChatSeen } from '../../services/alerts/chatAlerts';
 import { setLooking } from '../../services/alerts/bus';
-import { lastDesignArtifact, newestChatDesign } from '../../services/chatDesign3d';
+import { keepLastDesign, lastDesignArtifact, newestChatDesign } from '../../services/chatDesign3d';
 
 import { StartScreenContext, type StartScreenData } from './StartScreen';
 import type { ChatHomeProps } from './ChatHome';
@@ -595,7 +595,7 @@ const sameKey = (a: unknown[], b: unknown[]): boolean => a.length === b.length &
 // or the run was aborted. (On a clean finish the trace is usually replaced by the
 // server's final artifacts anyway; this guards the abort/error paths that keep it.)
 const settleLiveTrace = <T extends { type: string; data: unknown }>(artifacts?: T[]): T[] | undefined =>
-  artifacts?.map((a) => {
+  keepLastDesign(artifacts)?.map((a) => {
     if (a.type === 'swarm_trace') {
       const d = (a.data || {}) as { agents?: { status?: string }[] };
       if (!Array.isArray(d.agents)) return a;

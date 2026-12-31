@@ -11,6 +11,7 @@ import {
   type DesignAttach,
   type DesignAxis,
   type DesignCallout,
+  type DesignComponent,
   type DesignEnvironment,
   type DesignFace,
   type DesignHole,
@@ -21,7 +22,8 @@ import {
   type DesignPartSpecs,
   type DesignRepeat,
   type DesignScene,
-  type DesignUpdateInput,
+  type DesignTweak,
+  type DesignWingStation,
   type Vec3
 } from './spec.js';
 
@@ -46,22 +48,22 @@ const coord = (v: unknown): number => {
   return n === undefined ? 0 : Math.min(L.maxMm, Math.max(-L.maxMm, n));
 };
 
-const vec3 = (v: unknown): Vec3 | undefined => {
+export const normalizeVec3 = (v: unknown): Vec3 | undefined => {
   if (Array.isArray(v) && v.length >= 3) return [coord(v[0]), coord(v[1]), coord(v[2])];
   if (isRecord(v) && ('x' in v || 'y' in v || 'z' in v)) return [coord(v.x), coord(v.y), coord(v.z)];
   return undefined;
 };
 
-const angle3 = (v: unknown): Vec3 | undefined => {
-  const a = vec3(v);
+export const normalizeTurn = (v: unknown): Vec3 | undefined => {
+  const a = normalizeVec3(v);
   if (!a) return undefined;
-  const wrap = (d: number) => ((d % 360) + 360) % 360;
+  const wrap = (d: number) => (Math.round((((d % 360) + 360) % 360) * 1000) / 1000) % 360;
   const out: Vec3 = [wrap(a[0]), wrap(a[1]), wrap(a[2])];
   return out[0] || out[1] || out[2] ? out : undefined;
 };
 
 /** Control characters and the two angle brackets never reach a prompt or the page from a design's text. */
-const text = (v: unknown, max: number): string =>
+export const normalizeText = (v: unknown, max: number): string =>
   typeof v === 'string'
     ? v
         // eslint-disable-next-line no-control-regex
@@ -72,13 +74,13 @@ const text = (v: unknown, max: number): string =>
     : '';
 
 export const slugId = (v: unknown): string =>
-  text(typeof v === 'number' ? String(v) : v, 200)
+  normalizeText(typeof v === 'number' ? String(v) : v, 200)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, L.id);
 
-const color = (v: unknown): string | undefined => {
+export const normalizeColor = (v: unknown): string | undefined => {
   if (typeof v !== 'string') return undefined;
   const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v.trim());
   if (!m) return undefined;
@@ -109,7 +111,7 @@ const MATERIAL_ALIASES: Record<string, DesignMaterialId> = {
   textile: 'fabric'
 };
 
-const material = (v: unknown): DesignMaterialId | undefined => {
+export const normalizeMaterial = (v: unknown): DesignMaterialId | undefined => {
   if (typeof v !== 'string') return undefined;
   const key = v.trim().toLowerCase().replace(/\s+/g, '_');
   if (key in DESIGN_MATERIALS) return key as DesignMaterialId;
@@ -200,7 +202,26 @@ const sections = (v: unknown): DesignLoftSection[] => {
   return out.sort((a, b) => a.z - b.z);
 };
 
-const SPEC_NUMBERS = ['massG', 'voltage', 'capacityWh', 'capacityMah', 'maxCurrentA', 'powerW', 'currentA', 'thrustG', 'heatW'] as const;
+const stations = (v: unknown): DesignWingStation[] => {
+  if (!Array.isArray(v)) return [];
+  const out: DesignWingStation[] = [];
+  for (const s of v) {
+    if (out.length >= L.stations || !isRecord(s)) continue;
+    const at = num(s.at);
+    const chord = num(s.chord);
+    if (at === undefined || chord === undefined || at < 0 || at > 1 || chord < 0) continue;
+    const thickness = num(s.thickness);
+    const one: DesignWingStation = { at, chord: Math.min(L.maxMm, chord) };
+    if (num(s.back)) one.back = coord(s.back);
+    if (num(s.up)) one.up = coord(s.up);
+    if (num(s.twist)) one.twist = Math.max(-80, Math.min(80, num(s.twist) as number));
+    if (thickness !== undefined && thickness > 0) one.thickness = Math.min(0.4, Math.max(0.02, thickness > 1 ? thickness / 100 : thickness));
+    out.push(one);
+  }
+  return out.sort((a, b) => a.at - b.at);
+};
+
+const SPEC_NUMBERS = ['massG', 'voltage', 'outputVoltage', 'capacityWh', 'capacityMah', 'maxCurrentA', 'powerW', 'currentA', 'thrustG', 'heatW'] as const;
 
 const specs = (v: unknown): DesignPartSpecs | undefined => {
   if (!isRecord(v)) return undefined;
@@ -214,6 +235,7 @@ const specs = (v: unknown): DesignPartSpecs | undefined => {
   const maxTemp = num(v.maxTempC);
   if (maxTemp !== undefined && maxTemp > -273 && maxTemp < 5000) out.maxTempC = maxTemp;
   if (v.sealed === true || v.sealed === 'true') out.sealed = true;
+  if (v.cooling === 'air' || v.cooling === 'liquid') out.cooling = v.cooling;
   return Object.keys(out).length ? out : undefined;
 };
 
@@ -221,19 +243,23 @@ export const normalizeEnvironment = (v: unknown): DesignEnvironment | undefined 
   if (!isRecord(v)) return undefined;
   const fluid = typeof v.fluid === 'string' ? v.fluid.trim().toLowerCase().replace(/[\s-]+/g, '_') : '';
   const ambient = num(v.ambientC);
+  const speed = num(v.speedKmh);
+  const height = num(v.altitudeM);
   const out: DesignEnvironment = {
     ...(fluid === 'sea_water' || fluid === 'salt_water' || fluid === 'sea' ? { fluid: 'sea_water' as const } : fluid === 'fresh_water' || fluid === 'water' ? { fluid: 'fresh_water' as const } : {}),
-    ...(ambient !== undefined && ambient > -90 && ambient < 200 ? { ambientC: ambient } : {})
+    ...(ambient !== undefined && ambient > -90 && ambient < 200 ? { ambientC: ambient } : {}),
+    ...(speed !== undefined && speed > 0 ? { speedKmh: Math.min(30_000, speed) } : {}),
+    ...(height !== undefined && height > 0 ? { altitudeM: Math.min(100_000, height) } : {})
   };
   return Object.keys(out).length ? out : undefined;
 };
 
-const attach = (v: unknown): DesignAttach | undefined => {
+export const normalizeAttach = (v: unknown): DesignAttach | undefined => {
   if (!isRecord(v)) return undefined;
   const to = slugId(v.to ?? v.part ?? v.target);
   const face = typeof v.face === 'string' ? (v.face.trim().toLowerCase() as DesignFace) : undefined;
   if (!to || !face || !(DESIGN_FACES as readonly string[]).includes(face)) return undefined;
-  const offset = vec3(v.offset);
+  const offset = normalizeVec3(v.offset);
   const gap = num(v.gap);
   return {
     to,
@@ -243,7 +269,7 @@ const attach = (v: unknown): DesignAttach | undefined => {
   };
 };
 
-const repeat = (v: unknown): DesignRepeat | undefined => {
+export const normalizeRepeat = (v: unknown): DesignRepeat | undefined => {
   if (!isRecord(v)) return undefined;
   const type = typeof v.type === 'string' ? v.type.trim().toLowerCase() : '';
   const count = Math.round(num(v.count) ?? 0);
@@ -253,16 +279,18 @@ const repeat = (v: unknown): DesignRepeat | undefined => {
   if (type === 'radial' || type === 'circular' || type === 'polar') {
     const start = num(v.start);
     const sweep = num(v.sweep ?? v.angle);
+    const about = v.about === 'self' || v.about === 'center' || v.about === 'own' ? ('self' as const) : normalizeVec3(v.about);
     return {
       type: 'radial',
       count: n,
       axis: axis(v.axis, 'z'),
       ...(start ? { start } : {}),
-      ...(sweep && Math.abs(sweep) < 360 ? { sweep } : {})
+      ...(sweep && Math.abs(sweep) < 360 ? { sweep } : {}),
+      ...(about ? { about } : {})
     };
   }
   if (type === 'linear' || type === 'grid' || type === 'row') {
-    const step = vec3(v.step ?? v.spacing);
+    const step = normalizeVec3(v.step ?? v.spacing);
     return step && (step[0] || step[1] || step[2]) ? { type: 'linear', count: n, step } : undefined;
   }
   return undefined;
@@ -272,7 +300,7 @@ const repeat = (v: unknown): DesignRepeat | undefined => {
 const part = (v: unknown, index: number): { part?: DesignPart; why?: string } => {
   if (!isRecord(v)) return { why: `part ${index + 1} is not an object` };
   const k = kind(v.kind ?? v.type ?? v.shape);
-  const name = text(v.name ?? v.label ?? v.id, L.name);
+  const name = normalizeText(v.name ?? v.label ?? v.id, L.name);
   const id = slugId(v.id ?? v.name) || `part-${index + 1}`;
   if (!k) return { why: `"${name || id}" has no known shape` };
   const out: DesignPart = { id, name: name || id, kind: k };
@@ -303,6 +331,8 @@ const part = (v: unknown, index: number): { part?: DesignPart; why?: string } =>
       const top = len(v.radiusTop ?? v.topRadius);
       if (top !== undefined && top !== radius) out.radiusTop = top;
     }
+    const edge = len(v.round ?? v.fillet);
+    if (edge && k !== 'cone' && k !== 'capsule') out.round = Math.min(edge, radius, height / 2);
     if (k === 'tube') {
       const inner = len(v.innerRadius ?? v.bore) ?? (len(v.wall) !== undefined ? radius - (len(v.wall) as number) : undefined);
       out.innerRadius = inner !== undefined && inner > 0 && inner < radius ? inner : radius * 0.8;
@@ -322,6 +352,8 @@ const part = (v: unknown, index: number): { part?: DesignPart; why?: string } =>
     out.profile = profile;
     out.height = height;
     if (v.smooth === true) out.smooth = true;
+    const edge = len(v.round ?? v.bevel);
+    if (edge) out.round = Math.min(edge, height / 2);
     const hs = holes(v.holes);
     if (hs.length) out.holes = hs;
   } else if (k === 'lathe') {
@@ -359,38 +391,53 @@ const part = (v: unknown, index: number): { part?: DesignPart; why?: string } =>
     const camber = num(v.camber);
     if (camber !== undefined && camber >= 0) out.camber = Math.min(0.1, camber > 1 ? camber / 100 : camber);
     if (v.side === 'right' || v.side === 'left') out.side = v.side;
+    const cross = stations(v.stations);
+    if (cross.length > 1) {
+      out.stations = cross;
+      out.rootChord = cross[0].chord || root;
+      if (v.smooth === false) out.smooth = false;
+    }
   } else if (k === 'pipe') {
     const path = Array.isArray(v.path ?? v.points)
-      ? ((v.path ?? v.points) as unknown[]).slice(0, L.pathPoints).map(vec3).filter((p): p is Vec3 => Boolean(p))
+      ? ((v.path ?? v.points) as unknown[]).slice(0, L.pathPoints).map(normalizeVec3).filter((p): p is Vec3 => Boolean(p))
       : [];
-    if (path.length < 2 || !radius) return { why: `"${out.name}" needs a path of 2 or more [x, y, z] points and a radius` };
+    const cross = Array.isArray(v.section) && len(v.section[0]) && len(v.section[1]) ? ([len(v.section[0]), len(v.section[1])] as [number, number]) : undefined;
+    if (path.length < 2 || !(radius || cross)) return { why: `"${out.name}" needs a path of 2 or more [x, y, z] points and a radius or a section [width, height]` };
     out.path = path;
-    out.radius = radius;
+    if (cross) {
+      out.section = cross;
+      const power = num(v.power);
+      if (power !== undefined) out.power = Math.min(20, Math.max(1, power));
+    } else out.radius = radius;
+    if (v.smooth === true) out.smooth = true;
+    const scale = Array.isArray(v.scale) ? v.scale.slice(0, path.length).map((n) => Math.min(20, Math.max(0.01, num(n) ?? 1))) : [];
+    if (scale.length) out.scale = scale;
   }
 
-  const at = attach(v.attach ?? v.on);
+  const at = normalizeAttach(v.attach ?? v.on);
   if (at) out.attach = at;
   else {
-    const position = vec3(v.position ?? v.at ?? v.center);
+    const position = normalizeVec3(v.position ?? v.at ?? v.center);
     if (position && (position[0] || position[1] || position[2])) out.position = position;
     const parent = slugId(v.parent);
     if (parent) out.parent = parent;
   }
-  const rotation = angle3(v.rotation ?? v.rotate);
+  const rotation = normalizeTurn(v.rotation ?? v.rotate);
   if (rotation) out.rotation = rotation;
-  const rep = repeat(v.repeat ?? v.pattern);
+  const rep = normalizeRepeat(v.repeat ?? v.pattern);
   if (rep) out.repeat = rep;
-  const mat = material(v.material);
+  const mat = normalizeMaterial(v.material);
   if (mat) out.material = mat;
-  const col = color(v.color ?? v.colour);
+  const col = normalizeColor(v.color ?? v.colour);
   if (col) out.color = col;
   const opacity = num(v.opacity);
-  if (opacity !== undefined && opacity < 1) out.opacity = Math.max(0.1, opacity);
+  // Said to be solid counts too, on a material that is see-through by itself: a dark lens, a lit screen.
+  if (opacity !== undefined && (opacity < 1 || (mat && 'opacity' in DESIGN_MATERIALS[mat]))) out.opacity = Math.min(1, Math.max(0.1, opacity));
   const fill = num(v.fill ?? v.infill);
-  if (fill !== undefined && fill > 0 && fill < 1) out.fill = Math.max(0.05, fill);
-  const note = text(v.note ?? v.description ?? v.purpose, L.note);
+  if (fill !== undefined && fill > 0) out.fill = Math.min(1, Math.max(0.03, fill));
+  const note = normalizeText(v.note ?? v.description ?? v.purpose, L.note);
   if (note) out.note = note;
-  const group = text(v.group ?? v.assembly, L.group);
+  const group = normalizeText(v.group ?? v.assembly, L.group);
   if (group) out.group = group;
   const glow = num(v.glow ?? v.emissive);
   if (glow !== undefined && glow > 0) out.glow = Math.min(1, glow);
@@ -398,6 +445,8 @@ const part = (v: unknown, index: number): { part?: DesignPart; why?: string } =>
   if (cutOf && cutOf !== id) out.cut = cutOf;
   const known = specs(v.specs ?? v.spec);
   if (known) out.specs = known;
+  const of = slugId(v.of);
+  if (of) out.of = of;
   return { part: out };
 };
 
@@ -407,14 +456,14 @@ export interface NormalizedParts {
   dropped: string[];
 }
 
-export const normalizeParts = (v: unknown): NormalizedParts => {
+export const normalizeParts = (v: unknown, most: number = L.parts): NormalizedParts => {
   const dropped: string[] = [];
   const parts: DesignPart[] = [];
   const seen = new Set<string>();
   const list = Array.isArray(v) ? v : [];
   for (let i = 0; i < list.length; i += 1) {
-    if (parts.length >= L.parts) {
-      dropped.push(`only the first ${L.parts} parts are kept`);
+    if (parts.length >= most) {
+      dropped.push(`only the first ${most} parts are kept`);
       break;
     }
     const r = part(list[i], i);
@@ -430,16 +479,65 @@ export const normalizeParts = (v: unknown): NormalizedParts => {
   return { parts, dropped };
 };
 
-const strings = (v: unknown, max: number): string[] => (Array.isArray(v) ? v.map(slugId).filter(Boolean).slice(0, max) : []);
+export const normalizeIds = (v: unknown, max: number): string[] => (Array.isArray(v) ? v.map(slugId).filter(Boolean).slice(0, max) : []);
 
-const callouts = (v: unknown, known: Set<string>): DesignCallout[] => {
+export const normalizeCallouts = (v: unknown, known: ReadonlySet<string>): DesignCallout[] => {
   if (!Array.isArray(v)) return [];
   const out: DesignCallout[] = [];
   for (const c of v) {
     if (out.length >= L.callouts || !isRecord(c)) continue;
     const id = slugId(c.part ?? c.id);
-    const label = text(c.text ?? c.label, L.calloutText);
+    const label = normalizeText(c.text ?? c.label, L.calloutText);
     if (id && label && known.has(id)) out.push({ part: id, text: label });
+  }
+  return out;
+};
+
+/** The frames of a design's components, read safely and without the library: where each stands and what it was made from. */
+export const normalizeFrames = (v: unknown): DesignComponent[] => {
+  if (!Array.isArray(v)) return [];
+  const out: DesignComponent[] = [];
+  const seen = new Set<string>();
+  for (const c of v) {
+    if (out.length >= L.components || !isRecord(c)) continue;
+    const id = slugId(c.id);
+    const use = normalizeText(c.use, 40);
+    if (!id || !use || seen.has(id)) continue;
+    seen.add(id);
+    const params: DesignComponent['params'] = {};
+    for (const [key, value] of Object.entries(isRecord(c.params) ? c.params : {}).slice(0, 40)) {
+      if (typeof value === 'number' ? Number.isFinite(value) : typeof value === 'boolean') params[key.slice(0, 40)] = value as number | boolean;
+      else if (typeof value === 'string') params[key.slice(0, 40)] = normalizeText(value, 60);
+    }
+    const box = Array.isArray(c.extent) ? c.extent.map(normalizeVec3) : [];
+    const position = normalizeVec3(c.position);
+    const rotation = normalizeTurn(c.rotation);
+    const on = normalizeText(c.on, 140);
+    const at = normalizeAttach(c.attach);
+    const parent = slugId(c.parent);
+    const rep = normalizeRepeat(c.repeat);
+    const tweak: Record<string, DesignTweak> = {};
+    for (const [key, change] of Object.entries(isRecord(c.tweak) ? c.tweak : {}).slice(0, 40)) {
+      if (!isRecord(change)) continue;
+      const hex = normalizeColor(change.color);
+      const mat = normalizeMaterial(change.material);
+      const glow = num(change.glow);
+      tweak[slugId(key)] = { ...(hex ? { color: hex } : {}), ...(mat ? { material: mat } : {}), ...(glow !== undefined ? { glow: Math.max(0, Math.min(1, glow)) } : {}), ...(change.hide === true ? { hide: true } : {}) };
+    }
+    out.push({
+      id,
+      name: normalizeText(c.name, L.name) || id,
+      use,
+      params,
+      extent: [box[0] ?? [0, 0, 0], box[1] ?? [0, 0, 0]],
+      ...(at ? { attach: at } : { ...(position ? { position } : {}), ...(parent ? { parent } : {}) }),
+      ...(rotation ? { rotation } : {}),
+      ...(rep ? { repeat: rep } : {}),
+      ...(Object.keys(tweak).length ? { tweak } : {}),
+      ...(on ? { on } : {}),
+      ...(num(c.turn) ? { turn: num(c.turn) } : {}),
+      ...(normalizeVec3(c.offset) ? { offset: normalizeVec3(c.offset) } : {})
+    });
   }
   return out;
 };
@@ -447,16 +545,20 @@ const callouts = (v: unknown, known: Set<string>): DesignCallout[] => {
 /** A stored or sent-back design, read safely. Null when there is nothing in it to draw. */
 export const normalizeScene = (v: unknown): DesignScene | null => {
   if (!isRecord(v)) return null;
-  const { parts } = normalizeParts(v.parts);
-  if (!parts.length) return null;
+  const { parts } = normalizeParts(v.parts, L.allParts);
+  const components = normalizeFrames(v.components);
+  if (!parts.length && !components.length) return null;
+  const object = slugId(v.object);
   const version = Math.round(num(v.version) ?? 1);
-  const summary = text(v.summary, L.summary);
+  const summary = normalizeText(v.summary, L.summary);
   const environment = normalizeEnvironment(v.environment);
   return {
-    title: text(v.title, L.title) || '3D design',
+    title: normalizeText(v.title, L.title) || '3D design',
     ...(summary ? { summary } : {}),
     units: 'mm',
     parts,
+    ...(components.length ? { components } : {}),
+    ...(object ? { object } : {}),
     version: version >= 1 && version < 100_000 ? version : 1,
     ...(environment ? { environment } : {})
   };
@@ -465,13 +567,13 @@ export const normalizeScene = (v: unknown): DesignScene | null => {
 /** What a card is given, read safely: the scene plus the marks for this version. */
 export const normalizeDesignData = (v: unknown): Design3DData | null => {
   const scene = normalizeScene(v);
-  if (!scene || !isRecord(v)) return null;
+  if (!scene?.parts.length || !isRecord(v)) return null;
   const known = new Set(scene.parts.map((p) => p.id));
-  const changed = strings(v.changed, L.parts).filter((id) => known.has(id));
-  const focus = strings(v.focus, L.focus).filter((id) => known.has(id));
-  const notes = callouts(v.callouts, known);
-  const removed = Array.isArray(v.removed) ? v.removed.map((r) => text(r, L.name)).filter(Boolean).slice(0, 24) : [];
-  const warnings = Array.isArray(v.warnings) ? v.warnings.map((w) => text(w, 200)).filter(Boolean).slice(0, 12) : [];
+  const changed = normalizeIds(v.changed, L.allParts).filter((id) => known.has(id));
+  const focus = normalizeIds(v.focus, L.focus).filter((id) => known.has(id));
+  const notes = normalizeCallouts(v.callouts, known);
+  const removed = Array.isArray(v.removed) ? v.removed.map((r) => normalizeText(r, L.name)).filter(Boolean).slice(0, 24) : [];
+  const warnings = Array.isArray(v.warnings) ? v.warnings.map((w) => normalizeText(w, 200)).filter(Boolean).slice(0, 12) : [];
   return {
     ...scene,
     ...(changed.length ? { changed } : {}),
@@ -480,97 +582,5 @@ export const normalizeDesignData = (v: unknown): Design3DData | null => {
     ...(notes.length ? { callouts: notes } : {}),
     ...(warnings.length ? { warnings } : {}),
     ...(v.density === 'compact' || v.density === 'detailed' ? { density: v.density } : {})
-  };
-};
-
-export interface DesignUpdateResult {
-  scene: DesignScene;
-  /** Ids added or replaced by this update. */
-  changed: string[];
-  added: string[];
-  /** Names of the parts taken out (a removed part takes the parts attached to it with it). */
-  removed: string[];
-  dropped: string[];
-  focus: string[];
-  callouts: DesignCallout[];
-  /** True when this update began a new design instead of changing the one in the chat. */
-  started: boolean;
-}
-
-/**
- * Apply one `build_3d_design` call. With no design in the chat (or `fresh`), the parts are the design. Otherwise
- * each part replaces the part with the same id or is added, `remove` takes parts out together with whatever is
- * attached to them, and the version counts up. Null when the result would have nothing to draw.
- */
-export const applyDesignUpdate = (base: DesignScene | null, input: DesignUpdateInput): DesignUpdateResult | null => {
-  const { parts: incoming, dropped } = normalizeParts(input.parts);
-  const startOver = !base || input.fresh === true || input.fresh === 'true';
-  const title = text(input.title, L.title);
-  const summary = text(input.summary, L.summary);
-  let parts: DesignPart[];
-  let changed: string[];
-  let added: string[];
-  const removed: string[] = [];
-
-  if (startOver) {
-    parts = incoming;
-    changed = [];
-    added = incoming.map((p) => p.id);
-  } else {
-    const byId = new Map(base.parts.map((p) => [p.id, p]));
-    const order = base.parts.map((p) => p.id);
-    changed = [];
-    added = [];
-    for (const p of incoming) {
-      if (byId.has(p.id)) {
-        if (JSON.stringify(byId.get(p.id)) !== JSON.stringify(p)) changed.push(p.id);
-      } else {
-        order.push(p.id);
-        added.push(p.id);
-      }
-      byId.set(p.id, p);
-    }
-    const gone = new Set(strings(input.remove, L.parts).filter((id) => byId.has(id)));
-    // A part that sat on a removed part goes with it; otherwise it would be left hanging at the origin.
-    for (let grew = true; grew; ) {
-      grew = false;
-      for (const p of byId.values()) {
-        const holder = p.attach?.to ?? p.parent;
-        if (holder && gone.has(holder) && !gone.has(p.id)) {
-          gone.add(p.id);
-          grew = true;
-        }
-      }
-    }
-    for (const id of gone) removed.push(byId.get(id)?.name || id);
-    parts = order.filter((id) => !gone.has(id)).map((id) => byId.get(id) as DesignPart);
-    if (parts.length > L.parts) {
-      dropped.push(`only the first ${L.parts} parts are kept`);
-      parts = parts.slice(0, L.parts);
-    }
-    changed = changed.filter((id) => !gone.has(id));
-    added = added.filter((id) => !gone.has(id));
-  }
-  if (!parts.length) return null;
-
-  const known = new Set(parts.map((p) => p.id));
-  const environment = normalizeEnvironment(input.environment) ?? (startOver ? undefined : base.environment);
-  const scene: DesignScene = {
-    title: title || (startOver ? '3D design' : base.title),
-    ...(summary ? { summary } : !startOver && base.summary ? { summary: base.summary } : {}),
-    units: 'mm',
-    parts,
-    version: startOver ? 1 : base.version + 1,
-    ...(environment ? { environment } : {})
-  };
-  return {
-    scene,
-    changed: [...added, ...changed],
-    added,
-    removed,
-    dropped,
-    focus: strings(input.focus, L.focus).filter((id) => known.has(id)),
-    callouts: callouts(input.callouts, known),
-    started: startOver
   };
 };

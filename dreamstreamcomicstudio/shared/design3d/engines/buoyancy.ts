@@ -1,5 +1,5 @@
 import type { DesignEngineModule, EngineCheck } from '../engines.js';
-import { massWords, outerVolume, partVolume, tidyNumber } from '../solve.js';
+import { massWords, outerVolume, partVolume, solidShare, tidyNumber } from '../solve.js';
 
 // Whether it floats, how deep it sits, and whether it stays upright. Each copy of a part pushes water aside in
 // proportion to how much of its height is under the surface; the waterline is the height at which the water
@@ -33,7 +33,7 @@ export const buoyancyEngine: DesignEngineModule = {
     const rho = DENSITY[fluid];
     const floats: Float[] = [];
     for (const p of solved.parts) {
-      const volume = p.part.specs?.sealed ? outerVolume(p.part) : partVolume(p.part) * (p.part.fill ?? 1);
+      const volume = p.part.specs?.sealed ? outerVolume(p.part) : partVolume(p.part) * solidShare(p.part);
       for (const i of p.instances) {
         floats.push({ volume, z0: i.bounds.min[2], z1: i.bounds.max[2], cx: i.center[0], cy: i.center[1], wx: i.bounds.max[0] - i.bounds.min[0], wy: i.bounds.max[1] - i.bounds.min[1] });
       }

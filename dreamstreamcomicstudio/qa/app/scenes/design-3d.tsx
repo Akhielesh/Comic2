@@ -9,7 +9,7 @@
 // controls, the report grids and the part rows must all fit a 320 px phone.
 //
 //   &bench=1   the live stage by itself, driven from the address, to look at one thing the engine draws:
-//     look=hologram|solid|xray|blueprint   design=delta|drone|stress (200 parts, 797 copies)   view=iso|front|top|right|back|left|bottom
+//     look=hologram|solid|xray|blueprint   design=delta|drone|motorcycle|stress (200 parts, 797 copies)   view=iso|front|top|right|back|left|bottom
 //     explode=0..1   section=<x|y|z>:<0..1>[:flip]   tool=measure   ghost=<id,id>   tints=<id:ok,id:warn,id:fail>
 //     pick=<id>   hide=<id,id>   build=1 (play the assembly once)   still=1 (reduced motion)   q=0|1|2 (hold quality)
 //     h=<px>   the stage's height
@@ -21,6 +21,7 @@ import { Button } from '../../../components/ds';
 import { CANVAS_BG, CHART_PLOT_BG, INK, MUTED, RADIUS_CONTROL } from '../../../components/chat/studioDesign';
 import { Design3DCard } from '../../../components/chat/artifacts/Design3DCard';
 import { DELTA_WING_DEMO, DRONE_DESIGN_DEMO } from '../../../components/chat/artifacts/design3d/demoDesign';
+import motorcycleDesign from '../../../components/chat/artifacts/design3d/demoMotorcycle.json';
 import type { StageBuild, StageHandle, StageMeasure, StageView, Verdict } from '../../../components/chat/artifacts/design3d/Design3DStage';
 import type { ViewMode, ViewPreset } from '../../../components/chat/artifacts/design3d/engine';
 import { normalizeDesignData } from '../../../shared/design3d/normalize';
@@ -33,6 +34,11 @@ const Design3DStage = lazy(() => import('../../../components/chat/artifacts/desi
 const LOOKS: readonly ViewMode[] = ['hologram', 'solid', 'xray', 'blueprint'];
 const VIEWS: readonly ViewPreset[] = ['iso', 'front', 'top', 'right', 'back', 'left', 'bottom'];
 const NONE: ReadonlySet<string> = new Set();
+
+/** Made by the component library: the busiest card a person is likely to see. */
+const MOTORCYCLE = motorcycleDesign as unknown as Design3DData;
+/** The same after a change, so that the version line is there too. */
+const CHANGED: Design3DData = { ...MOTORCYCLE, version: 2, changed: MOTORCYCLE.parts.filter((p) => p.of === 'front-wheel' || p.of === 'headlight').map((p) => p.id), removed: ['Old seat'] };
 
 const list = (v: string | null): string[] => (v ? v.split(',').filter(Boolean) : []);
 
@@ -72,7 +78,7 @@ const stressDesign = (): Design3DData => {
 
 const Bench: React.FC<{ q: URLSearchParams }> = ({ q }) => {
   const stage = useRef<StageHandle>(null);
-  const data = useMemo(() => normalizeDesignData(q.get('design') === 'drone' ? DRONE_DESIGN_DEMO : q.get('design') === 'stress' ? stressDesign() : DELTA_WING_DEMO), [q]);
+  const data = useMemo(() => normalizeDesignData(q.get('design') === 'drone' ? DRONE_DESIGN_DEMO : q.get('design') === 'motorcycle' ? MOTORCYCLE : q.get('design') === 'stress' ? stressDesign() : DELTA_WING_DEMO), [q]);
   const solved = useMemo(() => (data ? solveDesign(data) : null), [data]);
   const [view, setView] = useState<StageView | null>(null);
   const [measure, setMeasure] = useState<StageMeasure | null>(null);
@@ -164,7 +170,7 @@ const Scene: React.FC = () => {
   const q = useMemo(() => new URLSearchParams(window.location.search), []);
   return (
     <main className={cn('min-h-[100dvh] px-3 py-4 sm:px-6', CANVAS_BG, INK)}>
-      <div className="mx-auto w-full max-w-[720px]">{q.get('bench') === '1' ? <Bench q={q} /> : <Design3DCard data={DELTA_WING_DEMO} />}</div>
+      <div className="mx-auto w-full max-w-[720px]">{q.get('bench') === '1' ? <Bench q={q} /> : <Design3DCard data={CHANGED} />}</div>
     </main>
   );
 };

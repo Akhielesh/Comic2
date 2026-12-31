@@ -7,7 +7,7 @@ import { widgetInstanceKey, widgetTitle } from '../components/chat/artifacts/kit
 import { DESIGN_LIMITS, type Design3DData } from '../shared/design3d/spec';
 import { readRequestDesign } from '../shared/design3d/session';
 import type { ChatTurn } from './chatStorage';
-import { drawnCards, lastDesignArtifact, lastDesignIndex, newestChatDesign } from './chatDesign3d';
+import { drawnCards, keepLastDesign, lastDesignArtifact, lastDesignIndex, newestChatDesign } from './chatDesign3d';
 
 const design = (over: Partial<Design3DData> = {}): ChatArtifact => ({ type: 'design_3d', data: { ...DRONE_DESIGN_DEMO, ...over } });
 const card = (type: string): ChatArtifact => ({ type, data: {} });
@@ -21,6 +21,25 @@ const turn = (role: ChatTurn['role'], artifacts?: ChatArtifact[], over: Partial<
   createdAt: turnCount,
   ...(artifacts ? { artifacts } : {}),
   ...over
+});
+
+describe('what a finished answer keeps', () => {
+  it('keeps the last design and only the place of the drafts before it', () => {
+    const answer = [design({ title: 'Draft' }), card('chart'), design({ title: 'Second draft' }), design({ title: 'Done' })];
+    const kept = keepLastDesign(answer)!;
+    expect(kept.map((a) => a.type)).toEqual(answer.map((a) => a.type));
+    expect(kept.map((a) => a.data === null)).toEqual([true, false, true, false]);
+    // The same cards at the same places, and the same design in the next request.
+    expect(places(kept)).toEqual(places(answer));
+    expect(newestChatDesign([turn('assistant', kept)])).toEqual(newestChatDesign([turn('assistant', answer)]));
+    expect(keepLastDesign(kept)).toBe(kept);
+  });
+
+  it('leaves an answer with one design, or none, as it is', () => {
+    const one = [card('chart'), design()];
+    expect(keepLastDesign(one)).toBe(one);
+    expect(keepLastDesign(undefined)).toBeUndefined();
+  });
 });
 
 describe('one design card per answer', () => {
