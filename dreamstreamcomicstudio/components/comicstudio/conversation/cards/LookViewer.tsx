@@ -1,5 +1,6 @@
-// One drawn look, large, with the others a key or a swipe away and "Use this look" under it. Its own chunk: loaded the
-// first time a look is opened. Looking chooses nothing.
+// One drawn look, large, with the others a key or a swipe away and "Use this look" under it: the same from the look card
+// in the chat and from the Look tab. Its own chunk: loaded the first time a look is opened. Looking chooses nothing, and
+// only pictures that may be shown get here (style/lookPick.ts lookPictureOf).
 
 import React from 'react';
 import type { StyleOption } from '../../../../shared/comic/doc';

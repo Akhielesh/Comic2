@@ -6,37 +6,39 @@
 //     see more: page 1 itself in four looks once it is written (its approval names them), small samples before that;
 //   • Lettering: the comic's balloon and caption look, on one of its own pages (style/LetteringView.tsx; free, undoable).
 //
+// A picture drawn for this comic opens large on a tap, in the chat's own viewer (LookViewer), and "Use this look" there
+// chooses it; a small sample of a look is chosen by the tap, with Undo. A picture behind the content check's veil is never
+// opened large, so it keeps a small "Use this look" of its own; one that failed has a calm, priced Try again instead.
 // Picking a look with pages already drawn asks once and says what changes (style/SwitchLook.tsx); nothing here redraws a
-// page. Drawn looks keep the content check's veil, ≤ 480 px copies, calm failures and their versions; prices print through
-// formatCostForUser (governed users never see dollars).
+// page. Drawn looks keep ≤ 480 px copies and their versions; prices print through formatCostForUser (governed users never
+// see dollars).
 
-import React, { useState } from 'react';
+import React, { Suspense, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import type { ComicDoc, StyleOption } from '../../../shared/comic/doc';
-import { lookRetries } from '../../../shared/comic/keptLook';
+import { chosenLookId, lookRetries } from '../../../shared/comic/keptLook';
 import type { StylePreset } from '../../../shared/comic/stylePresets';
 import { capFor } from '../../../shared/comic/refs';
-import { effectiveRating, safetyStatusOf, type ContentRating } from '../../../shared/comic/safety';
+import { effectiveRating, type ContentRating } from '../../../shared/comic/safety';
 import { IN_ART_LETTERING_NOTE } from '../../../shared/comic/pro/types';
 import type { StudioController } from '../types';
 import { cn } from '../../../lib/utils';
 import { Button } from '../../ds/Button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ds/Tabs';
 import { HAIRLINE, INK, MUTED, OVERLINE, RADIUS_CONTROL, RADIUS_PANEL, SECTION_TITLE, Z } from '../../chat/studioDesign';
-import { SelectPop } from '../../studio/kit/streamMotion';
 import { RefStrip } from '../refs/RefStrip';
 import { RefsDrawer } from '../refs/RefsDrawer';
 import { styleSamplesOn } from '../../../shared/comic/capabilities';
 import { STYLE_OWNER } from '../style/drawingsModel';
-import { pageLooksOffer, pickLookWords } from '../style/lookPick';
+import { lookPictureOf, pageLooksOffer, pickLookWords } from '../style/lookPick';
 import { LetteringView } from '../style/LetteringView';
 import { LookGallery, LookStarters } from '../style/LookGallery';
 import { LookView } from '../style/LookView';
 import { SwitchLook, switchWords } from '../style/SwitchLook';
 import { YourDrawingsTile } from '../style/YourDrawingsTile';
 import { useStyleSwitch } from '../style/useStyleSwitch';
-import { ImageFrame, VersionsButton, frameSources } from './ImageFrame';
-import { hasImage, isBusy, jobModel, quoteStyleOptions, sheetVisualStatus, studioByok } from './boardModel';
+import { ImageFrame, VIEW_MAX_W, VersionsButton, frameSources } from './ImageFrame';
+import { isBusy, jobModel, quoteStyleOptions, sheetVisualStatus, studioByok } from './boardModel';
 import { useCostFormat, type CostFormat } from './costFormat';
 import { useStudioPrices } from '../usage/useStudioPrices';
 import { PageDesignRow } from './PageDesignEntry';
@@ -44,6 +46,11 @@ import { RenderOverlay, useClickGuard } from './ui';
 
 export const STYLE_DIRECTIONS = 3;
 const SAMPLE_ASPECT = '4 / 5';
+
+const loadViewer = () => import('../conversation/cards/LookViewer');
+const LookViewer = React.lazy(loadViewer);
+/** Fetched as soon as a picture is about to be opened, so the tap shows it at once. */
+const warmViewer = () => void loadViewer().catch(() => undefined);
 
 const OptionCard: React.FC<{
   studio: StudioController;
@@ -53,14 +60,18 @@ const OptionCard: React.FC<{
   byok: boolean;
   cost: CostFormat;
   rating: ContentRating;
-  /** Picks this look (asked first when pages are drawn). */
-  onPick(option: StyleOption): unknown;
-}> = ({ studio, doc, option, chosen, byok, cost, rating, onPick }) => {
-  const { busyKey, fire } = useClickGuard(3000);
+  /** A choice of this look on its way to the server. */
+  using: boolean;
+  /** Shows its picture large (looking chooses nothing). */
+  onOpen(option: StyleOption): void;
+  /** Uses this look (asked first when pages are drawn): only where its picture cannot be opened. */
+  onUse(option: StyleOption): void;
+}> = ({ studio, doc, option, chosen, byok, cost, rating, using, onOpen, onUse }) => {
+  const { fire } = useClickGuard(3000);
   const prices = useStudioPrices(studio);
   const status = sheetVisualStatus(option.render);
   const src = frameSources(studio.urlFor, option.render.asset, { sizes: '(max-width: 640px) 45vw, 220px' });
-  const ready = option.render.status === 'ready' && hasImage(option.render);
+  const picture = lookPictureOf(option, rating);
   // A look of a page is that page: its shape, and its price when it is tried again. A small sample is a quick picture.
   const kind = option.pageId ? 'page' : 'style_option';
   const aspect = option.pageId ? doc.format.pageAspect.replace(':', ' / ') : SAMPLE_ASPECT;
@@ -68,15 +79,10 @@ const OptionCard: React.FC<{
   const retryUsd = quoteStyleOptions(doc, 1, byok, true, prices, kind);
   const again = lookRetries([option])[0];
   const retry = again ? () => fire('retry', () => studio.act({ ...again.action, quotedUsd: retryUsd })) : undefined;
-  const pick = () => {
-    if (!ready || chosen) return;
-    fire('pick', () => onPick(option));
-  };
   const safety = { rating, onCheckAgain: () => void studio.act({ type: 'safety_recheck', target: { kind: 'style_option', id: option.id } }) };
-  // A veiled picture (over the comic's rating) carries its own buttons (Show, Check again): it is never
-  // wrapped in the pick button (no button inside a button); "Use" below still picks it.
-  const veil = safetyStatusOf(option.render.asset?.safety, rating);
-  const veiled = veil === 'over_rating' || veil === 'blocked';
+  // A veiled picture (over the comic's rating, or withheld) carries its own buttons (Show, Check again): it is never a
+  // button itself, and it is used from the small button under its name. So is one whose file has no link to show it by.
+  const opens = picture === 'open' && !!src.url;
   const overlay = (
     <RenderOverlay
       status={status}
@@ -91,28 +97,24 @@ const OptionCard: React.FC<{
     />
   );
   return (
-    <div data-testid="style-option" data-status={status} className={cn('h-full min-w-0 overflow-hidden bg-[var(--ds-surface)] [container-type:inline-size]', RADIUS_PANEL, HAIRLINE, chosen && 'border-[var(--ds-ink)] ring-1 ring-[var(--ds-ink)]')}>
+    <div data-testid="style-option" data-status={status} data-look-option={option.id} onPointerEnter={opens ? warmViewer : undefined} onFocus={opens ? warmViewer : undefined} className={cn('h-full min-w-0 overflow-hidden bg-[var(--ds-surface)] [container-type:inline-size]', RADIUS_PANEL, HAIRLINE, chosen && 'border-[var(--ds-ink)] ring-1 ring-[var(--ds-ink)]')}>
       <div className="flex h-full min-w-0 flex-col gap-3 p-3 [@container(min-width:22rem)]:flex-row [@container(min-width:22rem)]:gap-4">
         <div className="w-full min-w-0 shrink-0 [@container(min-width:22rem)]:w-[46%] [@container(min-width:22rem)]:max-w-[15rem]">
-          {ready && src.url && !veiled ? (
-            <SelectPop selected={chosen} onClick={pick} ariaLabel={chosen ? `${option.name}, the look your book uses` : `Use ${option.name}`} className="w-full overflow-hidden">
-              <ImageFrame url={src.url} srcSet={src.srcSet} sizes={src.sizes} heavy={src.heavy} aspect={aspect} alt={option.name} render={option.render} tone="paper" safety={safety} />
-            </SelectPop>
-          ) : (
-            <ImageFrame
-              url={src.url}
-              srcSet={src.srcSet}
-              sizes={src.sizes}
-              heavy={src.heavy}
-              aspect={aspect}
-              alt={option.name}
-              render={option.render}
-              tone={ready ? 'paper' : undefined}
-              safety={safety}
-              placeholder={<div className={cn('grid h-full place-items-center px-3 text-center text-[12.5px]', MUTED)}>Not drawn yet</div>}
-              overlay={overlay}
-            />
-          )}
+          <ImageFrame
+            url={src.url}
+            srcSet={src.srcSet}
+            sizes={src.sizes}
+            heavy={src.heavy}
+            aspect={aspect}
+            alt={option.name}
+            render={option.render}
+            tone={picture === 'none' ? undefined : 'paper'}
+            safety={safety}
+            onClick={opens ? () => onOpen(option) : undefined}
+            clickLabel={chosen ? `${option.name}, the look your book uses. See it large` : `See ${option.name} large`}
+            placeholder={<div className={cn('grid h-full place-items-center px-3 text-center text-[12.5px]', MUTED)}>Not drawn yet</div>}
+            overlay={opens ? undefined : overlay}
+          />
         </div>
         <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
           <div className="min-w-0 max-w-full">
@@ -122,12 +124,16 @@ const OptionCard: React.FC<{
             </p>
           </div>
           <div className="mt-auto flex min-w-0 max-w-full flex-wrap items-center gap-2">
-            {ready && (
-              <Button size="sm" variant="outline" loading={busyKey === 'pick'} disabled={chosen} onClick={pick} aria-label={chosen ? `${option.name} is your look` : `Use the ${option.name} look`}>
-                {chosen ? <Check aria-hidden /> : null}
-                {chosen ? 'Your look' : 'Use this look'}
+            {chosen ? (
+              <span className={cn('inline-flex min-h-8 items-center gap-1.5 text-[13px] font-medium', INK)}>
+                <Check className="size-4 shrink-0" aria-hidden />
+                Your look
+              </span>
+            ) : picture !== 'none' && !opens ? (
+              <Button size="sm" variant="outline" loading={using} onClick={() => onUse(option)} aria-label={`Use the ${option.name} look`}>
+                Use this look
               </Button>
-            )}
+            ) : null}
             <VersionsButton studio={studio} target={{ kind: 'style_option', id: option.id }} label={option.name} />
           </div>
         </div>
@@ -158,6 +164,11 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
   const [drawer, setDrawer] = useState(false);
   const [section, setSection] = useState(style.status === 'empty' && !sw.led ? 'looks' : 'look');
   const [asking, setAsking] = useState<Asking | null>(null);
+  // The drawn look open large, and the one being used right now.
+  const [open, setOpen] = useState<string | null>(null);
+  const [using, setUsing] = useState<string | null>(null);
+  const question = useRef<HTMLDivElement>(null);
+  const drawnList = useRef<HTMLUListElement>(null);
   const go = (next: string) => {
     setAsking(null);
     setSection(next);
@@ -169,9 +180,12 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
   // The samples and the writer call that thinks of them: the server's estimate for this action.
   const drawPrice = pageLooks ? pageLooks.usd : quoteStyleOptions(doc, STYLE_DIRECTIONS, byok, false, prices);
   const refs = style.refs?.length ?? 0;
-  const chosenOption = (o: StyleOption) => !!style.board?.path && style.board.path === o.render.asset?.path;
+  // The same answer the chat's card and the Book card give. While the person's drawings lead, no drawn look is the look.
+  const chosenId = sw.led ? null : chosenLookId(doc);
+  const large = style.options.filter((o) => lookPictureOf(o, rating) === 'open');
+  const openAt = large.findIndex((o) => o.id === open);
 
-  // With art already drawn (or a look chosen) the switch is asked about once; otherwise it applies at once, with Undo.
+  // With art already drawn the switch is asked about once; otherwise it applies at once, with Undo.
   const choose = (to: Asking) => {
     if (!(to.words ?? switchWords(doc))) return to.apply();
     setSection('looks'); // where the question is asked
@@ -186,7 +200,21 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
         go('look');
       }
     });
-  const chooseOption = (o: StyleOption) => choose({ id: o.id, name: o.name, words: pickLookWords(doc, o), apply: () => void sw.pickLook(o) });
+  // The large picture stays until the choice is through, as in the chat; a question is asked on the page, not over it.
+  const useLook = (o: StyleOption) => {
+    const words = pickLookWords(doc, o);
+    if (words) setOpen(null);
+    choose({
+      id: o.id,
+      name: o.name,
+      words,
+      apply: () => {
+        setUsing(o.id);
+        const done = () => (setUsing(null), setOpen(null));
+        void sw.pickLook(o).then(done, done);
+      }
+    });
+  };
 
   // The person's own drawings: on top while they lead or wait in Style, one quiet block beside the look when there are none.
   const drawings = refs > 0 || sw.led;
@@ -208,10 +236,10 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
       <h3 id="style-options-title" className={cn(SECTION_TITLE, 'mb-3')}>
         Drawn from your story
       </h3>
-      <ul className="m-0 grid list-none grid-cols-1 gap-3 p-0 [@container(min-width:40rem)]:grid-cols-3 [@container(min-width:46rem)]:gap-4">
+      <ul ref={drawnList} className="m-0 grid list-none grid-cols-1 gap-3 p-0 [@container(min-width:40rem)]:grid-cols-3 [@container(min-width:46rem)]:gap-4">
         {style.options.map((o) => (
           <li key={o.id} className="min-w-0">
-            <OptionCard studio={studio} doc={doc} option={o} chosen={chosenOption(o)} byok={byok} cost={cost} rating={rating} onPick={chooseOption} />
+            <OptionCard studio={studio} doc={doc} option={o} chosen={o.id === chosenId} byok={byok} cost={cost} rating={rating} using={using === o.id} onOpen={() => setOpen(o.id)} onUse={useLook} />
           </li>
         ))}
       </ul>
@@ -274,7 +302,7 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
       <TabsContent value="looks" className="space-y-6">
         <LookGallery doc={doc} asking={asking?.id} onPick={choosePreset} lead={boards || undefined} tail={draw || undefined} />
         {asking && (
-          <div className={cn('sticky bottom-3', Z.stage)}>
+          <div ref={question} className={cn('sticky bottom-3', Z.stage)}>
             <SwitchLook
               doc={doc}
               to={asking}
@@ -285,6 +313,7 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
                 setAsking(null);
                 asking.apply();
               }}
+              returnFocus={() => drawnList.current?.querySelector<HTMLElement>(`[data-look-option="${asking.id}"] button`)}
             />
           </div>
         )}
@@ -306,6 +335,26 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
         )}
       </TabsContent>
       {samplesOn && <RefsDrawer studio={studio} owner={STYLE_OWNER} open={drawer} onClose={() => setDrawer(false)} />}
+      {openAt >= 0 && (
+        <Suspense fallback={null}>
+          <LookViewer
+            label="Looks drawn for your story"
+            looks={large.map((option) => ({
+              option,
+              src: frameSources(studio.urlFor, option.render.asset, { maxW: VIEW_MAX_W, sizes: '100vw' }).url,
+              thumb: frameSources(studio.urlFor, option.render.asset).url
+            }))}
+            index={openAt}
+            onIndex={(i) => setOpen(large[i]?.id ?? null)}
+            onClose={() => setOpen(null)}
+            chosenId={chosenId}
+            busy={using !== null}
+            onUse={useLook}
+            // The question it may leave behind takes the focus; else the picture that was opened gets it back.
+            returnFocus={() => question.current?.querySelector('button')}
+          />
+        </Suspense>
+      )}
       {sw.toasts}
     </Tabs>
   );

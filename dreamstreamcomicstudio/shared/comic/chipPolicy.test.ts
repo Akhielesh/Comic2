@@ -130,6 +130,21 @@ describe('page 1 in four looks, beside the Book card', () => {
     }
   });
 
+  it('is not offered beside the approval that asks exactly that: Read the pages takes the seat', () => {
+    const asks = (pageId: string, status: Gate['status'] = 'open'): Gate => ({ ...gate(status), action: { type: 'render_style_options', pageId, presetIds: ['a', 'b', 'c', 'd'] } as Gate['action'] });
+    const card: Card = { type: 'gate', id: 'c2', gateId: 'g1' };
+    for (const voice of ['young', 'simple', 'balanced', 'detailed'] as const) {
+      expect(chipPolicy(offered, { voice, cards: [card], doc: { ...view(), gate: asks('pg_1') } }), voice).toEqual([READ_THE_PAGES, WHAT_WOULD_YOU_CHANGE]);
+      expect(chipPolicy([looks, WHAT_WOULD_YOU_CHANGE], { voice, cards: [card], doc: { ...view(), gate: asks('pg_1') } }), voice).toEqual([WHAT_WOULD_YOU_CHANGE]);
+    }
+    // Also from a reply without the approval on it, for as long as the approval is open; after "Not now" it is back.
+    expect(chipPolicy([looks], { voice: 'balanced', doc: { ...view(), workPlan: null, gate: asks('pg_1') } })).toEqual([]);
+    expect(chipPolicy([looks], { voice: 'balanced', doc: { ...view(), workPlan: null, gate: asks('pg_1', 'declined') } })).toEqual([looks]);
+    // An approval for something else, or for another page, does not ask this.
+    expect(chipPolicy(offered, { voice: 'balanced', cards: [card], doc: { ...view(), gate: gate('open') } })).toEqual([looks, WHAT_WOULD_YOU_CHANGE]);
+    expect(chipPolicy(offered, { voice: 'balanced', cards: [card], doc: { ...view(), gate: asks('pg_2') } })).toEqual([looks, WHAT_WOULD_YOU_CHANGE]);
+  });
+
   it('never stands beside a question, and an older reply stops offering it once a look is chosen', () => {
     const asked: Card = { type: 'options', id: 'c1', question: 'Which?', choices: [{ id: 'o1', label: 'A' }] };
     expect(chipPolicy(offered, { voice: 'balanced', cards: [asked], doc: view() })).toEqual([]);

@@ -1,7 +1,8 @@
 // How many next-step chips a reply offers, and when it offers none (docs/features/simple-creation.md § Chips).
 // Chips never stack under an open question, an open Approve or a plan of work waiting for its Approve: the card is the
 // one thing to answer. What stays beside a card: "What would you change?" beside an Approve (free, it asks), "Read the
-// pages" just written, or page 1 in four looks in its place while no look was chosen, the way back to the plan these pages
+// pages" just written, or page 1 in four looks in its place while no look was chosen (never beside the approval that asks
+// exactly that: Read the pages keeps the seat), the way back to the plan these pages
 // replaced (comic-studio-v4.md § Writing again), and the person's own notes the Director never read (nothing they wrote is
 // dropped without a way to send it). Otherwise a reply offers one main step and one quiet
 // other, in every voice; a quiet "Make another" and those notes never count toward the cap. Pure; the server runs a
@@ -102,6 +103,13 @@ const isDrawnSince = (s: NextStep | null | undefined, doc: ChipDocView): boolean
 };
 /** The person has chosen a look: page 1 in four looks is not offered any more, also not by an older reply. */
 const lookChosen = (doc: ChipDocView): boolean => !!doc?.style && (doc.style.chosen === true || doc.style.status === 'locked');
+/** The approval that is open now already asks for this page in several looks: the chip would only ask the same again. */
+const looksAsked = (s: NextStep | null | undefined, doc: ChipDocView): boolean => {
+  if (doc?.gate?.status !== 'open' || !isPageLooksStep(s)) return false;
+  const asked = doc.gate.action;
+  const page = s?.action?.type === 'render_style_options' ? s.action.pageId : undefined;
+  return asked?.type === 'render_style_options' && !!page && asked.pageId === page;
+};
 
 /** "Keep it": the picture just drawn again stays. The chat answers it on this device (nothing is sent, nothing is spent)
  *  and shows the comic's own next step; an app that does not know it sends the words. */
@@ -137,7 +145,7 @@ export const chipPolicy = <T>(offered: readonly T[], input: ChipPolicyInput<T>):
   if (!Array.isArray(offered) || !offered.length) return [];
   const stepOf = input.stepOf ?? asStep;
   const chosen = lookChosen(input.doc);
-  const chips = offered.filter((c) => !(chosen && isPageLooksStep(stepOf(c))) && !isDrawnSince(stepOf(c), input.doc));
+  const chips = offered.filter((c) => !(chosen && isPageLooksStep(stepOf(c))) && !looksAsked(stepOf(c), input.doc) && !isDrawnSince(stepOf(c), input.doc));
   const blocking = (input.cards || []).filter((c) => isBlockingCard(c, input.doc));
   if (blocking.length) {
     const approval = blocking.every((c) => c!.type === 'gate' || c!.type === 'work_plan');

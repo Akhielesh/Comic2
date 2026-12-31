@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pageSpecHash, type ComicDoc } from '../../../shared/comic/doc.js';
 import type { SpendAction } from '../../../shared/comic/ops.js';
+import { pageLooksOf } from '../../../shared/comic/pageLooks.js';
 import { JOB_TIMINGS } from './jobs.js';
 import { newSession, plannedDoc, testContext, type TestContext } from './orchestrator.fakes.js';
 import { drawIntentOf } from './replies.js';
@@ -238,6 +239,8 @@ describe('propose_styles on a page', () => {
     const out = await propose({});
     expect(out).toMatch(/^Waiting for the user to approve/);
     expect(gateAction()).toMatchObject({ type: 'render_style_options', pageId: 'pg_1' });
+    // The same four the chip and the panels offer: one rule names them (shared/comic/pageLooks.ts).
+    expect(gateAction()?.presetIds).toEqual(pageLooksOf(written())!.presetIds);
     expect(gateAction()?.presetIds).toHaveLength(4);
     expect(gateAction()?.count).toBeUndefined();
     expect(ctx.session.doc.gate).toMatchObject({ title: 'Page 1 in 4 looks', imageCount: 4, reason: 'policy' });

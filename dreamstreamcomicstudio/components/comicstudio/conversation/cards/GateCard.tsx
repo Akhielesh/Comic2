@@ -17,7 +17,9 @@
 // that a later gate followed still reads "Approved", never "replaced". An unstamped (older) card keeps today's words.
 //
 // "Page 1 in 4 looks" shows the looks it will draw, each with its sample picture and one tap from being another
-// (LooksInGate): Approve then draws the ones on the card, at the same price (the same page, the same count).
+// (LooksInGate): Approve then draws the ones on the card, at the same price (the same page, the same count). That card is
+// one sentence, the looks and the two buttons, so Approve is on the screen with them on a phone: its price is on Approve
+// alone. Only a stop at the budget adds the reason and the large price, as on every other approval.
 
 import React from 'react';
 import { CheckCircle2, CircleSlash, Coins, TriangleAlert } from 'lucide-react';
@@ -99,10 +101,13 @@ export const gateReasonCopy = (gate: Gate, doc: ComicDoc, cost: CostFormat = DOL
   }
 };
 
-/** The looks a page is about to be drawn in, when they are known by name ("Page 1 in 4 looks"), or null. */
+/**
+ * The looks a page is about to be drawn in, when every one of them is a ready look ("Page 1 in 4 looks"), or null. With one
+ * in the person's own words among them the card's summary names them all: the tiles would show, and a swap send, only some.
+ */
 export const gatePageLooks = (gate: Gate, doc: ComicDoc): { pageId: string; n: number; presetIds: string[] } | null => {
   const action = gate.action;
-  if (action.type !== 'render_style_options' || typeof action.pageId !== 'string' || !Array.isArray(action.presetIds)) return null;
+  if (action.type !== 'render_style_options' || typeof action.pageId !== 'string' || !Array.isArray(action.presetIds) || action.directions?.length) return null;
   const page = findPage(doc, action.pageId);
   const presetIds = [...new Set(action.presetIds)].filter((id): id is string => typeof id === 'string' && !!getStylePreset(id));
   return page && presetIds.length > 1 && presetIds.length === action.presetIds.length ? { pageId: page.id, n: page.n, presetIds } : null;
@@ -255,6 +260,8 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
   // The breakdown card lives in its own feature (P1-BOOKMODEL); embed it through the registry.
   const Breakdown = breakdown ? (registeredCard('breakdown')?.Component as EmbeddedCard | undefined) : undefined;
   const looks = open ? gatePageLooks(gate, doc) : null;
+  // The looks say what is drawn and Approve says the price: a reason and a second price only when it goes over the budget.
+  const brief = !!looks && !overBudget;
   const drawIn = looks ? (swapped?.gateId === gate.id ? swapped.presetIds : looks.presetIds) : null;
   const approve = (): StudioAction =>
     looks && drawIn && drawIn !== looks.presetIds && drawIn.join() !== looks.presetIds.join()
@@ -279,7 +286,7 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
       data-approval-open={open}
       className={open ? `min-w-0 max-w-full ${FOCUS_RING}` : 'min-w-0 max-w-full'}
     >
-      {open && <p className="mb-2.5 text-[12.5px] leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]">{host?.reason && (gate.reason === 'first_render' || gate.reason === 'plan_review') ? host.reason : gateReasonCopy(gate, doc, cost)}</p>}
+      {open && !brief && <p className="mb-2.5 text-[12.5px] leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]">{host?.reason && (gate.reason === 'first_render' || gate.reason === 'plan_review') ? host.reason : gateReasonCopy(gate, doc, cost)}</p>}
 
       {/* Wraps: the price block drops under the summary when space is short, never squeezing it. */}
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
@@ -287,10 +294,12 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
           {/* A look may be swapped below, so the card says what stays true; the pictures say which looks. */}
           {looks ? `Page ${looks.n} drawn ${looks.presetIds.length} times, once in each look. The one you use becomes page ${looks.n}, so it isn't ${studio.caps?.youngCreator ? 'drawn' : 'paid'} again.` : usageSafeSpendText(gate.summary, cost)}
         </p>
-        <div className="ml-auto min-w-0 max-w-full shrink-0 text-right">
-          <GatePrice usd={gate.estimateUsd} cost={cost} />
-          <DrawnBy images={gate.imageCount} modelName={looks ? '' : modelName} />
-        </div>
+        {!brief && (
+          <div className="ml-auto min-w-0 max-w-full shrink-0 text-right">
+            <GatePrice usd={gate.estimateUsd} cost={cost} />
+            <DrawnBy images={gate.imageCount} modelName={looks ? '' : modelName} />
+          </div>
+        )}
       </div>
 
       {looks && drawIn && <LooksInGate doc={doc} presetIds={drawIn} disabled={deciding} onChange={(presetIds) => setSwapped({ gateId: gate.id, presetIds })} />}
