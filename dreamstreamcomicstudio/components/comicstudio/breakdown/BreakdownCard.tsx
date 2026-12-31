@@ -80,14 +80,16 @@ import {
   type PageSummary
 } from '../../../shared/comic/plan';
 import type { DocOp, StudioAction } from '../../../shared/comic/ops';
+import { planUsd } from '../../../shared/comic/priceBook';
+import { offerOpen } from '../../../shared/comic/workPlan';
 import { layoutFitFix } from '../../../shared/comic/layoutFit';
 import { needMeter } from '../../../shared/comic/density';
 import { letteringAspect } from '../../../shared/comic/lettering/layout';
 import { panelWords, textUnitFor, unitCount, type TextUnit } from '../../../shared/comic/panelRules';
-import { aspectMismatch, continuityHint } from '../../../shared/comic/book';
+import { aspectMismatch, bookHasCover, continuityHint } from '../../../shared/comic/book';
 import { canServeToOwner, effectiveRating } from '../../../shared/comic/safety';
 import { ACCENT_SOFT_BG, FOCUS_RING, FOCUS_RING_FLUSH, PRESS, RADIUS_CONTROL, RADIUS_PILL, TONE_CHIP, TONE_FILL, TONE_SURFACE, TONE_TEXT, TRANSITION, WRAP_TEXT } from '../../chat/studioDesign';
-import { byokFromDoc, cssAspect, plural } from '../board/boardModel';
+import { byokFromDoc, cssAspect, drawWhat, plural } from '../board/boardModel';
 import { edgeFadeMask, useEdgeClip } from '../board/ui';
 import { composeInStudio } from '../conversation/composerBus';
 import { CardShell, ChipBadge, ChipButton, GhostButton, PrimaryButton, Segmented, cx } from '../conversation/ui';
@@ -495,7 +497,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
     },
     [card.id]
   );
-  const showCover = !scope.ids && !!doc && (spec.cover ?? (doc.pages.length > 1 || doc.cover.render.status !== 'none'));
+  const showCover = !scope.ids && !!doc && bookHasCover(doc) && (spec.cover ?? (doc.pages.length > 1 || doc.cover.render.status !== 'none'));
 
   // Kids read the plain layout names and reasons (the Layout sheet's and the plan card's words).
   const kidsLayouts = doc ? layoutAudienceOf(doc, studio.caps) : false;
@@ -629,11 +631,14 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
   const icon = <LayoutTemplate className="h-4 w-4" aria-hidden />;
   const tileW = compact ? TILE_W_COMPACT : TILE_W;
 
+  // The Book card holds the one price and Approve of an unanswered offer: no second one here.
+  const offered = offerOpen(doc);
   if (!doc.pages.length) {
+    const writeUsd = planUsd(doc.format.pageCount || 1, byok, prices);
     return (
       <CardShell title={title} icon={icon} aria-label="Page breakdown" className="min-w-0 max-w-full">
         <p className="text-[13px] text-[var(--ds-muted)]">There are no pages yet. Tell me about the story and I’ll plan them. You’ll see every page here before anything is drawn.</p>
-        {!inGate && (
+        {!inGate && !offered && (
           <div className="mt-3">
             {doc.handmade?.text?.confirmedAt ? (
               // A handmade book's storyboard is made on the Book bench (its own words, its own stated price).
@@ -641,8 +646,8 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
                 Open the storyboard
               </GhostButton>
             ) : (
-              <GhostButton size="sm" className="tap-target" busy={isPending('plan')} onClick={() => void run('plan', { type: 'plan_pages' })}>
-                Plan the pages
+              <GhostButton size="sm" className="tap-target" busy={isPending('plan')} onClick={() => void run('plan', { type: 'plan_pages', quotedUsd: writeUsd })}>
+                {`Write the pages · ${cost.approx(writeUsd)}`}
               </GhostButton>
             )}
           </div>
@@ -869,9 +874,9 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
 
   // ── Footer: one primary action ──
   let primary: React.ReactNode = null;
-  if (!inGate) {
+  if (!inGate && !(offered && !quote.nothing)) {
     if (!quote.nothing) {
-      const drawLabel = `${plural(quote.pageIds.length, 'page')}${quote.sheetIds.length ? ` + ${plural(quote.sheetIds.length, 'sheet')}` : ''}`;
+      const drawLabel = drawWhat(quote.pageIds.length, quote.sheetIds.length);
       primary =
         !approved && !subset ? (
           <PrimaryButton
@@ -881,8 +886,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
             disabled={starting}
             onClick={() => void run('approve', { type: 'approve_plan' }, renderAllAction())}
           >
-            {/* decisions-final #3: the kept button's words. */}
-            Approve &amp; render all · {cost.badge(quote.usd)}
+            Approve and draw all · {cost.badge(quote.usd)}
           </PrimaryButton>
         ) : (
           <PrimaryButton
@@ -936,7 +940,9 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
             : 'Every page is drawn. The cover is the last step.'
           : 'Every page is drawn. Ask for changes any time. Only what you change is redrawn.'
         : !quote.nothing
-          ? `${approved ? '' : 'Nothing is drawn until you approve. '}${quote.model} · ${plural(quote.imageCount, 'image')}${byok ? ' · your own key' : ''}.`
+          ? offered
+            ? 'Your Book card has the price. Nothing is drawn until you approve it.'
+            : `${approved ? '' : 'Nothing is drawn until you approve. '}${plural(quote.imageCount, 'picture')}${byok ? ', on your own key' : ''}.`
           : null;
   const note = inGate ? null : [heldNote, baseNote].filter(Boolean).join(' ') || null;
   // "Read the plan" (dr-storyboard): every planned page in the real reader before it is drawn. Free, so it never sits
@@ -989,7 +995,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
               Read the plan
             </GhostButton>
           )}
-          {!inGate && pro && !approved && !quote.nothing && !subset && (
+          {!inGate && !offered && pro && !approved && !quote.nothing && !subset && (
             <GhostButton size="sm" className="tap-target" busy={isPending('approve-only')} disabled={starting} onClick={() => void run('approve-only', { type: 'approve_plan' })}>
               Approve only
             </GhostButton>
@@ -1269,7 +1275,7 @@ const PageDetail: React.FC<{
           </div>
           {sheetQ && sheetQ.sheetIds.length > 0 && !inGate && (
             <p className={cx('mt-1.5 text-[12px] text-[var(--ds-muted)]', WRAP_TEXT)}>
-              Includes {plural(sheetQ.sheetIds.length, 'character sheet')} ({sheetQ.sheetIds.map((cid) => findCharacter(doc, cid)?.name).filter(Boolean).join(', ')}) so the cast stays consistent.
+              Includes {plural(sheetQ.sheetIds.length, 'picture')} of your characters ({sheetQ.sheetIds.map((cid) => findCharacter(doc, cid)?.name).filter(Boolean).join(', ')}) so the cast stays consistent.
             </p>
           )}
           {pro && (s.model || typeof s.qcScore === 'number' || (typeof spent === 'number' && spent > 0)) && (

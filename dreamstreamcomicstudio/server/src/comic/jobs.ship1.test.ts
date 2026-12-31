@@ -112,7 +112,7 @@ const jsonbOrder = (v: unknown): unknown =>
 
 describe('jsonbstale: a comic drawn in one session is still current after a jsonb save/reload', () => {
   for (const lettering of ['overlay', 'in_art'] as const) {
-    it(`${lettering}: 0 stale pages, Render all quotes 0 images, no "Redraw the out-of-date pages" chip, stable plan hash`, async () => {
+    it(`${lettering}: 0 stale pages, Render all quotes 0 images, no "Redraw the changed pages" chip, stable plan hash`, async () => {
       const doc = plannedDoc();
       doc.format.lettering = lettering;
       // A writer-shaped look (LOOK_KEYS insertion order, as tools.ts / writer.ts build it): jsonb reorders it.
@@ -130,7 +130,7 @@ describe('jsonbstale: a comic drawn in one session is still current after a json
       expect(reloaded.pages.filter((p) => isPageStale(reloaded, p))).toEqual([]);
       expect(reloaded.cast.filter((c) => isTargetStale(reloaded, { kind: 'sheet', id: c.id }))).toEqual([]);
       expect(estimateSpendAction(reloaded, { type: 'render_pages' }, false).imageCount).toBe(0);
-      expect(suggestNextSteps(reloaded)).not.toContain('Redraw the out-of-date pages');
+      expect(suggestNextSteps(reloaded)).not.toContain('Redraw the changed pages');
       expect(planInputHashOf(reloaded)).toBe(planInputHashOf(live));
     });
   }
@@ -446,9 +446,9 @@ describe('next-step chips name what "Render all" really draws', () => {
     expect(draw.label).toBe('Draw 2 pages (page 2 held back)');
     expect(draw.usd).toBe(estimateSpendAction(doc, { type: 'render_pages' }, false).usd);
     expect(suggestNextSteps(doc)).not.toContain('Draw all pages');
-    // A draft plan says the same on its approve chip.
+    // A draft plan says the same: one name for one step.
     doc.planStatus = 'draft';
-    expect(suggestNextSteps(doc)).toContain('Approve & draw 2 pages (page 2 held back)');
+    expect(suggestNextSteps(doc)).toContain('Draw 2 pages (page 2 held back)');
   });
 
   it('every page left to draw held back: no draw chip, the free layout fix instead (the ops that make it fit)', () => {
@@ -457,7 +457,7 @@ describe('next-step chips name what "Render all" really draws', () => {
     doc.format.pageCount = 1;
     const steps = nextStepsFor(doc);
     expect(steps.some((s) => /^Draw /.test(s.label))).toBe(false);
-    const fix = steps.find((s) => s.label === 'Use the layout that fits page 1')!;
+    const fix = steps.find((s) => s.label === 'Make the words fit on page 1')!;
     expect(fix).toMatchObject({ usd: 0, action: { type: 'patch' } });
     const fixed = applyOps(doc, (fix.action as Extract<NoticeFix['action'], { type: 'patch' }>).ops);
     expect(effectiveLayout(fixed.pages[0], fixed.format)).toBe(fixed.pages[0].layout);
@@ -468,7 +468,7 @@ describe('next-step chips name what "Render all" really draws', () => {
     none.pages = [none.pages[1]];
     none.pages[0].n = 1;
     none.format.pageCount = 1;
-    expect(suggestNextSteps(none)).toContain("Make page 1's words fit its panels");
+    expect(suggestNextSteps(none)).toContain('Make the words fit on page 1');
   });
 });
 

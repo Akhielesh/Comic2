@@ -129,7 +129,7 @@ describe('My comics: one stage read, Needs you first', () => {
     const waiting = screen.getByRole('article', { name: 'Waiting' });
     expect(within(waiting).getByText('Needs you', { selector: '.sr-only' })).toBeInTheDocument();
     expect(within(waiting).getByText('Drawing')).toBeInTheDocument();
-    expect(within(waiting).getByRole('link', { name: 'Next: review the estimate, Waiting' })).toBeInTheDocument();
+    expect(within(waiting).getByRole('link', { name: 'Next: check the price, Waiting' })).toBeInTheDocument();
     const older = screen.getByRole('article', { name: 'Older Waiting' });
     expect(within(older).getByText('Open to see')).toBeInTheDocument();
     expect(within(older).getByText('Needs you', { selector: '.sr-only' })).toBeInTheDocument();
@@ -279,7 +279,7 @@ describe('My comics: when the stage read runs', () => {
     expect(loader).toHaveBeenCalledTimes(2);
     expect(gridTitles()).toEqual(['Alpha', 'Bravo']);
     const alpha = screen.getByRole('article', { name: 'Alpha' });
-    expect(within(alpha).getByRole('link', { name: 'Next: review the estimate, Alpha' })).toBeInTheDocument();
+    expect(within(alpha).getByRole('link', { name: 'Next: check the price, Alpha' })).toBeInTheDocument();
     expect(within(alpha).getByText('Needs you', { selector: '.sr-only' })).toBeInTheDocument();
   });
 

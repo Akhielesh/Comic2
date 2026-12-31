@@ -39,7 +39,7 @@ export function StyleNudge({ studio, photos, onTaken, className }: StyleNudgePro
       await studio.patch(takeDrawingsOps(doc, drawings), { label: 'Draw like your drawings' });
       onTaken(drawings);
     } catch {
-      setError("Your drawings couldn't be moved to Style. Try again.");
+      setError("Your drawings couldn't be moved to Look. Try again.");
     } finally {
       setBusy(false);
     }

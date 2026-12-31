@@ -110,7 +110,7 @@ export const nameMatcher = (names: readonly string[]): ((text: string) => NameHi
 };
 
 /** Where in the shared copy a word is ('cover_art': the title the child drew on the cover, part of the picture). */
-export type MentionPlace = 'cover_art' | 'title' | 'logline' | 'tagline' | 'kicker' | 'badge' | 'card_line' | 'cast' | 'blurb' | 'credits' | 'dedication' | 'style' | 'alt' | 'chapter' | 'lettering';
+export type MentionPlace = 'cover_art' | 'title' | 'logline' | 'tagline' | 'kicker' | 'badge' | 'byline' | 'card_line' | 'cast' | 'blurb' | 'credits' | 'dedication' | 'style' | 'alt' | 'chapter' | 'lettering';
 
 export interface BylineMention {
   place: MentionPlace;
@@ -141,10 +141,12 @@ export const sharedTexts = (doc: SharedDoc): SharedText[] => {
   // PUB-1: the words drawn over the cover (kicker, badge) and the link card's line, drawn on the public preview image.
   add('kicker', doc.cover?.kicker);
   add('badge', doc.cover?.badge?.kind === 'text' ? doc.cover.badge.text : undefined);
+  add('byline', doc.cover?.byline);
   add('card_line', doc.release?.card?.line);
   for (const c of doc.cast ?? []) add('cast', c.name);
   add('blurb', doc.book?.blurb);
   for (const c of doc.book?.credits ?? []) add('credits', c);
+  add('credits', doc.book?.author);
   add('credits', doc.reader?.credits);
   add('dedication', doc.reader?.dedication);
   add('style', doc.style?.name);
@@ -259,6 +261,8 @@ export const mentionPlaceWords = (m: Pick<BylineMention, 'place' | 'page' | 'lan
         return 'The line above the title';
       case 'badge':
         return "The cover's badge";
+      case 'byline':
+        return 'The name line on the cover';
       case 'card_line':
         return "The link card's line";
       case 'cast':

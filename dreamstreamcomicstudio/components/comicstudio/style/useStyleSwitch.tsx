@@ -1,11 +1,12 @@
-// Picking a preset or a drawn look: a preset applies with an Undo toast ("Now using “Modern heroic”."). While the person's
-// drawings lead (style-from-drawings.md) the drawings stay in Style and the toast says that too.
-// A preset is today's free patch (boardModel presetOps hands the lead back in the same batch), so its Undo is exact; a
-// drawn look is the server's pick_style with switchFrom 'samples', and its Undo makes the drawings lead again (without
-// drawings leading it is the plain action, no toast). One shared hook for the Style tab and the Style panel; the toasts
-// are the timeline's UndoToast.
+// Picking a ready or a drawn look: it applies with an Undo toast ("Your book now uses “Modern heroic”."). While the
+// person's drawings lead (style-from-drawings.md) the drawings stay in Style and the toast says that too.
+// A ready look is a free patch (boardModel presetOps hands the lead back in the same batch), so its Undo is exact. A
+// drawn look is the server's pick_style (switchFrom 'samples' while the drawings lead): its Undo is the studio's own,
+// which the server named with the choice, so the look and the page its picture became both go back. Where that is not on
+// the stack, a look picked over the drawings can still make them lead again; otherwise no toast offers what it can't do.
+// One shared hook for the Style tab and the Style panel; the toasts are the timeline's UndoToast.
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { styleSamplesOn } from '../../../shared/comic/capabilities';
 import type { ComicDoc, StyleOption } from '../../../shared/comic/doc';
 import type { StylePreset } from '../../../shared/comic/stylePresets';
@@ -16,13 +17,14 @@ import { presetOps } from '../board/boardModel';
 import { UndoToast, claimUndoToast, useTimelineEdit, type TimelineEdit, type UndoEntry } from '../timeline/UndoToast';
 import type { StudioActOutcome, StudioController } from '../types';
 import { DRAWINGS_COPY, leadOps } from './drawingsModel';
+import { undoesPick } from './lookPick';
 
 export interface StyleSwitch {
   /** The drawings lead this comic for this person (the flag on and one can be sent). */
   led: boolean;
   /** The surface's Undo bookkeeping (share it with YourDrawingsTile so one toast shows). */
   edit: TimelineEdit;
-  /** A preset: one free patch with an Undo toast. */
+  /** A ready look: one free patch with an Undo toast. */
   applyPreset(doc: ComicDoc, preset: StylePreset): void;
   /** A drawn look: pick_style (with switchFrom while the drawings lead), then the Undo toast when it was set. */
   pickLook(option: Pick<StyleOption, 'id' | 'name'>): Promise<StudioActOutcome | null>;
@@ -32,7 +34,9 @@ export interface StyleSwitch {
 
 export function useStyleSwitch(studio: StudioController): StyleSwitch {
   const edit = useTimelineEdit(studio);
-  const [kept, setKept] = useState<UndoEntry | null>(null);
+  const [kept, setKept] = useState<(UndoEntry & { name: string }) | null>(null);
+  const live = useRef(studio);
+  live.current = studio;
   const doc = studio.doc;
   const led = !!doc && samplesLed(doc, styleSamplesOn(studio.caps));
 
@@ -45,7 +49,7 @@ export function useStyleSwitch(studio: StudioController): StyleSwitch {
   const applyPreset = useCallback(
     (d: ComicDoc, preset: StylePreset) => {
       const kept = samplesLed(d, styleSamplesOn(studio.caps));
-      edit.commit(presetOps(d, preset), kept ? DRAWINGS_COPY.nowUsing(preset.name) : `Now using “${preset.name}”.`, { label: `look: ${preset.name}` });
+      edit.commit(presetOps(d, preset), kept ? DRAWINGS_COPY.nowUsing(preset.name) : `Your book now uses “${preset.name}”.`, { label: `look: ${preset.name}` });
     },
     [edit, studio]
   );
@@ -55,7 +59,10 @@ export function useStyleSwitch(studio: StudioController): StyleSwitch {
       const before = studio.doc;
       const wasLed = !!before && samplesLed(before, styleSamplesOn(studio.caps));
       const outcome = actOutcomeOf(await studio.act({ type: 'pick_style', optionId: option.id, ...(wasLed ? { switchFrom: 'samples' as const } : {}) }));
-      if (wasLed && before && outcome?.ok && !outcome.gated) setKept({ id: claimUndoToast(), message: DRAWINGS_COPY.nowUsing(option.name), inverse: leadOps(before) });
+      if (before && outcome?.ok && !outcome.gated) {
+        const message = wasLed ? DRAWINGS_COPY.nowUsing(option.name) : `Your book now uses “${option.name}”.`;
+        setKept({ id: claimUndoToast(), name: option.name, message, inverse: wasLed ? leadOps(before) : [] });
+      }
       return outcome;
     },
     [studio]
@@ -65,10 +72,11 @@ export function useStyleSwitch(studio: StudioController): StyleSwitch {
     <>
       <UndoToast entry={edit.toast} onUndo={edit.undo} onDismiss={edit.dismiss} />
       <UndoToast
-        entry={kept}
+        entry={kept && (kept.inverse.length > 0 || undoesPick(studio, kept.name)) ? kept : null}
         onUndo={(entry) => {
           setKept(null);
-          void studio.patch(entry.inverse, { label: 'Draw like your drawings' });
+          if (kept && undoesPick(live.current, kept.name)) live.current.undo();
+          else void live.current.patch(entry.inverse, { label: 'Draw like your drawings' });
         }}
         onDismiss={() => setKept(null)}
       />

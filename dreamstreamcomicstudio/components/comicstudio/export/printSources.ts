@@ -8,7 +8,8 @@
 // are read through the public payload the reader already uses.
 
 import type { ComicDoc, Page } from '../../../shared/comic/doc';
-import { designOf } from '../../../shared/comic/composition/designs';
+import { wearsPlate } from '../../../shared/comic/composition/plate';
+import { coverLettered } from '../../../shared/comic/lettering/coverTitle';
 import { setSequence, type SetStoryCard } from '../../../shared/comic/book';
 import { pagePrintFacts, type PagePrintFacts } from '../../../shared/comic/release/preflight';
 import type { PublicComicPayload } from '../../../shared/comic/publication';
@@ -22,9 +23,10 @@ import { collectExportSlots, localizedFor, trimAspectOf, type ExportSlot, type U
 import type { PrintPage, PrintSource } from './printEdition';
 import { publicDownloadsAllowed, publicExportLanguage, publicExportUrlFor } from './publicDownload';
 
-/** A page carries words that are not part of its picture (overlay lettering, a page design's furniture and words). */
+/** A page carries words that are not part of its picture (overlay lettering, a page design's furniture and words, its
+ *  page number; on a cover the title, kicker, badge and byline set over the art). */
 const hasWordsLayer = (doc: ComicDoc, slot: ExportSlot): boolean =>
-  slot.kind === 'cover' ? doc.cover?.lettering === 'overlay' : doc.format?.lettering === 'overlay' || !!designOf(doc);
+  slot.kind === 'cover' ? coverLettered(doc.cover) : doc.format?.lettering === 'overlay' || wearsPlate(doc);
 
 /** The printed shape of a slot: a page on its page-design plate, the cover's art, a plate at the trim. */
 const printAspect = (doc: ComicDoc, slot: ExportSlot): number => {

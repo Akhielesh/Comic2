@@ -7,7 +7,7 @@
 //
 // Pure data and geometry; this file imports types only, so doc.ts can import MASTHEAD_PRESET_IDS without a cycle.
 
-import type { Box } from '../doc.js';
+import type { Box, ComicDoc } from '../doc.js';
 import type { AnyFontId } from './proFonts.js';
 import type { DropShadow, LetterStyle, TextCase, TextStroke } from './style.js';
 
@@ -214,6 +214,10 @@ const overlap = (a: Box, b: Box): number => {
   const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
   return w > 0 && h > 0 ? w * h : 0;
 };
+
+/** Faces on the cover art (its last check's face boxes), page-normalized. */
+export const coverFaces = (doc: Pick<ComicDoc, 'cover'>): Box[] =>
+  (doc.cover?.render?.qc?.keepOut ?? []).filter((k) => k?.kind === 'face' && k.box).map((k) => k.box);
 
 /**
  * The third that keeps the title off faces: the preset's own third unless a face sits under it, then the third whose

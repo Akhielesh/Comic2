@@ -13,7 +13,8 @@
 
 import React, { useMemo, useState } from 'react';
 import { youngCreatorOf } from '../../../shared/comic/capabilities';
-import { bookOf, creatorTurnOf, DEFAULT_READER, type ComicDoc, type FinishingCard as FinishingCardData, type PageTurnStyle } from '../../../shared/comic/doc';
+import { bookOf, creatorTurnOf, DEFAULT_READER, type BookAutoPart, type ComicDoc, type FinishingCard as FinishingCardData, type PageTurnStyle } from '../../../shared/comic/doc';
+import { closingWords } from '../../../shared/comic/book';
 import { castPlateMembers, dedicationFor, DEDICATION_CHARS, TITLE_IDEA_WORDS } from '../../../shared/comic/finish';
 import type { BookPatch, DocOp } from '../../../shared/comic/ops';
 import { kidsFinishFor } from '../../../shared/comic/voiceDoc';
@@ -95,9 +96,16 @@ export const FinishingCardBody: React.FC<{ card: FinishingCardData; doc: ComicDo
   const castReady = useMemo(() => castPlateMembers(doc).length > 0, [doc]);
   const turn = creatorTurnOf(doc.reader);
 
-  // Anything set on this card's own terms: the done button reads Done instead of Skip.
+  // Anything set on this card's own terms: the done button reads Done instead of Skip. A part a new comic starts with by
+  // itself is not a pick; one the person switched (it left the automatic list) is.
+  const chosen = (part: BookAutoPart) => !book.auto?.includes(part);
   const picked =
-    ideas.some((t) => sameTitle(t, title)) || book.titlePage || !!book.castPage || book.endPage || book.backCover === 'auto' || !!squash(reader.dedication);
+    ideas.some((t) => sameTitle(t, title)) ||
+    (book.titlePage && chosen('titlePage')) ||
+    !!book.castPage ||
+    (book.endPage && chosen('endPage')) ||
+    (book.backCover === 'auto' && chosen('backCover')) ||
+    !!squash(reader.dedication);
 
   const setBook = (patch: BookPatch, message: string) => edit.commit([{ op: 'book', patch }], message, { label: 'Change book pages' });
   const pickTitle = (next: string) => {
@@ -188,6 +196,9 @@ export const FinishingCardBody: React.FC<{ card: FinishingCardData; doc: ComicDo
   }
 
   const blurb = squash(card.blurb);
+  const backIsOn = book.backCover === 'auto';
+  // What the back says now while it is in the book (its own words, else the one-line story); else the card's idea for it.
+  const backWords = backIsOn ? squash(book.blurb) || squash(doc.brief?.logline) : blurb;
   return (
     <CardShell title="While it draws" right="Free" aria-label="While it draws" className="min-w-0 max-w-full">
       <p className={cn('mb-3 text-[12.5px] leading-snug', MUTED, WRAP_TEXT)}>
@@ -205,33 +216,40 @@ export const FinishingCardBody: React.FC<{ card: FinishingCardData; doc: ComicDo
               label="Title page"
               description="The title and tagline on a page of their own"
               checked={book.titlePage}
-              onChange={(on) => setBook({ titlePage: on }, on ? 'Title page added — made by software' : 'Title page hidden')}
+              onChange={(on) => setBook({ titlePage: on }, on ? 'Title page added' : 'Title page hidden')}
             />
             <SwitchRow
               label="Meet the cast"
               description={castReady ? 'Your cast’s pictures with their names' : 'Shows once a cast member has a drawn sheet'}
               checked={!!book.castPage}
               disabled={!castReady && !book.castPage}
-              onChange={(on) => setBook({ castPage: on }, on ? 'Meet the cast added — made by software' : 'Meet the cast hidden')}
+              onChange={(on) => setBook({ castPage: on }, on ? 'Meet the cast added' : 'Meet the cast hidden')}
             />
             <SwitchRow
-              label="“The End” page"
+              label={`“${closingWords(doc)}” page`}
               description="A closing page with your credits"
               checked={book.endPage}
-              onChange={(on) => setBook({ endPage: on }, on ? '“The End” added — made by software' : '“The End” hidden')}
+              onChange={(on) => setBook({ endPage: on }, `“${closingWords(doc)}” ${on ? 'added' : 'hidden'}`)}
             />
             <SwitchRow
               label="Back cover"
-              description={blurb ? `“${blurb}”` : 'Your blurb on the back (defaults to the logline)'}
+              description={backWords ? `“${backWords}”` : 'Your blurb on the back (defaults to the logline)'}
               checked={book.backCover === 'auto'}
               onChange={(on) =>
                 setBook(
                   on ? { backCover: 'auto', ...(blurb && !squash(book.blurb) ? { blurb } : {}) } : { backCover: 'none' },
-                  on ? 'Back cover added — made by software' : 'Back cover hidden'
+                  on ? 'Back cover added' : 'Back cover hidden'
                 )
               }
             />
           </div>
+          {backIsOn && blurb && backWords !== blurb && !squash(book.blurb) && (
+            <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2">
+              <ChipButton onClick={() => setBook({ blurb }, 'New words on the back cover')}>
+                <span className={WRAP_TEXT}>Put this on the back: “{blurb}”</span>
+              </ChipButton>
+            </div>
+          )}
         </div>
         <InlineField
           label="Inside cover"

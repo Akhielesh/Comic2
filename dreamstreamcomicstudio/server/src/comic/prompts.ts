@@ -63,6 +63,7 @@ import {
   type ImageModelSpec,
   type ResolvedImageJob
 } from '../../../shared/comic/models.js';
+import { isKeptLook } from '../../../shared/comic/keptLook.js';
 import { deriveLock } from '../../../shared/comic/modelLock.js';
 import { drawnPageAspect } from '../../../shared/comic/pageShape.js';
 import { isPhotoLikeness, pickRefs, type RefContext } from '../../../shared/comic/refRanking.js';
@@ -983,6 +984,7 @@ export interface PlannedReference {
   poseOf?: string;
 }
 
+const STYLE_BOARD_LABEL = 'STYLE BOARD';
 const STYLE_BOARD_INSTRUCTION = 'Match its rendering style, line quality and color treatment (not its content).';
 const STYLE_REF_INSTRUCTION = 'Match its rendering style and color treatment only (not its content).';
 const LIKENESS_INSTRUCTION =
@@ -1260,7 +1262,7 @@ const styleReferences = (doc: ComicDoc, spec: ImageModelSpec, budget: { total: n
   });
   if (spec.refs.style > 0) {
     const max = Math.min(spec.refs.style, 3, budget.total);
-    if (board && out.length < max) out.push({ kind: 'style', slot: 'style', label: 'STYLE BOARD', path: board, instruction: STYLE_BOARD_INSTRUCTION });
+    if (board && out.length < max) out.push({ kind: 'style', slot: 'style', label: STYLE_BOARD_LABEL, path: board, instruction: STYLE_BOARD_INSTRUCTION });
     for (const ref of pickRefs(doc.style.refs, 2, 'style', ctx)) {
       if (out.length >= max) break;
       out.push(styleRef(ref, out.filter((r) => r.label.startsWith('STYLE REFERENCE')).length + 1, 'style'));
@@ -1269,7 +1271,7 @@ const styleReferences = (doc: ComicDoc, spec: ImageModelSpec, budget: { total: n
     return out;
   }
   if (budget.objects <= 0 || budget.total <= 0) return out;
-  if (board) out.push({ kind: 'style', slot: 'object', label: 'STYLE BOARD', path: board, instruction: STYLE_BOARD_INSTRUCTION });
+  if (board) out.push({ kind: 'style', slot: 'object', label: STYLE_BOARD_LABEL, path: board, instruction: STYLE_BOARD_INSTRUCTION });
   else {
     const best = pickRefs(doc.style.refs, 1, 'style', ctx)[0];
     if (best) out.push(styleRef(best, 1, 'object'));
@@ -1453,6 +1455,12 @@ export const planPageReferences = (
     // Legacy unscoped compiler callers supply their own reference explicitly.
     // Live jobs use canonical sheets and script when no matching art qualifies.
     addPrevious();
+  }
+  // "Page 1 in 4 looks": the look's picture is the page before this one, so it is sent once and says both jobs.
+  const seen = previous.find((ref) => ref.kind === 'previous_page' && style.some((s) => s.path === ref.path && s.label === STYLE_BOARD_LABEL));
+  if (seen) {
+    style.splice(style.findIndex((s) => s.path === seen.path), 1);
+    seen.instruction = `Match its rendering style, line quality and color treatment. ${seen.instruction}`;
   }
   // VIS-4: POSE GUIDEs take what is left (the first to go under slot pressure), at most GUIDES_PER_JOB, and ride right
   // after the characters. None without COMIC_DRAW_GUIDES or a posed person: the order is today's, byte for byte.
@@ -2331,6 +2339,14 @@ export const compileCharacterSheet = (doc: ComicDoc, character: Character, opts:
   budget.total -= refs.length;
   if (spec.refs.characters <= 0) budget.objects -= refs.length;
   refs.push(...styleReferences(doc, spec, budget, { effectiveRating: rating }, drawings));
+  // "Page 1 in 4 looks": the look is a finished page, drawn before this character had a picture. It shows them already,
+  // so their picture follows that page and the page stays right (lookPage.ts restampKeptPage).
+  const shown = doc.pages.find((p) => isKeptLook(doc, p) && p.render.asset?.path === doc.style.board?.path && p.panels.some((panel) => panel.castIds.includes(character.id)));
+  const board = shown && refs.find((r) => r.label === STYLE_BOARD_LABEL);
+  if (board) {
+    board.label = `${STYLE_BOARD_LABEL}, PAGE ${shown.n} OF THIS COMIC`;
+    board.instruction = `Match its rendering style, line quality and color treatment, and draw ${name} exactly as ${name} already looks on this page: the same face, hair, build, outfit and colours (not its scene or layout).`;
+  }
   // Handmade Books (only people who appear only in the words get a drawn sheet): the artist's own figures show how
   // they draw people, never who this one is.
   const handmade = isHandmadeLook(doc);
@@ -2547,7 +2563,7 @@ export const compileStyleOption = (doc: ComicDoc, option: StyleOption, opts: Com
 
   const prompt = [
     `Style test for ${withArticle(kind)}: one striking, cover-quality illustration of this moment: ${sentence(safeText(keyMoment(doc), opts))} ${feature}${setting}`,
-    `Rendered in this exact style: ${optionSpec}${doc.format.colorMode === 'bw' ? ' Black and white with grey tones only.' : ''}`,
+    `Rendered in this exact style: ${optionSpec}${(option.colorMode ?? doc.format.colorMode) === 'bw' ? ' Black and white with grey tones only.' : ''}`,
     contentParagraph(doc, opts),
     `No text, no letters, no logos. Never: ${SAFETY_AVOID[rating].join(', ')}.`,
     referenceLegend(refs)

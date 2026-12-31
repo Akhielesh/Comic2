@@ -18,6 +18,7 @@
 // platform contract (`checkDeckSpec`, `deckOverlaps`) before services/platformExport.ts makes the file; that module is
 // the only door to the renderers (it loads PptxGenJS lazily, in its own chunk).
 
+import { creditLinesOf, makerLineOf } from '../../../shared/comic/book';
 import { bookOf, readerOf, type Character, type ComicDoc, type LineKind, type Page } from '../../../shared/comic/doc';
 import { sameLanguage } from '../../../shared/comic/languages';
 import { canServeToOwner } from '../../../shared/comic/safety';
@@ -112,14 +113,15 @@ export const pitchDeckTitle = (book: ComicDoc): string => oneLine(book.cover?.ti
 export const pitchDeckLogline = (book: ComicDoc): string => clean(book.brief?.logline?.trim() || book.brief?.premise?.trim() || '', LOGLINE_MAX);
 
 /**
- * Who made it: the author's own credit lines (book furniture), else the reader end-card credit, else the studio.
+ * Who made it: the author's own credit lines (book furniture), else the reader end-card credit, else the name the person
+ * gave this book (creditLinesOf), else the studio.
  * Software never puts the owner's account name here (BookSettings.credits).
  */
 export const pitchDeckCreatorLine = (book: ComicDoc): string => {
   const credits = (bookOf(book).credits ?? []).map((c) => oneLine(c, 120)).filter(Boolean);
   if (credits.length) return oneLine(credits.slice(0, 3).join(' · '), CREATOR_MAX);
   const end = oneLine(readerOf(book).credits, CREATOR_MAX);
-  return end || 'Made in DreamStream Comic Studio';
+  return end || oneLine(makerLineOf(creditLinesOf(book))?.text, CREATOR_MAX) || 'Made in DreamStream Comic Studio';
 };
 
 const KIND_TAG: Partial<Record<LineKind, string>> = { thought: ' (thinks)', whisper: ' (whispers)', shout: ' (shouts)' };

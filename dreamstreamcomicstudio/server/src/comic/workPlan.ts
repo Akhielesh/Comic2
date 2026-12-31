@@ -17,9 +17,16 @@
 // plan, and budget adds "Raise the budget".
 //
 // Kinds: PLAN_KINDS is the seam each kind fills (its needs, its step → action map); the card, the run loop and the
-// stops are kind-agnostic. 'book' (KID-4) is a Simple start's picture book: its offer also says whether the payer can
-// cover it (and which shorter book would fit), and while it is offered it is re-derived after every free change
-// (refreshOfferedBook), so the Book card's total and Make it!'s quote follow a Look, Length or Friends pick.
+// stops are kind-agnostic. 'book' is the comic's one offer until it is drawn (docs/features/simple-creation.md § One
+// offer), in every voice; its offer also says whether the payer can cover it (and which shorter book would fit). 'run' is
+// what a finished comic still has to redraw, and every plan offered before that rule.
+//
+// One offer, one Approve. The offer is made and moved in one place (prepareOffer) and never commits over an answer given
+// while it was being priced:
+//   offerForReply      a Director reply ends on it: the card moves into the reply that changed the book, or stays;
+//   offerAfterPages    pages written without a reply (a button, a background draft) bring the card with them;
+//   refreshOfferedBook a free change (a Look, Length or Characters pick, an Undo) prices the same card again, in place;
+//   closeOfferedBook   the drawing started another way, and nothing of the offer is left.
 //
 // Your drawings lead (STY-2): a comic led by the person's drawings, whose set has no current read, gets a first row
 // 'read' ("Learn the style from your N drawings"; a book's "Study your drawings") when the flag admits the person and a
@@ -33,6 +40,7 @@ import {
   renderTargetKey,
   type Card,
   type ComicDoc,
+  type Gate,
   type Msg,
   type NextStep,
   type SpendEntry,
@@ -47,19 +55,29 @@ import {
 import type { DocOp, SpendAction, StudioAction } from '../../../shared/comic/ops.js';
 import { pageTargets, sheetTargets } from '../../../shared/comic/plan.js';
 import { BOOK_LENGTHS } from '../../../shared/comic/bookShape.js';
+import { isBlockingCard } from '../../../shared/comic/chipPolicy.js';
+import { bookComplete } from '../../../shared/comic/finish.js';
+import { gateClosedFor, gateStampOps } from '../../../shared/comic/settle.js';
+import { PRICE_QUESTION_RE } from '../../../shared/comic/spendWords.js';
 import { plainCopy } from '../../../shared/comic/voice.js';
 import {
   bookPlanFor,
   ceilingFor,
   isPaidStep,
   nextStep,
+  OFFER_WAIT_WORDS,
+  offerDiffers,
+  offerFaceOf,
+  offerOpen,
+  offerWaits,
+  pagesFirstRow,
   planMaxUsd,
-  planSpentUsd,
   planTotalUsd,
   priceMoved,
   remainingSteps,
   runStepsFor,
   scaledBookTotal,
+  startsBookWork,
   stepLabel,
   stepNoun,
   stopHeadline,
@@ -67,18 +85,25 @@ import {
   type StepNeed
 } from '../../../shared/comic/workPlan.js';
 import { logger } from '../lib/logger.js';
+import { spendBlockedOf } from './actions/outageWait.js';
 import { isFirstStartApprove, logSimpleStart, questionCardsIn } from './counters.js';
 import { drawnPages } from './publication/snapshot.js';
 import { creditBudgetFor, fitsBudget, shortCreditText, textPayerOf, type CreditBudget } from './creditCheck.js';
 import { costFormatterFor } from './costText.js';
 import { voiceFor, youngCreatorFor } from './voice.js';
+import { asksWholeBook } from './intents.js';
 import { planCheckGate } from './planCheckGate.js';
 import {
   budgetOf,
   commitWithMessage,
+  confirmPolicyFor,
+  drawingBlocked,
+  gateDecision,
   heldUsdFor,
+  neverAskOffFor,
   nextStepsFor,
   noticeCard,
+  openPlanGate,
   pageBalanceFor,
   pendingUsdOf,
   planPages,
@@ -103,6 +128,8 @@ import { quoteStyleRead } from './style/readRun.js';
 import { styleKeptOps, stylePilotOf } from '../../../shared/comic/style/check.js';
 
 const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
+const BUSY: ReadonlySet<string> = new Set(['queued', 'rendering']);
+const hasArt = (page: ComicDoc['pages'][number]): boolean => !!page.render.asset;
 const finished = (outcome: ActionOutcome): StartedAction => ({ outcome, done: Promise.resolve() });
 
 // ── Kinds ────────────────────────────────────────────────────────────────────
@@ -300,7 +327,7 @@ const rowsWords = (ctx: StudioContext, steps: readonly WorkStep[]): string => {
   return steps
     .map((s, i) => {
       const price = isPaidStep(s) ? `${cost.approx(s.usd)}${s.maxUsd && s.maxUsd > s.usd ? `, up to ${cost(s.maxUsd)}` : ''}` : 'free';
-      return `${i + 1}. ${s.label} (${price})${s.checkpoint ? ' — shows you first' : ''}`;
+      return `${i + 1}. ${s.label} (${price})${s.checkpoint ? ', shows them first' : ''}`;
     })
     .join(' · ');
 };
@@ -310,50 +337,114 @@ const inVoice = (ctx: StudioContext, text: string): string => plainCopy(text, vo
 
 // ── Offer ────────────────────────────────────────────────────────────────────
 
-export type ProposeResult =
-  | { ok: true; plan: WorkPlan; card: WorkPlanCard; summary: string; reason?: undefined }
-  | { ok: false; reason: string; plan?: undefined; card?: undefined; summary?: undefined };
+/** The pages are being written right now (StudioSession.planning): nothing about the book can be approved meanwhile. */
+const planningNow = (session: StudioSessionApi): boolean => !!(session as StudioSessionApi & { planning?: unknown }).planning;
 
-interface OfferOpts extends Pick<RunActionOptions, 'collectCard' | 'collectNextSteps' | 'origin' | 'runAt'> {
+/** The kind of offer this comic gets: its book until every page is drawn, then what is left to redraw. */
+export const offerKindOf = (doc: ComicDoc): WorkPlanKind => (bookComplete(doc) ? 'run' : 'book');
+
+type NoOffer = {
+  ok: false;
+  reason: string;
+  /** Nothing paid is left to do. */
+  over?: true;
+  /** Somebody answered or replaced the plan while this one was being priced: nothing was committed. */
+  raced?: true;
+  /** Why nothing can be drawn at all (no key, no access to the model), for the person. */
+  cards?: Card[];
+};
+
+export type ProposeResult = { ok: true; plan: WorkPlan; card: WorkPlanCard; summary: string; reason?: undefined } | (NoOffer & { plan?: undefined; card?: undefined; summary?: undefined });
+
+interface OfferTerms {
   /** Why this fresh plan replaces a run that stopped (the card's headline). */
   stop?: WorkPlan['stop'];
   /** The running plan this offer replaces (its own stop): ended as 'replaced' in the same commit. */
   replacing?: WorkPlan;
-  /** The fewest steps (not counting "Ready to publish") worth a card: 2 for a new offer, 1 for the rest of a run. */
+  /** The fewest steps (not counting "Ready to publish") worth a card: 1 for a book and the rest of a run, 2 for a new run. */
   minSteps?: number;
-  /** Checkpoints carried over from the plan it replaces, by row kind. */
-  checkpoints?: ReadonlySet<WorkStepKind>;
+  /** The rows of the offer (or the run) this one follows: what was ticked there stays ticked (keepTicks). */
+  prior?: readonly WorkStep[];
+}
+
+interface OfferOpts extends OfferTerms, Pick<RunActionOptions, 'collectCard' | 'collectNextSteps' | 'origin' | 'runAt'> {
   /** The message beside the card (a director turn writes its own reply instead). */
   text?: (plan: WorkPlan) => string;
 }
 
+/** An offer priced and ready, nothing of it committed. */
+interface PreparedOffer {
+  ok: true;
+  plan: WorkPlan;
+  card: WorkPlanCard;
+  summary: string;
+  /** What puts it up under its own new card (the plan it replaces ends, its card is stamped), or null when the comic's
+   *  plan is no longer the one this was priced beside: an Approve or Not now meanwhile wins. */
+  ops(was?: WorkPlan['was']): DocOp[] | null;
+  /** The same offer on the card that is up (its id, its rows' ids), [] when it says the same already; null as above. */
+  inPlace(): DocOp[] | null;
+}
+
+/** "Show me the pages before you draw" starts ticked for the voices that like to look first. */
+const looksFirst = (ctx: StudioContext): boolean => {
+  const voice = voiceFor(ctx, ctx.session.doc);
+  return voice === 'balanced' || voice === 'detailed';
+};
+
 /**
- * Offer a plan of work of this kind for the comic as it stands: the rows priced now, MA's balance in the footer. Needs
- * two or more steps (not counting "Ready to publish") and at least one paid step; never for a handmade book (its bench
- * has its own one Approve). A plan still offered or paused is replaced (its card is stamped 'replaced'); a running plan
- * is never replaced from here.
+ * The ticks of a fresh offer. "Show me the pages before you draw" belongs to the first paid row after the writing,
+ * whatever that row is, and goes with the writing: once the pages are there, the person is looking at them. Any other tick
+ * stays with its row's kind. The first row never has one (Approve is its stop).
  */
-export async function proposeWorkPlan(ctx: StudioContext, kind: WorkPlanKind, opts: OfferOpts = {}): Promise<ProposeResult> {
+const keepTicks = (steps: WorkStep[], prior: readonly WorkStep[] | undefined, first: boolean): void => {
+  const was = prior ? pagesFirstRow(prior) : undefined;
+  const now = pagesFirstRow(steps);
+  const kinds = new Set((prior ?? []).filter((s) => s.checkpoint && s !== was).map((s) => s.kind));
+  const showFirst = was ? !!was.checkpoint : first;
+  steps.forEach((s, i) => {
+    if (i > 0 && isPaidStep(s) && (s === now ? showFirst || kinds.has(s.kind) : kinds.has(s.kind))) s.checkpoint = true;
+  });
+};
+
+/**
+ * Price an offer of this kind for the comic as it stands: the rows priced now, the balance in the footer. At least one
+ * paid step; never for a handmade book (its bench has its own one Approve), never over a running plan (but its own stop),
+ * and never when nothing could be drawn at all: the reason comes instead, before a cent goes on writing.
+ */
+async function prepareOffer(ctx: StudioContext, kind: WorkPlanKind, terms: OfferTerms = {}): Promise<PreparedOffer | NoOffer> {
+  // The comic can change while its price is on the way (a length picked, somebody added): an offer is for the comic as it
+  // is when it goes up, so it is priced again then. Three times at most; Approve checks the price once more anyway.
+  for (let left = 2; ; left -= 1) {
+    const priced = ctx.session.doc;
+    const offer = await priceOffer(ctx, kind, terms);
+    if (left <= 0 || sameToPrice(priced, ctx.session.doc)) return offer;
+  }
+}
+
+/** Nothing an offer's rows and prices are read from has changed between these two states of the comic. */
+const PRICED_FROM = ['brief', 'format', 'style', 'cast', 'places', 'pages', 'cover', 'settings', 'source', 'planStatus', 'book'] as const satisfies readonly (keyof ComicDoc)[];
+const sameToPrice = (a: ComicDoc, b: ComicDoc): boolean => a === b || PRICED_FROM.every((key) => a[key] === b[key] || JSON.stringify(a[key]) === JSON.stringify(b[key]));
+
+async function priceOffer(ctx: StudioContext, kind: WorkPlanKind, terms: OfferTerms): Promise<PreparedOffer | NoOffer> {
   const doc = ctx.session.doc;
   if (doc.handmade) return { ok: false, reason: 'A handmade book has its own Approve on its bench; it never gets a plan of work.' };
   const current = doc.workPlan;
-  const replacing = !!current && !!opts.replacing && current.id === opts.replacing.id;
+  const replacing = !!current && !!terms.replacing && current.id === terms.replacing.id;
   if (current?.status === 'running' && !replacing) return { ok: false, reason: 'A plan of work is already running. It carries on by itself; Stop pauses it.' };
   const needs = planNeedsFor(kind, doc, planOptsFor(ctx));
   const real = needs.filter((n) => n.kind !== 'ready');
-  if (!real.length || real.length < (opts.minSteps ?? 2)) {
-    return { ok: false, reason: real.length ? 'One step is left: start it directly (it states its cost), no plan needed.' : 'Nothing is left to do: the comic is drawn and current.' };
-  }
+  if (!real.length) return { ok: false, over: true, reason: 'Nothing is left to do: the comic is drawn and current.' };
+  if (real.length < (terms.minSteps ?? (kind === 'book' ? 1 : 2))) return { ok: false, reason: 'One step is left: start it directly (it states its cost), no plan needed.' };
+  const blocked = replacing ? null : drawingBlocked(ctx);
+  if (blocked) return { ok: false, reason: `Nothing can be drawn right now: ${blocked.text}`, cards: [blocked] };
   const steps = await priceRunSteps(ctx, needs, kind);
-  if (opts.checkpoints?.size) {
-    steps.forEach((s, i) => {
-      if (i > 0 && isPaidStep(s) && opts.checkpoints!.has(s.kind)) s.checkpoint = true;
-    });
-  }
-  if (!steps.some(isPaidStep)) return { ok: false, reason: 'Every step is free: just do them, no approval needed.' };
+  keepTicks(steps, terms.prior, kind === 'book' && looksFirst(ctx));
+  if (!steps.some(isPaidStep)) return { ok: false, over: true, reason: 'Every step is free: just do them, no approval needed.' };
   const balance = await pageBalanceFor(ctx, planTotalUsd(steps));
   const left = leftOf(balance);
-  const short = kind === 'book' ? shortBookOf(steps, bookPagesOf(doc, steps), balance) : undefined;
+  // A shorter book is only offered while its pages are still to be written: after that the length is the pages.
+  const over = kind === 'book' ? shortBookOf(steps, bookPagesOf(doc, steps), balance) : undefined;
+  const short = over && !steps.some((s) => s.kind === 'plan') ? {} : over;
   const now = Date.now();
   const card: WorkPlanCard = { type: 'work_plan', id: newId('card'), planId: newId('wp'), kind, steps };
   const plan: WorkPlan = {
@@ -363,19 +454,72 @@ export async function proposeWorkPlan(ctx: StudioContext, kind: WorkPlanKind, op
     steps,
     createdAt: now,
     cardId: card.id,
-    ...(opts.stop ? { stop: opts.stop } : {}),
+    ...(terms.stop ? { stop: terms.stop } : {}),
     ...(left ? { left } : {}),
     ...(short ? { short } : {})
   };
-  const before = ctx.session.doc;
-  const old = before.workPlan;
-  const ends = !!old && (old.status === 'proposed' || old.status === 'paused' || (old.status === 'running' && replacing));
-  const ops: DocOp[] = [
-    ...(old && ends ? planOps(before, { ...old, status: 'replaced', ...(replacing && opts.stop ? { stop: opts.stop } : {}) }, 'replaced') : []),
-    { op: 'work_plan', plan }
-  ];
+  // Read again at commit time: the plan this one was priced beside is still the comic's, unanswered.
+  const beside = (): boolean => {
+    const at = ctx.session.doc.workPlan;
+    return (at?.id ?? null) === (current?.id ?? null) && (at?.status ?? null) === (current?.status ?? null);
+  };
   const cost = costFormatterFor(ctx);
-  const summary = `Plan of work offered (${steps.length} steps, ${cost.approx(planTotalUsd(steps))}${planMaxUsd(steps) > planTotalUsd(steps) ? `, at most ${cost(planMaxUsd(steps))}` : ''}): ${rowsWords(ctx, steps)}.`;
+  return {
+    ok: true,
+    plan,
+    card,
+    summary: `${kind === 'book' ? 'The Book card' : 'Plan of work'} offered (${steps.length} steps, ${cost.approx(planTotalUsd(steps))}${planMaxUsd(steps) > planTotalUsd(steps) ? `, at most ${cost(planMaxUsd(steps))}` : ''}): ${rowsWords(ctx, steps)}.`,
+    ops: (was) => {
+      if (!beside()) return null;
+      const before = ctx.session.doc;
+      const old = before.workPlan;
+      const ends = !!old && (old.status === 'proposed' || old.status === 'paused' || replacing);
+      // The plan card older comics have (a gate for every page still to draw) gives way to the Book card.
+      const gate = openPlanGate(before);
+      return [
+        ...(old && ends ? planOps(before, { ...old, status: 'replaced', ...(replacing && terms.stop ? { stop: terms.stop } : {}) }, 'replaced') : []),
+        ...(gate ? [{ op: 'gate', gate: { ...gate, status: 'declined' } } as DocOp, ...gateStampOps(before, gate.id, gateClosedFor(gate, 'replaced', 'system', now))] : []),
+        { op: 'work_plan', plan: was ? { ...plan, was } : plan }
+      ];
+    },
+    inPlace: () => {
+      const at = ctx.session.doc.workPlan;
+      if (!at || !beside() || at.status !== 'proposed' || at.kind !== kind) return null;
+      const unchanged =
+        sameRows(steps, at.steps) &&
+        steps.every((s, i) => s.label === at.steps[i].label && !!s.checkpoint === !!at.steps[i].checkpoint) &&
+        JSON.stringify(left ?? null) === JSON.stringify(at.left ?? null) &&
+        JSON.stringify(short ?? null) === JSON.stringify(at.short ?? null);
+      if (unchanged) return [];
+      // Rows keep their ids where the kind is the same, so what is ticked on the open card stays on its row.
+      const ids = new Map(at.steps.map((s) => [s.kind, s.id]));
+      const next: WorkPlan = { ...at, steps: steps.map((s) => ({ ...s, id: ids.get(s.kind) ?? s.id })) };
+      delete next.left;
+      delete next.short;
+      if (left) next.left = left;
+      if (short) next.short = short;
+      // "It went from … to …" was about another total.
+      if (planTotalUsd(next.steps) !== planTotalUsd(at.steps)) delete next.was;
+      return [{ op: 'work_plan', plan: next }];
+    }
+  };
+}
+
+/** What stands beside an offer that comes in a message of its own. */
+const offeredText = (kind: WorkPlanKind): string =>
+  `${kind === 'book' ? 'Here is your book.' : 'Here is what happens next.'} Nothing is spent until you approve.`;
+
+/**
+ * Offer a plan of this kind, on a card of its own. A plan still offered or paused is replaced (its card is stamped
+ * 'replaced'); a running plan is never replaced from here. When somebody answered the comic's plan while this one was
+ * being priced, nothing is committed (`raced`).
+ */
+export async function proposeWorkPlan(ctx: StudioContext, kind: WorkPlanKind, opts: OfferOpts = {}): Promise<ProposeResult> {
+  const offer = await prepareOffer(ctx, kind, opts);
+  if (offer.ok === false) return offer;
+  const ops = offer.ops();
+  if (!ops) return { ok: false, raced: true, reason: 'The plan was answered meanwhile, so this one was not offered.' };
+  const { plan, card, summary } = offer;
   const say: RunActionOptions = {
     confirmed: false,
     origin: opts.origin ?? 'job',
@@ -383,7 +527,7 @@ export async function proposeWorkPlan(ctx: StudioContext, kind: WorkPlanKind, op
     ...(opts.collectNextSteps ? { collectNextSteps: opts.collectNextSteps } : {}),
     ...(opts.runAt !== undefined ? { runAt: opts.runAt } : {})
   };
-  commitWithMessage(ctx, say, ops, inVoice(ctx, opts.text ? opts.text(plan) : summary), [card]);
+  commitWithMessage(ctx, say, ops, inVoice(ctx, opts.text ? opts.text(plan) : offeredText(kind)), [card]);
   return { ok: true, plan, card, summary };
 }
 
@@ -391,50 +535,317 @@ export async function proposeWorkPlan(ctx: StudioContext, kind: WorkPlanKind, op
 const bookPagesOf = (doc: ComicDoc, steps: readonly WorkStep[]): number =>
   steps.find((s) => s.kind === 'pages')?.count ?? Math.max(1, Math.round(doc.format.pageCount || 1));
 
+export interface BookRefresh {
+  /** The card that is up says something new now (or is closed). */
+  changed: boolean;
+  /** Nothing paid is left (every page is drawn, or nothing can be drawn as it is): the offer is over. */
+  closed: boolean;
+  wasUsd?: number;
+  nowUsd?: number;
+}
+
 /**
- * Re-derive the offered book (KID-4): after a free change (a Look, Length or Friends pick, an Undo) the comic's book is
- * priced again under the SAME plan id and card, so the card's total and the quote Make it! sends follow the change. The
- * checkpoints the rows had stay with their kinds. Nothing when no book is offered, when nothing changed, or when the
- * comic no longer needs a plan (Approve then explains, as for any plan). Never throws: a failed re-quote leaves the
- * offer as it was, and Make it! re-checks it anyway.
+ * Price the offered book again IN PLACE, under the same plan id and card, after a free change (a Look, Length or
+ * Characters pick, a page moved, an Undo): no message, no new card, and what was ticked stays ticked. An offer with
+ * nothing paid left closes. Nothing when no book is offered or nothing changed. Never throws: a failed re-quote leaves the
+ * offer as it was, and Approve re-checks it anyway.
  */
-export async function refreshOfferedBook(ctx: StudioContext): Promise<boolean> {
+export async function refreshOfferedBook(ctx: StudioContext): Promise<BookRefresh> {
+  const same: BookRefresh = { changed: false, closed: false };
   try {
     const plan = ctx.session.doc.workPlan;
-    if (!plan || plan.kind !== 'book' || plan.status !== 'proposed') return false;
-    const needs = planNeedsFor('book', ctx.session.doc, planOptsFor(ctx));
-    if (!needs.length) return false;
-    const steps = await priceRunSteps(ctx, needs, 'book');
-    const checked = new Set(plan.steps.filter((s) => s.checkpoint).map((s) => s.kind));
-    steps.forEach((s, i) => {
-      if (i > 0 && isPaidStep(s) && checked.has(s.kind)) s.checkpoint = true;
-    });
-    const balance = await pageBalanceFor(ctx, planTotalUsd(steps));
-    // Read again after the awaits: an Approve or Not now meanwhile wins.
-    const now = ctx.session.doc.workPlan;
-    if (!now || now.id !== plan.id || now.status !== 'proposed') return false;
-    const same = (a: WorkStep, b: WorkStep) => a.kind === b.kind && a.count === b.count && a.usd === b.usd && a.maxUsd === b.maxUsd && a.label === b.label;
-    const left = leftOf(balance);
-    const short = shortBookOf(steps, bookPagesOf(ctx.session.doc, steps), balance);
-    const unchanged =
-      steps.length === now.steps.length &&
-      steps.every((s, i) => same(s, now.steps[i])) &&
-      JSON.stringify(left ?? null) === JSON.stringify(now.left ?? null) &&
-      JSON.stringify(short ?? null) === JSON.stringify(now.short ?? null);
-    if (unchanged) return false;
-    // Rows keep their ids where the kind is the same, so a ticked "Show me first" stays on its row.
-    const ids = new Map(now.steps.map((s) => [s.kind, s.id]));
-    const next: WorkPlan = { ...now, steps: steps.map((s) => ({ ...s, id: ids.get(s.kind) ?? s.id })) };
-    delete next.left;
-    delete next.short;
-    if (left) next.left = left;
-    if (short) next.short = short;
-    ctx.session.commit([{ op: 'work_plan', plan: next }], { origin: 'job' });
-    return true;
+    if (!plan || plan.kind !== 'book' || plan.status !== 'proposed') return same;
+    const wasUsd = planTotalUsd(plan.steps);
+    if (bookComplete(ctx.session.doc)) {
+      closeOfferedBook(ctx, 'nothing_left');
+      return { changed: true, closed: true, wasUsd };
+    }
+    const offer = await prepareOffer(ctx, 'book', { prior: plan.steps });
+    if (offer.ok === false) {
+      if (!offer.over || !offeredPlan(ctx, plan.id)) return same;
+      closeOfferedBook(ctx, 'nothing_left');
+      return { changed: true, closed: true, wasUsd };
+    }
+    const ops = offer.inPlace();
+    if (!ops?.length) return same;
+    ctx.session.commit(ops, { origin: 'job' });
+    return { changed: true, closed: false, wasUsd, nowUsd: planTotalUsd(offer.plan.steps) };
   } catch (err) {
     logger.warn('comic_work_plan_refresh_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    return same;
+  }
+}
+
+/** What ends an offered book: its plan reads 'replaced', and its card with it. */
+const closeOps = (doc: ComicDoc, plan: WorkPlan): DocOp[] => planOps(doc, { ...plan, status: 'replaced' }, 'replaced');
+
+/**
+ * The offered book is over without an answer: its pages started drawing another way (an older card's Approve, a button on
+ * the board), or nothing paid is left of it. Nothing happens to a plan that is running, paused or answered.
+ */
+export function closeOfferedBook(ctx: StudioContext, why: 'drawing_started' | 'nothing_left'): void {
+  const plan = ctx.session.doc.workPlan;
+  if (!plan || plan.kind !== 'book' || plan.status !== 'proposed') return;
+  ctx.session.commit(closeOps(ctx.session.doc, plan), { origin: 'job' });
+  logger.info('comic_book_offer_closed', { projectId: ctx.projectId, why });
+}
+
+/**
+ * Pages or the cover started drawing outside the plan (a button on the board, an older card's Approve): the offer covers
+ * only what is left, in place, and closes when that is nothing but a cover. Never throws.
+ */
+export async function bookDrawingStarted(ctx: StudioContext): Promise<void> {
+  const doc = ctx.session.doc;
+  if (doc.workPlan?.kind !== 'book' || doc.workPlan.status !== 'proposed') return;
+  if (doc.pages.length && !pageTargets(doc).length) closeOfferedBook(ctx, 'drawing_started');
+  else await refreshOfferedBook(ctx);
+}
+
+/** A story to make a book of: anything written down about it. */
+export const hasStory = (doc: ComicDoc): boolean =>
+  !!(doc.brief.premise?.trim() || doc.brief.logline?.trim() || doc.source.script?.trim() || doc.cast.length || doc.pages.length || doc.brief.notes.length);
+
+/** What the reply that moves the card says changed its price: the pages, the characters, the look, else just the price. */
+const wasOf = (before: ComicDoc, was: WorkPlan, now: ComicDoc, next: WorkPlan): WorkPlan['was'] | undefined => {
+  if (!offerDiffers(was, next) || planTotalUsd(was.steps) === planTotalUsd(next.steps)) return undefined;
+  const usd = planTotalUsd(was.steps);
+  const count = (steps: readonly WorkStep[], kind: WorkStepKind) => steps.find((s) => s.kind === kind)?.count ?? 0;
+  // More of something explains a higher price and fewer a lower one; the other way round it explains nothing.
+  const dearer = planTotalUsd(next.steps) > usd;
+  const explains = (kind: WorkStepKind) => {
+    const [a, b] = [count(was.steps, kind), count(next.steps, kind)];
+    return b > 0 && a !== b && b > a === dearer;
+  };
+  if (explains('pages')) return { usd, reason: 'pages', n: count(next.steps, 'pages') };
+  if (explains('sheets')) return { usd, reason: 'characters', n: count(next.steps, 'sheets') };
+  // The writing is done and paid for: a lower price is what anyone expects, so nothing is said.
+  if (!dearer && was.steps.some((s) => s.kind === 'plan') && !next.steps.some((s) => s.kind === 'plan')) return undefined;
+  const look = (d: ComicDoc) => JSON.stringify([d.style.spec ?? '', d.style.presetId ?? '', d.style.lead ?? '']);
+  return { usd, reason: look(before) !== look(now) ? 'look' : 'price' };
+};
+
+/** "Approve", "make it", "draw it all", "where is my book?": a few typed words that are really the card's button. */
+const CARD_WORDS_RE =
+  /^(?:(?:ok(?:ay)?|yes|yeah|sure|please|now|so|and|just)[\s,.!]+)*(?:i )?(?:approved?|make it|draw it(?: all)?|draw (?:them|everything)|show (?:me )?(?:my|the) (?:book|price)(?: card)?|where(?:'s| is) (?:my|the) (?:book|card|button))(?:[\s,.!?]+(?:please|now|then))*[\s,.!?]*$/i;
+/** A bare yes, after a reply that asked nothing else. */
+const YES_RE = /^(?:(?:yes|yeah|yep|yup|sure|ok(?:ay)?|go ahead|go|do it|please|let'?s go|sounds good|perfect|great)(?:[\s,.!]+|$)){1,4}$/i;
+
+/** Card words that are also a yes to whatever was just asked ("yes, draw it", "make it"). */
+const YES_WORDS_RE = /^(?:ok(?:ay)?|yes|yeah|sure)\b|^(?:make|draw) it[\s,.!?]*$/i;
+/** The reply asked the person something: a question mark in any script, or a card of its own that waits for an answer. */
+const replyAsks = (doc: ComicDoc, said: Msg): boolean =>
+  /[?\u061F\uFF1F]/.test(`${said.text ?? ''}${said.more ?? ''}`) || !!said.cards?.some((c) => c.type !== 'work_plan' && isBlockingCard(c, doc));
+
+/** The whole message is what the Book card says or does ("approve", "draw everything", "how much will it cost?"). */
+const saysBook = (doc: ComicDoc, text: string): boolean => {
+  const t = text.replace(/[’‘]/g, "'").trim();
+  if (!t || doc.handmade || bookComplete(doc)) return false;
+  const said = [...doc.conversation].reverse().find((m) => m.role === 'assistant');
+  // Right after a question a yes is the answer to it: the Director reads it.
+  const asked = !!said && replyAsks(doc, said);
+  if (CARD_WORDS_RE.test(t) || asksWholeBook(t)) return !(asked && YES_WORDS_RE.test(t));
+  if (!offerOpen(doc) || !YES_RE.test(t)) return false;
+  // Not every language marks its questions: a bare yes is for the card only when the reply it answers carries the card.
+  return !asked && !!said?.cards?.some((c) => c.type === 'work_plan' && c.planId === doc.workPlan?.id);
+};
+
+/**
+ * The person typed what the Book card's button says, or asked something about what the book costs. Typed words never
+ * spend: the card comes up under the reply, and its button is the Approve. Not for a finished comic (nothing to approve).
+ */
+export const asksForBook = (doc: ComicDoc, text: string): boolean => {
+  if (saysBook(doc, text)) return true;
+  const t = text.trim();
+  return t.length <= 160 && !doc.handmade && !bookComplete(doc) && PRICE_QUESTION_RE.test(t) && (/\?/.test(t) || /^(?:how much|what|price|cost|quote|estimate)\b/i.test(t));
+};
+
+/**
+ * With no card up, whether these words would just start the drawing, as the person set it: "never ask", or a comic whose
+ * pages were already approved and cost less than the spends they are asked about. The Director's own draw answers then
+ * (a question about the price, or for the card, never does).
+ */
+const startsAtOnce = async (ctx: StudioContext, text: string): Promise<boolean> => {
+  const doc = ctx.session.doc;
+  const governed = neverAskOffFor(ctx);
+  if (confirmPolicyFor(doc.settings, governed) === 'never') return true;
+  if (!doc.pages.length || PRICE_QUESTION_RE.test(text) || /\b(?:show|where)\b/i.test(text)) return false;
+  const action = { type: 'render_pages' } as const;
+  return !gateDecision(doc, await quoteSpendFor(ctx, action), false, { pendingUsd: pendingUsdOf(ctx.session), action, governed });
+};
+
+/**
+ * "Approve", "draw everything", "show my book": the Book card is the whole answer, so it comes at once and for free, with
+ * no Director reply. False (the Director answers) without a story, while another approval or a run has the comic, when
+ * nothing is left to offer, for an account that cannot spend, or with no card up where the drawing would just start.
+ */
+export async function answerWithBook(ctx: StudioContext, text: string): Promise<boolean> {
+  const doc = ctx.session.doc;
+  const last = doc.workPlan;
+  if (!saysBook(doc, text) || !hasStory(doc) || last?.status === 'running' || last?.status === 'paused') return false;
+  if (doc.gate?.status === 'open' && !openPlanGate(doc)) return false;
+  if (spendBlockedOf(ctx)) return false;
+  let offer: PreparedOffer | NoOffer;
+  try {
+    if (!offerOpen(doc) && (await startsAtOnce(ctx, text))) return false;
+    offer = await prepareOffer(ctx, 'book', last ? { prior: last.steps } : {});
+  } catch (err) {
+    logger.warn('comic_book_offer_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
     return false;
   }
+  const ops = offer.ok ? offer.ops() : null;
+  if (!offer.ok || !ops) return false;
+  const at = Date.now();
+  ctx.session.commit([
+    { op: 'message', msg: { id: newId('msg'), role: 'user', text, at } },
+    ...ops,
+    { op: 'message', msg: { id: newId('msg'), role: 'assistant', text: inVoice(ctx, offeredText('book')), at: at + 1, cards: [offer.card] } }
+  ]);
+  return true;
+}
+
+/** What a Director turn did that decides whether its reply carries the Book card. */
+export interface ReplyFacts {
+  /** The comic as the turn found it. */
+  before: ComicDoc;
+  /** The reply's own cards so far. */
+  cards: readonly Card[];
+  /** The reply asks the person something: the card comes with the answer. */
+  asks?: boolean;
+  /** Pages were written, or their number changed, in this turn. */
+  planned?: boolean;
+  /** The person asked for the drawing, its price or the card, or the Director did for them. */
+  wanted?: boolean;
+  /**
+   * The reply is about something else the person asked for (a drawing that started, the Director's view, a recap): an
+   * open card is priced again where it is, and the comic's first one waits for the next reply.
+   */
+  aside?: boolean;
+  /** Stopped, refused or failed: an open card still follows what already changed, but no new one is brought up. */
+  cut?: boolean;
+}
+
+export interface ReplyOffer {
+  /** The book changed in this turn (its card moves with the reply, or was closed). */
+  changed: boolean;
+  /** The Book card, when this reply carries it. */
+  cards: Card[];
+  /** Committed together with the reply, never before it: a card can't be up without its plan, or a plan without its card. */
+  ops: DocOp[];
+  state: 'none' | 'offered' | 'moved' | 'same' | 'asks' | 'closed';
+}
+
+const NO_REPLY_OFFER: ReplyOffer = { changed: false, cards: [], ops: [], state: 'none' };
+
+/**
+ * The one offer at the end of a Director turn (docs/features/simple-creation.md § One offer). Nothing is committed here:
+ * the caller commits `ops` with its reply, with no await in between (the plan was read again as they were made).
+ *   handmade, running or paused     nothing (a paused one, when the person asked for the drawing: a fresh card replaces it);
+ *   nothing paid left               the open card closes;
+ *   the reply asks something        no card in it (the open one is priced again where it is);
+ *   the book changed, or the person
+ *   asked for it                    the card moves into this reply, under a new plan id (the old card's Approve is over);
+ *   nothing changed                 the card stays where it is (the reply gets the free "See your book");
+ *   none was ever offered           the comic's first card, once there is a story and nothing is drawn;
+ *   the reply is about something
+ *   else they asked for             the card stays, priced again; a first one waits for the next reply.
+ * After "Not now" it only comes back when the person asks or pages are written. An account that cannot spend gets none.
+ */
+export async function offerForReply(ctx: StudioContext, facts: ReplyFacts): Promise<ReplyOffer> {
+  try {
+    const start = ctx.session.doc;
+    const last = start.workPlan ?? null;
+    if (start.handmade || last?.status === 'running' || (last?.status === 'paused' && !facts.wanted)) return NO_REPLY_OFFER;
+    const open = last?.status === 'proposed' ? last : null;
+    const stands = () => {
+      const now = ctx.session.doc.workPlan;
+      return (now?.id ?? null) === (last?.id ?? null) && (now?.status ?? null) === (last?.status ?? null);
+    };
+    const asks = !!facts.asks || facts.cards.some((c) => c.type !== 'work_plan' && c.type !== 'gate' && isBlockingCard(c, start));
+    if (!open) {
+      // The first card of the comic: the voices on, a story, nothing drawn, and nobody said "Not now" to its price.
+      const declined = last?.status === 'declined' || (start.gate?.status === 'declined' && !start.gate.closedReason && start.gate.action.type === 'render_pages');
+      const untouched = !start.pages.some((p) => hasArt(p) || BUSY.has(p.render.status));
+      const first = simpleOn(ctx.caps) && !facts.cut && !facts.aside && !declined && untouched && last?.status !== 'done' && hasStory(start);
+      // Pages written before anything is drawn, or a comic that grew or shrank: never each small rewrite of a comic whose
+      // drawing was already approved (its changed pages are redrawn one by one).
+      const written = !!facts.planned && !bookComplete(start) && ((untouched && start.planStatus === 'draft') || start.pages.length !== facts.before.pages.length);
+      if (asks || spendBlockedOf(ctx) || !(facts.wanted || written || first)) return NO_REPLY_OFFER;
+    }
+    if (open?.kind === 'book' && bookComplete(start)) return { ...NO_REPLY_OFFER, changed: true, ops: closeOps(start, open), state: 'closed' };
+    const kind = offerKindOf(start);
+    const offer = await prepareOffer(ctx, kind, { ...(open ? { minSteps: 1 } : {}), ...(last ? { prior: last.steps } : {}) });
+    const doc = ctx.session.doc;
+    if (offer.ok === false) {
+      if (open && offer.over && stands()) return { ...NO_REPLY_OFFER, changed: true, ops: closeOps(doc, open), state: 'closed' };
+      // Nothing can be drawn (no key, no access to the model): the reply says why, once, beside what was planned.
+      return !open && offer.cards && !facts.cut ? { ...NO_REPLY_OFFER, cards: offer.cards } : NO_REPLY_OFFER;
+    }
+    if (!open) {
+      const ops = offer.ops();
+      return ops ? { changed: true, cards: [offer.card], ops, state: 'offered' } : NO_REPLY_OFFER;
+    }
+    // The card as the person saw it when they wrote: a price that moved in the middle of the turn is this reply's news.
+    const seen = facts.before.workPlan?.id === open.id ? facts.before.workPlan : open;
+    const changed = !!facts.planned || offerFaceOf(facts.before) !== offerFaceOf(doc) || offerDiffers(seen, offer.plan);
+    const aside = !!facts.aside && !facts.wanted && !facts.planned;
+    if (asks || aside || !(changed || facts.wanted)) {
+      return { ...NO_REPLY_OFFER, changed, ops: offer.inPlace() ?? [], state: asks ? 'asks' : 'same' };
+    }
+    const ops = offer.ops(wasOf(facts.before, seen, doc, offer.plan));
+    return ops ? { changed, cards: [offer.card], ops, state: 'moved' } : NO_REPLY_OFFER;
+  } catch (err) {
+    logger.warn('comic_book_offer_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    return NO_REPLY_OFFER;
+  }
+}
+
+/**
+ * The offer once pages are written (planPages): the Book card, with the price of drawing them and the one Approve. In a
+ * Director turn nothing is committed here: the end of the turn brings the card with the reply (offerForReply). Outside one
+ * (the button, a background draft) the plan goes up now and its card is returned for the message that shows the pages; a
+ * restart in between puts the card up again (session.ts recoveryOps). Null when there is nothing to offer: a handmade book
+ * draws page 1 first, a running or paused plan carries its own approval, every page is drawn, or the comic was drawn from
+ * before and kept its length (`grown`: it gained or lost pages). `steps`: what is free to do first, never a second paid
+ * button beside the card. `gate` is never set (the plan card older comics have was one).
+ */
+export async function offerAfterPages(
+  ctx: StudioContext,
+  opts: Pick<RunActionOptions, 'collectCard' | 'origin'>,
+  how: { assertActive?: () => void; grown?: boolean } = {}
+): Promise<{ cards: Card[]; steps: NextStep[]; gate?: Gate } | null> {
+  const prices = await priceBookFor(ctx);
+  how.assertActive?.();
+  const doc = ctx.session.doc;
+  const last = doc.workPlan;
+  if (doc.handmade || !doc.pages.length || last?.status === 'running' || last?.status === 'paused' || bookComplete(doc)) return null;
+  const open = last?.status === 'proposed';
+  if (!open && !how.grown && (doc.planStatus !== 'draft' || doc.pages.some((p) => hasArt(p) || BUSY.has(p.render.status)))) return null;
+  const free = () => nextStepsFor(ctx.session.doc, { byok: spendIsByok(ctx.keys), prices }).filter((s) => !startsBookWork(s) && (!s.action || s.action.type === 'patch'));
+  if (opts.collectCard) return { cards: [], steps: free() };
+  const offer = await prepareOffer(ctx, 'book', last ? { prior: last.steps } : {});
+  how.assertActive?.();
+  if (offer.ok === false) {
+    if (open && offer.over) closeOfferedBook(ctx, 'nothing_left');
+    return offer.cards ? { cards: offer.cards, steps: free() } : null;
+  }
+  const ops = offer.ops();
+  if (!ops) return null;
+  ctx.session.commit(ops, { origin: opts.origin === 'director' ? 'director' : 'job' });
+  return { cards: [offer.card], steps: free() };
+}
+
+/** "Show my book" after "Not now" (offer_book): the same offer again, priced now, on a card of its own. Free. */
+export async function offerBookAgain(ctx: StudioContext, opts: RunActionOptions): Promise<StartedAction> {
+  const last = ctx.session.doc.workPlan;
+  if (last?.status === 'proposed') return finished({ status: 'done', message: 'Your book is up. Nothing is spent until you approve.' });
+  if (last?.status === 'running' || last?.status === 'paused') return finished({ status: 'done', message: 'Your comic is being made.' });
+  const kind = offerKindOf(ctx.session.doc);
+  const offer = await proposeWorkPlan(ctx, kind, { origin: 'job', minSteps: 1, ...(last ? { prior: last.steps } : {}), ...(opts.runAt !== undefined ? { runAt: opts.runAt } : {}) });
+  if (offer.ok !== false) return finished({ status: 'done', message: offeredText(kind) });
+  if (offer.raced) return finished({ status: 'done', message: 'Your book is up. Nothing is spent until you approve.' });
+  const text = offer.over ? 'Everything is drawn. Nothing was spent.' : (offer.cards?.[0] as { text?: string } | undefined)?.text ?? 'There is nothing to draw right now. Nothing was spent.';
+  commitWithMessage(ctx, { ...opts, origin: 'job' }, [], text, offer.cards ?? [noticeCard('info', text)]);
+  return finished({ status: 'nothing', message: text, nextSteps: [] });
 }
 
 // ── Approve, decline, resume ─────────────────────────────────────────────────
@@ -462,9 +873,12 @@ const offeredPlan = (ctx: StudioContext, planId: string): WorkPlan | null => {
 /** An Approve that lost a race (a second tap, another tab's Approve or Not now meanwhile): nothing more starts. */
 const lateApprove = (ctx: StudioContext, opts: RunActionOptions, planId: string): StartedAction => {
   const plan = ctx.session.doc.workPlan;
-  if (plan && plan.id === planId && plan.status === 'running') return finished({ status: 'done', message: 'That plan of work is already running.' });
-  return refuse(ctx, opts, 'That plan of work was already answered. Nothing was started.', 'CONFLICT');
+  if (plan && plan.id === planId && plan.status === 'running') return finished({ status: 'done', message: RUNNING_TEXT });
+  return refuse(ctx, opts, ANSWERED_TEXT, 'CONFLICT');
 };
+
+const RUNNING_TEXT = 'Your comic is already being made.';
+const ANSWERED_TEXT = 'That card was already answered. Nothing was started.';
 
 /**
  * Approve: the one approval of the whole plan. Checked first, nothing started on a refusal: the plan is still the
@@ -477,16 +891,24 @@ const lateApprove = (ctx: StudioContext, opts: RunActionOptions, planId: string)
  */
 export async function approveWorkPlan(ctx: StudioContext, action: ApproveAction, opts: RunActionOptions): Promise<StartedAction> {
   const plan = ctx.session.doc.workPlan;
-  if (!plan || plan.id !== action.planId) return refuse(ctx, opts, 'That plan of work was replaced by a newer one. Nothing was started.', 'CONFLICT');
-  if (plan.status === 'running') return finished({ status: 'done', message: 'That plan of work is already running.' });
-  if (plan.status !== 'proposed') return refuse(ctx, opts, 'That plan of work was already answered. Nothing was started.', 'CONFLICT');
+  if (!plan || plan.id !== action.planId) return refuse(ctx, opts, 'A newer price replaced this one. Nothing was started.', 'CONFLICT');
+  if (plan.status === 'running') return finished({ status: 'done', message: RUNNING_TEXT });
+  if (plan.status !== 'proposed') return refuse(ctx, opts, ANSWERED_TEXT, 'CONFLICT');
+  // The card shows one line instead of its button while the book waits for something (offerWaits); a tab that still had
+  // the button hears the same.
+  const wait = () => offerWaits(ctx.session.doc, { planning: planningNow(ctx.session) });
+  const waits = wait();
+  if (waits) return refuse(ctx, opts, `${OFFER_WAIT_WORDS[waits]} Nothing was started.`, 'CONFLICT');
+  // Nothing can be drawn at all (no key, no access to the model): said now, never after the writing was paid for.
+  const blocked = drawingBlocked(ctx);
+  if (blocked) return refuse(ctx, opts, blocked.text);
   const runAt = typeof opts.runAt === 'number' && Number.isFinite(opts.runAt) ? opts.runAt : Date.now();
   // The checkpoints as the card shows them now (it opens with the ones a replaced card carried, ticked): a fresh card
   // offered instead of a run keeps them, by row kind.
   const ticked = tickedCheckpoints(plan, action.checkpoints);
-  const carried = new Set(plan.steps.filter((s) => ticked.has(s.id)).map((s) => s.kind));
+  const asTicked = plan.steps.map(({ checkpoint: _was, ...s }): WorkStep => (ticked.has(s.id) ? { ...s, checkpoint: true } : s));
   // The rest of a plan whose first rows were done another way meanwhile is still worth one card (1 step).
-  const offerOpts = { origin: 'job' as const, runAt, checkpoints: carried, minSteps: 1 };
+  const offerOpts = { origin: 'job' as const, runAt, prior: asTicked, minSteps: 1 };
 
   // The quote the card showed (a card for an older version of this plan, or a client that sent none, re-quotes).
   const shown = typeof action.quotedUsd === 'number' && Number.isFinite(action.quotedUsd) ? action.quotedUsd : null;
@@ -500,10 +922,10 @@ export async function approveWorkPlan(ctx: StudioContext, action: ApproveAction,
     const offered = await proposeWorkPlan(ctx, plan.kind, {
       ...offerOpts,
       stop: { reason: why, at: Date.now() },
-      text: (p) => `${stopHeadline(why)} since this plan was offered, so nothing started. Here it is again, priced now: ${costFormatterFor(ctx).approx(planTotalUsd(p.steps))}.`
+      text: () => `${stopHeadline(why)} since this card came up, so nothing started. Here it is again, priced now.`
     });
-    if (!offered.ok) return endOffer(ctx, opts, plan.id, `${offered.reason} Nothing was started.`);
-    return finished({ status: 'blocked', message: 'The plan changed since it was offered; a fresh card is up. Nothing was started.', code: 'CONFLICT' });
+    if (offered.ok === false) return offered.raced ? lateApprove(ctx, opts, plan.id) : endOffer(ctx, opts, plan.id, offered);
+    return finished({ status: 'blocked', message: 'The price changed since this card came up. A new card is up. Nothing was started.', code: 'CONFLICT' });
   };
   if (reason === 'grew' || reason === 'price') return offerAgain(reason);
 
@@ -512,11 +934,11 @@ export async function approveWorkPlan(ctx: StudioContext, action: ApproveAction,
   const balance = await pageBalanceFor(ctx, total);
   if (!offeredPlan(ctx, plan.id)) return lateApprove(ctx, opts, plan.id);
   if (balance.known && !fitsBudget(balance, total)) {
-    const words = shortCreditText(balance, { what: 'this plan of work', usd: total }, costFormatterFor(ctx), undefined, { young: youngCreatorFor(ctx, ctx.session.doc) });
+    const words = shortCreditText(balance, { what: plan.kind === 'book' ? 'your book' : 'this', usd: total }, costFormatterFor(ctx), undefined, { young: youngCreatorFor(ctx, ctx.session.doc) });
     const text = `${words.text} ${creditWays(ctx, balance)}, then approve.`;
     const offered = await proposeWorkPlan(ctx, plan.kind, { ...offerOpts, stop: { reason: 'credit', at: Date.now() }, text: () => text });
     logger.info('comic_work_plan_credit_short', { projectId: ctx.projectId, at: 'approve' });
-    if (!offered.ok) return endOffer(ctx, opts, plan.id, `${offered.reason} Nothing was started.`);
+    if (offered.ok === false) return offered.raced ? lateApprove(ctx, opts, plan.id) : endOffer(ctx, opts, plan.id, offered);
     return finished({ status: 'blocked', message: words.outcome, code: 'BILLING_DENIED' });
   }
 
@@ -525,18 +947,21 @@ export async function approveWorkPlan(ctx: StudioContext, action: ApproveAction,
   const cap = budgetOf(ctx.session.doc.settings);
   if (cap !== undefined && round4(ctx.session.doc.spend.totalUsd + pendingUsdOf(ctx.session) + max) > cap + 1e-9) {
     const cost = costFormatterFor(ctx);
-    const text = `This plan of work would pass the comic’s budget cap (at most ${cost(max)}), so nothing started. Raise the budget, then approve it.`;
+    const text = `This would go over the budget you set for this comic (at most ${cost(max)}), so nothing started. Raise the budget, then approve.`;
     commitWithMessage(ctx, { ...opts, origin: 'job' }, [], text, [noticeCard('info', text)], [RAISE_BUDGET_STEP]);
     return finished({ status: 'blocked', message: text, code: 'BUDGET_EXCEEDED' });
   }
 
   // The plan as it stands now (nothing below awaits after this read). Its rows must still be the ones the checks above
-  // priced: a free pick meanwhile (Length, Friends, Look, or a Director turn) re-quotes an offered card in place
+  // priced: a free pick meanwhile (Length, Characters, Look, or a Director turn) re-quotes an offered card in place
   // (refreshOfferedBook), and the person approved the rows and the price they saw, not the new ones. Moved rows are
   // offered again, priced now, as a moved quote is; the run, its ceiling and the checks always read the same rows.
   const current = offeredPlan(ctx, plan.id);
   if (!current) return lateApprove(ctx, opts, plan.id);
   if (!sameRows(current.steps, plan.steps)) return offerAgain('price');
+  // A look asked for, or pages being written again, while the checks above were out: the book waits, nothing starts.
+  const late = wait();
+  if (late) return refuse(ctx, opts, `${OFFER_WAIT_WORDS[late]} Nothing was started.`, 'CONFLICT');
   const running: WorkPlan = {
     ...current,
     status: 'running',
@@ -549,15 +974,16 @@ export async function approveWorkPlan(ctx: StudioContext, action: ApproveAction,
     approvedAt: runAt
   };
   delete running.stop;
+  delete running.was;
   // Simple creation's counters (KID-5): the questions and taps it took to reach the first Approve on a comic with
   // nothing drawn yet. Enums and counts only (counters.ts); read before the commit, which changes neither.
   if (simpleOn(ctx.caps) && isFirstStartApprove(ctx.session.doc, drawnPages(ctx.session.doc).length)) {
     logSimpleStart(voiceFor(ctx, ctx.session.doc), questionCardsIn(ctx.session.doc.conversation), action.taps);
   }
-  ctx.session.commit([{ op: 'work_plan', plan: running }], { origin: 'user', label: 'Approve plan of work' });
+  ctx.session.commit([{ op: 'work_plan', plan: running }], { origin: 'user', label: 'Approve' });
   logger.info('comic_work_plan_approved', { projectId: ctx.projectId, steps: running.steps.length, checkpoints: ticked.size });
   return {
-    outcome: { status: 'done', message: `Approved the plan of work: ${running.steps.length} steps, at most ${costFormatterFor(ctx)(max)}. It runs step by step now.` },
+    outcome: { status: 'done', message: `Approved: ${running.steps.length} steps, at most ${costFormatterFor(ctx)(max)}. They run one after another now.` },
     done: runWorkPlan(ctx, running.id, { caps: opts.caps })
   };
 }
@@ -566,10 +992,10 @@ export async function approveWorkPlan(ctx: StudioContext, action: ApproveAction,
  * An offer that can no longer run as offered and has nothing to offer instead (nothing left to do, or every step is
  * free now): the plan ends, its card reads "ended", and the notice says why. Nothing was started.
  */
-const endOffer = (ctx: StudioContext, opts: RunActionOptions, planId: string, message: string): StartedAction => {
+const endOffer = (ctx: StudioContext, opts: RunActionOptions, planId: string, offer: NoOffer): StartedAction => {
   const plan = offeredPlan(ctx, planId);
-  if (plan) ctx.session.commit(planOps(ctx.session.doc, { ...plan, status: 'declined' }, 'ended'), { origin: 'job' });
-  return refuse(ctx, opts, message);
+  if (plan && offer.over) ctx.session.commit(planOps(ctx.session.doc, { ...plan, status: 'declined' }, 'ended'), { origin: 'job' });
+  return refuse(ctx, opts, offer.over ? 'Everything is drawn already. Nothing was started.' : `${offer.reason} Nothing was started.`);
 };
 
 /** The same rows at the same prices (ids and ticks aside): what a run's ceiling and the approve-time checks rest on. */
@@ -588,15 +1014,15 @@ const nextMoveStop = (plan: WorkPlan, needs: readonly StepNeed[], fresh: Readonl
  */
 export function declineWorkPlan(ctx: StudioContext, planId: string): StartedAction {
   const plan = ctx.session.doc.workPlan;
-  if (!plan || plan.id !== planId) return finished({ status: 'blocked', message: 'That plan of work is no longer the comic’s plan. Nothing was changed.' });
-  if (plan.status !== 'proposed' && plan.status !== 'paused') return finished({ status: 'done', message: 'That plan of work was already answered.' });
+  if (!plan || plan.id !== planId) return finished({ status: 'blocked', message: 'A newer card replaced this one. Nothing was changed.' });
+  if (plan.status !== 'proposed' && plan.status !== 'paused') return finished({ status: 'done', message: 'That card was already answered.' });
   if (plan.status === 'paused') {
     const ended: WorkPlan = { ...plan, status: 'declined' };
-    ctx.session.commit(planOps(ctx.session.doc, ended, 'ended'), { origin: 'user', label: 'End plan of work' });
-    return finished({ status: 'done', message: 'The creator ended the paused plan of work. What it already made is kept; nothing more runs.' });
+    ctx.session.commit(planOps(ctx.session.doc, ended, 'ended'), { origin: 'user', label: 'Stop here' });
+    return finished({ status: 'done', message: 'Stopped here. What is already made is kept.' });
   }
-  ctx.session.commit(planOps(ctx.session.doc, { ...plan, status: 'declined' }, 'declined'), { origin: 'user', label: 'Plan of work: not now' });
-  return finished({ status: 'done', message: 'The creator chose not to run the plan of work now. Nothing was spent.' });
+  ctx.session.commit(planOps(ctx.session.doc, { ...plan, status: 'declined' }, 'declined'), { origin: 'user', label: 'Not now' });
+  return finished({ status: 'done', message: 'Not now. Nothing was spent.' });
 }
 
 /**
@@ -608,14 +1034,16 @@ export function declineWorkPlan(ctx: StudioContext, planId: string): StartedActi
  */
 export function resumeWorkPlan(ctx: StudioContext, planId: string, opts: RunActionOptions, quotedUsd?: number): StartedAction {
   const plan = ctx.session.doc.workPlan;
-  if (!plan || plan.id !== planId) return finished({ status: 'blocked', message: 'That plan of work is no longer the comic’s plan. Nothing was started.', code: 'CONFLICT' });
-  if (plan.status === 'running') return finished({ status: 'done', message: 'The plan of work is already running.' });
-  if (plan.status !== 'paused') return finished({ status: 'blocked', message: 'That plan of work is not paused. Nothing was started.', code: 'CONFLICT' });
+  if (!plan || plan.id !== planId) return finished({ status: 'blocked', message: 'A newer card replaced this one. Nothing was started.', code: 'CONFLICT' });
+  if (plan.status === 'running') return finished({ status: 'done', message: RUNNING_TEXT });
+  if (plan.status !== 'paused') return finished({ status: 'blocked', message: ANSWERED_TEXT, code: 'CONFLICT' });
+  // The pages are being written again: what is left of this plan is for the old ones.
+  if (planningNow(ctx.session)) return refuse(ctx, opts, `${OFFER_WAIT_WORDS.writing} Nothing was started.`, 'CONFLICT');
   if (quotedUsd !== undefined && priceMoved(quotedUsd, planTotalUsd(remainingSteps(plan)))) {
     logger.info('comic_work_plan_resume_stale', { projectId: ctx.projectId });
     return finished({
       status: 'blocked',
-      message: `What is left of this plan costs more than the card showed (${costFormatterFor(ctx).approx(planTotalUsd(remainingSteps(plan)))} now), so nothing started. Check the card, then resume.`,
+      message: `What is left costs more than the card showed (${costFormatterFor(ctx).approx(planTotalUsd(remainingSteps(plan)))} now), so nothing started. Check the card, then resume.`,
       code: 'CONFLICT'
     });
   }
@@ -628,9 +1056,9 @@ export function resumeWorkPlan(ctx: StudioContext, planId: string, opts: RunActi
   // the next page's reference like any page) and the rest draws without checking it again.
   const pilot = plan.stop?.reason === 'style_check' ? stylePilotOf(ctx.session.doc) : undefined;
   const keep: DocOp[] = pilot?.verdict === 'miss' ? styleKeptOps(ctx.session.doc, pilot, Date.now()) : [];
-  ctx.session.commit([...keep, { op: 'work_plan', plan: running }], { origin: 'user', label: 'Resume plan of work' });
+  ctx.session.commit([...keep, { op: 'work_plan', plan: running }], { origin: 'user', label: 'Resume' });
   return {
-    outcome: { status: 'done', message: 'Resumed the plan of work under its approval.' },
+    outcome: { status: 'done', message: 'Carrying on from where it stopped.' },
     done: runWorkPlan(ctx, planId, { caps: opts.caps, ...(atRow ? { passCheckpoint: atRow.id } : {}) })
   };
 }
@@ -757,15 +1185,15 @@ const why = (ctx: StudioContext, reason: WorkPlanStopReason, plan: WorkPlan, ste
         const row = plan.steps.find((s) => s.kind === n.kind);
         return row ? row.status !== 'done' && (n.count ?? 0) > (row.count ?? 0) + (row.room ?? 0) : n.kind === 'sheets';
       });
-      if (grown?.kind === 'sheets') return `the story now has ${grown.count === 1 ? 'a character' : `${grown.count} characters`} to draw a cast sheet for, more than this plan covered.`;
-      if (grown?.kind === 'pages') return `there are now ${grown.count} pages to draw, more than this plan covered.`;
-      return 'there is more to do than this plan covered.';
+      if (grown?.kind === 'sheets') return `the story has ${grown.count === 1 ? 'a new character' : `${grown.count} characters`} to draw, more than you approved.`;
+      if (grown?.kind === 'pages') return `there are ${grown.count} pages to draw, more than you approved.`;
+      return 'there is more to do than you approved.';
     }
     case 'price': {
       const rest = remainingSteps(plan);
       const was = rest.reduce((sum, s) => sum + Math.max(s.usd, s.maxUsd ?? 0), 0);
       const now = rest.reduce((sum, s) => sum + rowBound(s, fresh), 0);
-      return now > was ? `the rest now comes to ${cost.approx(now)} (it was ${cost.approx(was)}).` : `${step.label} would take the run past what you approved.`;
+      return now > was ? `the rest now comes to ${cost.approx(now)} (it was ${cost.approx(was)}).` : `${stepNoun(step)} would go past what you approved.`;
     }
     case 'checkpoint':
       return '';
@@ -774,20 +1202,20 @@ const why = (ctx: StudioContext, reason: WorkPlanStopReason, plan: WorkPlan, ste
   }
 };
 
-/** What the person asked to see before this row ("the plan", "the cast", "the pages"). */
-const seenWords = (plan: WorkPlan, step: WorkStep): string => {
-  const before = plan.steps[plan.steps.indexOf(step) - 1];
-  switch (before?.kind) {
+/** The run stopped where the person asked to look first: what they are looking at now, and that one tap carries on. */
+const lookFirstText = (plan: WorkPlan, step: WorkStep): string => {
+  const carryOn = 'as you asked. Approve when you are ready to carry on.';
+  switch (plan.steps[plan.steps.indexOf(step) - 1]?.kind) {
     case 'read':
-      return 'what I learned from your drawings';
+      return `Here is what I learned from your drawings, ${carryOn}`;
     case 'plan':
-      return 'the page plan';
+      return 'Here are the pages I wrote, as you asked. Nothing is drawn yet. Approve when you are ready.';
     case 'sheets':
-      return 'the cast sheets';
+      return `Here are your characters, ${carryOn}`;
     case 'pages':
-      return 'the pages';
+      return `Here are the pages, ${carryOn}`;
     default:
-      return 'the work so far';
+      return `Here is the work so far, ${carryOn}`;
   }
 };
 
@@ -879,13 +1307,13 @@ async function finishPlan(ctx: StudioContext, plan: WorkPlan, say: RunActionOpti
   const doc = ctx.session.doc;
   const done: WorkPlan = { ...plan, status: 'done', steps: plan.steps.map((s) => ({ ...s, status: 'done' as const })) };
   delete done.stop;
-  const spent = planSpentUsd(done.steps);
-  const cost = costFormatterFor(ctx);
+  // What the whole comic has cost, looks and chat included: "in all" is never only this run's share.
+  const spent = doc.spend.totalUsd;
+  const total = spent > 0 ? ` It cost ${costFormatterFor(ctx).approx(spent)} in all.` : '';
   const held = doc.handmade ? null : planCheckGate(doc, pageTargets(doc).map((p) => p.id));
-  const lead = `Your plan of work is done (${done.steps.length} steps${spent > 0 ? `, ${cost.approx(spent)} in all` : ''}).`;
-  const text = held?.heldBack.length && held.notice ? `${lead} ${held.notice}` : `${lead} Your comic is ready to read and publish.`;
+  const text = held?.heldBack.length && held.notice ? `I drew everything I could.${total} ${held.notice}` : `Your comic is finished.${total}`;
   const steps = nextStepsFor(doc, { byok: spendIsByok(ctx.keys), prices: await priceBookWithin(ctx) });
-  commitWithMessage(ctx, say, planOps(doc, done, 'done'), inVoice(ctx, text), [], steps);
+  commitWithMessage(ctx, say, planOps(doc, done, 'done'), inVoice(ctx, text), [], steps, undefined, true);
   logger.info('comic_work_plan_done', { projectId: ctx.projectId, steps: done.steps.length });
 }
 
@@ -908,25 +1336,29 @@ async function stopPlan(
   logger.info('comic_work_plan_stopped', { projectId: ctx.projectId, reason, step: step.kind });
   if (reason === 'grew' || reason === 'price' || reason === 'credit' || reason === 'checkpoint') {
     // The fresh plan keeps the person's checkpoints, except the one just reached (they are seeing it now).
-    const carried = new Set(remainingSteps(plan).filter((s) => s.checkpoint && !(reason === 'checkpoint' && s.id === step.id)).map((s) => s.kind));
+    const prior = remainingSteps(plan).map(({ checkpoint, ...s }): WorkStep => (checkpoint && !(reason === 'checkpoint' && s.id === step.id) ? { ...s, checkpoint } : s));
     const lead =
       reason === 'checkpoint'
-        ? `Here’s ${seenWords(plan, step)}, as you asked. Approve to carry on with “${step.label}”.`
+        ? lookFirstText(plan, step)
         : reason === 'credit' && facts.balance?.known
           ? `${shortCreditText(facts.balance, { what: stepNoun(step), usd: facts.need ?? rowBound(step, facts.fresh) }, cost, undefined, { young }).text} ${creditWays(ctx, facts.balance)}, then approve the rest.`
           : reason === 'credit'
             ? `Not enough ${shortOf} for ${stepNoun(step)}, so it didn’t start. ${young ? 'Nothing was used up.' : 'Nothing was charged.'} ${creditWays(ctx, facts.balance)}, then approve the rest.`
-            : `${stopHeadline(reason)}: ${why(ctx, reason, plan, step, facts.needs, facts.fresh)} Nothing more starts until you approve the rest, priced now.`;
+            : `${stopHeadline(reason)}: ${why(ctx, reason, plan, step, facts.needs, facts.fresh)} Nothing more starts until you approve the rest.`;
     const offered = await proposeWorkPlan(ctx, plan.kind, {
       origin: 'job',
       ...(facts.say.runAt !== undefined ? { runAt: facts.say.runAt } : {}),
       stop: { reason, stepId: step.id, at },
       replacing: plan,
       minSteps: 1,
-      checkpoints: carried,
+      prior,
       text: () => lead
     });
     if (offered.ok) return;
+    // Somebody ended the run while the rest was being priced: it stays ended.
+    const live = livePlan(ctx, plan.id);
+    if (!live) return;
+    plan = live;
     // Nothing paid left to offer: pause instead, so Resume still finishes it.
   }
   const paused: WorkPlan = {
@@ -935,19 +1367,19 @@ async function stopPlan(
     steps: plan.steps.map((s) => (s.status === 'running' ? { ...s, status: 'todo' as const } : s)),
     stop: { reason, stepId: step.id, at }
   };
-  const position = `step ${paused.steps.indexOf(paused.steps.find((s) => s.id === step.id) ?? step) + 1} of ${paused.steps.length}`;
+  const what = stepNoun(step);
   // Resume and End plan live on the plan's card, which stays live while the plan is paused (a chip here would vanish
   // as soon as anything else is posted, and a restart posts none).
   const text =
     reason === 'stopped'
-      ? `Paused before ${position} (“${step.label}”). Anything already drawing finishes and is kept; nothing new starts until you press Resume on the plan’s card.`
+      ? `I stopped before ${what}. What is already being drawn finishes and is kept. Tap Resume to carry on.`
       : reason === 'budget'
-        ? `Paused before ${position}: “${step.label}” would pass the comic’s budget cap. Raise the budget, then press Resume on the plan’s card.`
+        ? `I stopped before ${what}: it would go over the budget you set for this comic. Raise the budget, then tap Resume.`
         : reason === 'credit'
-          ? `Paused before ${position}: not enough ${shortOf} for ${stepNoun(step)}. ${creditWays(ctx, facts.balance)}, then press Resume on the plan’s card.`
+          ? `I stopped before ${what}: not enough ${shortOf} for it. ${creditWays(ctx, facts.balance)}, then tap Resume.`
           : reason === 'style_check'
-            ? `Paused at ${position}: ${stopHeadline('style_check').toLowerCase()}. Keep going on the Style check (or Resume on the plan’s card) carries on under the same approval; Redraw closer tries page 1 again first.`
-            : `Paused at ${position}: “${step.label}” didn’t finish. Resume on the plan’s card tries it again under the same approval.`;
+            ? `I stopped after page 1: it missed your drawings. Keep going on the Style check (or Resume) carries on with it as it is; Redraw closer tries page 1 again first.`
+            : `I stopped at ${what}: it didn’t finish. Tap Resume to try it again. You already approved it.`;
   const chips: NextStep[] = reason === 'budget' ? [RAISE_BUDGET_STEP] : [];
   commitWithMessage(ctx, facts.say, [{ op: 'work_plan', plan: paused }], inVoice(ctx, text), [], chips);
 }

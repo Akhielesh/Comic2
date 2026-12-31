@@ -50,7 +50,7 @@ describe('StageMap', () => {
     // Each target says which stage it belongs to and where it goes.
     expect(targets()[3]).toHaveAccessibleName('Draw the rest');
     expect(targets()[3]).toHaveAccessibleDescription('Draw, now. 6 pages to draw. Opens the Pages tab.');
-    expect(targets()[2]).toHaveAccessibleDescription('Plan, done. Nothing left. Opens the Pages tab.');
+    expect(targets()[2]).toHaveAccessibleDescription('Pages, done. Nothing left. Opens the Pages tab.');
   });
 
   it('keyboard: native buttons in order; arrows, Home and End move between targets; Enter goes there', () => {

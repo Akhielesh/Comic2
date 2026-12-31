@@ -126,6 +126,8 @@ export const touchedKeys = (op: DocOp, doc?: ComicDoc): string[] => {
       case 'reader':
       case 'plan_input_hash':
         return [K.meta];
+      case 'kept_plan':
+        return [];
       case 'source':
         return [K.source];
       case 'style':

@@ -36,7 +36,7 @@ export const MODEL_STATUS_BANNER_ORDER = 1000;
 
 const KINDS: ImageJobKind[] = ['page', 'cover', 'sheet', 'style_option'];
 
-/** The models this comic draws with right now: the lock for every kind, else each kind's tier model (+ style tests). */
+/** The models this comic draws with right now: the lock for every kind, else each kind's tier model (+ quick looks). */
 export const watchedModelIds = (doc: ComicDoc | null | undefined): string[] => {
   if (!doc) return [];
   const lock = deriveLock(doc);

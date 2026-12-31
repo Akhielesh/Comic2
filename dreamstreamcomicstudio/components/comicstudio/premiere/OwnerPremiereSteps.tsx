@@ -11,6 +11,7 @@
 //     their voice (`voice`: young hears it first). No Library, no price, and the price sheet is never even read for them.
 
 import React from 'react';
+import { bookHasCover } from '../../../shared/comic/book';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { estimateOne, hasImage, isBusy, studioByok } from '../board/boardModel';
 import { useCostFormat } from '../board/costFormat';
@@ -42,7 +43,7 @@ export interface OwnerPremiereStepsProps {
 }
 
 /** The cover still needs drawing: no art yet and nothing drawing it. */
-export const coverToMake = (doc: Pick<ComicDoc, 'cover'>): boolean => !hasImage(doc.cover?.render) && !isBusy(doc.cover?.render);
+export const coverToMake = (doc: Pick<ComicDoc, 'cover' | 'book'>): boolean => bookHasCover(doc) && !hasImage(doc.cover?.render) && !isBusy(doc.cover?.render);
 
 export const OwnerPremiereSteps: React.FC<OwnerPremiereStepsProps> = ({ studio, doc, kids, voice, readAgain, onShare, onPublish, onReadToMe, onLeave, fixedPrices, onPrint }) => {
   const cost = useCostFormat(studio.caps);

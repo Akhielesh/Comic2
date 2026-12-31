@@ -55,7 +55,7 @@ const lead: OpSanitizer<Op<'style_lead'>> = {
     if (strength !== undefined && strength !== null && strength !== 'exact' && strength !== 'inspired') throw bad('Exactly like your drawings, or inspired by them?');
     if (op.lead === 'samples') {
       if (!styleSamplesOn(ctx.caps)) throw new StudioError('NOT_AVAILABLE', "Drawing a comic from your drawings isn't available yet.", { status: 403 });
-      if (!styleSamplesOf(doc).length) throw bad('Add a drawing to Style first.');
+      if (!styleSamplesOf(doc).length) throw bad('Add a drawing to Look first.');
     }
     // Published art is inspiration only: "Exactly like mine" stays off while the read says so. No strength (an Undo's
     // null, or none set yet) draws exactly, so a samples lead on published art is set to Inspired instead.
@@ -73,7 +73,7 @@ const sample: OpSanitizer<Op<'style_sample'>> = {
   op: 'style_sample',
   sanitize(doc, op) {
     onlyKeys(op as unknown as Record<string, unknown>, ['op', 'path', 'best', 'hidden', 'role'], 'whether a drawing is starred, hidden or only an inspiration');
-    if (typeof op.path !== 'string' || !(doc.style.refs ?? []).some((r) => r.path === op.path)) throw bad('That drawing is no longer in Style.');
+    if (typeof op.path !== 'string' || !(doc.style.refs ?? []).some((r) => r.path === op.path)) throw bad('That drawing is no longer in Look.');
     const out: Op<'style_sample'> = { op: 'style_sample', path: op.path };
     if (op.best !== undefined) {
       if (typeof op.best !== 'boolean') throw bad('Star this drawing?');
@@ -147,7 +147,7 @@ const look: OpSanitizer<Op<'style_look'>> = {
   sanitize(doc, op, ctx) {
     onlyKeys(op as unknown as Record<string, unknown>, ['op', 'name', 'confirmed', 'at'], 'the Look’s name and whether it looks right');
     const profile = doc.style.profile;
-    if (!profile) throw bad('Add a drawing to Style first.');
+    if (!profile) throw bad('Add a drawing to Look first.');
     const out: Op<'style_look'> = { op: 'style_look' };
     if (op.name !== undefined) out.name = op.name === null ? null : ownWords(op.name, LOOK_NAME_MAX, 'the Look’s name') || null;
     if (op.confirmed !== undefined) {

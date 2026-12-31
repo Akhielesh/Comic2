@@ -322,9 +322,9 @@ export function fontsForDoc(doc: ComicDoc, langs?: string[]): FontId[] {
     if (!id || !FONT_IDS.includes(id)) continue;
     for (const lang of base) out.add(resolveLetteringFont(id, 'caption', lang).fontId);
   }
-  // PUB-1: a masthead preset's faces, and the kicker's and badge's (only when the cover has one of them, so older covers
-  // ask for exactly the faces they did).
-  if (cover?.preset || doc.cover?.kicker || doc.cover?.badge) {
+  // PUB-1: a masthead preset's faces, and the kicker's, badge's and byline's (only when the cover has one of them, so
+  // older covers ask for exactly the faces they did).
+  if (cover?.preset || doc.cover?.kicker || doc.cover?.badge || doc.cover?.byline) {
     for (const id of mastheadFaces(cover?.preset)) for (const lang of base) out.add(resolveLetteringFont(id, 'caption', lang).fontId);
   }
   return [...FONT_IDS, ...PRO_FONT_IDS].filter((id) => out.has(id)) as FontId[];

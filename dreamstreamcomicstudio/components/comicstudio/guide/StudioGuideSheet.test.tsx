@@ -18,7 +18,7 @@ describe('StudioGuideBody', () => {
     const steps = screen.getAllByRole('button').filter((b) => b.hasAttribute('data-guide-stage'));
     expect(steps.map((b) => b.getAttribute('data-guide-stage'))).toEqual(['story', 'style', 'plan', 'draw', 'publish']);
     const here = steps.find((b) => b.getAttribute('aria-current') === 'step')!;
-    expect(here).toHaveTextContent('Plan · You are here');
+    expect(here).toHaveTextContent('Pages · You are here');
     expect(here).toHaveTextContent('Read your plan. Nothing is drawn yet.');
     fireEvent.click(steps[3]);
     expect(onGo).toHaveBeenCalledWith('pages');

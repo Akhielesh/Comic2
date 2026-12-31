@@ -31,6 +31,7 @@ import {
   collectAssetPaths,
   coverCastOf,
   findPage,
+  isPageStale,
   legacyPlanInputHashOf,
   legacySpecHashFor,
   mapAssetRefs,
@@ -45,11 +46,12 @@ import {
   type RenderTarget
 } from '../../../shared/comic/doc.js';
 import { canServeToOwner } from '../../../shared/comic/safety.js';
+import { bookOfferStands } from '../../../shared/comic/finish.js';
 import { gateClosedFor, gateStampOps } from '../../../shared/comic/settle.js';
 import { logger } from '../lib/logger.js';
 import { isLibraryPath, isPublicationPath, isQuarantinePath } from './storagePaths.js';
 import { interruptedTurnOps } from './resumeTurn.js';
-import { StudioError, type AssetStore, type DocStore, type ProjectRowSummary, type StudioErrorCode, type StudioEventListener, type StudioSessionApi } from './types.js';
+import { StudioError, type AssetStore, type DocStore, type PlanningNow, type ProjectRowSummary, type StudioErrorCode, type StudioEventListener, type StudioSessionApi } from './types.js';
 // --- history (versions plan §4.1; H0 seam: no-op hooks until H2) ---
 import { createHistoryHooks, type HistoryHooks } from './history/hooks.js';
 
@@ -358,7 +360,10 @@ const interruptDraftOp = (draft: DirectorDraft): DocOp => {
 
 /** The line a plan of work paused by a restart leaves in the conversation. */
 export const WORK_PLAN_RESTART_TEXT =
-  'Your plan of work paused when the studio restarted. Anything already drawn is kept; nothing new starts until you press Resume on the plan’s card.';
+  'I stopped when the studio restarted. What is already drawn is kept. Tap Resume to carry on.';
+
+/** The line beside an offer whose card was not up when the studio restarted (recoveryOps). */
+export const WORK_PLAN_CARD_AGAIN_TEXT = 'Here is your book. Nothing is spent until you approve.';
 
 export const recoveryOps = (doc: ComicDoc, opts: { now: number; allInFlight: boolean }): DocOp[] => {
   const ops: DocOp[] = [];
@@ -395,6 +400,15 @@ export const recoveryOps = (doc: ComicDoc, opts: { now: number; allInFlight: boo
     ops.push({ op: 'work_plan', plan: { ...plan, status: 'paused', steps, stop: { reason: 'stopped', at: opts.now } } });
     ops.push({ op: 'message', msg: { id: newId('msg'), role: 'assistant', text: WORK_PLAN_RESTART_TEXT, at: opts.now, ...(typeof plan.approvedAt === 'number' ? { runAt: plan.approvedAt } : {}) } });
   }
+  // An offer whose card never came up: the studio restarted between pricing the book and showing it (offerAfterPages). The
+  // card is put up now, so the comic never waits for an Approve nobody can see.
+  const offer = doc.workPlan;
+  if (opts.allInFlight && offer && bookOfferStands(doc) && !doc.conversation.some((m) => m.cards?.some((c) => c.type === 'work_plan' && c.planId === offer.id))) {
+    ops.push({
+      op: 'message',
+      msg: { id: newId('msg'), role: 'assistant', text: WORK_PLAN_CARD_AGAIN_TEXT, at: opts.now, cards: [{ type: 'work_plan', id: offer.cardId ?? newId('card'), planId: offer.id, kind: offer.kind, steps: offer.steps }] }
+    });
+  }
   // A Director turn still 'running' died with the process (RES-1): it becomes 'failed' with one line and a Try again that
   // continues it (resumeTurn.ts). What it did is in the comic already; nothing restarts by itself.
   if (opts.allInFlight) ops.push(...interruptedTurnOps(doc, opts.now));
@@ -402,6 +416,10 @@ export const recoveryOps = (doc: ComicDoc, opts: { now: number; allInFlight: boo
     ops.push({ op: 'gate', gate: { ...doc.gate, status: 'declined' } });
     // Settled cards: the card says the approval lapsed ("Closed after a day"), never the creator's "Not now".
     ops.push(...gateStampOps(doc, doc.gate.id, gateClosedFor(doc.gate, 'expired', 'system', opts.now)));
+  }
+  // A comic drawn to the end has settled on its pages: the plan kept behind them goes (it is only weight then).
+  if (doc.keptPlan && doc.pages.length && doc.pages.every((p) => p.render.status === 'ready' && !!p.render.asset && !isPageStale(doc, p))) {
+    ops.push({ op: 'kept_plan', plan: null });
   }
   try {
     ops.push(...legacySpecHashOps(doc));
@@ -661,7 +679,7 @@ export class StudioSession implements StudioSessionApi {
    * tab with no stream of its own attaches while either is set, so work started elsewhere reaches it by stream.
    */
   get live(): StudioLive {
-    return { turn: this.turnRunning, jobs: this.jobsInFlight };
+    return { turn: this.turnRunning, jobs: this.jobsInFlight, ...(this.planning ? { planning: true as const } : {}) };
   }
 
   /** The replies the running director turn is writing, as streamed so far (msgId → text), or undefined when none is. */
@@ -750,6 +768,8 @@ export class StudioSession implements StudioSessionApi {
 
   /** VIS-1 USER-SET: a Director commit keeps the person's picks on panels its turn did not name. */
   directing?: UserSetTurn;
+  /** The pages being written right now (types.ts PlanningNow): in memory only. */
+  planning: PlanningNow | null = null;
 
   private keepUserSet(ops: DocOp[]): DocOp[] {
     const { ops: kept, kept: n } = respectUserSet(ops, this.current, this.directing);

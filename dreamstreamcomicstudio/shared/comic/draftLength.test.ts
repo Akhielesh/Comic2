@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { bookShapeFor } from './bookShape';
 import { DEFAULT_FORMAT, createEmptyDoc } from './doc';
-import { GROWN_LENGTHS, draftPageCount, formatUntouched, lengthWordOf, statedPageCount, youngAsk } from './draftLength';
+import { GROWN_LENGTHS, draftPageCount, formatUntouched, lengthWordOf, statedPageCount, statedPageRange, youngAsk } from './draftLength';
 
 const fresh = { format: DEFAULT_FORMAT };
 
@@ -29,6 +29,33 @@ describe('statedPageCount', () => {
     expect(statedPageCount('A bedtime story for my 5-year-old, 8 pages please')).toBe(8);
     expect(statedPageCount('A sleepy owl. 6 pages.')).toBe(6);
     expect(statedPageCount('A fox and a hen, about 10 pages long')).toBe(10);
+  });
+});
+
+describe('a length said as a range', () => {
+  it('asks for its middle, and the range is kept', () => {
+    for (const [text, min, max, middle] of [
+      ['make it 15-20 pages', 15, 20, 18],
+      ['A 15–20 page comic about a tidal clock', 15, 20, 18],
+      ['a sleepy owl, 10 to 12 pages please', 10, 12, 11],
+      ['I want it between 6 and 8 pages', 6, 8, 7],
+      ['keep it to six to eight pages', 6, 8, 7]
+    ] as const) {
+      expect(statedPageRange(text), text).toEqual({ min, max });
+      expect(statedPageCount(text), text).toBe(middle);
+    }
+    expect(draftPageCount(fresh, 'A 15-20 page comic about a tidal clock', 40)).toBe(18);
+  });
+
+  it('one count is no range, and the last length said still wins', () => {
+    expect(statedPageRange('a four-page picture book')).toBeUndefined();
+    expect(statedPageRange('a twenty-five page comic')).toBeUndefined();
+    expect(statedPageCount('a twenty-five page comic')).toBe(25);
+    expect(statedPageRange('make it twenty-five to thirty pages')).toEqual({ min: 25, max: 30 });
+    expect(statedPageRange('15-20 pages, no, make it 8 pages')).toBeUndefined();
+    expect(statedPageCount('15-20 pages, no, make it 8 pages')).toBe(8);
+    expect(statedPageCount('Three sisters read pages 3 to 5')).toBeUndefined();
+    expect(statedPageCount('He tore 3 to 5 pages from the ledger, and ran')).toBeUndefined();
   });
 });
 

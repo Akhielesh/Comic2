@@ -19,7 +19,8 @@ import {
   pagesToDraw,
   presetOps,
   renderModelNickname,
-  sheetsNeededFor
+  sheetsNeededFor,
+  drawWhat
 } from './boardModel';
 import { makeSampleDoc } from './__fixtures__/sampleDoc';
 
@@ -159,7 +160,7 @@ describe('presets', () => {
   it('drafts the preset, drops a board from another look, and syncs color mode', () => {
     const doc = makeSampleDoc();
     const ops = presetOps(doc, getStylePreset('noir-ink')!);
-    expect(ops[0]).toMatchObject({ op: 'style', patch: { status: 'drafted', presetId: 'noir-ink', board: null } });
+    expect(ops[0]).toMatchObject({ op: 'style', patch: { status: 'drafted', presetId: 'noir-ink', board: null, chosen: true } });
     expect(ops[1]).toEqual({ op: 'format', patch: { colorMode: 'bw' } });
   });
 
@@ -181,5 +182,15 @@ describe('labels', () => {
     expect(formatSpend(0.004)).toBe('$0.004');
     expect(formatSpend(0.4)).toBe('$0.40');
     expect(formatSpend(0)).toBe('$0.00');
+  });
+});
+
+describe('drawWhat', () => {
+  it('says what a draw covers in plain words, never "sheets"', () => {
+    expect(drawWhat(12, 3)).toBe('12 pages and 3 pictures of your characters');
+    expect(drawWhat(2, 1, true)).toBe('2 pages, 1 picture of your characters and the cover');
+    expect(drawWhat(1, 0)).toBe('1 page');
+    expect(drawWhat(0, 0, true)).toBe('the cover');
+    expect(drawWhat(0, 0)).toBe('');
   });
 });

@@ -169,7 +169,7 @@ describe('outage copy (models.md §3.6 G/H) and money honesty', () => {
     expect(notDrawnSentence({ action: page2, pageNumber: () => 2, origin: 'mid_run' })).toBe("Page 2 wasn't drawn.");
     expect(notDrawnSentence({ action: page2, pageNumber: () => 2 })).toBe("Page 2 wasn't drawn.");
     expect(notDrawnSentence({ action: { type: 'render_style_options', quotedUsd: 0.1 }, origin: 'preflight' })).toBe(
-      "The style tests weren't drawn, and you weren't charged for them."
+      "The looks weren't drawn, and you weren't charged for them."
     );
   });
 

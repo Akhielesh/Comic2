@@ -15,6 +15,7 @@ import { openSubject } from './openSubject';
 import { ReaderTab, liveShareUrl } from './ReaderTab';
 import { StoryTab, languageChipText } from './StoryTab';
 import { STYLE_DIRECTIONS, StyleTab } from './StyleTab';
+import { pageLooksOf } from '../../../shared/comic/pageLooks';
 import { byokFromDoc, estimateOne, presetOps, quoteStyleOptions } from './boardModel';
 import { SAMPLE_NOW, asset, makeSampleDoc, makeStudio } from './__fixtures__/sampleDoc';
 
@@ -489,11 +490,11 @@ describe('StyleTab', () => {
     expect(studio.act).not.toHaveBeenCalled();
   });
 
-  it('shows the locked board and edits the spec', () => {
+  it('shows the picture of the chosen look and edits its words', () => {
     const studio = makeStudio();
     render(<StyleTab studio={studio} doc={studio.doc!} />);
-    expect(screen.getByRole('img', { name: 'Locked style board' })).toHaveAttribute('src', 'https://cdn.test/u/proj/style/board.png');
-    edit(screen.getByLabelText('Art direction'), 'Heavy brush inks, warm palette.');
+    expect(screen.getByRole('img', { name: 'The look you chose' })).toHaveAttribute('src', 'https://cdn.test/u/proj/style/board.png');
+    edit(screen.getByLabelText('How it is drawn'), 'Heavy brush inks, warm palette.');
     expect(studio.patch).toHaveBeenCalledWith([{ op: 'style', patch: { spec: 'Heavy brush inks, warm palette.' } }]);
   });
 
@@ -532,7 +533,7 @@ describe('StyleTab', () => {
     expect(studio.openPage).toHaveBeenCalledWith('pg_1');
   });
 
-  it('shows option states and picks a ready one; a failed option is calm with a priced Retry', () => {
+  it('shows each drawn look’s state and uses a ready one; a failed one is calm with a priced Try again', () => {
     const doc = makeSampleDoc((d) => {
       d.style.board = { path: 'u/other.png', source: 'generated', at: 0 };
       d.style.status = 'drafted';
@@ -543,18 +544,18 @@ describe('StyleTab', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
     const options = screen.getAllByTestId('style-option');
     expect(options.map((o) => o.getAttribute('data-status'))).toEqual(['ready', 'rendering', 'failed']);
-    fireEvent.click(within(options[0]).getByRole('button', { name: 'Use Heroic' }));
+    fireEvent.click(within(options[0]).getByRole('button', { name: 'Use the Heroic look' }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'so_a' });
-    expect(within(options[2]).getByRole('group', { name: /Riso style board: failed · the model declined/ })).toBeInTheDocument();
-    fireEvent.click(within(options[2]).getByRole('button', { name: /Retry · ≈ \$/ }));
+    expect(within(options[2]).getByRole('group', { name: /Riso: failed · the model declined/ })).toBeInTheDocument();
+    fireEvent.click(within(options[2]).getByRole('button', { name: /Try again · ≈ \$/ }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'render_style_options', directions: [{ name: 'Riso', spec: 'Two-color' }], quotedUsd: quoteStyleOptions(doc, 1, byokFromDoc(doc), true) });
   });
 
-  it('marks the option that is the locked board as chosen', () => {
+  it('marks the drawn look the book uses', () => {
     const studio = makeStudio();
     render(<StyleTab studio={studio} doc={studio.doc!} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
-    expect(screen.getByRole('button', { name: 'Heroic is your style' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Heroic is your look' })).toBeDisabled();
   });
 
   it('a comic with no look yet is offered the drawn looks, and one tap starts from one', () => {
@@ -574,8 +575,53 @@ describe('StyleTab', () => {
     expect(within(starters).getByRole('button', { name: /^See all \d+ looks$/ })).toBeInTheDocument();
   });
 
-  it('explores new directions with an honest price', () => {
+  it('page 1 in four looks once it is written: the looks by name, a page’s price each, and a tap opens the approval', () => {
+    const doc = makeSampleDoc((d) => {
+      d.pages.forEach((p) => (p.render = { status: 'none', history: [] }));
+      d.style = { status: 'empty', refs: [], options: [] };
+    });
+    const studio = dollarStudio(doc);
+    render(<StyleTab studio={studio} doc={doc} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
+    const block = screen.getByRole('region', { name: 'Page 1 in 4 looks' });
+    const looks = pageLooksOf(doc)!;
+    for (const id of looks.presetIds) expect(block).toHaveTextContent(getStylePreset(id)!.name);
+    const see = within(block).getByRole('button', { name: 'See the looks' });
+    expect(see).toHaveAccessibleDescription(`≈ ${formatUsd(quoteStyleOptions(doc, 4, byokFromDoc(doc), true, undefined, 'page'))}`);
+    fireEvent.click(see);
+    expect(studio.act).toHaveBeenCalledWith({ ...looks, quotedUsd: 0 });
+  });
+
+  it('nothing offers to draw looks once pages are drawn', () => {
     const doc = makeSampleDoc((d) => (d.style.options = []));
+    render(<StyleTab studio={dollarStudio(doc)} doc={doc} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
+    expect(screen.queryByRole('button', { name: /^(Draw \d looks|See the looks)$/ })).toBeNull();
+  });
+
+  it('a page’s look that did not come out is tried again as that page, at a page’s price and shape', () => {
+    const doc = makeSampleDoc((d) => {
+      d.pages.forEach((p) => (p.render = { status: 'none', history: [] }));
+      d.style.options = [{ id: 'lk', name: 'Riso', spec: 'Two-color', pageId: d.pages[0].id, pageSig: 'x', render: { status: 'failed', history: [], error: 'busy', updatedAt: 1 } }];
+    });
+    const studio = dollarStudio(doc);
+    render(<StyleTab studio={studio} doc={doc} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
+    fireEvent.click(within(screen.getByTestId('style-option')).getByRole('button', { name: /Try again/ }));
+    expect(studio.act).toHaveBeenCalledWith({
+      type: 'render_style_options',
+      directions: [{ name: 'Riso', spec: 'Two-color' }],
+      pageId: doc.pages[0].id,
+      quotedUsd: quoteStyleOptions(doc, 1, byokFromDoc(doc), true, undefined, 'page')
+    });
+  });
+
+  it('before the pages are written: quick samples with an honest price', () => {
+    const doc = makeSampleDoc((d) => {
+      d.style.options = [];
+      d.pages = [];
+      d.planStatus = 'none';
+    });
     const studio = dollarStudio(doc);
     render(<StyleTab studio={studio} doc={doc} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
@@ -598,7 +644,7 @@ describe('StyleTab', () => {
     fireEvent.click(noir);
     expect(studio.patch).not.toHaveBeenCalled();
     const ask = screen.getByRole('alertdialog', { name: 'Switch to Noir ink?' });
-    expect(ask).toHaveTextContent('2 pages stay exactly as drawn and are marked out of date. Nothing is redrawn until you ask. Your locked style board is let go.');
+    expect(ask).toHaveTextContent('2 pages stay exactly as drawn and are marked out of date. Nothing is redrawn until you ask. It replaces the look you chose.');
     expect(within(ask).getByRole('button', { name: 'Switch look' })).toHaveFocus();
     // Escape keeps the look and gives the focus back.
     fireEvent.keyDown(ask, { key: 'Escape' });
@@ -665,7 +711,7 @@ describe('StyleTab', () => {
     expect(show.parentElement?.closest('button')).toBeNull();
     expect(within(option).queryByRole('button', { name: 'Choose Heroic' })).toBeNull();
     // Still pickable from its own button.
-    fireEvent.click(within(option).getByRole('button', { name: 'Use Heroic' }));
+    fireEvent.click(within(option).getByRole('button', { name: 'Use the Heroic look' }));
     fireEvent.click(screen.getByRole('button', { name: 'Switch look' }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'so_a' });
   });

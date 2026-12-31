@@ -22,7 +22,7 @@ describe('style tiles size to their card, not the viewport', () => {
     const doc = makeSampleDoc();
     doc.style = { status: 'empty', refs: [], options: [] };
     render(<StylePresetsCard card={{ type: 'style_presets', id: 'c1', presetIds }} message={{ id: 'm', role: 'assistant', text: '', at: 0 }} studio={makeFakeStudio({ doc })} />);
-    return screen.getByRole('radiogroup', { name: 'Pick a style' });
+    return screen.getByRole('radiogroup', { name: 'Pick a look' });
   };
 
   it('two columns, three once the card itself is 22rem wide; the card is the size container', () => {

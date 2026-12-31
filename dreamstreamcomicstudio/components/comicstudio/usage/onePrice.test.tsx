@@ -38,11 +38,11 @@ const ROOT = resolve(__dirname, '../..');
 const SURFACES: Record<string, string[]> = {
   'comicstudio/board/PagesTab.tsx': ['quoteRenderPages', 'estimateDraw', 'estimateOne', 'redrawPrice', 'pageDrawUsd', 'planUsd'],
   'comicstudio/board/CastTab.tsx': ['estimateOne', 'estimateDraw', 'sheetHint'],
-  'comicstudio/board/StyleTab.tsx': ['quoteStyleOptions'],
+  'comicstudio/board/StyleTab.tsx': ['quoteStyleOptions', 'pageLooksOffer'],
   'comicstudio/board/PageEditor.tsx': ['estimateOne', 'estimateDraw', 'recheckQuoteUsd'],
   'comicstudio/breakdown/BreakdownCard.tsx': ['quoteRenderPages', 'summarizeBook', 'unitPrice'],
   'comicstudio/conversation/cards/RendersCard.tsx': ['quoteRenderPages', 'estimateDocJobs', 'retryAllFailed'],
-  'comicstudio/conversation/cards/StyleChoiceCard.tsx': ['quoteStyleOptions', 'retryAllFailed'],
+  'comicstudio/conversation/cards/StyleChoiceCard.tsx': ['quoteStyleOptions'],
   'comicstudio/conversation/cards/PlanCard.tsx': ['quoteRenderPages', 'estimatePlanRender'],
   'comicstudio/conversation/cards/CastCard.tsx': ['estimateDocJobs'],
   'comicstudio/conversation/panels/FormatPanel.tsx': ['redrawQuoteUsd', 'unitPrice', 'estimateDocJobs'],
@@ -54,7 +54,9 @@ const SURFACES: Record<string, string[]> = {
   'comicstudio/refs/RefStrip.tsx': ['sheetHint'],
   'comicstudio/refs/RefsCard.tsx': ['sheetHint'],
   'comicstudio/conversation/cards/NoticeCard.tsx': ['quoteRenderPages', 'liveNoticeChip', 'liveRenderQuote'],
-  'comicstudio/conversation/panels/StylePanel.tsx': ['estimateDocJobs', 'quoteStyleOptions', 'styleDirectionsQuoteUsd'],
+  'comicstudio/conversation/panels/StylePanel.tsx': ['pageLooksOffer'],
+  // Page 1 in 4 looks, offered by the look panels.
+  'comicstudio/style/lookPick.ts': ['quoteStyleOptions'],
   'comicstudio/conversation/panels/QualityPanel.tsx': ['jobUnitUsd', 'jobQcUsd'],
   'comicstudio/timeline/BookTimeline.tsx': ['redrawPrice', 'pageDrawUsd', 'planUsd'],
   'comicstudio/timeline/VersionStack.tsx': ['redrawPrice'],
@@ -203,7 +205,7 @@ describe('the chat\'s Cast card names the book\'s price and sends it as the quot
     resetUsageStatus();
   });
 
-  it('Draw 1 sheet: the label and quotedUsd are the book\'s figure, not the registry list', async () => {
+  it('Draw 1 character: the label and quotedUsd are the book\'s figure, not the registry list', async () => {
     const doc = makeConversationDoc();
     const job = resolveImageJob('sheet', doc.settings.quality, doc.settings.imageModelOverride);
     const sheet = priceSheetOf({ rows: [], observed: [{ modelId: job.spec.id, kind: 'sheet', res: job.resolution, n: 8, medianUsd: 0.35, minUsd: 0.3, maxUsd: 0.4, scope: 'you' }], qc: null }, SAMPLE_NOW);
@@ -214,7 +216,7 @@ describe('the chat\'s Cast card names the book\'s price and sends it as the quot
     expect(real).toBeGreaterThan(registry);
     const studio = makeFakeStudio({ doc });
     render(<CastCard card={{ type: 'cast', id: 'card_c', characterIds: ['c_maya', 'c_arjun'] }} studio={studio} />);
-    const button = screen.getByRole('button', { name: /Draw 1 sheet/ });
+    const button = screen.getByRole('button', { name: /Draw 1 character/ });
     expect(button.textContent).toContain(costFormat(DOLLAR_CONTEXT).approx(real));
     fireEvent.click(button);
     await waitFor(() => expect(studio.act).toHaveBeenCalledWith(expect.objectContaining({ type: 'render_sheets', characterIds: ['c_arjun'], quotedUsd: real })));

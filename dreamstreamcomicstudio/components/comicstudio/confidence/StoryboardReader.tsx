@@ -23,7 +23,7 @@ import { youngPersonIn } from '../../../shared/comic/voiceDoc';
 import { isPlanLive } from '../../../shared/comic/workPlan';
 import { FONT_DISPLAY, RADIUS_PANEL, RADIUS_ROUND, Z } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
-import { heldBackPages, isBusy, openPageRenderGate, plural } from '../board/boardModel';
+import { drawWhat, heldBackPages, isBusy, openPageRenderGate, plural } from '../board/boardModel';
 import { useCostFormat } from '../conversation/cost';
 import { composeInStudio } from '../conversation/composerBus';
 import { estimatePlanRender } from '../conversation/cards/PlanCard';
@@ -88,9 +88,9 @@ export const storyboardEndState = (doc: ComicDoc, byok: boolean, prices?: Parame
 
 /** The Approve's words: the ones the plan card and the Pages tab use for the same spend. */
 export const storyboardApproveLabel = (s: Extract<StoryboardEndState, { kind: 'draw' }>): string => {
-  const what = `${plural(s.pages, 'page')}${s.sheets ? ` + ${plural(s.sheets, 'sheet')}` : ''}`;
+  const what = drawWhat(s.pages, s.sheets);
   if (!s.draft) return `Draw ${what}`;
-  return s.held ? `Approve & render ${what}` : 'Approve & render all';
+  return s.held ? `Approve and draw ${what}` : 'Approve and draw all';
 };
 
 /** What the studio held when the Approve was tapped, and whether the tap's sequence ran to its end. */
@@ -153,7 +153,7 @@ export const StoryboardEnd: React.FC<StoryboardEndProps> = ({ studio, doc, activ
   const byok = !!(studio.byok ?? studio.caps?.byok);
   const cost = useCostFormat({ byok, caps: studio.caps });
   const prices = useStudioPrices(fixedPrices ? null : studio);
-  // "Approve & render all" stops after the approval if it did not go through, or if it opened an approval.
+  // "Approve and draw all" stops after the approval if it did not go through, or if it opened an approval.
   const guard = useStudioSequenceGuard(studio);
   const { run, isPending } = useAction(studio.act, { guard });
   const state = storyboardEndState(doc, byok, prices);

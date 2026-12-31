@@ -12,7 +12,7 @@ import { newId, type Card, type ComicDoc, type Page } from '../../../../shared/c
 import { formatUsd } from '../../../../shared/comic/models.js';
 import { LANGUAGES, languageSpec } from '../../../../shared/comic/languages.js';
 import { languageName } from '../../../../shared/appLanguage.js';
-import { coverStatus } from '../../../../shared/comic/book.js';
+import { bookHasCover, coverStatus } from '../../../../shared/comic/book.js';
 import { coverNeedsDraw, pageTargets, quoteRenderPages, sheetTargets, summarizeBook, unitPrice, type BookSummary } from '../../../../shared/comic/plan.js';
 import { withPlanCounts } from '../../../../shared/comic/settle.js';
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
@@ -51,7 +51,7 @@ export const defaultBreakdownView = (doc: ComicDoc): BreakdownView =>
   doc.pages.some((p) => p.render.status === 'ready' && !!p.render.asset) ? 'status' : 'plan';
 
 /** The cover tile leads when the book has more than one page or the cover exists (softwarefirst §2.3). */
-export const defaultBreakdownCover = (doc: ComicDoc): boolean => doc.pages.length > 1 || doc.cover.render.status !== 'none';
+export const defaultBreakdownCover = (doc: ComicDoc): boolean => bookHasCover(doc) && (doc.pages.length > 1 || doc.cover.render.status !== 'none');
 
 /**
  * Resolve page NUMBERS from a tool argument (ints, numeric strings, or one number). Unknown numbers
@@ -133,7 +133,8 @@ export function breakdownText(doc: ComicDoc, summary: BookSummary, opts: { subse
     const spent = drawn.reduce((n, p) => n + (p.spentUsd ?? p.costUsd ?? 0), 0);
     parts.push(`${pagesLabel(drawn.map((p) => p.n))} drawn${spent > 0 ? ` (${formatUsd(spent)})` : ''}`);
   }
-  if (!opts.subset) {
+  if (!opts.subset && !bookHasCover(doc)) parts.push('no cover (their choice)');
+  else if (!opts.subset) {
     const c = summary.cover;
     const price = `≈${formatUsd(c.quoteUsd ?? summary.pricing?.coverUsd ?? 0)}`;
     if (c.status === 'ready' || c.status === 'custom') parts.push(`cover drawn${c.spentUsd ? ` (${formatUsd(c.spentUsd)})` : ''}`);
@@ -269,6 +270,7 @@ async function quoteText(ctx: StudioContext, args: Record<string, unknown>): Pro
       const r = doc.cover.render;
       const est = estimateSpendAction(doc, { type: 'render_cover' }, byok);
       if (r.status === 'queued' || r.status === 'rendering') return `The cover is being drawn right now; another one would be ≈${formatUsd(est.usd)}.${tail}`;
+      if (!bookHasCover(doc)) return `This book has no cover, their own choice, so there is nothing to draw ($0).${tail}`;
       if (!coverNeedsDraw(doc)) return `The cover is already drawn and current ($0). A new cover would be ≈${formatUsd(est.usd)} on ${est.model} — only if the user asks for one.${tail}`;
       return `≈${formatUsd(est.usd)} for the cover on ${est.model}.${tail}`;
     }
@@ -357,7 +359,7 @@ export const breakdownToolGroup: ToolGroup = {
     const cs = coverStatus(doc);
     const cover =
       cs === 'queued' || cs === 'rendering' ? 'drawing' : cs === 'ready' || cs === 'custom' ? 'drawn' : cs === 'stale' ? 'out of date' : cs === 'failed' ? 'failed' : 'not drawn';
-    return [`Breakdown: ${plural(doc.pages.length, 'page')}, ${drawn} drawn; ${toDraw}; cover ${cover}.`];
+    return [`Breakdown: ${plural(doc.pages.length, 'page')}, ${drawn} drawn; ${toDraw}; ${bookHasCover(doc) ? `cover ${cover}` : 'no cover (their choice)'}.`];
   },
   activity: { show_pages: 'Laying out the pages', quote: 'Pricing it' }
 };

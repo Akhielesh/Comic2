@@ -9,9 +9,7 @@ import { gateBreakdownCard, gateModelName, gateReasonCopy, messageHasGateBreakdo
 import { OptionsCard, joinChoices } from './OptionsCard';
 import { PlanList, estimatePlanRender, pagesToDraw, sheetsNeededFor } from './PlanCard';
 import { failureSummary, retryAllFailed } from './RendersCard';
-import { lockedOptionId } from './StyleChoiceCard';
 import { RenderThumb } from './renderTile';
-import { quoteStyleOptions } from '../panels/StylePanel';
 import { castStatusLine } from './CastCard';
 import { castRoleLabel } from './castVisual';
 import { recapRows } from './recap';
@@ -199,99 +197,12 @@ describe('OptionsCard', () => {
   });
 });
 
-describe('StyleChoiceCard', () => {
-  const card: Card = { type: 'style_choice', id: 'card_s' };
-
-  it('shows each option with its live status; tapping a ready one picks it', () => {
-    const studio = renderCard(card);
-    expect(screen.getByText('Drawing 1 of 3…')).toBeInTheDocument();
-    expect(screen.getByAltText('Inky noir')).toHaveAttribute('src', 'https://cdn.test/u/x/p/opt_a.webp');
-    // The fixture's board began drawing long before the test clock: it reads stuck, not "Drawing…" (PF-2).
-    expect(screen.getByText('Still drawing')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Use the Inky noir style' }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'opt_a' });
-  });
-
-  it('a failed option reads calm: when + why, details on tap, retry the same direction', () => {
-    // While another option is still drawing, Retry waits (the server draws one batch at a time).
-    const busy = renderCard(card);
-    expect(screen.getByRole('button', { name: 'Retry Retro' })).toBeDisabled();
-    busy.container.remove();
-    const doc = makeSampleDoc();
-    doc.style.options = doc.style.options.map((o) => (o.id === 'opt_b' ? { ...o, render: { ...o.render, status: 'ready', asset: { path: 'u/x/p/opt_b.webp', source: 'generated', at: 1 } } } : o));
-    const studio = renderCard(card, doc);
-    // no red wall of text: the provider's words are behind "Details"
-    expect(screen.getAllByText(/failed .*· the model declined/).length).toBeGreaterThan(0);
-    const frame = document.querySelector('[data-failed]')!;
-    expect(frame.className).toMatch(/justify-\[safe_center\]/);
-    expect(frame.className).not.toMatch(/red-/);
-    // small 4:5 tiles keep only icon + Retry in the frame (visualqa P1-5); the reason is in the caption
-    expect(Array.from(frame.querySelectorAll('span:not(.sr-only)')).map((n) => n.textContent).join('')).not.toMatch(/declined/);
-    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
-    expect(screen.getAllByText(/The model refused this one\./).length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Retry Retro' }));
-    // the same direction is redrawn in place, with its own quote (no writer call: directions are passed)
-    expect(studio.act).toHaveBeenCalledWith({
-      type: 'render_style_options',
-      directions: [{ name: 'Retro', spec: 'Halftone' }],
-      quotedUsd: quoteStyleOptions(makeSampleDoc(), 1, false, true)
-    });
-  });
-
-  it('retries every failed style option at once (the 2026-10-22 outage case)', async () => {
-    const doc = makeSampleDoc();
-    doc.style.options = doc.style.options.map((o) =>
-      o.id === 'opt_b' ? { ...o, render: { status: 'failed', history: [], error: 'busy (rate limited) 429', updatedAt: Date.now() } } : o
-    );
-    const studio = renderCard(card, doc);
-    const usd = estimateJobs([{ kind: 'style_option', count: 2 }], 'standard', { byok: false }).usd;
-    fireEvent.click(screen.getByRole('button', { name: /Retry 2 failed styles/ }));
-    await waitFor(() => expect(studio.act).toHaveBeenCalledTimes(1));
-    expect(studio.act).toHaveBeenCalledWith({
-      type: 'render_style_options',
-      directions: [
-        { name: 'Pastel', spec: 'Soft pastel' },
-        { name: 'Retro', spec: 'Halftone' }
-      ],
-      quotedUsd: usd
-    });
-    expect(screen.getByText(/2 images didn’t finish/)).toBeInTheDocument();
-  });
-
-  it('marks the locked option and offers more options when idle', async () => {
-    const doc = makeSampleDoc();
-    doc.style = {
-      ...doc.style,
-      status: 'locked',
-      board: { path: 'u/x/p/opt_a.webp', source: 'generated', at: 1 },
-      options: doc.style.options.filter((o) => o.id !== 'opt_b')
-    };
-    expect(lockedOptionId(doc)).toBe('opt_a');
-    const studio = renderCard(card, doc);
-    expect(screen.getByText('Locked: Noir ink')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Use the Inky noir style' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /More options/ }));
-    // the quote includes the writer call that proposes fresh directions, like the server gate
-    const usd = quoteStyleOptions(doc, 3, false);
-    expect(usd).toBeGreaterThan(estimateJobs([{ kind: 'style_option', count: 3 }], 'standard', { byok: false }).usd);
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_style_options', quotedUsd: usd });
-    expect(screen.getByRole('button', { name: /More options/ })).toHaveTextContent(formatUsd(usd));
-  });
-
-  it('explains when the options were replaced', () => {
-    const doc = makeSampleDoc();
-    doc.style = { ...doc.style, options: [] };
-    renderCard(card, doc);
-    expect(screen.getByText(/were replaced/)).toBeInTheDocument();
-  });
-});
-
 describe('CastCard', () => {
   it('lists characters with sheet status and opens character details before editing', () => {
     const studio = renderCard({ type: 'cast', id: 'card_c', characterIds: ['c_maya', 'c_arjun', 'c_vendor', 'gone'] });
-    expect(screen.getByText('1 of 2 sheets ready')).toBeInTheDocument();
-    expect(screen.getByText('Lead · cat burglar · Sheet ready')).toBeInTheDocument();
-    expect(screen.getByText('Support · detective · No sheet yet')).toBeInTheDocument();
+    expect(screen.getByText('1 of 2 pictures ready')).toBeInTheDocument();
+    expect(screen.getByText('Lead · cat burglar · Picture ready')).toBeInTheDocument();
+    expect(screen.getByText('Support · detective · No picture yet')).toBeInTheDocument();
     expect(screen.getByText('Extra · Described in text')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Maya/ }));
     const detail = screen.getByRole('dialog', { name: 'Maya' });
@@ -303,7 +214,7 @@ describe('CastCard', () => {
 
   it('the status text truncates in its own span, not on the flex row (visualqa P1-4)', () => {
     renderCard({ type: 'cast', id: 'card_c', characterIds: ['c_maya'] });
-    const status = screen.getByText('Lead · cat burglar · Sheet ready');
+    const status = screen.getByText('Lead · cat burglar · Picture ready');
     expect(status.className).toMatch(/\btruncate\b/);
     expect(status.className).toMatch(/\bmin-w-0\b/);
     expect(status.parentElement!.className).toMatch(/\bflex\b/);
@@ -315,12 +226,12 @@ describe('CastCard', () => {
     doc.cast = [...doc.cast, ducklings(), { ...ducklings({ id: 'c_kite', name: 'Red kite', kind: 'object', tier: 'extra', count: undefined }) }];
     renderCard({ type: 'cast', id: 'card_c', characterIds: ['c_duck', 'c_kite'] }, doc);
     expect(screen.getByText('×3')).toBeInTheDocument();
-    expect(screen.getByText('Companion · group of 3 · No sheet yet')).toBeInTheDocument();
+    expect(screen.getByText('Companion · group of 3 · No picture yet')).toBeInTheDocument();
     expect(screen.getByText('Prop · Described in text')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Ducklings, group of 3 animals, Companion/ })).toBeInTheDocument();
     // the kind icon stands in for initials when there is no art
     expect(screen.getByRole('button', { name: /Ducklings/ }).querySelector('svg.lucide-paw-print')).not.toBeNull();
-    expect(screen.getByText(/The companion gets a reference sheet too, so it looks the same on every page/)).toBeInTheDocument();
+    expect(screen.getByText(/The companion gets a picture too, so it looks the same on every page/)).toBeInTheDocument();
   });
 
   it('castRoleLabel: leads stay leads; non-human supports are companions', () => {
@@ -328,7 +239,7 @@ describe('CastCard', () => {
     expect(castRoleLabel(ducklings({ tier: 'lead' }))).toBe('Lead');
     expect(castRoleLabel(ducklings({ kind: 'person' }))).toBe('Support');
     expect(castRoleLabel(ducklings({ tier: 'extra', kind: 'object' }))).toBe('Prop');
-    expect(castStatusLine(ducklings({ count: 1 }))).toBe('Companion · animal · No sheet yet');
+    expect(castStatusLine(ducklings({ count: 1 }))).toBe('Companion · animal · No picture yet');
   });
 
   it('an unknown kind (newer server, bad write) reads as a person instead of breaking the card', () => {
@@ -341,7 +252,7 @@ describe('CastCard', () => {
 
   it('draws missing sheets for leads and supports only, with the quote', () => {
     const studio = renderCard({ type: 'cast', id: 'card_c', characterIds: ['c_maya', 'c_arjun', 'c_vendor'] });
-    fireEvent.click(screen.getByRole('button', { name: /Draw 1 sheet/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Draw 1 character/ }));
     expect(studio.act).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'render_sheets', characterIds: ['c_arjun'], force: false, quotedUsd: expect.any(Number) })
     );
@@ -355,7 +266,7 @@ describe('PlanCard', () => {
     const studio = renderCard(card);
     const breakdown = screen.getByRole('region', { name: 'Page breakdown' });
     const filmstrip = within(breakdown).getByRole('list', { name: /Pages in this book/ });
-    const approve = within(breakdown).getByRole('button', { name: /Approve & (draw|render) all/ });
+    const approve = within(breakdown).getByRole('button', { name: /Approve and draw/ });
     // the filmstrip comes first in reading order, then the button
     expect(filmstrip.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(approve);
@@ -373,7 +284,7 @@ describe('PlanCard', () => {
       expect(screen.getByText('Drawn')).toBeInTheDocument();
       expect(screen.getByText('Didn’t finish')).toBeInTheDocument();
       const q = quoteRenderPages(doc, { byok: false, tier: 'standard' });
-      fireEvent.click(screen.getByRole('button', { name: `Approve & render all (≈ ${formatUsd(q.usd)})` }));
+      fireEvent.click(screen.getByRole('button', { name: `Approve and draw all (≈ ${formatUsd(q.usd)})` }));
       await waitFor(() => expect(studio.act).toHaveBeenCalledTimes(2));
       expect(studio.act.mock.calls.map((c) => c[0])).toEqual([{ type: 'approve_plan' }, { type: 'render_pages', quotedUsd: q.usd }]);
     });
@@ -381,7 +292,7 @@ describe('PlanCard', () => {
     it('an approved plan offers to draw what is left; opens pages and the plan', () => {
       const studio = makeFakeStudio({ doc: makeSampleDoc({ planStatus: 'approved' }) });
       render(<PlanList card={card as Extract<Card, { type: 'plan' }>} studio={studio} />);
-      fireEvent.click(screen.getByRole('button', { name: /Draw 2 pages \+ 1 sheet/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Draw 2 pages and 1 picture of your characters/ }));
       expect(studio.act).toHaveBeenCalledWith(expect.objectContaining({ type: 'render_pages' }));
       fireEvent.click(screen.getByText(/^Page 2:/));
       expect(studio.openPage).toHaveBeenCalledWith('pg_2');
@@ -402,7 +313,7 @@ describe('PlanCard', () => {
       const studio = makeFakeStudio({ doc });
       render(<PlanList card={card as Extract<Card, { type: 'plan' }>} studio={studio} />);
       fireEvent.click(screen.getByRole('button', { name: `Draw 1 page (≈ ${formatUsd(q.usd)})` }));
-      expect(screen.getByText(/Page 2 is held back — too much text for its panels\./)).toBeInTheDocument();
+      expect(screen.getByText(/Page 2 is held back: too much text for its panels\./)).toBeInTheDocument();
       await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', quotedUsd: q.usd }));
     });
 
@@ -414,15 +325,28 @@ describe('PlanCard', () => {
       held.panels = held.panels.map((pn, i) => ({ ...pn, size: 'small', lines: [{ id: `ln_over_${i}`, kind: 'speech', speakerId: 'c_maya', text: said }] }));
       const q = quoteRenderPages(doc, { byok: false, tier: 'standard', holdBack: {} });
       render(<PlanList card={card as Extract<Card, { type: 'plan' }>} studio={makeFakeStudio({ doc })} />);
-      expect(screen.getByRole('button', { name: `Approve & render 1 page (≈ ${formatUsd(q.usd)})` })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /Approve & render all/ })).toBeNull();
+      expect(screen.getByRole('button', { name: `Approve and draw 1 page (≈ ${formatUsd(q.usd)})` })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Approve and draw all/ })).toBeNull();
     });
 
-    it('a cleared plan offers to plan again', () => {
+    it('a cleared plan offers to write the pages, with its price on the button and in what it sends', () => {
       const studio = makeFakeStudio({ doc: makeSampleDoc({ pages: [], planStatus: 'none' }) });
       render(<PlanList card={card as Extract<Card, { type: 'plan' }>} studio={studio} />);
-      fireEvent.click(screen.getByRole('button', { name: 'Plan the pages' }));
-      expect(studio.act).toHaveBeenCalledWith({ type: 'plan_pages' });
+      fireEvent.click(screen.getByRole('button', { name: /^Write the pages · ≈ (?:<)?\$\d/ }));
+      expect(studio.act).toHaveBeenCalledWith({ type: 'plan_pages', quotedUsd: expect.any(Number) });
+    });
+
+    it('beside the comic’s open Book card it lists the pages and has no price or Approve of its own', () => {
+      const steps = [{ id: 's1', kind: 'pages' as const, label: 'Draw 2 pages', count: 2, usd: 0.2, status: 'todo' as const }];
+      const doc = makeSampleDoc({ workPlan: { id: 'wp_1', kind: 'book', status: 'proposed', createdAt: 1, steps } });
+      const { rerender, container } = render(<PlanList card={card as Extract<Card, { type: 'plan' }>} studio={makeFakeStudio({ doc })} />);
+      expect(screen.getByText('3 pages · 6 panels')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Approve|Draw \d/ })).toBeNull();
+      expect(container.textContent).not.toMatch(/\$/);
+      expect(screen.getByText(/Your Book card has the price\./)).toBeInTheDocument();
+      const empty = { ...doc, pages: [], planStatus: 'none' as const };
+      rerender(<PlanList card={card as Extract<Card, { type: 'plan' }>} studio={makeFakeStudio({ doc: empty })} />);
+      expect(screen.queryByRole('button', { name: /Write the pages/ })).toBeNull();
     });
   });
 
@@ -453,7 +377,9 @@ describe('GateCard', () => {
   it('approves or declines the open gate', () => {
     const studio = renderCard(card, makeSampleDoc({ gate }));
     expect(screen.getByText('Draw the cover?')).toBeInTheDocument();
-    expect(screen.getByText('1 image · Nano Banana 2.1')).toBeInTheDocument();
+    // How many pictures; which model draws them is behind Details.
+    expect(screen.getByText('1 picture')).toBeInTheDocument();
+    expect(screen.getByText('Drawn with Nano Banana 2.1').closest('details')).not.toHaveAttribute('open');
     fireEvent.click(screen.getByRole('button', { name: 'Approve · $0.09' }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'approve_gate', gateId: 'gate_1' });
   });
@@ -464,14 +390,16 @@ describe('GateCard', () => {
     expect(studio.act).toHaveBeenCalledWith({ type: 'decline_gate', gateId: 'gate_1' });
   });
 
-  it('a 60-character model id never collapses the summary (visualqa P0-1)', () => {
+  it('a 60-character model id never collapses the summary (visualqa P0-1), and is said behind Details only', () => {
     const longId = 'openrouter/some-vendor/an-extremely-long-experimental-image-v9';
     expect(longId.length).toBeGreaterThanOrEqual(60);
     renderCard(card, makeSampleDoc({ gate: { ...gate, model: longId } }));
     const model = screen.getByTestId('gate-model');
-    expect(model.className).toMatch(/\btruncate\b/);
     expect(model.className).toMatch(/max-w-\[16rem\]/);
-    expect(model).toHaveAttribute('title', longId);
+    const said = within(model).getByText(`Drawn with ${longId}`);
+    expect(said.className).toMatch(/overflow-wrap:anywhere/);
+    expect(said.closest('details')).not.toHaveAttribute('open');
+    expect(within(model).getByText('Details').closest('details')).toBe(said.closest('details'));
     const summary = screen.getByText(gate.summary);
     expect(summary.className).toMatch(/\bflex-1\b/);
     expect(summary.className).toMatch(/basis-\[14rem\]/);
@@ -494,9 +422,9 @@ describe('GateCard', () => {
     expect(copy('first_render')).toMatch(/Nothing is spent until you approve/);
     expect(copy('plan_review')).toMatch(/page plan is new/);
     expect(copy('redraw')).toMatch(/stay in history/);
-    expect(copy('no_intent')).toMatch(/didn’t ask me to draw/);
+    expect(copy('no_intent')).toMatch(/the price if you want it drawn/);
     // the threshold is only blamed when this spend is really over it (a $0.09 gate is a re-quote)
-    expect(copy('policy')).toBe('Here’s the up-to-date price first — nothing is spent until you approve.');
+    expect(copy('policy')).toBe('Nothing is spent until you approve.');
     expect(gateReasonCopy({ ...gate, reason: 'policy', estimateUsd: 0.84 }, doc)).toMatch(/check before spends over \$0\.50/);
     expect(gateReasonCopy(gate, makeSampleDoc({ settings: { ...doc.settings, confirm: 'always' } }))).toBe('You asked me to check before every spend.');
     renderCard(card, makeSampleDoc({ gate: { ...gate, reason: 'first_render' } }));
@@ -513,7 +441,7 @@ describe('GateCard', () => {
     const approve = within(approval).getByRole('button', { name: /^Approve ·/ });
     expect(breakdown.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // the gate owns approval: the embedded breakdown offers no spend buttons of its own
-    expect(within(breakdown).queryByRole('button', { name: /Approve & (draw|render) all/ })).toBeNull();
+    expect(within(breakdown).queryByRole('button', { name: /Approve and draw/ })).toBeNull();
   });
 
   it('never shows the breakdown twice: a v5 message carries it as a sibling card above the gate', () => {
@@ -534,20 +462,20 @@ describe('GateCard', () => {
 
   it('a gate with no images (e.g. a translation) does not say "0 images"', () => {
     renderCard(card, makeSampleDoc({ gate: { ...gate, imageCount: 0, model: 'Gemini Flash', action: { type: 'translate', languages: ['te'] } as Gate['action'] } }));
-    expect(screen.getByTestId('gate-model')).toHaveTextContent(/^Gemini Flash$/);
+    expect(screen.getByTestId('gate-model')).toHaveTextContent(/^Details\s*Drawn with Gemini Flash$/);
   });
 
   it('shows the resolved and replaced states and flags budget gates', () => {
     const { unmount } = render(<CardRenderer card={card} studio={makeFakeStudio({ doc: makeSampleDoc({ gate: { ...gate, status: 'approved' } }) })} />);
-    expect(screen.getByText(/Approved — drawing now/)).toBeInTheDocument();
+    expect(screen.getByText(/Approved\. Drawing now/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Approve/ })).not.toBeInTheDocument();
     unmount();
     const r2 = render(<CardRenderer card={card} studio={makeFakeStudio({ doc: makeSampleDoc({ gate: { ...gate, status: 'declined' } }) })} />);
-    expect(screen.getByText(/Not now — nothing was spent\./)).toBeInTheDocument();
+    expect(screen.getByText(/Not now\. Nothing was spent\./)).toBeInTheDocument();
     r2.unmount();
     // Approved after its target vanished (DIR-6): the card names why it closed, not a "Not now" the user never said.
     const closed = render(<CardRenderer card={card} studio={makeFakeStudio({ doc: makeSampleDoc({ gate: { ...gate, status: 'declined', closedReason: 'nothing_to_draw' } }) })} />);
-    expect(screen.getByText(/Nothing left to draw — nothing was spent\./)).toBeInTheDocument();
+    expect(screen.getByText(/Nothing left to draw\. Nothing was spent\./)).toBeInTheDocument();
     expect(screen.queryByText(/Not now/)).not.toBeInTheDocument();
     closed.unmount();
     const r3 = render(<CardRenderer card={card} studio={makeFakeStudio({ doc: makeSampleDoc({ gate: { ...gate, id: 'gate_2' } }) })} />);
@@ -571,20 +499,21 @@ describe('RendersCard', () => {
     ]
   };
 
-  it('a finished run is one honest line: what drew, what did not, and View', () => {
+  it('a finished run shows its pictures and one honest line: what drew, what did not, and View', () => {
     const studio = renderCard(card);
     // pg_1 drawn, pg_2 never drawn, pg_3 failed, the deleted page left out.
     const done = studio.container.querySelector('[data-renders-done]')!;
     expect(done).toHaveTextContent(/^1 of 3 pages drawn · 1 not drawn/);
     expect(studio.container.querySelector('[data-renders-failed]')).toHaveTextContent(/Page 3 didn’t draw/);
-    expect(studio.container.querySelectorAll('img')).toHaveLength(0);
+    // The one page it drew, once.
+    expect([...studio.container.querySelectorAll('img')].map((i) => i.getAttribute('alt'))).toEqual(['Page 1']);
     fireEvent.click(screen.getByRole('button', { name: 'View the pages' }));
     expect(studio.setTab).toHaveBeenCalledWith('pages');
   });
 
   it('retries a failed page with force', () => {
     const studio = renderCard(card);
-    fireEvent.click(screen.getByRole('button', { name: 'Retry page 3' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again: page 3' }));
     const q = quoteRenderPages(makeSampleDoc(), { pageIds: ['pg_3'], force: true, byok: false, tier: 'standard' });
     expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_3'], force: true, quotedUsd: q.usd });
   });
@@ -712,7 +641,7 @@ describe('RendersCard', () => {
       ],
       false
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Retry 3 failed images' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again: 3 pictures' }));
     await waitFor(() => expect(studio.act).toHaveBeenCalledTimes(2));
     expect(studio.act.mock.calls.map((c) => c[0])).toEqual(expected.actions);
     expect(expected.actions[0]).toMatchObject({ type: 'render_pages', pageIds: ['pg_2', 'pg_3'], force: true });
@@ -747,7 +676,7 @@ describe('RendersCard', () => {
         { target: { kind: 'cover' }, render: { status: 'failed', history: [], error: '429' } },
         { target: { kind: 'sheet', id: 'x' }, render: { status: 'failed', history: [], error: 'Too many requests' } }
       ])
-    ).toBe('2 images didn’t finish (rate limited). Retry when you’re ready — only these are redrawn.');
+    ).toBe('2 pictures didn’t finish (rate limited). Try again when you’re ready: only these are redrawn.');
   });
 });
 
@@ -814,7 +743,7 @@ describe('RecapCard', () => {
 
   it('an empty brief asks for the story instead of showing blanks', () => {
     renderCard(card, makeSampleDoc({ brief: { title: 'Untitled comic', notes: [] }, cast: [], pages: [] }));
-    expect(screen.getByText(/Nothing yet — tell me what your comic is about/)).toBeInTheDocument();
+    expect(screen.getByText(/Nothing yet\. Tell me what your comic is about/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Describe your story/ })).toBeInTheDocument();
   });
 

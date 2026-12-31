@@ -1,37 +1,45 @@
-// `style_presets` card (contract §13.2, assets.md §9; owner P1-LIBRARY): the director's FREE visual
-// chooser. Shows the suggested curated looks with each look's picture (LookArt: static art in the first
-// render, no library index), each with its name and one-line pitch. Tapping one runs
-// the free `use_preset` action: the style is drafted instantly, nothing is drawn, nothing is spent.
+// `style_presets` card (contract §13.2, assets.md §9; owner P1-LIBRARY): "Looks that fit", the director's free visual
+// chooser. Shows the suggested looks with each look's picture (LookArt: static art in the first render, no library
+// index), each with its name and one-line pitch. Tapping one runs the free `use_preset` action: nothing is drawn and
+// nothing is posted. The card marks it and says so in one line, with Undo. With pages already drawn it is asked about
+// once first, in the words every look surface uses (style/SwitchLook.tsx).
 
-import React from 'react';
+import React, { useState } from 'react';
 import { Check, Loader2, Palette } from 'lucide-react';
 import type { Card } from '../../../shared/comic/doc';
 import { getStylePreset, type StylePreset } from '../../../shared/comic/stylePresets';
 import type { CardProps } from '../extensions';
 import { CardShell } from '../conversation/ui';
 import { useAction } from '../conversation/cards/useAction';
+import { undoesPick } from '../style/lookPick';
+import { SwitchLook, switchWords } from '../style/SwitchLook';
 import { LookArt } from './LookArt';
 import { styleSamplesOn } from '../../../shared/comic/capabilities';
 import { samplesLed } from '../../../shared/comic/style/sampleSet';
 
-import { FOCUS_RING, TWO_LINE_TEXT } from '../../chat/studioDesign';
+import { FOCUS_RING, INK, TWO_LINE_TEXT, WRAP_TEXT } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
 type StylePresetsData = Extract<Card, { type: 'style_presets' }>;
 
-/** The "saved by software" line (decisions-final #6). */
-export const STYLE_PRESETS_FREE_NOTE = 'Free — done by the editor, no AI cost.';
-
+/** What a tap costs, said once under the looks. */
+export const STYLE_PRESETS_FREE_NOTE = 'Using one is free. Nothing is drawn.';
 
 export const StylePresetsCard: React.FC<CardProps<StylePresetsData>> = ({ card, studio }) => {
   const { run, isPending, anyPending } = useAction(studio.act);
+  const [asking, setAsking] = useState<StylePreset | null>(null);
   const doc = studio.doc;
   const presets = (card.presetIds || []).map((id) => getStylePreset(id)).filter((p): p is StylePreset => !!p).slice(0, 6);
   const current = doc && doc.style.status !== 'empty' ? doc.style.presetId : undefined;
   const chosen = current && presets.some((p) => p.id === current) ? current : card.picked;
-  const locked = doc?.style.status === 'locked';
-  const drawn = doc ? doc.pages.filter((p) => p.render.status === 'ready').length : 0;
+  // Said once this card (or a look on it) was used: the look the comic has now.
+  const inUse = presets.find((p) => p.id === current);
   // A tap is the person asking to replace the look their drawings lead (style-from-drawings.md): they stay in Style.
   const switchFrom = doc && samplesLed(doc, styleSamplesOn(studio.caps)) ? { switchFrom: 'samples' as const } : {};
+
+  const use = (p: StylePreset) => {
+    setAsking(null);
+    void run(`use:${p.id}`, { type: 'use_preset', presetId: p.id, ...switchFrom });
+  };
 
   const onGroupKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
@@ -47,33 +55,28 @@ export const StylePresetsCard: React.FC<CardProps<StylePresetsData>> = ({ card, 
 
   if (!presets.length) {
     return (
-      <CardShell title="Styles" icon={<Palette className="h-4 w-4" />} aria-label="Style presets">
-        <p className="text-[13px] text-[var(--ds-muted)]">These styles aren't available anymore. Ask the director for fresh suggestions.</p>
+      <CardShell title="Looks" icon={<Palette className="h-4 w-4" />} aria-label="Looks">
+        <p className="text-[13px] text-[var(--ds-muted)]">These looks aren't here any more. Ask to see some looks for new ones.</p>
       </CardShell>
     );
   }
 
   return (
-    <CardShell
-      title="Styles that fit"
-      icon={<Palette className="h-4 w-4" />}
-      right={<span className="rounded-full bg-[var(--ds-accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ds-accent)]">Free</span>}
-      aria-label="Style presets"
-    >
+    <CardShell title="Looks that fit" icon={<Palette className="h-4 w-4" />} aria-label="Looks that fit">
       {card.note && <p className="mb-3 text-[13px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">{card.note}</p>}
       {/* Sized to the card, not the viewport: an iPad's 768 px window puts this card in a ~215 px column, where the
           old `sm:grid-cols-3` made 60 px tiles. Two columns, three once the card is 22rem wide (tiles ≥ ~110 px). */}
       <div className="[container-type:inline-size]" data-style-grid-container="">
         <div
           role="radiogroup"
-          aria-label="Pick a style"
+          aria-label="Pick a look"
           onKeyDown={onGroupKey}
           className={cn('grid grid-cols-2 gap-2', presets.length > 2 && '[@container(min-width:22rem)]:grid-cols-3 [@container(min-width:22rem)]:gap-2.5')}
         >
           {presets.map((p, i) => {
             const on = chosen === p.id;
             const pending = isPending(`use:${p.id}`);
-            // Roving focus (one tab stop): arrows move between styles, Enter/Space picks one.
+            // Roving focus (one tab stop): arrows move between looks, Enter/Space picks one.
             const tabStop = chosen && presets.some((x) => x.id === chosen) ? on : i === 0;
             return (
               <button
@@ -85,7 +88,9 @@ export const StylePresetsCard: React.FC<CardProps<StylePresetsData>> = ({ card, 
                 tabIndex={tabStop ? 0 : -1}
                 aria-disabled={anyPending || undefined}
                 onClick={() => {
-                  if (!on && !anyPending) void run(`use:${p.id}`, { type: 'use_preset', presetId: p.id, ...switchFrom });
+                  if (on || anyPending) return;
+                  if (doc && switchWords(doc)) setAsking(p);
+                  else use(p);
                 }}
                 className={cn(
                   `group relative min-w-0 overflow-hidden rounded-xl border bg-[var(--ds-surface-strong)] text-left ${FOCUS_RING} aria-disabled:cursor-wait`,
@@ -115,11 +120,28 @@ export const StylePresetsCard: React.FC<CardProps<StylePresetsData>> = ({ card, 
           })}
         </div>
       </div>
-      <p className="mt-3 text-[11.5px] leading-snug text-[var(--ds-muted)]">
-        {locked && drawn
-          ? `Picking one replaces the locked style; the ${drawn === 1 ? 'drawn page shows' : `${drawn} drawn pages show`} as out of date until redrawn. `
-          : ''}
-        {STYLE_PRESETS_FREE_NOTE}
+      {asking && doc && <SwitchLook doc={doc} to={asking} className="mt-3" onKeep={() => setAsking(null)} onSwitch={() => use(asking)} />}
+      {/* Said politely when it changes: a pick posts nothing in the chat. */}
+      <div role="status" className="empty:hidden">
+        {inUse && (
+          <p className={cn('m-0 mt-3 text-[13px] leading-snug', INK, WRAP_TEXT)}>
+            Your book now uses <strong className="font-semibold">{inUse.name}</strong>
+            {undoesPick(studio, inUse.name) && (
+              <>
+                {' · '}
+                <button type="button" onClick={(e) => studio.undo(e.currentTarget)} className={cn('tap-target font-medium underline underline-offset-2', FOCUS_RING)}>
+                  Undo
+                </button>
+              </>
+            )}
+          </p>
+        )}
+      </div>
+      <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] leading-snug text-[var(--ds-muted)]">
+        <span>{STYLE_PRESETS_FREE_NOTE}</span>
+        <button type="button" onClick={() => studio.setTab('style')} className={cn('tap-target font-medium underline underline-offset-2', INK, FOCUS_RING)}>
+          All looks
+        </button>
       </p>
     </CardShell>
   );

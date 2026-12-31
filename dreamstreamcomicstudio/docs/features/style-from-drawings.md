@@ -87,7 +87,7 @@ do it), so the Director does not ask for a style, "Draw the character sheets" is
 Your look; with no drawings yet, one quiet block beside the look), the Style panel (compact, above the looks) and the
 Style drawer of References (compact, without its own Add: the drawer has one). Flag off: it renders nothing, and the Style tab keeps its references strip.
 
-- **Not led:** "3 drawings in Style" and [Draw like these]. With drawn pages it says they will show out of date and
+- **Not led:** "3 drawings in Look" and [Draw like these]. With drawn pages it says they will show out of date and
   that nothing is redrawn until you approve it (the page spec hash takes the lead, the strength and the look the page
   was drawn from, `shared/comic/doc.ts` `pageSpecTuple`, only while led, so no other comic's pages move; §2 When a page
   goes out of date).
@@ -97,10 +97,10 @@ Style drawer of References (compact, without its own Add: the drawer has one). F
   the drawings stay in Style).
 - **Empty:** what drawings do, and [Add drawings].
 - Every change commits a free patch with an Undo toast: "Your drawings lead the look.", "The style words lead again.
-  Your drawings are kept in Style.", "Drawing removed. It stays in your uploads." ("Photo removed. …" for a photo).
+  Your drawings are kept in Look.", "Drawing removed. It stays in your uploads." ("Photo removed. …" for a photo).
 - **A Library look in Style** (a Studio Original's crops or a preset's picture, §24; `drawingsModel.ts libraryLookOf`):
   the headline counts only the person's own pictures ("Led by your drawings (2)" beside a kit's three crops); a Library
-  look alone reads "Led by the look of The Harbor That Listened" (or "The look of … is in Style" when not leading). Its
+  look alone reads "Led by the look of The Harbor That Listened" (or "The look of … is kept here" when not leading). Its
   pictures are named by what they show (the crop's caption, e.g. "Texture: cut paper"), never "Drawing 2", and their
   trash is "Remove the look of …": it takes every picture of that look out of Style in one change, off the studio's
   undo stack, and its toast says "The look of … is off. Your drawings lead." (the second sentence only when they do).
@@ -116,7 +116,7 @@ Style drawer of References (compact, without its own Add: the drawer has one). F
   (`style/measure.ts youngExactOps`, after the change that adds it). Published art stays Inspired (owner decision 10),
   and a Library look on its own keeps its Inspired.
 - The tile shows every style image, blocked ones veiled (`SafetyVeil`), so nothing vanishes from Style. In the Style
-  tab, "All pictures in Style" opens the References drawer for the rest of Style's tools.
+  tab, "All pictures in Look" opens the References drawer for the rest of Style's tools.
 - Names follow the upload check: "Drawing 2" or "Photo 2", in the image name and every button.
 
 **Devices and access.** Phones (320-430): full width, the strip scrolls sideways with snap, every strip button 44 px
@@ -178,12 +178,12 @@ While the drawings lead, `pick_style` (`server/src/comic/jobs.ts`) and `use_pres
 (`server/src/comic/actions/library.ts`) refuse with `CONFLICT`, and the Director's `set_style` with a preset or spec is
 refused back to the Director ("keep it, or pass switchFrom"), unless the call carries `switchFrom:'samples'`. The
 studio's own style controls send it, because a tap there is the person's ask: the Style tab and panel
-(`useStyleSwitch.tsx`), the chat's Styles that fit and style board cards, and a Picked preset tile. The Director sends
-it only when told to. The next-step chips leave out "Show me 3 styles" while the drawings lead.
+(`useStyleSwitch.tsx`), the chat's Looks that fit card and the drawn looks' card, and a Picked look tile. The Director sends
+it only when told to. The next-step chips leave out the look chip ("Pick a look", "See page 1 in 4 looks") while the drawings lead.
 
 A preset or drawn look picked in the Style tab or panel while the drawings lead applies at once, or after the one
 question the Style page asks when pages are already drawn (`style/SwitchLook.tsx`). The lead is handed back in the same
-patch (`presetOps` → `style_lead null`), with a toast: "Now using “Modern heroic”. Your drawings are kept in Style.
+patch (`presetOps` → `style_lead null`), with a toast: "Your book now uses “Modern heroic”. Your drawings are kept in Look.
 [Undo]". Undo makes the drawings lead again. The server's own message for a card says the same "kept in
 Style".
 
@@ -367,8 +367,8 @@ shows in the person's terms as everywhere (a share for governed people, never $)
 
 ## 18. In the side panel and the Book card
 
-- The side panel's parts tree lists the look while the drawings lead: "Look · Your drawings (3)"
-  (`panel/partsModel.ts` `lookPartOf`), which opens the Style tab.
+- The side panel's parts tree lists the look while the drawings lead: "Your drawings (3)" under Look
+  (`panel/partsModel.ts` `lookPartOf`), which opens the Look tab.
 - The Book card (KID-4, `simple/BookCard.tsx`): with the flag on, its Look tile says "Like your drawing", and What
   happens starts with "I study your drawing" ("I study your drawings" for more), from the plan's own read step
   (`bookHappens`, `shared/comic/workPlan.ts`).
@@ -514,7 +514,7 @@ offered step:
 | `over_rating` | "That one is rated above this comic's PG limit." (this comic's own limit named) | the closest looks at or under it |
 | `blocked` | "That image didn't pass the content check, so it can't be used as a reference." | nothing |
 | `photo_as_style` | "That's a photo, so it shows who someone is, not a drawing style." | [Use it for a character] (then "Which character?") |
-| `too_small` | "Too small to learn from." | [Snap it closer] (opens the Style tab, where Add drawings takes a new photo) |
+| `too_small` | "Too small to learn from." | [Snap it closer] (opens the Look tab, where Add drawings takes a new photo) |
 | `writing` | "That's mostly writing." | [Make a comic from a handmade book] (opens New comic) |
 | `web_link` | "I can use images you add, ones from your comics, and the Studio Originals. Save it and add it if it's yours to use." | nothing |
 
@@ -770,41 +770,36 @@ only.
 A handmade book keeps the look of its own pages (measured from them, NB-3): an Original's look or a preset look is
 refused before anything is read, in one sentence, "A handmade book keeps the look of its own pages, so nothing was
 added." (`handmade`, counted with the other refusals; `library_use` answers `CONFLICT`). Every way in meets the same
-rule (`adoptItem` and `adoptOriginal`), and the Style panel's preset row is not shown there.
+rule (`adoptItem` and `adoptOriginal`).
 
 ### A preset look's sample picture
 
 `COMIC_LIBRARY_PRESET_BOARD` (`off` | `admins` | `all`, a bare `true` is `admins`; production `admins`, owner decision
-22; `caps.presetBoard`) lets the six presets the app ships sample pages for bring their picture along. In the Style
-panel, under the preset radios, a separate row **Use this look** ("The preset, with its sample picture in Style as a
-style source · free") holds one outlined button per preset ("Use the look of Noir ink"; a button never sits inside a
-radio). A tap is `library_use preset:<id>` (`runUsePreset` with the board): the preset's words, and its published
-preview copied from the app's own storage into this comic's Style as one inspiration sample with provenance `preset`
-(never the board), leading at Inspired. Its picture already there under another preset's words leads again; nothing is
-copied twice. A tap on a comic that a Library look leads (a Studio Original's crops, or another preset's picture, and
+22; `caps.presetBoard`) lets a look's picture come along with its words. The Style panel no longer has a second row for
+it (one word, "look", and one tap, "use", everywhere: comic-studio-v4.md § Choosing a look); the path stays for an Undo
+that puts such a picture back, and for a comic that already has one. It is `library_use preset:<id>` (`runUsePreset`
+with the board): the look's words, and its published preview copied from the app's own storage into this comic's Style
+as one inspiration sample with provenance `preset` (never the board), leading at Inspired. Its picture already there
+under another look's words leads again; nothing is copied twice. On a comic that a Library look leads (a Studio
+Original's crops, or another preset's picture, and
 nothing of the person's own) swaps that look, as adopting another Original does: the earlier pictures make way for this
 preset's picture, or, with no picture to bring, the words lead and the earlier look's pictures stay in Style ("The
 earlier look's pictures stay in Style."). Only the person's own drawings still lead until they switch in Style. The
 Director's `use_preset` never replaces a look that leads unless the person asked (`switchFrom`); its refusal names the
 look that leads ("The look of The Harbor That Listened leads this comic's look, so “Noir ink” wasn't set. …"), never
-"your drawings". Each picture added counts `comic_source_adopt {from: 'preset', to: 'style'}`. The preset whose words
-and picture lead reads "Noir ink · in use". The toast says "Added the look of Noir
-ink · free · Undo"; Undo removes the picture this tap added, puts the words, the colour mode and the lead back, and
-re-adds a Studio Original's look or another preset's picture the tap replaced (the same Undo as every other Use this
-look, below). The row is hidden when
-the flag does not admit the person, when the samples switch is off, on a handmade book, and while the person's own
-drawings are in Style (a stranger's sample never mixes with them; the preset tiles above still apply the words). Off: the preset's words only,
-as before. Free.
+"your drawings". Each picture added counts `comic_source_adopt {from: 'preset', to: 'style'}`. It is refused on a
+handmade book and while the person's own drawings are in Style (a stranger's sample never mixes with them). Off: the
+look's words only. Free.
 
 ### Undo when one look replaced another
 
 A comic holds one Library look at a time, so using a Studio Original's look or a preset's picture takes the other
 one's pictures out of Style. Every Use this look has the same Undo (`components/comicstudio/style/useAdopt.tsx`
-`undoAdoption`): the Library's and the End card's button (`PendingLookAdopt`), the sheet's tiles, a picture option in
-the chat, and the Style panel's preset row. It is worked out when Undo is tapped, from the comic as it is then:
+`undoAdoption`): the Library's and the End card's button (`PendingLookAdopt`), the sheet's tiles, and a picture
+option in the chat. It is worked out when Undo is tapped, from the comic as it is then:
 
 1. One change takes back what this adoption added (its pictures, the lead it took, a look nobody had chosen yet back to
-   empty, and on the preset row the words and the colour mode).
+   empty).
 2. If it replaced another look (`AdoptUndo.replaced`, read from Style before the tap), that look is put back with
    `library_use` and a `restore`, free (`shared/comic/style/lookRestore.ts`: read before the tap by `lookRestoreOf`).
    The restore says where each of its pictures sat in Style, which was starred or hidden, and for a Studio Original
@@ -845,7 +840,7 @@ Provenance never reaches `pub/` or a listing row (a publication's snapshot carri
 - Server: `style/adopt.ts`, `originals/kits.ts`, `originals/book.ts` (`originalsRoot`), `actions/library.ts`,
   `style/measure.ts`, `tools.ts`, `tools/style.ts`, `directorDraft.ts`, `writer.ts`, `prompts.ts`,
   `sanitize/style.ts`, `routes/comic.ts` (`styleSource`).
-- Client: `style/UseLookSheet.tsx`, `style/PendingLookAdopt.tsx`, `style/PresetLookRow.tsx`, `style/LookCard.tsx`,
+- Client: `style/UseLookSheet.tsx`, `style/PendingLookAdopt.tsx`, `style/LookCard.tsx`,
   `style/lookModel.ts`, `library/originalLooks.ts`, `library/KitArt.tsx`, `components/PublicGallery.tsx`,
   `immersive/EndCard.tsx`, `PublicComicReader.tsx`, `conversation/cards/OptionsCard.tsx`, `style/BlockedImageNote.tsx`,
   `App.tsx`.
@@ -858,7 +853,7 @@ Provenance never reaches `pub/` or a listing row (a publication's snapshot carri
   boxes, ≥ 480 px, 2-3 crops, banned words, titles, a fresh measure matches the data file),
   `style/originals.server.test.ts` (no network, fail closed on a hash, held and G refusals, this comic's lane only,
   free, the mix, the name rule, presets), `sanitize/styleMix.test.ts`, `routes/comic.startLike.test.ts`,
-  `tools/library.test.ts`; `UseLookSheet.test.tsx`, `PendingLookAdopt.test.tsx`, `PresetLookRow.test.tsx`,
+  `tools/library.test.ts`; `UseLookSheet.test.tsx`, `PendingLookAdopt.test.tsx`,
   `LookCard.kit.test.tsx`, `OriginalLooksGallery.test.tsx`, `PublicGallery.test.tsx`, `EndCard.test.tsx`,
   `PublicComicReader.test.tsx`, `library/originalLooks.test.ts`, `tests/config/envMatrix.test.ts`.
 - Release review: `server/src/comic/style/pageCheck.server.test.ts` (a mixed look is judged as that look: no colour
@@ -868,7 +863,7 @@ Provenance never reaches `pub/` or a listing row (a publication's snapshot carri
   `style/undoAdoption.test.tsx` (A then B then Undo gives A, a preset then an Original then Undo gives the preset with
   its Exactly, no Library look before leaves the drawings and the lead as they were, A's pictures back where they
   were, starred and hidden, a preset's words kept, a lead turned off after B stays off, one line when it can't be put
-  back, the End card's button), `PresetLookRow.test.tsx` (the preset row runs the same Undo),
+  back, the End card's button),
   `shared/comic/style/lookRestore.test.ts` (what the restore carries and where the pictures go),
   `style/originals.server.test.ts` (library_use of the first look while the second is there takes the second's
   pictures away; the put-back of a Studio Original keeps its places, star, hide, Look card corrections and mix, and

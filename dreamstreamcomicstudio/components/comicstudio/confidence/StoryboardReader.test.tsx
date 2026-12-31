@@ -260,7 +260,7 @@ describe('StoryboardReader', () => {
     expect(end.textContent!.match(/\$\d/g)).toHaveLength(1);
     expect(end.textContent).toContain('1 of 3 pages drawn · 2 not drawn yet');
     // In ink: the paper's filled recipe, never a hue or the spark.
-    const approve = within(end).getByRole('button', { name: 'Approve & render all' });
+    const approve = within(end).getByRole('button', { name: 'Approve and draw all' });
     expect(approve.className).toContain('bg-[var(--ds-reader-ink)]');
     expect(end.innerHTML).not.toMatch(/--ds-(hue|accent|spark)/);
     fireEvent.click(approve);
@@ -299,7 +299,7 @@ describe('StoryboardReader', () => {
     key('End');
     const end = await screen.findByTestId('storyboard-end');
     expect(end.textContent).not.toContain('Waiting for your OK');
-    expect(within(end).getByRole('button', { name: 'Approve & render all' })).toBeTruthy();
+    expect(within(end).getByRole('button', { name: 'Approve and draw all' })).toBeTruthy();
     expect(within(end).getByTestId('storyboard-estimate').textContent).toMatch(/\$\d/);
   });
 
@@ -354,7 +354,7 @@ describe('StoryboardReader', () => {
     const approveAndRead = async () => {
       key('End');
       const end = await screen.findByTestId('storyboard-end');
-      fireEvent.click(within(end).getByRole('button', { name: 'Approve & render all' }));
+      fireEvent.click(within(end).getByRole('button', { name: 'Approve and draw all' }));
       const refusal = await screen.findByTestId('storyboard-refusal');
       await waitFor(() => expect(document.activeElement).toBe(refusal));
       return { end: screen.getByTestId('storyboard-end'), refusal };
@@ -396,11 +396,11 @@ describe('StoryboardReader', () => {
 });
 
 describe('storyboardEndState', () => {
-  it('draft → Approve & render all; approved → Draw N pages; held back → named; drawing; gate; done', () => {
+  it('draft → Approve and draw all; approved → Draw N pages; held back → named; drawing; gate; done', () => {
     const draft = planDoc();
     const s = storyboardEndState(draft, false);
     expect(s).toMatchObject({ kind: 'draw', draft: true, pages: 2, drawing: 0, held: '' });
-    expect(storyboardApproveLabel(s as Extract<typeof s, { kind: 'draw' }>)).toBe('Approve & render all');
+    expect(storyboardApproveLabel(s as Extract<typeof s, { kind: 'draw' }>)).toBe('Approve and draw all');
 
     const approved = planDoc((d) => {
       d.planStatus = 'approved';

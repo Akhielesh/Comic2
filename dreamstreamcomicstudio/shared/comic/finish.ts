@@ -159,16 +159,29 @@ export const completedAt = (doc: Pick<ComicDoc, 'pages' | 'archive'>): number =>
   return latest;
 };
 
-const PLAN_LIVE: ReadonlySet<string> = new Set(['proposed', 'running', 'paused']);
 const BUSY = new Set(['queued', 'drawing']);
 
 /**
- * The finish is still being made: a plan of work is live (offered, running, or paused waiting on the person: its cover
- * or other steps may still come; workPlan.ts isPlanLive), or the cover or a page is queued or drawing. The premiere
- * waits for it, so it never plays on a book the plan is about to finish (and never offers a cover the plan will draw).
+ * The offer on the comic's one card still waits for its Approve: an offered plan of work, except a book's once every
+ * page is drawn. Such a book was drawn another way (a button on the board, an older card), so nothing it offered is left
+ * but perhaps a cover, which has its own button: the strip, My comics and "Your comic is ready" (stage.ts, attention.ts
+ * and finishInProgress all read this) stop waiting for a card that has nothing to say. A page that failed or is withheld
+ * is not drawn, so a book with one still waits.
+ */
+export const bookOfferStands = (doc: Pick<ComicDoc, 'pages' | 'workPlan'>): boolean => {
+  const plan = doc?.workPlan;
+  return !!plan && plan.status === 'proposed' && !(plan.kind === 'book' && bookComplete({ pages: Array.isArray(doc.pages) ? doc.pages : [] }));
+};
+
+/**
+ * The finish is still being made: a plan of work is live (an offer that stands, running, or paused waiting on the person:
+ * its cover or other steps may still come), or the cover or a page is queued or drawing. The premiere waits for it, so it
+ * never plays on a book the plan is about to finish (and never offers a cover the plan will draw).
  */
 export const finishInProgress = (doc: Pick<ComicDoc, 'pages' | 'cover' | 'workPlan'>): boolean =>
-  (!!doc.workPlan && PLAN_LIVE.has(doc.workPlan.status)) ||
+  bookOfferStands(doc) ||
+  doc.workPlan?.status === 'running' ||
+  doc.workPlan?.status === 'paused' ||
   BUSY.has(progressState(doc.cover?.render)) ||
   (doc.pages || []).some((p) => BUSY.has(progressState(p.render)));
 

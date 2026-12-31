@@ -12,7 +12,9 @@ import React, { useState } from 'react';
 import { openHandmadeBench } from '../../handmade/openBench';
 import { BookOpen, Check, LayoutTemplate } from 'lucide-react';
 import { isPageStale, type Card, type Character, type ComicDoc, type Msg, type Page } from '../../../../shared/comic/doc';
-import { getImageModel, type SpendEstimate } from '../../../../shared/comic/models';
+import type { SpendEstimate } from '../../../../shared/comic/models';
+import { planUsd } from '../../../../shared/comic/priceBook';
+import { offerOpen } from '../../../../shared/comic/workPlan';
 import { missingSheetsFor, pageTargets, quoteRenderPages } from '../../../../shared/comic/plan';
 import { registeredCard } from '../../features';
 import type { CardProps } from '../../extensions';
@@ -22,7 +24,7 @@ import type { PriceBook } from '../../../../shared/comic/modelLock';
 import { useStudioPrices } from '../../usage/useStudioPrices';
 import { TONE_TEXT } from '../../../chat/studioDesign';
 import { CardShell, GhostButton, PrimaryButton, cx, plural } from '../ui';
-import { heldBackPages } from '../../board/boardModel';
+import { drawWhat, heldBackPages } from '../../board/boardModel';
 import { useAction, useStudioSequenceGuard } from './useAction';
 import { storyboardOffered } from '../../confidence/storyboardModel';
 import { layoutAudienceOf } from '../../../../shared/comic/composition/audience';
@@ -93,7 +95,7 @@ export const PlanCard: React.FC<{ card: PlanCardData; studio: ComicStudioControl
 /** Fallback page list (no breakdown feature): headline, panels and status per page. */
 export const PlanList: React.FC<{ card: PlanCardData; studio: ComicStudioController }> = ({ studio }) => {
   const doc = studio.doc;
-  // "Approve & render all" stops after the approval if it didn't go through (or a gate opened).
+  // "Approve and draw all" stops after the approval if it didn't go through (or a gate opened).
   const guard = useStudioSequenceGuard(studio);
   const { run, isPending } = useAction(studio.act, { guard });
   const cost = useCostFormat(studio);
@@ -112,19 +114,22 @@ export const PlanList: React.FC<{ card: PlanCardData; studio: ComicStudioControl
   const rows = expanded ? pages : pages.slice(0, COLLAPSED_ROWS);
   const kids = layoutAudienceOf(doc, studio.caps);
 
+  // The Book card holds the one price and Approve of an unanswered offer: no second one here.
+  const offered = offerOpen(doc);
   if (!pages.length) {
+    const writeUsd = planUsd(doc.format.pageCount || 1, studio.byok, prices);
     return (
       <CardShell title="Page plan" icon={<LayoutTemplate className="h-4 w-4" />} aria-label="Page plan">
         <p className="text-[13px] text-[var(--ds-muted)]">The page plan was cleared. Ask me to plan the pages again when you're ready.</p>
         <div className="mt-3">
-          {doc.handmade?.text?.confirmedAt ? (
+          {offered ? null : doc.handmade?.text?.confirmedAt ? (
             // A handmade book's storyboard is made on the Book bench (its own words, its own stated price).
             <GhostButton size="sm" className="tap-target" onClick={openHandmadeBench}>
               Open the storyboard
             </GhostButton>
           ) : (
-            <GhostButton size="sm" className="tap-target" busy={isPending('plan')} onClick={() => void run('plan', { type: 'plan_pages' })}>
-              Plan the pages
+            <GhostButton size="sm" className="tap-target" busy={isPending('plan')} onClick={() => void run('plan', { type: 'plan_pages', quotedUsd: writeUsd })}>
+              {`Write the pages · ${cost.approx(writeUsd)}`}
             </GhostButton>
           )}
         </div>
@@ -133,7 +138,7 @@ export const PlanList: React.FC<{ card: PlanCardData; studio: ComicStudioControl
   }
 
   const starting = isPending('approve') || isPending('approve-only') || isPending('render');
-  const drawLabel = `${plural(toDraw.length, 'page')}${sheets.length ? ` + ${plural(sheets.length, 'sheet')}` : ''}`;
+  const drawLabel = drawWhat(toDraw.length, sheets.length);
 
   return (
     <CardShell
@@ -185,7 +190,7 @@ export const PlanList: React.FC<{ card: PlanCardData; studio: ComicStudioControl
           <PrimaryButton size="sm" className="tap-target" onClick={() => studio.runClientAction({ type: 'open_reader' })}>
             <BookOpen className="h-3.5 w-3.5" aria-hidden /> Read the comic
           </PrimaryButton>
-        ) : toDraw.length > 0 ? (
+        ) : toDraw.length > 0 && !offered ? (
           approved ? (
             <PrimaryButton
               size="sm"
@@ -204,7 +209,7 @@ export const PlanList: React.FC<{ card: PlanCardData; studio: ComicStudioControl
               disabled={starting}
               onClick={() => void run('approve', { type: 'approve_plan' }, { type: 'render_pages', quotedUsd: estimate.usd })}
             >
-              Approve &amp; render {heldBack.length ? drawLabel : 'all'} ({cost.approx(estimate.usd)})
+              Approve and draw {heldBack.length ? drawLabel : 'all'} ({cost.approx(estimate.usd)})
             </PrimaryButton>
           )
         ) : null}
@@ -217,7 +222,7 @@ export const PlanList: React.FC<{ card: PlanCardData; studio: ComicStudioControl
         <GhostButton size="sm" className="tap-target" onClick={() => studio.setTab('pages')}>
           Open plan
         </GhostButton>
-        {!approved && (toDraw.length > 0 || heldBack.length > 0) && (
+        {!approved && !offered && (toDraw.length > 0 || heldBack.length > 0) && (
           <GhostButton size="sm" className="tap-target" busy={isPending('approve-only')} disabled={starting} onClick={() => void run('approve-only', { type: 'approve_plan' })}>
             Approve only
           </GhostButton>
@@ -225,12 +230,12 @@ export const PlanList: React.FC<{ card: PlanCardData; studio: ComicStudioControl
       </div>
       <p className={cx('mt-2 text-[11.5px] [overflow-wrap:anywhere]', drawing > 0 ? 'text-[var(--ds-ink)]' : 'text-[var(--ds-muted)]')}>
         {drawing > 0
-          ? `Drawing ${plural(drawing, 'page')} — they appear on the board as they finish.`
+          ? `Drawing ${plural(drawing, 'page')}. They appear on the board as they finish.`
           : allDrawn
-            ? 'Every page is drawn. Ask for changes any time — only what you change is redrawn.'
+            ? 'Every page is drawn. Ask for changes any time. Only what you change is redrawn.'
             : held && !toDraw.length
               ? `${held}. Fit the words, or draw ${heldBack.length === 1 ? 'it' : 'them'} anyway from the page.`
-              : `Nothing is drawn until you approve. ${estimate.model ? `${getImageModel(estimate.model)?.nickname || estimate.model}, ` : ''}${plural(estimate.imageCount, 'image')}.${held ? ` ${held}.` : ''}`}
+              : `${offered ? 'Your Book card has the price. Nothing is drawn until you approve it.' : 'Nothing is drawn until you approve.'}${held ? ` ${held}.` : ''}`}
       </p>
     </CardShell>
   );

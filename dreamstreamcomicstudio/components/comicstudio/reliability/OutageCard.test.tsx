@@ -124,7 +124,7 @@ describe('OutageCard', () => {
     expect(screen.getByText('Nano Banana 2.1 is paused')).toBeInTheDocument();
     const text = container.textContent || '';
     expect(text).toContain(
-      "Google AI Studio is rate-limiting Nano Banana 2.1 right now (OpenRouter · 429 · upstream Google AI Studio). The style tests weren't drawn, and you weren't charged for them. Your comic stays on Nano Banana 2.1 so every page matches."
+      "Google AI Studio is rate-limiting Nano Banana 2.1 right now (OpenRouter · 429 · upstream Google AI Studio). The looks weren't drawn, and you weren't charged for them. Your comic stays on Nano Banana 2.1 so every page matches."
     );
     expect(text).toContain('Status: OpenRouter status, just now');
     // Calm: no red, no error tone anywhere in the card.
@@ -134,7 +134,7 @@ describe('OutageCard', () => {
 
   it('a card without an origin (or a mid-run card with a cost) never claims nothing was charged', async () => {
     const { container, unmount } = await renderCard();
-    expect(container.textContent).toContain("The style tests weren't drawn. Your comic stays on Nano Banana 2.1 so every page matches.");
+    expect(container.textContent).toContain("The looks weren't drawn. Your comic stays on Nano Banana 2.1 so every page matches.");
     expect(container.textContent).not.toMatch(/charged/);
     unmount();
     const paid = await renderCard(withFacts(outage({ id: 'card_out_paid' }), { origin: 'mid_run', chargedUsd: 0.04 }));
@@ -218,7 +218,7 @@ describe('OutageCard', () => {
     rerender(<CardRenderer card={outage({ wait: { state: 'waiting', runAt } })} studio={studio} message={msg} />);
     const live = screen.getAllByRole('status').find((n) => n.getAttribute('aria-live') === 'polite')!;
     expect(live).toHaveTextContent(
-      "Waiting for Nano Banana 2.1. The style tests will start once, by themselves, the next time you open or use this comic after it's back. You can close this page."
+      "Waiting for Nano Banana 2.1. The looks will start once, by themselves, the next time you open or use this comic after it's back. You can close this page."
     );
     expect(screen.getByText(/waits up to a day/)).toBeInTheDocument();
     // Not offered twice, and nothing re-sends the same work while it waits.
@@ -228,7 +228,7 @@ describe('OutageCard', () => {
     await flush();
     expect(studio.act).toHaveBeenLastCalledWith({ type: 'outage_wait', cardId: 'card_out_1', stop: true });
     rerender(<CardRenderer card={outage({ wait: { state: 'started', runAt, at: runAt + 60_000 } })} studio={studio} message={msg} />);
-    expect(screen.getByText(/Nano Banana 2.1 answered again, so the style tests started once at \d\d:\d\d\./)).toBeInTheDocument();
+    expect(screen.getByText(/Nano Banana 2.1 answered again, so the looks started once at \d\d:\d\d\./)).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Ways to continue' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Check now/ })).toBeNull();
     // Nothing on a clock: a day of fake time makes no request.
@@ -239,7 +239,7 @@ describe('OutageCard', () => {
 
   it('a wait that did not start, or ran out, says so and offers the ways out again', async () => {
     const { studio, rerender } = await renderCard(outage({ wait: { state: 'refused', runAt: 1, at: 2, note: 'It waits for your OK in the chat.' } }));
-    expect(screen.getByText("The style tests didn't start by themselves. It waits for your OK in the chat.")).toBeInTheDocument();
+    expect(screen.getByText("The looks didn't start by themselves. It waits for your OK in the chat.")).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Wait and retry automatically/ })).toBeInTheDocument();
     // One thing reads in the singular.
     const cover: StudioAction = { type: 'render_cover', quotedUsd: 0.04 };
@@ -248,7 +248,7 @@ describe('OutageCard', () => {
     rerender(<CardRenderer card={outage({ blockedAction: cover, wait: { state: 'waiting', runAt: 1 } })} studio={studio} message={msg} />);
     expect(screen.getByText(/The cover will start once, by itself, the next time/)).toBeInTheDocument();
     rerender(<CardRenderer card={outage({ wait: { state: 'expired', runAt: 1, at: 2 } })} studio={studio} message={msg} />);
-    expect(screen.getByText("Stopped waiting after a day, so the style tests didn't start. You can try again below.")).toBeInTheDocument();
+    expect(screen.getByText("Stopped waiting after a day, so the looks didn't start. You can try again below.")).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Wait and retry automatically/ })).toBeInTheDocument();
   });
 

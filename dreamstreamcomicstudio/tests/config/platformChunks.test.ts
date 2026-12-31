@@ -142,9 +142,10 @@ export const EAGER_CSS_GZ_CEILING: Record<string, number> = { 'index.html': 46_4
 /**
  * What opening a page adds to the first load of index.html: the gzip -9 bytes of its chunk and every static import the
  * first load has not brought. My comics carried New comic's start forms, and Settings the admin console with the whole
- * studio behind it (547 kB and 987 kB). Each ceiling is the measured size plus about 5%.
+ * studio behind it (547 kB and 987 kB). Each ceiling is the measured size plus about 5%. My comics came down again when
+ * settling old cards stopped bringing the lettering engine and the version history with it (312 kB to 266 kB).
  */
-const PAGE_GZ_CEILING: Record<string, number> = { ProjectDashboard: 315_000, AccountSettings: 156_000, ImageWorkspace: 56_000 };
+const PAGE_GZ_CEILING: Record<string, number> = { ProjectDashboard: 280_000, AccountSettings: 156_000, ImageWorkspace: 56_000 };
 
 /** The stylesheets an HTML entry links before first paint. */
 export const eagerStylesheets = (html: string): string[] =>

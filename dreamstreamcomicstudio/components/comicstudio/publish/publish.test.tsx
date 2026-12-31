@@ -184,6 +184,18 @@ describe('designers', () => {
     expect(paint.textContent).not.toMatch(/\$|¢|cents/);
   });
 
+  it('a book without a cover offers none to paint: it says where reading starts, and puts the cover back for free', async () => {
+    const doc = releaseDoc();
+    doc.book = { titlePage: false, endPage: true, backCover: 'auto', firstPageRight: true, uniformTrim: true, auto: [], cover: 'none' };
+    const { studio, acts, doc: now } = localStudio(doc);
+    render(<CoverDesigner studio={studio} doc={doc} />);
+    expect(screen.getByText('Your book has no cover. Readers start on page 1.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Paint|From a picture/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Put the cover back' }));
+    await waitFor(() => expect(now().book?.cover).not.toBe('none'));
+    expect(acts).toEqual([]);
+  });
+
   it('a handmade book keeps its cover: no cover choices at all', () => {
     const doc = { ...releaseDoc(), handmade: { v: 1 } as unknown as ComicDoc['handmade'] };
     const { studio } = localStudio(doc);

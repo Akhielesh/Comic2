@@ -49,7 +49,7 @@ describe('BlockedImageNote', () => {
     render(<BlockedImageNote note={note({ looks: LOOKS })} studio={studio as unknown as StudioController} />);
     fireEvent.click(screen.getAllByRole('button', { name: /^Use the .* look$/ })[0]);
     await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'use_preset', presetId: 'watercolor-storybook', switchFrom: 'samples' }));
-    expect(await screen.findAllByText(/^Now using /)).not.toHaveLength(0);
+    expect(await screen.findAllByText(/^Your book now uses /)).not.toHaveLength(0);
   });
 
   it("Snap it closer opens the Style tab; a handmade book opens New comic", () => {

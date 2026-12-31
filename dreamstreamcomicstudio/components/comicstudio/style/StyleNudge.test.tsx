@@ -69,7 +69,7 @@ describe('StyleNudge', () => {
     const onTaken = vi.fn();
     render(<StyleNudge studio={studio} photos={SENT} onTaken={onTaken} />);
     fireEvent.click(screen.getByRole('button', { name: 'Use my drawings' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent("Your drawings couldn't be moved to Style. Try again.");
+    expect(await screen.findByRole('alert')).toHaveTextContent("Your drawings couldn't be moved to Look. Try again.");
     expect(onTaken).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Use my drawings' })).toBeInTheDocument();
   });

@@ -19,7 +19,9 @@ model: no extra call, no extra cost. Release 1 (kids-talk), package ag-receipts.
 
 ## 1. What the person sees
 
-- **The row.** "Changed 1 thing" / "Changed 4 things", then "· Details" ("· Hide" while open). A step that could not
+- **One or two changes are the line itself** (`ReceiptInline`): "Maya’s outfit is now “red jacket”" with its own Undo, nothing to open. That
+  needs a reply that drew nothing, had no step fail and holds no more than it shows; anything else has the row.
+- **The row.** "Changed 4 things", then "· Details" ("· Hide" while open). A step that could not
   finish adds "· 1 step couldn’t finish" in the readable warning ink; a reply that changed nothing but had a step fail
   reads "One step couldn’t finish · Details". A reply that changed nothing and finished every step has no row, and its
   rating shows exactly as before.
@@ -152,7 +154,8 @@ same breath. Talking it through (discuss, side) has no why clause. Every VOICE b
   receipt whose Undo really works on the session; a Stop after a change posts "Stopped." with it, a Stop with no change
   stays silent.
 - `server/src/comic/voice.test.ts`: the why clause on acting turns, never on talk; every block ≤ 450 characters.
-- `components/comicstudio/conversation/ReceiptRow.test.tsx` at 1024 px and 320 px: the row shares its line with the
+- `components/comicstudio/conversation/ReceiptRow.test.tsx` at 1024 px and 320 px: one or two changes with their own Undo and
+  no Details; the row shares its line with the
   rating; inline Details on a tablet; the 44 px row and the sheet on a phone; Undo → Undone → Redo; changed since (no
   button, and a press on a row drawn before the change does nothing); Keep the previous version (focus lands on
   "Using the previous version."); a redraw drawn again since ("Changed since."); the status line ("Undone.", "Brought

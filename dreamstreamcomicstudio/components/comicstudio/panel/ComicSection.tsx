@@ -8,7 +8,7 @@ import { MessageSquare } from 'lucide-react';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { styleSamplesOn, type StudioCaps } from '../../../shared/comic/capabilities';
 import type { StudioTab } from '../types';
-import { boardTabsFor } from '../board/boardNavigation';
+import { boardTabsFor, CHANGED_WORD, ChangedDot } from '../board/boardNavigation';
 import { cn } from '../../../lib/utils';
 import { CLIP_TEXT } from '../../chat/studioDesign';
 import { LivePartsTree, PageSearch, PAGE_SEARCH_MIN } from './PartsTree';
@@ -20,6 +20,8 @@ export interface ComicSectionProps {
   doc: ComicDoc;
   caps: StudioCaps;
   tab: StudioTab;
+  /** Tabs the work changed since they were last open: a dot on each. */
+  changedTabs?: ReadonlySet<StudioTab>;
   compact?: boolean;
   onSelect: (tab: StudioTab) => void;
   onConversation: () => void;
@@ -31,7 +33,7 @@ export interface ComicSectionProps {
   onOpenPart?: (target: Exclude<PartTarget, { kind: 'area' }>) => void;
 }
 
-export function ComicSection({ doc, caps, tab, compact = false, onSelect, onConversation, focusedPageId, partStore, onOpenPart }: ComicSectionProps) {
+export function ComicSection({ doc, caps, tab, changedTabs, compact = false, onSelect, onConversation, focusedPageId, partStore, onOpenPart }: ComicSectionProps) {
   const tabs = boardTabsFor(doc, caps, tab);
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const [query, setQuery] = useState('');
@@ -56,6 +58,7 @@ export function ComicSection({ doc, caps, tab, compact = false, onSelect, onConv
     <div role="tablist" aria-label="Board" aria-orientation="vertical" className="flex shrink-0 flex-col items-center gap-1">
       {tabs.map((item, index) => {
         const selected = item.id === tab;
+        const changed = !selected && !!changedTabs?.has(item.id);
         return (
           <button
             key={item.id}
@@ -65,7 +68,7 @@ export function ComicSection({ doc, caps, tab, compact = false, onSelect, onConv
             type="button"
             role="tab"
             id={`board-tab-${item.id}`}
-            aria-label={item.label}
+            aria-label={changed ? `${item.label}${CHANGED_WORD}` : item.label}
             title={item.label}
             aria-selected={selected}
             aria-controls="board-panel"
@@ -73,11 +76,12 @@ export function ComicSection({ doc, caps, tab, compact = false, onSelect, onConv
             data-action={item.id === 'media' ? 'media' : undefined}
             onClick={() => onSelect(item.id)}
             onKeyDown={(event) => move(event, index)}
-            className={cn(RAIL_ITEM, selected ? PANEL_ROW_CURRENT : PANEL_ROW_IDLE)}
+            className={cn(RAIL_ITEM, 'relative', selected ? PANEL_ROW_CURRENT : PANEL_ROW_IDLE)}
           >
             <span className="flex h-5 w-5 shrink-0 items-center justify-center" aria-hidden>
               {item.icon}
             </span>
+            {changed && <ChangedDot className="absolute right-2 top-2" />}
           </button>
         );
       })}
@@ -113,7 +117,7 @@ export function ComicSection({ doc, caps, tab, compact = false, onSelect, onConv
     <div role="group" aria-label="This comic" data-panel-comic="open" className="flex min-w-0 flex-col gap-0.5">
       {ask}
       {searching && <PageSearch doc={doc} query={query} onQuery={setQuery} onPage={(id) => onOpenPart?.({ kind: 'page', id })} />}
-      {!(searching && query.trim()) && <LivePartsTree doc={doc} tabs={tabs} tab={tab} focusedPageId={focusedPageId} partStore={partStore} samplesOn={styleSamplesOn(caps)} onOpen={openPart} />}
+      {!(searching && query.trim()) && <LivePartsTree doc={doc} tabs={tabs} tab={tab} changedTabs={changedTabs} focusedPageId={focusedPageId} partStore={partStore} samplesOn={styleSamplesOn(caps)} onOpen={openPart} />}
     </div>
   );
 }

@@ -94,6 +94,7 @@ import {
   type StyleFit,
   type VersionChange,
   type VersionMeta,
+  bookName,
   confirmPolicyFor
 } from '../../../shared/comic/doc.js';
 import { normalizeReaderNote } from '../../../shared/comic/release/extras.js';
@@ -102,6 +103,7 @@ import {
   PRO_EDIT_OPS_PATCHABLE,
   PRO_PAGE_PATCH_OPS,
   applyOp,
+  applyOps,
   clampBalloonPatch,
   isSpendAction,
   layoutFixOps,
@@ -115,19 +117,22 @@ import {
   type SpendAction,
   type StudioAction
 } from '../../../shared/comic/ops.js';
+import { chosenLookId, isKeptLook, looksWaiting, pageSigOf } from '../../../shared/comic/keptLook.js';
 import { checkPagePlan } from '../../../shared/comic/pagePlanCheck.js';
 import type { OutageOption, RunPreflight } from '../../../shared/comic/modelHealth.js';
 import type { OpsOrigin } from '../../../shared/comic/events.js';
 import { DEFAULT_CAPS, drawGuidesOn, styleSamplesOn, youngCreatorOf, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import { samplesLed } from '../../../shared/comic/style/sampleSet.js';
-import { withLeadDrafted } from '../../../shared/comic/style/ops.js';
+import { bookHasCover } from '../../../shared/comic/book.js';
+import { withLeadDrafted, withLookAnswered } from '../../../shared/comic/style/ops.js';
 import { readSamplesOf } from '../../../shared/comic/style/traits.js';
 import { measureAfter, measureSettled } from './style/measure.js';
 import { lookFitOptions, measurePageFit, pilotDecision, qcStyleFrom, styleCheckOn, styleSampleForCheck } from './style/pageCheck.js';
 import { driftWords, pilotFor, qcStyleOf, redrawFlagsOf, styleKeepAction, styleNoteOf } from '../../../shared/comic/style/check.js';
 import { STYLE_PASS, stylePasses } from '../../../shared/comic/style/thresholds.js';
-import { isPlanLive, stopHeadline } from '../../../shared/comic/workPlan.js';
-import { UNASKED_MAX, statedPageCount } from '../../../shared/comic/draftLength.js';
+import { coverStillToDraw, isPlanLive, OFFER_WAIT_WORDS, offerOpen, startsBookWork, stopHeadline } from '../../../shared/comic/workPlan.js';
+import { bookDrawingStarted, offerAfterPages, offerKindOf, proposeWorkPlan } from './workPlan.js';
+import { UNASKED_MAX, statedPageCount, statedPageRange, youngAsk } from '../../../shared/comic/draftLength.js';
 import { STORY_SHAPE_IDS, pageRangeAround, shapeFor, type PageRange, type StoryShapeId } from '../../../shared/comic/storyShape.js';
 import { applyResize, planResize, type Resize } from '../../../shared/comic/reshape.js';
 import { hashString } from '../../../shared/comic/hash.js';
@@ -220,6 +225,7 @@ import { recordImageCall } from './billing.js';
 import { planCheckGate, sanitizeDrawOverfull, type HeldBackPage, type PlanGateResult } from './planCheckGate.js';
 import { identityNoticesEnabled, qcNoticeFor } from './qcNotice.js';
 import { joinList } from './replies.js';
+import { afterDrawingSteps, afterRedrawSteps, carriedRun, costSentence, finishedStory, isSingleRedraw, lookSentence, pointerLine, resultInReply, runMessage, saidRanges, startedLine, type Attention } from './runEnd.js';
 import { LAYOUT_REFERENCE_PATH, layoutGuideEnabled, renderLayoutGuide, tryRenderCellsGuide, tryRenderPageLayoutGuide, type LayoutGuideImage } from './panelize/wireframe.js';
 // --- Ship 2 (pro plan §5.3, §10 K2b): seams into the packages that own each step (stubs until they land) ---
 import { followedOf, type FollowedItem } from '../../../shared/comic/direct/followed.js';
@@ -256,6 +262,7 @@ import {
   type ImageResult,
   type LlmClient,
   type LlmResult,
+  type PlanningNow,
   type StudioContext,
   type StudioErrorCode,
   type StudioKeys,
@@ -269,21 +276,24 @@ import { clipText, enteredText, storableText } from './sanitize/text.js';
 import { sanitizeDirection } from './sanitize/consistency.js';
 import { sanitizePagesFlow } from './sanitize/flow.js';
 import { sanitizePins } from './sanitize/pins.js';
-import { sayLine, youngCreatorFor } from './voice.js';
-import { finishingCardsOf, offerFinishingFor } from './finishing.js';
-import { VOICE_CHOICES, type Voice } from '../../../shared/comic/voice.js';
+import { sayLine, voiceFor, youngCreatorFor } from './voice.js';
+import { finishingCardsOf } from './finishing.js';
+import { plainCopy, VOICE_CHOICES, type Voice } from '../../../shared/comic/voice.js';
 import { normalizeNoteQuiet } from '../../../shared/comic/noteQuiet.js';
-import { voiceSteps } from '../../../shared/comic/chipPolicy.js';
+import { PICK_A_LOOK, voiceSteps } from '../../../shared/comic/chipPolicy.js';
+import { SEE_YOUR_BOOK } from '../../../shared/comic/replyShape.js';
 import type { LineKey } from './voice/lines/index.js';
 import { mergeRevisedPages, PLAN_WRITER_PASSES, proposeStyleDirections, REVISION_WRITER_PASSES, WRITER_SOURCE_LIMIT, SINGLE_CALL_PAGES, MAX_PAGES, writePagePlan } from './writer.js';
 import { planActivityLabel } from './planLayout.js';
 import { planFlagOn } from './planFlags.js';
 import { fitPlanToNow, landRewrite, storyChangedLine, storyChanges, wordsList } from './planMerge.js';
+import { alreadyReplaced, bringBackLabel, isDrawnPage, isWritten, keptPlanOf, onlyLookPictures, pagesWord, replacedLine, restorePlanOps, rewritesBook, saidYesTo, takenSince, writeAgainWords } from './planReplace.js';
 import { planReporter } from './planProgress.js';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
 import { composedLayoutsOn, isComposed } from '../../../shared/comic/composition/family.js';
 import { pageDoctor } from '../../../shared/comic/ideas/doctor.js';
-import { milestoneIdeasCard } from './ideas.js';
+import { pageLooksOf } from '../../../shared/comic/pageLooks.js';
+import { keepLookAsPage, lookDoc, lookOps, lookUndo, restampKeptPage } from './lookPage.js';
 import { cellsMode, cellsOn, cellsOf, guideCutOps, withoutCellsPlan, type Cell, type CellsVerdict } from '../../../shared/comic/composition/cells.js';
 import { compositionById, homeFamily } from '../../../shared/comic/composition/catalog.js';
 import { measureCells } from './panelize/cells.js';
@@ -637,7 +647,7 @@ export const steppedBackText = (newest: string, used: string): string =>
 
 /** The same for a run of style tests in a comic whose pages are drawn with another model: only the tests moved. */
 export const swatchSteppedBackText = (newest: string, used: string): string =>
-  `${newest} isn't available with this key yet, so the style tests are drawn with ${used}. They cost no more, and your comic keeps its own model.`;
+  `${newest} isn't available with this key yet, so the looks are drawn with ${used}. They cost no more, and your comic keeps its own model.`;
 
 /** The chip under G and H: opens the picker (changing still needs the confirm). */
 export const SEE_OTHER_MODELS_STEP: NextStep = { label: 'See other models', client: { type: 'open_model_picker' } };
@@ -1169,12 +1179,14 @@ export const sheetTargets = (
   };
 };
 
-/** Whether a render_pages `includeCover` draws the cover now (forced: any idle cover; else undrawn or out of date). */
-const coverWanted = (doc: ComicDoc, force?: boolean): boolean => (force ? !isBusy(doc.cover.render) : coverNeedsDraw(doc));
+/** Whether a render_pages `includeCover` draws the cover now (forced: any idle cover; else undrawn or out of date). Never in a book without one. */
+const coverWanted = (doc: ComicDoc, force?: boolean): boolean => (force ? doc.book?.cover !== 'none' && !isBusy(doc.cover.render) : coverNeedsDraw(doc));
 
 // Count what the runner will actually draw: the named looks (presets first, then sanitized directions; invalid ones
 // are dropped), else the asked count (2–6), else 3. Mirrors RenderRun.styleOptions.
 const styleDirections = (action: Extract<SpendAction, { type: 'render_style_options' }>) => resolveStyleDirections(action);
+/** "This page in 4 looks" draws that page once per look, so it is priced, sized, checked and access-checked as a page. */
+const looksKind = (action: Extract<SpendAction, { type: 'render_style_options' }>): ImageJobKind => (action.pageId ? 'page' : 'style_option');
 /** The looks the writer is asked for when none are named. */
 const styleProposalCount = (action: Extract<SpendAction, { type: 'render_style_options' }>): number =>
   typeof action.count === 'number' && Number.isFinite(action.count)
@@ -1361,7 +1373,7 @@ export function estimateSpendAction(doc: ComicDoc, action: GatedSpend, byok: boo
   const jobs: { kind: ImageJobKind; count: number; label?: string }[] = [];
   switch (action.type) {
     case 'render_style_options':
-      jobs.push({ kind: 'style_option', count: styleDirectionCount(action), label: 'style options' });
+      jobs.push({ kind: looksKind(action), count: styleDirectionCount(action), label: 'looks' });
       break;
     case 'render_sheets': {
       const { characters, places } = sheetTargets(doc, action);
@@ -1385,7 +1397,7 @@ export function estimateSpendAction(doc: ComicDoc, action: GatedSpend, byok: boo
     // Writer text spend for proposing style directions (shared with the client's StylePanel quote), at what it
     // really costs (the book's text rates, never under STYLE_DIRECTIONS_USD).
     const usd = styleDirectionsQuoteUsd(byok, prices);
-    return { ...est, usd: round4(est.usd + usd), lines: [...est.lines, { label: 'style directions', count: 1, usd }] };
+    return { ...est, usd: round4(est.usd + usd), lines: [...est.lines, { label: 'choosing the looks', count: 1, usd }] };
   }
   return est;
 }
@@ -1556,8 +1568,9 @@ const stampRunAt = (opts: Pick<RunActionOptions, 'runAt'>, msg: Msg): Msg =>
   typeof opts.runAt === 'number' && Number.isFinite(opts.runAt) ? { ...msg, runAt: opts.runAt } : msg;
 
 export type ActionOutcome =
-  /** `gate`: a page plan that is done and waits, quoted, on its own plan card (quotePlan). */
-  | { status: 'done'; message: string; nextSteps?: NextStep[]; gate?: Gate }
+  /** `gate`: a page plan that is done and waits, quoted, on its own plan card (quotePlan). `wroteUsd`: what the writer
+   *  cost just now, for the one line a Director turn says it in. */
+  | { status: 'done'; message: string; nextSteps?: NextStep[]; gate?: Gate; wroteUsd?: number }
   | { status: 'started'; message: string; estimate: SpendEstimate }
   | { status: 'gated'; message: string; gate: Gate }
   | {
@@ -1568,6 +1581,9 @@ export type ActionOutcome =
       code?: StudioErrorCode;
       /** change_image_model: the server's fresh redraw quote when the confirmed one drifted (nothing was changed). */
       requote?: { usd: number | null; quotedUsd: number; lines: { label: string; count: number; usd: number | null }[] };
+      /** plan_pages: the question before written pages are written again (its one button is on the card): how many pages it
+       *  would write, how many the comic has, and the price on the button. */
+      replace?: { pages: number; from: number; usd: number };
     }
   /** Everything requested is already ready and fresh ($0). */
   | { status: 'nothing'; message: string; nextSteps: NextStep[] };
@@ -1608,13 +1624,21 @@ const deliver = (ctx: StudioContext, opts: RunActionOptions, text: string, cards
  * Commit `ops` and an assistant message in ONE batch (one rev bump), the message in this user's cost terms. A
  * director turn gets the cards and chips in its own message instead (the ops are committed on their own then).
  */
-export const commitWithMessage = (ctx: StudioContext, opts: RunActionOptions, ops: DocOp[], text: string, cards: Card[], steps?: NextStep[], label?: string): void => {
+export const commitWithMessage = (ctx: StudioContext, opts: RunActionOptions, ops: DocOp[], text: string, cards: Card[], steps?: NextStep[], label?: string, closes = false): void => {
   if (opts.collectCard) {
     if (ops.length) commitAs(ctx, ops, originOf(opts), label);
     deliver(ctx, opts, text, cards, steps);
     return;
   }
-  commitAs(ctx, [...ops, { op: 'message', msg: stampRunAt(opts, governMsg(ctx, assistantMessage(text, cards, steps))) }], opts.origin ?? 'job', label);
+  // The line that closes a plan (or says why it stopped) goes on in the message its last step wrote, while that is still
+  // the newest one: a book approved once is told once, with its pictures and the next step in one place.
+  const told = opts.origin === 'job' && !cards.length ? runMessage(ctx.session.doc, opts.runAt) : null;
+  const drewPages = !!told?.cards?.some((c) => c.type === 'renders' && c.targets.some((t) => t.kind === 'page'));
+  const next = dedupeSteps([...(told?.nextSteps ?? []), ...(drewPages ? afterDrawingSteps(ctx.session.doc, steps ?? []) : (steps ?? []))]);
+  // A finished book (`closes`) says so once: what each step drew and cost gives way to the line that says it all.
+  const story = !told ? text : closes ? finishedStory(told.text, text) : `${told.text}\n\n${text}`;
+  const own = governMsg(ctx, told ? assistantMessage(story, told.cards, next) : assistantMessage(text, cards, steps));
+  commitAs(ctx, [...ops, { op: 'message', msg: stampRunAt(opts, told ? { ...own, id: told.id } : own) }], opts.origin ?? 'job', label);
 };
 
 /** A render run is under way for this comic: a target is queued or drawing, or a run still holds pending spend. */
@@ -1679,7 +1703,20 @@ async function startActionScoped(ctx: StudioContext, action: StudioAction, opts:
     case 'pick_style':
       return finished(pickStyle(ctx, action.optionId, opts, await priceBookWithin(ctx), action.switchFrom));
     case 'plan_pages':
-      return finished(await planPages(ctx, { instructions: action.instructions }, opts));
+      return finished(
+        await planPages(
+          ctx,
+          {
+            instructions: action.instructions,
+            ...(action.pageCount !== undefined ? { pageCount: action.pageCount } : {}),
+            // Only the question's own button names pages, or says yes to their price.
+            ...(action.replaces === true ? { replaces: true as const, quotedUsd: action.quotedUsd, pageIds: action.pageIds, of: action.of } : {})
+          },
+          opts
+        )
+      );
+    case 'restore_plan':
+      return finished(await restorePlan(ctx, action.id, opts));
     case 'approve_plan':
       return finished(approvePlan(ctx, opts));
     case 'patch':
@@ -1823,6 +1860,12 @@ async function approveGate(ctx: StudioContext, gateId: string, opts: RunActionOp
   }
   const gated = gate.action as StudioAction | ProPageAction;
   if (!isGatedSpend(gated)) throw badRequest('That approval has nothing to run.');
+  // The pages are being written right now: what this card priced is changing under it, so nothing is drawn from it.
+  if ((gated.type === 'render_pages' || gated.type === 'render_cover') && (ctx.session as StudioSessionApi & { planning?: unknown }).planning) {
+    const text = `${OFFER_WAIT_WORDS.writing} Nothing was started.`;
+    deliver(ctx, opts, text, [noticeCard('info', text)]);
+    return finished({ status: 'blocked', message: text, code: 'CONFLICT' });
+  }
   const doc = ctx.session.doc;
   const handler = actionHandlerFor(gated.type);
   // An action that can't run is refused before it is re-quoted; its card is left as it was (never flipped to
@@ -1943,23 +1986,29 @@ const describeSpend = (doc: ComicDoc, action: GatedSpend): SpendPlan => {
       // Named looks say their names; a count alone is the writer's picks for this story (stylepick SC-0).
       const named = styleDirections(action);
       const n = styleDirectionCount(action);
+      if (action.pageId) {
+        // "Page 1 in 4 looks": the page itself, once in each look, so the picture they choose can be the page.
+        const where = `page ${findPage(doc, action.pageId)?.n ?? '?'} in ${plural(n, 'look')}`;
+        return { what: `${where}${named.length ? `: ${joinList(named.map((d) => d.name))}` : ' picked for your story'}`, title: capitalize(where), kind: 'page' };
+      }
       return named.length
         ? { what: `${plural(n, 'look')}: ${joinList(named.map((d) => d.name))}`, title: `Draw ${plural(n, 'look')} of your comic?`, kind: 'style_option' }
         : { what: `${plural(n, 'look')} picked for your story`, title: `Draw ${plural(n, 'look')} picked for your story?`, kind: 'style_option' };
     }
     case 'render_sheets': {
       const { characters, places } = sheetTargets(doc, action);
-      const parts = [characters.length ? plural(characters.length, 'character sheet') : '', places.length ? plural(places.length, 'location sheet') : ''].filter(Boolean);
-      return { what: parts.join(' + ') || 'sheets', title: `Draw ${parts.join(' + ') || 'sheets'}?`, kind: 'sheet' };
+      const parts = [characters.length ? plural(characters.length, 'character') : '', places.length ? plural(places.length, 'place') : ''].filter(Boolean);
+      const what = joinList(parts) || 'the characters';
+      return { what, title: `Draw ${what}?`, kind: 'sheet' };
     }
     case 'render_pages': {
       const pages = drawTargets(doc, action);
       const sheets = missingSheetsFor(doc, pages).length;
       const cover = action.includeCover && coverWanted(doc, action.force);
       const pageText = pages.length ? pagesPhrase(pages) : '';
-      const what = [pageText, sheets ? plural(sheets, 'character sheet') : '', cover ? 'the cover' : ''].filter(Boolean).join(' + ') || 'nothing';
+      const what = joinList([pageText, sheets ? `${plural(sheets, 'picture')} of your characters` : '', cover ? 'the cover' : ''].filter(Boolean)) || 'nothing';
       const verb = action.force ? 'Redraw' : 'Draw';
-      return { what, title: `${verb} ${[pageText, cover ? 'the cover' : ''].filter(Boolean).join(' + ') || 'pages'}?`, kind: pages.length ? 'page' : cover ? 'cover' : 'page' };
+      return { what, title: `${verb} ${joinList([pageText, cover ? 'the cover' : ''].filter(Boolean)) || 'pages'}?`, kind: pages.length ? 'page' : cover ? 'cover' : 'page' };
     }
     case 'edit_page': {
       const page = findPage(doc, action.pageId);
@@ -2090,12 +2139,13 @@ function createGate(
   const overBudget = reason === 'budget' && budget !== undefined
     ? cost.governed
       ? '. That would go over the budget set for this comic.'
-      : `. That would bring this comic to ${formatUsd(after)} — over your ${formatUsd(budget)} budget.`
+      : `. That would bring this comic to ${formatUsd(after)}, over your ${formatUsd(budget)} budget.`
     : '.';
   // models.md §2.3: a quote above the price list says which basis it used (no dollar figure in the phrase).
   const listQuote = textSpend ? null : estimateSpendAction(doc, action, spendActionIsByok(doc, action, ctx.keys));
   const basis = listQuote && estimate.usd > listQuote.usd + 0.0005 ? basisPhrase(extra.prices, runPinOf(doc), plan.kind) : null;
-  const summary = `${plan.what}${textSpend ? '' : ` on ${nickname} (${resolution})`} · ${price}${basis ? `, priced from ${basis}` : ''}${overBudget}`;
+  // The model is the gate's own field: the card names it behind Details, never in the sentence a person approves.
+  const summary = `${capitalize(plan.what)} · ${price}${basis ? `, priced from ${basis}` : ''}${overBudget}`;
   const handmadeGate = handmadeGateTitle(doc, action);
   const gate: Gate = {
     id: newId('gate'),
@@ -2116,7 +2166,7 @@ function createGate(
   if (opts.planStep) {
     return finished({
       status: 'gated',
-      message: `${reason === 'budget' ? 'Over the budget cap' : 'The price moved'}: ${plan.what} did not start; the plan of work stops here and offers the rest.`,
+      message: `${reason === 'budget' ? 'Over the budget cap' : 'The price moved'}: ${plan.what} did not start; the run stops here and offers the rest.`,
       gate
     });
   }
@@ -2206,10 +2256,17 @@ const validateSpendAction = (doc: ComicDoc, action: GatedSpend): string | null =
       return null;
     case 'render_style_options':
       // One batch at a time: a second would mix with looks that are still being paid for.
-      if (doc.style.options.some((o) => isBusy(o.render))) return 'Style options are still drawing — pick one when they land, then ask for more if none fits.';
+      if (doc.style.options.some((o) => isBusy(o.render))) return 'The looks are still drawing. Choose one when they land, then ask for more if none fits.';
+      if (action.pageId !== undefined) {
+        const page = typeof action.pageId === 'string' ? findPage(doc, action.pageId) : undefined;
+        if (!page) throw badRequest('That page is no longer in the plan.');
+        if (!page.panels.length) return `Page ${page.n} has nothing on it yet, so there is nothing to draw in each look. Write the page first.`;
+        if (isBusy(page.render)) return `Page ${page.n} is still drawing. Ask to see it in other looks when it's done.`;
+      }
       return null;
     case 'render_cover':
       if (handmadeCoverLocked(doc)) return HANDMADE_COVER_REFUSAL;
+      if (!bookHasCover(doc)) return 'This book has no cover, as you chose. Put the cover back first, then draw it.';
       if (isBusy(doc.cover.render)) return 'The cover is already drawing.';
       return null;
     case 'edit_page': {
@@ -2271,9 +2328,9 @@ const nothingToDraw = (
   prices?: PriceBook
 ): { message: string; steps: NextStep[]; breakdown: boolean } => {
   if (action.type === 'render_sheets') {
-    return { message: 'All character sheets are already drawn and up to date — nothing was spent.', steps: nextStepsFor(doc, { byok, prices }), breakdown: false };
+    return { message: 'Every character picture is drawn already.', steps: nextStepsFor(doc, { byok, prices }), breakdown: false };
   }
-  if (action.type !== 'render_pages') return { message: 'Nothing to draw right now — nothing was spent.', steps: nextStepsFor(doc, { byok, prices }), breakdown: false };
+  if (action.type !== 'render_pages') return { message: 'There is nothing to draw right now.', steps: nextStepsFor(doc, { byok, prices }), breakdown: false };
   const ids = action.pageIds?.length ? new Set(action.pageIds) : null;
   const asked = doc.pages.filter((p) => !ids || ids.has(p.id)).sort((a, b) => a.n - b.n);
   const busy = asked.filter((p) => isBusy(p.render));
@@ -2293,8 +2350,8 @@ const nothingToDraw = (
   if (ready.length) {
     parts.push(
       ready.length === doc.pages.length && !ids
-        ? `Every page is already drawn and up to date (${plural(ready.length, 'page')}).`
-        : `${ready.length === 1 ? `Page ${ready[0].n} is` : `${capitalize(pagesPhrase(ready))} are`} already drawn and up to date.`
+        ? `All ${plural(ready.length, 'page')} are drawn already.`
+        : `${ready.length === 1 ? `Page ${ready[0].n} is` : `${capitalize(saidRanges(pagesPhrase(ready)))} are`} drawn already.`
     );
     const multi = ready.filter((p) => versionsOf(p.render).length > 1);
     if (multi.length) parts.push(`${multi.length === 1 ? `Page ${multi[0].n} has ${versionsOf(multi[0].render).length} versions` : `${capitalize(pagesPhrase(multi))} have earlier versions`} you can switch between for free.`);
@@ -2304,7 +2361,8 @@ const nothingToDraw = (
   const cover = doc.cover.render;
   if (cover.status === 'ready') parts.push(coverNeedsDraw(doc) ? 'The cover is out of date.' : 'The cover is drawn too.');
   else if (!isBusy(cover)) parts.push(`The cover isn't drawn yet (${cost.approx(quoteOf(doc, { type: 'render_cover' }, byok, prices))}).`);
-  parts.push('Nothing was spent.');
+  // Reassurance where something was asked and did not happen; "it is drawn already" needs none.
+  if (gone.length || held?.heldBack.length || !ready.length) parts.push('Nothing was spent.');
   const steps = nextStepsFor(doc, { byok, prices });
   // "A new take" is the honest paid alternative (a click is a confirmation; the chip carries its quote).
   const first = ready[0];
@@ -2366,53 +2424,51 @@ type SpendDecision =
   | { kind: 'go'; plan: SpendPlan; spec: ImageModelSpec; byok: boolean; estimate: SpendEstimate };
 
 /**
- * Quote the private book in one run. Its gate binds all drawable pages, required sheets and the cover. A handmade book
- * is drawn page 1 first instead (offerHandmadeBook: the cover is the child's own, and the rest waits for the Style
- * check), whoever asked for the whole comic.
+ * Offer the drawing of the whole comic: its Book card (workPlan.ts), with the characters, the pages still to draw and the
+ * cover on one Approve. A handmade book is drawn page 1 first instead (offerHandmadeBook: the cover is the child's own,
+ * and the rest waits for the Style check), whoever asked for the whole comic.
  */
 export async function offerDirectorDraftBook(ctx: StudioContext, assertActive: () => void): Promise<void> {
   if (ctx.session.doc.handmade) {
     await offerHandmadeBook(ctx, handmadeDrawScope(ctx.session.doc), { origin: 'director', assertActive });
     return;
   }
-  const prices = await priceBookFor(ctx);
+  const last = ctx.session.doc.workPlan;
+  await priceBookFor(ctx);
   assertActive();
-  const action: SpendAction = { type: 'render_pages', includeCover: true };
-  decideSpend(ctx, action, { confirmed: false, quoteBook: true, origin: 'director' }, prices);
+  // On its way already: nothing to offer twice, and never silence. A paused one gives way to a fresh card (proposeWorkPlan).
+  if (last?.status === 'running') return deliver(ctx, { confirmed: false }, 'Your comic is being made. I will tell you when it is done.', []);
+  const offer = await proposeWorkPlan(ctx, offerKindOf(ctx.session.doc), { origin: 'director', minSteps: 1, ...(last ? { prior: last.steps } : {}) });
+  if (offer.ok !== false || offer.raced) return;
+  const text = offer.over ? 'Everything is drawn. Nothing was spent.' : offer.reason;
+  deliver(ctx, { confirmed: false }, text, offer.cards ?? [noticeCard('info', text)]);
 }
 
 /**
- * One plan card (docs/features/comic-studio-v4.md § One approval): a plan nobody has drawn from yet is quoted at once, on
- * the one card that shows its pages, its price and Approve. A quote only, whatever the confirm setting: nothing here can
- * start a spend. `gate` is set when the card is up; without it the cards say why nothing can be drawn yet (no key, a model
- * that is down). Null: there is nothing to offer (a handmade book draws page 1 first, a plan of work carries its own
- * approval, or something is drawn already and its length did not change: `grown`).
+ * The plan card older comics have (a gate for every page still to draw), priced again for the pages the comic has now
+ * (repricePlan). New plans are offered on the Book card (workPlan.ts offerAfterPages). A quote only, whatever the confirm
+ * setting: nothing here can start a spend. `gate` is set when the card is up; without it the cards say why nothing can be
+ * drawn yet (no key, a model that is down). Null: there is nothing to offer.
  */
 async function quotePlan(
   ctx: StudioContext,
   opts: RunActionOptions,
-  assertActive?: () => void,
-  grown = false,
-  /** repricePlan: the open card this one replaces, and whether that one priced the cover. */
-  instead?: { gateId: string; includeCover: boolean }
+  /** The open card this one replaces, and whether that one priced the cover. */
+  instead: { gateId: string; includeCover: boolean }
 ): Promise<{ cards: Card[]; steps: NextStep[]; gate?: Gate } | null> {
   const prices = await priceBookFor(ctx);
-  assertActive?.();
   const doc = ctx.session.doc;
   if (doc.handmade || !doc.pages.length || isPlanLive(doc.workPlan)) return null;
-  if (instead ? doc.gate?.id !== instead.gateId || doc.gate.status !== 'open' : doc.planStatus !== 'draft') return null;
+  if (doc.gate?.id !== instead.gateId || doc.gate.status !== 'open') return null;
   // A comic that got more pages (or fewer) is quoted for the ones still to draw; its drawn pages are not part of it.
   const { partly, fit, ids: rest } = planDraws(doc);
-  if (partly && !grown && !instead) return null;
   if (partly && !rest.length) return null;
-  // Another question is already waiting for its answer (looks, a cover, a translation): it is never pushed aside.
-  if (doc.gate?.status === 'open' && doc.gate.action.type !== 'render_pages') return null;
   const cards: Card[] = [];
   const steps: NextStep[] = [];
   const held = fit ? heldBackNotice(doc, fit, spendIsByok(ctx.keys), prices) : null;
   const decision = decideSpend(
     ctx,
-    { type: 'render_pages', ...(partly ? { pageIds: rest } : {}), ...((instead ? instead.includeCover : !partly) ? { includeCover: true } : {}) },
+    { type: 'render_pages', ...(partly ? { pageIds: rest } : {}), ...(instead.includeCover ? { includeCover: true } : {}) },
     { ...opts, confirmed: false, budgetApproved: false, quoteBook: true, collectCard: (c) => cards.push(c), collectNextSteps: (s) => steps.push(...s) },
     prices
   );
@@ -2438,25 +2494,35 @@ const planDraws = (doc: ComicDoc): { partly: boolean; fit: PlanGateResult | null
 };
 
 /**
+ * The open gate when it is the plan card older comics have: every page still to draw, priced on its own (never one page
+ * somebody asked for, or a new take). `before`: the comic its pages were counted in, when they moved since.
+ */
+export const openPlanGate = (doc: ComicDoc, before: ComicDoc = doc): Gate | null => {
+  const gate = doc.gate;
+  if (doc.handmade || gate?.status !== 'open' || gate.action.type !== 'render_pages' || gate.action.force || !gate.action.pageIds?.length) return null;
+  if (gate.reason !== 'plan_review' && gate.reason !== 'first_render' && gate.reason !== 'budget') return null;
+  if (doc.conversation.some((m) => m.cards?.some((c) => c.type === 'breakdown' && c.gateId === gate.id && c.view === 'plan'))) return gate;
+  const priced = new Set(gate.action.pageIds);
+  const drawnThen = planDraws(before).ids;
+  return drawnThen.length > 0 && drawnThen.every((id) => priced.has(id)) ? gate : null;
+};
+
+/**
  * The open plan card, priced again after the book under it gained or lost pages without a new plan (a page split, joined,
  * added or deleted, another format): its price and its Approve are for the pages of `before`. A quote only, on a new card
  * that takes the old one's place. Null: no whole-plan card is open, or it already has the right pages.
  */
 export async function repricePlan(ctx: StudioContext, before: ComicDoc, opts: RunActionOptions): Promise<{ cards: Card[]; steps: NextStep[]; gate: Gate; replaced: string; note: string } | null> {
   const doc = ctx.session.doc;
-  const gate = doc.gate;
   const was = new Set(before.pages.map((p) => p.id));
   if (was.size === doc.pages.length && doc.pages.every((p) => was.has(p.id))) return null;
-  if (gate?.status !== 'open' || gate.action.type !== 'render_pages' || gate.action.force || !gate.action.pageIds?.length) return null;
-  if (gate.reason !== 'plan_review' && gate.reason !== 'first_render' && gate.reason !== 'budget') return null;
-  const priced = new Set(gate.action.pageIds);
   // The card of the plan, not of one page somebody asked for.
-  const drawnThen = planDraws(before).ids;
-  const whole = doc.conversation.some((m) => m.cards?.some((c) => c.type === 'breakdown' && c.gateId === gate.id && c.view === 'plan')) || (drawnThen.length > 0 && drawnThen.every((id) => priced.has(id)));
-  if (!whole) return null;
+  const gate = openPlanGate(doc, before);
+  if (gate?.action.type !== 'render_pages') return null;
+  const priced = new Set(gate.action.pageIds);
   const now = planDraws(doc).ids;
   if (now.length === priced.size && now.every((id) => priced.has(id))) return null;
-  const offer = await quotePlan(ctx, opts, undefined, true, { gateId: gate.id, includeCover: gate.action.includeCover === true });
+  const offer = await quotePlan(ctx, opts, { gateId: gate.id, includeCover: gate.action.includeCover === true });
   return offer?.gate ? { ...offer, gate: offer.gate, replaced: gate.id, note: planCardNote(offer.gate) } : null;
 }
 
@@ -2573,6 +2639,42 @@ const handmadeGateTitle = (doc: ComicDoc, action: GatedSpend): string | null => 
   return `Draw ${drawn ? 'the other ' : ''}${drawWhatWords(action.pageIds.length, 0)}?`;
 };
 
+/** The model and the key a drawing runs on, or the honest answer when it can't (delivered: no key, no access, retired). */
+function drawRoute(ctx: StudioContext, opts: RunActionOptions, plan: Pick<SpendPlan, 'what' | 'kind'>): { spec: ImageModelSpec; byok: boolean } | { stop: StartedAction } {
+  const doc = ctx.session.doc;
+  const lock = lockOf(doc);
+  // A comic locked to a model the registry no longer lists: never re-pointed at another one (§3.9).
+  if (lock && !getImageModel(lock.modelId)) return { stop: modelUnavailable(ctx, opts, lock.modelId, "it's no longer offered in Comic Studio") };
+  const { spec } = modelLabel(doc, plan.kind);
+  if (!ctx.keys.openrouter?.key && !ctx.keys.gemini?.key) {
+    return { stop: blocked(ctx, opts, noKeyText(doc, plan.what), 'info', [{ label: 'Add an API key', client: { type: 'open_settings', section: 'keys' } }]) };
+  }
+  const picked = imageRouteFor(spec, ctx.keys);
+  if (!picked) {
+    const needs = `${spec.routes.openrouter ? 'an OpenRouter' : 'a Gemini'} key`;
+    if (lock) return { stop: modelUnavailable(ctx, opts, spec.nickname, `it needs ${needs}`) };
+    return { stop: blocked(ctx, opts, `${spec.nickname} needs ${needs}. Add one in Settings → API keys.`, 'error') };
+  }
+  const denied = qualityProblem(ctx, opts, spec);
+  if (denied === LOCKED_MODEL_ACCESS_REASON) return { stop: modelUnavailable(ctx, opts, spec.nickname, denied) };
+  if (denied) {
+    return {
+      stop: blocked(ctx, opts, /\bStandard\b/.test(denied) ? denied : `${denied} Switch to Standard quality to keep going.`, 'warn', [
+        { label: 'Switch to Standard quality', action: { type: 'patch', ops: [{ op: 'settings', patch: { quality: 'standard' } }] }, usd: 0 }
+      ])
+    };
+  }
+  return { spec, byok: picked.byok };
+}
+
+/** Why none of this comic's pages could be drawn right now (no key, no access to its model), as a notice; null when they
+ *  can. Commits nothing: the offer of the book asks before it shows a price, and before it takes an Approve. */
+export function drawingBlocked(ctx: StudioContext): Extract<Card, { type: 'notice' }> | null {
+  const cards: Card[] = [];
+  const route = drawRoute(ctx, { confirmed: false, collectCard: (c) => cards.push(c) }, { what: 'drawing your comic', kind: 'page' });
+  return 'stop' in route ? (cards.find((c): c is Extract<Card, { type: 'notice' }> => c.type === 'notice') ?? null) : null;
+}
+
 /**
  * Everything startSpend decides before money moves, synchronously (validation, the lock, keys, access, the quote,
  * the gate). Terminal answers are delivered here; 'go' commits nothing.
@@ -2583,32 +2685,12 @@ function decideSpend(ctx: StudioContext, action: GatedSpend, opts: RunActionOpti
   const problem = validateSpendAction(doc, action);
   if (problem) return done(blocked(ctx, opts, problem, 'info'));
 
-  const lock = lockOf(doc);
-  // A comic locked to a model the registry no longer lists: never re-pointed at another one (§3.9).
-  if (lock && !getImageModel(lock.modelId)) return done(modelUnavailable(ctx, opts, lock.modelId, "it's no longer offered in Comic Studio"));
   const plan = describeSpend(doc, action);
-  const { spec } = modelLabel(doc, plan.kind);
-  if (!ctx.keys.openrouter?.key && !ctx.keys.gemini?.key) {
-    return done(blocked(ctx, opts, noKeyText(doc, plan.what), 'info', [{ label: 'Add an API key', client: { type: 'open_settings', section: 'keys' } }]));
-  }
-  const picked = imageRouteFor(spec, ctx.keys);
-  if (!picked) {
-    const needs = `${spec.routes.openrouter ? 'an OpenRouter' : 'a Gemini'} key`;
-    if (lock) return done(modelUnavailable(ctx, opts, spec.nickname, `it needs ${needs}`));
-    return done(blocked(ctx, opts, `${spec.nickname} needs ${needs}. Add one in Settings → API keys.`, 'error'));
-  }
-  const denied = qualityProblem(ctx, opts, spec);
-  if (denied === LOCKED_MODEL_ACCESS_REASON) return done(modelUnavailable(ctx, opts, spec.nickname, denied));
-  if (denied) {
-    return done(
-      blocked(ctx, opts, /\bStandard\b/.test(denied) ? denied : `${denied} Switch to Standard quality to keep going.`, 'warn', [
-        { label: 'Switch to Standard quality', action: { type: 'patch', ops: [{ op: 'settings', patch: { quality: 'standard' } }] }, usd: 0 }
-      ])
-    );
-  }
+  const route = drawRoute(ctx, opts, plan);
+  if ('stop' in route) return done(route.stop);
 
   // Priced for the key that will draw (the quote, the markup and the reserve agree), at real prices.
-  const byok = picked.byok;
+  const { spec, byok } = route;
   const estimate = estimateSpendAction(doc, action, byok, prices);
   if (estimate.imageCount <= 0) {
     // Everything requested is ready and current (R1): $0, with what exists and what's next.
@@ -2650,7 +2732,8 @@ function decideSpend(ctx: StudioContext, action: GatedSpend, opts: RunActionOpti
       : opts.quoteBook && normalReason !== 'budget'
         ? 'plan_review'
         : normalReason;
-  if (reason) return done(createGate(ctx, action, estimate, reason, opts, { staleFrom: stale ? (action.quotedUsd as number) : opts.staleFrom, prices }));
+  // A quote of 0 is a tap that asks for the card itself ("See page 1 in 4 looks"): no price moved, so none is named.
+  if (reason) return done(createGate(ctx, action, estimate, reason, opts, { staleFrom: stale && action.quotedUsd ? action.quotedUsd : opts.staleFrom, prices }));
   return { kind: 'go', plan, spec, byok, estimate };
 }
 
@@ -2660,7 +2743,7 @@ const runKinds = (action: GatedSpend): ImageJobKind[] => {
     case 'fix_panel':
       return ['panel'];
     case 'render_style_options':
-      return ['style_option'];
+      return [looksKind(action)];
     case 'render_sheets':
       return ['sheet', 'place'];
     case 'render_pages':
@@ -2890,9 +2973,19 @@ export const gateMootedBy = (doc: ComicDoc, gated: StudioAction, next: GatedSpen
   return true;
 };
 
+/** Drawing pages that are being written again right now: the person would pay for the story they just asked to replace. */
+const beingRewritten = (ctx: StudioContext, action: GatedSpend, opts: RunActionOptions): boolean => {
+  const planning = (ctx.session as StudioSessionApi & { planning?: { pageIds: string[] | 'all' } | null }).planning;
+  if (action.type !== 'render_pages' || opts.planStep || !planning) return false;
+  return planning.pageIds === 'all' || drawTargets(ctx.session.doc, action).some((p) => (planning.pageIds as string[]).includes(p.id));
+};
+
 async function startSpend(ctx: StudioContext, action: GatedSpend, opts: RunActionOptions): Promise<StartedAction> {
   // The page re-check is TEXT-priced (one vision call, no image): its own runner, same gate.
   if (action.type === 'recheck_page') return startRecheck(ctx, action, opts);
+  const rewriting = () => (beingRewritten(ctx, action, opts) ? blocked(ctx, opts, `${OFFER_WAIT_WORDS.writing} Nothing was started.`, 'info') : null);
+  const early = rewriting();
+  if (early) return early;
   const prices = await priceBookFor(ctx);
   const first = decideSpend(ctx, action, opts, prices);
   if (first.kind === 'done') return first.started;
@@ -2905,6 +2998,8 @@ async function startSpend(ctx: StudioContext, action: GatedSpend, opts: RunActio
   // The doc may have moved while the health and balance checks ran: decide again, synchronously up to the reservation.
   const go = decideSpend(ctx, action, opts, prices);
   if (go.kind === 'done') return go.started;
+  const late = rewriting();
+  if (late) return late;
   // A known shortfall starts nothing (no reservation, no job); an unknown balance never blocks.
   if (budget.known && !fitsBudget(budget, go.estimate.usd)) return notEnoughCredit(ctx, opts, action, go, budget, prices);
   const { plan, spec, byok, estimate } = go;
@@ -2920,7 +3015,9 @@ async function startSpend(ctx: StudioContext, action: GatedSpend, opts: RunActio
   const open = doc.gate;
   const asked = open?.reason === 'plan_review' && open.action.type === 'render_pages' ? { ...open.action, includeCover: false } : open?.action;
   if (open?.status === 'open' && asked && gateMootedBy(doc, asked, action)) {
-    commitGate(ctx, { ...open, status: 'declined' }, 'job', { kind: 'close', status: 'superseded', by: 'system' });
+    // The Approve on the looks card with a look swapped for another: the same page, count and price, so it IS that approval.
+    const swapped = opts.confirmed && action.type === 'render_style_options' && asked.type === 'render_style_options' && !!action.pageId && action.pageId === asked.pageId && styleDirectionCount(action) === styleDirectionCount(asked);
+    commitGate(ctx, { ...open, status: swapped ? 'approved' : 'declined' }, 'job', { kind: 'close', status: swapped ? 'approved' : 'superseded', by: swapped ? 'user' : 'system' });
   }
 
   // "Render all" left overfull pages out of this run and its quote: say so now, with free fixes first.
@@ -2933,6 +3030,8 @@ async function startSpend(ctx: StudioContext, action: GatedSpend, opts: RunActio
   const pinned = runPinOf(doc);
   const runner = new RenderRun(ctx, estimate, pinned, opts, byok, prices, credit.useRoute, action);
   runner.reserve();
+  // Pages or the cover drawn outside the offered book: its card covers only what is left once they are on their way.
+  const outside = !opts.planStep && (action.type === 'render_pages' || action.type === 'render_cover' || action.type === 'render_sheets');
   const message = `Started drawing ${plan.what} (${costOf(ctx).approx(estimate.usd)} on ${spec.nickname}).${moved} They appear on the board as they finish; I'll post when they're ready.${heldCard && held ? ` ${heldBackNote(held)}` : ''}`;
   let done: Promise<void>;
   switch (action.type) {
@@ -2958,9 +3057,12 @@ async function startSpend(ctx: StudioContext, action: GatedSpend, opts: RunActio
     default:
       throw badRequest('Unknown spend action.');
   }
+  // Caught before anything else is awaited: a run that fails at once is never an unhandled rejection.
+  const settled = done.catch(() => undefined).finally(() => runner.releaseReservation());
+  if (outside) await bookDrawingStarted(ctx);
   return {
     outcome: { status: 'started', message, estimate },
-    done: done.catch(() => undefined).finally(() => runner.releaseReservation()),
+    done: settled,
     stoppedOnCredit: () => runner.stoppedOnCredit,
     stoppedOnStyle: () => runner.stoppedOnStyle
   };
@@ -3186,6 +3288,8 @@ interface ImageJob {
   assertCurrent?: () => void;
   /** Page id to QC + letter after the image lands. */
   qcPageId?: string;
+  /** "This page in 4 looks": the page this look's picture draws (target = the look; kind 'page', so it is that page's job). */
+  lookPageId?: string;
   /** Implicit request (draw what is missing or out of date): reuse rules R2/R3/R7 apply. */
   implicit: boolean;
   /** Start with the safe-take compile (explicit "Redraw safer"). */
@@ -3320,6 +3424,9 @@ type RefAssetLike = ComicDoc['cast'][number]['refs'][number];
 /** Lazy checks in flight per session (two parallel pages sharing a photo check it once). */
 const refChecks = new WeakMap<StudioSessionApi, Map<string, Promise<'allow' | 'block' | 'unavailable'>>>();
 
+/** The page a job draws: its target, or the page a look's picture draws. */
+const drawnPageId = (job: Pick<ImageJob, 'target' | 'lookPageId'>): string | undefined => job.lookPageId ?? (job.target.kind === 'page' ? job.target.id : undefined);
+
 class RenderRun {
   private readonly session: StudioSessionApi;
   /** Captured at start: only an explicit cancel stops this run (not a closed tab). */
@@ -3328,8 +3435,16 @@ class RenderRun {
   private readonly inflight: InflightJobs;
   private readonly results: JobResult[] = [];
   private readonly notices: Card[] = [];
+  /** Pages of this run that came out differently from the plan: marked on the result card and named in one sentence. */
+  private readonly lookAt = new Set<string>();
+  /** What the page check raised, per page: one page keeps its card with the fixes, more become marks (finishProgress). */
+  private readonly checks: { pageId: string; card: Card }[] = [];
+  /** Sentences of the run that belong in its result, not on a card (the look the studio picked). */
+  private readonly asides: string[] = [];
   /** Chips this run adds in front of the doc-state next steps (aspect fixes, fresh takes). */
   private readonly extraSteps: NextStep[] = [];
+  /** Fit, Redraw and Keep for each page or cover that came back in another shape: chips for one, marks for several. */
+  private readonly shapeSteps: NextStep[][] = [];
   private stopReason: string | null = null;
   /** Same hand (STY-3): page 1 of this samples-led run (drawn first and alone; its check may stop the run in Exactly). */
   private pilotPageId: string | null = null;
@@ -3362,6 +3477,9 @@ class RenderRun {
   /** The part of it whose billing hold is made (images on the wire): heldUsdFor leaves it to the usage status. */
   private onWireUsd = 0;
   private progressId: string | null = null;
+  /** What this approval's earlier steps already said in the message this run goes on in (runEnd.ts carriedRun). */
+  private carried = '';
+  private carriedMarks: Attention[] = [];
   private progressCard: Extract<Card, { type: 'renders' }> | null = null;
   /** The live progress card sits in the director's message; the completion is appended. */
   private hosted = false;
@@ -3491,6 +3609,18 @@ class RenderRun {
     return commitAs(this.ctx, ops, 'job', label);
   }
 
+  /**
+   * A character picture landing: a page that is a chosen look's picture was drawn before that character had one, and the
+   * character was drawn to match it, so it stays current in the same commit (lookPage.ts restampKeptPage).
+   */
+  private withKeptPages(job: ImageJob, ops: DocOp[]): DocOp[] {
+    const before = this.session.doc;
+    const kept = job.target.kind === 'sheet' ? before.pages.filter((p) => isKeptLook(before, p)) : [];
+    if (!kept.length) return ops;
+    const after = applyOps(before, ops);
+    return [...ops, ...kept.flatMap((p) => restampKeptPage(before, after, p.id))];
+  }
+
   /** VIS-3: the pins a fix drew go when it lands, with their doodles (pins.ts pinsLandedOps, read at landing). */
   private pinsLanded(pageId: string, ids: readonly string[]): DocOp[] {
     const page = findPage(this.session.doc, pageId);
@@ -3546,7 +3676,17 @@ class RenderRun {
    * confirmed earlier (a chained redraw, a "wait and retry") says when they confirmed it (RunActionOptions.runAt).
    */
   private message(msg: Msg): Msg {
-    return governMsg(this.ctx, stampRunAt(this.opts, { ...msg, runAt: this.started }));
+    return governMsg(this.ctx, stampRunAt(this.opts, { ...msg, text: this.inVoice(msg.text), runAt: this.started }));
+  }
+
+  /** The run's own words in this person's voice: a young creator reads "picture 2 on page 3", never "panel 2". */
+  private inVoice(text: string): string {
+    return plainCopy(text, voiceFor(this.ctx, this.session.doc));
+  }
+
+  /** The Director's own reply once it holds the run's result: still that reply (no run stamp), in the user's terms. */
+  private replyWithResult(msg: Msg): Msg {
+    return governMsg(this.ctx, msg);
   }
 
   // ── Action bodies ─────────────────────────────────────────────────────────
@@ -3631,7 +3771,7 @@ class RenderRun {
   async sheets(action: Extract<SpendAction, { type: 'render_sheets' }>): Promise<void> {
     const { characters, places } = sheetTargets(this.session.doc, action);
     const jobs = [...characters.map((c) => this.sheetJob(c, !!action.force)), ...places.map((p) => this.placeJob(p, !!action.force))];
-    await this.run(jobs, `Drawing ${plural(jobs.length, 'sheet')}`, async () => {
+    await this.run(jobs, `Drawing ${describeJobs(jobs)}`, async () => {
       this.ensureStyle();
       await Promise.all(jobs.map((j) => this.runJob(j)));
     });
@@ -3656,11 +3796,10 @@ class RenderRun {
   }
 
   async styleOptions(action: Extract<SpendAction, { type: 'render_style_options' }>): Promise<void> {
-    const end = activity(this.ctx, 'Finding style directions', 'text');
-    let directions: { name: string; spec: string }[];
-    try {
-      directions = resolveStyleDirections(action);
-      if (!directions.length) {
+    let directions = resolveStyleDirections(action);
+    if (!directions.length) {
+      const end = activity(this.ctx, 'Choosing looks for your story', 'text');
+      try {
         // The writer call is awaited before the progress card exists: too late to ride the reply.
         this.hostable = false;
         const tracker = newTextSpendTracker();
@@ -3675,62 +3814,55 @@ class RenderRun {
           // Never more looks than were quoted and approved.
           directions = sanitizeDirections(proposed.options).slice(0, count);
         } finally {
-          recordTextSpend(this.ctx, tracker, 'style', 'Style directions');
+          recordTextSpend(this.ctx, tracker, 'style', 'Choosing the looks');
         }
+        end(true);
+      } catch (err) {
+        end(false);
+        const error = asStudioError(err);
+        if (error.code === 'CANCELLED') return;
+        await this.post(`I couldn't come up with looks: ${error.userMessage}`, [noticeCard('error', error.userMessage)]);
+        return;
       }
-      end(true);
-    } catch (err) {
-      end(false);
-      const error = asStudioError(err);
-      if (error.code === 'CANCELLED') return;
-      await this.post(`I couldn't come up with style directions: ${error.userMessage}`, [noticeCard('error', error.userMessage)]);
-      return;
     }
     if (!directions.length) {
-      await this.post("I couldn't come up with style directions this time — pick a preset in Style instead.", [noticeCard('warn', 'No usable style directions came back.')]);
+      await this.post("I couldn't come up with looks this time. Pick one under Look instead.", [noticeCard('warn', 'No looks came back.')]);
       return;
     }
     // Another batch committed while we were proposing: one batch draws at a time.
     if (this.session.doc.style.options.some((o) => isBusy(o.render))) {
-      await this.post('Another set of style options is already drawing — pick from those, then ask for more if none fits.', [noticeCard('info', 'Style options are already drawing.')]);
+      await this.post('Another set of looks is already drawing. Choose from those, then ask for more if none fits.', [noticeCard('info', 'Looks are already drawing.')]);
+      return;
+    }
+    const page = action.pageId ? findPage(this.session.doc, action.pageId) : undefined;
+    if (action.pageId && !page) {
+      await this.post('That page is no longer in the plan, so nothing was drawn.', [noticeCard('info', 'That page is no longer in the plan.')]);
       return;
     }
     const at = Date.now();
+    // What this page's panels and lines are now: a look's picture can become the page only while they stay the same.
+    const pageSig = page ? pageSigOf(this.session.doc, page) : undefined;
+    const looks = directions.map((d) => {
+      const colorMode = d.colorMode ?? (page ? this.session.doc.format.colorMode : undefined);
+      return { name: d.name, spec: d.spec, ...(page ? { pageId: page.id, pageSig } : {}), ...(colorMode ? { colorMode } : {}) };
+    });
     // Per-option retry: every requested direction matches an existing not-ready option, so redraw those in place.
     const existing = this.session.doc.style.options;
-    const matched = directions.map((d) => existing.find((o) => o.name === d.name && o.spec === d.spec && o.render.status !== 'ready'));
+    const matched = looks.map((d) => existing.find((o) => o.name === d.name && o.spec === d.spec && (o.pageId ?? '') === (d.pageId ?? '') && o.render.status !== 'ready'));
     const isRetry = matched.every((m): m is NonNullable<typeof m> => !!m) && new Set(matched.map((m) => m!.id)).size === matched.length;
-    const options = isRetry
-      ? matched.map((m, i) => ({ id: m!.id, name: directions[i].name, spec: directions[i].spec }))
-      : directions.map((d) => ({ id: newId('so'), ...d }));
+    const options = looks.map((look, i) => ({ id: isRetry ? matched[i]!.id : newId('so'), ...look }));
     // New looks go after the ones that have a picture: those were paid for and stay to compare. Only boards that never
     // drew make room.
     const drawn = existing.filter((o) => !!o.render.asset?.path || !!o.render.history?.length);
     const room: DocOp[] =
       isRetry || drawn.length === existing.length
         ? []
-        : [{ op: 'style_options_clear' }, ...drawn.map((o): DocOp => ({ op: 'style_option', id: o.id, patch: { name: o.name, spec: o.spec, render: o.render } }))];
-    this.commit([
-      ...room,
-      ...options.map((o): DocOp => ({ op: 'style_option', id: o.id, patch: { name: o.name, spec: o.spec, render: { status: 'none', history: [], updatedAt: at } } }))
-    ]);
-    const jobs = options.map(
-      (o): ImageJob => ({
-        target: { kind: 'style_option', id: o.id },
-        kind: 'style_option',
-        spend: 'style',
-        label: `Style: ${o.name}`,
-        activityLabel: `Drawing “${o.name}”`,
-        compile: (doc, opts) => {
-          const option = doc.style.options.find((x) => x.id === o.id);
-          if (!option) throw badRequest('That style option was replaced.');
-          return compileStyleOption(doc, option, this.compileOpts(opts));
-        },
-        prev: { status: 'none', hasAsset: false },
-        implicit: true
-      })
-    );
-    await this.run(jobs, `Drawing ${plural(jobs.length, 'style option')}`, async () => {
+        : [{ op: 'style_options_clear' }, ...drawn.map(({ id, ...o }): DocOp => ({ op: 'style_option', id, patch: o }))];
+    // New looks are theirs to choose from, whatever the comic had before; trying a failed one again asks nothing new.
+    const open: DocOp[] = isRetry ? [] : [{ op: 'style', patch: { chosen: false } }];
+    this.commit([...open, ...room, ...options.map(({ id, ...o }): DocOp => ({ op: 'style_option', id, patch: { ...o, render: { status: 'none', history: [], updatedAt: at } } }))]);
+    const jobs = options.map((o): ImageJob => (page ? this.lookPageJob(page, o) : this.sampleLookJob(o)));
+    await this.run(jobs, page ? `Drawing page ${page.n} in ${plural(jobs.length, 'look')}` : `Drawing ${plural(jobs.length, 'look')}`, async () => {
       await Promise.all(jobs.map((j) => this.runJob(j)));
     });
   }
@@ -3742,13 +3874,55 @@ class RenderRun {
     return { status: r?.status || 'none', ...(r?.error ? { error: r.error } : {}), hasAsset: !!r?.asset?.path };
   }
 
+  /** A look as a small sample of the story: one picture, never a page. */
+  private sampleLookJob(o: { id: string; name: string }): ImageJob {
+    return {
+      target: { kind: 'style_option', id: o.id },
+      kind: 'style_option',
+      spend: 'style',
+      label: `Look: ${o.name}`,
+      activityLabel: `Drawing “${o.name}”`,
+      compile: (doc, opts) => {
+        const option = doc.style.options.find((x) => x.id === o.id);
+        if (!option) throw badRequest('That look was replaced.');
+        return compileStyleOption(doc, option, this.compileOpts(opts));
+      },
+      prev: { status: 'none', hasAsset: false },
+      implicit: true
+    };
+  }
+
+  /**
+   * A look as the page itself: drawn by the page's own compiler from the comic as it would be in that look, at the page's
+   * model, size and layout, so the one they choose can be kept as the page. Never the page before it as a reference: that
+   * one is in the look the comic has now.
+   */
+  private lookPageJob(page: Page, o: { id: string; name: string; spec: string; colorMode?: ComicDoc['format']['colorMode'] }): ImageJob {
+    return {
+      target: { kind: 'style_option', id: o.id },
+      kind: 'page',
+      spend: 'style',
+      lookPageId: page.id,
+      label: `Look: ${o.name}`,
+      activityLabel: `Drawing page ${page.n} in “${o.name}”`,
+      docFor: (doc) => lookDoc(doc, o),
+      compile: (doc, opts) => {
+        const now = findPage(doc, page.id);
+        if (!now) throw badRequest(`Page ${page.n} is no longer in the plan.`);
+        return compilePage(doc, now, { ...this.compileOpts(opts), ...(opts.layoutGuide ? { layoutGuide: true } : {}), ...(opts.layoutGuide && opts.cells ? { cells: opts.cells } : {}) });
+      },
+      prev: { status: 'none', hasAsset: false },
+      implicit: true
+    };
+  }
+
   private sheetJob(c: Character, force: boolean): ImageJob {
     return {
       target: { kind: 'sheet', id: c.id },
       kind: 'sheet',
       spend: 'sheet',
       label: `Sheet: ${c.name}`,
-      activityLabel: `Drawing ${c.name}'s sheet`,
+      activityLabel: `Drawing ${c.name}'s picture`,
       compile: (doc, opts) => {
         const current = findCharacter(doc, c.id);
         if (!current) throw badRequest(`${c.name} is no longer in the cast.`);
@@ -4052,15 +4226,25 @@ class RenderRun {
   private startProgress(jobs: ImageJob[], label: string, since: number) {
     // `since` lets the card tell a picture this run drew from one it only put back (Stop, reuse, a kept failure).
     this.progressCard = { type: 'renders', id: newId('card'), targets: jobs.map((j) => j.target), label, since };
-    // "While it draws" (fn-premiere): the free finishing touches ride beside the first run that draws new pages.
-    const finishing = offerFinishingFor(this.session.doc, jobs);
     if (this.opts.collectCard && this.hostable) {
       this.hosted = true;
       this.opts.collectCard(this.progressCard);
-      if (finishing) this.opts.collectCard(finishing);
       return;
     }
-    const msg = this.message(assistantMessage(`${label} (${this.cost.approx(this.estimate.usd)}).`, [this.progressCard, ...(finishing ? [finishing] : [])]));
+    // The next step of an approved plan goes on in the message of the step before it, its pages and cover kept in the row.
+    const before = this.opts.planStep && !this.opts.collectCard ? carriedRun(this.session.doc, this.opts.runAt, this.progressCard.targets) : null;
+    if (before) {
+      this.carried = before.text;
+      this.carriedMarks = before.attention;
+      this.progressCard = {
+        ...this.progressCard,
+        targets: [...before.targets, ...this.progressCard.targets],
+        ...(before.since !== undefined ? { since: Math.min(before.since, since) } : {}),
+        ...(before.attention.length ? { attention: before.attention } : {})
+      };
+    }
+    const started = this.message(assistantMessage(this.withCarried(startedLine(label, this.cost.approx(this.estimate.usd))), [this.progressCard]));
+    const msg = before ? { ...started, id: before.id } : started;
     this.progressId = msg.id;
     if (this.opts.collectCard) {
       // A director run that started late (after the writer proposed style directions): the card
@@ -4069,6 +4253,10 @@ class RenderRun {
       return;
     }
     this.commit([{ op: 'message', msg }]);
+  }
+
+  private withCarried(text: string): string {
+    return [this.carried, text].filter(Boolean).join('\n\n');
   }
 
   /**
@@ -4113,74 +4301,69 @@ class RenderRun {
     const unavailable = failedAll.filter((r) => !!unavailableReasonOf(r));
     const failed = failedAll.filter((r) => !isUpstreamResult(r) && !unavailableReasonOf(r));
     const skipped = this.results.filter((r) => r.skipped);
-    const noun = (list: JobResult[]) => describeJobs(list.map((r) => r.job));
-    const are = (list: JobResult[]) => (list.length === 1 ? 'is' : 'are');
+    const noun = (list: JobResult[]) => saidRanges(describeJobs(list.map((r) => r.job)));
+    const are = (list: JobResult[]) => (isOneThing(list.map((r) => r.job)) ? 'is' : 'are');
+    const doc = this.session.doc;
     const parts: string[] = [];
     const total = jobs.length;
     if (drawn.length) {
-      const partial = drawn.length < total && total > 1;
+      const pagesOnly = jobs.every(isPageJob);
+      const pagesDrawn = drawn.filter((r) => isPageJob(r.job)).length;
+      const all = doc.pages.length > 1 && pagesDrawn === doc.pages.length ? doc.pages.length : 0;
       parts.push(
-        partial && drawn.every((r) => r.job.kind === 'page') && jobs.every((j) => j.kind === 'page')
-          ? `${drawn.length} of ${total} pages are ready (${this.cost(this.spentUsd)}): ${noun(drawn)}.`
-          : `${capitalize(noun(drawn))} ${are(drawn)} ready (${this.cost(this.spentUsd)}).`
+        pagesOnly && drawn.length < total && total > 1 && !all
+          ? `${drawn.length} of ${total} pages ${are(drawn)} drawn: ${noun(drawn)}.`
+          : `${capitalize(saidRanges(describeJobs(drawn.map((r) => r.job), all)))} ${are(drawn)} drawn${isSingleRedraw(jobs) ? ' again' : ''}.`
       );
+      parts.push(costSentence(this.cost, this.spentUsd));
     } else if (this.spentUsd > 0) {
-      parts.push(`Spent ${this.cost(this.spentUsd)} on attempts that didn't produce a usable image.`);
+      parts.push(`No picture could be kept, and the tries were still charged. ${costSentence(this.cost, this.spentUsd)}`);
     }
+    parts.push(...this.asides);
     const safer = drawn.filter((r) => r.saferTake);
-    if (safer.length) parts.push(`The first take of ${noun(safer)} tripped the image model's filter, so I drew ${safer.length === 1 ? 'it' : 'them'} a little tamer.`);
+    if (safer.length) parts.push(`The AI’s filter stopped the first try of ${noun(safer)}, so I drew ${isOneThing(safer.map((r) => r.job)) ? 'it' : 'them'} a little tamer.`);
     const backFree = reused.filter((r) => r.reuse === 'R2');
     const copied = reused.filter((r) => r.reuse !== 'R2');
-    // "saved ≈$0.07" (dollars) / "saved ≈2% of your usage" (governed: the words carry their own ≈).
-    const savedOf = (list: JobResult[]) => {
-      const usd = round4(list.reduce((s, r) => s + (r.savedUsd || 0), 0));
-      return this.cost.governed ? this.cost(usd) : `≈${formatUsd(usd)}`;
-    };
-    if (backFree.length) {
-      parts.push(
-        `${capitalize(noun(backFree))} ${backFree.length === 1 ? 'is' : 'are'} back from an earlier version drawn from exactly this script — free (saved ${savedOf(backFree)}).`
-      );
-    }
-    if (copied.length) parts.push(`${capitalize(noun(copied))} reused an identical earlier drawing — free (saved ${savedOf(copied)}).`);
+    if (backFree.length) parts.push(`${capitalize(noun(backFree))} ${are(backFree)} back from an earlier version, so ${isOneThing(backFree.map((r) => r.job)) ? 'it was' : 'they were'} free.`);
+    if (copied.length) parts.push(`${capitalize(noun(copied))} ${are(copied)} the same as an earlier drawing, so ${isOneThing(copied.map((r) => r.job)) ? 'it was' : 'they were'} free.`);
     if (blockedR.length) {
       const back = blockedR.every((r) => r.previousBack);
-      parts.push(`${capitalize(noun(blockedR))} didn't fit the content rules${back ? ', so the previous version is back' : ' and stays hidden'} — a safer redraw is one tap away.`);
+      parts.push(`${capitalize(noun(blockedR))} didn't fit the content rules${back ? ', so the previous version is back' : ' and stays hidden'}. You can try a safer redraw.`);
     }
-    const shapes = this.results.filter((r) => r.aspect);
-    for (const r of shapes.slice(0, 2)) parts.push(`${r.job.label} came back ${r.aspect!.got} instead of ${r.aspect!.want}.`);
+    // A wrong shape matters on a page or the cover (it is printed and read at that shape); a character picture's doesn't.
+    const shapes = this.shapesOff();
+    const shapeOf = (r: JobResult) => `${r.aspect!.got} instead of ${r.aspect!.want}`;
+    for (const shape of new Set(shapes.map(shapeOf))) parts.push(`${capitalize(noun(shapes.filter((r) => shapeOf(r) === shape)))} came back ${shape}.`);
+    if (shapes.length) parts.push(shapes.length === 1 ? 'Fit it for free, keep it, or redraw it.' : 'Open one to fit it for free or redraw it.');
+    const shaped = new Set(shapes.map((r) => renderTargetKey(r.job.target)));
+    parts.push(lookSentence([...this.lookAt].filter((id) => !shaped.has(`page:${id}`)).flatMap((id) => findPage(doc, id)?.n ?? [])));
     if (failed.length) {
       const first = failed[0];
       const reason = first.error ? first.error.trim().replace(/[.!\s]+$/, '') : '';
-      const limited = failed.filter((r) => r.rateLimited && r.job.requeued);
-      parts.push(
-        `${capitalize(noun(failed))} failed${reason ? ` — ${failed.length > 1 ? `${first.job.label}: ` : ''}${reason}` : ''}${first.detail ? ` [${first.detail}]` : ''}.`
-      );
-      if (limited.length) parts.push(`I already waited for the provider and tried ${limited.length === 1 ? 'it' : 'them'} once more.`);
+      // Several failed: whose reason this is, when that one has a name ("Page 2: …"; one look among looks has none).
+      const one = failed.length > 1 ? describeJobs([first.job]) : '';
+      const whose = one && !/^\d/.test(one) ? `${capitalize(one)}: ` : '';
+      parts.push(`${capitalize(noun(failed))} could not be drawn.${reason ? ` ${whose}${reason}.` : ''}`);
+      if (failed.some((r) => r.rateLimited && r.job.requeued)) parts.push('I waited and tried once more.');
     }
-    if (unavailable.length) parts.push(`${capitalize(noun(unavailable))} ${unavailable.length === 1 ? "wasn't" : "weren't"} drawn.`);
+    if (unavailable.length) parts.push(`${capitalize(noun(unavailable))} ${isOneThing(unavailable.map((r) => r.job)) ? "wasn't" : "weren't"} drawn.`);
     if (upstream.length) {
       parts.push(this.upstreamText(upstream));
-      const limited = upstream.filter((r) => r.rateLimited && r.job.requeued);
-      if (limited.length) parts.push(`I already waited for the provider and tried ${limited.length === 1 ? 'it' : 'them'} once more.`);
+      if (upstream.some((r) => r.rateLimited && r.job.requeued)) parts.push('I waited and tried once more.');
     }
     if (skipped.length) {
       parts.push(
         this.stopReason
-          ? `Stopped before ${noun(skipped)}: ${this.stopReason}`
+          ? `I stopped before ${noun(skipped)}: ${this.stopReason}`
           : this.signal.aborted
-            ? `Stopped before ${noun(skipped)}.`
+            ? `I stopped before ${noun(skipped)}.`
             : `${capitalize(noun(skipped))} did not start.`
       );
     }
     if (!drawn.length && !reused.length && !blockedR.length && !failedAll.length && !skipped.length) parts.push('Nothing was drawn.');
-    if (failed.length && !this.stopReason) parts.push('Retry from the board or ask me to try again.');
-    const doc = this.session.doc;
-    const drewPages = [...drawn, ...reused].some((r) => r.job.kind === 'page');
-    // A run that stopped (money ran out, or was refused) never suggests the next paid step.
-    if (drewPages && !failedAll.length && !this.stopReason && doc.cover.render.status !== 'ready' && !isBusy(doc.cover.render) && !jobs.some((j) => j.kind === 'cover')) {
-      parts.push('Want the cover next?');
-    }
-    return parts.join(' ');
+    // The card's failure line has the button; a picture that was kept has none there, so its chip does (finishProgress).
+    if (failed.length && !this.stopReason) parts.push('Tap Try again.');
+    return parts.filter(Boolean).join(' ');
   }
 
   /**
@@ -4212,25 +4395,19 @@ class RenderRun {
   }
 
   /**
-   * models.md §3.6 G (exact for a 429): "{Upstream} is rate-limiting {Model} right now ({detail}). Page {p} wasn't
-   * drawn{, and you weren't charged for it}. Your comic stays on {Model} so every page matches." The charge clause
-   * appears only when the provider billed nothing for the failed part.
+   * models.md §3.6 G in plain words: what the picture service did, what wasn't drawn, and that nothing was charged (only
+   * when the provider billed nothing for the failed part). The service, the model and the provider's own detail are on
+   * the outage card and on the picture's Details (render.errorDetail), never in the sentence.
    */
   private upstreamText(list: JobResult[]): string {
-    const first = list[0];
-    const info = imageFailureInfo(first.raw);
-    const model = this.specOf(first.job).nickname;
-    const provider = info?.providerName ? info.providerName.replace(/[^\w .()-]/g, '').slice(0, 40) : '';
-    const upstream = provider || (info?.route ? ROUTE_NAMES[info.route] : 'The image provider');
-    const detail = imageFailureDetail(first.raw);
     const charged = round4(list.reduce((sum, r) => sum + (r.chargedUsd || 0), 0));
-    const it = list.length === 1 ? 'it' : 'them';
+    const one = isOneThing(list.map((r) => r.job));
     const lead = list.some((r) => r.code === 'RATE_LIMIT')
-      ? `${upstream} is rate-limiting ${model} right now`
+      ? 'The picture service is very busy right now.'
       : list.every((r) => isRoutePausedError(r.raw))
-        ? `${model} is paused on ${info?.route ? ROUTE_NAMES[info.route] : 'its provider'} after repeated provider failures`
-        : `${upstream} couldn't serve ${model} right now`;
-    return `${lead}${detail ? ` (${detail})` : ''}. ${capitalize(describeJobs(list.map((r) => r.job)))} ${list.length === 1 ? "wasn't" : "weren't"} drawn${charged === 0 ? `, and you weren't charged for ${it}` : ''}. Your comic stays on ${model} so every page matches.`;
+        ? 'The picture service keeps failing, so I paused it for now.'
+        : 'The picture service is having problems right now.';
+    return `${lead} ${capitalize(saidRanges(describeJobs(list.map((r) => r.job))))} ${one ? "wasn't" : "weren't"} drawn${charged === 0 ? `, and you weren't charged for ${one ? 'it' : 'them'}` : ''}.`;
   }
 
   /**
@@ -4276,11 +4453,6 @@ class RenderRun {
     return { card, steps };
   }
 
-  /**
-   * The real outcome as a message, with next steps computed AFTER the run. Director runs
-   * append it (the reply above carries the live card); UI runs rewrite their progress message
-   * in place while it is still the last message, else point to a new message below.
-   */
   /** The chat's Change card for a directed take this Director run drew (shared/comic/direct/pictures.ts changeCardOf). */
   private directedTakeCard(): Card | undefined {
     const action = this.action;
@@ -4289,25 +4461,88 @@ class RenderRun {
     return changeCardOf(this.session.doc, action.pageId, action.panelId, newId('card'));
   }
 
+  /**
+   * "Try again" for a run of one picture: the same drawing, asked again at its price today. After a success only for a
+   * drawing made from the plan: an edit asked again would change the picture it just changed.
+   */
+  private tryAgainStep(after: 'drawn' | 'failed'): NextStep | null {
+    const action = this.action;
+    if (!action || !isSpendAction(action)) return null;
+    if (after === 'drawn' && !(['render_pages', 'render_sheets', 'render_cover'].includes(action.type) || (action.type === 'fix_panel' && action.mode === 'redraw'))) return null;
+    const { quotedUsd: _old, ...fresh } = action as SpendAction & { quotedUsd?: number };
+    const again = (fresh.type === 'render_pages' || fresh.type === 'render_sheets' ? { ...fresh, force: true } : fresh) as SpendAction;
+    const usd = quoteOf(this.session.doc, again, this.byok, this.prices);
+    return usd > 0 ? { label: 'Try again', action: { ...again, quotedUsd: usd }, usd } : null;
+  }
+
+  /** "Go back" after an edit: the picture as it was before it, free (the edit stays in Versions). */
+  private goBackStep(job: ImageJob): NextStep | null {
+    const render = getRender(this.session.doc, job.target);
+    const before = render?.history?.find((v) => !!v.path && v.path !== render.asset?.path && canServeToOwner(v));
+    return before?.path ? { label: 'Go back', action: { type: 'restore_render', target: job.target, path: before.path }, usd: 0 } : null;
+  }
+
+  /** A card a page's check raised: what it found wrong waits for the run's end (placeChecks); anything else is its own. */
+  private pageNote(pageId: string, card: Card, check?: boolean) {
+    if (check && pageId) this.checks.push({ pageId, card });
+    else this.notices.push(card);
+  }
+
+  /** The run's page checks: more than one page to look at become marks and one sentence; a single one keeps its card. */
+  private placeChecks(jobs: ImageJob[]) {
+    const hidden = new Set(this.results.filter((r) => r.blocked).map((r) => renderTargetKey(r.job.target)));
+    const checks = this.checks.filter((c) => !hidden.has(`page:${c.pageId}`));
+    const pages = new Set([...this.lookAt, ...checks.map((c) => c.pageId)]);
+    if (jobs.filter((j) => j.target.kind === 'page').length > 1 && pages.size > 1) checks.forEach((c) => this.lookAt.add(c.pageId));
+    else this.notices.push(...checks.map((c) => c.card));
+  }
+
+  /** The pages (and the cover) of this run the person can see that came back in another shape than asked. */
+  private shapesOff(): JobResult[] {
+    return this.results.filter((r) => r.ok && !r.blocked && !!r.aspect && (r.job.target.kind === 'page' || r.job.target.kind === 'cover'));
+  }
+
+  /** The pages of this run the person should look at, for the result card's picture row. */
+  private attention(): Attention[] {
+    const marks = new Map<string, Attention>();
+    for (const pageId of this.lookAt) marks.set(pageId, { pageId, why: 'layout' });
+    const shapes = this.shapesOff();
+    if (shapes.length > 1) for (const r of shapes) if (r.job.target.kind === 'page') marks.set(r.job.target.id, { pageId: r.job.target.id, why: 'layout' });
+    for (const r of this.results) {
+      if (r.job.target.kind !== 'page') continue;
+      const pageId = r.job.target.id;
+      if (r.blocked && !r.previousBack) marks.set(pageId, { pageId, why: 'withheld' });
+      else if (!r.ok && !r.skipped) marks.set(pageId, { pageId, why: 'failed' });
+    }
+    return [...marks.values()];
+  }
+
+  /**
+   * One story per run (comic-studio-v4.md § One calm reply): what happened, with the chips computed AFTER the run. While
+   * the message that started the run is still the newest one it becomes the result, with the new time: the studio's own
+   * progress message, or the Director's reply when nothing in the run needs a message of its own (a failure, a notice).
+   * Otherwise the result lands below, with its pictures, and the earlier message says so.
+   */
   private async finishProgress(jobs: ImageJob[]) {
     if (!this.progressCard) return;
     const ok = this.results.filter((r) => r.ok);
     const failed = this.results.filter((r) => !r.ok && !r.skipped);
     const skipped = this.results.filter((r) => r.skipped);
+    const drewSomething = ok.some((r) => !r.blocked);
     const styleRun = this.progressCard.targets.every((t) => t.kind === 'style_option');
+    this.placeChecks(jobs);
     const outcome = this.outcomeText(jobs);
     const text =
       styleRun && ok.length
-        ? `Here ${ok.length === 1 ? 'is a direction' : `are ${ok.length} directions`} for the look — tap one to lock it.${failed.length || skipped.length ? ` ${outcome}` : ''}`
+        ? [
+            ok.length === 1 ? 'Here is one look. Tap it if you like it.' : `Here are ${ok.length} looks. Tap the one you like.`,
+            failed.length || skipped.length ? outcome : costSentence(this.cost, this.spentUsd)
+          ].filter(Boolean).join(' ')
         : outcome;
     // Render verdicts (P1-SAFETY): a blocked take's "Redraw it safer" / "Check again" chips and an
     // over-the-rating notice ride on THIS summary, so the run stays one message.
     const safety = takeRenderSafetyFollowups(this.session);
     if (safety.notices.length) this.notices.push(...safety.notices);
-    // VIS-5: a panel redraw the Director started from the person's words lands with its Change card (Before/After, Keep,
-    // Back to the earlier take · Free, Try another) leading the run's message.
-    const change = this.directedTakeCard();
-    if (change) this.notices.unshift(change);
     const outage = await this.midRunOutage(failed.filter(isUpstreamResult));
     if (outage) this.notices.push(outage.card);
     const unavailable = this.modelUnavailableNotice(failed);
@@ -4322,44 +4557,69 @@ class RenderRun {
     // closer and Keep going are the ways on).
     const styleCard = credit ? null : this.styleCheckCard();
     if (styleCard) this.notices.push(styleCard);
-    // What the Director would change, once at a milestone: the first page drawn, or the last (ideas.ts).
-    if (!credit && !styleCard && !outage && !failed.length && this.action?.type === 'render_pages') {
-      const drew = ok.flatMap((r) => (!r.reuse && !r.blocked && r.job.target.kind === 'page' ? [r.job.target.id] : []));
-      const ideas = milestoneIdeasCard(this.ctx, drew);
-      if (ideas) this.notices.push(ideas);
-    }
     const redrawLeft = this.action?.type === 'render_sheets' && !this.opts.chained ? switchRedrawLeftStep(this.session.doc, this.byok, this.prices, costOf(this.ctx)) : null;
+    // VIS-5: a panel redraw the Director started from the person's words shows its Change card (Before/After, Keep, Back
+    // to the earlier take · Free, Try another) in place of the plain picture row.
+    const change = this.directedTakeCard();
+    const clean = ok.length === jobs.length && !ok.some((r) => r.blocked) && !this.notices.length;
+    const own = this.opts.planStep ? [] : nextStepsFor(this.session.doc, { byok: this.byok, prices: this.prices });
+    const then = this.opts.planStep
+      ? []
+      : clean && !change && !this.opts.chained && isSingleRedraw(jobs) && !ok[0].reuse
+        ? afterRedrawSteps(this.tryAgainStep('drawn') ?? this.goBackStep(jobs[0]), own)
+        : drewSomething && jobs.some((j) => j.target.kind === 'page')
+          ? afterDrawingSteps(this.session.doc, own)
+          : own;
+    // A picture that was kept when its new take failed has no "didn't draw" line on the card, so the chip offers it.
+    const keptOld = jobs.length === 1 && jobs[0].keepStatusOnFailure && failed.length === 1 && !outage && !unavailable ? this.tryAgainStep('failed') : null;
     const steps = dedupeSteps([
+      ...(keptOld ? [keptOld] : []),
       ...(outage?.steps ?? []),
       ...(unavailable ? [SEE_OTHER_MODELS_STEP] : []),
       ...safety.steps.map((s) => this.priced(s)),
       ...(redrawLeft ? [redrawLeft] : []),
+      ...(this.shapeSteps.length === 1 ? this.shapeSteps[0] : []),
       ...this.extraSteps,
-      ...(this.opts.planStep ? [] : nextStepsFor(this.session.doc, { byok: this.byok, prices: this.prices }))
+      ...then
     ])
       .filter((step) => (!credit && !styleCard) || !(step.action && isSpendAction(step.action)))
       .slice(0, MAX_NEXT_STEPS);
-    const lead: Card[] = styleRun && ok.length ? [{ type: 'style_choice', id: newId('card') }] : [];
-    if (this.hosted) {
-      await this.afterTurn(() => this.commit([{ op: 'message', msg: this.message(assistantMessage(text, [...lead, ...this.notices], steps)) }]));
-    } else {
+    const marks = [...this.carriedMarks, ...this.attention()];
+    const card: Card = { ...this.progressCard, ...(marks.length ? { attention: marks } : {}) };
+    // What the result shows: the looks to pick from, the panel before and after, or the run's pictures.
+    const main: Card = styleRun && ok.length ? { type: 'style_choice', id: newId('card') } : (change ?? card);
+    const inReply = this.hosted ? async () => {
+      let done = false;
+      await this.afterTurn(() => {
+        const msg = resultInReply(this.session.doc, card.id, { text: this.inVoice(text), card: main, steps, now: Date.now(), notices: this.notices, onlyIfSaid: !clean || styleRun });
+        if (!msg) return;
+        this.commit([{ op: 'message', msg: this.replyWithResult(msg) }]);
+        done = true;
+      });
+      return done;
+    } : null;
+    if (!(inReply && (await inReply()))) {
       if (this.progressPosted) await this.progressPosted;
-      const conversation = this.session.doc.conversation;
-      const current = conversation.find((m) => m.id === this.progressId);
-      const isLast = !!current && conversation[conversation.length - 1]?.id === this.progressId;
-      // The "While it draws" card stays where it was, as stored now (its Skip stamp and all): the rewrite keeps it.
-      const finishing = finishingCardsOf(current);
-      if (isLast || !current) {
-        const msg = this.message(assistantMessage(text, [...(lead.length ? lead : [this.progressCard]), ...finishing, ...this.notices], steps));
-        this.commit([{ op: 'message', msg: { ...msg, id: this.progressId!, ...(current ? { at: current.at } : {}) } }]);
-      } else {
-        // Other messages arrived meanwhile: keep the progress card where it was, point down, append the outcome.
-        const pointer = `${this.progressCard.label} — finished (${this.cost(this.spentUsd)}); see below.`;
-        this.commit([
-          { op: 'message', msg: { ...current, text: pointer, cards: [this.progressCard, ...finishing] } },
-          { op: 'message', msg: this.message(assistantMessage(text, [...lead, ...this.notices], steps)) }
-        ]);
-      }
+      const land = () => {
+        const conversation = this.session.doc.conversation;
+        const current = this.progressId ? conversation.find((m) => m.id === this.progressId) : undefined;
+        const isLast = !!current && conversation[conversation.length - 1]?.id === this.progressId;
+        // A "While it draws" card an earlier version of the studio put on this message stays, its Skip stamp and all.
+        const finishing = finishingCardsOf(current);
+        if (this.progressId && (isLast || !current)) {
+          this.commit([{ op: 'message', msg: { ...this.message(assistantMessage(this.withCarried(text), [main, ...finishing, ...this.notices], steps)), id: this.progressId } }]);
+          return;
+        }
+        // Other messages arrived meanwhile (or the Director's reply hosts the run and something needs saying): the result
+        // is a message of its own, with the run's pictures; the card further up settles to its one line.
+        const showsRun = main !== card || drewSomething || (failed.length > 0 && !outage && !credit && !unavailable);
+        const shown: Card[] = showsRun ? [main === card ? { ...card, id: newId('card') } : main] : [];
+        const ops: DocOp[] = [];
+        if (current) ops.push({ op: 'message', msg: { ...current, text: this.withCarried(pointerLine(drewSomething)), cards: [card, ...finishing] } });
+        this.commit([...ops, { op: 'message', msg: this.message(assistantMessage(text, [...shown, ...this.notices], steps)) }]);
+      };
+      if (this.hosted) await this.afterTurn(land);
+      else land();
     }
     logger.info('comic_render_run_finished', {
       projectId: this.ctx.projectId,
@@ -4384,7 +4644,7 @@ class RenderRun {
     // Keep anything the user already said the art must avoid.
     patch.avoid = [...new Set([...(doc.style.avoid || []), ...preset.avoid])];
     this.commit([{ op: 'style', patch }]);
-    this.notices.push(noticeCard('info', `No style was chosen yet, so I used “${preset.name}”. Pick another in Style any time.`));
+    this.asides.push(`I picked the look “${preset.name}”. You can change it any time.`);
   }
 
   // ── Serial mode (after a rate limit) ──────────────────────────────────────
@@ -4605,8 +4865,6 @@ class RenderRun {
     ]);
     const result: JobResult = { job, ok: false, error: message, ...extra };
     this.results.push(result);
-    // Provider pauses get the outage card and an unavailable model gets H: neither is a red error line.
-    if (job.keepStatusOnFailure && !isUpstreamResult(result) && !unavailableReasonOf(result)) this.notices.push(noticeCard('error', `${job.label} didn't work: ${message}`));
   }
 
   private async runJob(job: ImageJob): Promise<void> {
@@ -4683,11 +4941,11 @@ class RenderRun {
     const balloonsBefore = job.target.kind === 'page' ? findPage(doc, job.target.id)?.balloons : undefined;
     // Un-busy first (render_use is a no-op on a busy target), then swap in the version.
     this.commit(
-      [
+      this.withKeptPages(job, [
         { op: 'render', target: job.target, patch: { status: restoredStatus(job.prev), error: undefined, updatedAt: Date.now() } },
         { op: 'render_use', target: job.target, path: match.path, at: Date.now() },
         this.reuseSpend(job, saved, match.version.model)
-      ],
+      ]),
       'Reuse version'
     );
     this.releaseShare(saved);
@@ -4701,7 +4959,7 @@ class RenderRun {
     const page = job.target.kind === 'page' ? findPage(this.session.doc, job.target.id) : undefined;
     if (page && page.balloons === balloonsBefore) {
       try {
-        await letterPage(this.ctx, page.id, null, this.signal, (card) => this.notices.push(card));
+        await letterPage(this.ctx, page.id, null, this.signal, (card, check) => this.pageNote(page.id, card, check));
       } catch (err) {
         logger.warn('comic_reuse_relayout_failed', { projectId: this.ctx.projectId, pageId: page.id, message: (err as Error)?.message });
       }
@@ -4823,7 +5081,7 @@ class RenderRun {
     // A copied picture in the wrong frame gets the same honest notice and free Fit chip as a fresh one.
     const aspect = this.checkAspect(job, prepared.compiled, asset);
     this.commit(
-      [
+      this.withKeptPages(job, [
         {
           op: 'render',
           target: job.target,
@@ -4845,7 +5103,7 @@ class RenderRun {
         this.reuseSpend(job, saved, model),
         // The copy has the same job hash, so the same model: it is this comic's image like a fresh one.
         ...this.lockOps(job, prepared.compiled.spec)
-      ],
+      ]),
       'Reuse drawing'
     );
     if (prepared.samplesNote) this.notices.push(noticeCard('warn', prepared.samplesNote));
@@ -4856,7 +5114,7 @@ class RenderRun {
     logger.info('comic_render_reused', { projectId: this.ctx.projectId, rule, target: renderTargetKey(job.target), savedUsd: saved });
     await this.ctx.publishUrls([asset.path]);
     // QC once: the copied image keeps its report; balloons are placed from it for free.
-    if (job.qcPageId) await letterPage(this.ctx, job.qcPageId, null, this.signal, (card) => this.notices.push(card));
+    if (job.qcPageId) await letterPage(this.ctx, job.qcPageId, null, this.signal, (card, check) => this.pageNote(job.qcPageId!, card, check));
   }
 
   private async drawPrepared(
@@ -5210,7 +5468,7 @@ class RenderRun {
     const pinOps = job.pins ? landedOps.filter((op) => op.op === 'page') : [];
     const take = this.takeUndoFor(job, asset.path, prepared.meta.parentPath ?? getRender(prepared.docAtCompile, job.target)?.asset?.path, lightOps, pinOps);
     session.commit(
-      [
+      this.withKeptPages(job, [
         {
           op: 'render',
           target: job.target,
@@ -5232,13 +5490,14 @@ class RenderRun {
         ...lightOps,
         ...this.cellsLandedOps(job, cellsCut, asset.path),
         ...this.lockOps(job, compiled.spec, picked.model, result.modelVersion)
-      ],
+      ]),
       { origin: 'job', ...(take ? { label: take.label, undo: take.undo } : {}) }
     );
     // A scheduled run's next page may start now (settle 'stored'; B7).
     job.onStored?.();
     if (prepared.samplesNote) this.notices.push(noticeCard('warn', prepared.samplesNote));
-    if (cellsCut?.verdict.status === 'off') this.notices.push(noticeCard('info', `${job.label} didn't follow its layout, so it's shown as drawn and wasn't redrawn. Keep it, or redraw it to the layout from the page.`));
+    // Shown as drawn, never redrawn by itself: the page is marked on the result, and its own sheet has Keep and Redraw.
+    if (cellsCut?.verdict.status === 'off' && job.target.kind === 'page') this.lookAt.add(job.target.id);
     this.results.push({ job, ok: true, ...(aspect ? { aspect } : {}), ...(rateLimited ? { rateLimited } : {}), ...(saferTake ? { saferTake } : {}) });
     if (saferTake) logger.info('comic_image_safe_take_ok', { projectId: ctx.projectId, target: renderTargetKey(job.target) });
     end(true);
@@ -5322,15 +5581,14 @@ class RenderRun {
     logger.info('comic_aspect_mismatch', { projectId: this.ctx.projectId, target: renderTargetKey(job.target), want, w: asset.w, h: asset.h, route: route ?? 'reused', model: compiled.spec.id });
     if (job.target.kind !== 'page' && job.target.kind !== 'cover') return { got, want };
     const what = job.target.kind === 'cover' ? 'the cover' : job.label.toLowerCase().replace(/^edit /, '');
-    this.notices.push(noticeCard('warn', `${capitalize(what)} came back ${got} instead of ${want}. Fit it to ${want} for free, keep it, or redraw it.`));
     const redraw: SpendAction =
       job.target.kind === 'cover' ? { type: 'render_cover' } : { type: 'render_pages', pageIds: [job.target.id], force: true };
     const usd = this.priceOf({ kind: job.target.kind === 'cover' ? 'cover' : 'page' });
-    this.extraSteps.push(
+    this.shapeSteps.push([
       { label: `Fit to ${want} (Free)`, action: { type: 'fit_render', target: job.target, mode: 'auto' }, usd: 0 },
-      { label: got === '1:1' ? 'Keep square' : `Keep ${got}`, say: `Keep ${what} as it is (${got}).` },
-      { label: `Redraw at ${want}`, action: { ...redraw, quotedUsd: usd }, usd }
-    );
+      { label: `Redraw at ${want}`, action: { ...redraw, quotedUsd: usd }, usd },
+      { label: got === '1:1' ? 'Keep square' : `Keep ${got}`, say: `Keep ${what} as it is (${got}).` }
+    ]);
     return { got, want };
   }
 
@@ -5344,7 +5602,7 @@ class RenderRun {
     let verdict: SafetyVerdict | undefined;
     // The page check's notices wait for the merged verdict of both checks: a page either check withholds gets its
     // safety card only.
-    const held: Card[] = [];
+    const held: { card: Card; check?: boolean }[] = [];
     const startedAt = Date.now();
     let qcMs: number | undefined;
     let checkMs: number | undefined;
@@ -5365,11 +5623,15 @@ class RenderRun {
             // Same hand (STY-3): the stored art measured against the drawings ($0) before the check that reads it.
             const styleFit = job.handmadeFit ? undefined : await measurePageFit(ctx, ctx.session.doc, dataUrl);
             const fits = job.handmadeFit ? { handmadeFit: job.handmadeFit } : styleFit ? { styleFit } : {};
-            return letterPage(ctx, qcPageId, dataUrl, this.signal, (card) => held.push(card), { ...fits, ...(job.panelCheck ? { panel: { ...job.panelCheck, path: asset.path } } : {}), ...(job.pins ? { guided: true } : {}), ...(this.posedJobs.has(job) ? { posed: true } : {}) });
+            return letterPage(ctx, qcPageId, dataUrl, this.signal, (card, check) => held.push({ card, check }), { ...fits, ...(job.panelCheck ? { panel: { ...job.panelCheck, path: asset.path } } : {}), ...(job.pins ? { guided: true } : {}), ...(this.posedJobs.has(job) ? { posed: true } : {}) });
           })().finally(() => (qcMs = Date.now() - startedAt)),
           capped ? undefined : imageCheck()
         ]);
         verdict = mergeRenderVerdicts(lettered.safety, checked);
+      } else if (job.lookPageId) {
+        // Priced as the page, so checked as the page: the report waits on the look and goes with it when it is chosen.
+        const [read, checked] = await Promise.all([this.checkLookPage(job, asset, dataUrl).finally(() => (qcMs = Date.now() - startedAt)), imageCheck()]);
+        verdict = mergeRenderVerdicts(read, checked);
       } else {
         verdict = await imageCheck();
       }
@@ -5404,7 +5666,7 @@ class RenderRun {
     if (still?.safety?.pending) commitAs(ctx, [{ op: 'asset_meta', path: asset.path, patch: { safety: verdict ?? null } }], 'job');
     const latest = findAsset(ctx.session.doc, asset.path) ?? asset;
     const isBlocked = safetyStatusOf(verdict ?? latest.safety, PLATFORM_CEILING) === 'blocked' || !canServeToOwner(latest);
-    if (!isBlocked) this.notices.push(...held);
+    if (!isBlocked) held.forEach((h) => this.pageNote(job.qcPageId ?? '', h.card, h.check));
     if (isBlocked) {
       // The previous version (if any) is current again: make sure the owner can see it.
       const current = getRender(ctx.session.doc, job.target)?.asset;
@@ -5414,6 +5676,45 @@ class RenderRun {
     }
     if (!published) await ctx.publishUrls([asset.path]);
     return { blocked: false, previousBack: false, failedOpen: published };
+  }
+
+  /**
+   * The page check of a look's picture ("Page 1 in 4 looks"): the same reading a page gets, of the page as it is in that
+   * look, stored on the look while it still shows this picture. Nothing is lettered: a look is not on the page yet.
+   * Never throws; resolves the check's safety verdict, or undefined when it gave none.
+   */
+  private async checkLookPage(job: ImageJob, asset: AssetRef, dataUrl: string): Promise<SafetyVerdict | undefined> {
+    const { ctx } = this;
+    const doc = job.docFor ? job.docFor(ctx.session.doc) : ctx.session.doc;
+    const page = findPage(doc, job.lookPageId!);
+    if (!page || this.signal.aborted) return undefined;
+    const end = activity(ctx, `Checking ${job.label.replace(/^Look: /, '')}`, 'text');
+    const tracker = newTextSpendTracker();
+    let read = false;
+    try {
+      const extras = await checkExtras(ctx, doc, page, this.signal);
+      const analysis = await analyzePageRender({
+        ...extras,
+        doc,
+        page,
+        dataUrl,
+        llm: billedLlm(ctx, { stage: 'qc', operation: 'comic.text.vision', tracker }),
+        signal: this.signal,
+        ...(p5FlagOn('qcV2', ctx.caps?.admin === true) ? { qcV2: { previousMarks: lastTrustedMarks(page) } } : {})
+      });
+      read = true;
+      const now = getRender(ctx.session.doc, job.target);
+      if (now?.asset?.path === asset.path && !now.qc) this.commit([{ op: 'render', target: job.target, patch: { qc: findingsFor(ctx, analysis.qc, doc, page) } }]);
+      end(true);
+      return analysis.safety;
+    } catch (err) {
+      end(false);
+      const error = asStudioError(err);
+      if (error.code !== 'CANCELLED') logger.warn('comic_look_check_failed', { projectId: ctx.projectId, target: renderTargetKey(job.target), code: error.code, message: error.message });
+      return undefined;
+    } finally {
+      recordCheckSpend(ctx, tracker, { label: `Check ${job.label.toLowerCase()}`, fallbackUsd: QC_USD_PER_PAGE, ok: read });
+    }
   }
 
   /**
@@ -5443,10 +5744,11 @@ class RenderRun {
 
   /**
    * models.md §3.4 item 3: the op that sets the lock, committed in the SAME batch as the comic's first image (a
-   * legacy doc's derived lock is persisted the same way, origin 'migrated'). Style swatches never lock.
+   * legacy doc's derived lock is persisted the same way, origin 'migrated'). A look never locks: only the one they
+   * choose does, when it becomes the page (lookPage.ts keepLookAsPage).
    */
   private lockOps(job: ImageJob, spec: ImageModelSpec, providerModel?: string, reported?: string): DocOp[] {
-    if (job.kind === 'style_option') return [];
+    if (job.target.kind === 'style_option') return [];
     const live = this.session.doc;
     if (live.imageModel) return [];
     const derived = deriveLock(live);
@@ -5513,12 +5815,13 @@ class RenderRun {
     // guide on by itself: the guide is what the unapproved A/B part 1 tests (PD-8), and it takes a reference slot.
     const guideFlag = layoutGuideEnabled();
     const framed = guideFlag && job.followFrames && job.target.kind === 'page' ? framedBoxes(findPage(docAtCompile, job.target.id)) : null;
-    const classicGuide = job.kind === 'page' && job.target.kind === 'page' && guideFlag;
+    const classicGuide = job.kind === 'page' && guideFlag;
     // Drawn to the layout (LAY-2; page-compositions.md § Drawn to the layout): a page this person draws into cells sends
     // the cells guide (grey cells on white, no borders) whatever COMIC_LAYOUT_GUIDE says, and its prompt asks for cells.
     // A page with a cells plan drawn any other way (composed pages off for this person, no slot for the
     // guide, a guide that could not be made) compiles from its fallback row sentence (withoutCellsPlan): never a failure.
-    const cellsPage = job.kind === 'page' && job.target.kind === 'page' ? findPage(docAtCompile, job.target.id) : undefined;
+    const drawnId = drawnPageId(job);
+    const cellsPage = job.kind === 'page' && drawnId ? findPage(docAtCompile, drawnId) : undefined;
     // LAY-3: "Redraw page N to fit" (followFrames) on a page drawn into cells draws its cells, which are its frames.
     let cells: Cell[] | null = cellsPage && cellsMode(docAtCompile, cellsPage, this.ctx.caps) ? cellsOf(docAtCompile, cellsPage) : null;
     const rowsDoc = cellsPage ? withoutCellsPlan(docAtCompile, cellsPage.id) : docAtCompile;
@@ -5551,7 +5854,7 @@ class RenderRun {
         compiled = compileWith(missing.size ? withoutAssets(sourceDoc(), missing) : sourceDoc());
       }
       if (guideOn && !guide && compiled.references.some((r) => r.path === LAYOUT_REFERENCE_PATH)) {
-        const pg = job.target.kind === 'page' ? findPage(docAtCompile, job.target.id) : undefined;
+        const pg = drawnId ? findPage(docAtCompile, drawnId) : undefined;
         guide = !pg
           ? null
           : cells
@@ -5761,7 +6064,8 @@ class RenderRun {
    */
   private async poseGuideImage(job: ImageJob, path: string, doc: ComicDoc, aspect: AspectRatio, cells: readonly Cell[] | null): Promise<{ dataUrl: string; key: string } | null> {
     const [panelId, castId] = path.slice(POSE_REFERENCE_PREFIX.length).split(':');
-    const page = job.target.kind === 'page' ? findPage(doc, job.target.id) : undefined;
+    const drawnId = drawnPageId(job);
+    const page = drawnId ? findPage(doc, drawnId) : undefined;
     const at = page ? page.panels.findIndex((p) => p.id === panelId) : -1;
     const guide = at >= 0 ? page!.panels[at].direction?.cast?.[castId]?.poseGuide : undefined;
     if (!page || !guide?.j) return null;
@@ -5827,7 +6131,8 @@ class RenderRun {
     const refPaths = reported ?? attached.filter((p) => userRefs.has(p));
     // Ship 2 (pro plan §5.2, I3): what this drawing was made from (parts: per-panel fingerprints), which anchors it
     // really attached, and the job's own extra meta (a panel fix copies its parent's cuts). Never hashed.
-    const pageNow = job.target.kind === 'page' ? findPage(docAtCompile, job.target.id) : undefined;
+    const drawnId = drawnPageId(job);
+    const pageNow = drawnId ? findPage(docAtCompile, drawnId) : undefined;
     let parts = pageNow && (job.kind === 'page' || derived) ? partsOf(docAtCompile, pageNow) : undefined;
     // An edit draws on its base drawing: what the page's hash reads beyond its panels (style, layout, in-art lines, the
     // cast's sheets) is still the base's, so a later one-panel redraw never reads it as drawn (VIS-1 direct/redrawMeta).
@@ -6109,20 +6414,34 @@ const unavailableReasonOf = (r: JobResult): string | undefined => {
   return modelUnavailableReason(r.raw);
 };
 
-const describeJobs = (jobs: ImageJob[]): string => {
-  const count = (kind: ImageJobKind | ImageJobKind[]) => jobs.filter((j) => (Array.isArray(kind) ? kind.includes(j.kind) : j.kind === kind)).length;
-  const pages = jobs.filter((j) => j.kind === 'page');
+/** A page of the book. (A look drawn as page 1 has the page's kind, but its target is the look.) */
+const isPageJob = (j: ImageJob): boolean => j.kind === 'page' && j.target.kind === 'page';
+const isLookJob = (j: ImageJob): boolean => j.target.kind === 'style_option';
+
+/** What these jobs drew, in a sentence: "pages 1–6", "the picture of Maya". `allPages`: they are the whole book's pages. */
+const describeJobs = (jobs: ImageJob[], allPages = 0): string => {
+  const of = (...kinds: ImageJobKind[]) => jobs.filter((j) => kinds.includes(j.kind) && !isLookJob(j));
+  const pages = jobs.filter(isPageJob);
+  const looks = jobs.filter(isLookJob);
   const pageNs = pages.map((j) => Number(/(\d+)$/.exec(j.label)?.[1])).filter((n) => Number.isFinite(n)).map((n) => ({ n }));
+  const pictures = (list: ImageJob[], one: (name: string) => string, many: string): string =>
+    !list.length ? '' : list.length === 1 && jobs.length === 1 ? one(list[0].label.replace(/^[A-Za-z]+:\s*/, '').trim()) : plural(list.length, many);
+  const edits = of('edit');
+  const panels = of('panel');
   const parts = [
-    pages.length === 1 ? pages[0].label.toLowerCase() : pages.length ? (pageNs.length === pages.length ? pagesPhrase(pageNs) : plural(pages.length, 'page')) : '',
-    count('edit') ? (count('edit') === 1 ? jobs.find((j) => j.kind === 'edit')!.label.toLowerCase().replace(/^edit /, 'the edit of ') : plural(count('edit'), 'edit')) : '',
-    count(['sheet', 'place']) ? plural(count(['sheet', 'place']), 'sheet') : '',
-    count('style_option') ? plural(count('style_option'), 'style option') : '',
-    count('cover') ? 'the cover' : ''
+    allPages ? `all ${allPages} pages` : pages.length === 1 ? pages[0].label.toLowerCase() : pages.length ? (pageNs.length === pages.length ? pagesPhrase(pageNs) : plural(pages.length, 'page')) : '',
+    edits.length === 1 ? edits[0].label.toLowerCase().replace(/^edit /, '') : edits.length ? plural(edits.length, 'edit') : '',
+    panels.length === 1 ? panels[0].label.toLowerCase() : panels.length ? plural(panels.length, 'panel') : '',
+    pictures(of('sheet'), (name) => (name ? `the picture of ${name}` : 'the character picture'), 'character picture'),
+    pictures(of('place'), (name) => (name ? `the picture of ${name}` : 'the place picture'), 'place picture'),
+    looks.length ? plural(looks.length, 'look') : '',
+    of('cover').length ? 'the cover' : ''
   ].filter(Boolean);
   if (parts.length <= 1) return parts[0] || 'nothing';
   return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 };
+/** One thing reads "is" and "it"; several (and one page with its cover) read "are" and "them". */
+const isOneThing = (jobs: readonly ImageJob[]): boolean => jobs.length === 1;
 
 /**
  * A fresh layout over the page's stored balloons (lettering.md §6.6 / §9): pinned and LOCKED
@@ -6158,6 +6477,28 @@ export interface LetterResult {
   visionError?: StudioError;
 }
 
+/** What a page check cost, in the ledger and in the observed calls (a page's own check, or a look's picture of it). */
+const recordCheckSpend = (ctx: StudioContext, tracker: ReturnType<typeof newTextSpendTracker>, check: { label: string; fallbackUsd: number; ok: boolean }): void => {
+  if (tracker.calls && !tracker.usd && tracker.estimated) tracker.usd = chargedUsd(check.fallbackUsd, tracker.byok);
+  recordTextSpend(ctx, tracker, 'qc', check.label);
+  if (!tracker.calls) return;
+  // M1-CATALOG's observed QC median reads these rows (kind 'qc', the vision model, no resolution).
+  const route = resolveTextRoute('vision', ctx.keys)?.route;
+  recordImageCall({
+    userId: ctx.userId,
+    projectId: ctx.projectId,
+    modelId: tracker.model || 'vision',
+    ...(route ? { route } : {}),
+    kind: 'qc',
+    res: null,
+    outcome: check.ok ? 'ok' : 'failed',
+    // The provider's own figure only when it reported one (the tracker holds the charged amount).
+    providerCostUsd: tracker.estimated ? null : round4(tracker.usd / (tracker.byok ? 1 : PLATFORM_MARKUP)),
+    billedUsd: tracker.usd,
+    byok: tracker.byok
+  });
+};
+
 /**
  * Run the vision pass on a page image and commit its QC report + balloons. Never throws:
  * without vision (no key, billing denied, provider error, cancelled) balloons are laid out
@@ -6170,7 +6511,8 @@ export async function letterPage(
   pageId: string,
   dataUrl: string | null,
   signal: AbortSignal,
-  onNotice: (card: Card) => void,
+  /** `check`: what the page check found wrong with the drawing (a run of several pages marks the page instead). */
+  onNotice: (card: Card, check?: boolean) => void,
   /**
    * handmadeFit: the style meter's reading of a fresh drawing (Handmade Books; the paper finish made it). styleFit: the
    * free fit of a fresh drawing to the drawings that lead (STY-3, style/pageCheck.ts measurePageFit). panel: one panel
@@ -6266,25 +6608,11 @@ export async function letterPage(
         logger.warn('comic_page_qc_failed', { projectId: ctx.projectId, pageId, code: error.code, message: error.message });
       }
     } finally {
-      if (tracker.calls && !tracker.usd && tracker.estimated) tracker.usd = chargedUsd(QC_USD_PER_PAGE + (coverRead ? HANDMADE_QC_EXTRA_USD : 0) + (directed ? DIRECTED_CHECK_EXTRA_USD : 0), tracker.byok);
-      recordTextSpend(ctx, tracker, 'qc', `Check page ${page.n}`);
-      // M1-CATALOG's observed QC median reads these rows (kind 'qc', the vision model, no resolution).
-      if (tracker.calls) {
-        const route = resolveTextRoute('vision', ctx.keys)?.route;
-        recordImageCall({
-          userId: ctx.userId,
-          projectId: ctx.projectId,
-          modelId: tracker.model || 'vision',
-          ...(route ? { route } : {}),
-          kind: 'qc',
-          res: null,
-          outcome: visionRan ? 'ok' : 'failed',
-          // The provider's own figure only when it reported one (the tracker holds the charged amount).
-          providerCostUsd: tracker.estimated ? null : round4(tracker.usd / (tracker.byok ? 1 : PLATFORM_MARKUP)),
-          billedUsd: tracker.usd,
-          byok: tracker.byok
-        });
-      }
+      recordCheckSpend(ctx, tracker, {
+        label: `Check page ${page.n}`,
+        fallbackUsd: QC_USD_PER_PAGE + (coverRead ? HANDMADE_QC_EXTRA_USD : 0) + (directed ? DIRECTED_CHECK_EXTRA_USD : 0),
+        ok: visionRan
+      });
     }
   }
   // Re-read: lines may have been edited while the check ran.
@@ -6346,7 +6674,7 @@ export async function letterPage(
         rating: ctx.rating ?? effectiveRating(ctx.session.doc, ctx.caps?.ratingCeiling).rating
       })
     : null;
-  if (notice) onNotice({ ...noticeCard(notice.tone, notice.text), ...(notice.fixes.length ? { fixes: notice.fixes } : {}) });
+  if (notice) onNotice({ ...noticeCard(notice.tone, notice.text), ...(notice.fixes.length ? { fixes: notice.fixes } : {}) }, true);
   // Handmade Books: a page that drifted from the cover's hand says so, with a priced redraw the family may ask for.
   // Never an automatic redraw, never a spend here.
   // Its Redraw is priced at the person's PriceBook, the price the bench's Redraw shows and the tap is re-quoted at.
@@ -6474,6 +6802,13 @@ const sanitizeDirections = (raw: unknown): { name: string; spec: string }[] =>
     .filter((d) => d.name && d.spec)
     .slice(0, MAX_STYLE_DIRECTIONS);
 
+/** A look a run draws: a ready-made one also brings the colours it is drawn in (black and white for some). */
+interface LookDirection {
+  name: string;
+  spec: string;
+  colorMode?: ComicDoc['format']['colorMode'];
+}
+
 /**
  * A preset drawn as a look: its spec plus its colours and avoid list, so the test (and the style it locks when picked)
  * holds what use_preset would apply. Deterministic, so a failed look's re-send still matches its option.
@@ -6483,22 +6818,30 @@ const presetLookSpec = (preset: StylePreset): string => {
   return [preset.spec, colours ? `Palette: ${colours}.` : '', preset.avoid.length ? `Avoid: ${preset.avoid.join(', ')}.` : ''].filter(Boolean).join(' ');
 };
 
+const presetLook = (preset: StylePreset): LookDirection => ({ name: preset.name, spec: presetLookSpec(preset), colorMode: preset.colorMode || 'color' });
+
 /** Known preset ids (deduped) as looks drawn from the preset's own name and spec (server text: never screened). */
-const presetDirections = (raw: unknown): { name: string; spec: string }[] => {
+const presetDirections = (raw: unknown): LookDirection[] => {
   const seen = new Set<string>();
-  const out: { name: string; spec: string }[] = [];
+  const out: LookDirection[] = [];
   for (const id of Array.isArray(raw) ? raw : []) {
     const preset = typeof id === 'string' ? getStylePreset(id.trim()) : undefined;
     if (!preset || seen.has(preset.id)) continue;
     seen.add(preset.id);
-    out.push({ name: preset.name, spec: presetLookSpec(preset) });
+    out.push(presetLook(preset));
   }
   return out;
 };
 
+/** A look named by its words that is a ready-made one (a failed one tried again) keeps that one's colours. */
+const withPresetColours = (d: { name: string; spec: string }): LookDirection => {
+  const preset = STYLE_PRESETS.find((p) => p.name === d.name && presetLookSpec(p) === d.spec);
+  return preset ? presetLook(preset) : d;
+};
+
 /** The looks a style run names: presets first, then directions, at most MAX_STYLE_DIRECTIONS in all. */
-const resolveStyleDirections = (action: Extract<SpendAction, { type: 'render_style_options' }>): { name: string; spec: string }[] =>
-  [...presetDirections(action.presetIds), ...sanitizeDirections(action.directions)].slice(0, MAX_STYLE_DIRECTIONS);
+const resolveStyleDirections = (action: Extract<SpendAction, { type: 'render_style_options' }>): LookDirection[] =>
+  [...presetDirections(action.presetIds), ...sanitizeDirections(action.directions).map(withPresetColours)].slice(0, MAX_STYLE_DIRECTIONS);
 
 const sanitizeBox = (raw: unknown): Box | undefined => {
   if (!isObject(raw)) return undefined;
@@ -6514,25 +6857,76 @@ const sanitizeBox = (raw: unknown): Box | undefined => {
   return { x: round4(x), y: round4(y), w: round4(w), h: round4(h) };
 };
 
+/**
+ * Use one of the drawn looks. One commit with its Undo and no message: the card marks the choice and says the rest. A
+ * look drawn as a page ("Page 1 in 4 looks") becomes that page, so it is not paid again; when it can't (the page changed
+ * since, or would be drawn on another model now), only the look is used and the page is drawn with the book.
+ */
 function pickStyle(ctx: StudioContext, optionId: string, opts: RunActionOptions, prices?: PriceBook, switchFrom?: 'samples'): ActionOutcome {
   const doc = ctx.session.doc;
   const option = doc.style.options.find((o) => o.id === optionId);
-  if (!option) throw badRequest('That style option is no longer available.');
-  if (isBusy(option.render)) throw new StudioError('BAD_REQUEST', `“${option.name}” is still drawing — pick it when it's done.`, { status: 409 });
+  if (!option) throw badRequest('That look is no longer available.');
+  if (isBusy(option.render)) throw new StudioError('BAD_REQUEST', `“${option.name}” is still drawing. Use it when it's done.`, { status: 409 });
+  if (option.pageId && option.render.asset?.safety?.pending) throw new StudioError('BAD_REQUEST', `“${option.name}” is still being checked. Use it in a moment.`, { status: 409 });
   // Your drawings lead (style-from-drawings.md): a drawn look replaces them only when the person picked it (the studio's
   // style controls send switchFrom on a tap); the drawings stay in Style and Undo brings the lead back.
   if (samplesLed(doc, styleSamplesOn(ctx.caps)) && switchFrom !== 'samples') {
-    const message = `Your drawings lead this comic's look, so “${option.name}” wasn't set. Pick it in Style to draw in it instead (your drawings stay in Style).`;
+    const message = `Your drawings lead this comic's look, so “${option.name}” wasn't set. Pick it in Look to draw in it instead (your drawings stay in Look).`;
     return { status: 'blocked', message, code: 'CONFLICT' };
   }
-  const unlead: DocOp[] = doc.style.lead === 'samples' ? [{ op: 'style_lead', lead: null }] : [];
-  const board = option.render.status === 'ready' ? option.render.asset : undefined;
-  const origin = originOf(opts);
-  commitAs(ctx, [{ op: 'style', patch: { status: 'locked', name: option.name, spec: option.spec, board, presetId: undefined, palette: undefined, linework: undefined } }, ...unlead], origin, 'Pick style');
-  const kept = unlead.length ? ' Your drawings are kept in Style.' : '';
-  const steps = nextStepsFor(ctx.session.doc, { byok: spendIsByok(ctx.keys), prices });
-  deliver(ctx, opts, `${sayLine(ctx, ctx.session.doc, 'style_locked', { name: option.name }, option.id)}${kept}`, [], steps);
-  return { status: 'done', message: `Locked the style “${option.name}”.${kept}`, nextSteps: steps };
+  const picture = option.render.status === 'ready' && option.render.asset && canServeToOwner(option.render.asset) ? option.render.asset : undefined;
+  const { spec, resolution } = resolveJobFor(runPinOf(doc), 'page');
+  const keep = keepLookAsPage(doc, option, { modelId: spec.id, resolution });
+  const page = option.pageId ? findPage(doc, option.pageId) : undefined;
+  const steps = () => nextStepsFor(ctx.session.doc, { byok: spendIsByok(ctx.keys), prices });
+  if (chosenLookId(doc) === option.id && doc.style.lead !== 'samples' && (!page || !keep.kept || (page.render.asset?.path === keep.path && !isPageStale(doc, page)))) {
+    return { status: 'done', message: `The book already uses “${option.name}”.`, nextSteps: steps() };
+  }
+  const ops: DocOp[] = [...lookOps(doc, option, picture), ...(keep.kept ? keep.ops : [])];
+  const drawnBefore = doc.pages.filter((p) => p.render.status === 'ready' && !isPageStale(doc, p)).map((p) => p.id);
+  const byPerson = !opts.collectCard;
+  ctx.session.commit(ops, { ...(originOf(opts) ? { origin: originOf(opts) } : {}), label: `look: ${option.name}`, ...(byPerson ? { undo: lookUndo(doc, ops, keep.kept ? keep.pageId : undefined) } : {}) });
+  if (keep.kept) void ctx.track(letterKeptPage(ctx, keep.pageId, keep.path));
+  const after = ctx.session.doc;
+  const old = after.pages.filter((p) => drawnBefore.includes(p.id) && isPageStale(after, p));
+  const message = [
+    `Your book now uses “${option.name}”.`,
+    page ? (keep.kept ? `Page ${page.n} is this picture, and it is not paid again.` : `Page ${page.n} will be drawn with the book.`) : '',
+    old.length ? `${capitalize(pagesPhrase(old))} ${old.length === 1 ? 'keeps' : 'keep'} the look ${old.length === 1 ? 'it was' : 'they were'} drawn in until ${old.length === 1 ? 'it is' : 'they are'} drawn again.` : '',
+    doc.style.lead === 'samples' ? 'Your drawings are kept in Look.' : ''
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const next = steps();
+  if (!byPerson) opts.collectNextSteps?.(next);
+  return { status: 'done', message, nextSteps: next };
+}
+
+/**
+ * A look's picture that became a page: its panels are cut and its words lettered from the check it already had ($0; one
+ * that was never checked is lettered from the layout). Tracked, never awaited, and it never fails the choice.
+ */
+async function letterKeptPage(ctx: StudioContext, pageId: string, path: string): Promise<void> {
+  try {
+    const { signal } = ctx.session.abort;
+    const checked = !!findPage(ctx.session.doc, pageId)?.render.qc;
+    const dataUrl = await ctx.assets.loadDataUrl(path).catch(() => null);
+    const page = findPage(ctx.session.doc, pageId);
+    if (!page || page.render.asset?.path !== path) return;
+    const cells = dataUrl && cellsMode(ctx.session.doc, page, ctx.caps) ? cellsOf(ctx.session.doc, page) : null;
+    const entry = page.composition ? compositionById(page.composition.id) : undefined;
+    const verdict = cells?.length && dataUrl ? await measureCells(dataUrl, cells, { projectId: ctx.projectId, pageId, ...(entry ? { family: homeFamily(entry), composition: entry.id } : {}) }).catch(() => null) : null;
+    const now = findPage(ctx.session.doc, pageId);
+    if (!now || now.render.asset?.path !== path) return;
+    if (cells && verdict) {
+      const cut = guideCutOps(now, path, cells, verdict, Date.now());
+      if (cut.length) commitAs(ctx, cut, 'job');
+    }
+    // Never a paid reading here: without a stored report the picture is not handed over, only the layout letters it.
+    await letterPage(ctx, pageId, checked ? dataUrl : null, signal, () => undefined);
+  } catch (err) {
+    logger.warn('comic_kept_look_letter_failed', { projectId: ctx.projectId, pageId, message: (err as Error)?.message });
+  }
 }
 
 function approvePlan(ctx: StudioContext, opts: RunActionOptions): ActionOutcome {
@@ -6545,6 +6939,10 @@ function approvePlan(ctx: StudioContext, opts: RunActionOptions): ActionOutcome 
 /** A page that has (or had) art: a current image or any history. */
 const hasArt = (p: Page) => !!p.render.asset?.path || p.render.history.length > 0;
 
+/** "Writing this cost $0.13.", in this person's cost words; '' when nothing was charged. */
+export const writingCostLine = (ctx: Pick<StudioContext, 'caps'>, usd: number): string =>
+  usd > 0 ? `Writing this cost ${costFormatterFor(ctx)(usd).replace(/^</, 'less than ')}.` : '';
+
 /**
  * R5: fingerprint of everything the writer reads for a full plan (brief + notes, cast names and
  * looks, places, the source script, the format). Unchanged + no instructions ⇒ the existing
@@ -6556,26 +6954,76 @@ export const planInputHashOf = (doc: ComicDoc): string => sharedPlanInputHashOf(
 /** The plan's input fingerprint, persisted on the doc by the server-only `plan_input_hash` op (survives a reload). */
 const knownPlanHash = (session: StudioSessionApi): string | undefined => session.doc.planInputHash;
 
+/** What a call of planPages asks for. */
+export interface PlanPagesArgs {
+  instructions?: string;
+  /** Only these pages, in place. Absent: the whole plan. */
+  pageIds?: string[];
+  mode?: 'verbatim';
+  pages?: number;
+  resize?: { pages: number; after?: number };
+  /** Another length for the whole plan: the comic takes it when the pages land, never before. */
+  pageCount?: number;
+  /** The person tapped the button that said what goes and what it costs (StudioAction plan_pages). */
+  replaces?: true;
+  quotedUsd?: number;
+  of?: string;
+  /** Never write: put the question up (or say why it cannot be). */
+  askOnly?: true;
+  /** Pages already rewritten in the same reply, so two halves are asked about like a whole. */
+  rewrote?: readonly string[];
+}
+
+type PlanPagesOptions = Pick<RunActionOptions, 'collectCard' | 'collectNextSteps' | 'origin' | 'runAt' | 'planStep' | 'signal'> & {
+  /** `landed`: the pages are on the comic, its price card is not up yet (an untitled comic takes its title here). */
+  draft?: { assertActive(): void; writerSource?: string; signal?: AbortSignal; written?(plan: { title?: string }): void; landed?(): void };
+  /** The person said to skip the review ("just draw it"): no plan card, the drawing they asked for follows their confirm setting. */
+  skipReview?: boolean;
+};
+
 /**
- * Write (or revise) the page plan with the writer model.
+ * Write (or revise) the page plan with the writer model (writePages below). While the writer works the session says so
+ * (StudioSession.planning, in memory), so nothing priced for the old pages is approved meanwhile; a plan of work's own
+ * row is that plan's work and says nothing.
+ */
+export async function planPages(ctx: StudioContext, args: PlanPagesArgs, opts: PlanPagesOptions = {}): Promise<ActionOutcome> {
+  const session = ctx.session;
+  let mine: PlanningNow | null = null;
+  const settle = () => {
+    if (mine && session.planning === mine) session.planning = null;
+    mine = null;
+  };
+  try {
+    return await writePages(ctx, args, opts, {
+      start: (pageIds) => {
+        if (!opts.planStep) session.planning = mine = { pageIds, since: Date.now() };
+      },
+      settle
+    });
+  } finally {
+    settle();
+  }
+}
+
+/**
  * - Unchanged inputs and no instructions (R5): the existing plan comes back for free.
  * - Nothing drawn yet: a full plan reuses existing page ids by position (harmless, no art).
  * - Pages drawn: art must follow the story beat, not the slot. A full re-plan of the same
  *   page count rewrites every page IN PLACE by id (drawn pages show as out of date); a
  *   different count is refused with "use revise_pages / insert_page / delete_page" BEFORE
  *   any paid call. A page the writer drops that has art goes to the trash, never lost.
+ * - Written pages are never all written again unasked: without the person's tap on the button that says what goes and
+ *   what it costs, that question comes back and nothing runs (askToReplace). This is the only guard, so no wording, chip,
+ *   tool or board button walks round it. The plan that goes is kept, words only (planReplace.ts), and comes back free.
+ * - A page somebody drew, or is drawing, while the writer worked keeps its words and its picture.
  * - Afterwards: newly introduced cast is added, recurring uncast beings are cast (castScan),
  *   and the breakdown card shows the plan.
  */
-export async function planPages(
+async function writePages(
   ctx: StudioContext,
-  args: { instructions?: string; pageIds?: string[]; mode?: 'verbatim'; pages?: number; resize?: { pages: number; after?: number } },
-  opts: Pick<RunActionOptions, 'collectCard' | 'collectNextSteps' | 'origin' | 'runAt' | 'planStep' | 'signal'> & {
-    /** `landed`: the pages are on the comic, its price card is not up yet (an untitled comic takes its title here). */
-    draft?: { assertActive(): void; writerSource?: string; signal?: AbortSignal; written?(plan: { title?: string }): void; landed?(): void };
-    /** The person said to skip the review ("just draw it"): no plan card, the drawing they asked for follows their confirm setting. */
-    skipReview?: boolean;
-  } = {}
+  args: PlanPagesArgs,
+  opts: PlanPagesOptions,
+  planning: { start(pageIds: 'all' | string[]): void; settle(): void }
 ): Promise<ActionOutcome> {
   const signal = opts.draft?.signal ?? opts.signal ?? ctx.session.abort.signal;
   const before = ctx.session.doc;
@@ -6593,6 +7041,15 @@ export async function planPages(
   }
   const instructions = clean(args.instructions, 8000);
   let pageIds = Array.isArray(args.pageIds) && args.pageIds.length ? args.pageIds : undefined;
+  if (args.replaces && pageIds) {
+    // An old button: only the pages that are still there.
+    pageIds = before.pages.filter((p) => pageIds!.includes(p.id)).map((p) => p.id);
+    if (!pageIds.length) {
+      const text = "Those pages aren't in your comic any more, so there is nothing to write again. Nothing was spent.";
+      deliver(ctx, { ...opts, confirmed: false } as RunActionOptions, text, [noticeCard('info', text)]);
+      return { status: 'blocked', message: text, code: 'CONFLICT' };
+    }
+  }
   const origin = originOf(opts);
   const runOpts = { ...opts, confirmed: false } as RunActionOptions;
   const byok = spendIsByok(ctx.keys);
@@ -6609,9 +7066,17 @@ export async function planPages(
   }
   // Real prices for the chips (the draw chips start at the price they show): fetched while the writer works.
   void priceBookFor(ctx);
+  // Another length asked for here is what the writer reads; the comic takes it when the pages land (no edit before).
+  const pageCount = typeof args.pageCount === 'number' && Number.isFinite(args.pageCount) ? youngAsk(Math.min(MAX_PAGES, ctx.caps?.maxPages ?? MAX_PAGES, Math.max(1, Math.round(args.pageCount))), youngCreatorOf(ctx.caps)) : undefined;
+  const theirs = planFlagOn('shapes', ctx.caps?.admin === true);
+  const sizedOf = (doc: ComicDoc): ComicDoc =>
+    pageCount !== undefined && pageCount !== doc.format.pageCount ? { ...doc, format: { ...doc.format, pageCount, ...(theirs ? { pageCountBy: 'person' as const } : {}) } } : doc;
+  const sized = sizedOf(before);
+  // A tap that said yes to writing them again, or a new length, is never answered with the plan the comic has.
+  const asIs = !args.replaces && !args.askOnly && (pageCount === undefined || pageCount === before.pages.length);
 
-  if (!pageIds && !args.resize && !instructions && before.pages.length && before.planStatus !== 'none' && knownPlanHash(ctx.session) === planInputHashOf(before)) {
-    const offer = opts.planStep || opts.skipReview ? null : await quotePlan(ctx, runOpts);
+  if (asIs && !pageIds && !args.resize && !instructions && before.pages.length && before.planStatus !== 'none' && knownPlanHash(ctx.session) === planInputHashOf(before)) {
+    const offer = opts.planStep || opts.skipReview ? null : await offerAfterPages(ctx, runOpts);
     const steps = offer ? offer.steps : nextStepsFor(before, { byok, prices: await priceBookWithin(ctx) });
     const text = `Nothing changed since the plan was written, so here it is again — ${plural(before.pages.length, 'page')}, no writer call (${costOf(ctx).governed ? 'free' : '$0'}).`;
     deliver(ctx, runOpts, text, offer?.gate ? offer.cards : [withPlanCounts(breakdownCardFor(before, { view: 'plan' }), before), ...(offer?.cards ?? [])], steps);
@@ -6623,18 +7088,19 @@ export async function planPages(
   const budget = budgetOf(before.settings);
   if (budget !== undefined && round4(before.spend.totalUsd + pendingUsdOf(ctx.session)) >= budget - 1e-9) {
     // A whole plan says what it costs, honestly bounded (one writer pass; up to PLAN_WRITER_PASSES with its repairs).
-    const price = pageIds ? '' : ` (planning is ${planPagesQuoteText(before, costOf(ctx), byok, await planRates())})`;
+    const price = pageIds ? '' : ` (planning is ${planPagesQuoteText(sized, costOf(ctx), byok, await planRates())})`;
     const text = `This comic is at its budget cap, so I won’t run the writer — raise the budget in Settings to plan again${price}. Nothing was spent.`;
     deliver(ctx, runOpts, text, [noticeCard('info', text)], [RAISE_BUDGET_STEP, ...nextStepsFor(before, { byok, prices: await priceBookWithin(ctx) })]);
     return { status: 'blocked', message: `The comic is at its budget cap — the writer did not run. Ask the user to raise the budget in Settings${price}. Nothing was spent.`, code: 'BUDGET_EXCEEDED' };
   }
 
-  const drawn = before.pages.filter(hasArt);
+  // A page whose only pictures are looks tried on it is still to be drawn: its pictures stay in Style.
+  const drawn = before.pages.filter((p) => isDrawnPage(before, p));
   let rewroteAll = false;
   // Another length for a comic that has pages (Reshape the book): only new pages are written, or the undrawn ones are
   // brought together. What is drawn is locked, by id, before anything is asked of the writer.
   let resize: Exclude<Resize, { kind: 'held' }> | null = null;
-  const wantedPages = args.resize?.pages ?? Math.max(1, Math.round(before.format.pageCount || before.pages.length));
+  const wantedPages = args.resize?.pages ?? Math.max(1, Math.round(sized.format.pageCount || before.pages.length));
   if (!pageIds && (args.resize || drawn.length) && planFlagOn('length', ctx.caps?.admin === true)) {
     const change = planResize(before, wantedPages, () => newId('pg'), args.resize?.after);
     if (change?.kind === 'held') {
@@ -6643,6 +7109,10 @@ export async function planPages(
       return { status: 'blocked', message: text, code: 'CONFLICT' };
     }
     resize = change;
+    if (resize && args.askOnly) {
+      const message = `Not changed yet: some pages are drawn, and those stay as they are. Call reshape_book with pages:${wantedPages} for the new length. Nothing was spent.`;
+      return { status: 'blocked', message, code: 'CONFLICT' };
+    }
     if (resize?.kind === 'shorter' && !resize.rewrite.length) return dropLoosePages(ctx, runOpts, resize);
     if (resize) pageIds = resize.kind === 'longer' ? resize.fresh.map((p) => p.id) : resize.rewrite;
   }
@@ -6662,12 +7132,48 @@ export async function planPages(
   }
   const revising = !!pageIds;
 
+  // Writing again (comic-studio-v4.md § Writing again). What goes is the person's to give: one question, one button.
+  const longer = resize?.kind === 'longer';
+  const goes = !pageIds || rewroteAll ? undefined : resize?.kind === 'shorter' ? [...resize.out, ...resize.rewrite] : [...pageIds, ...(args.rewrote ?? [])];
+  const again = !longer && rewritesBook(before, goes);
+  if (!opts.planStep && !opts.draft && !longer) {
+    const rates = await planRates();
+    const now = ctx.session.doc;
+    const target = now.pages.filter((p) => !pageIds || rewroteAll || pageIds.includes(p.id));
+    if (target.some(isWritten) && (target.some((p) => isBusy(p.render)) || now.workPlan?.status === 'running')) return pagesBeingDrawn(ctx, runOpts, target.filter((p) => isBusy(p.render)));
+    if (again || (args.replaces && pageIds)) {
+      // The price of what the button does: with nothing drawn, another length is a whole new plan of that many pages.
+      const whole = !revising || (!!resize && !drawn.length);
+      const usd = round4(whole ? planUsd(wantedPages, byok, rates) : planUsd(pageIds!.length, byok, rates));
+      if (args.replaces && alreadyReplaced(now, args.of, Date.now())) {
+        const text = "Those pages are written already, so I didn't write them twice. Nothing was spent.";
+        deliver(ctx, runOpts, text, [noticeCard('info', text)]);
+        return { status: 'blocked', message: text, code: 'CONFLICT' };
+      }
+      if (args.askOnly || !args.replaces || !saidYesTo(args.quotedUsd, usd)) {
+        const inPlace = revising && !rewroteAll && !resize ? pageIds : undefined;
+        return askToReplace(ctx, runOpts, now, {
+          usd,
+          pages: inPlace ? inPlace.length : wantedPages,
+          moved: args.replaces === true,
+          drawnStay: !!resize && drawn.length > 0,
+          action: {
+            type: 'plan_pages',
+            ...(instructions ? { instructions } : {}),
+            ...(inPlace ? { pageIds: inPlace } : wantedPages !== before.pages.length ? { pageCount: wantedPages } : {})
+          }
+        });
+      }
+    }
+  }
+  planning.start(!pageIds || rewroteAll ? 'all' : pageIds);
+
   // credit-safety.md §2: a direct paid step, so the balance check runs before the writer does. The need is the honest
   // bound the quote gives (PLAN_WRITER_PASSES for a whole plan, REVISION_WRITER_PASSES for chosen pages), for the pages being written.
   const rewriting = revising && !rewroteAll ? before.pages.filter((p) => pageIds!.includes(p.id)) : [];
   const short = await planCreditShort(ctx, runOpts, {
     what: resize?.kind === 'longer' ? `writing ${plural(resize.fresh.length, 'new page')}` : revising && !rewroteAll ? (rewriting.length ? `rewriting ${pagesPhrase(rewriting)}` : 'rewriting pages') : 'the page plan',
-    usd: (revising ? REVISION_WRITER_PASSES : PLAN_WRITER_PASSES) * (revising && !rewroteAll ? planUsd(pageIds!.length, byok, await planRates()) : planPagesUsd(before, byok, await planRates()))
+    usd: (revising ? REVISION_WRITER_PASSES : PLAN_WRITER_PASSES) * (revising && !rewroteAll ? planUsd(pageIds!.length, byok, await planRates()) : planPagesUsd(sized, byok, await planRates()))
   });
   if (short) return short;
 
@@ -6677,12 +7183,12 @@ export async function planPages(
   // a written insert) is not tagged: it sends the whole brief, cast and source for one or two pages, so its cost per
   // page says nothing about a whole plan's. A repair round is marked on its own call (completeStructured) and left out
   // of the rate, since the quote bounds the repairs separately (up to PLAN_WRITER_PASSES times the pass).
-  const planOp = !revising || rewroteAll ? textOpTag('plan', rewroteAll ? before.pages.length : Math.max(1, before.format.pageCount || 1)) : undefined;
+  const planOp = !revising || rewroteAll ? textOpTag('plan', rewroteAll ? before.pages.length : Math.max(1, sized.format.pageCount || 1)) : undefined;
   // One line for the whole step; a book the Director lays out says its layouts come with it (free, no line of its own).
   const end = activity(ctx, resize?.kind === 'longer' ? `Writing ${plural(resize.fresh.length, 'new page')}` : planActivityLabel(revising && !rewroteAll, isComposed(ctx.session.doc)), 'text');
   // The story as the writer reads it. What the person changes meanwhile is kept (planMerge.ts).
   const seen = ctx.session.doc;
-  const read = resize ? resizedDoc(seen, resize) : seen;
+  const read = resize ? resizedDoc(seen, resize) : sizedOf(seen);
   // Story shapes (COMIC_STORY_SHAPES): a new plan is paced as its story asks, a rewrite as the plan it belongs to.
   const shapesOn = planFlagOn('shapes', ctx.caps?.admin === true);
   const shape = shapesOn ? (revising && !rewroteAll ? read.format.storyShape : shapeFor(read, layoutAudienceOf(read, ctx.caps)).id) : undefined;
@@ -6746,8 +7252,16 @@ export async function planPages(
   const changed = storyChanges(seen, doc);
   const inputsHeld = planInputHashOf(seen) === planInputHashOf(doc);
   const fitted = fitPlanToNow(doc, { pages: result.pages, newCast: result.newCast });
-  // Pages the person made while the writer worked are theirs: they follow the plan, never replaced by position.
-  const madeMeanwhile = revising ? [] : doc.pages.filter((p) => !read.pages.some((r) => r.id === p.id)).sort((a, b) => a.n - b.n);
+  // Read again, right before anything lands: a page somebody drew (or is drawing) meanwhile keeps its words and its picture.
+  const taken = takenSince(before, doc);
+  const takenPages = doc.pages.filter((p) => taken.has(p.id) && (!pageIds || pageIds.includes(p.id)));
+  if (revising && takenPages.length) {
+    fitted.pages = fitted.pages.filter((p) => !taken.has(p.id));
+    fitted.newCast = fitted.newCast.filter((c) => fitted.pages.some((p) => p.panels.some((x) => x.castIds.includes(c.id) || x.lines.some((l) => l.speakerId === c.id))));
+  }
+  // Pages the person made while the writer worked are theirs: they follow the plan, never replaced by position. So are
+  // the ones drawn meanwhile.
+  const madeMeanwhile = revising ? [] : doc.pages.filter((p) => taken.has(p.id) || !read.pages.some((r) => r.id === p.id)).sort((a, b) => a.n - b.n);
   const ops: DocOp[] = [];
   for (const c of fitted.newCast) {
     if (findCharacter(doc, c.id)) continue;
@@ -6762,30 +7276,30 @@ export async function planPages(
     const land = landRewrite(resize ? { ...doc, pages: applyResize(doc.pages, resize) } : doc, fitted.pages, read);
     pages = land.pages;
     landed = land;
+    if (takenPages.length) {
+      const line = `${pagesWord(takenPages, ['was', 'were'])} being drawn while I was writing, so ${takenPages.length === 1 ? 'it keeps its' : 'they keep their'} words.`;
+      landed = land.ids.length ? { ...land, note: [land.note, line].filter(Boolean).join(' ') } : { ids: [], nothing: line };
+    }
     // Pages taken out go to Media → Deleted, like any page: their beats are on the pages beside them now.
     if (resize) for (const p of doc.pages) if (!pages.some((k) => k.id === p.id)) ops.push({ op: 'page_delete', id: p.id, deletedAt: Date.now() });
   } else {
     const old = doc.pages.filter((p) => !madeMeanwhile.includes(p)).sort((a, b) => a.n - b.n);
-    const fresh = [...fitted.pages].sort((a, b) => a.n - b.n);
+    // A page that keeps its id keeps its picture, so a new page never takes the id of one that has a picture.
+    const pictured = new Set(doc.pages.filter((p) => madeMeanwhile.includes(p) || (hasArt(p) && !isDrawnPage(doc, p))).map((p) => p.id));
+    const fresh = [...fitted.pages].sort((a, b) => a.n - b.n).map((p) => (pictured.has(p.id) ? { ...p, id: newId('pg') } : p));
     const byId = new Set(old.map((p) => p.id));
-    const matchesById = fresh.some((p) => byId.has(p.id));
-    if (matchesById) {
-      // The writer returned existing ids: map by id; new ids are new pages.
-      const merged = mergeRevisedPages(old.filter((p) => fresh.some((f) => f.id === p.id)), fresh);
-      pages = fresh.map((f) => {
-        const m = merged.find((x) => x.id === f.id);
-        return m ? { ...m, n: f.n } : f;
-      });
-    } else {
-      // Nothing drawn (checked above): page identity by position is harmless.
-      const reassigned = fresh.map((p, i) => (old[i] && !hasArt(old[i]) ? { ...p, id: old[i].id } : p));
-      const merged = mergeRevisedPages(old.slice(0, reassigned.length), reassigned);
-      pages = [...merged, ...reassigned.slice(merged.length)];
-    }
+    // The writer returned existing ids: map by id; new ids are new pages. Otherwise nothing is drawn (checked above), and
+    // page identity by position is harmless.
+    const named = fresh.some((p) => byId.has(p.id)) ? fresh : fresh.map((p, i) => (old[i] && !hasArt(old[i]) ? { ...p, id: old[i].id } : p));
+    const merged = mergeRevisedPages(old.filter((p) => named.some((f) => f.id === p.id)), named);
+    pages = named.map((f) => {
+      const m = merged.find((x) => x.id === f.id);
+      return m ? { ...m, n: f.n } : f;
+    });
     pages = [...pages, ...madeMeanwhile.map((p, i) => ({ ...p, n: pages.length + i + 1 }))];
     // A page with art that the new plan drops goes to the trash (paid art is never silently lost).
     const kept = new Set(pages.map((p) => p.id));
-    for (const p of old) if (!kept.has(p.id) && hasArt(p) && !isBusy(p.render)) ops.push({ op: 'page_delete', id: p.id, deletedAt: Date.now() });
+    for (const p of old) if (!kept.has(p.id) && isDrawnPage(doc, p) && !isBusy(p.render)) ops.push({ op: 'page_delete', id: p.id, deletedAt: Date.now() });
   }
   ops.push({ op: 'pages', pages });
   // A (re)written plan is a draft again until the user approves it (a revision of some pages keeps the status).
@@ -6798,8 +7312,24 @@ export async function planPages(
       ...(shape !== doc.format.storyShape && doc.format.storyShape === read.format.storyShape ? { storyShape: shape ?? (null as never) } : {}),
       ...(pageRange && doc.format.pageCount === read.format.pageCount && pages.length !== doc.format.pageCount ? { pageCount: pages.length } : {})
     };
+    // The length the comic has is the length it says (a new one asked for here arrives with its pages), unless the person
+    // set another one meanwhile.
+    if (doc.format.pageCount === seen.format.pageCount) {
+      if ((again || pageCount !== undefined) && pages.length !== doc.format.pageCount) settled.pageCount = pages.length;
+      if (theirs && pageCount !== undefined && doc.format.pageCountBy !== 'person') settled.pageCountBy = 'person';
+    }
     if (Object.keys(settled).length) ops.push({ op: 'format', patch: settled });
   }
+  // The plan these pages take the place of is kept, words only, with the people who came with the new one.
+  const written = fitted.newCast.filter((c) => !findCharacter(doc, c.id)).map((c) => c.id);
+  const keep = (came: readonly string[]): DocOp => {
+    const now = ops.filter((o) => o.op === 'character').reduce(applyOp, ctx.session.doc);
+    return { op: 'kept_plan', plan: keptPlanOf(doc, { id: keptId, at: keptAt, pages: doc.pages.filter((p) => !madeMeanwhile.includes(p) || taken.has(p.id)), came: now.cast.filter((c) => came.includes(c.id)) }) };
+  };
+  const keptId = newId('kp');
+  const keptAt = Date.now();
+  const replaced = again && (!revising || rewroteAll || !landed.nothing);
+  if (replaced) ops.push(keep(written));
   commitAs(ctx, ops, origin, resize ? (resize.kind === 'longer' ? 'Add pages' : 'Shorten the comic') : revising && !rewroteAll ? 'Revise pages' : 'Plan pages');
   report?.end(true);
 
@@ -6809,7 +7339,9 @@ export async function planPages(
     const beings = findUncastBeings(ctx.session.doc);
     const castOps = beings.length ? castOpsForUncast(ctx.session.doc, beings) : [];
     if (castOps.length) {
+      const had = new Set(ctx.session.doc.cast.map((c) => c.id));
       commitAs(ctx, castOps, origin, 'Add cast');
+      if (replaced) commitAs(ctx, [keep([...written, ...ctx.session.doc.cast.filter((c) => !had.has(c.id)).map((c) => c.id)])], 'job');
       const names = beings.map((b) => (b.count && b.count > 1 ? `${b.name} ×${b.count}` : b.name));
       castNote = ` Also added to the cast so they stay consistent: ${names.join(', ')}.`;
     }
@@ -6823,8 +7355,10 @@ export async function planPages(
   opts.draft?.landed?.();
   const dearer = drawUsd() > approvedUsd + 0.005;
   if (dearer) commitAs(ctx, [{ op: 'plan_status', status: 'draft' }], 'job');
+  // The pages are on the comic: what they lead to may be approved again.
+  planning.settle();
   // One approval: a plan nobody has drawn from is quoted now, and its card is the plan, the price and Approve in one.
-  const offer = opts.planStep || opts.skipReview ? null : await quotePlan(ctx, runOpts, opts.draft?.assertActive, !!resize);
+  const offer = opts.planStep || opts.skipReview ? null : await offerAfterPages(ctx, runOpts, { assertActive: opts.draft?.assertActive, grown: !!resize });
   const after = ctx.session.doc;
   const headline = planHeadline(after, revising && !rewroteAll ? landed.ids : undefined);
   // Counts stamped at creation (settled cards): a passed plan card reads "Page plan · 12 pages · 38 panels".
@@ -6851,20 +7385,97 @@ export async function planPages(
   // The story moved on while it was written: the edits are kept, and a fresh plan is one priced tap away.
   const behind = !revising || rewroteAll ? changed : [];
   const changedNote = behind.length ? ` ${storyChangedLine(behind)}` : '';
+  // What went, how it comes back, and what the writing cost (a plan of work's card has its own total).
+  const back = replaced ? after.keptPlan : undefined;
+  const replacedNote = back ? ` ${replacedLine(back, after.pages.length)}` : '';
+  const heldPages = !revising && takenPages.length ? ` ${pagesWord(takenPages.map((p) => findPage(after, p.id) ?? p), ['was', 'were'])} drawn while I was writing, so ${takenPages.length === 1 ? 'it stays' : 'they stay'} at the end as ${takenPages.length === 1 ? 'it was' : 'they were'}.` : '';
+  const costLine = opts.planStep ? '' : writingCostLine(ctx, tracker.usd);
+  const costNote = costLine ? ` ${costLine}` : '';
   const text = resize
-    ? `${resizedLine(seen, after, resize)}${movedNote}${priced ? ` ${priceLine()}` : ''}${fitNote}${castNote}`
+    ? `${resizedLine(seen, after, resize)}${replacedNote}${movedNote}${priced ? ` ${priceLine()}` : ''}${fitNote}${castNote}${costNote}`
     : nothing
-    ? nothing
+    ? `${nothing}${costNote}`
     : revising && !rewroteAll
-    ? `Rewrote ${plural(landed.ids.length, 'page')}.${movedNote}${dearer ? ` ${landed.ids.length === 1 ? 'It costs' : 'They cost'} more to draw now, so the plan waits for your OK again.` : ''}${priced ? ` ${priceLine()}` : ''}${fitNote}${drawnNote}${castNote}`
-    : `${planReady} ${planReview}${movedNote}${fitNote}${drawnNote}${castNote}${changedNote}`;
+    ? `Rewrote ${plural(landed.ids.length, 'page')}.${replacedNote}${movedNote}${dearer ? ` ${landed.ids.length === 1 ? 'It costs' : 'They cost'} more to draw now, so the plan waits for your OK again.` : ''}${priced ? ` ${priceLine()}` : ''}${fitNote}${drawnNote}${castNote}${costNote}`
+    : `${planReady}${replacedNote} ${planReview}${movedNote}${heldPages}${fitNote}${drawnNote}${castNote}${costNote}${changedNote}`;
   const prices = await priceBookWithin(ctx);
-  const update: NextStep[] = behind.length ? [{ label: 'Update the plan', action: { type: 'plan_pages' }, usd: planPagesUsd(after, byok, prices) }] : [];
+  const update: NextStep[] = behind.length ? [updatePlanStep(after, planPagesUsd(after, byok, prices))] : [];
+  if (back) update.push({ label: bringBackLabel(back, after.pages.length), action: { type: 'restore_plan', id: back.id }, usd: 0 });
   const steps = [...update, ...(offer ? offer.steps : opts.draft || opts.planStep ? [] : nextStepsFor(after, { byok, prices }))].slice(0, MAX_NEXT_STEPS);
   if (!priced) opts.draft?.assertActive();
   deliver(ctx, runOpts, text, priced ? offer!.cards : [card, ...(offer?.cards ?? [])], steps);
   const told = behind.length ? ` The user changed ${wordsList(behind)} while it was written; their edits are saved but not in this plan. Say so and offer to update the plan.` : '';
-  return { status: 'done', message: `${resize ? `${resizedLine(seen, after, resize)} ` : ''}${nothing ?? headline}${movedNote}${castNote}${fitNotes.length ? ` Plan-fit notes (tell the user): ${fitNotes.join(' ')}` : ''}${told}${planCardNote(priced)}`, nextSteps: steps, ...(priced ? { gate: priced } : {}) };
+  return { status: 'done', message: `${resize ? `${resizedLine(seen, after, resize)} ` : ''}${nothing ?? headline}${movedNote}${castNote}${fitNotes.length ? ` Plan-fit notes (tell the user): ${fitNotes.join(' ')}` : ''}${told}${planCardNote(priced)}`, nextSteps: steps, ...(priced ? { gate: priced } : {}), ...(tracker.usd > 0 ? { wroteUsd: tracker.usd } : {}) };
+}
+
+/** "Update the plan" beside the line that says why: its price is on it, so its tap is the yes. */
+const updatePlanStep = (doc: ComicDoc, usd: number): NextStep => ({
+  label: 'Update the plan',
+  action: { type: 'plan_pages', replaces: true, quotedUsd: round4(usd), of: doc.keptPlan?.id ?? '' },
+  usd
+});
+
+/** Pages are being drawn: their words stay as they are until that is done. Nothing is written or spent. */
+const pagesBeingDrawn = (ctx: StudioContext, opts: RunActionOptions, busy: Page[]): ActionOutcome => {
+  const text = busy.length
+    ? `${pagesWord(busy, ['is', 'are'])} being drawn right now. When ${busy.length === 1 ? "that's" : "they're"} done, I can write ${busy.length === 1 ? 'it' : 'them'} again. Nothing was spent.`
+    : "Your comic is being drawn right now. When it's done, or after Stop, I can write the pages again. Nothing was spent.";
+  deliver(ctx, opts, text, [noticeCard('info', text)]);
+  return { status: 'blocked', message: text, code: 'CONFLICT' };
+};
+
+/**
+ * The one question before written pages are all written again: what goes, that it is kept, and one button with the price
+ * (NoticeCard words it in this person's cost terms). The button is the yes, in any language. Nothing runs or is spent.
+ */
+const askToReplace = (
+  ctx: StudioContext,
+  opts: RunActionOptions,
+  doc: ComicDoc,
+  ask: { usd: number; pages: number; moved: boolean; drawnStay: boolean; action: Extract<StudioAction, { type: 'plan_pages' }> }
+): ActionOutcome => {
+  const words = writeAgainWords(doc, ask.pages, { pageIds: ask.action.pageIds, drawnStay: ask.drawnStay });
+  const text = `${ask.moved ? 'The price has changed, so I am asking again. ' : ''}${words.text}`;
+  const action = { ...ask.action, replaces: true as const, quotedUsd: ask.usd, of: doc.keptPlan?.id ?? '' };
+  deliver(ctx, opts, text, [{ ...noticeCard('info', text), fixes: [{ label: words.label, free: false, action }] } as Card]);
+  return {
+    status: 'blocked',
+    code: 'CONFLICT',
+    message: `Not written yet: this would write over the pages the user has. The question is in your reply with its one button, "${words.label}" (${costOf(ctx).approx(ask.usd)}). Say in one short line what it would replace and that the old pages are kept, then stop: no price, no second question. Only their tap starts it; a yes in words does not. Nothing was spent.`,
+    replace: { pages: ask.pages, from: doc.pages.length, usd: ask.usd }
+  };
+};
+
+/**
+ * "Bring back the 12-page plan": the plan that was replaced and the one the comic has change places. Free, no model
+ * (planReplace.ts restorePlanOps says what happens to pictures and people). Never while pages are written or drawn.
+ */
+async function restorePlan(ctx: StudioContext, id: unknown, opts: RunActionOptions): Promise<ActionOutcome> {
+  const doc = ctx.session.doc;
+  const kept = doc.keptPlan;
+  const refuse = (text: string): ActionOutcome => {
+    deliver(ctx, opts, text, [noticeCard('info', text)]);
+    return { status: 'blocked', message: text, code: 'CONFLICT' };
+  };
+  if (!kept || kept.id !== id) return refuse("That plan isn't kept any more. Your pages are as they are.");
+  if (ctx.session.planning) return refuse("I'm writing the pages now. You can bring the old plan back when they are done.");
+  if (doc.workPlan?.status === 'running' || doc.pages.some((p) => isBusy(p.render))) return refuse('Pages are being drawn right now. You can bring the old plan back when they are done.');
+  const back = restorePlanOps(doc, kept, { id: newId('kp'), at: Date.now() });
+  commitAs(ctx, back.ops, originOf(opts), 'Bring back the plan');
+  const after = ctx.session.doc;
+  const offer = await offerAfterPages(ctx, opts, { grown: true });
+  const other = back.kept.pageCount;
+  const moved = back.toDeleted.length
+    ? ` The ${back.toDeleted.length === 1 ? 'picture' : 'pictures'} drawn for the other plan ${back.toDeleted.length === 1 ? 'is' : 'are'} in Media, Deleted.`
+    : '';
+  const text = `Your ${kept.pageCount}-page plan is back, for free. I kept the other one too, so you can switch again.${moved}`;
+  const card: Card = withPlanCounts(breakdownCardFor(after, { view: 'plan' }), after);
+  const steps: NextStep[] = [
+    { label: other === after.pages.length ? 'Switch to the other plan' : `Switch to the ${other}-page plan`, action: { type: 'restore_plan' as const, id: back.kept.id }, usd: 0 },
+    ...(offer ? offer.steps : nextStepsFor(after, { byok: spendIsByok(ctx.keys), prices: await priceBookWithin(ctx) }))
+  ].slice(0, MAX_NEXT_STEPS);
+  deliver(ctx, opts, text, offer?.gate ? offer.cards : [card, ...(offer?.cards ?? [])], steps);
+  return { status: 'done', message: text, nextSteps: steps, ...(offer?.gate ? { gate: offer.gate } : {}) };
 }
 
 // ── Reshape the book: another length (docs/features/comic-studio-v4.md § Reshape the book) ──
@@ -6918,9 +7529,16 @@ const planPageRange = (ctx: StudioContext, doc: ComicDoc, instructions?: string)
   // A plan they have already seen keeps its length when it is written again: it never creeps.
   if (doc.pages.length || doc.format.pageCountBy === 'person' || youngCreatorOf(ctx.caps)) return null;
   const b = doc.brief;
-  const said = [instructions, b.premise, b.logline, ...b.notes, doc.directorDraft?.idea, ...doc.conversation.filter((m) => m.role === 'user').slice(-20).map((m) => m.text)];
-  if (said.some((t) => t && statedPageCount(t) !== undefined)) return null;
+  // Newest first: the last length anybody said is the one that counts.
+  const said = [instructions, ...doc.conversation.filter((m) => m.role === 'user').slice(-20).reverse().map((m) => m.text), doc.directorDraft?.idea, ...[...b.notes].reverse(), b.premise, b.logline];
+  const stated = said.find((t) => t && statedPageCount(t) !== undefined);
   const target = Math.max(1, Math.round(doc.format.pageCount || 1));
+  if (stated) {
+    // "15-20 pages" is room the person gave: the plan may end anywhere in it. One number is that number.
+    const range = statedPageRange(stated);
+    const most = Math.min(MAX_PAGES, ctx.caps?.maxPages ?? MAX_PAGES);
+    return range && target >= range.min && target <= range.max ? { min: range.min, max: Math.min(most, range.max) } : null;
+  }
   return pageRangeAround(target, target <= UNASKED_MAX ? UNASKED_MAX : Math.min(MAX_PAGES, ctx.caps?.maxPages ?? MAX_PAGES));
 };
 
@@ -7037,7 +7655,7 @@ const clearable =
     v === null ? CLEAR : fn(v);
 
 /**
- * PUB-1: a cover patch's design keys. The kicker (≤ 40) and badge (≤ 12) are words drawn over any cover; the title style
+ * PUB-1: a cover patch's design keys. The kicker (≤ 40), badge (≤ 12) and byline (≤ 60) are words drawn over any cover; the title style
  * holds the masthead preset (an id from shared/comic/lettering/masthead.ts), the title block (snapped to a third by the
  * Publish sheet) and the title and tagline styles (sanitized like any lettering style; no Pro face from a client).
  * A handmade book's cover is the child's own and is never altered: these keys are refused on it.
@@ -7061,6 +7679,12 @@ const coverDesignSanitizers = (doc: ComicDoc): Record<string, (v: unknown) => un
         const badge = normalizeCoverBadge(v);
         if (!badge) throw badRequest('A badge is a few words, like “No. 2”.');
         return badge;
+      })
+    ),
+    byline: notHandmade(
+      clearable((v) => {
+        if (typeof v !== 'string') throw badRequest('Invalid byline.');
+        return bookName(storableText(v)) ?? CLEAR;
       })
     ),
     titleStyle: notHandmade(
@@ -7493,6 +8117,7 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
             linework: clearable((v) => str(v, 300)),
             avoid: clearable((v) => strList(v, 12, 120)),
             presetId: (v) => (v === null ? null : typeof v === 'string' && getStylePreset(v) ? v : undefined),
+            chosen: clearable((v) => (typeof v === 'boolean' ? v : DROP)),
             refs: assetList(known, restore),
             board: (v) => (v === null ? null : assetList(known)([v])?.[0])
           },
@@ -7892,7 +8517,8 @@ function applyPatch(ctx: StudioContext, ops: unknown, opts: RunActionOptions): A
   const sanitized = sanitizePatchOps(ctx.session.doc, ops, sanitizeCtxFor(ctx, opts));
   // Your drawings lead: made to lead a look nobody chose yet, the look counts as chosen in the same change (a tile, a
   // nudge or the Style tab, as set_style does).
-  commitAs(ctx, withLeadDrafted(ctx.session.doc, sanitized), originOf(opts));
+  // A look set here also answers the looks the chat was asking about, so the Book card stops waiting for one.
+  commitAs(ctx, withLookAnswered(ctx.session.doc, withLeadDrafted(ctx.session.doc, sanitized)), originOf(opts));
   // Drawings adopted, added, starred or hidden are measured for free (style/measure.ts), never on a timer.
   measureAfter(ctx, sanitized);
   // PUB-2: a renamed series re-points its issues' private series title (sets/guard.ts).
@@ -7939,6 +8565,23 @@ const topIdeaChip = (doc: ComicDoc): string | null => {
 };
 
 /**
+ * The one chip about the look, until the person has chosen one. Before the pages are written it is the free picker. Once
+ * they are, and nothing is drawn yet, it is page 1 itself in four looks, with its price: a tap opens the approval (a
+ * quote of 0 always asks), where the looks are named and can be swapped. Nothing while looks are drawing or wait for a
+ * choice, while the person's drawings lead, or in a handmade book.
+ */
+export function lookStepFor(doc: ComicDoc, opts: { byok?: boolean; prices?: PriceBook } = {}): NextStep | null {
+  const { style } = doc;
+  if (doc.handmade || samplesLed(doc, true) || style.chosen || style.status === 'locked') return null;
+  if (style.options.some((o) => isBusy(o.render)) || looksWaiting(doc)) return null;
+  if (doc.planStatus === 'none' || !doc.pages.length) return style.spec || style.options.length ? null : PICK_A_LOOK;
+  const action = pageLooksOf(doc);
+  if (!action) return null;
+  const { usd } = estimateSpendAction(doc, action, !!opts.byok, opts.prices);
+  return { label: `See page 1 in ${plural(action.presetIds.length, 'look')}`, action: { ...action, quotedUsd: 0 }, usd };
+}
+
+/**
  * 2–4 acting chips from doc state (deterministic, $0). They follow the forward motion
  * idea → style → cast → plan → draw → cover → read → share, and they act: a spend chip
  * carries its action and quote (a tap is the confirmation; a stale quote re-gates), at the request's PriceBook
@@ -7953,8 +8596,11 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
   const byok = !!opts.byok;
   const prices = opts.prices;
   const out: NextStep[] = [];
+  // One offer, one Approve (simple-creation.md § One offer): while the Book card is up, or the run it started is on its
+  // way, no chip starts the same work beside it.
+  const offered = !doc.handmade && isPlanLive(doc.workPlan) && (doc.workPlan!.status !== 'proposed' || offerOpen(doc));
   const add = (s: NextStep | null) => {
-    if (s && !out.some((o) => o.label === s.label)) out.push(s);
+    if (s && !(offered && startsBookWork(s)) && !out.some((o) => o.label === s.label)) out.push(s);
   };
   const say = (label: string): NextStep => ({ label });
   const spend = (label: string, action: SpendAction): NextStep | null => {
@@ -7965,12 +8611,15 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
   const hasIdea = !!(clean(doc.brief.premise) || clean(doc.brief.logline) || clean(doc.source.script) || doc.cast.length);
   if (!hasIdea) return [say('A heist comic set in Mumbai'), say('Paste a script'), say('A cozy fantasy for kids')];
 
+  // The book waits for one yes further up the chat: that is the next step, ahead of any idea about it.
+  if (offered && offerOpen(doc)) add(SEE_YOUR_BOOK);
+
   const pagesBusy = doc.pages.some((p) => isBusy(p.render));
   const castBusy = doc.cast.some((c) => isBusy(c.sheet));
-  // Never offered over the comic's own drawings leading its look (style-from-drawings.md).
-  if (!samplesLed(doc, true) && (doc.style.status === 'empty' || (doc.style.status === 'drafted' && !doc.style.options.length && !doc.style.spec))) add(say('Show me 3 styles'));
+  const look = lookStepFor(doc, { byok, prices });
+  if (look && !look.action) add(look);
   if (!doc.cast.length) add(say('Suggest a cast'));
-  if (doc.style.status !== 'empty' && !castBusy && doc.cast.some(needsSheet) && doc.planStatus === 'none') add(spend('Draw the character sheets', { type: 'render_sheets' }));
+  if (doc.style.status !== 'empty' && !castBusy && doc.cast.some(needsSheet) && doc.planStatus === 'none') add(spend('Draw the characters', { type: 'render_sheets' }));
   if (doc.planStatus === 'none') add({ label: 'Plan the pages', action: { type: 'plan_pages' }, usd: planPagesUsd(doc, byok, prices) });
   if (doc.pages.length && !pagesBusy) {
     const undrawn = doc.pages.filter((p) => p.render.status !== 'ready' && p.panels.length);
@@ -7983,23 +8632,25 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
     const every = undrawn.length === doc.pages.length;
     const label = (verb: string, plain: string) => (heldBack.length ? `${verb} ${plural(drawing, 'page')} (${pagesPhrase(heldBack)} held back)` : plain);
     if (doc.planStatus === 'draft') {
-      add(spend(label('Approve & draw', every ? 'Approve & draw all' : 'Approve & draw the rest'), { type: 'render_pages' }));
+      add(spend(label('Draw', every ? 'Draw all pages' : 'Draw the rest'), { type: 'render_pages' }));
+      if (look?.action) add(look);
       // The page doctor's best idea by its name (ideas.ts takeIdeaByName does it), never a fixed suggestion.
       const idea = topIdeaChip(doc);
       if (idea) add(say(idea));
     } else if (doc.planStatus === 'approved') {
-      if (undrawn.length) add(spend(label('Draw', every ? 'Draw all pages' : 'Draw the remaining pages'), { type: 'render_pages' }));
-      else if (stale.length) add(spend(label('Redraw', 'Redraw the out-of-date pages'), { type: 'render_pages' }));
+      if (undrawn.length) add(spend(label('Draw', every ? 'Draw all pages' : 'Draw the rest'), { type: 'render_pages' }));
+      else if (stale.length) add(spend(label('Redraw', 'Redraw the changed pages'), { type: 'render_pages' }));
+      if (look?.action) add(look);
     }
     // Every page left to draw is held back: no draw chip ($0 to draw), so point at the free fix instead.
     if (heldBack.length && !drawing) {
       const h = heldBack[0];
       const ops = heldBackLayoutFixOps(doc, h.pageId, h.layoutFix);
-      add(ops ? { label: `Use the layout that fits page ${h.n}`, action: { type: 'patch', ops }, usd: 0 } : say(`Make page ${h.n}'s words fit its panels`));
+      add(ops ? { label: `Make the words fit on page ${h.n}`, action: { type: 'patch', ops }, usd: 0 } : say(`Make the words fit on page ${h.n}`));
     }
   }
   const page1 = doc.pages.find((p) => p.n === 1);
-  if (page1?.render.status === 'ready' && doc.cover.render.status !== 'ready' && !isBusy(doc.cover.render)) add(spend('Make the cover', { type: 'render_cover' }));
+  if (page1?.render.status === 'ready' && !doc.handmade && doc.cover.render.status !== 'ready' && coverStillToDraw(doc)) add(spend('Make the cover', { type: 'render_cover' }));
   const weak = [...doc.pages].sort((a, b) => a.n - b.n).find((p) => p.render.status === 'ready' && typeof p.render.qc?.score === 'number' && p.render.qc.score < LOW_QC_SCORE && !isBusy(p.render));
   if (weak) {
     if (versionsOf(weak.render).length >= 2) add({ label: `Compare page ${weak.n} versions`, client: { type: 'open_page', pageId: weak.id } });
