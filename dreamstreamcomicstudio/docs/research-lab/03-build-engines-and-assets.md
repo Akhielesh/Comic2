@@ -41,8 +41,10 @@ A design is a list of named parts with real sizes in millimetres. X is width, Y 
 | Where it is used (`environment`) | `fluid` (fresh or sea water), `ambientC` |
 | Looks and words | `color`, `opacity`, `glow`, `fill` (the solid share, for mass), `note`, `group`, and per version `focus` and `callouts` |
 
-Limits (`DESIGN_LIMITS`): 200 parts, 800 placed copies, 64 outline points, 24 loft sections, 32 holes, 32 path points,
-8 callouts, attach depth 12, sizes from 0.01 mm to 100 m, and 120,000 characters for a design sent back with a message.
+Limits (`DESIGN_LIMITS`): 200 hand-written parts and 60 library components, 520 parts and 1,600 placed copies in all,
+260 outline points, 24 loft sections, 32 holes, 96 path points, 8 callouts, attach depth 12, sizes from 0.01 mm to
+100 m, and 160,000 characters for a design sent back with a message. Above single parts sit the component library and
+the bases (`docs/features/design-3d.md`, section 1).
 `normalize.ts` is the gate on both sides: unknown shapes are dropped and named, sizes are clamped, ids are made unique,
 and text loses control characters and angle brackets. Nothing in a design is run as code.
 

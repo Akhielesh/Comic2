@@ -90,7 +90,7 @@ describe('over the flat drawing (no 3D in this browser)', () => {
     expect(screen.getByText('This browser cannot show the 3D view. The drawing shows every part.')).toBeTruthy();
     expect(screen.getByRole('img', { name: /^3D model of Five-inch camera quadcopter: 13 parts/ })).toBeTruthy();
     const figures = document.querySelector('[data-hud="figures"]')!;
-    expect(figures.textContent).toContain('342 × 342 × 96.1 mm');
+    expect(figures.textContent).toContain('342 × 342 × 94.8 mm');
     expect(figures.textContent).toContain('about 533 g');
     expect(figures.textContent).toContain(`${total}, ${solved.instanceCount} placed`);
     expect(screen.queryByRole('toolbar', { name: 'Tools' })).toBeNull();
@@ -174,7 +174,7 @@ describe('over the flat drawing (no 3D in this browser)', () => {
     fireEvent.click(within(checks).getByRole('tab', { name: /^Heat/ }));
     const panel = within(checks).getByRole('tabpanel');
     expect(panel.textContent).toContain('Heat to shed');
-    expect(panel.textContent).toContain('Flight controller stack would reach about 93 °C');
+    expect(panel.textContent).toContain('Flight controller stack would run about 93 °C');
     const given = within(panel).getByRole('button', { name: 'What this takes as given' });
     expect(given.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(given);
@@ -199,10 +199,10 @@ describe('over the flat drawing (no 3D in this browser)', () => {
       </DensityProvider>
     );
     expect(screen.getByRole('img', { name: 'Drawing of Five-inch camera quadcopter' })).toBeTruthy();
-    expect(screen.getByText('342 × 342 × 96.1 mm')).toBeTruthy();
+    expect(screen.getByText('342 × 342 × 94.8 mm')).toBeTruthy();
     expect(screen.getByText('about 533 g')).toBeTruthy();
     expect(within(screen.getByRole('list', { name: 'Checks' })).getAllByRole('listitem')[0].textContent).toBe('Heat: Look at this');
-    expect(screen.getByText(/Flight controller stack would reach about 93 °C/)).toBeTruthy();
+    expect(screen.getByText(/Flight controller stack would run about 93 °C/)).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Parts' })).toBeNull();
   });
 });

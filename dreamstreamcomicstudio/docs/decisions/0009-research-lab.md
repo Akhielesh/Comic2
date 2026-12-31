@@ -103,7 +103,8 @@ Build Research Lab as a mode inside Chat on three pillars, and ship the 3D desig
 **A3. The 3D design engine ships first.** It is the plan's phase 0 and stands on its own if nothing else is built.
 
 - A typed design language of named parts in millimetres: 12 shapes from a block to a lofted body and an airfoil
-  wing, with attach, repeat and cut, 24 materials, and limits of 200 parts and 800 placed copies.
+  wing, with attach, repeat and cut, 24 materials, a library of 32
+  parametric components, 5 bases, and limits of 520 parts and 1,600 placed copies.
 - A solver that places every copy and measures size, mass and balance.
 - Topic engines behind one registry: Mechanics, Electricity, Flight, Aerodynamics, Structure, Water and Heat.
 - The chat tool `build_3d_design`. Every engine report goes back to the model after each call. The tool calls no
@@ -137,7 +138,7 @@ it ships, and a chip the turn cannot honour is not offered.
   asks for a figure it does not have.
 - Two kinds, one report shape, marked "estimate" or "solved". Instant engines are plain TypeScript formulas with
   no network, no native code and no model-written code. They run in the browser and inside the `build_3d_design`
-  call on the backend, bounded by 200 parts, 800 copies and a 20-second tool deadline. Job engines (CAD kernels,
+  call on the backend, bounded by 520 parts, 1,600 copies and a 20-second tool deadline. Job engines (CAD kernels,
   solvers, anything native or model-written) never run inside the 1 GiB backend (ADR 0008): they run in a compute
   tier. The owner confirms this reading of ADR 0008 (D10).
 

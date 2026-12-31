@@ -1,5 +1,7 @@
 import type { DesignEngineModule, EngineCheck } from '../engines.js';
-import { massWords, tidyNumber } from '../solve.js';
+import type { DesignEnvironment } from '../spec.js';
+import { massWords, tidyNumber, type SolvedDesign } from '../solve.js';
+import { airShare } from './air.js';
 import { USABLE_ENERGY, powerPicture, timeWords } from './power.js';
 import { liftingSurfaces } from './aero.js';
 import { lifters } from './thrust.js';
@@ -13,14 +15,29 @@ import { lifters } from './thrust.js';
 /** Real propellers and motors lose more at part throttle than the ideal rule says. */
 const PART_THROTTLE_LOSS = 1.35;
 
+/** What it takes to hover, or null when it does not hover: thrusters that hold it up, no wing, thrust for its weight. */
+export const hoverOf = (solved: SolvedDesign, env: DesignEnvironment = {}): { watts: number; ratio: number } | null => {
+  const lifting = lifters(solved);
+  if (!lifting.length || liftingSurfaces(solved).length) return null;
+  const thin = airShare(env);
+  const ratio = solved.mass > 0 ? (lifting.reduce((sum, l) => sum + l.thrust, 0) * thin) / solved.mass : 0;
+  const pic = powerPicture(solved);
+  const up = new Set(lifting.map((l) => l.part.part.id));
+  const liftW = pic.loads.filter((l) => l.thrust && up.has(l.id)).reduce((sum, l) => sum + l.watts * l.count, 0) * thin;
+  if (ratio < 1 || !liftW) return null;
+  // Hover power is the power of the thrusters that hold it up; one that pushes it along is off in a hover.
+  return { ratio, watts: liftW * (1 / ratio) ** 1.5 * PART_THROTTLE_LOSS + pic.loads.filter((l) => !l.thrust).reduce((sum, l) => sum + l.typical * l.count, 0) };
+};
+
 export const flightEngine: DesignEngineModule = {
   id: 'flight',
   label: 'Flight',
   about: 'for a craft held up by thrust alone: whether it lifts off, how it handles and how long it hovers',
   inputs: 'on each motor or thruster, its axis pointing the way it pushes: specs {thrustG (most thrust in grams-force), powerW at full throttle}; plus a battery with the Electricity specs for hover time.',
   applies: ({ solved }) => lifters(solved).length > 0 && liftingSurfaces(solved).length === 0,
-  run: ({ solved }) => {
+  run: ({ solved, environment }) => {
     const lifting = lifters(solved);
+    const thin = airShare(environment);
     let thrust = 0;
     let tx = 0;
     let ty = 0;
@@ -31,10 +48,13 @@ export const flightEngine: DesignEngineModule = {
       ty += l.thrust * l.y;
       points.push([l.x, l.y]);
     }
+    thrust *= thin;
+    tx *= thin;
+    ty *= thin;
     const ratio = solved.mass > 0 ? thrust / solved.mass : 0;
     const checks: EngineCheck[] = [];
     const metrics = [
-      { label: 'Thrust', value: massWords(thrust) },
+      { label: environment.altitudeM ? `Thrust at ${tidyNumber(environment.altitudeM)} m` : 'Thrust', value: massWords(thrust) },
       { label: 'Weight', value: massWords(solved.mass) },
       { label: 'Thrust to weight', value: `${tidyNumber(ratio)} to 1` }
     ];
@@ -58,16 +78,12 @@ export const flightEngine: DesignEngineModule = {
       if (off > spread * 0.05) checks.push({ level: 'warn', text: `Its balance point is ${tidyNumber(off)} mm from the centre of lift, so some motors work harder to keep it level. Move the battery to centre it.` });
     }
 
-    // Hover power is the power of the thrusters that hold it up; one that pushes it along is off in a hover.
     const pic = powerPicture(solved);
-    const up = new Set(lifting.map((l) => l.part.part.id));
-    const liftW = pic.loads.filter((l) => l.thrust && up.has(l.id)).reduce((sum, l) => sum + l.watts * l.count, 0);
-    const otherW = pic.loads.filter((l) => !l.thrust).reduce((sum, l) => sum + l.typical * l.count, 0);
-    if (ratio >= 1 && liftW > 0) {
-      const hoverW = liftW * (1 / ratio) ** 1.5 * PART_THROTTLE_LOSS + otherW;
-      metrics.push({ label: 'Hover power', value: `${tidyNumber(hoverW)} W` });
+    const hover = hoverOf(solved, environment);
+    if (hover) {
+      metrics.push({ label: 'Hover power', value: `${tidyNumber(hover.watts)} W` });
       if (pic.energyWh > 0) {
-        const hours = (pic.energyWh * USABLE_ENERGY) / hoverW;
+        const hours = (pic.energyWh * USABLE_ENERGY) / hover.watts;
         metrics.push({ label: 'Hover time', value: `about ${timeWords(hours)}` });
         headline = `${headline.replace(/\.$/, '')}, hovering for about ${timeWords(hours)}.`;
       }

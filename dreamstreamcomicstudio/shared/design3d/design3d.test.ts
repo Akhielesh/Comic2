@@ -137,10 +137,14 @@ describe('the solver', () => {
     expect(v({ kind: 'extrude', height: 2, profile: [[0, 0], [10, 0], [10, 10], [0, 10]], holes: [{ x: 5, y: 5, w: 2, h: 5 }] })).toBe(180);
     // A solid cylinder written as a turned cross-section.
     expect(v({ kind: 'lathe', profile: [[0, 0], [10, 0], [10, 10], [0, 10]] })).toBeCloseTo(Math.PI * 1000, 6);
-    expect(v({ kind: 'pipe', radius: 1, path: [[0, 0, 0], [0, 0, 10], [10, 0, 10]] })).toBeCloseTo(Math.PI * 20, 6);
+    expect(v({ kind: 'pipe', radius: 1, path: [[0, 0, 0], [0, 0, 20]] })).toBeCloseTo(Math.PI * 20, 6);
+    // A corner is bent, not mitred, so the bar is a little shorter than the two straight runs.
+    const bent = v({ kind: 'pipe', radius: 1, path: [[0, 0, 0], [0, 0, 10], [10, 0, 10]] });
+    expect(bent).toBeLessThan(Math.PI * 20);
+    expect(bent).toBeGreaterThan(Math.PI * 18);
   });
 
-  it('says when a part names a missing part, hangs in a loop, or touches nothing', () => {
+  it('says when a part names a missing part or hangs in a loop', () => {
     const odd = solveDesign({
       parts: [
         { id: 'body', name: 'Body', kind: 'box', size: [50, 50, 50] },
@@ -152,7 +156,6 @@ describe('the solver', () => {
     });
     expect(odd.warnings.join(' ')).toMatch(/Lost names a part that is not in the design/);
     expect(odd.warnings.join(' ')).toMatch(/A, B are attached in a loop/);
-    expect(odd.warnings.join(' ')).toMatch(/Far away does not touch any other part/);
     expect(odd.parts).toHaveLength(5);
   });
 
@@ -332,7 +335,7 @@ describe('the engines', () => {
     expect(tips.checks[0].text).toMatch(/outside the base/);
     const tall = report(run([{ id: 'pole', name: 'Pole', kind: 'cylinder', radius: 5, height: 400, material: 'steel' }]), 'mechanics');
     expect(reportLevel(tall)).toBe('warn');
-    expect(metric(tall, 'Tips past')).toBe('1.43°');
+    expect(metric(tall, 'Tips past')).toBe('1.4°');
   });
 
   it('water: a sealed box floats at the depth its weight sets, and stays upright', () => {
@@ -369,7 +372,7 @@ describe('the engines', () => {
       { id: 'chip', name: 'Radio', kind: 'box', size: [10, 10, 2], position: [0, -40, 0], specs: { powerW: 1, voltage: 3.3 } }
     ]), 'power');
     expect(small.checks.find((c) => c.level === 'fail')?.text).toMatch(/draw 10\.1 A but the supply gives at most 2 A/);
-    expect(small.checks.find((c) => c.parts?.includes('chip'))?.text).toMatch(/needs a regulator/);
+    expect(small.checks.find((c) => c.parts?.includes('chip'))?.text).toMatch(/Radio needs 3.3 V but the supply is .* Add one regulator/);
     const none = report(run([{ id: 'fan', name: 'Fan', kind: 'cylinder', radius: 40, height: 20, specs: { powerW: 3 } }]), 'power');
     expect(none.checks[0].text).toMatch(/no battery or supply/);
   });

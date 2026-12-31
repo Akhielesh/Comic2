@@ -142,6 +142,82 @@ export const ghostedParts = (solved: SolvedDesign, f: PartFilter, ctx: FilterCon
 
 export const toggled = <T,>(list: readonly T[], value: T): T[] => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
 
+// ---- components ------------------------------------------------------------------------------------------
+
+/** A component of the design (a wheel, a battery pack) as people know it: one thing, made of several parts. */
+export interface Assembly {
+  id: string;
+  name: string;
+  parts: SolvedPart[];
+  /** Grams, every copy counted. */
+  mass: number;
+}
+
+/** The design's components, by id. */
+export const assembliesOf = (solved: SolvedDesign): Map<string, Assembly> => {
+  const out = new Map<string, Assembly>();
+  for (const f of solved.frames) out.set(f.component.id, { id: f.component.id, name: f.component.name, parts: [], mass: 0 });
+  for (const sp of solved.parts) {
+    const whole = sp.part.of ? out.get(sp.part.of) : undefined;
+    if (!whole) continue;
+    whole.parts.push(sp);
+    whole.mass += massOfAll(sp);
+  }
+  return out;
+};
+
+/** What a part is called inside its component: "tyre", not "Front wheel: tyre", under the heading "Front wheel". */
+export const nameWithin = (sp: SolvedPart, whole: Assembly | undefined): string => {
+  const start = whole ? `${whole.name}: ` : '';
+  const name = start && sp.part.name.startsWith(start) ? sp.part.name.slice(start.length) : sp.part.name;
+  return start && name ? name.charAt(0).toUpperCase() + name.slice(1) : sp.part.name;
+};
+
+/** Parts said the way people would say them: a component once, by its name, however many of its parts are meant. */
+export const namesOf = (solved: SolvedDesign, ids: Iterable<string>): string[] => {
+  const whole = assembliesOf(solved);
+  const out = new Set<string>();
+  for (const id of ids) {
+    const sp = solved.parts.find((p) => p.part.id === id);
+    if (sp) out.add((sp.part.of && whole.get(sp.part.of)?.name) || sp.part.name);
+  }
+  return [...out];
+};
+
+/** What holds a part or a component up: the id of another part or component. */
+const heldBy = (item: { attach?: { to: string }; parent?: string }): string | undefined => item.attach?.to ?? item.parent;
+
+/** Each thing of the design that is placed by itself (a component, or a part of its own) and the id of what it is on. */
+const standing = (solved: SolvedDesign): { id: string; name: string; on?: string; first?: string }[] => {
+  const whole = assembliesOf(solved);
+  return [
+    ...solved.frames.map((f) => ({ id: f.component.id, name: f.component.name, on: heldBy(f.component), first: whole.get(f.component.id)?.parts[0]?.part.id })),
+    ...solved.parts.filter((p) => !(p.part.of && whole.has(p.part.of))).map((p) => ({ id: p.part.id, name: p.part.name, on: p.holder ?? heldBy(p.part), first: p.part.id }))
+  ];
+};
+
+export interface PartLink {
+  /** The part to pick to see it. */
+  part: string;
+  name: string;
+}
+
+/** Where a part belongs: its component, what that sits on, and what sits on it in turn. */
+export const placeOf = (solved: SolvedDesign, sp: SolvedPart): { whole?: Assembly; on?: PartLink; carries: PartLink[] } => {
+  const whole = sp.part.of ? assembliesOf(solved).get(sp.part.of) : undefined;
+  const things = standing(solved);
+  const link = (t: (typeof things)[number] | undefined): PartLink | undefined => (t?.first ? { part: t.first, name: t.name } : undefined);
+  /** A thing, or the component whose part it names. */
+  const thing = (id: string | undefined) => things.find((t) => t.id === id) ?? things.find((t) => t.id === solved.parts.find((p) => p.part.id === id)?.part.of);
+  const self = whole?.id ?? sp.part.id;
+  const on = thing(self)?.on;
+  return {
+    ...(whole ? { whole } : {}),
+    ...(on && thing(on)?.id !== self ? { on: link(thing(on)) } : {}),
+    carries: things.filter((t) => t.id !== self && t.on && thing(t.on)?.id === self && (whole !== undefined || t.on === sp.part.id)).flatMap((t) => link(t) ?? [])
+  };
+};
+
 // ---- the part list ---------------------------------------------------------------------------------------
 
 export type PartOrder = 'design' | 'mass' | 'name';
@@ -183,18 +259,26 @@ export const orderedParts = (solved: SolvedDesign, order: PartOrder): PartSectio
 
 // ---- what a part sits on ---------------------------------------------------------------------------------
 
-/** The parts that sit on a part or belong to it, in the design's order. */
-export const carriedBy = (solved: SolvedDesign, id: string): SolvedPart[] => solved.parts.filter((p) => p.holder === id);
-
 /** A part with everything attached to it, down the whole chain: what Isolate keeps. */
 export const withAttached = (solved: SolvedDesign, id: string): Set<string> => {
   const out = new Set<string>([id]);
+  // A component is one thing: with any part of it comes the whole of it, and what is mounted on it.
+  const whole = new Set<string>();
+  const of = solved.parts.find((p) => p.part.id === id)?.part.of;
+  if (of) whole.add(of);
+  const has = (on: string | undefined): boolean => on !== undefined && (out.has(on) || whole.has(on));
   // A part is placed after its holder, so one pass in the design's solved order is not enough when the list is
   // written out of order: repeat until nothing is added.
   for (let grew = true; grew; ) {
     grew = false;
+    for (const f of solved.frames) {
+      if (!whole.has(f.component.id) && has(heldBy(f.component))) {
+        whole.add(f.component.id);
+        grew = true;
+      }
+    }
     for (const p of solved.parts) {
-      if (p.holder && out.has(p.holder) && !out.has(p.part.id)) {
+      if (!out.has(p.part.id) && (p.part.of && whole.has(p.part.of) ? true : !p.part.of && has(p.holder ?? heldBy(p.part)))) {
         out.add(p.part.id);
         grew = true;
       }

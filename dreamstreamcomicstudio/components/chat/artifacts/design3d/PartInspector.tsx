@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Diff, Eye, EyeOff, Focus, MessageSquare, PencilLine, ScanEye, X } from 'lucide-react';
 import { kindWords, materialOf, partColor, type DesignFace, type DesignPart } from '../../../../shared/design3d/spec';
 import { massWords, tidyNumber, type SolvedDesign, type SolvedPart } from '../../../../shared/design3d/solve';
@@ -6,7 +6,7 @@ import type { CheckLevel } from '../../../../shared/design3d/engines';
 import { cn } from '../../../../lib/utils';
 import { Button, IconButton } from '../../../ds';
 import { CHIP, CHIP_VARIANT, RADIUS_CONTROL, RISE_IN } from '../../studioDesign';
-import { carriedBy, lengthWords, massOfAll, massShare, shareWords } from './uiModel';
+import { lengthWords, massOfAll, massShare, placeOf, shareWords } from './uiModel';
 import { LEVEL_WORD, LevelIcon } from './uiLevels';
 import { SMALL_ACTION } from './uiRecipes';
 
@@ -70,8 +70,7 @@ export const PartInspector: React.FC<PartInspectorProps> = ({ solved, solvedPart
   const p = solvedPart.part;
   const count = solvedPart.instances.length;
   const share = massShare(solved, solvedPart);
-  const holder = solvedPart.holder ? solved.parts.find((s) => s.part.id === solvedPart.holder) : undefined;
-  const carried = carriedBy(solved, p.id);
+  const { whole, on, carries } = useMemo(() => placeOf(solved, solvedPart), [solved, solvedPart]);
   const specs = specLines(p);
   const given = p.specs?.massG !== undefined;
   return (
@@ -128,14 +127,25 @@ export const PartInspector: React.FC<PartInspectorProps> = ({ solved, solvedPart
             <span className="block h-full rounded-full bg-[var(--ds-ink)]" style={{ width: `${(share * 100).toFixed(2)}%` }} />
           </span>
         </Fact>
+        {whole && (
+          <div className="col-span-2 min-w-0">
+            <dt className={KEY}>Part of</dt>
+            <dd className={VALUE}>
+              {whole.name}
+              <span className="block text-[11px] leading-4 text-[var(--ds-muted)]">
+                {whole.parts.length} parts, {massWords(whole.mass)} together
+              </span>
+            </dd>
+          </div>
+        )}
         <div className="col-span-2 min-w-0">
-          <dt className={KEY}>Sits on</dt>
+          <dt className={KEY}>{whole ? 'The whole of it sits on' : 'Sits on'}</dt>
           <dd className={cn(VALUE, 'mt-0.5 flex flex-wrap items-center gap-1.5')}>
-            {holder ? (
+            {on ? (
               <>
-                <span>{p.attach?.to === holder.part.id ? FACE_WORDS[p.attach.face] : 'Part of'}</span>
-                <Button size="sm" variant="outline" className={SMALL_ACTION} onClick={() => onPick(holder.part.id)}>
-                  {holder.part.name}
+                <span>{!whole && p.attach?.to === on.part ? FACE_WORDS[p.attach.face] : whole ? 'Mounted on' : 'Part of'}</span>
+                <Button size="sm" variant="outline" className={SMALL_ACTION} onClick={() => onPick(on.part)}>
+                  {on.name}
                 </Button>
               </>
             ) : (
@@ -146,10 +156,10 @@ export const PartInspector: React.FC<PartInspectorProps> = ({ solved, solvedPart
         <div className="col-span-2 min-w-0">
           <dt className={KEY}>What sits on it</dt>
           <dd className={cn(VALUE, 'mt-0.5 flex flex-wrap items-center gap-1.5')}>
-            {carried.length
-              ? carried.map((c) => (
-                  <Button key={c.part.id} size="sm" variant="outline" className={SMALL_ACTION} onClick={() => onPick(c.part.id)}>
-                    {c.part.name}
+            {carries.length
+              ? carries.map((c) => (
+                  <Button key={c.part} size="sm" variant="outline" className={SMALL_ACTION} onClick={() => onPick(c.part)}>
+                    {c.name}
                   </Button>
                 ))
               : 'Nothing'}
@@ -181,7 +191,7 @@ export const PartInspector: React.FC<PartInspectorProps> = ({ solved, solvedPart
             <Focus aria-hidden /> Zoom to it
           </Button>
         )}
-        <Button size="sm" variant="ghost" className={SMALL_ACTION} aria-pressed={isolated} onClick={onIsolate} title="Show only this part and what is attached to it">
+        <Button size="sm" variant="ghost" className={SMALL_ACTION} aria-pressed={isolated} onClick={onIsolate} title={whole ? `Show only the ${whole.name} and what is attached to it` : 'Show only this part and what is attached to it'}>
           <ScanEye aria-hidden /> {isolated ? 'Show the rest' : 'Isolate'}
         </Button>
         <Button size="sm" variant="ghost" className={SMALL_ACTION} onClick={onHide}>

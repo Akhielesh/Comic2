@@ -850,7 +850,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   }
 
   const toolContext =
-    clientContext || attachments.length || req.user?.id || design3d
+    clientContext || attachments.length || req.user?.id || design3d || design3dTurn
       ? {
           timezone: clientContext?.timezone,
           locale: clientContext?.locale,
@@ -860,6 +860,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
           ...(attachments.length ? { attachments } : {}),
           // The 3D design this chat already shows: build_3d_design changes it part by part.
           ...(design3d ? { design3d } : {}),
+          ...(design3dTurn ? { design3dAsk: lastUserText.slice(0, 2000) } : {}),
           // Scopes connector tools (gmail_search, drive_search, …) to THIS user.
           ...(req.user?.id ? { userId: req.user.id } : {}),
           // Platform drafts: user id, the issued answer, governed status, the typed and pasted addresses ({} when off).

@@ -5,7 +5,8 @@ import {
   DESIGN_TOOL_GUIDE,
   DESIGN_TOOL_PARAMETERS,
   createDesignSession,
-  describeCurrentDesign
+  describeCurrentDesign,
+  describeKnowledge
 } from '../../../../shared/design3d/index.js';
 
 // `build_3d_design`: the chat model describes a physical object as named parts (shared/design3d: the shape
@@ -19,10 +20,13 @@ import {
 
 export const makeDesign3DTool = (ctx?: ToolContext): ChatTool => {
   const base = ctx?.design3d ?? null;
-  const session = createDesignSession(base);
+  const ask = ctx?.design3dAsk;
+  const session = createDesignSession(base, ask);
+  // What is known about the kind of thing they asked for is put in the model's hands before it draws a line.
+  const knowledge = describeKnowledge(ask, base);
   return {
     name: DESIGN3D_TOOL_NAME,
-    description: base ? `${DESIGN_TOOL_GUIDE}\n\n${describeCurrentDesign(base)}` : DESIGN_TOOL_GUIDE,
+    description: [DESIGN_TOOL_GUIDE, knowledge, base ? describeCurrentDesign(base) : ''].filter(Boolean).join('\n\n'),
     parameters: DESIGN_TOOL_PARAMETERS as unknown as Record<string, unknown>,
     execute: async (args) => {
       const { data, content } = session.apply(args ?? {});

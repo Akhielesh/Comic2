@@ -51,6 +51,8 @@ export interface ToolContext {
    * (routes/chat.ts). build_3d_design changes it part by part. Absent: the next design starts from nothing.
    */
   design3d?: DesignScene;
+  /** What the person asked for on a 3D design turn, in their words: the tool knows from it what kind of thing it is. */
+  design3dAsk?: string;
 }
 
 export interface ToolExecResult {

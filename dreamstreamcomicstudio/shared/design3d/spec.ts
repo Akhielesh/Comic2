@@ -48,6 +48,8 @@ export interface DesignLoftSection {
 export interface DesignPartSpecs {
   /** Its real mass in grams, when known (a bought motor, a battery): used instead of the estimate from its shape. */
   massG?: number;
+  /** What a regulator or converter puts out, in volts: loads at this voltage are served by it. */
+  outputVoltage?: number;
   /** Volts: what a source supplies, or what a load needs. */
   voltage?: number;
   /** A source's stored energy. */
@@ -66,6 +68,8 @@ export interface DesignPartSpecs {
   heatW?: number;
   /** The hottest it may run, in °C. */
   maxTempC?: number;
+  /** How the heat leaves: still air (absent), air driven over it, or liquid through it. */
+  cooling?: 'air' | 'liquid';
   /** Keeps water out, so its whole outer shape pushes water aside. */
   sealed?: boolean;
 }
@@ -76,6 +80,10 @@ export interface DesignEnvironment {
   fluid?: 'fresh_water' | 'sea_water';
   /** The surrounding air, in °C (25 when absent). */
   ambientC?: number;
+  /** How fast it normally moves through the air, in km/h: moving air cools what sits in it. */
+  speedKmh?: number;
+  /** The height it flies at, in metres above the sea: thinner air lifts and cools less. */
+  altitudeM?: number;
 }
 
 export interface DesignAttach {
@@ -88,8 +96,22 @@ export interface DesignAttach {
   gap?: number;
 }
 
+/** One section of a wing or blade written section by section, for an outline a straight taper cannot make. */
+export interface DesignWingStation {
+  /** How far out along the panel, 0 (root) to 1 (tip). */
+  at: number;
+  chord: number;
+  /** How far its leading edge sits behind the root's, and above it, in mm. */
+  back?: number;
+  up?: number;
+  /** Degrees nose-up, about its own chord. */
+  twist?: number;
+  thickness?: number;
+}
+
 export type DesignRepeat =
-  | { type: 'radial'; count: number; axis?: DesignAxis; start?: number; sweep?: number }
+  /** `about`: the point the copies turn around, in the parent's axes. 'self' is the part's own centre. Absent: the parent's origin. */
+  | { type: 'radial'; count: number; axis?: DesignAxis; start?: number; sweep?: number; about?: 'self' | Vec3 }
   | { type: 'linear'; count: number; step: Vec3 }
   | { type: 'mirror'; axis: DesignAxis };
 
@@ -112,11 +134,11 @@ export interface DesignPart {
   height?: number;
   /** cylinder, cone, tube: 3 to 64 flat sides (6 is a hex); absent is round. */
   sides?: number;
-  /** box: the edge radius. */
+  /** box, cylinder, tube, extrude: the edge radius. */
   round?: number;
   /** extrude: the outline as [x, y] points. lathe: the closed cross-section as [radius, z] points. */
   profile?: [number, number][];
-  /** extrude, lathe: round the outline into a curve through its points. loft: false joins sections with straight sides. */
+  /** extrude, lathe, pipe: round the outline into a curve through its points. loft, wing stations: false joins sections with straight sides. */
   smooth?: boolean;
   /** loft: two or more cross-sections, bottom to top. */
   sections?: DesignLoftSection[];
@@ -139,10 +161,18 @@ export interface DesignPart {
   /** The section's curve as a share of its chord (0.02 when absent; 0 is symmetric, for fins). */
   camber?: number;
   side?: 'both' | 'right' | 'left';
+  /** wing: sections from root to tip, for a curved outline or a twisted blade. Used instead of tipChord, sweep, dihedral and twist. */
+  stations?: DesignWingStation[];
   /** extrude only. */
   holes?: DesignHole[];
-  /** pipe: the centre line as [x, y, z] points. */
+  /** pipe: the centre line as [x, y, z] points. Corners are bent; `smooth: true` runs one curve through them all. */
   path?: Vec3[];
+  /** pipe: a cross-section [width, height] instead of a round bar: a fender, a frame spar, a strap, a trim line. */
+  section?: [number, number];
+  /** pipe with a section: its squareness, as a loft's. */
+  power?: number;
+  /** pipe: how large the cross-section is at each path point, as a share (1 is as written). Tapers an arm or a tail. */
+  scale?: number[];
   /** The part's centre in its parent's axes (the design's axes when it has no parent). Ignored with `attach`. */
   position?: Vec3;
   /** Degrees about X, then Y, then Z. */
@@ -169,6 +199,40 @@ export interface DesignPart {
   group?: string;
   /** What is known about the real part (mass, electrical, thrust, heat, sealing), for the engines. */
   specs?: DesignPartSpecs;
+  /** The component this part was made by (DesignComponent.id). Absent on a part written by hand. */
+  of?: string;
+}
+
+/**
+ * A component from the library (components/), as placed in a design: a real thing made of many parts (a wheel, a
+ * motor, a fork), written by a few parameters. The library makes its parts, which hang on its frame; `extent` is the
+ * box around them in the frame's axes, so other parts can sit on its faces as they would on a part's.
+ */
+export interface DesignComponent {
+  id: string;
+  name: string;
+  /** The library's name for it. */
+  use: string;
+  params: Record<string, number | string | boolean>;
+  extent: [Vec3, Vec3];
+  position?: Vec3;
+  rotation?: Vec3;
+  parent?: string;
+  attach?: DesignAttach;
+  repeat?: DesignRepeat;
+  /** Changes to its own parts, by the part's short name inside the component. */
+  tweak?: Record<string, DesignTweak>;
+  /** Where it was mounted, as written: "motor.shaft", with its turn about that port and its shift. Kept so that a change to what it sits on carries it along. */
+  on?: string;
+  turn?: number;
+  offset?: Vec3;
+}
+
+export interface DesignTweak {
+  color?: string;
+  material?: DesignMaterialId;
+  glow?: number;
+  hide?: boolean;
 }
 
 export interface DesignCallout {
@@ -182,6 +246,10 @@ export interface DesignScene {
   summary?: string;
   units: 'mm';
   parts: DesignPart[];
+  /** The components the design uses. Their parts are in `parts`, marked with `of`. */
+  components?: DesignComponent[];
+  /** What sort of thing it is (knowledge.ts), when known: the proportions and the engines judge it as one. */
+  object?: string;
   /** Counts up with every change the AI makes in a chat. */
   version: number;
   environment?: DesignEnvironment;
@@ -207,6 +275,12 @@ export interface DesignUpdateInput {
   title?: string;
   summary?: string;
   parts?: unknown;
+  /** Library components to add, or to change by id. */
+  components?: unknown;
+  /** An engineered starting point (bases/): a whole vehicle or craft laid out from a few figures. */
+  base?: unknown;
+  /** What sort of thing it is, by the knowledge table's name. */
+  object?: unknown;
   remove?: unknown;
   /** Start again instead of changing the design already in the chat. */
   fresh?: unknown;
@@ -216,12 +290,17 @@ export interface DesignUpdateInput {
 }
 
 export const DESIGN_LIMITS = {
+  /** Parts written by hand. */
   parts: 200,
-  instances: 800,
-  profilePoints: 64,
+  /** Parts in all, those the components make included. */
+  allParts: 520,
+  components: 60,
+  instances: 1600,
+  profilePoints: 260,
+  stations: 40,
   sections: 24,
   holes: 32,
-  pathPoints: 32,
+  pathPoints: 96,
   callouts: 8,
   focus: 12,
   repeat: 64,
@@ -229,7 +308,7 @@ export const DESIGN_LIMITS = {
   /** Largest and smallest size, in millimetres, the solver keeps. */
   maxMm: 100_000,
   minMm: 0.01,
-  id: 48,
+  id: 64,
   name: 80,
   note: 400,
   group: 48,
@@ -237,7 +316,7 @@ export const DESIGN_LIMITS = {
   summary: 240,
   calloutText: 120,
   /** A design sent back by the page (ChatRequest.design3d) is ignored above this many characters of JSON. */
-  requestChars: 120_000
+  requestChars: 160_000
 } as const;
 
 export interface DesignMaterial {

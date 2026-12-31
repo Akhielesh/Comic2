@@ -18,6 +18,7 @@ import {
   LineSegments,
   Matrix4,
   Mesh,
+  MeshPhysicalMaterial,
   MeshStandardMaterial,
   NeutralToneMapping,
   NoToneMapping,
@@ -223,6 +224,8 @@ const SCAN_S = 5.6;
 /** The hologram's own slow life is drawn at about this many frames a second; anything else at the screen's rate. */
 const IDLE_MS = 30;
 const VIEW_MS = 100;
+/** Materials whose surface is painted, lacquered or polished smooth. */
+const COATED: ReadonlySet<string> = new Set(['abs', 'carbon_fiber', 'glass', 'acrylic', 'polycarbonate', 'battery']);
 const MIRROR = new Matrix4().makeScale(-1, 1, 1);
 
 /** The design's axes to the screen's. */
@@ -243,7 +246,7 @@ export class DesignEngine {
   private controls: OrbitControls;
   private lights = new Group();
   private sun = new DirectionalLight(undefined, 2.4);
-  private sky = new HemisphereLight(undefined, undefined, 0.5);
+  private sky = new HemisphereLight(undefined, undefined, 0.42);
   private pmrem: PMREMGenerator;
   private uniforms = stageUniforms();
   private hullInk: IUniform<number> = { value: 1.15 };
@@ -338,7 +341,7 @@ export class DesignEngine {
     this.scene.add(this.lights);
     this.pmrem = new PMREMGenerator(this.renderer);
     this.scene.environment = this.pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.38;
+    this.scene.environmentIntensity = 0.62;
 
     this.backdrop = new Mesh(new PlaneGeometry(2, 2), backdropMaterial(this.uniforms));
     this.backdrop.frustumCulled = false;
@@ -457,7 +460,10 @@ export class DesignEngine {
       changed,
       arrive: 1
     };
-    view.mats.solid = new MeshStandardMaterial({
+    // Painted and moulded skins have a clear, glossy top coat over the colour: it is what makes bodywork read as bodywork.
+    const coated = COATED.has(part.material ?? '') && !(part.glow && part.glow > 0);
+    view.mats.solid = new (coated ? MeshPhysicalMaterial : MeshStandardMaterial)({
+      ...(coated ? { clearcoat: 0.65, clearcoatRoughness: 0.18 } : {}),
       color,
       metalness: mat.metalness,
       roughness: mat.roughness,
@@ -1255,7 +1261,20 @@ export class DesignEngine {
    * apart or not), and half the height a flat camera needs to hold them. Each copy is measured by itself, so a
    * wide, flat design fills the view. The blueprint's measure lines are part of the whole design.
    */
-  private fit(ids: readonly string[] | undefined, dir: Vector3, target: Vector3, pad = 0): { distance: number; half: number } {
+  private fit(ids: readonly string[] | undefined, dir: Vector3, target: Vector3, pad = 0): { distance: number; half: number; target: Vector3 } {
+    // The middle of a design's box is seldom the middle of its outline from here (a tall front, a low tail). Look at
+    // the middle of the outline instead, so the design fills the view evenly on every side.
+    let at = target.clone();
+    let seen = this.outline(ids, dir, at, pad);
+    for (let i = 0; i < 3 && (Math.abs(seen.across) > 1e-3 || Math.abs(seen.along) > 1e-3); i += 1) {
+      at = at.clone().addScaledVector(seen.right, seen.across).addScaledVector(seen.up, seen.along);
+      seen = this.outline(ids, dir, at, pad);
+    }
+    return { distance: seen.distance * MARGIN, half: seen.half * MARGIN, target: at };
+  }
+
+  /** The outline of some parts around a point of view: how far back it needs the eye, and how far off centre it is. */
+  private outline(ids: readonly string[] | undefined, dir: Vector3, target: Vector3, pad: number): { distance: number; half: number; across: number; along: number; right: Vector3; up: Vector3 } {
     const forward = dir.clone().negate();
     const right = new Vector3().crossVectors(forward, UP);
     if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
@@ -1267,11 +1286,14 @@ export class DesignEngine {
     const rel = new Vector3();
     let distance = 0;
     let half = 0;
+    const points: [number, number, number][] = [];
     const take = (x: number, y: number, z: number): void => {
       toScreen(rel.set(x, y, z)).sub(target);
-      const across = Math.abs(rel.dot(right)) + pad;
-      const along = Math.abs(rel.dot(up)) + pad;
+      const [sx, sy] = [rel.dot(right), rel.dot(up)];
+      const across = Math.abs(sx) + pad;
+      const along = Math.abs(sy) + pad;
       const near = rel.dot(dir) + pad;
+      points.push([sx, sy, near]);
       distance = Math.max(distance, across / tanH + near, along / tanV + near);
       half = Math.max(half, along, across / aspect);
     };
@@ -1292,7 +1314,25 @@ export class DesignEngine {
       take(max[0] + room, max[1], min[2]);
       take(max[0] + room, min[1] - room, max[2]);
     }
-    return { distance: distance * MARGIN, half: half * MARGIN };
+    // Off centre as the eye sees it: near things count for more than far ones.
+    const flat = this.camera === this.ortho;
+    let [left, over, low, high] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const [sx, sy, near] of points) {
+      const k = flat ? 1 : distance / Math.max(distance * 0.05, distance - near);
+      left = Math.min(left, sx * k);
+      over = Math.max(over, sx * k);
+      low = Math.min(low, sy * k);
+      high = Math.max(high, sy * k);
+    }
+    const even = points.length > 0;
+    return { distance, half, right, up, across: even ? (left + over) / 2 : 0, along: even ? (low + high) / 2 : 0 };
+  }
+
+  /** The three-quarter view that suits the design's shape: a long thing is seen more from its side. */
+  private presetOf(preset: ViewPreset): Vec3 {
+    if (preset !== 'iso' || !this.solved) return PRESET[preset] ?? PRESET.iso;
+    const [w, d] = this.solved.size;
+    return d > w * 1.7 ? [0.82, -0.62, 0.34] : w > d * 1.7 ? [0.4, -0.86, 0.4] : PRESET.iso;
   }
 
   private flyTo(position: Vector3, target: Vector3, half: number, animate: boolean): void {
@@ -1352,9 +1392,10 @@ export class DesignEngine {
     // A single small part is shown with room around it, so the eye still sees where it sits.
     const pad = ids?.length ? Math.max(box.getSize(new Vector3()).length() * 0.6, this.radius * 0.08) : 0;
     const dir = this.camera.position.clone().sub(this.controls.target);
-    if (dir.lengthSq() < 1e-6) toScreen(dir.set(...PRESET.iso));
+    if (dir.lengthSq() < 1e-6) toScreen(dir.set(...this.presetOf('iso')));
     dir.normalize();
-    const { distance, half } = this.fit(ids?.length ? ids : undefined, dir, target, pad);
+    const { distance, half, target: middle } = this.fit(ids?.length ? ids : undefined, dir, target, pad);
+    target.copy(middle);
     this.flyTo(target.clone().add(dir.multiplyScalar(distance)), target, half, animate);
   }
 
@@ -1363,8 +1404,9 @@ export class DesignEngine {
     if (box.isEmpty()) return;
     this.framed = true;
     const target = box.getCenter(new Vector3());
-    const dir = toScreen(new Vector3(...(PRESET[preset] ?? PRESET.iso))).normalize();
-    const { distance, half } = this.fit(undefined, dir, target);
+    const dir = toScreen(new Vector3(...this.presetOf(preset))).normalize();
+    const { distance, half, target: middle } = this.fit(undefined, dir, target);
+    target.copy(middle);
     this.flyTo(target.clone().add(dir.multiplyScalar(distance)), target, half, animate);
   }
 

@@ -1,5 +1,6 @@
 import type { DesignEngineModule, EngineCheck } from '../engines.js';
-import { massWords, tidyNumber } from '../solve.js';
+import { surfacePoints } from '../measure.js';
+import { massWords, tidyNumber, transformPoint } from '../solve.js';
 
 // How it stands: mass, where it balances, and whether it tips. The base is the outline around everything that
 // touches the ground; the design is steady while its balance point is over that base.
@@ -44,7 +45,7 @@ export const mechanicsEngine: DesignEngineModule = {
   about: 'mass, balance, and whether it stands or tips',
   inputs: 'every part\'s material, and specs.massG for a bought part whose real mass you know (a motor, a battery).',
   applies: ({ solved }) => solved.instanceCount > 0,
-  run: ({ solved }) => {
+  run: ({ scene, solved }) => {
     const checks: EngineCheck[] = [];
     const heavy = solved.parts
       .map((p) => ({ name: p.part.name, total: p.mass * p.instances.length }))
@@ -54,15 +55,26 @@ export const mechanicsEngine: DesignEngineModule = {
     const metrics = [{ label: 'Mass', value: massWords(solved.mass) }];
     if (heavy.length) metrics.push({ label: 'Heaviest', value: heavy.map((p) => `${p.name} ${massWords(p.total)}`).join(', ') });
 
-    const floor = solved.bounds.min[2];
-    const tol = Math.max(0.5, solved.size[2] * 0.01);
-    const feet: P2[] = [];
+    // What really meets the ground: the lowest points of the true shapes, not the boxes around them. A tyre touches
+    // on a patch, not on its whole width.
+    let floor = Infinity;
+    const low: { part: string; at: [number, number, number] }[] = [];
+    const reach = solved.bounds.min[2] + Math.max(2, solved.size[2] * 0.03);
     for (const p of solved.parts) {
+      if (!p.instances.some((i) => i.bounds.min[2] <= reach)) continue;
+      const own = surfacePoints(p.part);
       for (const i of p.instances) {
-        if (i.bounds.min[2] > floor + tol) continue;
-        feet.push([i.bounds.min[0], i.bounds.min[1]], [i.bounds.max[0], i.bounds.min[1]], [i.bounds.max[0], i.bounds.max[1]], [i.bounds.min[0], i.bounds.max[1]]);
+        if (i.bounds.min[2] > reach) continue;
+        for (const q of own) {
+          const at = transformPoint(i.matrix, q);
+          if (at[2] < floor) floor = at[2];
+          low.push({ part: p.part.id, at });
+        }
       }
     }
+    const tol = Math.max(0.5, solved.size[2] * 0.008);
+    const down = low.filter((q) => q.at[2] <= floor + tol);
+    const feet: P2[] = down.map((q) => [q.at[0], q.at[1]]);
     const hull = convexHull(feet);
     let headline = `It weighs about ${massWords(solved.mass)}.`;
     if (solved.balance && hull.length >= 3) {
@@ -74,7 +86,18 @@ export const mechanicsEngine: DesignEngineModule = {
       const margin = insideMargin(hull, [solved.balance[0], solved.balance[1]]);
       metrics.push({ label: 'Base', value: `${tidyNumber(baseW)} × ${tidyNumber(baseD)} mm` });
       metrics.push({ label: 'Balance point', value: `${tidyNumber(height)} mm above the ground` });
-      if (margin < 0) {
+      const named = (what: RegExp): boolean => solved.parts.some((p) => what.test(p.part.name) || what.test(p.of ?? ''));
+      const inLine = scene.object === 'motorcycle' || scene.object === 'bicycle';
+      const flies = scene.object === 'fixed_wing' || solved.parts.some((p) => p.part.kind === 'wing' && (p.part.span ?? 0) > solved.size[0] * 0.5);
+      if (inLine) {
+        // Two wheels in line balance only while they roll; standing still, it leans on its stand.
+        const stand = named(/stand/i);
+        headline = `About ${massWords(solved.mass)}. It balances while it moves${stand ? ', and leans on its stand when parked' : ''}.`;
+        checks.push(stand ? { level: 'ok', text: 'Two wheels in line balance only while moving, as every motorcycle does; the stand holds it when it is parked.' } : { level: 'warn', text: 'It has two wheels in line and no stand, so nothing holds it up when it is parked. Add a side stand that reaches the ground.' });
+      } else if (flies && margin < Math.max(...solved.size) * 0.02 && !named(/landing ?gear|undercarriage|main gear|landing leg|landing wheel/i)) {
+        headline = `About ${massWords(solved.mass)}. It rests on its belly on the ground.`;
+        checks.push({ level: 'note', text: 'It has no landing gear, so it is launched by hand or catapult and lands on its belly.' });
+      } else if (margin < 0) {
         checks.push({ level: 'fail', text: `The balance point is ${tidyNumber(-margin)} mm outside the base, so it tips over as drawn. Widen the base or move weight back over it.` });
         headline = `About ${massWords(solved.mass)}, and it tips over as drawn.`;
       } else {
@@ -92,7 +115,7 @@ export const mechanicsEngine: DesignEngineModule = {
       headline,
       metrics,
       checks,
-      assumptions: ['Mass comes from each shape\'s volume and its material, or the real mass where one is given.', 'The base is the outline around the boxes of everything that touches the ground.']
+      assumptions: ['Mass comes from each shape\'s volume and its material, or the real mass where one is given. Big closed bodies of metal, plastic or composite are taken as hollow shells unless their fill is given.', 'The base is the outline around the points that really touch the ground.']
     };
   }
 };

@@ -1,7 +1,8 @@
 import type { DesignEngineModule, EngineCheck, EngineMetric } from '../engines.js';
-import type { DesignPart, Vec3 } from '../spec.js';
+import type { DesignEnvironment, DesignPart, Vec3 } from '../spec.js';
 import { wingPlanform, type WingPlanform } from '../shapes.js';
 import { tidyNumber, transformPoint, type Mat4, type SolvedDesign, type SolvedPart } from '../solve.js';
+import { airDensity, airShare } from './air.js';
 import { USABLE_ENERGY, powerPicture, timeWords } from './power.js';
 import { lifters } from './thrust.js';
 
@@ -9,8 +10,6 @@ import { lifters } from './thrust.js';
 // holds its nose steady. Steadiness is one comparison: the neutral point (where all the lift of the wing, tail
 // and foreplane acts together) must sit behind the balance point. Flight is toward the front of the design (−Y).
 
-/** kg/m³: air at sea level and 15 °C. */
-const AIR_DENSITY = 1.225;
 const GRAVITY = 9.81;
 /** The most lift a plain wing with no flaps makes before it stalls, as a lift coefficient. */
 export const MAX_LIFT = 1.2;
@@ -61,6 +60,9 @@ export interface LiftingSurface {
   heading: Vec3;
 }
 
+/** Library components whose wing-shaped parts are blades. */
+const SPINS = new Set(['propeller', 'ducted_fan', 'cooling_fan']);
+
 const upAxis = (m: Mat4): Vec3 => [m[8], m[9], m[10]];
 
 /**
@@ -68,7 +70,7 @@ const upAxis = (m: Mat4): Vec3 => [m[8], m[9], m[10]];
  * thruster must itself sit on something: a body that carries thrust and holds the wings is still a plane.
  */
 const isBlade = (p: SolvedPart, byId: Map<string, SolvedPart>): boolean => {
-  if (p.part.specs?.thrustG) return true;
+  if (p.part.specs?.thrustG || (p.use && SPINS.has(p.use))) return true;
   const own = p.instances[0] ? upAxis(p.instances[0].matrix) : null;
   let cursor = p.holder;
   for (let depth = 0; own && cursor && depth < 32; depth += 1) {
@@ -201,13 +203,41 @@ export const wingOf = (surfaces: LiftingSurface[]): Wing => {
   return { main, ids: new Set(pieces.map((s) => s.id)), area: pieces.reduce((sum, s) => sum + s.area, 0), span: right - left };
 };
 
+interface Polar {
+  /** km/h in level flight at a lift coefficient. */
+  speedAt: (lift: number) => number;
+  glide: number;
+  glideSpeed: number;
+  newtons: number;
+}
+
+/** How the wing trades lift for drag: drag = ZERO_LIFT_DRAG + lift² ÷ (π × OSWALD × aspect ratio). Glide is best where the two halves are equal. */
+const polarOf = (solved: SolvedDesign, wing: Wing, env: DesignEnvironment): Polar => {
+  const newtons = (solved.mass / 1000) * GRAVITY;
+  const squareMetres = wing.area / 1e6;
+  const density = airDensity(env);
+  const speedAt = (lift: number): number => Math.sqrt((2 * newtons) / (density * squareMetres * lift)) * 3.6;
+  const induced = 1 / (Math.PI * OSWALD * ((wing.span * wing.span) / wing.area));
+  const glideLift = Math.min(Math.sqrt(ZERO_LIFT_DRAG / induced), MAX_LIFT);
+  return { speedAt, newtons, glide: glideLift / (ZERO_LIFT_DRAG + induced * glideLift * glideLift), glideSpeed: speedAt(glideLift) };
+};
+
+/** Level flight at the best-glide speed: drag × speed through the motor and propeller, plus the other loads. Null without a wing or motors. */
+export const cruiseOf = (solved: SolvedDesign, env: DesignEnvironment = {}): { watts: number; pushW: number; kmh: number } | null => {
+  const surfaces = solved.mass > 0 ? liftingSurfaces(solved) : [];
+  if (!surfaces.length || !solved.parts.some((p) => p.part.specs?.thrustG)) return null;
+  const { newtons, glide, glideSpeed } = polarOf(solved, wingOf(surfaces), env);
+  const pushW = ((newtons / glide) * (glideSpeed / 3.6)) / DRIVE_EFFICIENCY;
+  return { pushW, kmh: glideSpeed, watts: pushW + powerPicture(solved).loads.filter((l) => !l.thrust).reduce((sum, l) => sum + l.typical * l.count, 0) };
+};
+
 export const aeroEngine: DesignEngineModule = {
   id: 'aero',
   label: 'Aerodynamics',
   about: 'for a craft with wings: stall speed, glide, time in the air, and whether it holds its nose steady',
   inputs: 'a wing part for each wing, tailplane and foreplane; real masses (specs.massG) so the balance point is right; specs.thrustG on each motor or engine, not on the body.',
   applies: ({ solved }) => solved.mass > 0 && liftingSurfaces(solved).length > 0,
-  run: ({ solved }) => {
+  run: ({ solved, environment }) => {
     const surfaces = liftingSurfaces(solved);
     const wing = wingOf(surfaces);
     const { main, span, area: wingArea } = wing;
@@ -225,17 +255,10 @@ export const aeroEngine: DesignEngineModule = {
     }
     const neutral = moment / weight;
     const ratio = (span * span) / wingArea;
-    const newtons = (solved.mass / 1000) * GRAVITY;
     const squareMetres = wingArea / 1e6;
     const loading = solved.mass / (wingArea / 1e4);
-    /** km/h in level flight at a lift coefficient. */
-    const speedAt = (lift: number): number => Math.sqrt((2 * newtons) / (AIR_DENSITY * squareMetres * lift)) * 3.6;
+    const { speedAt, glide, glideSpeed } = polarOf(solved, wing, environment);
     const stall = speedAt(MAX_LIFT);
-    // Drag = ZERO_LIFT_DRAG + lift² ÷ (π × OSWALD × aspect ratio). Glide is best where the two halves are equal.
-    const induced = 1 / (Math.PI * OSWALD * ratio);
-    const glideLift = Math.min(Math.sqrt(ZERO_LIFT_DRAG / induced), MAX_LIFT);
-    const glide = glideLift / (ZERO_LIFT_DRAG + induced * glideLift * glideLift);
-    const glideSpeed = speedAt(glideLift);
     const margin = (neutral - balance[1]) / main.chord;
     const percent = Math.round(margin * 100);
 
@@ -295,6 +318,11 @@ export const aeroEngine: DesignEngineModule = {
 
     let thrust = 0;
     for (const p of solved.parts) thrust += (p.part.specs?.thrustG ?? 0) * p.instances.length;
+    if (environment.altitudeM && environment.altitudeM >= 300) {
+      const lost = Math.round((1 - airShare(environment)) * 100);
+      checks.push({ level: 'note', text: `At ${rough(environment.altitudeM)} m the air is ${lost}% thinner: these speeds are for that height, and its thrust is ${lost}% lower there.` });
+    }
+    thrust *= airShare(environment);
     if (thrust > 0) {
       const push = thrust / solved.mass;
       metrics.push({ label: 'Thrust to weight', value: `${tidyNumber(push)} to 1` });
@@ -303,15 +331,13 @@ export const aeroEngine: DesignEngineModule = {
       else if (push >= 1) checks.push({ level: 'note', text: `Thrust is ${tidyNumber(push)} times its weight, so it can climb straight up.` });
       else checks.push({ level: 'ok', text: `Thrust is ${tidyNumber(push)} times its weight: enough to take off and climb.` });
 
-      // Level flight at the best-glide speed: drag × speed, through the motor and propeller, plus the other loads.
       const pic = powerPicture(solved);
       const fullW = pic.loads.filter((l) => l.thrust).reduce((sum, l) => sum + l.watts * l.count, 0);
-      const otherW = pic.loads.filter((l) => !l.thrust).reduce((sum, l) => sum + l.typical * l.count, 0);
-      if (fullW > 0) {
-        const pushW = ((newtons / glide) * (glideSpeed / 3.6)) / DRIVE_EFFICIENCY;
-        metrics.push({ label: 'Cruise power', value: `about ${rough(pushW + otherW)} W` });
-        if (pushW > fullW) checks.push({ level: 'warn', text: `Level flight needs about ${rough(pushW)} W at the motors, but they draw ${rough(fullW)} W at full throttle, so it cannot hold its height.` });
-        else if (pic.energyWh > 0) metrics.push({ label: 'Flight time', value: `up to about ${timeWords((pic.energyWh * USABLE_ENERGY) / (pushW + otherW))} at ${rough(glideSpeed)} km/h` });
+      const cruise = cruiseOf(solved, environment);
+      if (fullW > 0 && cruise) {
+        metrics.push({ label: 'Cruise power', value: `about ${rough(cruise.watts)} W` });
+        if (cruise.pushW > fullW) checks.push({ level: 'warn', text: `Level flight needs about ${rough(cruise.pushW)} W at the motors, but they draw ${rough(fullW)} W at full throttle, so it cannot hold its height.` });
+        else if (pic.energyWh > 0) metrics.push({ label: 'Flight time', value: `up to about ${timeWords((pic.energyWh * USABLE_ENERGY) / cruise.watts)} at ${rough(glideSpeed)} km/h` });
       }
     } else {
       checks.push({ level: 'note', text: 'No part gives a thrust figure (specs.thrustG), so it is checked as a glider.' });
@@ -325,7 +351,7 @@ export const aeroEngine: DesignEngineModule = {
       metrics,
       checks,
       assumptions: [
-        'Still air at sea level (1.225 kg/m³). Flight is toward the front of the design (−Y).',
+        `Still air at ${environment.altitudeM ? `${tidyNumber(environment.altitudeM)} m (${tidyNumber(airDensity(environment))}` : 'sea level (1.225'} kg/m³). Flight is toward the front of the design (−Y).`,
         `Stall speed takes a maximum lift coefficient of ${MAX_LIFT} (a plain wing with no flaps) on the wing's area alone.`,
         `Glide takes a zero-lift drag coefficient of ${ZERO_LIFT_DRAG} and an Oswald factor of ${OSWALD}: a clean small craft. Open wheels, struts and blunt shapes glide worse.`,
         `The neutral point comes from simple planform formulas: each surface lifts a quarter of the way back along its mean chord; a tail more than one wing chord behind the wing counts for ${Math.round(TAIL_IN_DOWNWASH * 100)}% of its area (it flies in the wing's downwash); a foreplane counts in full; a leaning panel counts for less.`,

@@ -15,6 +15,11 @@ All notable user-facing changes. Format loosely follows
     fixes its design before it answers.
   - **Four ways to look at it:** a hologram, a lit solid, an x-ray and a blueprint with its overall sizes.
   - **Take it with you:** download it for a 3D printer (.stl), as a 3D model (.glb), as a picture, or as its data.
+  - **Built from real components.** Wheels with brakes and tread, forks, motors, propellers, ducted fans, wings, battery
+    packs, cameras and robot joints come from a library with real proportions, and fit together exactly. A motorcycle,
+    an aircraft, a multicopter, a robot arm or a rover starts from a sound layout worked out for the size you ask for.
+  - **Looked over before you see it.** Parts that float, a propeller that would hit something, or a thing without the
+    parts it needs go back to the AI to fix, and small slips are put right on their own.
   - Sizes, mass and checks are estimates from simple shapes: check a design before you build from it. It costs
     nothing beyond the chat message.
 - **Report this picture, in your own comics.** If a picture the studio drew for you isn't right to have, the ⋯ menu of
