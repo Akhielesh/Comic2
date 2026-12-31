@@ -118,22 +118,19 @@ type Side = 'l' | 'r' | 't' | 'b';
 const SIDES: Side[] = ['l', 'r', 't', 'b'];
 const SCANS = 13;
 
-/** Where the cell's shape meets a scanline (page units): the first/last inside point along it, or null. */
+/** Where the cell's shape meets a scanline (page units): the first/last inside point along it, or null. Walked from the
+ *  side asked for, so it stops at the edge instead of crossing the whole cell. */
 const shapeEdge = (cell: Pick<GuideCell, 'box' | 'shape'>, side: Side, t: number, steps = 160): number | null => {
   const b = cell.box;
   const horizontal = side === 'l' || side === 'r';
   const fixed = horizontal ? b.y + b.h * t : b.x + b.w * t;
-  let first: number | null = null;
-  let last: number | null = null;
-  for (let k = 0; k <= steps; k += 1) {
+  const fromStart = side === 'l' || side === 't';
+  for (let i = 0; i <= steps; i += 1) {
+    const k = fromStart ? i : steps - i;
     const s = horizontal ? b.x + (b.w * k) / steps : b.y + (b.h * k) / steps;
-    const inside = horizontal ? pointInCell(b, cell.shape, s, fixed) : pointInCell(b, cell.shape, fixed, s);
-    if (!inside) continue;
-    if (first === null) first = s;
-    last = s;
+    if (horizontal ? pointInCell(b, cell.shape, s, fixed) : pointInCell(b, cell.shape, fixed, s)) return s;
   }
-  if (first === null || last === null) return null;
-  return side === 'l' || side === 't' ? first : last;
+  return null;
 };
 
 interface SideRead {
