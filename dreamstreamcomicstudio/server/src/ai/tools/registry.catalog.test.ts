@@ -25,6 +25,9 @@ describe('registry ↔ catalogue consistency', () => {
     // resolve only with a request's enabled platformDocs answer (platformTools.test.ts covers them).
     const META = new Set<string>(['run_agent_swarm', 'generate_image', ...PLATFORM_CHAT_TOOL_NAMES]);
     expect(resolveTools([...PLATFORM_CHAT_TOOL_NAMES])).toEqual([]);
+    // Paused: no caller gets it, whoever lists it.
+    expect(resolveTools(['run_python'])).toEqual([]);
+    META.add('run_python');
     const resolvable = KNOWN_TOOL_NAMES.filter((n) => !META.has(n));
     const tools = resolveTools(resolvable, { savesBoards: true });
     expect(tools.length).toBe(resolvable.length);

@@ -1,7 +1,7 @@
 # GitHub connector — exact setup runbook
 
 Turns on the **Connect GitHub** button: people sign in at GitHub, and Chat can then work in their repositories
-([what the feature does](../features/github.md), [why it is built this way](../decisions/0009-github-development.md)).
+([what the feature does](../features/github.md), [why it is built this way](../decisions/0010-github-development.md)).
 
 > **Time:** about 10 minutes. One form on GitHub, two rows in the database, one check. There is no review by GitHub.
 >
@@ -189,4 +189,4 @@ then delete the old one. If a secret was ever seen by someone else, do this at o
       restarted (Part 4)
 - [ ] Catalog shows `oauthReady: true` for `github` (Part 6)
 - [ ] One real sign-in, one repository made from Chat, one disconnect (Part 6)
-- [ ] The owner has read the open points in [ADR 0009](../decisions/0009-github-development.md#open-points-for-the-owner)
+- [ ] The owner has read the open points in [ADR 0010](../decisions/0010-github-development.md#open-points-for-the-owner)

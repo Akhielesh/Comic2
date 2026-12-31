@@ -494,6 +494,7 @@ export const buildAttachmentsBlock = (
   const manifest: string[] = [];
   const inlined: string[] = [];
   let budget = ATTACH_TOTAL_CHARS;
+  let unread = false;
 
   for (const att of attachments) {
     if (!att || typeof att.name !== 'string' || typeof att.dataUri !== 'string') continue;
@@ -510,7 +511,8 @@ export const buildAttachmentsBlock = (
       if (text != null) {
         const slice = text.slice(0, Math.min(ATTACH_PER_FILE_CHARS, budget));
         budget -= slice.length;
-        const truncatedNote = slice.length < text.length ? `\n…(truncated — the full file is available to run_python at /input/${att.name})` : '';
+        const rest = canRunPython ? ` — the full file is available to run_python at /input/${att.name}` : '; the rest of the file is not available to you, so say which part you read';
+        const truncatedNote = slice.length < text.length ? `\n…(truncated${rest})` : '';
         manifest.push(`- ${att.name} (${mime}, ${size}) — contents included below.`);
         inlined.push(`--- ${att.name} ---\n${slice}${truncatedNote}`);
         continue;
@@ -520,13 +522,14 @@ export const buildAttachmentsBlock = (
     manifest.push(
       canRunPython
         ? `- ${att.name} (${mime}, ${size}) — binary/large file; read or process it by writing code with the run_python tool (mounted read-only at /input/${att.name}).`
-        : `- ${att.name} (${mime}, ${size}) — binary file; its contents can't be inlined here.`
+        : `- ${att.name} (${mime}, ${size}) — you can NOT read this file here. Say so plainly, never guess what is in it, and ask for the text to be pasted.`
     );
+    if (!canRunPython) unread = true;
   }
 
   if (!manifest.length) return '';
 
-  let block = `\n\nATTACHED FILES — the user attached the following file(s) to THIS message. You CAN access them. NEVER tell the user you can't open, read, or reference an attachment.
+  let block = `\n\nATTACHED FILES — the user attached the following file(s) to THIS message. ${unread ? 'You can access the ones whose contents or picture you are given.' : "You CAN access them. NEVER tell the user you can't open, read, or reference an attachment."}
 ${manifest.join('\n')}`;
   if (inlined.length) {
     block += `\n\nAttached file contents:\n${inlined.join('\n\n')}`;

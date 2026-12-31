@@ -37,7 +37,9 @@ from `Dockerfile.cloudflare`. Railway-injected `RAILWAY_*` vars were deliberatel
 |---|---|---|---|---|
 | `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` | frontend + backend JWT validation | ✅ | — | Anon client; JWT-only on backend |
 | `SUPABASE_URL` / `SUPABASE_ANON_KEY` | backend | ✅ | — | |
-| `SUPABASE_SERVICE_ROLE_KEY` | `services/supabase.ts` (admin client) | ✅ 🔐 | — | The workhorse client (~43 sites) |
+| `SUPABASE_SERVICE_ROLE_KEY` | `services/supabase.ts` (admin client) | ✅ 🔐 | — | The workhorse client (~43 sites). Also seals stored secrets while `SECURE_STORE_KEY` is unset: **set that first, then replace this one** (live-security-runbook.md §1) |
+| `SECURE_STORE_KEY` | `lib/secureStore.ts` | ⭕ 🔐 | — | 32+ random characters. Seals `user_api_keys`, `connection_credentials`, `user_settings`, `user_space_docs` and the sign-in flows. Unset or shorter: the service role key does it, as before. Never remove or change it without the steps in live-security-runbook.md §1; keep a copy outside D1 |
+| `SECURE_STORE_PREVIOUS_KEY` | `lib/secureStore.ts`, `services/resealStoredSecrets.ts` | ⭕ 🔐 | — | Only during a key change: the key used before. While it is set, each start moves the stored rows to `SECURE_STORE_KEY` and logs `stored_secrets_resealed`. Used exactly as stored. Remove it only after the last step in live-security-runbook.md §1 (`settled: true`) |
 | `VITE_API_BASE_URL` | frontend | ✅ | — | Unset in production → same-origin `/api` (the `dreamstream-api` Worker → backend container) |
 | `VITE_AUTH_REDIRECT_URL` | frontend auth | ✅ | — | |
 | `VITE_DS_SKIN_EVERYWHERE` | build only (`vite.config.ts` `dsSkinEverywherePlugin`; docs/design/atlas-skin.md "Wave 9 (bridge)") | ⭕ | — | Cloudflare Pages **build** var, the kill switch for the Atlas design language on every host. Unset (the default) or any value but exactly `off` keeps the `data-ds-skin="atlas"` attribute that `index.html` (and every page entry that carries it, such as `live.html`) ships on `<html>`. `off` strips the skin attribute (the Atlas token block) from every HTML entry at build time; the comics host still boots the skin at runtime (`services/dsSkin.ts`). It is not a full rollback: dark on every page from first paint (`public/theme-boot.js` plus the root `initTheme()` in `index.tsx`) and the bridge D4 token moves stay, so a saved dark theme still opens the legacy pages in dark. Reverting the theme change needs a code revert of the `<script src="/theme-boot.js">` tag in `index.html` and of that `initTheme()` call. Only the exact value `off` strips the attribute; `OFF`, `false`, `0` keep the skin, and the build logs a warning for them. Setting `off` takes a rebuild |
@@ -118,6 +120,18 @@ Both switches are on only when exactly `on`, and then only for the people the ro
 |---|---|---|---|---|
 | `PLATFORM_DOCS` | `server/src/ai/tools/platformDocs.ts` (`platformDocsFor(req)`: the chat tools `email_draft` and `deck_create`) | ⭕ | — | Backend env: a `vars` entry in `api-proxy/wrangler.jsonc` or a D1 `backend_env` row. Default unset = off. `off` rolls back the chat tools |
 | `VITE_PLATFORM_DOCS` | frontend (`services/platformFlags.ts`: the Word button on chat documents, the comic pitch deck, the draft cards, their rows in Settings → Tools) | ⭕ | — | Cloudflare Pages **build** var. Default unset = off, for admins too. Rolling back means unsetting it and rebuilding. Pairs with `PLATFORM_DOCS` |
+
+## Chat: 3D designs (`build_3d_design`)
+
+One rollout **stage**, read once per chat request with the Comic Studio parser below (`parseFlagStage`): `off` |
+`admins` | `all`, case and spaces ignored; `everyone` = `all`; a bare `on` / `true` / `1` / `yes` means **admins
+only**; `false` / `0` / `no` = `off`; unset or anything else = the code default, `all`. "Admins" is the same check the usage budget makes
+(bootstrap `ADMIN_EMAILS` + `user_roles`), which fails closed. The client reads no env: the switch decides only
+whether the server offers the tool, so with it off no new `design_3d` card is made.
+
+| Var | Consumer | Req? | Cost | Notes |
+|---|---|---|---|---|
+| `CHAT_3D_DESIGN` | `server/src/ai/tools/registry.ts` (`design3DStage`, `resolveTools`) and `server/src/routes/chat.ts` (`prepareChat`): the chat tool `build_3d_design` and its `design_3d` card (`shared/design3d`) | ⭕ | — | Staged: `off` \| `admins` \| `all`. Code default `all`. **Production: `all`** (a `vars` entry in `api-proxy/wrangler.jsonc`): on for everyone, the owner's decision of 2026-12-30 (`docs/research-lab/README.md`, decision D14). Free: the tool places and checks the parts in-app and makes no model call of its own, so free turns keep it; a design turn sends the tool's guide and the current design with the message and leads with the strong chat model. **Kill switch:** `off` = the tool is never offered or built on any path (chat, agents) and a design sent with a message (`ChatRequest.design3d`) is ignored; cards made earlier are not touched. `admins` = only admin accounts are offered it. Way back = this `vars` line + deploy |
 
 ## Comic Studio: live agent, dialogue, Pro editor v2 (agent-editor plan §5)
 

@@ -20,6 +20,7 @@ import type {
 import type { EmailDoc, EmailReview } from './packages/platform-core/src/contract/email.js';
 import type { DeckSpec, OverlapPair } from './packages/platform-core/src/contract/deck.js';
 import type { GithubActionArtifact, GithubRunArtifact, GithubWorkspaceArtifact } from './shared/github.js';
+import type { Design3DData } from './shared/design3d/spec.js';
 
 export type ApiBillingInfo = {
   reservationId?: string;
@@ -611,6 +612,12 @@ export type ChatRequest = {
   turnId?: string;
   /** With a pinned `model`: that model or an honest failure, never another model in its place. */
   onlyThisModel?: boolean;
+  /**
+   * The newest 3D design this chat shows (the data of its latest `design_3d` card), sent so `build_3d_design` can
+   * change it part by part instead of starting again. The server reads it through shared/design3d normalizeScene
+   * and ignores it when it is not a design or is too long. Absent: the next design starts from nothing.
+   */
+  design3d?: unknown;
 };
 
 export type ChatToolEvent = { tool: string; query?: string; ok: boolean; summary?: string };
@@ -2497,6 +2504,12 @@ export type UIBlock =
   | UIHeadingBlock | UITextBlock | UIBadgeBlock | UIPillBlock | UIKeyValueBlock
   | UICalloutBlock | UIImageBlock | UIProgressBlock | UITimelineBlock | UIRatingBlock | UITagsBlock | UIGaugeBlock | UIBarsBlock
   | UIStepsBlock | UIQuoteBlock | UIMapBlock | UIMetricBlock | UISparklineBlock | UIChartBlock | UITableBlock;
+
+/**
+ * An interactive 3D model made of named parts (`design_3d`, server: ai/tools/design3d.ts `build_3d_design`). The shape
+ * language, the solver and the limits live in shared/design3d; the card reads the data through normalizeDesignData.
+ */
+export type Design3DArtifact = Design3DData;
 
 export interface GenerativeUIArtifact {
   title?: string;

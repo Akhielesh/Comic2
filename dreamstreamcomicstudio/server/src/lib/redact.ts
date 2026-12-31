@@ -30,6 +30,8 @@ const re = (body: string, flags = 'g'): RegExp => new RegExp(`${B}${body}`, flag
 const WHOLE: RegExp[] = [
   // JSON web tokens (Supabase access tokens, MiniMax keys).
   re('eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}'),
+  // Supabase's newer keys.
+  re('sb_(?:secret|publishable)_[A-Za-z0-9_-]{8,}'),
   re('sk-or-v1-[A-Za-z0-9]{16,}'),
   re('sk-ant-[A-Za-z0-9_-]{16,}'),
   re('sk-(?:proj-)?[A-Za-z0-9_-]{16,}'),

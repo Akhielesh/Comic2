@@ -80,6 +80,8 @@ export const ARTIFACT_TOOLS: Record<string, string[]> = {
   // Chat and Comic Studio as one (dr-chatlink): a free idea card, and one of the person's own comics (DreamStream on).
   comic_idea: ['start_comic_idea'],
   comic_status: ['comic_status'],
+  // An object as named parts: the chat model writes the parts as the tool arguments, and changes them part by part.
+  design_3d: ['build_3d_design'],
   // Calendar — read agenda + the confirmed write tools that emit a draft card.
   calendar_agenda: ['calendar_agenda'],
   calendar_event_draft: ['calendar_create_event', 'calendar_create_events', 'calendar_update_event', 'calendar_delete_event', 'calendar_rsvp'],
@@ -131,6 +133,7 @@ export const EXAMPLE_PROMPT: Record<string, string> = {
   deck_draft: 'Make a three-slide deck reviewing our season one launch, with a chart of RSVPs by week',
   comic_idea: 'Make this a comic: a shy fox carries the last lantern across a frozen lake',
   comic_status: "How's my comic going?",
+  design_3d: 'Design a small camera drone in 3D',
   calendar_agenda: "What's on my calendar this week?",
   calendar_event_draft: 'Add coffee with Priya the day after tomorrow at 3pm to my calendar',
   game: "Let's play Snake",

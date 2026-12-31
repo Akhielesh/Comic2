@@ -62,7 +62,9 @@ import {
 import { recordUnreservedHelperUsage } from '../services/billingLedger.js';
 import { recordModelUsage } from '../services/modelStats.js';
 import { assistantContextJson, sanitizeAssistantContext } from '../ai/assistantPolicy.js';
-import { resolveTools, type ChatTool } from '../ai/tools/registry.js';
+import { design3DStage, resolveTools, type ChatTool } from '../ai/tools/registry.js';
+import { DESIGN3D_TOOL_NAME, readRequestDesign } from '../../../shared/design3d/index.js';
+import { stageAllows } from '../../../shared/comic/capabilities.js';
 import { boardBlock, coercePlannerBoard, parseBoardPlan, plannerSystemPrompt, tileToolCheatsheet, toLegacyPlan } from '../ai/dashboardPlanner.js';
 import { selectRelevantTools, ROUTABLE_TOOL_NAMES, PLATFORM_ROLLOUT_TOOL_NAMES } from '../../../toolCatalog.js';
 import { addressesPastedIn, addressesTypedIn, bindPlatformScope, platformDocsFor, platformToolContext } from '../ai/tools/platformDocs.js';
@@ -493,6 +495,56 @@ const closestTools = (tools: ChatTool[], text: string, max: number): ChatTool[] 
     .map((x) => x.tool);
 };
 
+// 3D design intent. When a message asks for a physical thing in 3D, build_3d_design is put on the table even if
+// the keyword router gave its slots away: "design a desk lamp" names no keyword of the tool. Kept specific, so it
+// does not fire on everyday chat: either the words for it in a message that asks for something to be made or
+// shown, or a making verb followed in the same sentence by a thing you could hold. Nouns that usually mean
+// something else (table, case, frame, part, tool, model) are not listed.
+//
+// The words alone are not a request. "How does 3D printing work?", "is it better in 3D?" and "what does CAD stand
+// for?" are questions about the subject, and a design turn leaves the fast lane, which takes more of a person's
+// allowance than the question needs.
+const DESIGN_3D_WORDS = /\b(?:3-?d|three[- ]dimensional|holograms?|holographic|exploded[- ]view|cad (?:model|drawing|design|file)s?)\b/i;
+// Things called 3D that are not a design ("a 3D printer", "3D movies"): taken out first.
+const NOT_A_3D_DESIGN = /\b3-?d[- ](?:print(?:er|ers|ing)|scann(?:er|ers|ing)|movies?|films?|tvs?|televisions?|glasses|cinemas?|games?|audio|sound|touch|secure|animations?|graphics)\b/gi;
+// Asking for it: a making verb, a showing verb, the frame of a request, or the thing named as what is wanted
+// ("3D model of a drone", "a gearbox in 3D").
+const MAKING_VERB =
+  /\b(?:mak(?:e|ing)|creat(?:e|ing)|build(?:ing)?|design(?:ing)?|draw|sketch(?:ing)?|render|visuali[sz](?:e|ing)|generat(?:e|ing)|produc(?:e|ing)|prototyp(?:e|ing)|construct(?:ing)?|mock(?:ing)?[- ]?up)\b|\bmodel (?:it|this|that|these|those|me)\b/i;
+const ASKS_FOR_IT =
+  /\b(?:show|display|turn|convert|put|open)\b(?! (?:me |us )?(?:how|why|what|when|where|whether|if)\b)|\b(?:i want|i need|we want|we need|i(?:'d| would) (?:like|love)|can you|could you|would you|will you|can i|could i|may i|let'?s|let me|give me|help me|please|pls|looks? like)\b|\b(?:models?|views?|designs?|render(?:ing)?s?|drawings?|mock[- ]?ups?|prototypes?|blueprints?|versions?|holograms?) (?:of|for)\b|\b(?:in|into|as) (?:a )?(?:3-?d|three dimensions|cad|hologram)\b/i;
+// Asking about it instead: an explanation, a yes-or-no question, a comparison, something to learn or to buy.
+const ASKS_ABOUT_IT =
+  /^\s*(?:is|are|was|were|does|do|did|has|have|should|which|when|where)\b|\b(?:explain|describe|define|tell me (?:about|how|why|what)|what(?:'s| is| are| was| were| does| do)|how (?:does|do|did|is|are|was|were)|why|who|difference between|meaning of|history of|stands? for|learn(?:ing)?|teach|tutorials?|courses?|recommend|best|should i|buy(?:ing)?)\b/i;
+// A question that is still a request: "how do I make a 3D model of my house?", "can you explain it, then build one?".
+const ASKS_HOW_TO_MAKE =
+  /\b(?:how (?:do|can|could|would|should) (?:i|we|you)|help me|can you|could you|would you|please)\b[^.?!\n]{0,40}?\b(?:make|create|build|design|draw|sketch|render|visuali[sz]e|generate|prototype|model)\b/i;
+const asksFor3D = (text: string): boolean => (ASKS_ABOUT_IT.test(text) ? ASKS_HOW_TO_MAKE.test(text) : MAKING_VERB.test(text) || ASKS_FOR_IT.test(text));
+// "CAD" alone counts too, except where it is the Canadian dollar ("100 usd to cad", "the price in CAD").
+const CAD_WORD = /\bcad\b/i;
+const CAD_AS_MONEY = /[$€£¥]|\d\s?cad\b|\b(?:usd|eur|gbp|aud|inr|jpy|dollars?|currenc(?:y|ies)|exchange|pric(?:e|es|ed|ing)|costs?|worth|salary|tax(?:es)?)\b/i;
+// Where a listed thing is software or money ("machine learning", "search engine", "housing market"): taken out first.
+const NOT_A_THING =
+  /\b(?:machine[- ]learning|(?:virtual|state) machines?|(?:search|recommendation|game|rendering|rules|query) engines?|device (?:drivers?|management)|housing (?:market|prices?|costs?|data)|(?:tax|income|tournament) brackets?|keyboard shortcuts?|(?:help|service) desk|car (?:loans?|insurance|payments?|rentals?))\b/gi;
+// What is being made lives on a screen or a page, whatever it is about ("an app for my drone", "a story about a robot").
+const SCREEN_WORK =
+  '\\b(?:apps?|applications?|web ?(?:sites?|pages?)|landing pages?|dashboards?|logos?|apis?|databases?|games?|simulat(?:or|ion)s?|stor(?:y|ies)|comics?|essays?|poems?|scripts?|programs?|software|spreadsheets?|presentations?)\\b';
+const MAKES_A_THING = new RegExp(
+  '\\b(?:design(?:ing)?|build(?:ing)?(?! quality)|model(?:l?ing)?(?! (?:of|year|number|name)\\b)|prototyp(?:e|ing)|mock(?:ing)?[- ]?up|sketch(?:ing)?|visuali[sz](?:e|ing))\\b' +
+    `(?:(?!${SCREEN_WORK})[^.?!\\n]){0,60}?` +
+    '\\b(?:drones?|quadcopters?|robots?|enclosures?|housings?|brackets?|chassis|gadgets?|devices?|machines?|mechanisms?|furniture|chairs?|desks?|shel(?:f|ves)|lamps?|vehicles?|cars?|bikes?|rockets?|engines?|gearbox(?:es)?|keyboards?|speakers?|headsets?|bottles?|mugs?)\\b' +
+    `(?![^.?!\\n]{0,30}${SCREEN_WORK})`,
+  'i'
+);
+
+export const is3DDesignIntent = (text: string): boolean => {
+  if (!text) return false;
+  const said = text.replace(NOT_A_3D_DESIGN, ' ');
+  const names3D = DESIGN_3D_WORDS.test(said) || (CAD_WORD.test(said) && !CAD_AS_MONEY.test(said));
+  if (names3D && asksFor3D(said)) return true;
+  return MAKES_A_THING.test(text.replace(NOT_A_THING, ' '));
+};
+
 // Shared request validation + resolution for both the JSON and streaming handlers.
 // Exported so sibling routes (e.g. /api/recipes) resolve provider, model, billing
 // context and user memory identically instead of duplicating that logic.
@@ -545,6 +597,15 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   const hasAttachmentParts =
     messages.some((m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url')) ||
     (Array.isArray(body.attachments) && body.attachments.length > 0);
+
+  // build_3d_design (CHAT_3D_DESIGN: off | admins | all, docs/infrastructure/ENV_MATRIX.md). The role is looked up
+  // only when the stage asks for it. Left out: the tool is not routed and a design in the request is ignored.
+  const stage3d = design3DStage();
+  const design3dOn = stageAllows(stage3d, stage3d === 'admins' && (await isUsageExemptAdmin(req)));
+  // The 3D design this chat already shows (ChatRequest.design3d), read as data: a safe scene, or nothing when it
+  // is not a design or is too long to carry. With one, or with a message that asks for one, the turn is a design turn.
+  const design3d = design3dOn ? readRequestDesign(body.design3d) : null;
+  const design3dTurn = design3dOn && (design3d !== null || is3DDesignIntent(lastUserText));
 
   // Connected-account privacy: does the history already carry connector content (provenance markers,
   // connector tool calls/results, the connector context block, or — for the plain text today's client
@@ -700,6 +761,9 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     !isStudyIntent(lastUserText) &&
     !isTripIntent(lastUserText) &&
     !repoKind &&
+    // A design turn writes a whole object as parts with sizes (or changes one): the strong path too, however
+    // short the message reads ("can you make the arms longer?").
+    !design3dTurn &&
     isFastLaneChat(lastUserText);
 
   const onlyThisModel = body.onlyThisModel === true && Boolean(requestedModel);
@@ -868,7 +932,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   }
 
   const toolContext =
-    clientContext || attachments.length || req.user?.id
+    clientContext || attachments.length || req.user?.id || design3d
       ? {
           timezone: clientContext?.timezone,
           locale: clientContext?.locale,
@@ -876,6 +940,8 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
           location: clientContext?.location,
           savesBoards: clientContext?.savesBoards,
           ...(attachments.length ? { attachments } : {}),
+          // The 3D design this chat already shows: build_3d_design changes it part by part.
+          ...(design3d ? { design3d } : {}),
           // Scopes connector tools (gmail_search, drive_search, …) to THIS user.
           ...(req.user?.id ? { userId: req.user.id } : {}),
           // Platform drafts: user id, the issued answer, governed status, the typed and pasted addresses ({} when off).
@@ -897,8 +963,9 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // the JSON protocol when it's enabled (Phase 10). Either way, smart-route to the most
   // relevant handful for this message rather than handing over the whole suite.
   const toolsEnabledForProvider = resolved.provider === 'openrouter' || JSON_TOOL_PROTOCOL_ENABLED;
-  // Not by keyword: the repository tools, which come on together, below.
-  const keywordToolNames = ROUTABLE_TOOL_NAMES.filter((name) => !REPO_TOOL_NAMES.includes(name));
+  // Not by keyword: the repository tools, which come on together, below; and build_3d_design for someone the CHAT_3D_DESIGN
+  // switch leaves out.
+  const keywordToolNames = ROUTABLE_TOOL_NAMES.filter((name) => !REPO_TOOL_NAMES.includes(name) && (design3dOn || name !== DESIGN3D_TOOL_NAME));
   let routedToolNames = toolsEnabledForProvider
     ? selectRelevantTools(lastUserText, platformDocs.enabled ? [...keywordToolNames, ...PLATFORM_ROLLOUT_TOOL_NAMES] : keywordToolNames, MAX_MODEL_TOOLS)
     : [];
@@ -936,6 +1003,12 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // actually read/convert/process them with real code (its keywords may not match).
   if (toolsEnabledForProvider && attachments.length) {
     routedToolNames = Array.from(new Set(['run_python', ...routedToolNames])).slice(0, MAX_MODEL_TOOLS);
+  }
+  // On a design turn (a 3D design is in the chat, or the message asks for one), force build_3d_design onto the
+  // table so the model can build the object or change it part by part: "make the arms longer" matches none of
+  // its keywords. The tool calls no model and costs nothing beyond the turn, so free turns keep it.
+  if (toolsEnabledForProvider && design3dTurn) {
+    routedToolNames = Array.from(new Set([DESIGN3D_TOOL_NAME, ...routedToolNames])).slice(0, MAX_MODEL_TOOLS);
   }
   // Connected-account tools are ALWAYS on the table when the user actually has that
   // connector linked — otherwise the keyword router silently drops e.g. gmail_search unless
@@ -993,7 +1066,10 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // win on an id collision.
   const savedAgents = await lookups.savedAgents;
   const requestAgentIds = new Set(requestCustomAgents.map((a) => a.id));
-  const customAgents = [...requestCustomAgents, ...savedAgents.filter((a) => !requestAgentIds.has(a.id))];
+  // An agent of the person's own may list build_3d_design: not for someone the CHAT_3D_DESIGN switch leaves out.
+  const customAgents = [...requestCustomAgents, ...savedAgents.filter((a) => !requestAgentIds.has(a.id))].map((a) =>
+    design3dOn ? a : { ...a, toolNames: a.toolNames.filter((n) => n !== DESIGN3D_TOOL_NAME) }
+  );
 
   // The agent meta-tools (swarm, deep research, delegation) run their own model calls. A free-only turn
   // (X-Free-Only) gives them no paid net at all (noPaidRetry: no paid retry, a verified-free worker pick);
@@ -1154,7 +1230,11 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
       mcpTools = closestTools(mcpTools, lastUserText, Math.max(MCP_MIN_TOOLS, MAX_MODEL_TOOLS - builtinTools.length));
       const room = MAX_MODEL_TOOLS - mcpTools.length;
       if (builtinTools.length > room) {
-        const forced = (t: ChatTool) => t.name === 'web_search' || isConnectorToolName(t.name) || (attachments.length > 0 && t.name === 'run_python');
+        const forced = (t: ChatTool) =>
+          t.name === 'web_search' ||
+          isConnectorToolName(t.name) ||
+          (attachments.length > 0 && t.name === 'run_python') ||
+          (design3dTurn && t.name === DESIGN3D_TOOL_NAME);
         let spare = Math.max(0, room - builtinTools.filter(forced).length);
         builtinTools = builtinTools.filter((t) => forced(t) || spare-- > 0);
       }

@@ -134,7 +134,13 @@ describe('App inside the DreamStream iOS app: the sign-in hand-off', { timeout: 
     auth.user = USER;
     window.history.replaceState({}, '', '/?view=dashboard');
     const page = render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Account and settings' }, SLOW));
+    const trigger = await screen.findByRole('button', { name: 'Account and settings' }, SLOW);
+    // The press is awaited. The page is still loading its own chunks here, and a press through React's test queue
+    // that is not awaited can leave that render unfinished in the queue: the page then never updates again, and the
+    // panel (a chunk of its own) never shows. That is the test queue, not the app; React warns about it by name.
+    await act(async () => {
+      fireEvent.click(trigger);
+    });
     const dialog = await screen.findByRole('dialog', { name: 'Account and settings' });
     const signingIn = watchFor('Signing you in…');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Sign out' }));

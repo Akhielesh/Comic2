@@ -87,5 +87,11 @@ export const widgetTitle = (artifact: { type: string; data: unknown }): string =
   return typeof own === 'string' ? own.trim().slice(0, 80) : words(artifact.type);
 };
 
+/**
+ * Cards known by their title, not by the call that made them: a 3D design is changed by a new call in every answer,
+ * and each version should open at the size and view the one before it was left at.
+ */
+const KEYED_BY_TITLE: ReadonlySet<string> = new Set(['design_3d']);
+
 export const widgetInstanceKey = (artifact: { type: string; data: unknown; origin?: { tool: string; args: Record<string, unknown> } }): string =>
-  `${artifact.type}:${hash(artifact.origin ? `${artifact.origin.tool}${stable(artifact.origin.args)}` : widgetTitle(artifact))}`;
+  `${artifact.type}:${hash(artifact.origin && !KEYED_BY_TITLE.has(artifact.type) ? `${artifact.origin.tool}${stable(artifact.origin.args)}` : widgetTitle(artifact))}`;

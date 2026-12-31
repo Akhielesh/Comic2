@@ -1,4 +1,4 @@
-# 0009. Development happens on the person's own GitHub
+# 0010. Development happens on the person's own GitHub
 
 - **Status:** Proposed
 - **Date:** 2026-12-30

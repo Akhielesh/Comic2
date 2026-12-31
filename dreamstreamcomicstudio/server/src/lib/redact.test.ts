@@ -14,6 +14,8 @@ const FAKE = {
   githubSignIn: `gho_${'test0000'.repeat(5)}`,
   githubClassic: `ghp_${'test0000'.repeat(5)}`,
   githubFineGrained: `github_pat_${'test0000'.repeat(3)}_${'test0000'.repeat(7)}`,
+  supabaseSecret: `sb_secret_${'test0000'.repeat(3)}_test0000`,
+  supabasePublic: `sb_publishable_${'test0000'.repeat(3)}_test0000`,
   jwt: `eyJ${'a'.repeat(20)}.eyJ${'b'.repeat(30)}.${'c'.repeat(40)}`
 };
 

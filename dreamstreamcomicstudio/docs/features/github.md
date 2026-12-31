@@ -4,7 +4,7 @@ People link their GitHub account and ask Chat to build something. The agent writ
 runs the code on their GitHub Actions, reads the output, fixes what failed, and opens a draft pull request. Nothing is
 created, merged or allowed until the person presses the button on a card.
 
-- **Why it works this way:** [ADR 0009](../decisions/0009-github-development.md)
+- **Why it works this way:** [ADR 0010](../decisions/0010-github-development.md)
 - **Owner setup of the sign-in:** [`connectors/github-setup.md`](../connectors/github-setup.md)
 - **The connector framework under it:** [`CONNECTORS_FRAMEWORK.md`](../CONNECTORS_FRAMEWORK.md)
 
