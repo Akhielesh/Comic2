@@ -650,7 +650,7 @@ const ConnectionRow: React.FC<{
         </div>
       </div>
       {repositories && (
-        <div className="mt-3 border-t border-[var(--ds-hairline-soft)] pt-3 sm:ml-[52px]">
+        <div className="mt-3 border-t border-[var(--ds-hairline-soft)] pt-3">
           <GithubRepositories connectionId={conn.id} />
         </div>
       )}

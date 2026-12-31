@@ -118,7 +118,7 @@ const Exact: React.FC<{ text: string }> = ({ text }) => (
       typeof piece === 'string' ? (
         piece
       ) : (
-        <span key={i} data-hidden-character="" className={cn('mx-px border px-1 font-mono text-[11px]', RADIUS_PILL, STATUS_SURFACE.attention, STATUS_INK.attention)}>
+        <span key={i} data-hidden-character="" className={cn('mx-0.5 border px-1 font-mono text-[11px]', RADIUS_PILL, STATUS_SURFACE.attention, STATUS_INK.attention)}>
           {piece.hidden}
         </span>
       )
