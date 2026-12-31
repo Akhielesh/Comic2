@@ -38,7 +38,7 @@ const words = (l: ReviewLine | undefined): string => `${l?.place.kind === 'page'
 
 describe('bookReview', () => {
   it('a finished book with nothing noted has no line, and says how many pages it is about', () => {
-    expect(bookReview(finished(), NO_DEVICE)).toEqual({ lines: [], drawn: 6, pages: 6, unchecked: [] });
+    expect(bookReview(finished(), NO_DEVICE)).toEqual({ lines: [], aside: [], drawn: 6, pages: 6, unchecked: [] });
   });
 
   it('a note of the page check says its fault in plain words, with "Fix panel" as the one button', () => {
@@ -120,6 +120,16 @@ describe('bookReview', () => {
     expect(nothingNoted(doc, review, ['cover'])).toBe('The cover has no check of its own, so nothing is noted on it.');
   });
 
+  it('what was set aside was noted all the same: never "nothing noted" over it', () => {
+    const doc = noted(finished(), 2, [{ id: 'f1', panel: 2, severity: 'major', note: 'the lantern is in the wrong hand', dismissed: true }]);
+    const review = bookReview(doc, NO_DEVICE);
+    expect(review.lines).toEqual([]);
+    expect(review.aside.map((l) => l.key)).toEqual([`qc:${at(doc, 2).id}:f1`]);
+    expect(nothingNoted(doc, review)).toBe('What my checks noted is set aside. The whole review still has it.');
+    expect(nothingNoted(doc, review, [at(doc, 2).id])).toBe('What my checks noted on page 2 is set aside. The whole review still has it.');
+    expect(nothingNoted(doc, review, [at(doc, 3).id])).toMatch(/^Nothing noted on page 3\./);
+  });
+
   it('an empty comic and a plan without drawings have nothing to say', () => {
     expect(bookReview(makeQaDoc('empty'))).toMatchObject({ drawn: 0 });
     expect(reviewablePages(null)).toEqual([]);
@@ -146,6 +156,16 @@ describe('the lines a card has now', () => {
     const c = card(doc);
     const again = noted(doc, 2, [{ id: 'f2', panel: 1, severity: 'minor', note: 'the ladder is short' }]);
     expect(now(c, again)).toEqual([`qc:${at(doc, 2).id}:f2`]);
+  });
+
+  it('a very long list never shows more lines than the sentence above it says', () => {
+    let doc = finished('deep-40p', 40);
+    for (const p of doc.pages) doc = noted(doc, p.n, [1, 2, 3].map((i) => ({ id: `f${i}`, panel: 0, severity: i === 1 ? 'major' as const : 'minor' as const, note: `the kite is another shape (${p.n}.${i})` })));
+    const review = bookReview(doc, NO_DEVICE);
+    expect(review.lines.length).toBeGreaterThan(REVIEW_CARD_LIMITS.lines);
+    const c = card(doc);
+    expect(c.lines).toHaveLength(REVIEW_CARD_LIMITS.lines);
+    expect(now(c, doc)).toEqual(c.lines);
   });
 
   it('"many pages changed" turns into the few that are left', () => {

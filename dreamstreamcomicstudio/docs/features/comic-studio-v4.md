@@ -1339,25 +1339,29 @@ at." and one card under it.
   landscape book, stay in the whole review. **See the whole review** opens the full screen above, over the studio.
 - **A line leaves by itself** once its fault is gone or was set aside. The card stores the notes' keys, never their words:
   what it says, its page numbers and its buttons are read from the comic as it is now. A page drawn again brings its new
-  check's notes. When a free fix ran and the check still notes it, the line's button becomes "Open page 4".
+  check's notes. A page that is being drawn, or whose new drawing failed, is said as that, never taken for fixed. When a
+  free fix ran and the check still notes it, the line's button becomes "Open page 4".
 - **A long book stays short:** more than six lines open as the five most serious, with "Show all 40". A card holds at most
   60; the sentence says so when there are more.
 - **Nothing found** is said as what it is: "My checks found nothing to fix. They are the notes made when each page was
   drawn; I did not look at the pictures again.", with one chip, "Look closer at page 1". Drawn pages without a check of
-  their own are named, and are looked at first.
+  their own are named, and are looked at first; when no page has one, a list says so too. Notes the person set aside are
+  said as set aside ("My checks noted 2 things, now set aside, and nothing else."), never as nothing found.
 - **Where it sits:** in the route, right before the Book card's own free answer and behind the same safety screen. It adds
   two messages and changes nothing else, so an open approval stays open and a drawing goes on. It answers with a page open
   too. A message with an attachment, or one that asks for more than the review, goes to the Director. The words it knows
   are English; any other wording goes to the Director as before.
-- **A complaint** in the person's own words ("the dog changes colour", "page 3 looks wrong") goes to the Director, and the
+- **A complaint** in the person's own words ("the dog changes colour from page to page", "page 3 looks wrong") goes to the Director, and the
   same card comes with the reply, about the pages they named or the page they have open. The page doctor's ideas, the
   one-line NOTICED remark and a Book card offered on the side stay out of that reply.
   - **Held by code:** a complaint without a clear order to draw gives the turn no right to draw, so any paid step the
-    Director tries waits for Approve. The card is there whatever the model writes, also when the model fails, and its
+    Director tries waits for Approve. `drawIntentOf` (`server/src/comic/replies.ts`) reads `bookComplaint` itself, so what
+    brings the card never spends ("page 1 is too dark again", "this page is a mess, make it nice"). The card is there whatever the model writes, also when the model fails, and its
     lines, page numbers and buttons come only from the stored checks. When the model writes nothing, the studio says the
     fault back itself.
   - **Instruction only:** that the Director's own sentence says the fault back, offers one fix and asks no menu question
-    (rule 6 and a note on the turn). Nothing in code checks that sentence.
+    (rule 6 and a note on the turn). Nothing in code checks that sentence. The words of a story can read as a complaint
+    ("her dog is missing"): the note tells the Director to go on with the story then; the card still comes.
 - **Beside it:** the review is the main view of its reply. An open Approve comes first and pictures being drawn may join;
   every other card folds. It settles on the person's next message or a newer review ("Review · found 3 things"), not on
   what the studio posts. It shows no price, on an allowance or on an own key; the panel's fixes show theirs in the

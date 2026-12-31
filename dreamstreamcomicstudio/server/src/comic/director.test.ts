@@ -83,6 +83,16 @@ describe('runDirectorTurn', () => {
     expect(reply.cards?.[1]).toMatchObject({ about: [session.doc.pages[0].id] });
   });
 
+  it.each(['page 1 is too dark again', 'the way you draw the faces is horrible', 'the characters are not matching, make them the same', 'page 1 is cut off again'])('nor does "%s": the words the card hears as a complaint never spend', async (text) => {
+    const session = newSession(lakeDrawnDoc());
+    const ctx = testContext(session, { llm: scriptedLlm({ director: [{ text: 'On it.', toolCalls: [toolCall('c1', 'edit_page', { page: 1, instruction: 'more light' })] }, { text: 'I would draw it with more light.' }] }) });
+    await runDirectorTurn(ctx, { text, attachments: [] });
+    await ctx.settled();
+    expect(ctx.imagesFake.calls).toHaveLength(0);
+    expect(session.doc.gate).toMatchObject({ status: 'open' });
+    expect(session.doc.conversation.at(-1)!.cards?.map((c) => c.type)).toEqual(['gate', 'review']);
+  });
+
   it('a tapped option is recorded on its card (reload-safe) and the model history reads "answered: …"', async () => {
     const session = newSession(createEmptyDoc('q-1'));
     const llm = scriptedLlm({

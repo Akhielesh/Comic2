@@ -81,10 +81,10 @@ const Thumb: React.FC<{ studio: StudioController; doc: ComicDoc; place: ReviewPl
   );
 };
 
-/** The page (or COVER_REF) is being drawn right now. */
-const drawingNow = (doc: ComicDoc, id: string): boolean => {
+/** A page the card is about (or COVER_REF) that has no drawing to check now: one is being made, or the last one failed. */
+const awayNow = (doc: ComicDoc, id: string): 'drawing' | 'failed' | null => {
   const status = (id === COVER_REF ? doc.cover : doc.pages.find((p) => p.id === id))?.render.status;
-  return status === 'queued' || status === 'rendering';
+  return status === 'queued' || status === 'rendering' ? 'drawing' : status === 'failed' ? 'failed' : null;
 };
 
 export const ReviewCard: React.FC<Pick<CardProps<ReviewData>, 'card' | 'studio'>> = ({ card, studio }) => {
@@ -207,14 +207,20 @@ const Review: React.FC<{ card: ReviewData; studio: StudioController; doc: ComicD
     );
   };
 
-  // What the card says once it has no line: the pages it is about are being drawn, everything it listed is gone, or the
-  // checks had nothing on it from the start.
-  const drawing = [...new Set(card.lines.map((k) => /^(?:qc|changed|proof:\w+):([^:]+)/.exec(k)?.[1] ?? '').concat(about ?? []))].filter((id) => drawingNow(doc, id));
-  const being = drawing.length === 1 ? headingOf(drawing[0] === COVER_REF ? { kind: 'cover' } : { kind: 'page', pageId: drawing[0], n: doc.pages.find((p) => p.id === drawing[0])?.n ?? 0 }) : `${drawing.length} pictures`;
-  const empty = drawing.length ? `${being} ${drawing.length === 1 ? 'is' : 'are'} being drawn again.` : card.lines.length ? 'Nothing left to look at here.' : nothingNoted(doc, review, about);
+  // A page that is being drawn, or whose new drawing failed, has no line for now: that is said, never taken for fixed.
+  const pagesOfCard = [...new Set(card.lines.map((k) => /^(?:qc|changed|proof:\w+):([^:]+)/.exec(k)?.[1] ?? '').concat(about ?? []))];
+  const drawing = pagesOfCard.filter((id) => awayNow(doc, id) === 'drawing');
+  const failed = pagesOfCard.filter((id) => awayNow(doc, id) === 'failed');
+  const nameOf = (ids: readonly string[]): string => (ids.length === 1 ? headingOf(ids[0] === COVER_REF ? { kind: 'cover' } : { kind: 'page', pageId: ids[0], n: doc.pages.find((p) => p.id === ids[0])?.n ?? 0 }) : `${ids.length} pictures`);
+  const away = [
+    drawing.length ? `${nameOf(drawing)} ${drawing.length === 1 ? 'is' : 'are'} being drawn again.` : '',
+    failed.length ? `${nameOf(failed)} could not be drawn again, so the old ${failed.length === 1 ? 'drawing is' : 'ones are'} still there.` : ''
+  ].filter(Boolean).join(' ');
+  // What the card says once it has no line: that, or everything it listed is gone, or the checks had nothing on it.
+  const empty = away || (card.lines.length ? 'Nothing left to look at here.' : nothingNoted(doc, review, about));
   const shown = reviewablePages(doc);
   const lookPage = about?.length ? shown.find((p) => about.includes(p.id))?.n : review.unchecked[0] ?? shown[0]?.n;
-  const look = card.lines.length || card.looked || drawing.length ? null : lookPage ? { label: `Look closer at page ${lookPage}`, text: lookCloserText(lookPage) } : about?.includes(COVER_REF) ? { label: 'Look closer at the cover', text: LOOK_AT_COVER } : null;
+  const look = card.lines.length || card.looked || away ? null : lookPage ? { label: `Look closer at page ${lookPage}`, text: lookCloserText(lookPage) } : about?.includes(COVER_REF) ? { label: 'Look closer at the cover', text: LOOK_AT_COVER } : null;
   const gone = card.lines.length > 0 && live.length < card.lines.length;
 
   const fix = fixing?.act.kind === 'panel' ? fixing.act : null;
@@ -244,6 +250,7 @@ const Review: React.FC<{ card: ReviewData; studio: StudioController; doc: ComicD
       ) : (
         <p className={cn('m-0 text-[13px] leading-snug', MUTED, WRAP_TEXT)}>{say(empty)}</p>
       )}
+      {away && lines.length > 0 && <p className={cn('m-0 text-[13px] leading-snug', MUTED, WRAP_TEXT)}>{say(away)}</p>}
       <p role="status" className={cn('m-0 text-[12.5px] leading-snug', MUTED, WRAP_TEXT, !note && 'sr-only')}>
         {note}
       </p>
@@ -266,7 +273,11 @@ const Review: React.FC<{ card: ReviewData; studio: StudioController; doc: ComicD
         <Suspense fallback={null}>
           <PanelSheet
             open
-            onClose={() => setFixing(null)}
+            // Focus goes back to "Fix panel 2"; when its line has left meanwhile, the effect above takes it on.
+            onClose={() => {
+              setFixing(null);
+              anchor.current?.focus({ preventScroll: true });
+            }}
             studio={studio}
             pageId={fix.pageId}
             panelId={fix.panelId}

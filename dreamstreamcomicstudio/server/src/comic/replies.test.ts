@@ -97,6 +97,21 @@ describe('drawIntentOf', () => {
     ['her hair is different on every page', 'none'],
     ["I don't like the way you draw him", 'none'],
     ['there is nobody in the boat, you forgot them again', 'none'],
+    // The words only the review's card knows (shared/comic/reviewAsk.ts) hold the money too.
+    ["it's too dark again", 'none'],
+    ['page 1 is cut off again', 'none'],
+    ['the cover is too busy again', 'none'],
+    ['the way you draw the faces is horrible', 'none'],
+    ['the characters are not matching, make them the same', 'none'],
+    ['this page is a mess, make it nice', 'none'],
+    ['the pages are too dark, make the book brighter', 'none'],
+    // "again" in a sentence that tells what is there is no order; beside the thing to make, it is one.
+    ['page 2 has six fingers again', 'none'],
+    ['the dog lost the hat again on page 3', 'none'],
+    ['page 2 again, please', 'redraw'],
+    ['the cover again please', 'redraw'],
+    ['make page 3 again, it is too dark', 'redraw'],
+    ['draw page 4 where the robot is broken', 'explicit'],
     // An order beside the complaint still is one.
     ['the cover is bad, redo it', 'redraw'],
     ['page 2 looks weird, draw it again', 'redraw'],
@@ -108,6 +123,14 @@ describe('drawIntentOf', () => {
     ['', 'none']
   ])('%s → %s', (text, want) => {
     expect(drawIntentOf(text)).toBe(want);
+  });
+
+  it('a long complaint holds the money as a short one does, and reads in no time', () => {
+    const long = `${'We read it together at the kitchen table and went through it slowly, page by page. '.repeat(40)}The pages are too dark, make the book brighter.`;
+    expect(long.length).toBeGreaterThan(3000);
+    const at = performance.now();
+    expect(drawIntentOf(long)).toBe('none');
+    expect(performance.now() - at).toBeLessThan(250);
   });
 });
 

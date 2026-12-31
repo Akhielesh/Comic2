@@ -47,6 +47,8 @@ export interface ReviewLine {
 export interface BookReview {
   /** Everything still to look at, the most serious first (what was set aside is left out). */
   lines: ReviewLine[];
+  /** What the checks noted and the person set aside: "nothing noted" would be false over these. */
+  aside: ReviewLine[];
   /** Pages with a drawing the person may see. */
   drawn: number;
   /** Pages in the book. */
@@ -94,7 +96,7 @@ const plainWords = (note: DirectorNote): string => {
 
 /** Plan notes that change nothing a reader can see: they stay in the whole review. So does a landscape book's shape. */
 const PLAN_ONLY_RE = /^cont:[^:]+:(?:repeats|clears_nothing):/;
-const isReviewLine = (note: DirectorNote): boolean => !note.dismissed && !PLAN_ONLY_RE.test(note.key) && !note.key.startsWith('proof:landscape_book') && !(note.source === 'page_check' && /Automatic page check returned no usable result/i.test(note.text));
+const isReviewLine = (note: DirectorNote): boolean => !PLAN_ONLY_RE.test(note.key) && !note.key.startsWith('proof:landscape_book') && !(note.source === 'page_check' && /Automatic page check returned no usable result/i.test(note.text));
 
 const openPage = (page: Pick<Page, 'id' | 'n'>): { label: string; client: ClientAction } => ({ label: `Open page ${page.n}`, client: { type: 'open_page', pageId: page.id } });
 
@@ -200,7 +202,8 @@ export interface BookReviewOptions extends DirectorNotesOptions {
 /** The whole review: serious faults first, then what changed since it was drawn, then the small things. */
 export function bookReview(doc: ComicDoc, opts: BookReviewOptions = {}): BookReview {
   const drawn = reviewablePages(doc);
-  const noted = directorNotes(doc, opts).filter(isReviewLine).map((n) => lineOf(doc, n)).filter((l): l is ReviewLine => !!l);
+  const all = directorNotes(doc, opts).filter(isReviewLine).map((n) => lineOf(doc, n)).filter((l): l is ReviewLine => !!l);
+  const noted = all.filter((l) => !l.note?.dismissed);
   const major = noted.filter((l) => l.severity === 'major');
   const minor = noted.filter((l) => l.severity === 'minor');
   const changed = changedLines(doc, drawn);
@@ -212,6 +215,7 @@ export function bookReview(doc: ComicDoc, opts: BookReviewOptions = {}): BookRev
           ...saidOnce(changed, MANY.changed, (l) => l.text === NO_WORDS, 'The plan or the look changed since they were drawn.'),
           ...saidOnce(minor, MANY.small, () => true, 'On a phone, the words are small to read.')
         ],
+    aside: all.filter((l) => l.note?.dismissed),
     drawn: drawn.length,
     pages: Array.isArray(doc?.pages) ? doc.pages.length : 0,
     unchecked: drawn.filter((p) => !checked(p)).map((p) => p.n)
@@ -223,7 +227,8 @@ const onPage = (line: ReviewLine): string | null => (line.place.kind === 'page' 
 /**
  * The lines a card has now: the ones it was posted with that are still true, so a fault that is gone or set aside leaves
  * by itself. Two kinds change their key on the way and stay the same subject: a page drawn again brings its new check's
- * notes, and one line for many pages turns into the few that are left (or the other way round).
+ * notes, and one line for many pages turns into the few that are left (or the other way round). Never more than a card
+ * holds: the sentence above a very long list says how many it has.
  */
 export function linesOnCard(card: Pick<ReviewCard, 'lines'>, review: BookReview): ReviewLine[] {
   const keys = new Set(card.lines);
@@ -235,7 +240,7 @@ export function linesOnCard(card: Pick<ReviewCard, 'lines'>, review: BookReview)
     const prefix = Object.values(MANY).find((m) => l.key.startsWith(m));
     if (!prefix) return false;
     return l.place.kind === 'pages' ? l.place.ids.some((id) => keys.has(`${prefix}${id}`)) : !!page && keys.has(groupKey(prefix));
-  });
+  }).slice(0, REVIEW_CARD_LIMITS.lines);
 }
 
 /** The card's keys for these lines: every one of them, up to what a card holds. */
@@ -250,6 +255,7 @@ export const nothingNoted = (doc: ComicDoc, review: BookReview, about: readonly 
   const ns = reviewablePages(doc).filter((p) => about.includes(p.id)).map((p) => p.n);
   const named = `${ns.length === 1 ? 'page' : 'pages'} ${list(ns.map(String))}`;
   if (about.length && !ns.length) return 'The cover has no check of its own, so nothing is noted on it.';
+  if ((about.length ? linesAbout(review.aside, about) : review.aside).length) return `What my checks noted${ns.length ? ` on ${named}` : ''} is set aside. The whole review still has it.`;
   const unchecked = ns.length ? ns.every((n) => review.unchecked.includes(n)) : review.unchecked.length === review.drawn;
   if (unchecked) return ns.length ? `${upperFirst(named)} ${ns.length === 1 ? 'has' : 'have'} no check of ${ns.length === 1 ? 'its' : 'their'} own, so nothing is noted there.` : 'None of the drawn pages has a check of its own, so nothing is noted.';
   return `Nothing noted${ns.length ? ` on ${named}` : ''}. ${ns.length === 1 ? 'That is the check made when the page was drawn, not a new look at the picture.' : 'These are the checks made when each page was drawn, not a new look at the pictures.'}`;

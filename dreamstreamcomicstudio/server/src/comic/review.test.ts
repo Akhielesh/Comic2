@@ -7,7 +7,7 @@ import type { ReviewCard } from '../../../shared/comic/review/card.js';
 import { conversationForDirector, runDirectorTurn } from './director.js';
 import { sixPageDrawnDoc } from './golden/fixtures.js';
 import { newSession, plannedDoc, scriptedLlm, testContext, type ScriptStep } from './orchestrator.fakes.js';
-import { answerWithReview, complaintNote, complaintOf, reviewText } from './review.js';
+import { answerWithReview, complaintLine, complaintNote, complaintOf, reviewText } from './review.js';
 
 beforeEach(() => {
   vi.spyOn(console, 'info').mockImplementation(() => undefined);
@@ -17,7 +17,7 @@ beforeEach(() => {
 const AT = 1_700_000_000_000;
 const ASKS = ['Review my comic', 'any problems with my comic?', "what's wrong with my comic?"];
 
-type Finding = { id: string; panel: number; severity: 'minor' | 'major'; note: string };
+type Finding = { id: string; panel: number; severity: 'minor' | 'major'; note: string; dismissed?: boolean };
 /** A finished comic, every page checked; `notes` are what the checks wrote. */
 const finished = (notes: Record<number, Finding[]> = {}): ComicDoc => {
   const doc = sixPageDrawnDoc();
@@ -76,13 +76,34 @@ describe('the free answer', () => {
   });
 
   it('never says more than the checks can know', () => {
-    const none = { lines: [], drawn: 3, pages: 3, unchecked: [] };
+    const none = { lines: [], aside: [], drawn: 3, pages: 3, unchecked: [] };
     expect(reviewText({ ...none, drawn: 2 })).toContain('nothing to fix on the 2 pages drawn so far.');
     expect(reviewText({ ...none, unchecked: [2] })).toContain('Page 2 has no check of its own');
     expect(reviewText({ ...none, unchecked: [1, 2, 3] })).toBe("None of your 3 pages has a check of its own, so I can't tell from here what is wrong. I can look at one page at a time.");
     expect(reviewText({ ...none, drawn: 1, pages: 1, unchecked: [1] })).toContain('Your page has no check of its own');
     expect(reviewText({ ...none, drawn: 1, pages: 1 })).toContain('I did not look at the picture again.');
     for (const r of [none, { ...none, unchecked: [2] }, { ...none, unchecked: [1, 2, 3] }]) expect(reviewText(r)).not.toMatch(/looked at your/);
+  });
+
+  it('what was set aside was found: never "nothing to fix" over it', () => {
+    const say = (notes: Record<number, Finding[]>) => {
+      const session = newSession(finished(notes));
+      answerWithReview(testContext(session), 'Review my comic');
+      return session.doc.conversation.at(-1)!.text;
+    };
+    const off = { ...lantern, dismissed: true };
+    expect(say({ 2: [off] })).toBe('My checks noted 1 thing, now set aside, and nothing else. They are the notes made when each page was drawn; I did not look at the pictures again.');
+    expect(say({ 2: [off], 3: [off] })).toMatch(/^My checks noted 2 things, now set aside, and nothing else\./);
+    expect(say({ 2: [off], 3: [lantern] })).toBe('I went through your 6 pages. 1 thing to look at.');
+  });
+
+  it('a list over pages that were never checked says so', () => {
+    const doc = finished();
+    for (const p of doc.pages) p.render = { ...p.render, qc: undefined } as Page['render'];
+    doc.pages[1].panels[0].action = 'They walk away over the wet roof';
+    const session = newSession(doc);
+    answerWithReview(testContext(session), 'Review my comic');
+    expect(session.doc.conversation.at(-1)!.text).toBe("I went through your 6 pages. 1 thing to look at. None of these pages has a check of its own, so I can't speak for the drawings.");
   });
 
   it('no page drawn yet: the Director answers', () => {
@@ -163,6 +184,18 @@ describe('a complaint', () => {
     const planned = await turn(plannedDoc(), 'it looks random', [{ text: 'I hear you.' }]);
     expect(reviewOf(planned.reply.cards)).toBeUndefined();
     expect(complaintOf(finished(), 'page 40 is all wrong')).toBeNull();
+  });
+
+  it('no line on the page: set aside, never checked and nothing noted are three different things', () => {
+    const doc = finished({ 2: [{ ...lantern, dismissed: true }] });
+    const about = (n: number) => ({ about: [doc.pages.find((p) => p.n === n)!.id] });
+    doc.pages[3].render = { ...doc.pages[3].render, qc: undefined } as Page['render'];
+    expect(complaintLine(doc, about(2))).toContain('What my checks noted there is set aside, so tell me');
+    expect(complaintLine(doc, about(3))).toContain('My checks noted nothing there, so tell me');
+    expect(complaintLine(doc, about(4))).toContain('I have no check of that drawing, so tell me');
+    expect(complaintNote(doc, about(2))).toContain('set aside by them');
+    expect(complaintNote(doc, about(4))).toContain('never say the checks found nothing');
+    expect(complaintNote(doc, about(4))).not.toContain('noted nothing');
   });
 
   it('a safety note is not handed to the model as something to fix', () => {

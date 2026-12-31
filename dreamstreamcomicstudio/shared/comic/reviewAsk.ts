@@ -74,7 +74,7 @@ export const asksForReview = (text: unknown): boolean => {
 // ── A complaint in the person's own words ────────────────────────────────────
 
 const BAD =
-  "(?:bad|wrong|ugly|weird|awful|terrible|horrible|creepy|blurry|messy|broken|random|inconsistent|strange|odd|off(?! (?:to|on|into|with|for)\\b)|mixed up|messed up|a mess|cut off|cramped|crowded|unreadable|hard to read|deformed|distorted|not right|not good|not (?:the )?same|not consistent|not matching|like (?:someone|somebody|something) else|too (?:dark|bright|small|big|busy))";
+  "(?:bad|wrong|ugly|weird|awful|terrible|horrible|creepy|blurry|messy|broken|random|inconsistent|strange|odd|off(?! (?:to|on|into|with|for)\\b)|mixed up|messed up|a mess|cut off|cramped|crowded|unreadable|hard to read|deformed|distorted|not right|not good|not (?:the )?same|not consistent|not matching|like (?:someone|somebody|something) else|too (?:dark|bright|light|pale|dull|small|big|large|tiny|thin|thick|plain|busy|similar))";
 const VERY = "(?:(?:just|all|still|so|very|really|too|a bit|a little|kind of|kinda|pretty|quite|totally|completely) )*";
 /** What is drawn, or the comic itself. Never the story, the ending, a joke or a price: those are not the checks' to answer. */
 const DRAWN =
@@ -91,7 +91,7 @@ const complaintRes = (): readonly RegExp[] => (complaints ??= [
   /\b(?:something(?:'s| is| looks)?|there(?:'s| is) something) (?:is )?(?:off|wrong|weird|not right|missing)\b/,
   /\b(?:is|are) (?:\w+ )?missing\b(?! (?:you|me|her|him|them|home)\b)|\b(?:nobody|no ?one) (?:is )?(?:in|on|at)\b|\byou forgot\b|\bdisappear(?:s|ed)? (?:on|after|from|in|between) (?:page|panel|the (?:next|last)|every)\b/,
   // "the drawing style keeps changing from page to page", "her hair is different in each picture".
-  /\bkeeps? (?:on )?changing\b|\bchanges? (?:from|on|with|between|in) (?:page|panel|picture|every|each)\b|\bdifferent (?:on|in|from|for) (?:every|each|all|page|panel|picture|the (?:next|last|other|first))\b|\bnot the same (?:on|in|from|as)\b/,
+  /\bkeeps? (?:on )?changing\b|\bchanges? (?:(?:colou?rs?|shape|size|clothes|outfit|face|hair|looks?|style) )?(?:from|on|with|between|in) (?:page|panel|picture|every|each)\b|\bdifferent (?:on|in|from|for) (?:every|each|all|page|panel|picture|the (?:next|last|other|first))\b|\bnot the same (?:on|in|from|as)\b/,
   // "I don't like the drawings", "I hate how he looks".
   new RegExp(`\\bi (?:really )?(?:don't|do not|didn't|did not) (?:really )?(?:like|love) (?:(?:it|this|these|them)(?: at all)?$|how|the way|(?:any of )?(?:the|this|these|his|her|their|my|your) (?:\\w+ ){0,2}?${DRAWN}\\b)`),
   new RegExp(`\\bi (?:really )?hate (?:(?:it|this|these|them)$|how|the way|(?:the|this|these|his|her|their|my|your) (?:\\w+ ){0,2}?${DRAWN}\\b)`)
@@ -100,16 +100,21 @@ const complaintRes = (): readonly RegExp[] => (complaints ??= [
 const WISH_RE = /^(?:i (?:want|need|would like|wish)|i'd like|imagine|suppose)\b|^(?:(?:please|also|and|then|now|just|can you|could you|let) )*(?:make|add|write|have|put|give|change|rename|set|turn|insert|draw|create|start|let|say|show|in the story)\b/;
 /** How it should look, not how it does ("the dragon should look strange", "I'd love it to feel creepy"). */
 const SHOULD_RE = /\b(?:to|should|must|could|would|can|might) (?:look|feel|seem|be)\b/;
+/** "They don't look weird any more", "nothing looks wrong to me": the opposite of a complaint. */
+let fine: RegExp | undefined;
+const saysFine = (part: string): boolean =>
+  (fine ??= new RegExp(`\\b(?:nothing|no longer|never|(?:does|do|did|is|are|was|were)(?:n't| not)(?: think [^,;]{1,30}?)?) (?:(?:looks?|seems?|feels?|is|are) )?${VERY}${BAD}\\b`)).test(part);
 /** "Does it look wrong?" asks; "why does it keep changing?" complains. */
 const YES_NO_RE = /^(?:is|are|was|were|does|do|did|will|would|can|could|should|what if)\b/;
 
-/** The person says, in their own words, that something in the drawn comic is wrong. */
-export const bookComplaint = (text: unknown): boolean => {
-  if (typeof text !== 'string' || text.length > 600) return false;
+/** The person says, in their own words, that something in the drawn comic is wrong. A longer message than `max` is a story
+ *  or a brief, not a complaint to answer with the card; the guard on spending reads much longer ones (drawIntentOf). */
+export const bookComplaint = (text: unknown, max = 600): boolean => {
+  if (typeof text !== 'string' || text.length > max) return false;
   // What somebody says in the comic is not what the person says about it.
   const said = flat(text).replace(/["“][^"”]*["”]/g, ' ');
   return said
     .split(/[.!?;\n]+|,\s+|\s+(?:but|because)\s+/)
     .map((part) => part.replace(/\s+/g, ' ').trim())
-    .some((part) => !!part && !WISH_RE.test(part) && !SHOULD_RE.test(part) && !YES_NO_RE.test(part) && complaintRes().some((re) => re.test(part)));
+    .some((part) => !!part && !saysFine(part) && !WISH_RE.test(part) && !SHOULD_RE.test(part) && !YES_NO_RE.test(part) && complaintRes().some((re) => re.test(part)));
 };

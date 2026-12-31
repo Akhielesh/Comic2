@@ -29,7 +29,8 @@ const readPages = (r: BookReview): string => {
 /** The pages nothing can be said about, or '' when every drawn page has its check. */
 const uncheckedLine = (r: BookReview): string => {
   const ns = r.unchecked;
-  if (!ns.length || r.drawn === ns.length) return '';
+  if (!ns.length) return '';
+  if (r.drawn === ns.length) return r.drawn === 1 ? "The page has no check of its own, so I can't speak for the drawing." : "None of these pages has a check of its own, so I can't speak for the drawings.";
   if (ns.length > 4) return `${ns.length} pages have no check of their own, so I can't speak for those.`;
   return `${ns.length === 1 ? 'Page' : 'Pages'} ${joinList(ns.map(String))} ${ns.length === 1 ? 'has no check of its own' : 'have no check of their own'}, so I can't speak for ${ns.length === 1 ? 'it' : 'them'}.`;
 };
@@ -44,6 +45,9 @@ export const reviewText = (r: BookReview): string => {
   if (r.unchecked.length === r.drawn) return `${r.drawn === 1 ? 'Your page has no check of its own' : `None of ${readPages(r)} has a check of its own`}, so I can't tell from here what is wrong. I can look at one page at a time.`;
   const where = r.drawn < r.pages ? ` on ${readPages(r)}` : '';
   const were = r.drawn === 1 ? 'the notes made when the page was drawn; I did not look at the picture again.' : 'the notes made when each page was drawn; I did not look at the pictures again.';
+  // What the person set aside was found all the same: "nothing" would be false.
+  const n = r.aside.length;
+  if (n) return [`My checks noted ${n} ${n === 1 ? 'thing' : 'things'}${where}, now set aside, and nothing else. They are ${were}`, uncheckedLine(r)].filter(Boolean).join(' ');
   return [`My checks found nothing to fix${where}. They are ${were}`, uncheckedLine(r)].filter(Boolean).join(' ');
 };
 
@@ -130,11 +134,22 @@ const aboutWords = (doc: ComicDoc, c: Complaint): string => {
   return joinList([ns.length ? `${ns.length === 1 ? 'page' : 'pages'} ${joinList(ns.map(String))}` : '', c.about.includes(COVER_REF) ? 'the cover' : '']);
 };
 
+/** Why there is no line: it was set aside, there is no check of that drawing at all, or the checks noted nothing. */
+const quietOf = (doc: ComicDoc, c: Complaint): 'aside' | 'unchecked' | 'nothing' => {
+  const r = bookReview(doc, { each: !!c.about.length });
+  if ((c.about.length ? linesAbout(r.aside, c.about) : r.aside).length) return 'aside';
+  const ns = doc.pages.filter((p) => c.about.includes(p.id)).map((p) => p.n);
+  return (c.about.length ? ns.every((n) => r.unchecked.includes(n)) : r.unchecked.length === r.drawn) ? 'unchecked' : 'nothing';
+};
+
 /** The studio's own answer to a complaint, for a turn whose model wrote nothing. */
 export const complaintLine = (doc: ComicDoc, c: Complaint): string => {
   const about = aboutWords(doc, c);
   const heard = `I hear you: something is not right${about ? ` on ${about}` : ''}.`;
-  return complaintLines(doc, c).length ? `${heard} Here is what my checks noted.` : `${heard} My checks noted nothing${about ? ' there' : ''}, so tell me the panel and what you see, and I will say what the fix costs.`;
+  if (complaintLines(doc, c).length) return `${heard} Here is what my checks noted.`;
+  const there = about ? ' there' : '';
+  const why = { aside: `What my checks noted${there} is set aside`, unchecked: `I have no check of ${about ? 'that drawing' : 'these drawings'}`, nothing: `My checks noted nothing${there}` }[quietOf(doc, c)];
+  return `${heard} ${why}, so tell me the panel and what you see, and I will say what the fix costs.`;
 };
 
 const FACTS = 5;
@@ -152,9 +167,15 @@ export const reviewFacts = (lines: readonly ReviewLine[]): string[] => lines.fil
 export const complaintNote = (doc: ComicDoc, c: Complaint): string => {
   const facts = reviewFacts(complaintLines(doc, c));
   return [
-    'COMPLAINT NOTE (from the studio): they say something in the drawn comic is wrong.',
-    'Say that fault back in one plain clause, then the one fix you would make; a paid one with its price, waiting for their yes. No menu, no question.',
-    facts.length ? `The studio's checks, stored when the pages were drawn, noted: ${facts.join(' | ')}` : "The studio's checks, stored when the pages were drawn, noted nothing there: believe the person.",
+    'COMPLAINT NOTE (from the studio): this reads as a complaint about the drawn comic. If it tells the story instead, leave this note out and go on with the story.',
+    'Say that fault back in one plain clause. A free fix: do it now. Else name the one fix you would make, with its price, waiting for their yes. No menu, no question.',
+    facts.length
+      ? `The studio's checks, stored when the pages were drawn, noted: ${facts.join(' | ')}`
+      : {
+          aside: "What the studio's checks noted there was set aside by them: believe the person.",
+          unchecked: 'The studio has no check of that drawing: believe the person, and never say the checks found nothing.',
+          nothing: "The studio's checks, stored when the pages were drawn, noted nothing there: believe the person."
+        }[quietOf(doc, c)],
     'A card under your reply lists what they noted, with a button each: never repeat the list. Unless look_at_pages showed you a picture this turn you have not looked, so never say you did.'
   ].join(' ');
 };

@@ -73,6 +73,7 @@ describe('bookComplaint', () => {
     'the faces look weird',
     'page 3 is all wrong',
     'Her hair is different on every page',
+    'the dog changes colour from page to page',
     'there is nobody in the boat',
     'the boat is missing on page 2',
     'the cover is bad it doesnt look right',
@@ -103,9 +104,16 @@ describe('bookComplaint', () => {
     'the story is about a broken robot',
     'thanks, it looks great',
     'he is off to school',
+    'he changes trains on page 4',
     'they are off to the lake',
     'what happens next?',
-    'make it darker'
+    'make it darker',
+    // Praise in the words of a complaint.
+    "they don't look weird any more",
+    "it doesn't look bad at all",
+    'nothing looks wrong to me',
+    "I don't think it looks bad",
+    'the faces are not weird any more, thanks'
   ])('not: %s', (text) => {
     expect(bookComplaint(text)).toBe(false);
   });

@@ -150,6 +150,33 @@ describe('ReviewCard', () => {
     expect(screen.queryByText('Nothing left to look at here.')).toBeNull();
   });
 
+  it('a new drawing that failed is said, not called fixed; the rest of the list stays beside it', async () => {
+    const doc = noted(noted(finished(), 3, [DARK]), 2, [LANTERN]);
+    const { change } = setup(doc, cardOf(doc));
+    const status = (n: number, s: string) => change((d) => page(d, n, (p) => ({ ...p, render: { ...p.render, status: s } }) as Page));
+    await status(2, 'rendering');
+    await waitFor(() => expect(screen.getByText('Page 2 is being drawn again.')).toBeInTheDocument());
+    expect(lineTexts()).toEqual(['The page reads very dark']);
+    await status(2, 'failed');
+    await waitFor(() => expect(screen.getByText('Page 2 could not be drawn again, so the old drawing is still there.')).toBeInTheDocument());
+    expect(lineTexts()).toEqual(['The page reads very dark']);
+    await status(3, 'failed');
+    await waitFor(() => expect(screen.getByText('2 pictures could not be drawn again, so the old ones are still there.')).toBeInTheDocument());
+    expect(screen.queryByText('Nothing left to look at here.')).toBeNull();
+  });
+
+  it('keyboard: closing the panel’s fixes gives focus back to the button that opened them', async () => {
+    const doc = noted(finished(), 2, [LANTERN]);
+    setup(doc, cardOf(doc));
+    const button = screen.getByRole('button', { name: 'Fix panel 2, page 2' });
+    button.focus();
+    await act(async () => void fireEvent.click(button));
+    await screen.findByTestId('panel-sheet');
+    await act(async () => void fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }));
+    await waitFor(() => expect(screen.queryByTestId('panel-sheet')).toBeNull());
+    expect(document.activeElement).toBe(button);
+  });
+
   it('"Fix panel" opens that panel’s fixes and spends nothing', async () => {
     const doc = noted(finished(), 2, [LANTERN]);
     const { log } = setup(doc, cardOf(doc));
