@@ -124,9 +124,9 @@ export const CONNECTOR_TURN_OTHER_EGRESS: readonly { path: string; reaches: stri
     coverage: 'Not routed by connected-account privacy. Ideogram and Pixazo data-use terms are NOT verified here; Gemini follows the note above.'
   },
   {
-    path: 'Always-on reference MCP servers (Context7, DeepWiki; ai/studio/designSystem.ts ALWAYS_ON_STUDIO_MCP_SERVERS)',
+    path: 'Reference MCP servers (Context7, DeepWiki; ai/studio/designSystem.ts ALWAYS_ON_STUDIO_MCP_SERVERS), always on or switched on by the person',
     reaches: 'Third-party MCP endpoints, with the query the model writes',
-    coverage: 'Not routed. Off when external MCP is disabled (externalMcpEnabled), and kept from what was read in a GitHub repository (routes/chat.ts keepFromReferenceServers).'
+    coverage: 'Not routed. The always-on ones are off when external MCP is disabled (externalMcpEnabled). By their address, whoever switched them on, they are kept from what was read in a GitHub repository (routes/chat.ts keepFromReferenceServers).'
   },
   {
     path: 'Web search and other keyless tools (web_search, read_url, …)',

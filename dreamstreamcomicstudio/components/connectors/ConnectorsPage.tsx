@@ -42,9 +42,12 @@ import {
 } from '../../services/connectorsApi';
 import { appStatus } from '../../services/appStatus';
 import { GITHUB_CONNECTOR_ID } from '../../shared/github';
-import { connectedName, onSignInReturned, openSignIn, signInProblem, type SignInAttempt } from '../../services/connectorSignIn';
+import { connectedName, mayBeLinked, onSignInReturned, openSignIn, signInProblem, stillOpen, type SignInAttempt } from '../../services/connectorSignIn';
 
-type Toast = { id: number; tone: 'success' | 'error' | 'info'; message: string };
+/** `stays`: until it is dismissed, or the next sign-in comes to something. */
+type Toast = { id: number; tone: 'success' | 'error' | 'info'; message: string; stays?: boolean };
+
+const works = (c: ConnectionSummary): boolean => c.status === 'connected' || c.status === 'syncing';
 
 export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean }> = ({ onBack, embedded }) => {
   const [catalog, setCatalog] = useState<CatalogEntry[] | null>(null);
@@ -58,17 +61,20 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
   const toastSeq = useRef(0);
   const signIn = useRef<SignInAttempt | null>(null);
 
-  const pushToast = useCallback((tone: Toast['tone'], message: string) => {
+  const pushToast = useCallback((tone: Toast['tone'], message: string, stays = false) => {
     const id = ++toastSeq.current;
-    setToasts((t) => [...t, { id, tone, message }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000);
+    setToasts((t) => [...t, { id, tone, message, stays }]);
+    if (!stays) setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000);
   }, []);
 
-  const refreshConnections = useCallback(async () => {
+  const refreshConnections = useCallback(async (): Promise<ConnectionSummary[] | null> => {
     try {
-      setConnections(await fetchConnections());
+      const now = await fetchConnections();
+      setConnections(now);
+      return now;
     } catch (err) {
       pushToast('error', (err as Error)?.message || 'Could not load connections');
+      return null;
     }
   }, [pushToast]);
 
@@ -87,39 +93,45 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
     void load();
   }, [load]);
 
-  // A sign-in this page no longer waits for (it was reloaded, the window was blocked or looked closed) is finished by App.tsx,
-  // which also says how it went.
+  // A sign-in this page no longer waits for (it was reloaded, the window was blocked, looked closed or took long) is finished by
+  // App.tsx, which also says how it went.
   useEffect(
     () =>
       onSignInReturned(() => {
         setDialogEntry((open) => (open && isGithubEntry(open) ? null : open));
+        setToasts((t) => t.filter((x) => !x.stays));
         void refreshConnections();
       }),
     [refreshConnections]
   );
 
-  // The window belongs to this page: leaving it closes the window.
-  useEffect(() => () => signIn.current?.cancel(), []);
+  // One click beside the settings leaves this page: the person may still be at work in the window.
+  useEffect(() => () => signIn.current?.leave(), []);
 
   /** Wait for the consent window and say how it ended. */
   const awaitSignIn = useCallback(
     async (attempt: SignInAttempt) => {
+      const before = new Set((connections ?? []).filter(works).map((c) => c.id));
+      setToasts((t) => t.filter((x) => !x.stays));
       const end = await attempt.result;
       if (signIn.current === attempt) signIn.current = null;
       setConnecting(null);
-      if (end.kind === 'answered') {
-        if (end.error) {
-          const detail = signInProblem(end.error, 'google');
-          pushToast('error', `Couldn't connect: ${detail}`);
-          appStatus.report('error', 'Connection failed', { detail, source: 'connectors' });
-        } else if (end.connected) {
-          pushToast('success', `${connectedName(end.connected)} connected`);
-        }
-      }
+      if (end.kind === 'cancelled') return;
+      if (end.kind === 'timed_out') pushToast('info', stillOpen('google'), true);
       // Also after a closed window: the services switched off before it opened are gone.
-      if (end.kind !== 'cancelled') void refreshConnections();
+      const now = await refreshConnections();
+      if (end.kind !== 'answered') return;
+      // When nobody said how it ended, what works now and did not before was connected by it.
+      const added = mayBeLinked(end.error) ? (now ?? []).filter((c) => works(c) && !before.has(c.id)).map((c) => c.connectorId) : [];
+      if (end.error && !added.length) {
+        const detail = signInProblem(end.error, 'google');
+        pushToast('error', `Couldn't connect: ${detail}`);
+        appStatus.report('error', 'Connection failed', { detail, source: 'connectors' });
+      } else if (end.connected || added.length) {
+        pushToast('success', `${connectedName(end.connected || added.join(','))} connected`);
+      }
     },
-    [pushToast, refreshConnections]
+    [connections, pushToast, refreshConnections]
   );
 
   // Mirror the connect lifecycle into the global status bar, so "Connecting Gmail…" shows

@@ -82,6 +82,31 @@ describe('coming back from a sign-in', () => {
     expect(completeSignIn).toHaveBeenCalledOnce();
   });
 
+  it('is finished once when React sets the app up twice', async () => {
+    leave();
+    Object.assign(world, { user: USER, loading: false });
+    completeSignIn.mockResolvedValue({ ok: false, connected: [], error: 'callback_failed' });
+    window.history.replaceState(null, '', `/?view=terms#connector_grant=${GRANT}`);
+    render(<React.StrictMode><App /></React.StrictMode>);
+    expect(address()).toBe('/?view=terms');
+    expect(await screen.findByText('Nothing was connected')).toBeTruthy();
+    expect(completeSignIn).toHaveBeenCalledOnce();
+  });
+
+  it('is finished and said after the place that opened the window is gone', async () => {
+    Object.assign(world, { user: USER, loading: false });
+    const popup = { document: { title: '', body: { textContent: '' } }, location: { href: '' }, close: vi.fn(), closed: false };
+    vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+    render(<App />);
+    const attempt = openSignIn('google');
+    attempt.go('https://accounts.google.com/o/oauth2');
+    attempt.leave();
+    completeSignIn.mockResolvedValue({ ok: true, connected: ['gmail'] });
+    act(() => void window.dispatchEvent(new MessageEvent('message', { data: { type: 'connector-oauth-result', grant: GRANT }, source: popup as unknown as Window })));
+    expect(await screen.findByText('gmail connected')).toBeTruthy();
+    expect(completeSignIn).toHaveBeenCalledOnce();
+  });
+
   it('says where to go when this tab did not start it', async () => {
     Object.assign(world, { user: USER, loading: false });
     window.history.replaceState(null, '', `/?view=terms#connector_grant=${GRANT}`);

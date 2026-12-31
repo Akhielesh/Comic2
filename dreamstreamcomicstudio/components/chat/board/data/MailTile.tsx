@@ -4,13 +4,13 @@ import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } 
 import { ArrowUpRight, Check, Clock3, Mail, RefreshCw } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
 import { useAuth } from '../../../../contexts/AuthContext';
-import { NO_ANSWER, onSignInReturned, openSignIn, type SignInAttempt } from '../../../../services/connectorSignIn';
+import { mayBeLinked, onSignInReturned, openSignIn, stillOpen, type SignInAttempt } from '../../../../services/connectorSignIn';
 import { connectGoogleServices, fetchConnections } from '../../../../services/connectorsApi';
 import { fetchEmails } from '../../../../services/emailApi';
 import type { EmailMessage } from '../../../../apiTypes';
 import { rankMail, type MailSnooze, type RankedMail } from '../../../../shared/board/mailRank';
 import { addDays, atNoon, clock, dayOf, relativeDay } from '../../../../shared/board/data/dates';
-import { Button, IconButton } from '../../../ds';
+import { Button, IconButton, type ToastHandle } from '../../../ds';
 import { CLIP_TEXT, FOCUS_ITEM, INK, MUTED, RADIUS_CONTROL, TRANSITION } from '../../studioDesign';
 import { safeHref } from '../../artifacts/kit/format';
 import { toast } from '../accountToast';
@@ -56,11 +56,15 @@ const Live: React.FC<PersonalTileProps> = (props) => {
   const who = user?.id ?? '';
   const [state, setState] = useState<MailState>(() => (held?.who === who ? held.state : FIRST));
   const [busy, setBusy] = useState(false);
-  const load = useCallback((force: boolean) => {
+  /** Resolves with whether the inbox could be read. */
+  const load = useCallback((force: boolean): Promise<boolean> | void => {
     if (!who) return setState({ ...FIRST, status: 'none' });
     if (!force && held?.who === who && Date.now() - held.state.at < STALE) return setState(held.state);
     setBusy(true);
-    readOnce(who).then(setState).catch(() => setState((s) => ({ ...s, status: s.mails.length ? 'ready' : 'failed' }))).finally(() => setBusy(false));
+    return readOnce(who)
+      .then((read) => (setState(read), read.status === 'ready'))
+      .catch(() => (setState((s) => ({ ...s, status: s.mails.length ? 'ready' : 'failed' })), false))
+      .finally(() => setBusy(false));
   }, [who]);
   useEffect(() => {
     if (held && held.who !== who) { held = null; setState(FIRST); }
@@ -71,29 +75,36 @@ const Live: React.FC<PersonalTileProps> = (props) => {
     return () => document.removeEventListener('visibilitychange', back);
   }, [load, who]);
   // A sign-in the tile no longer waits for (services/connectorSignIn.ts) has linked an account.
-  useEffect(() => onSignInReturned(() => load(true)), [load]);
+  useEffect(() => onSignInReturned(() => void load(true)), [load]);
   const connect = useConnectGmail(() => load(true));
   return <MailView {...props} state={state} busy={busy || connect.busy} onRead={() => load(true)} onConnect={connect.start} />;
 };
 
-/** Google's own consent page in a small window (services/connectorSignIn.ts); the tile reads the inbox after it. */
-const useConnectGmail = (onDone: () => void) => {
+/** Google's own consent page in a small window (services/connectorSignIn.ts); the tile reads the inbox after it (`onDone`). */
+const useConnectGmail = (onDone: () => Promise<boolean> | void) => {
   const [busy, setBusy] = useState(false);
   const attempt = useRef<SignInAttempt | null>(null);
+  const stillOpenNote = useRef<ToastHandle | null>(null);
   const done = useRef(onDone);
   done.current = onDone;
-  useEffect(() => () => attempt.current?.cancel(), []);
+  useEffect(() => () => attempt.current?.leave(), []);
   const unreachable = () => toast({ title: 'Gmail could not be reached', message: 'Try again in a moment.', tone: 'error' });
   const start = async () => {
     const mine = openSignIn('google');
     attempt.current = mine;
+    stillOpenNote.current?.dismiss();
     setBusy(true);
     try {
       mine.go((await connectGoogleServices(['gmail'], await mine.start())).authorizationUrl);
       const end = await mine.result;
-      if (end.kind === 'answered' && end.error === NO_ANSWER) unreachable();
-      else if (end.kind === 'answered' && end.error) toast({ title: 'Gmail was not connected', message: 'Nothing was changed. You can try again.', tone: 'attention' });
-      if (end.kind !== 'cancelled') done.current();
+      if (end.kind === 'cancelled') return;
+      // Then only the inbox knows whether it is connected.
+      const unsure = end.kind === 'answered' && mayBeLinked(end.error);
+      if (end.kind === 'timed_out') {
+        const note = (stillOpenNote.current = toast({ title: 'Gmail is not connected yet', message: stillOpen('google'), tone: 'attention', duration: 0 }));
+        const stop = onSignInReturned(() => (stop(), note.dismiss()));
+      } else if (end.kind === 'answered' && end.error && !unsure) toast({ title: 'Gmail was not connected', message: 'Nothing was changed. You can try again.', tone: 'attention' });
+      if (!(await done.current()) && unsure) unreachable();
     } catch {
       mine.cancel();
       unreachable();

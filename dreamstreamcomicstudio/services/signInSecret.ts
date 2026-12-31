@@ -5,7 +5,9 @@
 // sign-in window brings it back with the answer, so a tab knows its own answer from another tab's, and an answer that nobody
 // asked for is not listened to. The name says nothing about the secret.
 //
-// Stream Studio uses this too (live/driveUpload.ts), so it imports nothing.
+// Stream Studio uses this too (live/driveConnect.ts), so it imports only the little that every page has (signInKept.ts).
+
+import { ANSWER, KEPT_KEY } from './signInKept';
 
 const base64url = (bytes: Uint8Array): string => btoa(String.fromCharCode(...bytes)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 
@@ -23,7 +25,6 @@ export const isSignInToken = (value: unknown): value is string => typeof value =
 // was blocked. So a secret waits in this tab's sessionStorage from the moment its attempt leaves for the provider until the
 // attempt ends.
 
-const KEPT_KEY = 'ds.connectorSignIn';
 /** Longer than the server keeps an attempt. */
 const KEPT_FOR_MS = 25 * 60_000;
 
@@ -70,24 +71,6 @@ export const forgetSecret = (secret: string): void => {
 /** Remove what this tab kept for attempts that have run out. */
 const dropExpired = (): void => forgetSecret('');
 
-/**
- * Open a sign-in window that gets none of the secrets kept here: a new window starts with a copy of this tab's storage. An
- * attempt that took this whole page with it is over once the page starts another one.
- */
-export const openWithoutSecrets = (open: () => Window | null): Window | null => {
-  const kept = keptSecrets().filter((one) => !one.whole);
-  try {
-    writeKept([]);
-  } catch {
-    /* no storage, so nothing to copy */
-  }
-  try {
-    return open();
-  } finally {
-    for (const one of kept) keepSecret(one);
-  }
-};
-
 // --- The answer ------------------------------------------------------------------------------------------------------------
 //
 // The window posts it to the page that opened it. That link is cut when the provider's page has an opener policy of its own,
@@ -95,8 +78,6 @@ export const openWithoutSecrets = (open: () => Window | null): Window | null => 
 // tabs of this address over a channel that only they hear. The tab that waits for it takes it, finishes with the server and
 // says so there.
 
-/** The name the server's callback page uses too (server/src/routes/connectors.ts). */
-const ANSWER = 'connector-oauth-result';
 const CHANNEL = 'ds.connector-sign-in';
 /** A tab took the answer. */
 const TAKEN = 'taken';
@@ -242,4 +223,23 @@ export const offerAnswer = (back: SignInReturn, origins: readonly string[], on: 
   }
   offer();
   return () => channel?.close();
+};
+
+/**
+ * Finish an attempt in one tab only. A copy of the tab has a copy of the secret and hears the same answer: the first one to
+ * take it finishes, and the other one gets null once that is done. Without locks both ask, and the server lets one through.
+ */
+export const inOneTab = async <T>(secret: string, finish: () => Promise<T>): Promise<T | null> => {
+  const locks = navigator.locks as LockManager | undefined;
+  if (!locks) return finish();
+  const name = `${CHANNEL}.${await signInChallenge(secret)}`;
+  /** Whether no other tab was here before. Held from then on for as long as this page lives. */
+  const first = () =>
+    new Promise<boolean>((resolve) => {
+      void locks.request(`${name}.done`, { ifAvailable: true }, (lock) => {
+        resolve(!!lock);
+        return lock && new Promise(() => undefined);
+      });
+    });
+  return locks.request(name, async () => ((await first()) ? finish() : null));
 };

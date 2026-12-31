@@ -7,6 +7,18 @@ vi.mock('../../services/connectorsApi', () => api);
 const github = vi.hoisted(() => ({ fetchGithubWorkspaces: vi.fn(), revokeGithubWorkspace: vi.fn() }));
 vi.mock('../../services/githubApi', () => github);
 
+/** The network of the parts that are loaded when the card is opened. */
+const network = vi.hoisted(() => ({ gone: false, asked: 0 }));
+vi.mock('../../services/lazyImportWithRetry', async (orig) => {
+  const real = await orig<typeof import('../../services/lazyImportWithRetry')>();
+  const over = (importer: () => Promise<{ default: React.ComponentType }>) => () => {
+    network.asked += 1;
+    return network.gone ? Promise.reject(new TypeError('Failed to fetch dynamically imported module')) : importer();
+  };
+  return { ...real, lazyImportWithRetry: (importer: () => Promise<{ default: React.ComponentType }>) => real.lazyImportWithRetry(over(importer)) };
+});
+
+import { noteViewShown } from '../../services/lazyImportWithRetry';
 import { GithubAccountCard } from './GithubAccountCard';
 
 const entry = { id: 'github', displayName: 'GitHub', authType: 'user_oauth', configured: true, oauthReady: true } as CatalogEntry;
@@ -61,6 +73,22 @@ describe('GitHub on the account page', () => {
     expect(await screen.findByText(/no longer accepts the saved sign-in/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Connect' })).toBeTruthy();
     expect(github.fetchGithubWorkspaces).not.toHaveBeenCalled();
+  });
+
+  it('keeps a part that did not load inside the card, with a way to try again', async () => {
+    noteViewShown();
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    Object.assign(network, { gone: true, asked: 0 });
+    render(<><input aria-label="Name" defaultValue="Not saved yet" /><GithubAccountCard /></>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect' }));
+    expect((await screen.findByRole('alert', {}, { timeout: 4000 })).textContent).toContain('This part did not load');
+    expect(network.asked).toBe(2); // one more time on its own
+    expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('Not saved yet');
+    expect(screen.getByText('Linked accounts')).toBeTruthy();
+    network.gone = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: 'Connect GitHub' })).toBeTruthy();
+    quiet.mockRestore();
   });
 
   it('is not there on a server without GitHub, and offers to look again when nobody answered', async () => {

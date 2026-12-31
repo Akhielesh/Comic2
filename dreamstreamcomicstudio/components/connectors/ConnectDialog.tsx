@@ -27,8 +27,16 @@ const prettyScope = (scope: string): string => {
   return tail.replace(/\.(readonly|read)$/i, ' (read-only)').replace(/\./g, ' ');
 };
 
-const GithubBody: React.FC<{ entry: CatalogEntry; connections: readonly ConnectionSummary[]; onConnected?: (connection: ConnectionSummary) => void }> = ({ entry, connections, onConnected }) => {
+interface GithubBodyProps {
+  entry: CatalogEntry;
+  connections: readonly ConnectionSummary[];
+  onConnected?: (connection: ConnectionSummary) => void;
+  onBusy: (busy: boolean) => void;
+}
+const GithubBody: React.FC<GithubBodyProps> = ({ entry, connections, onConnected, onBusy }) => {
   const github = useGithubConnect({ known: { oauthReady: signInReady(entry), connections } });
+  const busy = github.busy !== null;
+  useEffect(() => onBusy(busy), [busy, onBusy]);
   return <GithubConnectPanel github={github} onConnected={onConnected} />;
 };
 
@@ -37,16 +45,21 @@ export const ConnectDialog: React.FC<ConnectDialogProps> = ({ entry, submitting,
   const isApiKey = entry.authType === 'api_key';
   const isGithub = isGithubEntry(entry);
   const dialogRef = useRef<HTMLDivElement>(null);
+  // While GitHub's window is open the person is at work in it: "Stop waiting" ends that, a click beside the dialog does not.
+  const [githubBusy, setGithubBusy] = useState(false);
+  const locked = submitting || githubBusy;
 
-  // Focus trap entry + Escape to close.
+  useEffect(() => dialogRef.current?.querySelector<HTMLElement>('button, input')?.focus(), []);
+  // Escape is for this dialog alone: one that it stands on would close with it, and with that the sign-in window.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submitting) onClose();
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      if (!locked) onClose();
     };
-    window.addEventListener('keydown', onKey);
-    dialogRef.current?.querySelector<HTMLElement>('button, input')?.focus();
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, submitting]);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose, locked]);
 
   return (
     <ModalPortal>
@@ -56,7 +69,7 @@ export const ConnectDialog: React.FC<ConnectDialogProps> = ({ entry, submitting,
         aria-modal="true"
         aria-labelledby="connect-dialog-title"
         onMouseDown={(e) => {
-          if (e.target === e.currentTarget && !submitting) onClose();
+          if (e.target === e.currentTarget && !locked) onClose();
         }}
       >
         <div
@@ -76,7 +89,7 @@ export const ConnectDialog: React.FC<ConnectDialogProps> = ({ entry, submitting,
             <button
               type="button"
               onClick={onClose}
-              disabled={submitting}
+              disabled={locked}
               aria-label="Close"
               className="rounded-lg p-1 text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] disabled:opacity-50"
             >
@@ -86,7 +99,7 @@ export const ConnectDialog: React.FC<ConnectDialogProps> = ({ entry, submitting,
 
           <div className="p-5 space-y-4">
             {isGithub ? (
-              <GithubBody entry={entry} connections={connections} onConnected={onConnected} />
+              <GithubBody entry={entry} connections={connections} onConnected={onConnected} onBusy={setGithubBusy} />
             ) : isApiKey ? (
               <div className="space-y-2">
                 <label htmlFor="connector-api-key" className="flex items-center gap-2 text-sm font-medium text-[var(--ds-ink)]">
@@ -138,7 +151,7 @@ export const ConnectDialog: React.FC<ConnectDialogProps> = ({ entry, submitting,
             <button
               type="button"
               onClick={onClose}
-              disabled={submitting}
+              disabled={locked}
               className="rounded-xl px-4 py-2 text-sm font-medium text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] disabled:opacity-50"
             >
               Cancel

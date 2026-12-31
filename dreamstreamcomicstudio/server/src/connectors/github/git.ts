@@ -400,7 +400,7 @@ export interface CommitPlan {
    */
   onAutomation?: (files: GithubReviewedFile[], state: { branchExists: boolean; brought: string[] }) => never;
   /** Called right before the branch is made, when this commit makes it. Answers what takes that back if it is not made after all. */
-  onNewBranch?: () => Promise<(() => Promise<void>) | void>;
+  onNewBranch?: () => Promise<(() => Promise<void>) | undefined>;
 }
 
 export interface CommitDone {

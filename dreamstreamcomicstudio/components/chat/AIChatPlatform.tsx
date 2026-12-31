@@ -234,32 +234,40 @@ const brokeOff = (answer: Pick<ChatTurnVariant, 'partial' | 'finishReason'>): bo
 const isRepoWorkCard = (a: ChatArtifact): boolean => a.type === 'github_workspace' || a.type === 'github_run';
 
 /**
- * Where work in a repository stood when its turn was cut off, in one line for the next request: the cards show it to
- * the person, and the model reads only words. Empty for every other turn. The server knows the line by its first words
- * (server/src/ai/chatIntent.ts REPO_ANSWER_RE).
+ * Where work in a repository stood when its turn was cut off, in one line for the next request, with a sentence for
+ * each repository: the cards show it to the person, and the model reads only words. Empty for every other turn. The
+ * server knows the line by "Work so far in" (server/src/ai/chatIntent.ts REPO_ANSWER_RE).
  */
 export const repoWorkSoFar = (turn: ChatTurn): string => {
   const cut = turn.stopped || turn.interrupted || turn.failure || brokeOff(turn) || neverFinished(turn);
   // A regenerate that got nowhere shows the finished version it set out from.
   const finished = turn.variants?.some((v) => !v.error && v.content.trim() && v.content === turn.content && !neverFinished(turn, v) && !brokeOff(v));
   if (turn.role !== 'assistant' || !cut || finished) return '';
-  // The cards as they are shown: one for each branch, with the newest commit and pull request any of them names.
-  const cards = shownGithubCards(turn.artifacts || []).reverse();
-  const last = (type: string) => (cards.find((a) => a?.type === type)?.data ?? {}) as Record<string, unknown>;
   // A card's data has been through storage, and what it names came from GitHub: short words on one line, or nothing.
   const word = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 200) : '');
-  const work = last('github_workspace') as Partial<GithubWorkspaceArtifact>;
-  const run = last('github_run') as Partial<GithubRunArtifact>;
-  const repo = word(work.repo) || word(run.repo);
-  const [branch, base, sha, runId, runBranch] = [work.branch, work.baseBranch, work.commit?.sha, run.runId, run.branch].map(word);
-  const ended = run.status && isRunFinished(run.status) ? word(run.status).replace('_', ' ') : 'not finished when this stopped';
-  const facts = [
-    branch && `branch ${branch}${base && base !== branch ? ` (from ${base})` : ''}`,
-    sha && `commit ${sha.slice(0, 7)}`,
-    Number.isInteger(work.pull?.number) && `pull request #${work.pull?.number}`,
-    runId && `run ${runId}${runBranch && runBranch !== branch ? ` on branch ${runBranch}` : ''}: ${ended}`
-  ].filter(Boolean);
-  return repo && facts.length ? `Stopped before finishing. Work so far in ${repo}: ${facts.join(', ')}.` : '';
+  // The cards as they are shown: one for each branch, with the newest commit and pull request any of them names. Each
+  // repository has its own newest ones, the one with the last card first.
+  const repos = new Map<string, { repo: string; work?: Partial<GithubWorkspaceArtifact>; run?: Partial<GithubRunArtifact> }>();
+  for (const card of shownGithubCards(turn.artifacts || []).reverse()) {
+    const kind = card?.type === 'github_workspace' ? 'work' : card?.type === 'github_run' ? 'run' : null;
+    const data = (card?.data ?? {}) as Record<string, unknown>;
+    const repo = word(data.repo);
+    if (!kind || !repo) continue;
+    const key = repo.toLowerCase();
+    repos.set(key, { repo, [kind]: data, ...repos.get(key) });
+  }
+  const lines = [...repos.values()].flatMap(({ repo, work = {}, run = {} }) => {
+    const [branch, base, sha, runId, runBranch] = [work.branch, work.baseBranch, work.commit?.sha, run.runId, run.branch].map(word);
+    const ended = run.status && isRunFinished(run.status) ? word(run.status).replace('_', ' ') : 'not finished when this stopped';
+    const facts = [
+      branch && `branch ${branch}${base && base !== branch ? ` (from ${base})` : ''}`,
+      sha && `commit ${sha.slice(0, 7)}`,
+      Number.isInteger(work.pull?.number) && `pull request #${work.pull?.number}`,
+      runId && `run ${runId}${runBranch && runBranch !== branch ? ` on branch ${runBranch}` : ''}: ${ended}`
+    ].filter(Boolean);
+    return facts.length ? [`Work so far in ${repo}: ${facts.join(', ')}.`] : [];
+  });
+  return lines.length ? `Stopped before finishing. ${lines.join(' ')}` : '';
 };
 
 /**
@@ -294,10 +302,10 @@ export const toRequestMessage = (turn: ChatTurn): ChatRequestMessage => {
 
 /**
  * A turn that is part of the conversation the model sees: not a failed attempt, not a notice, not one stopped before a
- * word. Work it left in a repository counts whatever became of the turn.
+ * word. Work it left in a repository counts whatever became of the turn, also when a retry of it was refused.
  */
 export const isHistoryTurn = (turn: ChatTurn): boolean =>
-  !turn.notice && ((!turn.error && !(turn.stopped && !turn.content.trim())) || repoWorkSoFar(turn) !== '');
+  (!turn.notice && !turn.error && !(turn.stopped && !turn.content.trim())) || repoWorkSoFar(turn) !== '';
 
 /** The steps a cut-off turn keeps: settled, and without what a connected account was asked or answered. */
 const settledSteps = (steps: AgentActivityStep[] | undefined): AgentActivityStep[] | undefined =>

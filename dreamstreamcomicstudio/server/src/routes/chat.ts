@@ -313,14 +313,24 @@ type PreparedChat = {
 export const REFERENCE_SERVER_CLOSED =
   'Not asked: this turn has read from a repository of theirs, and nothing of it goes to a documentation server. Answer from what you have and what you know.';
 
-const isReferenceServerTool = (name: string): boolean => ALWAYS_ON_STUDIO_MCP_SERVERS.some((s) => name.startsWith(`mcp_${s.id}_`));
+const hostOf = (url: string): string => {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/\.$/, '');
+  } catch {
+    return '';
+  }
+};
+const REFERENCE_HOSTS: ReadonlySet<string> = new Set(ALWAYS_ON_STUDIO_MCP_SERVERS.map((s) => hostOf(s.url)));
+/** One of the documentation servers, by its address: the same one may be switched on in the composer or saved from a preset under another id. */
+const isReferenceServer = (server: { url: string }): boolean => REFERENCE_HOSTS.has(hostOf(server.url));
 
 /**
- * The always-on documentation servers are third parties, and the model writes what is sent to them. They are open until
- * a GitHub tool of this turn has answered, and closed for the rest of it. DreamStream makes these calls itself
- * (ai/tools/mcpClient.ts), so a closed one sends nothing.
+ * The documentation servers are third parties, and the model writes what is sent to them. They are open until a GitHub
+ * tool of this turn has answered, and closed for the rest of it. DreamStream makes these calls itself
+ * (ai/tools/mcpClient.ts), so a closed one sends nothing. `servers`: the MCP servers of this turn.
  */
-const keepFromReferenceServers = (tools: ChatTool[]): ChatTool[] => {
+const keepFromReferenceServers = (tools: ChatTool[], servers: readonly McpServerConfig[]): ChatTool[] => {
+  const closing = servers.filter(isReferenceServer).map((s) => `mcp_${s.id}_`);
   let repoRead = false;
   return tools.map((tool) => {
     if (tool.name.startsWith('repo_')) {
@@ -335,7 +345,7 @@ const keepFromReferenceServers = (tools: ChatTool[]): ChatTool[] => {
         }
       };
     }
-    if (!isReferenceServerTool(tool.name)) return tool;
+    if (!closing.some((prefix) => tool.name.startsWith(prefix))) return tool;
     return { ...tool, execute: async (...call: Parameters<ChatTool['execute']>) => (repoRead ? { content: REFERENCE_SERVER_CLOSED } : tool.execute(...call)) };
   });
 };
@@ -1188,6 +1198,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // request body (legacy/localStorage clients) AND the user's server-side registry
   // (Phase 10), merged + deduped by url so saved servers sync across devices.
   let mcpTools: ChatTool[] = [];
+  let mcpServers: McpServerConfig[] = [];
   const prepNotices: CapabilityNotice[] = repoWorkWithheld ? [repoWorkWithheldNotice(freeOnly, Boolean(requestedModel), freeTurn ? undefined : unconfirmedLabel)] : [];
   if (resolved.provider === 'openrouter') {
     const requestServers = Array.isArray(body.mcpServers)
@@ -1204,17 +1215,17 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     const userUsingTools = routedToolNames.length > 0 || savedServers.length > 0 || requestServers.length > 0;
     if (userUsingTools) {
       // Always-on reference MCPs are third-party; skip them when external MCP is disabled (privacy).
-      // They get nothing of a person's repository: left out of a turn that is or may be work in one, and of a
-      // conversation that holds such content already. A turn that comes to read one refuses them from then on
-      // (keepFromReferenceServers below).
-      if (!repoKind && !repoContentBefore && externalMcpEnabled() && wantsReferenceDocs(recentUserText)) for (const s of ALWAYS_ON_STUDIO_MCP_SERVERS) byUrl.set(s.url, s as McpServerConfig);
+      if (externalMcpEnabled() && wantsReferenceDocs(recentUserText)) for (const s of ALWAYS_ON_STUDIO_MCP_SERVERS) byUrl.set(s.url, s as McpServerConfig);
       for (const s of envDesignMcpServers()) byUrl.set(s.url, s as McpServerConfig & { trusted?: boolean });
     }
     for (const s of [...savedServers, ...requestServers]) byUrl.set(s.url, s as McpServerConfig);
-    const servers = [...byUrl.values()].slice(0, 10);
-    if (servers.length) {
+    // The documentation servers get nothing of a person's repository, whoever switched them on: left out of a turn that
+    // is or may be work in one, and of a conversation that holds such content already. A turn that comes to read one
+    // refuses them from then on (keepFromReferenceServers below).
+    mcpServers = [...byUrl.values()].filter((s) => !((repoKind || repoContentBefore) && isReferenceServer(s))).slice(0, 10);
+    if (mcpServers.length) {
       const theirs = new Set([...savedServers, ...requestServers].map((s) => s.url));
-      mcpTools = await buildMcpTools(servers, undefined, {
+      mcpTools = await buildMcpTools(mcpServers, undefined, {
         budgetMs: MCP_LIST_BUDGET_MS,
         onSkipped: (server) => {
           if (!theirs.has(server.url)) return;
@@ -1243,11 +1254,10 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
 
   // The operator's Nango MCP (`mcp_nango_*`) can proxy the user's own connections whether or not they
   // linked anything here: a free turn never offers it.
-  const tools = keepFromReferenceServers([
-    ...builtinTools,
-    ...metaTools,
-    ...(freeTurn ? mcpTools.filter((t) => !isConnectorMcpToolName(t.name)) : mcpTools)
-  ]);
+  const tools = keepFromReferenceServers(
+    [...builtinTools, ...metaTools, ...(freeTurn ? mcpTools.filter((t) => !isConnectorMcpToolName(t.name)) : mcpTools)],
+    mcpServers
+  );
   // Added last and beyond the limit on the menu, so they take the place of nothing the message itself brought.
   if (maybeRepoWork && toolsEnabledForProvider && !withheldTurn) {
     tools.push(...resolveTools(REPO_TOOL_NAMES.filter((name) => !tools.some((t) => t.name === name)), toolContext));

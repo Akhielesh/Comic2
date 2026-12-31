@@ -12,26 +12,14 @@
  *
  * Connecting reuses the app's existing Google OAuth popup flow; this module only talks
  * to the same-origin `/api/connectors/*` routes with the user's Supabase session token.
- * The popup comes back with a grant, and nothing is connected until this page finishes the
- * sign-in with it and the secret it made for this attempt (services/signInSecret.ts). A popup
- * can look closed while it stands at Google, so an answer that comes after connectDrive() gave
- * up, or after this page was reloaded, is finished too: the shared status then says so.
+ * It opens the window, inside the click; driveConnect.ts, loaded when there is a window to
+ * wait for, takes the answer and finishes the sign-in.
  * Nothing here polls on a timer (the backend must be free to sleep).
  */
 
 import { useEffect, useState } from 'react';
 import { buildApiUrl } from '@/services/clientConfig';
-import {
-  endAttempt,
-  forgetSecret,
-  keepSecret,
-  newSignInSecret,
-  openWithoutSecrets,
-  resumeWaiting,
-  signInChallenge,
-  waitForAnswer,
-  type SignInReturn,
-} from '@/services/signInSecret';
+import { holdAnswers, keepsSignIn, openWithoutSecrets } from '@/services/signInKept';
 import { accessToken, getAccount } from './account';
 
 export const DRIVE_CONNECTOR_ID = 'google_drive_save';
@@ -108,13 +96,13 @@ const isAbort = (e: unknown, signal?: AbortSignal) =>
 
 type ApiResult = { status: number; data: Record<string, unknown> | null };
 
-async function requireToken(): Promise<string> {
+export async function requireToken(): Promise<string> {
   const token = await accessToken();
   if (!token) throw new DriveError('signed_out');
   return token;
 }
 
-async function apiCall(
+export async function apiCall(
   token: string,
   path: string,
   init: { method?: 'GET' | 'POST'; body?: unknown; signal?: AbortSignal } = {},
@@ -241,6 +229,23 @@ export function getDriveStatus(opts: { force?: boolean } = {}): Promise<DriveSta
 }
 
 /**
+ * Ask again. A check that left before the connection was made must not answer for it. `linked`: the server has just said
+ * that Drive is connected, so a check that could not tell does not take that back.
+ */
+export async function freshStatus(linked = false): Promise<DriveStatus> {
+  await inflight?.result;
+  const s = await getDriveStatus({ force: true });
+  if (s.connected || !linked) return s;
+  const status = { signedIn: true, available: true, connected: true, expired: false };
+  const account = getAccount().userId;
+  if (account) {
+    cache = { account, at: 0, status }; // without the address and the folder: the next one to ask reads them
+    for (const listener of listeners) listener(status);
+  }
+  return status;
+}
+
+/**
  * React hook — the shared Drive status. Pass something that changes when the signed-in
  * account changes (e.g. the user id); `null` while the account is still loading.
  */
@@ -253,6 +258,7 @@ export function useDriveStatus(accountKey: string | null | undefined): DriveStat
     };
     listeners.add(update);
     resumeConsents();
+    void connectCode().catch(() => undefined); // where the status is shown, Connect may be next
     if (accountKey !== null) void getDriveStatus().then(update);
     return () => {
       active = false;
@@ -264,19 +270,13 @@ export function useDriveStatus(accountKey: string | null | undefined): DriveStat
 
 /* ----------------------------------------------------------------- connect */
 
-const closeQuietly = (w: Window | null) => {
+/** driveConnect.ts, which waits for the consent window and finishes the sign-in. */
+const connectCode = () => import('./driveConnect');
+
+export const closeQuietly = (w: Window | null) => {
   try {
     w?.close();
   } catch { /* already gone */ }
-};
-
-const isGoogleConsentUrl = (url: string) => {
-  try {
-    const u = new URL(url);
-    return u.protocol === 'https:' && u.hostname === 'accounts.google.com';
-  } catch {
-    return false;
-  }
 };
 
 /**
@@ -307,65 +307,6 @@ export function openConsentWindow(): Window | null {
   return popup;
 }
 
-/** Wait for the consent window: its answer, or null when it looks closed. An answer after that goes to `late`. */
-function waitForConsent(popup: Window, secret: string, late: (back: SignInReturn) => void, opts: { signal?: AbortSignal; timeoutMs?: number }): Promise<SignInReturn | null> {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    let grace: ReturnType<typeof setTimeout> | undefined;
-    const settle = (fn: () => void) => {
-      if (settled) return;
-      settled = true;
-      window.removeEventListener('focus', onReturn);
-      document.removeEventListener('visibilitychange', onReturn);
-      opts.signal?.removeEventListener('abort', onAbort);
-      clearTimeout(grace);
-      clearTimeout(timeout);
-      fn();
-    };
-    const stopWaiting = waitForAnswer(secret, popup, (back) => {
-      closeQuietly(popup);
-      if (settled) late(back);
-      else settle(() => resolve(back));
-    });
-    // Back on our page: the user finished, or gave up and closed the window. We don't poll
-    // popup.closed (Google's consent page makes Chrome log a COOP warning on every read);
-    // instead give a late answer a beat, then look once.
-    const onReturn = () => {
-      if (document.visibilityState !== 'visible') return;
-      clearTimeout(grace);
-      grace = setTimeout(() => {
-        if (popupClosed(popup)) settle(() => resolve(null));
-      }, 900);
-    };
-    const onAbort = () => {
-      closeQuietly(popup);
-      stopWaiting();
-      forgetSecret(secret);
-      settle(() => reject(new DriveError('aborted')));
-    };
-    const timeout = setTimeout(() => settle(() => resolve(null)), opts.timeoutMs ?? 5 * 60_000);
-    window.addEventListener('focus', onReturn);
-    document.addEventListener('visibilitychange', onReturn);
-    if (opts.signal?.aborted) onAbort();
-    else opts.signal?.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
-function popupClosed(popup: Window): boolean {
-  try {
-    return popup.closed;
-  } catch {
-    return true;
-  }
-}
-
-/** Finish the sign-in. Returns why Drive is not connected, if it is not. */
-async function finishConsent(grant: string, secret: string): Promise<string | undefined> {
-  const { status, data } = await apiCall(await requireToken(), '/api/connectors/oauth/complete', { method: 'POST', body: { grant, secret } });
-  if (status !== 200) throw errorFromApi(status, data);
-  return typeof data?.error === 'string' ? data.error : undefined;
-}
-
 /**
  * Connect Google Drive (drive.file only) through the app's OAuth popup. Pass the window
  * from openConsentWindow() when you need to await something before calling this.
@@ -374,92 +315,33 @@ async function finishConsent(grant: string, secret: string): Promise<string | un
 export async function connectDrive(opts: { popup?: Window | null; signal?: AbortSignal; timeoutMs?: number } = {}): Promise<DriveStatus> {
   const popup = opts.popup !== undefined ? opts.popup : openConsentWindow();
   if (!popup) throw new DriveError('popup_blocked');
-  const secret = newSignInSecret();
-  let url: string;
-  try {
-    const token = await requireToken();
-    const { status, data } = await apiCall(token, `/api/connectors/${DRIVE_CONNECTOR_ID}/connect`, {
-      method: 'POST',
-      body: { browserChallenge: await signInChallenge(secret) },
-      signal: opts.signal,
-    });
-    const authUrl = data?.authorizationUrl;
-    if (status !== 200 || typeof authUrl !== 'string') throw errorFromApi(status, data);
-    if (!isGoogleConsentUrl(authUrl)) throw new DriveError('server', 'Unexpected sign-in address from the server — try again.');
-    url = authUrl;
-  } catch (e) {
+  const code = await connectCode().catch(() => {
     closeQuietly(popup);
-    throw e;
-  }
-  try {
-    popup.location.href = url;
-  } catch {
-    throw new DriveError('consent_closed');
-  }
-  keepSecret({ secret, provider: 'google', at: Date.now() });
-  const back = await waitForConsent(popup, secret, (late) => finishLate(late, secret), opts);
-  if (back) return finishConnect(back, secret);
-  const s = await freshStatus();
-  if (s.connected && !s.expired) return s;
-  throw new DriveError('consent_closed');
+    throw new DriveError('server', 'A part of Stream Studio did not load. Check your connection and try again.');
+  });
+  return code.connect(popup, opts);
 }
-
-/** Finish with the window's answer. Resolves with the fresh status once Drive is connected; throws why it is not. */
-async function finishConnect(back: SignInReturn, secret: string): Promise<DriveStatus> {
-  forgetSecret(secret);
-  try {
-    let error: string | undefined;
-    let failed: unknown;
-    if ('error' in back) error = back.error;
-    else {
-      try {
-        error = await finishConsent(back.grant, secret);
-      } catch (e) {
-        failed = e; // the answer may have been lost on its way back: the status decides
-      }
-    }
-    const status = await connectedStatus(error, failed);
-    endAttempt(secret, { connected: true, title: 'Google Drive connected' });
-    return status;
-  } catch (e) {
-    endAttempt(secret, { connected: false, title: 'Google Drive was not connected', message: driveErrorMessage(e) });
-    throw e;
-  }
-}
-
-/** Ask again. A check that left before the connection was made must not answer for it. */
-async function freshStatus(): Promise<DriveStatus> {
-  await inflight?.result;
-  return getDriveStatus({ force: true });
-}
-
-/** The status after an answer, or the reason why Drive is not connected. */
-async function connectedStatus(error: string | undefined, failed: unknown): Promise<DriveStatus> {
-  const s = await freshStatus();
-  if (s.connected && !s.expired) return s;
-  if (s.connected && s.expired) {
-    throw new DriveError('reconnect', 'Google Drive connected without permission to save files. Connect again and leave the Drive box ticked on Google’s screen.');
-  }
-  if (failed) throw failed;
-  if (error === 'missing_permissions') {
-    throw new DriveError('reconnect', 'Google Drive needs permission to save files. Connect again and leave the Drive box ticked on Google’s screen.');
-  }
-  if (error) throw new DriveError(/access_denied/i.test(error) ? 'consent_declined' : 'server', error === 'no_credentials' ? DRIVE_ERROR_TEXT.unavailable : undefined);
-  throw new DriveError('server', 'Google answered, but whether Drive is connected could not be checked. Try again in a moment.');
-}
-
-/** Nobody waits for this one any more: the shared status shows whether Drive is connected now. */
-const finishLate = (back: SignInReturn, secret: string): void => void finishConnect(back, secret).catch(() => undefined);
 
 let resumed = false;
-/** Once in the life of the page: wait for the consent windows it had open before it was reloaded. */
-export function resumeConsents(): void {
-  if (resumed) return;
+/** Says why a sign-in that nothing waits for did not connect Drive. */
+let sayLate: ((e: unknown) => void) | undefined;
+export const sayLateFailure = (e: unknown): void => sayLate?.(e);
+
+/**
+ * Wait for the consent windows this tab had open before it was reloaded. Once in the life of the page, and only when it kept
+ * something for one. `say` hears of every sign-in that fails after its button stopped waiting.
+ */
+export function resumeConsents(say?: (e: unknown) => void): void {
+  if (say) sayLate = say;
+  if (resumed || !keepsSignIn()) return;
   resumed = true;
-  resumeWaiting(
-    (one) => one.provider === 'google',
-    (back, { secret }) => finishLate(back, secret),
-  );
+  const handOn = holdAnswers();
+  void connectCode()
+    .then(
+      (code) => code.resume(),
+      () => (resumed = false), // the next one to ask for the status tries again
+    )
+    .finally(handOn);
 }
 
 /** Disconnect Drive saving. The server keeps your other Google connections working. */

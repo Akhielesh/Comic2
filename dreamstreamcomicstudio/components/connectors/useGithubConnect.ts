@@ -7,7 +7,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GITHUB_CONNECTOR_ID } from '../../shared/github';
 import { connectConnector, disconnectConnection, fetchCatalog, fetchConnections, type CatalogEntry, type ConnectionSummary } from '../../services/connectorsApi';
-import { NO_ANSWER, onSignInReturned, openSignIn, signInProblem, type SignInAttempt } from '../../services/connectorSignIn';
+import type { SignInAttempt } from '../../services/connectorSignIn';
+import { loaded, onSignInReturned } from '../../services/signInReturns';
 import { userFacingErrorMessage } from '../../services/apiErrors';
 
 export type GithubLink =
@@ -28,6 +29,8 @@ export interface GithubConnect {
   /** `window`: the sign-in window is open. `token`: a token was sent. `leaving`: the account is being unlinked. */
   busy: 'window' | 'token' | 'leaving' | null;
   error: string | null;
+  /** How the last sign-in ended when that is not an error: it was cancelled, or this page stopped waiting for the window. */
+  notice: string | null;
   /** Call it inside the click: it opens a window. Resolves with the linked account, or null when nothing was linked. */
   connect: () => Promise<ConnectionSummary | null>;
   connectWithToken: (token: string) => Promise<ConnectionSummary | null>;
@@ -77,6 +80,7 @@ export const useGithubConnect = ({ enabled = true, known }: Options = {}): Githu
   const [oauthReady, setOauthReady] = useState(known?.oauthReady ?? false);
   const [busy, setBusy] = useState<GithubConnect['busy']>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const attempt = useRef<SignInAttempt | null>(null);
   const running = useRef(false);
   const working = useRef<ReadonlySet<string>>(workingIds(known?.connections ?? []));
@@ -121,14 +125,17 @@ export const useGithubConnect = ({ enabled = true, known }: Options = {}): Githu
       if ((e as CustomEvent).detail !== sender.current) void refresh();
     };
     window.addEventListener(LINK_CHANGED, onChange);
-    const stop = onSignInReturned(() => void refresh());
+    const stop = onSignInReturned(() => {
+      setNotice(null);
+      void refresh();
+    });
     return () => {
       window.removeEventListener(LINK_CHANGED, onChange);
       stop();
     };
   }, [enabled, refresh]);
 
-  // The window belongs to the place that opened it: nobody is left to hear its answer.
+  // The window belongs to the place that opened it, and goes with it.
   useEffect(() => () => attempt.current?.cancel(), []);
 
   const linked = useCallback((connection: ConnectionSummary): ConnectionSummary => {
@@ -145,6 +152,7 @@ export const useGithubConnect = ({ enabled = true, known }: Options = {}): Githu
     running.current = true;
     setBusy(kind);
     setError(null);
+    setNotice(null);
     try {
       return await work();
     } catch (err) {
@@ -160,19 +168,25 @@ export const useGithubConnect = ({ enabled = true, known }: Options = {}): Githu
     () =>
       run('window', 'The GitHub sign-in could not be opened. Try again in a moment.', async () => {
         const before = working.current;
+        // Here by now: GithubConnectPanel.tsx, which has the button, brings it along. The account page goes without it until then.
+        const { mayBeLinked, openSignIn, signInProblem, stillOpen } = loaded.signIn!;
         const mine = openSignIn('github');
         attempt.current = mine;
         try {
-          const started = await connectConnector(GITHUB_CONNECTOR_ID, await mine.start());
-          if (started.mode === 'completed') return linked(started.connection);
-          mine.go(started.authorizationUrl);
+          // The person can also stop, or close the window, before the server has given the address.
+          const started = await Promise.race([mine.start().then((start) => connectConnector(GITHUB_CONNECTOR_ID, start)), mine.result]);
+          if ('mode' in started) {
+            if (started.mode === 'completed') return linked(started.connection);
+            mine.go(started.authorizationUrl);
+          }
           const end = await mine.result;
           // Without the window's answer nothing is linked. One that still comes is finished by the app, and `refresh` hears of it.
-          if (end.kind === 'timed_out') setError('The sign-in window was open for too long. Try again.');
+          if (end.kind === 'timed_out') setNotice(stillOpen('github'));
+          if (end.kind === 'cancelled' && !mine.blocked) setNotice('Sign-in cancelled. Nothing was connected.');
           if (end.kind !== 'answered') return null;
-          if (!end.error || end.error === NO_ANSWER) {
+          if (!end.error || mayBeLinked(end.error)) {
             const now = accept(await fetchConnections(), before);
-            // When the server did not say how it ended, only an account that was not working before counts.
+            // When nobody said how it ended, only an account that was not working before counts.
             if (now.state === 'linked' && (!end.error || !before.has(now.connection.id))) return linked(now.connection);
           }
           const why = end.error && signInProblem(end.error, 'github');
@@ -216,5 +230,5 @@ export const useGithubConnect = ({ enabled = true, known }: Options = {}): Githu
     }
   }, []);
 
-  return { link, oauthReady, busy, error, connect, connectWithToken, cancel, disconnect, refresh, isGone };
+  return { link, oauthReady, busy, error, notice, connect, connectWithToken, cancel, disconnect, refresh, isGone };
 };

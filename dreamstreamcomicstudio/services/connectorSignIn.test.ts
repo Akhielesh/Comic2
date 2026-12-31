@@ -3,10 +3,11 @@
 // page waits for: the tab went to the provider itself, was reloaded, or is the sign-in window and has to find that tab.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ completeSignIn: vi.fn() }));
+const api = vi.hoisted(() => ({ completeSignIn: vi.fn(), fetchConnections: vi.fn() }));
 vi.mock('./connectorsApi', () => api);
 
 import { ANSWER_MS, CLOSED_GRACE_MS, NO_ANSWER, finishSignInReturn, onSignInReturned, openSignIn, receiveSignIns, signInProblem, takeSignInReturn, type SignInWords } from './connectorSignIn';
+import { watchSignIns } from './signInReturns';
 import { keepSecret, keptSecrets, newSignInSecret, signInChallenge } from './signInSecret';
 
 const GRANT = 'g'.repeat(43);
@@ -29,6 +30,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   sessionStorage.clear();
   api.completeSignIn.mockReset().mockResolvedValue({ ok: true, connected: ['github'] });
+  api.fetchConnections.mockReset().mockResolvedValue([]);
   popup = fakePopup();
   vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
 });
@@ -147,6 +149,40 @@ describe('openSignIn', () => {
     expect(h).toHaveBeenCalledWith({ kind: 'timed_out' });
   });
 
+  it('leaves the window alone when it gives up: what the person finishes in it is for the app', async () => {
+    const finish = vi.fn();
+    const stop = watchSignIns([], finish, vi.fn());
+    const attempt = openSignIn('google');
+    attempt.go('https://accounts.google.com/o/oauth2');
+    await vi.advanceTimersByTimeAsync(3 * 60_000);
+    await expect(attempt.result).resolves.toEqual({ kind: 'timed_out' });
+    expect(popup.close).not.toHaveBeenCalled();
+    expect(keptSecrets()).toHaveLength(1);
+    answer(popup, granted);
+    expect(finish).toHaveBeenCalledExactlyOnceWith({ grant: GRANT, mine: keptSecrets()[0] });
+    expect(popup.close).toHaveBeenCalledOnce();
+    stop();
+  });
+
+  it('leaves the window alone when its place goes away while it is at the provider, and closes one that never got there', async () => {
+    const finish = vi.fn();
+    const stop = watchSignIns([], finish, vi.fn());
+    const early = openSignIn('google');
+    early.leave();
+    await expect(early.result).resolves.toEqual({ kind: 'cancelled' });
+    expect(popup.close).toHaveBeenCalledOnce();
+    popup = fakePopup();
+    vi.mocked(window.open).mockReturnValue(popup as unknown as Window);
+    const attempt = openSignIn('google');
+    attempt.go('https://accounts.google.com/o/oauth2');
+    attempt.leave();
+    await expect(attempt.result).resolves.toEqual({ kind: 'cancelled' });
+    expect(popup.close).not.toHaveBeenCalled();
+    answer(popup, granted);
+    expect(finish).toHaveBeenCalledOnce();
+    stop();
+  });
+
   it('says when the browser refused the window, and then takes this page to the provider', async () => {
     vi.mocked(window.open).mockReturnValue(null);
     const assign = vi.fn();
@@ -252,6 +288,52 @@ describe('an answer that does not come from the window itself', () => {
     await quiet();
     expect(api.completeSignIn).not.toHaveBeenCalled();
     expect(told).toEqual([]);
+  });
+});
+
+describe('a tab that was copied', () => {
+  /** Two tabs with the same attempt hear the same answer. */
+  const twice = () => {
+    const mine = { secret: newSignInSecret(), provider: 'github' as const, at: Date.now() };
+    return Promise.all([finishSignInReturn({ grant: GRANT, mine }, true), finishSignInReturn({ grant: GRANT, mine }, true)]);
+  };
+  const linked = { id: 'a', connectorId: 'github', status: 'connected', authType: 'user_oauth' };
+  beforeEach(() => vi.useRealTimers());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('finishes in one of the two, which says so; the other one only reads its lists again, after that', async () => {
+    /** The Web Locks of the browser, as far as they are used here: who holds which, and until when. */
+    const held = new Map<string, Promise<unknown>>();
+    const request = async (name: string, ...rest: unknown[]) => {
+      const then = rest.at(-1) as (lock: unknown) => unknown;
+      if (held.has(name) && rest.length > 1) return then(null);
+      while (held.has(name)) await held.get(name);
+      const work = Promise.resolve(then({ name }));
+      held.set(name, work);
+      return work.finally(() => held.delete(name));
+    };
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { locks: { request } }));
+    const returned = vi.fn();
+    const stop = onSignInReturned(returned);
+    const ended = await twice();
+    expect(ended.filter(Boolean)).toEqual([{ connected: true, title: 'GitHub connected', message: undefined }]);
+    expect(api.completeSignIn).toHaveBeenCalledOnce();
+    expect(returned).toHaveBeenCalledTimes(2);
+    // Every page of this address can read the names of the locks.
+    expect([...held.keys()].join()).toContain('ds.connector-sign-in');
+    expect([...held.keys()].join()).not.toContain(api.completeSignIn.mock.calls[0][1]);
+    stop();
+  });
+
+  it('in a browser without locks, looks at what is connected before it says that nothing was', async () => {
+    const expired = Object.assign(new Error('x'), { status: 410, code: 'invalid_or_expired_state' });
+    api.completeSignIn.mockResolvedValueOnce({ ok: true, connected: ['github'] }).mockRejectedValue(expired);
+    api.fetchConnections.mockResolvedValue([linked, { ...linked, id: 'b', connectorId: 'gmail' }]);
+    expect((await twice()).map((words) => words?.title)).toEqual(['GitHub connected', 'GitHub connected']);
+    for (const none of [[], [{ ...linked, status: 'expired' }], [{ ...linked, connectorId: 'gmail' }]]) {
+      api.fetchConnections.mockResolvedValue(none);
+      expect((await twice()).map((words) => words?.title)).toEqual(['Nothing was connected', 'Nothing was connected']);
+    }
   });
 });
 

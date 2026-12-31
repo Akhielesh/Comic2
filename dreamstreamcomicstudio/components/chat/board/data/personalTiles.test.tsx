@@ -186,6 +186,34 @@ describe('tiles that hold the person\u2019s own data', () => {
     open.mockRestore();
   });
 
+  it('stops waiting for Google after three minutes, says that the window can still be finished and leaves it open', async () => {
+    fetchConnections.mockResolvedValue([]);
+    connect.mockResolvedValue({ authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth' });
+    const popup = { document: { title: '', body: { textContent: '' } }, location: { href: '' }, close: vi.fn(), closed: false };
+    const open = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+    show('important_mail', 'list');
+    const button = await screen.findByRole('button', { name: 'Connect Gmail' }, { timeout: 8000 });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      fireEvent.click(button);
+      await waitFor(() => expect(popup.location.href).toContain('accounts.google.com'));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(3 * 60_000)));
+      expect(await screen.findByText(/You can still finish in the window that opened/)).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Connect Gmail' })).toBeEnabled();
+      // The words go once the account is there.
+      act(() => void window.dispatchEvent(new CustomEvent('dreamstream:connector-sign-in-returned')));
+      await waitFor(() => expect(screen.queryByText(/You can still finish in the window that opened/)).toBeNull());
+      popup.location.href = '';
+      fireEvent.click(await screen.findByRole('button', { name: 'Connect Gmail' }));
+      await waitFor(() => expect(popup.location.href).toContain('accounts.google.com'));
+      cleanup();
+      expect(popup.close).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      open.mockRestore();
+    }
+  });
+
   it('reads who is connected again when a sign-in it no longer waited for has linked an account', async () => {
     fetchConnections.mockResolvedValue([]);
     show('important_mail', 'list');

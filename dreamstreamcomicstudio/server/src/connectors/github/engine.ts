@@ -197,17 +197,17 @@ export const createGithubEngine = (input: {
    * made, so a branch whose answer never came has it too, and answers what puts the note back as it was. When it cannot
    * be written only the note is missing, unless an older branch of this name left another one: then nothing is committed.
    */
-  const noteStart = async (repo: RepoDetails, startOf: AllowedRepo['startOf'], plan: Pick<CommitPlan, 'branch' | 'baseBranch'>): Promise<(() => Promise<void>) | void> => {
+  const noteStart = async (repo: RepoDetails, startOf: AllowedRepo['startOf'], plan: Pick<CommitPlan, 'branch' | 'baseBranch'>): Promise<(() => Promise<void>) | undefined> => {
     const from = plan.baseBranch === repo.defaultBranch ? null : plan.baseBranch;
     const before = startOf(plan.branch) ?? null;
-    if (from === before) return;
+    if (from === before) return undefined;
     const failed = (err: unknown) => logger.warn('github_branch_note_failed', { message: (err as Error)?.message });
     try {
       await grants.noteStart(repo.id, plan.branch, from);
     } catch (err) {
       failed(err);
       if (before !== null) throw new GithubError('unavailable', `Where ${plan.branch} starts could not be saved, so nothing was committed. Try again in a moment.`);
-      return;
+      return undefined;
     }
     return () => grants.noteStart(repo.id, plan.branch, before).catch(failed);
   };

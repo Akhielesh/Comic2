@@ -17,6 +17,7 @@ const github = vi.hoisted(() => ({ fetchGithubWorkspaces: vi.fn(), revokeGithubW
 vi.mock('../../services/githubApi', () => github);
 
 import { finishSignInReturn } from '../../services/connectorSignIn';
+import { keptSecrets } from '../../services/signInSecret';
 
 const gmail: CatalogEntry = {
   id: 'gmail',
@@ -120,6 +121,58 @@ describe('Connector settings', () => {
     expect(api.fetchConnections).toHaveBeenCalledTimes(2);
   });
 
+  describe('while the person is at Google', () => {
+    const popup = { document: { title: '', body: { textContent: '' } }, location: { href: '' }, close: vi.fn(), closed: false };
+    const atGoogle = async () => {
+      sessionStorage.clear();
+      popup.location.href = '';
+      vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+      api.connectGoogleServices.mockResolvedValue({ authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth' });
+      const page = render(<ConnectorsPage embedded />);
+      await screen.findByText('Add a connection');
+      fireEvent.click(screen.getAllByRole('button', { name: 'Connect' })[0]);
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Connect 1' }));
+      await waitFor(() => expect(popup.location.href).toContain('accounts.google.com'));
+      return page;
+    };
+    const finished = () => act(async () => void window.dispatchEvent(new MessageEvent('message', { data: { type: 'connector-oauth-result', grant: 'g'.repeat(43) }, source: popup as unknown as Window })));
+
+    it('gives up after three minutes in words that stay, and leaves the window open; what is finished there is shown', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+      try {
+        await atGoogle();
+        await act(async () => void (await vi.advanceTimersByTimeAsync(3 * 60_000)));
+        const words = /This page has stopped waiting for Google. You can still finish in the window that opened/;
+        await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)));
+        expect(screen.getByText(words)).toBeTruthy();
+        expect(popup.close).not.toHaveBeenCalled();
+        api.completeSignIn.mockResolvedValue({ ok: true, connected: ['gmail'] });
+        api.fetchConnections.mockResolvedValue([{ ...octocat, id: 'gm-1', connectorId: 'gmail', accountLabel: 'reader@example.invalid' }]);
+        await finished();
+        expect(await screen.findByText('reader@example.invalid')).toBeTruthy();
+        expect(screen.queryByText(words)).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('leaves the window and its secret alone when the settings are closed', async () => {
+      const page = await atGoogle();
+      page.unmount();
+      expect(popup.close).not.toHaveBeenCalled();
+      expect(keptSecrets()).toHaveLength(1);
+    });
+
+    it('goes by the list of connections when the server did not say how it ended', async () => {
+      await atGoogle();
+      api.completeSignIn.mockRejectedValue(new TypeError('offline'));
+      api.fetchConnections.mockResolvedValue([{ ...octocat, id: 'gm-1', connectorId: 'gmail', accountLabel: 'reader@example.invalid' }]);
+      await finished();
+      expect(await screen.findByText('gmail connected')).toBeTruthy();
+      expect(screen.queryByText(/Couldn't connect/)).toBeNull();
+    });
+  });
+
   it('lets a user replace an expired Maps key from its Reconnect button', async () => {
     const expired: ConnectionSummary = {
       id: 'maps-connection',
@@ -183,6 +236,29 @@ describe('GitHub in Connector settings', () => {
     await act(async () => window.dispatchEvent(new MessageEvent('message', { data: { type: 'connector-oauth-result', grant: 'g'.repeat(43) }, source: popup as unknown as Window })));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await screen.findByText('octocat')).toBeTruthy();
+  });
+
+  it('stays while the sign-in window is open: only "Stop waiting" closes that one, and says so', async () => {
+    const popup = { document: { title: '', body: { textContent: '' } }, location: { href: '' }, close: vi.fn(), closed: false };
+    vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+    api.connectConnector.mockResolvedValue({ mode: 'redirect', authorizationUrl: 'https://github.com/login/oauth/authorize' });
+    const under = vi.fn();
+    document.addEventListener('keydown', under);
+    const dialog = await openDialog();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Connect GitHub' }));
+    await waitFor(() => expect(popup.location.href).toBe('https://github.com/login/oauth/authorize'));
+    fireEvent.mouseDown(dialog);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    // Escape does not reach what the dialog stands on either.
+    expect(under).not.toHaveBeenCalled();
+    document.removeEventListener('keydown', under);
+    for (const name of ['Close', 'Cancel']) expect(within(dialog).getByRole<HTMLButtonElement>('button', { name }).disabled).toBe(true);
+    expect(popup.close).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Stop waiting' }));
+    expect(popup.close).toHaveBeenCalledOnce();
+    expect(await within(dialog).findByText('Sign-in cancelled. Nothing was connected.')).toBeTruthy();
+    fireEvent.mouseDown(dialog);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('works with a token before the sign-in window is set up', async () => {

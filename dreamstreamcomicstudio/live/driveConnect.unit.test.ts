@@ -10,7 +10,8 @@ vi.mock('./account', () => ({
 }));
 
 import { keepSecret, keptSecrets, newSignInSecret, signInChallenge } from '@/services/signInSecret';
-import { connectDrive, getDriveStatus, resetDriveStatus, useDriveStatus } from './driveUpload';
+import { getAccount } from './account';
+import { connectDrive, getDriveStatus, resetDriveStatus, resumeConsents, useDriveStatus } from './driveUpload';
 
 const GRANT = 'g'.repeat(43);
 const CONSENT = 'https://accounts.google.com/o/oauth2/v2/auth';
@@ -21,6 +22,8 @@ let sent: { path: string; body: Record<string, string> | undefined }[];
 /** What the server answers to the request that finishes the sign-in. */
 let finish: () => { status: number; body: unknown };
 let holdStatus: Promise<void> | null;
+/** When the server gives Google's address. */
+let holdConnect: Promise<void> | null;
 
 const answer = (data: unknown, source: unknown = popup, origin = '') =>
   window.dispatchEvent(new MessageEvent('message', { data, source: source as Window, origin }));
@@ -39,10 +42,12 @@ beforeEach(() => {
   linked = false;
   sent = [];
   holdStatus = null;
+  holdConnect = null;
   finish = () => ((linked = true), { status: 200, body: { ok: true, connected: ['google_drive_save'] } });
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     const path = new URL(url, 'https://x.example').pathname;
     sent.push({ path, body: init.body ? JSON.parse(String(init.body)) : undefined });
+    if (path.endsWith('/google_drive_save/connect')) await holdConnect;
     if (path.endsWith('/google_drive_save/connect')) return Response.json({ ok: true, mode: 'redirect', authorizationUrl: CONSENT });
     if (path.endsWith('/oauth/complete')) {
       const { status, body } = finish();
@@ -59,20 +64,6 @@ afterEach(() => {
 });
 
 const completions = () => sent.filter(({ path }) => path === '/api/connectors/oauth/complete');
-
-describe('after a reload', () => {
-  it('finishes what this tab had started, once something shows the status', async () => {
-    const secret = newSignInSecret();
-    keepSecret({ secret, provider: 'google', at: Date.now() });
-    vi.resetModules();
-    const fresh = await import('./driveUpload');
-    const { result } = renderHook(() => fresh.useDriveStatus('account-1'));
-    await waitFor(() => expect(result.current?.connected).toBe(false));
-    answer({ type: 'connector-oauth-result', grant: GRANT, attempt: await signInChallenge(secret) }, { close: vi.fn() });
-    await waitFor(() => expect(result.current?.connected).toBe(true));
-    expect(completions().map(({ body }) => body)).toEqual([{ grant: GRANT, secret }]);
-  });
-});
 
 describe('connectDrive', () => {
   it('finishes the sign-in with the secret whose challenge the server was given', async () => {
@@ -116,6 +107,44 @@ describe('connectDrive', () => {
     await expect(done).rejects.toMatchObject({ code });
   });
 
+  it('takes the server’s word that Drive is connected, also when the check of the account cannot tell', async () => {
+    const { done } = await started();
+    vi.mocked(getAccount).mockReturnValueOnce({ status: 'loading' });
+    answer({ type: 'connector-oauth-result', grant: GRANT });
+    await expect(done).resolves.toEqual({ signedIn: true, available: true, connected: true, expired: false });
+    // The next one to ask gets the rest from the server.
+    const asked = sent.length;
+    await expect(getDriveStatus()).resolves.toMatchObject({ connected: true });
+    expect(sent.slice(asked).map(({ path }) => path)).toEqual(['/api/connectors/drive/status']);
+  });
+
+  it('notices a window that is closed before the server has given the address, and keeps nothing', async () => {
+    let give!: () => void;
+    holdConnect = new Promise((resolve) => (give = resolve));
+    const done = connectDrive({ popup: popup as unknown as Window });
+    done.catch(() => undefined);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    popup.closed = true;
+    window.dispatchEvent(new Event('focus'));
+    await expect(done).rejects.toMatchObject({ code: 'consent_closed' });
+    give();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(popup.location.href).toBe('');
+    expect(keptSecrets()).toEqual([]);
+  });
+
+  it('says why an answer that comes late did not connect Drive', async () => {
+    const say = vi.fn();
+    resumeConsents(say);
+    const { done } = await started();
+    popup.closed = true;
+    window.dispatchEvent(new Event('focus'));
+    await expect(done).rejects.toMatchObject({ code: 'consent_closed' });
+    finish = () => ({ status: 200, body: { ok: false, connected: [], error: 'missing_permissions' } });
+    answer({ type: 'connector-oauth-result', grant: GRANT });
+    await vi.waitFor(() => expect(say).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: 'reconnect' })));
+  });
+
   it('finishes nothing after a refusal or a closed window', async () => {
     const declined = await started();
     answer({ type: 'connector-oauth-result', error: 'access_denied' });
@@ -153,6 +182,35 @@ describe('connectDrive', () => {
     expect(keptSecrets()).toEqual([]);
     answer({ type: 'connector-oauth-result', grant: GRANT });
     await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(completions()).toEqual([]);
+  });
+});
+
+// Last, as it loads the modules anew: the ones above were loaded once, with the page.
+describe('after a reload', () => {
+  it('finishes what this tab had started, once something shows the status', async () => {
+    const secret = newSignInSecret();
+    keepSecret({ secret, provider: 'google', at: Date.now() });
+    vi.resetModules();
+    const fresh = await import('./driveUpload');
+    const { result } = renderHook(() => fresh.useDriveStatus('account-1'));
+    await waitFor(() => expect(result.current?.connected).toBe(false));
+    answer({ type: 'connector-oauth-result', grant: GRANT, attempt: await signInChallenge(secret) }, { close: vi.fn() });
+    await waitFor(() => expect(result.current?.connected).toBe(true));
+    expect(completions().map(({ body }) => body)).toEqual([{ grant: GRANT, secret }]);
+  });
+
+  it('says why when the answer its window brings does not connect Drive', async () => {
+    const secret = newSignInSecret();
+    keepSecret({ secret, provider: 'google', at: Date.now() });
+    vi.resetModules();
+    const fresh = await import('./driveUpload');
+    const say = vi.fn();
+    fresh.resumeConsents(say);
+    // Also while the code that takes the answer is on its way.
+    answer({ type: 'connector-oauth-result', error: 'access_denied', attempt: await signInChallenge(secret) }, { close: vi.fn() });
+    await vi.waitFor(() => expect(say).toHaveBeenCalledOnce());
+    expect(fresh.driveErrorMessage(say.mock.calls[0][0])).toBe('Google Drive wasn’t connected — permission was declined.');
     expect(completions()).toEqual([]);
   });
 });

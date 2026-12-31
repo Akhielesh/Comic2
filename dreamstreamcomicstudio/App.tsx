@@ -74,7 +74,8 @@ import {
 import { clearOtherComicIdeaDrafts, seedComicIdeaDraft } from './components/comicstudio/comicIdeaDraft';
 import { forgetHeldStudioPath, holdStudioPath, parseStudioPath, takeHeldStudioPath, withoutSeeds, type StudioPath } from './services/studioPaths';
 import { useChatComicRequests } from './services/chatComicLink';
-import { finishSignInReturn, receiveSignIns, type ReceivedSignIn, type SignInWords } from './services/connectorSignIn';
+import { finishReturn, watchSignIns } from './services/signInReturns';
+import type { ReceivedSignIn, SignInWords } from './services/connectorSignIn';
 import { forgetOtherIdentities, identityKey } from './services/sessionIdentity';
 import type { NewComicMode } from './components/ProjectDashboard';
 import type { PreparedImage } from './components/comicstudio/refs/downscale';
@@ -451,17 +452,18 @@ const App: React.FC = () => {
   useEffect(() => (keyboardInsetHost ? subscribeKeyboardInset(() => undefined) : undefined), [keyboardInsetHost]);
 
   // An answer to an account sign-in (Google, GitHub) that no page waits for any more: this page went to the provider itself,
-  // was reloaded meanwhile, or thought the window closed (services/connectorSignIn.ts). It is finished once the person is
-  // known, in any view. When this page is the sign-in window, the tab that waits for the answer finishes it.
+  // was reloaded meanwhile, or stopped waiting for the window (services/connectorSignIn.ts, loaded when there is an answer to
+  // wait for). It is finished once the person is known, in any view. When this page is the sign-in window, the tab that waits
+  // for the answer finishes it.
   const [signInReturns, setSignInReturns] = useState<readonly ReceivedSignIn[]>([]);
   useEffect(() => {
     const origins = STREAM_HOST_ON ? [window.location.origin, STREAM_ORIGIN] : [window.location.origin];
-    return receiveSignIns(origins, (back) => setSignInReturns((waiting) => [...waiting, back]), (words) => saySignIn(words, true));
+    return watchSignIns(origins, (back) => setSignInReturns((waiting) => [...waiting, back]), (words) => saySignIn(words, true));
   }, []);
   useEffect(() => {
     if (authLoading || !signInReturns.length) return;
     setSignInReturns([]);
-    for (const back of signInReturns) void finishSignInReturn(back, !!user).then((words) => saySignIn(words));
+    for (const back of signInReturns) void finishReturn(back, !!user).then((words) => words && saySignIn(words));
   }, [authLoading, signInReturns, user]);
 
   // Standalone Stream Studio accounts (confined, and stream_studio is the ONLY active

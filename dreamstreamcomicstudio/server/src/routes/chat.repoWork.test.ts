@@ -9,8 +9,8 @@ vi.mock('../services/supabase.js', async (importOriginal) => ({
     throw new Error('no database in tests');
   }
 }));
-vi.mock('../services/mcpRegistry.js', () => ({ enabledMcpConfigs: async () => [] }));
-const mcp = vi.hoisted(() => ({ tools: 0, servers: [] as string[], asked: [] as string[] }));
+const mcp = vi.hoisted(() => ({ tools: 0, saved: [] as { id: string; name: string; url: string }[], servers: [] as string[], asked: [] as string[] }));
+vi.mock('../services/mcpRegistry.js', () => ({ enabledMcpConfigs: async () => mcp.saved }));
 vi.mock('../ai/tools/mcpClient.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../ai/tools/mcpClient.js')>()),
   buildMcpTools: async (servers: { id: string; url: string }[]) => {
@@ -132,6 +132,7 @@ beforeEach(() => {
   conn.rows = [GITHUB];
   conn.fails = false;
   mcp.tools = 0;
+  mcp.saved = [];
   mcp.servers = [];
   mcp.asked = [];
   github.fails = false;
@@ -338,6 +339,45 @@ describe('the reference servers for documentation', () => {
     ]);
     expect(docs(p)).toHaveLength(2);
     for (const name of docs(p)) expect(await run(p, name)).toBe(`from ${name}`);
+  });
+
+  // The composer's own switch for DeepWiki, a preset saved in Settings, and the address written another way.
+  const SWITCHED_ON: [string, { id: string; name: string; url: string }][] = [
+    ['switched on in the composer', { id: 'builtin:deepwiki', name: 'DeepWiki', url: 'https://mcp.deepwiki.com/mcp' }],
+    ['saved from a preset', { id: '5b0f6a52-3c1e-4d7a-9f10-2f6a4b8c9d01', name: 'Context7', url: 'https://mcp.context7.com/mcp' }],
+    ['written another way', { id: 'docs', name: 'Docs', url: 'https://MCP.DeepWiki.com./sse/' }]
+  ];
+  it.each(SWITCHED_ON)('one of them that was %s follows the same rule', async (_, server) => {
+    const tool = `mcp_${server.id}_docs`;
+    for (const saved of [false, true]) {
+      mcp.saved = saved ? [server] : [];
+      const opts = saved ? {} : { body: { mcpServers: [server] } };
+      for (const text of ['Fix the bug in my github repo', `${asks}Fix the login bug in my app.`]) {
+        mcp.servers = [];
+        expect(names(await prepare(text, opts)), text).not.toContain(tool);
+        expect(mcp.servers, text).toEqual([]);
+      }
+      const holds = [{ role: 'user', content: 'what is in it' }, { role: 'assistant', content: 'Two pages.', connectorData: true }, { role: 'user', content: 'explain hooks' }];
+      expect(names(await prepare(holds, opts))).not.toContain(tool);
+
+      mcp.asked = [];
+      const p = await prepare('the prices are off by a cent again', opts);
+      expect(repoTools(p)).toEqual(['repo_browse']);
+      expect(await run(p, tool)).toBe(`from ${tool}`);
+      await run(p, 'repo_browse');
+      expect(await run(p, tool)).toBe(REFERENCE_SERVER_CLOSED);
+      expect(mcp.asked).toEqual([tool]);
+    }
+  });
+
+  it('a server of their own at another address stays, whatever it is called', async () => {
+    const own = { id: 'deepwiki', name: 'DeepWiki', url: 'https://deepwiki.example.com/mcp' };
+    const opts = { body: { mcpServers: [own] } };
+    await prepare('Fix the bug in my github repo', opts);
+    expect(mcp.servers).toEqual([own.url]);
+    const p = await prepare('the prices are off by a cent again', opts);
+    await run(p, 'repo_browse');
+    expect(await run(p, 'mcp_deepwiki_docs')).toBe('from mcp_deepwiki_docs');
   });
 
   it('a server of their own stays open after a repository was read', async () => {

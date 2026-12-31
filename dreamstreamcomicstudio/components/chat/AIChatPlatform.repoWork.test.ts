@@ -76,6 +76,37 @@ describe('a turn that was cut off in the middle of repository work', () => {
     );
   });
 
+  it('work in two repositories is told for each of them, with its own branch, commit and run', () => {
+    const shop = work({ repo: 'nina/shop', branch: 'dreamstream/receipts', baseBranch: 'main' });
+    const api = run({ repo: 'nina/api', branch: 'main', status: 'passed' });
+    const ofShop = 'Work so far in nina/shop: branch dreamstream/receipts (from main), commit aaaaaaa.';
+    const ofApi = 'Work so far in nina/api: run mrun1abc-0a1b2c on branch main: passed.';
+    expect(repoWorkSoFar(toStoppedTurn(turn([api, shop])))).toBe(`Stopped before finishing. ${ofShop} ${ofApi}`);
+    expect(repoWorkSoFar(toStoppedTurn(turn([shop, api])))).toBe(`Stopped before finishing. ${ofApi} ${ofShop}`);
+    const both = [work({ repo: 'nina/api', branch: 'dreamstream/mail', baseBranch: 'main', commit: { sha: 'd'.repeat(40), message: 'Mail' } }), api, shop, run({ repo: 'nina/shop', runId: 'mrun2', branch: 'dreamstream/receipts' })];
+    expect(repoWorkSoFar(toStoppedTurn(turn(both)))).toBe(
+      'Stopped before finishing. Work so far in nina/shop: branch dreamstream/receipts (from main), commit aaaaaaa, run mrun2: failed. ' +
+        'Work so far in nina/api: branch dreamstream/mail (from main), commit ddddddd, run mrun1abc-0a1b2c on branch main: passed.'
+    );
+    const history = [{ role: 'user', content: 'yes' }, toRequestMessage(toStoppedTurn(turn(both)))];
+    expect(repoTurn({ text: 'continue', history, linked: true })).toBe('work');
+  });
+
+  it('one repository written with other capitals is one repository', () => {
+    expect(repoWorkSoFar(toStoppedTurn(turn([work({ repo: 'Octo/Shop' }), run()])))).toBe(LINE);
+  });
+
+  it('stays in the conversation when a retry of it was refused, without the words of the notice', () => {
+    // What a retry that never began leaves of the turn: its cards, and a start without a response time.
+    const cut = { ...toStoppedTurn(turn([work(), run()])), stopped: undefined, startedAt: 1 };
+    for (const refused of [toNoticeTurn(cut, { kind: 'budget', message: 'Used up.' }), toNoticeTurn({ ...cut, content: 'The checkout is' }, { kind: 'standard-model', message: 'Not with a free model.' })]) {
+      expect(isHistoryTurn(refused)).toBe(true);
+      expect(toRequestMessage(refused)).toEqual({ role: 'assistant', content: LINE, connectorData: true });
+      const history = [{ role: 'user', content: 'send receipts by mail' }, toRequestMessage(refused)];
+      expect(repoTurn({ text: 'continue', history, linked: true })).toBe('work');
+    }
+  });
+
   it('"continue" then carries the work on', () => {
     const history = [{ role: 'user', content: 'yes' }, toRequestMessage(toStoppedTurn(turn([work({ branch: 'main', baseBranch: 'main' })])))];
     expect(repoTurn({ text: 'continue', history, linked: true })).toBe('work');
@@ -102,7 +133,10 @@ describe('every other turn', () => {
     const asked = toStoppedTurn(turn([{ type: 'github_action', data: { request: { kind: 'allow_repo', repo: 'octo/shop' } } }]));
     const other = toInterruptedTurn(turn([{ type: 'weather', data: {} }]), { kind: 'connection' as never, message: 'Lost.' });
     for (const t of [asked, other]) expect(isHistoryTurn(t)).toBe(false);
-    expect(isHistoryTurn(toNoticeTurn(turn([work()]), { kind: 'budget', message: 'Used up.' }))).toBe(false);
+    // A notice is no part of the conversation, unless it stands on work that was cut off.
+    for (const t of [turn([]), turn([], { startedAt: 1 }), turn([work()], { durationMs: 9 })]) {
+      expect(isHistoryTurn(toNoticeTurn(t, { kind: 'budget', message: 'Used up.' })), JSON.stringify(t.artifacts)).toBe(false);
+    }
   });
 
   it('a card with other data than its type says does not break the request', () => {

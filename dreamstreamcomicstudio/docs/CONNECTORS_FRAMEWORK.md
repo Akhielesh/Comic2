@@ -88,6 +88,9 @@ server/sql/account_connectors_down.sql   # schema (DOWN, reversible)
 services/connectorsApi.ts                # client API
 services/connectorSignIn.ts              # the sign-in window: open it, take its answer, finish with the server, say what went wrong
 services/signInSecret.ts                 # the secret of one sign-in, the tab that keeps it, and how the answer finds that tab
+services/signInReturns.ts                # what the app always carries: takes an answer out of the address, loads the two above when there is something to do
+services/signInKept.ts                   # what every page always carries: whether this tab keeps a secret, and a window that gets no copy of it
+live/driveUpload.ts, live/driveConnect.ts # Stream Studio's Drive window: opened by the first, waited for by the second
 services/githubApi.ts                    # GitHub: approve a card, take a repository back, look at a run
 components/connectors/ConnectorsPage.tsx # Connectors UI (Chat Studio settings tab; supports embedded mode)
 components/connectors/ConnectDialog.tsx  # connect flow (OAuth popup / API-key form; GitHub has a body of its own)
@@ -268,11 +271,25 @@ only when it comes from the window that the attempt itself opened.
   again to a tab that loads later.
 - **`popup.closed` is a hint.** A window that is cut off reads as closed while the person is still in it.
   So the page hears `closed` and is free again, but the tab goes on waiting: an answer that still comes is
-  finished, with a notice, and the lists read themselves again (`onSignInReturned`). The attempt ends
-  when the person cancels it or leaves the place that opened the window (`cancel()`).
+  finished, with a notice, and the lists read themselves again (`onSignInReturned`).
+- **No timer and no click beside it closes a window**: the person may be typing a password in it. A page waits three
+  minutes for Google and five for GitHub (the server keeps an attempt for ten), then is free again and
+  says that the window can still be finished. GitHub's connect dialog stays while its window is open: "Stop
+  waiting" is what cancels, and it says so (`cancel()`). Leaving the settings or the board leaves Google's
+  window open and its answer to the app (`leave()`); GitHub's window closes together with the card or the
+  page it was opened from.
 - **The page was reloaded**, or a phone dropped the tab. It finds the secret in `sessionStorage`, listens
-  again and asks for an answer that came meanwhile (`receiveSignIns` in `App.tsx`; Stream Studio's
-  `live/driveUpload.ts` does the same for its Drive window).
+  again and asks for an answer that came meanwhile (`watchSignIns` in `App.tsx`; Stream Studio's
+  `resumeConsents` does the same for its Drive window, and says why when a late answer did not connect
+  Drive).
+- **The tab was copied**, and its secret with it. Both tabs hear the answer, and one of them finishes
+  (`inOneTab`, a Web Lock named after the challenge). The other one waits for that and reads the lists
+  again. In a browser without locks, a page that hears "expired" looks at the connections before it says that
+  nothing was connected.
+
+The sign-in code is not part of the first load of either page. A page loads it when its address has an
+answer, when its tab keeps a secret, or with the button that opens a window; the window itself always opens
+inside the click. An answer that comes while the code is on its way is held for it (`holdAnswers`).
 
 The channel stays within one address, so a window that is cut off cannot reach Stream Studio on a host
 of its own. The person then connects from the app, or tries again.
@@ -408,7 +425,8 @@ connector up automatically.
   requests and runs against an in-memory GitHub (`github/*.test.ts`,
   `connectors/github.test.ts`), its routes (`routes/connectorsGithub.test.ts`), a sign-in from
   start to finish (`routes/connectorsSignIn.test.ts`, `routes/connectors.callback.test.ts`,
-  `services/connectorSignIn.test.ts`, `App.signInReturn.test.tsx`), one refresh at a time
+  `services/connectorSignIn.test.ts`, `services/signInReturns.test.ts`, `App.signInReturn.test.tsx`,
+  `live/driveConnect.unit.test.ts`), one refresh at a time
   (`credentials.test.ts`), and disconnecting (`disconnect.test.ts`).
 - **E2E (follow-up):** Playwright isn't installed (repo standardizes on Vitest). The
   connect→consent→connected→disconnect browser flow is the planned Playwright follow-up.

@@ -4,22 +4,29 @@
 import React, { Suspense, useId, useState } from 'react';
 import { AlertTriangle, Check, Github } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { lazyImportWithRetry } from '../../services/lazyImportWithRetry';
+import { reportAppCrash } from '../common/ErrorBoundary';
 import { githubLogin, useGithubConnect } from '../connectors/useGithubConnect';
 import { Button } from '../ds/Button';
 import { Collapse } from '../ds/Collapse';
+import { ErrorBoundary } from '../ds/ErrorBoundary';
+import { ErrorState } from '../ds/ErrorState';
 import { StatusChip } from '../ds/StatusChip';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../ds/AlertDialog';
 import { MUTED, SECTION_CARD, SECTION_ICON_TILE, TONE_TEXT, WRAP_TEXT } from '../chat/studioDesign';
 
-/** Only drawn once the card is opened, so the account page does not carry them. */
-const GithubConnectPanel = React.lazy(() => import('../connectors/GithubConnectPanel').then((m) => ({ default: m.GithubConnectPanel })));
-const GithubRepositories = React.lazy(() => import('../connectors/GithubRepositories').then((m) => ({ default: m.GithubRepositories })));
+/** Only drawn once the card is opened, so the account page does not carry them. A part that did not load asks again when it is made anew. */
+const lazyParts = () => ({
+  ConnectPanel: lazyImportWithRetry(() => import('../connectors/GithubConnectPanel').then((m) => ({ default: m.GithubConnectPanel }))),
+  Repositories: lazyImportWithRetry(() => import('../connectors/GithubRepositories').then((m) => ({ default: m.GithubRepositories })))
+});
 
 export const GithubAccountCard: React.FC = () => {
   const github = useGithubConnect();
   const { link } = github;
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [{ ConnectPanel, Repositories }, setParts] = useState(lazyParts);
   const panelId = useId();
 
   if (link.state === 'unavailable') return null;
@@ -73,9 +80,24 @@ export const GithubAccountCard: React.FC = () => {
       </div>
       <Collapse open={open && link.state !== 'unknown'} id={panelId}>
         <div className="space-y-4 border-t border-[var(--ds-hairline)] px-4 py-3">
-          <Suspense fallback={<p role="status" className={cn('m-0 text-[length:var(--ds-text-sm)]', MUTED)}>Loading…</p>}>
-            {linked ? <GithubRepositories connectionId={link.connection.id} /> : <GithubConnectPanel github={github} onConnected={() => setOpen(true)} />}
-          </Suspense>
+          <ErrorBoundary
+            onError={reportAppCrash}
+            fallback={({ reset }) => (
+              <ErrorState
+                variant="inline"
+                title="This part did not load"
+                description="Check your connection, then try again."
+                onRetry={() => {
+                  setParts(lazyParts);
+                  reset();
+                }}
+              />
+            )}
+          >
+            <Suspense fallback={<p role="status" className={cn('m-0 text-[length:var(--ds-text-sm)]', MUTED)}>Loading…</p>}>
+              {linked ? <Repositories connectionId={link.connection.id} /> : <ConnectPanel github={github} onConnected={() => setOpen(true)} />}
+            </Suspense>
+          </ErrorBoundary>
           {connection && (
             <div className="space-y-2">
               <Button size="sm" variant="outline" loading={github.busy === 'leaving'} disabled={github.busy === 'window' || github.busy === 'token'} onClick={() => setAsking(true)}>

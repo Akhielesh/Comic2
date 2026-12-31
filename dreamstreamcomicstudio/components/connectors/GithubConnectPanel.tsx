@@ -5,6 +5,7 @@ import React, { useId, useRef, useState } from 'react';
 import { Check, ExternalLink, Github, KeyRound } from 'lucide-react';
 import { GITHUB_TOKEN_FORM_URL } from '../../shared/github';
 import type { ConnectionSummary } from '../../services/connectorsApi';
+import '../../services/connectorSignIn'; // for `github.connect`, which opens a window inside the click
 import { cn } from '../../lib/utils';
 import { Button } from '../ds/Button';
 import { Field } from '../ds/Field';
@@ -45,7 +46,7 @@ interface Props {
 }
 
 export const GithubConnectPanel: React.FC<Props> = ({ github, onConnected, preview = false, brief = false, label = 'Connect GitHub' }) => {
-  const { link, oauthReady, busy, error } = github;
+  const { link, oauthReady, busy, error, notice } = github;
   const [tokenOpen, setTokenOpen] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   // Not React state: what is typed here is read once, on the way out, and the field is emptied with it.
@@ -158,9 +159,9 @@ export const GithubConnectPanel: React.FC<Props> = ({ github, onConnected, previ
           </Button>
         </form>
       )}
-      {note && (
+      {(note || notice) && (
         <p role="status" className={cn('text-[13px] leading-5', WRAP_TEXT, MUTED)}>
-          {note}
+          {note || notice}
         </p>
       )}
       {error && (

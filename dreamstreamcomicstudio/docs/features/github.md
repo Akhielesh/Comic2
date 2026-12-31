@@ -84,17 +84,23 @@ projects.
 
 - **When they are offered** (`repoTurn` in `server/src/ai/chatIntent.ts`, `server/src/routes/chat.ts`). A message that
   is about a repository, or carries such work on, is `work`: all six tools and the longer turn below. With a linked
-  account that includes naming the repository when the agent asked which one, a yes to its plan, and "continue" after
-  work that was cut off. With a linked account a message that may be about one is `maybe` (a file path to change, or
-  tests, a build or packages to mend): an ordinary turn that has the six tools as well, and becomes longer only when it
-  uses them. Every other turn with a linked account starts with `repo_browse` alone, and once that has answered the other
-  five join the same turn (`opensLater` in `server/src/ai/chat.ts`), so a message whose words do not say that it is about
-  code ("the prices are off by a cent again") costs one more round, not the work. Without a linked account only a clear
-  request gets them, and they answer with the card that links GitHub.
+  account that includes the answer when the agent asked which repository (its name, "2" from a list, "the travel blog",
+  also when it asked in Spanish, Portuguese or French), a yes to its plan, and "continue" after work that was cut off.
+  With a linked account a message that may be about one is `maybe` (a file path to change, or tests, a build or packages
+  to mend): an ordinary turn that has the six tools as well, and becomes longer only when it uses them. After finished
+  work a message belongs to it when it speaks of code or of what was just done ("merge it", "make it blue"); thanks and
+  everyday talk are ordinary turns. After work that was cut off more is taken for it, but not everyday questions. Every
+  other turn with a linked account starts with `repo_browse` alone, and once that has answered the other five join the
+  same turn (`opensLater` in `server/src/ai/chat.ts`), so a message whose words do not say that it is about code ("the
+  prices are off by a cent again") costs one more round, not the work. Without a linked account only a clear request for
+  something on GitHub gets them, and they answer with the card that links GitHub. Of a long message, and of every
+  earlier one, only the start and the end are read for this.
 - **Reference servers get nothing of it.** The library-documentation servers (Context7, DeepWiki) are third parties, and
   the model writes what they are asked. They are not offered on `work` and `maybe` turns, nor in a conversation that
   already holds content of a repository. On other turns DreamStream makes the calls to them itself, and refuses them from
-  the moment a GitHub tool has answered in that turn (`keepFromReferenceServers` in `server/src/routes/chat.ts`).
+  the moment a GitHub tool has answered in that turn (`keepFromReferenceServers` in `server/src/routes/chat.ts`). They
+  are known by their address, so the same holds when the person switched one on in the composer or saved it from a
+  preset. A server of the person's own at any other address is theirs to use and stays open.
 - **Several GitHub accounts.** A working one is used, and of those the one linked last. The card that asks for a yes names it.
 - **Their content is connected-account content.** The rules of
   [`DATA_CONNECTORS.md`](../DATA_CONNECTORS.md#connected-account-privacy-and-model-routing-google-limited-use) apply:
@@ -123,11 +129,13 @@ never takes the larger hold.
 finished are cancelled on GitHub. A turn that only runs out of time leaves its run going, and its answer says where the
 work stands. After a turn that was cut off the next message brings the agent one line about the work so far: the
 repository, the branch, the last commit, the pull request and the run (`repoWorkSoFar` in
-`components/chat/AIChatPlatform.tsx`). A page that is closed in the middle of an answer may not have saved its cards; the
-branch and its commits are on GitHub all the same.
+`components/chat/AIChatPlatform.tsx`). A turn that worked in two repositories says it for each of them. A page that is
+closed in the middle of an answer may not have saved its cards; the branch and its commits are on GitHub all the same.
 
 **Retry on a turn that was cut off** sends that line too and asks the agent to go on, so the work stays on its branch.
-The cards of the branch and its runs stay on screen. Retry on a finished answer asks the question again.
+The cards of the branch and its runs stay on screen. When that Retry is refused (usage used up, or a free model), the
+work still counts as part of the conversation, so "continue" picks it up later. Retry on a finished answer asks the
+question again.
 
 ## How a run works
 
@@ -243,8 +251,8 @@ No test calls GitHub. `server/src/connectors/github/github.fake.ts` is an in-mem
 ```bash
 npx vitest run server/src/connectors server/src/routes/connectorsGithub.test.ts server/src/routes/chat.repoWork.test.ts \
   server/src/ai/tools/github.test.ts server/src/ai/tools/github.engine.test.ts server/src/ai/chatIntent.repo.test.ts \
-  server/src/ai/chatIntent.repoTable.test.ts server/src/ai/longTurn.test.ts server/src/ai/chat.longTurn.test.ts \
-  server/src/routes/connectorsSignIn.test.ts shared/github.test.ts
+  server/src/ai/chatIntent.repoTable.test.ts server/src/ai/chatIntent.test.ts server/src/ai/longTurn.test.ts \
+  server/src/ai/chat.longTurn.test.ts server/src/routes/connectorsSignIn.test.ts shared/github.test.ts
 npx vitest run components/chat/artifacts/GithubActionCard.test.tsx components/chat/artifacts/GithubWorkCards.test.tsx \
   components/chat/artifacts/githubCards.test.ts components/connectors components/account/GithubAccountCard.test.tsx \
   components/chat/AIChatPlatform.repoWork.test.ts services/githubApi.test.ts services/connectorSignIn.test.ts \

@@ -160,6 +160,35 @@ describe('the sign-in window', () => {
     expect(popup.close).toHaveBeenCalled();
   });
 
+  it('says that a cancelled sign-in connected nothing, also while the server has not given the address yet', async () => {
+    const { result } = await mount();
+    const cancelled = 'Sign-in cancelled. Nothing was connected.';
+    act(() => void result.current.connect());
+    await waitFor(() => expect(popup.location.href).toBe(AUTHORIZE));
+    act(() => result.current.cancel());
+    await waitFor(() => expect(result.current).toMatchObject({ busy: null, error: null, notice: cancelled }));
+    api.connectConnector.mockReturnValue(new Promise(() => undefined));
+    act(() => void result.current.connect());
+    await waitFor(() => expect(api.connectConnector).toHaveBeenCalledTimes(2));
+    expect(result.current).toMatchObject({ busy: 'window', notice: null });
+    act(() => result.current.cancel());
+    await waitFor(() => expect(result.current).toMatchObject({ busy: null, error: null, notice: cancelled }));
+  });
+
+  it('is free again after five minutes and says that the window can still be finished; what is finished there links the account', async () => {
+    const { result } = await mount();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    act(() => void result.current.connect());
+    await waitFor(() => expect(popup.location.href).toBe(AUTHORIZE));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5 * 60_000)));
+    vi.useRealTimers();
+    expect(result.current).toMatchObject({ busy: null, error: null, notice: expect.stringContaining('You can still finish in the window that opened') });
+    expect(popup.close).not.toHaveBeenCalled();
+    api.fetchConnections.mockResolvedValue([account()]);
+    await answer({ grant: GRANT });
+    await waitFor(() => expect(result.current).toMatchObject({ link: { state: 'linked' }, notice: null }));
+  });
+
   it('never opens an address that is not GitHub’s', async () => {
     api.connectConnector.mockResolvedValue({ mode: 'redirect', authorizationUrl: 'https://github.example.test/login' });
     const { result } = await mount();
