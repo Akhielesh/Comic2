@@ -412,6 +412,20 @@ const keepTicks = (steps: WorkStep[], prior: readonly WorkStep[] | undefined, fi
  * and never when nothing could be drawn at all: the reason comes instead, before a cent goes on writing.
  */
 async function prepareOffer(ctx: StudioContext, kind: WorkPlanKind, terms: OfferTerms = {}): Promise<PreparedOffer | NoOffer> {
+  // The comic can change while its price is on the way (a length picked, somebody added): an offer is for the comic as it
+  // is when it goes up, so it is priced again then. Three times at most; Approve checks the price once more anyway.
+  for (let left = 2; ; left -= 1) {
+    const priced = ctx.session.doc;
+    const offer = await priceOffer(ctx, kind, terms);
+    if (left <= 0 || sameToPrice(priced, ctx.session.doc)) return offer;
+  }
+}
+
+/** Nothing an offer's rows and prices are read from has changed between these two states of the comic. */
+const PRICED_FROM = ['brief', 'format', 'style', 'cast', 'places', 'pages', 'cover', 'settings', 'source', 'planStatus', 'book'] as const satisfies readonly (keyof ComicDoc)[];
+const sameToPrice = (a: ComicDoc, b: ComicDoc): boolean => a === b || PRICED_FROM.every((key) => a[key] === b[key] || JSON.stringify(a[key]) === JSON.stringify(b[key]));
+
+async function priceOffer(ctx: StudioContext, kind: WorkPlanKind, terms: OfferTerms): Promise<PreparedOffer | NoOffer> {
   const doc = ctx.session.doc;
   if (doc.handmade) return { ok: false, reason: 'A handmade book has its own Approve on its bench; it never gets a plan of work.' };
   const current = doc.workPlan;

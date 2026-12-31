@@ -31,7 +31,7 @@ export const LooksInGate: React.FC<LooksInGateProps> = ({ doc, presetIds, disabl
   }, [doc]);
   return (
     <div className="mt-3 min-w-0 [container-type:inline-size]">
-      <ul aria-label="The looks" className="m-0 grid list-none grid-cols-2 gap-2 p-0 [@container(min-width:26rem)]:grid-cols-4">
+      <ul aria-label="The looks" className="m-0 grid list-none grid-cols-2 gap-2 p-0 [@container(min-width:30rem)]:grid-cols-4">
         {presetIds.map((id) => {
           const name = getStylePreset(id)?.name ?? id;
           return (

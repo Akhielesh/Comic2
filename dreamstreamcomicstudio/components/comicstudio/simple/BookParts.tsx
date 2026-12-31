@@ -50,9 +50,9 @@ const Leaf: React.FC<{ doc: ComicDoc; kind: BookSlotKind; path?: string; n?: num
       ) : url ? (
         <img src={url} alt="" className="h-full w-full object-cover" draggable={false} loading="lazy" />
       ) : kind === 'cover' ? (
-        <span className="flex h-full w-full flex-col items-center gap-[8%] bg-[var(--ds-well-strong)] pt-[28%]">
-          <span className="block h-[7%] w-[64%] rounded-full bg-[var(--ds-muted)]" />
-          <span className="block h-[5%] w-[42%] rounded-full bg-[var(--ds-muted)] opacity-60" />
+        <span className="flex h-full w-full flex-col items-center bg-[var(--ds-well-strong)]" style={{ gap: '8%', paddingTop: '28%' }}>
+          <span className="block rounded-full bg-[var(--ds-muted)]" style={{ height: '7%', width: '64%' }} />
+          <span className="block rounded-full bg-[var(--ds-muted)] opacity-60" style={{ height: '5%', width: '42%' }} />
         </span>
       ) : (
         <span className="grid h-full w-full place-items-center text-[12px] font-semibold tabular-nums text-[var(--ds-muted)]">{n}</span>
@@ -85,7 +85,7 @@ export const BookPartsRow: React.FC<BookPartsRowProps> = ({ doc, urlFor, classNa
                   <PagesGlyph count={bookPageCount(doc)} size={44} />
                 </span>
               ) : (
-                <Leaf key={p.kind} doc={doc} kind={p.kind} path={p.slots[0]?.asset?.path} urlFor={urlFor} className="mb-px h-8" />
+                <Leaf key={p.kind} doc={doc} kind={p.kind} path={p.slots[0]?.asset?.path} urlFor={urlFor} className="mb-0.5 h-8" />
               )
             )}
           </div>
@@ -181,7 +181,7 @@ const PagesStrip: React.FC<{ doc: ComicDoc; urlFor?: UrlFor }> = ({ doc, urlFor 
   const tile = (item: StripItem) => (
     <>
       <Leaf doc={doc} kind={item.kind} path={item.path} n={item.n} part={item.part} urlFor={urlFor} className="h-14" />
-      <span className="mt-1 block max-w-[4.5rem] truncate text-center text-[11px] leading-tight tabular-nums">{item.caption}</span>
+      <span className="mt-1 block truncate text-center text-[11px] leading-tight tabular-nums" style={{ maxWidth: '4.5rem' }}>{item.caption}</span>
     </>
   );
   return (

@@ -19,12 +19,14 @@ export const CardShell: React.FC<{
   'aria-label'?: string;
   /** -1: the shell can move focus to the card (the open approval, from the stage strip's next step). */
   tabIndex?: number;
+  style?: React.CSSProperties;
   /** Marks the open approval card, so the conversation can bring it into view. */
   'data-approval-open'?: boolean;
-}> = ({ title, icon, right, children, className, tabIndex, ...rest }) => (
+}> = ({ title, icon, right, children, className, tabIndex, style, ...rest }) => (
   <section
     aria-label={rest['aria-label']}
     tabIndex={tabIndex}
+    style={style}
     data-approval-open={rest['data-approval-open'] || undefined}
     className={cx(`${RADIUS_PANEL} ${HAIRLINE} ${SHADOW_SOFT} bg-[var(--ds-surface)] p-4`, className)}
   >

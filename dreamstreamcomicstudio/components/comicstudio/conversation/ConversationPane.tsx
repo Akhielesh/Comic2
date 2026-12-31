@@ -536,7 +536,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio: give
               title="Jump to latest"
               className={cn(
                 'pointer-events-auto inline-flex h-9 items-center justify-center gap-1.5 rounded-full text-[13px] font-medium text-[var(--ds-ink)] hover:bg-[var(--ds-raised)] coarse:h-11',
-                news ? 'pe-3 ps-3.5' : 'w-9 coarse:w-11',
+                news ? 'px-3.5' : 'w-9 coarse:w-11',
                 GLASS_STRONG,
                 HAIRLINE,
                 SHADOW_SOFT,

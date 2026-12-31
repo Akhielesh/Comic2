@@ -124,7 +124,7 @@ const BookRow = React.forwardRef<HTMLButtonElement, { name: string; label: strin
 ) {
   return (
     <button ref={ref} type="button" disabled={disabled} data-book-row={name} className={ROW} {...rest}>
-      <span className={cn(OVERLINE, 'w-[5.25rem] shrink-0')}>
+      <span className={cn(OVERLINE, 'shrink-0')} style={{ width: '5.25rem' }}>
         {label}
         <span className="sr-only">:</span>
       </span>{' '}
@@ -344,7 +344,7 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
   const wait = offerWaits(doc, { planning: !!studio.writingPages || (!written && doc.directorDraft?.status === 'planning') });
   if (wait) {
     return (
-      <CardShell aria-label="Your book" tabIndex={-1} data-book-waiting="" className={cn('min-w-0 max-w-full !py-3', FOCUS_RING)}>
+      <CardShell aria-label="Your book" tabIndex={-1} data-book-waiting="" className={cn('min-w-0 max-w-full', FOCUS_RING)} style={{ paddingBlock: '0.75rem' }}>
         <p className={cn('flex min-w-0 items-start gap-2 text-[13px] leading-snug', INK, WRAP_TEXT)} data-book-waits={wait}>
           <BookOpen className={cn('mt-px h-4 w-4 shrink-0', MUTED)} aria-hidden />
           <span className="min-w-0">
