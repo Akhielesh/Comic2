@@ -7,7 +7,7 @@ import { Skeleton } from '../../ds/Skeleton';
 import { LibraryArt } from './LibraryArt';
 import { coversOf, factsOf, isLandscape, librarySlug, readHref, readName, type LibraryCard } from './libraryCards';
 import { RatingWord } from './RatingWord';
-import { TILE, TILE_COVER, TILE_LINE, TILE_TITLE } from './tileLook';
+import { TILE, TILE_BESIDE, TILE_BESIDE_WORDS, TILE_COVER, TILE_LINE, TILE_TITLE } from './tileLook';
 
 export const plainClick = (event: React.MouseEvent<HTMLAnchorElement>): boolean =>
   !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0;
@@ -18,7 +18,7 @@ export interface LibraryTileProps {
   resume?: { page: number; pages: number };
   /** Shows how far the reader is instead of the comic's facts (Continue reading). */
   progress?: boolean;
-  /** Said instead of the facts: a pick's reason, an issue's place in its series. */
+  /** Said instead of the facts, or before them in For you: a pick's reason, an issue's place in its series. */
   line?: string;
   /** For you: the cover beside its words, with the comic's overview, so three picks fill a row. */
   beside?: boolean;
@@ -28,6 +28,7 @@ export interface LibraryTileProps {
 
 export const LibraryTile: React.FC<LibraryTileProps> = ({ card, resume, progress = false, line, beside = false, onReadComic }) => {
   const lineId = useId();
+  const factsId = useId();
   const place = progress && resume ? `Page ${resume.page} of ${resume.pages}` : undefined;
   const cover = (
     <span className={TILE_COVER}>
@@ -37,20 +38,21 @@ export const LibraryTile: React.FC<LibraryTileProps> = ({ card, resume, progress
   const link = {
     href: readHref(card, resume?.page),
     'aria-label': readName(card, resume?.page),
-    'aria-describedby': lineId,
+    // Read out after the title: why it is here, then its rating and facts.
+    'aria-describedby': !beside ? lineId : line ? `${lineId} ${factsId}` : factsId,
     'data-library-tile': librarySlug(card) ?? card.id,
     onClick: librarySlug(card) ? undefined : (event: React.MouseEvent<HTMLAnchorElement>) => { if (plainClick(event)) { event.preventDefault(); onReadComic(card.id); } }
   };
   const facts = <><RatingWord rating={card.contentRating} /><span>{factsOf(card).join(' · ')}</span></>;
   if (beside) {
     return (
-      <a {...link} className={cn(TILE, 'library-pick')}>
+      <a {...link} className={TILE_BESIDE}>
         {cover}
-        <span className="library-pick-words">
+        <span className={TILE_BESIDE_WORDS}>
           <h3 className={cn(TILE_TITLE, 'mt-0')} dir="auto">{card.name}</h3>
-          <span id={lineId} className="library-pick-line" dir="auto">{line ?? facts}</span>
+          {line && <span id={lineId} className="library-pick-line" dir="auto">{line}</span>}
           {card.publicOverview && <span className="library-pick-overview" dir="auto">{card.publicOverview}</span>}
-          {line && <span className="library-pick-facts" dir="auto">{facts}</span>}
+          <span id={factsId} className="library-pick-facts" dir="auto">{facts}</span>
         </span>
       </a>
     );

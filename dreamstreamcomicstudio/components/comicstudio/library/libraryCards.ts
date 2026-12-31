@@ -4,7 +4,7 @@
 import type { Project } from '../../../types';
 import { SHARE_PATH, SLUG_RE } from '../../../shared/comic/publication';
 import { isContentRating, type ContentRating } from '../../../shared/comic/safety';
-import { isOriginalSlug } from '../../../shared/comic/originals';
+import { isOriginalSlug, originalKeyForSlug, type OriginalKey } from '../../../shared/comic/originals';
 import { galleryCardStateOf, getImageUrl } from '../../../services/db';
 import type { DiscoveryComic } from '../../../services/libraryDiscovery';
 import type { LikeState } from '../../../services/libraryLikes';
@@ -151,6 +151,15 @@ export function coversOf(card: LibraryCard): string[] {
 export const styleOf = (card: LibraryCard): string | undefined => (isOriginalCard(card) ? originalLook(card.slug)?.label : card.styleName);
 /** Landscape art sits whole inside its frame; the rest fills it. */
 export const isLandscape = (card: LibraryCard): boolean => isOriginalCard(card) && !!originalLook(card.slug)?.landscape;
+/**
+ * The Originals whose portrait cover is not the usual 2:3, as measured from the files: the featured comic's frame takes the
+ * cover's own shape before the picture arrives, so the art always fills it and nothing is cut.
+ */
+const COVER_SHAPE: Partial<Record<OriginalKey, string>> = { fox: '4/5', 'table-nine': '40/63' };
+export const coverShapeOf = (card: LibraryCard): string | undefined => {
+  const key = isOriginalCard(card) ? originalKeyForSlug(card.slug) : undefined;
+  return key && COVER_SHAPE[key];
+};
 export const pagesText = (count: number): string => (count === 1 ? '1 page' : `${count} pages`);
 
 /** The day a card says it came out. */

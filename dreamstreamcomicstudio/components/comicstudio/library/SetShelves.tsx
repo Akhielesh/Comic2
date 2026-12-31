@@ -1,7 +1,8 @@
 // The Library's set shelves (PUB-3): one extra listing query for public set rows (the same listing rule as every Library
-// list, services/publicListing.ts), split into Series and Collections & magazines, plus New from series you follow (one
-// `.in` query for this device's followed slugs, on open). ds Shelf rows: swipe on touch, arrows only on fine pointers; an
-// h2 per shelf, h3 per card. A shelf with nothing in it does not render. Read-only links to each page (/c/<slug>).
+// list, services/publicListing.ts), as one row, Series and collections, or two once there are enough of both; plus New
+// from series you follow (one `.in` query for this device's followed slugs, on open). ds Shelf rows: swipe on touch,
+// arrows only on fine pointers; an h2 per shelf, h3 per card. A shelf with nothing in it does not render, and one to
+// three cards have their words beside the cover, so the row is never mostly empty. Read-only links to each page (/c/<slug>).
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../../services/supabase';
@@ -12,7 +13,8 @@ import { cn } from '../../../lib/utils';
 import { Shelf } from '../../ds/Shelf';
 import { COMIC_CARD_STACK } from '../../ds/ComicCard';
 import { RatingWord } from './RatingWord';
-import { TILE, TILE_COVER, TILE_LINE, TILE_TITLE, type ShelfLook } from './tileLook';
+import { PICK_LOOK, SHORT_ROW_MAX } from './shelfLook';
+import { TILE, TILE_BESIDE, TILE_BESIDE_WORDS, TILE_COVER, TILE_LINE, TILE_TITLE, type ShelfLook } from './tileLook';
 import { foldLine, issueLabels, latestN, setCardLine, setCardOf, setShelves, type SetShelfCard } from './setShelves';
 
 /**
@@ -23,19 +25,18 @@ export const SET_SELECT = 'id,name,created_at,content_rating,is_public,is_forced
 const SHELF_MAX = 24;
 const SHELF_LOOK: ShelfLook = { cardPx: 160 };
 const PUBLIC_BUCKET = 'comic-assets';
+/** With fewer series or fewer collections than this, they share one row. */
+export const SETS_APART_MIN = 4;
 
 const coverUrl = (path?: string) => (path ? supabase.storage.from(PUBLIC_BUCKET).getPublicUrl(path).data?.publicUrl || undefined : undefined);
 const cardsOf = (data: unknown): SetShelfCard[] => (Array.isArray(data) ? data : []).map((r) => setCardOf({ ...(r as Record<string, unknown>), state: r })).filter((c): c is SetShelfCard => !!c);
 
-export const SetShelfTile: React.FC<{ card: SetShelfCard; note?: string }> = ({ card, note }) => {
+export const SetShelfTile: React.FC<{ card: SetShelfCard; note?: string; beside?: boolean }> = ({ card, note, beside = false }) => {
   const url = coverUrl(card.coverPath);
   const fold = foldLine(card);
-  return (
-    <a href={SHARE_PATH(card.slug)} className={TILE} data-set-card={card.kind}>
-      <span className={cn(TILE_COVER, card.kind === 'series' && COMIC_CARD_STACK)}>
-        {url && <img src={url} alt="" loading="lazy" className="h-full w-full object-cover" />}
-      </span>
-      <h3 className={TILE_TITLE} dir="auto">
+  const words = (
+    <>
+      <h3 className={cn(TILE_TITLE, beside && 'mt-0')} dir="auto">
         {card.name}
       </h3>
       <p className={TILE_LINE}>
@@ -45,6 +46,14 @@ export const SetShelfTile: React.FC<{ card: SetShelfCard; note?: string }> = ({ 
           {fold && !note ? ` · ${fold}` : ''}
         </span>
       </p>
+    </>
+  );
+  return (
+    <a href={SHARE_PATH(card.slug)} className={beside ? TILE_BESIDE : TILE} data-set-card={card.kind}>
+      <span className={cn(TILE_COVER, card.kind === 'series' && COMIC_CARD_STACK)}>
+        {url && <img src={url} alt="" loading="lazy" className="h-full w-full object-cover" />}
+      </span>
+      {beside ? <span className={TILE_BESIDE_WORDS}>{words}</span> : words}
     </a>
   );
 };
@@ -107,13 +116,21 @@ export const SetShelves: React.FC<SetShelvesProps> = ({ kidsOnly = false, onIssu
   const shows = following || failed || shelves.series.length > 0 || shelves.collections.length > 0;
   useEffect(() => onShows?.(shows), [shows, onShows]);
   if (!shows) return null;
+  const retry = () => setAttempt((n) => n + 1);
+  const row = (title: string, items: readonly SetShelfCard[], extra: Partial<React.ComponentProps<typeof Shelf<SetShelfCard>>> = {}, note?: (card: SetShelfCard) => string) => {
+    const beside = items.length <= SHORT_ROW_MAX;
+    return <Shelf title={title} items={items} getKey={(c) => c.id} {...(beside ? PICK_LOOK : look)} error={failed} onRetry={retry} renderItem={(c) => <SetShelfTile card={c} note={note?.(c)} beside={beside} />} {...extra} />;
+  };
+  const apart = shelves.series.length >= SETS_APART_MIN && shelves.collections.length >= SETS_APART_MIN;
   return (
     <div className="library-set-shelves flex flex-col gap-6" data-set-shelves="">
-      {following && (
-        <Shelf title="New from series you follow" items={shelves.following} getKey={(c) => c.id} {...look} loading={loading} error={failed} onRetry={() => setAttempt((n) => n + 1)} renderItem={(c) => <SetShelfTile card={c} note={`Latest: Issue ${latestN(c)}`} />} />
-      )}
-      <Shelf title="Series" items={shelves.series} getKey={(c) => c.id} {...look} error={failed} onRetry={() => setAttempt((n) => n + 1)} renderItem={(c) => <SetShelfTile card={c} />} />
-      <Shelf title="Collections & magazines" items={shelves.collections} getKey={(c) => c.id} {...look} deferRender={!look.fit} renderItem={(c) => <SetShelfTile card={c} />} />
+      {following && row('New from series you follow', shelves.following, { loading }, (c) => `Latest: Issue ${latestN(c)}`)}
+      {apart ? (
+        <>
+          {row('Series', shelves.series)}
+          {row('Collections and magazines', shelves.collections, { deferRender: !look.fit })}
+        </>
+      ) : row('Series and collections', [...shelves.series, ...shelves.collections])}
     </div>
   );
 };

@@ -17,7 +17,8 @@
  *
  * `fit` (the public Library): the cards take the width at which whole cards fill the row and the next one still peeks
  * in at its end (`fitCards`), an arrow moves by exactly that many cards, and it is hidden at the end it cannot pass; the
- * scroller may run into the page's gutter (its own side padding), and a focus ring is never cut by its edge.
+ * scroller may run into the page's gutter (its own side padding), and a focus ring is never cut by its edge. "See all"
+ * stands after the arrows there, so the room a hidden arrow keeps is never a hole between two controls.
  */
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -188,7 +189,7 @@ export function Shelf<T>({ title, items, getKey, renderItem, cardPx: wanted, fit
         </h2>
         <div className="flex shrink-0 items-center gap-1">
           {actions}
-          {seeAllControl}
+          {!fit && seeAllControl}
           {fine && !error && items.length > 0 && edges && !(fit && edges.start && edges.end) ? (
             <>
               <IconButton
@@ -219,6 +220,7 @@ export function Shelf<T>({ title, items, getKey, renderItem, cardPx: wanted, fit
               </IconButton>
             </>
           ) : null}
+          {fit && seeAllControl}
         </div>
       </div>
       {error ? (

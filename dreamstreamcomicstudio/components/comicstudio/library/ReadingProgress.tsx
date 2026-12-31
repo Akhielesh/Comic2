@@ -56,7 +56,7 @@ export const ReadingProgressMenu: React.FC<ReadingProgressProps & { onGone: () =
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="sm" className="library-progress-open">Reading progress<ChevronDown aria-hidden /></Button>
+        <Button variant="ghost" size="sm" className="library-progress-open" aria-label="Reading progress"><span className="library-progress-word">Reading progress</span><span className="library-progress-short">Progress</span><ChevronDown aria-hidden /></Button>
       </PopoverTrigger>
       <PopoverContent align="end" aria-label="Reading progress" data-library-panel="" data-comic-theme={theme}>
         <ReadingProgressControls {...props} />

@@ -8,6 +8,9 @@ export const TILE = cn('group/tile block min-w-0 no-underline', RADIUS_CONTROL, 
 export const TILE_COVER = cn('relative block aspect-[2/3] overflow-hidden border border-[var(--ds-hairline)] bg-[var(--ds-well)] text-[var(--ds-muted)]', RADIUS_CONTROL);
 export const TILE_TITLE = 'm-0 mt-2 line-clamp-2 text-[0.875rem] font-semibold leading-[1.35] text-[var(--ds-ink)] underline-offset-[3px] [overflow-wrap:anywhere] group-hover/tile:underline';
 export const TILE_LINE = 'm-0 mt-0.5 line-clamp-2 text-[0.75rem] leading-[1.4] text-[var(--ds-muted)] [overflow-wrap:anywhere]';
+/** The cover beside its words instead of over them (publicGallery.css): For you, and a row of one to three. */
+export const TILE_BESIDE = cn(TILE, 'library-pick');
+export const TILE_BESIDE_WORDS = 'library-pick-words';
 
 /** How a shelf lays its covers out; the Library hands every shelf the same (shelfLook.ts). */
 export interface ShelfLook {

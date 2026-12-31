@@ -41,10 +41,9 @@ export interface LibraryGridCardProps {
   onLike?: (project: PublicProject) => void;
   look?: LookActionsProps;
   onReadComic: (projectId: string) => void;
-  itemRef?: React.Ref<HTMLLIElement>;
 }
 
-export const LibraryGridCard: React.FC<LibraryGridCardProps> = ({ card, resumePage, reason, picked = false, issue, wide = false, like, likeBusy = false, onLike, look: actions, onReadComic, itemRef }) => {
+export const LibraryGridCard: React.FC<LibraryGridCardProps> = ({ card, resumePage, reason, picked = false, issue, wide = false, like, likeBusy = false, onLike, look: actions, onReadComic }) => {
   const slug = librarySlug(card);
   const look = isOriginalCard(card) ? originalLook(card.slug) : undefined;
   // Every cover is the same 2:3 frame, so a row's titles line up; landscape art sits whole inside it.
@@ -59,13 +58,14 @@ export const LibraryGridCard: React.FC<LibraryGridCardProps> = ({ card, resumePa
   const published = <p className="library-published">{dateText(card)}</p>;
   // A member comic says its pages and style when its row says them well.
   const facts = isOriginalCard(card) ? [] : [...(card.pageCount ? [pagesText(card.pageCount)] : []), ...(card.styleName ? [card.styleName] : [])];
+  const said = facts.length > 0 && <p className="library-card-facts" dir="auto">{facts.join(' · ')}</p>;
   // A wide card keeps one link (cover, title, date and "Read comic"); the likes sit beside it, outside the link.
   return (
-    <li ref={itemRef} data-testid="gallery-card" data-share-slug={slug} data-layout={wide ? 'wide' : undefined} className="library-card">
+    <li data-testid="gallery-card" data-share-slug={slug} data-layout={wide ? 'wide' : undefined} className="library-card">
       <a href={readHref(card, resumePage)} aria-label={readName(card, resumePage)} className={cn('library-card-read', FOCUS_RING)} onClick={slug ? undefined : (event) => { if (plainClick(event)) { event.preventDefault(); onReadComic(card.id); } }}>
         {cover}
         {wide
-          ? <div className="library-wide-copy"><h3 dir="auto">{card.name}</h3>{reason && <p className="library-discovery-reason">{reason}</p>}<div className="library-card-meta">{rating}{published}</div><span className="library-read-link" aria-hidden>{resumePage ? 'Continue reading' : 'Read comic'} <ArrowRight /></span></div>
+          ? <div className="library-wide-copy"><h3 dir="auto">{card.name}</h3>{reason && <p className="library-discovery-reason">{reason}</p>}<div className="library-card-meta">{rating}<div>{said}{published}</div></div><span className="library-read-link" aria-hidden>{resumePage ? 'Continue reading' : 'Read comic'} <ArrowRight /></span></div>
           : <h3 dir="auto">{card.name}</h3>}
         {issue && <span className="library-issue-line">{issue}</span>}
       </a>
@@ -74,7 +74,7 @@ export const LibraryGridCard: React.FC<LibraryGridCardProps> = ({ card, resumePa
       {!wide && !isOriginalCard(card) && <div className="library-card-meta">
         {rating}
         <div>
-          {facts.length > 0 && <p className="library-card-facts" dir="auto">{facts.join(' · ')}</p>}
+          {said}
           {published}
         </div>
       </div>}

@@ -22,6 +22,7 @@ import type { ResolvedPresentation } from '../mobile/sheets/snap';
 import { useComicTheme } from '../useComicTheme';
 import { LibraryArt } from './LibraryArt';
 import { coversOf, isLandscape, type LibraryCard } from './libraryCards';
+import { isLargeText } from './shelfLook';
 import { ReadingProgressControls, type ReadingProgressProps } from './ReadingProgress';
 import { useRowDrag } from './useRowDrag';
 
@@ -32,6 +33,7 @@ export const ARRANGE_COPY = {
   sectionsHint: 'Drag a section, or use the arrows. Switch off what you do not want to see.',
   always: 'Always shown',
   nothing: 'Nothing to show right now',
+  styleShelves: 'And a shelf for each larger style',
   up: (name: string) => `Move ${name} up`,
   down: (name: string) => `Move ${name} down`,
   show: (name: string) => `Show ${name}`,
@@ -62,6 +64,8 @@ export interface LibraryArrangeProps {
   /** False when this device would not keep the last change. */
   kept: boolean;
   onChange: (next: LibraryLayout) => void;
+  /** A change made from the sheet of a phone, which covers half of the page: the section it shows in, or none for all of it. */
+  onTouched?: (id?: LibrarySectionId) => void;
   /** Sections that are switched on and have nothing to show at the moment. */
   empty: ReadonlySet<LibrarySectionId>;
   /** The comics "My choice" offers, and the one featured now (what "My choice" starts from). */
@@ -104,10 +108,12 @@ const Setting: React.FC<{ label: string; hint?: string; on: boolean; onChange: (
   );
 };
 
-const Sections: React.FC<Pick<LibraryArrangeProps, 'layout' | 'onChange' | 'empty'>> = ({ layout, onChange, empty }) => {
+type Change = (next: LibraryLayout, touched?: LibrarySectionId) => void;
+
+const Sections: React.FC<Pick<LibraryArrangeProps, 'layout' | 'empty'> & { onChange: Change }> = ({ layout, onChange, empty }) => {
   const { order } = layout;
   const say = (id: LibrarySectionId, next: LibraryLayout) => {
-    onChange(next);
+    onChange(next, id);
     announce(ARRANGE_COPY.moved(sectionName(id), next.order.indexOf(id) + 1, next.order.length));
   };
   const { list, dragging, start, styleOf } = useRowDrag(order, (id, to) => say(id as LibrarySectionId, moveSectionTo(layout, id as LibrarySectionId, to)));
@@ -132,7 +138,7 @@ const Sections: React.FC<Pick<LibraryArrangeProps, 'layout' | 'onChange' | 'empt
       {order.map((id, i) => {
         const name = sectionName(id);
         const on = isShown(layout, id);
-        const note = isAlwaysShown(id) ? ARRANGE_COPY.always : on && empty.has(id) ? ARRANGE_COPY.nothing : undefined;
+        const note = isAlwaysShown(id) ? ARRANGE_COPY.always : on && empty.has(id) ? ARRANGE_COPY.nothing : id === 'styles' ? ARRANGE_COPY.styleShelves : undefined;
         return (
           <li
             key={id}
@@ -145,14 +151,19 @@ const Sections: React.FC<Pick<LibraryArrangeProps, 'layout' | 'onChange' | 'empt
             <span data-row-handle="" aria-hidden="true" title="Drag to move" onPointerDown={start(id)} className={cn('flex h-11 w-7 shrink-0 cursor-grab touch-none select-none items-center justify-center active:cursor-grabbing', MUTED)}>
               <GripVertical className="size-4" />
             </span>
-            <span className="min-w-0 flex-1 py-1.5">
-              <span className={cn('block text-[0.875rem] leading-snug [overflow-wrap:anywhere]', on ? INK : MUTED)}>{name}</span>
-              {note && <span className={cn('block text-[0.75rem] leading-snug', MUTED)}>{note}</span>}
-            </span>
-            <IconButton label={ARRANGE_COPY.up(name)} size="sm" data-move="-1" disabled={i === 0} onClick={() => step(id, -1)}><ChevronUp /></IconButton>
-            <IconButton label={ARRANGE_COPY.down(name)} size="sm" data-move="1" disabled={i === order.length - 1} onClick={() => step(id, 1)}><ChevronDown /></IconButton>
-            <span className="flex w-10 shrink-0 justify-end coarse:w-11 coarse:justify-center">
-              {!isAlwaysShown(id) && <Switch aria-label={ARRANGE_COPY.show(name)} checked={on} onCheckedChange={(next) => onChange(setShown(layout, id, next))} />}
+            {/* With larger text the arrows and the switch go under the name, which then has the row to itself. */}
+            <span className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-1">
+              <span className="min-w-0 flex-[1_1_5.5rem] py-1.5 [overflow-wrap:anywhere]">
+                <span className={cn('block text-[0.875rem] leading-snug', on ? INK : MUTED)}>{name}</span>
+                {note && <span className={cn('block text-[0.75rem] leading-snug', MUTED)}>{note}</span>}
+              </span>
+              <span className="flex shrink-0 items-center gap-1">
+                <IconButton label={ARRANGE_COPY.up(name)} size="sm" data-move="-1" disabled={i === 0} onClick={() => step(id, -1)}><ChevronUp /></IconButton>
+                <IconButton label={ARRANGE_COPY.down(name)} size="sm" data-move="1" disabled={i === order.length - 1} onClick={() => step(id, 1)}><ChevronDown /></IconButton>
+                <span className="flex w-10 shrink-0 justify-end coarse:w-11 coarse:justify-center">
+                  {!isAlwaysShown(id) && <Switch aria-label={ARRANGE_COPY.show(name)} checked={on} onCheckedChange={(next) => onChange(setShown(layout, id, next), id)} />}
+                </span>
+              </span>
             </span>
           </li>
         );
@@ -183,7 +194,7 @@ const Choices: React.FC<{ choices: readonly ShelfComic<LibraryCard>[]; chosen: s
   );
 };
 
-export const LibraryArrange: React.FC<LibraryArrangeProps> = ({ open, onClose, anchorRef, layout, kept, onChange, empty, choices, featuredSlug, styles, progress }) => {
+export const LibraryArrange: React.FC<LibraryArrangeProps> = ({ open, onClose, anchorRef, layout, kept, onChange, onTouched, empty, choices, featuredSlug, styles, progress }) => {
   const { theme } = useComicTheme();
   const [presentation, setPresentation] = useState<ResolvedPresentation>('popover');
   /** The arrangement "Put everything back" replaced, while Undo can still bring it back. */
@@ -191,9 +202,12 @@ export const LibraryArrange: React.FC<LibraryArrangeProps> = ({ open, onClose, a
   const undo = useRef<HTMLButtonElement>(null);
   const putBack = useRef<HTMLButtonElement>(null);
   const [anchor] = useState(() => heldAnchor(anchorRef));
-  const change = (next: LibraryLayout) => {
+  // Beside a desktop's page every change is in sight already.
+  const touched = (id?: LibrarySectionId) => { if (presentation !== 'popover') onTouched?.(id); };
+  const change: Change = (next, id) => {
     setBefore(null);
     onChange(next);
+    touched(id);
   };
   useLayoutEffect(() => {
     if (before) undo.current?.focus({ preventScroll: true });
@@ -201,8 +215,10 @@ export const LibraryArrange: React.FC<LibraryArrangeProps> = ({ open, onClose, a
   const { mode, slug } = layout.featured;
   const setMode = (next: FeaturedMode) => {
     const mine = slug && choices.some((choice) => choice.slug === slug) ? slug : (featuredSlug ?? choices[0]?.slug ?? null);
-    change({ ...layout, featured: next === 'mine' ? { mode: mine ? 'mine' : 'today', slug: mine } : { mode: next, slug } });
+    change({ ...layout, featured: next === 'mine' ? { mode: mine ? 'mine' : 'today', slug: mine } : { mode: next, slug } }, 'featured');
   };
+  /** Where a cover size shows first. */
+  const firstShelf = layout.order.find((id) => id !== 'featured' && id !== 'samples' && isShown(layout, id) && !empty.has(id));
   // A liked style that is not on the page today stays on the list, so it can be taken off.
   const chips = [...styles, ...layout.styles.filter((style) => !styles.includes(style))].sort((a, b) => (a < b ? -1 : 1));
 
@@ -219,9 +235,9 @@ export const LibraryArrange: React.FC<LibraryArrangeProps> = ({ open, onClose, a
       className="w-[25rem]"
       onPresentation={setPresentation}
     >
-      <div className="library-arrange" data-library-panel="" data-comic-theme={theme}>
+      <div className="library-arrange" data-library-panel="" data-comic-theme={theme} data-large-text={isLargeText() ? '' : undefined}>
         {presentation === 'popover' && (
-          <div className="flex items-center justify-between gap-3">
+          <div className="library-arrange-head">
             <h2 className={cn('m-0 text-[1rem] font-semibold leading-snug', INK)}>{ARRANGE_COPY.title}</h2>
             <IconButton label="Close" size="sm" onClick={onClose}><X /></IconButton>
           </div>
@@ -232,12 +248,12 @@ export const LibraryArrange: React.FC<LibraryArrangeProps> = ({ open, onClose, a
         </div>
         <div className="grid gap-2">
           <h3 className={GROUP_TITLE}>{ARRANGE_COPY.covers}</h3>
-          <Segmented<CoverSize> label={ARRANGE_COPY.covers} fullWidth value={layout.covers} onChange={(covers) => change({ ...layout, covers })} options={COVER_SIZES.map((value) => ({ value, label: ARRANGE_COPY.size[value] }))} />
+          <Segmented<CoverSize> label={ARRANGE_COPY.covers} fullWidth value={layout.covers} onChange={(covers) => change({ ...layout, covers }, firstShelf)} options={COVER_SIZES.map((value) => ({ value, label: ARRANGE_COPY.size[value] }))} />
         </div>
         <div className="grid min-w-0 gap-2">
           <h3 className={GROUP_TITLE}>{ARRANGE_COPY.featured}</h3>
           <Segmented<FeaturedMode> label={ARRANGE_COPY.featured} fullWidth value={mode} onChange={setMode} options={(['today', 'mine', 'off'] as const).map((value) => ({ value, label: ARRANGE_COPY.mode[value], disabled: value === 'mine' && !choices.length }))} />
-          {mode === 'mine' && choices.length > 0 && <Choices choices={choices} chosen={slug} onChoose={(chosen) => change({ ...layout, featured: { mode: 'mine', slug: chosen } })} />}
+          {mode === 'mine' && choices.length > 0 && <Choices choices={choices} chosen={slug} onChoose={(chosen) => change({ ...layout, featured: { mode: 'mine', slug: chosen } }, 'featured')} />}
         </div>
         {chips.length > 0 && (
           <div className="grid gap-2" role="group" aria-label={ARRANGE_COPY.styles}>
@@ -248,14 +264,14 @@ export const LibraryArrange: React.FC<LibraryArrangeProps> = ({ open, onClose, a
             <div className="flex flex-wrap gap-1.5">
               {chips.map((style) => {
                 const on = layout.styles.includes(style);
-                return <button key={style} type="button" aria-pressed={on} onClick={() => change(toggleStyle(layout, style))} className={cn(FILTER_CHIP, on ? FILTER_CHIP_ON : CHIP_VARIANT.outline, FOCUS_RING)}>{style}</button>;
+                return <button key={style} type="button" aria-pressed={on} onClick={() => change(toggleStyle(layout, style), 'styles')} className={cn(FILTER_CHIP, on ? FILTER_CHIP_ON : CHIP_VARIANT.outline, FOCUS_RING)}>{style}</button>;
               })}
             </div>
           </div>
         )}
         <div className="grid gap-1">
-          <Setting label={ARRANGE_COPY.finished} on={layout.hideFinished} onChange={(hideFinished) => change({ ...layout, hideFinished })} />
-          <Setting label={ARRANGE_COPY.kids} hint={ARRANGE_COPY.kidsHint} on={layout.kids} onChange={(kids) => change({ ...layout, kids })} />
+          <Setting label={ARRANGE_COPY.finished} on={layout.hideFinished} onChange={(hideFinished) => change({ ...layout, hideFinished }, 'all')} />
+          <Setting label={ARRANGE_COPY.kids} hint={ARRANGE_COPY.kidsHint} on={layout.kids} onChange={(kids) => change({ ...layout, kids }, 'all')} />
         </div>
         {progress && (
           <div>
@@ -266,8 +282,8 @@ export const LibraryArrange: React.FC<LibraryArrangeProps> = ({ open, onClose, a
         <div className="library-arrange-foot">
           <p role="status" className={HINT}>{before ? ARRANGE_COPY.isBack : kept ? ARRANGE_COPY.saved : ARRANGE_COPY.notSaved}</p>
           {before
-            ? <Button ref={undo} variant="outline" size="sm" onClick={() => { onChange(before); setBefore(null); requestAnimationFrame(() => putBack.current?.focus({ preventScroll: true })); }}>{ARRANGE_COPY.undo}</Button>
-            : <Button ref={putBack} variant="outline" size="sm" disabled={isDefaultLayout(layout)} onClick={() => { setBefore(layout); onChange(DEFAULT_LAYOUT); }}>{ARRANGE_COPY.back}</Button>}
+            ? <Button ref={undo} variant="outline" size="sm" onClick={() => { onChange(before); touched(); setBefore(null); requestAnimationFrame(() => putBack.current?.focus({ preventScroll: true })); }}>{ARRANGE_COPY.undo}</Button>
+            : <Button ref={putBack} variant="outline" size="sm" disabled={isDefaultLayout(layout)} onClick={() => { setBefore(layout); onChange(DEFAULT_LAYOUT); touched(); }}>{ARRANGE_COPY.back}</Button>}
         </div>
       </div>
     </AdaptiveSheet>

@@ -1,7 +1,7 @@
 // The Library's small parts: a cover that falls back and never moves the page, a shelf's card, and the covers' sizes.
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../services/supabase', () => ({ supabase: { storage: { from: () => ({ getPublicUrl: (path: string) => ({ data: { publicUrl: `https://sb.test/${path}` } }) }) } } }));
 
@@ -9,9 +9,10 @@ import { COVER_SIZES } from '../../../services/libraryLayout';
 import { ORIGINAL_SLUGS } from '../../../shared/comic/originals';
 import { fitCards } from '../../ds/Shelf';
 import { LibraryArt } from './LibraryArt';
+import { LibraryFeatured } from './LibraryFeatured';
 import { LibraryTile } from './LibraryTile';
 import { publicCards, type LibraryCard, type PublicProject } from './libraryCards';
-import { SHELF_COVER_PX, SHELF_LOOK } from './shelfLook';
+import { isLargeText, SHELF_COVER_PX, SHELF_LOOK, textScale } from './shelfLook';
 
 const SLUG = 'AbCdEfGhIjKlMnOpQ';
 const row = (extra: Record<string, unknown> = {}): PublicProject =>
@@ -62,6 +63,47 @@ describe('a shelf’s card', () => {
     const west = { editorial: true, slug: ORIGINAL_SLUGS['glass-hills'], id: 'w', name: 'West', publicOverview: '', authorName: '', pageCount: 20, contentRating: 'PG', publishedAt: 1, createdAt: 1, updatedAt: 1, coverImage: 'https://sb.test/w.webp' } as LibraryCard;
     const { container } = render(<LibraryTile card={west} onReadComic={vi.fn()} />);
     expect(container.querySelector('img')!.className).toContain('object-contain');
+  });
+});
+
+describe('For you’s card', () => {
+  it('says why it is here, then its facts, and shows the overview between them', () => {
+    const card = { ...row(), publicOverview: 'A lamp that never goes out.' };
+    const { container } = render(<LibraryTile card={card} beside line="Because you read “Moth”" onReadComic={vi.fn()} />);
+    expect(screen.getByRole('link', { name: 'Read Night Raid' })).toHaveAccessibleDescription('Because you read “Moth” Rated PG · 12 pages · Noir ink');
+    expect(container.querySelector('.library-pick-words')!.lastElementChild).toHaveClass('library-pick-facts');
+  });
+
+  it('without a reason is described by its facts, in the same place', () => {
+    const { container } = render(<LibraryTile card={row()} beside onReadComic={vi.fn()} />);
+    expect(screen.getByRole('link')).toHaveAccessibleDescription('Rated PG · 12 pages · Noir ink');
+    expect(container.querySelector('.library-pick-line')).toBeNull();
+    expect(container.querySelector('.library-pick-words')!.lastElementChild).toHaveClass('library-pick-facts');
+  });
+});
+
+describe('the featured comic', () => {
+  const book = (key: keyof typeof ORIGINAL_SLUGS) => ({ editorial: true, slug: ORIGINAL_SLUGS[key], id: key, name: key, publicOverview: '', authorName: '', pageCount: 15, contentRating: 'PG', publishedAt: 1, createdAt: 1, updatedAt: 1, coverImage: `https://sb.test/${key}.webp` }) as LibraryCard;
+
+  it.each([['fox', '4/5'], ['table-nine', '40/63'], ['orchard', '']] as const)('%s has its frame in the cover’s own shape before the picture is there', (key, shape) => {
+    const { container } = render(<LibraryFeatured card={book(key)} onReadComic={vi.fn()} />);
+    expect(container.querySelector<HTMLElement>('.library-featured-frame')!.style.getPropertyValue('--featured-shape')).toBe(shape);
+  });
+});
+
+describe('larger text', () => {
+  afterEach(() => { document.documentElement.style.fontSize = ''; });
+
+  it('makes a shelf’s cards wider with it, never so wide that the next one is out of sight', () => {
+    const px = SHELF_LOOK.medium.cardPx as (row: number) => number;
+    const usual = px(1200);
+    document.documentElement.style.fontSize = '32px';
+    expect(textScale()).toBe(2);
+    expect(isLargeText()).toBe(true);
+    expect(px(1200)).toBeGreaterThan(usual);
+    for (const width of [280, 350, 700]) expect(px(width)).toBeLessThan(width);
+    document.documentElement.style.fontSize = '18px';
+    expect(isLargeText()).toBe(false);
   });
 });
 

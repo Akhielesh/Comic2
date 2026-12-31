@@ -9,7 +9,7 @@ import { FOCUS_RING, OVERLINE } from '../../chat/studioDesign';
 import { buttonClasses } from '../../ds/Button';
 import { Skeleton } from '../../ds/Skeleton';
 import { LibraryArt } from './LibraryArt';
-import { coversOf, factsOf, isLandscape, isOriginalCard, librarySlug, pagesText, readHref, readName, styleOf, type LibraryCard } from './libraryCards';
+import { coversOf, coverShapeOf, factsOf, isLandscape, isOriginalCard, librarySlug, pagesText, readHref, readName, styleOf, type LibraryCard } from './libraryCards';
 import { LOOK_ACTIONS } from './originalLooks';
 import { plainClick } from './LibraryTile';
 
@@ -27,6 +27,7 @@ const LABEL = (card: LibraryCard, mine: boolean): string => (mine ? 'Your featur
 
 export const LibraryFeatured: React.FC<LibraryFeaturedProps> = ({ card, resume, mine = false, onReadComic, onStartLike }) => {
   const style = styleOf(card);
+  const shape = coverShapeOf(card);
   const facts = [card.pageCount ? pagesText(card.pageCount) : '', card.contentRating ? `Rated ${card.contentRating}` : '', style ?? ''].filter(Boolean);
   const opening = openingWords(card.publicOverview ?? '');
   const href = readHref(card, resume?.page);
@@ -35,7 +36,7 @@ export const LibraryFeatured: React.FC<LibraryFeaturedProps> = ({ card, resume, 
     <section aria-labelledby="library-featured-title" className="library-featured" data-art={isLandscape(card) ? 'landscape' : 'portrait'}>
       {/* The picture opens the comic too; the button beside it is the one that is read out and reached by Tab. */}
       <a className="library-featured-art" href={href} onClick={open} tabIndex={-1} aria-hidden="true">
-        <span className="library-featured-frame"><LibraryArt sources={coversOf(card)} whole priority /></span>
+        <span className="library-featured-frame" style={shape ? ({ '--featured-shape': shape } as React.CSSProperties) : undefined}><LibraryArt sources={coversOf(card)} whole priority /></span>
       </a>
       <div className="library-featured-words">
         <p className={OVERLINE}>{LABEL(card, mine)}</p>
