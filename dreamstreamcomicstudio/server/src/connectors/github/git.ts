@@ -399,8 +399,8 @@ export interface CommitPlan {
    * are what the person has read: they then have to hold every one of those files.
    */
   onAutomation?: (files: GithubReviewedFile[], state: { branchExists: boolean; brought: string[] }) => never;
-  /** Called right before the branch is made, when this commit makes it. */
-  onNewBranch?: () => Promise<void>;
+  /** Called right before the branch is made, when this commit makes it. Answers what takes that back if it is not made after all. */
+  onNewBranch?: () => Promise<(() => Promise<void>) | void>;
 }
 
 export interface CommitDone {
@@ -451,13 +451,14 @@ export const commitFiles = async (git: GitRepo, plan: CommitPlan, sleep: Sleep, 
     const newTree = await git.writeTree(treeSha, entries);
     if (newTree === treeSha) return invalid(`Nothing would change: ${plan.branch} already has these files as they are.`);
     const sha = await git.writeCommit(plan.message, newTree, parent);
-    if (!head) await plan.onNewBranch?.();
+    const takeBack = head ? undefined : await plan.onNewBranch?.();
     try {
       await (head ? git.moveBranch(plan.branch, sha) : git.createBranch(plan.branch, sha));
     } catch (err) {
-      if (movedMeanwhile(err)) continue;
       // GitHub may have moved the branch and lost only the answer. Asking once saves the change from being made twice.
       const lost = err instanceof GithubError && err.problem === 'unavailable';
+      if (!lost) await takeBack?.();
+      if (movedMeanwhile(err)) continue;
       if (!lost || (await git.head(plan.branch).catch(() => null)) !== sha) throw err;
     }
     return { sha, branchCreated: !head, changes: changed.map(({ path, status }) => ({ path, status })) };

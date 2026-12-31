@@ -818,6 +818,49 @@ describe('where a work branch started', () => {
     expect(atCreation).toEqual([{ repoId: repo.id, branch: 'dreamstream/fix', from: 'develop' }]);
   });
 
+  it('is that of the commit that made the branch, however many ask for it at once', async () => {
+    for (const [first, second] of [['develop', undefined], [undefined, 'develop'], ['develop', 'release'], ['release', 'develop'], ['develop', 'develop']]) {
+      repo.refs.delete('dreamstream/fix');
+      repo.pulls.length = 0;
+      const done = await Promise.all([commit({ baseBranch: first }), commit({ baseBranch: second })]);
+      expect(done.map((c) => c.branchCreated)).toEqual([true, false]);
+      expect((await commit()).baseBranch, `${first} and ${second}`).toBe(first);
+      expect((await open()).base).toBe(first ?? 'main');
+    }
+  });
+
+  it('is put back as it was when somebody else makes the branch first', async () => {
+    const make = repo.refs.set.bind(repo.refs);
+    let theirs = false;
+    // Between the look and the creation, from main.
+    const writeCommit = repo.commits.set.bind(repo.commits);
+    repo.commits.set = (sha, value) => {
+      if (!theirs) {
+        theirs = true;
+        make('dreamstream/fix', repo.refs.get('main') as string);
+      }
+      return writeCommit(sha, value);
+    };
+    expect(await commit({ baseBranch: 'develop' })).toMatchObject({ branchCreated: false });
+    repo.commits.set = writeCommit;
+    expect(theirs).toBe(true);
+    expect(notes()).toBeUndefined();
+    expect((await open()).base).toBe('main');
+  });
+
+  it('stops the commit when the note of an older branch of that name cannot be replaced', async () => {
+    await commit({ baseBranch: 'develop' });
+    repo.refs.delete('dreamstream/fix');
+    for (const baseBranch of [undefined, 'release']) {
+      vi.mocked(changeConnectionMetadata).mockRejectedValueOnce(new Error('storage is busy'));
+      expect(await refusalOf(commit({ baseBranch }))).toMatchObject({ problem: 'unavailable', message: expect.stringMatching(/nothing was committed/) });
+      expect(repo.refs.has('dreamstream/fix')).toBe(false);
+    }
+    await commit();
+    expect(notes()).toBeUndefined();
+    expect((await open()).base).toBe('main');
+  });
+
   it('gives way to a base that is named', async () => {
     await commit({ baseBranch: 'develop' });
     expect((await commit({ baseBranch: 'release' })).baseBranch).toBe('release');

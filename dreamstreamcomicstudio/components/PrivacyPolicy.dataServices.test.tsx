@@ -84,8 +84,9 @@ describe('privacy policy: a linked GitHub account', () => {
     render(<PrivacyPolicy />);
     const keys = screen.getByText('Keys saved to your account:').closest('ul') as HTMLElement;
     const li = within(keys).getByText('Your GitHub connection:').closest('li') as HTMLElement;
-    // connectors/store.ts encrypts the tokens; the login, the name, the date and the allowed repositories sit with the connection.
-    expect(li).toHaveTextContent(/your GitHub sign-in, or the token you paste, encrypted on our servers, with your GitHub name, when you connected it and the list of repositories you allowed/i);
+    // connectors/store.ts encrypts the tokens; the login, the name, the date, the allowed repositories and where work
+    // branches started (connectors/github/grants.ts) sit with the connection.
+    expect(li).toHaveTextContent(/your GitHub sign-in, or the token you paste, encrypted on our servers, with your GitHub name, when you connected it, the list of repositories you allowed and, for work that did not start from the default branch, the names of its branch and the one it started from/i);
     expect(li).toHaveTextContent(/disconnecting GitHub deletes it from our servers/i);
     // connectors/disconnect.ts takes a sign-in back and leaves a token the person made. GitHub can be down, so "ask".
     expect(li).toHaveTextContent(/if you signed in at GitHub, we also ask GitHub to end our access; a token you made yourself is yours to delete there/i);

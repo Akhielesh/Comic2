@@ -25,7 +25,7 @@ import {
   type GithubRunInput
 } from './contract.js';
 import { checkedFiles, checkedMessage, commitFiles, gitRepo, isSha, type CommitDone, type CommitPlan, type GitRepo } from './git.js';
-import { createGrantBook, type AllowedRepo } from './grants.js';
+import { createGrantBook, inTurn, type AllowedRepo } from './grants.js';
 import { checkedBody, checkedNumber, checkedTitle, mergePull, openDraft, readPullDetail, readPullDiff } from './pulls.js';
 import { listRepos, publicRepo, readActivity, readFiles, readRepo, readTree, repoNameOf, searchCode, toRepo, type RepoDetails } from './reading.js';
 import { cancelRun, readRun, startRun, waitForRun, type RunContext } from './runs.js';
@@ -194,19 +194,28 @@ export const createGithubEngine = (input: {
 
   /**
    * Keeps where a new work branch starts, so that its pull request goes back there. Written right before the branch is
-   * made, so a branch whose answer never came has it too. When the note cannot be kept, only the note is missing.
+   * made, so a branch whose answer never came has it too, and answers what puts the note back as it was. When it cannot
+   * be written only the note is missing, unless an older branch of this name left another one: then nothing is committed.
    */
-  const noteStart = async (repo: RepoDetails, startOf: AllowedRepo['startOf'], plan: Pick<CommitPlan, 'branch' | 'baseBranch'>): Promise<void> => {
+  const noteStart = async (repo: RepoDetails, startOf: AllowedRepo['startOf'], plan: Pick<CommitPlan, 'branch' | 'baseBranch'>): Promise<(() => Promise<void>) | void> => {
     const from = plan.baseBranch === repo.defaultBranch ? null : plan.baseBranch;
-    if (from === null && startOf(plan.branch) === undefined) return;
+    const before = startOf(plan.branch) ?? null;
+    if (from === before) return;
+    const failed = (err: unknown) => logger.warn('github_branch_note_failed', { message: (err as Error)?.message });
     try {
       await grants.noteStart(repo.id, plan.branch, from);
     } catch (err) {
-      logger.warn('github_branch_note_failed', { message: (err as Error)?.message });
+      failed(err);
+      if (before !== null) throw new GithubError('unavailable', `Where ${plan.branch} starts could not be saved, so nothing was committed. Try again in a moment.`);
+      return;
     }
+    return () => grants.noteStart(repo.id, plan.branch, before).catch(failed);
   };
 
-  const commit = async (asked: GithubCommitInput): Promise<GithubCommitResult> => {
+  /** One commit at a time for each repository, so that two at once cannot both make the branch. */
+  const committing = <T>(repo: unknown, work: () => Promise<T>): Promise<T> => inTurn(`commit ${repoNameOf(repo).full.toLowerCase()}`, work);
+
+  const commitNow = async (asked: GithubCommitInput): Promise<GithubCommitResult> => {
     const files = checkedFiles(asked.files);
     const message = checkedMessage(asked.message);
     const { repo, grant, startOf } = await allowed(asked.repo);
@@ -255,6 +264,8 @@ export const createGithubEngine = (input: {
       branchCreated: done.branchCreated
     };
   };
+
+  const commit = async (asked: GithubCommitInput): Promise<GithubCommitResult> => committing(asked.repo, () => commitNow(asked));
 
   // --- Runs ---------------------------------------------------------------------------------------------------------
 
@@ -354,7 +365,10 @@ export const createGithubEngine = (input: {
     return { kind: 'create_repo', repo: made.repo, htmlUrl: link(made.repo), branch: made.defaultBranch };
   };
 
-  const approve = async (request: ApprovedRequest): Promise<GithubActionResult> => {
+  const approve = async (request: ApprovedRequest): Promise<GithubActionResult> =>
+    request?.kind === 'commit_automation' ? committing(request.repo, () => approveNow(request)) : approveNow(request);
+
+  const approveNow = async (request: ApprovedRequest): Promise<GithubActionResult> => {
     // This arrives over HTTP: the types above say what it should be, not what it is.
     switch (request?.kind) {
       case 'create_repo':

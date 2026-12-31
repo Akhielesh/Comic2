@@ -55,18 +55,19 @@ const branchStartsIn = (metadata: Record<string, unknown>): BranchStart[] => {
 };
 
 /**
- * One change to a connection's list at a time. The store makes a change again when the row was written in between, but
- * only a few times: several buttons pressed at once in this process wait for each other instead of using those up.
+ * One at a time for each `key`, in this process. A connection's list: the store makes a change again when the row was
+ * written in between, but only a few times, and several buttons pressed at once would use those up. A repository's
+ * commits: engine.ts.
  */
-const changes = new Map<string, Promise<unknown>>();
+const queues = new Map<string, Promise<unknown>>();
 
-const inTurn = <T>(connectionId: string, change: () => Promise<T>): Promise<T> => {
-  const before = changes.get(connectionId) ?? Promise.resolve();
-  const mine = before.then(change, change);
+export const inTurn = <T>(key: string, work: () => Promise<T>): Promise<T> => {
+  const before = queues.get(key) ?? Promise.resolve();
+  const mine = before.then(work, work);
   const settled = mine.catch(() => {});
-  changes.set(connectionId, settled);
+  queues.set(key, settled);
   void settled.then(() => {
-    if (changes.get(connectionId) === settled) changes.delete(connectionId);
+    if (queues.get(key) === settled) queues.delete(key);
   });
   return mine;
 };
