@@ -53,6 +53,8 @@ describe('BalloonLayer — drawing (shared plans → one SVG)', () => {
   it('letters every line, uppercase, as one SVG over the art', () => {
     const { container, drawn } = setup();
     expect(container.querySelectorAll('[data-testid="lettering-svg"]')).toHaveLength(1);
+    // The letters keep their planned widths on a small card, so the words stay in their balloon (layout smoke, board pages).
+    expect(container.querySelector('[data-testid="lettering-svg"]')).toHaveAttribute('text-rendering', 'geometricPrecision');
     expect(container.querySelectorAll('[data-testid="balloon"]')).toHaveLength(5);
     const text = (id: string) => [...drawn(id).querySelectorAll('text')].map((t) => t.textContent).join(' ').replace(/\s+/g, ' ').trim();
     expect(text('pg_1_l1')).toBe('OLD DELHI. BEFORE THE HEAT.');

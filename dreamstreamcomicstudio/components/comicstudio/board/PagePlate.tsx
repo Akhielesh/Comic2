@@ -168,6 +168,7 @@ export const PlateLayer: React.FC<PlateLayerProps> = ({ plate, part, ariaHidden,
     <svg
       className="pointer-events-none absolute inset-0 h-full w-full"
       viewBox={`0 0 ${plate.w} ${plate.h}`}
+      textRendering="geometricPrecision" // see LetteringSvg
       aria-hidden={hide ? true : undefined}
       data-plate={part}
     >

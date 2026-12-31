@@ -87,6 +87,9 @@ export const LetteringSvg: React.FC<LetteringSvgProps> = ({
       data-testid="lettering-svg"
       viewBox={`0 0 1000 ${H}`}
       preserveAspectRatio="none"
+      // Letters keep the widths they were planned with at every size: on a small card some browsers round each
+      // letter's width to whole pixels, and the words then run out of their balloon.
+      textRendering="geometricPrecision"
       className={className ?? 'pointer-events-none absolute inset-0 h-full w-full select-none'}
       style={style}
       focusable="false"
