@@ -8,6 +8,7 @@
 // redraw is paid only inside what it opened, on a button with its price.
 
 import { artModeOf, isPageStale, type ComicDoc, type Page } from './doc.js';
+import { aspectMatches } from './models.js';
 import { panelEditBounds } from './panelEdit.js';
 import { savedReviewNotes } from './reviewNotes.js';
 import { canServeToOwner } from './safety.js';
@@ -27,11 +28,28 @@ export interface PageReason {
 
 const PANEL_AT = /^Panel (\d{1,2})\s*[·:]\s*/;
 
+/** A name that opens with a title: "Dr. Moss". */
+const TITLE = /^(?:Mr|Mrs|Ms|Mx|Dr|St|Prof|Capt|Sgt|Lt|Col|Gen|Rev)\./u;
+/** A dot that belongs to a short form and ends no sentence: "Dr. Moss", "Isla J. Reed", "two vs. Three", "e.g. Mira". */
+const SHORT_FORM = /(?:^|[\s("“‘'])(?:Mr|Mrs|Ms|Mx|Dr|St|Prof|Capt|Sgt|Lt|Col|Gen|Rev|vs|e\.g|i\.e)\.$|(?:^|\p{Lu}[\p{L}’']*\s)\p{Lu}\.$/u;
+
+/** The note up to the end of its first sentence. */
+function firstSentence(text: string): string {
+  for (const m of text.matchAll(/[.!?](?=\s)/gu)) {
+    const head = text.slice(0, m.index + 1);
+    const rest = text.slice(m.index + 1).trimStart();
+    // "Wait... the lamp is out", "3 p.m. instead of noon", "No. 7": the sentence goes on.
+    if (/^\p{Ll}/u.test(rest) || SHORT_FORM.test(head) || (/(?:^|\s)No\.$/u.test(head) && /^\d/u.test(rest))) continue;
+    return head;
+  }
+  return text;
+}
+
 /** A note's first sentence, ready to follow a colon: lower case unless it opens with a name or "I". */
 export function noteClause(text: string, names: readonly string[] = []): string {
-  const first = text.trim().replace(PANEL_AT, '').split(/(?<=[.!?])\s/u)[0]?.replace(/[.!\s]+$/u, '') ?? '';
+  const first = firstSentence(text.trim().replace(PANEL_AT, '')).replace(/[.!\s]+$/u, '');
   const word = first.match(/^[\p{L}\p{M}'’]+/u)?.[0] ?? '';
-  if (!word || word === 'I' || (word.length > 1 && word === word.toUpperCase())) return first;
+  if (!word || word === 'I' || (word.length > 1 && word === word.toUpperCase()) || TITLE.test(first) || /^\p{Lu}\.\s/u.test(first)) return first;
   const bare = word.replace(/['’]s$/u, '').toLowerCase();
   const named = names.some((n) => n.trim().toLowerCase().split(/\s+/u).includes(bare)) && !/^(?:the|a|an|his|her|their|its)$/.test(bare);
   return named ? first : first[0].toLowerCase() + first.slice(1);
@@ -88,16 +106,33 @@ export interface PageStep {
 export const wantsALook = (step: Pick<PageStep, 'kind'>): boolean =>
   step.kind === 'failed' || step.kind === 'withheld' || step.kind === 'fault' || step.kind === 'changed';
 
-/** The panel a note is about, when it can be fixed on its own: its edges are checked and its drawing can be shown. */
+/**
+ * The panel a note is about, when it can be fixed on its own: its edges are checked and its drawing can be shown. The
+ * same conditions as the fixes themselves (panelFixBlocker, layout/panelFixModel.ts), so the step never opens a sheet
+ * that can only say no.
+ */
 function fixablePanel(page: Page, reason: PageReason): string | undefined {
-  if (reason.readOnly || !reason.panel || !page.render.asset || !canServeToOwner(page.render.asset)) return undefined;
+  if (reason.readOnly || !reason.panel || page.render.status !== 'ready' || !page.render.asset?.path || !canServeToOwner(page.render.asset)) return undefined;
   const panel = page.panels.find((p) => p.n === reason.panel);
   return panel && panelEditBounds(page, panel.n).ok ? panel.id : undefined;
 }
 
 /**
+ * The person answered what the run marked: every note of the page's check is set aside, or the drawing that left its
+ * layout was kept as drawn ("Keep it as drawn" clears the guide's cuts, board/cellsModel.ts keepAsDrawnOps). A drawing
+ * that still misses its layout or its shape is not answered by that.
+ */
+function offPlanAnswered(doc: ComicDoc, page: Page): boolean {
+  const { asset, cuts } = page.render;
+  if ((cuts?.by === 'guide' && cuts.note === 'off') || !aspectMatches(doc.format.pageAspect, asset?.w, asset?.h)) return false;
+  const notes = savedReviewNotes(doc, page);
+  return notes.length ? notes.every((n) => n.dismissed) : !!page.composition && !cuts;
+}
+
+/**
  * Where one page stands and the one step that comes next. `offPlan`: the run that drew it marked it as different from
- * its layout (RendersCard.attention 'layout'), which is a fault even when the page's own check has no words for it.
+ * its layout (RendersCard.attention 'layout'), which is a fault even when the page's own check has no words for it,
+ * until the person has answered it.
  */
 export function pageStepOf(doc: ComicDoc, page: Page, opts: { offPlan?: boolean } = {}): PageStep {
   const at = doc.pages.findIndex((p) => p.id === page.id);
@@ -112,13 +147,13 @@ export function pageStepOf(doc: ComicDoc, page: Page, opts: { offPlan?: boolean 
   if (asset && !canServeToOwner(asset)) return { ...base, kind: 'withheld', line: `Page ${page.n} is held back by the safety check.`, step: { label: 'See why', does: open } };
 
   const reason = pageReason(doc, page);
-  if (reason || opts.offPlan) {
+  if (reason || (opts.offPlan && !offPlanAnswered(doc, page))) {
     const text = reason?.text ?? 'it came out differently from the plan';
     const panelId = reason ? fixablePanel(page, reason) : undefined;
     return {
       ...base,
       kind: 'fault',
-      line: `Page ${page.n}: ${text}${/[?…]$/u.test(text) ? '' : '.'}`,
+      line: `Page ${page.n}: ${text}${/[?…]$|[.!?…]["”’»)]$/u.test(text) ? '' : '.'}`,
       // A safety note is told, never offered as something to fix.
       step: { label: reason?.readOnly ? 'See why' : 'Fix something', does: panelId ? { type: 'fix_panel', panelId } : open }
     };

@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities';
 import type { AssetRef, Card, ComicDoc, Msg, NextStep, Page, QcReport, RenderState } from '../../../../shared/comic/doc';
+import type { CardSettle } from '../../../../shared/comic/settle';
 import { jobModel } from '../../board/boardModel';
 import { registerStudioRefresh } from '../../board/ui';
 import type { ComicStudioController } from '../../useStudio';
@@ -603,6 +604,39 @@ describe('one page is always picked, with its own next step', () => {
     expect(fix).toHaveFocus();
     // The card stays on the page the person worked on, even once its fault is gone.
     expect(page(2)).toBeChecked();
+  });
+
+  it('a fix that starts drawing takes its sheet along: the focus stays with the card, not at the top of the page', async () => {
+    const doc = withFault(runDoc(['drawn']), 1);
+    const card = runCard(doc) as RendersCardData;
+    const view = (now: ComicDoc, settle: CardSettle) => {
+      const studio = makeFakeStudio({ doc: now, urlFor });
+      return <CardRenderer card={card} studio={studio} settle={settle} />;
+    };
+    const { rerender } = render(view(doc, { state: 'live' }));
+    vi.useRealTimers();
+    fireEvent.click(screen.getByRole('button', { name: 'Fix something: page 1' }));
+    const sheet = await screen.findByTestId('panel-sheet');
+    within(sheet).getByRole('button', { name: /Brighter/ }).focus();
+    const drawing = edit(doc, 1, (p) => ({ ...p, render: { ...p.render, status: 'rendering', updatedAt: Date.now() } }));
+    rerender(view(drawing, { state: 'live' }));
+    expect(screen.queryByTestId('panel-sheet')).toBeNull();
+    await waitFor(() => expect(document.querySelector('[data-renders-progress]')).toHaveFocus());
+    // The run posts its own card, and this one folds to its line: the focus goes along.
+    rerender(view(drawing, { state: 'settled', outcome: 'newer' }));
+    await waitFor(() => expect(document.querySelector('[data-card-state="settled"]')!.contains(document.activeElement)).toBe(true));
+  });
+
+  it('a marked page whose note was set aside is not marked, and its line does not repeat it', () => {
+    const found = withFault(runDoc(all(3)), 2);
+    const aside = edit(found, 2, (p) => ({ ...p, render: { ...p.render, qc: { ...p.render.qc!, findings: p.render.qc!.findings!.map((f) => ({ ...f, dismissed: true })) } } }));
+    // Every page came back in the shape the book asks for.
+    const doc: ComicDoc = { ...aside, format: { ...aside.format, pageAspect: '4:5' } };
+    finished(doc, { attention: [{ pageId: 'pg_2', why: 'layout' }] });
+    expect(document.querySelector('[data-attention]')).toBeNull();
+    expect(page(1)).toBeChecked();
+    fireEvent.click(page(2));
+    expect(said()).toBe('Page 2 is ready to read.');
   });
 
   it('a panel whose edges are not checked, and the big-picture controls, open the page instead', () => {

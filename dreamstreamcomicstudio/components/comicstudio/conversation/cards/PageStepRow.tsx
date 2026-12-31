@@ -48,7 +48,9 @@ export interface PageStepRowProps {
 }
 
 export const PageStepRow: React.FC<PageStepRowProps> = ({ studio, doc, step, onNext, nextN, twoLines, onAct }) => {
-  const [fix, setFix] = useState<{ Sheet: typeof PanelSheet; pageId: string; panelId: string } | null>(null);
+  const [fix, setFix] = useState<{ Sheet: typeof PanelSheet; pageId: string; panelId: string; card: Element | null } | null>(null);
+  const openFix = useRef(fix);
+  openFix.current = fix;
   const mainRef = useRef<HTMLSpanElement>(null);
   // The page on the line now, and null once it is gone: a sheet that loads late never opens over another page.
   const pageNow = useRef<string | null>(null);
@@ -58,13 +60,29 @@ export const PageStepRow: React.FC<PageStepRowProps> = ({ studio, doc, step, onN
       pageNow.current = null;
     };
   }, [step.pageId]);
+  // A fix that starts drawing folds this card into its own (settle.ts), and the open sheet goes with it: the focus goes to
+  // the card that stays in its place, never to the top of the page.
+  useEffect(
+    () => () => {
+      const card = openFix.current?.card;
+      if (!card) return;
+      queueMicrotask(() => {
+        const now = card.firstElementChild;
+        if (!(now instanceof HTMLElement) || (document.activeElement && document.activeElement !== document.body)) return;
+        if (!now.hasAttribute('tabindex')) now.tabIndex = -1;
+        now.focus({ preventScroll: true });
+      });
+    },
+    []
+  );
 
   const { pageId, n } = step;
   const openPage = () => studio.openPage(pageId);
   const openFixes = async (panelId: string) => {
     try {
       const { PanelSheet: Sheet } = await import('../../layout/direct/PanelSheet');
-      if (pageNow.current === pageId) setFix({ Sheet, pageId, panelId });
+      if (pageNow.current !== pageId) return;
+      setFix({ Sheet, pageId, panelId, card: mainRef.current?.closest('[data-card-state]') ?? null });
     } catch {
       if (pageNow.current === pageId) openPage();
     }

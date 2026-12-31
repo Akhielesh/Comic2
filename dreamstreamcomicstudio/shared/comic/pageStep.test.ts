@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, normalizeDoc, pageSpecHash, type ComicDoc, type Page, type QcReport } from './doc';
+import { panelFixBlocker } from '../../components/comicstudio/layout/panelFixModel';
 import { noteClause, pageReason, pageStepOf, wantsALook, type PageStep } from './pageStep';
 
 const withQc = (qc: Partial<QcReport>): ComicDoc => {
@@ -38,6 +39,17 @@ describe('pageReason: what one drawn page asks for', () => {
     expect(noteClause('Mira’s coat is blue here. It should be red.', ['Mira'])).toBe('Mira’s coat is blue here');
     expect(noteClause('Panel 3 · The map is missing.', ['The Lighthouse'])).toBe('the map is missing');
     expect(noteClause('I see two boats.')).toBe('I see two boats');
+  });
+  it('a title, an initial or a short form never cuts the sentence', () => {
+    expect(noteClause('Dr. Moss is missing from the boat. The sea is calm.', ['Dr. Moss'])).toBe('Dr. Moss is missing from the boat');
+    expect(noteClause('Panel 2 · Mrs. Vale wears the wrong hat.')).toBe('Mrs. Vale wears the wrong hat');
+    expect(noteClause('Isla J. Reed has no glasses. She should.', ['Isla J. Reed'])).toBe('Isla J. Reed has no glasses');
+    expect(noteClause('The clock reads 3 p.m. instead of noon.')).toBe('the clock reads 3 p.m. instead of noon');
+    expect(noteClause('No. 7 is missing on the door.')).toBe('no. 7 is missing on the door');
+    expect(noteClause('Wait... the lamp is out.')).toBe('wait... the lamp is out');
+    // An ordinary end is still an end.
+    expect(noteClause('This is plan B. The boat is gone.')).toBe('this is plan B');
+    expect(noteClause('The answer is no. The boat is gone!')).toBe('the answer is no');
   });
 });
 
@@ -78,8 +90,32 @@ describe('pageStepOf: the one step a drawn page leads with', () => {
     expect(stepOf(whole)).toMatchObject({ line: 'Page 1: the page reads out of order.', step: { label: 'Fix something', does: { type: 'open_page' } } });
   });
 
+  it('a drawing stored as out of date opens the page: its panel fixes would only say it is not drawn', () => {
+    const old = book(2, 1, (p) => {
+      check(p, { ...measured, findings: [theMap] });
+      p.render.status = 'stale';
+    });
+    expect(stepOf(old)).toMatchObject({ kind: 'fault', line: 'Page 1: the map is missing.', step: { label: 'Fix something', does: { type: 'open_page' } } });
+    expect(panelFixBlocker(old.pages[0], old.pages[0].panels[1])).not.toBeNull();
+  });
+
   it('a note set aside is not a reason: the page is fine again', () => {
     expect(stepOf(book(2, 1, (p) => check(p, { ...measured, findings: [{ ...theMap, dismissed: true }] }))).kind).toBe('fine');
+  });
+
+  it('a page the run marked is over once the person answered it, and not before', () => {
+    const marked = (edit: (page: Page) => void) => stepOf(book(2, 1, edit), 1, { offPlan: true }).kind;
+    const aside = { ...theMap, dismissed: true as const };
+    expect(marked((p) => check(p, { ...measured, findings: [aside] }))).toBe('fine');
+    expect(marked((p) => check(p, { ...measured, findings: [aside, finding('f2', 'The sky is darker than planned.')] }))).toBe('fault');
+    // The drawing still misses its layout, or its shape: setting a note aside does not change that.
+    const off = { status: 'mismatch', by: 'guide', note: 'off', at: 10, cuts: [] } as unknown as Page['render']['cuts'];
+    expect(marked((p) => { check(p, { findings: [aside] }); p.render.cuts = off; })).toBe('fault');
+    expect(marked((p) => { check(p, { findings: [aside] }); p.render.asset = { ...p.render.asset!, w: 1000, h: 1000 }; })).toBe('fault');
+    // "Keep it as drawn" clears the cuts of a page drawn to its layout.
+    const composed = { id: 'stack' } as unknown as Page['composition'];
+    expect(marked((p) => { p.composition = composed; p.render.cuts = off; })).toBe('fault');
+    expect(marked((p) => { p.composition = composed; })).not.toBe('fault');
   });
 
   it('a safety note is told, never offered as something to fix', () => {
