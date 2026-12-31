@@ -1,6 +1,6 @@
 // "What now?" has one answer (docs/features/comic-studio-v4.md): for the same book, the step on the strip, the line under
 // the name on a phone, the board and the chat's first chip name the same thing, and where it costs something the board and
-// the chat name the same price. Seven books, from the offer to the finished comic. Synthetic comics only.
+// the chat name the same price. One book in each state, from the offer to the finished comic. Synthetic comics only.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
@@ -12,6 +12,9 @@ import { partsOf } from '../../../shared/comic/parts';
 import { applyOps, type DocOp } from '../../../shared/comic/ops';
 import { formatUsd } from '../../../shared/comic/models';
 import { comicStage } from '../../../shared/comic/stage';
+// The two files say what sign-in adds to a request: the server code below is type-checked with the website here.
+import type {} from '../../../server/src/middleware/auth';
+import type {} from '../../../server/src/middleware/requireAdmin';
 import { closingSteps } from '../../../server/src/comic/closingSteps';
 import { withPictureMarks } from '../../../server/src/comic/jobs';
 import { registryPriceBook } from '../../../server/src/comic/models/index';
