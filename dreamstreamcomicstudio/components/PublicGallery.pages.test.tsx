@@ -70,6 +70,17 @@ afterEach(() => {
 });
 
 describe('Load more comics', { timeout: 20000 }, () => {
+  it('with finished comics hidden, the number is "so far" until every comic is here', async () => {
+    // Two of the 60 are finished: one is among the 48 that come first, one is not here yet.
+    arranged({ hideFinished: true });
+    for (const n of [3, 50]) rememberLibraryPage({ slug: slugOf(n), visibility: 'public' }, 12, 12);
+    show();
+    await shelf('Studio Originals');
+    expect(status()).toContain('51 comics so far. 1 you have finished is hidden.');
+    fireEvent.click(loadMore());
+    await waitFor(() => expect(status()).toContain('62 comics. 2 you have finished are hidden.'), WAIT);
+  });
+
   it('adds the next comics after the ones here, with a liked style too, and the focus goes to the first of them', async () => {
     arranged({ styles: ['Manga'] });
     show();
