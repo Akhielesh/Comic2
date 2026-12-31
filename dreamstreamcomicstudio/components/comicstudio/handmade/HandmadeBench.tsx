@@ -63,10 +63,10 @@ function StepRail({ steps, current, onStep }: { steps: StepView[]; current: Benc
   return (
     <nav aria-label="Book steps">
       {/* A phone gives the rail the whole row and the current step the room its name needs; wider, each step is as wide
-          as its own words. */}
+          as its own words, and the other steps give a little of their padding when the panel is narrow. */}
       <ol className={cn(SEGMENTED_TRACK, 'm-0 flex w-full list-none sm:inline-flex sm:w-auto')}>
         {steps.map((s, i) => (
-          <li key={s.id} className={cn('flex min-w-0 sm:flex-auto', s.id === current ? 'flex-none' : 'flex-1')}>
+          <li key={s.id} className={cn('flex min-w-0', s.id === current ? 'flex-none' : 'flex-1 sm:basis-auto')}>
             <button
               type="button"
               aria-current={s.id === current ? 'step' : undefined}
@@ -76,7 +76,9 @@ function StepRail({ steps, current, onStep }: { steps: StepView[]; current: Benc
             >
               <span className={MUTED}>{i + 1}</span>
               {/* Five steps fit a 320 px phone: the other steps show their number there, the label stays for screen readers. */}
-              <span className={cn('truncate', s.id === current ? '' : 'sr-only sm:not-sr-only sm:whitespace-nowrap')}>{s.label}</span>
+              <span className={s.id === current ? 'truncate' : 'sr-only sm:not-sr-only'}>
+                <span className="block truncate">{s.label}</span>
+              </span>
             </button>
           </li>
         ))}
