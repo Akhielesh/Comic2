@@ -33,6 +33,11 @@ export const opCheck = (doc: ComicDoc, op: DocOp): { pageId?: string; noop?: boo
     // Comic-wide switches a chip offers ("Switch to Standard quality"): the doc always has them, so never 'gone'.
     case 'settings':
       return { noop: !!op.patch && !!doc.settings && patchIsIn(doc.settings, op.patch) };
+    // Somebody (or somewhere) taken out: "Take Bo out" is done once they are gone, however that happened.
+    case 'character_remove':
+      return { noop: !doc.cast.some((c) => c.id === op.id) };
+    case 'place_remove':
+      return { noop: !doc.places.some((p) => p.id === op.id) };
     case 'format':
       return { noop: !!op.patch && !!doc.format && patchIsIn(doc.format, op.patch) };
     default:

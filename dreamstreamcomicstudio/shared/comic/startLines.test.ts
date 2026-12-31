@@ -2,7 +2,7 @@
 // and Chat's own lines read as picks, and the words ask for a kind, a length or a feel only when the person does.
 import { describe, expect, it } from 'vitest';
 import { LAYOUT_LINE } from './draftLength.js';
-import { feelAsked, formatLine, formatOfLine, joinIdea, kindAsked, lookOfLines, readStart, scriptPages, splitIdea, startLengths, startFeels, startLooks, usualOf, withFeel, withKind, withLook, withPages } from './startLines.js';
+import { feelAsked, formatLine, formatOfLine, joinIdea, kindAsked, lengthAsks, lengthNote, lookOfLines, readStart, scriptPages, splitIdea, startLengths, startFeels, startLooks, usualOf, withFeel, withKind, withLook, withPages } from './startLines.js';
 import { STYLE_PRESETS } from './stylePresets.js';
 
 const ORIGINAL = 'Format: 8-page manga, portrait, right to left.\nArt direction: Black-and-white manga. Black ink and screentone, expressive close-ups and right-to-left panel order.\nLayout: manga\nPage shape: 3:4';
@@ -148,6 +148,73 @@ describe('the whole start', () => {
     const t = performance.now();
     readStart(script);
     expect(performance.now() - t).toBeLessThan(400);
+  });
+});
+
+describe('a length written in the words', () => {
+  it.each([
+    ['A 15-page comic about a tide pool', { text: '15 pages', pages: 15 }],
+    ['A tide pool comic, 15-20 pages.', { text: '15 to 20 pages', pages: 18, from: 15, to: 20 }],
+    ['A 15 to 20 page comic about a tide pool', { text: '15 to 20 pages', pages: 18, from: 15, to: 20 }],
+    ['Make it between 10 and 14 pages', { text: '10 to 14 pages', pages: 12, from: 10, to: 14 }],
+    ['A tide pool comic. Ten to twelve pages please', { text: '10 to 12 pages', pages: 11, from: 10, to: 12 }],
+    ['A tide pool comic, 20–16 pages', { text: '16 to 20 pages', pages: 18, from: 16, to: 20 }],
+    ['A tide pool comic, 8 or 10 pages', { text: '8 or 10 pages', pages: 8, from: 8, to: 10 }],
+    ['A 15-20 page comic. Actually make it 6 pages', { text: '6 pages', pages: 6 }],
+    ['PAGE 1\nA door.\nPAGE 2\nA stair.\nPAGE 3\nA bell.', { text: '3 pages', pages: 3, script: true }]
+  ])('%s', (words, wrote) => {
+    const read = readStart(words);
+    expect(read.wrote).toEqual(wrote);
+    expect(read.said.pages).toBe(wrote.pages);
+  });
+
+  it.each([
+    'She read 15 to 20 pages of her diary',
+    'A comic for ages 6-8 about a kite',
+    'Between tides and storms, two keepers trade letters',
+    'A short story about a kite',
+    'Un cómic de 15 páginas sobre un faro'
+  ])('%s writes none', (words) => expect(readStart(words).wrote).toBeUndefined());
+
+  it('says a limit as a limit, the account’s and a young creator’s', () => {
+    expect(readStart('A 100-page comic about a kite', { maxPages: 40 }).wrote).toEqual({ text: '100 pages', pages: 40, limit: 40 });
+    const young = readStart('A kite comic, 15-20 pages', { young: true, maxPages: 40 });
+    expect(young.wrote).toEqual({ text: '15 to 20 pages', pages: 12, from: 15, to: 20, limit: 12 });
+    expect(lengthNote(young)).toEqual({ text: 'You wrote 15 to 20 pages. Your comic can have up to 12.' });
+  });
+
+  it('asks when the words and the pick differ, until the pick is made with those words in view', () => {
+    const read = readStart('A 15-page comic about a kite.\n\nFormat: 8 pages.');
+    expect(lengthAsks(read)).toBe(true);
+    expect(lengthNote(read)).toEqual({ text: 'You wrote 15 pages. Use 15 or 8?', use: [15, 8] });
+    expect(lengthAsks(read, '15 pages')).toBe(false);
+    expect(lengthNote(read, '15 pages')).toBeNull();
+    // The words say another number since: that is a new question.
+    expect(lengthAsks(read, '12 pages')).toBe(true);
+  });
+
+  it('has nothing to ask when they agree, inside a written range, or when only a length word was said', () => {
+    for (const [words, line] of [
+      ['A 15-page comic about a kite', '15 pages'],
+      ['A kite comic, 15-20 pages', '16 pages'],
+      ['A short story about a kite', '12 pages'],
+      ['A comic about a kite', '12 pages'],
+      ['Un cómic de 15 páginas sobre un faro', '8 pages']
+    ]) expect(lengthNote(readStart(`${words}.\n\nFormat: ${line}.`))).toBeNull();
+  });
+
+  it('asks about a script’s own pages, and names the limit in the question', () => {
+    const script = 'PAGE 1\nA door.\nPAGE 2\nA stair.\nPAGE 3\nA bell.';
+    expect(lengthNote(readStart(`${script}\n\nFormat: 8 pages.`))?.text).toBe('Your script has 3 pages. Use 3 or 8?');
+    expect(lengthNote(readStart('A 100-page comic about a kite.\n\nFormat: 8 pages.', { maxPages: 40 }))).toEqual({
+      text: 'You wrote 100 pages. Your comic can have up to 40. Use 40 or 8?',
+      use: [40, 8]
+    });
+  });
+
+  it('says what a range comes to', () => {
+    expect(lengthNote(readStart('A kite comic, 15-20 pages'))).toEqual({ text: 'You wrote 15 to 20 pages. We’ll make 18.' });
+    expect(lengthNote(readStart('A 15-page comic about a kite'))).toBeNull();
   });
 });
 

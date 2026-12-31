@@ -19,7 +19,8 @@ afterEach(resetUsageStatus);
 const doc = makeSampleDoc();
 const steps: NextStep[] = [
   { label: 'Draw pages 3–5', action: { type: 'render_pages', pageIds: [doc.pages[0].id], quotedUsd: 0.18 }, usd: 0.18 } as NextStep,
-  { label: 'Read it', client: { type: 'open_reader' }, usd: 0 }
+  { label: 'Read it', client: { type: 'open_reader' }, usd: 0 },
+  { label: 'Fit page 2', action: { type: 'fit_render', target: { kind: 'cover' }, mode: 'auto' }, usd: 0 }
 ];
 const chips = () => chipsFor({ id: 'a1', role: 'assistant', text: '', at: 1, nextSteps: steps }, doc);
 const classes = (el: Element) => (el.getAttribute('class') || '').split(/\s+/);
@@ -53,17 +54,20 @@ describe('NextStepChips: the label never breaks letter by letter beside its badg
     const paid = within(group).getByRole('button', { name: /^Draw pages 3–5, ≈\$/ }).querySelector('[data-chip-badge]') as HTMLElement;
     expect(paid).toHaveAttribute('data-chip-badge', 'word');
     expect(classes(paid)).toEqual(expect.arrayContaining(['shrink-0', 'whitespace-nowrap']));
-    expect(paid.getAttribute('title')).toMatch(/^Estimate/);
-    const free = within(group).getByRole('button', { name: 'Read it, Free' }).querySelector('[data-chip-badge]') as HTMLElement;
+    expect(paid.getAttribute('title')).toMatch(/^About this much\./);
+    // A step that only shows something has no badge: it never costs anything, so it says nothing about money.
+    const read = within(group).getByRole('button', { name: 'Read it' });
+    expect(read.querySelector('[data-chip-badge]')).toBeNull();
+    const free = within(group).getByRole('button', { name: 'Fit page 2, Free' }).querySelector('[data-chip-badge]') as HTMLElement;
     expect(free.textContent).toBe('Free');
-    expect(free.getAttribute('title')).toMatch(/no AI cost/);
+    expect(free.getAttribute('title')).toMatch(/without AI/);
   });
 
-  it('a pending chip keeps its spinner beside the label: they are one item, and only the badge can wrap under them', () => {
+  it('a pending chip keeps its spinner beside the label: they are one item', () => {
     showDollarPrices();
     const studio = makeFakeStudio({ doc, runNextStep: vi.fn(() => new Promise<void>(() => undefined)) });
     render(<NextStepChips chips={chips()} studio={studio} />);
-    const read = within(screen.getByRole('group', { name: 'Next steps' })).getByRole('button', { name: 'Read it, Free' });
+    const read = within(screen.getByRole('group', { name: 'Next steps' })).getByRole('button', { name: 'Read it' });
     fireEvent.click(read);
     expect(read).toHaveAttribute('aria-busy', 'true');
     const label = read.querySelector('[data-next-step-label]') as HTMLElement;
@@ -73,10 +77,9 @@ describe('NextStepChips: the label never breaks letter by letter beside its badg
     expect(lead.firstElementChild?.tagName.toLowerCase()).toBe('svg');
     expect(classes(lead)).toEqual(expect.arrayContaining(['inline-flex', 'min-w-0']));
     expect(classes(lead)).not.toContain('flex-wrap');
-    // The wrapping chip's own items: that one, then the badge; no spinner of its own to strand on a line.
+    // The wrapping chip's own item is that one; no spinner of its own to strand on a line.
     expect(Array.from(read.children).filter((c) => c.tagName.toLowerCase() === 'svg')).toHaveLength(0);
-    expect(read.querySelector('[data-chip-badge]')?.parentElement).toBe(read);
     // Its name is unchanged while it works.
-    expect(read).toHaveAccessibleName('Read it, Free');
+    expect(read).toHaveAccessibleName('Read it');
   });
 });

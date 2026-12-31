@@ -25,6 +25,7 @@ import { randomUUID } from 'node:crypto';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { DEFAULT_CAPS, sanitizeStudioUsage, steerOn, withHistoryCaps, type StudioCaps, type StudioUsage } from '../../../shared/comic/capabilities.js';
 import {
+  BOOK_AUTO_PARTS,
   CAST_KINDS,
   collectAssetPaths,
   createEmptyDoc,
@@ -71,7 +72,8 @@ import { defaultDesignFor } from '../../../shared/comic/composition/designs.js';
 import { STYLE_PRESETS } from '../../../shared/comic/stylePresets.js';
 import { logger } from '../lib/logger.js';
 import { simpleDelegationOf } from '../comic/simpleStart.js';
-import { refreshOfferedBook } from '../comic/workPlan.js';
+import { offerOpen } from '../../../shared/comic/workPlan.js';
+import { answerWithBook, refreshOfferedBook } from '../comic/workPlan.js';
 import { bookChangeAbout, logPickedChange, pickedWhileBookOffered } from '../comic/counters.js';
 import { getAllowanceStatus } from '../services/platformAllowance.js';
 import { consumeAllowanceNotices } from '../services/usageEnforcer.js';
@@ -106,6 +108,7 @@ import {
   type ScreenResult
 } from '../comic/safety/index.js';
 import { HIDDEN_MESSAGE_TEXT, crisisLineIn } from '../comic/safety/contentPolicy.js';
+import { turnReceipt, watchTurnCommits } from '../comic/receipts.js';
 import { composeTurnReply } from '../comic/replies.js';
 import { sayLine, turnRating, turnVoiceOf } from '../comic/voice.js';
 import { hasWaitingOutage, tryOutageWaits, waitingCards } from '../comic/outageWait.js';
@@ -1385,11 +1388,12 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
         if (body.start !== 'handmade' || idea || importFrom) throw new StudioError('BAD_REQUEST', 'Invalid creation request. Open the new comic form again.', { status: 400 });
         doc = applyOps(doc, handmadeStartOps(doc));
       }
-      // A storybook starts with its free title and "The End" plates (timeline §2: create only).
       const kind = typeof body.kind === 'string' && (COMIC_KINDS as readonly string[]).includes(body.kind) ? (body.kind as ComicKind) : undefined;
       if (kind) {
         const kindOps: DocOp[] = [{ op: 'format', patch: { kind } }];
-        if (kind === 'storybook') kindOps.push({ op: 'book', patch: { titlePage: true, endPage: true } });
+        // An imported storybook starts with its free title and "The End" plates (timeline §2: create only). A new one
+        // gets them with every other part of its book, below.
+        if (kind === 'storybook' && importFrom) kindOps.push({ op: 'book', patch: { titlePage: true, endPage: true } });
         doc = applyOps(doc, kindOps);
       }
       const { byok, contextDeps, keys } = keysFor(req);
@@ -1404,6 +1408,12 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       // layout family by kind and audience, so the Director lays out each page for its moment. Off, it stays Classic
       // exactly as before. An import or a handmade book keeps its own rows (no family).
       if (!importFrom && body.start === undefined) {
+        // A new comic starts as a whole book: The End with its credits, a back cover, page numbers (and a title page for
+        // a storybook). The parts stay automatic (`auto`): bookOf works them out from the kind and the page count each
+        // time, so a two-page strip gets none and nothing is written again when either changes. The plain values beside
+        // the list are what an older running copy, which does not know it, reads. This is the only place that marks a
+        // comic: an older one, an import and a handmade book stay exactly as they were.
+        doc = applyOps(doc, [{ op: 'book', patch: { titlePage: kind === 'storybook', endPage: true, backCover: 'auto', pageNumbers: true, auto: [...BOOK_AUTO_PARTS] } }]);
         const base = await baseP;
         if (composedLayoutsOn(base)) {
           const kids = layoutAudienceOf(doc, base);
@@ -1980,8 +1990,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
             if (runnable.type === 'plan_pages') await session.runExclusive(run);
             // Tracked: a render started from the board or an Approve card is live work (`live.jobs`) a reload attaches to.
             else await turnCtx.track(run());
-            // A free change (a Look, Length or Friends pick, an Undo) re-quotes an offered Book card under the same plan,
-            // so its total and Make it!'s quote follow the pick (KID-4). Nothing when no book is offered.
+            // A free change (a Look, Length or Characters pick, a page moved, an Undo) prices an offered Book card again
+            // where it is, so its total and its button's quote follow the pick (KID-4). Nothing when no book is offered.
             if (!isSpendAction(runnable) && runnable.type !== 'approve_work_plan' && runnable.type !== 'cancel') {
               // A pick while a Book card is offered (KID-5 counter): Look, Length or Friends, by its ops' kinds. Only a save
               // that carries a named one-tap edit (`pick`): typing in a field, a drag or an Undo is no pick.
@@ -1999,6 +2009,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
           // Every error event carries a code (the client tailors its copy: COOLDOWN, CONTENT_POLICY, LIMIT…).
           send({ type: 'error', message: error?.userMessage || 'Something went wrong. Please try again.', code: error?.code ?? 'INTERNAL' });
         }
+        // Whatever landed before it broke counts: the offered Book card says what the comic is now.
+        await refreshOfferedBook(turnCtx);
       }
       // Pages added, split, joined or taken away while the plan's price card is open: the card is priced again (free).
       await refreshPlanCard(turnCtx, startDoc, { runAt: requestAt });
@@ -2194,9 +2206,9 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     if (ops.length) session.commit(ops);
 
     // A delegated creative choice never spends from free text: with no pages the studio offers the whole draft (a card the
-    // creator presses), and with pages it offers the drawing estimate (an approval). A young or simple voice's "make me a
-    // comic" on a new comic is a Simple start instead (KID-4): the Director sets the book up, free, and the Book card is
-    // the offer (its Make it! is the one Approve).
+    // creator presses), and with pages it offers the drawing (the Book card). With the voices on, "make me a comic" on a new
+    // comic is a Simple start instead (KID-4): the Director sets the book up, free, and the Book card is the offer (its
+    // button is the one Approve). A Book card that is up already comes back under the message.
     // Try again on a turn that stopped part-way (RES-1) goes straight back to the Director, who continues it: never a
     // free route, a draft offer or a fast edit in its place (they would start over, or answer something else).
     const resuming = prepared.resume === true && !!resumableTurn(session.doc, prepared.text);
@@ -2213,6 +2225,11 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       if (session.doc.gate?.status === 'open') {
         session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'user', text, at: Date.now() } }]);
         session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'assistant', text: sayLine(ctx, session.doc, 'estimate_ready', {}, session.doc.gate.id), at: Date.now(), cards: [{ type: 'gate', id: newId('card'), gateId: session.doc.gate.id }] } }]);
+      } else if (!session.doc.pages.length && (offerOpen(session.doc) || session.doc.workPlan?.status === 'paused' || session.doc.workPlan?.status === 'running')) {
+        session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'user', text, at: Date.now() } }]);
+        await offerDirectorDraftBook(ctx, () => {
+          if (ctx.signal.aborted) throw new StudioError('CANCELLED', 'Stopped.');
+        });
       } else if (!session.doc.pages.length) {
         await offerDirectorDraft(ctx, session, text, idea);
       } else {
@@ -2233,6 +2250,15 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       if (offered) {
         if (ctx.spendBlocked) throw new StudioError('FORBIDDEN', ctx.spendBlocked, { status: 403 });
         await offerDirectorDraft(ctx, session, text, offered.card.idea, { again: true });
+        return;
+      }
+    }
+
+    // "How much will it cost?", "approve", "draw everything": the Book card is the answer, free and at once. Typed words
+    // never spend; its button does.
+    if (!resuming && !simpleAsk && !prepared.focus && !prepared.answer && !attachments.length && screened.decision === 'allow' && !screened.note && text) {
+      if (await answerWithBook(ctx, text)) {
+        logger.info('comic_intent_routed', { requestId: req.requestId, projectId: ctx.projectId, kind: 'book_card' });
         return;
       }
     }
@@ -2326,16 +2352,18 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     if (!tool || tool.cost !== 'free') return false;
     let output: string;
     let committed = 0;
+    const changes = watchTurnCommits(session);
     const unsubscribe = session.subscribe((e) => {
       if (e.type === 'ops') committed += e.ops.length;
     });
     try {
-      output = await tool.execute(parsed.args);
+      output = await changes.during(() => tool.execute(parsed.args));
     } catch (err) {
       logger.warn('comic_fast_intent_failed', { requestId: req.requestId, projectId: ctx.projectId, tool: parsed.tool, message: (err as Error)?.message });
       return false;
     } finally {
       unsubscribe();
+      changes.stop();
     }
     const ok = !/^(Error|Refused)\b/.test(output);
     if (!ok && !committed) return false; // the director explains it better
@@ -2345,7 +2373,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     const view = costFormatterFor(ctx).view;
     const tv = turnVoiceOf(ctx, after, { text, seed: newId('line') });
     const replyText = governDollars(
-      composeTurnReply({ before, after, turn, userText: text, voice: tv.voice, seed: tv.seed, words: tv.voice === 'young' || tv.voice === 'simple' ? tv.profile.actWords : undefined }),
+      composeTurnReply({ before, after, turn, userText: text, receipt: turnReceipt(changes, { doc: after, steps: [], voice: tv.voice, projectId: ctx.projectId }), voice: tv.voice, seed: tv.seed, words: tv.voice === 'young' || tv.voice === 'simple' ? tv.profile.actWords : undefined }),
       view
     );
     const steps = [...(committed ? [{ label: 'Undo', client: { type: 'undo' as const } }] : []), ...turn.nextSteps].slice(0, DOC_LIMITS.nextSteps);

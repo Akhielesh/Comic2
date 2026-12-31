@@ -246,7 +246,7 @@ describe('IdeasCard', () => {
     const offered = ideasCard('t_drawn_ideas', ideasFor(drawn, { now: 1 }))!;
     const log = newLog();
     render(<Live doc={drawn} log={log} draws={NO_ANSWER[0][1]}>{(studio) => <IdeasCard card={offered} studio={studio} />}</Live>);
-    const row = screen.getAllByTestId('idea').find((r) => /^Approve/.test(within(r).queryByTestId('idea-apply')?.textContent ?? ''))!;
+    const row = screen.getAllByTestId('idea').find((r) => /^Apply ·/.test(within(r).queryByTestId('idea-apply')?.textContent ?? ''))!;
     await act(async () => void fireEvent.click(within(row).getByTestId('idea-apply')));
     expect(log.ops).toHaveLength(1);
     expect(log.actions.map((a) => a.type)).toEqual(['render_pages']);

@@ -138,9 +138,24 @@ Update, as with any edit.
 - A handmade book's names check (`shared/comic/handmade/privacy.ts` `sharedTexts`, NB-5) reads the kicker, the badge
   and the link card's line ("The link card's line"), so a hidden name typed on the card is caught before the public
   preview image draws it.
-- The published snapshot carries `cover.kicker` and `cover.badge`; `cover.source` and `release` never go out. The
-  "changes since publishing" fingerprint adds the kicker, badge and card design only when set, so older comics keep
-  their fingerprint.
+- **A whole book, published** (`snapshot.ts publishedBookOf`, comic-studio-v4.md § A book with all its parts). The copy
+  of a comic made with all its parts holds them finished: each part as it is in the owner's whole book, the credit lines
+  as words and `auto: []`, because the copy has only the drawn pages and could not work them out again. An older comic's
+  settings go out as stored. "No cover" publishes without a cover, and nothing asks for one (`coverGoesOut`). Page
+  numbers switched off go out as `folio: 'none'` on the page design. Apps already on phones read `reader.credits`, so
+  the maker's line is written there too when it is empty.
+- **A young creator's name stays at home** (`hideAuthor`: a young creator, a PG ceiling, or a young age said in the
+  comic's own chat, `youngPersonIn`), on link-only and public copies alike: no `book.author`, no `cover.byline`, and no
+  credit line that contains the name. In a comic that starts with all its parts a line that signs the book ("Story by …",
+  `signsBook`) stays home too, whether or not a name is on record. Their own copy, PDF and print keep it, and the credits
+  editor says that the lines show on a shared link.
+- **What a book does not print does not travel** (a comic that starts with all its parts): with The End taken out its
+  credit lines stay home, and the name too unless a title page prints it.
+- **A book without a cover** is ready as it is: the list says "No cover, as you chose", nothing paid is offered for it
+  (cover art, the textless cover for another language), and the server refuses to draw one until the cover is put back.
+- The published snapshot carries `cover.kicker`, `cover.badge` and `cover.byline`; `cover.source` and `release` never go
+  out. The "changes since publishing" fingerprint adds the kicker, badge, byline and card design only when set, so older
+  comics keep their fingerprint.
 
 ## The server card (`server/src/comic/publication/ogTemplates.ts`)
 

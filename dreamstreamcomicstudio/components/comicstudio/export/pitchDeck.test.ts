@@ -33,6 +33,7 @@ import {
   exportComicPitchDeck,
   pageScriptNotes,
   pitchDeckCast,
+  pitchDeckCreatorLine,
   rasterSlideJpeg,
   untilAborted,
   type PitchDeckCastMember,
@@ -179,6 +180,8 @@ describe('pitch deck: slides', () => {
     expect(built.deck.slides[0].elements.some((e) => e.kind === 'image')).toBe(false);
     expect(textsOf(built.deck, 0)).toEqual(['The Saffron Thief', 'Maya works the Old Delhi spice market; her best friend Arjun is a cop.', 'Made in DreamStream Comic Studio']);
     expect(deckOverlaps(built.deck)).toEqual([]);
+    // The name the person gave this book stands in for the studio; the cast and the month are not who made it.
+    expect(pitchDeckCreatorLine({ ...doc, book: { titlePage: false, endPage: true, backCover: 'auto', firstPageRight: true, uniformTrim: true, auto: [], author: 'Mina Vale' } })).toBe('Story by Mina Vale');
   });
 
   it('holds at most 30 page slides and reports the rest', async () => {

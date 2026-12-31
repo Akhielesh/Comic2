@@ -9,10 +9,9 @@
 // item, and only the owner's studio (confidence/StoryboardReader) asks for storyboardItems. Free: nothing here calls a
 // model or the server.
 
-import type { ComicDoc, Page, Panel } from '../../../shared/comic/doc';
+import { bookOf, readerShowsParts, type ComicDoc, type Page, type Panel } from '../../../shared/comic/doc';
 import { blueprintPage } from '../../../shared/comic/pageGeometry';
-import { isExtrasSlot } from '../../../shared/comic/book';
-import { hasReadablePage, readerItems, type ReaderItem } from '../reader/readerModel';
+import { BACK_COVER_PLATE_ITEM, hasReadablePage, isClosingPlate, readerItems, TITLE_PLATE_ITEM, type ReaderItem } from '../reader/readerModel';
 
 /** The HUD's words on a view that holds a page not drawn yet (and on a fully drawn one). */
 export const STORYBOARD_NOT_DRAWN = 'Storyboard: not drawn yet';
@@ -34,15 +33,18 @@ export const storyboardOffered = (doc: Pick<ComicDoc, 'pages'> | null | undefine
 export const storyboardItems = (doc: ComicDoc): ReaderItem[] => {
   const drawn = readerItems(doc);
   const byPage = new Map(drawn.filter((it) => it.kind === 'page' && it.page).map((it) => [it.page!.id, it]));
-  const extras = (it: ReaderItem) => it.kind === 'plate' && !!it.plate && isExtrasSlot(it.plate);
   // The cover and the software pages that open the book (Previously…, Meet the cast) stay where the reader has them;
-  // the Extras (PUB-4: alternate covers, sketches, Behind the pages) close it, after the last page, as in the reader.
-  const out: ReaderItem[] = drawn.filter((it) => it.kind === 'cover' || (it.kind === 'plate' && !extras(it)));
+  // the Extras (PUB-4: alternate covers, sketches, Behind the pages) and the back cover close it, after the last page, as
+  // in the reader. The plan shows the title page and the back cover before anything is drawn (the reader waits for a page).
+  const parts = readerShowsParts(doc) && doc.pages.length > 0;
+  const out: ReaderItem[] = drawn.filter((it) => it.kind === 'cover' || (it.kind === 'plate' && !isClosingPlate(it)));
+  if (parts && bookOf(doc).titlePage && !out.includes(TITLE_PLATE_ITEM)) out.splice(out[0]?.kind === 'cover' ? 1 : 0, 0, TITLE_PLATE_ITEM);
   for (const page of [...doc.pages].sort((a, b) => a.n - b.n)) {
     const item = byPage.get(page.id);
     out.push(item ?? { key: page.id, kind: 'page', label: `Page ${page.n}`, page: blueprintPage(doc, page), storyboard: true });
   }
-  out.push(...drawn.filter(extras));
+  out.push(...drawn.filter(isClosingPlate));
+  if (parts && bookOf(doc).backCover === 'auto' && !out.includes(BACK_COVER_PLATE_ITEM)) out.push(BACK_COVER_PLATE_ITEM);
   return out;
 };
 

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { makeSampleDoc } from '../board/__fixtures__/sampleDoc';
 import { localizeDoc } from '../../../shared/comic/i18n';
-import type { ComicDoc } from '../../../shared/comic/doc';
-import { bookPageTotal, clampIndex, fieldLanguage, isWithheld, keyDelta, readerItems, swipeDelta, tapDelta, viewOfItem } from './readerModel';
+import { bookViews } from '../immersive/readerLayout';
+import type { BookSettings, ComicDoc } from '../../../shared/comic/doc';
+import { bookPageTotal, clampIndex, fieldLanguage, isWithheld, keyDelta, pageNAt, readerItems, swipeDelta, tapDelta, viewOfItem } from './readerModel';
 
 const withCover = () =>
   makeSampleDoc((d) => {
@@ -28,6 +29,42 @@ describe('reading order', () => {
     expect(isWithheld(items[1])).toBe(false);
     const noSheets = { ...on, cast: on.cast.map((c) => ({ ...c, sheet: { status: 'none' as const, history: [] } })) };
     expect(readerItems(noSheets).some((i) => i.kind === 'plate')).toBe(false);
+  });
+
+  const parts = (book: Partial<BookSettings>, doc: ComicDoc = withCover()): ComicDoc => ({ ...doc, book: { titlePage: true, endPage: true, backCover: 'auto', firstPageRight: true, uniformTrim: true, ...book } });
+
+  it('a new comic opens with its title page and closes with its back cover; The End stays the End card', () => {
+    const items = readerItems(parts({ auto: [] }));
+    expect(items.map((i) => i.key)).toEqual(['cover', 'title', 'pg_1', 'pg_2', 'pg_3', 'pg_4', 'pg_5', 'pg_6', 'back_cover']);
+    expect(items.filter((i) => i.kind === 'plate').map((i) => [i.label, i.page, isWithheld(i)])).toEqual([['Title page', undefined, false], ['Back cover', undefined, false]]);
+    expect(readerItems(parts({ auto: [], titlePage: false, backCover: 'none' })).every((i) => i.kind !== 'plate')).toBe(true);
+  });
+
+  it('an older comic with the same switches on, published or handmade, grows no pages', () => {
+    expect(readerItems(parts({})).map((i) => i.key)).toEqual(readerItems(withCover()).map((i) => i.key));
+  });
+
+  it('nothing drawn yet: no title page or back cover stands in for a book', () => {
+    const empty = makeSampleDoc((d) => d.pages.forEach((p) => (p.render = { status: 'none', history: [] })));
+    expect(readerItems(parts({ auto: [] }, empty))).toEqual([]);
+  });
+
+  it('No cover leaves a drawn cover out of the book', () => {
+    expect(readerItems(parts({ auto: [], titlePage: false, cover: 'none' }))[0].key).toBe('pg_1');
+  });
+
+  it('a view with a software page first or last still says its page number', () => {
+    const items = readerItems(parts({ auto: [], titlePage: false }));
+    const last = items.length - 1;
+    expect(pageNAt(items, [last])).toBe(6); // the back cover
+    expect(pageNAt(items, [])).toBe(6); // the End card
+    expect(pageNAt(items, [0])).toBe(0); // the cover
+    const titled = readerItems(parts({ auto: [], cover: 'none' }));
+    const spreads = bookViews(titled, 'spread', { firstPageRight: true });
+    // A spread of the title page and page 1 is page 1's.
+    expect(pageNAt(titled, spreads[0].items)).toBe(1);
+    expect(pageNAt(titled, [0])).toBe(0);
+    expect(pageNAt([], undefined)).toBe(0);
   });
 
   it('keeps the same page when switching modes', () => {

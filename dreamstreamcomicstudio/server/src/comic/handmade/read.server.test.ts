@@ -257,7 +257,7 @@ describe('handmade_read', () => {
       const gated = await run({ ...doc, settings: { ...doc.settings, ...settings } }, quiet);
       expect(gated.session.doc.gate?.status, JSON.stringify(settings)).toBe('open');
       expect(gated.session.doc.gate?.action.type).toBe('handmade_read');
-      expect(gated.session.doc.gate?.summary).toMatch(/^reading your handmade book \(8 photos\)/);
+      expect(gated.session.doc.gate?.summary).toMatch(/^Reading your handmade book \(8 photos\)/);
       expect(quiet.calls).toHaveLength(0);
     }
     // A resume's card counts only what it reads.
@@ -265,7 +265,7 @@ describe('handmade_read', () => {
     const partBook = synthBook({ docId: 'doc-1', cover: 'The Moon Picnic' });
     const resume = { ...part, settings: { ...part.settings, confirm: 'always' as const }, handmade: { ...partBook, status: 'interrupted' as const, photos: partBook.photos.map((p) => (p.id === 'page6' || p.id === 'page7' ? { ...p, read: undefined } : p)) } };
     const asked = await run(resume, readingModel(SYNTH_STORY));
-    expect(asked.session.doc.gate?.summary).toMatch(/^reading the rest of your book \(2 photos\)/);
+    expect(asked.session.doc.gate?.summary).toMatch(/^Reading the rest of your book \(2 photos\)/);
     // Confirm "never" runs a big read at once (only a budget stops it).
     const never = readingModel(SYNTH_STORY);
     const doc = bookDoc();

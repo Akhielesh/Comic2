@@ -646,3 +646,11 @@ export const rankPresets = (doc: Pick<ComicDoc, 'brief' | 'format'>, opts: RankO
     .map((x) => x.id);
   return opts.withSampleArt ? ranked.filter(isSampleLook) : ranked;
 };
+
+/** The looks a page is shown in when nobody named any: the one the comic has now (so it can be compared), then the best
+ *  fits. Named before anything is drawn, so the approval says which they are and each can be swapped. */
+export const pageLookPresets = (doc: Pick<ComicDoc, 'brief' | 'format' | 'style'>, count: number): string[] => {
+  const ranked = rankPresets(doc);
+  const now = doc.style.presetId && ranked.includes(doc.style.presetId) ? [doc.style.presetId] : [];
+  return [...new Set([...now, ...ranked])].slice(0, count);
+};

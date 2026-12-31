@@ -198,9 +198,10 @@ const pct = (n: number) => Math.round(n * 100000) / 1000;
 const platedMarkup = (plate: Plate, inner: string): string =>
   `${plateSvg(plate, 'under')}<div class="live" style="left:${pct(plate.live.x)}%;top:${pct(plate.live.y)}%;width:${pct(plate.live.w)}%;height:${pct(plate.live.h)}%">${inner}</div>${plateSvg(plate, 'over')}`;
 
-/** The plate's paper tone (its first node), for the sheet around it. */
+/** The plate's paper tone (its first node), for the sheet around it. A page number alone brings no paper: nothing. */
 const plateBg = (plate: Plate): string => {
   const paper = plate.nodes.find((n) => n.kind === 'rect' && n.part === 'paper');
+  if (!paper) return '';
   return paper?.kind === 'rect' && /^#[0-9a-f]{3,8}$/i.test(paper.fill) ? paper.fill : '#fff';
 };
 
@@ -285,7 +286,7 @@ body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1a
       const inner = `${img}${composed.markup}${lettering}`;
       const plateAttr = plate ? ` data-plate="${plate.design.id}"` : '';
       // A plated page's sheet is the design's paper edge to edge: the trim around a plate of another shape is paper too.
-      const sheetPaper = plate ? ` style="background:${plateBg(plate)}"` : '';
+      const sheetPaper = plate && plateBg(plate) ? ` style="background:${plateBg(plate)}"` : '';
       return `<section class="sheet" data-kind="${s.kind}" data-label="${label}"${sheetPaper}><div class="frame"><div class="page" data-aspect="${round3(s.aspect)}" data-key="${escapeHtml(s.key)}"${plateAttr} style="width:${box.w}in;height:${box.h}in">${plate ? platedMarkup(plate, inner) : inner}</div></div></section>`;
     })
     .join('\n');

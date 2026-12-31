@@ -151,12 +151,12 @@ describe('LookCard: Characters in your drawings', () => {
   });
 
   it('a failed tap says so and changes nothing', async () => {
-    const studio = studioFor(comic(), { act: vi.fn(async () => ({ ok: false, gated: false, error: 'That drawing isn’t in Style any more.' })) as never });
+    const studio = studioFor(comic(), { act: vi.fn(async () => ({ ok: false, gated: false, error: 'That drawing isn’t in Look any more.' })) as never });
     render(<LookCard studio={studio} kids={false} />);
     await act(async () => {
       fireEvent.click(within(rowOf('drawing 2')).getByRole('button', { name: 'Someone new' }));
     });
-    expect(within(section()).getByRole('alert')).toHaveTextContent('That drawing isn’t in Style any more.');
+    expect(within(section()).getByRole('alert')).toHaveTextContent('That drawing isn’t in Look any more.');
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 

@@ -5,6 +5,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ComicDoc } from '../../../shared/comic/doc';
+import { bookHasCover } from '../../../shared/comic/book';
 import type { PublicationOwnerView } from '../../../shared/comic/publication';
 import { CARD_TEMPLATE_LABEL, releaseCardOf } from '../../../shared/comic/release/card';
 import { drawnCardOf } from '../../../shared/comic/release/cardInput';
@@ -24,13 +25,16 @@ import { cardPlanFor, coverAspectOf, lookSummary } from './publishFlowModel';
 /** The cover as readers see it: the art (or page 1 while there is none) and its software lettering. */
 export const CoverPreview: React.FC<{ studio: StudioController; doc: ComicDoc; className?: string }> = ({ studio, doc, className }) => {
   const aspect = coverAspectOf(doc);
-  const asset = doc.cover?.render?.asset ?? doc.pages.find((p) => p.render?.asset)?.render.asset;
+  // A book set to "No cover" opens on page 1, whatever cover it keeps.
+  const wanted = bookHasCover(doc);
+  const cover = wanted ? doc.cover?.render?.asset : undefined;
+  const asset = cover ?? doc.pages.find((p) => p.render?.asset)?.render.asset;
   const url = asset ? studio.urlFor(asset, { width: 720 }) : undefined;
   return (
     <div className={cn('relative w-full overflow-hidden bg-[var(--ds-well)]', RADIUS_CONTROL, className)} style={{ aspectRatio: String(aspect) }} data-testid="cover-preview">
       {url && <img src={url} alt="" className="absolute inset-0 h-full w-full object-cover" />}
-      {doc.cover?.render?.asset && <CoverTitleLayer doc={doc} aspect={aspect} />}
-      {!doc.cover?.render?.asset && <span className="absolute inset-x-0 bottom-0 bg-ds-surface/85 px-2 py-1 text-center text-[12px] text-[var(--ds-ink)]">No cover yet: page 1 stands in</span>}
+      {cover && <CoverTitleLayer doc={doc} aspect={aspect} />}
+      {wanted && !cover && <span className="absolute inset-x-0 bottom-0 bg-ds-surface/85 px-2 py-1 text-center text-[12px] text-[var(--ds-ink)]">No cover yet: page 1 stands in</span>}
     </div>
   );
 };

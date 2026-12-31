@@ -54,13 +54,13 @@ export const RecapCard: React.FC<{ card: RecapCardData; studio: ComicStudioContr
     return (
       <CardShell title="Here’s what I’ve got" icon={<Sparkles className="h-4 w-4" />} aria-label="What I understood" className="min-w-0 max-w-full">
         <p className="text-[13px] leading-snug text-[var(--ds-muted)]">
-          Nothing yet — tell me what your comic is about. A sentence is enough; I’ll fill in the rest and show it here.
+          Nothing yet. Tell me what your comic is about. A sentence is enough. I’ll fill in the rest and show it here.
         </p>
         <div className="mt-3">
           <GhostButton
             size="sm"
             className="tap-target"
-            onClick={() => composeInStudio({ hint: 'What happens, who it’s for, and the vibe — e.g. “a toddler and three ducklings by a lake, for ages 2–6”' })}
+            onClick={() => composeInStudio({ hint: 'What happens, who it’s for and how it feels. For example: “a toddler and three ducklings by a lake, for ages 2–6”' })}
           >
             <PenLine className="h-3.5 w-3.5" aria-hidden /> Describe your story
           </GhostButton>

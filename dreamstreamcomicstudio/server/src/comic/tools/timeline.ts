@@ -2,7 +2,6 @@
 //
 //   move_page · insert_page · duplicate_page · delete_page · restore_page   FREE (insert_page {write} = TEXT)
 //   list_versions · use_version                                             FREE (picking a version never redraws)
-//   set_book                                                                FREE (title page / The End / back cover are software)
 //   fit_render                                                              FREE (pad/crop a wrong-shape page; never a redraw)
 //
 // Every edit commits through jobs.ts sanitizePatchOps — the same validator the timeline UI uses — so
@@ -12,7 +11,6 @@
 
 import {
   archiveOf,
-  bookOf,
   findPage,
   getRender,
   isPageStale,
@@ -25,7 +23,6 @@ import {
   trashOf,
   type ArchivedVersion,
   type AssetRef,
-  type BookSettings,
   type Card,
   type ComicDoc,
   type Page,
@@ -36,7 +33,7 @@ import { applyOp, type DocOp } from '../../../../shared/comic/ops.js';
 import { aspectFromSize, aspectMatches, formatUsd, getImageModel, IMAGE_MODELS, PLAN_USD_PER_PAGE } from '../../../../shared/comic/models.js';
 import { reorderIds, continuityHint, versionList, type VersionEntry } from '../../../../shared/comic/book.js';
 import { unitPrice } from '../../../../shared/comic/plan.js';
-import { DOC_LIMITS, MAX_ARCHIVE } from '../../../../shared/comic/limits.js';
+import { MAX_ARCHIVE } from '../../../../shared/comic/limits.js';
 import { canServeToOwner } from '../../../../shared/comic/safety.js';
 import { defineTool, toolArgError, toolErrorText, type DirectorTool, type ToolGroup } from '../extensions.js';
 import { planPages, sanitizeCtxFor, sanitizePatchOps, spendIsByok } from '../jobs.js';
@@ -506,46 +503,6 @@ function useVersionTool(ctx: StudioContext): DirectorTool {
   );
 }
 
-function setBookTool(ctx: StudioContext): DirectorTool {
-  return defineTool(
-    'set_book',
-    'free',
-    'Turn the book extras on or off: a title page, a "Meet the cast" page (each character from their model sheet), a "The End" page with credits, and a back cover with a blurb. All are laid out by software ($0) and appear in the reader, the timeline and exports.',
-    {
-      type: 'object',
-      properties: {
-        titlePage: { type: 'boolean' },
-        castPage: { type: 'boolean', description: '"Meet the cast" after the title page (shows only characters with a drawn model sheet).' },
-        endPage: { type: 'boolean', description: '"The End" + credits page.' },
-        backCover: { type: 'string', enum: ['none', 'auto'] },
-        blurb: { type: 'string', description: `Back-cover blurb (≤ ${DOC_LIMITS.bookBlurbChars} chars; default: the logline).` },
-        credits: { type: 'array', items: { type: 'string' }, description: `Credit lines for the end page (≤ ${DOC_LIMITS.bookCredits}).` }
-      },
-      additionalProperties: false
-    },
-    (args) => {
-      const patch: Partial<BookSettings> = {};
-      if (typeof args.titlePage === 'boolean') patch.titlePage = args.titlePage;
-      if (typeof args.castPage === 'boolean') patch.castPage = args.castPage;
-      if (typeof args.endPage === 'boolean') patch.endPage = args.endPage;
-      if (args.backCover === 'none' || args.backCover === 'auto') patch.backCover = args.backCover;
-      if (typeof args.blurb === 'string') patch.blurb = args.blurb.slice(0, DOC_LIMITS.bookBlurbChars);
-      if (Array.isArray(args.credits)) {
-        patch.credits = args.credits
-          .filter((c): c is string => typeof c === 'string' && !!c.trim())
-          .slice(0, DOC_LIMITS.bookCredits)
-          .map((c) => c.slice(0, DOC_LIMITS.bookCreditChars));
-      }
-      if (!Object.keys(patch).length) throw toolArgError('Pass at least one of titlePage, castPage, endPage, backCover, blurb, credits.');
-      const after = commit(ctx, [{ op: 'book', patch }], 'Change book pages');
-      return `Book extras: ${bookLine(bookOf(after))} — all free, made by software.`;
-    }
-  );
-}
-
-const bookLine = (b: BookSettings): string =>
-  `title page ${b.titlePage ? 'on' : 'off'}${b.castPage ? ', Meet the cast on' : ''}, “The End” ${b.endPage ? 'on' : 'off'}, back cover ${b.backCover === 'auto' ? 'on' : 'off'}`;
-
 function fitRenderTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
   return defineTool(
     'fit_render',
@@ -588,18 +545,16 @@ const hasVersions = (doc: ComicDoc) => versionedTargets(doc).length > 0;
 interface TimelineParts {
   trash: boolean;
   versions: boolean;
-  book: boolean;
   shape: boolean;
 }
-const ALL_PARTS: TimelineParts = { trash: true, versions: true, book: true, shape: true };
+const ALL_PARTS: TimelineParts = { trash: true, versions: true, shape: true };
 const TRASH_RE = /\b(?:deleted?|removed?|trash|restore|bring (?:it|that|them|page \d+) back|get (?:it|that|them|page \d+) back|undelete)\b/i;
 const VERSIONS_RE = /\b(?:versions?|earlier|previous|original|restore|revert|undo|go back|old(?:er)?|first one|before|last (?:one|take)|redraw|re-?do|another (?:take|try)|try again)\b/i;
-const BOOK_RE = /\b(?:books?|title page|the end|back cover|end ?papers?|credits?|dedication|matter|square|print)\b/i;
 const SHAPE_RE = /\b(?:fits?|fitted|shapes?|crop\w*|cut off|bars?|square|aspect|size|stretched|edges?|borders?)\b/i;
 const partsFor = (turn: DirectorTurn): TimelineParts => {
   if (turn?.loadedGroups?.includes('timeline')) return ALL_PARTS;
   const said = turn?.userText || '';
-  return { trash: TRASH_RE.test(said), versions: VERSIONS_RE.test(said) || turn?.drawIntent === 'redraw', book: BOOK_RE.test(said), shape: SHAPE_RE.test(said) };
+  return { trash: TRASH_RE.test(said), versions: VERSIONS_RE.test(said) || turn?.drawIntent === 'redraw', shape: SHAPE_RE.test(said) };
 };
 const partsByTurn = new WeakMap<StudioContext, TimelineParts>();
 
@@ -624,17 +579,15 @@ export const timelineToolGroup: ToolGroup = {
     }
     if (part.trash && trashOf(doc).length) tools.push(restorePageTool(ctx));
     if (part.versions && hasVersions(doc)) tools.push(listVersionsTool(ctx, turn), useVersionTool(ctx));
-    if (part.book && doc.pages.length) tools.push(setBookTool(ctx));
     if (part.shape && offShape(doc).length) tools.push(fitRenderTool(ctx, turn));
-    // "While it draws" (fn-premiere): title ideas and a blurb on the free finishing card, on a turn that draws new
-    // pages or asks for title ideas.
+    // Title ideas and a blurb on the free finishing card, when the person asks for them (fn-premiere).
     if (finishingOffered(doc, turn)) tools.push(offerFinishingTool(ctx, turn));
     return tools;
   },
   promptRules: (doc, ctx) => {
     const part = (ctx ? partsByTurn.get(ctx) : undefined) ?? ALL_PARTS;
     const rules = [
-      `TIMELINE: page moves, inserts, copies and deletes are free (move_page, insert_page, duplicate_page, delete_page); a deleted page waits in Media → Deleted${part.trash ? ' (restore_page)' : ''}.${part.book ? ' Title page, “The End” and back cover are free software pages (set_book).' : ''}`
+      `TIMELINE: page moves, inserts, copies and deletes are free (move_page, insert_page, duplicate_page, delete_page); a deleted page waits in Media → Deleted${part.trash ? ' (restore_page)' : ''}.`
     ];
     if (part.versions && hasVersions(doc)) rules.push('Before redrawing anything, check its versions (list_versions): picking an earlier version is free and instant (use_version, v1 = oldest). A redraw is only for a new take the user asked for.');
     if (part.shape && offShape(doc).length) rules.push('A page or cover at the wrong shape is fixed free with fit_render — never redraw just for the shape unless the user asks.');
@@ -658,7 +611,6 @@ export const timelineToolGroup: ToolGroup = {
       const names = shape.map(({ target, got }) => `${target.kind === 'cover' ? 'cover' : `p${findPage(doc, (target as { id: string }).id)?.n ?? '?'}`} (${got})`);
       lines.push(`Wrong shape for ${doc.format.pageAspect}: ${names.join(', ')} — fit_render fixes it free.`);
     }
-    if (doc.pages.some((p) => p.render.status === 'ready')) lines.push(`Book extras: ${bookLine(bookOf(doc))}.`);
     const trash = trashOf(doc);
     if (trash.length) lines.push(`Deleted pages: ${trash.length} (Media → Deleted; restore_page brings one back).`);
     const archive = archiveOf(doc).length;
@@ -673,7 +625,6 @@ export const timelineToolGroup: ToolGroup = {
     restore_page: 'Restoring the page',
     list_versions: 'Looking at the versions',
     use_version: 'Switching versions',
-    set_book: 'Setting up the book pages',
     offer_finishing: 'Thinking of finishing touches',
     fit_render: 'Fitting the page shape'
   }

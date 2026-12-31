@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 // The Gallery's Studio Originals as looks demos (STY-5): a Library card's one row of actions whose "Use this look" opens
 // the sheet ([New comic], the newest 6 comics, More…) on each screen and in either direction; the End card's look
-// actions; the Look card of an Original alone and mixed with the person's drawings (a swap and Only my drawings work on
-// the local copy); and the presets' Use this look. Not one demo makes a request of its own, and none shows a price
-// beside an adoption. Synthetic data only.
+// actions; and the Look card of an Original alone and mixed with the person's drawings (a swap and Only my drawings work
+// on the local copy). Not one demo makes a request of its own, and none shows a price beside an adoption. Synthetic data only.
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -76,18 +75,6 @@ describe('OriginalLooksGallery', () => {
     fireEvent.click(within(mixed).getByRole('button', { name: 'Only my drawings' }));
     await waitFor(() => expect(within(mixed).queryByText(`From: ${KIT.title}`)).toBeNull());
     for (const el of [alone, mixed]) expect(el.querySelector('[data-mix-offer]')?.textContent ?? '').not.toMatch(/\$|¢/);
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it('the presets’ Use this look sets the look with its sample picture, free, with Undo', async () => {
-    const { container } = render(<OriginalLooksGallery />);
-    const presets = slot(container, 'original-presets');
-    expect(within(presets).getByText('The look is Modern heroic, in words only.')).toBeInTheDocument();
-    fireEvent.click(within(presets).getByRole('button', { name: 'Use the look of Noir ink' }));
-    expect(await within(presets).findByText('The look is Noir ink, with its sample picture in Style.')).toBeInTheDocument();
-    expect(within(presets).getByText(/in use/)).toBeInTheDocument();
-    expect(await screen.findByText('Added the look of Noir ink · free')).toBeInTheDocument();
-    expect(presets.textContent).not.toMatch(/\$|¢/);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

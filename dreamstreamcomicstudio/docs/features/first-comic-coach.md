@@ -20,7 +20,7 @@ docs/infrastructure/ENV_MATRIX.md): off skips the read entirely.
 
 ## The trail line
 
-Under the stage strip from 768 px; right under the header on a phone (where the strip sits at the top of the board).
+Under the stage strip from 768 px; right under the header on a phone's board (where the strip sits at its top).
 One sentence from SH-A's stage facts (`shared/comic/stage.ts`; it never draws a strip of its own), then **Skip**.
 Ink only, hidden while the on-screen keyboard is up (`html.kb-open`), 44 px targets on touch.
 
@@ -31,10 +31,19 @@ Ink only, hidden while the on-screen keyboard is up (`html.kb-open`), 44 px targ
 | Plan, nothing planned yet | The Director plans your pages next. Nothing is drawn yet. |
 | Plan, pages planned | Read your plan. Nothing is drawn yet. |
 | Plan behind again on a drawn book (a new, unplanned page) | Tap a panel to fix just that part. |
-| an approval waits (an open gate, a plan of work or the Book card), or Draw with nothing drawn | Approve once and your pages draw. |
-| Draw, pages drawing, none drawn yet | Your pages are drawing. Keep talking while they do. |
-| Draw with a page drawn | Tap a panel to fix just that part. |
+| Draw, nothing drawn yet | Approve once and your pages draw. |
+| Draw, pages drawing | Your pages are drawing. Keep talking while they do. |
+| Draw with a page drawn, nothing drawing | Tap a panel to fix just that part. |
 | Publish (all drawn, not live) | Read it through, then share it when you’re ready. |
+
+**Nothing while something waits for the person in the chat** (`coachWaits`): an open question, a live Picked card, the Book
+card, an open approval, a plan of work to approve or resume, a stopped draft, looks to pick, a top-up. The card there says
+what to do, and on a phone the next step under the comic's name points at it; a third voice saying the same is one too
+many. The line comes back when nothing waits.
+
+**Nothing beside a phone's chat** (`phoneChat`): there the conversation is the whole screen, and it already says what
+happened and what comes next. The line shows with the board. In the same way the tip about a page waits until pages are
+on the screen and none is being drawn (`pagesHidden`).
 
 Nothing once the comic is published, and nothing on a handmade book (the Book bench walks its own steps). A young
 creator (an under-13 account, or a young age said in the comic: `youngPersonIn`, the stage strip's own `young`) reads the
@@ -78,10 +87,10 @@ Each comes once per account, one at a time, in this order, when its moment comes
 - It never takes focus and never blocks input: a polite status, so a screen reader hears it when it comes. If focus was
   in it when it closes, focus goes to Skip. Skip takes the row (and itself) away: focus goes on to the studio's main
   region (made focusable for that moment only), never the top of the page.
-- Never while the conversation holds the person (chipPolicy's `isBlockingCard`: an open question, an open approval, an
-  unapproved plan of work or the Book card; plus a live Picked card), never with the reader open, and never in a young or
-  simple voice or for a young creator in any voice: a young or simple first comic starts from KID-4's Simple start,
-  where the sentence is enough.
+- Never while something waits for the person in the chat (the line's own rule above: chipPolicy's `isBlockingCard`, plus a
+  live Picked card and the waiting next steps), never with the reader open, and never in a young or simple voice or for a
+  young creator in any voice: a young or simple first comic starts from KID-4's Simple start, where the sentence is
+  enough.
 - Reduced motion removes its rise. Touches give feedback through `feel()` only (fn-feel's one path, the iPhone app's
   haptics included).
 
@@ -130,11 +139,11 @@ from 768 px) instead of leaving for the landing page's tour (which every other p
 
 ## Tests
 
-`guideModel.test.ts` (stage to sentence, a new page on a drawn book, tips in order, the blocking rule, seen and Skip,
+`guideModel.test.ts` (stage to sentence, a new page on a drawn book, tips in order, quiet while something waits, seen and Skip,
 a young creator in any voice, the editor's tip, placement at 360 and 1024), `CoachLine.test.tsx` (Skip, docked at 360,
 anchored at 1024 on the chrome layer, hidden with the keyboard, Got it, the close mark and Esc, an IME's Esc, using the
 control, the one-line tip on a short screen), `StudioGuideSheet.test.tsx`, `GuideGallery.test.tsx`,
-`ComicStudio.coach.test.tsx` (the line in the shell at 1280 and on a phone, Skip's focus, the balloon tip sent to the
+`ComicStudio.coach.test.tsx` (the line in the shell at 1280 and on a phone's board, Skip's focus, the balloon tip sent to the
 editor and marked seen), `PageEditor.presentation.test.tsx` (the balloon tip in the editor's hint slot, inside its
 dialog, on desktop and touch), `ComicSidePanel.test.tsx` (the guide opens inside a comic), `cloudSync.comicVoice.test.ts`
 (seen tips join; a reset on one device wins on another), `access.test.ts` (no comic but this one, the cache and its

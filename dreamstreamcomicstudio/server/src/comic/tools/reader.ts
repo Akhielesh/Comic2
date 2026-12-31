@@ -17,7 +17,7 @@
 // Results are honest sentences that say exactly what changed (or that nothing needed to), so the
 // director always has something visible to tell the user.
 
-import { creatorTurnOf, readAloudOf, readerOf, DEFAULT_READER, DEFAULT_TURN, type ComicDoc, type NextStep, type Page, type ReaderSettings } from '../../../../shared/comic/doc.js';
+import { creatorTurnOf, readAloudOf, readerOf, readerShowsParts, DEFAULT_READER, DEFAULT_TURN, type ComicDoc, type NextStep, type Page, type ReaderSettings } from '../../../../shared/comic/doc.js';
 import { tableReadOn } from '../../../../shared/comic/capabilities.js';
 import { tableReadOffered, tableReadStatus } from '../../../../shared/comic/tableRead.js';
 import type { DocOp } from '../../../../shared/comic/ops.js';
@@ -137,6 +137,20 @@ function setReaderOptionsTool(ctx: StudioContext): DirectorTool {
       }
       // Validation errors come back to the model as "Error: …" with what to fix.
       const patch = sanitizeReaderPatch(raw);
+      // In a comic made with all its parts the last page and the End card say the same credits, and they live with the
+      // book (set_book). A line given here becomes that line, or it would show nowhere once the book has its own.
+      let bookNote = '';
+      if (raw.credits !== undefined && readerShowsParts(doc)) {
+        const line = typeof patch.credits === 'string' ? patch.credits.trim().slice(0, DOC_LIMITS.bookCreditChars).trim() : '';
+        delete patch.credits;
+        const now = doc.book?.credits;
+        const same = line ? now?.length === 1 && now[0] === line : Array.isArray(now) && !now.length;
+        if (!same) {
+          commit(ctx, [{ op: 'book', patch: { credits: line ? [line] : [] } }], 'Credits');
+          bookNote = ` The credits ${line ? `read ${quote(line, 80)}` : 'are gone'} on the last page and on the End card. ${FREE_NOTE}`;
+        }
+        if (!Object.keys(patch).length) return bookNote.trim() || 'The credits already say that, so nothing changed.';
+      }
       const before = readerOf(doc);
       // Readers already get that style (the page flip on a comic that never chose one): nothing to store, so no undo
       // step and no "Done" for a change nobody would see.
@@ -144,14 +158,14 @@ function setReaderOptionsTool(ctx: StudioContext): DirectorTool {
         delete patch.turn;
         delete patch.turnChosen;
       }
-      if (!Object.keys(patch).length) return `Those reader settings were already in place — nothing changed.${guidedNote}`;
+      if (!Object.keys(patch).length) return bookNote.trim() || `Those reader settings were already in place — nothing changed.${guidedNote}`;
       // Read to me already where the creator wants it (a storybook asked to read aloud): nothing to store.
       if (patch.readAloud !== undefined && patch.readAloud === readAloudOf(doc) && typeof before.readAloud !== 'boolean') delete patch.readAloud;
-      if (!Object.keys(patch).length) return `Those reader settings were already in place — nothing changed.${guidedNote}`;
+      if (!Object.keys(patch).length) return bookNote.trim() || `Those reader settings were already in place — nothing changed.${guidedNote}`;
       const after = readerOf(commit(ctx, [{ op: 'reader', patch }], 'Reader settings'));
       const changed = changeSentence(before, after, doc.format);
-      if (!changed.length) return `Those reader settings were already in place — nothing changed.${guidedNote}`;
-      return `Done — ${changed.join('; ')}. ${FREE_NOTE}${guidedNote} Readers can still pick their own turn style and layout in the reader.`;
+      if (!changed.length) return bookNote.trim() || `Those reader settings were already in place — nothing changed.${guidedNote}`;
+      return `Done — ${changed.join('; ')}. ${FREE_NOTE}${bookNote}${guidedNote} Readers can still pick their own turn style and layout in the reader.`;
     }
   );
 }

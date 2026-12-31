@@ -3,6 +3,7 @@
 // the server's sanitizer is server/src/comic/sanitize/style.ts.
 
 import type { ComicDoc, RefAsset, StyleBible, StyleFingerprint, StylePilot, StyleProfile, StyleTrait, StyleTune, TraitAxis, TraitSource } from '../doc.js';
+import { looksWaiting } from '../keptLook.js';
 import type { DocOp } from '../ops.js';
 
 export type StyleStrength = 'exact' | 'inspired';
@@ -53,6 +54,30 @@ export const withLeadDrafted = (doc: Pick<ComicDoc, 'style'>, ops: readonly DocO
   if (!ops.some((op) => op.op === 'style_lead' && op.lead === 'samples')) return [...ops];
   if (ops.some((op) => op.op === 'style' && op.patch.status !== undefined)) return [...ops];
   return [{ op: 'style', patch: { status: 'drafted' } }, ...ops];
+};
+
+/** The looks offered in the chat since the person's last message, answered: their card stops asking (message_patch). */
+export const offeredLooksAnswered = (doc: Pick<ComicDoc, 'conversation'>, picked: string): DocOp[] => {
+  const said = Array.isArray(doc.conversation) ? doc.conversation : [];
+  for (let i = said.length - 1; i >= 0 && said[i]?.role !== 'user'; i -= 1) {
+    const m = said[i];
+    if (!m?.cards?.some((c) => c?.type === 'style_presets' && !c.picked)) continue;
+    return [{ op: 'message_patch', id: m.id, patch: { cards: m.cards.map((c) => (c?.type === 'style_presets' && !c.picked ? { ...c, picked } : c)) } }];
+  }
+  return [];
+};
+
+/**
+ * A look set anywhere (the Look tab, a Library look, the person's drawings made to lead) is their answer to the looks the
+ * chat holds: the card that offers looks stops asking and drawn looks stop waiting, in the same change, so the Book card
+ * that waited for a look (workPlan.ts offerWaits) comes back by itself. A change that says `chosen` itself (an Undo) keeps it.
+ */
+export const withLookAnswered = (doc: Pick<ComicDoc, 'style' | 'conversation'>, ops: readonly DocOp[]): DocOp[] => {
+  const words = ops.flatMap((op) => (op.op === 'style' ? [op.patch] : [])).find((p) => !!p.presetId || !!p.spec);
+  const leads = ops.some((op) => op.op === 'style_lead' && op.lead === 'samples');
+  if (!words && !leads) return [...ops];
+  const says = ops.some((op) => op.op === 'style' && op.patch.chosen !== undefined);
+  return [...ops, ...(looksWaiting(doc) && !says ? [{ op: 'style', patch: { chosen: true } } as DocOp] : []), ...offeredLooksAnswered(doc, words?.presetId || 'own')];
 };
 
 const mapRefs = (style: StyleBible, fn: (r: RefAsset) => RefAsset): RefAsset[] => {

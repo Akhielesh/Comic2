@@ -121,7 +121,7 @@ describe('MN-1: a run stops at once when its key runs out of credit', () => {
     expect(cards[0]).toMatchObject({ reason: 'stopped', payer: 'own_key', provider: 'openrouter', drawn: 0, notStarted: 3 });
     expect(cards[0].rest?.action).toMatchObject({ type: 'render_pages' });
     // The run settles with a clear reason, and no other paid chip competes with the card.
-    expect(lastText(doc)).toMatch(/Stopped before pages 1–3: your OpenRouter key ran out of credit .*Nothing more was charged\./);
+    expect(lastText(doc)).toMatch(/I stopped before pages 1 to 3: your OpenRouter key ran out of credit .*Nothing more was charged\./);
     expect(allCards(doc).some((c) => c.type === 'model_outage')).toBe(false);
     const last = doc.conversation[doc.conversation.length - 1];
     expect((last.nextSteps || []).some((s) => !!s.action && 'type' in s.action && s.action.type === 'render_pages')).toBe(false);
@@ -183,7 +183,7 @@ describe('MN-1: a run stops at once when its key runs out of credit', () => {
     expect(card).toMatchObject({ reason: 'stopped', payer: 'own_key', provider: 'gemini', notStarted: 3, keys: [{ provider: 'openrouter' }, { provider: 'gemini' }] });
     // Nothing was drawn on the other key, so no notice says the run "carried on"; the stop names both keys.
     expect(allCards(doc).some((c) => c.type === 'notice' && /carried on/.test(c.text))).toBe(false);
-    expect(lastText(doc)).toMatch(/Stopped before pages 1–3: your OpenRouter and Gemini keys ran out of credit/);
+    expect(lastText(doc)).toMatch(/I stopped before pages 1 to 3: your OpenRouter and Gemini keys ran out of credit/);
   });
 
   it('a busy first key whose fallback key was refused for credit: the retry stays on the first key and never calls the refused one', async () => {

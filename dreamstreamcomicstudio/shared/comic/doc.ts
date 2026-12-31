@@ -702,6 +702,29 @@ export interface StyleOption {
   /** Prompt-ready description of the look (medium, linework, color, shading, influences). */
   spec: string;
   render: RenderState;
+  /** "This page in 4 looks": the page this picture draws. Absent = a small sample that can never become a page. */
+  pageId?: string;
+  /** What that page's panels and lines were when it was drawn (no look, no character pictures): keptLook.ts pageSigOf. */
+  pageSig?: string;
+  /** The colour mode it is drawn in: a ready-made look's own, or a page look's as drawn. Absent = the comic's. */
+  colorMode?: Format['colorMode'];
+}
+
+/** The page plan a newer one replaced: words only, no pictures. One is kept, so it can be brought back for free. */
+export interface KeptPlan {
+  id: string;
+  at: number;
+  pageCount: number;
+  storyShape?: string;
+  planInputHash?: string;
+  /** People who came with the plan that took this one's place: they leave again when this one comes back, unless
+   *  somebody changed them, drew them or gave them pictures since. */
+  castAdded: string[];
+  /** People as they were, words only (≤ 24): the ones in `castAdded` as they came, to tell whether anybody changed them;
+   *  the others left when this plan was put away and come back with it. */
+  cast?: Character[];
+  /** ≤ DOC_LIMITS.pages, every render empty. */
+  pages: Page[];
 }
 
 export interface StyleBible {
@@ -713,6 +736,9 @@ export interface StyleBible {
   /** Things the art must never do ("no photorealism", "no gore"). */
   avoid?: string[];
   presetId?: string;
+  /** true = the person chose this look themselves (no chip asks them to pick one); false = new looks were drawn for them
+   *  and they have not chosen yet; absent = nobody said (older comics, a look the Director picked). Never hashed. */
+  chosen?: boolean;
   /** User-supplied style reference images. */
   refs: RefAsset[];
   /** The locked style board — the canonical visual anchor for every render. */
@@ -1433,7 +1459,16 @@ export interface Cover {
   badge?: CoverBadge;
   /** Where a cover cut from the book came from ("From a picture in the book"). Private: never in a snapshot. */
   source?: CoverSource;
+  /** Who made it and when, one line as the person wants it printed ("Maya · March 2027", ≤ 60). Drawn in type like the
+   *  kicker, over any cover; never in a drawing prompt or a spec hash. Not in a shared copy of a child's comic. */
+  byline?: string;
 }
+
+/** The parts of a book that can look after themselves (BookSettings.auto). */
+export const BOOK_AUTO_PARTS = ['titlePage', 'endPage', 'backCover'] as const;
+export type BookAutoPart = (typeof BOOK_AUTO_PARTS)[number];
+/** From this many pages a new comic gets The End with credits and a back cover by itself. */
+export const BOOK_PARTS_MIN_PAGES = 4;
 
 /** Deterministic book furniture — laid out by software, never billed. */
 export interface BookSettings {
@@ -1465,6 +1500,21 @@ export interface BookSettings {
    * or logline when the issue was started). Stored only when set; absent on every other comic.
    */
   previously?: PreviouslyPlate;
+  /**
+   * The parts still on automatic. Present, even empty, marks a comic made since books start with all their parts: its
+   * title page and back cover show in the readers too. Written once, when a comic is made; a part the person switches
+   * leaves the list and is theirs. bookOf() works the listed parts out from the comic each time it is read, so a new
+   * page count or kind needs no write. Absent on every older comic, which then stays exactly as it was.
+   */
+  auto?: BookAutoPart[];
+  /** Page numbers: true = on, false = off everywhere, absent = the page design decides (as before). */
+  pageNumbers?: boolean;
+  /** The maker's name as the person gave it (≤ 60). Never filled from the account. */
+  author?: string;
+  /** What the last page says. Absent = "The End". */
+  closing?: 'to_be_continued';
+  /** The person said this comic has no cover. Absent = a cover is wanted. */
+  cover?: 'none';
 }
 export const DEFAULT_BOOK: BookSettings = { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true };
 
@@ -1767,6 +1817,8 @@ export type ClientAction =
    *  and scrolled to `lineId`. An older client ignores it and just opens the tab. */
   | { type: 'open_tab'; tab: StudioTab; review?: { lang: string; lineId?: string } }
   | { type: 'open_share' }
+  /** Bring the comic's one offer (the Book card) into view: "See your book". */
+  | { type: 'show_book' }
   | { type: 'undo' }
   | { type: 'set_mode'; mode: StudioMode }
   /** Open the image-model picker (models.md §3.8), optionally pre-highlighting a registry id. */
@@ -2063,7 +2115,18 @@ export interface WorkPlan {
   left?: { pct?: number; usd?: number };
   /** A book offer the payer cannot cover (KID-4): `fits` is the shorter book length that would, when one does. */
   short?: { fits?: number };
+  /** The offer moved into this reply because its price changed: what it cost before (charged dollars) and why (`n`: the
+   *  pages or characters it has now). The card says it once, in the reply that moved it; a change made on the card itself
+   *  drops it. Absent on an offer whose price did not move. */
+  was?: WorkPlanWas;
 }
+export type WorkPlanWasReason = 'pages' | 'characters' | 'look' | 'price';
+export interface WorkPlanWas {
+  usd: number;
+  reason: WorkPlanWasReason;
+  n?: number;
+}
+const WORK_PLAN_WAS: readonly WorkPlanWasReason[] = ['pages', 'characters', 'look', 'price'];
 
 /** The card that offers a plan of work. `steps` is the plan as offered (an old card still reads its rows); the live
  *  card follows doc.workPlan while it is this plan. `closed` is stamped (message_patch) once the plan stops being the
@@ -2104,7 +2167,8 @@ export type Card =
   | { type: 'gate'; id: string; gateId: string }
   /** `since` (ms): when the run queued its targets (server clock). A picture stored before it was not drawn by this run
    *  (a stopped redraw put the earlier one back, or an earlier take was reused). Absent on cards made before it existed. */
-  | { type: 'renders'; id: string; targets: RenderTarget[]; label: string; since?: number }
+  /** `attention`: pages of this run the person should look at (marked in the picture row; a tap opens the page). */
+  | { type: 'renders'; id: string; targets: RenderTarget[]; label: string; since?: number; attention?: { pageId: string; why: 'layout' | 'failed' | 'withheld' }[] }
   /** `fixes` (plan §5.1): chips under the notice, free first; a paid one carries `quotedUsd` on its action and goes
    *  through the existing spend gate. */
   | { type: 'notice'; id: string; tone: 'info' | 'warn' | 'error' | 'success'; text: string; fixes?: NoticeFix[] }
@@ -2271,7 +2335,7 @@ export const SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
 ]);
 /** Moved from routes/comic.ts:47 (single source for client + server). */
 export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
-  'approve_gate', 'decline_gate', 'pick_style', 'plan_pages', 'approve_plan', 'patch', 'restore_render',
+  'approve_gate', 'decline_gate', 'pick_style', 'plan_pages', 'restore_plan', 'offer_book', 'approve_plan', 'patch', 'restore_render',
   'relayout_balloons', 'cancel', 'start_director_draft', 'take_over_director_draft', 'decline_draft_offer',
   // --- dr-eye: the NOTICED line's Not now / Don't mention again (free) ---
   'note_quiet',
@@ -2473,6 +2537,8 @@ export interface ComicDoc {
   publication?: PublicationMirror;
   /** Writer input fingerprint (free re-plan when unchanged). */
   planInputHash?: string;
+  /** SERVER-ONLY. The plan before this one, kept once ("Bring back the 12-page plan"). Never in a public copy. */
+  keptPlan?: KeptPlan;
   /** SERVER-ONLY. The locked image model (models.md §3); read through imageModelOf(). Never in public snapshots. */
   imageModel?: ImageModelLock;
   // ── Ship 2 (K2a; pro plan §5.2). Never part of any spec hash; History keeps them in the book section. ──
@@ -3956,6 +4022,14 @@ export const normalizeWorkPlan = (v: unknown): WorkPlan | undefined => {
     const fits = v.short.fits;
     plan.short = typeof fits === 'number' && Number.isInteger(fits) && fits >= 1 && fits <= DOC_LIMITS.pages ? { fits } : {};
   }
+  if (isObject(v.was)) {
+    // Words only: a value this version does not know is dropped, and the offer stays as it is.
+    const usd = workUsd(v.was.usd);
+    const n = v.was.n;
+    if (usd !== undefined && WORK_PLAN_WAS.includes(v.was.reason as WorkPlanWasReason)) {
+      plan.was = { usd, reason: v.was.reason as WorkPlanWasReason, ...(typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 999 ? { n } : {}) };
+    }
+  }
   return plan;
 };
 
@@ -4213,7 +4287,47 @@ export const pickBook = (raw: unknown): BookSettings => {
     // Kept only when on / set, so a comic that never used them stores (and hashes) exactly what it did before.
     ...(b.castPage === true ? { castPage: true } : {}),
     ...(typeof b.premieredAt === 'number' && Number.isFinite(b.premieredAt) && b.premieredAt > 0 ? { premieredAt: Math.round(b.premieredAt) } : {}),
-    ...(normalizePreviously(b.previously) ? { previously: normalizePreviously(b.previously)! } : {})
+    ...(normalizePreviously(b.previously) ? { previously: normalizePreviously(b.previously)! } : {}),
+    // Books that start with all their parts: each key only when set, so an older comic stores (and hashes) what it did.
+    ...(Array.isArray(b.auto) ? { auto: BOOK_AUTO_PARTS.filter((k) => (b.auto as unknown[]).includes(k)) } : {}),
+    ...(typeof b.pageNumbers === 'boolean' ? { pageNumbers: b.pageNumbers } : {}),
+    ...(bookName(b.author) ? { author: bookName(b.author)! } : {}),
+    ...(b.closing === 'to_be_continued' ? { closing: 'to_be_continued' as const } : {}),
+    ...(b.cover === 'none' ? { cover: 'none' as const } : {})
+  };
+};
+
+/** One line of a name or a byline: spaces tidied, ≤ BOOK_NAME_MAX. Nothing left = undefined. */
+export const BOOK_NAME_MAX = 60;
+export const bookName = (raw: unknown): string | undefined => {
+  if (typeof raw !== 'string') return undefined;
+  const line = [...raw.replace(/\s+/g, ' ').trim()].slice(0, BOOK_NAME_MAX).join('').trim();
+  return line || undefined;
+};
+
+/** How many people a kept plan remembers. */
+export const KEPT_PLAN_CAST_MAX = 24;
+
+/** The plan kept behind the one the comic has: well formed or dropped. Pictures never travel in it. */
+export const normalizeKeptPlan = (raw: unknown): KeptPlan | undefined => {
+  if (!isObject(raw) || typeof raw.id !== 'string' || !raw.id) return undefined;
+  const pages = asArray<Page>(raw.pages)
+    .slice(0, DOC_LIMITS.pages)
+    .map((p, i) => ({ ...normalizePage(p, i), render: emptyRender() }));
+  if (!pages.length) return undefined;
+  const cast = asArray<Character>(raw.cast)
+    .filter((c) => isObject(c) && typeof c.id === 'string' && !!c.id && typeof c.name === 'string')
+    .slice(0, KEPT_PLAN_CAST_MAX)
+    .map((c) => ({ ...c, tier: c.tier || 'support', look: Object.assign({ summary: '' }, c.look || {}), refs: [], sheet: emptyRender() }));
+  return {
+    id: raw.id,
+    at: typeof raw.at === 'number' && Number.isFinite(raw.at) ? raw.at : 0,
+    pageCount: pages.length,
+    ...(typeof raw.storyShape === 'string' && raw.storyShape ? { storyShape: raw.storyShape } : {}),
+    ...(typeof raw.planInputHash === 'string' && raw.planInputHash ? { planInputHash: raw.planInputHash } : {}),
+    castAdded: asArray<string>(raw.castAdded).filter((id) => typeof id === 'string').slice(0, KEPT_PLAN_CAST_MAX),
+    ...(cast.length ? { cast } : {}),
+    pages
   };
 };
 
@@ -4343,6 +4457,9 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
   if (!isObject(input.safety)) delete doc.safety;
   if (!isPublicationMirror(input.publication)) delete doc.publication;
   if (typeof input.planInputHash !== 'string') delete doc.planInputHash;
+  const keptPlan = input.keptPlan === undefined ? undefined : normalizeKeptPlan(input.keptPlan);
+  if (keptPlan) doc.keptPlan = keptPlan;
+  else delete doc.keptPlan;
   const lock = normalizeImageModelLock(input.imageModel);
   if (lock) doc.imageModel = lock;
   else delete doc.imageModel; // legacy docs: no key at all (deriveLock reads them; the next image commit persists)
@@ -4403,8 +4520,11 @@ export const normalizeDoc = (input: Partial<ComicDoc> & { id: string }): ComicDo
 export const normalizeCoverExtras = (cover: Cover): Cover => {
   const has = (k: string) => Object.prototype.hasOwnProperty.call(cover, k);
   const preset = cover.titleStyle && typeof cover.titleStyle === 'object' && has('titleStyle') && 'preset' in cover.titleStyle;
-  if (!has('kicker') && !has('badge') && !has('source') && !preset) return cover;
+  if (!has('kicker') && !has('badge') && !has('source') && !has('byline') && !preset) return cover;
   const out: Cover = { ...cover };
+  const byline = bookName(cover.byline);
+  if (byline) out.byline = byline;
+  else delete out.byline;
   const kicker = normalizeKicker(cover.kicker);
   if (kicker) out.kicker = kicker;
   else delete out.kicker;
@@ -4425,7 +4545,34 @@ export const normalizeCoverExtras = (cover: Cover): Cover => {
 // ── Accessors (R9) ───────────────────────────────────────────────────────────
 
 export const letterStyleOf = (doc: ComicDoc): LetteringStyle => doc.letterStyle ?? DEFAULT_LETTERING;
-export const bookOf = (doc: ComicDoc): BookSettings => doc.book ?? DEFAULT_BOOK;
+/** The book settings as stored: the only base for a write (ops, undo). To show or use them, read bookOf. */
+export const storedBookOf = (doc: Pick<ComicDoc, 'book'>): BookSettings => doc.book ?? DEFAULT_BOOK;
+const resolvedBooks = new WeakMap<ComicDoc, BookSettings>();
+/**
+ * What the comic's book has now. The parts on automatic follow the comic: The End with its credits and the back cover
+ * from BOOK_PARTS_MIN_PAGES pages, a title page for a storybook, none of them for a webtoon, a strip or a handmade
+ * book. Never save this result (storedBookOf is what a write starts from).
+ */
+export const bookOf = (doc: ComicDoc): BookSettings => {
+  const book = storedBookOf(doc);
+  if (!book.auto?.length) return book;
+  const known = resolvedBooks.get(doc);
+  if (known) return known;
+  const kind = doc.format?.kind;
+  const pages = doc.pages?.length || doc.format?.pageCount || 0;
+  const whole = kind !== 'webtoon' && kind !== 'strip' && !doc.handmade && pages >= BOOK_PARTS_MIN_PAGES;
+  const out: BookSettings = {
+    ...book,
+    ...(book.auto.includes('titlePage') ? { titlePage: whole && kind === 'storybook' } : {}),
+    ...(book.auto.includes('endPage') ? { endPage: whole } : {}),
+    ...(book.auto.includes('backCover') ? { backCover: whole ? ('auto' as const) : ('none' as const) } : {})
+  };
+  resolvedBooks.set(doc, out);
+  return out;
+};
+/** A comic made since books start with all their parts (BookSettings.auto): its title page and back cover show in the
+ *  readers. In an older comic those switches keep the meaning they had: the timeline, PDF, ZIP and print. */
+export const readerShowsParts = (doc: Pick<ComicDoc, 'book'>): boolean => doc.book?.auto !== undefined;
 export const readerOf = (doc: ComicDoc): ReaderSettings => doc.reader ?? DEFAULT_READER;
 /**
  * Whether the reader opens with Read to me ready (fn-readaloud): the creator's choice when they made one, else on for
@@ -4664,7 +4811,7 @@ export const targetLabel = (doc: ComicDoc, target: RenderTarget): string => {
       return p ? p.name.toUpperCase() : 'Place';
     }
     default:
-      return 'Style option';
+      return 'Look';
   }
 };
 

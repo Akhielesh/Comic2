@@ -42,8 +42,8 @@ describe('the stage map', () => {
   it('a new comic: Story now (its next step), Style next, the rest later, each opening its tab', () => {
     expect(table(stageFacts(createEmptyDoc('c0', 'Untitled comic', 1)))).toEqual([
       ['Story', 'Now', 'No story yet', 'Tell the Director your idea', 'composer'],
-      ['Style', 'Next', 'No look chosen yet', 'Open Style', 'style'],
-      ['Plan', 'Later', 'No pages planned yet', 'Open Pages', 'pages'],
+      ['Look', 'Next', 'No look chosen yet', 'Open Style', 'style'],
+      ['Pages', 'Later', 'No pages planned yet', 'Open Pages', 'pages'],
       ['Draw', 'Later', 'Nothing to draw yet', 'Open Pages', 'pages'],
       ['Publish', 'Later', 'Publish once the pages are drawn', 'Open Read', 'read']
     ]);
@@ -53,8 +53,8 @@ describe('the stage map', () => {
     const f = facts({ stage: 'draw', done: ['story', 'style', 'plan'], pages: 12, planned: 12, drawn: 7, current: 6, outOfDate: 1, drawing: 2, withheld: 1, failed: 1, next: 'watch_drawing' });
     expect(table(f)).toEqual([
       ['Story', 'Done', 'Nothing left', 'Open Story', 'story'],
-      ['Style', 'Done', 'Nothing left', 'Open Style', 'style'],
-      ['Plan', 'Done', 'Nothing left', 'Open Pages', 'pages'],
+      ['Look', 'Done', 'Nothing left', 'Open Style', 'style'],
+      ['Pages', 'Done', 'Nothing left', 'Open Pages', 'pages'],
       ['Draw', 'Now', '5 pages to draw · 2 drawing now · 1 withheld · 1 failed · 1 out of date', 'Watch the pages draw', 'pages'],
       ['Publish', 'Next', 'Publish once the pages are drawn', 'Open Read', 'read']
     ]);
@@ -65,8 +65,8 @@ describe('the stage map', () => {
     const rows = stageMapRows(facts({ stage: 'style', done: ['story', 'plan'], pages: 4, planned: 4, looks: 3, next: 'pick_look' }));
     expect(rows.map((r) => [r.label, r.state, r.left])).toEqual([
       ['Story', 'done', 'Nothing left'],
-      ['Style', 'current', '3 looks to compare'],
-      ['Plan', 'done', 'Nothing left'],
+      ['Look', 'current', '3 looks to compare'],
+      ['Pages', 'done', 'Nothing left'],
       ['Draw', 'next', '4 pages to draw'],
       ['Publish', 'later', 'Publish once the pages are drawn']
     ]);
@@ -83,7 +83,7 @@ describe('the stage map', () => {
 
   it('an open approval leads from the current stage, and only shows where it is', () => {
     const rows = stageMapRows(facts({ stage: 'style', done: ['story'], next: 'review_estimate' }));
-    expect(rows[1].target).toEqual({ label: 'Review the estimate', place: 'approval' });
+    expect(rows[1].target).toEqual({ label: 'Check the price', place: 'approval' });
     for (const row of rows) expect(row.target).not.toHaveProperty('action');
   });
 
@@ -126,9 +126,9 @@ describe('the stage map', () => {
     expect(table(checking)[0]).toEqual(['Story', 'Now', 'Words to check', 'Check the words', 'bench']);
     expect(stageMapRows(checking)[0].sentence).toBe('Story, now. Words to check.');
     const cast = facts({ stage: 'style', done: ['story'], next: 'see_cast' });
-    expect(table(cast)[1]).toEqual(['Style', 'Now', 'Words checked', 'See the cast and look', 'bench']);
+    expect(table(cast)[1]).toEqual(['Look', 'Now', 'Words checked', 'See the cast and look', 'bench']);
     // Planning: the storyboard is reviewed on the bench; what is left reads as for any comic.
     const storyboard = facts({ stage: 'plan', done: ['story', 'style'], pages: 3, planned: 3, next: 'review_storyboard' });
-    expect(table(storyboard)[2]).toEqual(['Plan', 'Now', 'The plan is ready to review', 'Review the storyboard', 'bench']);
+    expect(table(storyboard)[2]).toEqual(['Pages', 'Now', 'The plan is ready to review', 'Review the storyboard', 'bench']);
   });
 });

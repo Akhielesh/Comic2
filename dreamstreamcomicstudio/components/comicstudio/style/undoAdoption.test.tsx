@@ -82,7 +82,7 @@ const liveStudio = (start: ComicDoc) => {
   }) as unknown as Live['patch'];
   s.act = vi.fn(async (a: StudioAction) => {
     if (a.type !== 'library_use') return OK;
-    if (a.itemId === s.refuse) return { ...OK, ok: false, error: 'There is no room for it in Style.' };
+    if (a.itemId === s.refuse) return { ...OK, ok: false, error: 'There is no room for it in Look.' };
     s.doc = serverUse(s.doc, a.itemId, a.restore);
     return OK;
   }) as unknown as Live['act'];

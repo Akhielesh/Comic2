@@ -285,12 +285,12 @@ describe('legacy plan payload', () => {
 });
 
 describe('actions and money', () => {
-  it('Easy: one primary action — Approve & render all (decisions-final #3) with the gate-equal quote', () => {
+  it('Easy: one primary action — Approve and draw all (decisions-final #3) with the gate-equal quote', () => {
     const studio = makeFakeStudio();
     const doc = studio.doc!;
     renderCard(bd(), studio);
     const q = quoteRenderPages(doc, { byok: false, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride });
-    const btn = screen.getByRole('button', { name: `Approve & render all · ≈${formatUsd(q.usd)}` });
+    const btn = screen.getByRole('button', { name: `Approve and draw all · ≈${formatUsd(q.usd)}` });
     expect(screen.queryByRole('radiogroup', { name: 'Breakdown view' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Approve only/ })).toBeNull();
     // per-page spend is one tap away, not on screen
@@ -310,7 +310,7 @@ describe('actions and money', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Page 2,/ }));
     fireEvent.click(screen.getByRole('button', { name: 'More for this page' }));
     const q = quoteRenderPages(doc, { pageIds: ['pg_2'], byok: false, tier: doc.settings.quality });
-    expect(screen.getByText(/Includes 1 character sheet \(Arjun\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Includes 1 picture of your characters \(Arjun\)/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: `Draw this page · ≈${formatUsd(q.usd)}` }));
     await new Promise((r) => setTimeout(r, 0));
     expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_2'], quotedUsd: q.usd });
@@ -335,7 +335,7 @@ describe('actions and money', () => {
     // The server's forced render_pages also draws ARJUN's missing sheet: the button must say so.
     const redo = quoteRenderPages(doc, { pageIds: ['pg_1'], force: true, byok: false, tier: doc.settings.quality });
     expect(redo.usd).toBeGreaterThan(unitPrice(doc, 'page', { byok: false }).usd);
-    expect(screen.getByText(/Includes 1 character sheet \(Arjun\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Includes 1 picture of your characters \(Arjun\)/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: `New take · ≈${formatUsd(redo.usd)}` }));
     await new Promise((r) => setTimeout(r, 0));
     expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1'], force: true, quotedUsd: redo.usd });
@@ -347,7 +347,7 @@ describe('actions and money', () => {
     renderCard(bd(), studio);
     fireEvent.click(screen.getByRole('button', { name: 'More for this page' }));
     expect(screen.getByRole('button', { name: `New take · ≈${formatUsd(unitPrice(doc, 'page', { byok: false }).usd)}` })).toBeInTheDocument();
-    expect(screen.queryByText(/Includes \d+ character sheet/)).toBeNull();
+    expect(screen.queryByText(/Includes \d+ pictures? of your characters/)).toBeNull();
   });
 
   it('inside a gate every spend button is hidden (the gate owns approval); free fixes stay', () => {
@@ -403,9 +403,21 @@ describe('actions and money', () => {
     const studio = makeFakeStudio({ doc: makeSampleDoc({ pages: [] }) });
     renderCard(bd(), studio);
     expect(screen.getByText(/There are no pages yet/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Plan the pages' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Write the pages · ≈ (?:<)?\$\d/ }));
     await new Promise((r) => setTimeout(r, 0));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'plan_pages' });
+    expect(studio.act).toHaveBeenCalledWith({ type: 'plan_pages', quotedUsd: expect.any(Number) });
+  });
+
+  it('beside the comic’s open Book card: the pages and their free controls, never a second price or Approve for them', () => {
+    const steps = [{ id: 's1', kind: 'pages' as const, label: 'Draw 2 pages', count: 2, usd: 0.2, status: 'todo' as const }];
+    const offered = makeSampleDoc({ workPlan: { id: 'wp_1', kind: 'book', status: 'proposed', createdAt: 1, steps } });
+    const { unmount } = renderCard(bd(), makeFakeStudio({ doc: offered }));
+    expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull();
+    expect(screen.getByText('Your Book card has the price. Nothing is drawn until you approve it.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Page 2,/ })).toBeInTheDocument();
+    unmount();
+    renderCard(bd(), makeFakeStudio({ doc: { ...offered, pages: [], planStatus: 'none' } }));
+    expect(screen.queryByRole('button', { name: /Write the pages/ })).toBeNull();
   });
 });
 
@@ -541,7 +553,7 @@ describe('governed users never see dollars (P1-LIMITS rule)', () => {
     };
     const studio = makeFakeStudio({ doc, mode: 'pro' });
     const { container } = renderCard(bd(), studio);
-    expect(screen.getByRole('button', { name: /^Approve & render all · (≈[\d.]+%|<0\.1%) of your usage$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Approve and draw all · (≈[\d.]+%|<0\.1%) of your usage$/ })).toBeInTheDocument();
     expect(container.textContent).not.toMatch(NO_DOLLARS);
     for (const view of ['Pages', 'Cost']) {
       fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Breakdown view' })).getByRole('radio', { name: new RegExp(view) }));
@@ -560,7 +572,7 @@ describe('governed users never see dollars (P1-LIMITS rule)', () => {
     resetUsageStatus();
     const { container } = renderCard(bd(), makeFakeStudio({ mode: 'pro' }));
     expect(container.textContent).not.toMatch(NO_DOLLARS);
-    expect(screen.getByRole('button', { name: /^Approve & render all · uses a little of your usage$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Approve and draw all · uses a little of your usage$/ })).toBeInTheDocument();
     // Inside sentences the unknown share reads as words, not a broken verb phrase.
     expect(container.textContent).toMatch(/a little of your usage to draw/);
     expect(container.textContent).not.toMatch(/uses a little of your usage (to draw|spent)/);
@@ -573,10 +585,10 @@ describe('governed users never see dollars (P1-LIMITS rule)', () => {
   it('admins (caps.admin) and own-key comics keep dollars', () => {
     resetUsageStatus();
     const { unmount } = renderCard(bd(), makeFakeStudio({ caps: { ...makeFakeStudio().caps, admin: true } }));
-    expect(screen.getByRole('button', { name: /^Approve & render all · ≈\$\d/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Approve and draw all · ≈\$\d/ })).toBeInTheDocument();
     unmount();
     renderCard(bd(), makeFakeStudio({ byok: true }));
-    expect(screen.getByRole('button', { name: /^Approve & render all · ≈\$\d/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Approve and draw all · ≈\$\d/ })).toBeInTheDocument();
   });
 });
 
@@ -796,7 +808,7 @@ describe('plan fit: held-back pages (PD-1)', () => {
     const all = quoteRenderPages(doc, { byok: false, tier: doc.settings.quality });
     expect(held.heldBackIds).toEqual(['pg_2']);
     expect(held.usd).toBeLessThan(all.usd);
-    const approve = screen.getByRole('button', { name: `Approve & render all · ≈${formatUsd(held.usd)}` });
+    const approve = screen.getByRole('button', { name: `Approve and draw all · ≈${formatUsd(held.usd)}` });
     expect(screen.getByText(/Page 2 is held back: a panel has more words than it can hold, so it isn’t in this price\./)).toBeInTheDocument();
     // the held-back page is the one shown, with the plan §6 sentence and the worst panel in words
     const group = screen.getByRole('group', { name: 'Page 2 is held back' });
@@ -829,14 +841,14 @@ describe('plan fit: held-back pages (PD-1)', () => {
     expect(screen.queryByRole('group', { name: 'Page 2 is held back' })).toBeNull();
     expect(screen.getByRole('group', { name: 'Page 2 is drawn as is' })).toHaveTextContent('Page 2 will be drawn as is, although panels 5 and 6 are too full.');
     expect(tileOf(/^Page 2,/)).toHaveAccessibleName('Page 2, not drawn, 6 panels, panels 5 and 6 too full');
-    fireEvent.click(screen.getByRole('button', { name: `Approve & render all · ≈${formatUsd(after.usd)}` }));
+    fireEvent.click(screen.getByRole('button', { name: `Approve and draw all · ≈${formatUsd(after.usd)}` }));
     await flush();
     expect(studio.act).toHaveBeenNthCalledWith(1, { type: 'approve_plan' });
     expect(studio.act).toHaveBeenNthCalledWith(2, { type: 'render_pages', drawOverfull: ['pg_2'], quotedUsd: after.usd });
     // "Hold it back" puts it back out of the run
     fireEvent.click(screen.getByRole('button', { name: 'Hold it back' }));
     expect(screen.getByTestId('breakdown-held-back')).toHaveTextContent('1 page held back');
-    expect(screen.getByRole('button', { name: `Approve & render all · ≈${formatUsd(before.usd)}` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Approve and draw all · ≈${formatUsd(before.usd)}` })).toBeInTheDocument();
   });
 
   it('approved plans and subsets carry it too: Render all with drawOverfull, a subset with the page in its explicit list', async () => {

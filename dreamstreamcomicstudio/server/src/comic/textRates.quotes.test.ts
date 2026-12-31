@@ -44,7 +44,7 @@ describe('text steps quoted at their observed rates', () => {
     expect(recheck.usd).toBe(0.0045);
     expect(estimateSpendAction(doc, { type: 'recheck_page', pageId: doc.pages[0].id } as never, true).usd).toBe(QC_USD_PER_PAGE);
     const style = estimateSpendAction(doc, { type: 'render_style_options' }, true, book);
-    expect(style.lines.find((l) => l.label === 'style directions')?.usd).toBe(r4(STYLE_DIRECTIONS_USD * 2));
+    expect(style.lines.find((l) => l.label === 'choosing the looks')?.usd).toBe(r4(STYLE_DIRECTIONS_USD * 2));
   });
 
   it('a book with cheaper observations still quotes the constants', () => {

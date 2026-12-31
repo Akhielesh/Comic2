@@ -5,7 +5,8 @@
 // use_preset { presetId, withBoard? } — FREE, software only. Makes a curated preset the comic's
 // (drafted) style exactly like the composer's preset grid does, keeps any "never do this" the
 // user added, clears a board drawn in another look, aligns the colour mode, and marks the
-// `style_presets` card that offered it as picked. Nothing is drawn and nothing is spent.
+// `style_presets` card that offered it as picked. Nothing is drawn and nothing is spent. A pick by the person posts no
+// chat message: the card they tapped marks it, and their look is theirs from then on (style.chosen).
 // withBoard ("Use this look" in the Style panel, STY-5): where COMIC_LIBRARY_PRESET_BOARD admits the person (caps
 // .presetBoard: off | admins | all, admins first), the library's published preview joins the preset's words as ONE
 // inspiration sample in this comic's own ref lane (never the board): the drawings' lead at Inspired, so the pages see it
@@ -13,6 +14,7 @@
 
 import { isChoiceAction, newId, type AssetRef, type Card, type ComicDoc, type Msg, type RefAsset, type StyleBible } from '../../../../shared/comic/doc.js';
 import { applyOps, type DocOp, type StudioAction } from '../../../../shared/comic/ops.js';
+import { offeredLooksAnswered } from '../../../../shared/comic/style/ops.js';
 import { LIBRARY_MANIFEST_VERSION, styleAnchorId, stylePreviewId } from '../../../../shared/comic/library.js';
 import { HANDMADE_PRESET_ID, STYLE_PRESETS, getStylePreset, type StylePreset } from '../../../../shared/comic/stylePresets.js';
 import { presetBoardOn, styleSamplesOn } from '../../../../shared/comic/capabilities.js';
@@ -22,6 +24,7 @@ import { parseItemId } from '../../../../shared/comic/style/sourceRules.js';
 import { kitKeyOfRefs, kitRefsOf, libraryLookLed } from '../../../../shared/comic/style/mix.js';
 import { kitOf } from '../../../../shared/comic/originalStyles.js';
 import { LOOK_RESTORE_MAX, restorePlacementOps, type LookRestore, type LookRestorePicture, type LookRestoreTrait } from '../../../../shared/comic/style/lookRestore.js';
+import { looksWaiting } from '../../../../shared/comic/keptLook.js';
 import { TRAIT_AXES, TRAIT_CUSTOM_MAX } from '../../../../shared/comic/style/traits.js';
 import { personWords } from '../style/read.js';
 import { logSourceAdopt } from '../counters.js';
@@ -34,10 +37,11 @@ import type { StudioContext } from '../types.js';
 import { sayLine } from '../voice.js';
 import { adoptItem, presetArtRef, sourceNoteCardOf } from '../style/adopt.js';
 
-type UsePresetAction = Extract<StudioAction, { type: 'use_preset' }>;
+/** `named`: the Director runs it for a look the person named in their message, so it counts as their choice. */
+type UsePresetAction = Extract<StudioAction, { type: 'use_preset' }> & { named?: boolean };
 
 /** The "saved by software" line (decisions-final #6). */
-export const FREE_NOTE = 'Free — done by the editor, no AI cost.';
+export const FREE_NOTE = 'Free: nothing was drawn.';
 
 /** Source of a published library image usable as a style board (flag-gated; injectable for tests). */
 export type PresetBoardLookup = (presetId: string) => Promise<AssetRef | null>;
@@ -106,7 +110,8 @@ export function pickCardOps(doc: ComicDoc, presetId: string): DocOp[] {
     const cards = m.cards!.map((c, j) => (j === idx ? { ...card, picked: presetId } : c));
     return [{ op: 'message_patch', id: m.id, patch: { cards } }];
   }
-  return [];
+  // A look the chat did not list answers its question just the same.
+  return offeredLooksAnswered(doc, presetId);
 }
 
 const drawnPages = (doc: ComicDoc) => doc.pages.filter((p) => p.render.status === 'ready' && !!p.render.asset).length;
@@ -126,7 +131,7 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
   // The handmade look is measured from a child's cover (handmade_build sets it): never picked by name.
   const preset = typeof action.presetId === 'string' && action.presetId !== HANDMADE_PRESET_ID ? getStylePreset(action.presetId) : undefined;
   if (!preset) {
-    const message = `There's no “${String(action.presetId ?? '').slice(0, 40)}” style. The presets are: ${STYLE_PRESETS.map((p) => p.name).join(', ')}.`;
+    const message = `There's no “${String(action.presetId ?? '').slice(0, 40)}” look. The looks are: ${STYLE_PRESETS.map((p) => p.name).join(', ')}.`;
     say(message, 'warn');
     return { outcome: { status: 'blocked', message, code: 'BAD_REQUEST' }, done: Promise.resolve() };
   }
@@ -137,8 +142,8 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
   if (samplesLed(doc, styleSamplesOn(ctx.caps)) && action.switchFrom !== 'samples') {
     const kit = libraryLookLed(doc) ? kitOf(kitKeyOfRefs(kitRefsOf(doc))) : undefined;
     const leads = libraryLookLed(doc) ? `${kit ? `The look of ${kit.title}` : "A preset's sample picture"} leads this comic's look` : "Your drawings lead this comic's look";
-    const stays = libraryLookLed(doc) ? 'it stays in Style' : 'your drawings stay in Style';
-    const message = `${leads}, so “${preset.name}” wasn't set. Pick it in Style to draw in it instead (${stays}).`;
+    const stays = libraryLookLed(doc) ? 'it stays in Look' : 'your drawings stay in Look';
+    const message = `${leads}, so “${preset.name}” wasn't set. Pick it in Look to draw in it instead (${stays}).`;
     say(message, 'warn');
     return { outcome: { status: 'blocked', message, code: 'CONFLICT' }, done: Promise.resolve() };
   }
@@ -148,7 +153,8 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
   const cardOps = pickCardOps(doc, preset.id);
   if (already && !action.withBoard) {
     if (cardOps.length) ctx.session.commit(cardOps, { origin: opts?.origin ?? (opts?.collectCard ? 'director' : 'user') });
-    const message = `“${preset.name}” is already this comic's style. ${FREE_NOTE}`;
+    if (action.named !== false && doc.style.chosen !== true && looksWaiting(doc)) ctx.session.commit([{ op: 'style', patch: { chosen: true } }], { origin: opts?.origin ?? (opts?.collectCard ? 'director' : 'user') });
+    const message = `The book already uses “${preset.name}”. ${FREE_NOTE}`;
     return { outcome: { status: 'done', message }, done: Promise.resolve() };
   }
 
@@ -185,7 +191,7 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
       artOps.push(...plan.ops, { op: 'style_lead', lead: 'samples', strength: 'inspired' });
     } else {
       void ctx.assets.remove([art.path]).catch(() => undefined);
-      boardNote = ' There is no room for its preview in Style, so the written style leads.';
+      boardNote = ' There is no room for its preview in Look, so the written style leads.';
       artOps.length = 0;
       art = null;
     }
@@ -193,9 +199,13 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
   const relead: DocOp[] = hasArt && live.style.lead !== 'samples' ? [{ op: 'style_lead', lead: 'samples', strength: 'inspired' }] : [];
   // What stays in Style once the words lead again: the person's own drawings, or the earlier Library look's pictures. A
   // preset picture that leads in their place says so itself (the earlier look's pictures made way for it).
-  const kept = !unlead.length || art || hasArt ? '' : own ? ' Your drawings are kept in Style.' : " The earlier look's pictures stay in Style.";
-  const ops = [...(already ? [] : presetStyleOps(live, preset, board)), ...(art || hasArt ? [] : unlead), ...cardOps, ...artOps, ...relead];
+  const kept = !unlead.length || art || hasArt ? '' : own ? ' Your drawings are kept in Look.' : " The earlier look's pictures stay in Look.";
   const commitOrigin = opts?.origin ?? (opts?.collectCard ? 'director' : 'user');
+  // Their own pick, or a look they named: nothing asks about the look again. A look the Director picks for them doesn't
+  // count, except over looks that wait for an answer (they asked it to choose).
+  const theirs = commitOrigin === 'user' || action.named === true || looksWaiting(live);
+  const choice = theirs ? [{ op: 'style', patch: { chosen: true } } satisfies DocOp] : [];
+  const ops = [...(already ? [] : presetStyleOps(live, preset, board)), ...choice, ...(art || hasArt ? [] : unlead), ...cardOps, ...artOps, ...relead];
   // VIS-2: a look the person picked is theirs to undo from the toast and Ctrl+Z (sent only when it undoes exactly).
   ctx.session.commit(ops, { origin: commitOrigin, label: `Style: ${preset.name}`, ...(commitOrigin === 'user' ? { undo: true as const } : {}) });
   if (art) {
@@ -204,10 +214,11 @@ export async function runUsePreset(ctx: StudioContext, action: UsePresetAction, 
     logSourceAdopt('preset', 'style');
   }
   const stale = !already && drawn ? ` ${drawn} drawn page${drawn === 1 ? '' : 's'} will show as out of date until redrawn in the new look.` : '';
-  const withArt = art || hasArt ? ' Its sample picture is in Style as a style source.' : '';
-  const message = `Style set to “${preset.name}”.${kept}${withArt} ${FREE_NOTE}${stale}${boardNote}`;
-  // The person reads it in their voice (simple-creation.md § Studio lines); the outcome keeps the plain facts.
-  say(`${sayLine(ctx, ctx.session.doc, 'style_set', { name: preset.name }, preset.id)}${kept}${withArt} ${FREE_NOTE}${stale}${boardNote}`, stale ? 'info' : 'success');
+  const withArt = art || hasArt ? ' Its sample picture is in Look as a style source.' : '';
+  const message = `Your book now uses “${preset.name}”.${kept}${withArt} ${FREE_NOTE}${stale}${boardNote}`;
+  // Only what the card they tapped can't show is said in the chat (a picture that couldn't come along), in their voice
+  // (simple-creation.md § Studio lines); the outcome keeps the plain facts.
+  if (boardNote || (opts?.collectCard && stale)) say(`${sayLine(ctx, ctx.session.doc, 'style_set', { name: preset.name }, preset.id)}${kept}${stale}${boardNote}`, stale ? 'info' : 'success');
   return { outcome: { status: 'done', message }, done: Promise.resolve() };
 }
 
@@ -299,7 +310,7 @@ async function restorePresetLook(ctx: StudioContext, presetId: string, restore: 
   const plan = planRefAdds(base, { kind: 'style' }, [art]);
   if (!plan.added) {
     void ctx.assets.remove([art.path]).catch(() => undefined);
-    return blocked(plan.message || 'There is no room for its picture in Style.', 'LIMIT');
+    return blocked(plan.message || 'There is no room for its picture in Look.', 'LIMIT');
   }
   const placed = restorePlacementOps(applyOps(base, plan.ops), restore, plan.refs);
   const ops = [...away, ...plan.ops, ...placed];

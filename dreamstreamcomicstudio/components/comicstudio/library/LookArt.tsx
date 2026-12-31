@@ -1,5 +1,5 @@
 // LookArt (stylepick SC-1): the one picture of a look on every surface where a look is chosen (the Style tab, the
-// director's "Styles that fit" card, the composer Style panel, a question's preset option, the admin console).
+// director's "Looks that fit" card, the composer Style panel, a question's preset option, the admin console).
 //
 // It paints static files only, named by lookSourcesOf (lookSources.ts): the picture is in the first render, with no
 // placeholder before it, no library index and no call to the backend (so a style surface never wakes the container).

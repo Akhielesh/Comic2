@@ -135,12 +135,12 @@ describe('App inside the DreamStream iOS app: the sign-in hand-off', { timeout: 
     window.history.replaceState({}, '', '/?view=dashboard');
     const page = render(<App />);
     const trigger = await screen.findByRole('button', { name: 'Account and settings' }, SLOW);
-    // Awaited: New comic's form may still be loading (React `use`), and a sync act would drop that work and, with it,
-    // the panel's own arrival, so the panel would never show. A real click has no act.
+    // The press is awaited. The page is still loading its own chunks here, and a press through React's test queue
+    // that is not awaited can leave that render unfinished in the queue: the page then never updates again, and the
+    // panel (a chunk of its own) never shows. That is the test queue, not the app; React warns about it by name.
     await act(async () => {
       fireEvent.click(trigger);
     });
-    // The panel is a lazy chunk too: its first open pays for its first transform.
     const dialog = await screen.findByRole('dialog', { name: 'Account and settings' }, SLOW);
     const signingIn = watchFor('Signing you in…');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Sign out' }));

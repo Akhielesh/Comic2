@@ -149,7 +149,7 @@ describe('a composed page drawn into its cells (composed pages on)', () => {
     expect(cutWrites).toHaveLength(2);
   });
 
-  it("a drawing that didn't follow lands as drawn, with a notice: one image call, never retried, nothing more spent", async () => {
+  it("a drawing that didn't follow lands as drawn and is marked on the result, in one sentence: one image call, never retried, nothing more spent", async () => {
     const ok = await runWith(cellsDoc());
     const off = await runWith(cellsDoc(), { follow: false });
 
@@ -161,8 +161,12 @@ describe('a composed page drawn into its cells (composed pages on)', () => {
     expect(page.render.status).toBe('ready');
     expect(page.render.cuts).toMatchObject({ by: 'guide', note: 'off' });
     expect(page.artMode).toBeUndefined();
-    expect(JSON.stringify(off.session.doc.conversation)).toContain("didn't follow its layout");
-    expect(JSON.stringify(off.session.doc.conversation)).not.toMatch(/\$\d/);
+    const last = off.session.doc.conversation.at(-1)!;
+    expect(last.text).toMatch(/Have a look at page 1: it came out differently from the plan\.$/);
+    // On the picture row, never on a card of its own.
+    expect(last.cards!.find((c) => c.type === 'renders')).toMatchObject({ attention: [{ pageId: page.id, why: 'layout' }] });
+    expect(last.cards!.some((c) => c.type === 'notice')).toBe(false);
+    expect(JSON.stringify(ok.session.doc.conversation)).not.toMatch(/Have a look|"attention"/);
   });
 
   it('the gate quotes what the client quotes: one more reference for the guide', () => {

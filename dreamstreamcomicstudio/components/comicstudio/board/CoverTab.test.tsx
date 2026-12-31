@@ -87,4 +87,30 @@ describe('CoverTab', () => {
     expect(await screen.findByText('Drawing the cover is waiting for your OK above.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^(Draw a cover|Paint another cover)/ })).toBeNull();
   });
+
+  it('a name and a date go on the cover, free, and come off again', () => {
+    const studio = makeStudio(withCover());
+    const view = render(<CoverTab studio={studio} />);
+    edit(screen.getByLabelText('Name and date on the cover'), ' Mina Vale ·  March 2027 ');
+    expect(studio.patch).toHaveBeenLastCalledWith([{ op: 'cover', patch: { byline: 'Mina Vale · March 2027' } }]);
+    expect(studio.act).not.toHaveBeenCalled();
+    view.unmount();
+    const signed = makeStudio(withCover((d) => (d.cover.byline = 'Mina Vale')));
+    render(<CoverTab studio={signed} />);
+    edit(screen.getByLabelText('Name and date on the cover'), '');
+    expect(signed.patch).toHaveBeenLastCalledWith([{ op: 'cover', patch: { byline: null } }]);
+  });
+
+  it('a handmade cover is the person’s own picture: no line is lettered over it', () => {
+    render(<CoverTab studio={makeStudio(withCover((d) => (d.handmade = { at: 1 } as unknown as ComicDoc['handmade'])))} />);
+    expect(screen.queryByLabelText('Name and date on the cover')).toBeNull();
+  });
+
+  it('No cover: the picture is kept, said plainly, and one tap brings it back', () => {
+    const studio = makeStudio(withCover((d) => (d.book = { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true, cover: 'none' })));
+    render(<CoverTab studio={studio} />);
+    expect(screen.getByText('Your book has no cover. This one is kept, and left out of the book.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Put the cover back' }));
+    expect(studio.patch).toHaveBeenLastCalledWith([{ op: 'book', patch: { cover: null } }], { label: 'Put the cover back' });
+  });
 });

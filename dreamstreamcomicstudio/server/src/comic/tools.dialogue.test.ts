@@ -357,7 +357,7 @@ describe('offer_next', () => {
         { label: 'Third one', say: 'x' }
       ]
     });
-    expect(out).toBe('Offered "Make it a shout" and "Try another font" under your reply (free taps that send their words). Keep going, or answer now.');
+    expect(out).toBe('Offered "Make it a shout" and "Try another font" under your reply. Keep going, or answer now.');
     expect(turn.nextSteps).toEqual([
       { label: 'Make it a shout', say: 'Make that line a shout' },
       { label: 'Try another font', say: 'Try another font' }

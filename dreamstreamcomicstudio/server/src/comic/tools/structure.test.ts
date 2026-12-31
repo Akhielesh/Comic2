@@ -10,7 +10,7 @@ import { pageDoctor } from '../../../../shared/comic/ideas/doctor.js';
 import type { StructureChangeCard } from '../../../../shared/comic/structure/card.js';
 import { undoLast } from '../../../../shared/comic/structure/undoLast.js';
 import { runDirectorTurn } from '../director.js';
-import { ideasNow, ideasTurnCard, milestoneIdeasCard, planIdeasNote } from '../ideas.js';
+import { ideasNow, ideasTurnCard, planIdeasNote } from '../ideas.js';
 import { routeIntent, undoIntent } from '../intents.js';
 import { newSession, plannedDoc, scriptedLlm, testContext } from '../orchestrator.fakes.js';
 import { createDirectorTurn } from '../tools.js';
@@ -273,17 +273,5 @@ describe('the Director’s own ideas', () => {
     const msg = session.doc.conversation.at(-1)!;
     expect(msg.cards?.some((c) => c.type === 'structure_change')).toBe(true);
     expect(msg.receipt?.items.some((i) => i.id === 'structure' && i.undoable)).toBe(true);
-  });
-
-  it('come once at a milestone: the first page drawn, or the last; never after a redraw', () => {
-    const ctxOf = (doc: ComicDoc) => testContext(newSession(doc));
-    const first = milestoneIdeasCard(ctxOf(drawn(openEnded(), 1)), ['pg_1']);
-    expect(first).toMatchObject({ type: 'ideas' });
-    expect(milestoneIdeasCard(ctxOf(drawn(openEnded(), 1, 2)), ['pg_2'])).toBeNull();
-    expect(milestoneIdeasCard(ctxOf(drawn(openEnded(), ...EVERY)), [`pg_${EVERY.length}`])).toMatchObject({ type: 'ideas' });
-    const again = drawn(openEnded(), 1);
-    again.pages[0].render.history = [{ path: 'old.webp', source: 'generated', at: 0 }] as never;
-    expect(milestoneIdeasCard(ctxOf(again), ['pg_1'])).toBeNull();
-    expect(milestoneIdeasCard(ctxOf(drawn(openEnded(), 1)), [])).toBeNull();
   });
 });

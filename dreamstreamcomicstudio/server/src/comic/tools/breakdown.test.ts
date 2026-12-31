@@ -96,6 +96,16 @@ describe('show_pages', () => {
     expect(opsOf(ctx.events)).toEqual([]); // nothing committed
   });
 
+  it('a book without a cover: no tile, no price and no offer for one', async () => {
+    const doc = drawnDoc();
+    doc.book = { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true, cover: 'none' };
+    const { turn, tools } = setup(doc);
+    expect(await tools.show_pages.execute({})).toContain('no cover (their choice)');
+    expect(turn.cards[0]).toMatchObject({ type: 'breakdown', cover: false });
+    expect(await tools.quote.execute({ action: 'render_cover' })).toMatch(/^This book has no cover, their own choice/);
+    expect(breakdownToolGroup.summaryLines?.(doc, createDirectorTurn())[0]).toContain('no cover (their choice)');
+  });
+
   it('says $0 for a fully drawn book and defaults to the art view', async () => {
     const { turn, tools } = setup(drawnDoc());
     const text = await tools.show_pages.execute({});

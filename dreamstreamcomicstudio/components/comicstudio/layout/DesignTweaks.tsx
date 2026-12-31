@@ -23,6 +23,7 @@ import { ART_SCOPE, MUTED, OVERLINE } from '../../chat/studioDesign';
 import { Segmented, type SegmentedOption } from '../../ds/Segmented';
 import { Switch } from '../../ds/Switch';
 import { useElementSize } from '../board/ui';
+import { folioShown } from '../../../shared/comic/composition/designPick';
 import { OWN_PAPER, ownPaperOf, tweaksOf, type DesignTweaks as Tweaks, type TweakKey } from './designModel';
 
 const opts = <T extends string>(ids: readonly T[], labels: Readonly<Record<T, string>>): SegmentedOption<T>[] => ids.map((value) => ({ value, label: labels[value] }));
@@ -104,7 +105,7 @@ export const DesignTweaks: React.FC<DesignTweaksProps> = ({ doc, onTweak, classN
             framed < doc.pages.length ? <p className={cn('m-0 text-[11.5px] leading-snug', MUTED)}>Pages with editable panels take it; the others keep the frames drawn into them.</p> : null
           )
         : row('Frames', <p className={cn('m-0 text-[12.5px] leading-snug', MUTED)}>The frames are drawn into the pictures, so they stay as drawn. Make panels editable on a page to give it a frame look.</p>)}
-      {row('Page numbers', seg<DesignFolio>('Page numbers', 'folio', t.folio, opts(DESIGN_FOLIOS, FOLIO_LABEL)))}
+      {row('Page numbers', seg<DesignFolio>('Page numbers', 'folio', folioShown(doc), opts(DESIGN_FOLIOS, FOLIO_LABEL)))}
       {row('Running head', seg<DesignHead>('Running head', 'head', t.head, opts(DESIGN_HEADS, HEAD_LABEL)))}
     </div>
   );

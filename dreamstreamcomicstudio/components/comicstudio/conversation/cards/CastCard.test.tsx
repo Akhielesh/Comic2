@@ -28,26 +28,24 @@ describe('CastCard extras', () => {
     for (const status of ['none', 'failed', 'stale'] as const) {
       expect(sheetStatus(extra({ ...emptyRender(), status }))).toEqual({ text: 'Described in text', tone: 'none' });
     }
-    // After "Draw a sheet anyway" the card is busy until the sheet lands (same words as a lead's sheet).
-    expect(sheetStatus(extra({ ...emptyRender(), status: 'queued' }))).toEqual({ text: 'Queued', tone: 'busy' });
-    expect(sheetStatus(extra({ ...emptyRender(), status: 'rendering' }))).toEqual({ text: 'Drawing sheet…', tone: 'busy' });
-    expect(castStatusLine(extra({ ...emptyRender(), status: 'rendering' }))).toBe('Extra · Drawing sheet…');
+    // A picture the person asked for keeps the card busy until it lands (same words as a lead's).
+    expect(sheetStatus(extra({ ...emptyRender(), status: 'queued' }))).toEqual({ text: 'Waiting to draw', tone: 'busy' });
+    expect(sheetStatus(extra({ ...emptyRender(), status: 'rendering' }))).toEqual({ text: 'Drawing…', tone: 'busy' });
+    expect(castStatusLine(extra({ ...emptyRender(), status: 'rendering' }))).toBe('Extra · Drawing…');
   });
 
-  it('a prop extra with a ready sheet only says the sheet is ready: a prop sheet is never attached on a page', () => {
+  it('a prop with a picture says so; without one it is described in text like any extra', () => {
     const prop = extra(ready, { id: 'c_kite', name: 'Red kite', kind: 'object' });
-    expect(sheetStatus(prop)).toEqual({ text: 'Sheet ready', tone: 'ok' });
-    expect(castStatusLine(prop)).toBe('Prop · Sheet ready');
-    expect(castStatusLine(prop)).not.toContain('used on pages');
+    expect(sheetStatus(prop)).toEqual({ text: 'Picture ready', tone: 'ok' });
+    expect(castStatusLine(prop)).toBe('Prop · Picture ready');
     // Without a sheet a prop is described in text like any extra.
     expect(sheetStatus({ ...prop, sheet: emptyRender() })).toEqual({ text: 'Described in text', tone: 'none' });
   });
 
-  it('an extra with a ready sheet says the sheet is used on its pages', () => {
-    expect(sheetStatus(extra(ready))).toEqual({ text: 'Sheet ready · used on pages', tone: 'ok' });
-    expect(castStatusLine(extra(ready))).toBe('Extra · Sheet ready · used on pages');
-    // Leads and supports keep their wording.
-    expect(sheetStatus(extra(ready, { tier: 'lead' }))).toEqual({ text: 'Sheet ready', tone: 'ok' });
+  it('an extra with a picture of its own reads like every other character', () => {
+    expect(sheetStatus(extra(ready))).toEqual({ text: 'Picture ready', tone: 'ok' });
+    expect(castStatusLine(extra(ready))).toBe('Extra · Picture ready');
+    expect(sheetStatus(extra(ready, { tier: 'lead' }))).toEqual({ text: 'Picture ready', tone: 'ok' });
   });
 
   it('renders both extras in one card, the ready one with the ok tone', () => {
@@ -56,9 +54,9 @@ describe('CastCard extras', () => {
     const studio = makeFakeStudio({ doc });
     render(<CastCard card={{ type: 'cast', id: 'card_c', characterIds: ['c_vendor', 'c_cat'] }} studio={studio} />);
     expect(screen.getByText('Extra · Described in text')).toBeInTheDocument();
-    const line = screen.getByText(/Sheet ready · used on pages$/);
+    const line = screen.getByText(/Picture ready$/);
     expect(line.parentElement!.querySelector('svg.lucide-check')).not.toBeNull();
-    expect(screen.getByRole('button', { name: /^Cat.*Sheet ready · used on pages\. Open character details$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Cat.*Picture ready\. Open character details$/ })).toBeInTheDocument();
   });
 
   it('the character name is marked as user content; the status words are not (DC-0 #5a)', () => {
@@ -67,7 +65,7 @@ describe('CastCard extras', () => {
     render(<CastCard card={{ type: 'cast', id: 'card_c', characterIds: ['c_cat'] }} studio={makeFakeStudio({ doc })} />);
     const name = screen.getByText('Cat with a very long creator-given name');
     expect(name).toHaveAttribute('data-user-content');
-    expect(screen.getByText(/Sheet ready · used on pages$/).closest('[data-user-content]')).toBeNull();
+    expect(screen.getByText(/Picture ready$/).closest('[data-user-content]')).toBeNull();
   });
 
   it('an extra whose paid sheet is drawing shows the busy dot', () => {
@@ -75,7 +73,7 @@ describe('CastCard extras', () => {
     doc.cast = [...doc.cast, extra({ ...emptyRender(), status: 'rendering' }, { id: 'c_boy', name: 'Boy' })];
     const studio = makeFakeStudio({ doc });
     render(<CastCard card={{ type: 'cast', id: 'card_b', characterIds: ['c_boy'] }} studio={studio} />);
-    const line = screen.getByText('Extra · Drawing sheet…');
+    const line = screen.getByText('Extra · Drawing…');
     expect(line.parentElement!.querySelector('.animate-pulse')).not.toBeNull();
     // An extra never gets the "Draw sheets" button from this card (its sheet is optional and already drawing).
     expect(screen.queryByRole('button', { name: /^Draw / })).toBeNull();

@@ -296,7 +296,7 @@ const publicI18n = (i18n: unknown): unknown => {
  * source screening), the server-only publication mirror, the planner fingerprint and the Director's turn record
  * (lastTurn: the person's own words, RES-1).
  */
-const PRIVATE_DOC_KEYS = ['workspaceActivity', 'directorDraft', 'lastTurn', 'memory', 'archive', 'trash', 'refInbox', 'safety', 'publication', 'planInputHash'] as const;
+const PRIVATE_DOC_KEYS = ['workspaceActivity', 'directorDraft', 'lastTurn', 'memory', 'archive', 'trash', 'refInbox', 'safety', 'publication', 'planInputHash', 'keptPlan'] as const;
 
 /**
  * Strip everything private from a published doc (idempotent; the input is not mutated).

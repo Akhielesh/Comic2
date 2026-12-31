@@ -21,18 +21,19 @@ import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { trayMayShow } from '../../../shared/comic/direct/trayGate';
 import { createPortal } from 'react-dom';
 import { BookOpen, CheckSquare, ChevronDown, CircleAlert, CircleCheck, Crop, Image as ImageIcon, LayoutGrid, LayoutTemplate, MoreHorizontal, PenLine, RotateCcw, ScanSearch, ScrollText, SquareMousePointer } from 'lucide-react';
-import { artModeOf, bookOf, newId, type BookSettings, type ComicDoc, type Page, type RenderTarget, type WorkPlanStatus } from '../../../shared/comic/doc';
+import { artModeOf, bookOf, newId, type ComicDoc, type Page, type RenderTarget, type WorkPlanStatus } from '../../../shared/comic/doc';
 import { composedLayoutsOn, isComposed } from '../../../shared/comic/composition/family';
 import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from './cellsModel';
 import { CellsSweep } from './CellsSweep';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience';
 import { layoutCaptionOf } from '../../../shared/comic/composition/change';
-import { aspectMismatch } from '../../../shared/comic/book';
+import { aspectMismatch, bookHasCover, closingWords } from '../../../shared/comic/book';
+import type { BookPatch } from '../../../shared/comic/ops';
 import { planUsd } from '../../../shared/comic/priceBook';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
 import { coverNeedsDraw, quoteRenderPages } from '../../../shared/comic/plan';
 import { comicStage } from '../../../shared/comic/stage';
-import { isPlanLive, remainingSteps } from '../../../shared/comic/workPlan';
+import { isPlanLive, offerOpen, remainingSteps } from '../../../shared/comic/workPlan';
 import { canServeToOwner, effectiveRating, type ContentRating } from '../../../shared/comic/safety';
 import type { StudioController } from '../types';
 import { openHandmadeBench } from '../handmade/openBench';
@@ -56,17 +57,19 @@ import { PageScript } from './PageScript';
 import { ContinuityReview } from '../consistency/ContinuityReview';
 import { aspectNumber, pageAspectOf } from './balloonGeometry';
 import { storyboardOffered } from '../confidence/storyboardModel';
-import { estimateDraw, estimateOne, hasImage, heldBackPages, isBusy, jobModel, openPageRenderGate, pageDrawUsd, pageVisualStatus, pagesForIds, plural, renderModelNickname, sheetVisualStatus, studioByok } from './boardModel';
+import { drawWhat, estimateDraw, estimateOne, hasImage, heldBackPages, isBusy, jobModel, openPageRenderGate, pageDrawUsd, pageVisualStatus, pagesForIds, plural, renderModelNickname, sheetVisualStatus, studioByok } from './boardModel';
 import { HeldBackNote } from './HeldBackNote';
 import { useCostFormat, type CostFormat } from './costFormat';
 import { useStudioPrices } from '../usage/useStudioPrices';
 import { OVERLINE, STATUS_INK, TONE_TEXT, TWO_LINE_TEXT } from '../../chat/studioDesign';
 import { SWITCH_HIT_AREA } from '../../ds/Switch';
 import { keepRefusedInComposer } from '../conversation/composerBus';
-import { proEditorV2On, styleSamplesOn } from '../../../shared/comic/capabilities';
+import { proEditorV2On, styleSamplesOn, youngCreatorOf } from '../../../shared/comic/capabilities';
+import { youngPersonIn } from '../../../shared/comic/voiceDoc';
 import { COVER_CARD_ID, pageCardId } from './cardIds';
 import { DRAWINGS_COPY, pageDrawingsCount } from '../style/drawingsModel';
 import { SAME_HAND_COPY, tileStyleView, type TileStyleView } from '../style/sameHandModel';
+import { BookNameField, ClosingField, NoCoverRow, PageNumbersRow } from './BookFields';
 import { BookLayoutRow, BookRhythm } from './BookLayoutRow';
 import { PageDesignRow } from './PageDesignEntry';
 import { PlanProgress } from './PlanProgress';
@@ -165,11 +168,11 @@ const WAITING_FOR_OK = 'Waiting for your OK above';
 const WaitingNote: React.FC<{ header?: boolean; children?: string }> = ({ header, children = WAITING_FOR_OK }) => (
   <span className={cx('min-w-0 leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]', header ? 'text-[12px]' : 'text-[11px]')}>{children}</span>
 );
-/** In place of the draw-all while a plan of work draws the pages: its card is in the chat. */
+/** In place of the draw-all while the comic's one offer waits, or its run draws the pages: its card is in the chat. */
 const PLAN_DRAWS: Partial<Record<WorkPlanStatus, string>> = {
-  proposed: 'The plan of work draws these pages. Approve it in the chat.',
-  running: 'The plan of work draws these pages.',
-  paused: 'The plan of work draws these pages. Resume or end it in the chat.'
+  proposed: 'Your Book card has the price. Approve it in the chat.',
+  running: 'Your pages are being drawn, one step after another.',
+  paused: 'The drawing is paused. Resume or end it in the chat.'
 };
 
 /**
@@ -818,7 +821,7 @@ const PlanHeader: React.FC<{
   const coverOffer = coverNeedsDraw(doc) && !isBusy(doc.cover.render);
   const toDraw = quote.pageIds.length;
   const planDraws = !waitingForOk && toDraw > 0 && !!plan && remainingSteps(plan).some((s) => s.kind === 'pages') ? plan : undefined;
-  const what = [plural(toDraw, 'page'), quote.sheetIds.length ? plural(quote.sheetIds.length, 'character sheet') : '', quote.cover ? 'the cover' : ''].filter(Boolean).join(' + ');
+  const what = drawWhat(toDraw, quote.sheetIds.length, quote.cover);
   // Pages the plan check leaves out of this Render all: said in words beside the price (which leaves them out too),
   // and the label counts what it draws instead of "all" / "remaining".
   const held = heldBackPages(doc, quote.heldBackIds);
@@ -843,18 +846,19 @@ const PlanHeader: React.FC<{
     />
   );
   // Said beside the draw-all: its price, then whatever it draws beyond the pages its own name counts.
-  const extras = [quote.sheetIds.length ? plural(quote.sheetIds.length, 'character sheet') : '', quote.cover ? 'the cover' : ''].filter(Boolean).join(' + ');
+  const extras = drawWhat(0, quote.sheetIds.length, quote.cover);
   // In the strip an approval, a plan of work or the Director planning is the one next step: nothing else to draw or
   // approve is offered beside it.
   const stripTaken = inStrip && (doc.gate?.status === 'open' || !!plan || doc.directorDraft?.status === 'planning');
-  const offersDraw = !waitingForOk && !planDraws && toDraw > 0 && !stripTaken;
+  // While the plan is written again, the pages under it are the old story: nothing draws them.
+  const offersDraw = !waitingForOk && !planDraws && toDraw > 0 && !stripTaken && !studio.writingPages;
   const drawAll = offersDraw && (
     <>
       <DrawButton
         size={inStrip ? 'xs' : 'sm'}
         busy={busyKey === 'all'}
         onClick={() => fire('all', () => studio.act({ type: 'render_pages', ...(quote.cover ? { includeCover: true } : {}), quotedUsd: quote.usd }))}
-        title={`${what} on ${quote.model}${byok ? ', on your key' : ''}${draft ? '. Nothing is drawn until you approve.' : ''}`}
+        title={`${what}${byok ? ', on your key' : ''}${draft ? '. Nothing is drawn until you approve.' : ''}`}
         aria-describedby="pages-draw-all-price"
         data-draws-next=""
       >
@@ -882,7 +886,7 @@ const PlanHeader: React.FC<{
   );
   const planActions = (
     <>
-      {draft && !stripTaken && (
+      {draft && !stripTaken && !(planDraws?.status === 'proposed') && (
         <GhostButton size={inStrip ? 'xs' : 'sm'} busy={busyKey === 'approve'} onClick={() => fire('approve', () => studio.act({ type: 'approve_plan' }))}>
           Approve plan only
         </GhostButton>
@@ -929,6 +933,11 @@ const PlanHeader: React.FC<{
         {!inStrip && !sizesInDock && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
             {waitingForOk ? <WaitingNote header /> : planDraws ? <WaitingNote header>{PLAN_DRAWS[planDraws.status]}</WaitingNote> : drawAll}
+            {!waitingForOk && planDraws?.status === 'proposed' && (
+              <GhostButton size="sm" onClick={() => studio.runClientAction({ type: 'show_book' })}>
+                See your book
+              </GhostButton>
+            )}
             {planActions}
             {withCover}
             <span className="ml-auto">{sizes}</span>
@@ -976,7 +985,7 @@ export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; ed
   const [plate, setPlate] = useState<PlateKind | null>(null);
   const castReady = castPlateMembers(doc).length > 0;
   const castShown = !!book.castPage && castReady;
-  const set = (patch: Partial<BookSettings>, message: string) => edit.commit([{ op: 'book', patch }], message, { label: 'Change book pages' });
+  const set = (patch: BookPatch, message: string) => edit.commit([{ op: 'book', patch }], message, { label: 'Change book pages' });
   const thumb = (kind: PlateKind) => (
     <span className="block w-9 shrink-0 overflow-hidden rounded-md border border-[var(--ds-hairline)]" aria-hidden>
       <PlateView doc={doc} kind={kind} urlFor={(p) => studio.urlFor(p, { width: 120 })} decorative />
@@ -989,7 +998,7 @@ export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; ed
   );
   return (
     <Surface className="p-3 sm:p-4" aria-label="Book pages">
-      <SectionTitle icon={<BookOpen className="h-3.5 w-3.5" />} right={<span className="text-[11px] font-medium normal-case tracking-normal text-[var(--ds-muted)]">Free — made by the editor, no AI cost</span>}>
+      <SectionTitle icon={<BookOpen className="h-3.5 w-3.5" />} right={<span className="text-[11px] font-medium normal-case tracking-normal text-[var(--ds-muted)]">Free, made by the editor</span>}>
         Book
       </SectionTitle>
       <div className="grid gap-1 md:grid-cols-2">
@@ -998,9 +1007,9 @@ export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; ed
           <SwitchRow
             className="min-w-0 flex-1"
             label="Title page"
-            description="The cover title and tagline on a page of their own"
+            description="The title, the tagline and your name on a page of their own"
             checked={book.titlePage}
-            onChange={(on) => set({ titlePage: on }, on ? 'Title page added — made by software' : 'Title page hidden')}
+            onChange={(on) => set({ titlePage: on }, on ? 'Title page added' : 'Title page hidden')}
             after={book.titlePage ? editBtn('title', 'Preview') : undefined}
           />
         </div>
@@ -1012,7 +1021,7 @@ export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; ed
             description={castReady ? 'Your cast’s sheet pictures with their names, after the title page' : 'Shows once a cast member has a drawn sheet'}
             checked={!!book.castPage}
             disabled={!castReady && !book.castPage}
-            onChange={(on) => set({ castPage: on }, on ? 'Meet the cast added — made by software' : 'Meet the cast hidden')}
+            onChange={(on) => set({ castPage: on }, on ? 'Meet the cast added' : 'Meet the cast hidden')}
             after={castShown ? editBtn('cast', 'Preview') : undefined}
           />
         </div>
@@ -1020,10 +1029,10 @@ export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; ed
           {book.endPage && thumb('end')}
           <SwitchRow
             className="min-w-0 flex-1"
-            label="“The End” page"
+            label={`“${closingWords(doc)}” page`}
             description="A closing page with your credits"
             checked={book.endPage}
-            onChange={(on) => set({ endPage: on }, on ? '“The End” added — made by software' : '“The End” hidden')}
+            onChange={(on) => set({ endPage: on }, `“${closingWords(doc)}” ${on ? 'added' : 'hidden'}`)}
             after={book.endPage ? editBtn('end', 'Credits') : undefined}
           />
         </div>
@@ -1034,10 +1043,12 @@ export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; ed
             label="Back cover"
             description="Your blurb on the back (defaults to the logline)"
             checked={book.backCover === 'auto'}
-            onChange={(on) => set({ backCover: on ? 'auto' : 'none' }, on ? 'Back cover added — made by software' : 'Back cover hidden')}
+            onChange={(on) => set({ backCover: on ? 'auto' : 'none' }, on ? 'Back cover added' : 'Back cover hidden')}
             after={book.backCover === 'auto' ? editBtn('back_cover', 'Blurb') : undefined}
           />
         </div>
+        <PageNumbersRow doc={doc} commit={set} />
+        <NoCoverRow doc={doc} commit={set} />
         <SwitchRow
           label="Page 1 on the right"
           description="How two-page spreads pair up, like a printed book"
@@ -1051,11 +1062,16 @@ export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; ed
           onChange={(on) => set({ uniformTrim: on }, on ? 'Exports use one trim size' : 'Exports keep each image’s own shape')}
         />
       </div>
+      <div className="mt-3 grid gap-3 px-2 md:grid-cols-2">
+        <BookNameField doc={doc} commit={set} young={youngPersonIn(youngCreatorOf(studio.caps), doc)} />
+        <ClosingField doc={doc} commit={set} />
+      </div>
       <TimelineDialog open={!!plate} onClose={() => setPlate(null)} title={plate ? PLATE_LABEL[plate] : ''}>
         {plate && (
           <PlateEditor
             doc={doc}
             kind={plate}
+            young={youngPersonIn(youngCreatorOf(studio.caps), doc)}
             urlFor={(p) => studio.urlFor(p, { width: 360 })}
             onSave={(patch) => edit.commit([{ op: 'book', patch }], `${PLATE_LABEL[plate]} updated`, { label: 'Change book pages' })}
             onEditCover={() => setPlate(null)}
@@ -1234,20 +1250,27 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
   }
 
   if (!pages.length) {
+    const writeUsd = planUsd(doc.format.pageCount || 1, byok, prices);
     return (
       <div className="p-4 sm:p-5">
         <EmptyHint
           icon={<EmptyIllustration variant="pages" />}
           title="No pages planned yet"
           action={
-            <PrimaryButton size="sm" busy={busyKey === 'plan'} onClick={() => fire('plan', () => studio.act({ type: 'plan_pages' }))}>
-              Plan the pages
-            </PrimaryButton>
+            offerOpen(doc) ? (
+              <GhostButton size="sm" onClick={() => studio.runClientAction({ type: 'show_book' })}>
+                See your book
+              </GhostButton>
+            ) : (
+              <PrimaryButton size="sm" busy={busyKey === 'plan'} onClick={() => fire('plan', () => studio.act({ type: 'plan_pages', quotedUsd: writeUsd }))}>
+                {`Write the pages · ${cost.quote(writeUsd)}`}
+              </PrimaryButton>
+            )
           }
         >
-          When the story is ready, the director writes a script for every page — panels, shots and dialogue — and they appear here for you to
-          review. Planning costs a little writing ({cost.quote(planUsd(doc.format.pageCount || 1, byok, prices))}); nothing is
-          drawn until you approve.
+          {offerOpen(doc)
+            ? 'Your Book card in the chat has the price of the whole comic, with the writing in it. Approve it there and every page appears here.'
+            : 'When the story is ready, I write every page: its panels, its pictures and its words. They appear here for you to read. Nothing is drawn until you approve.'}
         </EmptyHint>
       </div>
     );
@@ -1279,18 +1302,21 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
         </p>
       )}
       <div className={GRID[density]} data-pages-grid={density}>
-        <CoverCard
-          studio={studio}
-          doc={doc}
-          byok={byok}
-          cost={cost}
-          rating={rating}
-          compact={compact}
-          onMenu={(anchor) => openMenu('cover', anchor)}
-          textOpen={coverText}
-          onTextOpenChange={setCoverText}
-          waiting={!!gateTargets?.cover}
-        />
+        {/* A book without a cover has no card for one: Book, below, brings it back. */}
+        {bookHasCover(doc) && (
+          <CoverCard
+            studio={studio}
+            doc={doc}
+            byok={byok}
+            cost={cost}
+            rating={rating}
+            compact={compact}
+            onMenu={(anchor) => openMenu('cover', anchor)}
+            textOpen={coverText}
+            onTextOpenChange={setCoverText}
+            waiting={!!gateTargets?.cover}
+          />
+        )}
         {pages.map((page) => (
           <PageCard
             key={page.id}
