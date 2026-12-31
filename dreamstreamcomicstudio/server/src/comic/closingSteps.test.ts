@@ -5,11 +5,11 @@ import { describe, expect, it } from 'vitest';
 import { SPEND_ACTION_TYPES, coverSpecHash, emptyRender, pageSpecHash, sheetSpecHash, type Card, type ComicDoc, type Page, type QcReport } from '../../../shared/comic/doc.js';
 import { applyOps, type DocOp, type SpendAction } from '../../../shared/comic/ops.js';
 import { offerOpen } from '../../../shared/comic/workPlan.js';
-import { closingSteps } from './closingSteps.js';
+import { closingSteps, drawsNamed } from './closingSteps.js';
 import type { ReviewCard } from '../../../shared/comic/review/card.js';
 import type { Voice } from '../../../shared/comic/voice.js';
 import { costFormatter, DOLLAR_VIEW } from './costText.js';
-import { estimateSpendAction, renderAllGate, withPictureMarks } from './jobs.js';
+import { drawTargets, estimateSpendAction, renderAllGate, withPictureMarks } from './jobs.js';
 import { registryPriceBook } from './models/index.js';
 import { plannedDoc } from './orchestrator.fakes.js';
 
@@ -61,6 +61,24 @@ describe('the chips that close a reply', () => {
         expect(estimateSpendAction(doc, s.action as SpendAction, false, PRICES).usd, s.label).toBe(s.usd);
       }
     }
+  });
+
+  it('a paid step a reply brought stays under a complaint only when every picture it draws was named', () => {
+    const doc = finished();
+    const [one, two, three] = doc.pages.map((p) => p.id);
+    expect(drawsNamed(doc, { type: 'render_pages', pageIds: [one], force: true }, [one])).toBe(true);
+    expect(drawsNamed(doc, { type: 'render_pages', pageIds: [one, two], force: true }, [one, two, three])).toBe(true);
+    expect(drawsNamed(doc, { type: 'render_pages', pageIds: [one, two], force: true }, [one])).toBe(false);
+    // The cover beside the page is a picture of its own.
+    expect(drawsNamed(doc, { type: 'render_pages', pageIds: [one], force: true, includeCover: true }, [one])).toBe(false);
+    expect(drawsNamed(doc, { type: 'render_pages', pageIds: [one], force: true, includeCover: true }, [one, 'cover'])).toBe(true);
+    // "The changed pages" names none: it is every page the new coat is on.
+    const changed = change(finished(), COAT);
+    const stale = drawTargets(changed, { type: 'render_pages' }).map((p) => p.id);
+    expect(stale.length).toBeGreaterThan(1);
+    expect(drawsNamed(changed, { type: 'render_pages' }, stale)).toBe(true);
+    expect(drawsNamed(changed, { type: 'render_pages' }, stale.slice(0, 1))).toBe(false);
+    expect(drawsNamed(doc, { type: 'render_pages' }, [one])).toBe(false);
   });
 
   it('under a complaint about a page: never a step that pays for another page', () => {

@@ -3,13 +3,13 @@
 // None while the reply asks something open (an unanswered question, an open approval…), and never more than this voice
 // shows (shared/comic/chipPolicy.ts). Under a complaint, or the review, they are the way to mend that, then reading.
 
-import { isPageStale, type Card, type ComicDoc, type NextStep } from '../../../shared/comic/doc.js';
+import { type Card, type ComicDoc, type NextStep } from '../../../shared/comic/doc.js';
 import { COVER_REF } from '../../../shared/comic/review/card.js';
 import type { StudioAction } from '../../../shared/comic/ops.js';
 import { chipPolicy } from '../../../shared/comic/chipPolicy.js';
 import type { Voice } from '../../../shared/comic/voice.js';
 import type { PriceBook } from '../../../shared/comic/modelLock.js';
-import { nextStepsFor } from './jobs.js';
+import { drawTargets, nextStepsFor } from './jobs.js';
 
 export interface ClosingStepsInput {
   /** The comic after the turn's own changes. */
@@ -31,7 +31,7 @@ const faultOf = (cards: readonly Card[]): readonly string[] | undefined => {
   return card?.type === 'review' ? (card.about ?? []) : undefined;
 };
 
-/** Whether a paid step draws one of the pictures a complaint named (page ids, and the cover as COVER_REF). */
+/** Whether a paid step draws pictures a complaint named and no other (page ids, and the cover as COVER_REF). */
 export const drawsNamed = (doc: ComicDoc, action: StudioAction, about: readonly string[]): boolean => {
   switch (action.type) {
     case 'render_cover':
@@ -39,9 +39,11 @@ export const drawsNamed = (doc: ComicDoc, action: StudioAction, about: readonly 
     case 'edit_page':
     case 'fix_panel':
       return about.includes(action.pageId);
-    case 'render_pages':
-      // Without pages named it draws what is missing or changed.
-      return action.pageIds ? action.pageIds.some((id) => about.includes(id)) : doc.pages.some((p) => about.includes(p.id) && isPageStale(doc, p));
+    case 'render_pages': {
+      // Without pages named it draws what is missing or changed. One picture more than was named is one nobody asked to pay for.
+      const pages = drawTargets(doc, action);
+      return pages.length > 0 && pages.every((p) => about.includes(p.id)) && (!action.includeCover || about.includes(COVER_REF));
+    }
     default:
       return false;
   }
