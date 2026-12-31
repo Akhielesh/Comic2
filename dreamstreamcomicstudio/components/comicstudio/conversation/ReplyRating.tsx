@@ -8,8 +8,8 @@
 // (aria-disabled, never removed from under it); Undo and Try again are one button that stays put while its request
 // runs and fails (aria-disabled while busy), so focus never falls to the page; the note's field takes focus when it
 // opens and Escape closes it; the status ("Thanks", "Couldn't send") is a polite live region. On a pointer that can
-// hover, an older reply shows its thumbs on hover or focus; the latest reply, a rating in progress and every touch
-// screen always show them.
+// hover, an older reply shows its thumbs on hover or focus; on touch only the newest answer has them, and one that was
+// rated on this visit keeps them (MessageItem).
 
 import React, { useEffect, useId, useRef, useSyncExternalStore } from 'react';
 import { ThumbsDown, ThumbsUp } from 'lucide-react';
@@ -28,6 +28,8 @@ export interface ReplyRatingProps {
   comicId?: string | null;
   /** Always shown (the latest reply). Otherwise a hover-capable pointer sees it on hover or focus of the reply. */
   always?: boolean;
+  /** Where the row stands back (MessageItem: an older reply has no thumbs on touch). */
+  className?: string;
   /** The Director's voice for this person (KID-5): the rating is tagged with it, an enum only. */
   voice?: Voice;
 }
@@ -58,7 +60,7 @@ const LINK = cn(
   FOCUS_RING
 );
 
-export const ReplyRating: React.FC<ReplyRatingProps> = ({ msg, comicId, always, voice }) => {
+export const ReplyRating: React.FC<ReplyRatingProps> = ({ msg, comicId, always, className, voice }) => {
   const key = ratingKey(comicId, msg.id);
   const { status, vote, note, share } = useSyncExternalStore(
     subscribeRatings,
@@ -136,7 +138,8 @@ export const ReplyRating: React.FC<ReplyRatingProps> = ({ msg, comicId, always, 
       data-reply-rating={status}
       className={cn(
         'flex min-w-0 max-w-md flex-col gap-2',
-        quiet && 'transition-opacity duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] motion-reduce:transition-none can-hover:opacity-0 can-hover:group-hover/reply:opacity-100 can-hover:group-focus-within/reply:opacity-100'
+        quiet && 'transition-opacity duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] motion-reduce:transition-none can-hover:opacity-0 can-hover:group-hover/reply:opacity-100 can-hover:group-focus-within/reply:opacity-100',
+        className
       )}
     >
       <div role="group" aria-label="Rate this reply" className="flex min-w-0 flex-wrap items-center gap-0.5">

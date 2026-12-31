@@ -7,7 +7,7 @@
 // pages drawn" while it draws pages 2 to 12), so the number is the one the person has in mind and it never starts over
 // after a Stop or a page that failed. A redraw counts its own pages. The start always says what was started.
 
-import { findPage, getRender, type AssetRef, type Card, type ComicDoc, type Msg, type Page, type RenderTarget } from '../../../shared/comic/doc';
+import { findPage, getRender, type Card, type ComicDoc, type Msg, type Page, type RenderTarget } from '../../../shared/comic/doc';
 import { progressState } from '../../../shared/comic/renderOutcome';
 import { canServeToOwner } from '../../../shared/comic/safety';
 
@@ -32,7 +32,12 @@ export interface RunState {
 
 const NOUN: Partial<Record<RenderTarget['kind'], string>> = { page: 'page', sheet: 'character', place: 'place', style_option: 'look', cover: 'cover' };
 
-const pictures = (page: Page) => [page.render?.asset, ...(Array.isArray(page.render?.history) ? page.render.history : [])].filter((v): v is AssetRef => !!v && canServeToOwner(v));
+/** The page has a picture its owner can see. */
+const hasPicture = (page: Page): boolean => !!page.render?.asset?.path && canServeToOwner(page.render.asset);
+
+/** The page had a picture before `since`: this run draws it again. */
+const drawnBefore = (page: Page, since: number): boolean =>
+  [page.render?.asset, ...(Array.isArray(page.render?.history) ? page.render.history : [])].some((v) => !!v && v.at < since && canServeToOwner(v));
 
 /**
  * The whole book's count for a run over `ids`: some of them had no picture before it (`since`), and every other page of
@@ -40,9 +45,9 @@ const pictures = (page: Page) => [page.render?.asset, ...(Array.isArray(page.ren
  */
 const bookCount = (doc: ComicDoc, ids: ReadonlySet<string>, since: number | undefined): RunState['book'] | null => {
   const others = doc.pages.filter((p) => !ids.has(p.id));
-  if (typeof since !== 'number' || !others.length || !others.every((p) => pictures(p).length)) return null;
+  if (typeof since !== 'number' || !others.length || !others.every(hasPicture)) return null;
   const mine = doc.pages.filter((p) => ids.has(p.id));
-  if (mine.every((p) => pictures(p).some((v) => v.at < since))) return null;
+  if (mine.every((p) => drawnBefore(p, since))) return null;
   // A picture that was put back (a Stop, a new take that failed) is still the page's picture.
   const there = mine.filter((p) => ['drawn', 'kept'].includes(progressState(p.render, since)));
   return { total: doc.pages.length, drawn: others.length + there.length };
@@ -112,6 +117,12 @@ export const runLine = (run: RunState | null): string | null => {
   if (!run || run.total < 2) return null;
   const { total, drawn } = countOf(run);
   return drawn ? `${drawn} of ${count(total, run.noun)} drawn` : `Drawing ${count(total, run.noun)}`;
+};
+
+/** The line counts the run of this card, so the card's own headline needs no number. */
+export const lineCounts = (doc: ComicDoc | null | undefined, cardId: string): boolean => {
+  const run = drawingRunOf(doc);
+  return run?.id === cardId && runLine(run) !== null;
 };
 
 const one = (run: RunState): string => (run.page !== undefined ? `page ${run.page}` : `the ${run.noun}`);

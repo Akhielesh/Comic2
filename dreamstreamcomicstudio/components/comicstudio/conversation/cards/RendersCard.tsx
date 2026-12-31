@@ -2,10 +2,13 @@
 // (quick2 Q-PROG). Before, a run of eight pages put eight loading tiles in the chat, each with its own shimmer, pill,
 // clock and model line: a wall of spinners as tall as a phone. Now, while the run draws:
 //
-//   Drawing pages · 3 of 8 · pages 4 and 5 · 12s                    Details
+//   Drawing pages 4 and 5 · 12s                                     Details
 //   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  (thin, determinate)
 //   [p1][p2][p3][ 4 ][ 5 ][ 6 ][ 7 ][ 8 ]   one strip of small thumbnails that fill in as pages land
 //   Page 5 didn't draw · rate limited                       Try again ≈ $0.06
+//
+// How many are done stands in the line above the message box ("3 of 8 pages drawn", runNews.ts); the headline says it
+// only for a run that line does not count ("Drawing pages · 3 of 8 · pages 4 and 5 · 12s"). The bar always says it aloud.
 //
 // "Details" (collapsed by default) lists every target with its state and time; one run of one page reads "Drawing
 // page 3 · 12s" with just that page (no "1 of 1", no bar).
@@ -13,9 +16,9 @@
 // Once nothing is queued or drawing, the card is the result (§ One calm reply): the same strip, still, or the one
 // picture alone and large, and under it ONE line for the picked page (PageStepRow.tsx): what it asks for and what to do
 // next. A page to look at carries a mark on its picture (RendersCard.attention) and is picked first; a tap on a small
-// picture picks its page, and a tap on the picked one opens it. The reply's words say how many were drawn, so the card's
-// own line ("8 pages drawn · View") shows only under words that don't (an older message), and its Try again line only
-// when the reply has no Try again chip. Only a picture this run drew and the owner can see counts as drawn: "7 of 8 pages
+// picture picks its page, and a tap on the picked one opens it. With every page there, the row is the result and no line
+// of the card's own says it again. Otherwise the card's own line ("6 of 8 pages drawn · 2 not drawn", with View) shows
+// under words that don't say it, and its Try again line only when the reply has no Try again chip. Only a picture this run drew and the owner can see counts as drawn: "7 of 8 pages
 // drawn · 1 withheld", "5 of 8 pages drawn · 3 show earlier pictures" (a stopped redraw), "3 pages not drawn" (stopped
 // before anything landed; no View).
 //
@@ -54,7 +57,7 @@ import { useCostFormat } from '../cost';
 import type { PriceBook } from '../../../../shared/comic/modelLock';
 import { useStudioPrices } from '../../usage/useStudioPrices';
 import { failureCaption, failureFacts, failureReason, formatFailedAt } from './failure';
-import { needsTwoLines, offersNext, PageStepRow } from './PageStepRow';
+import { needsTwoLines, PageStepRow } from './PageStepRow';
 import {
   attentionOf,
   capitalize,
@@ -66,6 +69,7 @@ import {
   itemName,
   pagePicks,
   runHeadline,
+  runNoun,
   runProgress,
   saysTheResult,
   stateWord,
@@ -77,6 +81,7 @@ import { isFreshRender, tileProgress, tileSources, unsignableOf, useTileClockLea
 import { isRtl } from './tiles';
 import { useAction, useStudioSequenceGuard } from './useAction';
 import { feel } from '../../mobile/feedback';
+import { lineCounts } from '../runNews';
 
 type RendersCardData = Extract<Card, { type: 'renders' }>;
 
@@ -485,7 +490,6 @@ const DrawnPages: React.FC<DrawnPagesProps> = ({ card, studio, doc, p, postedAt,
 
   if (!picked || !pickedId) return null;
   const at = picks.indexOf(picked);
-  const following = picks[at + 1];
   const stay = (pageId: string) => {
     remember(pickedPage, card.id, pageId);
     setChosen(pageId);
@@ -507,9 +511,6 @@ const DrawnPages: React.FC<DrawnPagesProps> = ({ card, studio, doc, p, postedAt,
       studio={studio}
       doc={doc}
       step={picked.step}
-      // On the last page of the row the focus goes to its picture: the button it was on is gone.
-      onNext={following ? () => pick(following, { reveal: true, focus: !offersNext(following.step, !!picks[at + 2]) }) : undefined}
-      nextN={following?.step.n}
       twoLines={needsTwoLines(picks.map((x) => x.step))}
       onAct={() => stay(pickedId)}
     />
@@ -663,10 +664,12 @@ export const RendersCard: React.FC<{ card: RendersCardData; studio: ComicStudioC
       strip
     ) : null;
     const spare = missedDetails && !again;
+    // The row of pages is the result: with every picture there, no line and no button repeats it.
+    const complete = paged && all;
     return (
       <div data-renders-card="" className="min-w-0 space-y-1.5" aria-label={card.label || 'Drawing'} role="group">
         {pictures}
-        {said && (view && p.total > 1 || spare) && (
+        {said && !complete && (view && p.total > 1 || spare) && (
           <div className="flex min-w-0 flex-wrap items-center gap-x-1">
             {view && p.total > 1 && (
               <Button variant="ghost" size="sm" onClick={view.run} className="-ms-2">
@@ -676,7 +679,7 @@ export const RendersCard: React.FC<{ card: RendersCardData; studio: ComicStudioC
             {spare && detailsButton}
           </div>
         )}
-        {done && !said && (
+        {done && !said && !complete && (
           <div data-renders-done="" className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 coarse:min-h-11">
             <span aria-hidden className="grid size-3.5 shrink-0 place-items-center">
               {all ? <Check className={cn('size-3.5', TONE_TEXT.success)} strokeWidth={2.5} /> : <ImageIcon className={cn('size-3.5', MUTED)} />}
@@ -701,7 +704,7 @@ export const RendersCard: React.FC<{ card: RendersCardData; studio: ComicStudioC
   }
 
   // ── In flight: one compact card ──
-  const h = runHeadline(p, at);
+  const h = runHeadline(p, at, lineCounts(doc, card.id));
   const many = p.total > 1;
   const recheck = h.stuck ? studioRefresh() : undefined;
   const headline = (
@@ -732,7 +735,7 @@ export const RendersCard: React.FC<{ card: RendersCardData; studio: ComicStudioC
       {many ? (
         <>
           {headline}
-          <Progress size="sm" value={p.drawn} max={p.total} label={h.what} valueText={`${p.drawn} of ${p.total} drawn`} />
+          <Progress size="sm" value={p.drawn} max={p.total} label={`Drawing ${runNoun(p.kind)}`} valueText={`${p.drawn} of ${p.total} drawn`} />
           {strip}
         </>
       ) : (

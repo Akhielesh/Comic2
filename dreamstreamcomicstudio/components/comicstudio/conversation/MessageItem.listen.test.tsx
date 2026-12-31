@@ -3,12 +3,14 @@
 // it streams; nothing where the browser cannot speak. The young and simple voices get it first (KID-5).
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComicDoc, Msg, NextStep } from '../../../shared/comic/doc';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import { READ_TO_ME } from '../../../shared/comic/chipPolicy';
 import { resetSpeechForTests } from '../../../services/speech';
+import { ConversationPane } from './ConversationPane';
 import { AssistantMessage } from './MessageItem';
+import { __resetReplyRatings, patchRating, ratingKey } from './replyRatingMemory';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus } from './testing/fixtures';
 
 type Utterance = { text: string; lang?: string; voice?: { name: string }; onend?: () => void };
@@ -77,6 +79,81 @@ describe('Listen on a Director reply', () => {
     vi.unstubAllGlobals();
     render(<AssistantMessage msg={reply('Page 1 is ready.')} studio={makeFakeStudio()} />);
     expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull();
+  });
+});
+
+describe('Listen and the thumbs step back on an older reply', () => {
+  const chat = (n: number): Msg[] =>
+    Array.from({ length: n }, (_, i) => [
+      { id: `u${i}`, role: 'user' as const, text: 'And then?', at: 1 },
+      reply(`Answer ${i} is here.`, { id: `r${i}` })
+    ]).flat();
+  const pane = (conversation: Msg[], over: Parameters<typeof makeFakeStudio>[0] = {}) => <ConversationPane studio={makeFakeStudio({ ...over, doc: makeSampleDoc({ conversation }) })} />;
+  const row = (id: string) => document.querySelector<HTMLElement>(`[data-reply="${id}"]`)!;
+  /** On touch nothing hovers: `coarse:hidden` on it, or on the row it sits in, takes it off the screen. */
+  const onTouch = (el: Element | null): boolean => !!el && !el.closest('.coarse\\:hidden');
+  const listenIn = (id: string) => within(row(id)).getByRole('button', { name: /^(Listen|Stop)$/ });
+  const thumbsIn = (id: string) => within(row(id)).getByRole('group', { name: 'Rate this reply' });
+
+  it('on touch only the newest answer has them; with a mouse an older one still brings them on hover', () => {
+    render(pane(chat(3)));
+    for (const id of ['r0', 'r1']) {
+      expect(onTouch(listenIn(id))).toBe(false);
+      expect(onTouch(thumbsIn(id))).toBe(false);
+      expect(listenIn(id).parentElement!.className).toContain('can-hover:group-hover/reply:opacity-100');
+      // The whole row goes, so no empty line is left under the older reply.
+      expect(listenIn(id).parentElement!.parentElement!.className).toContain('coarse:hidden');
+    }
+    expect(onTouch(listenIn('r2'))).toBe(true);
+    expect(onTouch(thumbsIn('r2'))).toBe(true);
+    expect(listenIn('r2').parentElement!.className).not.toContain('can-hover:opacity-0');
+  });
+
+  it('news of a drawing after it: the news can be heard, and the last answer keeps both', () => {
+    render(pane([...chat(2), reply('Drawing your pages.', { id: 'p0', runAt: 2 }), reply('All 3 pages are drawn.', { id: 'p1', runAt: 3 })]));
+    expect(onTouch(listenIn('p1'))).toBe(true);
+    expect(onTouch(listenIn('p0'))).toBe(false);
+    expect(onTouch(listenIn('r1'))).toBe(true);
+    expect(onTouch(thumbsIn('r1'))).toBe(true);
+    expect(onTouch(listenIn('r0'))).toBe(false);
+  });
+
+  it('being read aloud: the reply keeps them until it is read to the end, and the reading goes on', async () => {
+    const { rerender } = render(pane(chat(1)));
+    fireEvent.click(listenIn('r0'));
+    expect(listenIn('r0')).toHaveTextContent('Stop');
+    rerender(pane(chat(2)));
+    expect(listenIn('r0')).toHaveTextContent('Stop');
+    expect(synth.cancel).not.toHaveBeenCalled();
+    expect(onTouch(listenIn('r0'))).toBe(true);
+    expect(onTouch(thumbsIn('r0'))).toBe(true);
+    await act(async () => fireEvent.click(listenIn('r0')));
+    expect(listenIn('r0')).toHaveTextContent('Listen');
+    expect(onTouch(listenIn('r0'))).toBe(false);
+    expect(onTouch(thumbsIn('r0'))).toBe(false);
+  });
+
+  it('a rated reply keeps them', () => {
+    __resetReplyRatings();
+    const { rerender } = render(pane(chat(1)));
+    act(() => patchRating(ratingKey(makeSampleDoc().id, 'r0'), { status: 'sent', vote: 'like' }));
+    rerender(pane(chat(2)));
+    expect(onTouch(thumbsIn('r0'))).toBe(true);
+    expect(onTouch(listenIn('r0'))).toBe(true);
+    // Taken back here: the thumbs stay under the finger that did it.
+    act(() => patchRating(ratingKey(makeSampleDoc().id, 'r0'), { status: 'idle', vote: null }));
+    expect(onTouch(thumbsIn('r0'))).toBe(true);
+    __resetReplyRatings();
+  });
+
+  it('young: every reply keeps its Listen, first under the words; the thumbs of an older one go', () => {
+    render(pane(chat(2), { caps: { ...DEFAULT_CAPS, simple: true, youngCreator: true } }));
+    for (const id of ['r0', 'r1']) {
+      expect(listenIn(id).closest('[data-listen-first]')).not.toBeNull();
+      expect(onTouch(listenIn(id))).toBe(true);
+    }
+    expect(onTouch(thumbsIn('r0'))).toBe(false);
+    expect(onTouch(thumbsIn('r1'))).toBe(true);
   });
 });
 
