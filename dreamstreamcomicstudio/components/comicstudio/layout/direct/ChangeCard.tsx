@@ -93,6 +93,8 @@ export interface ChangeCardProps {
   kid?: boolean;
   /** The comic's effective rating (the pictures sit in the studio's SafetyVeil at it, like the board's). */
   rating: ContentRating;
+  /** Something else is for sale (the Book card, its run, an open approval): the comparison and its free way back, no price. */
+  held?: boolean;
   /** The card was kept (the host stops showing it). */
   onKeep?: () => void;
 }
@@ -131,7 +133,7 @@ export const posesHeldLine = (doc: Pick<ComicDoc, 'cast'>, ids: readonly string[
   return `${who} waited (${DRAWINGS_OFF}), so this redraw didn’t follow ${names.length === 1 ? 'it' : 'them'}. Pose the figure in the People tab and its words go with the next redraw.`;
 };
 
-export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok, prices, phone, kid, rating, onKeep }) => {
+export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok, prices, phone, kid, rating, held = false, onKeep }) => {
   const cost = useCostFormat(studio.caps);
   const { busyKey, fire } = useClickGuard(2500);
   const [note, setNote] = useState<string | null>(null);
@@ -163,7 +165,7 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ studio, doc, page, byok,
   const box = acrossPanels ? null : (panelBoxOf(doc, page, panel.id) ?? null);
   const label = acrossPanels ? `Page ${page.n}` : `Panel ${panel.n}`;
   const spent = typeof r.costUsd === 'number' && r.costUsd > 0 ? cost.quote(r.costUsd) : null;
-  const canTry = !spots && canServeToOwner(r.asset) && panelEditBounds(page, panel.n).ok === true;
+  const canTry = !held && !spots && canServeToOwner(r.asset) && panelEditBounds(page, panel.n).ok === true;
   // Both takes sit in one SafetyVeil, judged by the one that needs it most: an earlier take over the comic's rating
   // blurs the comparison with the veil's own words (Show), a take still being checked says "Checking…".
   const beforeAsset = versionAt(page, before) ?? { path: before, source: 'generated' as const, at: 0 };

@@ -43,15 +43,15 @@ import { pageArtOf } from './pageArt';
 
 /** The sheet's words, plain or for kids (never "child", an age or a name). */
 export const layoutCopy = (kids: boolean, n: number) => ({
-  heading: kids ? `How page ${n} looks` : `Layout · page ${n}`,
+  heading: kids ? `Panels on page ${n}` : `Layout · page ${n}`,
   group: kids ? `Ways to lay out page ${n}` : `Layouts for page ${n}`,
   pick: kids ? 'The Director picked this' : "The Director's pick",
   now: 'On the page now',
   open: `Pick a layout and page ${n} changes at once, free. Undo takes it back.`,
-  drawn: kids ? `Page ${n} is drawn. Pick a new look to draw it again.` : `Page ${n} is drawn. Pick a layout to see it, then redraw the page to it.`,
+  drawn: kids ? `Page ${n} is drawn. Pick another way to place the panels, then draw it again.` : `Page ${n} is drawn. Pick a layout to see it, then redraw the page to it.`,
   redraw: `Redraw page ${n} to this layout`,
   recrop: kids
-    ? `Page ${n} is drawn. Pick a new look and the picture is cut to it, free.`
+    ? `Page ${n} is drawn. Pick another way to place the panels and the picture is cut to fit, free.`
     : `Page ${n} is drawn and its panels are editable. A layout re-crops the drawing, free; Undo puts it back.`,
   recropped: (name: string) => `Page ${n} is re-cropped as ${name}.`,
   redrawFit: `Redraw page ${n} to fit this layout`,
@@ -69,7 +69,7 @@ export const layoutCopy = (kids: boolean, n: number) => ({
   unknown: (why: string) => `${why} Page ${n} may still be drawing. It shows here when it lands.`,
   failed: "That layout didn't save. Try again.",
   redrawFailed: `That layout didn't save, so page ${n} wasn't redrawn. Try again.`,
-  nothing: kids ? 'No other look fits this page.' : 'No other layout fits this page.'
+  nothing: kids ? 'Nothing else fits this page.' : 'No other layout fits this page.'
 });
 
 export interface LayoutPickerProps {

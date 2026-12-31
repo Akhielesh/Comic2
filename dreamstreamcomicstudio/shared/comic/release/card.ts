@@ -29,7 +29,7 @@ export interface CoverBadge {
   kind: 'text';
   text: string;
 }
-/** Where a cover cut from the book came from (the free "From a picture in the book"). Private provenance. */
+/** Where a cover cut from the book came from (the free "Use a page's picture"). Private provenance. */
 export interface CoverSource {
   kind: 'page';
   pageId: string;

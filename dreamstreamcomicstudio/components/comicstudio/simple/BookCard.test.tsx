@@ -17,12 +17,15 @@ vi.mock('../../chat/DictationButton', () => ({
 import type { StudioCaps } from '../../../shared/comic/capabilities';
 import { bookOf as bookSettings, emptyRender, type Character, type ComicDoc, type StyleOption, type WorkPlan, type WorkPlanCard as WorkPlanCardData, type WorkStep } from '../../../shared/comic/doc';
 import { applyOps, type DocOp } from '../../../shared/comic/ops';
+import { chosenLookId } from '../../../shared/comic/keptLook';
+import { getStylePreset, rankPresets } from '../../../shared/comic/stylePresets';
 import { stepLabel } from '../../../shared/comic/workPlan';
 import { WorkPlanCard } from '../conversation/cards/WorkPlanCard';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices, showUsagePrices } from '../conversation/testing/fixtures';
 import { makeUndoEntry, type UndoEntry } from '../useUndo';
 import { BOOK_LENGTHS, minutesWords, pagesWords } from '../../../shared/comic/bookShape';
-import { BookCard, charactersWords, drawingLookOps, lookChoicesFor } from './BookCard';
+import { takeLooksAsked } from '../style/openLooks';
+import { BookCard, charactersWords, drawingLookOps } from './BookCard';
 
 const SIMPLE = { simple: true } as Partial<StudioCaps> as StudioCaps;
 const YOUNG = {
@@ -146,19 +149,11 @@ describe('Book card words', () => {
       ])
     ).toBe('Bo + 2');
   });
-  it('the Look picker offers three sample looks a page, and a next page brings different ones', () => {
-    const doc = docWith(undefined);
-    const first = lookChoicesFor(doc, 0);
-    const next = lookChoicesFor(doc, 1);
-    expect(first).toHaveLength(3);
-    expect(next).toHaveLength(3);
-    expect(next).not.toEqual(first);
-  });
 });
 
 describe('the drawn looks in the Look picker', () => {
-  const drawnDoc = (): ComicDoc => {
-    const doc = docWith(bookOf());
+  const drawnDoc = (over: Partial<ComicDoc> = {}): ComicDoc => {
+    const doc = docWith(bookOf(), over);
     const look = (id: string, name: string, ready = true): StyleOption => ({
       id,
       name,
@@ -181,6 +176,159 @@ describe('the drawn looks in the Look picker', () => {
     fireEvent.click(tiles[1]);
     await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'lk_2' }));
     expect(await screen.findByText(/Your book now uses Webtoon/)).toBeInTheDocument();
+  });
+
+  const samples = (doc: ComicDoc) => rankPresets(doc, { withSampleArt: true });
+
+  it('the drawn look the book uses is not offered again as the sample look of the same name', () => {
+    const doc = drawnDoc();
+    const [id] = samples(doc);
+    const name = getStylePreset(id)!.name;
+    const used = { ...doc, style: { ...doc.style, status: 'locked' as const, chosen: true, name, spec: doc.style.options[0].spec, options: [{ ...doc.style.options[0], name }, doc.style.options[1]] } };
+    expect(chosenLookId(used)).toBe('lk_1');
+    const { tiles } = looksOf(used);
+    expect(tiles.map((t) => t.getAttribute('data-picker-tile'))).toEqual(['lk_1', 'lk_2', ...samples(used).filter((s) => s !== id)]);
+    expect(tiles.filter((t) => t.getAttribute('aria-checked') === 'true')).toEqual([tiles[0]]);
+  });
+
+  const idsOf = (tiles: HTMLElement[]) => tiles.map((t) => t.getAttribute('data-picker-tile'));
+  /** Written pages, the first `n` of them drawn. */
+  const withDrawnPages = (n: number): Partial<ComicDoc> => ({
+    planStatus: 'approved',
+    pages: makeSampleDoc().pages.map((p, i) => ({ ...p, render: i < n ? { ...emptyRender(), status: 'ready' as const, asset: { path: `u/x/p/page_${i}.webp`, source: 'generated' as const, at: 1 } } : emptyRender() }))
+  });
+
+  it('every look is one list: four drawn ones, the drawing they brought, then all six sample looks', () => {
+    const doc = drawnDoc();
+    const ready = (id: string, name: string): StyleOption => ({ ...doc.style.options[0], id, name });
+    const { tiles } = looksOf({
+      ...doc,
+      style: { ...doc.style, refs: [drawingRef], options: [...doc.style.options.slice(0, 2), ready('lk_4', 'Ligne claire'), ready('lk_5', 'Retro pop')] }
+    });
+    expect(samples(doc)).toHaveLength(6);
+    expect(idsOf(tiles)).toEqual(['lk_1', 'lk_2', 'lk_4', 'lk_5', 'drawing', ...samples(doc)]);
+    expect(tiles.filter((t) => t.getAttribute('aria-checked') === 'true')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Different ones' })).toBeNull();
+    // Three in a row beside the card; two in a phone's sheet, where the pictures and names stay readable at 320 px.
+    expect(tiles[0].parentElement!.style.gridTemplateColumns).toContain('repeat(3');
+    cleanup();
+    render(<BookCard plan={doc.workPlan!} studio={makeFakeStudio({ doc, byok: true })} pickerPresentation="sheet" initialPicker="look" />);
+    expect(within(screen.getByRole('radiogroup', { name: 'Looks' })).getAllByRole('radio')[0].parentElement!.style.gridTemplateColumns).toContain('repeat(2');
+  });
+
+  it('"All looks" closes the picker and opens the Look tab; nothing is chosen', async () => {
+    const { studio } = looksOf(drawnDoc());
+    fireEvent.click(screen.getByRole('button', { name: 'All looks' }));
+    expect(studio.setTab).toHaveBeenCalledTimes(1);
+    expect(studio.setTab).toHaveBeenCalledWith('style');
+    // The tab opens where the looks are, once.
+    expect([takeLooksAsked(), takeLooksAsked()]).toEqual([true, false]);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Pick a look' })).toBeNull());
+    expect(studio.act).not.toHaveBeenCalled();
+    expect(studio.patch).not.toHaveBeenCalled();
+    cleanup();
+    // As the chat shows it, too.
+    const doc = drawnDoc();
+    const chat = makeFakeStudio({ doc, byok: true });
+    render(<WorkPlanCard card={cardOf(bookOf())} studio={chat} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Look: / }));
+    fireEvent.click(await screen.findByRole('button', { name: 'All looks' }));
+    expect(chat.setTab).toHaveBeenCalledWith('style');
+  });
+
+  it('one the content check holds back, over the comic’s rating or failed, is not offered here, and never shown beside the rows', () => {
+    const doc = drawnDoc();
+    const [one, two] = doc.style.options;
+    const held = (o: StyleOption, safety: NonNullable<StyleOption['render']['asset']>['safety']): StyleOption => ({ ...o, render: { ...o.render, asset: { ...o.render.asset!, safety } } });
+    const over = held(one, { assessed: 'PG-13', by: 'check', at: 1 });
+    const { tiles } = looksOf({
+      ...doc,
+      settings: { ...doc.settings, rating: 'G' },
+      style: { ...doc.style, status: 'locked', name: over.name, spec: over.spec, board: over.render.asset, options: [over, held(two, { assessed: 'X', by: 'check', at: 1 }), doc.style.options[2]] }
+    });
+    expect(idsOf(tiles)).toEqual(samples(doc));
+    expect(document.querySelector('[data-book-look-art]')).not.toBeNull();
+    expect(document.querySelector('[data-book-look-art] img')?.getAttribute('src') ?? '').not.toContain('lk_1');
+  });
+
+  it('with pages drawn a tap asks once, in the same words as everywhere; Keep changes nothing and gives the tile the focus back', async () => {
+    const { studio, tiles } = looksOf(drawnDoc(withDrawnPages(2)));
+    for (const tile of [tiles[1], tiles.find((t) => t.getAttribute('data-picker-tile') === 'noir-ink')!]) {
+      const name = tile.getAttribute('aria-label')!.split(' · ')[0];
+      tile.focus();
+      fireEvent.click(tile);
+      const ask = await screen.findByRole('alertdialog', { name: `Switch to ${name}?` });
+      expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+      expect(ask).toHaveTextContent(/2 pages .* out of date\. Nothing is (re)?drawn( again)? until you ask\./);
+      fireEvent.click(within(ask).getByRole('button', { name: /^Keep / }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(tile).toHaveFocus();
+    }
+    expect(studio.act).not.toHaveBeenCalled();
+    expect(studio.patch).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Pick a look' })).toBeInTheDocument();
+  });
+
+  it('Switch look applies it once, closes the picker and says so', async () => {
+    const { studio, tiles } = looksOf(drawnDoc(withDrawnPages(1)));
+    fireEvent.click(tiles[1]);
+    fireEvent.click(within(await screen.findByRole('alertdialog', { name: 'Switch to Webtoon?' })).getByRole('button', { name: 'Switch look' }));
+    expect(await screen.findByText(/Your book now uses Webtoon/)).toBeInTheDocument();
+    expect(studio.act).toHaveBeenCalledTimes(1);
+    expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'lk_2' });
+    expect(screen.queryByRole('dialog', { name: 'Pick a look' })).toBeNull();
+    cleanup();
+    // A sample look the same way: one patch, not one per question.
+    const again = looksOf(drawnDoc(withDrawnPages(1)));
+    fireEvent.click(again.tiles.find((t) => t.getAttribute('data-picker-tile') === 'noir-ink')!);
+    fireEvent.click(within(await screen.findByRole('alertdialog', { name: 'Switch to Noir ink?' })).getByRole('button', { name: 'Switch look' }));
+    await waitFor(() => expect(again.studio.patch).toHaveBeenCalledTimes(1));
+    expect(again.studio.act).not.toHaveBeenCalled();
+  });
+
+  it('a question left open is gone when the picker is opened again', async () => {
+    const { studio, tiles } = looksOf(drawnDoc(withDrawnPages(1)));
+    fireEvent.click(tiles[1]);
+    await screen.findByRole('alertdialog');
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    if (!screen.queryByRole('dialog', { name: 'Pick a look' })) fireEvent.click(screen.getByRole('button', { name: /^Look: / }));
+    await screen.findByRole('dialog', { name: 'Pick a look' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(studio.act).not.toHaveBeenCalled();
+  });
+
+  it('with written pages and nothing drawn there is no question: it applies at once', async () => {
+    const { studio, tiles } = looksOf(drawnDoc(withDrawnPages(0)));
+    fireEvent.click(tiles[1]);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'lk_2' }));
+  });
+
+  it('a chosen drawn look and the drawing they brought are never both the look, and "Your drawing" takes the drawn look away', async () => {
+    const doc = drawnDoc();
+    const [one] = doc.style.options;
+    const chosen: ComicDoc = { ...doc, style: { ...doc.style, refs: [drawingRef], status: 'locked', name: one.name, spec: one.spec, board: one.render.asset, chosen: true } };
+    const { studio, tiles } = looksOf(chosen);
+    expect(idsOf(tiles.filter((t) => t.getAttribute('aria-checked') === 'true'))).toEqual(['lk_1']);
+    expect(screen.getByText('Noir ink', { selector: '[data-book-row="look"] *' })).toBeInTheDocument();
+    fireEvent.click(tiles.find((t) => t.getAttribute('data-picker-tile') === 'drawing')!);
+    await waitFor(() => expect(studio.patch).toHaveBeenCalledTimes(1));
+    const after = applyOps(chosen, drawingLookOps(chosen));
+    expect(after.style.status).toBe('empty');
+    expect(after.style.board ?? undefined).toBeUndefined();
+    expect(after.style.refs).toHaveLength(1);
+    expect(after.style.options).toHaveLength(3);
+  });
+
+  it('while their drawings lead, a drawn look chosen before is offered again, not marked as the look', async () => {
+    const doc = drawnDoc();
+    const [one] = doc.style.options;
+    const led: ComicDoc = { ...doc, style: { ...doc.style, refs: [drawingRef], lead: 'samples', strength: 'exact', status: 'locked', name: one.name, spec: one.spec, board: one.render.asset } };
+    const { studio, tiles } = looksOf(led, { caps: { ...SIMPLE, styleSamples: true } as StudioCaps });
+    expect(idsOf(tiles.filter((t) => t.getAttribute('aria-checked') === 'true'))).toEqual(['drawing']);
+    fireEvent.click(tiles[0]);
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'lk_1', switchFrom: 'samples' }));
   });
 
   it('a refused choice is never said to have happened', async () => {

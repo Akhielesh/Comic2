@@ -19,8 +19,8 @@
 //
 // Plan of work (live-agent.md § Plan of work): while an approved plan runs, this same line leads with where the run is
 // ("Step 2 of 4 · Drawing page 3…", borrowing only an activity of the kind the row runs, never a Director edit; while it
-// draws several pictures, the count alone: "5 of 12 pages drawn", the steps are right under it) and
-// shows the run under it: a slim bar on phones, a stepper of the rows on tablets and desktops. Its Stop pauses the plan
+// draws several pictures, the count alone: "5 of 12 pages drawn") and shows the run under it, unless it counts: a slim
+// bar on phones, a stepper of the rows on tablets and desktops. Its Stop pauses the plan
 // (the plan's card then offers Resume). While a Director turn is in flight the line offers no Stop: the composer's Stop
 // is the turn's, and it leaves the plan running. One status line, never a second one.
 //
@@ -258,7 +258,7 @@ export const activityLineLabel = (studio: LiveLineSource, opts: { turnInView?: b
       : 'Stopping. What is being drawn now finishes and is kept…'
     : counted
       ? // "5 of 12 pages drawn" is a count, not a step under way: no "…" after it.
-        run?.drawn
+        /^\d/.test(counted)
         ? counted
         : ellipsize(counted)
       : plan
@@ -374,7 +374,8 @@ export const ActivityLine: React.FC<ActivityLineProps> = ({ studio, className, o
           </button>
         )}
       </div>
-      {plan && !studio.cancelling && <PlanRunProgress plan={plan} slim={phone} />}
+      {/* While the line counts the pictures, the count is the progress: the card in the chat has the one bar. */}
+      {plan && !studio.cancelling && !counting && <PlanRunProgress plan={plan} slim={phone} />}
       {open && others > 0 && (
         <ul className="mb-1 ml-4 space-y-0.5 border-l border-[var(--ds-hairline)] pl-3 text-[12px] text-[var(--ds-muted)]">
           {rest

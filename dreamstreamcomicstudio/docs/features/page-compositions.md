@@ -553,7 +553,7 @@ refused in words when that would pass the lines cap), or both ("Remove panel 2, 
 (`signature.differs`) shows softly; the person always wins. On a drawn page the frames re-crop the drawing for free, each
 panel's lettering staying over its own art, and the fit words and "Redraw page N to fit" follow as for any hand edit.
 Esc and Ctrl/Cmd+Z belong to the sketch while it is open (a text field keeps its own undo); the Gallery's demo opens it
-behind "Try Draw it". The strokes stay on the device. The big-picture variant gets **Pick a look** instead (the Layout
+behind "Try Draw it". The strokes stay on the device. The big-picture variant gets **Move the panels** instead (the Layout
 sheet's three big cards). Button alternative: the bar's Split and the panel's numbers.
 
 Tests: `shared/comic/direct/sketch/sketch.test.ts` (at least 95% of synthetic boxes, lines, scribbles and noise read

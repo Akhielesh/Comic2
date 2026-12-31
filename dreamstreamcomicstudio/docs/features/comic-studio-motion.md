@@ -123,10 +123,9 @@ the take) live in one bounded played-once store, `components/ds/playedOnce.ts` (
 the empty well while it loads), on the after crop, or on a phone on the slider's frame (the earlier take covers the
 after's left half), and on the take's picture only, never the card that holds a price.
 
-**The Board's page count.** The phone tab bar's Board badge and the board's Pages tab badge count up through `CountUp
-mode="change"` (components/ds/CountUp.tsx): the value at once, then a count from the number on screen when pages land
-(180 ms a step, at most 1.1 s), a jump when it falls, and plain under reduced motion or Save-Data. The badge's spoken words
-are unchanged.
+**The Board's page count.** The phone tab bar's Board badge and the board's Pages tab badge are plain text, shown only while
+pages are missing and none is being drawn. During a run the Board tab's icon pulses, and the count stands once: in the
+stage strip or in the line above the message box.
 
 **QA.** Scene `?surface=app&scene=feel` (qa/app/scenes/feel.tsx): a page developing in, a tile to play each moment on,
 the count landing, and Preferences › Touch; the layout smoke records it with motion on (the `motion-on` project) and off

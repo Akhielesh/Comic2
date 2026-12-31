@@ -1,5 +1,5 @@
 // @vitest-environment node
-// "From a picture in the book · Free" (cover_from_page, PUB-1 docs/features/publishing-releases.md): a part of a drawn
+// "Use a page's picture · Free" (cover_from_page, PUB-1 docs/features/publishing-releases.md): a part of a drawn
 // page becomes the cover through one commit, fitted to the cover's shape and cut into the comic's art lane; the painted
 // cover stays in the versions and Undo brings it back with its lettering. Fakes only: no paid call, no network,
 // synthetic docs.

@@ -32,6 +32,8 @@ export const YES_WAITS_IN_CHAT = 'Waiting for your yes in the chat';
 export const YES_WAITS = 'Waiting for your yes';
 /** While the pages are being written nothing waits for the person. */
 export const PAGES_BEING_WRITTEN = 'Writing your pages';
+/** A run is drawing pages: there is nothing to do but watch, so the strip names the run and offers no next step. */
+export const isRunning = (key: StageNextKey): boolean => key === 'watch_drawing';
 
 /** The step in the few words a phone's title line has room for (20 letters, the app's larger text included); any other keeps its own words. */
 const SHORT_STEP: Readonly<Partial<Record<StageNextKey, string>>> = {
@@ -55,10 +57,25 @@ const SHORT_STEP: Readonly<Partial<Record<StageNextKey, string>>> = {
   review_storyboard: 'Next: the storyboard'
 };
 /** Steps whose key has more than one label: the shorter words go by the label. */
-const SHORT_LABEL: Readonly<Record<string, string>> = { 'Read and publish': 'Next: publish', 'Draw page 1 first': 'Next: draw page 1' };
+const SHORT_LABEL: Readonly<Record<string, string>> = {
+  'Redraw the changed pages': 'Next: redraw pages',
+  'Redraw the changed page': 'Next: redraw a page',
+  'Read and publish': 'Next: read it',
+  'Draw page 1 first': 'Next: draw page 1'
+};
 /** The line under a phone's comic name. */
 export const phoneStep = (next: { key: StageNextKey; label: string }, writing = false): string =>
   writing && next.key === 'follow_planning' ? PAGES_BEING_WRITTEN : waitsForYes(next.key) ? YES_WAITS : (SHORT_LABEL[next.label] ?? SHORT_STEP[next.key] ?? `Next: ${lowerFirst(next.label)}`);
+
+/**
+ * The count on the Board tab (a phone's bar and rail, and the board's own Pages tab): pages with a picture, of all, and only
+ * while it says something nothing else does: pages are missing, and none is on its way (a run is counted beside Stop, and
+ * the phone's tab pulses). Null when there is nothing to count.
+ */
+export const pagesDrawnBadge = (facts: StageFacts): { drawn: number; pages: number } | null =>
+  facts.drawn < facts.pages && !isDrawing(facts) ? { drawn: facts.drawn, pages: facts.pages } : null;
+/** Pages are being drawn: some are queued or drawing, or a plan of work is on its way to them. */
+export const isDrawing = (facts: StageFacts): boolean => facts.drawing + (facts.redrawing ?? 0) > 0 || isRunning(facts.next);
 
 /** Drawn and published: the five stages have nothing left to say, so nothing on the screen ticks them off again. */
 export const bookFinished = (facts: Pick<StageFacts, 'done'>): boolean => facts.done.length === COMIC_STAGES.length;

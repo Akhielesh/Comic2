@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, emptyRender, type ComicDoc, type Page, type StyleOption } from './doc';
 import { PAGE_LOOKS, lookPageOf, nextPageLooksOf, otherPageLooksOf, pageLooksOf, swapLook } from './pageLooks';
+import { isSampleLook } from './sampleLooks';
 import { STYLE_PRESETS, getStylePreset } from './stylePresets';
 
 const NOW = 1_700_000_000_000;
@@ -50,6 +51,15 @@ describe('page 1 in four looks', () => {
     expect(looks.presetIds).toHaveLength(PAGE_LOOKS);
     expect(new Set(looks.presetIds).size).toBe(PAGE_LOOKS);
     expect(looks.presetIds[0]).toBe(own);
+  });
+
+  it('shows four looks that have a picture; the looks without one still follow in the next sets', () => {
+    const doc = written((d) => (d.brief = { ...d.brief, genre: 'space opera' }));
+    const first = pageLooksOf(doc)!.presetIds;
+    expect(first.every(isSampleLook), first.join(', ')).toBe(true);
+    const all = pageLooksAll(doc);
+    expect(all.slice(0, PAGE_LOOKS)).toEqual(first);
+    expect([...all].sort()).toEqual(STYLE_PRESETS.map((p) => p.id).sort());
   });
 
   it('the next set leaves out the looks the page was shown in; a single look left is no choice', () => {

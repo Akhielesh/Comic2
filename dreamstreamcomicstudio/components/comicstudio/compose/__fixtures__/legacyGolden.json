@@ -2,22 +2,22 @@
  "note": "The renderers before PE-COMPOSE (756b5a70): hashString of ComicPageView innerHTML (board props; reader props: paper, letteringAriaHidden, eager, develop off; useId tokens renumbered by first appearance), of JSON.stringify of every canvas call renderPageToBlob makes (JPEG, estimateMeasure, fakeCanvas), per page, and of buildPrintHtml per book. Every QA fixture and its rtl edition, and the sample doc.",
  "pages": {
   "lake-1p|pg_1": {
-   "board": "2e0168f7",
-   "reader": "08445aee",
+   "board": "c71574a7",
+   "reader": "a708335a",
    "raster": "274651a7"
   },
   "lake-1p|rtl|pg_1": {
-   "board": "2e0168f7",
+   "board": "c71574a7",
    "raster": "274651a7"
   },
   "heist-12p|pg_1": {
-   "board": "5bed4339",
-   "reader": "99928694",
+   "board": "dff3c729",
+   "reader": "2dadd580",
    "raster": "ce58bf1f"
   },
   "heist-12p|pg_2": {
-   "board": "1f99bb4d",
-   "reader": "29f9adf8",
+   "board": "1b8d9a1d",
+   "reader": "e7b5533c",
    "raster": "6449445c"
   },
   "heist-12p|pg_3": {
@@ -33,8 +33,8 @@
    "reader": "9f1bb273"
   },
   "heist-12p|pg_6": {
-   "board": "4806c033",
-   "reader": "b74125f6",
+   "board": "b98544b3",
+   "reader": "2bd6b81a",
    "raster": "a0ad664c"
   },
   "heist-12p|pg_7": {
@@ -42,23 +42,23 @@
    "reader": "f9b21711"
   },
   "heist-12p|pg_8": {
-   "board": "0fb1186d",
-   "reader": "1d567f9a",
+   "board": "2bde9a6d",
+   "reader": "9c316726",
    "raster": "6206f52e"
   },
   "heist-12p|pg_9": {
-   "board": "0272df01",
-   "reader": "a5096f92",
+   "board": "54a672f1",
+   "reader": "e7005fa6",
    "raster": "e22f06fa"
   },
   "heist-12p|pg_10": {
-   "board": "ec79f322",
-   "reader": "bea8112f",
+   "board": "7737cf62",
+   "reader": "38e8f2ab",
    "raster": "33bc5568"
   },
   "heist-12p|pg_11": {
-   "board": "46f5717f",
-   "reader": "e3ab764c",
+   "board": "f83ae32f",
+   "reader": "7f833780",
    "raster": "d8d5853a"
   },
   "heist-12p|pg_12": {
@@ -66,11 +66,11 @@
    "reader": "ed7235c4"
   },
   "heist-12p|rtl|pg_1": {
-   "board": "5bed4339",
+   "board": "dff3c729",
    "raster": "ce58bf1f"
   },
   "heist-12p|rtl|pg_2": {
-   "board": "1f99bb4d",
+   "board": "1b8d9a1d",
    "raster": "6449445c"
   },
   "heist-12p|rtl|pg_3": {
@@ -83,574 +83,574 @@
    "board": "fcae3d6e"
   },
   "heist-12p|rtl|pg_6": {
-   "board": "b7dc5a03",
+   "board": "acba5e83",
    "raster": "278ae7c2"
   },
   "heist-12p|rtl|pg_7": {
    "board": "fb937ca6"
   },
   "heist-12p|rtl|pg_8": {
-   "board": "0fb1186d",
+   "board": "2bde9a6d",
    "raster": "6206f52e"
   },
   "heist-12p|rtl|pg_9": {
-   "board": "bc0d979b",
+   "board": "aee87f0b",
    "raster": "0d7e6c2e"
   },
   "heist-12p|rtl|pg_10": {
-   "board": "ec79f322",
+   "board": "7737cf62",
    "raster": "33bc5568"
   },
   "heist-12p|rtl|pg_11": {
-   "board": "46f5717f",
+   "board": "f83ae32f",
    "raster": "d8d5853a"
   },
   "heist-12p|rtl|pg_12": {
    "board": "916e5135"
   },
   "deep-40p|pg_1": {
-   "board": "ba68828c",
-   "reader": "dd7a164f",
+   "board": "e42677a0",
+   "reader": "547d98ef",
    "raster": "ce58bf1f"
   },
   "deep-40p|pg_2": {
-   "board": "7e1e3822",
-   "reader": "9b2010c5",
+   "board": "dfe815d6",
+   "reader": "3cd39185",
    "raster": "6449445c"
   },
   "deep-40p|pg_3": {
-   "board": "f4667a50",
-   "reader": "ee833f75",
+   "board": "cf12a79c",
+   "reader": "8f1fc145",
    "raster": "5a651de1"
   },
   "deep-40p|pg_4": {
-   "board": "b5bf96e2",
-   "reader": "68e941d1",
+   "board": "57317d2e",
+   "reader": "86410791",
    "raster": "89b8c397"
   },
   "deep-40p|pg_5": {
-   "board": "093f05e3",
-   "reader": "2534d422",
+   "board": "59e6b24f",
+   "reader": "52b38c92",
    "raster": "d7dc06c4"
   },
   "deep-40p|pg_6": {
-   "board": "20de94fb",
-   "reader": "8f7eeb9a",
+   "board": "540a4f8f",
+   "reader": "db7bfb5a",
    "raster": "e9fa930b"
   },
   "deep-40p|pg_7": {
-   "board": "78f3e20a",
-   "reader": "fc3c8b5d",
+   "board": "b948766e",
+   "reader": "a793ad5d",
    "raster": "5e28fe2a"
   },
   "deep-40p|pg_8": {
-   "board": "3f49c7e0",
-   "reader": "680c0185",
+   "board": "5f59768c",
+   "reader": "53972e75",
    "raster": "6206f52e"
   },
   "deep-40p|pg_9": {
-   "board": "001772f5",
-   "reader": "f1ff21aa",
+   "board": "472496b1",
+   "reader": "ac16a3aa",
    "raster": "bd2b92a6"
   },
   "deep-40p|pg_10": {
-   "board": "391c4ea0",
-   "reader": "224ab919",
+   "board": "e0c1acb4",
+   "reader": "99244169",
    "raster": "33bc5568"
   },
   "deep-40p|pg_11": {
-   "board": "2721bae5",
-   "reader": "a149f222",
+   "board": "d549cbf9",
+   "reader": "ca8ec6a2",
    "raster": "d8d5853a"
   },
   "deep-40p|pg_12": {
-   "board": "06b4b263",
-   "reader": "2cd4e4a4",
+   "board": "48ea4577",
+   "reader": "cd4a7a24",
    "raster": "aa054953"
   },
   "deep-40p|pg_13": {
-   "board": "840bdb34",
-   "reader": "e5b6ca5d",
+   "board": "66aa5408",
+   "reader": "fe9958cd",
    "raster": "b467e3f3"
   },
   "deep-40p|pg_14": {
-   "board": "5029f002",
-   "reader": "1d03179d",
+   "board": "5c31495e",
+   "reader": "d8d6dd1d",
    "raster": "420edee7"
   },
   "deep-40p|pg_15": {
-   "board": "34356396",
-   "reader": "fe4a0a23",
+   "board": "ddaa2f12",
+   "reader": "2d114cf3",
    "raster": "ccca1beb"
   },
   "deep-40p|pg_16": {
-   "board": "1694256f",
-   "reader": "09835c04",
+   "board": "d0f5ced3",
+   "reader": "8070f9b4",
    "raster": "821560be"
   },
   "deep-40p|pg_17": {
-   "board": "ecc9a159",
-   "reader": "e5ac06c8",
+   "board": "103e8e5d",
+   "reader": "b1f1ab38",
    "raster": "702c44f9"
   },
   "deep-40p|pg_18": {
-   "board": "83ca052a",
-   "reader": "6f942047",
+   "board": "06782f06",
+   "reader": "64332e77",
    "raster": "3ab41a30"
   },
   "deep-40p|pg_19": {
-   "board": "3faff9eb",
-   "reader": "0fc40fb6",
+   "board": "113cc5af",
+   "reader": "14000196",
    "raster": "db7c2439"
   },
   "deep-40p|pg_20": {
-   "board": "6624bec7",
-   "reader": "6babb26c",
+   "board": "6a5f82ab",
+   "reader": "eaa4e3fc",
    "raster": "374cebf8"
   },
   "deep-40p|pg_21": {
-   "board": "098a1dab",
-   "reader": "587e927a",
+   "board": "621c99f7",
+   "reader": "42310e6a",
    "raster": "9d7da9c0"
   },
   "deep-40p|pg_22": {
-   "board": "3cdfef4d",
-   "reader": "dd5d2964",
+   "board": "25b8f361",
+   "reader": "53556e74",
    "raster": "f7a72bdf"
   },
   "deep-40p|pg_23": {
-   "board": "224f2ac6",
-   "reader": "78088a87",
+   "board": "b061e2f2",
+   "reader": "7b5ca497",
    "raster": "e62dbf29"
   },
   "deep-40p|pg_24": {
-   "board": "3419757a",
-   "reader": "c258c7cf",
+   "board": "b4aed706",
+   "reader": "8405000f",
    "raster": "1623f264"
   },
   "deep-40p|pg_25": {
-   "board": "13aa4b48",
-   "reader": "abda3603",
+   "board": "a6605e84",
+   "reader": "512049f3",
    "raster": "20828a29"
   },
   "deep-40p|pg_26": {
-   "board": "cb0466f1",
-   "reader": "3eda11da",
+   "board": "14597145",
+   "reader": "003ba30a",
    "raster": "8e2ebaf2"
   },
   "deep-40p|pg_27": {
-   "board": "3446f1c1",
-   "reader": "2ff0f4dc",
+   "board": "89f2e515",
+   "reader": "f1f3da2c",
    "raster": "f8e7914c"
   },
   "deep-40p|pg_28": {
-   "board": "3f25a2ee",
-   "reader": "b0584fa3",
+   "board": "8fa089d2",
+   "reader": "e44f2793",
    "raster": "3a0b406f"
   },
   "deep-40p|pg_29": {
-   "board": "3d599ca0",
-   "reader": "30f4e9e3",
+   "board": "3da1c3ac",
+   "reader": "72f90113",
    "raster": "eabc582e"
   },
   "deep-40p|pg_30": {
-   "board": "76bec9e5",
-   "reader": "81e231e6",
+   "board": "756da2a1",
+   "reader": "3d87b176",
    "raster": "aee925bb"
   },
   "deep-40p|pg_31": {
-   "board": "92fb0d88",
-   "reader": "cf589faf",
+   "board": "98dfcb0c",
+   "reader": "1506587f",
    "raster": "c2592544"
   },
   "deep-40p|pg_32": {
-   "board": "05e5c7a5",
-   "reader": "fcbad464",
+   "board": "29420af9",
+   "reader": "ab166a44",
    "raster": "2949c368"
   },
   "deep-40p|pg_33": {
-   "board": "be0b607d",
-   "reader": "3f93da88",
+   "board": "5b9f8ef9",
+   "reader": "ad2c19d8",
    "raster": "484c947f"
   },
   "deep-40p|pg_34": {
-   "board": "67fd3056",
-   "reader": "e3c10ac7",
+   "board": "217e7f72",
+   "reader": "a19ff0a7",
    "raster": "07db4744"
   },
   "deep-40p|pg_35": {
-   "board": "515bd450",
-   "reader": "fd4fa9db",
+   "board": "5b9dddfc",
+   "reader": "5c4e258b",
    "raster": "20e18304"
   },
   "deep-40p|pg_36": {
-   "board": "2a454b33",
-   "reader": "b53796f2",
+   "board": "cd05cf0f",
+   "reader": "ecfbcca2",
    "raster": "c34a72c3"
   },
   "deep-40p|pg_37": {
-   "board": "eb79a4c8",
-   "reader": "2667dc43",
+   "board": "0603d65c",
+   "reader": "68162823",
    "raster": "ee0abae5"
   },
   "deep-40p|pg_38": {
-   "board": "dc0d0ea1",
-   "reader": "70a4f468",
+   "board": "5f9f58bd",
+   "reader": "286aec38",
    "raster": "d7ab4117"
   },
   "deep-40p|pg_39": {
-   "board": "324b7a69",
-   "reader": "2ab48930",
+   "board": "aae66435",
+   "reader": "97d207e0",
    "raster": "14366f76"
   },
   "deep-40p|pg_40": {
-   "board": "a3d9b58d",
-   "reader": "79790bf2",
+   "board": "97a86f51",
+   "reader": "a753f092",
    "raster": "96f92650"
   },
   "deep-40p|rtl|pg_1": {
-   "board": "ba68828c",
+   "board": "e42677a0",
    "raster": "ce58bf1f"
   },
   "deep-40p|rtl|pg_2": {
-   "board": "7e1e3822",
+   "board": "dfe815d6",
    "raster": "6449445c"
   },
   "deep-40p|rtl|pg_3": {
-   "board": "5b64cb9a",
+   "board": "a6dbdefe",
    "raster": "e23f203b"
   },
   "deep-40p|rtl|pg_4": {
-   "board": "b5bf96e2",
+   "board": "57317d2e",
    "raster": "89b8c397"
   },
   "deep-40p|rtl|pg_5": {
-   "board": "093f05e3",
+   "board": "59e6b24f",
    "raster": "d7dc06c4"
   },
   "deep-40p|rtl|pg_6": {
-   "board": "0b70cfc1",
+   "board": "0882c96d",
    "raster": "f86c0d4c"
   },
   "deep-40p|rtl|pg_7": {
-   "board": "78f3e20a",
+   "board": "b948766e",
    "raster": "5e28fe2a"
   },
   "deep-40p|rtl|pg_8": {
-   "board": "3f49c7e0",
+   "board": "5f59768c",
    "raster": "6206f52e"
   },
   "deep-40p|rtl|pg_9": {
-   "board": "16364b4b",
+   "board": "7cd3da07",
    "raster": "b1e2fa2c"
   },
   "deep-40p|rtl|pg_10": {
-   "board": "391c4ea0",
+   "board": "e0c1acb4",
    "raster": "33bc5568"
   },
   "deep-40p|rtl|pg_11": {
-   "board": "2721bae5",
+   "board": "d549cbf9",
    "raster": "d8d5853a"
   },
   "deep-40p|rtl|pg_12": {
-   "board": "0b91da0c",
+   "board": "d838c8e0",
    "raster": "54f6b3b2"
   },
   "deep-40p|rtl|pg_13": {
-   "board": "840bdb34",
+   "board": "66aa5408",
    "raster": "b467e3f3"
   },
   "deep-40p|rtl|pg_14": {
-   "board": "5029f002",
+   "board": "5c31495e",
    "raster": "420edee7"
   },
   "deep-40p|rtl|pg_15": {
-   "board": "5a024108",
+   "board": "f042d0b4",
    "raster": "8c6b2549"
   },
   "deep-40p|rtl|pg_16": {
-   "board": "1694256f",
+   "board": "d0f5ced3",
    "raster": "821560be"
   },
   "deep-40p|rtl|pg_17": {
-   "board": "ecc9a159",
+   "board": "103e8e5d",
    "raster": "702c44f9"
   },
   "deep-40p|rtl|pg_18": {
-   "board": "6764ccc8",
+   "board": "d0fd2ebc",
    "raster": "8db6fe18"
   },
   "deep-40p|rtl|pg_19": {
-   "board": "3faff9eb",
+   "board": "113cc5af",
    "raster": "db7c2439"
   },
   "deep-40p|rtl|pg_20": {
-   "board": "6624bec7",
+   "board": "6a5f82ab",
    "raster": "374cebf8"
   },
   "deep-40p|rtl|pg_21": {
-   "board": "70bb339f",
+   "board": "950c8333",
    "raster": "dbfd559b"
   },
   "deep-40p|rtl|pg_22": {
-   "board": "3cdfef4d",
+   "board": "25b8f361",
    "raster": "f7a72bdf"
   },
   "deep-40p|rtl|pg_23": {
-   "board": "224f2ac6",
+   "board": "b061e2f2",
    "raster": "e62dbf29"
   },
   "deep-40p|rtl|pg_24": {
-   "board": "812443d0",
+   "board": "43ebdc94",
    "raster": "5974e38b"
   },
   "deep-40p|rtl|pg_25": {
-   "board": "13aa4b48",
+   "board": "a6605e84",
    "raster": "20828a29"
   },
   "deep-40p|rtl|pg_26": {
-   "board": "cb0466f1",
+   "board": "14597145",
    "raster": "8e2ebaf2"
   },
   "deep-40p|rtl|pg_27": {
-   "board": "fdcb2c8b",
+   "board": "0a3530c7",
    "raster": "4b6b5a7c"
   },
   "deep-40p|rtl|pg_28": {
-   "board": "3f25a2ee",
+   "board": "8fa089d2",
    "raster": "3a0b406f"
   },
   "deep-40p|rtl|pg_29": {
-   "board": "3d599ca0",
+   "board": "3da1c3ac",
    "raster": "eabc582e"
   },
   "deep-40p|rtl|pg_30": {
-   "board": "badf2bb3",
+   "board": "67dca3c7",
    "raster": "44a574a6"
   },
   "deep-40p|rtl|pg_31": {
-   "board": "92fb0d88",
+   "board": "98dfcb0c",
    "raster": "c2592544"
   },
   "deep-40p|rtl|pg_32": {
-   "board": "05e5c7a5",
+   "board": "29420af9",
    "raster": "2949c368"
   },
   "deep-40p|rtl|pg_33": {
-   "board": "03b715d3",
+   "board": "e929b5af",
    "raster": "bd961359"
   },
   "deep-40p|rtl|pg_34": {
-   "board": "67fd3056",
+   "board": "217e7f72",
    "raster": "07db4744"
   },
   "deep-40p|rtl|pg_35": {
-   "board": "515bd450",
+   "board": "5b9dddfc",
    "raster": "20e18304"
   },
   "deep-40p|rtl|pg_36": {
-   "board": "b87dae60",
+   "board": "e757710c",
    "raster": "ee6ac11c"
   },
   "deep-40p|rtl|pg_37": {
-   "board": "eb79a4c8",
+   "board": "0603d65c",
    "raster": "ee0abae5"
   },
   "deep-40p|rtl|pg_38": {
-   "board": "dc0d0ea1",
+   "board": "5f9f58bd",
    "raster": "d7ab4117"
   },
   "deep-40p|rtl|pg_39": {
-   "board": "c2fcad8b",
+   "board": "cf20c667",
    "raster": "aa35f358"
   },
   "deep-40p|rtl|pg_40": {
-   "board": "a3d9b58d",
+   "board": "97a86f51",
    "raster": "96f92650"
   },
   "webtoon-20p|pg_1": {
-   "board": "dff6dafc",
-   "reader": "7304f863",
+   "board": "8cd07a00",
+   "reader": "c32fbc93",
    "raster": "5ef342c8"
   },
   "webtoon-20p|pg_2": {
-   "board": "b9939e0c",
-   "reader": "431606f5",
+   "board": "d82ac2f8",
+   "reader": "ecd98185",
    "raster": "1a73358b"
   },
   "webtoon-20p|pg_3": {
-   "board": "a46f5be2",
-   "reader": "d4b9cacb",
+   "board": "bd61719e",
+   "reader": "ca830fab",
    "raster": "d1c59b2f"
   },
   "webtoon-20p|pg_4": {
-   "board": "230975fe",
-   "reader": "25df4045",
+   "board": "0bc4e282",
+   "reader": "de3b1815",
    "raster": "827e75a9"
   },
   "webtoon-20p|pg_5": {
-   "board": "b47c450d",
-   "reader": "0d55f254",
+   "board": "c64f18b1",
+   "reader": "1d5554f4",
    "raster": "b06a74f8"
   },
   "webtoon-20p|pg_6": {
-   "board": "e11b970c",
-   "reader": "790a92ab",
+   "board": "4c6c1620",
+   "reader": "f297aefb",
    "raster": "6c096adc"
   },
   "webtoon-20p|pg_7": {
-   "board": "d9656388",
-   "reader": "8a0f2617",
+   "board": "8766f3c4",
+   "reader": "d9fcdb17",
    "raster": "a6888809"
   },
   "webtoon-20p|pg_8": {
-   "board": "fc26691e",
-   "reader": "514b5afd",
+   "board": "631cff5a",
+   "reader": "43f0baed",
    "raster": "e9ef1615"
   },
   "webtoon-20p|pg_9": {
-   "board": "2bf2d643",
-   "reader": "17a81908",
+   "board": "402efd47",
+   "reader": "3a52c478",
    "raster": "4818da28"
   },
   "webtoon-20p|pg_10": {
-   "board": "13dc18d7",
-   "reader": "eef10d9c",
+   "board": "512d674b",
+   "reader": "fa207a9c",
    "raster": "d46934c7"
   },
   "webtoon-20p|pg_11": {
-   "board": "a73e46ab",
-   "reader": "f829cc16",
+   "board": "f9519027",
+   "reader": "c3330fc6",
    "raster": "7313da96"
   },
   "webtoon-20p|pg_12": {
-   "board": "85a9efee",
-   "reader": "c91cbe63",
+   "board": "5931795a",
+   "reader": "309737e3",
    "raster": "32ba99e1"
   },
   "webtoon-20p|pg_13": {
-   "board": "cd137879",
-   "reader": "9d58bc2e",
+   "board": "88c229d5",
+   "reader": "e07d2efe",
    "raster": "92ebd50d"
   },
   "webtoon-20p|pg_14": {
-   "board": "e0cdc661",
-   "reader": "d17185f8",
+   "board": "86465a75",
+   "reader": "4e026188",
    "raster": "23eeb4f2"
   },
   "webtoon-20p|pg_15": {
-   "board": "7b6ce3a9",
-   "reader": "3a36d4dc",
+   "board": "2e63b66d",
+   "reader": "a601917c",
    "raster": "b172ffc3"
   },
   "webtoon-20p|pg_16": {
-   "board": "6e11ee43",
-   "reader": "f062f428",
+   "board": "bd06b27f",
+   "reader": "6fe04908",
    "raster": "9f3e75ec"
   },
   "webtoon-20p|pg_17": {
-   "board": "22df4934",
-   "reader": "a50863f3",
+   "board": "430c4308",
+   "reader": "54e8f633",
    "raster": "b8ac266f"
   },
   "webtoon-20p|pg_18": {
-   "board": "cb4a2dde",
-   "reader": "4172d589",
+   "board": "a8cfeaca",
+   "reader": "8f567a89",
    "raster": "62971e75"
   },
   "webtoon-20p|pg_19": {
-   "board": "de7f7a00",
-   "reader": "cf6bb3fb",
+   "board": "690e074c",
+   "reader": "56990a8b",
    "raster": "d35b1185"
   },
   "webtoon-20p|pg_20": {
-   "board": "06beb52f",
-   "reader": "32ba16ac",
+   "board": "9abc90d3",
+   "reader": "3542ebbc",
    "raster": "f551ba67"
   },
   "webtoon-20p|rtl|pg_1": {
-   "board": "dff6dafc",
+   "board": "8cd07a00",
    "raster": "5ef342c8"
   },
   "webtoon-20p|rtl|pg_2": {
-   "board": "b9939e0c",
+   "board": "d82ac2f8",
    "raster": "1a73358b"
   },
   "webtoon-20p|rtl|pg_3": {
-   "board": "a46f5be2",
+   "board": "bd61719e",
    "raster": "d1c59b2f"
   },
   "webtoon-20p|rtl|pg_4": {
-   "board": "230975fe",
+   "board": "0bc4e282",
    "raster": "827e75a9"
   },
   "webtoon-20p|rtl|pg_5": {
-   "board": "b47c450d",
+   "board": "c64f18b1",
    "raster": "b06a74f8"
   },
   "webtoon-20p|rtl|pg_6": {
-   "board": "e11b970c",
+   "board": "4c6c1620",
    "raster": "6c096adc"
   },
   "webtoon-20p|rtl|pg_7": {
-   "board": "d9656388",
+   "board": "8766f3c4",
    "raster": "a6888809"
   },
   "webtoon-20p|rtl|pg_8": {
-   "board": "fc26691e",
+   "board": "631cff5a",
    "raster": "e9ef1615"
   },
   "webtoon-20p|rtl|pg_9": {
-   "board": "2bf2d643",
+   "board": "402efd47",
    "raster": "4818da28"
   },
   "webtoon-20p|rtl|pg_10": {
-   "board": "13dc18d7",
+   "board": "512d674b",
    "raster": "d46934c7"
   },
   "webtoon-20p|rtl|pg_11": {
-   "board": "a73e46ab",
+   "board": "f9519027",
    "raster": "7313da96"
   },
   "webtoon-20p|rtl|pg_12": {
-   "board": "85a9efee",
+   "board": "5931795a",
    "raster": "32ba99e1"
   },
   "webtoon-20p|rtl|pg_13": {
-   "board": "cd137879",
+   "board": "88c229d5",
    "raster": "92ebd50d"
   },
   "webtoon-20p|rtl|pg_14": {
-   "board": "e0cdc661",
+   "board": "86465a75",
    "raster": "23eeb4f2"
   },
   "webtoon-20p|rtl|pg_15": {
-   "board": "7b6ce3a9",
+   "board": "2e63b66d",
    "raster": "b172ffc3"
   },
   "webtoon-20p|rtl|pg_16": {
-   "board": "6e11ee43",
+   "board": "bd06b27f",
    "raster": "9f3e75ec"
   },
   "webtoon-20p|rtl|pg_17": {
-   "board": "22df4934",
+   "board": "430c4308",
    "raster": "b8ac266f"
   },
   "webtoon-20p|rtl|pg_18": {
-   "board": "cb4a2dde",
+   "board": "a8cfeaca",
    "raster": "62971e75"
   },
   "webtoon-20p|rtl|pg_19": {
-   "board": "de7f7a00",
+   "board": "690e074c",
    "raster": "d35b1185"
   },
   "webtoon-20p|rtl|pg_20": {
-   "board": "06beb52f",
+   "board": "9abc90d3",
    "raster": "f551ba67"
   },
   "stress|pg_1": {
-   "board": "37fbbcd7",
-   "reader": "1cd16020",
+   "board": "dbf730b7",
+   "reader": "c128d6ac",
    "raster": "1459e00f"
   },
   "stress|pg_2": {
@@ -666,8 +666,8 @@
    "reader": "e4ea96bb"
   },
   "stress|pg_5": {
-   "board": "6a13796e",
-   "reader": "93865919",
+   "board": "ccc4470e",
+   "reader": "1909a095",
    "raster": "d1ece384"
   },
   "stress|pg_6": {
@@ -675,8 +675,8 @@
    "reader": "50b0bb35"
   },
   "stress|pg_7": {
-   "board": "32fc9b73",
-   "reader": "db67bc1e",
+   "board": "9d9358d3",
+   "reader": "397c971a",
    "raster": "974664de"
   },
   "stress|pg_8": {
@@ -692,8 +692,8 @@
    "reader": "a855d924"
   },
   "stress|pg_11": {
-   "board": "38878f3a",
-   "reader": "16bfd6ef",
+   "board": "999b5eca",
+   "reader": "833f5733",
    "raster": "3b08e1b4"
   },
   "stress|pg_12": {
@@ -701,8 +701,8 @@
    "reader": "b80a9671"
   },
   "stress|pg_13": {
-   "board": "ce88db94",
-   "reader": "4e798ea5",
+   "board": "3ed5f9c4",
+   "reader": "0b052011",
    "raster": "4272a740"
   },
   "stress|pg_14": {
@@ -718,8 +718,8 @@
    "reader": "c53f2d85"
   },
   "stress|pg_17": {
-   "board": "24cffca3",
-   "reader": "6521882e",
+   "board": "ea66e9c3",
+   "reader": "30b2cc42",
    "raster": "4fa54a59"
   },
   "stress|pg_18": {
@@ -727,8 +727,8 @@
    "reader": "3c577c9b"
   },
   "stress|pg_19": {
-   "board": "6517ebcd",
-   "reader": "6cfff3a4",
+   "board": "9e63cb1d",
+   "reader": "8e362238",
    "raster": "7c21c917"
   },
   "stress|pg_20": {
@@ -736,7 +736,7 @@
    "reader": "db0b979b"
   },
   "stress|rtl|pg_1": {
-   "board": "1a6d4871",
+   "board": "f9505e51",
    "raster": "0cace3b5"
   },
   "stress|rtl|pg_2": {
@@ -749,14 +749,14 @@
    "board": "0dc71ff0"
   },
   "stress|rtl|pg_5": {
-   "board": "bad8e2fa",
+   "board": "79d9ce1a",
    "raster": "a80fceb8"
   },
   "stress|rtl|pg_6": {
    "board": "bf62a89c"
   },
   "stress|rtl|pg_7": {
-   "board": "fbbf6bb4",
+   "board": "69f61854",
    "raster": "6d701cf0"
   },
   "stress|rtl|pg_8": {
@@ -769,14 +769,14 @@
    "board": "21eaf20d"
   },
   "stress|rtl|pg_11": {
-   "board": "70d75bec",
+   "board": "4267f27c",
    "raster": "197e1d55"
   },
   "stress|rtl|pg_12": {
    "board": "42cd4a80"
   },
   "stress|rtl|pg_13": {
-   "board": "8b9edbcd",
+   "board": "d10757fd",
    "raster": "658f4687"
   },
   "stress|rtl|pg_14": {
@@ -789,103 +789,103 @@
    "board": "b9dc88ee"
   },
   "stress|rtl|pg_17": {
-   "board": "7e40d751",
+   "board": "033870f1",
    "raster": "bf331b25"
   },
   "stress|rtl|pg_18": {
    "board": "ef294406"
   },
   "stress|rtl|pg_19": {
-   "board": "083969a3",
+   "board": "be0ef473",
    "raster": "12e536cd"
   },
   "stress|rtl|pg_20": {
    "board": "9e4facdc"
   },
   "chat-14|pg_1": {
-   "board": "74585e3f",
-   "reader": "cfffa764",
+   "board": "776c1e6f",
+   "reader": "5f37c370",
    "raster": "ce58bf1f"
   },
   "chat-14|pg_2": {
-   "board": "7b916ec1",
-   "reader": "436b079a",
+   "board": "5e94ba61",
+   "reader": "b90fdcb6",
    "raster": "6449445c"
   },
   "chat-14|pg_3": {
-   "board": "9ba611cc",
-   "reader": "ebfea947",
+   "board": "e19ffe8c",
+   "reader": "50393a7b",
    "raster": "3c0c06cf"
   },
   "chat-14|pg_4": {
-   "board": "62a005e8",
-   "reader": "5d8cce21",
+   "board": "5878fd98",
+   "reader": "9b41c1f5",
    "raster": "89b8c397"
   },
   "chat-14|pg_5": {
-   "board": "dac248e1",
-   "reader": "f8985342",
+   "board": "92d79031",
+   "reader": "47f713b6",
    "raster": "d7dc06c4"
   },
   "chat-14|pg_6": {
-   "board": "7d835157",
-   "reader": "0a114258",
+   "board": "6f602dc7",
+   "reader": "da9f0b44",
    "raster": "a0ad664c"
   },
   "chat-14|pg_7": {
-   "board": "4b37afc5",
-   "reader": "691234e2",
+   "board": "7ed7fc45",
+   "reader": "f4ee2e7e",
    "raster": "5e28fe2a"
   },
   "chat-14|pg_8": {
-   "board": "cd8c8eb5",
-   "reader": "f6ffd7e8",
+   "board": "b48933e5",
+   "reader": "51b3a98c",
    "raster": "6206f52e"
   },
   "chat-14|pg_9": {
-   "board": "703c5ec3",
-   "reader": "9a66a162",
+   "board": "9f9665d3",
+   "reader": "98114496",
    "raster": "e22f06fa"
   },
   "chat-14|rtl|pg_1": {
-   "board": "74585e3f",
+   "board": "776c1e6f",
    "raster": "ce58bf1f"
   },
   "chat-14|rtl|pg_2": {
-   "board": "7b916ec1",
+   "board": "5e94ba61",
    "raster": "6449445c"
   },
   "chat-14|rtl|pg_3": {
-   "board": "754396b0",
+   "board": "976909f0",
    "raster": "c3fea6a1"
   },
   "chat-14|rtl|pg_4": {
-   "board": "62a005e8",
+   "board": "5878fd98",
    "raster": "89b8c397"
   },
   "chat-14|rtl|pg_5": {
-   "board": "dac248e1",
+   "board": "92d79031",
    "raster": "d7dc06c4"
   },
   "chat-14|rtl|pg_6": {
-   "board": "08eebeff",
+   "board": "ba88a42f",
    "raster": "278ae7c2"
   },
   "chat-14|rtl|pg_7": {
-   "board": "4b37afc5",
+   "board": "7ed7fc45",
    "raster": "5e28fe2a"
   },
   "chat-14|rtl|pg_8": {
-   "board": "cd8c8eb5",
+   "board": "b48933e5",
    "raster": "6206f52e"
   },
   "chat-14|rtl|pg_9": {
-   "board": "650fdf95",
+   "board": "5e0e8de5",
    "raster": "0d7e6c2e"
   },
   "sample|pg_1": {
-   "board": "2702cbf6",
-   "reader": "2a033101",
+   "board": "8648bdb6",
+   "reader": "fa103ce5",
    "raster": "e06ef3eb"
   },
   "sample|pg_2": {
@@ -901,8 +901,8 @@
    "reader": "a05fc9c1"
   },
   "sample|pg_5": {
-   "board": "c383eb18",
-   "reader": "502105fb",
+   "board": "455f1dd8",
+   "reader": "d90f64d7",
    "raster": "a9c18960"
   },
   "sample|pg_6": {

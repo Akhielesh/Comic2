@@ -14,6 +14,8 @@
 // The S2b integration re-recorded it on the merged tree just before PE-COMPOSE (22084f2c), whose legacy DOM equals dev
 // 99b870c4's: dev's S2a changes had moved the board and reader DOM of the 756b5a70 recording (raster and print did
 // not move), and S2a added the chat-14 fixture.
+// Board and reader DOM re-recorded once more when the lettering SVG gained text-rendering="geometricPrecision" (LetteringSvg);
+// without that attribute every hash equalled the recording before it, and raster and print did not move.
 //
 // The print document's @font-face URLs are where Vite resolves each @fontsource file, which depends on where
 // node_modules physically lives (a symlinked shared tree resolves through "/@fs/<its path>/node_modules/…", a real

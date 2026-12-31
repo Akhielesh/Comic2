@@ -14,9 +14,9 @@
       "id": "vqa-fp-jump-to-latest",
       "check": "collision",
       "owner": "P1-QA",
-      "reason": "visualqa §3 (P2-3): the floating 'Jump to latest' pill sits over the message list by design.",
+      "reason": "visualqa §3 (P2-3): the floating 'Jump to latest' pill sits over the message list by design; it is named 'See the price' while a price waits under the view.",
       "match": {
-        "label": "jump to latest|^latest$"
+        "label": "jump to latest|^latest$|(^|<> )see the price( <>|$)"
       }
     },
     {

@@ -6,7 +6,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Card, ComicDoc, Gate, Msg, NextStep, RenderState } from '../../../shared/comic/doc';
-import { KEEP_IT, READ_THE_PAGES } from '../../../shared/comic/chipPolicy';
+import { KEEP_IT, READ_THE_PAGES, SEE_WHAT_CHANGED } from '../../../shared/comic/chipPolicy';
 import { __resetKeptTakes, isTakeKept } from './keptTakes';
 import { AssistantMessage } from './MessageItem';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices, showUsagePrices, type FakeStudio } from './testing/fixtures';
@@ -88,6 +88,18 @@ describe('the chips: one main step, one quiet other', () => {
     unmount();
     show(m, makeFakeStudio({ doc, pagesInView: true }));
     expect(labels()).toEqual([]);
+  });
+
+  it('a step taken out because its pages are on screen leaves no other step as the main one', () => {
+    const read: NextStep = { label: 'Read it', client: { type: 'open_reader' } };
+    const m = msg('She stands closer now.', { nextSteps: [SEE_WHAT_CHANGED, read] });
+    const doc = makeSampleDoc();
+    doc.pages.forEach((p) => (p.render = { ...p.render, status: 'ready', asset: { path: `${p.id}.webp`, source: 'generated', at: 1 }, specHash: 'the old way' }));
+    const { unmount } = show(m, makeFakeStudio({ doc }));
+    expect(steps()).toEqual(['main: See what changed', 'quiet: Read it']);
+    unmount();
+    show(m, makeFakeStudio({ doc, pagesInView: true }));
+    expect(steps()).toEqual(['quiet: Read it']);
   });
 
   it('people who see a share of their usage never see dollars', () => {

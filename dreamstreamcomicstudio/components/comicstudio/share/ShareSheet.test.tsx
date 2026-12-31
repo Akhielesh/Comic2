@@ -163,7 +163,7 @@ describe('ShareSheet', () => {
     const studio = studioWith(view({ visibility: 'private', status: null, slug: undefined, url: undefined, stats: undefined }));
     vi.mocked(api.publishComic).mockResolvedValue(view());
     render(<ShareSheet studio={studio} open onClose={vi.fn()} />);
-    expect(screen.getByText(/Only you can see this comic/)).toBeInTheDocument();
+    expect(screen.getByText('Private. Only you can see it.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'Anyone with the link' }));
     // The switches wait under "More options" (PUB-1): the defaults hold without opening it.
     expect(screen.queryByRole('checkbox', { name: /Readers can download/ })).toBeNull();
@@ -409,6 +409,33 @@ describe('ShareSheet', () => {
 describe('ShareSheet: Library + link in one step (DS-R0)', () => {
   const privateView = () => view({ visibility: 'private', status: null, slug: undefined, url: undefined, stats: undefined });
 
+  it('not shared yet: says it is private, asks who gets to read it, and names missing pages only when some have no picture', () => {
+    const drawn = (n: number, of: number) => {
+      const doc = makeSampleDoc();
+      const page = doc.pages[0]!;
+      doc.pages = Array.from({ length: of }, (_, i) => ({
+        ...page,
+        id: `pg_${i + 1}`,
+        n: i + 1,
+        // Changed since it was drawn, or being drawn again: each still has its picture.
+        render: i < n ? { status: i % 2 ? ('stale' as const) : ('rendering' as const), history: [], asset: { path: `u/p/${i + 1}.webp`, source: 'generated' as const, at: 1 } } : { status: 'none' as const, history: [] }
+      }));
+      return doc;
+    };
+    const lineFor = (n: number, of: number, publication: PublicationOwnerView | null = privateView()) => {
+      const { unmount } = render(<ShareSheet studio={makeFakeStudio({ doc: drawn(n, of), publication })} open onClose={vi.fn()} />);
+      expect(screen.getByText('Private. Only you can see it.')).toBeInTheDocument();
+      const said = screen.getByText(/^Pick who gets to read it\./).textContent;
+      unmount();
+      return said;
+    };
+    expect(lineFor(12, 12)).toBe('Pick who gets to read it.');
+    expect(lineFor(9, 12)).toBe('Pick who gets to read it. 3 pages have no picture yet.');
+    expect(lineFor(11, 12)).toBe('Pick who gets to read it. 1 page has no picture yet.');
+    // Counted from the comic itself, so it is said before the server has answered too, and never moves when it does.
+    expect(lineFor(9, 12, null)).toBe('Pick who gets to read it. 3 pages have no picture yet.');
+  });
+
   it('a comic never published names two choices, Anyone with the link and Everyone, each with its hint, and never says "gallery"', () => {
     render(<ShareSheet studio={studioWith(privateView())} open onClose={vi.fn()} />);
     const radios = within(screen.getByRole('radiogroup', { name: 'Who can read it' })).getAllByRole('radio');
@@ -417,8 +444,8 @@ describe('ShareSheet: Library + link in one step (DS-R0)', () => {
     expect(radios.every((r) => r.getAttribute('aria-checked') === 'false')).toBe(true);
     expect(screen.getByRole('radio', { name: 'Anyone with the link' })).toHaveAccessibleDescription('Anyone with the link can read it; it isn’t listed or searchable.');
     expect(screen.getByRole('radio', { name: 'Everyone' })).toHaveAccessibleDescription('Listed in the Library, with a link to share. Checked for PG-13 before it’s listed.');
-    // Not published yet: the line says what the choice is.
-    expect(screen.getByText(/Only you can see this comic/)).toHaveTextContent('Pick who can read it: a read-only link people can open on any device, or the Library too.');
+    // Not published yet: one line asks for the choice; the tiles say what each one is.
+    expect(screen.getByText(/^Pick who gets to read it\./)).toBeInTheDocument();
     expect(screen.getByRole('dialog').textContent).not.toMatch(/gallery/i);
     // Picking a way shows the panel's explainer.
     fireEvent.click(screen.getByRole('radio', { name: 'Everyone' }));
@@ -600,7 +627,7 @@ describe('ShareSheet: honest while the comic is being checked (AH-1)', () => {
     const { rerender } = render(<ShareSheet studio={studio} open onClose={vi.fn()} />);
     const dialog = screen.getByRole('dialog');
     expect(screen.getByText('Published · Link only')).toBeInTheDocument();
-    expect(dialog.textContent).not.toMatch(/Private —|Only you can see/);
+    expect(dialog.textContent).not.toMatch(/Private\.|Only you can see/);
     expect(screen.getByRole('radio', { name: 'Link only' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByRole('radio', { name: 'Private' })).toHaveAttribute('aria-checked', 'false');
     expect(screen.getByText('Checking your comic…')).toBeInTheDocument();
@@ -628,24 +655,24 @@ describe('ShareSheet: honest while the comic is being checked (AH-1)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t check your comic.');
     expect(screen.getByText('Published · In the Library + link')).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Library + link' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByRole('dialog').textContent).not.toMatch(/Private —|Only you can see/);
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/Private\.|Only you can see/);
     unmount();
     const paused = makeSampleDoc();
     paused.publication = mirrorOf({ status: 'suspended' });
     render(<ShareSheet studio={makeFakeStudio({ doc: paused, publication: null, refreshPublication: vi.fn(() => new Promise<void>(() => undefined)) })} open onClose={vi.fn()} />);
     expect(screen.getByText(/Paused by review/)).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Library + link' })).toBeDisabled();
-    expect(screen.getByRole('dialog').textContent).not.toMatch(/Private —|Only you can see/);
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/Private\.|Only you can see/);
   });
 
   it('a private comic with no mirror still reads "Private" while it is checked (that is true), and a server view with no drawn page keeps today’s message', async () => {
     const pending = deferred();
     const studio = makeFakeStudio({ publication: null, refreshPublication: vi.fn(() => pending.promise) });
     const { rerender } = render(<ShareSheet studio={studio} open onClose={vi.fn()} />);
-    expect(screen.getByText('Private — only you can see it')).toBeInTheDocument();
+    expect(screen.getByText('Private. Only you can see it.')).toBeInTheDocument();
     // Never published: the Publish sheet's two tiles, neither chosen yet.
     expect(within(screen.getByRole('radiogroup', { name: 'Who can read it' })).getAllByRole('radio').map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'false']);
-    expect(screen.getByText(/Only you can see this comic/)).toBeInTheDocument();
+    expect(screen.getByText(/^Pick who gets to read it\./)).toBeInTheDocument();
     await act(async () => pending.resolve());
     const none = privateView();
     none.readiness = { ...none.readiness, ok: false, drawnPages: 0 };
@@ -668,7 +695,7 @@ describe('ShareSheet: once the server has answered, its answer wins (AH-1 review
     const studio = makeFakeStudio({ doc, publication: null, refreshPublication: vi.fn(async () => undefined) });
     render(<ShareSheet studio={studio} open onClose={vi.fn()} />);
     await act(async () => undefined);
-    expect(screen.getByText('Private — only you can see it')).toBeInTheDocument();
+    expect(screen.getByText('Private. Only you can see it.')).toBeInTheDocument();
     // Not published: the first-publish tiles, never the live sheet's three-way choice.
     expect(screen.queryByRole('radio', { name: 'Private' })).toBeNull();
     fireEvent.click(screen.getByRole('radio', { name: 'Everyone' }));
@@ -689,7 +716,7 @@ describe('ShareSheet: once the server has answered, its answer wins (AH-1 review
     await waitFor(() => expect(studio.refresh).toHaveBeenCalled());
     // The server's owner view is gone (useStudio maps the 404 to null); the doc still holds the old mirror.
     rerender(<ShareSheet studio={{ ...studio, publication: null }} open onClose={vi.fn()} />);
-    expect(screen.getByText('Private — only you can see it')).toBeInTheDocument();
+    expect(screen.getByText('Private. Only you can see it.')).toBeInTheDocument();
     // Back to never published: the tiles to publish again (a new link), neither chosen.
     expect(screen.getByRole('radio', { name: 'Anyone with the link' })).toHaveAttribute('aria-checked', 'false');
     expect(screen.queryByRole('radio', { name: 'Private' })).toBeNull();
@@ -862,9 +889,9 @@ describe('shareModel', () => {
     expect(statusLine(null, mirror)).toEqual({ label: 'Published · Link only', tone: 'unlisted' });
     expect(statusLine(undefined, { ...mirror, visibility: 'public' })).toEqual({ label: 'Published · In the Library + link', tone: 'public' });
     expect(statusLine(null, { ...mirror, status: 'suspended' }).tone).toBe('warn');
-    expect(statusLine(null, null).label).toBe('Private — only you can see it');
+    expect(statusLine(null, null).label).toBe('Private. Only you can see it.');
     // The owner view, once here, always wins over the mirror.
-    expect(statusLine(view({ visibility: 'private', status: null, slug: undefined }), mirror).label).toBe('Private — only you can see it');
+    expect(statusLine(view({ visibility: 'private', status: null, slug: undefined }), mirror).label).toBe('Private. Only you can see it.');
     expect(middleEllipsis('abcdefghijklmnopqrstuvwxyz', 10)).toHaveLength(10);
     expect(isInAppBrowser('Mozilla/5.0 Instagram 300.0')).toBe(true);
     expect(fileNameFor('../Spice: Run?/', 'pdf')).toBe('Spice-Run.pdf');

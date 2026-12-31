@@ -5,7 +5,9 @@
 // phone it lives in the thumb zone, in the Director Dock above the tab bar (dr-dock; DirectorDock.tsx), so the header
 // is Back · Title · Share · ⋯ at heart. At 320–430 px they cannot all sit beside a readable name, so the name keeps
 // HEADER_TITLE_MIN_PX and the rest gives way in this order:
-//   1. Below WALLET_IN_MENU_BELOW the wallet is in ⋯ already (the Spending row there is on every phone).
+//   1. The wallet is in ⋯ already (the Spending row there is on every phone) for a person on DreamStream's allowance, at
+//      every phone width: a bare "≈28%" beside Share explains nothing, and the row says "≈28% of your usage". With an own
+//      key ("$0.42" explains itself) it is there below WALLET_IN_MENU_BELOW.
 //   2. The wallet moves into ⋯.
 //   3. Share moves into ⋯ (a Share row; the sheet itself is unchanged).
 // ⋯'s own grouped rows (KID-1's "How I talk") stay together: rows that move in go above them.
@@ -16,7 +18,7 @@ import { createContext } from 'react';
 
 /** The comic's name never gets less than this on a phone header (6rem). */
 export const HEADER_TITLE_MIN_PX = 96;
-/** Below this width the wallet always lives in ⋯ (its Spending row), whatever else the header shows. */
+/** Below this width an own key's wallet always lives in ⋯ (its Spending row), whatever else the header shows. */
 export const WALLET_IN_MENU_BELOW = 360;
 
 const TARGET_PX = 44;
@@ -26,16 +28,15 @@ const CHAR_PX = 7.5;
 /** The key's balance pill where a phone header shows it (from 560 px). */
 const KEY_BALANCE_PX = 112;
 
-/** The wallet's width: icon-only, or a figure ("$0.42", "≈4%") in the borderless icon family. */
-export const walletWidth = (figure: string | null | undefined, withIcon: boolean): number =>
-  !figure ? TARGET_PX : Math.max(TARGET_PX, Math.ceil(12 + (withIcon ? 14 + 4 : 0) + figure.length * CHAR_PX));
+/** The wallet's width: its figure ("$0.42") in the borderless icon family. */
+export const walletWidth = (figure: string): number => Math.max(TARGET_PX, Math.ceil(12 + figure.length * CHAR_PX));
 
 export interface PhoneHeaderInput {
   width: number;
   /** The Share slot shows (the comic has loaded). */
   share: boolean;
-  /** The wallet's width (walletWidth), or false where the header has none. */
-  wallet: number | false;
+  /** The wallet's width (walletWidth), 'allowance' for a person on DreamStream's allowance (in ⋯), or false for none. */
+  wallet: number | 'allowance' | false;
   /** The usage meter (governed, not on an own key). */
   usage?: boolean;
   /** History's and the Handmade book's icons, where their widths show them. */
@@ -62,7 +63,7 @@ export function phoneHeaderFit(input: PhoneHeaderInput): PhoneHeaderFit {
   const titleFor = (choice: Choice): number => {
     const widths = [
       input.share && !choice.shareInMenu ? TARGET_PX : 0,
-      input.wallet !== false && !choice.walletInMenu ? input.wallet : 0,
+      typeof input.wallet === 'number' && !choice.walletInMenu ? input.wallet : 0,
       input.usage ? TARGET_PX : 0,
       input.history ? TARGET_PX : 0,
       input.handmade ? TARGET_PX : 0,
@@ -77,7 +78,7 @@ export function phoneHeaderFit(input: PhoneHeaderInput): PhoneHeaderFit {
     (c) => ({ ...c, shareInMenu: input.share })
   ];
   let choice: Choice = {
-    walletInMenu: input.wallet !== false && input.width < WALLET_IN_MENU_BELOW,
+    walletInMenu: input.wallet === 'allowance' || (input.wallet !== false && input.width < WALLET_IN_MENU_BELOW),
     shareInMenu: false
   };
   for (const step of steps) {

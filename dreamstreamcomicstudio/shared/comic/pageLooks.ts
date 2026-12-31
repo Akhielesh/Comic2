@@ -27,7 +27,7 @@ export const lookPageOf = (doc: ComicDoc): Page | undefined => {
   return page?.panels.length && !doc.pages.some((p) => busy(p.render) || p.render.asset?.path) ? page : undefined;
 };
 
-/** That page in four looks: the comic's own look first, then the best fits. */
+/** That page in four looks: the comic's own look first, then the ones the app has a drawing of, best fit first (pageLookPresets). */
 export const pageLooksOf = (doc: ComicDoc): PageLooks | null => {
   const page = lookPageOf(doc);
   return page ? { type: 'render_style_options', pageId: page.id, presetIds: pageLookPresets(doc, PAGE_LOOKS) } : null;
@@ -50,6 +50,6 @@ export const nextPageLooksOf = (doc: ComicDoc): PageLooks | null => {
   return doc.style.options.some((o) => o.pageId === page.id) ? otherPageLooksOf(doc, page.id) : pageLooksOf(doc);
 };
 
-/** Another look for one of an offered set: the next best fit that is not in it. */
+/** Another look for one of an offered set, in the same place; a look that is in the set already changes nothing. */
 export const swapLook = (doc: Pick<ComicDoc, 'brief' | 'format' | 'style'>, presetIds: readonly string[], out: string, into: string): string[] =>
   getStylePreset(into) && !presetIds.includes(into) ? presetIds.map((id) => (id === out ? into : id)) : [...presetIds];

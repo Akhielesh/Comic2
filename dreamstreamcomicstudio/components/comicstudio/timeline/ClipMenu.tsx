@@ -132,7 +132,7 @@ export function clipMenuItems(
     if (clip.mismatch) items.push({ action: 'fit', label: `Fit to ${clip.mismatch.want}`, meta: 'Free', icon: icon(Crop), disabled: clip.busy, reason: busyReason });
     items.push({
       action: 'cover_redesign',
-      label: clip.drawn ? 'Redesign the cover' : 'Draw the cover',
+      label: clip.drawn ? 'Make another cover' : 'Make the cover',
       meta: price(opts.coverUsd),
       icon: icon(RefreshCw),
       disabled: clip.busy,

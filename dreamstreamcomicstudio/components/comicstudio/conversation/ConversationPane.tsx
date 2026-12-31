@@ -53,7 +53,7 @@ import { cx } from './ui';
 import { isSpendAction, type StudioAction } from '../../../shared/comic/ops';
 import type { NextStep } from '../../../shared/comic/doc';
 import { newsWords, runOfMessage } from './runNews';
-import { revealApproval } from './revealApproval';
+import { approveBelow, revealApproval } from './revealApproval';
 import { prefersReducedMotion } from '../../ds/useReducedMotion';
 import { useVoice } from '../voice/useVoice';
 
@@ -214,6 +214,7 @@ export const ConversationRows: React.FC<{
               settles={settles}
               docKey={docKey}
               rating={rateable.ids.has(msg.id) ? (msg.id === rateable.latest ? 'latest' : 'older') : undefined}
+              older={msg.id !== lastAssistantId && msg.id !== rateable.latest}
             />
           );
         // Older messages skip rendering while offscreen (cheap on long conversations). One wrapper for every row,
@@ -310,6 +311,9 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio: give
   const [pinned, setPinned] = useState(true);
   /** Something is scrolled past the top edge (it fades there instead of being cut through). */
   const [scrolled, setScrolled] = useState(false);
+  /** An open Approve waits under the bottom edge: the arrow says so and goes to it. */
+  const [priceBelow, setPriceBelow] = useState(false);
+  const lookForPrice = useCallback(() => setPriceBelow(!!scrollRef.current && approveBelow(scrollRef.current)), []);
 
   const rows = useConversationRows(studio);
   const { entries, isEmpty, lastEntry, showThinking } = rows;
@@ -340,7 +344,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio: give
   if (doc && landed.current.comic !== doc.id) landed.current = { comic: doc.id, ids: new Set(doc.conversation.map((m) => m.id)) };
 
   /** Keeps a pinned chat on the latest; an answer that no longer fits the view is held at its first line instead. */
-  const stick = useCallback(() => {
+  const keepPlace = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
     if (!pinnedRef.current) {
@@ -367,6 +371,12 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio: give
     el.scrollTop = el.scrollHeight;
     setPinned(true);
   }, []);
+  const stick = useCallback(() => {
+    keepPlace();
+    lookForPrice();
+  }, [keepPlace, lookForPrice]);
+  // An approval opened, answered or replaced while the person reads elsewhere.
+  useLayoutEffect(lookForPrice, [doc, replaceList, lookForPrice]);
 
   const onScroll = () => {
     const el = scrollRef.current;
@@ -380,6 +390,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio: give
     pinnedRef.current = near && !held;
     setPinned(near);
     setScrolled(el.scrollTop > 4);
+    lookForPrice();
   };
 
   // What arrived while the person reads further up: the arrow says it. A run that was drawing and is done now counts too
@@ -479,6 +490,10 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio: give
     composerRef.current?.addFiles(e.dataTransfer.files);
   };
 
+  // The arrow back down: what is new, else the price that waits there, else just the latest.
+  const toPrice = !news && priceBelow;
+  const arrowWords = news ?? (toPrice ? 'See the price' : null);
+
   return (
     <section ref={sectionRef} aria-label="Conversation" className={cx('relative flex h-full min-h-0 w-full flex-col', className)} onDragOver={onDragOver} onDrop={onDrop}>
       {doc && !replaceList && <DirectorDraftControl key={doc.id} studio={studio} readComposerDraft={() => composerRef.current?.readDraft?.() ?? ''} />}
@@ -521,22 +536,26 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio: give
       )}
 
       <div className={cx('relative shrink-0 px-3 pt-0.5 sm:px-4', insetBottom ? 'pb-[max(0.75rem,var(--sa-bottom-eff,0px))]' : 'pb-2')} data-composer-dock>
-        {!replaceList && !pinned && (
+        {!replaceList && (!pinned || toPrice) && (
           <div className="pointer-events-none absolute inset-x-0 bottom-full mb-1 flex justify-center">
             <button
               type="button"
               onClick={() => {
+                if (toPrice) {
+                  pinnedRef.current = false;
+                  if (scrollRef.current && revealApproval(scrollRef.current)) return;
+                }
                 // Something new that is taller than the view is read from its first line; else the latest.
                 pinnedRef.current = true;
                 if (news && lastReplyRef.current) landed.current.ids.delete(lastReplyRef.current);
                 if (news) stick();
                 if (pinnedRef.current) scrollToBottom(!prefersReducedMotion());
               }}
-              aria-label={news ? `${news}. Jump to latest` : 'Jump to latest'}
-              title="Jump to latest"
+              aria-label={news ? `${news}. Jump to latest` : (arrowWords ?? 'Jump to latest')}
+              title={toPrice ? undefined : 'Jump to latest'}
               className={cn(
                 'pointer-events-auto inline-flex h-9 items-center justify-center gap-1.5 rounded-full text-[13px] font-medium text-[var(--ds-ink)] hover:bg-[var(--ds-raised)] coarse:h-11',
-                news ? 'px-3.5' : 'w-9 coarse:w-11',
+                arrowWords ? 'px-3.5' : 'w-9 coarse:w-11',
                 GLASS_STRONG,
                 HAIRLINE,
                 SHADOW_SOFT,
@@ -545,7 +564,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio: give
                 FOCUS_RING
               )}
             >
-              {news}
+              {arrowWords}
               <ArrowDown className="h-[18px] w-[18px]" aria-hidden />
             </button>
           </div>

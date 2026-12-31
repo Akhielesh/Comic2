@@ -1,6 +1,7 @@
 // The cover part of "Make it look great" (PUB-1; docs/features/publishing-releases.md):
-//   - the cover picture: As drawn, "From a picture in the book · Free" (cover_from_page, with its way back), or a new
-//     painted cover at its price (a direct tap starts at once and says what it costs; the balance check still stops it);
+//   - the cover picture: As drawn, "Use a page's picture · Free" (cover_from_page, with its way back), or "Make the
+//     cover" / "Make another cover" at its price (a direct tap starts at once and says what it costs; the balance check
+//     still stops it). While the Book card or its run draws the comic, there is no price here (board/bookHold.ts);
 //   - the title look (8 masthead tiles drawn on the person's own art), its place (top, middle, bottom), its colour (dots
 //     from the art's palette), the kicker line (≤ 40) and the badge ("No. 2", ≤ 12).
 // A painted cover keeps its painted title: it gets the kicker and the badge on top, and "Make the title editable" (a
@@ -22,6 +23,7 @@ import { Button } from '../../ds/Button';
 import { PresetGrid } from '../../ds/PresetGrid';
 import { Segmented } from '../../ds/Segmented';
 import type { StudioController } from '../types';
+import { coverHold, coverTooEarly } from '../board/bookHold';
 import { estimateOne, studioByok } from '../board/boardModel';
 import { useCostFormat } from '../board/costFormat';
 import { useStudioPrices } from '../usage/useStudioPrices';
@@ -117,6 +119,8 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
   const preset = (doc.cover?.titleStyle?.preset ?? 'classic') as MastheadPresetId;
   const colour = doc.cover?.titleStyle?.title?.textColor?.toLowerCase();
   const noCover = !bookHasCover(doc);
+  // The Book card, or the book it started, draws the cover too: one price, on that card.
+  const hold = coverHold(doc, { planning: !!studio.writingPages });
   const drawing = doc.cover?.render?.status === 'queued' || doc.cover?.render?.status === 'rendering';
   const coverUsd = estimateOne(doc, 'cover', byok, 1, prices).usd;
   const patch = (ops: ReturnType<typeof kickerOps>, label: string) => ops.length && void studio.patch(ops, { label });
@@ -155,14 +159,18 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
               </Button>
             )}
             <Button variant="outline" size="sm" aria-expanded={picking} disabled={disabled || drawing} onClick={() => setPicking((v) => !v)}>
-              From a picture in the book · Free
+              Use a page’s picture · Free
             </Button>
             {/* A direct tap: it starts at once and says what it costs (no colour beside the price). */}
-            {!waiting && <Button variant="outline" size="sm" disabled={disabled || !!busy || drawing} onClick={() => act('draw', () => studio.act({ type: 'render_cover', quotedUsd: coverUsd }))}>
-              {asset ? 'Paint another cover' : 'Draw a cover'} · {cost.quote(coverUsd)}
+            {!waiting && !hold && <Button variant="outline" size="sm" disabled={disabled || !!busy || drawing} onClick={() => act('draw', () => studio.act({ type: 'render_cover', quotedUsd: coverUsd }))}>
+              {asset ? 'Make another cover' : 'Make the cover'} · {cost.quote(coverUsd)}
             </Button>}
           </div>}
           {waiting && !noCover && <p className="m-0 text-[12px] text-[var(--ds-muted)]">Drawing the cover is waiting for your OK above.</p>}
+          {!waiting && hold && !noCover && !drawing && <p className="m-0 text-[12px] text-[var(--ds-muted)]">{hold}</p>}
+          {!waiting && !hold && !noCover && !drawing && coverTooEarly(doc, byok) && (
+            <p className="m-0 text-[12px] text-[var(--ds-muted)]">Redraw your changed pages first: that draws a new character picture, and a cover made before it would show the old one.</p>
+          )}
           {drawing && <p className="m-0 text-[12px] text-[var(--ds-muted)]">The cover is being drawn. The choices come back when it’s done.</p>}
           {picking && !noCover && (
             <div className="min-w-0 space-y-2">
@@ -232,7 +240,7 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
         asset && (
           <div className="min-w-0 space-y-2">
             <p className="m-0 text-[13px] text-[var(--ds-muted)]">The title is painted into this cover. The line above it and the badge sit on top.</p>
-            {!waiting && !noCover && <Button variant="outline" size="sm" disabled={disabled || !!busy || drawing} onClick={() => act('textless', () => studio.act({ type: 'render_cover', textless: true, quotedUsd: coverUsd }))}>
+            {!waiting && !hold && !noCover && <Button variant="outline" size="sm" disabled={disabled || !!busy || drawing} onClick={() => act('textless', () => studio.act({ type: 'render_cover', textless: true, quotedUsd: coverUsd }))}>
               Make the title editable · {cost.quote(coverUsd)}
             </Button>}
           </div>

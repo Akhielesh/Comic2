@@ -8,20 +8,25 @@
 //   • every card shows its art, its number, how it stands and the one thing it needs; the rest is in its menu;
 //   • every card has the timeline's clip menu (⋯, long-press on touch, right-click, Shift+F10):
 //     versions, compare, redraw, Fit (Free), duplicate, insert, move, delete — free edits with undo;
-//   • "Include the cover" on the draw-all button, quoted exactly like the server's gate;
+//   • the draw-all button only while a page has no picture yet, quoted exactly like the server's gate; pages that changed
+//     since they were drawn are sold by the Redraw tray (one button, the chat's price);
 //   • the Book section: title page, "The End", back cover, spreads and trim — free software pages;
-//   • density (large / compact cards, remembered per device in `cs.pages.cols`);
+//   • density: small cards until every page has a picture, then large (always small on a phone); a size the person chose
+//     wins, remembered per device in `cs.pages.cols`;
 //   • thumbnails use the ≤ 480w variants; art sits behind the content-check veil;
 //   • art drawn at the wrong shape says so ("1:1 · book is 4:5") with a free "Fit to 4:5";
 //   • prices print through formatCostForUser: governed users see a share of their usage, never dollars;
 //   • one price per spend: while a page-render approval is open, the header's draw-all and selection and every card
-//     that approval draws show "Waiting for your OK above" instead of their own button and price.
+//     that approval draws show "Waiting for your OK above" instead of their own button and price;
+//   • one thing for sale at a time: while the Book card waits, or the book it started is being drawn (bookHold.ts), every
+//     card is `held`: no draw button and no price, and nothing about it is locked.
 
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { everyPageHasPicture, pageChanged } from '../../../shared/comic/direct/pictured';
 import { trayMayShow } from '../../../shared/comic/direct/trayGate';
 import { createPortal } from 'react-dom';
 import { BookOpen, CheckSquare, ChevronDown, CircleAlert, CircleCheck, Crop, Image as ImageIcon, LayoutGrid, LayoutTemplate, MoreHorizontal, PenLine, RotateCcw, ScanSearch, ScrollText, SquareMousePointer } from 'lucide-react';
-import { artModeOf, bookOf, newId, type ComicDoc, type Page, type RenderTarget, type WorkPlanStatus } from '../../../shared/comic/doc';
+import { artModeOf, bookOf, newId, type ComicDoc, type Page, type RenderTarget } from '../../../shared/comic/doc';
 import { composedLayoutsOn, isComposed } from '../../../shared/comic/composition/family';
 import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from './cellsModel';
 import { CellsSweep } from './CellsSweep';
@@ -33,7 +38,7 @@ import { planUsd } from '../../../shared/comic/priceBook';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
 import { coverNeedsDraw, quoteRenderPages } from '../../../shared/comic/plan';
 import { comicStage } from '../../../shared/comic/stage';
-import { isPlanLive, offerOpen, remainingSteps } from '../../../shared/comic/workPlan';
+import { isPlanLive } from '../../../shared/comic/workPlan';
 import { canServeToOwner, effectiveRating, type ContentRating } from '../../../shared/comic/safety';
 import type { StudioController } from '../types';
 import { openHandmadeBench } from '../handmade/openBench';
@@ -59,6 +64,7 @@ import { aspectNumber, pageAspectOf } from './balloonGeometry';
 import { storyboardOffered } from '../confidence/storyboardModel';
 import { drawWhat, estimateDraw, estimateOne, hasImage, heldBackPages, isBusy, jobModel, openPageRenderGate, pageDrawUsd, pageVisualStatus, pagesForIds, plural, renderModelNickname, sheetVisualStatus, studioByok } from './boardModel';
 import { HeldBackNote } from './HeldBackNote';
+import { bookHold, coverHold, type BookHold } from './bookHold';
 import { useCostFormat, type CostFormat } from './costFormat';
 import { useStudioPrices } from '../usage/useStudioPrices';
 import { OVERLINE, STATUS_INK, TONE_TEXT, TWO_LINE_TEXT } from '../../chat/studioDesign';
@@ -74,6 +80,7 @@ import { BookLayoutRow, BookRhythm } from './BookLayoutRow';
 import { PageDesignRow } from './PageDesignEntry';
 import { PlanProgress } from './PlanProgress';
 import { EmptyHint, GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, Segmented, SectionTitle, StatusChip, Surface, SwitchRow, cx, drawButtonFor, useClickGuard } from './ui';
+import './boardPages.css';
 
 // ── Density ──────────────────────────────────────────────────────────────────
 
@@ -94,21 +101,26 @@ const GRID: Record<PagesDensity, string> = {
   // Big enough to read the art: two across beside the conversation on a laptop, three on a wide screen.
   '1': 'grid items-start gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))]',
   // 2 × 128 + gap fits a 320 px phone's content width (288 px); 360 px phones get two roomy columns.
-  '2': 'grid items-start gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(min(100%,128px),1fr))]'
+  // On a touch screen the cards are a little wider (.board-small-cards, boardPages.css).
+  '2': 'grid items-start gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(min(100%,128px),1fr))] board-small-cards'
 };
 
 /** A large card on a high-density desktop screen: the 480 px picture would be drawn soft. Phones and Save-Data keep it. */
 const sharpDesktop = (): boolean =>
   typeof window !== 'undefined' && window.devicePixelRatio > 1 && window.innerWidth >= 1024 && !saveDataOn();
 
-export const readDensity = (fallback: PagesDensity): PagesDensity => {
+/** The card size the person chose on this device, or null. */
+const storedDensity = (): PagesDensity | null => {
   try {
     const v = globalThis.localStorage?.getItem(DENSITY_KEY);
-    return v === '1' || v === '2' ? v : fallback;
+    return v === '1' || v === '2' ? v : null;
   } catch {
-    return fallback;
+    return null;
   }
 };
+
+/** Small cards show a whole plan at once; once every page has its picture, large ones show the art. Small on a phone. */
+export const defaultDensity = (doc: Pick<ComicDoc, 'pages'>, phone: boolean): PagesDensity => (phone || !everyPageHasPicture(doc) ? '2' : '1');
 
 const storeDensity = (v: PagesDensity) => {
   try {
@@ -168,13 +180,6 @@ const WAITING_FOR_OK = 'Waiting for your OK above';
 const WaitingNote: React.FC<{ header?: boolean; children?: string }> = ({ header, children = WAITING_FOR_OK }) => (
   <span className={cx('min-w-0 leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]', header ? 'text-[12px]' : 'text-[11px]')}>{children}</span>
 );
-/** In place of the draw-all while the comic's one offer waits, or its run draws the pages: its card is in the chat. */
-const PLAN_DRAWS: Partial<Record<WorkPlanStatus, string>> = {
-  proposed: 'Your Book card has the price. Approve it in the chat.',
-  running: 'Your pages are being drawn, one step after another.',
-  paused: 'The drawing is paused. Resume or end it in the chat.'
-};
-
 /**
  * What an open page-render approval would draw: the pages and the cover its own run picks (the quote's targets, the
  * rule the server's run uses), or null while none is open. Those cards print no price and no draw button of their own,
@@ -258,9 +263,14 @@ export const PageCard: React.FC<{
   rating?: ContentRating;
   /** Open the clip menu anchored at this card, with the card's own rows. */
   onMenu?: (anchor: Element | null, extra: CardMenuItem[]) => void;
-  /** This page is in the open page-render approval (default: worked out from `doc.gate`). */
+  /** This page is in the open page-render approval (default: worked out from `doc.gate`). Locks the card and says so. */
   waiting?: boolean;
-}> = ({ studio, doc, page, selected, onToggleSelect, selecting = selected, byok, cost: costProp, compact = false, rating: ratingProp, onMenu, waiting: waitingProp }) => {
+  /** Something else draws this page (the Book card, or the book it started): no draw button and no price here. Unlike
+   *  `waiting` it locks nothing and says nothing: the page is as it is, planned or drawn. */
+  held?: boolean;
+  /** The Redraw tray above lists this page and its price, so the card names none for drawing it again. */
+  inTray?: boolean;
+}> = ({ studio, doc, page, selected, onToggleSelect, selecting = selected, byok, cost: costProp, compact = false, rating: ratingProp, onMenu, waiting: waitingProp, held = false, inTray = false }) => {
   const waiting = waitingProp ?? !!pageGateTargets(doc)?.pageIds.has(page.id);
   const DrawButton = drawButtonFor(doc);
   const fallbackCost = useCostFormat(studio.caps);
@@ -340,7 +350,9 @@ export const PageCard: React.FC<{
   const composedOn = composedLayoutsOn(studio.caps);
   const canLayout = !doc.handmade && composedOn && page.panels.length > 0 && (artModeOf(page) !== 'panels' || drawn) && !waiting && !busy && !blocked;
   // Drawn to the layout: the page's word after a drawing into cells (loose: a panel cropped tight; off: as drawn).
-  const cellsNotice = !waiting && !blocked && !!cellsNoticeView(page, studio.caps);
+  // Off comes with a priced redraw, which waits while the page is for sale somewhere else; loose is free.
+  const cells = !waiting && !blocked ? cellsNoticeView(page, studio.caps) : null;
+  const cellsNotice = !!cells && !((held || inTray) && cells.kind === 'off');
   // The page's layout and why, in words anyone can read (not only on hover): with the script or the plan it belongs to.
   const layoutCaption = !compact && (scriptView || sketched) && isComposed(doc) ? layoutCaptionOf(doc, page, layoutAudienceOf(doc, studio.caps)) : null;
   const mismatch = drawn && !blocked ? aspectMismatch(doc, asset) : null;
@@ -430,7 +442,7 @@ export const PageCard: React.FC<{
   );
 
   // The one thing this page needs, with its price: nothing while it draws, waits for an OK, or is done.
-  const needsDraw = !waiting && !blocked && (status === 'failed' || status === 'stale' || (status === 'planned' && page.panels.length > 0));
+  const needsDraw = !waiting && !held && !blocked && (status === 'failed' || (status === 'stale' && !inTray) || (status === 'planned' && page.panels.length > 0));
   // A planned page is one of many waiting: the draw-all leads, and this one is quiet beside it.
   const CardDraw = status === 'planned' ? GhostButton : DrawButton;
   const drawWords = status === 'planned' ? 'Draw' : status === 'failed' ? 'Try again' : 'Draw again';
@@ -474,7 +486,7 @@ export const PageCard: React.FC<{
                   <SafetyVeil
                     asset={asset}
                     rating={rating}
-                    onRedrawSafer={() => render(true)}
+                    onRedrawSafer={held ? undefined : () => render(true)}
                     redrawPrice={saferPrice}
                     onCheckAgain={() => void studio.act({ type: 'safety_recheck', target })}
                   >
@@ -486,7 +498,7 @@ export const PageCard: React.FC<{
               <SafetyVeil
                 asset={asset}
                 rating={rating}
-                onRedrawSafer={() => render(true)}
+                onRedrawSafer={held ? undefined : () => render(true)}
                 redrawPrice={saferPrice}
                 onCheckAgain={() => void studio.act({ type: 'safety_recheck', target })}
                 onChangeRating={() => studio.setTab('story')}
@@ -506,7 +518,7 @@ export const PageCard: React.FC<{
         {select}
       </div>
 
-      <header className={cx('mt-1.5 flex min-w-0 items-center gap-1.5 px-0.5', compact && '[container-type:inline-size]')}>
+      <header className={cx('mt-1.5 flex min-w-0 items-center px-0.5', compact ? 'gap-1 [container-type:inline-size]' : 'gap-1.5')}>
         {compact ? (
           // "PAGE 12" as an overline where the card has room, "P12" where it has not; read as "Page 12" either way.
           <h4 className={cx('min-w-0 flex-1 truncate', OVERLINE)} title={chapterTitle ?? `Page ${page.n}`}>
@@ -556,6 +568,8 @@ export const PageCard: React.FC<{
       <footer className="flex min-w-0 flex-wrap items-center gap-1.5 px-0.5 [&:not(:empty)]:mt-1.5">
         {/* The approval above draws this page and prices it once, there. */}
         {waiting && <WaitingNote />}
+        {/* A small card has no room for the word beside its number; a large one says it there. */}
+        {held && !waiting && compact && status === 'planned' && <span className="text-[11px] leading-snug text-[var(--ds-muted)]">Planned</span>}
         {needsDraw && (
           <>
             <CardDraw size="xs" busy={busyKey === 'render'} onClick={() => render()} aria-describedby={priceId} aria-label={`${drawWords} page ${page.n}`}>
@@ -580,7 +594,7 @@ export const PageCard: React.FC<{
         {styleView?.note && driftOpen && (
           <div id={driftId} data-line="style" className="flex w-full min-w-0 flex-col items-start gap-1">
             <p className="m-0 text-[11.5px] leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]">{styleView.note}</p>
-            {styleView.redraw && !waiting && (
+            {styleView.redraw && !waiting && !held && !inTray && (
               <GhostButton
                 size="xs"
                 busy={busyKey === 'closer'}
@@ -631,7 +645,9 @@ export const CoverCard: React.FC<{
   onTextOpenChange?: (open: boolean) => void;
   /** The open page-render approval also draws the cover (default: worked out from `doc.gate`). */
   waiting?: boolean;
-}> = ({ studio, doc, byok, cost: costProp, rating: ratingProp, compact = false, onMenu, textOpen, onTextOpenChange, waiting: waitingProp }) => {
+  /** The cover's turn has not come, or something else draws it: no draw button and no price, and nothing is locked. */
+  held?: boolean;
+}> = ({ studio, doc, byok, cost: costProp, rating: ratingProp, compact = false, onMenu, textOpen, onTextOpenChange, waiting: waitingProp, held = false }) => {
   const waiting = waitingProp ?? !!pageGateTargets(doc)?.cover;
   const fallbackCost = useCostFormat(studio.caps);
   const cost = costProp ?? fallbackCost;
@@ -651,6 +667,10 @@ export const CoverCard: React.FC<{
   const saferUsd = redrawPrice(doc, 'cover', byok, prices);
   const design = (safe = false) => fire('cover', () => studio.act({ type: 'render_cover', ...(safe ? { safe: true } : {}), quotedUsd: safe ? saferUsd : price }));
   const drawn = hasImage(render);
+  // No cover yet, or one that shows an older title, look or character (never an earlier one the person went back to).
+  // Any other drawn cover is drawn again from its menu, which names the price. One the safety check holds back has its
+  // own "Redraw safer" with a price on it, as a page has.
+  const needsDraw = !waiting && !held && (!a || canServeToOwner(a)) && !isBusy(render) && (!drawn || coverNeedsDraw(doc));
   const title = doc.cover.title || doc.brief.title;
   const mismatch = drawn && a && canServeToOwner(a) ? aspectMismatch(doc, a) : null;
   const priceId = 'price-cover';
@@ -679,7 +699,7 @@ export const CoverCard: React.FC<{
         onArt={<CoverTitleLayer doc={doc} aspect={aspect} />}
         safety={{
           rating,
-          onRedrawSafer: () => design(true),
+          onRedrawSafer: held ? undefined : () => design(true),
           redrawPrice: cost.quote(saferUsd),
           onCheckAgain: () => void studio.act({ type: 'safety_recheck', target: { kind: 'cover' } }),
           onChangeRating: () => studio.setTab('story')
@@ -711,14 +731,13 @@ export const CoverCard: React.FC<{
             model={renderModelNickname(doc, isBusy(render) ? undefined : render, 'cover')}
             typicalSec={spec.latencySec}
             error={render.error}
-            onRetry={() => design()}
             overImage={drawn && !!src.url}
             compact
           />
         }
       />
-      <header className="mt-1.5 flex min-w-0 items-center gap-1.5 px-0.5">
-        <h4 className={compact ? cx('min-w-0 flex-1 truncate', OVERLINE) : 'min-w-0 truncate text-[13px] font-semibold text-[var(--ds-ink)]'}>Cover</h4>
+      <header className={cx('mt-1.5 flex min-w-0 items-center gap-1.5 px-0.5', compact && 'flex-wrap')}>
+        <h4 className={compact ? cx('flex-auto whitespace-nowrap', OVERLINE) : 'min-w-0 truncate text-[13px] font-semibold text-[var(--ds-ink)]'}>Cover</h4>
         {status !== 'planned' && status !== 'ready' && !compact && <StatusChip status={status} className="shrink-0" />}
         <span className="ml-auto flex shrink-0 items-center gap-1">
           <GhostButton size="xs" onClick={() => setDetails(!details)} aria-expanded={details} aria-label={compact ? 'Cover title and words' : 'Edit the title and words of the cover'} className={compact ? 'px-2' : undefined}>
@@ -734,11 +753,10 @@ export const CoverCard: React.FC<{
       <footer className="flex min-w-0 flex-wrap items-center gap-1.5 px-0.5 [&:not(:empty)]:mt-1.5">
         {/* The approval above draws the cover too and prices it once, there. */}
         {waiting && <WaitingNote />}
-        {/* A drawn cover is drawn again from its menu, which names the price. */}
-        {!waiting && !drawn && !isBusy(render) && (
+        {needsDraw && (
           <>
             <GhostButton size="xs" busy={busyKey === 'cover'} onClick={() => design()} aria-describedby={priceId}>
-              Design cover
+              {drawn ? 'Make another cover' : 'Make the cover'}
             </GhostButton>
             <PriceNote id={priceId}>{cost.quote(price)}</PriceNote>
           </>
@@ -794,17 +812,18 @@ const PlanHeader: React.FC<{
   clearSelection: () => void;
   density: PagesDensity;
   onDensity: (d: PagesDensity) => void;
+  /** What draws the comic instead (the Book card, or its run): one line stands for the draw buttons. */
+  hold: BookHold | null;
   /** The studio's status strip: the tools stand in its row. Without it, in one row above the pages. */
   toolsHost?: HTMLElement | null;
   /** The Book bar under the pages: the card size waits there when no row above the pages has another tool to hold. */
   dockHost?: HTMLElement | null;
-}> = ({ studio, doc, byok, cost, selected, clearSelection, density, onDensity, toolsHost, dockHost }) => {
+}> = ({ studio, doc, byok, cost, selected, clearSelection, density, onDensity, hold, toolsHost, dockHost }) => {
   const { busyKey, fire } = useClickGuard(3000);
-  const [includeCover, setIncludeCover] = useState(false);
   // Quoted exactly as the server's gate quotes this "Render all": the same targets (overfull pages held back, as its
   // plan check holds them back), the same estimate, the same PriceBook.
   const prices = useStudioPrices(studio);
-  const quote = quoteRenderPages(doc, { includeCover, byok, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride, holdBack: {}, ...(prices ? { prices } : {}) });
+  const quote = quoteRenderPages(doc, { byok, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride, holdBack: {}, ...(prices ? { prices } : {}) });
   const chosen = estimateDraw(doc, pagesForIds(doc, selected), byok, prices);
   const draft = doc.planStatus !== 'approved';
   const inStrip = !!toolsHost;
@@ -812,26 +831,31 @@ const PlanHeader: React.FC<{
   // steps back; in the strip it also does beside a next step that is somewhere else (a question, a top-up).
   const nextIsHere = useMemo(() => !inStrip || comicStage(doc).next.place === 'pages', [inStrip, doc]);
   const DrawButton = nextIsHere ? drawButtonFor(doc) : GhostButton;
-  // A page-render approval open in the banner above IS this spend: its price is shown once, there. The draw-all, its
-  // price and its cover option wait (one muted line instead), and so does Render selected with its price; all of them
-  // come back as soon as the approval closes.
+  // A page-render approval open in the banner above IS this spend: its price is shown once, there. The draw-all and its
+  // price wait (one muted line instead), and so does Render selected with its price; all of them come back as soon as
+  // the approval closes. A plan of work that draws the pages is that spend too, on its own card (`hold`).
   const waitingForOk = !!pageGateTargets(doc);
-  // A plan of work that draws the pages is that spend too, on its own card: these come back once it is done or ended.
-  const plan = isPlanLive(doc.workPlan) ? doc.workPlan : undefined;
-  const coverOffer = coverNeedsDraw(doc) && !isBusy(doc.cover.render);
+  const planLive = isPlanLive(doc.workPlan);
   const toDraw = quote.pageIds.length;
-  const planDraws = !waitingForOk && toDraw > 0 && !!plan && remainingSteps(plan).some((s) => s.kind === 'pages') ? plan : undefined;
-  const what = drawWhat(toDraw, quote.sheetIds.length, quote.cover);
+  const what = drawWhat(toDraw, quote.sheetIds.length);
+  // Every page has a picture: the ones that changed are the Redraw tray's to sell. Only when nothing changed and the last
+  // drawing of several failed (each keeps its earlier picture) is there still one button for them here.
+  const drawnThrough = everyPageHasPicture(doc);
+  const triesAgain = drawnThrough && toDraw > 1 && !doc.pages.some((p) => pageChanged(doc, p));
+  const again = quote.pageIds.some((id) => doc.pages.some((p) => p.id === id && hasImage(p.render)));
   // Pages the plan check leaves out of this Render all: said in words beside the price (which leaves them out too),
   // and the label counts what it draws instead of "all" / "remaining".
   const held = heldBackPages(doc, quote.heldBackIds);
-  const drawLabel = held.pages.length
-    ? `${draft ? 'Approve and draw' : 'Draw'} ${plural(toDraw, 'page')}`
-    : draft
-      ? 'Approve and draw all'
-      : toDraw === doc.pages.length
-        ? 'Draw all pages'
-        : `Draw ${toDraw} more`;
+  const drawLabel = triesAgain
+    ? `Redraw ${plural(toDraw, 'page')}`
+    : held.pages.length
+      ? `${draft ? 'Approve and draw' : 'Draw'} ${plural(toDraw, 'page')}`
+      : draft
+        ? 'Approve and draw all'
+        : toDraw === doc.pages.length
+          ? 'Draw all pages'
+          // "more" only for pages without a picture yet: a changed page among them is drawn again.
+          : again ? `Draw ${plural(toDraw, 'page')}` : `Draw ${toDraw} more`;
 
   const sizes = (
     <Segmented<PagesDensity>
@@ -846,18 +870,18 @@ const PlanHeader: React.FC<{
     />
   );
   // Said beside the draw-all: its price, then whatever it draws beyond the pages its own name counts.
-  const extras = drawWhat(0, quote.sheetIds.length, quote.cover);
+  const extras = drawWhat(0, quote.sheetIds.length);
   // In the strip an approval, a plan of work or the Director planning is the one next step: nothing else to draw or
   // approve is offered beside it.
-  const stripTaken = inStrip && (doc.gate?.status === 'open' || !!plan || doc.directorDraft?.status === 'planning');
+  const stripTaken = inStrip && (doc.gate?.status === 'open' || planLive || doc.directorDraft?.status === 'planning');
   // While the plan is written again, the pages under it are the old story: nothing draws them.
-  const offersDraw = !waitingForOk && !planDraws && toDraw > 0 && !stripTaken && !studio.writingPages;
+  const offersDraw = !waitingForOk && !hold && toDraw > 0 && (!drawnThrough || triesAgain) && !stripTaken && !studio.writingPages;
   const drawAll = offersDraw && (
     <>
       <DrawButton
         size={inStrip ? 'xs' : 'sm'}
         busy={busyKey === 'all'}
-        onClick={() => fire('all', () => studio.act({ type: 'render_pages', ...(quote.cover ? { includeCover: true } : {}), quotedUsd: quote.usd }))}
+        onClick={() => fire('all', () => studio.act({ type: 'render_pages', quotedUsd: quote.usd }))}
         title={`${what}${byok ? ', on your key' : ''}${draft ? '. Nothing is drawn until you approve.' : ''}`}
         aria-describedby="pages-draw-all-price"
         data-draws-next=""
@@ -871,22 +895,9 @@ const PlanHeader: React.FC<{
       </PriceNote>
     </>
   );
-  const withCover = offersDraw && coverOffer && (
-    <label
-      className={cx(
-        'w-fit max-w-full cursor-pointer items-center gap-1.5 rounded-lg px-1 text-[12px] text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]',
-        inStrip ? 'hidden h-7 coarse:h-11 [@media(min-width:1440px)]:flex' : 'flex min-h-[32px] coarse:min-h-[44px]'
-      )}
-    >
-      <input type="checkbox" checked={includeCover} onChange={(e) => setIncludeCover(e.target.checked)} className="h-3.5 w-3.5 shrink-0 accent-[var(--ds-accent)] coarse:h-5 coarse:w-5" />
-      <span className="min-w-0">
-        Include the cover <span className="text-[var(--ds-muted)]">({cost.quote(estimateOne(doc, 'cover', byok, 1, prices).usd)})</span>
-      </span>
-    </label>
-  );
   const planActions = (
     <>
-      {draft && !stripTaken && !(planDraws?.status === 'proposed') && (
+      {draft && !stripTaken && !(hold && doc.workPlan?.status === 'proposed') && (
         <GhostButton size={inStrip ? 'xs' : 'sm'} busy={busyKey === 'approve'} onClick={() => fire('approve', () => studio.act({ type: 'approve_plan' }))}>
           Approve plan only
         </GhostButton>
@@ -905,7 +916,7 @@ const PlanHeader: React.FC<{
     </>
   );
   // Nothing left to draw or approve: a row of its own for the card size alone would push the pages down.
-  const sizesInDock = !inStrip && !!dockHost && !waitingForOk && !planDraws && !offersDraw && !draft && !storyboardOffered(doc);
+  const sizesInDock = !inStrip && !!dockHost && !waitingForOk && !hold && !offersDraw && !draft && !storyboardOffered(doc);
   const heldNote = held.pages.length > 0 && !waitingForOk && (inStrip || !offersDraw) && (
     <HeldBackNote
       doc={doc}
@@ -922,7 +933,6 @@ const PlanHeader: React.FC<{
         createPortal(
           <div className="flex items-center gap-2" role="group" aria-label="Pages" data-pages-header="strip">
             {planActions}
-            {withCover}
             {drawAll}
             {sizes}
           </div>,
@@ -932,14 +942,13 @@ const PlanHeader: React.FC<{
       <div className="space-y-2 empty:hidden" data-pages-header={inStrip ? undefined : 'inline'}>
         {!inStrip && !sizesInDock && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-            {waitingForOk ? <WaitingNote header /> : planDraws ? <WaitingNote header>{PLAN_DRAWS[planDraws.status]}</WaitingNote> : drawAll}
-            {!waitingForOk && planDraws?.status === 'proposed' && (
+            {waitingForOk ? <WaitingNote header /> : hold ? <WaitingNote header>{hold.words}</WaitingNote> : drawAll}
+            {!waitingForOk && hold?.offered && (
               <GhostButton size="sm" onClick={() => studio.runClientAction({ type: 'show_book' })}>
                 See your book
               </GhostButton>
             )}
             {planActions}
-            {withCover}
             <span className="ml-auto">{sizes}</span>
           </div>
         )}
@@ -947,9 +956,10 @@ const PlanHeader: React.FC<{
         {selected.size > 0 && (
           <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[var(--ds-well)] px-3 py-2" role="region" aria-label="Selected pages">
             <span className="text-[12px] font-medium text-[var(--ds-ink)]">{plural(selected.size, 'page')} selected</span>
-            {waitingForOk ? (
-              // A second page render (and its price) waits while the approval above is open; Clear still works.
-              <WaitingNote header />
+            {waitingForOk || hold ? (
+              // A second page render (and its price) waits while the approval above is open, or the book draws the pages;
+              // Clear still works.
+              <WaitingNote header>{waitingForOk ? undefined : hold?.words}</WaitingNote>
             ) : (
               <>
                 <DrawButton
@@ -1099,9 +1109,15 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
   const gateTargets = useMemo(() => pageGateTargets(doc), [doc]);
   // VIS-2: the Redraw tray's chunk loads only once a drawing is out of date or a directed take landed while it was open.
   const takeLanded = studio.takeLanded;
-  const trayWork = useMemo(() => doc.pages.some((p) => trayMayShow(doc, p, takeLanded)), [doc, takeLanded]);
+  const changed = useMemo(() => new Set(doc.pages.filter((p) => pageChanged(doc, p)).map((p) => p.id)), [doc]);
+  const trayWork = useMemo(() => changed.size > 0 || doc.pages.some((p) => trayMayShow(doc, p, takeLanded)), [doc, takeLanded, changed]);
+  // One thing for sale at a time: the Book card or its run, then an open approval, then the pages, then the cover.
+  const planning = !!studio.writingPages;
+  const hold = useMemo(() => bookHold(doc, { planning }), [doc, planning]);
+  const coverLater = useMemo(() => !!coverHold(doc, { planning }) || (changed.size > 0 && everyPageHasPicture(doc)), [doc, changed, planning]);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
-  const [density, setDensityState] = useState<PagesDensity>(() => readDensity(ff.widthClass === 'compact' ? '2' : '1'));
+  const [chosenDensity, setChosenDensity] = useState<PagesDensity | null>(storedDensity);
+  const density = chosenDensity ?? defaultDensity(doc, ff.widthClass === 'compact');
   const [menu, setMenu] = useState<{ key: string; rect: DOMRect | null; extra: CardMenuItem[] } | null>(null);
   const [versions, setVersions] = useState<VersionsDialog | null>(null);
   const [reporting, setReporting] = useState<RenderTarget | null>(null);
@@ -1111,7 +1127,7 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
   const { busyKey, fire } = useClickGuard(4000);
   const compact = density === '2';
   const setDensity = (d: PagesDensity) => {
-    setDensityState(d);
+    setChosenDensity(d);
     storeDensity(d);
   };
 
@@ -1257,7 +1273,7 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
           icon={<EmptyIllustration variant="pages" />}
           title="No pages planned yet"
           action={
-            offerOpen(doc) ? (
+            hold && !hold.offered ? undefined : hold ? (
               <GhostButton size="sm" onClick={() => studio.runClientAction({ type: 'show_book' })}>
                 See your book
               </GhostButton>
@@ -1268,9 +1284,11 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
             )
           }
         >
-          {offerOpen(doc)
-            ? 'Your Book card in the chat has the price of the whole comic, with the writing in it. Approve it there and every page appears here.'
-            : 'When the story is ready, I write every page: its panels, its pictures and its words. They appear here for you to read. Nothing is drawn until you approve.'}
+          {hold && !hold.offered
+            ? hold.words
+            : hold
+              ? 'Your Book card in the chat has the price of the whole comic, with the writing in it. Approve it there and every page appears here.'
+              : 'When the story is ready, I write every page: its panels, its pictures and its words. They appear here for you to read. Nothing is drawn until you approve.'}
         </EmptyHint>
       </div>
     );
@@ -1288,12 +1306,14 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
         clearSelection={() => setSelected(new Set())}
         density={density}
         onDensity={setDensity}
+        hold={hold}
         toolsHost={toolsHost}
         dockHost={dockHost}
       />
       {trayWork && (
         <React.Suspense fallback={null}>
-          <RedrawTray studio={studio} doc={doc} byok={byok} {...(prices ? { prices } : {})} />
+          {/* While the plan is written again, the pages under it are the old story: nothing draws them. */}
+          <RedrawTray studio={studio} doc={doc} byok={byok} {...(prices ? { prices } : {})} held={!!gateTargets || !!hold || !!studio.writingPages} />
         </React.Suspense>
       )}
       {notice && (
@@ -1315,6 +1335,7 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
             textOpen={coverText}
             onTextOpenChange={setCoverText}
             waiting={!!gateTargets?.cover}
+            held={coverLater}
           />
         )}
         {pages.map((page) => (
@@ -1332,6 +1353,8 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
             selecting={selected.size > 0}
             onMenu={(anchor, extra) => openMenu(page.id, anchor, extra)}
             waiting={!!gateTargets?.pageIds.has(page.id)}
+            held={!!hold}
+            inTray={changed.has(page.id)}
           />
         ))}
       </div>

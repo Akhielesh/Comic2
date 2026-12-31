@@ -21,6 +21,7 @@ import { estimateOne, hasImage, isBusy, jobModel, openPageRenderGate, renderMode
 import { COVER_CARD_ID } from './cardIds';
 import { useCostFormat } from './costFormat';
 import { ImageFrame, VIEW_MAX_W, frameSources } from './ImageFrame';
+import { coverHold } from './bookHold';
 import { GhostButton, InlineField, RenderOverlay, StatusChip, cx, useClickGuard, useElementSize } from './ui';
 
 const CoverDesigner = lazy(() => import('../publish/CoverDesigner'));
@@ -50,6 +51,8 @@ const Cover: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, 
   const asset = render.asset;
   const drawn = hasImage(render);
   const busy = isBusy(render);
+  // One thing for sale at a time (docs/features/direct.md): the cover's own designer says what comes first.
+  const held = !!coverHold(doc, { planning: !!studio.writingPages });
   const status = render.status === 'none' ? 'planned' : sheetVisualStatus(render);
   const aspect = asset?.w && asset?.h ? asset.w / asset.h : aspectNumber(doc.format.pageAspect);
   const src = frameSources(studio.urlFor, asset, { maxW: VIEW_MAX_W });
@@ -82,7 +85,7 @@ const Cover: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, 
             onArt={<CoverTitleLayer doc={doc} aspect={aspect} />}
             safety={{
               rating,
-              onRedrawSafer: () => draw(true),
+              onRedrawSafer: held ? undefined : () => draw(true),
               redrawPrice: cost.quote(saferUsd),
               onCheckAgain: () => void studio.act({ type: 'safety_recheck', target: { kind: 'cover' } }),
               onChangeRating: () => studio.setTab('story')
@@ -108,7 +111,7 @@ const Cover: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, 
                 model={renderModelNickname(doc, busy ? undefined : render, 'cover')}
                 typicalSec={jobModel(doc, 'cover').latencySec}
                 error={render.error}
-                onRetry={() => draw()}
+                onRetry={held ? undefined : () => draw()}
                 overImage={drawn && !!src.url}
                 compact
               />

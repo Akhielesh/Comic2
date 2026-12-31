@@ -5,8 +5,8 @@
 //
 // Long books stay cheap: pages group by chapter (`page.chapterTitle`, the rule StoryMap uses), or in blocks of 20 when a
 // book has no chapters and more than 24 pages (a long chapter splits the same way), and a collapsed group renders
-// nothing. A page's state is the stage's own reading (`pageStanding`, shared/comic/stage.ts), so the pages marked drawn
-// here are exactly the strip's "6 of 12 pages drawn" and the Pages badge. Older docs read as far as their fields go.
+// nothing. A page's state is the stage's own reading (`pageStanding`, shared/comic/stage.ts), and a page counts as drawn
+// when it has a picture, changed since or not: the strip's "6 of 12 pages drawn" and the Pages badge. Older docs read as far as their fields go.
 
 import type { Character, ComicDoc, Page } from '../../../shared/comic/doc';
 import { pageStanding, pictureStanding, type PictureStanding } from '../../../shared/comic/stage';
@@ -95,7 +95,8 @@ const pageNode = (doc: ComicDoc, page: Page, n: number): PartNode => {
   };
 };
 
-const drawnOf = (nodes: PartNode[]): number => nodes.filter((n) => n.standing === 'current').length;
+const WITH_PICTURE: ReadonlySet<PictureStanding> = new Set<PictureStanding>(['current', 'out_of_date', 'redrawing', 'redraw_failed']);
+const drawnOf = (nodes: PartNode[]): number => nodes.filter((n) => !!n.standing && WITH_PICTURE.has(n.standing)).length;
 
 /** "2/3" while pages are still to draw; once they all are, only how many there are. */
 const drawnCount = (drawn: number, total: number): string => (drawn === total ? String(total) : `${drawn}/${total}`);

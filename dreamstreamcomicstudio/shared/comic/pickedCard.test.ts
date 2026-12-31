@@ -189,7 +189,7 @@ describe('the chip table per voice', () => {
     expect(voiceSteps([{ label: 'Read to me' }], 'balanced', done)).toEqual([READ_TO_ME]);
   });
 
-  it('a page out of date or a cover still to draw is work left: its fix chips stay, never Make another', () => {
+  it('a page out of date or a cover still to draw is work left: its fix chip stays, never Make another', () => {
     const redraw: NextStep = { label: 'Redraw the out-of-date pages', action: { type: 'render_pages', quotedUsd: 0.2 } as never, usd: 0.2 };
     const cover: NextStep = { label: 'Make the cover', action: { type: 'render_cover', quotedUsd: 0.1 } as never, usd: 0.1 };
     const read: NextStep = { label: 'Read it', client: { type: 'open_reader' } };
@@ -207,8 +207,12 @@ describe('the chip table per voice', () => {
     expect(comicDone({ ...done, cover: { ...fresh.cover }, book: { ...fresh.book!, cover: 'none' } })).toBe(true);
     for (const voice of ['young', 'simple'] as const) {
       const out = voiceSteps([redraw, cover, read, share], voice, stale);
-      expect(out.slice(0, 2), voice).toEqual([redraw, cover]);
+      // The changed page first; the cover once the pages are right.
+      expect(out.slice(0, 2), voice).toEqual([redraw, read]);
       expect(out.map((s) => s.label), voice).not.toContain('Make another');
+      const uncovered = voiceSteps([cover, read, share], voice, { ...done, cover: { ...fresh.cover } });
+      expect(uncovered[0], voice).toEqual(cover);
+      expect(uncovered.map((s) => s.label), voice).not.toContain('Make another');
     }
   });
 

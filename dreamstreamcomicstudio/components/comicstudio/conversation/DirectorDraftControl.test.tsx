@@ -119,6 +119,14 @@ describe('project Director drafting control', () => {
     expect(screen.getByRole('button', { name: 'Review page plan' })).toBeTruthy();
   });
 
+  it('a book changed after it was drawn is still there to read, as the stage strip counts it', () => {
+    const doc = makeSampleDoc({ directorDraft: { status: 'review', idea: 'Existing plan' } });
+    doc.pages = [doc.pages[0]];
+    doc.pages[0].render = { ...doc.pages[0].render, status: 'stale' };
+    render(<DirectorDraftControl studio={makeFakeStudio({ doc })} readComposerDraft={() => ''} />);
+    expect(screen.getByRole('button', { name: 'Read comic' })).toBeTruthy();
+  });
+
   it('retains an edited brief when another tab changes the comic and refreshes before retry', async () => {
     const studio = makeFakeStudio({ doc: { ...empty(), rev: 2 } });
     studio.act.mockResolvedValue({ ok: false, gated: false, aborted: false, error: 'This comic changed.' });

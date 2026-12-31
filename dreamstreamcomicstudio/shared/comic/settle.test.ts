@@ -19,6 +19,7 @@ import {
   gateClosedOf,
   gateStampOps,
   isGateClosed,
+  isHiddenSettle,
   isOpenQuestion,
   isPassed,
   isPlanCounts,
@@ -563,5 +564,32 @@ describe('other cards', () => {
     expect(words('q2')).toBe('no option picked');
     expect(words('cg')).toBe('approved');
     expect(words('cg')).not.toMatch(/[$¢\d]/);
+  });
+});
+
+describe('a Book card and the price that came after it', () => {
+  const steps = [{ id: 's1', kind: 'pages', status: 'todo', count: 3, usd: 0.3 }];
+  const book = (closed?: string, planId = 'wp1'): Card => ({ type: 'work_plan', id: `k_${planId}`, planId, kind: 'book', steps, ...(closed ? { closed } : {}) }) as unknown as Card;
+  const at = (card: Card, plan: Partial<NonNullable<ComicDoc['workPlan']>> | null) => {
+    const doc = createEmptyDoc('p1', 'The Lamp', 1);
+    if (plan) doc.workPlan = { id: 'wp1', kind: 'book', status: 'proposed', createdAt: 1, steps, ...plan } as unknown as ComicDoc['workPlan'];
+    doc.conversation = [user('u1', 'A lamp that is afraid of the dark'), { id: 'a1', role: 'assistant', text: 'Here is the book.', at: 11, cards: [card] }];
+    const settle = settleById(doc, card.id);
+    return { state: settle.state, hidden: isHiddenSettle(card, settle), text: summaryById(doc, card.id)?.text };
+  };
+
+  it('a newer price replaced it: nothing is left of it in the chat', () => {
+    expect(at(book('replaced'), { id: 'wp2' })).toMatchObject({ state: 'settled', hidden: true });
+    // Stamped or not: another plan is the comic's now.
+    expect(at(book(), { id: 'wp2' })).toMatchObject({ state: 'settled', hidden: true });
+  });
+
+  it('Not now, Stopped and Done keep their line; an open or running one is on screen', () => {
+    expect(at(book('declined'), null)).toEqual({ state: 'settled', hidden: false, text: 'Your book · not now' });
+    expect(at(book('ended'), null)).toEqual({ state: 'settled', hidden: false, text: 'Stopped here. What is drawn is kept.' });
+    expect(at(book('done'), null)).toEqual({ state: 'settled', hidden: false, text: 'Done · 1 step' });
+    expect(at(book(), { status: 'declined' })).toMatchObject({ hidden: false, text: 'Your book · not now' });
+    expect(at(book(), {})).toMatchObject({ state: 'open', hidden: false });
+    expect(at(book(), { status: 'running' })).toMatchObject({ state: 'live', hidden: false });
   });
 });

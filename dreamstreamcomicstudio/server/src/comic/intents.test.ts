@@ -63,15 +63,15 @@ describe('routeIntent phrase table (40+ phrasings)', () => {
     const r = routeIntent(lakePlannedDoc(), text);
     expect(r).toMatchObject({ kind: 'show_pages', cards: [expect.objectContaining({ type: 'breakdown', view: 'plan' })] });
     expect(r!.reply).toBe('Here are the pages: 1 page · 3 panels · nothing drawn yet · cover not drawn yet.');
-    expect(r!.nextSteps[0]).toMatchObject({ label: 'Draw page 1', action: { type: 'render_pages', pageIds: ['pg_lake_1'] } });
+    // Its next step is the comic's own, added by the route.
+    expect(r!.nextSteps).toEqual([]);
   });
 
-  it('a book without a cover never says one is still to draw, nor offers it', () => {
+  it('a book without a cover never says one is still to draw', () => {
     const doc = lakeDrawnDoc();
     doc.book = { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true, cover: 'none' };
     const r = routeIntent(doc, STATUS[0]);
     expect(r!.reply).toBe('1 page · 3 panels · page 1 drawn · no cover, as you chose.');
-    expect(r!.nextSteps.map((s) => s.label)).not.toContain('Make the cover');
   });
 
   it.each(STATUS)('status: %s', (text) => {
@@ -92,7 +92,6 @@ describe('routeIntent phrase table (40+ phrasings)', () => {
     expect(r?.kind).toBe('nothing_to_draw');
     expect(r!.reply).toMatch(/^(It is all drawn already: 6 pages and the cover\.|The page is drawn already\. The cover is not drawn yet\.)/);
     expect(r!.reply).not.toMatch(/all drawn.*not drawn/); // never "all" while the cover is missing
-    expect(r!.nextSteps.map((s) => s.label)).toContain('Read it');
   });
 
   it('draw-all with real work goes to the director (it quotes); the cover counts only for "everything"', () => {

@@ -13,8 +13,8 @@ still streaming. Older comics need nothing new. Rule: `components/comicstudio/co
 `rateableReplyIds`, computed once per conversation in `ConversationPane`.
 
 The newest such reply always shows its thumbs. On a pointer that can hover, older replies show theirs on hover or
-when focus is inside the reply (keyboard), so a long history stays calm; a reply being rated always shows; touch
-screens always show them.
+when focus is inside the reply (keyboard), so a long history stays calm; a reply being rated always shows. On touch
+an older reply shows them only while it is read aloud, or once it was rated on this visit.
 
 ## What a person does
 

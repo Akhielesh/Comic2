@@ -1,16 +1,13 @@
 // Gallery demos (Settings → Gallery → Comic Studio) for the first-comic coach (fn-coach, docs/features/first-comic-coach.md):
-// the trail line at each step of a first comic, a one-time tip docked in the coach's row as a phone shows it (Got it
-// brings the next one, Skip turns the coach off, Show it again brings it back), a young creator's words, and the Studio
-// guide inside the comic. Synthetic only: nothing here reaches a server, stores a preference or spends.
+// the one line at each step of a first comic, the row's one-time tips in turn (Got it brings the next one, then the
+// sentence with Skip; Show it again starts over), a young creator's words, and the Studio guide inside the comic. Synthetic
+// only: nothing here reaches a server, stores a preference or spends.
 
 import React, { useState } from 'react';
 import { Button } from '../../ds/Button';
 import type { StageFacts } from '../../../shared/comic/stage';
 import { CoachLine } from './CoachLine';
-import { COACH_TIP_IDS, coachSentence, tipInEditor, type CoachStep, type CoachTipId } from './guideModel';
-
-/** The tips the coach row shows (the balloon tip shows inside the page editor, in its own hint slot). */
-const ROW_TIPS = COACH_TIP_IDS.filter((id) => !tipInEditor(id));
+import { ROW_TIPS, coachSentence, type CoachStep, type CoachTipId } from './guideModel';
 import { StudioGuideBody } from './StudioGuideSheet';
 
 const STEPS: readonly CoachStep[] = ['story', 'plan', 'approve', 'fix'];
@@ -30,7 +27,7 @@ const Frame: React.FC<{ children: React.ReactNode; width?: number }> = ({ childr
   </div>
 );
 
-/** The tips one after another, as Got it moves through them; Skip turns the coach off here only. */
+/** The row's tips one after another, as Got it moves through them, then its sentence; Skip turns the coach off here only. */
 const TipsDemo: React.FC = () => {
   const [seen, setSeen] = useState<CoachTipId[]>([]);
   const [off, setOff] = useState(false);
@@ -41,7 +38,7 @@ const TipsDemo: React.FC = () => {
         {off ? (
           <p className="m-0 px-4 py-3 text-[12.5px] text-[var(--ds-muted)]">The coach is off. The Studio guide can bring it back.</p>
         ) : (
-          <CoachLine step="fix" sentence={coachSentence('fix', 'balanced')} tip={tip} voice="balanced" phone onSkip={() => setOff(true)} onDismissTip={(id) => setSeen((s) => [...s, id])} />
+          <CoachLine step="publish" sentence={coachSentence('publish', 'balanced')} tip={tip} voice="balanced" onSkip={() => setOff(true)} onDismissTip={(id) => setSeen((s) => [...s, id])} />
         )}
         <div aria-hidden className="h-16 bg-[var(--ds-well)]" />
       </Frame>
@@ -67,29 +64,29 @@ export function GuideGallery() {
   return (
     <div className="grid gap-4 sm:grid-cols-2" data-slot="guide-gallery">
       <figure className="m-0 flex min-w-0 flex-col gap-1.5 sm:col-span-2">
-        <Caption>The trail line at four steps of a first comic (one sentence each, with Skip)</Caption>
+        <Caption>The line at four steps of a first comic (one sentence each, with Skip)</Caption>
         <div className="flex flex-col gap-2">
           {STEPS.map((step) => (
             <Frame key={step}>
-              <CoachLine step={step} sentence={coachSentence(step, 'balanced')} tip={null} voice="balanced" phone={false} onSkip={() => undefined} onDismissTip={() => undefined} />
+              <CoachLine step={step} sentence={coachSentence(step, 'balanced')} tip={null} voice="balanced" onSkip={() => undefined} onDismissTip={() => undefined} />
             </Frame>
           ))}
         </div>
       </figure>
       <figure className="m-0 flex min-w-0 flex-col gap-1.5">
-        <Caption>One-time tips on a phone: docked in the coach’s row, never over the composer or a Draw button</Caption>
+        <Caption>One-time tips take the same line, with Got it; the sentence comes back once they are seen</Caption>
         <TipsDemo />
       </figure>
       <figure className="m-0 flex min-w-0 flex-col gap-1.5">
-        <Caption>A phone on its side: the tip takes the row’s one line, so the conversation keeps its height</Caption>
-        <Frame width={568}>
-          <CoachLine step="fix" sentence={coachSentence('fix', 'balanced')} tip="first_page" voice="balanced" phone short onSkip={() => undefined} onDismissTip={() => undefined} />
+        <Caption>At 320 px the words wrap; nothing is cut</Caption>
+        <Frame width={320}>
+          <CoachLine step="publish" sentence={coachSentence('publish', 'balanced')} tip="first_publish" voice="balanced" onSkip={() => undefined} onDismissTip={() => undefined} />
         </Frame>
       </figure>
       <figure className="m-0 flex min-w-0 flex-col gap-1.5">
         <Caption>A young creator’s words (Simple start shows the sentence only, no tips)</Caption>
         <Frame width={360}>
-          <CoachLine step="fix" sentence={coachSentence('fix', 'young')} tip={null} voice="young" phone onSkip={() => undefined} onDismissTip={() => undefined} />
+          <CoachLine step="fix" sentence={coachSentence('fix', 'young')} tip={null} voice="young" onSkip={() => undefined} onDismissTip={() => undefined} />
         </Frame>
       </figure>
       <figure className="m-0 flex min-w-0 flex-col gap-1.5 sm:col-span-2">

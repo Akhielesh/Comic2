@@ -7,7 +7,7 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import type { ComicDoc, NextStep } from '../../../../shared/comic/doc';
+import { pageSpecHash, type ComicDoc, type NextStep } from '../../../../shared/comic/doc';
 import type { DocOp } from '../../../../shared/comic/ops';
 import { applyOps } from '../../../../shared/comic/ops';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices } from '../testing/fixtures';
@@ -110,6 +110,20 @@ describe('NextStepChips settle on a tap', () => {
     render(<NextStepChips chips={chipsOf(list)} studio={makeFakeStudio({ doc: JSON.parse(JSON.stringify(applied)) as ComicDoc })} />);
     expect(row().textContent).toBe('You chose: Use the layout that fits page 1');
     expect(within(row()).queryAllByRole('button')).toHaveLength(0);
+  });
+
+  it('a free half first: "Make the words fit" leaves the redraw of the page that is still drawn the old way', () => {
+    const fit: NextStep = { label: 'Make the words fit on page 1', action: { type: 'patch', ops: layoutFix }, usd: 0 };
+    const redraw: NextStep = { label: 'Redraw page 1', action: { type: 'render_pages', pageIds: [page.id], force: true, quotedUsd: 0.07 }, usd: 0.07 };
+    const drawn = applyOps(doc, layoutFix);
+    drawn.pages[0].render = { ...drawn.pages[0].render, status: 'ready', asset: { path: 'p1.webp', source: 'generated', at: 1 }, specHash: 'the old way' };
+    const { unmount } = render(<NextStepChips chips={chipsOf([fit, redraw])} studio={makeFakeStudio({ doc: drawn })} />);
+    expect(within(row()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Redraw page 1, ≈$0.07']);
+    unmount();
+    // Drawn again since: the choice is said, and nothing is left to pay for.
+    drawn.pages[0].render.specHash = pageSpecHash(drawn, drawn.pages[0]);
+    render(<NextStepChips chips={chipsOf([fit, redraw])} studio={makeFakeStudio({ doc: drawn })} />);
+    expect(row().textContent).toBe('You chose: Make the words fit on page 1');
   });
 
   it('(a) a comic-wide switch chip ("Switch to Standard quality") reads as chosen once the setting is in the comic', () => {

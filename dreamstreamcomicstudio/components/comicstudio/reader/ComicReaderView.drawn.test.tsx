@@ -1,13 +1,13 @@
-// One "drawn" definition (PROGRAM3 B25, declutter F7): the inline reader and the board's Pages badge agree on
-// how many pages are drawn — drawn AND current — and the reader names the out-of-date ones apart (they still
-// read: they have art). That line is the author's working status: only the owner's studio Read tab asks for it
-// (showDrawnStatus); a shared or public reader never shows it. Its progress bar moves by transform only (reader.md §5.3).
+// One "drawn" definition (PROGRAM3 B25, declutter F7): a page with a picture is drawn, and one that changed since is drawn
+// and changed. The inline reader says it in the stage strip's own words. That line is the author's working status: only
+// the owner's studio Read tab asks for it (showDrawnStatus); a shared or public reader never shows it. Its progress bar
+// moves by transform only (reader.md §5.3).
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ComicDoc } from '../../../shared/comic/doc';
+import type { ComicDoc, RenderState } from '../../../shared/comic/doc';
+import { comicStage } from '../../../shared/comic/stage';
 import { fakeUrlFor, makeSampleDoc } from '../board/__fixtures__/sampleDoc';
-import { pageProgress } from '../board/boardModel';
 import { pageImageCache } from '../immersive/pageImageCache';
 import { ComicReaderView, drawnCount, drawnLabel } from './ComicReaderView';
 import { readerItems } from './readerModel';
@@ -43,24 +43,54 @@ afterEach(() => {
   pageImageCache.clear();
 });
 
-describe('the reader and the board agree on "drawn"', () => {
-  it('the reader says what the Pages badge says (3, not the 4 pages it can show), plus the out-of-date one', () => {
+describe('the reader and the stage strip agree on "drawn"', () => {
+  it('counts the pages it can show, and says one of them changed', () => {
     const doc = halfDrawn();
-    const board = pageProgress(doc);
-    expect(board).toEqual({ ready: 3, total: doc.pages.length });
-    // The reader still shows the out-of-date page (it has art): 4 readable pages.
+    // The reader shows the changed page too (it has art): 4 readable pages, and 4 counted.
     expect(readerItems(doc).filter((i) => i.kind === 'page')).toHaveLength(4);
     render(<ComicReaderView doc={doc} urlFor={fakeUrlFor} initialMode="page" showDrawnStatus />);
-    const chip = screen.getByTestId('reader-drawn');
-    expect(chip.textContent).toBe(`3 of ${doc.pages.length} pages drawn · 1 out of date`);
-    expect(chip.textContent).toContain(`${board.ready} of ${board.total}`);
+    expect(screen.getByTestId('reader-drawn').textContent).toBe('4 of 6 pages drawn · 1 changed');
   });
 
-  it('drawnCount / drawnLabel: one formula, singular and plural, no "out of date" when there is none', () => {
-    const doc = halfDrawn();
-    expect(drawnCount(doc)).toEqual({ ready: 3, total: doc.pages.length, outOfDate: 1 });
-    expect(drawnLabel({ ready: 0, total: 1, outOfDate: 0 })).toBe('0 of 1 page drawn');
-    expect(drawnLabel({ ready: 5, total: 6, outOfDate: 0 })).toBe('5 of 6 pages drawn');
+  it('every page drawn and every page changed: "6 pages drawn · 6 changed", never "0 of 6"', () => {
+    const doc = makeSampleDoc((d) => d.pages.forEach((p, i) => (p.render = { status: 'stale', history: [], asset: art(i + 1) })));
+    render(<ComicReaderView doc={doc} urlFor={fakeUrlFor} initialMode="page" showDrawnStatus />);
+    expect(screen.getByTestId('reader-drawn').textContent).toBe('6 pages drawn · 6 changed');
+  });
+
+  it('drawnCount / drawnLabel: the strip’s words for every mix of pages, singular and plural', () => {
+    expect(drawnCount(halfDrawn())).toEqual({ ready: 3, total: 6, drawn: 4, outOfDate: 1, redrawing: 0, redrawFailed: 0 });
+    const withheld = { ...art(9), safety: { quarantined: true, at: 0 } };
+    const kinds: RenderState[] = [
+      { status: 'ready', history: [], asset: art(1) },
+      { status: 'stale', history: [], asset: art(2) },
+      { status: 'queued', history: [], asset: art(3) },
+      { status: 'rendering', history: [], asset: art(4) },
+      { status: 'failed', history: [], asset: art(5) },
+      { status: 'failed', history: [] },
+      { status: 'rendering', history: [] },
+      { status: 'none', history: [] },
+      { status: 'ready', history: [], asset: withheld },
+      { status: 'rendering', history: [], asset: withheld }
+    ];
+    // Every pair of page states, in books of one, two and three pages.
+    let checked = 0;
+    for (const size of [1, 2, 3]) {
+      for (const a of kinds) {
+        for (const b of kinds) {
+          const doc = makeSampleDoc((d) => {
+            d.style.options = [];
+            d.planStatus = 'approved';
+            d.pages = d.pages.slice(0, size);
+            d.pages.forEach((p, i) => (p.render = i ? b : a));
+          });
+          const stage = comicStage(doc);
+          expect(drawnLabel(drawnCount(doc)), `${a.status}, ${b.status}, ${size} pages`).toBe(stage.progress);
+          checked += 1;
+        }
+      }
+    }
+    expect(checked).toBe(300);
   });
 
   it('a fully drawn, current comic shows no drawn chip', () => {
@@ -72,7 +102,7 @@ describe('the reader and the board agree on "drawn"', () => {
   it('without showDrawnStatus (every reader but the owner’s studio tab) the working status is never rendered, not even for screen readers', () => {
     const { container } = render(<ComicReaderView doc={halfDrawn()} urlFor={fakeUrlFor} initialMode="page" />);
     expect(screen.queryByTestId('reader-drawn')).toBeNull();
-    expect(container.textContent).not.toMatch(/pages? drawn|out of date/);
+    expect(container.textContent).not.toMatch(/pages? drawn|changed/);
   });
 });
 

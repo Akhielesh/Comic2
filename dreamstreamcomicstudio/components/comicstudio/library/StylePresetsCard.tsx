@@ -12,6 +12,7 @@ import type { CardProps } from '../extensions';
 import { CardShell } from '../conversation/ui';
 import { useAction } from '../conversation/cards/useAction';
 import { undoesPick } from '../style/lookPick';
+import { askForLooks } from '../style/openLooks';
 import { SwitchLook, switchWords } from '../style/SwitchLook';
 import { LookArt } from './LookArt';
 import { styleSamplesOn } from '../../../shared/comic/capabilities';
@@ -139,7 +140,7 @@ export const StylePresetsCard: React.FC<CardProps<StylePresetsData>> = ({ card, 
       </div>
       <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] leading-snug text-[var(--ds-muted)]">
         <span>{STYLE_PRESETS_FREE_NOTE}</span>
-        <button type="button" onClick={() => studio.setTab('style')} className={cn('tap-target font-medium underline underline-offset-2', INK, FOCUS_RING)}>
+        <button type="button" onClick={() => { askForLooks(); studio.setTab('style'); }} className={cn('tap-target font-medium underline underline-offset-2', INK, FOCUS_RING)}>
           All looks
         </button>
       </p>

@@ -568,7 +568,7 @@ export type StudioAction =
    */
   | { type: 'adopt_figure_undo'; characterId: string; path: string }
   /**
-   * PUB-1 "From a picture in the book · Free": a part of a drawn page becomes the cover (software crop, the cover's shape,
+   * PUB-1 "Use a page's picture · Free": a part of a drawn page becomes the cover (software crop, the cover's shape,
    * a new derived image in the comic's art lane). The cover's title becomes software lettering; the painted cover stays
    * in its versions. `box` is 0..1 of the page's drawing.
    */

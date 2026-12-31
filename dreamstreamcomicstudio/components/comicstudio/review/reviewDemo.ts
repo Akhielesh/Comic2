@@ -1,5 +1,6 @@
 // Synthetic notes for the gallery and the tests (dr-eye): invented pages, cast and words only.
 import type { DirectorNote } from '../../../shared/comic/directorNotes';
+import { rowOfNote, type ReviewList, type ReviewRow } from './reviewModel';
 
 export const DEMO_NOTES: DirectorNote[] = [
   {
@@ -30,3 +31,34 @@ export const DEMO_NOTES: DirectorNote[] = [
     target: { pageId: 'pg_5', page: 5 }, lookPage: 5
   }
 ];
+
+const pageOf = (n: number): ReviewRow => ({ key: `changed:pg_${n}`, severity: 'minor', where: `Page ${n}`, text: '', page: n, open: { label: `Open page ${n}`, client: { type: 'open_page', pageId: `pg_${n}` } } });
+
+/** One thing noted on many pages: one row that opens to them. */
+export const DEMO_CHANGED: ReviewRow = {
+  key: 'changed:book',
+  severity: 'minor',
+  where: 'Pages 1 to 5',
+  text: 'The plan or the look changed since they were drawn.',
+  page: 1,
+  open: { label: 'Open the pages', client: { type: 'open_tab', tab: 'pages' } },
+  pages: [1, 2, 3, 4, 5].map(pageOf)
+};
+
+/** A note that is only about the plan: a reader sees nothing of it. */
+export const DEMO_PLAN: DirectorNote = {
+  key: 'cont:pg_3:repeats:lantern', hash: 'h6', source: 'continuity', severity: 'minor', dismissed: false,
+  text: 'Page 3: the lantern is given to NILA again; she already has it.',
+  target: { pageId: 'pg_3', page: 3 }, lookPage: 3
+};
+
+/** The review these notes make, as the screen lists it. */
+export const listOfNotes = (notes: readonly DirectorNote[], more: Partial<ReviewList> = {}): ReviewList => ({
+  rows: notes.filter((n) => !n.dismissed).map((n) => rowOfNote(n)),
+  plan: [],
+  aside: notes.filter((n) => n.dismissed).map((n) => rowOfNote(n)),
+  empty: 'Nothing noted.',
+  ...more
+});
+
+export const DEMO_LIST: ReviewList = listOfNotes(DEMO_NOTES);

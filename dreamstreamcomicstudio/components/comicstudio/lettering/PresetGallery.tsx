@@ -129,6 +129,7 @@ export const PlansPreview: React.FC<{ plans: LetterPlan[]; height?: number; fill
       height={fill ? '100%' : height}
       width={fill ? '100%' : (height * vb.w) / vb.h}
       preserveAspectRatio={fill ? 'xMidYMid meet' : undefined}
+      textRendering="geometricPrecision" // see LetteringSvg
       className={cx(fill ? 'block' : 'max-w-full', className)}
       role="img"
       aria-label={label}

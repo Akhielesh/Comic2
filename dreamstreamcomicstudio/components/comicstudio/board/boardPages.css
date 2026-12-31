@@ -1,4 +1,4 @@
-/* The board pages' wide layouts (boardLayout.tsx, CoverTab, LanguagesTab, MediaBin). A file of their own, so they load
+/* The board pages' wide layouts (boardLayout.tsx, PagesTab, CoverTab, LanguagesTab, MediaBin). A file of their own, so they load
    with the board and not with every page of the site. Each answers to the pane's width, narrowest first: a later rule
    takes over from the one before it. */
 .board-split,
@@ -46,4 +46,10 @@
 }
 @container (min-width: 1240px) {
   .board-media-wall { --tile-h: 12.5rem; }
+}
+
+/* Pages as small cards: touch buttons are larger, so a card is wide enough to keep "P12" beside them. A phone keeps its
+   two columns. Two classes, so it stands over the grid's own columns whichever sheet loads first. */
+@media (pointer: coarse) {
+  .grid.board-small-cards { grid-template-columns: repeat(auto-fill, minmax(min(46%, 150px), 1fr)); }
 }

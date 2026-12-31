@@ -86,7 +86,7 @@ const check = (page: Page, qc: Partial<QcReport>) => {
 
 describe('pageStepOf: the one step a drawn page leads with', () => {
   it('a fine page is read from here', () => {
-    expect(stepOf(book(3), 2)).toEqual({ pageId: 'p2', n: 2, kind: 'fine', line: 'Page 2 is ready to read.', step: { label: 'Read from here', does: { type: 'read' } }, nextPageId: 'p3' });
+    expect(stepOf(book(3), 2)).toEqual({ pageId: 'p2', n: 2, kind: 'fine', line: 'Page 2 is ready to read.', step: { label: 'Read from here', does: { type: 'read' } } });
   });
 
   it('a fault says what it is and opens the fixes of that very panel', () => {
@@ -179,11 +179,6 @@ describe('pageStepOf: the one step a drawn page leads with', () => {
       p.panels = p.panels.map((panel, i) => ({ ...panel, frame: { box: BOXES[i], src: { path: `u/${panel.id}.webp`, source: 'generated', at: 10 } } }) as unknown as Page['panels'][number]);
     });
     expect(stepOf(inPanels, 2).kind).not.toBe('undrawn');
-  });
-
-  it('the last page has no next page', () => {
-    const doc = book(3);
-    expect(doc.pages.map((p) => pageStepOf(doc, p).nextPageId)).toEqual(['p2', 'p3', undefined]);
   });
 
   it('no line and no label names a price or uses a long dash', () => {
