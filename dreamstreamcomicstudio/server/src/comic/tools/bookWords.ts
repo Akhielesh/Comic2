@@ -198,7 +198,7 @@ function setBookTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
           .filter((c): c is string => typeof c === 'string' && !!c.trim())
           .slice(0, DOC_LIMITS.bookCredits)
           .map((c) => c.slice(0, DOC_LIMITS.bookCreditChars));
-        const known = [...LINE_WORDS, ...wordsOf([doc.brief?.title ?? '', doc.cover?.title ?? '', ...doc.cast.map((c) => c.name), 'DreamStream Comic Studio AI'].join(' '))];
+        const known = [...LINE_WORDS, 'me', 'us', 'my', 'with', 'software', ...dateWords(doc, turn), ...wordsOf([doc.brief?.title ?? '', doc.cover?.title ?? '', ...doc.cast.map((c) => c.name), 'DreamStream Comic Studio AI'].join(' '))];
         const guessed = patch.credits.find((c) => madeUp(doc, turn, c.match(CREDITED)?.[1] ?? '', known).length > 0);
         if (guessed) throw toolArgError(`Nobody gave the name in “${guessed}” here. Ask who to credit, then pass it exactly as they write it.`);
       }

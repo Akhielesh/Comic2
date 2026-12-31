@@ -202,6 +202,9 @@ describe('set_book', () => {
     expect(session.doc.book?.credits).toBeUndefined();
     await run('set_book', { credits: ['Art by Ana', 'For the harbour cats', 'Made with love'] });
     expect(session.doc.book?.credits).toEqual(['Art by Ana', 'For the harbour cats', 'Made with love']);
+    // Its own cast, today's date and the plain small words name nobody new.
+    const year = new Date().getUTCFullYear();
+    expect(await run('set_book', { credits: [`Starring: ${session.doc.cast[0].name}`, `Made: ${year}`, 'Lettering by software'] })).toMatch(/^In the book now/);
   });
 
   it('a child: a first name or a pen name, and what a shared link does with it', async () => {
