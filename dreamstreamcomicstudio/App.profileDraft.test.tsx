@@ -90,7 +90,12 @@ describe('App: a profile change that was not saved', { timeout: 60_000 }, () => 
     await screen.findByText('Chat open', undefined, SLOW);
     expect(screen.queryByLabelText('Name *')).toBeNull();
 
-    act(() => window.history.back());
+    // Back works once Chat has its own entry: App's history steps are a chunk that can still be loading here.
+    await waitFor(() => expect(window.location.search).toContain('view=chat'), SLOW);
+    await act(async () => {
+      window.history.back();
+      await new Promise((r) => setTimeout(r, 30));
+    });
     await nameReads('Ada Typed');
   });
 
