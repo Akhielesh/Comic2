@@ -535,7 +535,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ studio, open, onClose, s
   const castFaces = (doc?.cast ?? [])
     .filter((c) => c.tier !== 'extra')
     .slice(0, 4)
-    .map((c) => ({ name: c.name, url: c.sheet?.status === 'ready' ? studio.urlFor(c.sheet.asset, { width: 480 }) : undefined }));
+    .map((c) => ({ name: c.name, url: c.sheet?.status === 'ready' || c.sheet?.status === 'stale' ? studio.urlFor(c.sheet.asset, { width: 480 }) : undefined }));
   const kid = audienceOf(studio.caps) === 'kid';
   // PUB-5: the When step, once scheduling is on (never on a series page: it comes out with its issues). Its chips are
   // worked out from when the sheet opened or the person picked who reads it; an issue's usual day comes first.

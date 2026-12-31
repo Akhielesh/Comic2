@@ -31,6 +31,7 @@ import {
   type RenderVersion,
   type VersionMeta
 } from '../../../shared/comic/doc.js';
+import { isCoverCut } from '../../../shared/comic/coverPicture.js';
 import { aspectMatches, formatUsd } from '../../../shared/comic/models.js';
 import { canServeToOwner } from '../../../shared/comic/safety.js';
 
@@ -62,7 +63,8 @@ const rightShape = (v: { aspect?: VersionMeta['aspect']; w?: number; h?: number 
 /**
  * A stored version of this target made from exactly the target's CURRENT spec (newest first),
  * that the owner may see and that came back in the shape it asked for. Null when the target has
- * no spec hash (style options), the current asset already matches (R1), or nothing matches.
+ * no spec hash (style options), the current asset already matches (R1), or nothing matches. A cover cut
+ * from a page is no drawing of the cover: who asks for one gets a drawing, not the cut they put away.
  */
 export const findSpecHashVersion = (doc: ComicDoc, target: RenderTarget): SpecHashMatch | null => {
   const render = getRender(doc, target);
@@ -71,12 +73,13 @@ export const findSpecHashVersion = (doc: ComicDoc, target: RenderTarget): SpecHa
   if (!want) return null;
   const current = render.asset?.path;
   if (current && render.status === 'ready' && render.specHash === want) return null;
+  const cut = (path: string) => target.kind === 'cover' && isCoverCut(doc, path);
   for (const v of render.history) {
-    if (v?.path && v.path !== current && v.specHash === want && canServeToOwner(v) && rightShape(v)) return { path: v.path, from: 'history', version: v };
+    if (v?.path && v.path !== current && v.specHash === want && canServeToOwner(v) && rightShape(v) && !cut(v.path)) return { path: v.path, from: 'history', version: v };
   }
   const key = renderTargetKey(target);
   for (const a of archiveOf(doc)) {
-    if (a?.path && a.targetKey === key && a.path !== current && a.specHash === want && canServeToOwner(a) && rightShape(a)) {
+    if (a?.path && a.targetKey === key && a.path !== current && a.specHash === want && canServeToOwner(a) && rightShape(a) && !cut(a.path)) {
       return { path: a.path, from: 'archive', version: a };
     }
   }

@@ -402,8 +402,12 @@ const invertOne = (doc: ComicDoc, op: DocOp): DocOp[] | null => {
     case 'reader':
       return [{ op: 'reader', patch: restoreFull(readerOf(doc), after.reader) }];
     case 'render_use': {
-      const prev = getRender(doc, op.target)?.asset?.path;
-      return prev ? [{ op: 'render_use', target: op.target, path: prev, at: op.at }] : null;
+      const was = getRender(doc, op.target);
+      const prev = was?.asset?.path;
+      if (!prev) return null;
+      const back: DocOp = { op: 'render_use', target: op.target, path: prev, at: op.at };
+      // The cover comes back as it stood: kept if they had kept it, out of date if it was.
+      return [op.target.kind === 'cover' ? { ...back, kept: was.kept === true } : back];
     }
     case 'version_star': {
       // Previous starred state of the first matching entry (every entry with one path shares one flag in practice).

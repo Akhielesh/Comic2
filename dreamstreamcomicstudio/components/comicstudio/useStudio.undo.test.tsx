@@ -631,6 +631,18 @@ describe('client actions', () => {
     expect(result.current.tab).toBe('read'); // nobody listening: the Read tab, where sharing lives…
     expect(result.current.readerRequest).toEqual({ seq: 3, immersive: false, guided: false, share: true }); // …opens its Share sheet
   });
+
+  it('"Read from here" names its page: the full-screen reader is asked for it, and nothing is spent or sent', async () => {
+    const { result } = await setup();
+    act(() => result.current.runClientAction({ type: 'open_reader', pageId: 'pg_2' }));
+    expect(result.current.tab).toBe('read');
+    expect(result.current.readerRequest).toEqual({ seq: 1, immersive: true, guided: false, pageId: 'pg_2' });
+    // A page that says nothing (an old or broken chip) is no page at all: the request is what it always was.
+    act(() => result.current.runClientAction({ type: 'open_reader', immersive: true, pageId: '' }));
+    expect(result.current.readerRequest).toEqual({ seq: 2, immersive: true, guided: false });
+    act(() => result.current.runClientAction({ type: 'open_reader', pageId: 7 as unknown as string }));
+    expect(result.current.readerRequest).toEqual({ seq: 3, immersive: false, guided: false });
+  });
 });
 
 describe('publication', () => {

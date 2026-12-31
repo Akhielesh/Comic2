@@ -6,11 +6,12 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
+import { sheetSpecHash } from '../../../shared/comic/doc';
 import { getStylePreset } from '../../../shared/comic/stylePresets';
 import { formatUsd } from '../../../shared/comic/models';
 import type { ReaderRequest } from '../types';
 import { CastTab } from './CastTab';
-import { castDetailPatch } from './SubjectPage';
+import { castDetailPatch, changeNote } from './SubjectPage';
 import { openSubject } from './openSubject';
 import { ReaderTab, liveShareUrl } from './ReaderTab';
 import { StoryTab, languageChipText } from './StoryTab';
@@ -230,7 +231,7 @@ describe('CastTab', () => {
     expect(screen.queryAllByTestId('character-card')).toHaveLength(0);
     const page = screen.getByTestId('character-page');
     expect(page).toHaveAttribute('aria-label', 'Maya');
-    expect(within(page).getByRole('img', { name: 'Maya model sheet' })).toBeInTheDocument();
+    expect(within(page).getByRole('img', { name: 'Picture of Maya' })).toBeInTheDocument();
     fireEvent.click(within(page).getByRole('button', { name: 'Next character' }));
     expect(screen.getByTestId('character-page')).toHaveAttribute('aria-label', 'Arjun');
     fireEvent.click(screen.getByRole('button', { name: 'Cast' }));
@@ -308,6 +309,24 @@ describe('CastTab', () => {
     expect(studio.patch).toHaveBeenLastCalledWith([{ op: 'character', id: 'ch_maya', patch: { likeness: 'sheet_only' } }]);
   });
 
+  it('says what a change to their looks does, and promises a new picture only where the next redraw draws one', () => {
+    const doc = makeSampleDoc();
+    const current = { ...doc, cast: doc.cast.map((c) => ({ ...c, sheet: { ...c.sheet, specHash: sheetSpecHash(doc, c) } })) };
+    const maya = current.cast.find((c) => c.id === 'ch_maya')!;
+    const both = /the next redraw draws their picture first, then their pages/;
+    const pagesOnly = 'Change how they look, and their pages need drawing again. Nothing is drawn until you ask.';
+    expect(changeNote(current, maya)).toMatch(both);
+    const uploaded = { ...maya, sheet: { ...maya.sheet, asset: asset('u/p/refs/maya.jpg', { source: 'upload' }) } };
+    const goneBack = { ...maya, sheet: { ...maya.sheet, specHash: 'another' } };
+    const oldBook = { ...maya, sheet: { ...maya.sheet, specHash: undefined } };
+    for (const c of [uploaded, goneBack, oldBook, { ...maya, artSource: 'artwork' as const }, { ...maya, tier: 'extra' as const }]) {
+      expect(changeNote({ ...current, cast: current.cast.map((x) => (x.id === c.id ? c : x)) }, c)).toBe(pagesOnly);
+    }
+    // On the page itself: no price in the sentence, whoever is looking.
+    render(<CastTab studio={makeStudio(current)} doc={current} />);
+    expect(within(openCharacter('Maya')).getByText(both)).not.toHaveTextContent(/[$¢]/);
+  });
+
   it('castDetailPatch: same value sends nothing, defaults clear, out-of-range values are refused', () => {
     const c = { id: 'c', name: 'Bots', tier: 'support' as const, kind: 'robot' as const, count: 2, likeness: 'sheet_only' as const, look: { summary: '' }, refs: [], sheet: { status: 'none' as const, history: [] } };
     expect(castDetailPatch(c, 'kind', 'robot')).toBeNull();
@@ -353,11 +372,11 @@ describe('CastTab', () => {
     expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['ch_arjun', 'ch_vendor'], quotedUsd: estimateOne(doc, 'sheet', byokFromDoc(doc), 2).usd });
   });
 
-  it('opens the sheet versions (v1 = oldest) in the shared version stack', () => {
+  it('opens a character’s earlier pictures (v1 = oldest) in the shared version stack', () => {
     const studio = makeStudio();
     render(<CastTab studio={studio} doc={studio.doc!} />);
-    fireEvent.click(within(openCharacter('Maya')).getByRole('button', { name: /Maya sheet: 2 versions/ }));
-    const dialog = screen.getByRole('dialog', { name: 'Maya sheet · versions' });
+    fireEvent.click(within(openCharacter('Maya')).getByRole('button', { name: /Picture of Maya: 2 versions/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Picture of Maya · versions' });
     expect(within(dialog).getByRole('radio', { name: /^v2, current/ })).toBeInTheDocument();
     expect(within(dialog).getByRole('radio', { name: /^v1/ })).toBeInTheDocument();
   });

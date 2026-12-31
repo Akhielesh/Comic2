@@ -23,7 +23,7 @@ import { BookOpen, Check, CircleSlash, ListChecks } from 'lucide-react';
 import type { WorkPlan, WorkPlanCard as WorkPlanCardData, WorkStep } from '../../../../shared/comic/doc';
 import { bookComplete } from '../../../../shared/comic/finish';
 import { plainCopy } from '../../../../shared/comic/voice';
-import { checkpointLabel, checkpointable, isPaidStep, planMaxUsd, planTotalUsd, remainingSteps, stepDetail, stopHeadline } from '../../../../shared/comic/workPlan';
+import { checkpointLabel, checkpointable, isPaidStep, OFFER_WAIT_WORDS, offerWaits, planMaxUsd, planTotalUsd, remainingSteps, stepDetail, stopHeadline } from '../../../../shared/comic/workPlan';
 import { cn } from '../../../../lib/utils';
 import { Checkbox } from '../../../ds/Checkbox';
 import { FOCUS_RING, HAIRLINE, INK, MUTED, OVERLINE, WRAP_TEXT } from '../../../chat/studioDesign';
@@ -139,6 +139,9 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
   // What Resume carries on with: the rows not done yet, at their approved quotes. Resume sends it as its quote, so a rest
   // that grew since this card read it keeps the plan paused until the card shows the true one.
   const restUsd = planTotalUsd(remainingSteps({ steps }));
+  // New character pictures or the pages are being made: approving now would draw from the old ones, so it waits (the
+  // server refuses it too) and is back by itself.
+  const wait = offered ? offerWaits(doc, { planning: !!studio.writingPages }) : null;
   const stopLine = plan.stop && (offered || plan.status === 'paused') ? stopHeadline(plan.stop.reason) : null;
   const approveShown = `Approve · ${cost.approx(total)}`;
   const resumeShown = restUsd > 0 ? `Resume · ${cost.approx(restUsd)}` : 'Resume';
@@ -221,7 +224,11 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
         )}
       </div>
 
-      {offered ? (
+      {wait ? (
+        <p className={cn('mt-3 text-[12.5px] leading-snug', INK, WRAP_TEXT)} data-book-waits={wait}>
+          {say(OFFER_WAIT_WORDS[wait])}
+        </p>
+      ) : offered ? (
         <div className="mt-3.5 flex flex-wrap gap-2">
           <PrimaryButton
             className="tap-target !h-auto min-h-9 max-w-full py-1.5 text-center coarse:min-h-11"

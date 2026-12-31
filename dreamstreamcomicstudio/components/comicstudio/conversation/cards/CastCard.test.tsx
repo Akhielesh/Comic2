@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { emptyRender, type Character } from '../../../../shared/comic/doc';
 import { CastCard, castStatusLine, sheetStatus } from './CastCard';
+import { CastAvatar } from './castVisual';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices } from '../testing/fixtures';
 
 beforeEach(showDollarPrices);
@@ -77,5 +78,22 @@ describe('CastCard extras', () => {
     expect(line.parentElement!.querySelector('.animate-pulse')).not.toBeNull();
     // An extra never gets the "Draw sheets" button from this card (its sheet is optional and already drawing).
     expect(screen.queryByRole('button', { name: /^Draw / })).toBeNull();
+  });
+});
+
+describe('the face beside a name', () => {
+  it('stays their drawn picture while it waits for a new one; before the first picture it is their photo', () => {
+    const doc = makeSampleDoc();
+    const photo = { id: 'r1', path: 'u/p/refs/guard.jpg' } as unknown as Character['refs'][number];
+    const src = (sheet: Character['sheet']) => {
+      const studio = makeFakeStudio({ doc });
+      const { container, unmount } = render(<CastAvatar character={extra(sheet, { tier: 'lead', refs: [photo] })} urlFor={studio.urlFor} />);
+      const url = container.querySelector('img')?.getAttribute('src') ?? '';
+      unmount();
+      return url;
+    };
+    expect(src(ready)).toContain('guard.webp');
+    expect(src({ ...ready, status: 'stale' })).toBe(src(ready));
+    expect(src(emptyRender())).toContain('guard.jpg');
   });
 });

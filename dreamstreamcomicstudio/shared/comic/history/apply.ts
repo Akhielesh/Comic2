@@ -38,6 +38,7 @@ import {
   type Character,
   type ComicDoc,
   type Cover,
+  type CoverShown,
   type GlossaryTerm,
   type LanguageEdition,
   type Line,
@@ -53,6 +54,8 @@ import {
   type TrashedPage,
   type VersionMeta
 } from '../doc.js';
+import { coverShownNow } from '../coverPicture.js';
+import { keptOnPurpose } from '../pictureFreshness.js';
 import { DOC_LIMITS, MAX_BALLOON_SNAPSHOT, MAX_RENDER_HISTORY, MAX_TRASH } from '../limits.js';
 import { i18nOf, normalizeBalloonOverride, normalizeGlossaryTerm, normalizeTextTranslation } from '../i18n.js';
 import { languageSpec, sameLanguage } from '../languages.js';
@@ -127,13 +130,13 @@ const renderPaths = (r: RenderState | undefined): string[] =>
  * one path once, capped at MAX_RENDER_HISTORY; the rest is archived. A busy current render is kept as is (I4);
  * an identical current asset keeps the current render.
  */
-const mergeRender = (cur: RenderState, ver: RenderState, ctx: Ctx, where: { key: string; label: string; balloons?: Balloon[] }): RenderState => {
+const mergeRender = (cur: RenderState, ver: RenderState, ctx: Ctx, where: { key: string; label: string; balloons?: Balloon[]; shown?: CoverShown }): RenderState => {
   if (!isRender(ver)) return cur;
   if (isBusy(cur)) return cur;
   const v = stableRender(ver);
   if ((v.asset?.path || '') === (cur.asset?.path || '')) return cur;
   const outgoing: RenderVersion | undefined = cur.asset
-    ? { ...cur.asset, ...ctx.k.metaOf(cur), ...(where.balloons ? { balloons: where.balloons.slice(0, MAX_BALLOON_SNAPSHOT) } : {}) }
+    ? { ...cur.asset, ...ctx.k.metaOf(cur), ...(where.balloons ? { balloons: where.balloons.slice(0, MAX_BALLOON_SNAPSHOT) } : {}), ...(where.shown ? { shown: where.shown } : {}) }
     : undefined;
   const seen = new Set<string>(v.asset?.path ? [v.asset.path] : []);
   const history: RenderVersion[] = [];
@@ -295,8 +298,9 @@ const mergeStyle = (cur: StyleBible, ver: Omit<StyleBible, 'options'>): StyleBib
   return out;
 };
 
-const mergeCover = (cur: Cover, ver: Cover, part: RestorePart, ctx: Ctx): Cover => {
-  const where = { key: 'cover', label: 'Cover' };
+/** `shown`: how the comic shows the cover it has, kept with that picture in the versions (coverPicture.ts). */
+const mergeCover = (cur: Cover, ver: Cover, part: RestorePart, ctx: Ctx, shown?: CoverShown): Cover => {
+  const where = { key: 'cover', label: 'Cover', ...(shown ? { shown } : {}) };
   // PUB-1: the kicker, badge and byline are cover words too; `source` (a cover cut from the book) travels with the art.
   const TEXT_KEYS = ['title', 'tagline', 'direction', 'titleStyle', 'kicker', 'badge', 'byline'] as const;
   if (part === 'text') {
@@ -471,7 +475,7 @@ const applyMerge = (before: ComicDoc, set: RestoreSet, ctx: Ctx): ComicDoc => {
   }
   if (isObj(set.cover) && isRender((set.cover as Cover).render)) {
     const part: RestorePart = set.coverPart === 'text' || set.coverPart === 'art' ? set.coverPart : 'all';
-    doc = { ...doc, cover: mergeCover(doc.cover, set.cover as Cover, part, ctx) };
+    doc = { ...doc, cover: mergeCover(doc.cover, set.cover as Cover, part, ctx, doc.handmade ? undefined : coverShownNow(doc)) };
   }
 
   // Pages: whole book, then by id, removals, panels, lines.
@@ -555,6 +559,12 @@ const applyMerge = (before: ComicDoc, set: RestoreSet, ctx: Ctx): ComicDoc => {
 
   // Translations and glossary (I2).
   if (isObj(set.editions) || Array.isArray(set.glossary)) doc = mergeEditions(doc, (set.editions || {}) as Record<string, EditionMerge>, set.glossary);
+
+  // An older cover brought back by itself is the person's choice, as when they pick it in its versions (ops.ts
+  // applyRenderUse). With the whole book, or in an Undo, it comes back as it stood.
+  if (set.coverPicked === true && !doc.handmade && doc.cover.render.asset?.path !== before.cover.render.asset?.path && keptOnPurpose(doc)) {
+    doc = { ...doc, cover: { ...doc.cover, render: { ...doc.cover.render, kept: true } } };
+  }
 
   // Archive and trash are unions (never shrink).
   if (Array.isArray(set.archiveAdd) && set.archiveAdd.length) {

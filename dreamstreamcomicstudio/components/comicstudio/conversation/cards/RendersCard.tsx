@@ -11,14 +11,16 @@
 // page 3 · 12s" with just that page (no "1 of 1", no bar).
 //
 // Once nothing is queued or drawing, the card is the result (§ One calm reply): the same strip, still, or the one
-// picture alone and large; a page to look at carries a mark on its picture (RendersCard.attention) and a tap opens it.
-// The reply's words say how many were drawn, so the card's own line ("8 pages drawn · View") shows only under words that
-// don't (an older message), and its Try again line only when the reply has no Try again chip. Only a
-// picture this run drew and the owner can see counts as drawn: "7 of 8 pages drawn · 1 withheld", "5 of 8 pages drawn ·
-// 3 show earlier pictures" (a stopped redraw), "3 pages not drawn" (stopped before anything landed; no View).
+// picture alone and large, and under it ONE line for the picked page (PageStepRow.tsx): what it asks for and what to do
+// next. A page to look at carries a mark on its picture (RendersCard.attention) and is picked first; a tap on a small
+// picture picks its page, and a tap on the picked one opens it. The reply's words say how many were drawn, so the card's
+// own line ("8 pages drawn · View") shows only under words that don't (an older message), and its Try again line only
+// when the reply has no Try again chip. Only a picture this run drew and the owner can see counts as drawn: "7 of 8 pages
+// drawn · 1 withheld", "5 of 8 pages drawn · 3 show earlier pictures" (a stopped redraw), "3 pages not drawn" (stopped
+// before anything landed; no View).
 //
 // Everything is read from the stored doc (renderProgress.ts), so a remount — the studio reloading the doc — shows the
-// same card; the Details choice is kept per card for the session. No shimmer anywhere (reduced motion or not): the
+// same card; the Details choice and the picked page are kept per card for the session. No shimmer anywhere (reduced motion or not): the
 // placeholders are still, and the one live pulse rides the shared tile clock (renderTile.tsx), so a run and a style
 // board drawing beside it still show one pulse between them. That clock never fetches, keeps ticking while any target
 // still draws normally, and stops when nothing does. Each render reads the time once, so the headline, the stuck line
@@ -31,7 +33,7 @@
 // draws: the server queues the retry behind the comic's image slots. Thumbnails load the ≤ 480w variant (lazy), never
 // the original (perf F2).
 
-import React, { useId, useState } from 'react';
+import React, { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, CircleAlert, EyeOff, ImageIcon, ImageOff, RotateCcw } from 'lucide-react';
 import type { Card, ComicDoc, Msg, RenderState, RenderTarget } from '../../../../shared/comic/doc';
 import { SPEND_ACTION_TYPES, type SpendAction } from '../../../../shared/comic/ops';
@@ -44,6 +46,7 @@ import { Button } from '../../../ds/Button';
 import { Collapse } from '../../../ds/Collapse';
 import { LiveDot } from '../../../ds/LiveDot';
 import { Progress } from '../../../ds/Progress';
+import { nextRovingIndex } from '../../../ds/roving';
 import { ImageDevelop } from '../../../studio/kit/streamMotion';
 import { studioRefresh } from '../../board/ui';
 import type { ComicStudioController } from '../../useStudio';
@@ -51,22 +54,27 @@ import { useCostFormat } from '../cost';
 import type { PriceBook } from '../../../../shared/comic/modelLock';
 import { useStudioPrices } from '../../usage/useStudioPrices';
 import { failureCaption, failureFacts, failureReason, formatFailedAt } from './failure';
+import { needsTwoLines, offersNext, PageStepRow } from './PageStepRow';
 import {
   attentionOf,
   capitalize,
   doneLine,
   failedNames,
   failedReason,
+  firstPick,
   headlineText,
   itemName,
+  pagePicks,
   runHeadline,
   runProgress,
   saysTheResult,
   stateWord,
+  type PagePick,
   type ProgressItem,
   type RunProgress
 } from './renderProgress';
 import { isFreshRender, tileProgress, tileSources, unsignableOf, useTileClockLead, type TileSources } from './renderTile';
+import { isRtl } from './tiles';
 import { useAction, useStudioSequenceGuard } from './useAction';
 import { feel } from '../../mobile/feedback';
 
@@ -159,17 +167,21 @@ export const failureSummary = (failed: FailedItem[], now: number = Date.now()): 
 
 // ── The card ──────────────────────────────────────────────────────────────────
 
-/** Details stays as the creator left it across a remount (the studio reloading the doc): per card, this session. */
+/** Details and the picked page stay as the creator left them across a remount (the studio reloading the doc): per card, this session. */
 const detailsOpen = new Map<string, boolean>();
-const DETAILS_KEPT = 200;
-/** Forget every card's Details choice (tests start each case from a fresh session). */
-export const resetRendersDetails = (): void => detailsOpen.clear();
-const rememberDetails = (cardId: string, open: boolean) => {
-  detailsOpen.delete(cardId);
-  detailsOpen.set(cardId, open);
-  if (detailsOpen.size > DETAILS_KEPT) {
-    const oldest = detailsOpen.keys().next().value;
-    if (typeof oldest === 'string') detailsOpen.delete(oldest);
+const pickedPage = new Map<string, string>();
+const CARDS_KEPT = 200;
+/** Forget every card's Details choice and picked page (tests start each case from a fresh session). */
+export const resetRendersDetails = (): void => {
+  detailsOpen.clear();
+  pickedPage.clear();
+};
+const remember = <T,>(kept: Map<string, T>, cardId: string, value: T) => {
+  kept.delete(cardId);
+  kept.set(cardId, value);
+  if (kept.size > CARDS_KEPT) {
+    const oldest = kept.keys().next().value;
+    if (typeof oldest === 'string') kept.delete(oldest);
   }
 };
 
@@ -221,12 +233,21 @@ const THUMB = cn('relative h-14 min-w-11 shrink-0 overflow-hidden bg-[var(--ds-w
 const PICTURE_SIZES = '160px';
 const PICTURE = cn('relative h-48 max-w-full shrink-0 overflow-hidden bg-[var(--ds-well)]', RADIUS_CONTROL, HAIRLINE);
 
+/** A page of a finished run as one choice of the group: the first tap picks it, a tap on the picked one opens it. */
+interface ThumbChoice {
+  checked: boolean;
+  onPick: () => void;
+}
+
+/** The picked page's edge (aria-checked says it too): the border and a ring in ink, thicker than any other tile's. */
+const PICKED = 'border-[var(--ds-ink)] ring-2 ring-[var(--ds-ink)]';
+
 /**
  * One target in the strip: its picture once drawn (tap to open), else a still placeholder with its page number. `mark`:
  * why the person should look at this page (it sits on the picture, and a tap opens the page). `large`: the one picture of
- * a finished run.
+ * a finished run. `choice`: a page of a finished strip, picked before it is opened.
  */
-const ProgressThumb: React.FC<{ item: ProgressItem; src: TileSources; onOpen?: () => void; mark?: string | null; large?: boolean }> = ({ item, src, onOpen, mark, large }) => {
+const ProgressThumb: React.FC<{ item: ProgressItem; src: TileSources; onOpen?: () => void; mark?: string | null; large?: boolean; choice?: ThumbChoice }> = ({ item, src, onOpen, mark, large, choice }) => {
   const render = item.render;
   const name = capitalize(itemName(item));
   const blocked = !!render?.asset?.path && !canServeToOwner(render.asset);
@@ -286,6 +307,28 @@ const ProgressThumb: React.FC<{ item: ProgressItem; src: TileSources; onOpen?: (
       <CircleAlert className="size-3.5" />
     </span>
   ) : null;
+  const shown = drawn && !blocked;
+  if (choice) {
+    // Every page of the strip can be picked, drawn or not: its line says what it needs.
+    const says = shown ? (src.unavailable ? 'preview unavailable here' : '') : mark ? '' : stateWord(item.state).toLowerCase();
+    return (
+      <button
+        type="button"
+        role="radio"
+        aria-checked={choice.checked}
+        tabIndex={choice.checked ? 0 : -1}
+        data-progress-thumb=""
+        data-state={shown ? 'drawn' : item.state}
+        onClick={choice.checked ? onOpen : choice.onPick}
+        aria-label={`${name}${says ? `, ${says}` : ''}${mark ? `. ${mark}` : ''}`}
+        className={cn(frame, 'p-0', choice.checked && PICKED, FOCUS_RING)}
+        style={style}
+      >
+        {body}
+        {badge}
+      </button>
+    );
+  }
   // A marked page opens whatever became of it: its page shows what to do.
   if (onOpen && ((drawn && !blocked) || mark)) {
     return (
@@ -321,7 +364,7 @@ const DetailRow: React.FC<{ item: ProgressItem; now: number; withModel: boolean 
     <li className="min-w-0 [overflow-wrap:anywhere]">
       <span className={cn('font-medium', INK)}>{name}</span>
       <span> · {stateWord(item.state)}</span>
-      {(item.state === 'drawn' || item.state === 'kept') && item.meta.stale && <span> · out of date</span>}
+      {(item.state === 'drawn' || item.state === 'kept') && item.meta.stale && <span> · changed since it was drawn</span>}
       {timeWords && <span className="tabular-nums"> · {timeWords}</span>}
       {withModel && item.meta.model && <span> · {item.meta.model}</span>}
       {facts && <span> · {failureCaption(facts.error, facts.at, now)}</span>}
@@ -382,6 +425,142 @@ const FailureLine: React.FC<FailureLineProps> = ({ p, doc, byok, onRetry, retryi
   );
 };
 
+// ── Finished: the picked page and its line ────────────────────────────────────
+
+/** One row that scrolls sideways, never a grid that wraps; the padding keeps focus rings inside the scroll box. */
+const STRIP = '-m-1 flex flex-nowrap gap-1.5 overflow-x-auto overscroll-x-contain p-1 [scrollbar-width:thin]';
+
+/** What a pick does once its line shows (DrawnPages). */
+interface PickMove {
+  reveal: boolean;
+  focus: boolean;
+}
+/** The card picked the page itself (it opened, or the page picked before is gone). */
+const BY_ITSELF: PickMove = { reveal: true, focus: false };
+/** Room for the picked page's ring at the edge of the strip, in px. */
+const EDGE = 4;
+
+interface DrawnPagesProps {
+  card: RendersCardData;
+  studio: ComicStudioController;
+  doc: ComicDoc;
+  p: RunProgress;
+  /** When the run's message was posted: a mark older than the page's newest drawing or check is over. */
+  postedAt?: number;
+  sourcesOf: (item: ProgressItem, large?: boolean) => TileSources;
+}
+
+/**
+ * A finished run's pictures with one page always picked, and that page's one line under them. The pages are a
+ * single-choice group (one Tab stop, the arrow keys pick); a character, a place or the cover drawn in the same run stays
+ * beside them and opens as it did. Picking moves nothing but the strip itself, and only when the picked page is out of
+ * its view.
+ */
+const DrawnPages: React.FC<DrawnPagesProps> = ({ card, studio, doc, p, postedAt, sourcesOf }) => {
+  const picks = useMemo(() => pagePicks(doc, p, card.attention, postedAt), [doc, p, card.attention, postedAt]);
+  const [chosen, setChosen] = useState(() => pickedPage.get(card.id));
+  const picked = picks.find((x) => x.step.pageId === chosen) ?? firstPick(picks);
+  const strip = useRef<HTMLDivElement>(null);
+  // What a new pick does besides changing the line: its picture comes into the strip's view (not on a tap: the pictures
+  // hold still under the finger, so the second tap lands on the same one), and takes the focus.
+  const after = useRef(BY_ITSELF);
+  const hintId = useId();
+  const pickedId = picked?.step.pageId;
+
+  useLayoutEffect(() => {
+    const { reveal, focus } = after.current;
+    after.current = BY_ITSELF;
+    const row = strip.current;
+    const tile = row?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]');
+    if (!row || !tile) return;
+    if (focus) tile.focus({ preventScroll: true });
+    if (!reveal) return;
+    // Sideways only, inside the strip: the conversation never scrolls because a page was picked.
+    const box = row.getBoundingClientRect();
+    const at = tile.getBoundingClientRect();
+    if (!at.width) return;
+    if (at.left - EDGE < box.left) row.scrollLeft += at.left - EDGE - box.left;
+    else if (at.right + EDGE > box.right) row.scrollLeft += at.right + EDGE - box.right;
+  }, [pickedId]);
+
+  if (!picked || !pickedId) return null;
+  const at = picks.indexOf(picked);
+  const following = picks[at + 1];
+  const stay = (pageId: string) => {
+    remember(pickedPage, card.id, pageId);
+    setChosen(pageId);
+  };
+  const pick = (to: PagePick, how: PickMove) => {
+    after.current = how;
+    stay(to.step.pageId);
+  };
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    // Alt with an arrow is the browser's Back.
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const to = nextRovingIndex(e.key, at, picks.map(() => true), isRtl(strip.current));
+    if (to === null) return;
+    e.preventDefault();
+    if (to !== at) pick(picks[to], { reveal: true, focus: true });
+  };
+  const line = (
+    <PageStepRow
+      studio={studio}
+      doc={doc}
+      step={picked.step}
+      // On the last page of the row the focus goes to its picture: the button it was on is gone.
+      onNext={following ? () => pick(following, { reveal: true, focus: !offersNext(following.step, !!picks[at + 2]) }) : undefined}
+      nextN={following?.step.n}
+      twoLines={needsTwoLines(picks.map((x) => x.step))}
+      onAct={() => stay(pickedId)}
+    />
+  );
+
+  if (p.total === 1) {
+    return (
+      <>
+        <ProgressThumb item={picked.item} src={sourcesOf(picked.item, true)} onOpen={openerFor(studio, picked.item.target)} mark={picked.mark} large />
+        {line}
+      </>
+    );
+  }
+  const firstPage = p.items.findIndex((i) => i.target.kind === 'page');
+  const others = (items: ProgressItem[]) =>
+    items.length > 0 && (
+      <ul role="list" aria-label="Other pictures in this run" className="flex shrink-0 flex-nowrap gap-1.5">
+        {items.map((item) => (
+          <li key={item.key} className="shrink-0">
+            <ProgressThumb item={item} src={sourcesOf(item)} onOpen={openerFor(studio, item.target)} />
+          </li>
+        ))}
+      </ul>
+    );
+  const notPages = (from: number, to?: number) => p.items.slice(from, to).filter((i) => i.target.kind !== 'page');
+  return (
+    <>
+      <div ref={strip} className={STRIP}>
+        {others(notPages(0, firstPage))}
+        <div role="radiogroup" aria-label="Pages in this run" aria-describedby={hintId} onKeyDown={onKeyDown} className="flex shrink-0 flex-nowrap gap-1.5">
+          {picks.map((x) => (
+            <ProgressThumb
+              key={x.item.key}
+              item={x.item}
+              src={sourcesOf(x.item)}
+              onOpen={openerFor(studio, x.item.target)}
+              mark={x.mark}
+              choice={{ checked: x === picked, onPick: () => pick(x, { reveal: false, focus: false }) }}
+            />
+          ))}
+        </div>
+        {others(notPages(firstPage))}
+      </div>
+      <p id={hintId} className="sr-only">
+        Pick a page to see what comes next for it. Press it again to open it.
+      </p>
+      {line}
+    </>
+  );
+};
+
 /** The reply's own chip already offers these pictures again, with its price (jobs.ts finishProgress): once is enough. */
 const chipOffersAgain = (doc: ComicDoc, message: Msg | undefined): boolean => {
   if (!message || doc.conversation[doc.conversation.length - 1]?.id !== message.id) return false;
@@ -397,7 +576,7 @@ export const RendersCard: React.FC<{ card: RendersCardData; studio: ComicStudioC
   const prices = useStudioPrices(studio);
   const [open, setOpen] = useState(() => detailsOpen.get(card.id) === true);
   const detailsId = useId();
-  const p = doc ? runProgress(doc, card.targets, typeof card.since === 'number' ? card.since : undefined) : null;
+  const p = useMemo(() => (doc ? runProgress(doc, card.targets, typeof card.since === 'number' ? card.since : undefined) : null), [doc, card.targets, card.since]);
   // One time per render, read everywhere below: the headline, the stuck line and Details agree with the check that keeps
   // the clock going. The shared tile clock only schedules re-renders; it runs while ANY drawing target still ticks
   // (a stuck lead never freezes the others' times) and stops when none does.
@@ -412,7 +591,7 @@ export const RendersCard: React.FC<{ card: RendersCardData; studio: ComicStudioC
 
   const toggle = () => {
     setOpen((v) => {
-      rememberDetails(card.id, !v);
+      remember(detailsOpen, card.id, !v);
       return !v;
     });
   };
@@ -438,13 +617,8 @@ export const RendersCard: React.FC<{ card: RendersCardData; studio: ComicStudioC
 
   const isUnsignable = unsignableOf(studio);
   const sourcesOf = (item: ProgressItem, large = false) => tileSources(studio.urlFor, item.render?.asset, large ? PICTURE_SIZES : THUMB_SIZES, isUnsignable);
-  // One row that scrolls sideways, never a grid that wraps; the padding keeps focus rings inside the scroll box.
   const strip = (
-    <ul
-      role="list"
-      aria-label={pages ? 'Pages in this run' : 'Pictures in this run'}
-      className="-m-1 flex flex-nowrap gap-1.5 overflow-x-auto overscroll-x-contain p-1 [scrollbar-width:thin]"
-    >
+    <ul role="list" aria-label={pages ? 'Pages in this run' : 'Pictures in this run'} className={STRIP}>
       {p.items.map((item) => (
         <li key={item.key} className="shrink-0">
           <ProgressThumb item={item} src={sourcesOf(item)} onOpen={openerFor(studio, item.target)} mark={p.busy ? null : attentionOf(item, card.attention, message?.at)} />
@@ -477,8 +651,17 @@ export const RendersCard: React.FC<{ card: RendersCardData; studio: ComicStudioC
     const all = p.drawn === p.total;
     const said = saysTheResult(message?.text);
     const again = retryLine && !chipOffersAgain(doc, message) ? retryLine : null;
-    // A run stopped before anything landed has no picture to show: its line says so.
-    const pictures = p.total === 1 ? (view ? <ProgressThumb item={p.items[0]} src={sourcesOf(p.items[0], true)} onOpen={openerFor(studio, p.items[0].target)} mark={attentionOf(p.items[0], card.attention, message?.at)} large /> : null) : view || p.failed.length ? strip : null;
+    // A run that left a picture of a page to look at speaks for one page at a time. A run stopped before anything landed
+    // has no picture to show: its line says so.
+    const paged = !!view && p.items.some((i) => i.target.kind === 'page');
+    const alone = p.total === 1 ? p.items[0] : null;
+    const pictures = paged ? (
+      <DrawnPages card={card} studio={studio} doc={doc} p={p} postedAt={message?.at} sourcesOf={sourcesOf} />
+    ) : alone ? (
+      view && <ProgressThumb item={alone} src={sourcesOf(alone, true)} onOpen={openerFor(studio, alone.target)} mark={attentionOf(alone, card.attention, message?.at)} large />
+    ) : view || p.failed.length ? (
+      strip
+    ) : null;
     const spare = missedDetails && !again;
     return (
       <div data-renders-card="" className="min-w-0 space-y-1.5" aria-label={card.label || 'Drawing'} role="group">

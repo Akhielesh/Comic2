@@ -103,6 +103,8 @@ export interface ReaderRequest {
   premiereAgain?: boolean;
   /** The cast Table read (TR-1): open the Read tab's Table read sheet (the Director's chip, the run's end message). */
   tableRead?: boolean;
+  /** "Read from here": open the reader at this page (its id; the Read tab finds its place in the book). */
+  pageId?: string;
 }
 
 // --- live agent (agent-editor plan §3 A1/A2/A4; K3 contract) ---

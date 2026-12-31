@@ -139,6 +139,12 @@ describe('the Extras data', () => {
     expect(coverCandidates(upload)).toEqual([]);
     expect(coverCandidates({ ...doc, handmade: {} as ComicDoc['handmade'] })).toEqual([]);
   });
+  it('a sketch stays one when its character has new clothes: the pick is kept', () => {
+    const doc = extrasDoc();
+    const coat: ComicDoc = { ...doc, cast: doc.cast.map((c) => ({ ...c, sheet: { ...c.sheet, status: 'stale' as const } })) };
+    expect(sketchCandidates(coat)).toEqual(sketchCandidates(doc));
+    expect(prunedExtras(coat)?.sketches).toEqual(doc.release!.extras!.sketches);
+  });
   it('a pick gone stale (the cover put back on the front, a character gone) is dropped, never a dead end', () => {
     const doc = extrasDoc();
     // Cover 1 goes back on the front: it is the current cover now, no longer an alternate one.

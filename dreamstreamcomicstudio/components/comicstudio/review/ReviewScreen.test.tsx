@@ -119,6 +119,25 @@ describe('ReviewScreen', () => {
     expect(within(host).queryByTestId('panel-fixes-host')).toBeNull();
   });
 
+  // The big-picture Panel sheet (young and simple creators, and every comic for children) has no Fix tab.
+  it.each<[string, Partial<Record<keyof StudioController, unknown>>]>([
+    ['a young creator', { caps: { youngCreator: true } }],
+    ['the simple voice', { caps: { simple: true }, doc: { ...doc, settings: { ...doc.settings, voice: 'simple' } } }],
+    ['a comic for children', { doc: { ...doc, brief: { ...doc.brief, audience: 'ages 5 to 8' } } }]
+  ])('%s: a check about one panel opens its page in the studio, never a sheet without fixes', (_who, over) => {
+    const note = { ...DEMO_NOTES[0], panelFix: { pageId: 'pg_2', panelId: 'pn_3', panel: 3 } };
+    const steps: string[] = [];
+    const runClientAction = vi.fn(() => void steps.push('open'));
+    const studio = studioStub({ ...over, runClientAction });
+    render(<ReviewScreen studio={studio} doc={studio.doc!} notes={[note]} onClose={() => void steps.push('close')} onLeave={() => void steps.push('leave')} />);
+    expect(screen.queryByRole('button', { name: 'Fix panel 3' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open page 2' }));
+    expect(screen.queryByTestId('note-panel-fixes')).toBeNull();
+    expect(runClientAction).toHaveBeenCalledWith({ type: 'open_page', pageId: 'pg_2' });
+    // The review and its host stand down first, so the page is in sight.
+    expect(steps).toEqual(['close', 'leave', 'open']);
+  });
+
   it('the device frames are previews: no Full screen, and paging one never moves the owner\'s place', async () => {
     // A frame shown at its device's own size is live (a wide screen): every element measures 2000 px wide here.
     const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 0, y: 0, top: 0, left: 0, right: 2000, bottom: 1200, width: 2000, height: 1200, toJSON: () => ({}) } as DOMRect);

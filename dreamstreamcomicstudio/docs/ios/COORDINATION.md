@@ -44,6 +44,15 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 
 ## Log
 
+### 2026-12-31 · Web · One more comic card type, and places in the reader
+
+- **Nothing here needs an app change to keep working.** The app is paused; this is for when it is picked up again.
+- **New comic card type:** `review` (the chat's answer to "Review my comic"). It holds the keys of the stored notes, and an app
+  that does not know it shows the message's words alone, which are written to stand on their own.
+- **`open_reader` may carry `pageId`,** the page to open at. Without it the reader opens where it did.
+- **A character's or place's picture may read `status: "stale"`** after a change of clothes, look or colours. The picture is
+  still there and is still the one to show; the next drawing of its pages makes a new one first.
+
 ### 2026-12-30 · Web · Report this picture, and Block this creator (IOS-4)
 
 - **The contract is [README § 2.2](README.md#22-report-this-picture-and-block-this-creator-ios-4).** The report route

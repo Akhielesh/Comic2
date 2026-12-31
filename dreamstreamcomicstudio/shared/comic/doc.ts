@@ -36,6 +36,7 @@ import { normalizeComicResearch, type ComicResearchResults } from './research.js
 import { normalizeCreditCard, type CreditCard } from './credit.js';
 import { normalizeReceipt, type Receipt } from './receiptDoc.js';
 import { normalizeIdeasCard, normalizeStructureCard, normalizeVariationsCard, type IdeasCard, type StructureChangeCard, type VariationsCard } from './structure/card.js';
+import { normalizeReviewCard, type ReviewCard } from './review/card.js';
 // --- history (versions plan §3.3; H0): type-only, so doc.ts stays the dependency root ---
 import type { HistoryCard } from './history/types.js';
 // --- Pro Edit (master plan §2.3; PE-0): the dependency-free shape modules (no registry, no catalogue, no generator code
@@ -483,6 +484,18 @@ export interface RenderVersion extends AssetRef, VersionMeta {
   balloons?: Balloon[];
   /** Starred versions are never evicted from the archive. */
   starred?: boolean;
+  /** COVER ONLY: how the comic showed this picture when another took its place (coverPicture.ts). */
+  shown?: CoverShown;
+}
+
+/**
+ * What goes with a cover's picture, exactly as the comic had it: whether its title is painted in or laid over it (absent:
+ * the comic never said, which reads as painted in), its reader description, and that the person had kept it on purpose.
+ */
+export interface CoverShown {
+  lettering?: 'in_art' | 'overlay';
+  alt?: string;
+  kept?: true;
 }
 
 /**
@@ -535,6 +548,9 @@ export interface RenderState extends VersionMeta {
   updatedAt?: number;
   /** PUBLIC SNAPSHOT ONLY: art withheld from readers. Never set on a live doc. */
   withheld?: 'safety';
+  /** COVER ONLY: the person put this earlier cover back although it does not show what the comic says now
+   *  (pictureFreshness.ts keptOnPurpose). It is theirs: never called out of date. A new drawing clears it. */
+  kept?: true;
 }
 
 /** A version pushed out of a target's history — still restorable and GC-protected. Lean: no qc/balloons. */
@@ -551,6 +567,8 @@ export interface ArchivedVersion extends AssetRef {
   parentPath?: string;
   /** Handmade Books: its drawing without the paper (kept so a restored version still edits from it). */
   paperless?: string;
+  /** COVER ONLY: as RenderVersion.shown. */
+  shown?: CoverShown;
 }
 
 /** A deleted page, restorable (Undo / Media → Deleted). */
@@ -1811,7 +1829,8 @@ export type ClientAction =
   // tableRead (TR-1): open the Read tab's Table read sheet (the cast, the cost and Approve); the Director's chip sends it.
   // premiereAgain (a Studio path's premiere on a comic that premiered before): "Your comic is ready" once more (the Read
   // tab's Replay premiere, nothing written). Only the studio's own path sends it (never the server).
-  | { type: 'open_reader'; immersive?: boolean; guided?: boolean; intro?: boolean; readAloud?: boolean; storyboard?: boolean; premiere?: boolean; premiereAgain?: boolean; tableRead?: boolean }
+  // pageId: open at this page ("Read from here"); a client that does not know it opens where the person left off.
+  | { type: 'open_reader'; immersive?: boolean; guided?: boolean; intro?: boolean; readAloud?: boolean; storyboard?: boolean; premiere?: boolean; premiereAgain?: boolean; tableRead?: boolean; pageId?: string }
   | { type: 'open_page'; pageId: string }
   /** `review` (STU-T0; Languages only): also open that language's translation review, filtered to what needs a look
    *  and scrolled to `lineId`. An older client ignores it and just opens the tab. */
@@ -2243,7 +2262,9 @@ export type Card =
   // lay out a page, and what the Director would change.
   | StructureChangeCard
   | VariationsCard
-  | IdeasCard;
+  | IdeasCard
+  // "What is wrong with my comic?" (review/card.ts): the studio's own checks as note keys; the words are read live.
+  | ReviewCard;
 
 /**
  * "Panel 2 on page 3 redrawn" in the chat (VIS-5; docs/features/direct.md § The Director in pictures): a panel redraw the
@@ -4187,8 +4208,8 @@ const normalizeCards = (cards: unknown): Card[] | undefined => {
       }
       if (stableStringify(next) !== stableStringify(card)) changed = true;
       out.push(next);
-    } else if (isObject(card) && ['structure_change', 'variations', 'ideas'].includes((card as { type: string }).type)) {
-      const next = normalizeStructureCard(card) ?? normalizeVariationsCard(card) ?? normalizeIdeasCard(card);
+    } else if (isObject(card) && ['structure_change', 'variations', 'ideas', 'review'].includes((card as { type: string }).type)) {
+      const next = normalizeStructureCard(card) ?? normalizeVariationsCard(card) ?? normalizeIdeasCard(card) ?? normalizeReviewCard(card);
       if (!next) {
         changed = true;
         continue;

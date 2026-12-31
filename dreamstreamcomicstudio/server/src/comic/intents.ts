@@ -160,7 +160,10 @@ const anyMatch = (list: RegExp[], t: string) => list.some((re) => re.test(t));
 
 /** The whole message asks what the book costs, or asks for all of it to be drawn: what the Book card says and does. */
 export const asksWholeBook = (text: string): boolean => {
-  const t = normalizeIntentText(text);
+  // "Approve and draw all remaining pages and the cover": the yes before it and the cover after it change nothing.
+  const t = normalizeIntentText(text)
+    .replace(/^(?:i )?approved?(?: (?:it|this|that|all))? (?:and|then|so) (?:then )?/, '')
+    .replace(/ (?:and|with|plus|including) (?:the |a |my )?(?:front |back )?covers?(?: too)?$/, '');
   return !!t && t.length <= 90 && (anyMatch(COST_RE, t) || anyMatch(DRAW_ALL_PAGES_RE, t) || anyMatch(DRAW_ALL_BOOK_RE, t));
 };
 

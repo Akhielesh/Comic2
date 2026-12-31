@@ -192,6 +192,10 @@ describe('needsYouOf', () => {
     expect(needsYouOf(doc({ workPlan: plan }))).toEqual({ why: 'approval', key: 'work_plan:wp1' });
     expect(needsYouOf(doc({ workPlan: { ...plan, status: 'running' } }))).toBeNull();
     expect(needsYouOf(doc({ workPlan: { ...plan, status: 'paused' } }))).toBeNull();
+    // Character pictures are being drawn: its card waits for them and has no Approve, so nothing is asked.
+    const drawn = { id: 'c1', name: 'Maya', castIds: [], sheet: { ...emptyRender(), status: 'rendering' } } as unknown as ComicDoc['cast'][number];
+    expect(needsYouOf(doc({ workPlan: plan, cast: [drawn] }))).toBeNull();
+    expect(needsYouOf(doc({ workPlan: plan, pages: [page('pg_1', 1, { ...emptyRender(), status: 'rendering' })] }))).toBeNull();
     // A spend gate is still the first thing that waits.
     expect(needsYouOf(doc({ workPlan: plan, gate: gate() }))?.key).toBe('gate:g1');
     // A book offer waits until its pages are drawn another way; then the comic asks for nothing.

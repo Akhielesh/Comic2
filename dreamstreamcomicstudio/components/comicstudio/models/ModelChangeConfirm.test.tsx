@@ -271,7 +271,7 @@ describe('D — before the lock', () => {
     const { dialog, patch, act: send, onDone } = open({ doc: freshDoc() });
     expect(dialog).toHaveAccessibleName('Draw this comic with Nano Banana Pro?');
     expect(dialog.querySelector('[data-confirm="body"]')).toHaveTextContent(
-      'Every image in a comic uses one model so characters stay consistent. Nano Banana Pro will be locked for this comic when the first image is drawn. If you change it later, character consistency can be affected.'
+      'Every image in a comic uses one model so characters stay consistent. Nano Banana Pro will be used for all of them once the first image is drawn. If you change it later, character consistency can be affected.'
     );
     expect(screen.queryByRole('radiogroup')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep Nano Banana 3' }));

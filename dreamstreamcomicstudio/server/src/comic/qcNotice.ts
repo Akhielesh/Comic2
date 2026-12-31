@@ -20,7 +20,9 @@ import type { ComicDoc, Line, Page, Panel, QcReport } from '../../../shared/comi
 import type { DocOp, SpendAction, StudioAction } from '../../../shared/comic/ops.js';
 import { LOW_QC_SCORE, QC_NOTICE_SCORE } from '../../../shared/comic/plan.js';
 import { PLATFORM_CEILING, safetyStatusOf, type ContentRating, type SafetyVerdict } from '../../../shared/comic/safety.js';
+import { checkReadNothing, isUnreadLine } from '../../../shared/comic/reviewNotes.js';
 import { upperName } from './prompts.js';
+import { uncheckedSentence } from './runEnd.js';
 import { TEXT_RULES_ISSUE, beatProblems, panelSpeakerIds, qcOffPanelSpeakerIds, type MissingSpeaker, type QcPanelChecks, type QcSideFlip, type QcV2Checks } from './vision.js';
 
 export { QC_NOTICE_SCORE };
@@ -204,13 +206,20 @@ export function qcNoticeFor(qc: QcReport | undefined | null, page: Page, opts: Q
   if (identity.length) sentences.push(named(identity, (f) => `${f.characterId ? nameOf(f.characterId) : 'a character'} looks different from their sheet in panel ${f.panel}`));
   if (sides.length) sentences.push(named(sides, (f) => `${nameOf(f.castId)} is on the ${f.drawn} in panel ${f.panel}; the script has them on the ${f.script}`));
   if (scriptNote) sentences.push(scriptNote.replace(/[.\s]+$/, ''));
+  const unread = checkReadNothing(qc);
+  // What it does say: the other notes still count beside a line that says a panel's check could not run.
+  const issues = (Array.isArray(qc.issues) ? qc.issues : []).filter((i): i is string => typeof i === 'string' && !!i.trim() && !isUnreadLine(i)).slice(0, 2);
+  if (!sentences.length && unread && !issues.length) {
+    // Nothing is known about this drawing, so nothing is called wrong and no redraw is offered: only the check again.
+    const again = fixesFor(page, { speakers: [], undrawn: [], countOff: false, unmeasured: true, structured: false, low: false, safer: false }, opts, nameOf);
+    return { tone: 'info', text: uncheckedSentence([page.n]), fixes: again };
+  }
   if (!sentences.length) {
-    const issues = (Array.isArray(qc.issues) ? qc.issues : []).filter((i): i is string => typeof i === 'string' && !!i.trim()).slice(0, 2);
     sentences.push(issues.length ? issues.map((i) => i.trim().replace(/[.\s]+$/, '')).join('; ') : 'the page check scored it low');
   }
 
   // A check that measured nothing (no usable reply): its boxes are the blueprint's.
-  const unmeasured = checks.boxesFrom === 'estimate' && !drawn;
+  const unmeasured = unread || (checks.boxesFrom === 'estimate' && !drawn);
   // Above the comic's rating (but servable to its owner): every redraw is a safer take.
   const safer = safetyStatusOf(opts.safety, opts.rating ?? PLATFORM_CEILING) === 'over_rating';
   const fixes = fixesFor(page, { speakers, undrawn: beats.undrawn, countOff, unmeasured, structured, low, safer, sides }, opts, nameOf);

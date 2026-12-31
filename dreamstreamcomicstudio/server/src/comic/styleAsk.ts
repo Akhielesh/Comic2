@@ -29,6 +29,8 @@ export interface StyleLooksAsk {
   count: number;
   /** The ask named a number outside 2–6 (the tool result says so). */
   clamped: boolean;
+  /** The number is the person's own ("4 looks"), not the usual one. */
+  counted?: true;
   /** The page they want to see in those looks ("page 1 in 4 looks", "an actual page" = 1). Absent: no page was named. */
   page?: number;
   /** The looks the ask names, in their words ("noir", "manga"), when it names two or more. */
@@ -334,9 +336,9 @@ const waysAt = (ws: string[], i: number): number => {
   return /^\d{1,2}$/.test(w) ? Number(w) : NUMBER_WORDS[w] || (w === 'few' ? DEFAULT_LOOKS : 0);
 };
 
-const result = (n: number, page?: number, named: string[] = []): StyleLooksAsk => {
+const result = (n: number, counted: boolean, page?: number, named: string[] = []): StyleLooksAsk => {
   const count = Math.min(MAX_LOOKS, Math.max(MIN_LOOKS, n));
-  return { count, clamped: count !== n, ...(page ? { page } : {}), ...(named.length > 1 ? { named: named.slice(0, MAX_LOOKS) } : {}) };
+  return { count, clamped: count !== n, ...(counted ? { counted: true as const } : {}), ...(page ? { page } : {}), ...(named.length > 1 ? { named: named.slice(0, MAX_LOOKS) } : {}) };
 };
 
 /** The ask to see N drawn looks in this text, or null. The whole message is read: a number said anywhere beats a default. */
@@ -383,16 +385,37 @@ export function styleLooksAsk(text: string): StyleLooksAsk | null {
     const named = wh || c.off.some(Boolean) ? null : looksNamed(c);
     if (named) found(named.at, named.names.length, named.names);
   }
-  const ask = heard as { n: number; page?: number; named?: string[] } | null;
+  const ask = heard as { n: number; sure: boolean; page?: number; named?: string[] } | null;
   if (!ask) return null;
   // The page may stand in a short sentence of its own: "Show me 4 looks. It must be an actual page."
   const alone = parts.filter((c) => c.words.length <= 8 && !c.words.some((_, k) => c.off[k] || isDrawVerb(c.words, k))).map((c) => c.words.map((_, k) => pageAt(c, k)).find(Boolean));
-  return result(ask.n, ask.page ?? alone.find(Boolean), ask.named);
+  return result(ask.n, ask.sure, ask.page ?? alone.find(Boolean), ask.named);
 }
 
 /** The tool result that sends an ask to see drawn looks to propose_styles (the free preset tools refuse with it). */
 export const drawnLooksRedirect = (ask: StyleLooksAsk): string =>
   `The user asked to see drawn looks${ask.page ? ` of page ${ask.page}` : ''}. Call propose_styles with ${ask.page ? `page ${ask.page} and ` : ''}count ${ask.count} (and presetIds or directions only for looks they named${ask.named ? `: ${ask.named.join(', ')}` : ''}). It shows the price and waits for their Approve.`;
+
+/** What a drawing tool draws, in the words people ask for it. */
+const ASKED_FOR: Readonly<Record<'sheets' | 'pages' | 'cover', RegExp>> = {
+  sheets: /\b(?:characters?|cast|sheets?|turnarounds?|portraits?|places?|locations?)\b/i,
+  pages: /\b(?:pages?|everything|the (?:rest|book|comic)|whole|all of (?:it|them))\b/i,
+  cover: /\bcovers?\b/i
+};
+
+/**
+ * "Generate a sample image for me" asks to see looks and nothing else: character pictures, pages or a cover drawn for it
+ * would be paid for unasked. Null when the message asks for that drawing too ("draw page 2 and show me 3 looks"), or
+ * names somebody it is about (`names`).
+ */
+export const looksInstead = (userText: string, draws: 'sheets' | 'pages' | 'cover', names: readonly string[] = []): StyleLooksAsk | null => {
+  const ask = styleLooksAsk(userText);
+  // "Page 1 in 4 looks" says page, and is still about looks.
+  if (!ask || (draws === 'pages' && ask.page)) return ask;
+  if (ASKED_FOR[draws].test(userText)) return null;
+  const said = userText.toLowerCase();
+  return names.some((n) => n.trim() && said.includes(n.trim().toLowerCase())) ? null : ask;
+};
 
 // ── The name of a look ──
 
