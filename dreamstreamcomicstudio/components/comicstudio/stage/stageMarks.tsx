@@ -33,24 +33,32 @@ export const YES_WAITS = 'Waiting for your yes';
 /** While the pages are being written nothing waits for the person. */
 export const PAGES_BEING_WRITTEN = 'Writing your pages';
 
-/** The step in the few words a phone's title line has room for (about 22 letters); any other keeps its own words. */
+/** The step in the few words a phone's title line has room for (20 letters, the app's larger text included); any other keeps its own words. */
 const SHORT_STEP: Readonly<Partial<Record<StageNextKey, string>>> = {
   tell_story: 'Next: your idea',
   answer_director: 'Next: your answer',
   top_up: 'Next: keep drawing',
+  resume_work_plan: 'Next: keep going',
+  resume_draft: 'Next: keep going',
+  follow_planning: 'Next: follow along',
+  review_plan: 'Next: check the plan',
+  read: 'Next: read it',
   watch_drawing: 'Drawing your pages',
   review_withheld: 'Next: check a page',
   review_failed: 'Next: check a page',
   update_published: 'Next: publish again',
-  see_paused: 'Next: why it is paused',
+  see_paused: 'Next: why it paused',
   add_photos: 'Next: add the pages',
   see_cast: 'Next: the characters',
+  check_words: 'Next: the words',
   make_storyboard: 'Next: the storyboard',
   review_storyboard: 'Next: the storyboard'
 };
+/** Steps whose key has more than one label: the shorter words go by the label. */
+const SHORT_LABEL: Readonly<Record<string, string>> = { 'Read and publish': 'Next: publish', 'Draw page 1 first': 'Next: draw page 1' };
 /** The line under a phone's comic name. */
 export const phoneStep = (next: { key: StageNextKey; label: string }, writing = false): string =>
-  writing && next.key === 'follow_planning' ? PAGES_BEING_WRITTEN : waitsForYes(next.key) ? YES_WAITS : (SHORT_STEP[next.key] ?? `Next: ${lowerFirst(next.label)}`);
+  writing && next.key === 'follow_planning' ? PAGES_BEING_WRITTEN : waitsForYes(next.key) ? YES_WAITS : (SHORT_LABEL[next.label] ?? SHORT_STEP[next.key] ?? `Next: ${lowerFirst(next.label)}`);
 
 /** Drawn and published: the five stages have nothing left to say, so nothing on the screen ticks them off again. */
 export const bookFinished = (facts: Pick<StageFacts, 'done'>): boolean => facts.done.length === COMIC_STAGES.length;

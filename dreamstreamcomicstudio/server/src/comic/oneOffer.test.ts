@@ -252,6 +252,19 @@ describe('the reply carries the card', () => {
   });
 });
 
+describe('an offer is for the comic as it is when it goes up', () => {
+  it('a length picked while the price is on its way is in the price', async () => {
+    const session = newSession(idea());
+    const plan = await offered(testContext(session, { caps: GOVERNED }));
+    session.commit([{ op: 'format', patch: { pageCount: 8 } }], { origin: 'user' });
+    const caps = whileThePriceIsWorkedOut(GOVERNED, () => void session.commit([{ op: 'format', patch: { pageCount: 12 } }], { origin: 'user' }));
+    expect(await refreshOfferedBook(testContext(session, { caps }))).toMatchObject({ changed: true, closed: false });
+    const now = session.doc.workPlan!;
+    expect(now.id).toBe(plan.id);
+    expect(now.steps.find((s) => s.kind === 'pages')?.count).toBe(12);
+  });
+});
+
 describe('an answer always wins over a price being worked out', () => {
   it('Not now while a free edit is priced again: nothing is committed over it', async () => {
     const session = newSession(idea());
