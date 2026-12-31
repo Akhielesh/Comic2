@@ -14,6 +14,7 @@ import {
   type Page
 } from '../../../shared/comic/doc.js';
 import { comicDone } from '../../../shared/comic/chipPolicy.js';
+import { UNREAD_CHECK } from '../../../shared/comic/reviewNotes.js';
 import type { DocOp, SpendAction } from '../../../shared/comic/ops.js';
 import { inverseOps } from '../../../shared/comic/undo.js';
 import { canServeToOwner } from '../../../shared/comic/safety.js';
@@ -1631,7 +1632,7 @@ describe('QC once and free relayout', () => {
     expect(ctx.llmFake.calls.filter((c) => c.role === 'vision')).toHaveLength(1);
     expect(session.doc.pages[0].render.qc?.score).toBe(0.7);
     expect(session.doc.spend.entries.filter((e) => e.kind === 'qc')).toHaveLength(1);
-    expect(session.doc.conversation.at(-1)!.text).toMatch(/^Re-checked page 1 \(\$0\.\d+|^Re-checked page 1 \(<\$0\.01\)/);
+    expect(session.doc.conversation.at(-1)!.text).toMatch(/^I checked page 1 again \([^)]*\$0\.\d+\)/);
   });
 
   it('recheck_page: a click runs one priced vision call; never on an undrawn, busy or blocked page or without a key', async () => {
@@ -1661,7 +1662,7 @@ describe('QC once and free relayout', () => {
     const blockedDoc = drawn();
     blockedDoc.pages[0].render.asset = { ...blockedDoc.pages[0].render.asset!, safety: { assessed: 'X', at: 1 } };
     const b = await startAction(testContext(newSession(blockedDoc)), { type: 'recheck_page', pageId: 'pg_1' }, { confirmed: true });
-    expect(b.outcome.message).toMatch(/didn't pass the content check/);
+    expect(b.outcome.message).toMatch(/safety check holds page 1's drawing back/);
     expect(vi.mocked(analyzePageRender)).not.toHaveBeenCalled();
     // The click (with its quote) is the confirmation: one call, the faces keep-out is stored, the message is honest.
     const session = newSession(drawn());
@@ -1671,8 +1672,19 @@ describe('QC once and free relayout', () => {
     expect(ran.outcome.status).toBe('done');
     expect(vi.mocked(analyzePageRender)).toHaveBeenCalledTimes(1);
     expect(session.doc.pages[0].render.qc?.keepOut?.[0].kind).toBe('face');
-    expect(ran.outcome.message).toMatch(/Re-checked page 1 .*keeping faces clear/);
+    expect(ran.outcome.message).toMatch(/^I checked page 1 again .* clear of the faces\./);
     expect(session.doc.conversation.at(-1)!.cards?.[0]).toMatchObject({ type: 'notice', tone: 'success' });
+    expect(ran.outcome.message).toMatch(/My check noted nothing to fix\.$/);
+    expect(ran.outcome.message).not.toMatch(/score|0\.80|—/);
+    // Again, and it reads nothing: said once, with what it cost, and the same check is not offered under it.
+    vi.mocked(analyzePageRender).mockImplementation(async ({ llm }) => {
+      await llm.complete({ role: 'vision', messages: [{ role: 'user', content: 'check' }] });
+      return { qc: { score: 0.5, issues: [`${UNREAD_CHECK} — balloons were placed from the layout; review them.`], checkedAt: 4 }, balloons: [], model: 'v' };
+    });
+    const again = await startAction(ctx, { type: 'recheck_page', pageId: 'pg_1', quotedUsd }, { confirmed: true });
+    expect(again.outcome.message).toMatch(/^I checked page 1 again \([^)]+\) and couldn't read the drawing\. Have a look at it yourself\.$/);
+    expect(session.doc.conversation.at(-1)!.cards).toHaveLength(1);
+    expect(JSON.stringify(session.doc.conversation.at(-1)!.cards)).not.toMatch(/recheck_page/);
   });
 });
 

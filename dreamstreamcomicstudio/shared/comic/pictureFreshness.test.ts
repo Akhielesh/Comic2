@@ -201,6 +201,22 @@ describe('the cover', () => {
     expect([coverOutOfDate(titled), coverNeedsDraw(titled)]).toEqual([true, true]);
   });
 
+  it('a look at an older cover and Undo leaves everything as it was: the newest cover is no choice against the comic', () => {
+    const titled = redrawCover(change(drawn(), [{ op: 'cover', patch: { title: 'Another title' } }]), 'u/proj/cover-v2.png', LATER);
+    const old = change(titled, [{ op: 'cover', patch: { title: 'A third title' } }]);
+    expect([coverOutOfDate(old), coverNeedsDraw(old)]).toEqual([true, true]);
+    const looked = goBack(old, 'u/proj/cover-v1.png');
+    const undone = goBack(looked, 'u/proj/cover-v2.png');
+    expect([undone.cover.render.kept, coverOutOfDate(undone), coverNeedsDraw(undone)]).toEqual([undefined, true, true]);
+  });
+
+  it('a kept cover stays kept after another picture was tried in its place', () => {
+    const back = goBack(redrawCover(change(drawn(), CLOTHES), 'u/proj/cover-v2.png', LATER), 'u/proj/cover-v1.png');
+    const upload = applyOps(back, [{ op: 'render', target: { kind: 'cover' }, patch: { status: 'ready', asset: { ...asset('u/proj/mine.png', { at: LATER + 20 }), source: 'upload' }, specHash: undefined, origin: 'upload' } }]);
+    const again = goBack(upload, 'u/proj/cover-v1.png');
+    expect([again.cover.render.kept, coverOutOfDate(again)]).toEqual([true, false]);
+  });
+
   it('a cover that comes back in place of one held back is not the person’s choice', () => {
     const changed = redrawCover(change(drawn(), CLOTHES), 'u/proj/cover-v2.png', LATER);
     const { asset: shown } = changed.cover.render;

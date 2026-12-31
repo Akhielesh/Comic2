@@ -29,6 +29,21 @@ export function costSentence(cost: CostFormatter, usd: number): string {
 const listed = (items: readonly (string | number)[]): string =>
   items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 
+/** Three or more pages in a row as "1 to 5". */
+const inRanges = (pages: readonly number[]): string[] => {
+  const out: string[] = [];
+  for (let i = 0; i < pages.length; i += 1) {
+    let j = i;
+    while (pages[j + 1] === pages[j] + 1) j += 1;
+    if (j - i < 2) out.push(String(pages[i]));
+    else {
+      out.push(`${pages[i]} to ${pages[j]}`);
+      i = j;
+    }
+  }
+  return out;
+};
+
 const ended = (s: string): string => (/[.!?…]$/u.test(s) ? s : `${s}.`);
 
 /** A reason longer than this is read on the page itself, never in the sentence that ends a run. */
@@ -59,8 +74,8 @@ export function lookSentence(ns: readonly number[], reasonOf: (n: number) => Pic
 export function uncheckedSentence(ns: readonly number[]): string {
   const pages = [...new Set(ns)].sort((a, b) => a - b);
   if (!pages.length) return '';
-  if (pages.length > 6) return `I couldn't check ${pages.length} of the pages, so have a look at them yourself.`;
-  return `I couldn't check ${pages.length === 1 ? `page ${pages[0]}` : `pages ${listed(pages)}`}, so have a look at ${pages.length === 1 ? 'it' : 'them'} yourself.`;
+  // Nothing marks them on the pictures, so every one is named: "pages 1 to 5, 8 and 11".
+  return `I couldn't check ${pages.length === 1 ? `page ${pages[0]}` : `pages ${listed(inRanges(pages))}`}, so have a look at ${pages.length === 1 ? 'it' : 'them'} yourself.`;
 }
 
 /** The line a progress message opens with. True however the run ends, so a restart in the middle never leaves a lie. */

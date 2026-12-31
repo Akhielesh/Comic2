@@ -36,8 +36,11 @@ describe('pageReason: what one drawn page asks for', () => {
     expect(reasonOf({ findings: [finding('f1', 'The map is missing.', { dismissed: true })] })).toBeNull();
     expect(reasonOf({})).toBeNull();
   });
-  it('a check that read nothing is not a reason, whatever else it stored', () => {
-    expect(reasonOf({ issues: [`${UNREAD_CHECK} — balloons were placed from the layout; review them.`] })).toBeNull();
+  it('a check that read nothing is not a reason, and never hides another note that still stands', () => {
+    const unread = `${UNREAD_CHECK} — balloons were placed from the layout; review them.`;
+    expect(reasonOf({ issues: [unread] })).toBeNull();
+    expect(reasonOf({ issues: [unread], findings: [finding('f1', 'The boat has nobody steering it.', { severity: 'major' })] })).toMatchObject({ text: 'the boat has nobody steering it', noteId: 'f1', major: true });
+    expect(reasonOf({ issues: [unread, 'Panel 2: the map is missing.'] })?.text).toContain('the map is missing');
   });
   it('the studio’s own name for a character’s picture is said in everyday words', () => {
     expect(reasonOf({ findings: [finding('f1', 'The coat does not match the character sheet.')] })?.text).toBe('the coat does not match the character picture');

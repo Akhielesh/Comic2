@@ -1197,7 +1197,7 @@ const applyRenderUse = (doc: ComicDoc, op: Extract<DocOp, { op: 'render_use' }>)
   delete render.errorDetail;
   delete render.kept;
   let next = setRender(doc, op.target, render);
-  if (op.target.kind === 'cover' && keptOnPurpose(next, r)) next = setRender(next, op.target, { ...render, kept: true });
+  if (op.target.kind === 'cover' && keptOnPurpose(next)) next = setRender(next, op.target, { ...render, kept: true });
   if (page) {
     const balloons = restoredBalloons(page, chosenBalloons);
     if (balloons) next = { ...next, pages: next.pages.map((p) => (p.id === page.id ? { ...p, balloons } : p)) };

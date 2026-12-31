@@ -10,7 +10,7 @@
 import { artModeOf, isPageStale, type ComicDoc, type Page } from './doc.js';
 import { aspectMatches } from './models.js';
 import { panelEditBounds } from './panelEdit.js';
-import { checkReadNothing, savedReviewNotes } from './reviewNotes.js';
+import { isUnreadLine, savedReviewNotes } from './reviewNotes.js';
 import { canServeToOwner } from './safety.js';
 
 export interface PageReason {
@@ -61,8 +61,7 @@ export function noteClause(text: string, names: readonly string[] = []): string 
 
 /** The one thing this drawn page's check says about it, the most serious first; null when nothing is left to say. */
 export function pageReason(doc: ComicDoc, page: Page): PageReason | null {
-  if (checkReadNothing(page.render.qc)) return null;
-  const live = savedReviewNotes(doc, page).filter((n) => !n.dismissed);
+  const live = savedReviewNotes(doc, page).filter((n) => !n.dismissed && !isUnreadLine(n.text));
   if (!live.length) return null;
   const findings = Array.isArray(page.render.qc?.findings) ? page.render.qc.findings : [];
   const majorOf = (id: string): boolean => findings.some((f) => f?.id === id && f.severity === 'major');

@@ -7,12 +7,13 @@ import { emptyRender, isPageStale, type Card, type ComicDoc, type Line, type Pag
 import type { DocOp } from '../../../shared/comic/ops.js';
 import { coverOutOfDate } from '../../../shared/comic/pictureFreshness.js';
 import { goldenBook } from '../../../shared/comic/handmade/__fixtures__/synthStory.js';
+import { premiereDue } from '../../../shared/comic/finish.js';
 import { planMaxUsd, planTotalUsd, remainingSteps } from '../../../shared/comic/workPlan.js';
 import { startAction, withPictureMarks, type RunActionOptions } from './jobs.js';
 import { newSession, plannedDoc, testContext, type TestContext } from './orchestrator.fakes.js';
 import { WORK_PLAN_RESTART_TEXT, recoveryOps } from './session.js';
 import { buildDirectorTools, createDirectorTurn, planCarries, workPlanOffered } from './tools.js';
-import { declineWorkPlan, findWorkPlanCard, offerForReply, proposeWorkPlan, rowSpendOf } from './workPlan.js';
+import { declineWorkPlan, findWorkPlanCard, offerForReply, proposeWorkPlan, refreshOfferedBook, rowSpendOf } from './workPlan.js';
 
 const GOVERNED = (pctLeft: number): StudioCaps => ({ ...DEFAULT_CAPS, usage: { governed: true, pctLeft, exhausted: false, pctPerStandardPage: 1 } });
 const USER: RunActionOptions = { confirmed: true, origin: 'user' };
@@ -55,8 +56,8 @@ const overfullPage = (n: number): Page => {
 };
 
 /** Offer the planned comic's plan of work (a card in the conversation, as a card action would post it). */
-async function offered(ctx: TestContext): Promise<WorkPlan> {
-  const out = await proposeWorkPlan(ctx, 'run', { origin: 'job' });
+async function offered(ctx: TestContext, kind: 'run' | 'book' = 'run'): Promise<WorkPlan> {
+  const out = await proposeWorkPlan(ctx, kind, { origin: 'job' });
   if (!out.ok) throw new Error(out.reason);
   return out.plan;
 }
@@ -225,7 +226,7 @@ describe('approve: one Approve runs every step', () => {
     expect(findWorkPlanCard(after, plan.id)?.card.closed).toBe('done');
     const last = after.conversation.at(-1)!;
     // One approval, one message: the pages and the cover in one row, and one line that says it is finished and what it cost.
-    expect(last.text).toMatch(/^Your comic is finished\. It cost [^\n]+ in all\.\n\nI couldn't check pages 1, 2 and 3, so have a look at them yourself\.$/);
+    expect(last.text).toMatch(/^Your comic is finished\. It cost [^\n]+ in all\.\n\nI couldn't check pages 1 to 3, so have a look at them yourself\.$/);
     expect(last.cards!.map((c) => c.type)).toEqual(['renders']);
     expect((last.cards![0] as Extract<Card, { type: 'renders' }>).targets.map((t) => t.kind)).toEqual(['page', 'page', 'page', 'cover']);
     expect(after.conversation.filter((m) => m.runAt === runAt)).toHaveLength(1);
@@ -540,6 +541,28 @@ describe('stops', () => {
     await approve(ctx, fresh);
     expect(session.doc.workPlan).toMatchObject({ id: fresh.id, status: 'done' });
     expect(session.doc.pages.some((p) => isPageStale(session.doc, p)) || coverOutOfDate(session.doc)).toBe(false);
+  });
+
+  it('the Book card’s run: the rest is offered as a run of its own, which stays up, comes back when asked for, and finishes the comic', async () => {
+    const session = newSession(plannedDoc());
+    const ctx = testContext(session);
+    ctx.imagesFake.behave = (_req, i) => {
+      if (i === 2) session.commit(withPictureMarks(session.doc, [{ op: 'character', id: 'c_maya', patch: { look: { ...session.doc.cast[0].look, outfit: 'a blue coat' } } }]), { origin: 'user' });
+      return undefined;
+    };
+    const plan = await offered(ctx, 'book');
+    await approve(ctx, plan);
+    const fresh = session.doc.workPlan!;
+    expect(fresh).toMatchObject({ kind: 'run', status: 'proposed', stop: { reason: 'grew' } });
+    expect(premiereDue(session.doc)).toBe(false); // no "Your comic is ready" without its cover
+    // A free change does not take the card away, and asking for the drawing shows it.
+    expect(await refreshOfferedBook(ctx)).toMatchObject({ closed: false });
+    expect(session.doc.workPlan).toMatchObject({ id: fresh.id, status: 'proposed' });
+    expect((await offerForReply(ctx, { before: session.doc, cards: [], wanted: true })).state).not.toBe('closed');
+    await approve(ctx, session.doc.workPlan!);
+    expect(session.doc.workPlan).toMatchObject({ status: 'done' });
+    expect(session.doc.cover.render.status).toBe('ready');
+    expect(coverOutOfDate(session.doc)).toBe(false);
   });
 
   it('credit: MA’s check before a paid row stops the run and offers the rest, worded as a share', async () => {

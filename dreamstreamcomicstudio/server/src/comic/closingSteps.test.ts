@@ -67,6 +67,29 @@ describe('the chips that close a reply', () => {
     expect(under(doc).map((s) => s.label)).toContain('Redraw page 2');
     expect(about(one.id)).not.toContain('Redraw page 2');
     expect(about(two.id)).toContain('Redraw page 2');
+    // Nor through "the changed pages", which names none, nor for the cover.
+    const changed = finished();
+    changed.pages[1].panels[0] = { ...changed.pages[1].panels[0], action: 'They run for the roof' };
+    const of = (doc2: ComicDoc, ...ids: string[]) => closingSteps({ after: doc2, shown: doc2, cards: [], voice: 'balanced', byok: false, prices: PRICES, about: ids }).map((s) => s.label);
+    expect(of(changed, one.id)).not.toContain('Redraw the changed pages');
+    expect(of(changed, two.id)).toContain('Redraw the changed pages');
+    const titled = finished();
+    titled.cover.title = 'Another title';
+    expect(of(titled, one.id)).not.toContain('Draw the cover again');
+    expect(of(titled, 'cover')).toContain('Draw the cover again');
+  });
+
+  it('a drawing the safety check holds back: the way to it, never Share it', () => {
+    const page = finished();
+    page.pages[1].render.asset!.safety = { assessed: 'X', at: 1 };
+    for (const voice of ['balanced', 'young', 'simple'] as const) {
+      const steps = closingSteps({ after: page, shown: page, cards: [], voice, byok: false, prices: PRICES });
+      expect(steps.map((s) => s.label)).toEqual(['Read it', 'Open page 2']);
+      expect(steps[1].client).toEqual({ type: 'open_page', pageId: page.pages[1].id });
+    }
+    const cover = finished();
+    cover.cover.render.asset!.safety = { assessed: 'X', at: 1 };
+    expect(under(cover).map((s) => s.label)).toEqual(['Read it', 'Open the cover']);
   });
 
   it('nothing while the reply asks something', () => {

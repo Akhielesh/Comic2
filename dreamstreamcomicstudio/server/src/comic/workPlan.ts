@@ -1394,7 +1394,9 @@ async function stopPlan(
           : reason === 'credit'
             ? `Not enough ${shortOf} for ${stepNoun(step)}, so it didn’t start. ${young ? 'Nothing was used up.' : 'Nothing was charged.'} ${creditWays(ctx, facts.balance)}, then approve the rest.`
             : `${stopHeadline(reason)}: ${why(ctx, reason, plan, step, facts.needs, facts.fresh)} Nothing more starts until you approve the rest.`;
-    const offered = await proposeWorkPlan(ctx, plan.kind, {
+    // Every page drawn, the Book card's offer is over: what is left (the cover, a new picture of someone) is a run of its own.
+    const kind = plan.kind === 'book' && bookComplete(ctx.session.doc) ? 'run' : plan.kind;
+    const offered = await proposeWorkPlan(ctx, kind, {
       origin: 'job',
       ...(facts.say.runAt !== undefined ? { runAt: facts.say.runAt } : {}),
       stop: { reason, stepId: step.id, at },

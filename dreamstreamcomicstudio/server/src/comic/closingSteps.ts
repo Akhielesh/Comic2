@@ -7,7 +7,8 @@ import type { Card, ComicDoc, NextStep } from '../../../shared/comic/doc.js';
 import { chipPolicy } from '../../../shared/comic/chipPolicy.js';
 import type { Voice } from '../../../shared/comic/voice.js';
 import type { PriceBook } from '../../../shared/comic/modelLock.js';
-import { nextStepsFor } from './jobs.js';
+import { COVER_REF } from '../../../shared/comic/review/card.js';
+import { drawTargets, nextStepsFor } from './jobs.js';
 
 export interface ClosingStepsInput {
   /** The comic after the turn's own changes. */
@@ -23,11 +24,12 @@ export interface ClosingStepsInput {
   about?: readonly string[];
 }
 
-/** Pays for a page the complaint does not name. */
-const elsewhere = (s: NextStep, about: readonly string[]): boolean => s.action?.type === 'render_pages' && !!s.action.pageIds?.length && !s.action.pageIds.every((id) => about.includes(id));
+/** Pays for a page, or the cover, that the complaint does not name. */
+const elsewhere = (doc: ComicDoc, s: NextStep, about: readonly string[]): boolean =>
+  s.action?.type === 'render_cover' ? !about.includes(COVER_REF) : s.action?.type === 'render_pages' && !drawTargets(doc, s.action).every((p) => about.includes(p.id));
 
 export const closingSteps = ({ after, shown, cards, voice, byok, prices, about }: ClosingStepsInput): NextStep[] =>
   chipPolicy(
-    nextStepsFor(after, { voice, byok, prices }).filter((s) => !about || !elsewhere(s, about)),
+    nextStepsFor(after, { voice, byok, prices }).filter((s) => !about || !elsewhere(after, s, about)),
     { voice, cards: [...cards], doc: shown }
   );

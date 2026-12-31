@@ -1663,7 +1663,7 @@ async function directorTurnBody(
   }
   const nextSteps = [...replySteps.slice(0, noteAt), ...unreadReply.steps, ...replySteps.slice(noteAt)].slice(0, DOC_LIMITS.nextSteps);
   // The comic's own next steps, when the turn brought none of its own (closingSteps.ts).
-  // Under a complaint about a page, never one that pays for another page.
+  // Under a complaint about a page, never one that pays for something else.
   const about = complaint?.about.length ? complaint.about : undefined;
   const comicSteps = cancelled || failure ? [] : closingSteps({ after, shown: withOffer, cards, voice: tv.voice, byok, prices, ...(about ? { about } : {}) });
   const final: Msg = {

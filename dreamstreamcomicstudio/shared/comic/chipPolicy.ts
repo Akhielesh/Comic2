@@ -276,7 +276,7 @@ export function voiceChips<T>(items: readonly T[], voice: Voice, doc: ChipDocFac
   const kept = (items || [])
     .filter((t) => {
       const s = stepOf(t);
-      return !!s && typeof s.label === 'string' && !FILLER_RE.test(s.label.trim());
+      return !!s && typeof s.label === 'string' && !FILLER_RE.test(s.label.trim()) && !isDrawnSince(s, doc);
     })
     .map((t) => {
       const known = knownStep(stepOf(t));

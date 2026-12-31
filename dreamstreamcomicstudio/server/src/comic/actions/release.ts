@@ -117,7 +117,8 @@ const runFromPageUndo = async (ctx: StudioContext, action: FromPageUndo, opts: R
   const none = !wanted && (source.prev?.none === true || !render.history.some((v) => v.path !== action.path));
   const prev = none ? undefined : wanted ? render.history.find((v) => v.path === wanted) : render.history.find((v) => v.path !== action.path);
   if (!none && !prev) return blocked('The cover you had isn’t in the cover’s versions any more, so I left this one. Pick it in the cover’s versions if it was kept.', 'CONFLICT');
-  const ops: DocOp[] = [];
+  // The lettering first: the cover that comes back is read against the comic as it was with it.
+  const ops: DocOp[] = [{ op: 'cover', patch: { lettering: source.prev?.lettering, readerAlt: source.prev?.readerAlt, source: undefined } }];
   if (prev) ops.push({ op: 'render_use', target: { kind: 'cover' }, path: prev.path, at: Date.now() });
   else {
     // The comic had no cover before: back to none, with the cut kept in the cover's versions (it can be picked again).
@@ -128,14 +129,6 @@ const runFromPageUndo = async (ctx: StudioContext, action: FromPageUndo, opts: R
       patch: { status: 'none', asset: undefined, history: kept, origin: undefined, parentPath: undefined, specHash: undefined, note: undefined, costUsd: undefined, updatedAt: Date.now() }
     });
   }
-  ops.push({
-    op: 'cover',
-    patch: {
-      lettering: source.prev?.lettering,
-      readerAlt: source.prev?.readerAlt,
-      source: undefined
-    }
-  });
   ctx.session.commit(ops, { origin: opts?.origin ?? 'user', label: 'Undo cover from page' });
   return done(prev ? 'Your earlier cover is back.' : 'The cover is empty again.');
 };

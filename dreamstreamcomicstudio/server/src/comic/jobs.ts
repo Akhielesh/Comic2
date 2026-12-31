@@ -3086,13 +3086,13 @@ async function startRecheck(ctx: StudioContext, action: Extract<SpendAction, { t
   const doc = ctx.session.doc;
   const page = typeof action.pageId === 'string' ? findPage(doc, action.pageId) : undefined;
   if (!page) throw badRequest('That page is no longer in the plan.');
-  if (isBusy(page.render)) return blocked(ctx, opts, `Page ${page.n} is still drawing — re-check it when it's done.`, 'info');
+  if (isBusy(page.render)) return blocked(ctx, opts, `Page ${page.n} is still being drawn. Check it again once it is done.`, 'info');
   const asset = page.render.status === 'ready' ? page.render.asset : undefined;
   if (!asset?.path) {
-    return blocked(ctx, opts, `Page ${page.n} isn't drawn yet, so there is nothing to re-check — its balloons are placed from the layout for free.`, 'info');
+    return blocked(ctx, opts, `Page ${page.n} isn't drawn yet, so there is nothing to check. Its balloons are in their planned places, for free.`, 'info');
   }
   if (!canServeToOwner(asset)) {
-    return blocked(ctx, opts, `Page ${page.n}'s current take didn't pass the content check, so it can't be re-checked — redraw it safer instead.`, 'warn');
+    return blocked(ctx, opts, `The safety check holds page ${page.n}'s drawing back, so it can't be checked again. Redraw it safer instead.`, 'warn');
   }
   const visionRoute = resolveTextRoute('vision', ctx.keys);
   if (!visionRoute) return blocked(ctx, opts, 'Connect a Gemini or OpenRouter key in Settings → API keys to re-check pages.', 'error');
@@ -3121,6 +3121,8 @@ async function startRecheck(ctx: StudioContext, action: Extract<SpendAction, { t
   // What THIS re-check cost, read from its own ledger entry (other runs may spend meanwhile).
   const entriesBefore = new Set(ctx.session.doc.spend.entries.map((e) => e.id));
   addPending(ctx.session, estimate.usd);
+  // What the check found wrong with the drawing, apart from anything else it has to say.
+  const checks: Card[] = [];
   const notices: Card[] = [];
   let out: LetterResult = { visionRan: false };
   try {
@@ -3129,9 +3131,9 @@ async function startRecheck(ctx: StudioContext, action: Extract<SpendAction, { t
       dataUrl = await ctx.assets.loadDataUrl(asset.path);
     } catch (err) {
       logger.warn('comic_recheck_load_failed', { projectId: ctx.projectId, pageId: page.id, message: (err as Error)?.message });
-      return blocked(ctx, opts, `I couldn't load page ${page.n}'s image to re-check it — nothing was spent. Try again in a moment.`, 'error');
+      return blocked(ctx, opts, `I couldn't open page ${page.n}'s picture to check it, so nothing was spent. Try again in a moment.`, 'error');
     }
-    out = await letterPage(ctx, page.id, dataUrl, ctx.session.abort.signal, (card) => notices.push(card), { forceVision: true });
+    out = await letterPage(ctx, page.id, dataUrl, ctx.session.abort.signal, (card, check) => (check ? checks : notices).push(card), { forceVision: true });
   } finally {
     addPending(ctx.session, -estimate.usd);
   }
@@ -3141,13 +3143,19 @@ async function startRecheck(ctx: StudioContext, action: Extract<SpendAction, { t
   const qc = findPage(ctx.session.doc, page.id)?.render.qc;
   const faces = qc?.keepOut?.some((k) => k.kind === 'face');
   const overlay = ctx.session.doc.format.lettering !== 'in_art';
-  const message = out.visionRan
-    ? `Re-checked page ${page.n} (${cost(spent || estimate.usd)})${overlay ? ` and re-laid its balloons around the art${faces ? ', keeping faces clear' : ''}` : ''}.${typeof qc?.score === 'number' ? ` Page check score: ${qc.score.toFixed(2)}.` : ''}`
-    : out.visionError?.code === 'BILLING_DENIED'
+  const paid = `(${cost(spent || estimate.usd)})`;
+  const current = findPage(ctx.session.doc, page.id);
+  const message = !out.visionRan
+    ? out.visionError?.code === 'BILLING_DENIED'
       ? // Usage left / a spending limit said no: say THAT (its message is already in the user's terms), not "try later".
-        `${out.visionError.userMessage.replace(/[.!]?\s*$/, '.')} ${overlay ? `Page ${page.n}'s balloons were re-laid from the stored layout instead` : `Page ${page.n} is unchanged`} — nothing was spent.`
-      : `The re-check of page ${page.n} couldn't run just now${overlay ? ', so its balloons were re-laid from the stored layout instead' : ''}${spent ? ` (${cost(spent)} was spent on the attempt)` : ' — nothing was spent'}.`;
-  deliver(ctx, opts, message, notices.length ? notices : [noticeCard(out.visionRan ? 'success' : 'warn', message)]);
+        `${out.visionError.userMessage.replace(/[.!]?\s*$/, '.')} ${overlay ? `Page ${page.n}'s balloons are in their planned places instead` : `Page ${page.n} is unchanged`}. Nothing was spent.`
+      : `I couldn't check page ${page.n} just now${overlay ? ', so its balloons are in their planned places' : ''}. ${spent ? `The try cost ${cost(spent)}.` : 'Nothing was spent.'}`
+    : checkReadNothing(qc)
+      ? // No second card that offers the same check again: it was just made.
+        `I checked page ${page.n} again ${paid} and couldn't read the drawing. Have a look at it yourself.`
+      : `I checked page ${page.n} again ${paid}${overlay ? ` and placed its balloons around the drawing${faces ? ', clear of the faces' : ''}` : ''}.${!checks.length && !notices.length && current && !pageFault(ctx.session.doc, current) ? ' My check noted nothing to fix.' : ''}`;
+  const cards = checkReadNothing(qc) ? notices : [...notices, ...checks];
+  deliver(ctx, opts, message, cards.length ? cards : [noticeCard(!out.visionRan ? 'warn' : checkReadNothing(qc) ? 'info' : 'success', message)]);
   return finished({ status: 'done', message });
 }
 
@@ -4517,7 +4525,12 @@ class RenderRun {
     const checks = this.checks.filter((c) => !hidden.has(`page:${c.pageId}`));
     const pages = new Set([...this.lookAt, ...checks.map((c) => c.pageId)]);
     if (jobs.filter((j) => j.target.kind === 'page').length > 1 && pages.size > 1)
-      for (const c of checks) (checkReadNothing(findPage(this.session.doc, c.pageId)?.render.qc) ? this.unread : this.lookAt).add(c.pageId);
+      for (const c of checks) {
+        // A check that read nothing has no fault to tell, unless another note on the page still stands.
+        const page = findPage(this.session.doc, c.pageId);
+        const unread = !!page && checkReadNothing(page.render.qc) && !pageFault(this.session.doc, page);
+        (unread ? this.unread : this.lookAt).add(c.pageId);
+      }
     else
       for (const c of checks) {
         this.notices.push(c.card);
@@ -8723,7 +8736,12 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
   const allDrawn = doc.pages.length > 0 && doc.pages.every((p) => p.render.status === 'ready');
   if (allDrawn) {
     add({ label: 'Read it', client: { type: 'open_reader' } });
-    if (publicationBehind(doc)) add({ label: 'Update the published version', client: { type: 'open_share' } });
+    // A picture the safety check holds back is seen by nobody: the way to it comes before sharing.
+    const hidden = inOrder.find((p) => !!p.render.asset && !canServeToOwner(p.render.asset));
+    const { render: cover } = doc.cover;
+    if (hidden) add({ label: `Open page ${hidden.n}`, client: { type: 'open_page', pageId: hidden.id } });
+    else if (doc.book?.cover !== 'none' && cover.status === 'ready' && !!cover.asset && !canServeToOwner(cover.asset)) add({ label: 'Open the cover', client: { type: 'open_tab', tab: 'cover' } });
+    else if (publicationBehind(doc)) add({ label: 'Update the published version', client: { type: 'open_share' } });
     else if (!doc.publication) add(SHARE_IT);
   }
   // No filler chips ("Make it funnier"): a chip moves the comic on. The voice's chip table (shared/comic/chipPolicy.ts)

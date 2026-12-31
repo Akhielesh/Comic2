@@ -95,7 +95,8 @@ describe('the words', () => {
     expect(uncheckedSentence([])).toBe('');
     expect(uncheckedSentence([2])).toBe("I couldn't check page 2, so have a look at it yourself.");
     expect(uncheckedSentence([5, 2, 2])).toBe("I couldn't check pages 2 and 5, so have a look at them yourself.");
-    expect(uncheckedSentence([1, 2, 3, 4, 5, 6, 7])).toBe("I couldn't check 7 of the pages, so have a look at them yourself.");
+    expect(uncheckedSentence([1, 2, 3, 4, 5, 8, 11])).toBe("I couldn't check pages 1 to 5, 8 and 11, so have a look at them yourself.");
+    expect(uncheckedSentence([1, 2, 9])).toBe("I couldn't check pages 1, 2 and 9, so have a look at them yourself.");
   });
 
   it('say why, in the page’s own words: the most serious one leads, and without a note today’s sentence stays', () => {
@@ -158,7 +159,7 @@ describe('one story per run', () => {
     const all = setup();
     await tap(all.ctx, { type: 'render_pages' });
     const { text, cards } = at(conv(all.session), -1);
-    expect(text).toMatch(/^All 3 pages are drawn\. .*I couldn't check pages 1, 2 and 3, so have a look at them yourself\.$/s);
+    expect(text).toMatch(/^All 3 pages are drawn\. .*I couldn't check pages 1 to 3, so have a look at them yourself\.$/s);
     expect(JSON.stringify([text, cards])).not.toMatch(/Automatic page check|differently/);
   });
 

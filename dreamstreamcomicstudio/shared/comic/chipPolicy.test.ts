@@ -185,6 +185,11 @@ describe('a finished book', () => {
     expect(shown([cover, read], renamed)).toEqual([DRAW_COVER_AGAIN, 'Read it']);
     const changed: ComicDoc = { ...doc, pages: doc.pages.map((p, i) => (i ? p : { ...p, panels: p.panels.map((x) => ({ ...x, action: 'They run for the roof' })) })) };
     expect(shown([pages, read], changed)).toEqual([REDRAW_CHANGED, 'Read it']);
+    // The young and the simple voice get the finished comic's own chips back.
+    const voiced = (voice: 'young' | 'simple', d: ComicDoc) => chipPolicy(voiceSteps([cover, read], voice, d), { voice, doc: d }).map((s) => s.label);
+    expect(voiced('young', doc)).toEqual(['Read to me', 'Read it', 'Make another']);
+    expect(voiced('simple', doc)).toEqual(['Read it', 'Read to me', 'Make another']);
+    expect(voiced('young', renamed)[0]).toBe(DRAW_COVER_AGAIN);
     // Another take of a picture that is right is the person's to ask for.
     expect(shown([{ ...cover, label: 'Try again' }, { ...pages, label: 'Redraw page 1', action: { type: 'render_pages', pageIds: [doc.pages[0].id], force: true } }], doc)).toEqual(['Try again', 'Redraw page 1']);
     // A comic without its pages at hand (the reply gallery) is left alone.

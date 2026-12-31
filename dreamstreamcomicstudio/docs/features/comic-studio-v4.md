@@ -564,7 +564,8 @@ New clothes are only on the page when the character's own picture shows them: ev
   or title, the chip **Draw the cover again** offers it with its price, and the book is not called done until then. The chip
   waits until every page is drawn and current; drawn earlier, it would be paid for twice (the review lists the cover after
   the changed pages for the same reason). An earlier cover the person went back to is theirs as well: it is remembered at
-  that moment (`RenderState.kept`, set by `render_use` when the cover does not show the comic as it is), so a change made
+  that moment (`RenderState.kept`, set by `render_use` when the cover does not show the comic as it is and a later one,
+  drawn from something else, waits behind it), so a look at an older cover and Undo changes nothing, and a change made
   afterwards counts for every other cover. A new drawing clears it. Moving people between panels changes no cover: the same people in another order are
   the same cover. The board, the breakdown and the prices read the same answer (`coverMoved`).
 - **A chip whose reason is gone** (Undo, or drawn another way since) leaves the reply that offered it: "Draw the cover
