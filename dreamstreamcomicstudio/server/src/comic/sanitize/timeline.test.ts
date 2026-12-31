@@ -234,6 +234,13 @@ describe('render_use allow-list', () => {
     });
     expect(run(doc, { op: 'render_use', target: { kind: 'page', id: 'pg_1' }, path: 'u/user-1/p/proj-1/img/p1-v0.webp', at: 1 })).toMatchObject({ at: NOW });
   });
+  it('an Undo of the cover says whether it had been kept; nothing else carries that', () => {
+    const doc = fixture();
+    const op = { op: 'render_use', path: 'u/user-1/p/proj-1/img/gone.webp', at: 1 };
+    for (const kept of [true, false]) expect(run(doc, { ...op, target: { kind: 'cover' }, kept })).toMatchObject({ kept });
+    expect('kept' in run(doc, { ...op, target: { kind: 'cover' }, kept: 'yes' })).toBe(false);
+    expect('kept' in run(doc, { ...op, target: { kind: 'page', id: 'pg_3' }, kept: true })).toBe(false);
+  });
   it('another page’s art (or a deleted page’s) is fine without adopt; a photo/sheet needs adopt:true (stripped)', () => {
     const doc = fixture();
     expect(run(doc, { op: 'render_use', target: { kind: 'page', id: 'pg_3' }, path: 'u/user-1/p/proj-1/img/p1-v2.webp', at: 1 })).toMatchObject({ path: 'u/user-1/p/proj-1/img/p1-v2.webp' });

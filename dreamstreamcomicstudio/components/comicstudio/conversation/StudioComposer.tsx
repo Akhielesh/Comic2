@@ -2173,7 +2173,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
                   aria-haspopup="dialog"
                   aria-expanded={panel === 'quality'}
                   // Tight: the model's name lives in the title and the sheet (a tier and a model, never a price).
-                  title={chipModel ? `Quality and price per page · ${tierLabel} · ${chipModel}${lock ? ', locked for this comic' : ''}` : 'Quality and price per page'}
+                  title={chipModel ? `Quality and price per page · ${tierLabel} · ${chipModel}${lock ? ', used for every picture in this comic' : ''}` : 'Quality and price per page'}
                   onClick={() => setPanel((p) => (p === 'quality' ? null : 'quality'))}
                   className={cn(
                     'inline-flex h-9 min-w-0 items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-medium coarse:h-11 coarse:text-[13px]',
@@ -2185,7 +2185,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
                   <span className="sr-only">Quality: </span>
                   {lock && <Lock className="h-3 w-3 shrink-0" aria-hidden data-testid="composer-quality-lock" />}
                   <span className="min-w-0 truncate">{roomy && chipModel ? `${tierLabel} · ${chipModel}` : tierLabel}</span>
-                  {lock && <span className="sr-only">, locked for this comic</span>}
+                  {lock && <span className="sr-only">, used for every picture in this comic</span>}
                   <ChevronDown className="h-3 w-3 shrink-0" aria-hidden />
                 </button>
               )}

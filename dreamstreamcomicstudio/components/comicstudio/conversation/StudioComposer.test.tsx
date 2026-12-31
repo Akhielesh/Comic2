@@ -226,7 +226,7 @@ describe('StudioComposer — the comic’s options', () => {
     expect(within(openPlus()).queryByRole('menuitem', { name: /^Quality/ })).toBeNull();
   });
 
-  it('a locked comic shows the locked model, the lock glyph and the words ", locked for this comic"', () => {
+  it('a locked comic shows the locked model, the lock glyph and the words ", used for every picture in this comic"', () => {
     const doc = makeSampleDoc();
     // Lock to the Pro tier's model (the registry names it; no model id spelled out here).
     const locked = resolveImageJob('page', 'pro').spec;
@@ -235,7 +235,7 @@ describe('StudioComposer — the comic’s options', () => {
     const chip = screen.getByRole('button', { name: /^Quality:/ });
     expect(chip).toHaveTextContent(`· ${getImageModel(locked.id)!.nickname}`);
     expect(within(chip).getByTestId('composer-quality-lock')).toBeInTheDocument();
-    expect(chip).toHaveAccessibleName(expect.stringContaining(', locked for this comic'));
+    expect(chip).toHaveAccessibleName(expect.stringContaining(', used for every picture in this comic'));
   });
 
   it('Style panel: a look is used after the one question while pages are drawn', () => {

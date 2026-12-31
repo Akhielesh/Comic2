@@ -5,6 +5,7 @@ import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities.js';
 import { emptyRender, normalizeDoc, type Page } from '../../../../shared/comic/doc.js';
 import { applyOps, type DocOp } from '../../../../shared/comic/ops.js';
 import { sanitizePatchOps } from '../jobs.js';
+import { opTexts } from '../safety/index.js';
 import { plannedDoc } from '../orchestrator.fakes.js';
 
 const page = (n: number): Page => ({
@@ -43,6 +44,14 @@ describe('pages_flow from a tab', () => {
     ['a drawing on a page that comes back', { pages: [{ id: 'pg_1' }, { id: 'pg_3', summary: 'x', layout: '', panels: ['pn_2_1', 'pn_2_2'], drawing: { status: 'ready', asset: { path: 'x.png' } } }], gone: ['pg_2'] }]
   ])('refuses %s', (_what, op) => {
     expect(() => send(book(), op)).toThrow();
+  });
+
+  it('only its words are read for the content rules, never its ids: a random id is nobody’s wording', () => {
+    const op = { op: 'pages_flow', pages: [{ id: 'pg_1', panels: ['pn_1_1', { id: 'pn_1_2', size: 'wide' }], summary: 'Both beats.' }], gone: ['pg_2'] } as unknown as DocOp;
+    expect(opTexts(op)).toEqual(expect.arrayContaining(['Both beats.']));
+    expect(opTexts(op).filter((t) => /^p[gn]_/.test(t))).toEqual([]);
+    // A panel written out still has its words read.
+    expect(opTexts({ op: 'page_panels', id: 'pg_1', panels: [{ id: 'pn_1_1', n: 1, action: 'They run', lines: [] }] } as unknown as DocOp)).toContain('They run');
   });
 
   it('a page nobody has filled yet moves along with the others', () => {

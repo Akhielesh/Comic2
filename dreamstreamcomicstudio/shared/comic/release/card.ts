@@ -37,9 +37,9 @@ export interface CoverSource {
   box: Box;
   /**
    * What the cover was before (its Undo puts exactly that back): the picture (`path`, or `none` when the comic had no
-   * cover), its lettering mode and its reader description.
+   * cover), its lettering mode, its reader description, and whether they had chosen to keep it as it was.
    */
-  prev?: { path?: string; none?: true; lettering?: 'in_art' | 'overlay'; readerAlt?: string };
+  prev?: { path?: string; none?: true; lettering?: 'in_art' | 'overlay'; readerAlt?: string; kept?: true };
 }
 /** A picture for the card: a part of one drawn page. */
 export interface CardCrop {
@@ -119,6 +119,7 @@ export const normalizeCoverSource = (raw: unknown): CoverSource | undefined => {
     else if (raw.prev.none === true) prev.none = true;
     if (raw.prev.lettering === 'in_art' || raw.prev.lettering === 'overlay') prev.lettering = raw.prev.lettering;
     if (typeof raw.prev.readerAlt === 'string' && raw.prev.readerAlt.trim()) prev.readerAlt = raw.prev.readerAlt.slice(0, 1600);
+    if (raw.prev.kept === true && prev.path) prev.kept = true;
     out.prev = prev;
   }
   return out;

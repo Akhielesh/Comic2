@@ -2,7 +2,8 @@
 // "Page 1 in 4 looks" end to end on fakes ($0): priced, sized, checked and drawn as the page; a chosen look becomes the
 // page and is never paid again; and every case where it can't says so (docs/features/comic-studio-v4.md § Choosing a look).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { emptyRender, findPage, isPageStale, isTargetStale, pageSpecHash, type ComicDoc, type StyleOption } from '../../../shared/comic/doc.js';
+import { emptyRender, findPage, isPageStale, isTargetStale, pageSpecHash, type ComicDoc, type NextStep, type StyleOption } from '../../../shared/comic/doc.js';
+import { chipPolicy, READ_THE_PAGES } from '../../../shared/comic/chipPolicy.js';
 import { isKeptLook, looksWaiting } from '../../../shared/comic/keptLook.js';
 import { applyOps, type SpendAction } from '../../../shared/comic/ops.js';
 import { pageTargets } from '../../../shared/comic/plan.js';
@@ -12,10 +13,15 @@ import { fakeImages, newSession, opsOf, plannedDoc, testContext, type TestContex
 import { retryNextSteps } from './replies.js';
 import { StudioError } from './types.js';
 import { analyzePageRender } from './vision.js';
+import { writePagePlan } from './writer.js';
 
 vi.mock('./vision.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./vision.js')>();
   return { ...actual, analyzePageRender: vi.fn(actual.analyzePageRender) };
+});
+vi.mock('./writer.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./writer.js')>();
+  return { ...actual, writePagePlan: vi.fn(actual.writePagePlan) };
 });
 vi.mock('./safety/index.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./safety/index.js')>();
@@ -34,6 +40,7 @@ beforeEach(() => {
 afterEach(() => {
   Object.assign(JOB_TIMINGS, TIMINGS);
   vi.mocked(analyzePageRender).mockReset();
+  vi.mocked(writePagePlan).mockReset();
   vi.restoreAllMocks();
 });
 
@@ -190,6 +197,56 @@ describe('using a look', () => {
     await runAction(ctx, { type: 'render_sheets', characterIds: ['c_maya'], force: true }, { confirmed: true });
     await ctx.settled();
     expect(isPageStale(ctx.session.doc, ctx.session.doc.pages[0])).toBe(true);
+  });
+
+  it('characters drawn in the look before get new pictures with the book, at the price shown; the chosen page 1 stays and is not paid again', async () => {
+    const ctx = open((d) => (d.planStatus = 'approved'));
+    await runAction(ctx, { type: 'render_sheets' }, { confirmed: true });
+    await ctx.settled();
+    await drawLooks(ctx);
+    expect(ctx.session.doc.cast.map((c) => c.sheet.status)).toEqual(['ready', 'ready']);
+    await pick(ctx, 'noir-ink');
+    const { doc } = ctx.session;
+    expect(doc.cast.map((c) => c.sheet.status)).toEqual(['stale', 'stale']);
+    expect(isPageStale(doc, doc.pages[0])).toBe(false);
+    const path = doc.pages[0].render.asset!.path;
+    const quote = estimateSpendAction(doc, { type: 'render_pages' }, false);
+    expect(quote.lines.map((l) => [l.label, l.count])).toEqual([['pages', 2], ['character sheets', 2]]);
+    const before = ctx.imagesFake.calls.length;
+    await runAction(ctx, { type: 'render_pages' }, { confirmed: true });
+    await ctx.settled();
+    const after = ctx.session.doc;
+    expect(ctx.imagesFake.calls.length - before).toBe(quote.imageCount);
+    expect(after.cast.map((c) => c.sheet.status)).toEqual(['ready', 'ready']);
+    expect(after.pages[0].render.asset!.path).toBe(path);
+    expect(after.pages.some((p) => isPageStale(after, p))).toBe(false);
+  });
+
+  it('a character’s new picture that fails once does not make the chosen page 1 cost anything when it is tried again', async () => {
+    let fail = false;
+    const images = fakeImages((req) => {
+      if (fail && !req.prompt.includes('Action ')) return new StudioError('TIMEOUT', 'The image provider timed out.', { retryable: false });
+      return undefined;
+    });
+    const ctx = open((d) => (d.planStatus = 'approved'), { images });
+    await runAction(ctx, { type: 'render_sheets' }, { confirmed: true });
+    await ctx.settled();
+    await drawLooks(ctx);
+    await pick(ctx, 'noir-ink');
+    const path = ctx.session.doc.pages[0].render.asset!.path;
+    fail = true;
+    await runAction(ctx, { type: 'render_sheets' }, { confirmed: true });
+    await ctx.settled();
+    fail = false;
+    expect(ctx.session.doc.cast.map((c) => c.sheet.status)).toEqual(['failed', 'failed']);
+    const quote = estimateSpendAction(ctx.session.doc, { type: 'render_pages' }, false);
+    expect(quote.lines.map((l) => [l.label, l.count])).toEqual([['pages', 2], ['character sheets', 2]]);
+    await runAction(ctx, { type: 'render_pages' }, { confirmed: true });
+    await ctx.settled();
+    const { doc } = ctx.session;
+    expect(doc.cast.map((c) => c.sheet.status)).toEqual(['ready', 'ready']);
+    expect(doc.pages[0].render.asset!.path).toBe(path);
+    expect(doc.pages.some((p) => isPageStale(doc, p))).toBe(false);
   });
 
   it('the next page is sent page 1 once, as the page before it and as the look', async () => {
@@ -366,6 +423,35 @@ describe('the chip and the approval', () => {
       expect((step.action as typeof LOOKS_ACTION).presetIds).toHaveLength(4);
       expect(step.usd).toBeCloseTo(estimateSpendAction(plannedDoc(), LOOKS_ACTION, false).usd, 4);
     }
+  });
+
+  it('is there beside the Book card once the pages are written, with its price; with a look chosen it is not', async () => {
+    const written = async (chosen: boolean) => {
+      const ctx = open((d) => {
+        d.pages = [];
+        d.planStatus = 'none';
+        if (chosen) d.style.chosen = true;
+      });
+      vi.mocked(writePagePlan).mockImplementation(async () => ({ pages: plannedDoc().pages, newCast: [], model: 'fake-writer' }));
+      await (await startAction(ctx, { type: 'plan_pages' }, { confirmed: true, origin: 'user' })).done;
+      await ctx.settled();
+      const { doc } = ctx.session;
+      const msg = [...doc.conversation].reverse().find((m) => m.role === 'assistant')!;
+      expect(msg.cards?.some((c) => c.type === 'work_plan')).toBe(true);
+      // What the person sees: the Book card's Approve, and one quiet chip in the seat of Read the pages.
+      const steps = (msg.nextSteps ?? []).filter((s): s is NextStep => typeof s === 'object');
+      return { ctx, shown: chipPolicy([READ_THE_PAGES, ...steps], { voice: 'balanced', cards: msg.cards, doc }) };
+    };
+    const { ctx, shown } = await written(false);
+    expect(shown.map((s) => s.label)).toEqual(['See page 1 in 4 looks']);
+    expect(shown[0].usd).toBeCloseTo(estimateSpendAction(ctx.session.doc, LOOKS_ACTION, false).usd, 4);
+    // Its tap asks with that price; the book's offer stays, and nothing is drawn before a yes.
+    const { outcome } = await startAction(ctx, shown[0].action as SpendAction, { confirmed: true, origin: 'user' });
+    expect(outcome.status).toBe('gated');
+    expect(ctx.session.doc.gate?.estimateUsd).toBeCloseTo(shown[0].usd!, 4);
+    expect(ctx.session.doc.workPlan?.status).toBe('proposed');
+    expect(ctx.imagesFake.calls).toHaveLength(0);
+    expect((await written(true)).shown).toEqual([READ_THE_PAGES]);
   });
 
   it('goes once the person chose a look, once drawing started, while looks wait, and never for their own drawings', () => {

@@ -33,11 +33,11 @@ beforeEach(() => showDollarPrices());
 afterEach(() => resetUsageStatus());
 
 describe('quality chip (L0)', () => {
-  it('a locked comic: "{Tier} · {Model}" with the lock glyph, and the name says it is locked', () => {
+  it('a locked comic: "{Tier} · {Model}" with the lock glyph, and the name says its model is used for every picture', () => {
     // Below 1024: the header's icon chip, named in full, with the lock glyph next to the chevron.
     const medium = mountAt(900, makeLakeComic());
     const chip = within(screen.getByRole('banner')).getByTitle('Quality');
-    expect(chip).toHaveAccessibleName('Quality: Draft · Nano Banana 2.1, locked for this comic');
+    expect(chip).toHaveAccessibleName('Quality: Draft · Nano Banana 2.1, used for every picture in this comic');
     expect(chip.querySelectorAll('svg').length).toBeGreaterThanOrEqual(2);
     medium.unmount();
     // From 1024: the ⋯ row reads the line, with the glyph and the words.
@@ -45,7 +45,7 @@ describe('quality chip (L0)', () => {
     expect(within(screen.getByRole('banner')).queryByTitle('Quality')).toBeNull();
     const row = qualityRow();
     expect(row).toHaveTextContent('Draft · Nano Banana 2.1');
-    expect(row).toHaveAccessibleName(/Draft · Nano Banana 2\.1, locked for this comic/);
+    expect(row).toHaveAccessibleName(/Draft · Nano Banana 2\.1, used for every picture in this comic/);
     expect(row.querySelectorAll('svg').length).toBeGreaterThanOrEqual(3); // icon, lock, chevron
   });
 

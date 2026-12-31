@@ -81,7 +81,7 @@ export const initialsOf = (name: string) =>
     .map((w) => w[0]?.toUpperCase())
     .join('') || '?';
 
-/** Square avatar: sheet art when ready, else the first reference, else initials (or the kind icon). */
+/** Square avatar: sheet art once drawn, else the first reference, else initials (or the kind icon). */
 export const CastAvatar: React.FC<{
   character: Character;
   /** The studio's signer (`studio.urlFor`); a width asks it for a stored variant. */
@@ -93,7 +93,9 @@ export const CastAvatar: React.FC<{
   className?: string;
 }> = ({ character: c, urlFor, size = 40, busy, showCount = true, className }) => {
   const kind = kindOf(c);
-  const src = tileSources(urlFor, c.sheet.status === 'ready' && c.sheet.asset ? c.sheet.asset : c.refs[0], `${size}px`);
+  // A picture waiting for a new one (new clothes, another look) is still their face until it is drawn.
+  const drawn = c.sheet.status === 'ready' || c.sheet.status === 'stale' ? c.sheet.asset : undefined;
+  const src = tileSources(urlFor, drawn ?? c.refs[0], `${size}px`);
   const url = src.url;
   const n = groupCount(c);
   const badge = Math.max(14, Math.round(size * 0.42));

@@ -37,7 +37,7 @@ import { Scrubber } from './Scrubber';
 import { UndoAiSheet } from './UndoAiSheet';
 import { useHistory, useLatestAiRow, type HistoryStudio } from './useHistory';
 import { HistorySheet, IconBtn, Note, QuietBtn, RestoredToast, useHistoryReducedMotion, useIsPhone, type ToastAction } from './ui';
-import { redrawPrice } from '../timeline/bookModel';
+import { pageDrawUsd } from '../board/boardModel';
 import { useStudioPrices } from '../usage/useStudioPrices';
 import { VersionReader } from './VersionReader';
 
@@ -189,7 +189,8 @@ export const HistoryBrowser: React.FC<HistoryBrowserProps> = ({ studio, open, re
           const n = doc?.pages.find((p) => p.id === followUp.pageId)?.n ?? followUp.pageN;
           // Own-key comics: the full controller carries byok (caps.byok otherwise).
           const st = studioRef.current as HistoryStudio & { byok?: boolean };
-          const usd = doc ? redrawPrice(doc, 'page', !!(st.byok || st.caps?.byok), pricesRef.current) : 0;
+          // The page menu's own price: the page, and any character picture it needs first.
+          const usd = doc ? pageDrawUsd(doc, followUp.pageId, !!(st.byok || st.caps?.byok), pricesRef.current) : 0;
           setToast({
             message: `${message}. ${HISTORY_COPY.panelDrawing}`,
             undo,

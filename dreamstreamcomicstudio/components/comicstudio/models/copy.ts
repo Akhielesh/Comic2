@@ -18,7 +18,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 // ── A. Lock line (QualityPanel footer; the Cost card's "Next pages draw on" row) ───────────────────────────────
 
 export const LOCK_ICON_LABEL = 'Model locked so every page matches';
-export const lockedLine = (model: string) => `Drawn with ${model} · locked for this comic`;
+export const lockedLine = (model: string) => `Drawn with ${model} · used for every picture in this comic`;
 export const unlockedLine = (model: string) => `Will draw with ${model} · locks when the first image is drawn`;
 /** Under the lock line, when a newer model is out. The comic keeps its own until its owner changes it. */
 export const newerModelLine = (newer: string, model: string, samePrice: boolean) =>
@@ -233,7 +233,7 @@ export const redrawDetailLine = (label: string, count: number, price: string | n
 
 export const confirmTitleUnlocked = (next: string) => `Draw this comic with ${next}?`;
 export const confirmBodyUnlocked = (next: string) =>
-  `Every image in a comic uses one model so characters stay consistent. ${next} will be locked for this comic when the first image is drawn. If you change it later, character consistency can be affected.`;
+  `Every image in a comic uses one model so characters stay consistent. ${next} will be used for all of them once the first image is drawn. If you change it later, character consistency can be affected.`;
 export const useButton = (next: string) => `Use ${next}`;
 
 // ── E. Tier change after the lock (light confirm in QualityPanel) ───────────────────────────────────────────

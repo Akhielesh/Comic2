@@ -2,7 +2,7 @@
 // Studio, a new view), the entries of the sheets of the view it leaves are popped in App's ONE traversal — never left
 // as dead entries under the new view, never popped a second time by the back stack itself.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HISTORY_LAYERS_KEY, historyLayers, layerMark, layerRunAbove, leaveLayer, openLayers, popLayer, pushLayer, releaseLayerRun, resetBackStack } from './backStack';
+import { HISTORY_LAYERS_KEY, backStackSettling, historyLayers, layerMark, layerRunAbove, leaveLayer, openLayers, popLayer, pushLayer, releaseLayerRun, resetBackStack } from './backStack';
 
 const settle = () => new Promise((r) => setTimeout(r, 30));
 
@@ -107,5 +107,41 @@ describe('layerRunAbove and releaseLayerRun', () => {
     expect(layerRunAbove()).toBeNull();
     // The leaving layer is still owned: a forced look stops at it.
     expect(layerRunAbove({ force: true })).toBe(0);
+  });
+});
+
+describe('one layer closing half a second after another', () => {
+  beforeEach(() => {
+    resetBackStack();
+    window.history.replaceState({}, '', '/?view=studio&id=c1');
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    resetBackStack();
+    vi.restoreAllMocks();
+  });
+
+  it('the first one’s tidying up never misses the step back the second one is waiting for', () => {
+    const land = () => {
+      window.history.replaceState({ [HISTORY_LAYERS_KEY]: historyLayers().slice(0, -1) }, '');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    };
+    const back = vi.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    popLayer(pushLayer('sheet:ask', vi.fn()));
+    vi.advanceTimersByTime(1);
+    land();
+    expect(backStackSettling()).toBe(false);
+
+    vi.advanceTimersByTime(490);
+    popLayer(pushLayer('sheet:tools', vi.fn()));
+    vi.advanceTimersByTime(1);
+    expect(back).toHaveBeenCalledTimes(2);
+    // Its step back takes a moment to land, and the first sheet's timer runs out meanwhile.
+    vi.advanceTimersByTime(20);
+    expect(backStackSettling()).toBe(true);
+    land();
+    expect(backStackSettling()).toBe(false);
+    expect(layerRunAbove()).toBe(0);
   });
 });

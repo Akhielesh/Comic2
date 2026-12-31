@@ -349,7 +349,7 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
           <BookOpen className={cn('mt-px h-4 w-4 shrink-0', MUTED)} aria-hidden />
           <span className="min-w-0">
             {OFFER_WAIT_WORDS[wait]}
-            {wait === 'writing' ? null : (
+            {wait === 'writing' || wait === 'sheets' ? null : (
               <span className={MUTED}>{wait === 'looks' ? ' Pick one in the chat, or tell me to keep the one you have.' : ' The price comes back once you answer.'}</span>
             )}
           </span>

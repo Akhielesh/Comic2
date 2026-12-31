@@ -30,6 +30,7 @@ import {
   scriptSidesOf,
   readStyleAnswer
 } from './vision.js';
+import { UNREAD_CHECK } from '../../../shared/comic/chipPolicy.js';
 import { coverageOf, outlineBounds, placeBalloonsDetailed } from '../../../shared/comic/lettering/place.js';
 import { estimateMeasure, letteringAspect, letteringSizer, placementCoverOptions } from '../../../shared/comic/lettering/layout.js';
 import { p2ShapedDoc } from '../../../shared/comic/lettering/__fixtures__/letterFit.js';
@@ -426,7 +427,8 @@ describe('analyzePageRender', () => {
     const out = await analyzePageRender({ doc: d, page: pg, dataUrl: 'data:x', llm });
     expect(calls).toHaveLength(2);
     expect(out.qc.score).toBe(0.5);
-    expect(out.qc.issues[0]).toContain('Automatic page check returned no usable result');
+    // The words that mark a check that read nothing: no page is said to be worth a look because of them (chipPolicy pageFault).
+    expect(out.qc.issues[0]?.startsWith(UNREAD_CHECK)).toBe(true);
     // The fallback is the shared engine sized with this comic's real lettering metrics.
     expect(out.balloons).toEqual(fallbackBalloons(pg, estimatePanelBoxes(pg), { doc: d, readingDirection: 'ltr', kind: 'comic', pageAspect: ASPECT }));
   });

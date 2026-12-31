@@ -242,7 +242,7 @@ describe("change_image_model 'all': sheets first, pages only on new-model sheets
     expect(ctx.imagesFake.calls).toHaveLength(0);
     expect(pageRuns(ctx)).toHaveLength(0);
     const notice = session.doc.conversation.at(-1)!;
-    expect(notice.text).toBe('Redrawing 5 pages and the cover waits for the new character sheets, so it hasn\'t started and nothing was charged for it. Start it once the sheets are drawn.');
+    expect(notice.text).toBe('Redrawing 5 pages and the cover waits for your characters\' new pictures, so it hasn\'t started and nothing was charged for it. Start it once they are drawn.');
     expect(notice.nextSteps?.[0]).toMatchObject({ label: expect.stringMatching(/^Redraw 5 pages and the cover · /), action: { type: 'render_pages', force: true, includeCover: true, quotedUsd: expect.any(Number) } });
   });
 
@@ -327,7 +327,7 @@ describe("change_image_model 'all': sheets first, pages only on new-model sheets
     expect(session.doc.pages.every((p) => p.render.asset?.model === 'nano-banana-2.1')).toBe(true);
     const notices = session.doc.conversation.filter((m) => /so I didn't start 5 pages and the cover/.test(m.text));
     expect(notices).toHaveLength(1);
-    expect(notices[0].text).toMatch(/^The character sheets weren't redrawn on Nano Banana Pro, so I didn't start 5 pages and the cover: they use the sheets to keep your characters consistent\. Nothing was charged for 5 pages and the cover\.$/);
+    expect(notices[0].text).toMatch(/^Your characters' pictures weren't redrawn on Nano Banana Pro, so I didn't start 5 pages and the cover: your pages use those pictures to keep everyone the same\. Nothing was charged for 5 pages and the cover\.$/);
     expect(notices[0].nextSteps?.[0]).toMatchObject({ action: { type: 'render_pages', force: true, quotedUsd: expect.any(Number) } });
   });
 });
@@ -359,7 +359,7 @@ describe("change_image_model with a key that can't pay (credit-safety.md)", () =
     expect(ctx.imagesFake.calls).toHaveLength(0);
     expect(ctx.billingFake.reserves).toHaveLength(0);
     const cards = creditCards(session.doc);
-    expect(cards).toEqual([expect.objectContaining({ reason: 'short', payer: 'own_key', leftUsd: 0.05, what: 'switching to Nano Banana Pro and redrawing 5 pages, the cover and 4 character sheets' })]);
+    expect(cards).toEqual([expect.objectContaining({ reason: 'short', payer: 'own_key', leftUsd: 0.05, what: 'switching to Nano Banana Pro and redrawing 5 pages, the cover and 4 character pictures' })]);
     const msg = session.doc.conversation.at(-1)!;
     expect(msg.text).toMatch(/^Not enough credit, so I haven't started switching to Nano Banana Pro and redrawing .+: it needs ≈ \$\d+\.\d\d and your OpenRouter key has \$0\.05 left\. Nothing was charged\.$/);
     expect(msg.nextSteps?.map((s) => s.label)).toEqual(['Switch without redrawing']);
@@ -386,7 +386,7 @@ describe("change_image_model with a key that can't pay (credit-safety.md)", () =
     await started.done;
     // The pages never started, and nothing but the stop card follows: no "weren't redrawn" notice, no paid chip.
     expect(session.doc.pages.every((p) => p.render.asset?.model === 'nano-banana-2.1')).toBe(true);
-    expect(session.doc.conversation.some((m) => /weren't redrawn|waits for the new character sheets/.test(m.text))).toBe(false);
+    expect(session.doc.conversation.some((m) => /weren't redrawn|waits for your characters' new pictures/.test(m.text))).toBe(false);
     const cards = creditCards(session.doc);
     expect(cards).toHaveLength(1);
     const [card] = cards as Extract<(typeof cards)[number], { type: 'credit' }>[];

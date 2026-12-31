@@ -27,7 +27,7 @@ export const NextIssueCard: React.FC<{
   const [state, setState] = useState<{ kind: 'idle' } | { kind: 'busy' } | { kind: 'error'; words: string }>({ kind: 'idle' });
   if (!doc) return null;
   const pointer = seriesOf(doc);
-  const faces = doc.cast.filter((c) => c.tier !== 'extra').slice(0, 4).map((c) => ({ name: c.name, url: c.sheet?.status === 'ready' ? studio.urlFor(c.sheet.asset, { width: 480 }) : undefined }));
+  const faces = doc.cast.filter((c) => c.tier !== 'extra').slice(0, 4).map((c) => ({ name: c.name, url: c.sheet?.status === 'ready' || c.sheet?.status === 'stale' ? studio.urlFor(c.sheet.asset, { width: 480 }) : undefined }));
   const series = async () => {
     setState({ kind: 'busy' });
     try {

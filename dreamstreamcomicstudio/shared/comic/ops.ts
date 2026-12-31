@@ -44,6 +44,7 @@ import {
   targetLabel,
   trashOf,
   type ArchivedVersion,
+  type CoverShown,
   type AssetRef,
   type AssetVariant,
   type Balloon,
@@ -139,6 +140,8 @@ import {
   type LetteringStyleOpPatch,
   type LetterStylePatch
 } from './lettering/style.js';
+import { coverShownNow, withCoverShown } from './coverPicture.js';
+import { coverMatches, keptOnPurpose } from './pictureFreshness.js';
 import { capFor, refsOf, refOwnerKey } from './refs.js';
 import { i18nOf, isFailureKey, normalizeBalloonOverride, normalizeGlossaryTerm, normalizeTextTranslation, normalizeTranslationFailure, TRANSLATION_FAILURES_MAX } from './i18n.js';
 import { languageSpec, sameLanguage } from './languages.js';
@@ -261,7 +264,9 @@ export type DocOp =
   // ── Versions ──
   /** adopt: UI confirmation flag (ref / attachment / sheet art onto a page or cover). The server strips it
    *  after checking it; applyOp ignores it. */
-  | { op: 'render_use'; target: RenderTarget; path: string; at: number; adopt?: boolean }
+  /** `kept` (cover): whether it stands as the person's choice, when the one who sends it knows (an Undo, the studio's own
+   *  way back). Absent: read from the versions (pictureFreshness.ts keptOnPurpose). */
+  | { op: 'render_use'; target: RenderTarget; path: string; at: number; adopt?: boolean; kept?: boolean }
   | { op: 'version_star'; path: string; starred: boolean }
 
   // ── Assets (server-only) ──
@@ -835,6 +840,7 @@ const toArchived = (v: RenderVersion | AssetRef, targetKey: string, label: strin
   if (rv.parentPath !== undefined) out.parentPath = rv.parentPath;
   if (rv.paperless !== undefined) out.paperless = rv.paperless;
   if (rv.starred) out.starred = true;
+  if (rv.shown) out.shown = rv.shown;
   return out;
 };
 
@@ -887,19 +893,19 @@ const withErrorDetail = (render: RenderState, patch: Partial<RenderState>): Rend
 };
 
 /** §5.3.1 — one code path for render / character.sheet / place.sheet / style_option.render patches. */
-const patchRender = (prev: RenderState | undefined, patch: Partial<RenderState>, page?: Page): RenderPatchResult => {
-  const result = patchRenderRaw(prev, patch, page);
+const patchRender = (prev: RenderState | undefined, patch: Partial<RenderState>, page?: Page, shown?: CoverShown): RenderPatchResult => {
+  const result = patchRenderRaw(prev, patch, page, shown);
   return { ...result, render: withErrorDetail(result.render, patch) };
 };
 
-const patchRenderRaw = (prev: RenderState | undefined, patch: Partial<RenderState>, page?: Page): RenderPatchResult => {
+const patchRenderRaw = (prev: RenderState | undefined, patch: Partial<RenderState>, page?: Page, shown?: CoverShown): RenderPatchResult => {
   const base = prev || emptyRender();
   const nextAsset = patch.asset;
   if (!nextAsset || !nextAsset.path || nextAsset.path === base.asset?.path) {
     return { render: { ...base, ...patch, history: patch.history || base.history }, overflow: [] };
   }
   const outgoing: RenderVersion | undefined = base.asset
-    ? { ...base.asset, ...metaOf(base), ...(page ? { balloons: page.balloons.slice(0, MAX_BALLOON_SNAPSHOT) } : {}) }
+    ? { ...base.asset, ...metaOf(base), ...(page ? { balloons: page.balloons.slice(0, MAX_BALLOON_SNAPSHOT) } : {}), ...(shown ? { shown } : {}) }
     : undefined;
   let history: RenderVersion[];
   if (patch.history) history = patch.history;
@@ -909,6 +915,8 @@ const patchRenderRaw = (prev: RenderState | undefined, patch: Partial<RenderStat
   }
   const overflow = patch.history ? [] : history.slice(MAX_RENDER_HISTORY);
   const render: RenderState = { ...withoutMeta(base), ...patch, history: history.slice(0, MAX_RENDER_HISTORY) };
+  // A cover they chose to keep stays that cover through an edit of it, never through a new drawing.
+  if (render.kept && !(patch.parentPath && patch.specHash === base.specHash)) delete render.kept;
   return { render, overflow };
 };
 
@@ -943,7 +951,7 @@ const applyRenderPatch = (doc: ComicDoc, target: RenderTarget, patch: Partial<Re
   const prev = getRender(doc, target);
   if (!prev || !isObject(patch)) return doc;
   const page = target.kind === 'page' ? findPageById(doc, target.id) : undefined;
-  const { render, overflow } = patchRender(prev, patch, page);
+  const { render, overflow } = patchRender(prev, patch, page, target.kind === 'cover' && !doc.handmade ? coverShownNow(doc) : undefined);
   const next = setRender(doc, target, render);
   return archiveOverflow(next, target, overflow, patch.updatedAt ?? patch.asset?.at ?? 0);
 };
@@ -1147,6 +1155,11 @@ const restoredBalloons = (page: Page, chosen?: Balloon[]): Balloon[] | undefined
   return out;
 };
 
+/** Whether this picture is a drawing of a page of the comic (the one it shows, an earlier one, or a deleted page's). */
+const isPageDrawing = (doc: ComicDoc, path: string): boolean =>
+  [...doc.pages, ...trashOf(doc).map((t) => t.page)].some((p) => p.render.asset?.path === path || p.render.history.some((v) => v.path === path)) ||
+  archiveOf(doc).some((v) => v.path === path && v.targetKey.startsWith('page:'));
+
 const applyRenderUse = (doc: ComicDoc, op: Extract<DocOp, { op: 'render_use' }>): ComicDoc => {
   const r = getRender(doc, op.target);
   if (!r || isBusy(r) || typeof op.path !== 'string' || !op.path || op.path === r.asset?.path) return doc;
@@ -1158,6 +1171,7 @@ const applyRenderUse = (doc: ComicDoc, op: Extract<DocOp, { op: 'render_use' }>)
   let chosenAsset: AssetRef;
   let chosenMeta: VersionMeta;
   let chosenBalloons: Balloon[] | undefined;
+  const chosen: RenderVersion | ArchivedVersion | undefined = histIdx >= 0 ? r.history[histIdx] : archIdx >= 0 ? archive[archIdx] : undefined;
   if (histIdx >= 0) {
     const v = r.history[histIdx];
     chosenAsset = assetPartOf(v);
@@ -1175,8 +1189,9 @@ const applyRenderUse = (doc: ComicDoc, op: Extract<DocOp, { op: 'render_use' }>)
     chosenMeta = { origin: 'adopted' };
   }
   if (isBlockedAsset(chosenAsset)) return doc;
+  const cover = op.target.kind === 'cover';
   const outgoing: RenderVersion | undefined = r.asset
-    ? { ...r.asset, ...metaOf(r), ...(page ? { balloons: page.balloons.slice(0, MAX_BALLOON_SNAPSHOT) } : {}) }
+    ? { ...r.asset, ...metaOf(r), ...(page ? { balloons: page.balloons.slice(0, MAX_BALLOON_SNAPSHOT) } : {}), ...(cover && !doc.handmade ? { shown: coverShownNow(doc) } : {}) }
     : undefined;
   const rest = r.history.filter((v) => v.path !== op.path && v.path !== outgoing?.path);
   const history = outgoing ? [outgoing, ...rest] : rest;
@@ -1192,7 +1207,17 @@ const applyRenderUse = (doc: ComicDoc, op: Extract<DocOp, { op: 'render_use' }>)
   };
   delete render.error;
   delete render.errorDetail;
+  delete render.kept;
   let next = setRender(doc, op.target, render);
+  if (cover) {
+    // Its title and its description come back with it. A page's drawing has no title of its own: it is laid over it.
+    if (chosen) next = { ...next, cover: withCoverShown(doc, next.cover, chosen, coverMatches(next)) };
+    else if (!doc.handmade && isPageDrawing(doc, op.path)) {
+      next = { ...next, cover: { ...next.cover, lettering: 'overlay' } };
+      delete next.cover.readerAlt;
+    }
+    if (op.kept ?? keptOnPurpose(next)) next = setRender(next, op.target, { ...render, kept: true });
+  }
   if (page) {
     const balloons = restoredBalloons(page, chosenBalloons);
     if (balloons) next = { ...next, pages: next.pages.map((p) => (p.id === page.id ? { ...p, balloons } : p)) };

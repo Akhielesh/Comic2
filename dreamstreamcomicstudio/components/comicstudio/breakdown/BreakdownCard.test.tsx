@@ -98,7 +98,7 @@ describe('registration', () => {
   it('CardRenderer renders it from a registered breakdown payload', () => {
     const studio = makeFakeStudio();
     render(<CardRenderer card={bd()} studio={studio} message={msg} />);
-    expect(screen.getByRole('region', { name: 'Page breakdown' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Your pages' })).toBeInTheDocument();
   });
 });
 
@@ -143,7 +143,7 @@ describe('filmstrip', () => {
     expect(tiles[3]).toHaveAccessibleName('Page 3, failed, 2 panels');
     // No price under any page here: the total is in the header line and on the button that spends it.
     expect(list.textContent).not.toContain('$');
-    fireEvent.click(screen.getByRole('button', { name: /Show the cost breakdown/ }));
+    fireEvent.click(screen.getByRole('button', { name: /See what each part costs/ }));
     const per = formatUsd(unitPrice(doc, 'page', { byok: false }).usd);
     expect(tiles[0]).toHaveAccessibleName(`Cover, about ${formatUsd(unitPrice(doc, 'cover', { byok: false }).usd)} to draw, not drawn`);
     expect(tiles[2]).toHaveAccessibleName(`Page 2, about ${per} to draw, not drawn, 2 panels`);
@@ -194,7 +194,7 @@ describe('filmstrip', () => {
 
   it('never widens the chat at 360 px: min-w-0 shell, scrolling strip, fixed tile widths', () => {
     const { container } = renderCard(bd());
-    const shell = screen.getByRole('region', { name: 'Page breakdown' });
+    const shell = screen.getByRole('region', { name: 'Your pages' });
     expect(shell.className).toMatch(/\bmin-w-0\b/);
     expect(shell.className).toMatch(/\bmax-w-full\b/);
     const list = screen.getByRole('list', { name: /Pages in this book/ });
@@ -244,7 +244,7 @@ describe('filmstrip', () => {
     // Pro with drawn art (pages are <img>, the names carry "drawn"); then the cost view.
     r = renderCard(bd({ view: 'status' }), makeFakeStudio({ doc: drawnDoc(), mode: 'pro' }));
     check('pro pages');
-    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Breakdown view' })).getByRole('radio', { name: /Cost/ }));
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Pages or cost' })).getByRole('radio', { name: /Cost/ }));
     check('pro cost');
     r.unmount();
     // Governed wording ("a little of your usage to draw") rides in the same spoken span.
@@ -279,7 +279,7 @@ describe('filmstrip', () => {
 describe('legacy plan payload', () => {
   it('renders {type:"plan"} through the same component with defaults', () => {
     renderCard({ type: 'plan', id: 'card_plan' });
-    expect(screen.getByRole('region', { name: 'Page breakdown' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Your pages' })).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: /Pages in this book/ })).getAllByRole('button')).toHaveLength(4);
   });
 });
@@ -291,7 +291,7 @@ describe('actions and money', () => {
     renderCard(bd(), studio);
     const q = quoteRenderPages(doc, { byok: false, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride });
     const btn = screen.getByRole('button', { name: `Approve and draw all · ≈${formatUsd(q.usd)}` });
-    expect(screen.queryByRole('radiogroup', { name: 'Breakdown view' })).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Pages or cost' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Approve only/ })).toBeNull();
     // per-page spend is one tap away, not on screen
     expect(screen.queryByRole('button', { name: /Draw this page/ })).toBeNull();
@@ -363,15 +363,15 @@ describe('actions and money', () => {
     expect(screen.queryByRole('button', { name: /Make the cover|New cover|Redraw the cover|Try the cover again/ })).toBeNull();
   });
 
-  it('a stale cover is called out of date and offered as a redraw, not "make"', () => {
+  it('a cover from before a change says so and is offered as a redraw, not "make"', () => {
     const doc = drawnDoc();
     doc.cover = { ...doc.cover, render: { status: 'ready', history: [], asset: { path: 'u/x/cover.webp', source: 'generated', at: 1 }, specHash: 'an-older-title' } };
     const studio = makeFakeStudio({ doc });
     renderCard(bd(), studio);
     const usd = unitPrice(doc, 'cover', { byok: false }).usd;
     expect(screen.getByRole('button', { name: `Redraw the cover · ≈${formatUsd(usd)}` })).toBeInTheDocument();
-    expect(screen.getByText(/The cover is out of date/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Cover,.*out of date/ })).toBeInTheDocument();
+    expect(screen.getByText(/The title, look or characters changed since the cover was drawn/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Cover,.*changed/i })).toBeInTheDocument();
   });
 
   it('nothing to draw because a page has no panels: an honest note instead of silence', () => {
@@ -425,7 +425,7 @@ describe('views', () => {
   it('Pro: Pages / Cost switcher, persisted per card; expanded details with words', () => {
     const studio = makeFakeStudio({ mode: 'pro' });
     renderCard(bd(), studio);
-    const group = screen.getByRole('radiogroup', { name: 'Breakdown view' });
+    const group = screen.getByRole('radiogroup', { name: 'Pages or cost' });
     expect(within(group).getAllByRole('radio').map((r) => r.textContent?.trim())).toEqual(['Pages', 'Cost']);
     expect(screen.getByRole('list', { name: 'Panels on page 1' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Approve only/ })).toBeInTheDocument();
@@ -491,7 +491,7 @@ describe('views', () => {
 
   it('the cost link opens costs and puts them away again', () => {
     renderCard(bd());
-    fireEvent.click(screen.getByRole('button', { name: /Show the cost breakdown/ }));
+    fireEvent.click(screen.getByRole('button', { name: /See what each part costs/ }));
     expect(screen.getByRole('region', { name: 'Cost breakdown' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Hide costs' }));
     expect(screen.queryByRole('region', { name: 'Cost breakdown' })).toBeNull();
@@ -556,7 +556,7 @@ describe('governed users never see dollars (P1-LIMITS rule)', () => {
     expect(screen.getByRole('button', { name: /^Approve and draw all · (≈[\d.]+%|<0\.1%) of your usage$/ })).toBeInTheDocument();
     expect(container.textContent).not.toMatch(NO_DOLLARS);
     for (const view of ['Pages', 'Cost']) {
-      fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Breakdown view' })).getByRole('radio', { name: new RegExp(view) }));
+      fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Pages or cost' })).getByRole('radio', { name: new RegExp(view) }));
       expect(container.textContent).not.toMatch(NO_DOLLARS);
     }
     const panel = screen.getByRole('region', { name: 'Cost breakdown' });

@@ -11,7 +11,7 @@ import { LENGTH_CARD_TITLE } from './bookShapeTurn.js';
 import { runDirectorTurn } from './director.js';
 import { JOB_TIMINGS, NEVER_ASK_YOUNG_TEXT, sanitizePatchOps, startAction } from './jobs.js';
 import { newSession, plannedDoc, scriptedLlm, testContext, type ScriptStep, type TestContext } from './orchestrator.fakes.js';
-import { pickedLine, SIMPLE_SET_UP_LABEL, SIMPLE_START_RULE, simpleDefaultsFor, simpleDelegationOf, simpleStartOf, startPagesAsked } from './simpleStart.js';
+import { pickedLine, SIMPLE_SET_UP_LABEL, SIMPLE_START_RULE, simpleDefaultsFor, simpleDelegationOf, simpleStartOf, startAsked } from './simpleStart.js';
 import { buildDirectorTools, createDirectorTurn, workPlanOffered } from './tools.js';
 import { turnVoiceOf, voiceFor } from './voice.js';
 import { logger } from '../lib/logger.js';
@@ -54,17 +54,35 @@ beforeEach(() => {
 });
 
 describe('what the studio says it picked', () => {
-  const said = (text: string, over: Partial<ComicDoc['format']> = {}) => {
+  const said = (text: string, over: Partial<ComicDoc['format']> = {}, caps: StudioCaps = SIMPLE) => {
     const doc = blank();
     doc.format = { ...doc.format, pageCount: 12, ...over };
     doc.style = { ...doc.style, name: 'Noir ink', presetId: 'noir' };
-    return pickedLine(doc, { look: 'noir', pages: startPagesAsked({ caps: SIMPLE }, doc, turnVoiceOf({ caps: SIMPLE }, doc, { text }), text) });
+    return pickedLine(doc, { look: 'noir', ...startAsked({ caps }, doc, turnVoiceOf({ caps }, doc, { text }), text) });
   };
   it('claims only what it chose: never a length the person asked for, in words or on New comic', () => {
     expect(said('a lighthouse keeper finds a letter')).toBe('I picked 12 pages and Noir ink for you.');
     expect(said('make me a comic of about 15 pages', { pageCount: 15 })).toBe('I picked Noir ink for you.');
     expect(said('make me a comic of about 15 pages')).toBe('I picked Noir ink for you.');
     expect(said('a lighthouse keeper finds a letter\n\nFormat: 8-page comic.', { pageCount: 8 })).toBe('I picked Noir ink for you.');
+  });
+  it('a length this comic cannot have is said with why, never as what they asked for', () => {
+    const small = { ...SIMPLE, maxPages: 12 };
+    expect(said('Make a 15 page comic about a lost robot', {}, small)).toBe('You asked for 15 pages. Your comic can have up to 12, so it has 12. I picked Noir ink for you.');
+    const doc = blank();
+    doc.format = { ...doc.format, pageCount: 12 };
+    expect(pickedLine(doc, { pages: 12, over: { text: '15 pages', limit: 12 } })).toBe('You asked for 15 pages. Your comic can have up to 12, so it has 12.');
+    // They changed the length since: nothing old is said.
+    doc.format = { ...doc.format, pageCount: 8, pageCountBy: 'person' };
+    expect(pickedLine(doc, { pages: 12, over: { text: '15 pages', limit: 12 } })).toBe('8 pages, as you asked.');
+  });
+  it('a page number it could not read is never answered with “I picked 6 pages”', () => {
+    expect(said('a robot reads 300 pages in one night', { pageCount: 6 })).toBe('I picked Noir ink for you.');
+  });
+  it('a picture book nobody named is said with the picks', () => {
+    expect(said('a bedtime tale for my 4 year old about an owl', { kind: 'storybook', pageCount: 6 })).toBe('I picked a 6-page picture book and Noir ink for you.');
+    expect(said('a picture book about an owl', { kind: 'storybook', pageCount: 6 })).toBe('I picked 6 pages and Noir ink for you.');
+    expect(said('a tale for my 4 year old, 8 pages', { kind: 'storybook', pageCount: 8 })).toBe('I picked a picture book and Noir ink for you.');
   });
   it('with nothing picked it says what the book is, and “as you asked” only when it is', () => {
     const doc = blank();
@@ -320,7 +338,7 @@ describe('the Book card’s offer', () => {
     info.mockRestore();
   });
 
-  it('never re-quotes a plan that is not an offered book', async () => {
+  it('re-quotes nothing when no plan is offered or its price is still right', async () => {
     const ctx = testContext(newSession(plannedDoc()));
     await proposeWorkPlan(ctx, 'run', { origin: 'job' });
     expect(await refreshOfferedBook(ctx)).toEqual({ changed: false, closed: false });

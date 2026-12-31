@@ -5,37 +5,63 @@
 // swipe and the notes follow them.
 //
 // Close: the X, Escape or the system Back (one Back layer). Focus is held inside while open and goes back to what
-// opened it. The screen spends nothing on its own: Set aside is a free patch, a fix is a free studio action, free ops or
-// a tab, "Fix panel N" opens that panel's Panel sheet on its Fix tab under its note (VIS-1's one way into a panel: the
-// quick fixes, the "Changed since drawn" bar and Redraw panel N, each with its price, and a paid fix starts only on the
-// person's tap, as on the board), and "Look closer" sends the person's own message to the Director, whose reply states
-// its small cost. Look closer and a fix that opens a tab hand over to the studio: the review closes (and its host with it,
-// onLeave), the chat comes forward, and a message the studio could not take right now waits in the message box.
+// opened it. It is one of the studio's sheets, on their layer and on their stack: a sheet under it (the phone's Ask
+// sheet) leaves the keyboard alone, and what opens from it (a page's versions) stands over it.
+//
+// The screen spends nothing on its own: Set aside is a free patch, a fix is a free studio action, free ops or a tab,
+// "Fix panel N" opens that panel's Panel sheet on its Fix tab under its note (VIS-1's one way into a panel: the quick
+// fixes, the "Changed since drawn" bar and Redraw panel N, each with its price, and a paid fix starts only on the
+// person's tap, as on the board; the big-picture sheet has no such tab, so there it is "Open page N"), and "Look
+// closer" sends the person's own message to the Director, whose reply states its small cost. Look closer, "Open page N"
+// and a fix that opens a tab hand over to the studio: the review closes (and its host with it, onLeave), the chat comes
+// forward for Look closer, and a message the studio could not take right now waits in the message box.
 
-import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import type { DeviceId } from '../../../shared/comic/deviceProof';
+import { kidsControlsOf } from '../../../shared/comic/direct/profile';
 import { directorNotes, type DirectorNote } from '../../../shared/comic/directorNotes';
 import { CANVAS_BG, FOCUS_RING, HEADING, INK, MUTED, OVERLINE, STICKY_HEADER, Z } from '../../chat/studioDesign';
 import { IconButton, useFocusTrap } from '../board/ui';
 import { useBackLayer } from '../mobile/backStack';
 import { useFormFactor } from '../mobile/useFormFactor';
+import type { DirectPanel } from '../layout/direct/DirectPanel';
 import type { StudioController } from '../types';
 import { actOutcomeOf } from '../actOutcome';
 import { composeInStudio, keepRefusedInComposer } from '../conversation/composerBus';
+import { useSheetBehaviour } from '../conversation/PopSheet';
 import { DeviceFrames } from './DeviceFrames';
 import { DirectorNotesCard } from './DirectorNotesCard';
 import { dismissOps, fixRunOf, lookCloserText, REVIEW_FAILED } from './reviewModel';
 
-// One panel's Panel sheet (VIS-1), loaded when a "Fix panel N" opens: the same sheet the board and the editor open.
-const DirectPanel = React.lazy(() => import('../layout/direct/DirectPanel'));
-
-/** The note's panel, its Panel sheet opened on the Fix tab under the note (it may step to the page's other panels). */
+/**
+ * The note's panel, its Panel sheet opened on the Fix tab under the note (it may step to the page's other panels): the
+ * same sheet the board and the editor open (VIS-1), loaded when a "Fix panel N" opens. If it cannot load, that is said
+ * here, and the review stays.
+ */
 const ReviewPanelSheet: React.FC<{ studio: StudioController; pageId: string; panelId: string; onClose: () => void }> = ({ studio, pageId, panelId, onClose }) => {
   const [current, setCurrent] = useState(panelId);
-  return <DirectPanel studio={studio} pageId={pageId} panelId={current} onPanel={setCurrent} onClose={onClose} initialTab="fix" autoFocus />;
+  const [loaded, setLoaded] = useState<{ Panel: typeof DirectPanel } | 'failed' | null>(null);
+  useEffect(() => {
+    let here = true;
+    import('../layout/direct/DirectPanel').then(
+      (m) => here && setLoaded({ Panel: m.DirectPanel }),
+      () => here && setLoaded('failed')
+    );
+    return () => {
+      here = false;
+    };
+  }, []);
+  if (!loaded || loaded === 'failed') {
+    return (
+      <p role="status" className={cn('m-0 text-[12px]', MUTED)}>
+        {loaded ? REVIEW_FAILED : 'Loading the fixes…'}
+      </p>
+    );
+  }
+  return <loaded.Panel studio={studio} pageId={pageId} panelId={current} onPanel={setCurrent} onClose={onClose} initialTab="fix" autoFocus />;
 };
 
 export interface ReviewScreenProps {
@@ -65,6 +91,8 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({ studio, doc, onClose
   const swipe = ff.widthClass === 'compact' || ff.widthClass === 'medium';
 
   useBackLayer(true, onClose, 'review-my-comic', 'route');
+  // On the stack only: its Escape (below, after a field or a tool inside has had it), focus and Back stay its own.
+  useSheetBehaviour(true, onClose, rootRef, undefined, { closeOnOutside: false, trapFocus: false, autoFocus: false, closeOnEscape: false, dismissable: false });
   useFocusTrap(rootRef, true);
   useEffect(() => {
     const opener = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
@@ -152,13 +180,15 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({ studio, doc, onClose
     void keepRefusedInComposer(studio.send(text), text);
   };
   const renderPanelFix = (note: DirectorNote, close: () => void) =>
-    note.panelFix ? (
-      <Suspense fallback={<p className={cn('m-0 text-[12px]', MUTED)}>Loading the fixes…</p>}>
-        <ReviewPanelSheet studio={studio} pageId={note.panelFix.pageId} panelId={note.panelFix.panelId} onClose={close} />
-      </Suspense>
-    ) : null;
+    note.panelFix ? <ReviewPanelSheet studio={studio} pageId={note.panelFix.pageId} panelId={note.panelFix.panelId} onClose={close} /> : null;
+  const onOpenPage = (pageId: string) => {
+    leave();
+    studio.runClientAction({ type: 'open_page', pageId });
+  };
+  // The big-picture Panel sheet has no fixes of its own: the page does.
+  const panelNote = kidsControlsOf(doc, studio.caps) ? { onOpenPage } : { renderPanelFix };
 
-  const notesCard = <DirectorNotesCard notes={notes} onDismiss={onDismiss} onShow={onShow} onFix={onFix} onLook={onLook} renderPanelFix={renderPanelFix} busyKey={busyKey} />;
+  const notesCard = <DirectorNotesCard notes={notes} onDismiss={onDismiss} onShow={onShow} onFix={onFix} onLook={onLook} {...panelNote} busyKey={busyKey} />;
 
   return (
     <div
@@ -166,7 +196,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({ studio, doc, onClose
       role="dialog"
       aria-modal="true"
       aria-labelledby="review-my-comic-title"
-      className={cn('fixed inset-0 flex min-w-0 flex-col overflow-y-auto overscroll-contain', Z.dialog, CANVAS_BG, INK)}
+      className={cn('fixed inset-0 flex min-w-0 flex-col overflow-y-auto overscroll-contain', Z.sheet, CANVAS_BG, INK)}
       data-testid="review-screen"
     >
       <header className={cn(STICKY_HEADER, 'flex min-w-0 items-start gap-3 border-b border-[var(--ds-hairline-soft)] bg-[var(--ds-canvas)] px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6')}>

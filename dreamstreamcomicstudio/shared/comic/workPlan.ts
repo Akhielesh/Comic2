@@ -31,7 +31,7 @@
 
 import type { Card, ComicDoc, Msg, NextStep, WorkPlan, WorkPlanStopReason, WorkStep, WorkStepKind } from './doc.js';
 import { bookOf } from './doc.js';
-import { bookOfferStands } from './finish.js';
+import { bookOfferStands, offerWaitsForPictures } from './finish.js';
 import { isBusyLook, looksWaiting } from './keptLook.js';
 import { splitHeldBack } from './pagePlanCheck.js';
 import { coverNeedsDraw, pageTargets, sheetTargets } from './plan.js';
@@ -73,13 +73,15 @@ export const remainingSteps = (plan: Pick<WorkPlan, 'steps'>): WorkStep[] => pla
 export const offerOpen = (doc: Pick<ComicDoc, 'pages' | 'workPlan'>): boolean =>
   bookOfferStands(doc) && doc.workPlan!.steps.some((s) => s.status !== 'done' && isPaidStep(s));
 
-/** What the Book card waits for, so it shows one line instead of its Approve. */
-export type OfferWait = 'writing' | 'looks' | 'question';
+/** What the offered card waits for, so it shows one line instead of its Approve. */
+export type OfferWait = 'writing' | 'looks' | 'question' | 'sheets' | 'drawing';
 
 export const OFFER_WAIT_WORDS: Readonly<Record<OfferWait, string>> = {
   writing: 'I’m writing the pages now. The card comes back with the price.',
   looks: 'Your book waits for your look.',
-  question: 'Your book waits for your answer.'
+  question: 'Your book waits for your answer.',
+  sheets: 'New character pictures are being drawn, and the rest is drawn from them. You can approve as soon as they are done.',
+  drawing: 'A picture is being drawn right now. You can approve the rest as soon as it is done.'
 };
 
 const listOf = <T>(v: readonly T[] | undefined | null): readonly T[] => (Array.isArray(v) ? v : []);
@@ -96,7 +98,8 @@ const cardAsksToRewrite = (card: Card): boolean => {
 
 /**
  * What the offered book waits for, or null when its Approve is ready: the writer is at work on the pages (`live.planning`,
- * StudioSession.planning), a price or a choice of looks is open, or another paid question is. Never stored: answer it, pick
+ * StudioSession.planning), character pictures are being drawn (a page or a cover approved now would be painted from the
+ * old ones), a page or the cover is being drawn beside the rest of a stopped book, a price or a choice of looks is open, or another paid question is. Never stored: answer it, pick
  * a look, or send another message, and the card is back by itself. The server asks the same function before an Approve
  * spends, so a stale tab cannot approve a book that is changing.
  *
@@ -107,7 +110,8 @@ export const offerWaits = (doc: ComicDoc, live: { planning?: boolean } = {}): Of
   const plan = doc?.workPlan;
   if (!plan || plan.status !== 'proposed') return null;
   if (live.planning) return 'writing';
-  if (plan.kind !== 'book') return null;
+  const pictures = offerWaitsForPictures(doc);
+  if (pictures || plan.kind !== 'book') return pictures;
   if (doc.gate?.status === 'open') return doc.gate.action?.type === 'render_style_options' ? 'looks' : 'question';
   const looks = looksWaiting(doc);
   if (looks && doc.style.options.some(isBusyLook)) return 'looks';
@@ -418,13 +422,17 @@ export type NextMove =
 /** Kinds whose appearance mid-run means the plan grew even when the plan had no such row (new cast to draw). */
 const GROWS_WHEN_NEW: ReadonlySet<WorkStepKind> = new Set(['sheets']);
 
-/** The plan grew: a row still to run has more to do than approved (past the room its at-most covers), or new cast
- *  needs sheets the plan did not have. */
+/** Rows drawn from the character pictures: they wait for a picture that has to be drawn again. */
+const DRAWN_FROM_SHEETS: ReadonlySet<WorkStepKind> = new Set(['pages', 'cover']);
+
+/** The plan grew: a row still to run has more to do than approved (past the room its at-most covers), new cast needs
+ *  sheets the plan did not have, or a character changed after their picture was drawn: the pages and the cover drawn from
+ *  the old one would be paid for twice. */
 export const planGrew = (plan: Pick<WorkPlan, 'steps'>, needs: readonly StepNeed[]): boolean =>
   needs.some((need) => {
     const step = plan.steps.find((s) => s.kind === need.kind);
     if (!step) return GROWS_WHEN_NEW.has(need.kind);
-    if (step.status === 'done') return false;
+    if (step.status === 'done') return need.kind === 'sheets' && DRAWN_FROM_SHEETS.has(remainingSteps(plan)[0]?.kind);
     return typeof need.count === 'number' && typeof step.count === 'number' && need.count > step.count + (step.room ?? 0);
   });
 

@@ -6,8 +6,9 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { useSheetBehaviour } from '../conversation/PopSheet';
 import { useBackLayer } from '../mobile/backStack';
-import { DIALOG_TITLE_FROM_SM, FOCUS_RING as RECIPE_FOCUS_RING, FOCUS_RING_FLUSH as RECIPE_FOCUS_RING_FLUSH, TONE_CHIP, TONE_CHIP_ON_ART } from '../../chat/studioDesign';
+import { DIALOG_TITLE_FROM_SM, FOCUS_RING as RECIPE_FOCUS_RING, FOCUS_RING_FLUSH as RECIPE_FOCUS_RING_FLUSH, TONE_CHIP, TONE_CHIP_ON_ART, Z } from '../../chat/studioDesign';
 import { useFocusTrap } from '../board/ui';
 
 export const cx = (...parts: Array<string | false | null | undefined>) => parts.filter(Boolean).join(' ');
@@ -96,8 +97,19 @@ export function useInView<T extends Element>(rootMargin = '200px'): [React.RefCa
 }
 
 /**
+ * An open dialog's place on the sheets' stack: Esc closes only the topmost, and the focus goes back to what opened it.
+ * The scrim, the focus trap and Back are the dialog's own. Mounted only while it is open (every page card has one closed).
+ */
+const OnSheetStack: React.FC<{ dialogRef: React.RefObject<HTMLDivElement | null>; onClose: () => void }> = ({ dialogRef, onClose }) => {
+  useSheetBehaviour(true, onClose, dialogRef, undefined, { closeOnOutside: false, trapFocus: false, autoFocus: false, dismissable: false });
+  return null;
+};
+
+/**
  * Modal dialog: centred card (≥ sm), bottom sheet on phones (safe-area aware). Esc closes, focus is
- * trapped and handed back to the opener. Rendered in a portal so no scroller can clip it.
+ * trapped and handed back to the opener. Rendered in a portal so no scroller can clip it. It is one of the
+ * studio's sheets, on their layer and on their stack: opened from one it stands over it and has the keyboard, and
+ * a sheet opened from it stands over this dialog.
  */
 export const TimelineDialog: React.FC<{
   open: boolean;
@@ -111,37 +123,14 @@ export const TimelineDialog: React.FC<{
 }> = ({ open, onClose, title, label, children, footer, wide }) => {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
   // The phone's Back (and the iOS app's Studio Back) closes the topmost dialog, the same way Esc does.
-  useBackLayer(open, () => onCloseRef.current(), 'timeline-dialog');
-  useEffect(() => {
-    if (!open || typeof document === 'undefined') return;
-    const opener = document.activeElement as HTMLElement | null;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      // Only the topmost dialog closes.
-      const all = document.querySelectorAll('[data-timeline-dialog]');
-      if (all[all.length - 1] !== ref.current) return;
-      e.preventDefault();
-      e.stopPropagation();
-      onCloseRef.current();
-    };
-    document.addEventListener('keydown', onKey, true);
-    return () => {
-      document.removeEventListener('keydown', onKey, true);
-      try {
-        if (opener && document.contains(opener)) opener.focus();
-      } catch {
-        /* opener gone */
-      }
-    };
-  }, [open]);
-  // After the opener was captured above (effects run in order): trap focus inside the dialog.
+  useBackLayer(open, onClose, 'timeline-dialog');
+  // After OnSheetStack noted the opener (a child's effects run first): trap focus inside the dialog.
   useFocusTrap(ref, open);
   if (!open || typeof document === 'undefined') return null;
   return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center sm:p-4">
+    <div className={cx('fixed inset-0 flex items-end justify-center sm:items-center sm:p-4', Z.sheet)}>
+      <OnSheetStack dialogRef={ref} onClose={onClose} />
       <div className="absolute inset-0 bg-black/35 backdrop-blur-[2px]" aria-hidden onClick={onClose} />
       <div
         ref={ref}

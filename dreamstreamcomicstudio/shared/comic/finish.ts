@@ -173,6 +173,23 @@ export const bookOfferStands = (doc: Pick<ComicDoc, 'pages' | 'workPlan'>): bool
   return !!plan && plan.status === 'proposed' && !(plan.kind === 'book' && bookComplete({ pages: Array.isArray(doc.pages) ? doc.pages : [] }));
 };
 
+const inWork = (r: { status?: string } | undefined | null): boolean => r?.status === 'queued' || r?.status === 'rendering';
+const sheetsInWork = (doc: ComicDoc): boolean => (doc.cast ?? []).some((c) => inWork(c?.sheet));
+
+/** A picture the rest of a stopped book counts is being drawn: what is left is known when it is done, or has failed. */
+export const picturesInWork = (doc: ComicDoc): boolean => sheetsInWork(doc) || inWork(doc.cover?.render) || (doc.pages ?? []).some((p) => inWork(p?.render));
+
+/**
+ * The offered card waits for pictures (workPlan.ts offerWaits): character pictures the rest is drawn from, or, beside what
+ * is left of a stopped book, a page or the cover. Here, not there: My comics asks it and shows no prices.
+ */
+export const offerWaitsForPictures = (doc: ComicDoc): 'sheets' | 'drawing' | null => {
+  const plan = doc.workPlan;
+  if (plan?.status !== 'proposed') return null;
+  if (sheetsInWork(doc)) return 'sheets';
+  return plan.kind !== 'book' && picturesInWork(doc) ? 'drawing' : null;
+};
+
 /**
  * The finish is still being made: a plan of work is live (an offer that stands, running, or paused waiting on the person:
  * its cover or other steps may still come), or the cover or a page is queued or drawing. The premiere waits for it, so it

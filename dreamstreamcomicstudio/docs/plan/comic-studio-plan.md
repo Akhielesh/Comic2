@@ -4,7 +4,7 @@ This is the living plan for Comic Studio's current programme of work. It is upda
 production (`Dreamstrream-v1`), so a new session can pick the work up from here. The repository is public: this page
 holds no keys, no security details and no one's personal data.
 
-Last updated: 2026-12-31, with the clearer comic chat (the web app comes first now; the iPhone app waits).
+Last updated: 2026-12-31, with the comic chat's second round (the web app comes first now; the iPhone app waits).
 
 ## How work ships
 
@@ -66,9 +66,36 @@ Last updated: 2026-12-31, with the clearer comic chat (the web app comes first n
 | #371 | Report this picture on a page or the cover of one's own comic, and a studio at home inside the iPhone app: headers clear of the app's Close, the device's look from the first paint, Privacy and Terms with a Back. |
 | #372 | The app's eighth and ninth waves (below): a person's own comics open in the app's reader, every page is drawn by the app itself, series and comics to come have pages, and a creator can be blocked. |
 | #374 | Delete my account: a request, thirty days to change one's mind, then the account and its comics are gone (`server/sql/account_deletion.sql`, applied on 2026-12-30). |
-| Comic chat | The chat knows what a book is, and says one thing at a time (below). |
+| #380 | The comic chat knows what a book is, and says one thing at a time (below). |
+| #383 | The Library as a film service that a person can arrange (below). |
+| #386 | The comic chat answers what is asked, and every finished page says its next step (below). |
 
-## In this release (the comic chat)
+## In this release (#386, the comic chat again)
+
+- **"Review my comic"** answers in the chat at once and free, from the checks made when each page was drawn: one card, page
+  by page, with a small picture, the fault in plain words and one button. A complaint ("page 3 looks wrong") brings the
+  same card and never starts a paid drawing without Approve.
+- **Every drawn page shows its own next step** under its picture, and a tap opens the reader at that page.
+- **A change reaches its picture.** New clothes, a new look or new colours mark the pictures that show the old ones, so
+  the next redraw draws them first and its price has them in. An upload, or an older picture the person went back to, is
+  left alone.
+- **A book that stopped has one card** for what is left. It waits while a picture is being drawn beside it, and keeps what
+  failed. Pages and covers wait for the pictures of their own people, so nothing is painted twice.
+- **Covers come back whole:** with their title setting, their description and the person's choice.
+- **A page checked again** says what was found, and is never told as clean while a note stands.
+
+## Shipped in #383 (the Library)
+
+- **A page of sections.** A featured comic of the day, Continue reading, For you, Coming soon, Series and collections, New
+  comics, Studio Originals, Kids-friendly, Browse by style, All comics and Studio samples. A section shows only when it has
+  something of its own to say; a small Library stays one page of covers ([public library](../features/public-library.md)).
+- **Arrange.** Sections shown, hidden and put in order (drag, or the arrows), the size of covers, what is featured, the
+  styles a person likes, finished comics hidden, kids-friendly first, and one way to put everything back. It is kept on
+  the device, for each account.
+- **Search** finds comics by title and by art style, and shows its results in place of the shelves.
+- **Nothing jumps.** Load more, Back, a reload and a search keep the cards, the place and the focus.
+
+## Shipped in #380 (the comic chat)
 
 The chat thinks like a book maker, and one card holds the whole decision.
 
@@ -212,9 +239,9 @@ given step, and can never send, spend or share. No SQL.
 
 ## Building now
 
-- **The Library as a film service** that a person can arrange: a featured comic of the day, rows to go on reading, series,
-  styles, and rows shown, hidden and put in order.
-- **After it, in the chat:** each page card's own next step, "Review my comic" from the chat, and panel motion.
+- **Privacy** (built; in checks): photos leave the device without their hidden data in the older editors and as a profile
+  picture too, one support address everywhere, and a privacy page that says who receives what.
+- **Later in the chat:** panel motion, and a chat that knows the whole book.
 
 **Waiting:** the native iPhone and iPad app (#373 and the wave after it) is paused while the web app comes first. What it
 reads from the server keeps working: no summary key, card type or endpoint it uses changes meanwhile.

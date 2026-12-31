@@ -110,6 +110,28 @@ describe('the reply carries the card', () => {
     expect(answered.cards).toHaveLength(1);
   });
 
+  it('a price that moves while the reply asks something is said in that reply, before its question', async () => {
+    const session = newSession(idea());
+    const llm = scriptedLlm({ director: [call('set_format', { pageCount: 10 }), call('ask_user', { question: 'Should the whale have a friend?', options: ['A gull', 'Nobody'] }), { text: 'Ten pages gives the storm room. Should the whale have a friend?' }] });
+    const ctx = testContext(session, { llm, caps: GOVERNED });
+    const first = await offered(ctx);
+    await say(ctx, 'make it 10 pages');
+    const reply = lastReply(session.doc);
+    // The card stays where it is, with its new price and why; the reply says both prices once and still ends on its question.
+    expect(session.doc.workPlan).toMatchObject({ id: first.id, status: 'proposed', was: { usd: planTotalUsd(first.steps), reason: 'pages', n: 10 } });
+    expect(reply.cards?.some((c) => c.type === 'work_plan') ?? false).toBe(false);
+    expect(reply.text).toMatch(/It has 10 pages to draw now, so your book went from [^$]*\d%[^$]* to [^$]*\d%[^$]*\. Should the whale have a friend\?$/);
+  });
+
+  it('a question that changes no price adds no line about one', async () => {
+    const session = newSession(idea());
+    const llm = scriptedLlm({ director: [{ text: 'The kettle is old and brave. Should the whale have a friend?' }] });
+    const ctx = testContext(session, { llm, caps: SIMPLE });
+    await offered(ctx);
+    await say(ctx, 'tell me about the kettle');
+    expect(lastReply(session.doc).text).toBe('The kettle is old and brave. Should the whale have a friend?');
+  });
+
   it('nothing is committed by the offer itself: its ops wait for the reply', async () => {
     const session = newSession(idea());
     const ctx = testContext(session, { caps: SIMPLE });
@@ -185,6 +207,24 @@ describe('the reply carries the card', () => {
     expect(ctx.llmFake.calls).toHaveLength(0);
     expect(ctx.imagesFake.calls).toHaveLength(0);
     expect(session.doc.spend.totalUsd).toBe(0);
+  });
+
+  it.each(['approve it', 'approve all', 'approve and draw all remaining pages and the cover', 'approve and draw everything', 'draw all pages and the cover'])(
+    '"%s" brings the card up at once: no reply to pay for, nothing drawn',
+    async (words) => {
+      const session = newSession(idea());
+      const ctx = testContext(session, { caps: SIMPLE });
+      await offered(ctx);
+      expect(await answerWithBook(ctx, words)).toBe(true);
+      expect(lastReply(session.doc).cards?.some((c) => c.type === 'work_plan')).toBe(true);
+      expect(session.doc.workPlan?.status).toBe('proposed');
+      expect(ctx.imagesFake.calls).toHaveLength(0);
+    }
+  );
+
+  it('words about one drawing are not words about the book', () => {
+    const doc = idea();
+    for (const words of ['draw the cover again but darker', 'draw page 2 and the cover', 'I approve of the ending']) expect(asksForBook(doc, words), words).toBe(false);
   });
 
   it('a question about the price is answered by the card at once, for free; a story that mentions a price is not that question', async () => {

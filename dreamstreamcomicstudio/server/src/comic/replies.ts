@@ -42,6 +42,7 @@ import { formatUsd, type ImageJobKind } from '../../../shared/comic/models.js';
 import { coverNeedsDraw, estimateDocJobs, pageTargets } from '../../../shared/comic/plan.js';
 import { writeAgainOf } from '../../../shared/comic/planAsk.js';
 import { NEGATED_DRAW_RE, PRICE_QUESTION_RE } from '../../../shared/comic/spendWords.js';
+import { bookComplaint } from '../../../shared/comic/reviewAsk.js';
 import { letteringPresetName, ownLooks, pinnedBalloons, pinnedLabel } from './decided.js';
 import type { DirectorTurn } from './tools.js';
 import type { Voice } from '../../../shared/comic/voice.js';
@@ -89,9 +90,9 @@ export const limitWords = (text: string, max = 60): string => {
 
 // ── Intent regexes (deterministic spend guards, director.md §3.4) ───────────
 
-/** The user asked for drawing (or picked an option whose reply asks for it). */
+/** The user asked for drawing (or picked an option whose reply asks for it). "The drawing on page 2" is a thing, not an order. */
 export const DRAW_RE =
-  /\b(draw|drawing|render|re-?draw|generate|re-?generate|paint|illustrate|go ahead|do it|go for it|make (?:the|a|it|them|my|our|all|every|another|one)|create (?:the|a|it|them)|start drawing|yes,? (?:draw|go|please|do it)|try again|another (?:take|version|one)|new (?:version|take)|finish it)\b/i;
+  /\b(draw|(?:start|keep|continue|finish|begin|resume|carry on|go on) drawing|render|re-?draw|generate|re-?generate|paint|illustrate|go ahead|do it|go for it|make (?:the|a|it|them|my|our|all|every|another|one)|create (?:the|a|it|them)|yes,? (?:draw|go|please|do it)|try again|another (?:take|version|one)|new (?:version|take)|finish it)\b/i;
 /** The user asked for another take of something already drawn. */
 export const REDRAW_RE =
   /\b(re-?draw|redo|re-?do|again|another (?:take|version|one|try|go)|new (?:take|version|drawing)|different (?:take|version)|re-?render|re-?generate|regenerate|start over|from scratch)\b/i;
@@ -103,6 +104,18 @@ export { PRICE_QUESTION_RE };
 /** Complaints / feedback about drawn art (never a reason to spend by itself). */
 export const COMPLAINT_RE =
   /\b(bad|wrong|ugly|weird|awful|terrible|off|creepy|blurry|messy|broken|not right|isn'?t right|doesn'?t (?:look|match|represent|resemble)|does not (?:look|match|represent|resemble)|don'?t like|do not like|hate|not like (?:her|him|them|my|the)|looks? (?:off|strange|odd|wrong|bad))\b/i;
+
+/** Feedback about the book as a whole, or a fault said plainly: "the style keeps changing from page to page", "it looks
+ *  random", "there is nobody in the boat". */
+const FEEDBACK_RE =
+  /\b(?:(?:is|are|was|were|it'?s|they'?re|that'?s|looks?|feels?|seems?|so|very|really|too|a bit|a little) (?:[a-z]+ )?(?:bad|wrong|ugly|weird|awful|terrible|off|creepy|blurry|messy|broken|random|inconsistent|strange|odd|missing|different|mixed up|confusing|not right)|(?:don'?t|do not|didn'?t) (?:really )?(?:like|love)|hate|isn'?t right|(?:doesn'?t|does not|don'?t|do not) (?:look|match|represent|resemble|make sense|fit)|makes? no sense|keeps? (?:on )?changing|changes? (?:from|on|every|between|in each|all the time)|different (?:on|in|from|for) (?:every|each|page)|not the same|not consistent|inconsistent|(?:nobody|no ?one) (?:in|on|is|at|there)|you forgot|disappear(?:s|ed)?)\b/i;
+/** A clear order to draw: the verb opens a part of the message, or follows a polite word. Never "the way you draw him". */
+const DRAW_ORDER_RE =
+  /(?:^|[.,;:!?\n]\s*|\b(?:please|and|then|so|just|now|also|instead|but|lets|let'?s|(?:can|could|would|will) you|want you to|need you to)\s+)(?:(?:please|just|now)\s+)?(?:re-?draw|draw|re-?render|render|paint|illustrate|re-?generate|generate|redo|re-?do|start (?:over|drawing)|keep drawing|go ahead|do it|go for it|finish it|try (?:it )?again|another (?:take|version|one|try|go)|(?:give me |do |make )?(?:a |an )?(?:new|different|another) (?:take|version|drawing|try|one)|(?:give me |get me |do |make |i want |i need |i(?:['’]d| would) like |(?:can|could|may) i (?:have|get) )(?:a |an )?(?:full |fresh |quick )?(?:re-?draw|re-?do|re-?render|(?:new|different|another) (?:take|version|drawing)))\b|\bfrom scratch\b/i;
+/** "make page 3 again, it is too dark": the thing to make again is named, so it is an order beside a complaint. */
+const MAKE_AGAIN_RE = /\b(?:make|do|create) (?:(?:page|panel) \d+|(?:the|this|that) (?:page|panel|cover|picture)|it|them|this|that) (?:again|over)\b/i;
+/** "Page 2 has six fingers again" tells what is there; "page 2 again, please" asks for it. */
+const STATED_AGAIN_RE = /\b(?:is|are|was|were|has|have|had|got|gets?|looks?|came|turned|lost|forgot|keeps?|isn'?t|aren'?t|doesn'?t|don'?t)\b[^.?!]*\bagain\b/i;
 
 export type DrawIntent = 'explicit' | 'redraw' | 'none';
 
@@ -118,7 +131,14 @@ export function drawIntentOf(text: string): DrawIntent {
   if (!t) return 'none';
   if (NEGATED_DRAW_RE.test(t)) return 'none';
   if (PRICE_QUESTION_RE.test(t)) return 'none';
+  // A complaint alone never starts a drawing, whatever words it shares with one ("the boat is wrong again on page 2", "make
+  // the book consistent, it looks random"): what the reply offers for it waits for a yes.
+  if ((COMPLAINT_RE.test(t) || FEEDBACK_RE.test(t)) && !DRAW_ORDER_RE.test(t) && (FEEDBACK_RE.test(t) || !DRAW_RE.test(t))) return 'none';
+  // The review's card reads complaints with a wider list (reviewAsk.ts: "too dark", "cut off", "a mess"). What it hears as
+  // one never spends either, so the card and the money always go by the same words.
+  if (bookComplaint(text, 8000) && !DRAW_ORDER_RE.test(t) && !MAKE_AGAIN_RE.test(t)) return 'none';
   const asks = DRAW_RE.test(t);
+  if (!asks && STATED_AGAIN_RE.test(t) && !DRAW_ORDER_RE.test(t) && !MAKE_AGAIN_RE.test(t) && !REDRAW_RE.test(t.replace(/\bagain\b/gi, ' '))) return 'none';
   if (REDRAW_RE.test(t) && (asks || /\b(page|cover|sheet|panel|it|them|this|that)\b/i.test(t))) {
     // "the cover is bad" is feedback; "the cover is bad, redo it" asks for a new take.
     return 'redraw';
@@ -745,7 +765,7 @@ export function materialGaps(doc: ComicDoc, userText: string, opts: GapOptions =
   const kidsBook = isKidsAudience(doc) || !!audienceInWords(text);
   if (!plain && !kidsBook && doc.planStatus === 'none' && !doc.pages.length && story && !stated && doc.format.pageCount === DEFAULT_FORMAT.pageCount && doc.format.kind !== 'strip') gaps.push('page_count');
   const drawn = doc.pages.some((p) => p.render.status === 'ready') || doc.cover.render.status === 'ready' || doc.cast.some((c) => c.sheet.status === 'ready');
-  if (drawn && COMPLAINT_RE.test(text) && drawIntentOf(text) === 'none') gaps.push('spend_intent');
+  if (drawn && (COMPLAINT_RE.test(text) || FEEDBACK_RE.test(text)) && drawIntentOf(text) === 'none') gaps.push('spend_intent');
   // Page layouts are never a gap (LAY-1, page-compositions.md): the Director lays out each page for its moment and the
   // DOC SUMMARY's Layouts line says never to ask; ask_user refuses a layout question (layoutAskRefusal below). A person
   // who wants another layout says so, or taps Layout.
@@ -772,7 +792,7 @@ const GAP_TEXT: Record<Exclude<MaterialGap, ContradictionGap | DialogueGap>, str
   attachments_purpose: 'the user attached images without saying what they are for — pick one (a character, the look or a place) and say so in one clause.',
   vague_group: 'the user mentioned a vague group (e.g. "other animals") — pick 2–3 that fit, cast them (kind, count), name them in your reply; do not ask open-ended.',
   page_count: 'no page count yet — pick one, say so, offer_choices (about pages).',
-  spend_intent: 'the user gave feedback on drawn art — ask which fix they want (free options first, paid ones with prices) before spending anything.'
+  spend_intent: 'the user gave feedback on drawn art. Say the fault back in one clause with the page it is on, do what is free, then offer the one fix you would make, with its price. Never a menu of fixes, and nothing paid before their yes.'
 };
 
 /** What the Director does with "You decide" (said in the OPEN QUESTIONS line, never a second rule in the prompt). */
@@ -1034,7 +1054,8 @@ export function changedLine(receipt: Pick<Receipt, 'items' | 'more'> | null | un
 const firstErrorLine = (turn: DirectorTurn): string => {
   const err = turn.log.find((l) => !l.ok)?.result || '';
   const msg = clean(err.replace(/^(Error|Refused):\s*/i, ''));
-  // Model-facing hints ("Pass the page number", "call plan_pages") are not for the user.
+  // Model-facing hints ("Pass the page number", "call plan_pages") are not for the user, and nor is a tool's own name.
+  if (/\b[a-z]+_[a-z_]+\b|\brender\b|:true\b/i.test(msg)) return '';
   if (!msg || /\b(pass|call|use) (?:the |at least |page |a |an )?\w*_?\w*\b|\bargument|\btool\b|\bjson\b/i.test(msg)) return '';
   return msg.length <= 160 ? msg : wholeLine(msg, 160);
 };

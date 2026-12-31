@@ -8,6 +8,8 @@ import type { ClientAction, ComicDoc } from '../../../shared/comic/doc';
 import type { DocOp, StudioAction } from '../../../shared/comic/ops';
 import type { DirectorNote, DirectorNoteSource } from '../../../shared/comic/directorNotes';
 import { withDismissed } from '../../../shared/comic/noteQuiet';
+// "Look closer at page N": one sentence for the review, its card in the chat and the server's free answer.
+export { lookCloserText } from '../../../shared/comic/reviewAsk';
 
 /** The words a note's source reads as (an eyebrow over the note). */
 export const SOURCE_WORDS: Readonly<Record<DirectorNoteSource, string>> = {
@@ -46,9 +48,6 @@ export const fixRunOf = (note: DirectorNote): NoteFixRun | null => {
 
 /** The calm line for a free change the studio could not save (nothing changed, and nothing says "Done"). */
 export const REVIEW_FAILED = 'That could not be done just now. Nothing changed; try again in a moment.';
-
-/** The message "Look closer at page N" sends: the Director's look gate reads it as a direct ask to look at that page. */
-export const lookCloserText = (page: number): string => `Look closer at page ${page} and tell me what you see.`;
 
 /** "3 notes · 1 set aside" for the screen's header (a live region reads it). */
 export const notesSummary = (notes: readonly DirectorNote[]): string => {

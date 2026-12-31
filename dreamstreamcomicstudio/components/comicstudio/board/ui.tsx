@@ -877,6 +877,17 @@ export const EDGE_FADE_MASK = {
 export const edgeFadeMask = (clip: { start: boolean; end: boolean }): string =>
   clip.start && clip.end ? EDGE_FADE_MASK.both : clip.end ? EDGE_FADE_MASK.end : clip.start ? EDGE_FADE_MASK.start : '';
 
+/**
+ * The size a box is laid out at. Inside something drawn smaller (a device frame of the review, a page under a zoom) the
+ * box on the screen is smaller than the room its content has: measured there, the content would be shrunk twice.
+ */
+export const laidOutSize = (el: HTMLElement): { width: number; height: number } => {
+  const { width, height } = el.getBoundingClientRect();
+  const [w, h] = [el.offsetWidth, el.offsetHeight];
+  // offset* is whole pixels: the finer numbers stay unless a scale is what sets them apart.
+  return w > 0 && h > 0 && (Math.abs(w - width) > 1 || Math.abs(h - height) > 1) ? { width: w, height: h } : { width, height };
+};
+
 /** Element size via ResizeObserver (falls back to one measurement where unavailable, e.g. jsdom). */
 export const useElementSize = <T extends HTMLElement>(): [React.RefCallback<T>, { width: number; height: number }] => {
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -886,8 +897,8 @@ export const useElementSize = <T extends HTMLElement>(): [React.RefCallback<T>, 
     observer.current = null;
     if (!el) return;
     const measure = () => {
-      const r = el.getBoundingClientRect();
-      setSize((prev) => (Math.abs(prev.width - r.width) < 0.5 && Math.abs(prev.height - r.height) < 0.5 ? prev : { width: r.width, height: r.height }));
+      const { width, height } = laidOutSize(el);
+      setSize((prev) => (Math.abs(prev.width - width) < 0.5 && Math.abs(prev.height - height) < 0.5 ? prev : { width, height }));
     };
     measure();
     if (typeof ResizeObserver !== 'undefined') {
