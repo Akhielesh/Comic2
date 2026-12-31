@@ -168,3 +168,6 @@ export const productFitForModel = (model: ModelCapabilityInput, product: string)
     missingRecommended: profile.recommended.filter((k) => !caps[k])
   };
 };
+
+/** Whether a model can answer in a chat at all: the chat route's own test. A saved choice is known by its id alone. */
+export const canAnswerInChat = (model: ModelCapabilityInput): boolean => productFitForModel(model, 'chat_studio').allowed;

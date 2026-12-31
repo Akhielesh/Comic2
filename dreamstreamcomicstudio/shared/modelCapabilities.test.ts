@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   classifyModelKind,
   deriveModelCapabilities,
-  productFitForModel
+  productFitForModel,
+  canAnswerInChat
 } from './modelCapabilities';
 
 const chatModel = {
@@ -95,5 +96,15 @@ describe('productFitForModel', () => {
 
   it('passes unknown products through (forward compatibility)', () => {
     expect(productFitForModel({ id: 'meta-llama/llama-guard-4-12b' }, 'future_studio').allowed).toBe(true);
+  });
+});
+
+describe('canAnswerInChat', () => {
+  it('is the chat profile\'s own answer, from a full catalog row or a bare id', () => {
+    for (const model of [chatModel, { ...chatModel, id: `${chatModel.id}:batch` }, { id: 'meta-llama/llama-guard-4-12b' }, { id: 'vendor/some-chat' }]) {
+      expect(canAnswerInChat(model), model.id).toBe(productFitForModel(model, 'chat_studio').allowed);
+    }
+    expect(canAnswerInChat({ id: 'vendor/some-chat:batch' })).toBe(false);
+    expect(canAnswerInChat({ id: 'vendor/some-chat:free' })).toBe(true);
   });
 });

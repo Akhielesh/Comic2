@@ -17,6 +17,7 @@ import { defaultImageModelId, getImageModel, gptImageSize, previousEverydayModel
 import type { AspectRatio } from '../../../../shared/comic/doc.js';
 import { liveImageModelId } from '../../../../shared/imageModelLifecycle.js';
 import { workspaceModels } from '../../../../shared/standaloneImage.js';
+import { failedLookup } from './failedLookup.js';
 
 export interface ImageKeys {
   geminiKey?: string | null;
@@ -187,7 +188,8 @@ export const makeImageTool = (keys: ImageKeys): ChatTool => ({
       };
     }
     if (named && !googleKey && !openAiKey && named.api?.openrouter === 'images' && connectorPrivacyActive()) {
-      return { content: `${named.nickname} can't be used while this chat reads your connected accounts. Ask for a picture without naming a model, or start a new chat.` };
+      const refusal = `${named.nickname} can't be used while this chat reads your connected accounts. Ask for a picture without naming a model, or start a new chat.`;
+      return failedLookup(refusal, refusal);
     }
     try {
       let dataUrl: string | undefined;
@@ -237,7 +239,7 @@ export const makeImageTool = (keys: ImageKeys): ChatTool => ({
           notice: { level: 'warn', message: 'No image-generation key', fix: 'Add an image key in Settings → API Configuration.' },
         };
       }
-      if (!dataUrl) return { content: 'Image generation returned no image — try a more specific prompt.' };
+      if (!dataUrl) return failedLookup('Image generation returned no image — try a more specific prompt.', 'No picture came back. A more exact description may help.');
       return {
         content: `Generated a ${aspectRatio} image with ${provider} for: "${prompt.slice(0, 120)}". It is shown to the user.${note ? ` ${note}` : ''}`,
         images: [{ url: dataUrl, title: prompt.slice(0, 80), source: provider }],
@@ -246,10 +248,24 @@ export const makeImageTool = (keys: ImageKeys): ChatTool => ({
       const kind = imageFailureKind(err);
       // The class and status only: the raw message stays out of the log line and the chat.
       logger.warn('chat_image_tool_failed', { vendor, kind, status: statusOfFailure(err, String((err as Error)?.message ?? '')) ?? null });
-      return { content: imageFailureSentence(vendor || 'image', kind) };
+      const sentence = imageFailureSentence(vendor || 'image', kind);
+      return failedLookup(sentence, sentence);
     }
   },
 });
+
+/** The picture tool for a build: nobody asked for each picture, so one answer draws at most `max` with the person's key. */
+export const limitPictures = (tool: ChatTool, max: number): ChatTool => {
+  let left = max;
+  return {
+    ...tool,
+    execute: async (args, signal) => {
+      if (left <= 0) return { content: `The ${max} pictures for this answer are used up. Work with what you have, and draw the rest with code in the page.` };
+      left -= 1;
+      return tool.execute(args, signal);
+    }
+  };
+};
 
 /** Tool name, for the client allowlist + catalog. */
 export const IMAGE_TOOL_NAME = 'generate_image';

@@ -9,6 +9,7 @@ import type { DataTableArtifact, MetricBoardArtifact, MetricTile, WorldClocksArt
 import { envKey, fetchJson } from './http.js';
 import { wikidataCountry, type CountryFacts } from './wikipedia.js';
 import { ProviderBudgetError } from '../../lib/providerUsage.js';
+import { failedLookup } from './failedLookup.js';
 
 // Shared geocoder (Open-Meteo) — name → coordinates + IANA timezone. Keyless.
 interface GeoHit {
@@ -83,7 +84,7 @@ export const countryInfoTool: ChatTool = {
       c = await wikidataCountry(country, { signal });
     } catch (err) {
       // Never "not found": the source did not answer (network, API error, a reply in another shape).
-      return { content: err instanceof ProviderBudgetError ? COUNTRY_BUSY : COUNTRY_OFFLINE };
+      return failedLookup(err instanceof ProviderBudgetError ? COUNTRY_BUSY : COUNTRY_OFFLINE, 'Facts about the country could not be looked up right now.');
     }
     if (!c) return { content: `No country found matching "${country}".` };
     const content =
@@ -145,7 +146,7 @@ export const ipLookupTool: ChatTool = {
         `(Country/network-level via IPinfo Lite.)`;
       return { content, citations: [{ url: 'https://ipinfo.io', title: 'IP data by IPinfo' }] };
     } catch (err) {
-      return { content: `IP lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`IP lookup failed: ${(err as Error)?.message || 'unknown error'}.`, 'The internet address could not be looked up right now.');
     }
   }
 };
@@ -202,7 +203,8 @@ export const publicHolidaysTool: ChatTool = {
       return { content, artifacts: [{ type: 'data_table', data: holidaysToTable(country, year, data) }] };
     } catch (err) {
       const msg = (err as Error)?.message || 'unknown error';
-      return { content: msg.includes('404') ? `${country} is not a supported country code for holidays.` : `Holiday lookup failed: ${msg}.` };
+      if (msg.includes('404')) return { content: `${country} is not a supported country code for holidays.` };
+      return failedLookup(`Holiday lookup failed: ${msg}.`, 'Public holidays could not be looked up right now.');
     }
   }
 };
@@ -267,7 +269,7 @@ export const sunTimesTool: ChatTool = {
         '\n(A sun-times board is shown to the user — don\'t repeat the times.)';
       return { content, artifacts: [{ type: 'metric_board', data: sunTimesToMetrics(place, r) }] };
     } catch (err) {
-      return { content: `Sun times lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`Sun times lookup failed: ${(err as Error)?.message || 'unknown error'}.`, 'Sunrise and sunset could not be looked up right now.');
     }
   }
 };
@@ -330,7 +332,7 @@ export const worldTimeTool: ChatTool = {
         artifacts: [{ type: 'world_clocks', data: clocks }]
       };
     } catch (err) {
-      return { content: `World time lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`World time lookup failed: ${(err as Error)?.message || 'unknown error'}.`, 'The local time could not be looked up right now.');
     }
   }
 };
@@ -397,7 +399,8 @@ export const zipLookupTool: ChatTool = {
       };
     } catch (err) {
       const msg = (err as Error)?.message || 'unknown error';
-      return { content: msg.includes('404') ? `No location found for ${zip} (${country.toUpperCase()}).` : `ZIP lookup failed: ${msg}.` };
+      if (msg.includes('404')) return { content: `No location found for ${zip} (${country.toUpperCase()}).` };
+      return failedLookup(`ZIP lookup failed: ${msg}.`, 'The postal code could not be looked up right now.');
     }
   }
 };

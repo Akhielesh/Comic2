@@ -57,7 +57,8 @@ beforeEach(async () => {
   vi.useFakeTimers();
   made.workers = [];
   vi.resetModules();
-  ({ runPython } = await import('./pyodideRunner.js'));
+  const runner = await import('./pyodideRunner.js');
+  runPython = (opts) => runner.runPython({ owner: 'one person', ...opts });
 });
 afterEach(() => vi.useRealTimers());
 
@@ -165,5 +166,51 @@ describe('a script nobody waits for any more', () => {
     running(w);
     await finish(w, 'one');
     expect(w.runs.map((r) => r.code)).toEqual(['first']);
+  });
+});
+
+describe('whose worker it is', () => {
+  const answer = async (w: Fake, stdout = 'ok', more: object = {}) => {
+    w.emit('message', { type: 'running', id: w.runs.at(-1)!.id });
+    w.emit('message', { type: 'result', id: w.runs.at(-1)!.id, stdout, stderr: '', outputs: [], interrupted: false, ...more });
+    await pass(0);
+  };
+
+  it('the next script of the same person uses it, and one of somebody else ends it and starts its own', async () => {
+    const jobs = ['a', 'a', 'b', 'a'].map((owner, i) => watch(runPython({ code: `${owner}${i}`, owner })));
+    await pass(0);
+    await ready();
+    await answer(workers()[0]);
+    await answer(workers()[0]);
+    expect(workers()).toHaveLength(2);
+    expect(workers()[0].terminated).toBe(true);
+    await ready();
+    await answer(workers()[1]);
+    await ready();
+    await answer(workers()[2]);
+    expect(workers().map((w) => w.runs.map((r) => r.code))).toEqual([['a0', 'a1'], ['b2'], ['a3']]);
+    expect(jobs.every((j) => j.result?.ok)).toBe(true);
+  });
+
+  it('a worker that has run nothing yet is for whoever comes next', async () => {
+    const stop = new AbortController();
+    const gone = watch(runPython({ code: 'gone', owner: 'a', signal: stop.signal }));
+    const next = watch(runPython({ code: 'next', owner: 'b' }));
+    await pass(0);
+    stop.abort();
+    await ready();
+    await answer(workers()[0]);
+    expect(gone.result?.ok).toBe(false);
+    expect(next.result?.ok).toBe(true);
+    expect(workers()).toHaveLength(1);
+  });
+
+  it('one that has grown large is ended after its script', async () => {
+    const job = watch(runPython({ code: 'big' }));
+    await pass(0);
+    await ready();
+    await answer(workers()[0], 'ok', { memoryBytes: 400 * 1024 * 1024 });
+    expect(job.result?.ok).toBe(true);
+    expect(workers()[0].terminated).toBe(true);
   });
 });

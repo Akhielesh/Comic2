@@ -82,7 +82,7 @@ describe('platform-render purity', () => {
 
   it('shipped sources import only the contract, the kernel, docx, unified/remark and the vendored PptxGenJS, and touch no global', () => {
     const files = shippedFiles(SRC);
-    expect(files.map((f) => relative(SRC, f)).sort()).toEqual(['docx.ts', 'errors.ts', 'images.ts', 'index.ts', 'markdown.ts', 'pptx.ts', 'style.ts']);
+    expect(files.map((f) => relative(SRC, f)).sort()).toEqual(['docx.ts', 'errors.ts', 'imageSize.ts', 'images.ts', 'index.ts', 'markdown.ts', 'pptx.ts', 'style.ts']);
     const findings: string[] = [];
     for (const f of files) for (const x of scan(readFileSync(f, 'utf8'), f)) findings.push(`${relative(SRC, f)}: ${x.kind} ${x.what}`);
     expect(findings).toEqual([]);

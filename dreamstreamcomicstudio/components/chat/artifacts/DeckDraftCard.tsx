@@ -1,10 +1,13 @@
-import React, { useMemo, useState } from 'react';
-import { AlertTriangle, Download, Loader2, Presentation, StickyNote } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { AlertTriangle, ChevronLeft, ChevronRight, Download, Loader2, Presentation, StickyNote } from 'lucide-react';
 import type { DeckDraftArtifact } from '../../../apiTypes';
-import type { DeckChart, DeckElement, DeckSpec, DeckTable, DeckText, Slide } from '../../../packages/platform-core/src/contract/deck';
+import type { DeckChart, DeckElement, DeckImage, DeckSpec, DeckTable, DeckText, Slide } from '../../../packages/platform-core/src/contract/deck';
+import type { Run } from '../../../packages/platform-core/src/contract/schema';
+import { hasRightToLeft, mostlyFromTheRight } from '../../../packages/platform-render/src/style';
 import { DREAMSTREAM_BRAND } from '../../../packages/platform-core/src/brand/brandKit';
 import { downloadPlatformFile, exportPptx } from '../../../services/platformExport';
 import { friendlyExportError } from '../../comicstudio/export/errors';
+import { IconButton } from '../../ds/IconButton';
 import { Surface, SurfaceSubtitle, SurfaceTitle, useCompact } from './kit';
 import { CHIP, CHIP_VARIANT, CONTROL_BTN, FOCUS_RING, OVERLINE, PRESS, PRIMARY_BTN, RADIUS_CONTROL, STATUS_INK, STATUS_SURFACE } from '../studioDesign';
 
@@ -44,107 +47,230 @@ export const deckPreviewTheme = (deck: Pick<DeckSpec, 'theme'>): DeckPreviewThem
   };
 };
 
+/** Dark or white words on a fill, by the .pptx renderer's own rule (packages/platform-render/src/style.ts textOn). */
+const inkOn = (fill: string): string => {
+  const ch = (i: number): number => {
+    const x = parseInt(fill.slice(i, i + 2), 16) / 255;
+    return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * ch(1) + 0.7152 * ch(3) + 0.0722 * ch(5) > 0.4 ? '#1A1915' : '#FFFFFF';
+};
+
 const pct = (n: number): string => `${Math.max(0, Math.min(1, Number(n) || 0)) * 100}%`;
 /** A size in points as a share of the slide's width (container query units): the preview scales like the file. */
 const ptToCqw = (pt: number): string => `${(pt / SLIDE_PT) * 100}cqw`;
 const runsText = (runs: { text?: string }[] | undefined): string => (runs || []).map((r) => (typeof r?.text === 'string' ? r.text : '')).join('');
 
+const Runs: React.FC<{ runs: Run[] | undefined }> = ({ runs }) => (
+  <>
+    {(runs || []).map((r, i) => (
+      <span
+        key={i}
+        // No line height of its own: another face beside the words would make the line taller than in the file.
+        className={r.marks?.includes('code') ? 'whitespace-pre-wrap font-mono leading-none' : undefined}
+        style={{ fontWeight: r.marks?.includes('b') ? 700 : undefined, fontStyle: r.marks?.includes('i') ? 'italic' : undefined, textDecoration: r.link || r.marks?.includes('u') ? 'underline' : undefined }}
+      >
+        {r.text}
+      </span>
+    ))}
+  </>
+);
+
 const TextBox: React.FC<{ el: DeckText; theme: DeckPreviewTheme }> = ({ el, theme }) => {
   const role = el.role || 'body';
   const size = typeof el.fontSize === 'number' ? el.fontSize : ROLE_SIZE[role] || 18;
+  // Set to the right, the whole text runs from there, also a point that begins with a Latin word.
+  const atTheRight = el.align === 'right';
+  const rtl = atTheRight && (el.paragraphs || []).some((p) => hasRightToLeft(runsText(p.runs)));
   return (
     <div
-      className="flex h-full w-full flex-col justify-center overflow-hidden leading-[1.15]"
-      style={{ fontSize: ptToCqw(size), color: theme.text, textAlign: el.align || 'left', fontWeight: role === 'title' ? 700 : 400, fontStyle: role === 'quote' ? 'italic' : undefined }}
+      className={`flex h-full w-full flex-col overflow-hidden leading-[1.2] ${role === 'body' || role === 'caption' ? 'justify-start' : 'justify-center'}`}
+      style={{ padding: `${ptToCqw(2)} ${ptToCqw(4)}`, fontSize: ptToCqw(size), color: isHex(el.color) ? el.color : role === 'caption' ? `color-mix(in srgb, ${theme.text} 65%, ${theme.background})` : theme.text, textAlign: el.align && el.align !== 'left' ? el.align : 'start', fontWeight: role === 'title' ? 700 : 400, fontStyle: role === 'quote' ? 'italic' : undefined }}
     >
       {(el.paragraphs || []).map((p, i) => (
-        <p key={i} className="m-0 [overflow-wrap:anywhere]" style={{ paddingLeft: p.indent ? `${p.indent * 1.2}em` : undefined }}>
-          {p.bullet ? '• ' : ''}
-          {runsText(p.runs)}
-        </p>
+        <div
+          key={i}
+          dir={rtl ? 'rtl' : 'auto'}
+          className={`[overflow-wrap:anywhere] ${p.bullet ? `flex ${atTheRight && !rtl ? 'justify-end' : ''}` : ''}`}
+          style={{ marginInlineStart: p.indent ? ptToCqw(p.indent * 27) : undefined, marginBottom: el.spaceAfter && i < el.paragraphs.length - 1 ? ptToCqw(el.spaceAfter) : undefined }}
+        >
+          {p.bullet && (
+            <span className="shrink-0 text-start" style={{ width: ptToCqw(27) }}>
+              •
+            </span>
+          )}
+          <span className="min-w-0">
+            <Runs runs={p.runs} />
+          </span>
+        </div>
       ))}
     </div>
   );
 };
 
-const TableBox: React.FC<{ el: DeckTable; theme: DeckPreviewTheme }> = ({ el, theme }) => (
-  <table className="h-full w-full table-fixed border-collapse overflow-hidden" style={{ fontSize: ptToCqw(12), color: theme.text }}>
-    <tbody>
-      {(el.rows || []).map((row, r) => (
-        <tr key={r} style={{ fontWeight: el.header && r === 0 ? 700 : 400 }}>
-          {(row.cells || []).map((cell, c) => (
-            <td key={c} className="truncate px-[0.4cqw]" style={{ border: `1px solid ${theme.text}33` }}>
-              {(cell.runs || []).map((x) => x.text).join('')}
-            </td>
-          ))}
-        </tr>
-      ))}
-    </tbody>
-  </table>
-);
+/** The sizes and cell margins of the .pptx renderer: 14 pt, 11 pt in a long table. */
+const TableBox: React.FC<{ el: DeckTable; theme: DeckPreviewTheme }> = ({ el, theme }) => {
+  // The columns of a table in Arabic or Hebrew begin at the right; a number in it is written as anywhere.
+  const rtl = mostlyFromTheRight((el.rows || []).map((row) => (row.cells || []).map((c) => runsText(c.runs)).join(' ')).join(' '));
+  return (
+    <table dir={rtl ? 'rtl' : 'ltr'} className="!m-0 !table h-full w-full table-fixed border-collapse leading-[1.2]" style={{ fontSize: ptToCqw((el.rows || []).length > 10 ? 11 : 14), color: theme.text }}>
+      <tbody>
+        {(el.rows || []).map((row, r) => (
+          <tr key={r} style={{ fontWeight: el.header && r === 0 ? 700 : 400 }}>
+            {(row.cells || []).map((cell, c) => (
+              <td
+                key={c}
+                dir={!rtl ? 'auto' : hasRightToLeft(runsText(cell.runs)) ? 'rtl' : 'ltr'}
+                className="[overflow-wrap:anywhere]"
+                style={{
+                  border: `1px solid color-mix(in srgb, ${theme.text} 65%, ${theme.background})`,
+                  padding: `${ptToCqw(3)} ${ptToCqw(7)}`,
+                  verticalAlign: 'middle',
+                  textAlign: rtl ? 'right' : 'start',
+                  ...(el.header && r === 0 ? { background: theme.accent, color: inkOn(theme.accent) } : { background: 'transparent' })
+                }}
+              >
+                <Runs runs={cell.runs} />
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+};
 
-const ChartBox: React.FC<{ el: DeckChart; theme: DeckPreviewTheme }> = ({ el, theme }) => {
-  const colors = [theme.accent, ...PALETTE];
-  const series = (el.series || []).slice(0, 8);
+const rgb = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+/** The renderer's order: the accent, then the palette with the colours close to the accent last. */
+const chartColors = (accent: string): string[] => {
+  const near = (c: string): boolean => Math.hypot(...rgb(c).map((v, i) => v - rgb(accent)[i])) < 90;
+  return [accent, ...PALETTE.filter((c) => !near(c)), ...PALETTE.filter(near)];
+};
+
+/** Round steps that cover the values, zero included. */
+const ticksOf = (values: number[]): number[] => {
+  const low = Math.min(0, ...values);
+  const high = Math.max(0, ...values);
+  const rough = (high - low || 1) / 5;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = power * ([1, 2, 5, 10].find((n) => n * power >= rough) ?? 10);
+  const from = Math.floor(low / step);
+  return Array.from({ length: Math.max(1, Math.ceil(high / step - 1e-9) - from) + 1 }, (_, i) => Number(((from + i) * step).toPrecision(12)));
+};
+
+/** How many Latin letters stand in the room of this one: an East Asian letter takes that of two. */
+const roomOf = (letter: string): number => (/[ᄀ-ᇿ⺀-鿿가-힯豈-﫿＀-｠]/.test(letter) ? 2 : 1);
+const lettersIn = (text: string): number => [...text].reduce((n, c) => n + roomOf(c), 0);
+const shorten = (text: string, max: number): string => {
+  if (lettersIn(text) <= max) return text;
+  let out = '';
+  let used = 1;
+  for (const c of text) {
+    used += roomOf(c);
+    if (out && used > max) break;
+    out += c;
+  }
+  return `${out}…`;
+};
+
+/** The chart, drawn in points like the slide, so its words are as large as in the file. */
+const ChartBox: React.FC<{ el: DeckChart; theme: DeckPreviewTheme; width: number; height: number }> = ({ el, theme, width: W, height: H }) => {
+  const colors = chartColors(theme.accent);
+  const pie = el.chart === 'pie';
+  const series = (el.series || []).slice(0, pie ? 1 : 8);
   const cats = (el.categories || []).slice(0, 50);
-  const values = series.flatMap((s) => (s.values || []).map((v) => (Number.isFinite(v) ? v : 0)));
-  const max = Math.max(1e-9, ...values.map((v) => Math.abs(v)));
+  const values = series.flatMap((s) => cats.map((_, i) => (Number.isFinite(s.values?.[i]) ? s.values[i] : 0)));
   const label = `${el.chart} chart${el.title ? `: ${el.title}` : ''}`;
+  const legend = pie ? cats : series.length > 1 ? series.map((s) => s.name) : [];
+  const top = el.title ? 30 : 10;
+  const bottom = H - (legend.length ? 24 : 6);
+  // About as wide as the words are: a letter is half its size.
+  const legendAt = legend.map((l) => shorten(l, 18)).reduce<{ x: number; text: string }[]>((all, text) => [...all, { text, x: all.length ? all[all.length - 1].x + lettersIn(all[all.length - 1].text) * 5.5 + 26 : 0 }], []);
+  const legendWide = legendAt.length ? legendAt[legendAt.length - 1].x + lettersIn(legendAt[legendAt.length - 1].text) * 5.5 + 12 : 0;
+  const words = { fill: theme.text, fontSize: 10 };
   let marks: React.ReactNode = null;
-  if (el.chart === 'pie' && series[0]) {
-    const vals = (series[0].values || []).map((v) => Math.max(0, Number(v) || 0));
-    const total = vals.reduce((a, b) => a + b, 0) || 1;
+  if (pie) {
+    const parts = values.map((v) => Math.max(0, v));
+    const total = parts.reduce((a, b) => a + b, 0) || 1;
+    const r = Math.max(4, Math.min(W / 2 - 40, (bottom - top) / 2 - 16));
+    const at = (angle: number, far: number) => [W / 2 + far * Math.cos(angle), (top + bottom) / 2 + far * Math.sin(angle)];
     let angle = -Math.PI / 2;
-    marks = vals.map((v, i) => {
-      const a0 = angle;
-      const a1 = angle + (v / total) * Math.PI * 2;
-      angle = a1;
-      const large = a1 - a0 > Math.PI ? 1 : 0;
-      const p = (a: number) => `${50 + 28 * Math.cos(a)},${30 + 28 * Math.sin(a)}`;
-      return v > 0 ? <path key={i} d={`M50,30 L${p(a0)} A28,28 0 ${large} 1 ${p(a1)} Z`} fill={colors[i % colors.length]} /> : null;
+    marks = parts.map((v, i) => {
+      if (!v) return null;
+      const from = angle;
+      angle += (v / total) * Math.PI * 2;
+      const [x, y] = at((from + angle) / 2, r + 14);
+      const fill = colors[i % colors.length];
+      return (
+        <g key={i}>
+          {v === total ? <circle cx={W / 2} cy={(top + bottom) / 2} r={r} fill={fill} /> : <path d={`M${at(from, 0)} L${at(from, r)} A${r},${r} 0 ${angle - from > Math.PI ? 1 : 0} 1 ${at(angle, r)} Z`} fill={fill} />}
+          <text x={x} y={y + 4} textAnchor="middle" {...words}>{`${Math.round((v / total) * 100)}%`}</text>
+        </g>
+      );
     });
-  } else if (el.chart === 'line') {
-    marks = series.map((s, si) => (
-      <polyline
-        key={si}
-        fill="none"
-        stroke={colors[si % colors.length]}
-        strokeWidth={1.5}
-        points={(s.values || []).map((v, i) => `${4 + (i * 92) / Math.max(1, cats.length - 1)},${56 - ((Number(v) || 0) / max) * 50}`).join(' ')}
-      />
-    ));
   } else {
-    const groupW = 92 / Math.max(1, cats.length);
-    const barW = groupW / Math.max(1, series.length + 1);
-    marks = cats.map((_, ci) =>
-      series.map((s, si) => {
-        const v = Math.max(0, Number(s.values?.[ci]) || 0);
-        const h = (v / max) * 50;
-        return <rect key={`${ci}-${si}`} x={4 + ci * groupW + si * barW} y={56 - h} width={barW * 0.9} height={h} fill={colors[si % colors.length]} />;
-      })
+    const ticks = ticksOf(values);
+    const named = ticks.map((t) => t.toLocaleString('en-US'));
+    const left = Math.max(...named.map((t) => t.length)) * 5.8 + 8;
+    const floor = bottom - 18;
+    const y = (v: number) => floor - ((v - ticks[0]) / (ticks[ticks.length - 1] - ticks[0])) * (floor - top);
+    const slot = (W - left - 4) / Math.max(1, cats.length);
+    const every = Math.max(1, Math.ceil(24 / slot));
+    const x = (i: number) => left + slot * (i + 0.5);
+    const bar = slot / (series.length + 0.9);
+    marks = (
+      <>
+        {ticks.map((t, i) => (
+          <g key={t}>
+            <line x1={left} x2={W - 4} y1={y(t)} y2={y(t)} stroke={theme.text} strokeOpacity={t === 0 ? 0.55 : 0.18} strokeWidth={0.75} />
+            <text x={left - 5} y={y(t) + 3.5} textAnchor="end" {...words}>{named[i]}</text>
+          </g>
+        ))}
+        {cats.map((c, i) => (i % every ? null : <text key={i} x={x(i)} y={floor + 14} textAnchor="middle" {...words}>{shorten(c, Math.max(3, Math.floor((slot * every) / 5.5)))}</text>))}
+        {series.map((s, si) => {
+          const points = cats.map((_, i) => values[si * cats.length + i]);
+          const color = colors[si % colors.length];
+          return el.chart === 'line' ? (
+            <g key={si}>
+              <polyline fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" points={points.map((v, i) => `${x(i)},${y(v)}`).join(' ')} />
+              {points.map((v, i) => <circle key={i} cx={x(i)} cy={y(v)} r={3} fill={color} />)}
+            </g>
+          ) : (
+            points.map((v, i) => <rect key={`${si}-${i}`} x={x(i) + (si - series.length / 2) * bar} y={Math.min(y(v), y(0))} width={bar} height={Math.abs(y(v) - y(0))} fill={color} />)
+          );
+        })}
+      </>
     );
   }
   return (
-    <svg viewBox="0 0 100 60" preserveAspectRatio="none" className="h-full w-full" role="img" aria-label={label}>
-      <line x1="4" y1="56" x2="96" y2="56" stroke={theme.text} strokeOpacity={0.3} strokeWidth={0.5} />
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-full w-full" role="img" aria-label={label}>
+      {el.title && <text x={W / 2} y={18} textAnchor="middle" fill={theme.text} fontSize={14}>{shorten(el.title, Math.floor(W / 7))}</text>}
       {marks}
+      {legendAt.map(({ x, text }, i) => (
+        <g key={i} transform={`translate(${Math.max(0, (W - legendWide) / 2) + x},${H - 13})`}>
+          <rect width={7} height={7} fill={colors[i % colors.length]} />
+          <text x={11} y={7} {...words}>{text}</text>
+        </g>
+      ))}
     </svg>
   );
 };
 
-const ElementBox: React.FC<{ el: DeckElement; theme: DeckPreviewTheme; flagged: boolean }> = ({ el, theme, flagged }) => {
+const ElementBox: React.FC<{ el: DeckElement; theme: DeckPreviewTheme; flagged: boolean; slideHeight: number }> = ({ el, theme, flagged, slideHeight }) => {
   const [x, y, w, h] = Array.isArray(el.rect) ? el.rect : [0, 0, 0, 0];
   const style: React.CSSProperties = { left: pct(x), top: pct(y), width: pct(w), height: pct(h) };
   let body: React.ReactNode = null;
   if (el.kind === 'text') body = <TextBox el={el} theme={theme} />;
   else if (el.kind === 'table') body = <TableBox el={el} theme={theme} />;
-  else if (el.kind === 'chart') body = <ChartBox el={el} theme={theme} />;
+  else if (el.kind === 'chart') body = <ChartBox el={el} theme={theme} width={Math.max(60, w * SLIDE_PT)} height={Math.max(60, h * slideHeight)} />;
   else if (el.kind === 'shape') {
     const line = el.shape === 'line';
     style.background = line ? undefined : el.fill || theme.accent;
     style.borderRadius = el.shape === 'ellipse' ? '50%' : el.shape === 'roundRect' ? '8%' : undefined;
     if (line) style.borderTop = `1px solid ${el.stroke || theme.text}`;
     else if (el.stroke) style.border = `1px solid ${el.stroke}`;
+  } else if (el.kind === 'image' && el.ref?.kind === 'data' && el.ref.dataUri.startsWith('data:image/')) {
+    body = <img src={el.ref.dataUri} alt={el.alt || 'Picture'} draggable={false} className={`!m-0 !h-full !w-full !max-w-none !rounded-none ${el.fit === 'cover' ? 'object-cover' : 'object-contain'}`} />;
   } else if (el.kind === 'image') {
     body = (
       <div className="flex h-full w-full items-center justify-center overflow-hidden text-center" style={{ fontSize: ptToCqw(10), color: theme.text, background: `${theme.text}14` }}>
@@ -176,16 +302,18 @@ export const SlidePreview: React.FC<{ slide: Slide; deck: DeckSpec; flaggedIds?:
       style={{ aspectRatio: deck.size === '4:3' ? '4 / 3' : '16 / 9', background: theme.background, containerType: 'inline-size' }}
     >
       {elements.map((el) => (
-        <ElementBox key={el.id} el={el} theme={theme} flagged={flaggedIds.includes(el.id)} />
+        <ElementBox key={el.id} el={el} theme={theme} flagged={flaggedIds.includes(el.id)} slideHeight={deck.size === '4:3' ? 540 : 405} />
       ))}
     </div>
   );
 };
 
 const slideTitle = (slide: Slide, i: number): string => {
-  const title = (slide.elements || []).find((e): e is DeckText => e.kind === 'text' && e.role === 'title');
+  const texts = (slide.elements || []).filter((e): e is DeckText => e.kind === 'text');
+  const title = texts.find((e) => e.role === 'title') ?? texts.find((e) => e.role === 'quote');
   const text = title ? title.paragraphs.map((p) => runsText(p.runs)).join(' ').trim() : '';
-  return text || `Slide ${i + 1}`;
+  const picture = (slide.elements || []).find((e): e is DeckImage => e.kind === 'image');
+  return text || picture?.alt || `Slide ${i + 1}`;
 };
 
 const ACTION = `inline-flex min-h-[44px] items-center justify-center gap-1.5 px-3 text-[13px] font-medium ${RADIUS_CONTROL} ${FOCUS_RING} ${PRESS}`;
@@ -208,7 +336,15 @@ export const DeckDraftCard: React.FC<{ data: DeckDraftArtifact }> = ({ data }) =
     for (const o of overlaps) m[o.slideId] = (o.pairs || []).flatMap((p) => [p.a, p.b]);
     return m;
   }, [overlaps]);
-  const current = slides[Math.min(selected, Math.max(0, slides.length - 1))];
+  const at = Math.min(selected, Math.max(0, slides.length - 1));
+  const current = slides[at];
+  const strip = useRef<HTMLOListElement>(null);
+  /** One slide on or back; the strip follows, the page does not move. */
+  const show = (i: number) => {
+    setSelected(i);
+    const thumb = strip.current?.children[i] as HTMLElement | undefined;
+    if (thumb) strip.current?.scrollTo?.({ left: thumb.offsetLeft - strip.current.offsetLeft - thumb.offsetWidth });
+  };
 
   const download = async () => {
     if (busy || pairs > 0 || !deck) return;
@@ -226,14 +362,15 @@ export const DeckDraftCard: React.FC<{ data: DeckDraftArtifact }> = ({ data }) =
     }
   };
 
+  // A card inside an answer (SlidesCard) stands under .message-body, whose headings are larger: hence the ! below.
   const header = (
     <span className="flex min-w-0 items-center gap-2">
       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--ds-well-strong)] text-[var(--ds-ink)]">
         <Presentation className="h-4 w-4" aria-hidden />
       </span>
       <span className="min-w-0">
-        <SurfaceTitle>Slide deck</SurfaceTitle>
-        <SurfaceSubtitle>{deck?.title || 'Untitled deck'}</SurfaceSubtitle>
+        <SurfaceTitle className="!m-0 !text-sm">Slide deck</SurfaceTitle>
+        <SurfaceSubtitle className="!m-0">{deck?.title || 'Untitled deck'}</SurfaceSubtitle>
       </span>
     </span>
   );
@@ -292,7 +429,7 @@ export const DeckDraftCard: React.FC<{ data: DeckDraftArtifact }> = ({ data }) =
               slide={current}
               deck={deck}
               flaggedIds={flaggedBySlide[current.id]}
-              label={`Slide ${selected + 1} of ${slides.length}: ${slideTitle(current, selected)}`}
+              label={`Slide ${at + 1} of ${slides.length}: ${slideTitle(current, at)}`}
             />
             {current.notes && (
               <p className="flex items-start gap-1.5 text-[12px] leading-5 text-[var(--ds-muted)]">
@@ -307,16 +444,27 @@ export const DeckDraftCard: React.FC<{ data: DeckDraftArtifact }> = ({ data }) =
 
         {slides.length > 1 && (
           <section aria-label="Slides" className="min-w-0">
-            <h4 className={`${OVERLINE} mb-1`}>Slides</h4>
-            <ol className="flex min-w-0 snap-x gap-2 overflow-x-auto pb-1">
+            <div className="mb-1 flex items-center gap-1">
+              <h4 className={`${OVERLINE} !m-0 min-w-0 flex-1 !text-[11px]`}>Slides</h4>
+              <IconButton size="sm" label="Previous slide" disabled={at === 0} onClick={() => show(at - 1)}>
+                <ChevronLeft />
+              </IconButton>
+              <span className="min-w-[3.5rem] text-center text-[11px] tabular-nums text-[var(--ds-muted)]" aria-live="polite">
+                {at + 1} of {slides.length}
+              </span>
+              <IconButton size="sm" label="Next slide" disabled={at === slides.length - 1} onClick={() => show(at + 1)}>
+                <ChevronRight />
+              </IconButton>
+            </div>
+            <ol ref={strip} className="!m-0 flex min-w-0 snap-x !list-none gap-2 overflow-x-auto !px-0 pb-1">
               {slides.map((slide, i) => (
-                <li key={slide.id} className="w-[120px] shrink-0 snap-start">
+                <li key={slide.id} className="!m-0 w-[120px] shrink-0 snap-start">
                   <button
                     type="button"
                     onClick={() => setSelected(i)}
-                    aria-current={i === selected ? 'true' : undefined}
+                    aria-current={i === at ? 'true' : undefined}
                     aria-label={`Show slide ${i + 1}: ${slideTitle(slide, i)}${flaggedBySlide[slide.id] ? ' (overlapping elements)' : ''}`}
-                    className={`block min-h-[44px] w-full p-1 text-left ${RADIUS_CONTROL} ${FOCUS_RING} ${i === selected ? 'bg-[var(--ds-well-strong)]' : `${CONTROL_BTN}`}`}
+                    className={`block min-h-[44px] w-full p-1 text-left ${RADIUS_CONTROL} ${FOCUS_RING} ${i === at ? 'border border-[var(--ds-ink)] bg-[var(--ds-well-strong)]' : CONTROL_BTN}`}
                   >
                     <SlidePreview slide={slide} deck={deck} flaggedIds={flaggedBySlide[slide.id]} label={`Slide ${i + 1}`} decorative />
                     <span className="mt-1 block truncate text-[11px] text-[var(--ds-muted)]">

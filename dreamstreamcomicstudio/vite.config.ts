@@ -3,7 +3,7 @@ import fs from 'fs';
 import { createRequire } from 'module';
 import path from 'path';
 import type { IncomingMessage, ServerResponse } from 'http';
-import { defineConfig, loadEnv, searchForWorkspaceRoot, type Plugin, type Rollup } from 'vite';
+import { defineConfig, loadEnv, searchForWorkspaceRoot, transformWithEsbuild, type Plugin, type Rollup } from 'vite';
 import react from '@vitejs/plugin-react';
 import { browserModulesReport } from './scripts/licence-check.mjs';
 import { TURNSTILE_NATIVE_FILE, TURNSTILE_NATIVE_PATH, renderTurnstileNativePage } from './services/turnstileNative';
@@ -550,6 +550,25 @@ function liveAddress(): Plugin {
   return { name: 'live-address', configureServer: rewrite, configurePreviewServer: rewrite };
 }
 
+/**
+ * three.js no longer comes with a small build, and a page the chat makes carries the code inside it
+ * (components/chat/pageLibraries.ts). The copies we pass on lose their comments and long names here, which leaves a
+ * third of their size. The licence line at the top of a file stays.
+ */
+export function smallPageModules(): Plugin {
+  return {
+    name: 'small-page-modules',
+    apply: 'build',
+    async generateBundle(_output, bundle) {
+      for (const file of Object.values(bundle)) {
+        if (file.type !== 'asset' || !file.originalFileNames.some((name) => /node_modules\/three\/.+\.js$/.test(name))) continue;
+        const code = Buffer.from(file.source).toString();
+        file.source = (await transformWithEsbuild(code, file.fileName, { minify: true, legalComments: 'inline', sourcemap: false })).code;
+      }
+    }
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '');
   const licence = licenceModules();
@@ -573,7 +592,7 @@ export default defineConfig(({ mode }) => {
         }
       }
     },
-    plugins: [react(), licence, dsSkinEverywherePlugin(env[DS_SKIN_EVERYWHERE_VAR] ?? process.env[DS_SKIN_EVERYWHERE_VAR]), dsColourPlugin(env[DS_COLOUR_VAR] ?? process.env[DS_COLOUR_VAR]), ortRuntime(), pyodideRuntime(), turnstileNativePage(env.VITE_TURNSTILE_SITE_KEY ?? process.env.VITE_TURNSTILE_SITE_KEY), liveAddress()],
+    plugins: [react(), licence, dsSkinEverywherePlugin(env[DS_SKIN_EVERYWHERE_VAR] ?? process.env[DS_SKIN_EVERYWHERE_VAR]), dsColourPlugin(env[DS_COLOUR_VAR] ?? process.env[DS_COLOUR_VAR]), ortRuntime(), pyodideRuntime(), turnstileNativePage(env.VITE_TURNSTILE_SITE_KEY ?? process.env.VITE_TURNSTILE_SITE_KEY), liveAddress(), smallPageModules()],
     // Module workers (the baby monitor's sound-model worker imports ONNX Runtime). Their packages
     // count as browser code for the licence gate too.
     worker: { format: 'es', plugins: () => [licence.worker()] },

@@ -199,7 +199,7 @@ const runDelegationWith = async (params: RunDelegationParams, usageParts: ApiUsa
       } catch (err) {
         // What the failed helper had already spent still bills.
         pushSpent(usageParts, err);
-        notices.push({ tool: 'delegate_tasks', level: 'warn', message: `Helper ${i + 1} failed: ${(err as Error)?.message || 'unknown error'}` });
+        notices.push({ tool: 'delegate_tasks', level: 'warn', message: 'One helper could not finish its part.' });
         return { id, name, task, text: '', citations: [], status: 'error' };
       }
     })

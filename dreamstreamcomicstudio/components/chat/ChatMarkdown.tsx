@@ -2,6 +2,7 @@ import React, { useMemo, useRef } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
+import { AnswerArriving, JustWritten, StillArriving } from './answerContext';
 import { CodeBlock } from './CodeBlock';
 import { MarkdownTable } from './MarkdownTable';
 import { splitSettledMarkdown } from './settledMarkdown';
@@ -65,12 +66,19 @@ const MarkdownBlock = React.memo<{ text: string }>(({ text }) => (
 ));
 MarkdownBlock.displayName = 'MarkdownBlock';
 
-const StreamedBlocks: React.FC<{ text: string }> = ({ text }) => {
+const StreamedBlocks: React.FC<{ text: string; streaming: boolean }> = ({ text, streaming }) => {
   const { settled, tail } = useMemo(() => splitSettledMarkdown(text), [text]);
+  // Only the last block can still grow.
   return (
-    <>
-      {[...settled, tail].map((block, i) => <MarkdownBlock key={i} text={block} />)}
-    </>
+    <JustWritten.Provider value>
+      <AnswerArriving.Provider value={streaming}>
+        {[...settled, tail].map((block, i) => (
+          <StillArriving.Provider key={i} value={streaming && i === settled.length}>
+            <MarkdownBlock text={block} />
+          </StillArriving.Provider>
+        ))}
+      </AnswerArriving.Provider>
+    </JustWritten.Provider>
   );
 };
 
@@ -83,7 +91,7 @@ export const ChatMarkdown = React.memo<ChatMarkdownProps>(({ text, className = '
   if (streaming) inBlocks.current = true;
   return (
     <div className={`message-body ${className}`}>
-      {inBlocks.current ? <StreamedBlocks text={text} /> : <MarkdownBlock text={text} />}
+      {inBlocks.current ? <StreamedBlocks text={text} streaming={streaming} /> : <MarkdownBlock text={text} />}
     </div>
   );
 });

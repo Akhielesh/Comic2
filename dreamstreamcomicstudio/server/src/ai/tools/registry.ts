@@ -43,6 +43,7 @@ import { FLIGHT_TOOLS } from './flights.js';
 import { PRODUCTIVITY_TOOLS } from './productivity.js';
 import { REFRESHABLE_TOOLS, type ChatArtifact, type ImageResultsArtifact } from '../../../../apiTypes.js';
 import { currentAccountId } from '../../lib/accountContext.js';
+import { logger } from '../../lib/logger.js';
 import { generativeUiTool, renderReactTool } from './generativeUi.js';
 import { convertDataTool } from './convertData.js';
 import { analyzeDataTool } from './analyzeData.js';
@@ -51,6 +52,7 @@ import { convertImageTool } from './convertImage.js';
 import { makeRunPythonTool, runPythonTool } from './runPython.js';
 import { PLATFORM_CHAT_TOOL_NAMES, buildPlatformChatTool, isPlatformChatToolName } from './platformTools.js';
 import { buildComicStatusTool, startComicIdeaTool } from './comicLink.js';
+import { failedLookup } from './failedLookup.js';
 
 export type { ChatTool, ToolExecResult, ToolContext } from './types.js';
 
@@ -133,7 +135,7 @@ export const imageResultsArtifact = (query: string, results: ImageResult[]): Cha
 const imageSearchTool: ChatTool = {
   name: 'image_search',
   description:
-    'Find images on the web via DuckDuckGo. Use ONLY when the user explicitly wants to see images/pictures/photos of something. The pictures are shown to the user as a card with their sources, so do not repeat them as links or markdown images; keep your text brief.',
+    'Find images on the web via DuckDuckGo. Use when the user wants to see images/pictures/photos of something, or when a page or slides you are making need real photos (then put their addresses in it). The pictures are shown to the user as a card with their sources, so do not repeat them as links or markdown images; keep your text brief.',
   parameters: {
     type: 'object',
     properties: {
@@ -185,7 +187,9 @@ const weatherTool: ChatTool = {
       // CC BY 4.0 sources — surface the credit as a visible citation.
       return { content, artifacts: [{ type: 'weather', data: weather }], citations: [{ url: source.url, title: source.attribution }] };
     } catch (err) {
-      return { content: `Weather lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      const msg = (err as Error)?.message || 'unknown error';
+      if (msg.startsWith("Couldn't find a place")) return { content: msg };
+      return failedLookup(`Weather lookup failed: ${msg}.`, 'The weather could not be looked up right now.');
     }
   }
 };
@@ -279,7 +283,7 @@ const mapTool: ChatTool = {
         artifacts: [{ type: 'map', data: { title: typeof args?.title === 'string' ? args.title : undefined, markers, segments } }]
       };
     } catch (err) {
-      return { content: `Map lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`Map lookup failed: ${(err as Error)?.message || 'unknown error'}.`, 'The places for the map could not be looked up right now.');
     }
   }
 };
@@ -419,11 +423,12 @@ const stockTool: ChatTool = {
     } catch (err) {
       // Be explicit that this FAILED (no card was shown) so the model doesn't claim a
       // price was "retrieved" or invent one / deflect the user to another website.
+      // The per-source reasons are for the operator: a datacenter-IP block upstream is
+      // undiagnosable from a generic "unavailable".
+      logger.warn('chat_market_quote_failed', { symbol, reason: (err as Error)?.message || 'unknown error' });
       return {
         content: `Could not fetch a live quote for "${symbol}" right now (${(err as Error)?.message || 'unknown error'}). No card was shown. Tell the user the market data is temporarily unavailable and do NOT invent a price or tell them to check another site.`,
-        // Carry the per-source reasons — a datacenter-IP block upstream is
-        // undiagnosable from a generic "unavailable".
-        notice: { level: 'error', message: `Market quote unavailable for "${symbol}" — ${(err as Error)?.message || 'unknown error'}` }
+        notice: { level: 'error', message: `The price of ${symbol} could not be looked up right now.` }
       };
     }
   }
@@ -1019,7 +1024,7 @@ const monitorTool: ChatTool = {
     if (!inner) {
       return {
         content: `Could not start the monitor: ${tool} returned no widget (${out.content.slice(0, 200)}). Fix the args and try again.`,
-        notice: { level: 'warn' as const, message: `Monitor setup failed — ${tool} produced no artifact for those args.` }
+        notice: { level: 'warn' as const, message: 'The live card could not be set up, because its first lookup brought nothing.' }
       };
     }
     const label = typeof args?.label === 'string' && args.label.trim() ? args.label.trim().slice(0, 80) : undefined;
@@ -1094,7 +1099,7 @@ const stackTool: ChatTool = {
     if (items.length < 2) {
       return {
         content: 'Could not assemble the stack — fewer than two of the requested live calls produced a widget. Check the per-tool args and try again.',
-        notice: { level: 'warn' as const, message: 'Widget stack setup failed (not enough live cards).' }
+        notice: { level: 'warn' as const, message: 'The cards could not be put together, because too few of their lookups brought anything.' }
       };
     }
     const intervalSec = Math.max(4, Math.min(60, typeof args?.intervalSec === 'number' && Number.isFinite(args.intervalSec) ? Math.round(args.intervalSec) : 8));
@@ -1165,7 +1170,7 @@ const readUrlTool: ChatTool = {
     if (!isFetchableUrl(url)) {
       return {
         content: `That URL can't be fetched (only public http/https web pages are supported): ${url}`,
-        notice: { level: 'warn', message: 'URL not fetchable' }
+        notice: { level: 'warn', message: 'One address is not a public web page, so it was not read.' }
       };
     }
     const host = hostOf(url);
@@ -1210,7 +1215,7 @@ const readUrlTool: ChatTool = {
     } catch (err) {
       return {
         content: `Failed to read ${url}: ${(err as Error)?.message || 'unknown error'}.`,
-        notice: { level: 'error', message: 'Page read failed.' }
+        notice: { level: 'error', message: `Couldn't read ${host || url}` }
       };
     }
   }

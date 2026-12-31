@@ -20,6 +20,7 @@ import {
   Wrench
 } from 'lucide-react';
 import type { AgentActivityArtifact, AgentActivityStatus, AgentActivityStep } from '../../../apiTypes';
+import { plainMcpToolName } from '../../../shared/mcpToolName';
 import { Surface, SurfaceTitle, SurfaceSubtitle, useCompact } from './kit';
 
 // Status → leading icon for a step row.
@@ -89,7 +90,7 @@ const TOOL_ICON: Record<string, React.ReactNode> = {
 };
 
 const labelFor = (tool: string): string =>
-  TOOL_LABELS[tool] || tool.replace(/^mcp_/, '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  TOOL_LABELS[tool] || plainMcpToolName(tool).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
 const iconFor = (tool: string): React.ReactNode => TOOL_ICON[tool] || <Wrench className="w-3.5 h-3.5" />;
 

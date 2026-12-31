@@ -347,6 +347,73 @@ describe('renderPptx: theme, text and structure', () => {
     }
   });
 
+  it('spaceAfter is written on every paragraph of its box, and on no other box', async () => {
+    const box = (id: string, y: number, spaceAfter?: number): DeckElement => ({ kind: 'text', id, rect: [0, y, 1, 0.3], layer: 'content', ...(spaceAfter ? { spaceAfter } : {}), paragraphs: ['a', 'b'].map((t) => ({ runs: [{ text: t }], bullet: true })) });
+    const spaces = async (el: DeckElement) => text(await zipParts(await renderPptx(deckOf([el]))), 'ppt/slides/slide1.xml').match(/<a:spcAft>.*?<\/a:spcAft>/g);
+    expect(await spaces(box('spaced', 0, 7.5))).toEqual(['<a:spcAft><a:spcPts val="750"/></a:spcAft>', '<a:spcAft><a:spcPts val="750"/></a:spcAft>']);
+    expect(await spaces(box('plain', 0))).toBeNull();
+  });
+
+  it('a paragraph that starts in Arabic or Hebrew runs from the right; one beside it does not', async () => {
+    const box = (id: string, y: number, words: string[], align?: 'center'): DeckElement => ({ kind: 'text', id, rect: [0, y, 1, 0.2], layer: 'content', ...(align ? { align } : {}), paragraphs: words.map((t) => ({ runs: [{ text: t }, { text: ' 24', marks: ['b'] }], bullet: true })) });
+    const xml = text(await zipParts(await renderPptx(deckOf([box('list', 0, ['12 شهرا', 'Months']), box('hebrew', 0.3, ['שלום'], 'center')]))), 'ppt/slides/slide1.xml');
+    const heads = (xml.match(/<a:pPr[^>]*>/g) ?? []).map((p) => [/ rtl="1"/.test(p), /algn="(\w+)"/.exec(p)?.[1]]);
+    expect(heads).toEqual([[true, 'r'], [false, 'l'], [true, 'ctr']]);
+  });
+
+  it('a text set to the right runs from there in every paragraph once it holds Arabic, and stays as it is without', async () => {
+    const box = (id: string, y: number, words: string[]): DeckElement => ({ kind: 'text', id, rect: [0, y, 1, 0.2], layer: 'content', align: 'right', paragraphs: words.map((t) => ({ runs: [{ text: t }], bullet: true })) });
+    const xml = text(await zipParts(await renderPptx(deckOf([box('mixed', 0, ['AI يغير العالم', 'Excel']), box('latin', 0.3, ['Excel'])]))), 'ppt/slides/slide1.xml');
+    expect((xml.match(/<a:pPr[^>]*>/g) ?? []).map((p) => / rtl="1"/.test(p))).toEqual([true, true, false]);
+  });
+
+  it('the columns of a table that is mostly Arabic are written from the right, any other from the left', async () => {
+    const table = (rows: string[][]): DeckElement => ({ kind: 'table', id: 't', rect: [0, 0, 1, 0.5], layer: 'content', header: true, rows: rows.map((cells) => ({ cells: cells.map((t) => ({ runs: [{ text: t }] })) })) });
+    const words = async (rows: string[][]) => {
+      const xml = /<a:tbl>.*<\/a:tbl>/s.exec(text(await zipParts(await renderPptx(deckOf([table(rows)]))), 'ppt/slides/slide1.xml'))![0];
+      return [(xml.match(/<a:t>[^<]*/g) ?? []).map((t) => t.slice(5)), new Set(xml.match(/<a:pPr[^>]* algn="\w+"/g)?.map((p) => p.slice(-2, -1)) ?? [])];
+    };
+    expect(await words([['السنة', 'العدد'], ['2024', '9']])).toEqual([['العدد', 'السنة', '9', '2024'], new Set(['r'])]);
+    expect((await words([['KPI', 'القيمة'], ['المبيعات', '9']]))[0]).toEqual(['القيمة', 'KPI', '9', 'المبيعات']);
+    expect((await words([['Year', 'سنة'], ['Sales', '9']]))[0]).toEqual(['Year', 'سنة', 'Sales', '9']);
+  });
+
+  it('an axis of thousands is written with commas; a smaller one keeps its fractions', async () => {
+    const format = async (...values: number[]) => {
+      const el: DeckElement = { kind: 'chart', id: 'c', rect: [0, 0, 1, 1], layer: 'content', chart: 'bar', categories: values.map((v) => String(v)), series: [{ name: 'S', values }] };
+      const parts = await zipParts(await renderPptx(deckOf([el])));
+      const xml = text(parts, Object.keys(parts).find((n) => /^ppt\/charts\/chart\d+\.xml$/.test(n))!);
+      return /<c:valAx>.*?<c:numFmt formatCode="([^"]*)"/s.exec(xml)?.[1];
+    };
+    expect(await format(1_200_000, -340_000)).toBe('#,##0');
+    expect(await format(0.5, 0.75)).toBe('General');
+  });
+
+  it('words keep the theme colour unless their box names one', async () => {
+    const box = (id: string, y: number, color?: string): DeckElement => ({ kind: 'text', id, rect: [0, y, 1, 0.3], layer: 'content', ...(color ? { color } : {}), paragraphs: [{ runs: [{ text: id }] }] });
+    const xml = text(await zipParts(await renderPptx(deckOf([box('plain', 0), box('own', 0.4, '#F4B400')], { theme: { preset: 'light', text: '#102030' } }))), 'ppt/slides/slide1.xml');
+    const inkOf = (word: string) => new RegExp(`srgbClr val="(\\w{6})"(?:(?!<a:r>).)*<a:t>${word}<`, 's').exec(xml)?.[1];
+    expect([inkOf('plain'), inkOf('own')]).toEqual(['102030', 'F4B400']);
+  });
+
+  it('bars and lines have one colour a series, a pie one a slice; the colour nearest the accent comes last', async () => {
+    const chartXml = async (chart: 'bar' | 'line' | 'pie', names: string[], accent = '#111827'): Promise<string> => {
+      const el: DeckElement = { kind: 'chart', id: 'c', rect: [0, 0, 1, 1], layer: 'content', chart, categories: ['x', 'y', 'z'], series: names.map((name) => ({ name, values: [1, 2, 3] })) };
+      const parts = await zipParts(await renderPptx(deckOf([el], { theme: { preset: 'light', accent } })));
+      return text(parts, Object.keys(parts).filter((n) => /^ppt\/charts\/chart\d+\.xml$/.test(n))[0]);
+    };
+    const points = (xml: string): string[] => (xml.match(/<c:dPt>[\s\S]*?<\/c:dPt>/g) || []).map((p) => /srgbClr val="(\w{6})"/.exec(p)![1]);
+    expect(points(await chartXml('bar', ['One']))).toEqual([]);
+    const two = await chartXml('bar', ['One', 'Two']);
+    expect(points(two)).toEqual([]);
+    expect(two).toContain('111827');
+    expect(two).toContain('2F6F9F');
+    expect(points(await chartXml('line', ['One']))).toEqual([]);
+    expect(points(await chartXml('pie', ['One']))).toEqual(['111827', '2F6F9F', 'E0A43A']);
+    // E0A43A beside this accent would read as the same yellow.
+    expect(points(await chartXml('pie', ['One'], '#F4B400'))).toEqual(['F4B400', '2F6F9F', '5B8C5A']);
+  });
+
   it('links stay only when https: or mailto: (any other refuses the deck before drawing); markup-looking text is escaped; notes are written', async () => {
     const deck = deckOf([
       {

@@ -54,6 +54,17 @@ describe('toolsLine', () => {
   it('never shows a tool’s id', () => {
     expect(toolWords('get_tide_table').doing).toBe('Using tide table');
   });
+  it.each([
+    ['mcp_shadcn_list_components', 'Shadcn list components'],
+    ['mcp_builtin_deepwiki_ask_question_x0a1b2c3d', 'Deepwiki ask question'],
+    // As a chat saved before the names were made safe has it.
+    ['mcp_builtin:deepwiki_ask_question', 'Deepwiki ask question'],
+    ['mcp_0f8fad5b-d9cb-469f-a165-70867728950e_run_task', 'Run task'],
+    ['mcp_0f8fad5b-d9cb-469f_get_the_status_of_a_session_x0a1b2c3d', 'The status of a session'],
+    ['mcp_mcp_1767139200000_run_task', 'Run task']
+  ])('reads the tool of a connected server as words: %s', (tool, name) => {
+    expect(toolWords(tool).name).toBe(name);
+  });
 });
 
 describe('durations', () => {

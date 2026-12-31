@@ -54,6 +54,28 @@ describe('nango tools', () => {
     expect(r.content).toContain('ok');
   });
 
+  it('a service that does not answer, or refuses, is said to the person without its name for things', async () => {
+    process.env.NANGO_SECRET_KEY = 'sk';
+    const calls: [string, Record<string, unknown>, string][] = [
+      ['nango_search_integrations', {}, 'The services you can connect could not be listed right now.'],
+      ['nango_connect_integration', { integration: 'slack-x', endUserId: 'u' }, 'The connection could not be started right now.'],
+      ['nango_call_api', { integration: 'slack-x', connectionId: 'c', path: 'users' }, 'Your connected account did not answer as it should.']
+    ];
+    for (const reply of [async () => { throw new Error('connect ECONNREFUSED'); }, async () => new Response('no', { status: 502 })]) {
+      vi.stubGlobal('fetch', vi.fn(reply));
+      for (const [tool, args, said] of calls) {
+        const r = await byName[tool].execute(args);
+        expect(r.notice).toEqual({ level: 'warn', message: said });
+        expect(r.content).toMatch(/ECONNREFUSED|502/);
+      }
+    }
+    // The provider answered: what was asked for is not there.
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('no such user', { status: 404 })));
+    const r = await byName.nango_call_api.execute({ integration: 'slack-x', connectionId: 'c', path: 'users/9' });
+    expect(r.notice).toBeUndefined();
+    expect(r.content).toContain('404');
+  });
+
   it('call_api rejects unsupported methods', async () => {
     process.env.NANGO_SECRET_KEY = 'sk';
     const r = await byName.nango_call_api.execute({ integration: 'x', connectionId: 'c', path: 'p', method: 'TRACE' });

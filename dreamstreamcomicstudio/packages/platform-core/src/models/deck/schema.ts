@@ -59,6 +59,8 @@ export const DeckElementSchema = s.union('kind', [
     role: s.optional(s.enum(['title', 'subtitle', 'body', 'caption', 'quote'])),
     align: s.optional(s.enum(['left', 'center', 'right'])),
     fontSize: s.optional(s.number({ min: D.fontSizeMin, max: D.fontSizeMax })),
+    spaceAfter: s.optional(s.number({ min: 0, max: D.spaceAfterMax })),
+    color: s.optional(hexColorSchema),
     paragraphs: s.array(
       s.object({
         runs: runsOf(D.runsPerParagraph),

@@ -62,6 +62,13 @@ describe('meta-tools report their nested usage', () => {
     engines.swarm.mockRejectedValueOnce(new Error('planner down'));
     expect((await makeSwarmTool(ctx).execute({ goal: 'x' })).usage).toBeUndefined();
   });
+
+  it('a swarm that failed is said to the person, in plain words', async () => {
+    engines.swarm.mockRejectedValueOnce(new Error('planner down'));
+    const out = await makeSwarmTool(ctx).execute({ goal: 'x' });
+    expect(out.notice).toEqual({ level: 'warn', message: 'The agents could not finish this task.' });
+    expect(out.content).toContain('planner down');
+  });
 });
 
 // UB-2 class: a free-only (X-Free-Only) /api/chat turn builds these meta-tools with noPaidRetry and no

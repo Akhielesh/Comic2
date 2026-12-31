@@ -504,6 +504,8 @@ export type ChatRequestMessage = {
    * free-model turn of this conversation without a lookup (docs/DATA_CONNECTORS.md).
    */
   connectorData?: boolean;
+  /** Pictures this answer made, by id (shared/pagePictures.ts): a page or a deck made later can show them. */
+  pictures?: { id: string; title?: string }[];
 };
 
 /** A user-configured remote MCP server (Streamable HTTP / JSON-RPC). */
@@ -1600,6 +1602,29 @@ export interface ResourceBundleArtifact {
   title: string;
   description?: string;
   files: BundleFile[];
+}
+
+// --- Files a script made for the person ---
+// Emitted by the `run_python` tool: every file the script wrote for them that is not a picture (pictures travel as
+// `images`). The bytes ride along, because a chat has no other place to keep a file, so the server limits them
+// (server/src/ai/tools/runPython.ts) and names what it had to leave out.
+export interface MadeFile {
+  /** As the script named it, with its folder when it made one ("site/style.css"). */
+  name: string;
+  mimeType: string;
+  /** Bytes. */
+  size: number;
+  /** `data:<mimeType>;base64,...`. Absent when the file was left out: `note` then says why. */
+  dataUrl?: string;
+  /** Why the file is not here, in words for the person. */
+  note?: string;
+}
+export interface MadeFilesArtifact {
+  /** The file's name, or "3 files". */
+  title?: string;
+  files: MadeFile[];
+  /** How many more files were left out than are named here. */
+  more?: number;
 }
 
 export interface WeatherDaily {

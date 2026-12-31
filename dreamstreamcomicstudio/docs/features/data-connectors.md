@@ -62,7 +62,7 @@ Key properties you can rely on while researching:
 |---|---|---|
 | Stocks/indices/commodities/FX quotes | Yahoo Finance → Stooq fallback | `get_stock`, `get_ticker_tape`, `build_portfolio`, finance terminal |
 | Crypto | CoinGecko public tier | `crypto_price` |
-| Fiat FX + 30-day series | Frankfurter (ECB) | `exchange_rate`, `convert_currency` |
+| Fiat FX + 30-day series | Frankfurter (ECB), `api.frankfurter.dev/v1` | `exchange_rate`, `convert_currency` |
 | Weather/AQ/pollen | Open-Meteo | `get_weather`, trip enrichments |
 | News | Google News RSS | `get_news`, headlines everywhere |
 | Stock sentiment | CNN Fear & Greed | `get_market_sentiment` |

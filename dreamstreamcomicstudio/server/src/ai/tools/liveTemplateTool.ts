@@ -4,6 +4,7 @@
 
 import type { ChatTool, ToolExecResult } from './types.js';
 import { renderLiveTemplate, validateLiveTemplate } from '../studio/liveTemplate.js';
+import { failedLookup } from './failedLookup.js';
 
 const MAX_OUTPUT = 8000;
 
@@ -28,7 +29,7 @@ const renderTool: ChatTool = {
       const out = html.length > MAX_OUTPUT ? `${html.slice(0, MAX_OUTPUT)}\n<!-- …truncated -->` : html;
       return { content: out };
     } catch (err) {
-      return { content: `Render failed: ${(err as Error)?.message || 'unknown error'}` };
+      return failedLookup(`Render failed: ${(err as Error)?.message || 'unknown error'}`, 'The live page could not be drawn.');
     }
   },
 };

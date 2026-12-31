@@ -5,6 +5,7 @@ import type { TurnLive } from '../../services/chatStreams';
 import type { ChatFailureCode } from '../../shared/chatStream';
 import type { ChatTurn } from '../../services/chatStorage';
 import { prettyModelLabel } from '../../services/modelCatalog';
+import { plainMcpToolName } from '../../shared/mcpToolName';
 import { MISSED_WORDS, MODEL_HEALTH_RULES } from '../../shared/modelHealth';
 
 /** Nothing back from our own server after this long: say that it is starting. */
@@ -86,6 +87,7 @@ const TOOLS: Record<string, ToolWords> = {
   create_widget_stack: T('Laying out widgets', 'Widgets', 'board'),
   comic_status: T('Checking your comic', 'Comic', 'page'),
   ask_user: T('Writing a question for you', 'Question', 'tool'),
+  more_tools: T('Picking the right tools', 'More tools', 'tool'),
   run_agent_swarm: T('Working with several agents', 'Agents', 'agents'),
   delegate: T('Working with several agents', 'Agents', 'agents'),
   deep_research: T('Researching', 'Research', 'web')
@@ -95,7 +97,7 @@ const TOOLS: Record<string, ToolWords> = {
 export const toolWords = (tool: string): ToolWords => {
   const known = TOOLS[tool];
   if (known) return known;
-  const plain = tool.replace(/^mcp_/, '').replace(/^(get|render|find|show|build|create|generate)_/, '').replace(/[_-]+/g, ' ').trim() || 'a tool';
+  const plain = plainMcpToolName(tool).replace(/^(get|render|find|show|build|create|generate)_/, '').replace(/[_-]+/g, ' ').trim() || 'a tool';
   const name = plain.charAt(0).toUpperCase() + plain.slice(1);
   return T(`Using ${plain}`, name, 'tool');
 };
@@ -215,12 +217,15 @@ export interface ReceiptStep {
   state: 'running' | 'done' | 'failed';
 }
 
+/** Older answers marked a script that stopped on an error as a step that worked. */
+export const stepWorked = (e: ChatToolEvent): boolean => e.ok && !/(^|\n)Python error:/.test(e.summary ?? '');
+
 export const receiptStepsOf = (events: readonly ChatToolEvent[] | undefined): ReceiptStep[] =>
   (events || []).map((e) => ({
     words: toolWords(e.tool),
     ...(e.query ? { query: e.query } : {}),
     ...(e.summary ? { result: e.summary } : {}),
-    state: e.ok ? 'done' : 'failed'
+    state: stepWorked(e) ? 'done' : 'failed'
   }));
 
 export const liveStepsOf = (steps: readonly AgentActivityStep[] | undefined): ReceiptStep[] =>

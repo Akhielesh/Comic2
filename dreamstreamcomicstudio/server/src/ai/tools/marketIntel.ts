@@ -148,7 +148,7 @@ const binanceFunding = async (symbols: string[], signal?: AbortSignal): Promise<
 /** Fallback source: OKX public API (per-instrument; reachable where Binance/Bybit geo-block). */
 const okxFunding = async (symbols: string[], signal?: AbortSignal): Promise<FundingRow[]> => {
   const settled = await Promise.allSettled(
-    symbols.map(async (s): Promise<FundingRow> => {
+    symbols.map(async (s): Promise<FundingRow | null> => {
       const inst = `${s.replace(/USDT$/, '')}-USDT-SWAP`;
       const res = await fetchJson<{ data?: { fundingRate?: string; nextFundingTime?: string }[] }>(
         `https://www.okx.com/api/v5/public/funding-rate?instId=${encodeURIComponent(inst)}`,
@@ -156,11 +156,14 @@ const okxFunding = async (symbols: string[], signal?: AbortSignal): Promise<Fund
       );
       const row = res.data?.[0];
       const rate = num(row?.fundingRate);
-      if (rate === undefined) throw new Error(`no funding for ${inst}`);
+      if (rate === undefined) return null;
       return { symbol: s.replace(/USDT$/, ''), ratePct: rate * 100, aprPct: rate * 3 * 365 * 100, next: fmtNext(num(row?.nextFundingTime)) };
     })
   );
-  return settled.filter((r): r is PromiseFulfilledResult<FundingRow> => r.status === 'fulfilled').map((r) => r.value);
+  const answered = settled.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+  // No answer at all says nothing about the symbols.
+  if (!answered.length) throw (settled[0] as PromiseRejectedResult).reason;
+  return answered.filter((row) => row !== null);
 };
 
 export const fundingRatesTool: ChatTool = {
@@ -222,7 +225,7 @@ export const fundingRatesTool: ChatTool = {
     } catch (err) {
       return {
         content: `Funding-rate lookup failed: ${(err as Error)?.message || 'unknown error'}. No card was shown.`,
-        notice: { level: 'error' as const, message: 'Binance funding data is unreachable right now.' }
+        notice: { level: 'error' as const, message: 'Live funding rates are unavailable right now.' }
       };
     }
   }

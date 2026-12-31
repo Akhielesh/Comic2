@@ -27,6 +27,8 @@ export interface TextRunOptions {
   bullet?: boolean | { indent?: number; type?: 'number' };
   indentLevel?: number;
   align?: 'left' | 'center' | 'right' | 'justify';
+  /** The paragraph runs from right to left (read from its first run). */
+  rtlMode?: boolean;
   paraSpaceAfter?: number;
 }
 
@@ -72,6 +74,7 @@ export interface ShapeOptions extends PositionOptions {
 }
 
 export interface TableCellOptions {
+  align?: 'left' | 'center' | 'right' | 'justify';
   bold?: boolean;
   color?: HexNoHash;
   fill?: { color: HexNoHash };
@@ -118,9 +121,13 @@ export interface ChartOptions extends PositionOptions {
   valAxisLabelColor?: HexNoHash;
   catAxisLabelFontFace?: string;
   valAxisLabelFontFace?: string;
+  /** An Excel number format; absent means `General`. */
+  valAxisLabelFormatCode?: string;
   showPercent?: boolean;
   showValue?: boolean;
   dataLabelColor?: HexNoHash;
+  dataLabelPosition?: 'outEnd';
+  valGridLine?: { color: HexNoHash; size: number };
   objectName?: string;
 }
 

@@ -6,6 +6,41 @@ All notable user-facing changes. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **Ask the chat to build it: websites, games, small apps and slides (2026-12-30).** "Build me a snake game" or "make a
+  website for my bakery" now gives you the thing itself in the chat. Play it or open it at full size, see it as on a
+  phone, ask for changes, and download the file. Slides come designed, with charts, timelines, your pictures, speaker
+  notes and a PowerPoint file. You can ask for them in your own language, and decks in Arabic and Hebrew run from the
+  right.
+- **Builds use everything the chat has.** Live data, web research, Python, your own pictures and, with your own image
+  key, up to three drawn for the page go into what it builds. 3D scenes work too. A change always goes into the newest
+  version of the page you name, and "undo" or "the first one" brings an earlier one back.
+- **Every tool is within reach of every chat.** The AI used to see the few tools closest to your words. Now it can find
+  and use any of them, and those of your own MCP servers, while it works.
+- **New pages and games are tried out before you get them.** The chat opens them, presses start, the keys and the
+  buttons, and tells you what it tried. If something breaks it says so, and Fix it asks for the repair. Trying a page
+  out never moves the chat, and older versions fall silent when you scroll on.
+- **Files a script makes reach you.** A spreadsheet, PDF or zip written by Python in the chat comes with a Download
+  button.
+- **Browser Use as a ready-made choice** in Settings → API configuration → Custom MCP servers, with your own key. Its
+  runs are billed by browser-use.com to your account there.
+
+### Changed
+- **Chat notices stand where they help.** What to know first is above the answer, "not finished" is at its end with
+  Continue, and small hiccups the model got past are only a broken bar in the line above. Each answer shows its run as
+  one bar per step. A lookup, picture or video that failed is said in plain words, and so is a page you named that could
+  not be read.
+- **Asking for a picture is enough.** The chat no longer needs the picture tool switched on first; it uses your own
+  image key, or says which one to add.
+- **Every person gets a Python of their own.** Scripts written as programs work, the last printed line is always kept, a
+  script that needs too much memory says so, and one that stops on an error after it made a file says the file may not
+  be complete.
+
+### Fixed
+- Long answers that used all their steps stopped without a word; pages were cut half-way; raw tool code and dead file
+  links could show up in an answer; currency rates had stopped loading; and models that only work in batches could be
+  picked for a chat. An outage of the place search is no longer taken for a place that does not exist.
+
+### Added
 - **Report this picture, in your own comics.** If a picture the studio drew for you isn't right to have, the ⋯ menu of
   that page or the cover can report it: pick a reason, add a note if you like, and send it. It goes to the people who
   review reports. Your comic stays as it is, and reporting costs nothing.

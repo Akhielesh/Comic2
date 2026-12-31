@@ -14,6 +14,7 @@ import type { ChatClientContext } from '../../../../apiTypes.js';
 import { runSwarm } from './orchestrator.js';
 import { spentUsageOf } from '../usage.js';
 import type { AgentDefinition } from './registry.js';
+import { failedLookup } from '../tools/failedLookup.js';
 
 export interface SwarmToolContext {
   provider: AIProviderId;
@@ -85,7 +86,7 @@ export const makeSwarmTool = (ctx: SwarmToolContext): ChatTool => ({
       return { content, citations: result.citations, artifacts: result.artifacts, usage: result.usage };
     } catch (err) {
       // What the failed run had already spent still bills to the turn.
-      return { content: `Agent swarm failed: ${(err as Error)?.message || 'unknown error'}.`, usage: spentUsageOf(err) };
+      return { ...failedLookup(`Agent swarm failed: ${(err as Error)?.message || 'unknown error'}.`, 'The agents could not finish this task.'), usage: spentUsageOf(err) };
     }
   }
 });

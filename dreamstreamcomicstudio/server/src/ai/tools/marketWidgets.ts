@@ -26,6 +26,7 @@ import type {
   StockRange
 } from '../../../../apiTypes.js';
 import { getLightQuote, getStockRanges } from './stocks.js';
+import { FRANKFURTER_API, FRANKFURTER_SITE, formatRate } from './finance2.js';
 import { fetchJson, fetchText } from './http.js';
 import { TtlCache } from '../../lib/cache.js';
 
@@ -509,8 +510,6 @@ export const portfolioTool: ChatTool = {
 
 // ---------------------------------------------------------------- FX converter ---
 
-const FRANKFURTER = 'https://api.frankfurter.app';
-
 export const currencyConverterTool: ChatTool = {
   name: 'convert_currency',
   description:
@@ -534,8 +533,8 @@ export const currencyConverterTool: ChatTool = {
     try {
       const start = new Date(Date.now() - 35 * 86_400_000).toISOString().slice(0, 10);
       const [latest, range] = await Promise.all([
-        fetchJson<{ date?: string; rates?: Record<string, number> }>(`${FRANKFURTER}/latest?from=${from}&to=${to}`, { signal }),
-        fetchJson<{ rates?: Record<string, Record<string, number>> }>(`${FRANKFURTER}/${start}..?from=${from}&to=${to}`, { signal }).catch(() => null)
+        fetchJson<{ date?: string; rates?: Record<string, number> }>(`${FRANKFURTER_API}/latest?base=${from}&symbols=${to}`, { signal }),
+        fetchJson<{ rates?: Record<string, Record<string, number>> }>(`${FRANKFURTER_API}/${start}..?base=${from}&symbols=${to}`, { signal }).catch(() => null)
       ]);
       const rate = latest.rates?.[to];
       if (typeof rate !== 'number') return { content: `No exchange rate available for ${from} → ${to}.` };
@@ -560,11 +559,11 @@ export const currencyConverterTool: ChatTool = {
       };
       return {
         content:
-          `${amount} ${from} = ${(amount * rate).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${to} (1 ${from} = ${rate.toLocaleString(undefined, { maximumFractionDigits: 4 })} ${to}, ECB ${latest.date}).` +
+          `${amount} ${from} = ${amount * rate >= 1 ? (amount * rate).toLocaleString(undefined, { maximumFractionDigits: 2 }) : formatRate(amount * rate)} ${to} (1 ${from} = ${formatRate(rate)} ${to}, ECB ${latest.date}).` +
           (vsAvgPct !== undefined ? ` The rate is ${vsAvgPct >= 0 ? '+' : ''}${vsAvgPct.toFixed(1)}% vs its 30-day average.` : '') +
           ' A live converter card is shown to the user — keep prose to one short line.',
         artifacts: [{ type: 'currency_converter', data }],
-        citations: [{ url: 'https://www.frankfurter.app', title: 'Frankfurter (ECB reference rates)' }]
+        citations: [{ url: FRANKFURTER_SITE, title: 'Frankfurter (ECB reference rates)' }]
       };
     } catch (err) {
       return {

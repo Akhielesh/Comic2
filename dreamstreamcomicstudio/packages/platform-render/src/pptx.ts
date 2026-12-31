@@ -25,7 +25,7 @@ import { RenderError } from './errors.js';
 import type { ImageOptions, PreparedImage } from './images.js';
 import { imagePreparer } from './images.js';
 import type { FontFamilyResolver, RenderBrand } from './style.js';
-import { brandOf, cleanText, fontFamilyOf, hexOf, sizeOf, textOn } from './style.js';
+import { brandOf, cleanText, fontFamilyOf, hasRightToLeft, hexOf, mostlyFromTheRight, sizeOf, startsAtTheRight, textOn } from './style.js';
 import PptxGenJS from './vendor/pptxgenjs/pptxgen.es.js';
 import type { Slide as PptSlide, TableCell as PptCell, TextRun as PptRun, TextRunOptions } from './vendor/pptxgenjs/pptxgen.es.js';
 
@@ -104,9 +104,12 @@ const themeOf = (deck: DeckSpec, brand: RenderBrand, resolve: FontFamilyResolver
 /** Theme-independent series colours after the accent (enough for every pie slice: `DECK_LIMITS.chartCategories`). */
 const PALETTE = ['2F6F9F', 'E0A43A', '5B8C5A', '8C5A8C', 'C2554B', '4F9C9C', '7A6A58', 'A3A847'];
 
+/** The palette with the colours close to the accent last: two parts beside each other never look the same. */
 const chartColors = (accent: string): string[] => {
+  const near = (c: string): boolean => Math.hypot(...[0, 2, 4].map((i) => parseInt(c.slice(i, i + 2), 16) - parseInt(accent.slice(i, i + 2), 16))) < 90;
+  const palette = PALETTE.filter((c) => !near(c)).concat(PALETTE.filter(near));
   const out = [accent];
-  while (out.length < DECK_LIMITS.chartCategories) out.push(PALETTE[(out.length - 1) % PALETTE.length]);
+  while (out.length < DECK_LIMITS.chartCategories) out.push(palette[(out.length - 1) % palette.length]);
   return out;
 };
 
@@ -132,8 +135,13 @@ const box = (rect: DeckRect, W: number, H: number): { x: number; y: number; w: n
   return { x: r(x * W), y: r(y * H), w: r(w * W), h: r(h * H) };
 };
 
-/** One paragraph's runs: marks, soft line breaks, safe links; bullet and indent on its first run only. */
-const paragraphRuns = (runs: DeckParagraph['runs'] | undefined, first: TextRunOptions, last: boolean): PptRun[] => {
+const textIn = (runs: readonly { text?: unknown }[] | undefined): string => (Array.isArray(runs) ? runs : []).map((r) => (r && typeof r.text === 'string' ? r.text : '')).join('');
+
+/**
+ * One paragraph's runs: marks, soft line breaks, safe links; bullet and indent on its first run only. One that runs from
+ * the right (`rtl`) stands there too, unless it is centred.
+ */
+const paragraphRuns = (runs: DeckParagraph['runs'] | undefined, first: TextRunOptions, last: boolean, rtl: boolean, centred = false): PptRun[] => {
   const out: PptRun[] = [];
   const list = Array.isArray(runs) ? runs.slice(0, DECK_LIMITS.runsPerParagraph) : [];
   for (const run of list) {
@@ -151,6 +159,11 @@ const paragraphRuns = (runs: DeckParagraph['runs'] | undefined, first: TextRunOp
       if (marks.indexOf('code') !== -1) options.fontFace = 'Courier New';
       if (href) options.hyperlink = { url: href };
       if (i > 0) options.softBreakBefore = true;
+      // On every run: the library starts a new paragraph where the alignment changes.
+      if (rtl) {
+        options.rtlMode = true;
+        if (!centred) options.align = 'right';
+      }
       out.push({ text: piece || ' ', options });
     });
   }
@@ -164,12 +177,14 @@ const addText = (slide: PptSlide, el: DeckText, theme: Theme, W: number, H: numb
   const role = el.role || 'body';
   const paragraphs = Array.isArray(el.paragraphs) ? el.paragraphs.slice(0, DECK_LIMITS.paragraphs) : [];
   const runs: PptRun[] = [];
+  // Set to the right, the whole text runs from there, also a point that begins with a Latin word.
+  const fromTheRight = el.align === 'right' && hasRightToLeft(paragraphs.map((p) => textIn(p && p.runs)).join(' '));
   paragraphs.forEach((p, i) => {
     const first: TextRunOptions = {};
     if (p && p.bullet) first.bullet = true;
     const indent = p && typeof p.indent === 'number' ? Math.max(0, Math.min(MODEL_LIMITS.listIndentMax, Math.floor(p.indent))) : 0;
     if (indent) first.indentLevel = indent;
-    runs.push(...paragraphRuns(p && p.runs, first, i === paragraphs.length - 1));
+    runs.push(...paragraphRuns(p && p.runs, first, i === paragraphs.length - 1, fromTheRight || startsAtTheRight(textIn(p && p.runs)), el.align === 'center'));
   });
   if (!runs.length) return;
   const head = role === 'title' || role === 'subtitle';
@@ -177,12 +192,13 @@ const addText = (slide: PptSlide, el: DeckText, theme: Theme, W: number, H: numb
     ...box(el.rect, W, H),
     fontFace: head ? theme.titleFont : theme.bodyFont,
     fontSize: sizeOf(el.fontSize, ROLE_SIZE[role] || ROLE_SIZE.body, DECK_LIMITS.fontSizeMin, DECK_LIMITS.fontSizeMax),
-    color: role === 'caption' ? theme.muted : theme.text,
+    color: hexOf(el.color, role === 'caption' ? theme.muted : theme.text),
     align: el.align === 'center' || el.align === 'right' ? el.align : 'left',
     valign: head || role === 'quote' ? 'middle' : 'top',
     ...(role === 'title' ? { bold: true } : {}),
     ...(role === 'quote' ? { italic: true } : {}),
     margin: [4, 4, 2, 2],
+    ...(el.spaceAfter ? { paraSpaceAfter: el.spaceAfter } : {}),
     fit: 'shrink',
     objectName: nameOf('text', el.id),
   });
@@ -212,15 +228,18 @@ const tableCells = (rows: TableRow[], header: boolean, theme: Theme): PptCell[][
   const kept = rows.slice(0, DECK_LIMITS.tableRows).filter((r) => r && Array.isArray(r.cells));
   const cols = Math.min(DECK_LIMITS.tableCols, kept.reduce((n, r) => Math.max(n, r.cells.length), 0));
   const onAccent = textOn(theme.accent);
+  // The file has no direction for a table, so the columns of one in Arabic or Hebrew are written from the last to the first.
+  const rtl = mostlyFromTheRight(kept.map((r) => r.cells.map((c) => textIn(c && c.runs)).join(' ')).join(' '));
   return kept.map((row, ri) => {
     const out: PptCell[] = [];
     for (let ci = 0; ci < cols; ci++) {
       const cell = row.cells[ci];
-      const runs = paragraphRuns(cell && cell.runs ? cell.runs.slice(0, DECK_LIMITS.runsPerCell) : [], {}, true);
+      const said = textIn(cell && cell.runs);
+      const runs = paragraphRuns(cell && cell.runs ? cell.runs.slice(0, DECK_LIMITS.runsPerCell) : [], {}, true, rtl ? hasRightToLeft(said) : startsAtTheRight(said));
       const head = header && ri === 0;
-      out.push({ text: runs.length ? runs : '', options: head ? { bold: true, fill: { color: theme.accent }, color: onAccent } : {} });
+      out.push({ text: runs.length ? runs : '', options: { ...(head ? { bold: true, fill: { color: theme.accent }, color: onAccent } : {}), ...(rtl ? { align: 'right' as const } : {}) } });
     }
-    return out;
+    return rtl ? out.reverse() : out;
   });
 };
 
@@ -283,6 +302,7 @@ const addElement = async (slide: PptSlide, el: DeckElement, theme: Theme, W: num
         }),
       }));
       if (!categories.length || !series.length) return;
+      const thousands = series.some((sr) => sr.values.some((v) => Math.abs(v) >= 1000));
       const title = cleanText(el.title).replace(/[\r\n]+/g, ' ').slice(0, DECK_LIMITS.chartTitle);
       slide.addChart(el.chart === 'line' || el.chart === 'pie' ? el.chart : 'bar', series, {
         ...box(el.rect, W, H),
@@ -291,13 +311,17 @@ const addElement = async (slide: PptSlide, el: DeckElement, theme: Theme, W: num
         legendPos: 'b',
         legendColor: theme.text,
         legendFontFace: theme.bodyFont,
-        chartColors: chartColors(theme.accent),
+        // One series is one colour; a pie colours its slices.
+        chartColors: el.chart === 'pie' ? chartColors(theme.accent) : chartColors(theme.accent).slice(0, series.length),
         ...(el.chart === 'bar' ? { barDir: 'col' as const } : {}),
-        ...(el.chart === 'pie' ? { showPercent: true, dataLabelColor: textOn(theme.accent) } : {}),
+        // Beside the slices, not on them: no one ink can be read on every slice colour.
+        ...(el.chart === 'pie' ? { showPercent: true, dataLabelColor: theme.text, dataLabelPosition: 'outEnd' as const } : { valGridLine: { color: mix(theme.text, theme.background, 0.82), size: 0.75 } }),
         catAxisLabelColor: theme.text,
         valAxisLabelColor: theme.text,
         catAxisLabelFontFace: theme.bodyFont,
         valAxisLabelFontFace: theme.bodyFont,
+        // 1,400,000. Under a thousand the steps may be fractions, which this format would round.
+        ...(thousands ? { valAxisLabelFormatCode: '#,##0' } : {}),
         objectName: nameOf('chart', el.id),
       });
       return;

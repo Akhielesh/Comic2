@@ -9,6 +9,7 @@ import type { ChatTool } from './types.js';
 import type { DocumentArtifact, NewsItem, NewsResultsArtifact } from '../../../../apiTypes.js';
 import { fetchJson, fetchText } from './http.js';
 import { wikiSearch, wikiSummary } from './wikipedia.js';
+import { failedLookup } from './failedLookup.js';
 
 // --- Wikipedia: search → summary (extract + thumbnail + canonical URL) ----------
 // Both calls go through the shared helper (tools/wikipedia.ts), which comic research uses too.
@@ -63,7 +64,7 @@ export const wikiLookupTool: ChatTool = {
         artifacts: [{ type: 'document', data: doc }]
       };
     } catch (err) {
-      return { content: `Wikipedia lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`Wikipedia lookup failed: ${(err as Error)?.message || 'unknown error'}.`, 'Wikipedia could not be read right now.');
     }
   }
 };
@@ -130,7 +131,8 @@ export const defineWordTool: ChatTool = {
       };
     } catch (err) {
       const msg = (err as Error)?.message || 'unknown error';
-      return { content: msg.includes('404') ? `No dictionary entry found for "${word}".` : `Dictionary lookup failed: ${msg}.` };
+      if (msg.includes('404')) return { content: `No dictionary entry found for "${word}".` };
+      return failedLookup(`Dictionary lookup failed: ${msg}.`, 'The dictionary could not be read right now.');
     }
   }
 };
@@ -175,7 +177,7 @@ export const wordAssocTool: ChatTool = {
       if (!Array.isArray(data) || !data.length) return { content: `No ${relation.replace('_', ' ')} found for "${word}".` };
       return { content: `${relation.replace('_', ' ')} of "${word}": ${data.map((d) => d.word).join(', ')}` };
     } catch (err) {
-      return { content: `Word association failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`Word association failed: ${(err as Error)?.message || 'unknown error'}.`, 'Related words could not be looked up right now.');
     }
   }
 };
@@ -246,7 +248,7 @@ export const searchBooksTool: ChatTool = {
         artifacts: [{ type: 'document', data: booksToDocument(query, docs) }]
       };
     } catch (err) {
-      return { content: `Book search failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`Book search failed: ${(err as Error)?.message || 'unknown error'}.`, 'Books could not be searched right now.');
     }
   }
 };
@@ -297,6 +299,8 @@ export const searchPapersTool: ChatTool = {
         `https://export.arxiv.org/api/query?search_query=all:${encodeURIComponent(query)}&start=0&max_results=5&sortBy=relevance`,
         { signal, accept: 'application/atom+xml, application/xml, text/xml' }
       );
+      // A search that found nothing still answers with a feed; any other text is not an answer.
+      if (!/<feed\b/i.test(xml)) throw new Error('arXiv sent something other than a list of papers');
       const entries = xml.match(/<entry\b[\s\S]*?<\/entry>/gi) || [];
       if (!entries.length) return { content: `No arXiv papers found for "${query}".` };
       const papers: ArxivPaper[] = entries.slice(0, 5).map((block) => {
@@ -322,7 +326,7 @@ export const searchPapersTool: ChatTool = {
         artifacts: [{ type: 'document', data: papersToDocument(query, papers) }]
       };
     } catch (err) {
-      return { content: `arXiv search failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`arXiv search failed: ${(err as Error)?.message || 'unknown error'}.`, 'Research papers on arXiv could not be searched right now.');
     }
   }
 };
@@ -389,7 +393,7 @@ export const hackerNewsTool: ChatTool = {
         artifacts: [{ type: 'news_results', data: newsData }]
       };
     } catch (err) {
-      return { content: `Hacker News lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`Hacker News lookup failed: ${(err as Error)?.message || 'unknown error'}.`, 'Hacker News could not be read right now.');
     }
   }
 };

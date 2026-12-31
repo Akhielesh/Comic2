@@ -30,3 +30,4 @@ Rules:
 | 0006 | [Native apps, watch companions, local-first, and security](0006-native-apps-watch-local-first-security.md) — Phase 0 in progress; operations in [`live-security-runbook.md`](../infrastructure/live-security-runbook.md), owner steps in [`phase0-owner-checklist.md`](../infrastructure/phase0-owner-checklist.md) | Proposed |
 | 0007 | [Stream Studio cost transparency and frugality](0007-stream-studio-cost-transparency-and-frugality.md) | Proposed |
 | 0008 | [One shared, owned docs, design and agent platform](0008-shared-platform.md) — contract-first `platform-core`; hosts own auth, models, money and consent; no send. Overview in [`docs/platform/`](../platform/README.md) | Proposed |
+| 0011 | [Pages, games and slides are written in the answer, and tried out before they are handed over](0011-build-in-the-answer.md) | Accepted |

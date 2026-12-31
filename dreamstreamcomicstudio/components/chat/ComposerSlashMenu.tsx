@@ -1,5 +1,7 @@
 import React from 'react';
 import {
+  AppWindow,
+  Presentation,
   Inbox,
   Mail,
   PenSquare,
@@ -48,6 +50,8 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { id: 'calendar', label: 'Calendar · Agenda', hint: "What's on your schedule", Icon: Calendar, prompt: "What's on my calendar this week?", send: true, toolCategory: 'productivity', keywords: ['calendar', 'schedule', 'meetings', 'agenda'] },
   { id: 'calendar-free', label: 'Calendar · Free time', hint: 'Find open slots in your week', Icon: CalendarClock, prompt: 'When am I free this week?', send: true, toolCategory: 'productivity', keywords: ['calendar', 'free', 'busy', 'availability', 'open slots'] },
   { id: 'calendar-create', label: 'Calendar · New event', hint: 'Schedule something (you confirm before it saves)', Icon: CalendarPlus, prompt: 'Add to my calendar: ', toolCategory: 'productivity', keywords: ['calendar', 'schedule', 'create', 'event', 'meeting', 'book', 'add'] },
+  { id: 'website', label: 'Build a website', hint: 'A finished page you can open, change and download', Icon: AppWindow, prompt: 'Build a website for ', keywords: ['website', 'web page', 'landing page', 'site', 'html', 'build', 'design'] },
+  { id: 'slides', label: 'Make slides', hint: 'A designed deck you can change and download for PowerPoint', Icon: Presentation, prompt: 'Make slides about ', keywords: ['slides', 'presentation', 'powerpoint', 'deck', 'pitch deck', 'pptx', 'keynote'] },
   { id: 'web', label: 'Web search', hint: 'Search the web', Icon: Globe, prompt: 'Search the web for ', toolCategory: 'search', keywords: ['web', 'google', 'search', 'look up'] },
   { id: 'news', label: 'News', hint: 'Latest headlines on a topic', Icon: Newspaper, prompt: 'Latest news on ', toolCategory: 'news', keywords: ['news', 'headlines', 'latest'] },
   { id: 'weather', label: 'Weather', hint: 'Forecast for a place', Icon: CloudSun, prompt: 'Weather in ', toolCategory: 'weather', keywords: ['weather', 'forecast', 'temperature'] },

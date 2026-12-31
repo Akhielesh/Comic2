@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronRight, CircleCheck, CircleDashed, KeyRound, TriangleAlert, Turtle, Wand2, type LucideIcon } from 'lucide-react';
 import { fetchModelCatalog, providerOrigin, sourceLabel, sourceShortLabel, type CatalogModel, type ModelSource } from '../../services/modelCatalog';
 import { chatModelPriceText, textPriceAnchor } from '../models/priceWords';
+import { canAnswerInChat } from '../../shared/modelCapabilities';
 import { spokenModelName } from '../../shared/modelIdentity';
 import { focusedTextModels, modelMaker, recentModelsByMaker } from '../models/workspaceData';
 import { costContextFromAllowance } from '../../services/costDisplay';
@@ -181,7 +182,9 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
   // Prices in this person's words: dollars only when no usage limit applies; otherwise no figure, compared with one
   // named model (components/models/priceWords.ts). A status not read yet counts as governed.
   const costs = costContextFromAllowance(useUsageAllowance());
-  const all = useMemo(() => (models ?? []).filter((m) => isProviderEnabled(m.source)), [models]);
+  // A model the chat route refuses every time (a batch variant, a safety classifier) is in no list here: not browsed,
+  // not found by its name, and not in Recent from a chat that once used it.
+  const all = useMemo(() => (models ?? []).filter((m) => isProviderEnabled(m.source) && canAnswerInChat(m)), [models]);
   const priceAnchor = useMemo(() => textPriceAnchor(models ?? []), [models]);
   const services = useMemo(() => {
     const present = new Set(all.map((m) => m.source));

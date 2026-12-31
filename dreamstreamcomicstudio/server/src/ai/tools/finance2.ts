@@ -9,6 +9,7 @@
 import type { ChatTool } from './types.js';
 import { fetchJson } from './http.js';
 import { TtlCache } from '../../lib/cache.js';
+import { failedLookup } from './failedLookup.js';
 
 /** Normalize COINGECKO_API_PLAN: anything pro-ish selects the pro host; everything
  *  else (unset, '', 'demo', 'free', stray whitespace/case) means the public host
@@ -184,6 +185,14 @@ export const cryptoPriceTool: ChatTool = {
   }
 };
 
+/** Where the ECB rates service lives now: its old .app address answers 404 to every call. */
+export const FRANKFURTER_API = 'https://api.frankfurter.dev/v1';
+export const FRANKFURTER_SITE = 'https://frankfurter.dev';
+
+/** Four decimals from 1 up; below 1 five significant figures, so a small rate never rounds away. */
+export const formatRate = (value: number): string =>
+  value.toLocaleString(undefined, Math.abs(value) >= 1 ? { maximumFractionDigits: 4 } : { maximumSignificantDigits: 5 });
+
 export const exchangeRateTool: ChatTool = {
   name: 'exchange_rate',
   description:
@@ -199,21 +208,25 @@ export const exchangeRateTool: ChatTool = {
   },
   execute: async (args, signal) => {
     const from = String(args?.from || '').trim().toUpperCase();
-    const to = String(args?.to || '').trim().toUpperCase();
+    // Codes come as "EUR,GBP" or "EUR, GBP". The base itself is left out: the service refuses that pair.
+    const to = String(args?.to || '')
+      .toUpperCase()
+      .split(/[\s,]+/)
+      .filter((code) => /^[A-Z]{3}$/.test(code) && code !== from);
     const amount = typeof args?.amount === 'number' && Number.isFinite(args.amount) && args.amount > 0 ? args.amount : 1;
-    if (!/^[A-Z]{3}$/.test(from) || !to) return { content: 'Provide valid 3-letter currency codes, e.g. from "USD" to "EUR".' };
+    if (!/^[A-Z]{3}$/.test(from) || !to.length) return { content: 'Provide valid 3-letter currency codes, e.g. from "USD" to "EUR".' };
     try {
-      const data = await fetchJson<{ amount?: number; base?: string; date?: string; rates?: Record<string, number> }>(
-        `https://api.frankfurter.app/latest?amount=${amount}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+      const data = await fetchJson<{ base?: string; date?: string; rates?: Record<string, number> }>(
+        `${FRANKFURTER_API}/latest?base=${from}&symbols=${to.join(',')}`,
         { signal }
       );
-      const rates = data.rates || {};
-      const keys = Object.keys(rates);
-      if (!keys.length) return { content: `No exchange rate available for ${from} → ${to}.` };
-      const lines = keys.map((k) => `${amount} ${from} = ${rates[k].toLocaleString(undefined, { maximumFractionDigits: 4 })} ${k}`);
+      // The rates are for one unit of the base: v1 documents no amount, so the sum is done here.
+      const rates = Object.entries(data.rates || {}).filter(([, rate]) => typeof rate === 'number');
+      if (!rates.length) return { content: `No exchange rate available for ${from} → ${to.join(', ')}.` };
+      const lines = rates.map(([code, rate]) => `${amount} ${from} = ${formatRate(amount * rate)} ${code}`);
       return { content: `${lines.join('\n')}${data.date ? `\n(ECB reference rates, ${data.date})` : ''}` };
     } catch (err) {
-      return { content: `Exchange rate lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return failedLookup(`Exchange rate lookup failed: ${(err as Error)?.message || 'unknown error'}.`, 'Live exchange rates are unavailable right now.');
     }
   }
 };

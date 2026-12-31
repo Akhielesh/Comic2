@@ -150,6 +150,8 @@ import { classifyChatFailure, INTERRUPTED_COPY, interruptedNoticeOf, type ChatTu
 import { noteModelAttempt } from '../../services/modelHealth';
 import type { ChatArtifactEvent, ChatAttempt, ChatFinalReceipt, ChatPhase, ChatStatusEvent } from '../../shared/chatStream';
 import { countsForHealth } from '../../shared/modelHealth';
+import { withoutPages } from '../../shared/websitePage';
+import { pictureId } from '../../shared/pagePictures';
 import { buildMessages as followUpMessages, cleanFollowUps, isAnswerTurn, withFollowUps } from './followUps';
 import { listDashboards, OPEN_DASHBOARD_EVENT, requestOpenDashboard } from '../../services/customDashboards';
 import { runRecipe } from '../../services/recipes';
@@ -242,7 +244,14 @@ export const toRequestMessage = (turn: ChatTurn): ChatRequestMessage => {
     for (const att of imageAtts) parts.push({ type: 'image_url', image_url: { url: att.dataUrl } });
     return { role: turn.role, content: parts, ...connectorMarkerFor(turn) };
   }
-  return { role: turn.role, content: text, ...connectorMarkerFor(turn) };
+  // What the AI drew or computed here stays in the browser: only its short address goes along, for a page to use.
+  const made = turn.role === 'assistant' ? (turn.images || []).filter((i) => /^data:image\//i.test(i.url)).slice(0, 12) : [];
+  return {
+    role: turn.role,
+    content: text,
+    ...connectorMarkerFor(turn),
+    ...(made.length ? { pictures: made.map((i) => ({ id: pictureId(i.url), ...(i.title ? { title: i.title.slice(0, 100) } : {}) })) } : {})
+  };
 };
 
 /** A turn that is part of the conversation the model sees: not a failed attempt, not a notice, not one stopped before a word. */
@@ -1564,7 +1573,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       .filter(isHistoryTurn)
       .slice(-5)
       .map(toRequestMessage);
-    recent.push({ role: 'assistant', content: answerText, ...(answerConnectorData ? { connectorData: true } : {}) });
+    recent.push({ role: 'assistant', content: withoutPages(answerText), ...(answerConnectorData ? { connectorData: true } : {}) });
     const current = getChatMemory(user.id);
     void updateChatMemory(recent, current, { memoryConnected: isChatMemoryConnected(user.id), source })
       .then((res) => {

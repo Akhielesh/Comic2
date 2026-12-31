@@ -10,6 +10,7 @@
 // Provider-Config-Key; connect uses POST /connect/sessions; integrations via GET /integrations).
 
 import type { ChatTool, ToolExecResult } from './types.js';
+import { failedLookup } from './failedLookup.js';
 
 const NANGO_TIMEOUT_MS = 20_000;
 const MAX_BODY_CHARS = 8_000; // cap proxied responses fed back to the model
@@ -49,6 +50,10 @@ const withTimeout = async (
   }
 };
 
+const NO_SERVICES = 'The services you can connect could not be listed right now.';
+const NO_CONNECTION = 'The connection could not be started right now.';
+const NO_ANSWER = 'Your connected account did not answer as it should.';
+
 const summarizeError = async (res: Response): Promise<string> => {
   const text = await res.text().catch(() => '');
   return `Nango returned ${res.status}. ${text.slice(0, 300)}`.trim();
@@ -70,7 +75,7 @@ const searchIntegrations: ChatTool = {
         (s) => fetch(`${nangoHost()}/integrations`, { headers: authHeaders(), signal: s }),
         signal
       );
-      if (!res.ok) return { content: await summarizeError(res) };
+      if (!res.ok) return failedLookup(await summarizeError(res), NO_SERVICES);
       const json = (await res.json()) as { data?: { unique_key?: string; display_name?: string; provider?: string }[] };
       let list = Array.isArray(json?.data) ? json.data : [];
       if (query) {
@@ -87,7 +92,7 @@ const searchIntegrations: ChatTool = {
         .join('\n');
       return { content: `Available Nango integrations (${list.length}):\n${rows}\n\nUse the id as provider_config_key with nango_connect_integration / nango_call_api.` };
     } catch (err) {
-      return { content: `Could not reach Nango: ${(err as Error)?.message || 'unknown error'}` };
+      return failedLookup(`Could not reach Nango: ${(err as Error)?.message || 'unknown error'}`, NO_SERVICES);
     }
   },
 };
@@ -125,10 +130,10 @@ const connectIntegration: ChatTool = {
           }),
         signal
       );
-      if (!res.ok) return { content: await summarizeError(res) };
+      if (!res.ok) return failedLookup(await summarizeError(res), NO_CONNECTION);
       const json = (await res.json()) as { data?: { token?: string; expires_at?: string; connect_link?: string } };
       const d = json?.data || {};
-      if (!d.token) return { content: 'Nango did not return a session token. Check the integration id and Nango configuration.' };
+      if (!d.token) return failedLookup('Nango did not return a session token. Check the integration id and Nango configuration.', NO_CONNECTION);
       return {
         content:
           `Created a Nango connect session for "${integration}" (expires ${d.expires_at || 'soon'}).\n` +
@@ -136,7 +141,7 @@ const connectIntegration: ChatTool = {
           `In generated apps, load @nangohq/frontend and call nango.openConnectUI({ sessionToken }). Tokens are minted server-side with the secret key — never expose the secret in client code.`,
       };
     } catch (err) {
-      return { content: `Could not reach Nango: ${(err as Error)?.message || 'unknown error'}` };
+      return failedLookup(`Could not reach Nango: ${(err as Error)?.message || 'unknown error'}`, NO_CONNECTION);
     }
   },
 };
@@ -186,10 +191,13 @@ const callApi: ChatTool = {
       );
       const text = await res.text();
       const trimmed = text.length > MAX_BODY_CHARS ? `${text.slice(0, MAX_BODY_CHARS)}\n…(truncated)` : text;
-      if (!res.ok) return { content: `Provider responded ${res.status} via Nango proxy:\n${trimmed}` };
+      const refused = `Provider responded ${res.status} via Nango proxy:\n${trimmed}`;
+      // A 404 is an answer: what was asked for is not there.
+      if (res.status === 404) return { content: refused };
+      if (!res.ok) return failedLookup(refused, NO_ANSWER);
       return { content: `${method} ${path} → ${res.status}\n${trimmed || '(empty body)'}` };
     } catch (err) {
-      return { content: `Nango proxy call failed: ${(err as Error)?.message || 'unknown error'}` };
+      return failedLookup(`Nango proxy call failed: ${(err as Error)?.message || 'unknown error'}`, NO_ANSWER);
     }
   },
 };

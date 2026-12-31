@@ -169,22 +169,18 @@ interface GeoHit {
 
 // Nominatim (OSM) — commercial-OK under fair use; descriptive UA required.
 const nominatimGeocode = async (place: string, signal?: AbortSignal): Promise<GeoHit | null> => {
-  try {
-    const rows = await fetchJson<any[]>(
-      `${NOMINATIM}?q=${encodeURIComponent(place)}&format=json&limit=1&addressdetails=0&accept-language=en`,
-      signal
-    );
-    const hit = Array.isArray(rows) ? rows[0] : null;
-    const lat = Number(hit?.lat);
-    const lon = Number(hit?.lon);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-    // display_name is verbose ("City, County, State, Zip, Country") — keep it short.
-    const parts = String(hit.display_name || place).split(',').map((s: string) => s.trim());
-    const label = parts.length > 2 ? [parts[0], parts[1], parts[parts.length - 1]].join(', ') : parts.join(', ');
-    return { latitude: lat, longitude: lon, label };
-  } catch {
-    return null;
-  }
+  const rows = await fetchJson<any[]>(
+    `${NOMINATIM}?q=${encodeURIComponent(place)}&format=json&limit=1&addressdetails=0&accept-language=en`,
+    signal
+  );
+  const hit = Array.isArray(rows) ? rows[0] : null;
+  const lat = Number(hit?.lat);
+  const lon = Number(hit?.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  // display_name is verbose ("City, County, State, Zip, Country") — keep it short.
+  const parts = String(hit.display_name || place).split(',').map((s: string) => s.trim());
+  const label = parts.length > 2 ? [parts[0], parts[1], parts[parts.length - 1]].join(', ') : parts.join(', ');
+  return { latitude: lat, longitude: lon, label };
 };
 
 // Open-Meteo's geocoder wants a SIMPLE name ("Ashburn"), so a "City, Region, Country" string
@@ -224,8 +220,17 @@ const openMeteoGeocode = async (place: string, signal?: AbortSignal): Promise<Ge
   return null;
 };
 
-const geocodePlace = async (place: string, signal?: AbortSignal): Promise<GeoHit | null> =>
-  (await nominatimGeocode(place, signal)) || (await openMeteoGeocode(place, signal));
+/** Null when the place is not known. With the first source down and nothing from the second, that is not known, so it throws. */
+const geocodePlace = async (place: string, signal?: AbortSignal): Promise<GeoHit | null> => {
+  let unanswered: unknown;
+  const first = await nominatimGeocode(place, signal).catch((err: unknown) => {
+    unanswered = err;
+    return null;
+  });
+  const hit = first || (await openMeteoGeocode(place, signal));
+  if (!hit && unanswered) throw unanswered;
+  return hit;
+};
 
 // Open-Meteo forecast → WeatherArtifact (used when configured, or as uptime fallback).
 const getOpenMeteoWeather = async (hit: GeoHit, signal?: AbortSignal): Promise<WeatherArtifact> => {

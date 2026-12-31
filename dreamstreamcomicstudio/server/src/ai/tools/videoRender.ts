@@ -5,8 +5,11 @@
 // See deploy/studio-tools/ + docs/chat/INTEGRATIONS-VIDEO.md for the worker.
 
 import type { ChatTool, ToolExecResult } from './types.js';
+import { failedLookup } from './failedLookup.js';
 
 const RENDER_TIMEOUT_MS = 120_000; // renders take a while
+
+const NO_VIDEO = 'The video could not be made right now.';
 
 const workerUrl = (): string => (process.env.STUDIO_VIDEO_RENDER_URL || '').replace(/\/+$/, '');
 export const videoRenderEnabled = (): boolean => Boolean(workerUrl());
@@ -56,14 +59,14 @@ const renderVideo: ChatTool = {
       });
       if (!res.ok) {
         const text = await res.text().catch(() => '');
-        return { content: `Render worker returned ${res.status}. ${text.slice(0, 300)}` };
+        return failedLookup(`Render worker returned ${res.status}. ${text.slice(0, 300)}`, NO_VIDEO);
       }
       const json = (await res.json()) as { url?: string; path?: string; error?: string };
-      if (json.error) return { content: `Render failed: ${json.error}` };
+      if (json.error) return failedLookup(`Render failed: ${json.error}`, NO_VIDEO);
       const out = json.url || json.path;
-      return { content: out ? `Rendered MP4: ${out}` : 'Render completed but the worker returned no output URL.' };
+      return out ? { content: `Rendered MP4: ${out}` } : failedLookup('Render completed but the worker returned no output URL.', NO_VIDEO);
     } catch (err) {
-      return { content: `Video render failed: ${(err as Error)?.message || 'unknown error'}` };
+      return failedLookup(`Video render failed: ${(err as Error)?.message || 'unknown error'}`, NO_VIDEO);
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);

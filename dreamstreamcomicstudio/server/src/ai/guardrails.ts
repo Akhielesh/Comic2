@@ -12,6 +12,7 @@
 // existing notices channel — no new UI — and (b) are written to the capability audit
 // log via `logCapabilityNotice`. The layer never edits the model's text; it annotates.
 
+import { withoutPages } from '../../../shared/websitePage.js';
 import type { CapabilityNotice } from '../../../apiTypes.js';
 import { logCapabilityNotice } from './capabilities.js';
 
@@ -98,8 +99,12 @@ export const scanOutput = (input: GuardrailScanInput): GuardrailResult => {
     }
   }
 
+  // A web page the user asked for is theirs (its prices, its contact address), not a claim of this answer: the checks
+  // below read the words around it. The credential scan above reads all of it.
+  const said = withoutPages(text);
+
   // 2) Email / PII — lower severity (emails are often legitimately part of an answer).
-  const emails = text.match(EMAIL_RE);
+  const emails = said.match(EMAIL_RE);
   if (emails && emails.length) {
     flags.push({
       type: 'pii_email',
@@ -110,8 +115,8 @@ export const scanOutput = (input: GuardrailScanInput): GuardrailResult => {
   }
 
   // 3) Fabrication of figures — money/market numbers stated with no tool call to back them.
-  if (!input.toolRan && (MONEY_RE.test(text) || PRICE_CLAIM_RE.test(text))) {
-    const samples = uniqueLimited(text.match(MONEY_RE_G) || [], 3);
+  if (!input.toolRan && (MONEY_RE.test(said) || PRICE_CLAIM_RE.test(said))) {
+    const samples = uniqueLimited(said.match(MONEY_RE_G) || [], 3);
     flags.push({
       type: 'unverified_figures',
       level: 'warn',
@@ -122,7 +127,7 @@ export const scanOutput = (input: GuardrailScanInput): GuardrailResult => {
   }
 
   // 4) Missing citations — claims a source but carries none.
-  if (input.citationCount === 0 && SOURCE_CLAIM_RE.test(text)) {
+  if (input.citationCount === 0 && SOURCE_CLAIM_RE.test(said)) {
     flags.push({
       type: 'missing_citations',
       level: 'info',

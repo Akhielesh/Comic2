@@ -14,6 +14,7 @@ import { GALLERY_DEMOS } from '../ComponentGallery';
 import type { DeckDraftArtifact } from '../../../apiTypes';
 import { ExportError } from '../../comicstudio/export/errors';
 import { checkDeckSpec, deckOverlaps } from '../../../packages/platform-core/src/models/deck/index';
+import { textOn } from '../../../packages/platform-render/src/style';
 
 const file = { blob: new Blob(['x']), fileName: 'deck.pptx', mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', size: 1 };
 
@@ -76,6 +77,88 @@ describe('DeckDraftCard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show slide 2: What we shipped' }));
     expect(screen.getByRole('img', { name: /bar chart: RSVPs by week/ })).toBeTruthy();
     expect(screen.getByText(/Lead with the RSVP numbers/)).toBeTruthy();
+  });
+
+  it('words with a colour of their own have it, and a picture fills its place or is shown whole', () => {
+    const uri = 'data:image/png;base64,iVBORw0KGgo=';
+    const image = (id: string, fit: 'cover' | 'contain') => ({ kind: 'image' as const, id, rect: [0, 0, 1, 1] as [number, number, number, number], layer: 'background' as const, ref: { kind: 'data' as const, dataUri: uri }, alt: `Picture ${id}`, fit });
+    const deck: DeckDraftArtifact['deck'] = {
+      v: 1,
+      title: 'T',
+      size: '16:9',
+      theme: { preset: 'light' },
+      slides: [{ id: 's1', layout: 'content', elements: [image('a', 'cover'), image('b', 'contain'), { kind: 'text', id: 't', rect: [0, 0, 1, 0.2], layer: 'content', role: 'title', align: 'left', color: '#12AB34', paragraphs: [{ runs: [{ text: '312' }] }] }] }]
+    };
+    render(<DeckDraftCard data={{ draftId: 'd', deck, overlaps: [], governed: true }} />);
+    const slide = within(screen.getByRole('region', { name: 'Selected slide' }));
+    expect(slide.getByText('312').closest<HTMLElement>('[style*="color"]')!.style.color).toBe('rgb(18, 171, 52)');
+    expect(slide.getByRole('img', { name: 'Picture a' }).className).toContain('object-cover');
+    expect(slide.getByRole('img', { name: 'Picture b' }).className).toContain('object-contain');
+    expect(slide.getByRole('img', { name: 'Picture b' }).getAttribute('src')).toBe(uri);
+  });
+
+  it('a paragraph takes its direction from its first letter, a table from most of them, and code keeps its spaces', () => {
+    const cell = (text: string) => ({ runs: [{ text }] });
+    const deck: DeckDraftArtifact['deck'] = {
+      v: 1,
+      title: 'T',
+      size: '16:9',
+      theme: { preset: 'light' },
+      slides: [{ id: 's1', layout: 'content', elements: [
+        { kind: 'text', id: 't', rect: [0, 0, 1, 0.3], layer: 'content', align: 'left', paragraphs: [{ runs: [{ text: 'شمس' }], bullet: true, indent: 1 }, { runs: [{ text: '    print(i)', marks: ['code'] }] }] },
+        { kind: 'text', id: 'n', rect: [0, 0.4, 1, 0.1], layer: 'content', align: 'right', paragraphs: [{ runs: [{ text: '7' }] }] },
+        { kind: 'text', id: 'm', rect: [0, 0.4, 1, 0.1], layer: 'content', align: 'right', paragraphs: [{ runs: [{ text: 'AI يغير العالم' }], bullet: true }] },
+        { kind: 'table', id: 'b', rect: [0, 0.5, 1, 0.5], layer: 'content', header: true, rows: [{ cells: [cell('KPI'), cell('السنة')] }, { cells: [cell('المبيعات'), cell('-5%')] }] }
+      ] }]
+    };
+    render(<DeckDraftCard data={{ ...deckDraftDemo, deck }} />);
+    const slide = within(screen.getByRole('region', { name: 'Selected slide' }));
+    const point = slide.getByText('شمس').closest<HTMLElement>('[dir]')!;
+    expect(point.dir).toBe('auto');
+    // At the side where its language starts, with its indent there too.
+    expect(point.closest<HTMLElement>('[style*="text-align"]')!.style.textAlign).toBe('start');
+    expect(point.style.marginInlineStart).not.toBe('');
+    expect(slide.getByText('7').closest<HTMLElement>('[style*="text-align"]')!.style.textAlign).toBe('right');
+    // Set to the right, a point that begins with a Latin word still runs from there.
+    expect(slide.getByText('AI يغير العالم').closest<HTMLElement>('[dir]')!.dir).toBe('rtl');
+    expect(slide.getByText('السنة').closest('table')!.dir).toBe('rtl');
+    expect(slide.getByText('KPI').closest('td')!.style.textAlign).toBe('right');
+    // A minus stays before its number.
+    expect(slide.getByText('-5%').closest('td')!.dir).toBe('ltr');
+    expect(slide.getByText('print(i)').className).toContain('whitespace-pre-wrap');
+  });
+
+  it('the names under a chart get the room their letters take: a Japanese one twice that of a Latin one', () => {
+    const legend = (first: string) => {
+      const series = [first, 'B'].map((name) => ({ name, values: [1, 2] }));
+      const deck: DeckDraftArtifact['deck'] = { v: 1, title: 'T', size: '16:9', theme: { preset: 'light' }, slides: [{ id: 's1', layout: 'content', elements: [{ kind: 'chart', id: 'c', rect: [0, 0, 1, 1], layer: 'content', chart: 'line', categories: ['1', '2'], series }] }] };
+      const view = render(<DeckDraftCard data={{ ...deckDraftDemo, deck }} />);
+      const groups = [...within(screen.getByRole('region', { name: 'Selected slide' })).getByRole('img', { name: 'line chart' }).querySelectorAll('g[transform]')];
+      const at = groups.map((g) => Number(/\(([\d.]+)/.exec(g.getAttribute('transform')!)![1]));
+      const name = groups[0].textContent;
+      view.unmount();
+      return { apart: at[1] - at[0], name };
+    };
+    expect(legend('平均滞在').apart).toBe(legend('Visitors').apart);
+    expect(legend('平均滞在時間平均滞在時間')).toEqual({ apart: legend('A name of 17 long').apart, name: '平均滞在時間平均…' });
+  });
+
+  it('a table head is written in the ink the file uses on that accent, and its cells wrap', () => {
+    for (const accent of ['#F4B400', '#111827', '#22D3EE', '#1F6FEB', '#CB4519']) {
+      const deck: DeckDraftArtifact['deck'] = {
+        v: 1,
+        title: 'T',
+        size: '16:9',
+        theme: { preset: 'light', accent },
+        slides: [{ id: 's1', layout: 'content', elements: [{ kind: 'table', id: 't', rect: [0, 0, 1, 1], layer: 'content', header: true, rows: ['Head', 'Cell'].map((text) => ({ cells: [{ runs: [{ text }] }] })) }] }]
+      };
+      const view = render(<DeckDraftCard data={{ ...deckDraftDemo, deck }} />);
+      const [head, cell] = [...view.container.querySelectorAll('td')];
+      const rgb = `#${textOn(accent.slice(1))}`.match(/\w\w/g)!.map((x) => parseInt(x, 16));
+      expect(head.style.color, accent).toBe(`rgb(${rgb.join(', ')})`);
+      expect(cell.className).not.toContain('truncate');
+      view.unmount();
+    }
   });
 
   it('the usage line names no amount (the chat turn already counted it), so nobody sees $ or "Free"', () => {

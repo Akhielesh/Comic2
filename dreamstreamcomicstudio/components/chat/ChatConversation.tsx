@@ -17,6 +17,7 @@ import { ChatModelChip } from './ChatModelChip';
 import { FollowUpChips } from './FollowUpChips';
 import type { ConnectedDataAction } from './connectorPrivacy';
 import { CHAT_COLUMN } from './chatColumn';
+import { ChatPictures, useChatPictures } from './chatPictures';
 import { useStickToBottom } from './useStickToBottom';
 import { useStableActions } from './useStableActions';
 import type { TurnFailureAction } from './TurnNotice';
@@ -237,6 +238,8 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   const turnsRef = useRef(session.turns);
   turnsRef.current = session.turns;
   const hasTurn = React.useCallback((turnId: string) => turnsRef.current.some((t) => t.id === turnId), []);
+  // A page built in this chat may show any picture of it.
+  const pictures = useChatPictures(session.turns);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(session.title);
   const lastTurn = session.turns[session.turns.length - 1];
@@ -412,21 +415,23 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
         {session.turns.length === 0 ? (
           <StartScreen />
         ) : (
-          session.turns.map((turn, i) => (
-            <TurnRow
-              key={turn.id}
-              turn={turn}
-              sessionId={session.id}
-              busy={busy}
-              isLast={i === session.turns.length - 1}
-              generating={turn.id === generatingTurnId}
-              autoSpeak={turn.id === speakTurnId}
-              canUseAuto={!session.autoMode && !lockedModel}
-              nextModelId={lockedModel?.id ?? session.modelId}
-              nextModelName={lockedModel?.name ?? session.modelName}
-              actions={actions}
-            />
-          ))
+          <ChatPictures.Provider value={pictures}>
+            {session.turns.map((turn, i) => (
+              <TurnRow
+                key={turn.id}
+                turn={turn}
+                sessionId={session.id}
+                busy={busy}
+                isLast={i === session.turns.length - 1}
+                generating={turn.id === generatingTurnId}
+                autoSpeak={turn.id === speakTurnId}
+                canUseAuto={!session.autoMode && !lockedModel}
+                nextModelId={lockedModel?.id ?? session.modelId}
+                nextModelName={lockedModel?.name ?? session.modelName}
+                actions={actions}
+              />
+            ))}
+          </ChatPictures.Provider>
         )}
 
         {/* Proactive follow-up suggestions after the latest completed answer. */}

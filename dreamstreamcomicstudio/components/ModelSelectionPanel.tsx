@@ -14,6 +14,7 @@ import {
 } from '../services/modelSelection';
 import { getActiveKey, hasUsableKey } from '../services/apiKeys';
 import { getCapabilities, featureSupport } from '../services/modelCapabilities';
+import { canAnswerInChat } from '../shared/modelCapabilities';
 import { useModelSourceScope } from '../hooks/useModelSourceScope';
 import { PROVIDERS_ORDERED, getProviderDef } from '../shared/providers';
 import { ProviderLogo, hasProviderLogo } from './providerLogos';
@@ -273,7 +274,8 @@ export const ModelSelectionPanel: React.FC<{ admin?: boolean }> = ({ admin = fal
   const locked = (sel.lockedSource ?? null) as ModelSourceId | null;
   const inScope = (m: CatalogModel) => sourceScope.active.includes(m.source) && (!locked || m.source === locked);
   const imageModels = useMemo(() => catalog.filter((m) => m.supportsImageOutput && inScope(m)), [catalog, locked, sourceScope]);
-  const textModels = useMemo(() => catalog.filter((m) => !m.supportsImageOutput && inScope(m)), [catalog, locked, sourceScope]);
+  // The text default answers every chat on Auto, so a model no chat can use is not offered for it.
+  const textModels = useMemo(() => catalog.filter((m) => !m.supportsImageOutput && canAnswerInChat(m) && inScope(m)), [catalog, locked, sourceScope]);
   const sourceAvailable = (s: ModelSourceId) => sourceScope.active.includes(s);
   const sourceUnavailableNote = (s: ModelSourceId): string => {
     if (sourceScope.active.includes(s)) return '';

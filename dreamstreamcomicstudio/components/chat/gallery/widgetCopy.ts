@@ -62,6 +62,7 @@ export const WIDGET_COPY: Record<string, WidgetCopy> = {
   sql_exercise: { label: 'SQL practice', line: 'Write a query, run it and see the rows.', needs: ['study'] },
   code_exercise: { label: 'Code practice', line: 'Edit the code, run it and see what it prints.', needs: ['study'] },
   resource_bundle: { label: 'Study pack', line: 'A guide, questions and cards to download together.', needs: ['study', 'work'] },
+  made_files: { label: 'Files made for you', line: 'Tables, documents and archives from a script, ready to save.', needs: ['work', 'create'] },
 
   // Travel
   itinerary: { label: 'Trip plan', line: 'Your trip day by day, with a map, costs and the weather.', needs: ['travel'] },

@@ -82,6 +82,28 @@ describe('connector AI tools', () => {
     expect(res.content).toMatch(/reconnect/i);
   });
 
+  it.each([
+    ['gmail_search', { query: 'x' }, 'Gmail could not be reached right now.'],
+    ['gmail_unread', {}, 'Gmail could not be reached right now.'],
+    ['calendar_agenda', {}, 'Your calendar could not be reached right now.'],
+    ['calendar_find_free_time', {}, 'Your calendar could not be reached right now.'],
+    ['sheets_read', { spreadsheetId: 's' }, 'Your sheet could not be read right now.']
+  ])('%s: an account that does not answer is named in the note', async (tool, args, said) => {
+    (store.getActiveConnection as any).mockResolvedValue(row);
+    (connectorRegistry.get as any).mockReturnValue({ metadata: { capabilities: {} }, fetch: vi.fn(async () => { throw new Error('upstream 503'); }) });
+    const res = await buildConnectorTool(tool, { userId: 'u1' })!.execute(args);
+    expect(res.notice).toEqual({ level: 'warn', message: said });
+    expect(res.content).toContain('503');
+  });
+
+  it('a lookup of the connection, or a search over all of them, that fails says which', async () => {
+    (connectorRegistry.get as any).mockReturnValue(okConnector([]));
+    (store.getActiveConnection as any).mockRejectedValueOnce(new Error('db down'));
+    expect((await buildConnectorTool('drive_search', { userId: 'u1' })!.execute({ query: 'x' })).notice?.message).toMatch(/^Your .*Drive connection could not be checked right now\.$/);
+    (retrieval.retrieveItems as any).mockRejectedValueOnce(new Error('db down'));
+    expect((await buildConnectorTool('connected_data_search', { userId: 'u1' })!.execute({ query: 'x' })).notice?.message).toBe('Your connected accounts could not be searched right now.');
+  });
+
   it('connected_data_search runs a scoped RAG query over synced items', async () => {
     (retrieval.retrieveItems as any).mockResolvedValue([
       { title: 'Doc A', snippet: 'about widgets', url: 'https://x/a', author: null, occurred_at: '2026-01-01T00:00:00Z', connector_id: 'google_drive', kind: 'document' }

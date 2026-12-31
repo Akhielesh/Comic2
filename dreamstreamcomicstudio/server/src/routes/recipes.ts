@@ -177,7 +177,7 @@ recipesRouter.post('/run', async (req, res, next) => {
     // Sized from what the run sends (history + the recipe's own text; the recipe brings its own
     // tools) and floored at the live catalog price of every model it may be billed for (S9).
     const recipeChars = (recipe.instructions?.length || 0) + (recipe.prompt?.length || 0) + JSON.stringify(values).length;
-    const inputTokens = preparedInputTokens({ ...p, tools: [] }, recipeChars);
+    const inputTokens = preparedInputTokens({ ...p, tools: [], website: undefined, slides: undefined }, recipeChars);
     const priced = chatPricedModels(p);
     const baseFloorUsd = await catalogHoldFloorUsd([p.model, ...(priced || [])], inputTokens, RECIPE_HOLD_OUTPUT_TOKENS);
     // A swarm recipe of a connector run puts its planner and agents on a paid model (the swarm's
@@ -362,7 +362,7 @@ recipesRouter.post('/distill', async (req, res, next) => {
 
     // Sized from what the reflection sends (the goal + the transcript, which distillRecipe caps
     // at 12,000 characters) and floored at the live catalog price (S9).
-    const inputTokens = preparedInputTokens({ ...p, tools: [] }, goal.length + Math.min(transcript.length, 12_000));
+    const inputTokens = preparedInputTokens({ ...p, tools: [], website: undefined, slides: undefined }, goal.length + Math.min(transcript.length, 12_000));
     const priced = chatPricedModels(p);
     const floorUsd = await catalogHoldFloorUsd([p.model, ...(priced || [])], inputTokens, RECIPE_HOLD_OUTPUT_TOKENS);
     reserve = req.user?.id

@@ -246,10 +246,12 @@ Container in 2026-10 (`adminak/` in `Akhielesh/Akhielesh`); the site Worker fall
 
 ### What holds memory while awake (unchanged from the Railway era)
 - **What holds memory 24/7 (= the dominant cost):**
-  - **Pyodide** (`server/src/services/pyodideRunner.ts`) — CPython-in-WASM, one reused
-    instance, packages loaded **on demand** (`loadPackagesFromImports`). WASM linear memory
-    never shrinks → eager preloading pandas/numpy would permanently pin ~500 MB. **Never
-    re-add eager preload.**
+  - **Pyodide** (`server/src/services/pyodideRunner.ts`) — CPython-in-WASM, one instance at a time that serves one
+    person, packages loaded **on demand** (`loadPackagesFromImports`). WASM linear memory never shrinks → eager
+    preloading pandas/numpy would permanently pin ~500 MB. **Never re-add eager preload.** A script of somebody else
+    starts in a new instance, which begins from a 30 MB copy of Python's memory taken before any script ran, so the
+    change takes about 2 s on the server instead of about 12 s. One that has grown past 300 MB is replaced after its
+    script. Limits per run: 512 MB of memory, 100 MB of files, 1 MB of printed text per stream.
   - `sharp` (image processing), in-process model catalog (~440 KB JSON), Express + routers.
 - **Cost posture:** the container sleeps 15 min after the last *request* (outbound traffic
   doesn't keep it awake, unlike Railway App-Sleeping); **no Redis** on the backend
