@@ -2,7 +2,7 @@
 // through the spend gate with their quote. Synthetic fixtures only.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { emptyRender, pageSpecHash, type Card, type ComicDoc, type NoticeFix, type Page } from '../../../../shared/comic/doc';
 import { formatUsd } from '../../../../shared/comic/models';
 import { applyOps, type DocOp } from '../../../../shared/comic/ops';
@@ -55,7 +55,8 @@ const qcNotice = (): Notice => ({
 const fakeStudio = (over: Partial<NoticeCardStudio> = {}): NoticeCardStudio & { act: ReturnType<typeof vi.fn> } =>
   ({ act: vi.fn(async () => undefined), byok: false, caps: DEFAULT_CAPS, ...over }) as NoticeCardStudio & { act: ReturnType<typeof vi.fn> };
 
-const flush = () => new Promise((r) => setTimeout(r, 0));
+// In act, so what the click started is on the page too, not only sent.
+const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
 /** A synthetic 6-panel page 2 (the ids the notices above target): undrawn unless `drawn` is applied. */
 const page2 = (): Page => ({

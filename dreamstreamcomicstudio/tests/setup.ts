@@ -1,5 +1,6 @@
+import { createRequire } from 'node:module';
 import '@testing-library/jest-dom';
-import { afterAll, afterEach, beforeEach } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
 
 // jsdom doesn't implement matchMedia, which responsive components (ComicReader,
 // AIChatPlatform, …) call to detect viewport width. Provide a desktop-defaulting stub
@@ -16,6 +17,26 @@ if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
     dispatchEvent: () => false
   })) as unknown as typeof window.matchMedia;
 }
+
+// A wait (findBy…, waitFor) ends when React is done too. Testing Library ends one with a setTimeout(0), but React runs
+// its effects from a setImmediate, and on a busy machine the timer can go first: the text a test waited for is there,
+// while the address, a listener or a chunk that follows from it is not. Files that never load Testing Library pay
+// nothing. Its own test: tests/config/waitsForReact.test.tsx.
+const realSetImmediate = globalThis.setImmediate;
+beforeAll(() => {
+  const require = createRequire(import.meta.url);
+  const dom = require.cache[require.resolve('@testing-library/dom')]?.exports as typeof import('@testing-library/dom') | undefined;
+  if (!dom) return;
+  const { asyncWrapper } = dom.getConfig();
+  dom.configure({
+    asyncWrapper: (cb) =>
+      asyncWrapper(async () => {
+        const result = await cb();
+        await new Promise<void>((done) => realSetImmediate(done));
+        return result;
+      })
+  });
+});
 
 // Comic Studio's live-turn registry (components/comicstudio/live/studioStreams.ts) is page-scope on purpose: a turn
 // outlives the studio that started it. In tests that means a stream one test left open would be adopted by the next
