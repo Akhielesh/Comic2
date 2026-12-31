@@ -58,6 +58,8 @@ export interface WikiSearchHit {
   /** Page key (title with underscores), the REST summary's path segment. */
   key: string;
   title: string;
+  /** Another name of the page that the words fitted (a redirect): "La casa de papel" for "Money Heist". */
+  matched?: string;
   description?: string;
   /** The search snippet, as Wikipedia sends it (it carries <span class="searchmatch"> marks). */
   excerpt?: string;
@@ -77,7 +79,8 @@ export const wikiSearch = async (host: string, query: string, limit: number, opt
       if (!key || !title) return [];
       const description = text(page.description);
       const excerpt = text(page.excerpt);
-      return [{ key, title, ...(description ? { description } : {}), ...(excerpt ? { excerpt } : {}) }];
+      const matched = text(page.matched_title);
+      return [{ key, title, ...(matched ? { matched } : {}), ...(description ? { description } : {}), ...(excerpt ? { excerpt } : {}) }];
     })
     .slice(0, n);
 };
@@ -165,11 +168,11 @@ export class WikidataUnavailableError extends Error {
   }
 }
 
-interface Snak {
+export interface Snak {
   snaktype?: string;
   datavalue?: { type?: string; value?: unknown };
 }
-interface Statement {
+export interface Statement {
   mainsnak?: Snak;
   rank?: string;
   qualifiers?: Record<string, Snak[] | undefined>;
@@ -206,7 +209,7 @@ const SQUARE_KILOMETRE = /\/Q712226$/;
 const QID = /^Q\d{1,12}$/;
 const LABEL_MAX = 80;
 
-const cleanLabel = (v: unknown): string | undefined => {
+export const cleanLabel = (v: unknown): string | undefined => {
   if (typeof v !== 'string') return undefined;
   const s = v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, LABEL_MAX);
   return s || undefined;
@@ -219,19 +222,19 @@ const currentStatements = (entity: WikidataEntity | undefined, prop: string): St
   );
 
 /** The current statements, narrowed to the preferred ones when Wikidata marks any. */
-const bestStatements = (entity: WikidataEntity | undefined, prop: string): Statement[] => {
+export const bestStatements = (entity: WikidataEntity | undefined, prop: string): Statement[] => {
   const current = currentStatements(entity, prop);
   const preferred = current.filter((s) => s.rank === 'preferred');
   return preferred.length ? preferred : current;
 };
 
-const itemId = (s: Statement): string | undefined => {
+export const itemId = (s: Statement): string | undefined => {
   const v = s.mainsnak?.datavalue?.value;
   const id = record(v) ? v.id : undefined;
   return typeof id === 'string' && QID.test(id) ? id : undefined;
 };
 
-const quantity = (s: Statement): { amount: number; unit: string } | undefined => {
+export const quantity = (s: Statement): { amount: number; unit: string } | undefined => {
   const v = s.mainsnak?.datavalue?.value;
   if (!record(v) || typeof v.amount !== 'string') return undefined;
   const amount = Number(v.amount);
@@ -320,7 +323,7 @@ const wikidataGet = async (params: Record<string, string>, opts: WikiFetchOption
   return data;
 };
 
-const getEntities = async (params: Record<string, string>, props: string, opts: WikiFetchOptions): Promise<WikidataEntity[]> => {
+export const getEntities = async (params: Record<string, string>, props: string, opts: WikiFetchOptions): Promise<WikidataEntity[]> => {
   const data = await wikidataGet({ action: 'wbgetentities', props, languages: 'en', ...params }, opts);
   if (!record(data.entities)) throw new WikidataUnavailableError();
   return Object.values(data.entities).filter(
@@ -405,14 +408,18 @@ const lookUpCountry = async (input: string, opts: WikiFetchOptions): Promise<Cou
   if (!entity) return null;
 
   const wanted = labelIdsFor(entity);
+  return parseWikidataCountry(entity, await wikidataLabels(wanted, opts));
+};
+
+/** The English names of these items (50 at most). An item without one is left out. */
+export const wikidataLabels = async (itemIds: readonly string[], opts: WikiFetchOptions = {}): Promise<Record<string, string>> => {
   const labels: Record<string, string> = {};
-  if (wanted.length) {
-    const data = await wikidataGet({ action: 'wbgetentities', props: 'labels', languages: 'en', languagefallback: '1', ids: wanted.join('|') }, opts);
-    if (!record(data.entities)) throw new WikidataUnavailableError();
-    for (const [id, e] of Object.entries(data.entities)) {
-      const label = record(e) && record(e.labels) && record(e.labels.en) ? cleanLabel(e.labels.en.value) : undefined;
-      if (label && QID.test(id)) labels[id] = label;
-    }
+  if (!itemIds.length) return labels;
+  const data = await wikidataGet({ action: 'wbgetentities', props: 'labels', languages: 'en', languagefallback: '1', ids: itemIds.slice(0, 50).join('|') }, opts);
+  if (!record(data.entities)) throw new WikidataUnavailableError();
+  for (const [id, e] of Object.entries(data.entities)) {
+    const label = record(e) && record(e.labels) && record(e.labels.en) ? cleanLabel(e.labels.en.value) : undefined;
+    if (label && QID.test(id)) labels[id] = label;
   }
-  return parseWikidataCountry(entity, labels);
+  return labels;
 };

@@ -8,6 +8,7 @@ engine (Node), so the shipped sources compile against the ES2017 library alone: 
 |---|---|---|
 | `renderDocx(doc, opts)` | RichDoc v1 | `.docx` bytes (`Uint8Array`) |
 | `renderPptx(deck, opts)` | DeckSpec v1 | `.pptx` bytes (`Uint8Array`) |
+| `renderScenes(deck, opts)` | `DeckScenes` (platform-core `layoutStory`) | `.pptx` bytes (`Uint8Array`) |
 | `richdocFromMarkdown(md, opts)` | Markdown (CommonMark + GFM) | RichDoc v1 within every contract cap |
 
 Every refusal is a `RenderError` with a stable `code`: `blocked`, `overlap`, `invalid`, `unsupported`,
@@ -22,11 +23,11 @@ Every refusal is a `RenderError` with a stable `code`: `blocked`, `overlap`, `in
   browser passes a canvas one) or refused as `unsupported`, because not every Word and PowerPoint reader takes it.
   Before any decode its header is measured: over 12,000 px a side or 50 megapixels (plan §9) is `too-large`, and a
   size that cannot be read is `unsupported`, so a tiny file declaring a gigapixel canvas never reaches the canvas.
-- **The vendored PptxGenJS refuses the same things itself** (`src/vendor/pptxgenjs/PATCHES.md`, P0–P10): no `path`,
+- **The vendored PptxGenJS refuses the same things itself** (`src/vendor/pptxgenjs/PATCHES.md`, P0–P14): no `path`,
   no URL or SVG image, no media, no background path, `https:`/`mailto:` hyperlinks only, no `node:fs`, `node:https`,
   `XMLHttpRequest` or `writeFile`. P8 fixes an upstream bug (one `<a:pPr>` per paragraph); P9 makes each chart's
   embedded workbook name the deck's author instead of the library; P10 fixes another (one paragraph per
-  speaker-notes line).
+  speaker-notes line); P11–P14 let a title keep its own place in its placeholder and add two chart options.
 - **Links survive only as `https:` or `mailto:`** (`isSafeHref` from platform-core); any other link keeps its text and
   loses the link. Text is escaped by the writers and cleaned of characters XML cannot carry and of bidi overrides.
 - **Markdown is data.** Raw HTML is dropped at any depth, list items and table cells included (with the content of
@@ -38,6 +39,9 @@ Every refusal is a `RenderError` with a stable `code`: `blocked`, `overlap`, `in
 - **Decks are laid out by their own rectangles.** `renderPptx` refuses a deck while two `content` elements of a
   slide overlap (`RenderError('overlap')`, with every pair in `overlaps`), using the rule of platform-core's
   `overlapCheck` (`contentOverlaps` here; a host may pass `overlapCheck` itself).
+- **Finished slides are written down as they are.** `renderScenes` places every item in the box `layoutStory` gave it, as
+  what it is: text, a table, a chart with its figures behind "Edit Data", the slide's title as its title, its notes as
+  notes, a slide left out of the show as a hidden slide. It names the fonts and does not embed them.
 - **Page breaks are sections** in DOCX: `pageBreakBefore` gives a next-page section break, otherwise a continuous one,
   so no paragraph is restyled to carry a break.
 

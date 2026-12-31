@@ -1,4 +1,4 @@
-import { MAX_INLINE_ATTACHMENT_CHARS } from '../../shared/attachmentLimits';
+import { MAX_IMAGE_ATTACHMENTS, MAX_INLINE_ATTACHMENT_CHARS, MAX_REQUEST_CHARS } from '../../shared/attachmentLimits';
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Box, Code2, Loader2, Map as MapIcon, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, PlayCircle, X } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
@@ -16,14 +16,18 @@ import { identityKey } from '../../services/sessionIdentity';
 import { ChatModelPicker } from './ChatModelPicker';
 import { ChatProjectModal } from './ChatProjectModal';
 import { ChatSettingsModal } from './ChatSettingsModal';
+import { useAccountsLinked, useChatSettingsRequests } from './chatSettingsLink';
 import { listCustomAgents } from '../../services/chatAgents';
 import { ChatPanelContext } from './panelContext';
 import { applyAgentStep } from './agentActivity';
 import { AllowanceBanner } from './AllowanceBanner';
-import { UsageMeter } from '../usage/UsageMeter';
+import { ChatSourcesHost } from '../usage/sources/ChatSourcesHost';
+import { SourceChip } from '../usage/sources/SourceChip';
+import { followChatSpend } from '../usage/sources/chatSources';
+import { answeringProvider } from '../../services/chatPayer';
 import { MediaPanel, type MediaPanelData } from './MediaPanel';
 import type { PlaygroundData } from './MultiFilePlayground';
-import type { ChatArtifact, MapArtifact, AgentActivityEvent, AgentActivityStep, Design3DArtifact } from '../../apiTypes';
+import type { ChatArtifact, MapArtifact, AgentActivityEvent, Design3DArtifact } from '../../apiTypes';
 import { CANVAS_BG, SIDEBAR_BG, GLASS, HEADING, INK, MUTED, ACCENT_TEXT, CONTROL_BTN, SCRIM, Z } from './studioDesign';
 import { IconButton } from '../ds/IconButton';
 import { isImeComposing } from '../ds/enterKey';
@@ -32,18 +36,23 @@ import { useIsAdmin } from '../../hooks/useIsAdmin';
 import { isFreeOnly, setFreeOnly } from '../../services/freeOnlyMode';
 import {
   connectedDataNoticeOf,
-  connectorMarkerFor,
-  isConnectorToolName,
   isFreeModel,
   mayRunOnFreeModel,
   standardModelStep,
-  stoppedTurnMarker,
   turnCarriesConnectorData,
   type ConnectedDataAction
 } from './connectorPrivacy';
 import { requestAccountSettings } from '../account/accountNav';
 import type { TurnFailureAction } from './TurnNotice';
 import { useStableActions } from './useStableActions';
+import { livePatchOf } from './turnStage';
+import {
+  applyVariant, CLEARED, CONTINUE_MESSAGE, isBlankRun, mayStillBeKept, newRun, notKept, pendingAnswerOf, savableSession, settleLoadedTurns,
+  signVersion, toFailedTurn, toInterruptedTurn, toNoticeTurn, toStoppedTurn, toWholeTurn, withAnswer, withPending, withoutPending
+} from './answerRun';
+import { isHistoryTurn, toRequestMessage } from './context/requestMessages';
+import { requestHistory, roomOf, withReceipt } from './context/contextPlan';
+import { useChatContextControls } from './context/useChatContextControls';
 import { fetchModelSpeed, pickFasterModel } from '../../services/modelSpeed';
 import { ArtifactTurnsContext, withoutSettledCards, type ArtifactTurnRef, type ArtifactTurnsValue } from './artifacts/ChatArtifacts';
 import { namedOutcomes, type OutcomeSource } from './artifacts/cardOutcomes';
@@ -52,6 +61,7 @@ import {
   beginStream,
   clearTurnLive,
   dropHotSession,
+  endedByLeaving,
   endStream,
   getHotSession,
   getTurnLive,
@@ -66,6 +76,7 @@ import {
   subscribeChatStreams,
   unseenAnswerIds
 } from '../../services/chatStreams';
+import { mergeChats, versionOf } from '../../services/chatMerge';
 import { CHAT_OPEN_EVENT, chatAnswered, watchChatSeen } from '../../services/alerts/chatAlerts';
 import { setLooking } from '../../services/alerts/bus';
 import { lastDesignArtifact, newestChatDesign } from '../../services/chatDesign3d';
@@ -98,18 +109,15 @@ const pickExport = <P,>(m: Record<string, unknown>, name: string): { default: Re
 });
 
 /**
- * Slim header for the non-chat views: the sidebar toggle, the view title and the user's usage
- * left (P1-LIMITS) — one calm meter, percent + friendly units, never dollars. The meter renders
- * nothing for admins / exempt accounts / while the usage backend is unavailable, and is the
- * compact 44 px gauge on phones so the row never overflows at 320–360 px.
+ * Slim header for the non-chat views: the sidebar toggle, the view title and what is left on the source that
+ * answers (components/usage/sources/SourceChip), which a chat shows beside its model.
  */
 export const StudioViewHeader: React.FC<{
   title: string;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   sidebarFoldsItself?: boolean;
-  compactMeter: boolean;
-}> = ({ title, sidebarOpen, onToggleSidebar, sidebarFoldsItself = false, compactMeter }) => (
+}> = ({ title, sidebarOpen, onToggleSidebar, sidebarFoldsItself = false }) => (
   <div className={`relative z-20 flex min-w-0 items-center gap-2 sm:gap-3 px-3 sm:px-4 py-3 border-b border-[var(--ds-hairline)] ${GLASS}`}>
     {sidebarFoldsItself ? null : (
       <button
@@ -122,7 +130,7 @@ export const StudioViewHeader: React.FC<{
       </button>
     )}
     <span className={`min-w-0 truncate text-sm ${HEADING}`}>{title}</span>
-    <UsageMeter compact={compactMeter} className="ml-auto" />
+    <SourceChip className="ml-auto" />
   </div>
 );
 
@@ -136,7 +144,7 @@ import { deriveAutoFeatures, deriveModelFeatures } from '../../services/chatFeat
 import { getCapabilities } from '../../services/modelCapabilities';
 import { fetchModelCatalog, prettyModelLabel, sourceLabel, type CatalogModel } from '../../services/modelCatalog';
 import { setActiveModelInfo } from '../../services/activeModelBeacon';
-import type { ChatMemoryResponse, ChatReasoningLevel, ChatRequestMessage, ChatMessagePart } from '../../apiTypes';
+import type { ChatMemoryResponse, ChatReasoningLevel, ChatRequestMessage } from '../../apiTypes';
 import type { Project } from '../../types';
 import { cn } from '../../lib/utils';
 import type { CommandPaletteProps } from './CommandPalette';
@@ -148,15 +156,24 @@ import { voiceInputSupported } from '../../hooks/useDictation';
 import { useFormFactor } from '../comicstudio/mobile/useFormFactor';
 import { Dialog, DialogContent, DialogTitle } from '../ds/Dialog';
 import { SplitPane } from '../ds/SplitPane';
+import { useListStepsAside, useReaderPane } from '../reader/useReaderPane';
+import { useReaderDesk } from './useReaderDesk';
+import { askedHere, rememberAsked } from '../../services/askedRuns';
+import { resumeChatTurn, stopChatTurn, TurnNotKeptError, type TurnLink } from '../../services/turnStream';
+import { onPageHidden, onReturn } from '../../services/resume';
+import { requestSignIn } from '../../services/signInRequest';
 import { sendChatMessageStream, runSwarmStream, updateChatMemory, generateChatTitle, friendlyChatError, fetchFollowUps } from '../../services/chatApi';
-import { classifyChatFailure, INTERRUPTED_COPY, interruptedNoticeOf, type ChatTurnFailure } from '../../services/chatErrors';
+import { classifyChatFailure, INTERRUPTED_COPY, interruptedNoticeOf } from '../../services/chatErrors';
 import { noteModelAttempt } from '../../services/modelHealth';
-import type { ChatArtifactEvent, ChatAttempt, ChatFinalReceipt, ChatPhase, ChatStatusEvent } from '../../shared/chatStream';
+import type { ChatArtifactEvent, ChatAttempt, ChatPhase, ChatStatusEvent } from '../../shared/chatStream';
 import { countsForHealth } from '../../shared/modelHealth';
 import { buildMessages as followUpMessages, cleanFollowUps, isAnswerTurn, withFollowUps } from './followUps';
 import { listDashboards, OPEN_DASHBOARD_EVENT, requestOpenDashboard } from '../../services/customDashboards';
-import { runRecipe } from '../../services/recipes';
 import type { LibraryItem } from '../../services/chatLibrary';
+import { keepFromAnswer } from '../../services/library/fromAnswer';
+import { noteAsked, warmReferences } from '../../services/library/reference';
+import { attachmentsForSend, filesForRequest, pagePictures, tellHand, warmFiles } from '../../services/chatFiles';
+import { FileCitesProvider } from './files/FileCites';
 import { gatherClientContext } from '../../services/clientContext';
 // Lightweight, read-only DreamStream workspace context (Comic Studio comics by their mirror facts).
 import { ChatComicsContext } from './artifacts/chatComicsContext';
@@ -164,7 +181,7 @@ import { buildDreamStreamContext } from '../../services/assistantRows';
 import { CHAT_CONNECTORS, toggleConnector, type ChatConnector } from '../../services/chatConnectors';
 import { recommendModels, detectTools } from '../../services/chatSuggest';
 import { isSourceInScope } from '../../services/sourceGovernance';
-import type { ModelSourceId } from '../../services/modelSelection';
+import { getLockedSource, getPreferredSource, type ModelSourceId } from '../../services/modelSelection';
 import { listAllMcpServers, getMcpServersByIds, onMcpServersChanged } from '../../services/mcpServers';
 import { recordToolEvents } from '../../services/toolAnalytics';
 import { captureError, captureEvent } from '../../services/telemetry';
@@ -176,7 +193,6 @@ import {
   createEmptySession,
   deleteChatProject,
   deleteChatSession,
-  deriveSessionTitle,
   getChatMemory,
   getChatSession,
   isChatSessionVisible,
@@ -186,23 +202,26 @@ import {
   isChatOwnedBy,
   markChatMemoryConnected,
   listChatProjects,
+  onChatRowChanged,
   onChatSeedQueued,
+  refreshChatSession,
   takeChatSeeds,
   listChatSessions,
   saveChatProject,
   saveChatSession,
+  saveChatSessionHere,
   setChatMemory,
   setLastActiveChatSessionId,
   syncFromCloud,
   wasDeletedThisSession,
   type ChatArtifactState,
+  type PendingAnswer,
   type ChatAttachment,
   type ChatProject,
   type ChatSession,
-  type ChatTurn,
-  type ChatTurnInterruption,
-  type ChatTurnVariant
+  type ChatTurn
 } from '../../services/chatStorage';
+import { deriveSessionTitle, quietTitle } from '../../services/chatTitle';
 
 interface AIChatPlatformProps {
   onBack: () => void;
@@ -210,187 +229,11 @@ interface AIChatPlatformProps {
   projects: Project[];
 }
 
-// Decode a base64 data: URL back to its text (UTF-8 safe). Used to inline 'text'
-// (pasted-block) attachments into the message so the model reads them.
-const decodeTextAttachment = (dataUrl: string): string => {
-  try {
-    const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
-    return decodeURIComponent(escape(atob(b64)));
-  } catch {
-    return '';
-  }
-};
+// How a stored turn becomes a request message (components/chat/context/requestMessages.ts).
+export { isHistoryTurn, toRequestMessage };
+// What an answer that is on its way, was cut or has finished leaves on its turn (components/chat/answerRun.ts).
+export { applyVariant, savableSession, settleLoadedTurns, toFailedTurn, toInterruptedTurn, toNoticeTurn, toStoppedTurn, withAnswer };
 
-/**
- * One stored turn as a request message. An assistant turn that connected-account content entered
- * carries `connectorData: true` (the server's mark on its reply, or a connector tool among its tool
- * events), so the server refuses a free-model turn of this chat without a lookup
- * (components/chat/connectorPrivacy.ts).
- */
-export const toRequestMessage = (turn: ChatTurn): ChatRequestMessage => {
-  const atts = turn.attachments || [];
-  // Pasted long-text chips are folded back into the prompt so the model sees every word.
-  let text = turn.content || '';
-  for (const a of atts) {
-    if (a.kind !== 'text') continue;
-    const body = decodeTextAttachment(a.dataUrl);
-    if (body) text += `${text ? '\n\n' : ''}[Pasted text — ${a.name}]\n"""\n${body}\n"""`;
-  }
-  // Only true images go to the model as image parts; documents (PDFs/CSVs) are
-  // viewer-/tool-only, and 'text' was just inlined above.
-  const imageAtts = atts.filter((a) => a.kind === 'image');
-  if (imageAtts.length > 0) {
-    const parts: ChatMessagePart[] = [];
-    if (text) parts.push({ type: 'text', text });
-    for (const att of imageAtts) parts.push({ type: 'image_url', image_url: { url: att.dataUrl } });
-    return { role: turn.role, content: parts, ...connectorMarkerFor(turn) };
-  }
-  return { role: turn.role, content: text, ...connectorMarkerFor(turn) };
-};
-
-/** A turn that is part of the conversation the model sees: not a failed attempt, not a notice, not one stopped before a word. */
-export const isHistoryTurn = (turn: ChatTurn): boolean => !turn.error && !turn.notice && !(turn.stopped && !turn.content.trim());
-
-/** The steps a cut-off turn keeps: settled, and without what a connected account was asked or answered. */
-const settledSteps = (steps: AgentActivityStep[] | undefined): AgentActivityStep[] | undefined =>
-  steps?.length
-    ? steps.map((step) => {
-        const settled: AgentActivityStep = step.status === 'running' ? { ...step, status: 'done' } : step;
-        return isConnectorToolName(step.tool) ? { tool: settled.tool, status: settled.status, round: settled.round, id: settled.id } : settled;
-      })
-    : undefined;
-
-/**
- * The assistant turn a generation leaves when it ended early with whatever had arrived: its partial answer stays and
- * is sent back as history, so it keeps a connected-content marker when the stream's `meta` said the turn may carry
- * connected content, or its live steps show a connector tool (connectorPrivacy.ts stoppedTurnMarker). Anything still
- * running on it is settled.
- */
-export const toCutTurn = (turn: ChatTurn, metaConnectorPrivacy = false): ChatTurn => ({
-  ...turn,
-  ...stoppedTurnMarker({
-    metaConnectorPrivacy,
-    artifacts: [...(turn.artifacts ?? []), ...(turn.activity?.length ? [{ type: 'agent_activity', data: { steps: turn.activity } }] : [])]
-  }),
-  artifacts: settleLiveTrace(turn.artifacts),
-  activity: settledSteps(turn.activity)
-});
-
-/** The answer a regenerate set out from, when it got nowhere: that version shows again, and stays the answer. */
-const keptVersion = (turn: ChatTurn): ChatTurn | null => {
-  if (turn.content.trim()) return null;
-  const shown = turn.variants?.[shownVariantIndex(turn)];
-  return shown && !shown.error ? applyVariant(turn, shown) : null;
-};
-
-/**
- * The turn the person STOPPED: what had arrived, and the fact that they stopped it. A regenerate stopped before a word
- * leaves the version it set out from, as if it had not been asked for.
- */
-export const toStoppedTurn = (turn: ChatTurn, metaConnectorPrivacy = false): ChatTurn =>
-  keptVersion(turn) ?? { ...toCutTurn(turn, metaConnectorPrivacy), stopped: true };
-
-/**
- * The turn a failed generation leaves. The cause is data for its card (TurnNotice.tsx FailureNotice), never words in
- * the answer. With some words or cards already here the turn stays an answer (and history); with nothing it is an
- * error turn, which keeps it out of the history and lets older app versions show it as failed. A failed regenerate
- * keeps the version it set out from, with the card under it.
- */
-export const toFailedTurn = (turn: ChatTurn, failure: ChatTurnFailure, metaConnectorPrivacy = false): ChatTurn => {
-  if (turn.content.trim()) return { ...toCutTurn(turn, metaConnectorPrivacy), failure };
-  const kept = keptVersion(turn);
-  if (kept) return { ...kept, failure };
-  return {
-    ...turn,
-    artifacts: settleLiveTrace(turn.artifacts),
-    activity: undefined,
-    content: '',
-    failure,
-    error: true,
-    reasoning: undefined,
-    durationMs: undefined
-  };
-};
-
-/**
- * The assistant turn a connected-data refusal leaves (connectorPrivacy.ts connectedDataNoticeOf): the
- * server's copy as a calm notice, with what the attempt had started cleared. Never an error turn.
- */
-export const toNoticeTurn = (
-  turn: ChatTurn,
-  notice: { kind: NonNullable<ChatTurn['notice']>['kind']; message: string }
-): ChatTurn => ({
-  ...turn,
-  artifacts: settleLiveTrace(turn.artifacts),
-  activity: undefined,
-  content: notice.message,
-  notice: { kind: notice.kind },
-  error: undefined,
-  reasoning: undefined,
-  durationMs: undefined
-});
-
-/**
- * The assistant turn a reply that ended without a new answer leaves, after the server took it
- * (services/chatErrors.ts interruptedNoticeOf; chatStorage.ts ChatTurnInterruption):
- *  - a regenerate: the version that was shown comes back (still the answer, still history), with a
- *    short note under it, so the person never loses a good answer behind a paid Retry;
- *  - a first answer: the calm card with Retry. Marked `error` too, so it stays out of the history and
- *    an older app version renders it as a failed turn instead of breaking on a kind it doesn't know.
- */
-export const toInterruptedTurn = (
-  turn: ChatTurn,
-  cut: { kind: ChatTurnInterruption['kind']; message: string; lightRetry?: boolean }
-): ChatTurn => {
-  const interrupted: ChatTurnInterruption = { kind: cut.kind, ...(cut.lightRetry ? { lightRetry: true } : {}) };
-  const kept = keptVersion(turn);
-  if (kept) return { ...kept, interrupted };
-  return {
-    ...turn,
-    artifacts: settleLiveTrace(turn.artifacts),
-    activity: undefined,
-    content: cut.message,
-    error: true,
-    interrupted,
-    notice: undefined,
-    reasoning: undefined,
-    durationMs: undefined
-  };
-};
-
-/** What only the last run left on a turn: gone when another version is shown or a new run starts. */
-const CLEARED = {
-  notice: undefined,
-  interrupted: undefined,
-  stopped: undefined,
-  failure: undefined,
-  activity: undefined
-} satisfies Partial<ChatTurn>;
-
-// Project a stored variant's fields onto the visible assistant turn (used when
-// finalizing a new answer and when the user flips between regenerated versions).
-export const applyVariant = (turn: ChatTurn, v: ChatTurnVariant): ChatTurn => ({
-  ...turn,
-  content: v.content,
-  model: v.model,
-  requestedModel: v.requestedModel,
-  reasoningLevel: v.reasoningLevel,
-  webSearch: v.webSearch,
-  reasoning: v.reasoning,
-  citations: v.citations,
-  toolEvents: v.toolEvents,
-  images: v.images,
-  artifacts: v.artifacts,
-  notices: v.notices,
-  durationMs: v.durationMs,
-  error: v.error,
-  connectorData: v.connectorData,
-  followUps: v.followUps,
-  attempts: v.attempts,
-  finishReason: v.finishReason,
-  partial: v.partial,
-  ...CLEARED
-});
 
 /**
  * The persona plus the long-term memory block. Memory distilled from connected-account content
@@ -418,65 +261,12 @@ export const composeSystemPrompt = (
   return parts.length ? parts.join('\n\n') : undefined;
 };
 
+/** One empty list, so what is given to children stays the same between renders. */
+const NO_TURNS: readonly ChatTurn[] = [];
 /** The models a turn asked in vain, for the day's record; undefined when there were none. */
 const missedModels = (attempts?: readonly ChatAttempt[]) => {
   const missed = (attempts ?? []).filter((a) => !a.ok && countsForHealth(a)).map((a) => ({ model: a.model, code: a.code }));
   return missed.length ? missed : undefined;
-};
-
-/** What a finished generation returns (a chat, swarm or recipe reply). */
-type AnswerPayload = {
-  text?: string;
-  model?: string;
-  requestedModel?: string;
-  reasoningLevel?: ChatReasoningLevel;
-  webSearch?: boolean;
-  reasoning?: string;
-  citations?: ChatTurnVariant['citations'];
-  toolEvents?: ChatTurnVariant['toolEvents'];
-  images?: ChatTurnVariant['images'];
-  artifacts?: ChatTurnVariant['artifacts'];
-  notices?: ChatTurnVariant['notices'];
-  connectorData?: boolean;
-} & ChatFinalReceipt;
-
-/**
- * The turn a finished generation leaves: the answer becomes a new version, shown as the active one.
- * The server's `connectorData` mark is kept on that version (and so on the turn), so the answer goes
- * back marked in every later request (toRequestMessage). A generation that finished with nothing at all to show is not
- * an answer: the turn says so instead.
- */
-export const withAnswer = (t: ChatTurn, res: AnswerPayload, durationMs: number, now = Date.now()): ChatTurn => {
-  // How an answer ended, and who answered instead, have their own lines here; the notices older clients read would
-  // say both twice.
-  const ownLine = res.partial === true || res.finishReason === 'length' || res.finishReason === 'cut';
-  const switched = res.attempts?.some((a) => !a.ok) === true;
-  const notices = res.notices?.filter((n) => !(ownLine && n.tool === 'answer_end') && !(switched && n.tool === 'model_switched'));
-  const content = res.text || t.content || '';
-  if (!content.trim() && !res.artifacts?.length && !res.images?.length && !res.notices?.length) {
-    return toInterruptedTurn(t, { kind: 'no-answer', message: INTERRUPTED_COPY['no-answer'] });
-  }
-  const variant: ChatTurnVariant = {
-    content,
-    model: res.model,
-    requestedModel: res.requestedModel,
-    reasoningLevel: res.reasoningLevel,
-    webSearch: res.webSearch,
-    reasoning: res.reasoning,
-    citations: res.citations,
-    toolEvents: res.toolEvents,
-    images: res.images,
-    artifacts: settleLiveTrace(res.artifacts),
-    notices: notices?.length ? notices : undefined,
-    durationMs,
-    createdAt: now,
-    ...(res.attempts?.length ? { attempts: res.attempts } : {}),
-    ...(res.finishReason === 'length' || res.finishReason === 'cut' ? { finishReason: res.finishReason } : {}),
-    ...(res.partial === true ? { partial: true } : {}),
-    ...(res.connectorData === true ? { connectorData: true } : {})
-  };
-  const variants = [...(t.variants || []), variant];
-  return { ...applyVariant(t, variant), variants, activeVariant: variants.length - 1 };
 };
 
 /**
@@ -548,6 +338,14 @@ export const storeMemoryUpdate = (userId: string, current: string, res: ChatMemo
   return changed ? updated : null;
 };
 
+/** What a card's button allows for one turn, and no setting keeps. */
+interface OneTurn {
+  /** Any model of any service, past a model or service held in Settings. */
+  anySource?: true;
+  /** A paid model, while Free only is on. */
+  paidModel?: true;
+}
+
 /** The models this person's chats use, newest chat first, each once. */
 export const recentModelIds = (sessions: readonly ChatSession[]): string[] =>
   Array.from(new Set(
@@ -589,63 +387,6 @@ const artifactTurnsKey = (session: ChatSession | null, busy: boolean): unknown[]
 };
 const sameKey = (a: unknown[], b: unknown[]): boolean => a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
 
-// When a turn ends — finishes, errors, or is STOPPED — any LIVE trace card must stop
-// showing "working…": settle still-running/pending work to a terminal state so the
-// `swarm_trace` and `agent_activity` cards never spin forever after the answer is done
-// or the run was aborted. (On a clean finish the trace is usually replaced by the
-// server's final artifacts anyway; this guards the abort/error paths that keep it.)
-const settleLiveTrace = <T extends { type: string; data: unknown }>(artifacts?: T[]): T[] | undefined =>
-  artifacts?.map((a) => {
-    if (a.type === 'swarm_trace') {
-      const d = (a.data || {}) as { agents?: { status?: string }[] };
-      if (!Array.isArray(d.agents)) return a;
-      return { ...a, data: { ...d, agents: d.agents.map((g) => (g?.status === 'running' || g?.status === 'pending' ? { ...g, status: 'done' } : g)) } } as T;
-    }
-    if (a.type === 'agent_activity') {
-      const d = (a.data || {}) as { steps?: { status?: string }[]; done?: boolean };
-      const steps = Array.isArray(d.steps) ? d.steps.map((s) => (s?.status === 'running' ? { ...s, status: 'done' } : s)) : d.steps;
-      return { ...a, data: { ...d, steps, done: true } } as T;
-    }
-    return a;
-  });
-
-/** An assistant turn a run started and has put nothing on yet. */
-const isBlankRun = (t: ChatTurn): boolean =>
-  t.role === 'assistant' && !t.content && !t.artifacts?.length && !t.images?.length && !t.notices?.length &&
-  !t.error && !t.notice && !t.interrupted && !t.failure && !t.stopped && typeof t.durationMs !== 'number';
-
-/**
- * The copy of a chat worth saving while an answer is on its way: without an answer that has nothing on it yet (a page
- * closed then would leave an empty bubble for good), and with a regenerated answer's earlier version in its place.
- */
-export const savableSession = (s: ChatSession): ChatSession => {
-  if (!s.turns.some(isBlankRun)) return s;
-  return {
-    ...s,
-    turns: s.turns.flatMap((t) => {
-      if (!isBlankRun(t)) return [t];
-      const shown = t.variants?.[shownVariantIndex(t)];
-      return shown ? [applyVariant(t, shown)] : [];
-    })
-  };
-};
-
-/**
- * A chat as it was left, with nothing running: an answer that never got anything (its page closed on it) says so and
- * offers Retry, and steps still marked as running are settled. Skipped for a chat still being answered.
- */
-export const settleLoadedTurns = (s: ChatSession): ChatSession => {
-  if (!s.turns.some((t) => isBlankRun(t) || t.activity?.some((step) => step.status === 'running'))) return s;
-  return {
-    ...s,
-    turns: s.turns.map((t) =>
-      isBlankRun(t)
-        ? toInterruptedTurn(t, { kind: 'connection-lost', message: INTERRUPTED_COPY['connection-lost'] })
-        : t.activity ? { ...t, activity: settledSteps(t.activity) } : t
-    )
-  };
-};
-
 /** The models Auto may pick from: in scope, and from the chat's locked source when it has one. */
 export const autoCandidatesOf = (catalog: Map<string, CatalogModel>, lockedSource?: string | null): CatalogModel[] =>
   Array.from(catalog.values()).filter((m) => {
@@ -655,6 +396,14 @@ export const autoCandidatesOf = (catalog: Map<string, CatalogModel>, lockedSourc
 
 /** Each chat's running answer, whichever mounted view started it: a retry waits for its own chat's one only. */
 const runningAnswers = new Map<string, Promise<void>>();
+/** The runs this page has looked for already, so one that is not there is not asked for again by itself. */
+const lookedFor = new Set<string>();
+/** The run each answer's turn is written by: one that was stopped for another ends without touching what that one writes. */
+const turnWriters = new Map<string, string>();
+/** How long an answer the server no longer has is looked for in the account's own copy of the chat. */
+const LOOK_ELSEWHERE_MS = 6_000;
+/** An answer being written is saved here (this device only) at most this often. */
+const PARTIAL_SAVE_MS = 5_000;
 
 export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects }) => {
   const { user } = useAuth();
@@ -735,7 +484,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   const unseenIds = useSyncExternalStore(subscribeChatStreams, unseenAnswerIds, unseenAnswerIds);
   // Sidebar starts open on desktop, closed on phones so the conversation owns the
   // whole screen (on mobile it opens as an overlay drawer, not an inline column).
-  const [sidebarOpen, setSidebarOpen] = useState(
+  const [listOpen, setListOpen] = useState(
     () => typeof window === 'undefined' || window.matchMedia('(min-width: 768px)').matches
   );
   const [showModelPicker, setShowModelPicker] = useState(false);
@@ -765,7 +514,9 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   // Chats the person started on purpose (New chat, a handoff): kept through the background cloud merge even while
   // still empty (it drops untouched placeholders).
   const keepBlankRef = useRef<Set<string>>(new Set());
-  const [settingsTab, setSettingsTab] = useState<'general' | 'memory' | 'agents' | 'tools' | 'gallery' | null>(null);
+  const [settingsTab, setSettingsTab] = useState<'general' | 'memory' | 'agents' | 'tools' | 'connectors' | 'gallery' | null>(null);
+  /** The accounts a next-steps card opened Settings for: once one of them is linked, Settings closes and the card goes on. */
+  const [accountsWanted, setAccountsWanted] = useState<string[]>([]);
   const [customAgents, setCustomAgents] = useState(() => listCustomAgents());
   const [mcpServers, setMcpServers] = useState<McpServerConfig[]>(() => listAllMcpServers());
   const [panel, setPanel] = useState<ChatArtifact | null>(null);
@@ -774,7 +525,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   const [isDesktop, setIsDesktop] = useState(
     () => typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches
   );
-  // Bumped when a generation ends, so the header usage meter re-reads usage left once, shortly
+  // Bumped when a generation ends, so DreamStream usage (ChatSourcesHost) is read again once, shortly
   // after something may have been spent (event-driven — never a timer).
   const [usageRefreshKey, setUsageRefreshKey] = useState(0);
   const noteGeneration = (on: boolean) => {
@@ -814,9 +565,16 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
+  // With hardly any room beside an open file the list of chats is a drawer, as on a phone, and opened there on its own.
+  const listAside = useListStepsAside(view === 'chat') && isDesktop;
+  const [listOver, setListOver] = useState(false);
+  if (listOver && !listAside) setListOver(false);
+  const [sidebarOpen, setSidebarOpen] = listAside ? [listOver, setListOver] : [listOpen, setListOpen];
+  const sidebarFloats = !isDesktop || listAside;
+
   // The drawer and Settings lock the page behind them (iOS scrolls it otherwise); dialogs do that for themselves.
   const overlayOpen =
-    (sidebarOpen && !isDesktop) ||
+    (sidebarOpen && sidebarFloats) ||
     Boolean(settingsTab);
   useEffect(() => {
     if (!overlayOpen) return;
@@ -830,9 +588,9 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   // Escape closes the phone drawer — unless a menu inside it (which marks the key handled) or a
   // dialog over it takes the key first, or an IME composition owns it (a rename's Escape that cancels
   // a half-typed candidate, components/ds/enterKey.ts).
-  const drawerOpen = sidebarOpen && !isDesktop;
+  const drawerOpen = sidebarOpen && sidebarFloats;
   // Open beside the page, the sidebar has its own button to fold it; the page's header then needs no second one.
-  const sidebarFoldsItself = sidebarOpen && isDesktop;
+  const sidebarFoldsItself = sidebarOpen && !sidebarFloats;
   const sidebarControl = sidebarFoldsItself ? undefined : (
     <button
       onClick={() => setSidebarOpen((v) => !v)}
@@ -1031,13 +789,16 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
               if (loadedRowsRef.current.has(local)) return remote;
               return local.updatedAt >= remote.updatedAt ? local : remote;
             });
+            // One this view never touched that the sync took away was deleted on another device.
+            const goneElsewhere = (s: ChatSession) => loadedRowsRef.current.has(s) && s.id !== activeIdRef.current;
             // A new chat with a draft in its box is in use too (its words are kept under its id), and so is one the
             // person started on purpose (keepBlankRef).
             const localOnly = prev.filter(
-              (s) => !mergedIds.has(s.id) && (s.turns.length > 0 || hasChatDraft(s.id) || keepBlankRef.current.has(s.id))
+              (s) => !mergedIds.has(s.id) && !goneElsewhere(s) && (s.turns.length > 0 || hasChatDraft(s.id) || keepBlankRef.current.has(s.id))
             );
             return [...localOnly, ...reconciled];
           });
+          catchUp.look();
         }
         if (mergedProjects && mergedProjects.length > 0) {
           // Union by id — never wipe a project that exists only in memory (e.g. its
@@ -1062,6 +823,29 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     () => sessions.find((s) => s.id === activeId) || null,
     [sessions, activeId]
   );
+
+  // The file being read: beside the chat, or over everything (components/reader).
+  const reader = useReaderPane({
+    wide: isDesktop,
+    inChat: view === 'chat' && Boolean(activeSession),
+    elsewhere: view !== 'chat',
+    touch: coarse,
+    taken: Boolean(panel),
+    onOpened: () => { setPanel(null); setPanelFullscreen(false); },
+    onShowChat: () => (openSession() ? setView('chat') : void startFreshChat())
+  });
+  useReaderDesk({
+    owner: draftOwner,
+    chatFor: (id) => (id && latestSession(id) ? id : viewRef.current === 'chat' && openSession() ? openSession()!.id : startFreshChat().id),
+    send: (text, attachments, opts) => handleSend(text, attachments, opts),
+    again: (chatId, answerId) => void handleRegenerate(answerId, undefined, chatId),
+    open: (id) => {
+      if (!sessionsRef.current.some((s) => s.id === id)) return false;
+      setActiveId(id);
+      setView('chat');
+      return true;
+    }
+  });
   // Whether the CURRENTLY VIEWED chat is generating (drives the composer/stop UI).
   // Other chats may still be generating in the background.
   const busy = activeId ? busyIds.has(activeId) : false;
@@ -1136,6 +920,14 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     setActiveId(lastId && sessions.some((s) => s.id === lastId) ? lastId : sessions[0].id);
   }, [initialized, sessions, activeId]);
 
+  // A chat with books from the library or with files on its messages: have their words at hand for the next question.
+  useEffect(() => {
+    if (!activeSession) return;
+    void warmReferences(activeSession.turns).then(tellHand);
+    void warmFiles(activeSession.turns);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSession?.id]);
+
   const resolvedModel = activeSession?.modelId ? catalog.get(activeSession.modelId) || null : null;
   // The Settings lock when it answers THIS chat (an Auto chat, or one with no pinned model: applyLockedChatModel,
   // the same rule resolveRequest sends by). The chip, the header pill and the features then come from it.
@@ -1203,12 +995,15 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       // Held hot until saved: a second late change made meanwhile builds on this one.
       const release = holdHotSession(id);
       void (async () => {
-        const stored = await getChatSession(id);
+        // The account left this page, so its row is not read out any more: this view's own copy, which says whose it is.
+        const mine = sessionsRef.current.find((s) => s.id === id);
+        const left = mine?.ownerUserId && !isChatSessionVisible(mine) ? mine : undefined;
+        const stored = await (left ?? getChatSession(id));
         if (!stored) return;
         const fresh = getHotSession(id) ?? stored; // a newer copy may have landed meanwhile
         const next = updater(fresh);
         if (next === fresh) return;
-        putHotSession(next);
+        if (!left) putHotSession(next);
         await saveChatSession(savableSession(next));
       })()
         .catch(() => {})
@@ -1225,6 +1020,28 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     commitSessions((prev) => (prev.some((s) => s.id === id) ? prev.map((s) => (s.id === id ? next : s)) : prev));
     void saveChatSession(savableSession(next));
   };
+
+  /** The model a chat's next question goes to, and its source (the server picks both in Auto). */
+  const nextModelOf = (s: ChatSession): { id?: string; source?: string } => {
+    const lock = applyLockedChatModel({ locked: getLockedChatModel(), hasOverride: false, autoMode: Boolean(s.autoMode), sessionModelId: s.modelId });
+    if (lock) return lock;
+    if (!s.autoMode && s.modelId) return { id: s.modelId, source: s.source ?? undefined };
+    return { source: s.lockedSource ?? s.source ?? undefined };
+  };
+  // How full each chat is for its model, and the summary that makes room (components/chat/context).
+  const contextControls = useChatContextControls({
+    // Nobody's once another account signed in here: a summary still being written then goes no further.
+    session: (id) => {
+      const s = latestSession(id);
+      return s && isChatSessionVisible(s) ? s : undefined;
+    },
+    change: updateSession,
+    room: (s) => {
+      const { id } = nextModelOf(s);
+      return roomOf(id ? catalog.get(id)?.contextLength : undefined, s.context);
+    },
+    source: (s) => nextModelOf(s).source
+  });
 
   /** This view's list with every newer hot copy merged in (and hot chats it lacks added). */
   const withHotCopies = (list: ChatSession[]): ChatSession[] => {
@@ -1253,6 +1070,28 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         if (!initializedRef.current) return; // the load merges hot copies itself
         commitSessions(withHotCopies);
       }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
+  /**
+   * A chat changed under this view: another tab or another device saved it (services/chatStorage.ts). What came is taken
+   * into the copy on screen, so nothing is asked, or saved, from one that lacks it.
+   */
+  const takeRow = (row: ChatSession, replaced?: number) => {
+    if (!initializedRef.current || wasDeletedThisSession(row.id) || !isChatSessionVisible(row)) return;
+    const mine = latestSession(row.id);
+    if (!mine || mine.rev === row.rev) return;
+    const writing = isStreaming(row.id);
+    const joined = !writing && replaced !== undefined && mine.updatedAt === replaced
+      ? row
+      : { ...mergeChats(mine, row, writing ? pendingAnswerOf(mine)?.turnId : undefined), rev: row.rev };
+    const next = writing ? joined : settleLoadedTurns(joined);
+    putHotSession(next, { notify: !aliveRef.current });
+    commitSessions((prev) => prev.map((s) => (s.id === row.id ? next : s)));
+  };
+  useEffect(
+    () => onChatRowChanged(({ session, replaced }) => takeRow(session, replaced)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );
@@ -1401,7 +1240,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       const { title } = await generateChatTitle([{ role: 'user', content: firstMessage }], source ?? undefined);
       const next = title.trim();
       if (!next) return;
-      updateSession(sessionId, (s) => (s.titleAuto === false ? s : { ...s, title: next, titleAuto: true, updatedAt: Date.now() }));
+      updateSession(sessionId, (s) => (s.titleAuto === false ? s : quietTitle({ ...s, title: next, titleAuto: true, updatedAt: Date.now() })));
     } catch {
       /* keep the deterministic fallback title */
     }
@@ -1459,10 +1298,16 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         modelId: null,
         modelName: lockedSource ? `Auto · ${sourceLabel(lockedSource)}` : 'Auto',
         source: null,
+        onlyThisModel: undefined,
         updatedAt: Date.now()
       }));
     }
     setShowModelPicker(false);
+  };
+
+  /** The chat's own model or an honest "it cannot", never another model in its place. */
+  const handleOnlyThisModel = (on: boolean) => {
+    if (activeId) updateSession(activeId, (s) => ({ ...s, onlyThisModel: on || undefined, updatedAt: Date.now() }));
   };
 
   // Choose a model: the picker, or — when Settings hides the in-chat selector — Settings → General → Model, where the
@@ -1482,6 +1327,20 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     if (chooseNewModel) openModelChoice();
   };
 
+  useChatSettingsRequests(({ tab, accounts = [] }) => {
+    setAccountsWanted(accounts);
+    setSettingsTab(tab);
+  });
+  useAccountsLinked((ids) => {
+    if (!accountsWanted.some((id) => ids.includes(id))) return;
+    setAccountsWanted([]);
+    setSettingsTab(null);
+  });
+  const closeSettings = () => {
+    setAccountsWanted([]);
+    setSettingsTab(null);
+  };
+
   // Open the full settings panel (Memory / Agents / Tools) on the Memory tab.
   const handleEditMemory = () => setSettingsTab('memory');
 
@@ -1499,10 +1358,13 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   const resolveRequest = (
     text: string,
     overrideModel?: CatalogModel,
-    chat: ChatSession | null | undefined = openSession()
+    chat: ChatSession | null | undefined = openSession(),
+    once?: OneTurn
   ): { reqModel?: string; reqSource?: ModelSourceId; reqTools: string[] } => {
     // The newest copy: a model chosen a moment ago (a failure card's way forward) counts for this request.
     const activeSession = chat;
+    // "Retry with Auto": any model of any service, past a model or service held in Settings, for this turn alone.
+    if (once?.anySource) return { reqTools: Array.from(new Set([...(activeSession?.tools || []), ...detectTools(text)])) };
     let reqModel = overrideModel ? overrideModel.id : activeSession?.modelId || undefined;
     let reqSource: ModelSourceId | undefined = overrideModel ? overrideModel.source : activeSession?.source || undefined;
     let reqTools = activeSession?.tools || [];
@@ -1620,12 +1482,16 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     reqSource?: ModelSourceId;
     reqTools: string[];
     regenerateTurnId?: string;
-    /** When set, run a recipe (a `/`-skill) instead of a normal chat completion. */
-    recipeRun?: { recipeId: string; values: Record<string, unknown> };
     /** This run only: the thinking level (a light Retry of a "No answer came back" notice). */
     reasoningLevel?: ChatReasoningLevel;
+    /** The run its question is already marked with (a message just sent). */
+    run?: PendingAnswer;
+    /** Nothing is asked: the answer of this run is picked up from the server, which may still be writing it. */
+    pickUp?: PendingAnswer;
+    /** What the person allowed for this run alone, on a card's button. */
+    once?: OneTurn;
   }) => {
-    const { sessionId, baseTurns, reqModel, reqSource, reqTools, regenerateTurnId, recipeRun } = opts;
+    const { sessionId, baseTurns, reqModel, reqSource, reqTools, regenerateTurnId, pickUp } = opts;
     // Bind to the TARGET session (captured at send time), not whatever chat happens to
     // be active when an async tick resolves — so switching/creating chats mid-stream
     // never crosses settings or output between conversations.
@@ -1638,12 +1504,23 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     putHotSession(session, { notify: false });
     beginStream(sessionId, controller);
     // Per-turn timing for observability (the chat_turn telemetry event below).
-    const turnStartedAt = Date.now();
+    const turnStartedAt = pickUp?.startedAt ?? Date.now();
+    // This run, marked on its question until it has ended: a dropped connection, a reload or another device joins the
+    // same answer under its id. Closing the connection no longer ends it on the server, so Stop (and deleting the chat)
+    // is said there too.
+    const run: PendingAnswer = pickUp ?? opts.run ?? newRun(regenerateTurnId);
+    // The page that asked buys what follows an answer (its summary, chips and memory), also when it was reloaded meanwhile.
+    if (!pickUp) rememberAsked(run.runId);
+    const asksHere = !pickUp || askedHere(run.runId);
+    lookedFor.add(run.runId);
+    controller.signal.addEventListener('abort', () => {
+      if (!(pickUp && endedByLeaving(controller.signal))) stopChatTurn(run.runId);
+    }, { once: true });
     // The answer text on screen so far (a refusal after some of it streamed is not a notice).
     let streamedText = '';
     // The stream's `meta` said this turn may carry connected content: a reply the user stops (or that
     // is cut off) before `final` keeps that mark on its partial answer (toStoppedTurn).
-    let metaConnectorPrivacy = false;
+    let metaConnectorPrivacy = pickUp?.connectorPrivacy === true;
     // Every word has been sent and only the receipt is still to come.
     let answerDone = false;
 
@@ -1657,44 +1534,76 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     };
 
     // Reuse the existing assistant turn (regenerate) or append a fresh placeholder.
-    const aiTurnId = regenerateTurnId || crypto.randomUUID();
-    const patchTurn = (fn: (t: ChatTurn) => ChatTurn) =>
+    const aiTurnId = run.turnId;
+    turnWriters.set(aiTurnId, run.runId);
+    const writes = () => turnWriters.get(aiTurnId) === run.runId;
+    const tellLive = (patch: Parameters<typeof setTurnLive>[1]) => { if (writes()) setTurnLive(aiTurnId, patch); };
+    // What has arrived is saved here every few seconds, and when the page is put away: closing it loses nothing.
+    let partialSave: ReturnType<typeof setTimeout> | undefined;
+    const savePartial = () => {
+      clearTimeout(partialSave);
+      partialSave = undefined;
+      const now = latestSession(sessionId);
+      if (now && isStreaming(sessionId)) void saveChatSessionHere(savableSession(now));
+    };
+    const offHidden = onPageHidden(() => { if (partialSave) savePartial(); });
+    const patchTurn = (fn: (t: ChatTurn) => ChatTurn) => {
+      if (!writes()) return;
       setSessionState((s) => ({ ...s, turns: s.turns.map((t) => (t.id === aiTurnId ? fn(t) : t)) }));
+      partialSave ??= setTimeout(savePartial, PARTIAL_SAVE_MS);
+    };
+    /** The run is over: `fn` gives its turn as it stays, and the question no longer waits for it. Saved once, everywhere. */
+    const endTurn = (fn: (t: ChatTurn) => ChatTurn, also?: (s: ChatSession) => Partial<ChatSession>) => {
+      clearTimeout(partialSave);
+      partialSave = undefined;
+      if (!writes()) return;
+      updateSession(sessionId, (s) => ({
+        ...s,
+        ...also?.(s),
+        turns: s.turns.map((t) => (t.id === aiTurnId ? signVersion(fn(t), run.runId, t.variants?.length ?? 0) : withoutPending(t, run.runId))),
+        updatedAt: Date.now()
+      }));
+    };
 
     // What the run is doing, for the line above the answer (TurnActivity). Kept out of the turn: it is never saved,
     // and a new stage re-renders that line alone. A version 1 server sends no `status`; the same facts are read from
     // the events it does send.
     let statusSeen = false;
     const nameFor = (id: string | undefined): string | undefined => (id ? catalog.get(id)?.name || prettyModelLabel(id) : undefined);
-    setTurnLive(aiTurnId, { phase: 'preparing', startedAt: turnStartedAt, phaseAt: turnStartedAt, modelName: nameFor(reqModel), model: reqModel });
+    tellLive({ phase: 'preparing', startedAt: turnStartedAt, phaseAt: turnStartedAt, modelName: nameFor(reqModel), model: reqModel });
     const enter = (phase: ChatPhase) => {
-      if (getTurnLive(aiTurnId)?.phase !== phase) setTurnLive(aiTurnId, { phase, ...(phase === 'writing' ? { fromName: undefined, reason: undefined } : {}) });
+      if (getTurnLive(aiTurnId)?.phase !== phase) tellLive({ phase, ...(phase === 'writing' ? { fromName: undefined, reason: undefined } : {}) });
     };
     const onMeta = (meta: { connectorPrivacy?: boolean; model?: string }) => {
-      if (meta.connectorPrivacy === true) metaConnectorPrivacy = true;
+      if (meta.connectorPrivacy === true && !metaConnectorPrivacy) {
+        metaConnectorPrivacy = true;
+        setSessionState((s) => ({ ...s, turns: s.turns.map((t) => (t.pendingAnswer?.runId === run.runId ? { ...t, pendingAnswer: { ...t.pendingAnswer, connectorPrivacy: true } } : t)) }));
+      }
       const model = meta.model || reqModel;
-      setTurnLive(aiTurnId, { accepted: true, model, modelName: nameFor(model), ...(statusSeen ? {} : { phase: 'asking' as const }) });
+      tellLive({ accepted: true, model, modelName: nameFor(model), ...(statusSeen ? {} : { phase: 'asking' as const }) });
     };
     const onStatus = (e: ChatStatusEvent) => {
       statusSeen = true;
-      setTurnLive(aiTurnId, {
-        phase: e.phase,
-        ...(e.model ? { model: e.model, modelName: e.modelName || nameFor(e.model) } : {}),
-        ...(e.phase === 'asking' || e.phase === 'switching' ? { expectedMs: e.expectedMs } : {}),
-        ...(e.coldStart !== undefined ? { coldStart: e.coldStart } : {}),
-        ...(e.tools ? { tools: e.tools } : {}),
-        ...(e.phase === 'switching' ? { fromName: e.fromName || nameFor(e.from), reason: e.reason } : {}),
-        ...(e.phase === 'writing' ? { fromName: undefined, reason: undefined } : {})
-      });
+      tellLive(livePatchOf(e, nameFor));
     };
+    // The server is starting, or this answer is being joined again after a drop.
+    const onLink = (link: TurnLink) => {
+      if (getTurnLive(aiTurnId)?.link !== (link === 'live' ? undefined : link)) tellLive({ link: link === 'live' ? undefined : link });
+    };
+    let attemptsNoted = 0;
     const onAttempt = (attempt: ChatAttempt) => {
-      noteModelAttempt(attempt);
-      setTurnLive(aiTurnId, { attempts: [...(getTurnLive(aiTurnId)?.attempts ?? []), attempt] });
+      const before = getTurnLive(aiTurnId)?.attempts ?? [];
+      // A picked-up answer tells its attempts again: each counts once.
+      if (before.length >= attemptsNoted) {
+        attemptsNoted = before.length + 1;
+        noteModelAttempt(attempt);
+      }
+      tellLive({ attempts: [...before, attempt] });
     };
     const onAnswerDone = () => {
       answerDone = true;
       flushText();
-      setTurnLive(aiTurnId, { answerDone: true });
+      tellLive({ answerDone: true });
     };
 
     // Words arrive far faster than a screen can show them: everything that came since the last frame lands in one
@@ -1703,6 +1612,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     let pendingText = '';
     let pendingThought = '';
     let cancelFrame: (() => void) | null = null;
+    // What this answer costs, taken off the balance of the key it was sent with (services/sourceBalances.ts).
+    let spend: ReturnType<typeof followChatSpend> | null = null;
     const flushText = () => {
       cancelFrame?.();
       cancelFrame = null;
@@ -1727,17 +1638,22 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         cancelFrame = () => cancelAnimationFrame(id);
       }
     };
-    if (regenerateTurnId) {
+    const wasThere = session.turns.some((t) => t.id === aiTurnId);
+    if (wasThere) {
       setSessionState((s) => ({
         ...s,
         turns: s.turns.map((t) =>
-          t.id === aiTurnId
+          t.id === aiTurnId && pickUp && !t.error && (!t.variants?.length || t.variants[shownVariantIndex(t)]?.runId === run.runId)
+            ? // What had arrived stays on screen until the answer is told again.
+              { ...t, ...CLEARED, startedAt: turnStartedAt, durationMs: undefined }
+            : t.id === aiTurnId
             ? // The previous version's chips stay on that version (a stopped regenerate shows none).
               {
                 ...t, ...CLEARED, artifactState: namedOutcomes(outcomeSourceOf(t), t.artifacts),
                 content: '', reasoning: undefined, error: false, followUps: undefined, startedAt: turnStartedAt, durationMs: undefined,
                 artifacts: undefined, images: undefined, citations: undefined, toolEvents: undefined, notices: undefined, model: undefined,
-                requestedModel: undefined, attempts: undefined, finishReason: undefined, partial: undefined
+                requestedModel: undefined, attempts: undefined, finishReason: undefined, partial: undefined,
+                openTasks: undefined, gathered: undefined
               }
             : t
         )
@@ -1748,9 +1664,17 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         turns: [...s.turns, { id: aiTurnId, role: 'assistant', content: '', createdAt: turnStartedAt, startedAt: turnStartedAt }]
       }));
     }
+    setSessionState((s) => ({ ...s, turns: withPending(s.turns, run) }));
+    // A message just sent was saved with its mark already.
+    if (!pickUp && !opts.run) {
+      const asked = latestSession(sessionId);
+      if (asked) void saveChatSession(savableSession(asked));
+    }
 
     try {
-      const reqMessages = baseTurns.filter(isHistoryTurn).map(toRequestMessage);
+      // The older turns go as their summary once the model needs the room (components/chat/context/contextPlan.ts).
+      const context = latestSession(sessionId)?.context;
+      const { messages: reqMessages, contextSummary } = requestHistory(baseTurns, context, roomOf(reqModel ? catalog.get(reqModel)?.contextLength : undefined, context));
       // Situational context (date/timezone/locale/units/coarse location) so the model
       // isn't flying blind on "today"/"latest"/"near me". Never prompts for permission.
       const clientContext = await gatherClientContext().catch(() => undefined);
@@ -1761,7 +1685,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       const currentUserTurn = [...baseTurns].reverse().find((t) => t.role === 'user');
       let imageIndex = 0;
       const turnAttachments = (currentUserTurn?.attachments || [])
-        .filter((a) => a.kind !== 'text')
+        // A file too large for a message has no bytes on it: its words go below.
+        .filter((a) => a.kind !== 'text' && a.dataUrl)
         .map((a) => ({
           name: a.name,
           mimeType: a.mimeType,
@@ -1782,15 +1707,47 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
           });
         }
       }
+      // Pages of a scan go as pictures, when the answering model can look at them, on this request only.
+      const answering = reqModel ? catalog.get(reqModel) : undefined;
+      const seesPictures = reqModel ? Boolean(answering && getCapabilities(answering).imageInput) : deriveAutoFeatures(autoCandidatesOf(catalog, reqSource)).vision;
+      const looks = seesPictures && currentUserTurn ? await pagePictures(baseTurns, currentUserTurn.content).catch(() => []) : [];
+      const asksNow = reqMessages[reqMessages.length - 1];
+      let imagesNow = Array.isArray(asksNow.content) ? asksNow.content.filter((part) => part.type === 'image_url').length : 0;
+      for (const url of looks.flatMap((l) => l.pictures)) {
+        if (imageChars + url.length > MAX_INLINE_ATTACHMENT_CHARS || imagesNow >= MAX_IMAGE_ATTACHMENTS) break;
+        imagesNow += 1;
+        imageChars += url.length;
+        asksNow.content = [...(typeof asksNow.content === 'string' ? [{ type: 'text' as const, text: asksNow.content }] : asksNow.content), { type: 'image_url', image_url: { url } }];
+      }
+      // All the words of the chat's files, so the model can ask for the parts that are not in the messages.
+      const inMessages = reqMessages.reduce((n, m) => n + (typeof m.content === 'string' ? m.content.length : m.content.reduce((sum, part) => sum + (part.type === 'text' ? part.text.length : 0), 0)), 0);
+      const { files, again } = await filesForRequest(baseTurns, {
+        room: MAX_REQUEST_CHARS - imageChars - inMessages * 1.2,
+        bytes: MAX_INLINE_ATTACHMENT_CHARS - imageChars,
+        pictures: looks
+      }).catch(() => ({ files: [], again: [] }));
+      // The trip on this chat's board, so "make it 7 nights" changes that trip. Loaded only for a chat that has one.
+      const trip = baseTurns.some((t) => t.artifacts?.some((a) => a.type === 'trip_board'))
+        ? await import('../../services/tripContext').then((m) => m.tripContextOf(baseTurns)).catch(() => undefined)
+        : undefined;
+      // "Continue" carries what the unfinished answer above it had already found, so nothing is looked up twice.
+      const unfinished = currentUserTurn?.content === CONTINUE_MESSAGE ? baseTurns[baseTurns.indexOf(currentUserTurn) - 1] : undefined;
       // The newest 3D design this chat shows, as it stands before this answer (a regenerate: before the answer being
       // replaced), so `build_3d_design` changes it part by part instead of starting again.
       const design3d = newestChatDesign(baseTurns);
       const reqBody = {
         messages: reqMessages,
+        ...(contextSummary ? { contextSummary } : {}),
         // The same id on a Retry: the server ends a run of this turn it may still be serving first.
         turnId: aiTurnId,
+        runId: run.runId,
+        ...(unfinished?.gathered?.length ? { gathered: unfinished.gathered } : {}),
         model: reqModel,
         source: reqSource,
+        ...(opts.once?.anySource ? { routing: 'auto' as const } : {}),
+        ...(opts.once?.paidModel ? { allowPaidTurn: true as const } : {}),
+        // "Only this model" (the picker) is about the chat's own model, not one picked for a single turn.
+        ...(session.onlyThisModel && reqModel && reqModel === session.modelId ? { onlyThisModel: true } : {}),
         reasoningLevel: opts.reasoningLevel ?? session.reasoningLevel,
         webSearch: session.webSearch,
         systemPrompt: turnSystemPrompt(user?.id, session.systemPrompt, {
@@ -1807,7 +1764,9 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         // Custom agents only matter to the swarm (mode or tool); send them only then.
         ...((session.swarm || reqTools.includes('run_agent_swarm')) && customAgents.length ? { customAgents } : {}),
         ...((session.mcpServers || []).length ? { mcpServers: getMcpServersByIds(session.mcpServers || []) } : {}),
-        ...(turnAttachments.length ? { attachments: turnAttachments } : {}),
+        ...(turnAttachments.length || again.length ? { attachments: [...turnAttachments, ...again].slice(0, MAX_IMAGE_ATTACHMENTS) } : {}),
+        ...(files.length ? { files } : {}),
+        ...(trip ? { trip } : {}),
         ...(design3d ? { design3d } : {}),
         ...(session.dreamstreamAccess ? { dreamstreamContext: buildDreamStreamContext(projects) } : {})
       };
@@ -1857,51 +1816,41 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         patchTurn((t) => ({ ...t, artifacts: [...(t.artifacts || []).filter((a) => a.type === 'swarm_trace'), ...ready] }));
       };
 
-      // Three generation paths: a `/`-skill recipe, the agent swarm, or a normal stream.
+      // The answer is told again from its start (it was joined after a drop or a reload): forget what was collected.
+      const onResumed = () => {
+        cancelFrame?.();
+        cancelFrame = null;
+        pendingText = '';
+        pendingThought = '';
+        streamedText = '';
+        answerDone = false;
+        early.clear();
+        tellLive({ attempts: [], answerDone: false });
+        patchTurn((t) => ({ ...t, content: '', reasoning: undefined, activity: undefined, artifacts: undefined }));
+      };
+
+      // Three ways to an answer: one already under way, the agent swarm, or a normal stream.
       // Auto sends no source (the server routes, OpenRouter first), so the swarm runs there too.
       const useSwarm = Boolean(session.swarm) && (reqSource === 'openrouter' || !reqSource);
-      const res = recipeRun
-        ? await (async () => {
-            const outcome = await runRecipe(
-              {
-                recipeId: recipeRun.recipeId,
-                values: recipeRun.values,
-                messages: reqMessages,
-                model: reqSource === 'openrouter' ? reqModel : undefined,
-                source: 'openrouter',
-                systemPrompt: reqBody.systemPrompt,
-                ...(reqBody.memoryConnected ? { memoryConnected: true } : {})
-              },
-              { onDelta, onTrace, onMeta },
-              controller.signal
-            );
-            if (outcome.error) throw new Error(outcome.error);
-            return {
-              text: outcome.text,
-              model: outcome.model || reqModel || 'recipe',
-              requestedModel: reqModel,
-              reasoningLevel: session.reasoningLevel,
-              webSearch: session.webSearch,
-              reasoning: undefined as string | undefined,
-              citations: outcome.citations,
-              toolEvents: outcome.toolEvents,
-              images: outcome.images,
-              artifacts: outcome.artifacts,
-              notices: outcome.notices,
-              connectorData: outcome.connectorData
-            };
-          })()
+      const handlers = { signal: controller.signal, onMeta, onStatus, onAttempt, onArtifact, onAnswerDone, onDelta, onReasoning, onReset, onAgentStep, onTrace, onLink, onResumed };
+      spend = followChatSpend(reqSource, isAdmin);
+      const res = pickUp
+        ? await resumeChatTurn(run.runId, handlers)
         : useSwarm
-          ? await runSwarmStream(reqBody, { signal: controller.signal, onMeta, onStatus, onAttempt, onArtifact, onAnswerDone, onDelta, onReasoning, onTrace })
-          : await sendChatMessageStream(reqBody, { signal: controller.signal, onMeta, onStatus, onAttempt, onArtifact, onAnswerDone, onDelta, onReasoning, onReset, onAgentStep });
+          ? await runSwarmStream(reqBody, handlers)
+          : await sendChatMessageStream(reqBody, handlers);
       flushText();
+      // An answer picked up may already be in the balance (another page counted it): that is looked up, not taken off again.
+      if (pickUp) spend.ended(true, res);
+      else spend.answered(res);
 
       // Finalize: snapshot this answer as a variant and show it as the active one.
-      updateSession(sessionId, (s) => ({
-        ...s,
-        turns: s.turns.map((t) => (t.id === aiTurnId ? withAnswer(t, res, Date.now() - turnStartedAt) : t)),
-        updatedAt: Date.now()
-      }));
+      const took = Date.now() - turnStartedAt;
+      // An answer picked up later was ready before now: its own attempts say how long it took.
+      const worked = pickUp ? res.attempts?.reduce((ms, a) => ms + a.ms, 0) : undefined;
+      endTurn((t) => withAnswer(t, res, worked ? Math.min(worked, took) : took), (s) => withReceipt(s, res.context));
+      // Now the label card is in the chat: the list of chats must not name the medicine.
+      updateSession(sessionId, quietTitle);
       // The answer is saved: a chime and a toast if the person is elsewhere (a question or a confirm says so, unless it
       // was settled while the answer was still arriving).
       const landed = latestSession(sessionId)?.turns.find((t) => t.id === aiTurnId);
@@ -1911,7 +1860,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       chatAnswered({ sessionId, turnId: aiTurnId, artifacts });
       // Fold the tools that ran into local usage analytics (Settings → Tools).
       recordToolEvents(res.toolEvents);
-      const asked = 'attempts' in res ? res.attempts : undefined;
+      const asked = res.attempts;
       // Per-turn observability: capture a COMPACT success event (no message content) so
       // chat quality/latency/model/tool patterns are analyzable in the admin dashboard.
       captureEvent({
@@ -1926,7 +1875,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
           reasoningLevel: session.reasoningLevel,
           webSearch: Boolean(session.webSearch),
           swarm: Boolean(session.swarm),
-          recipe: recipeRun?.recipeId,
+          pickedUp: Boolean(pickUp),
           regenerate: Boolean(regenerateTurnId),
           latencyMs: Date.now() - turnStartedAt,
           toolCount: res.toolEvents?.length || 0,
@@ -1953,19 +1902,51 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         setPanel((open) => (open?.type === 'design_3d' ? designArtifact : open));
       }
       // Learn durable facts about the user from this exchange (background, throttled).
-      updateMemoryInBackground(baseTurns, res.text || '', session.ownerUserId, res.connectorData === true, reqSource);
+      // Neither this nor the chips nor the summary for an answer that was asked elsewhere: that page buys them for it.
+      if (asksHere) updateMemoryInBackground(baseTurns, res.text || '', session.ownerUserId, res.connectorData === true, reqSource);
+      // Free books and papers this answer found go to the person's library (services/library/autoSave.ts).
+      void keepFromAnswer(res, { chatId: sessionId, turnId: aiTurnId, connected: res.connectorData === true });
       // The chips for this answer, bought once (on the source the turn ran on, as the memory merge).
-      if ((res.text || '').trim()) void loadFollowUps(sessionId, aiTurnId, reqSource);
+      if (asksHere && (res.text || '').trim()) void loadFollowUps(sessionId, aiTurnId, reqSource);
+      // Room for the next question, made now so that nobody waits for it then.
+      if (asksHere) void contextControls.afterAnswer(sessionId);
     } catch (err) {
       flushText();
       if (controller.signal.aborted) {
+        // The account left a page that had only joined this answer: it goes on where it was asked, and nothing is said here.
+        if (pickUp && endedByLeaving(controller.signal)) return;
         // Stopped mid-run: settle the live agent trace so its card doesn't spin forever, and keep the
         // connected-content mark on the partial answer that stays (it is sent back as history).
-        updateSession(sessionId, (s) => ({
+        endTurn((t) => toStoppedTurn(t, metaConnectorPrivacy));
+        return;
+      }
+      if (err instanceof TurnNotKeptError) {
+        // The server no longer has it. Another page or device may have finished it meanwhile: what it saved is the answer.
+        await Promise.race([refreshChatSession(sessionId), new Promise((r) => setTimeout(r, LOOK_ELSEWHERE_MS))]);
+        const stored = await getChatSession(sessionId);
+        const there = stored?.turns.find((t) => t.id === aiTurnId);
+        // What this page said about it when the connection was lost is not an answer.
+        const saidHere = there?.interrupted?.runId === run.runId;
+        if (stored && there && !saidHere && pendingAnswerOf(stored)?.runId !== run.runId) {
+          setSessionState((s) => ({
+            ...mergeChats({ ...s, turns: s.turns.filter((t) => t.id !== aiTurnId).map((t) => withoutPending(t, run.runId)) }, stored),
+            rev: stored.rev
+          }));
+          return;
+        }
+        const lost = (s: ChatSession): ChatSession => ({
           ...s,
-          turns: s.turns.map((t) => (t.id === aiTurnId ? toStoppedTurn(t, metaConnectorPrivacy) : t)),
-          updatedAt: Date.now()
-        }));
+          turns: s.turns.flatMap((raw) => {
+            const t = withoutPending(raw, run.runId);
+            if (t.id !== aiTurnId) return [t];
+            if (!wasThere && isBlankRun(t)) return [];
+            return [notKept(toInterruptedTurn(t, { kind: 'connection-lost', message: INTERRUPTED_COPY['connection-lost'] }, metaConnectorPrivacy), run.runId)];
+          })
+        });
+        // Shown, not saved: it may still be running where it was asked. Nothing of it here leaves the question as it was.
+        // This page's own card is saved again, so it stops offering an answer that nobody has.
+        if (saidHere) updateSession(sessionId, (s) => ({ ...lost(s), updatedAt: Date.now() }));
+        else setSessionState(lost);
         return;
       }
       // The calm refusals of connected-account privacy (a free model would have received this
@@ -1979,13 +1960,9 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
           severity: 'info',
           source: 'ai_chat',
           sessionId,
-          metadata: { kind: notice.kind, requestedModel: reqModel, source: reqSource, swarm: Boolean(session.swarm), recipe: recipeRun?.recipeId }
+          metadata: { kind: notice.kind, requestedModel: reqModel, source: reqSource, swarm: Boolean(session.swarm) }
         });
-        updateSession(sessionId, (s) => ({
-          ...s,
-          turns: s.turns.map((t) => (t.id === aiTurnId ? toNoticeTurn(t, notice) : t)),
-          updatedAt: Date.now()
-        }));
+        endTurn((t) => toNoticeTurn(t, notice));
         return;
       }
       // The server took the turn and then the connection dropped, or the model answered with nothing
@@ -2011,22 +1988,16 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
             source: reqSource,
             reasoningLevel: session.reasoningLevel,
             swarm: Boolean(session.swarm),
-            recipe: recipeRun?.recipeId,
             latencyMs: Date.now() - turnStartedAt
           }
         });
         const answeredBy = getTurnLive(aiTurnId)?.model;
-        updateSession(sessionId, (s) => ({
-          ...s,
-          turns: s.turns.map((t) => {
-            if (t.id !== aiTurnId) return t;
-            if (whole) return { ...toCutTurn(t, metaConnectorPrivacy), model: answeredBy, durationMs: Date.now() - turnStartedAt };
-            // The partial answer stays history, like a stopped one: it keeps the connected-content mark.
-            if (partialCut) return { ...toCutTurn(t, metaConnectorPrivacy), interrupted: { kind: cut.kind, partial: true } };
-            return toInterruptedTurn(t, cut);
-          }),
-          updatedAt: Date.now()
-        }));
+        // What arrived stays history, like a stopped answer: it keeps the connected-content mark.
+        endTurn((t) =>
+          whole
+            ? toWholeTurn(t, { model: answeredBy, durationMs: Date.now() - turnStartedAt }, metaConnectorPrivacy)
+            : toInterruptedTurn(t, { ...cut, runId: cut.canPickUp ? run.runId : undefined }, metaConnectorPrivacy)
+        );
         chatAnswered({ sessionId, turnId: aiTurnId, ...(whole ? {} : { failed: true }) });
         return;
       }
@@ -2061,15 +2032,17 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
           latencyMs: Date.now() - turnStartedAt
         }
       });
-      updateSession(sessionId, (s) => ({
-        ...s,
-        turns: s.turns.map((t) => (t.id === aiTurnId ? toFailedTurn(t, failure, metaConnectorPrivacy) : t)),
-        updatedAt: Date.now()
-      }));
+      endTurn((t) => toFailedTurn(t, failure, metaConnectorPrivacy));
       chatAnswered({ sessionId, turnId: aiTurnId, failed: true });
     } finally {
       cancelFrame?.();
-      clearTurnLive(aiTurnId);
+      clearTimeout(partialSave);
+      offHidden();
+      spend?.ended(getTurnLive(aiTurnId)?.accepted === true);
+      if (writes()) {
+        turnWriters.delete(aiTurnId);
+        clearTurnLive(aiTurnId);
+      }
       endStream(sessionId, controller);
       noteGeneration(false);
     }
@@ -2079,9 +2052,10 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
    * Send a message: `model` overrides the chat's model for this turn, `turnId` is the id the composer gave it (so a
    * late answer can be matched to the turn). `false` when nothing was sent (the composer gets its draft back).
    */
-  const handleSend = async (text: string, attachments: ChatAttachment[], opts: { model?: CatalogModel; turnId?: string } = {}): Promise<boolean> => {
+  const handleSend = async (text: string, attachments: ChatAttachment[], opts: { model?: CatalogModel; turnId?: string; chatId?: string } = {}): Promise<boolean> => {
     const overrideModel = opts.model;
-    const activeSession = openSession();
+    // A question from the reader names its chat: another one may be open by the time it goes.
+    const activeSession = opts.chatId ? latestSession(opts.chatId) : openSession();
     if (!activeSession) return false;
     if (!text && attachments.length === 0) return false;
 
@@ -2094,21 +2068,26 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     // The newest turns, not this render's: a card may have just recorded its outcome on its turn
     // (the clarify card records "sent" and then posts its answers in the same tick).
     const current = latestSession(sessionId) ?? activeSession;
-    const { reqModel, reqSource, reqTools } = resolveRequest(text, overrideModel);
+    const { reqModel, reqSource, reqTools } = resolveRequest(text, overrideModel, activeSession);
+    // Files, and books from the library, go with the passages that fit this question.
+    attachments = attachmentsForSend(attachments, current.turns, text, sessionId);
 
+    // Marked with the run that answers it before anything is sent, and saved with that mark.
+    const run = newRun();
     const userTurn: ChatTurn = {
       id: typeof opts.turnId === 'string' && opts.turnId ? opts.turnId : crypto.randomUUID(),
       role: 'user',
       content: text,
       attachments: attachments.length ? attachments : undefined,
-      createdAt: Date.now()
+      createdAt: Date.now(),
+      pendingAnswer: run
     };
     const isFirst = current.turns.length === 0;
     const baseTurns = [...current.turns, userTurn];
 
     updateSession(sessionId, (s) => ({
       ...s,
-      turns: [...s.turns, userTurn],
+      turns: [...s.turns.map((t) => withoutPending(t)), userTurn],
       title: isFirst && text ? deriveSessionTitle(text) : s.title,
       titleAuto: isFirst && text ? true : s.titleAuto,
       updatedAt: Date.now()
@@ -2118,9 +2097,21 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     // their first message — the deterministic title shows instantly, the better one
     // swaps in a beat later.
     if (isFirst && text) void autoTitleSession(sessionId, text, reqSource);
+    void noteAsked(attachments, { chatId: sessionId, turnId: userTurn.id });
 
-    await runGeneration({ sessionId, baseTurns, reqModel, reqSource, reqTools });
+    await runGeneration({ sessionId, baseTurns, reqModel, reqSource, reqTools, run });
     return true;
+  };
+
+  /** The last question again, when nothing answers it any more: the same words, sent on the person's tap. */
+  const handleAnswerLast = async () => {
+    const open = openSession();
+    if (!open || isStreaming(open.id)) return;
+    const { turns } = latestSession(open.id) ?? open;
+    const last = turns[turns.length - 1];
+    if (last?.role !== 'user') return;
+    const { reqModel, reqSource, reqTools } = resolveRequest(last.content);
+    await runGeneration({ sessionId: open.id, baseTurns: turns, reqModel, reqSource, reqTools });
   };
 
   // Library → "Use in a new chat": open a fresh chat and hand the composer the picked
@@ -2149,13 +2140,14 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       name: item.name,
       mimeType: item.mimeType || (image ? 'image/*' : 'application/octet-stream'),
       dataUrl: item.url,
-      kind: image ? 'image' : 'document'
+      kind: image ? 'image' : 'document',
+      ...(item.connected ? { connected: true as const } : {})
     });
   };
 
   // Regenerate an assistant turn: re-run the prompt that produced it, keeping the
   // prior answer(s) as selectable versions.
-  const handleRegenerate = async (turnId: string, overrideModel?: CatalogModel, chatId?: string) => {
+  const handleRegenerate = async (turnId: string, overrideModel?: CatalogModel, chatId?: string, once?: OneTurn) => {
     // (A "No answer came back" notice on a medium/high-thinking turn retries once with light thinking.)
     // The stream registry, not this render's `busy`: a retry that first stopped a run arrives here a moment later,
     // for the chat it was tapped in (`chatId`), which may not be the one on screen by then.
@@ -2171,26 +2163,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     const target = turns[idx];
     const wasAnswer = !target.error && !target.notice && Boolean(target.content.trim() || target.artifacts?.length || target.images?.length);
     if ((!target.variants || target.variants.length === 0) && wasAnswer) {
-      const seed: ChatTurnVariant = {
-        content: target.content,
-        model: target.model,
-        requestedModel: target.requestedModel,
-        reasoningLevel: target.reasoningLevel,
-        webSearch: target.webSearch,
-        reasoning: target.reasoning,
-        citations: target.citations,
-        toolEvents: target.toolEvents,
-        images: target.images,
-        artifacts: target.artifacts,
-        notices: target.notices,
-        durationMs: target.durationMs,
-        createdAt: target.createdAt,
-        connectorData: target.connectorData,
-        ...(target.followUps ? { followUps: target.followUps } : {}),
-        ...(target.attempts ? { attempts: target.attempts } : {}),
-        ...(target.finishReason ? { finishReason: target.finishReason } : {}),
-        ...(target.partial ? { partial: true } : {})
-      };
+      const seed = versionOf(target);
       updateSession(activeSession.id, (s) => ({
         ...s,
         turns: s.turns.map((t) => (t.id === turnId ? { ...t, variants: [seed], activeVariant: 0 } : t))
@@ -2200,18 +2173,114 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     // The conversation up to (but excluding) this assistant turn is the prompt context.
     const baseTurns = turns.slice(0, idx);
     const lastUser = [...baseTurns].reverse().find((t) => t.role === 'user');
-    const { reqModel, reqSource, reqTools } = resolveRequest(lastUser?.content || '', overrideModel, activeSession);
+    const { reqModel, reqSource, reqTools } = resolveRequest(lastUser?.content || '', overrideModel, activeSession, once);
     const reasoningLevel = target.interrupted?.kind === 'no-answer' && target.interrupted.lightRetry ? ('none' as ChatReasoningLevel) : undefined;
-    await runGeneration({ sessionId: activeSession.id, baseTurns, reqModel, reqSource, reqTools, regenerateTurnId: turnId, reasoningLevel });
+    await runGeneration({ sessionId: activeSession.id, baseTurns, reqModel, reqSource, reqTools, regenerateTurnId: turnId, reasoningLevel, once });
   };
+
+  /** Look on the server for the answer of a run this page is not (or no longer) following. Nothing is asked again. */
+  const pickUpAnswer = (session: ChatSession, pending: PendingAnswer): Promise<void> => {
+    const at = session.turns.findIndex((t) => t.id === pending.turnId);
+    // The service it was most likely asked on: what follows the answer runs there too, as after any other answer.
+    const { reqSource } = resolveRequest('', undefined, session);
+    return runGeneration({ sessionId: session.id, baseTurns: at < 0 ? session.turns : session.turns.slice(0, at), reqSource, reqTools: [], pickUp: pending });
+  };
+
+  /** The run behind a "Connection lost" card, while the server may still keep its answer. */
+  const lostRunOf = (t: ChatTurn | undefined): PendingAnswer | null => {
+    if (!t?.interrupted?.runId) return null;
+    const pending: PendingAnswer = { turnId: t.id, runId: t.interrupted.runId, startedAt: t.startedAt ?? t.createdAt, ...(t.connectorData ? { connectorPrivacy: true } : {}) };
+    return mayStillBeKept(pending) ? pending : null;
+  };
+
+  /**
+   * Answers that a reload, another device or a lost connection left on the server come back by themselves. Called when the
+   * chats have loaded, after the sync, and when the person comes back: never on a clock.
+   */
+  const lookForAnswers = () => {
+    for (const row of sessionsRef.current) {
+      const session = latestSession(row.id) ?? row;
+      if (isStreaming(session.id) || !isChatSessionVisible(session)) continue;
+      const pending = pendingAnswerOf(session);
+      const left = pending && mayStillBeKept(pending) && !lookedFor.has(pending.runId) ? pending : null;
+      // One this page followed until the connection was gone: another look each time the person is back.
+      const lost = session.id === activeIdRef.current ? lostRunOf(session.turns[session.turns.length - 1]) : null;
+      const run = left ?? lost;
+      if (run) void pickUpAnswer(session, run);
+    }
+  };
+
+  /**
+   * "Send when I am back online": each message the person asked that for goes out once, in the chat it belongs to. A chat
+   * with several sends them in the order they were written, each after the answer to the one before.
+   */
+  const sendWaiting = async () => {
+    for (const { id } of sessionsRef.current) {
+      for (;;) {
+        const session = latestSession(id);
+        const waiting = session?.turns.find((t) => t.failure?.waiting);
+        if (!session || !waiting || !isChatSessionVisible(session)) break;
+        if (isStreaming(id)) {
+          const running = runningAnswers.get(id);
+          if (!running) break;
+          await running.catch(() => {});
+          continue;
+        }
+        setWaiting(id, waiting.id, false);
+        await handleRegenerate(waiting.id, undefined, id);
+        // The connection went again before it left: it and the ones after it wait on.
+        if (latestSession(id)?.turns.find((t) => t.id === waiting.id)?.failure?.kind === 'offline') {
+          setWaiting(id, waiting.id, true);
+          return;
+        }
+      }
+    }
+  };
+  const setWaiting = (sessionId: string, turnId: string, on: boolean) => updateSession(sessionId, (s) => ({
+    ...s,
+    turns: s.turns.map((t) => {
+      if (t.id !== turnId || !t.failure) return t;
+      const { waiting: _was, ...failure } = t.failure;
+      return { ...t, failure: on ? { ...failure, waiting: true as const } : failure };
+    })
+  }));
+
+  const catchUp = useStableActions({
+    look: () => lookForAnswers(),
+    back: (online: boolean) => {
+      if (!online) return;
+      lookForAnswers();
+      void sendWaiting();
+    },
+    // What another tab or device added to the open chat meanwhile, once for each return. An answer being written there is
+    // then followed here.
+    fresh: (online: boolean) => {
+      const id = activeIdRef.current;
+      if (online && id) void refreshChatSession(id).then(() => lookForAnswers());
+    }
+  });
+  useEffect(() => {
+    if (!initialized) return undefined;
+    catchUp.back(typeof navigator === 'undefined' || navigator.onLine !== false);
+    return onReturn((info) => {
+      catchUp.back(info.online);
+      catchUp.fresh(info.online);
+    });
+  }, [initialized, catchUp]);
 
   /**
    * The ways forward a failed or slow answer offers besides Retry (TurnNotice.tsx), each on the person's tap.
    *  - faster: a measured quicker model that costs no more than the one that was asked; none known opens the picker.
    *    On an answer still being written, that run is stopped first.
-   *  - use-auto: this chat goes back to Auto, and the message is sent again.
+   *  - use-auto: this chat goes back to Auto, and the message is sent again, this once past a model or service held in
+   *    Settings (that is what could not answer).
+   *  - allow-paid: Free only stays on; this one message may go to a paid model.
    *  - choose-model: the picker; the card's Retry then names the chosen model.
+   *  - pick-up: the server may still have the answer; asking for it again costs nothing.
+   *  - when-online: a message that never left the device is sent once, when the connection is back (cancel-wait: not).
    */
+  /** Chats a quicker model is being looked for in: a second tap asks for nothing more. */
+  const findingFaster = useRef(new Set<string>());
   const handleFailureAction = async (turnId: string, action: TurnFailureAction) => {
     const open = openSession();
     if (!open) return;
@@ -2225,25 +2294,57 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     }
     if (action === 'use-auto') {
       handleSelectAuto(null);
-      await handleRegenerate(turnId);
+      await handleRegenerate(turnId, undefined, open.id, { anySource: true });
+      return;
+    }
+    if (action === 'allow-paid') {
+      await handleRegenerate(turnId, undefined, open.id, { paidModel: true });
+      return;
+    }
+    if (action === 'new-chat') {
+      handleNew();
+      setView('chat');
+      return;
+    }
+    if (action === 'sign-in') {
+      requestSignIn();
+      return;
+    }
+    if (action === 'when-online' || action === 'cancel-wait') {
+      setWaiting(open.id, turnId, action === 'when-online');
       return;
     }
     const turn = open.turns.find((t) => t.id === turnId);
-    const slowId = getTurnLive(turnId)?.model ?? turn?.failure?.model ?? turn?.model ?? open.modelId ?? undefined;
-    const faster = pickFasterModel(slowId, autoCandidatesOf(catalog).filter((m) => isModelSourceUsable(m.source)), await fetchModelSpeed(), {
-      freeOnly: isFreeOnly(),
-      // A chat with connected-account content is never sent to a free model (connectorPrivacy.ts).
-      avoidFree: open.turns.some(turnCarriesConnectorData)
-    });
-    if (!faster) {
-      openModelChoice();
+    if (action === 'pick-up') {
+      const lost = lostRunOf(turn);
+      if (lost && !isStreaming(open.id)) await pickUpAnswer(latestSession(open.id) ?? open, lost);
       return;
     }
-    if (isStreaming(open.id)) {
-      abortStream(open.id);
+    if (findingFaster.current.has(open.id)) return;
+    findingFaster.current.add(open.id);
+    const writingThis = () => isStreaming(open.id) && pendingAnswerOf(latestSession(open.id) ?? open)?.turnId === turnId;
+    const running = writingThis();
+    if (running) setTurnLive(turnId, { findingFaster: true });
+    try {
+      const slowId = getTurnLive(turnId)?.model ?? turn?.failure?.model ?? turn?.model ?? open.modelId ?? undefined;
+      const faster = pickFasterModel(slowId, autoCandidatesOf(catalog).filter((m) => isModelSourceUsable(m.source)), await fetchModelSpeed(), {
+        freeOnly: isFreeOnly(),
+        // A chat with connected-account content is never sent to a free model (connectorPrivacy.ts).
+        avoidFree: open.turns.some(turnCarriesConnectorData)
+      });
+      // The answer ended while one was looked for: it is there to read, and nothing more is asked.
+      if (running && !writingThis()) return;
+      if (!faster) {
+        openModelChoice();
+        return;
+      }
+      if (isStreaming(open.id)) abortStream(open.id);
       await runningAnswers.get(open.id)?.catch(() => {});
+      void handleRegenerate(turnId, faster, open.id);
+    } finally {
+      findingFaster.current.delete(open.id);
+      if (getTurnLive(turnId)?.findingFaster) setTurnLive(turnId, { findingFaster: undefined });
     }
-    await handleRegenerate(turnId, faster, open.id);
   };
 
   // The calm connected-data notice's actions (connectorPrivacy.ts CONNECTED_DATA_ACTIONS).
@@ -2310,12 +2411,17 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     if (idx < 0 || turns[idx].role !== 'user') return;
 
     const sessionId = activeSession.id;
-    const editedTurn: ChatTurn = { ...turns[idx], content: text };
+    const run = newRun();
+    // The passages that went with the old words were chosen for them: choose again. What was added for them goes.
+    const kept = (turns[idx].attachments ?? []).filter((a) => a.library?.part !== 'more' && a.file?.part !== 'more');
+    const attachments = attachmentsForSend(kept, turns.slice(0, idx), text, sessionId);
+    const editedTurn: ChatTurn = { ...turns[idx], content: text, attachments: attachments.length ? attachments : undefined, pendingAnswer: run, editedAt: run.startedAt };
     const baseTurns = [...turns.slice(0, idx), editedTurn];
-    updateSession(sessionId, (s) => ({ ...s, turns: baseTurns, updatedAt: Date.now() }));
+    const dropped = turns.slice(idx + 1).map((t) => t.id);
+    updateSession(sessionId, (s) => ({ ...s, turns: baseTurns, removedTurns: [...(s.removedTurns ?? []), ...dropped], updatedAt: Date.now() }));
 
     const { reqModel, reqSource, reqTools } = resolveRequest(text);
-    await runGeneration({ sessionId, baseTurns, reqModel, reqSource, reqTools });
+    await runGeneration({ sessionId, baseTurns, reqModel, reqSource, reqTools, run });
   };
 
   // Switch which regenerated version of an assistant turn is shown.
@@ -2332,7 +2438,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   };
 
   // On phones the chat list floats over the conversation, so choosing anything in it closes it.
-  const closeOnMobile = () => { if (!isDesktop) setSidebarOpen(false); };
+  const closeOnMobile = () => { if (sidebarFloats) setSidebarOpen(false); };
   const openChat = (id: string) => { setActiveId(id); setView('chat'); };
   const patchActive = (patch: Partial<ChatSession> | ((s: ChatSession) => Partial<ChatSession>)) => {
     if (activeId) updateSession(activeId, (s) => ({ ...s, ...(typeof patch === 'function' ? patch(s) : patch), updatedAt: Date.now() }));
@@ -2369,6 +2475,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     onSelectVariant: handleSelectVariant,
     onNoticeAction: handleNoticeAction,
     onFailureAction: (turnId: string, action: TurnFailureAction) => void handleFailureAction(turnId, action),
+    onAnswerLast: () => void handleAnswerLast(),
     onReasoningChange: (level: ChatReasoningLevel) => patchActive({ reasoningLevel: level }),
     onDreamstreamToggle: (on: boolean) => patchActive({ dreamstreamAccess: on }),
     onToggleConnector: (connector: ChatConnector, on: boolean) => patchActive((s) => ({ tools: toggleConnector(connector, s.tools, on) })),
@@ -2501,9 +2608,20 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   return (
     <ChatPanelContext.Provider value={setPanel}>
     <div className={`h-[100dvh] flex flex-col overflow-hidden ${CANVAS_BG} ${INK}`}>
-      {/* The usage alert: a slim strip above the whole shell, only when usage is nearly gone or used up (the header's
-          chip shows how much is left the rest of the time). */}
+      {/* The usage alert: a slim strip above the whole shell, only when usage is nearly gone or used up (the chip by
+          the model shows how much is left the rest of the time). */}
       <AllowanceBanner />
+      {reader.strip}
+      {/* What is left on the source that answers this chat, and the list of all of them. */}
+      <ChatSourcesHost
+        provider={answeringProvider(activeSession && { ...activeSession, source: resolvedModel?.source || activeSession.source }, {
+          model: lockInfo, lockedSource: getLockedSource(), preferredSource: getPreferredSource('text')
+        })}
+        ownerId={user?.id ?? null}
+        admin={isAdmin}
+        refreshKey={usageRefreshKey}
+        onPickModel={chatActions.onOpenModelPicker}
+      />
       <div className="flex-1 min-h-0 flex overflow-hidden">
       {sidebarOpen && (() => {
         const sidebar = (
@@ -2521,9 +2639,9 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
             {...sidebarActions}
           />
         );
-        if (isDesktop) return sidebar;
+        if (!sidebarFloats) return sidebar;
         return (
-          <div className={cn('fixed inset-0 flex md:hidden', Z.sheet)}>
+          <div className={cn('fixed inset-0 flex', Z.sheet)}>
             <div
               className={cn('absolute inset-0 animate-fade-in touch-none', SCRIM)}
               onClick={() => setSidebarOpen(false)}
@@ -2541,16 +2659,19 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       })()}
 
       <StartScreenContext.Provider value={startScreen}>
+      <FileCitesProvider chatId={activeSession?.id} turns={activeSession?.turns ?? NO_TURNS}>
       <SplitPane
-        id="chat-panel"
-        label={`Resize ${panelTitle}`}
-        show={panelInline ? 'both' : 'start'}
+        id={reader.beside ? 'chat-reader' : 'chat-panel'}
+        label={reader.beside ? 'Resize the reader' : `Resize ${panelTitle}`}
+        show={reader.beside || panelInline ? 'both' : 'start'}
         coarse={coarse}
-        defaultSizes={[60, 40]}
-        endMinPx={320}
-        endMaxPx={760}
+        defaultSizes={reader.beside ? [45, 55] : [60, 40]}
+        endMinPx={reader.beside ? 360 : 320}
+        endMaxPx={reader.beside ? undefined : 760}
+        endFloats={Boolean(reader.node) && !panelInline && !reader.beside}
+        startInert={reader.cover}
         className="flex-1"
-        end={panelInline ? panelContent : null}
+        end={<>{reader.node}{panelInline ? panelContent : null}</>}
         start={resolvedView === 'chat' && activeSession ? (
       <ArtifactTurnsContext.Provider value={artifactTurns}>
       {/* dr-chatlink: a comic status card shows the same comic's cover and freshest status from this list. */}
@@ -2571,10 +2692,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         seedAttachment={composerAttachment}
         voiceEntry={voiceEntryId === activeSession.id}
         mcpServers={mcpServers}
+        contextControls={contextControls}
         {...chatActions}
-        // Usage left (P1-LIMITS) in the chat header too: the compact 44 px gauge on phones and
-        // tablets, the pill on desktop; nothing for admins / exempt accounts / an unavailable backend.
-        headerAccessory={<UsageMeter compact={!isDesktop} refreshKey={usageRefreshKey} />}
       />
       </DraftOwnerContext.Provider>
       </ChatComicsContext.Provider>
@@ -2591,7 +2710,6 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
           sidebarOpen={sidebarOpen}
           sidebarFoldsItself={sidebarFoldsItself}
           onToggleSidebar={() => setSidebarOpen((v) => !v)}
-          compactMeter={!isDesktop}
         />
         )}
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain [-webkit-overflow-scrolling:touch]">
@@ -2633,6 +2751,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
                 comics={projects}
                 onOpenSource={(sessionId) => { setActiveId(sessionId); setView('chat'); }}
                 onUseInChat={handleUseLibraryItem}
+                onUseReference={(file) => { startFreshChat(); setComposerAttachment(file); }}
                 sidebarControl={sidebarControl}
               />
             )}
@@ -2655,6 +2774,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       </div>
       )}
       />
+      </FileCitesProvider>
       </StartScreenContext.Provider>
 
       <Dialog open={panelOverAll} onOpenChange={(open) => { if (!open) closePanel(); }}>
@@ -2685,12 +2805,14 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         <ChatModelPicker
           selectedModelId={activeSession.modelId}
           hasMessages={activeSession.turns.length > 0}
-          conversationHasImages={activeSession.turns.some((t) => (t.attachments?.length || 0) > 0)}
+          conversationHasImages={activeSession.turns.some((t) => t.attachments?.some((a) => a.kind === 'image'))}
           autoMode={activeSession.autoMode}
           lockedSource={activeSession.lockedSource}
           recentIds={recentModelIds(sessions)}
           onSelect={handleSelectModel}
           onSelectAuto={handleSelectAuto}
+          onlyThisModel={Boolean(activeSession.onlyThisModel)}
+          onOnlyThisModel={handleOnlyThisModel}
           onClose={() => setShowModelPicker(false)}
         />
       )}
@@ -2708,9 +2830,10 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
           userId={user?.id}
           isAdmin={isAdmin}
           initialTab={settingsTab}
+          accountsWanted={accountsWanted}
           onMemoryChange={setMemory}
           onAgentsChange={setCustomAgents}
-          onClose={() => setSettingsTab(null)}
+          onClose={closeSettings}
         />
       )}
       </div>

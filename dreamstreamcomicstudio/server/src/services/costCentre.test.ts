@@ -214,6 +214,9 @@ describe('cost centre — aggregation', () => {
     expect(tavily).toMatchObject({ calls: 55, errors: 1, blocked: 2, monthlyBudget: 1050, usd: 0 });
     expect(tavily.pctOfBudget).toBeCloseTo(((55 / 7) * 30 * 100) / 1050, 1);
     expect(tavily.peakDayPct).toBe(100);
+    // A plan that counts by the month is measured against the month, not against thirty of its days.
+    const byMonth = buildCostCentreReport(fixtureRows(), { days: 7, now: NOW, budgetFor: tavilyBudget, monthlyBudgetFor: () => 950, cloudflare: { configured: false } });
+    expect(byMonth.connectors.find((c) => c.provider === 'tavily')).toMatchObject({ monthlyBudget: 950 });
     const unknown = report.connectors.find((c) => c.provider === 'example.com')!;
     expect(unknown.monthlyBudget).toBeNull();
     expect(unknown.pctOfBudget).toBeNull();

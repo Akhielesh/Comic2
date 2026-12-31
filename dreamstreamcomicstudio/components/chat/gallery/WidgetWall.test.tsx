@@ -161,7 +161,7 @@ describe('the detail view', () => {
     window.addEventListener('dreamstream:send', sent);
     const send = () => act(() => { window.dispatchEvent(new CustomEvent('dreamstream:send', { detail: { text: 'hi' } })); });
     render(<WidgetWall demos={DEMOS} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Open Trip plan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open A day out' }));
     send();
     expect(sent).not.toHaveBeenCalled();
     expect(screen.getByText(/nothing was sent/)).toBeInTheDocument();

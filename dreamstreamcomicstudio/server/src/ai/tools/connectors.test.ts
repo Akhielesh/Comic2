@@ -52,7 +52,23 @@ describe('connector AI tools', () => {
     (store.getActiveConnection as any).mockResolvedValue(null);
     (connectorRegistry.get as any).mockReturnValue(okConnector([]));
     const res = await buildConnectorTool('gmail_search', { userId: 'u1' })!.execute({ query: 'hi' });
-    expect(res.content).toMatch(/connect Gmail/i);
+    expect(res.notice?.fix).toMatch(/connect Gmail/i);
+    // The person gets the button; the model is told not to fill the gap.
+    expect(res.failure).toBe('not_connected');
+    expect(res.nextStep).toMatchObject({ title: 'Connect Gmail', asksAgain: true, routes: [{ kind: 'connect', connectorId: 'gmail' }] });
+    expect(res.content).toMatch(/Do not guess/);
+  });
+
+  it('a linked account whose service is silent is a failed read, with no raw words for the person', async () => {
+    (store.getActiveConnection as any).mockResolvedValue(row);
+    (connectorRegistry.get as any).mockReturnValue({ metadata: { capabilities: {} }, fetch: vi.fn(async () => { throw new Error('quota 429 project=1234'); }) });
+    for (const name of ['gmail_search', 'gmail_inbox', 'calendar_agenda', 'drive_search']) {
+      const res = await buildConnectorTool(name, { userId: 'u1' })!.execute({ query: 'x' });
+      expect(res.failure, name).toBe('provider');
+      expect(res.nextStep, name).toBeUndefined();
+      expect(res.notice?.message, name).toMatch(/did not answer just now/);
+      expect(JSON.stringify(res.notice), name).not.toMatch(/429|1234/);
+    }
   });
 
   it('formats Gmail results with citations, scoped to the user', async () => {
@@ -69,6 +85,64 @@ describe('connector AI tools', () => {
     expect(store.getActiveConnection).toHaveBeenCalledWith('u1', 'gmail');
   });
 
+  it('the inbox says who waits, what is due and what the person waits for', async () => {
+    const at = new Date(Date.now() - 3_600_000).toISOString();
+    const mail = (id: string, name: string, snippet: string, more = {}) => ({ id, threadId: `t-${id}`, subject: `About ${id}`, from: { name, email: `${id}@example.org` }, snippet, date: at, url: `https://mail.example.org/${id}`, ...more });
+    const fetch = vi.fn(async ({ resource }: { resource: string }) =>
+      resource === 'waiting'
+        ? { emails: [mail('w', 'Me', 'Can you send the quote?', { threadId: 't-c', to: 'Priya <priya@example.org>', lastFromMe: true })] }
+        : { emails: [mail('a', 'Dana', 'Could we move the review?'), mail('b', 'Harbour Power', 'Amount due: €48.20.'), mail('c', 'Priya', 'Will you decide today?')], nextCursor: null });
+    (store.getActiveConnection as any).mockResolvedValue({ ...row, granted_scopes: ['https://www.googleapis.com/auth/gmail.readonly'] });
+    (connectorRegistry.get as any).mockReturnValue({ metadata: {}, fetch });
+    const res = await buildConnectorTool('gmail_inbox', { userId: 'u1' })!.execute({});
+    const data = res.artifacts![0].data as any;
+    expect(fetch.mock.calls.map(([c]) => c.resource).sort()).toEqual(['inbox', 'waiting']);
+    expect(data.waiting).toHaveLength(1);
+    expect(data.emails.find((e: any) => e.id === 'c').answered).toBe(true);
+    expect(data.canModify).toBeUndefined();
+    expect(Date.parse(data.fetchedAt)).toBeGreaterThan(Date.now() - 60_000);
+    expect(res.content).toMatch(/Dana/);
+    expect(res.content).toMatch(/€48\.20/);
+  });
+
+  it('the inbox stands without the sent mail, and may change mail only with the right to', async () => {
+    const fetch = vi.fn(async ({ resource }: { resource: string }) => {
+      if (resource === 'waiting') throw new Error('slow');
+      return { emails: [], nextCursor: null };
+    });
+    (store.getActiveConnection as any).mockResolvedValue({ ...row, granted_scopes: ['https://www.googleapis.com/auth/gmail.modify'] });
+    (connectorRegistry.get as any).mockReturnValue({ metadata: {}, fetch });
+    const res = await buildConnectorTool('gmail_inbox', { userId: 'u1' })!.execute({});
+    expect(res.failure).toBeUndefined();
+    expect(res.artifacts![0].data).toMatchObject({ emails: [], canModify: true });
+    expect((res.artifacts![0].data as any).waiting).toBeUndefined();
+  });
+
+  const calendarRow = { ...row, connector_id: 'google_calendar', granted_scopes: ['https://www.googleapis.com/auth/calendar.events'] };
+  const plan = { id: 'e1', title: 'Dentist', start: '2027-03-02T10:00:00Z', end: '2027-03-02T10:45:00Z' };
+
+  it('a calendar draft shows its day, and a change what is there now', async () => {
+    const fetch = vi.fn(async ({ resource }: { resource: string; params: Record<string, unknown> }) => (resource === 'event' ? { event: plan } : { events: [plan] }));
+    (store.getActiveConnection as any).mockResolvedValue(calendarRow);
+    (connectorRegistry.get as any).mockReturnValue({ metadata: {}, fetch });
+    const made = await buildConnectorTool('calendar_create_event', { userId: 'u1' })!.execute({ title: 'Call', start: '2027-03-02T10:30:00Z', end: '2027-03-02T11:00:00Z' });
+    expect(made.artifacts![0].data).toMatchObject({ action: 'create', event: { title: 'Call' }, day: { events: [plan], from: '2027-03-01T10:30:00.000Z', to: '2027-03-03T11:00:00.000Z' } });
+    expect((made.artifacts![0].data as any).before).toBeUndefined();
+    expect(fetch.mock.calls.map(([c]) => c.resource)).toEqual(['agenda']);
+
+    const moved = await buildConnectorTool('calendar_update_event', { userId: 'u1' })!.execute({ eventId: 'e1', start: '2027-03-04T10:00:00Z' });
+    expect(moved.artifacts![0].data).toMatchObject({ action: 'update', before: plan, day: { from: '2027-03-01T10:00:00.000Z', to: '2027-03-05T10:00:00.000Z' } });
+  });
+
+  it('a calendar draft stands when the calendar does not answer', async () => {
+    (store.getActiveConnection as any).mockResolvedValue(calendarRow);
+    (connectorRegistry.get as any).mockReturnValue({ metadata: {}, fetch: vi.fn(async () => { throw new Error('slow'); }) });
+    const res = await buildConnectorTool('calendar_delete_event', { userId: 'u1' })!.execute({ eventId: 'e1', title: 'Dentist' });
+    expect(res.failure).toBeUndefined();
+    expect(res.artifacts![0].data).toMatchObject({ action: 'delete', event: { eventId: 'e1' } });
+    expect((res.artifacts![0].data as any).day).toBeUndefined();
+  });
+
   it('maps a revoked token to a reconnect prompt', async () => {
     (store.getActiveConnection as any).mockResolvedValue(row);
     (connectorRegistry.get as any).mockReturnValue({
@@ -79,7 +153,8 @@ describe('connector AI tools', () => {
     });
     const res = await buildConnectorTool('drive_search', { userId: 'u1' })!.execute({ query: 'x' });
     expect(res.notice?.level).toBe('warn');
-    expect(res.content).toMatch(/reconnect/i);
+    expect(res.notice?.fix).toMatch(/reconnect/i);
+    expect(res).toMatchObject({ failure: 'not_connected', nextStep: { routes: [{ kind: 'connect', connectorId: 'google_drive', again: true }] } });
   });
 
   it('connected_data_search runs a scoped RAG query over synced items', async () => {

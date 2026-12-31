@@ -1,0 +1,12 @@
+/* The way to a trip. Loaded with the card, not with every page. */
+
+/* The dots walk the last step to the day: each day that passes moves everything on the line, and it is seen to move. */
+.tc-dot { transition: transform var(--ds-motion-slow) var(--ds-ease); }
+.tc-mark { transition: r var(--ds-motion-fast) var(--ds-ease); }
+@media (prefers-reduced-motion: no-preference) {
+  .tc-way { animation: tc-way var(--ds-motion-panel) var(--ds-ease-enter) both; }
+  @keyframes tc-way { from { stroke-dashoffset: 42; opacity: 0; } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tc-dot, .tc-mark { transition: none; }
+}

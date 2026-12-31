@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Square, Volume2 } from 'lucide-react';
 import { DENSITY, FOCUS_RING, RADIUS_CONTROL } from './studioDesign';
-import { languageName, pickReadAloudVoice, readAloudLang, speechChunks, toSpokenText } from '../../services/readAloud';
+import { installVoiceWords, languageName, pickReadAloudVoice, readAloudLang, speechChunks, toSpokenText } from '../../services/readAloud';
 import { speak, speechSupported, stopSpeaking, type SpeechHandle } from '../../services/speech';
 
 // "Listen" on a finished reply: the device's own voice reads it, as plain spoken text (services/readAloud.ts), one
@@ -98,7 +98,7 @@ export function ReadReplyAloud({ text, resetKey, autoPlay = false, className }: 
     const voice = pickReadAloudVoice(voices, lang, confident);
     if (!voice) {
       const named = voices.some((v) => v.localService) && confident ? languageName(lang) : null;
-      setNotice(named ? `Install a ${named} voice on this device to listen to this reply.` : 'Install a voice on this device to listen to replies.');
+      setNotice(installVoiceWords(named, named ? 'this reply' : 'replies'));
       return;
     }
     // One piece at a time (services/speech.ts): the next starts when the last one ends, so Stop is immediate between

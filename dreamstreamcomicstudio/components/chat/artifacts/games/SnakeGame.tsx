@@ -1,216 +1,215 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { GameShell, useGameLoop, useThemeColors, useGameAudio, useGamepad, dirFromKey, useSwipe, type Dir } from '../kit/game';
+import { prefersReducedMotion } from '../../../ds/useReducedMotion';
 import { withAlpha } from '../kit';
-import { stepSnake, opposite, type Point } from './logic';
+import { GameShell, dirFromKey, useGameAudio, useGameLoop, useGamepad, useSwipe, useThemeColors, type Dir } from '../kit/game';
+import { fitCanvas } from './board';
+import { opposite, stepSnake, type Point } from './logic';
+import { beats, keepTry, readTries, type Level } from './scores';
 
-// Classic grid Snake on a canvas. The simulation lives in refs and advances on a
-// fixed step accumulated from the loop's delta time (so it's the same speed on every
-// display), while React state holds only what the chrome shows (score, best, phase).
-// Arrows/WASD or a swipe steer; Space or a tap starts, pauses and restarts.
+// Snake on a canvas. It steps from cell to cell at a steady pace on every screen, and is drawn gliding between the
+// cells. Arrows or a swipe steer; Space or a tap stops and goes on.
 
 const COLS = 17;
 const ROWS = 17;
-
-const DIFF_SPEED: Record<string, { base: number; min: number; step: number }> = {
-  easy: { base: 0.16, min: 0.09, step: 0.004 },
-  normal: { base: 0.12, min: 0.07, step: 0.005 },
-  hard: { base: 0.09, min: 0.05, step: 0.006 }
+const PACE: Record<Level, { first: number; least: number; step: number }> = {
+  easy: { first: 0.17, least: 0.1, step: 0.003 },
+  normal: { first: 0.13, least: 0.075, step: 0.0035 },
+  hard: { first: 0.095, least: 0.055, step: 0.004 }
 };
+const FIRST: Point[] = [{ x: 8, y: 8 }, { x: 7, y: 8 }, { x: 6, y: 8 }];
+/** The one on the board before anybody plays: long enough to say what the game is. */
+const SHOWN: Point[] = [[11, 5], [10, 5], [9, 5], [8, 5], [8, 4], [8, 3], [7, 3], [6, 3], [5, 3], [5, 4], [5, 5], [5, 6], [4, 6], [3, 6]].map(([x, y]) => ({ x, y }));
+const LOOK: Record<Dir, Point> = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
 
-const bestKey = 'ds.game.snake.best';
-const readBest = () => { try { return Number(localStorage.getItem(bestKey)) || 0; } catch { return 0; } };
-const writeBest = (n: number) => { try { localStorage.setItem(bestKey, String(n)); } catch { /* ignore */ } };
-
-const rr = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
-  const rad = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + rad, y);
-  ctx.arcTo(x + w, y, x + w, y + h, rad);
-  ctx.arcTo(x + w, y + h, x, y + h, rad);
-  ctx.arcTo(x, y + h, x, y, rad);
-  ctx.arcTo(x, y, x + w, y, rad);
-  ctx.closePath();
-};
-
-const randFood = (snake: Point[]): Point => {
+const freeCell = (snake: Point[]): Point => {
   let p: Point;
-  do {
-    p = { x: Math.floor(Math.random() * COLS), y: Math.floor(Math.random() * ROWS) };
-  } while (snake.some((s) => s.x === p.x && s.y === p.y));
+  do p = { x: Math.floor(Math.random() * COLS), y: Math.floor(Math.random() * ROWS) };
+  while (snake.some((s) => s.x === p.x && s.y === p.y));
   return p;
 };
 
-type Phase = 'idle' | 'running' | 'over';
+type Phase = 'ready' | 'playing' | 'waiting' | 'over';
 
-export const SnakeGame: React.FC<{ difficulty?: string }> = ({ difficulty = 'normal' }) => {
-  const speed = DIFF_SPEED[difficulty] ?? DIFF_SPEED.normal;
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+export const SnakeGame: React.FC<{ level?: Level }> = ({ level = 'normal' }) => {
+  const pace = PACE[level];
   const colors = useThemeColors();
   const audio = useGameAudio();
-
-  const [phase, setPhase] = useState<Phase>('idle');
+  const canvas = useRef<HTMLCanvasElement | null>(null);
+  const [phase, setPhase] = useState<Phase>('ready');
   const [score, setScore] = useState(0);
-  const [best, setBest] = useState(readBest);
+  const [tries, setTries] = useState(() => readTries('snake', level));
+  const [record, setRecord] = useState(false);
 
-  const snake = useRef<Point[]>([{ x: 8, y: 8 }, { x: 7, y: 8 }, { x: 6, y: 8 }]);
+  const snake = useRef<Point[]>(FIRST);
+  /** Where the tail was a step ago, while it still draws in. */
+  const left = useRef<Point | null>(null);
   const dir = useRef<Dir>('right');
-  const queued = useRef<Dir>('right');
+  /** Turns pressed ahead of the next steps, so two quick presses both count. */
+  const turns = useRef<Dir[]>([]);
   const food = useRef<Point>({ x: 12, y: 8 });
-  const acc = useRef(0);
-  const interval = useRef(speed.base);
-  const dims = useRef({ w: 0, h: 0 });
+  const spent = useRef(0);
+  const beat = useRef(pace.first);
+  const size = useRef({ w: 0, h: 0 });
+  const calm = useRef(prefersReducedMotion());
 
   const draw = useCallback(() => {
-    const c = canvasRef.current;
-    if (!c) return;
-    const ctx = c.getContext('2d');
+    const el = canvas.current;
+    if (!el || !size.current.w) return;
+    const { w, h } = size.current;
+    const ctx = fitCanvas(el, w, h);
     if (!ctx) return;
-    const { w, h } = dims.current;
-    const cell = Math.floor(Math.min(w / COLS, h / ROWS));
-    const boardW = cell * COLS;
-    const boardH = cell * ROWS;
-    const ox = Math.floor((w - boardW) / 2);
-    const oy = Math.floor((h - boardH) / 2);
-
+    const cell = Math.min(w / COLS, h / ROWS);
     ctx.clearRect(0, 0, w, h);
-    // Recessed board + faint grid.
-    ctx.fillStyle = colors.board;
-    rr(ctx, ox, oy, boardW, boardH, Math.min(14, cell)); ctx.fill();
-    ctx.strokeStyle = colors.hairline;
-    ctx.lineWidth = 1;
-    for (let i = 1; i < COLS; i++) {
-      ctx.beginPath(); ctx.moveTo(ox + i * cell + 0.5, oy); ctx.lineTo(ox + i * cell + 0.5, oy + boardH); ctx.stroke();
-    }
-    for (let j = 1; j < ROWS; j++) {
-      ctx.beginPath(); ctx.moveTo(ox, oy + j * cell + 0.5); ctx.lineTo(ox + boardW, oy + j * cell + 0.5); ctx.stroke();
-    }
+    ctx.fillStyle = colors.faint;
+    for (let x = 1; x < COLS; x++) for (let y = 1; y < ROWS; y++) ctx.fillRect(x * cell - 0.5, y * cell - 0.5, 1, 1);
+    const shown = phase === 'ready';
 
-    // Food — a calm green pip with a soft ring.
-    const f = food.current;
-    const fx = ox + f.x * cell + cell / 2;
-    const fy = oy + f.y * cell + cell / 2;
-    ctx.fillStyle = withAlpha(colors.up, 0.18);
-    ctx.beginPath(); ctx.arc(fx, fy, cell * 0.42, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = colors.up;
-    ctx.beginPath(); ctx.arc(fx, fy, cell * 0.26, 0, Math.PI * 2); ctx.fill();
+    const mid = (p: Point) => ({ x: (p.x + 0.5) * cell, y: (p.y + 0.5) * cell });
+    const f = mid(shown ? { x: 14, y: 5 } : food.current);
+    ctx.fillStyle = colors.ramp[1];
+    ctx.beginPath();
+    ctx.arc(f.x, f.y + cell * 0.05, cell * 0.33, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = colors.ramp[5];
+    ctx.lineWidth = Math.max(1.5, cell * 0.12);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(f.x, f.y - cell * 0.24);
+    ctx.quadraticCurveTo(f.x + cell * 0.05, f.y - cell * 0.42, f.x + cell * 0.2, f.y - cell * 0.42);
+    ctx.stroke();
 
-    // Snake — terracotta accent, head full, body fading slightly toward the tail.
-    const s = snake.current;
-    const pad = Math.max(1, Math.floor(cell * 0.1));
-    s.forEach((p, i) => {
-      ctx.fillStyle = i === 0 ? colors.accent : withAlpha(colors.accent, Math.max(0.45, 1 - i / (s.length + 4)));
-      rr(ctx, ox + p.x * cell + pad, oy + p.y * cell + pad, cell - pad * 2, cell - pad * 2, Math.max(2, cell * 0.28));
+    const t = calm.current || phase !== 'playing' ? 1 : Math.min(1, spent.current / beat.current);
+    const s = shown ? SHOWN : snake.current;
+    const lerp = (a: Point, b: Point): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+    const path = [lerp(s[1], s[0]), ...s.slice(1), ...(left.current && t < 1 ? [lerp(left.current, s[s.length - 1])] : [])].map(mid);
+    ctx.strokeStyle = colors.ramp[5];
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = cell * 0.74;
+    ctx.beginPath();
+    path.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.stroke();
+    // A lighter line along the back, so a long one that lies against itself still reads as one body.
+    ctx.strokeStyle = withAlpha(colors.raised, 0.35);
+    ctx.lineWidth = cell * 0.14;
+    ctx.stroke();
+    const look = LOOK[dir.current];
+    const side = { x: -look.y, y: look.x };
+    for (const k of [-1, 1]) {
+      const eye = { x: path[0].x + look.x * cell * 0.12 + side.x * k * cell * 0.18, y: path[0].y + look.y * cell * 0.12 + side.y * k * cell * 0.18 };
+      ctx.fillStyle = colors.raised;
+      ctx.beginPath();
+      ctx.arc(eye.x, eye.y, cell * 0.13, 0, Math.PI * 2);
       ctx.fill();
-    });
-
-    // Overlay for idle / game-over.
-    if (phase !== 'running') {
-      ctx.fillStyle = withAlpha(colors.board, 0.82);
-      rr(ctx, ox, oy, boardW, boardH, Math.min(14, cell)); ctx.fill();
       ctx.fillStyle = colors.ink;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.font = `600 ${Math.round(cell * 1.0)}px ui-sans-serif, system-ui, sans-serif`;
-      ctx.fillText(phase === 'over' ? 'Game over' : 'Snake', w / 2, h / 2 - cell * 0.7);
-      ctx.fillStyle = colors.muted;
-      ctx.font = `500 ${Math.round(cell * 0.62)}px ui-sans-serif, system-ui, sans-serif`;
-      ctx.fillText(phase === 'over' ? `Score ${score} — tap or Space to retry` : 'Tap or press Space to play', w / 2, h / 2 + cell * 0.6);
+      ctx.beginPath();
+      ctx.arc(eye.x + look.x * cell * 0.04, eye.y + look.y * cell * 0.04, cell * 0.07, 0, Math.PI * 2);
+      ctx.fill();
     }
-  }, [colors, phase, score]);
+  }, [colors, phase]);
 
-  // Advance the simulation while running.
   useGameLoop((dt) => {
-    acc.current += dt;
-    while (acc.current >= interval.current) {
-      acc.current -= interval.current;
-      if (!opposite(dir.current, queued.current)) dir.current = queued.current;
-      const res = stepSnake(snake.current, dir.current, food.current, COLS, ROWS);
-      if (res.dead) {
+    spent.current += dt;
+    while (spent.current >= beat.current) {
+      spent.current -= beat.current;
+      const turn = turns.current.shift();
+      if (turn && !opposite(dir.current, turn)) dir.current = turn;
+      const before = snake.current;
+      const step = stepSnake(before, dir.current, food.current, COLS, ROWS);
+      if (step.dead) {
+        const got = before.length - FIRST.length;
+        setRecord(got > 0 && beats('snake', got, readTries('snake', level).best));
+        setTries(keepTry('snake', level, got));
         setPhase('over');
-        setBest((b) => { const nb = Math.max(b, score); if (nb !== b) writeBest(nb); return nb; });
         audio.play('lose');
         break;
       }
-      snake.current = res.snake;
-      if (res.ate) {
-        food.current = randFood(snake.current);
-        interval.current = Math.max(speed.min, interval.current - speed.step);
-        setScore((s) => s + 1);
+      left.current = step.ate ? null : before[before.length - 1];
+      snake.current = step.snake;
+      if (step.ate) {
+        food.current = freeCell(step.snake);
+        beat.current = Math.max(pace.least, beat.current - pace.step);
+        setScore(step.snake.length - FIRST.length);
         audio.play('eat');
       }
     }
     draw();
-  }, phase === 'running');
-
-  // Redraw on size/theme/phase change (covers the non-running frames too).
-  useEffect(() => { draw(); }, [draw]);
+  }, phase === 'playing');
+  useEffect(draw, [draw]);
 
   const start = useCallback(() => {
-    snake.current = [{ x: 8, y: 8 }, { x: 7, y: 8 }, { x: 6, y: 8 }];
+    snake.current = FIRST;
+    left.current = null;
     dir.current = 'right';
-    queued.current = 'right';
-    food.current = randFood(snake.current);
-    acc.current = 0;
-    interval.current = speed.base;
+    turns.current = [];
+    food.current = freeCell(FIRST);
+    spent.current = 0;
+    beat.current = pace.first;
     setScore(0);
-    setPhase('running');
-  }, [speed]);
+    setPhase('playing');
+  }, [pace]);
+  // Another level is another game.
+  useEffect(() => {
+    snake.current = FIRST;
+    dir.current = 'right';
+    setScore(0);
+    setPhase('ready');
+    setTries(readTries('snake', level));
+  }, [level]);
 
-  const action = useCallback(() => {
-    if (phase === 'running') setPhase('idle');     // pause
-    else if (phase === 'idle' && score > 0) setPhase('running'); // resume a paused run
-    else start();                                   // fresh start / retry
-  }, [phase, score, start]);
-
+  const press = () => {
+    if (phase === 'playing') setPhase('waiting');
+    else if (phase === 'waiting') setPhase('playing');
+    else start();
+  };
   const steer = (d: Dir) => {
-    if (phase === 'idle' && score === 0) start(); // resets queued, so set the dir after
-    queued.current = d;
+    if (phase === 'ready') start();
+    else if (phase === 'waiting') setPhase('playing');
+    else if (phase === 'over') return;
+    const last = turns.current[turns.current.length - 1] ?? dir.current;
+    if (turns.current.length < 2 && d !== last && !opposite(last, d)) turns.current.push(d);
   };
+  const swipe = useSwipe(steer, press);
+  useGamepad({ onDir: steer, onAction: press, enabled: phase !== 'ready' });
 
-  const swipe = useSwipe(steer, action);
-
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    const k = dirFromKey(e.key);
-    if (k === 'action') action();
-    else if (k) steer(k);
-  };
-
-  useGamepad({ onDir: steer, onAction: action });
+  const cover =
+    phase === 'ready' ? { action: 'Play', onAction: start }
+    : phase === 'waiting' ? { title: 'Waiting for you', action: 'Go on', onAction: () => setPhase('playing'), other: { label: 'Start again', onPress: start } }
+    : phase === 'over' ? { title: record ? `${score}, your best so far` : `You got ${score}`, say: !record && tries.best ? `Your best is ${tries.best}` : undefined, action: 'Play again', onAction: start }
+    : null;
 
   return (
     <GameShell
       title="Snake"
-      subtitle="Eat, grow, don't bite yourself"
-      storageKey="snake"
-      aspect={1}
-      onKeyDown={onKeyDown}
+      say="Eat, grow, and keep clear of the walls and of yourself."
+      score={{ label: 'Score', value: score }}
+      tries={tries}
+      levels
+      cover={cover}
+      ready={phase === 'ready'}
+      playing={phase === 'playing'}
+      onAway={() => setPhase((p) => (p === 'playing' ? 'waiting' : p))}
       onRestart={start}
-      audio={audio}
-      status={<span className="tabular-nums">Score <b className="text-[var(--ds-ink)]">{score}</b> · Best <b className="text-[var(--ds-ink)]">{best}</b></span>}
-      hint="Arrows / WASD / swipe"
-    >
-      {({ width, height }) => {
-        const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
-        dims.current = { w: width, h: height };
-        return (
-          <canvas
-            ref={(el) => {
-              canvasRef.current = el;
-              if (!el) return;
-              if (el.width !== width * dpr || el.height !== height * dpr) {
-                el.width = width * dpr;
-                el.height = height * dpr;
-                const ctx = el.getContext('2d');
-                if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-              }
-              draw();
-            }}
-            style={{ width, height, display: 'block', cursor: 'pointer' }}
-            onPointerDown={(e) => { if (e.pointerType === 'mouse') action(); }}
-            {...swipe}
-          />
-        );
+      onKeyDown={(e) => {
+        const k = dirFromKey(e.key);
+        if (k === 'action') press();
+        else if (k) steer(k);
       }}
+      keys={[['Arrows', 'turn'], ['Space', 'stops']]}
+      audio={audio}
+    >
+      {({ width, height }) => (
+        <canvas
+          role="img"
+          aria-label={`Snake, ${score} eaten`}
+          ref={(el) => {
+            canvas.current = el;
+            size.current = { w: width, h: height };
+            if (el) draw();
+          }}
+          style={{ width, height, display: 'block' }}
+          {...swipe}
+        />
+      )}
     </GameShell>
   );
 };

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { toVideoEmbed, isEmbeddableVideo, toVideoPreview } from './videoEmbed';
+import { isEmbeddableVideo, playerUrl, startOf, toVideoEmbed, videoSite } from './videoEmbed';
 
 describe('toVideoEmbed', () => {
   it('handles youtube watch URLs', () => {
@@ -38,24 +38,22 @@ describe('toVideoEmbed', () => {
   });
 });
 
-describe('toVideoPreview', () => {
-  it('builds a muted, looping, chrome-less youtube preview embed', () => {
-    const p = toVideoPreview('https://www.youtube.com/watch?v=CtK8QQjRZOs');
-    expect(p?.provider).toBe('youtube');
-    expect(p?.embedUrl).toContain('mute=1');
-    expect(p?.embedUrl).toContain('controls=0');
-    expect(p?.embedUrl).toContain('loop=1');
-    // A single-video loop requires playlist=<id>.
-    expect(p?.embedUrl).toContain('playlist=CtK8QQjRZOs');
+describe('the player', () => {
+  it('starts at a point, answers this page, and is the address without cookies', () => {
+    const url = new URL(playerUrl(toVideoEmbed('https://youtu.be/CtK8QQjRZOs')!, 252.7, 'https://app.example'));
+    expect(url.host).toBe('www.youtube-nocookie.com');
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({ start: '252', enablejsapi: '1', origin: 'https://app.example', playsinline: '1' });
+    expect(playerUrl(toVideoEmbed('https://youtu.be/CtK8QQjRZOs')!)).not.toContain('start=');
   });
 
-  it('builds a muted, looping vimeo preview', () => {
-    const p = toVideoPreview('https://vimeo.com/123456789');
-    expect(p?.embedUrl).toContain('muted=1');
-    expect(p?.embedUrl).toContain('loop=1');
+  it('asks Vimeo not to track', () => {
+    const url = playerUrl(toVideoEmbed('https://vimeo.com/123456789')!, 30);
+    expect(url).toContain('dnt=1');
+    expect(url.endsWith('#t=30s')).toBe(true);
   });
 
-  it('returns null for unembeddable URLs', () => {
-    expect(toVideoPreview('https://example.com/foo')).toBeNull();
+  it('reads where a link starts and which site it is on', () => {
+    expect([startOf('https://youtu.be/abc123def?t=1m30s'), startOf('https://youtu.be/abc123def'), startOf('nope')]).toEqual([90, 0, 0]);
+    expect(['https://youtu.be/CtK8QQjRZOs', 'https://vimeo.com/1', 'https://www.dailymotion.com/video/x1'].map(videoSite)).toEqual(['YouTube', 'Vimeo', 'dailymotion.com']);
   });
 });

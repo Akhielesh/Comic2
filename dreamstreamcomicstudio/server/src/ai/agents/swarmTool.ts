@@ -12,7 +12,8 @@ import type { ChatTool } from '../tools/registry.js';
 import type { AIProviderId, ChatMessage } from '../providers/types.js';
 import type { ChatClientContext } from '../../../../apiTypes.js';
 import { runSwarm } from './orchestrator.js';
-import { spentUsageOf } from '../usage.js';
+import { stepsFromTrace } from './liveSteps.js';
+import { failedRun } from './failedRun.js';
 import type { AgentDefinition } from './registry.js';
 
 export interface SwarmToolContext {
@@ -57,7 +58,7 @@ export const makeSwarmTool = (ctx: SwarmToolContext): ChatTool => ({
     },
     required: ['goal']
   },
-  execute: async (args, signal) => {
+  execute: async (args, signal, live) => {
     const goal = String(args?.goal || '').trim();
     if (!goal) return { content: 'No goal was provided for the swarm.' };
     try {
@@ -75,7 +76,8 @@ export const makeSwarmTool = (ctx: SwarmToolContext): ChatTool => ({
         ...(ctx.noPaidRetry ? { noPaidRetry: true, fallbackModels: ctx.fallbackModels } : {}),
         ...(ctx.withholdConnectorTools ? { withholdConnectorTools: true } : {}),
         timeoutMs: ctx.timeoutMs,
-        signal
+        signal,
+        onProgress: stepsFromTrace(live, (id) => `agent_${id}`)
       });
       const agentList = result.trace.agents
         .map((a) => `${a.name} (${a.status})`)
@@ -84,8 +86,7 @@ export const makeSwarmTool = (ctx: SwarmToolContext): ChatTool => ({
       // The swarm's own planner/agent/synthesis calls bill to the chat turn that ran it.
       return { content, citations: result.citations, artifacts: result.artifacts, usage: result.usage };
     } catch (err) {
-      // What the failed run had already spent still bills to the turn.
-      return { content: `Agent swarm failed: ${(err as Error)?.message || 'unknown error'}.`, usage: spentUsageOf(err) };
+      return failedRun('The agents', err);
     }
   }
 });

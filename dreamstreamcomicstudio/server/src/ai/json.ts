@@ -10,7 +10,8 @@ export const extractJson = (text: string): any => {
       if (objectMatch) return JSON.parse(objectMatch[0]);
       throw new Error('No JSON found in response');
     } catch (error) {
-      console.error('Failed to extract JSON from:', text);
+      // The length only: the text is a model's reply about someone's work.
+      console.error(`Failed to extract JSON from a reply of ${text.length} characters`);
       throw error;
     }
   }

@@ -8,10 +8,12 @@ type Weights = Partial<Record<PurposeKind, number>>;
 /** How strongly a tile speaks for a purpose. A share price on a trip board does not make it a markets board. */
 const TOOL_SAYS: Record<string, Weights> = {
   my_trip: { trip: 5 },
+  trip_board: { trip: 5 },
   get_flight_status: { trip: 3 },
   convert_currency: { trip: 1 },
   exchange_rate: { trip: 1 },
   get_directions: { trip: 1, day: 0.5 },
+  transit_departures: { day: 1, trip: 0.5 },
   find_places: { trip: 1 },
   show_map: { trip: 0.5 },
   my_holdings: { markets: 3 },
@@ -23,6 +25,7 @@ const TOOL_SAYS: Record<string, Weights> = {
   get_market_sentiment: { markets: 2 },
   get_yield_curve: { markets: 2 },
   get_earnings_calendar: { markets: 2 },
+  get_company_filings: { markets: 2 },
   get_econ_calendar: { markets: 1.5 },
   show_macro_tiles: { markets: 1.5 },
   get_funding_rates: { markets: 2 },
@@ -44,15 +47,19 @@ const TOOL_SAYS: Record<string, Weights> = {
 
 const CARD_SAYS: Record<string, Weights> = {
   itinerary: { trip: 4 },
+  trip_board: { trip: 5 },
   trip_countdown: { trip: 4 },
   packing_list: { trip: 3 },
   trip_budget: { trip: 3 },
   boarding_pass: { trip: 3 },
   flight_results: { trip: 2 },
   recipe: { kitchen: 3 },
+  cook_along: { kitchen: 3 },
   learning_path: { study: 3 },
   flashcards: { study: 3 },
   quiz: { study: 3 },
+  reading_shelf: { study: 1 },
+  rent_or_buy: { money: 2 },
   portfolio: { markets: 3 },
   stock_quote: { markets: 1.5 }
 };
@@ -90,7 +97,7 @@ const tripFacts = (tiles: readonly BoardTile[], summaries: TileSummaries): { sta
       start = dayOf(from.at) ?? undefined;
       end = dayOf(to?.at) ?? undefined;
     }
-    if (!subject && (from || t.tool === 'my_trip') && s.subject) subject = s.subject;
+    if (!subject && (from || t.tool === 'my_trip' || t.tool === 'trip_board') && s.subject) subject = s.subject;
   }
   if (!start) {
     // A plan with no start of its own still has first and last stops.

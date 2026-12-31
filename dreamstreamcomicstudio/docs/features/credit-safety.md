@@ -2,7 +2,8 @@
 
 Comic Studio never keeps spending on a key that has run out, never starts a paid step that cannot be paid for, and
 shows the person what their own OpenRouter key has left. Money is said in the payer's terms: dollars for the person's
-own key, a percentage and plain words for DreamStream's included usage (governed people never see `$` or cents).
+own key, a percentage and plain words for DreamStream's included usage (governed people never see `$` or cents). Chat
+shows the same for every key and source a person has (§ 5).
 
 ## 1. A drawing run stops when its key runs out
 
@@ -144,8 +145,8 @@ is ink: no colour on or beside a price or a control that spends.
 
 ## 4. The real balance of your own OpenRouter key
 
-`services/keyBalance.ts`: one reading per page for the active OpenRouter key on this device (else the account's saved
-key), keyed by a fingerprint (never the key). It reads through `POST /api/keys/balance` (owner bearer, own key only)
+`services/keyBalance.ts`: the active OpenRouter key on this device (else the account's saved key), as one view of the
+store in § 5, keyed by a fingerprint (never the key). It reads through `POST /api/keys/balance` (owner bearer, own key only)
 when a view that shows it opens and the reading is missing or older than 15 minutes, after a drawing run settles
 (something was drawing, now nothing is), and on a tap. Concurrent asks share one request. Nothing polls.
 
@@ -167,8 +168,77 @@ when a view that shows it opens and the reading is missing or older than 15 minu
   `PersonalProviderBalance`), so the page never shows two figures for one key.
 - **Governed people** keep the "usage left" percentage in the header (`usage` slot) and in Settings.
 
+## 5. What is left on every source, live, in Chat
+
+**Where it shows.** One small chip (`components/usage/sources/SourceChip.tsx`) says who answers the open chat and what
+is left there: "62% left" for DreamStream usage, "$12.40 left" for an own key. It sits beside the model from 768 px, in
+the chat header below that (the message box has no room there), in the header of the other Chat views, and as a line
+above the account in the side panel. Pressing any of them opens **Usage and balances**: one list, one row shape
+(`SourceRow`): name, last characters, what is left, an ink bar when there is a limit, what was used, when it was read.
+An opened row adds the facts, Check now, Add funds (only where buying links are allowed, else a plain link to the
+provider's page) and the switch. `ChatSourcesHost` is the one owner of the reading; everything else only shows it.
+
+**The store** (`services/sourceBalances.ts`). `listSourceCredentials()` lists every key: each one on this device (a
+provider may have several), then the saved account key of a provider when it is a different one. A credential is known by
+its provider and a fingerprint; people see its last four characters. A key is looked up only at the moment of its own
+request. Readings go through the endpoints that already existed: `POST /api/keys/balance` for an own key,
+`/api/admin/provider-balances` for the platform's. Who can be asked at all is `PROVIDER_BALANCE_CAPABILITIES`
+(OpenRouter, DeepSeek, Z.ai, MiniMax). The provider report gained `keyQuotaUsd.usedToday` and `.resets` (OpenRouter), and
+`refused: true` when the provider itself turned the key down (401), so a bad key is never mistaken for a silence.
+
+**Live between readings** (`services/spendLedger.ts`). `followTurnSpend` is taken when a message is sent, so an answer is
+counted on the key it was sent with even if the person switches while it is being written.
+
+1. The answer's receipt says who paid and how much (`usage.providerCostUsd`, else `billing.settled.providerCostUsd`,
+   marked as an estimate). It comes off the figure at once, which then reads "≈" and, in the list, "$0.03 counted here
+   since that reading, until OpenRouter confirms it."
+2. Twenty seconds after the answer the provider is asked once, never sooner than 61 s after the last question. Answers
+   in quick succession share one question. In a hidden tab it waits until the person is back.
+3. `reconcileSpends` takes what the provider has caught up with off the counted part and keeps the rest, up to 150 s.
+   If anything is still open, another look is owed: the next return to the tab, view that shows it or answer takes it.
+   No timer does (`tests/config/sleepabilityGuard.test.ts` forbids a timer that arms itself again on the way to `/api`).
+
+A stopped or cut answer has no receipt: the figure is marked "≈" and looked up 75 s later, never guessed. Free answers change
+nothing. A governed person's DreamStream usage has no amounts and is never counted here; it is read again once after an
+answer, as before. **Nothing here runs on a timer**: it reads on open, on return when older than 15 minutes, after an
+answer that spent something, and on Check now.
+
+**Who answers** (`services/chatPayer.ts`) follows the server's own order: a key on this device, then the account's key
+when DreamStream usage is off (or used up and the person agreed to go on with their key), then DreamStream. A provider
+turned off in Settings answers nothing, on DreamStream's key either, and Auto passes over it. **The switch**
+(`services/chatSourceSwitch.ts`) only uses settings that exist: another key of the same provider becomes the key in use;
+an account key turns included usage off, or grants the hand-over once it is used up; "Answer with DreamStream" leaves the
+device key at home for chat requests (`services/chatPayWith.ts`, read by `providerKeyHeaders`), for providers DreamStream
+serves itself. It never applies outside the chat model routes, and belongs to the account on this device. A key of
+another provider says that a model of that provider is needed and opens the model list. The button says what it changes
+before it is pressed.
+
+**Before it runs out** (`LowBalanceLine`, above the message box). At ten answers left or fewer: "Enough for about 7 more
+answers like the last ones on your OpenRouter key. After that, paid answers on it stop until you add funds or choose
+another source." The number needs three answers with a known cost on that key since the page was opened, and uses their
+average; until then the line comes under $1 and names the amount only. Only the provider can say a key is empty: counting
+down to nothing here reads as "about to run out". Put away, it returns when the key has run out or after a top-up.
+DreamStream usage keeps its own strip (`AllowanceBanner`).
+
+**Admins** also see *Platform keys* and *Data sources* (requests left today or this month against the budgets in
+`server/src/lib/providerUsage.ts`), in the same rows under their own headings. An admin whose own usage is metered sees
+neither: a governed person never sees the platform's money.
+
+| State | In the row | Said |
+| --- | --- | --- |
+| Balance not shared by the provider | "Balance not shared" | what this app measured this month, and a link to the provider's page |
+| OpenRouter key without a limit | "No limit set" | used today, and that a limit there makes the rest visible |
+| Key turned off | "Turned off" | Turn it on in Settings |
+| Key refused | "Refused" | Replace it in Settings |
+| Signed out | "Signed out" | Sign in to see what is left on this key |
+| Offline | the last reading, or "Offline" | the last reading, or read when you're back |
+| Provider silent | the last reading, or "Not read" | didn't answer; Check again in a moment |
+
 ## Gotchas
 
+- Follow-up chips and memory notes also spend a little on the key after an answer. They carry no receipt to the page, so
+  they show up with the next reading, not at once.
+- A spending cap set on a device key (`services/apiKeys.ts`) counts pictures, not chat answers.
 - The check compares the **quote**, which is never under the real price (models.md §2.3; the one price book,
   [pricing.md](pricing.md)), so a run that would just fit at list price may be refused; Draw what fits covers that
   case. The card's own-key figures ("needs ≈ $X", "has $Y left") print through the studio's one cost format.
@@ -192,6 +262,12 @@ cooldown), `shared/comic/credit.test.ts`, `shared/comic/attention.test.ts`, `com
 `services/keyBalance.test.ts`, `components/comicstudio/usage/{CreditCard,KeyBalanceSlot}.test.tsx` (the header by width,
 the Spending sheet line, and the real StudioHeader at 360 px carrying it), `components/usage/KeyBalancePanel.test.tsx`
 (and the OpenRouter card showing the panel's newer reading).
+
+§ 5: `services/spendLedger.test.ts` (counting, reconciling, answers left, the low line), `services/sourceBalances.test.ts`
+(several keys, one reading each, the look after an answer and its limits, hidden tabs, account changes),
+`services/{chatPayer,chatPayWith,sourceView,dataSourceBudgets}.test.ts`, `components/usage/sources/sources.test.tsx` (chip,
+list, switch, admin parts, low line), `components/chat/ChatConversation.sources.test.tsx` (where the chip and the line
+sit), `server/src/services/providerBalances.test.ts` (refused, used today, the limit's period). Scene: `chat-sources`.
 
 ## The Redraw tray (VIS-2)
 

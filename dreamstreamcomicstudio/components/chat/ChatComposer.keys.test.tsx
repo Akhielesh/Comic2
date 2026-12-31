@@ -62,6 +62,19 @@ describe('Enter in the chat composer', () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
+  it('the arrow keys keep the marked command in view, and the box says which one it is', () => {
+    const seen = vi.fn();
+    Element.prototype.scrollIntoView = function (this: Element) { seen(this.id); };
+    const { box } = setup({ coarse: false });
+    fireEvent.change(box, { target: { value: '/' } });
+    for (let i = 0; i < 11; i++) fireEvent.keyDown(box, { key: 'ArrowDown' });
+    const marked = screen.getByRole('option', { selected: true });
+    expect(seen).toHaveBeenLastCalledWith(marked.id);
+    expect(box).toHaveAttribute('aria-activedescendant', marked.id);
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(box).not.toHaveAttribute('aria-activedescendant');
+  });
+
   it('fine pointer: Enter sends, Shift+Enter is the textarea’s own newline', () => {
     const { box, onSend } = setup({ coarse: false });
     expect(fireEvent.keyDown(box, { key: 'Enter', shiftKey: true })).toBe(true); // default not prevented

@@ -29,6 +29,7 @@ keep their own auth, models, money and consent; nothing here calls an LLM, holds
 | `src/errors.ts` | The platform error codes with their HTTP status and retry rule, the error body, `PlatformFailure`, `SchemaDefinitionError` |
 | `src/index.ts` | The root barrel: contract, schema, errors and the three model barrels |
 | `src/models/{common,richdoc,deck,email}` | Schemas (`Infer` = contract), `check*` / `migrate*` (schema plus refinements), `apply*Ops` with exact inverses, `overlapCheck` / `deckOverlaps`, `stampAgentEmailOp` |
+| `src/models/deck/{story,layout,scene,looks,chart,motif,measure,edit,fromDeck}.ts` | Decks written as a story: `StoryInputSchema` (what a slide says and proves), `layoutStory` (finished slides, fitted and split so that nothing overlaps), the nine looks, `sceneOverlaps`, the edits a person makes, and `storyFromDeck` for a DeckSpec |
 | `src/email` | `renderEmail`, `emailToPlainText`, `reviewEmail` (recipients and links), the 9 templates |
 | `src/brand` (+ `skins/`) | BrandKit (`DREAMSTREAM_BRAND`, `ATLAS_BRAND`, `checkBrandKit`), the two skins, the font registry |
 | `src/prompts` | Versioned prompt packs (`emailDraft.v1`, `deckOutline.v1`), `buildPrompt`, `parseModelJson`, `repairMessage` |

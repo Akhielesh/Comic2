@@ -804,20 +804,7 @@ function faintUses(src: string): FaintUse[] {
  */
 const FAINT_READABLE_USES: Record<string, number> = {
   'components/chat/ComposerSlashMenu.tsx': 1,
-  'components/chat/MarkdownTable.tsx': 1,
-  'components/chat/artifacts/AgentActivityCard.tsx': 1,
-  'components/chat/artifacts/CalendarAgenda.tsx': 3,
-  'components/chat/artifacts/CalendarEventDraft.tsx': 1,
-  'components/chat/artifacts/DashboardCard.tsx': 2,
-  'components/chat/artifacts/DataTableCard.tsx': 3,
-  'components/chat/artifacts/EmailCompose.tsx': 1,
-  'components/chat/artifacts/EmailTerminal.tsx': 6,
-  'components/chat/artifacts/FlightResults.tsx': 4,
-  'components/chat/artifacts/NewsDigest.tsx': 2,
-  'components/chat/artifacts/PlacesResults.tsx': 2,
-  'components/chat/artifacts/ResearchReport.tsx': 1,
-  'components/chat/artifacts/games/BreakoutGame.tsx': 2,
-  'components/chat/artifacts/kit/game/GameShell.tsx': 1
+  'components/chat/MarkdownTable.tsx': 1
 };
 
 describe('token contrast — --ds-faint only paints placeholders and glyphs hidden from assistive tech', () => {

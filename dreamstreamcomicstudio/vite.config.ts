@@ -33,6 +33,18 @@ import {
   pyodideRuntimeFileAt,
   type PyodideRuntimeFileName
 } from './services/pyodideRuntime';
+import {
+  PDF_ASSETS_BASE,
+  PDF_ASSETS_CACHE_CONTROL,
+  PDF_ASSETS_PIN,
+  PDF_ASSETS_RESOURCE_POLICY,
+  PDF_ASSET_NAMES,
+  isPdfAssetPath,
+  looksLikePdfAsset,
+  pdfAssetAt,
+  pdfAssetSource,
+  pdfAssetType
+} from './services/reader/pdfAssets';
 
 // Comic Studio QA harness entry (P1-QA: qa/comic-qa.html). Built ONLY when QA_BUILD=1
 // (`npm run qa:build` → dist-qa/), so production dist/ never contains it.
@@ -505,6 +517,119 @@ export function pyodideRuntime(options: { root?: string } = {}): Plugin {
 }
 
 /**
+ * The files pdf.js fetches while it draws (services/reader/pdfAssets.ts), read from disk and held to PDF_ASSETS_PIN: the
+ * package version, every file's first bytes, and one SHA-256 over them all. Throws, saying what differs, otherwise.
+ */
+export function readPinnedPdfAssets(options: { root?: string } = {}): { name: string; path: string; source: Buffer }[] {
+  const root = options.root ?? __dirname;
+  const pin = PDF_ASSETS_PIN;
+  const problems: string[] = [];
+  let installed = '';
+  try {
+    installed = String((JSON.parse(fs.readFileSync(path.join(root, 'node_modules', pin.package, 'package.json'), 'utf8')) as { version?: unknown }).version ?? '');
+  } catch {
+    problems.push(`${pin.package} is not installed: run npm ci`);
+  }
+  if (installed && installed !== pin.version) problems.push(`installed ${pin.package}@${installed}, pinned ${pin.version}`);
+  const files: { name: string; path: string; source: Buffer }[] = [];
+  for (const name of PDF_ASSET_NAMES) {
+    const file = path.join(root, pdfAssetSource(name));
+    try {
+      const source = fs.readFileSync(file);
+      if (!looksLikePdfAsset(name, source, true)) problems.push(`${name}: does not start like the file it should be`);
+      files.push({ name, path: file, source });
+    } catch {
+      problems.push(`${name}: missing (${file})`);
+    }
+  }
+  const bytes = files.reduce((n, f) => n + f.source.length, 0);
+  const digest = sha256Hex(Buffer.from(files.map((f) => `${sha256Hex(f.source)}  ${f.name}\n`).join('')));
+  if (files.length !== pin.files || bytes !== pin.bytes || digest !== pin.sha256) {
+    problems.push(`found ${files.length} files, ${bytes} bytes, sha256 ${digest}; pinned ${pin.files} files, ${pin.bytes} bytes, sha256 ${pin.sha256}`);
+  }
+  if (problems.length) {
+    throw new Error(['The PDF reader\'s files are not the pinned ones (services/reader/pdfAssets.ts PDF_ASSETS_PIN):', ...problems.map((p) => `  - ${p}`)].join('\n'));
+  }
+  return files;
+}
+
+/** `vite dev` and `vite preview`: `/pdfjs/*` answered as functions/_middleware.ts answers it, a file of the list or a 404. */
+export function pdfAssetsMiddleware(read: (name: string) => Buffer | Error | null) {
+  return (req: IncomingMessage, res: ServerResponse, next: () => void): void => {
+    const pathname = (req.url ?? '').split('?')[0];
+    if (!isPdfAssetPath(pathname)) return next();
+    const name = pdfAssetAt(pathname);
+    const bytes = name ? read(name) : null;
+    const wrong = bytes instanceof Error || (name !== null && bytes !== null && !looksLikePdfAsset(name, bytes, true));
+    if (!name || bytes === null || bytes instanceof Error || wrong) {
+      res.statusCode = wrong ? 500 : 404;
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      return void res.end(wrong ? 'A file of the PDF reader failed its check and was not served. See the server log.' : 'Not found');
+    }
+    res.statusCode = 200;
+    res.setHeader('Content-Type', pdfAssetType(name));
+    res.setHeader('Cache-Control', PDF_ASSETS_CACHE_CONTROL);
+    res.setHeader('Cross-Origin-Resource-Policy', PDF_ASSETS_RESOURCE_POLICY);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Length', String(bytes.length));
+    res.end(req.method === 'HEAD' ? undefined : bytes);
+  };
+}
+
+/**
+ * The PDF reader's files, served from our own site and pinned, the same design as pyodideRuntime(): the build copies
+ * exactly the list to `<outDir>/pdfjs/<version>/` and stops when anything differs; dev and preview answer the same
+ * addresses. Each is emitted with its path on disk as `originalFileName`, so the licence gate and the notices see it.
+ */
+export function pdfAssets(options: { root?: string } = {}): Plugin {
+  let building = false;
+  let outDir = path.resolve(options.root ?? __dirname, 'dist');
+  let report: (msg: string) => void = (msg) => console.error(msg);
+  let checked: Map<string, Buffer> | Error | null = null;
+  const pinned = (name: string): Buffer | Error | null => {
+    if (checked === null) {
+      try {
+        checked = new Map(readPinnedPdfAssets(options).map((f) => [f.name, f.source]));
+      } catch (e) {
+        checked = e as Error;
+        report(checked.message);
+      }
+    }
+    return checked instanceof Error ? checked : checked.get(name) ?? null;
+  };
+  return {
+    name: 'pdf-assets',
+    configResolved(config) {
+      building = config.command === 'build';
+      outDir = path.resolve(config.root, config.build.outDir);
+      if (config.logger) report = (msg) => config.logger.error(msg);
+    },
+    buildStart() {
+      if (!building) return;
+      let files: ReturnType<typeof readPinnedPdfAssets>;
+      try {
+        files = readPinnedPdfAssets(options);
+      } catch (e) {
+        return this.error((e as Error).message);
+      }
+      for (const f of files) this.emitFile({ type: 'asset', fileName: `${PDF_ASSETS_BASE.slice(1)}${f.name}`, originalFileName: f.path, source: f.source });
+    },
+    configureServer(server) {
+      server.middlewares.use(pdfAssetsMiddleware(pinned));
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(
+        pdfAssetsMiddleware((name) => {
+          const built = path.join(outDir, PDF_ASSETS_BASE, name);
+          return fs.existsSync(built) ? fs.readFileSync(built) : null;
+        })
+      );
+    }
+  };
+}
+
+/**
  * The iOS app's sign-in check (public/turnstile-native.html; services/turnstileNative.ts; docs/ios/README.md § 3.2): a
  * static page copied as it is, except that the build writes the public Turnstile site key (VITE_TURNSTILE_SITE_KEY, the
  * key the web sign-in already ships) into its meta tag, once the public folder has been copied. The dev and preview
@@ -573,7 +698,7 @@ export default defineConfig(({ mode }) => {
         }
       }
     },
-    plugins: [react(), licence, dsSkinEverywherePlugin(env[DS_SKIN_EVERYWHERE_VAR] ?? process.env[DS_SKIN_EVERYWHERE_VAR]), dsColourPlugin(env[DS_COLOUR_VAR] ?? process.env[DS_COLOUR_VAR]), ortRuntime(), pyodideRuntime(), turnstileNativePage(env.VITE_TURNSTILE_SITE_KEY ?? process.env.VITE_TURNSTILE_SITE_KEY), liveAddress()],
+    plugins: [react(), licence, dsSkinEverywherePlugin(env[DS_SKIN_EVERYWHERE_VAR] ?? process.env[DS_SKIN_EVERYWHERE_VAR]), dsColourPlugin(env[DS_COLOUR_VAR] ?? process.env[DS_COLOUR_VAR]), ortRuntime(), pyodideRuntime(), pdfAssets(), turnstileNativePage(env.VITE_TURNSTILE_SITE_KEY ?? process.env.VITE_TURNSTILE_SITE_KEY), liveAddress()],
     // Module workers (the baby monitor's sound-model worker imports ONNX Runtime). Their packages
     // count as browser code for the licence gate too.
     worker: { format: 'es', plugins: () => [licence.worker()] },

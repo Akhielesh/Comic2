@@ -1,0 +1,40 @@
+/* For the printer: the trip alone, on as many pages as it needs. On the screen the board scrolls inside the app, and a
+   box that scrolls prints only what is in sight. The papers the reader prints by itself (sheets, slides) go first.
+   What only works on a screen (presses, the slider, the bar that stays) is left out. usePrint.ts does the rest. */
+@media print {
+  html:has([data-trip-board="page"]),
+  body:not(:has(> .sheet-paper, > .slides-paper[data-whole])):has([data-trip-board="page"]),
+  body:not(:has(> .sheet-paper, > .slides-paper[data-whole])) :has([data-trip-board="page"]) {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    overflow: visible !important;
+    transform: none !important;
+    translate: none !important;
+    contain: none !important;
+    box-shadow: none !important;
+    background: none !important;
+  }
+  body:not(:has(> .sheet-paper, > .slides-paper[data-whole])):has([data-trip-board="page"]) > :not(:has([data-trip-board="page"])),
+  body:not(:has(> .sheet-paper, > .slides-paper[data-whole])) :has([data-trip-board="page"]) > :not([data-trip-board="page"], :has([data-trip-board="page"])) { display: none !important; }
+
+  /* One figure too wide would make the browser shrink every page to fit it. */
+  [data-trip-board="page"] { overflow-x: clip; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  [data-trip-board="page"] [data-beside] { grid-template-columns: minmax(0, 1fr); }
+  [data-trip-board="page"] [data-scale] > :not(:first-child, :last-child) { display: none; }
+  [data-trip-board="page"] :is([data-slot="button"], [data-slot="icon-button"], [data-slot="segmented"], [data-slot="filter-chips"], [data-press], [data-trip-slim], [data-rail], nav) { display: none !important; }
+  /* The map and the pictures load when they are scrolled to. Not seen yet, they would be empty boxes. */
+  [data-trip-board="page"] :is([data-trip-section="map"]:not(:has(.leaflet-container)), figure:not(:has(img, svg, blockquote))) { display: none !important; }
+  /* A row that slides sideways on a screen goes on underneath. */
+  [data-trip-board="page"] [class*="overflow-x-auto"] { flex-wrap: wrap; overflow: visible; }
+  [data-trip-board="page"] * { animation: none !important; transition: none !important; }
+  [data-trip-board="page"] :is(h2, h3, h4, h5) { break-after: avoid; }
+  [data-trip-board="page"] :is(article, li, figure, svg, img, tr, [data-drawn], [data-trip-section="clock"]) { break-inside: avoid; }
+}

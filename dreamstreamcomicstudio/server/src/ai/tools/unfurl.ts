@@ -8,8 +8,9 @@
 //  - memory: a bounded LRU cache (500 entries) of short, owned copies of the fields, expired
 //    entries swept on access — no interval timer (the container must stay sleepable).
 
+import { TtlCache } from '../../lib/cache.js';
 import { isSafeMcpUrl } from './mcpClient.js';
-import { fetchTextCapped } from './http.js';
+import { failureKind, fetchTextCapped } from './http.js';
 import { asciiLower, metaTags, titleText } from './htmlScan.js';
 
 export interface UnfurlResult {
@@ -96,9 +97,17 @@ const cachePut = (url: string, data: UnfurlResult, now: number): void => {
   cache.set(url, { at: now, data });
 };
 
+/** Previews being read now, so a page that shows the same link ten times asks for it once. */
+const reading = new Map<string, Promise<UnfurlResult>>();
+/** Links that gave no preview a moment ago: not asked again with every scroll. */
+const failed = new TtlCache<true>(90_000, 300);
+
 /** Test/inspection hooks. */
 export const __unfurlCacheSize = (): number => cache.size;
-export const __clearUnfurlCache = (): void => cache.clear();
+export const __clearUnfurlCache = (): void => {
+  cache.clear();
+  failed.clear();
+};
 
 export const unfurlUrl = async (url: string): Promise<UnfurlResult> => {
   const cached = cacheGet(url, Date.now());
@@ -108,6 +117,20 @@ export const unfurlUrl = async (url: string): Promise<UnfurlResult> => {
   const safe = isSafeMcpUrl(url);
   if (!safe.ok) throw new Error(safe.reason || 'URL not allowed');
 
+  const underWay = reading.get(url);
+  if (underWay) return underWay;
+  if (failed.get(url)) throw new Error('No preview a moment ago');
+  const work = readPreview(url)
+    .catch((err) => {
+      if (failureKind(err) !== 'budget') failed.set(url, true); // our own limit says nothing about the link
+      throw err;
+    })
+    .finally(() => reading.delete(url));
+  reading.set(url, work);
+  return work;
+};
+
+const readPreview = async (url: string): Promise<UnfurlResult> => {
   const page = await fetchTextCapped(url, {
     timeoutMs: 8000,
     accept: 'text/html',

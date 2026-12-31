@@ -51,6 +51,15 @@ describe('provider activity request privacy', () => {
     expect(request.mock.calls[1][1].headers['X-DeepSeek-Key']).toBeUndefined();
   });
 
+  it('reads one named key, or the one saved to the account, without touching the key in use', async () => {
+    request.mockImplementation(async () => new Response(JSON.stringify({ report: { provider: 'deepseek' }, saved: true })));
+    await checkPersonalProviderBalance(owner, 'deepseek', signal(), 'second-secret');
+    expect(request.mock.calls[0][1].headers['X-DeepSeek-Key']).toBe('second-secret');
+    await checkPersonalProviderBalance(owner, 'deepseek', signal(), null);
+    expect(request.mock.calls[1][1].headers['X-DeepSeek-Key']).toBeUndefined();
+    expect(JSON.stringify(request.mock.calls[1])).not.toContain('secret');
+  });
+
   it('avoids even a request when another account owns the session or device, or the provider is off', async () => {
     await expect(fetchAccountProviderUsage(other, signal())).rejects.toThrow();
     await expect(checkPersonalProviderBalance(other, 'deepseek', signal())).rejects.toThrow();

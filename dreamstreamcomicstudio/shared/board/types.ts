@@ -146,6 +146,8 @@ export interface TileSummary {
   private?: boolean;
   /** What the tile is about: a city, a company, a currency pair. */
   subject?: string;
+  /** One more fact beside the headline, as its own sentence: what a researched trip costs, how much is picked. */
+  also?: string;
   /** What `value` is measured against: the month's budget for a spending tile. */
   limit?: number;
   forecast?: TileForecastDay[];

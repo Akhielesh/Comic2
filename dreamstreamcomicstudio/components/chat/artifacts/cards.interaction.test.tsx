@@ -54,11 +54,11 @@ describe('PortfolioCard', () => {
     expect(order()).toEqual(['BBB', 'CCC', 'AAA']);
   });
 
-  it('names a holding in the ring when its row is pressed', () => {
+  it('lights the piece of the bar when its row is pressed', () => {
     const { container } = render(<PortfolioCard data={portfolio([holding('AAA', 60, 1), holding('BBB', 40, 1)])} />);
     fireEvent.click(within(screen.getByRole('list')).getAllByRole('button')[1]);
-    const slices = container.querySelectorAll<SVGPathElement>('svg[role="img"] path');
-    expect([...slices].map((s) => s.style.opacity)).toEqual(['0.3', '1']);
+    const pieces = container.querySelectorAll<HTMLElement>('[data-piece]');
+    expect([...pieces].map((s) => s.style.opacity)).toEqual(['0.3', '1']);
   });
 });
 
@@ -101,7 +101,7 @@ describe('ChartCard', () => {
     const plot = screen.getByRole('slider', { name: 'Two' });
     fireEvent.keyDown(plot, { key: 'Home' });
     expect(plot.getAttribute('aria-valuetext')).toBe('Jan. Web $1, iOS $3');
-    expect(document.querySelector('[data-chart-tooltip]')?.textContent).toContain('Jan');
+    expect(document.querySelector('[data-chart-reading]')?.textContent).toContain('Jan');
   });
 
   it('writes a value with its unit where people expect it', () => {
@@ -141,10 +141,10 @@ describe('YieldCurveCard', () => {
     const day = (date: string, up: number) => ({ date, points: [{ label: '2Y', years: 2, yieldPct: 4 + up }, { label: '10Y', years: 10, yieldPct: 4.2 + up }] });
     render(<YieldCurveCard data={{ latest: day('2026-06-09', 0), monthAgo: day('2026-05-09', 0.3) } as YieldCurveArtifact} />);
     const plot = screen.getByRole('slider');
-    expect(plot.getAttribute('aria-valuetext')).toBe('10Y. Yield 4.20%');
-    fireEvent.click(screen.getByRole('radio', { name: '1M ago' }));
-    expect(plot.getAttribute('aria-valuetext')).toContain('4.50%');
-    expect(plot.getAttribute('aria-valuetext')).toContain('Today 4.20%');
+    fireEvent.click(screen.getByRole('radio', { name: 'Only now' }));
+    expect(plot.getAttribute('aria-valuetext')).toBe('10 years 4.20%');
+    fireEvent.click(screen.getByRole('radio', { name: 'A month ago' }));
+    expect(plot.getAttribute('aria-valuetext')).toMatch(/^10 years 4\.20%, 4\.50% on May 9/);
   });
 });
 
@@ -152,9 +152,9 @@ describe('MetricBoard', () => {
   it('colours a change by which way is good, and takes no side when nobody said', () => {
     const board: MetricBoardArtifact = { tiles: [{ label: 'Errors', value: 12, deltaPercent: 50, goodWhen: 'down' }, { label: 'Revenue', value: 9, deltaPercent: 5, goodWhen: 'up' }, { label: 'Latency', value: 90, deltaPercent: 5 }] };
     render(<MetricBoard data={board} />);
-    const ink = (text: string) => screen.getByText(text).style.color;
-    expect(ink('+50.00%')).toContain('danger');
-    const both = screen.getAllByText('+5.00%').map((el) => el.style.color);
+    const ink = (el: HTMLElement) => el.closest('[data-change]')?.className;
+    expect(ink(screen.getByText('+50%'))).toContain('danger');
+    const both = screen.getAllByText('+5%').map(ink);
     expect(both[0]).toContain('success');
     expect(both[1]).toContain('muted');
   });

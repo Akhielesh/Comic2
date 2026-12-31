@@ -60,6 +60,8 @@ Build new visuals from the dependency-free Primitive Kit in
 gauges, RangeTabs, TrendPill, theme/palette, formatters, density). Charts are inline
 SVG — no charting libraries.
 
+How a card sits in an answer is in `docs/design/widgets.md`; its icons come from the one set in `docs/design/icons.md`.
+
 **House style for widgets is the Atlas language** (approved by the owner as "Atlas
 everywhere"; `docs/design/design-system.md`, `docs/design/atlas-skin.md`): **opaque
 surfaces** — a hairline, a soft shadow, the panel radius — with **blur only on the sticky
@@ -217,9 +219,9 @@ Cloudflare account are *not* DreamStream.)
   to in-memory and connector sync runs in-process. (Redis *is* the BullMQ broker for the
   **separate** `ventures:worker` / `connectors:worker` processes — not run by default and
   never folded into the backend.)
-- **Memory baseline (1 GiB instance):** Pyodide (`server/src/services/pyodideRunner.ts`)
-  loads packages on demand via `loadPackagesFromImports` — never re-add eager preloading
-  (WASM memory never shrinks, so it permanently pins ~500MB). Node heap is capped in both
+- **Memory baseline (1 GiB instance):** Pyodide (`server/src/services/python/worker.ts`)
+  runs in a process of its own, beside the server, and loads packages on demand — never re-add
+  eager preloading (WASM memory never shrinks, so it permanently pins ~500MB). Node heap is capped in both
   Dockerfiles (`NODE_OPTIONS=--max-old-space-size=512`).
 - **`pyodide` is one exact version for the backend AND the browser.** The chat's Python
   playground loads the same package's files from our own origin (`/pyodide/<version>/`), pinned by

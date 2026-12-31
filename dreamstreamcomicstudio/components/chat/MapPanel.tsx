@@ -1,330 +1,161 @@
-// Lazy-loaded Leaflet map. Plain Leaflet (no react-leaflet) to avoid React-version
-// peer issues; imported via React.lazy so Leaflet ships as its own chunk only when a
-// map is opened.
-//
-// The background comes from services/basemap.ts and follows the theme. Markers are accent teardrop
-// pins (numbered for ordered trips), the route uses the accent, and the
-// popups/zoom controls are restyled via the .ds-map-* rules in index.css.
-
-import React, { useEffect, useRef, useState } from 'react';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
-import './map.css';
+// The map in chat answers: the side panel, the map card, place results, the itinerary, the weather card. It draws a
+// `map` artifact on the shared map (components/chat/map/MapCanvas), which loads only when this comes near the screen.
+// New data changes the pins, not the map: the view and the open place stay.
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import type { Map as LeafletMap } from 'leaflet';
+import { X } from 'lucide-react';
 import type { MapArtifact } from '../../apiTypes';
-import { addBasemap, openInMapsUrl } from '../../services/basemap';
+import { cn } from '../../lib/utils';
+import { openInAppleMapsUrl, openInMapsUrl, openRouteUrl, type RouteMode } from '../../services/basemap';
+import { IconButton, useNearViewport } from '../ds';
+import { useMeasure } from './artifacts/kit/measure';
 import { MapNotice } from './artifacts/kit/MapNotice';
-import { placeKind, PLACE_KIND_GLYPHS } from './artifacts/placeKinds';
+import { artifactMap, artifactPins, PLACE_KIND_SINGLE, type ArtifactPlace, type LegendItem } from './map/artifactMap';
+import { formatKm } from './map/geo';
+import type { MapView } from './map/MapCanvas';
+import { PinSwatch } from './map/PinFace';
+import { markColour } from './map/pins';
+import { addRadar } from './map/radar';
+import { DENSITY, FOCUS_RING, HEADING, RADIUS_CONTROL, RADIUS_PANEL, TRANSITION, WRAP_TEXT } from './studioDesign';
 
-const escapeHtml = (s: string): string =>
-  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const MapCanvas = lazy(() => import('./map/MapCanvas'));
 
-const cssVar = (name: string, fallback: string): string =>
-  (typeof document !== 'undefined' && getComputedStyle(document.documentElement).getPropertyValue(name).trim()) || fallback;
+const SIZE = 'text-[13px] leading-5';
+const INK = 'text-[var(--ds-ink)]';
+const MUTED = 'text-[var(--ds-muted)]';
+const BODY = `${SIZE} ${INK}`;
+const QUIET = 'text-[12px] leading-[1.125rem] text-[var(--ds-muted)]';
+const LINK = cn(BODY, RADIUS_CONTROL, DENSITY.coarse, FOCUS_RING, 'inline-flex items-center font-medium underline decoration-[var(--ds-control-border)] underline-offset-4 hover:decoration-[var(--ds-ink)]');
+/** Below these a popup would hide the map it belongs to: the place opens under the map. */
+const DOCK_WIDTH = 520;
+const DOCK_HEIGHT = 300;
 
-/** A colour from the data goes into the drawing only if it reads as one. */
-const colourOr = (value: string | undefined, fallback: string): string =>
-  value && /^(#[0-9a-f]{3,8}|[a-z]{3,24}|(rgb|hsl)a?\([\d\s.,%/deg]{5,40}\)|var\(--[\w-]+\))$/i.test(value.trim()) ? value.trim() : fallback;
+export interface MapPanelProps {
+  data: MapArtifact;
+  /** Live rain over the map (the weather card). */
+  radar?: boolean;
+  /** The height of the map itself; words go under it. Without it the map fills the space it is given. */
+  height?: number;
+  /** Nothing around the map scrolls: one finger and a plain wheel move it. */
+  whole?: boolean;
+  onExpand?(): void;
+  /** Another copy of this map is open: this one gives up its tiles. */
+  paused?: boolean;
+  /** Shared with a list beside the map. */
+  open?: string | null;
+  onOpen?(key: string | null): void;
+  focused?: string | null;
+  onFocus?(key: string | null): void;
+  view?: MapView | null;
+  onView?(view: MapView): void;
+  /** A card that says the distance itself. */
+  quiet?: boolean;
+}
 
-// Accent teardrop pin as an inline-SVG divIcon — avoids bundler/asset issues with
-// Leaflet's default PNG markers and matches the design accent. Pins are numbered for
-// ordered trip stops; otherwise they show the place-category glyph (🍽️ 🏨 🌳 …) so a
-// mixed map (eat / stay / see) reads at a glance.
-const makePin = (color: string, n?: number, glyph?: string): L.DivIcon =>
-  L.divIcon({
-    html:
-      `<svg width="28" height="38" viewBox="0 0 28 38" xmlns="http://www.w3.org/2000/svg" style="filter:drop-shadow(0 2px 3px rgba(0,0,0,0.3))">` +
-      `<path d="M14 0C6.3 0 0 6.2 0 13.9 0 24.3 14 38 14 38s14-13.7 14-24.1C28 6.2 21.7 0 14 0z" style="fill:${color}"/>` +
-      `<circle cx="14" cy="14" r="8.5" style="fill:var(--ds-surface)"/>` +
-      (typeof n === 'number'
-        ? `<text x="14" y="18.5" text-anchor="middle" font-family="ui-sans-serif,system-ui,sans-serif" font-size="11" font-weight="700" style="fill:${color}">${n}</text>`
-        : glyph
-          ? `<text x="14" y="18" text-anchor="middle" font-size="10">${glyph}</text>`
-          : `<circle cx="14" cy="14" r="3.5" style="fill:${color}"/>`) +
-      `</svg>`,
-    className: 'ds-map-pin',
-    iconSize: [28, 38],
-    iconAnchor: [14, 38],
-    popupAnchor: [0, -34]
-  });
+/** What the data says about one place, and the ways to open it. */
+const PlaceCard: React.FC<{ place: ArtifactPlace; onClose(): void }> = ({ place, onClose }) => (
+  <article className="p-3">
+    <header className="flex items-start gap-2">
+      <div className="min-w-0 flex-1">
+        <h4 className={cn(HEADING, WRAP_TEXT, 'm-0 text-[length:var(--ds-text-base)] leading-5')}>{place.name}</h4>
+        {place.n || place.kind !== 'other' ? <p className={cn(QUIET, 'm-0 tabular-nums')}>{[place.n ? `Stop ${place.n}` : null, place.kind !== 'other' ? PLACE_KIND_SINGLE[place.kind] : null].filter(Boolean).join(', ')}</p> : null}
+      </div>
+      <IconButton label={`Close ${place.name}`} title={null} size="sm" className="-me-1 -mt-1 shrink-0 text-[var(--ds-muted)]" onClick={onClose}><X /></IconButton>
+    </header>
+    {place.said ? <p className={cn(BODY, WRAP_TEXT, 'm-0 mt-1')}>{place.said}</p> : null}
+    {place.before && place.before.km > 0.01 ? <p className={cn(SIZE, MUTED, WRAP_TEXT, 'm-0 mt-1 tabular-nums')}>{formatKm(place.before.km)} from {place.before.name} in a straight line</p> : null}
+    <div className="mt-1.5 flex flex-wrap gap-x-4">
+      <a href={openInMapsUrl(place)} target="_blank" rel="noopener noreferrer" className={LINK}>Google Maps</a>
+      <a href={openInAppleMapsUrl(place, place.name)} target="_blank" rel="noopener noreferrer" className={LINK}>Apple Maps</a>
+    </div>
+  </article>
+);
 
-// Haversine length of a route in km — the honest "≈ distance" when the artifact
-// didn't carry one (we have no routing API; straight-line legs, clearly marked ≈).
-const routeKm = (pts: { lat: number; lng: number }[]): number => {
-  let km = 0;
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1];
-    const b = pts[i];
-    const dLat = ((b.lat - a.lat) * Math.PI) / 180;
-    const dLng = ((b.lng - a.lng) * Math.PI) / 180;
-    const s =
-      Math.sin(dLat / 2) ** 2 +
-      Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
-    km += 6371 * 2 * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
-  }
-  return km;
-};
+const Legend: React.FC<{ items: readonly LegendItem[]; only: string | null; onOnly(key: string | null): void }> = ({ items, only, onOnly }) => (
+  <ul aria-label="On the map" className="m-0 flex min-w-0 list-none flex-wrap gap-x-1 gap-y-0.5 p-0">
+    {items.map((i) => (
+      <li key={i.key} className="min-w-0">
+        <button
+          type="button" aria-pressed={only === i.key} onClick={() => onOnly(only === i.key ? null : i.key)}
+          className={cn('inline-flex min-w-0 items-center gap-1.5 px-1.5 py-1 text-start hover:bg-[var(--ds-hover)]', SIZE, only && only !== i.key ? MUTED : INK, RADIUS_CONTROL, TRANSITION, DENSITY.coarse, FOCUS_RING, only === i.key && 'bg-[var(--ds-well-strong)]')}
+        >
+          {i.line ? <span aria-hidden="true" className="h-1 w-4 shrink-0 rounded-full" style={{ background: markColour({ hue: i.line.hue, colour: i.line.colour }) }} /> : <PinSwatch pin={{ kind: i.kind ?? 'other' }} />}
+          <span className={WRAP_TEXT}>{i.label}</span>
+          {i.count ? <span className="tabular-nums text-[var(--ds-muted)]">{i.count}</span> : null}
+        </button>
+      </li>
+    ))}
+  </ul>
+);
 
-const prefersReducedMotion = (): boolean =>
-  typeof window !== 'undefined' &&
-  typeof window.matchMedia === 'function' &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ROUTE_MODES: Record<string, RouteMode> = { walk: 'walking', drive: 'driving', car: 'driving', transit: 'transit', train: 'transit', bus: 'transit', bike: 'bicycling' };
 
-// Quadratic-bezier arc between two points (planar lat/lng — for visualization, not
-// geodesy). Bows perpendicular to the chord so flights / long hops read as curves.
-const buildArc = (a: { lat: number; lng: number }, b: { lat: number; lng: number }, curvature = 0.22, samples = 48): [number, number][] => {
-  const dLat = b.lat - a.lat;
-  const dLng = b.lng - a.lng;
-  const dist = Math.hypot(dLat, dLng);
-  if (dist === 0) return [[a.lat, a.lng]];
-  const mLat = (a.lat + b.lat) / 2;
-  const mLng = (a.lng + b.lng) / 2;
-  const nLat = -dLng / dist;
-  const nLng = dLat / dist;
-  const off = dist * curvature;
-  const cLat = mLat + nLat * off;
-  const cLng = mLng + nLng * off;
-  const out: [number, number][] = [];
-  for (let i = 0; i <= samples; i++) {
-    const t = i / samples;
-    const inv = 1 - t;
-    out.push([inv * inv * a.lat + 2 * inv * t * cLat + t * t * b.lat, inv * inv * a.lng + 2 * inv * t * cLng + t * t * b.lng]);
-  }
-  return out;
-};
-
-// Stroke-dash "draw-in" for a Leaflet polyline's SVG path, sequenced via `delayMs`
-// so a multi-leg trip route paints leg by leg. No-op under reduced motion.
-const animateDraw = (poly: L.Polyline, delayMs: number): void => {
-  if (prefersReducedMotion()) return;
-  const path = poly.getElement() as SVGPathElement | null;
-  if (!path || typeof path.getTotalLength !== 'function') return;
-  const len = path.getTotalLength();
-  if (!len || !Number.isFinite(len)) return;
-  path.animate(
-    [
-      { strokeDasharray: String(len), strokeDashoffset: String(len) },
-      { strokeDasharray: String(len), strokeDashoffset: '0' }
-    ],
-    { duration: 700, delay: delayMs, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'backwards' }
-  );
-};
-
-// Rough door-to-door speed (km/h) per mode for the ≈duration estimate.
-const MODE_SPEEDS: Record<string, number> = { walk: 4.5, transit: 22, train: 80, bus: 45, drive: 75, car: 75, ferry: 28, flight: 700 };
-const MODE_GLYPHS: Record<string, string> = { walk: '🚶', transit: '🚇', train: '🚆', bus: '🚌', drive: '🚗', car: '🚗', ferry: '⛴️', flight: '✈️' };
-
-const fmtDuration = (min: number): string => {
-  // "57m" beside "4.2 km" reads as metres.
-  if (min < 60) return `${Math.round(min)} min`;
-  const h = Math.floor(min / 60);
-  const m = Math.round(min % 60);
-  return m ? `${h}h ${m}m` : `${h}h`;
-};
-
-// A leading "3." / "12 — " in a marker label is the visit order — pull it out for the pin.
-const leadingNumber = (label: string): number | undefined => {
-  const m = label.match(/^\s*(\d{1,2})\s*[.)\-—:]/);
-  if (!m) return undefined;
-  const n = Number(m[1]);
-  return n > 0 && n < 100 ? n : undefined;
-};
-
-// RainViewer live precipitation radar (free, attribution required). The frames
-// index is fetched once per session; the newest "past" frame is the live layer.
-let radarPathPromise: Promise<string | null> | null = null;
-const latestRadarPath = (): Promise<string | null> => {
-  if (!radarPathPromise) {
-    radarPathPromise = fetch('https://api.rainviewer.com/public/weather-maps.json')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        const past = d?.radar?.past;
-        return Array.isArray(past) && past.length ? String(past[past.length - 1].path) : null;
-      })
-      .catch(() => null);
-  }
-  return radarPathPromise;
-};
-
-const MapPanel: React.FC<{ data: MapArtifact; radar?: boolean }> = ({ data, radar }) => {
-  const elRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<L.Map | null>(null);
+const MapPanel: React.FC<MapPanelProps> = ({ data, radar, height, whole = false, onExpand, paused, open: openHere, onOpen, focused, onFocus, view, onView, quiet }) => {
+  const [ownOpen, setOwnOpen] = useState<string | null>(null);
+  const [ownLook, setOwnLook] = useState<string | null>(null);
+  const [only, setOnly] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
+  const [leaflet, setLeaflet] = useState<LeafletMap | null>(null);
+  const [measure, size] = useMeasure<HTMLDivElement>();
+  const [nearRef, near] = useNearViewport<HTMLDivElement>('240px');
+  const under = useRef<HTMLDivElement>(null);
+  const map = useMemo(() => artifactMap(data), [data]);
+  const chosen = map.legend.find((l) => l.key === only) ?? null;
+  const pins = useMemo(() => artifactPins(map, chosen), [map, chosen]);
+  const lines = useMemo(() => (chosen?.line ? map.lines.map((l) => ({ ...l, faint: l.key !== chosen.key })) : map.lines), [map, chosen]);
+  const frame = useMemo(() => {
+    const shown = chosen ? (chosen.line ? map.lines.find((l) => l.key === chosen.key)?.points : pins.filter((p) => p.look !== 'dot')) : null;
+    return { key: chosen ? `only:${chosen.key}` : 'all', points: shown?.length ? shown : map.points, maxZoom: map.places.length === 1 ? 13 : 15 };
+  }, [map, chosen, pins]);
 
-  useEffect(() => {
-    if (!elRef.current) return;
-    const map = L.map(elRef.current, { scrollWheelZoom: true, zoomControl: true, attributionControl: true });
-    mapRef.current = map;
+  useEffect(() => (radar && leaflet ? addRadar(leaflet) : undefined), [radar, leaflet]);
 
-    const removeBasemap = addBasemap(L, map, { onMissing: setMissing });
-
-    const accent = cssVar('--ds-accent', '#1a1915');
-    const halo = cssVar('--ds-surface', '#ffffff');
-    const latlngs: [number, number][] = data.markers.map((m) => [m.lat, m.lng]);
-    const markers = data.markers.map((m) => {
-      const marker = L.marker([m.lat, m.lng], {
-        icon: makePin(colourOr(m.color, 'var(--ds-accent)'), leadingNumber(m.label), m.category ? PLACE_KIND_GLYPHS[placeKind(m.category)] : undefined)
-      })
-        .addTo(map)
-        .bindPopup(
-          `<div class="ds-map-pop"><b>${escapeHtml(m.label)}</b>${m.description ? `<span>${escapeHtml(m.description)}</span>` : ''}</div>`
-        );
-      return { marker, label: m.label };
-    });
-
-    // Zoom-aware detail: once the user zooms in past street level, every pin grows a
-    // small permanent name label, so close-up exploration doesn't need popup clicks.
-    let labelsOn = false;
-    const syncLabels = () => {
-      const want = map.getZoom() >= 14;
-      if (want === labelsOn) return;
-      labelsOn = want;
-      for (const { marker, label } of markers) {
-        marker.unbindTooltip();
-        if (want) {
-          marker.bindTooltip(escapeHtml(label.replace(/^\s*\d{1,2}\s*[.)\-—:]\s*/, '')), {
-            permanent: true,
-            direction: 'right',
-            offset: [10, -22],
-            className: 'ds-map-label'
-          });
-        }
-      }
-    };
-    map.on('zoomend', syncLabels);
-    syncLabels();
-
-    if (data.route && data.route.length > 1) {
-      const pts = data.route.map((p) => [p.lat, p.lng] as [number, number]);
-      // Soft halo under a solid accent line — reads cleanly on both light and dark tiles.
-      L.polyline(pts, { color: halo, weight: 7, opacity: 0.55, lineCap: 'round', lineJoin: 'round' }).addTo(map);
-      const line = L.polyline(pts, { color: accent, weight: 3.5, opacity: 0.95, lineCap: 'round', lineJoin: 'round' }).addTo(map);
-      animateDraw(line, 0);
-    }
-
-    // Multi-segment route — day-by-day colored legs and curved flight arcs. Each leg
-    // draws in after the previous one so the trip "unfolds"; a color legend names them.
-    if (data.segments && data.segments.length) {
-      data.segments.forEach((seg, i) => {
-        if (!seg.points || seg.points.length < 1) return;
-        const pts: [number, number][] =
-          seg.arc && seg.points.length >= 2
-            ? buildArc(seg.points[0], seg.points[seg.points.length - 1])
-            : seg.points.map((p) => [p.lat, p.lng] as [number, number]);
-        if (pts.length < 2) return;
-        const color = colourOr(seg.color, accent);
-        const dash = seg.dashed || seg.arc ? '6 8' : undefined;
-        L.polyline(pts, { color: halo, weight: 6, opacity: 0.4, lineCap: 'round', lineJoin: 'round' }).addTo(map);
-        const line = L.polyline(pts, { color, weight: 3.5, opacity: 0.95, lineCap: 'round', lineJoin: 'round', dashArray: dash }).addTo(map);
-        animateDraw(line, i * 220);
-      });
-
-      const labeled = data.segments.filter((s) => s.label);
-      if (labeled.length > 1) {
-        const Legend = L.Control.extend({
-          // The top corners hold the zoom and the expand buttons.
-          options: { position: 'bottomright' as const },
-          onAdd: () => {
-            const el = L.DomUtil.create('div', 'ds-map-legend');
-            el.setAttribute(
-              'style',
-              'background:var(--ds-surface-strong);border:1px solid var(--ds-hairline);border-radius:10px;padding:5px 8px;font:600 11px/1.5 ui-sans-serif,system-ui,sans-serif;color:var(--ds-ink);backdrop-filter:blur(8px);box-shadow:0 1px 2px rgba(0,0,0,0.06);display:flex;flex-direction:column;gap:3px;max-width:170px;'
-            );
-            el.innerHTML = labeled
-              .map(
-                (s) =>
-                  `<span style="display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><i style="width:10px;height:10px;border-radius:9999px;background:${colourOr(s.color, 'var(--ds-accent)')};display:inline-block;flex:none"></i>${escapeHtml(String(s.label))}</span>`
-              )
-              .join('');
-            L.DomEvent.disableClickPropagation(el);
-            return el;
-          }
-        });
-        map.addControl(new Legend());
-      }
-    }
-
-    // Route summary chip — the user's mode (drive/walk/transit) with ≈time, distance
-    // and tolls. Uses the artifact's routeInfo when present; otherwise estimates from
-    // the drawn route's length and the mode's rough speed (clearly marked ≈).
-    if ((data.route && data.route.length > 1) || data.routeInfo) {
-      const info = data.routeInfo ?? {};
-      const km = typeof info.distanceKm === 'number' ? info.distanceKm : data.route ? routeKm(data.route) : undefined;
-      const mode = (info.mode || '').toLowerCase();
-      const mins =
-        typeof info.durationMin === 'number'
-          ? info.durationMin
-          : km !== undefined && MODE_SPEEDS[mode]
-            ? (km / MODE_SPEEDS[mode]) * 60
-            : undefined;
-      const bits = [
-        mode ? `${MODE_GLYPHS[mode] ?? ''} ${mode[0].toUpperCase()}${mode.slice(1)}`.trim() : null,
-        mins !== undefined ? `≈ ${fmtDuration(mins)}` : null,
-        km !== undefined ? `${km >= 100 ? Math.round(km) : km.toFixed(1)} km` : null,
-        info.tollCost || null
-      ].filter(Boolean);
-      if (bits.length) {
-        const RouteChip = L.Control.extend({
-          options: { position: 'bottomleft' as const },
-          onAdd: () => {
-            const el = L.DomUtil.create('div', 'ds-map-route-chip');
-            el.innerHTML = bits.map((b) => `<span>${escapeHtml(String(b))}</span>`).join('<i></i>');
-            return el;
-          }
-        });
-        map.addControl(new RouteChip());
-      }
-    }
-
-    // Frame everything that's drawn — markers AND every segment point (so a flight
-    // arc bowing out of the marker cluster isn't clipped).
-    const segPts: [number, number][] = (data.segments ?? []).flatMap((s) => s.points.map((p) => [p.lat, p.lng] as [number, number]));
-    const fitPts = [...latlngs, ...segPts];
-    if (fitPts.length === 1) {
-      map.setView(fitPts[0], 13);
-    } else if (fitPts.length > 1) {
-      // A pin stands 38 px above the place it marks.
-      map.fitBounds(L.latLngBounds(fitPts).pad(0.05), { paddingTopLeft: [32, 48], paddingBottomRight: [32, 32] });
-    } else {
-      map.setView([20, 0], 2);
-    }
-
-    // Keep the map sized to its (resizable) container.
-    const ro = new ResizeObserver(() => map.invalidateSize());
-    ro.observe(elRef.current);
-    const t = window.setTimeout(() => map.invalidateSize(), 200);
-
-    return () => {
-      removeBasemap();
-      ro.disconnect();
-      window.clearTimeout(t);
-      map.remove();
-      mapRef.current = null;
-    };
-  }, [data]);
-
-  // Weather radar overlay. Declared AFTER the map effect so that on a `data` change
-  // (map rebuilt) this re-runs against the NEW map instance, not the removed one.
-  useEffect(() => {
-    if (!radar) return;
-    let layer: L.TileLayer | null = null;
-    let cancelled = false;
-    void latestRadarPath().then((path) => {
-      if (cancelled || !path || !mapRef.current) return;
-      layer = L.tileLayer(`https://tilecache.rainviewer.com${path}/256/{z}/{x}/{y}/2/1_1.png`, {
-        opacity: 0.7,
-        attribution: '© RainViewer'
-      }).addTo(mapRef.current);
-    });
-    return () => {
-      cancelled = true;
-      if (layer && mapRef.current) mapRef.current.removeLayer(layer);
-    };
-  }, [radar, data]);
+  if (!map.places.length) return null;
+  const open = openHere === undefined ? ownOpen : openHere;
+  const setOpen = (key: string | null) => {
+    setOwnOpen(key);
+    onOpen?.(key);
+  };
+  const place = map.places.find((p) => p.key === open);
+  const dock = size.width > 0 && (size.width < DOCK_WIDTH || (height ?? size.height) < DOCK_HEIGHT);
+  const card = place ? <PlaceCard place={place} onClose={() => setOpen(null)} /> : null;
+  const stops = map.lines.some((l) => l.key === 'route') ? openRouteUrl(map.places, ROUTE_MODES[(data.routeInfo?.mode ?? '').toLowerCase()]) : null;
+  const words = map.legend.length > 0 || (!quiet && (map.far || stops));
+  const waiting = <div className="h-full w-full bg-[var(--ds-well)]" />;
 
   return (
-    <div className="relative h-full w-full">
-      <div ref={elRef} className="ds-map isolate h-full w-full" />
-      {missing && <MapNotice href={data.markers[0] && openInMapsUrl(data.markers[0])} />}
+    <div className={cn('flex min-w-0 flex-col', height === undefined && 'h-full')}>
+      <div ref={measure} className={cn('relative min-h-0 overflow-hidden', height === undefined ? 'flex-1' : cn('border border-[var(--ds-hairline)]', RADIUS_PANEL))} style={height === undefined ? undefined : { height }}>
+        <div ref={nearRef} className="h-full w-full">
+          {paused ? <p className={cn(QUIET, 'm-0 grid h-full place-items-center bg-[var(--ds-well)]')}>The map is open in its own view.</p> : near ? (
+            <Suspense fallback={waiting}>
+              <MapCanvas
+                label={`Map${data.title ? ` of ${data.title}` : ''}: ${map.places.slice(0, 6).map((p) => p.name).join(', ')}${map.places.length > 6 ? ` and ${map.places.length - 6} more` : ''}`}
+                pins={pins} lines={lines} frame={frame} selected={place?.key ?? null} focused={focused ?? ownLook}
+                onSelect={(key, viaKeys) => {
+                  setOpen(key);
+                  if (key && viaKeys && dock) window.requestAnimationFrame(() => under.current?.focus({ preventScroll: true }));
+                }}
+                onFocus={(key) => {
+                  setOwnLook(key);
+                  onFocus?.(key);
+                }}
+                popup={dock ? undefined : () => card}
+                view={view} onView={onView} whole={whole} onExpand={onExpand} onMissing={setMissing} onMap={setLeaflet}
+              />
+            </Suspense>
+          ) : waiting}
+        </div>
+        {missing && !paused ? <MapNotice href={openInMapsUrl(map.places[0])} /> : null}
+      </div>
+      {dock && card && !paused ? <div ref={under} role="group" aria-label={place?.name} tabIndex={-1} className={cn('ds-rise-in shrink-0 outline-none', height === undefined ? 'max-h-[45%] overflow-y-auto border-t border-[var(--ds-hairline)]' : cn('mt-2 border border-[var(--ds-hairline)]', RADIUS_PANEL))}>{card}</div> : null}
+      {words ? (
+        <div className={cn('flex min-w-0 shrink-0 flex-wrap items-center gap-x-4 gap-y-0.5', height === undefined ? 'border-t border-[var(--ds-hairline)] px-3 py-1.5' : 'pt-1.5')}>
+          {map.legend.length ? <Legend items={map.legend} only={chosen?.key ?? null} onOnly={setOnly} /> : null}
+          {!quiet && map.far ? <p className={cn(BODY, WRAP_TEXT, 'm-0 tabular-nums')}>{map.far}</p> : null}
+          {!quiet && stops ? <a href={stops} target="_blank" rel="noopener noreferrer" className={LINK}>Open the route in Google Maps</a> : null}
+        </div>
+      ) : null}
     </div>
   );
 };

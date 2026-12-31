@@ -302,6 +302,9 @@ const changed = () => {
 const stop = () => {
   clear();
   owner = null;
+  // The browser's copy is the one that counts from here on. When that is gone too (the account was deleted here, then
+  // kept), everything is read from the account again instead of being taken for what is here already.
+  bases = null;
   pulled = false;
   off = false;
   again = null;

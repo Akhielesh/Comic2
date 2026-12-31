@@ -1,0 +1,36 @@
+/* The trip budget: one bar for the glance, one row a kind, and a small form. */
+.bg-bar { position: relative; height: 0.625rem; border-radius: 999px; background: var(--ds-well-strong); }
+.bg-bar > i { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: inherit; background: var(--ds-ink); }
+/* What is kept for things paid once: spoken for, not spent. */
+.bg-bar > i[data-kept] { border-radius: 0 999px 999px 0; background: repeating-linear-gradient(135deg, var(--ds-faint) 0 2px, transparent 2px 5px); }
+[dir="rtl"] .bg-bar > i[data-kept] { border-radius: 999px 0 0 999px; }
+/* Today's place in the days, on the bar of the money. Past the budget, a cut where it ended. */
+.bg-bar > b { position: absolute; inset-block: -0.25rem; width: 2px; margin-inline-start: -1px; border-radius: 1px; background: var(--ds-ink); box-shadow: 0 0 0 2px var(--ds-canvas); }
+
+.bg-bar > b[data-limit], .bg-line > b { inset-block: 0; background: var(--ds-canvas); box-shadow: none; }
+.bg-line > b { position: absolute; width: 3px; margin-inline-start: -1.5px; }
+
+.bg-kind { display: grid; grid-template-columns: minmax(5.5rem, 9rem) minmax(0, 1fr) minmax(7rem, auto); align-items: center; gap: 0 1rem; width: 100%; padding-block: 0.375rem; text-align: start; }
+@container glance (max-width: 26rem) {
+  .bg-kind { grid-template-columns: minmax(45%, 1fr) minmax(0, auto); row-gap: 0.25rem; }
+  .bg-kind > .bg-line { grid-column: 1 / -1; grid-row: 2; }
+}
+.bg-line { position: relative; height: 0.5rem; }
+.bg-line > i { position: absolute; inset-block: 0; inset-inline-start: 0; min-width: 2px; border-radius: 0 999px 999px 0; background: var(--ds-ink); }
+[dir="rtl"] .bg-line > i { border-radius: 999px 0 0 999px; }
+.bg-line > u { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: 0 999px 999px 0; background: var(--ds-well-strong); }
+[dir="rtl"] .bg-line > u { border-radius: 999px 0 0 999px; }
+.bg-kind[data-dim] { opacity: 0.55; }
+
+.bg-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.1fr) minmax(0, 1.2fr) minmax(0, 1.2fr) auto; align-items: end; gap: 0.625rem; }
+@container glance (max-width: 40rem) {
+  .bg-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bg-form > :last-child { grid-column: 1 / -1; justify-self: start; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bg-bar > i, .bg-bar > b, .bg-line > i { transition: width var(--ds-motion-slow) var(--ds-ease), inset-inline-start var(--ds-motion-slow) var(--ds-ease); }
+  .bg-kind { transition: opacity var(--ds-motion-fast) var(--ds-ease); }
+  .bg-climb { animation: bg-climb var(--ds-motion-panel) var(--ds-ease-enter) both; }
+}
+@keyframes bg-climb { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(-8px -8px -8px 0); } }

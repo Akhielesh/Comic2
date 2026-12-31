@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { EMAIL_PREVIEW_CSP, EmailDraftCard, emailPreviewAttributes, emailPreviewSrcDoc } from './EmailDraftCard';
 import { DensityProvider } from './kit';
-import { emailDraftDemo } from '../ComponentGallery';
+import { emailDraftDemo } from '../gallery/mailDemos';
 import type { EmailDraftArtifact } from '../../../apiTypes';
 import { renderEmail, reviewEmail } from '../../../packages/platform-core/src/email/index';
 import { brandKitById } from '../../../packages/platform-core/src/brand/index';
@@ -62,18 +62,18 @@ describe('EmailDraftCard', () => {
   it('keeps a model-only address out of the compose links until the person taps Add', () => {
     render(<EmailDraftCard data={emailDraftDemo} />);
     const suggested = screen.getByRole('list', { name: /suggested addresses, not added/i });
-    expect(within(suggested).getByText(/press@citydesk\.news/)).toBeTruthy();
-    expect(within(suggested).getByText('Suggested by AI — not added')).toBeTruthy();
+    expect(within(suggested).getByText(/press@news\.example\.org/)).toBeTruthy();
+    expect(within(suggested).getByText('Suggested by the draft, not added')).toBeTruthy();
     for (const href of [gmailHref(), mailtoHref()]) {
-      expect(href).toContain('dana%40northwind.co');
-      expect(href).toContain('marcus%40northwind.co');
+      expect(href).toContain('dana%40example.org');
+      expect(href).toContain('marcus%40example.org');
       expect(href).not.toContain('press');
     }
-    fireEvent.click(screen.getByRole('button', { name: 'Add press@citydesk.news' }));
-    expect(gmailHref()).toContain('to=dana%40northwind.co%2Cpress%40citydesk.news');
-    expect(mailtoHref()).toContain('press%40citydesk.news');
+    fireEvent.click(screen.getByRole('button', { name: 'Add press@news.example.org' }));
+    expect(gmailHref()).toContain('to=dana%40example.org%2Cpress%40news.example.org');
+    expect(mailtoHref()).toContain('press%40news.example.org');
     expect(screen.queryByRole('list', { name: /suggested addresses, not added/i })).toBeNull();
-    expect(screen.getByText('· added by you')).toBeTruthy();
+    expect(screen.getByText('(added by you)')).toBeTruthy();
   });
 
   it('a stored artifact someone edited cannot navigate the preview or put a script link on the page', () => {
@@ -91,7 +91,7 @@ describe('EmailDraftCard', () => {
   it('lists every link with its full address', () => {
     render(<EmailDraftCard data={emailDraftDemo} />);
     const links = screen.getByRole('region', { name: 'Links' });
-    for (const href of ['https://northwind.co/opening/rsvp', 'https://northwind.co/opening']) {
+    for (const href of ['https://studio.example.org/opening/rsvp', 'https://studio.example.org/opening']) {
       const a = within(links).getByText(href).closest('a')!;
       expect(a.getAttribute('href')).toBe(href);
       expect(a.getAttribute('rel')).toContain('noopener');
@@ -102,7 +102,7 @@ describe('EmailDraftCard', () => {
     for (const governed of [true, false, undefined]) {
       const view = render(<EmailDraftCard data={{ ...emailDraftDemo, governed: governed as boolean }} />);
       const text = view.container.textContent || '';
-      expect(text, String(governed)).toContain("Included in this chat's usage — no extra model call. Nothing is sent from here.");
+      expect(text, String(governed)).toMatch(/Included in this chat's usage\. Nothing goes out from here/);
       expect(text, String(governed)).not.toContain('$');
       expect(text, String(governed)).not.toMatch(/\bFree\b/);
       view.unmount();
@@ -113,7 +113,7 @@ describe('EmailDraftCard', () => {
     const reply: EmailDraftArtifact = {
       ...emailDraftDemo,
       doc: { ...emailDraftDemo.doc, mode: 'reply' },
-      review: reviewEmail({ ...emailDraftDemo.doc, mode: 'reply' }, { mode: 'reply', participants: [], userTyped: ['dana@northwind.co'] })
+      review: reviewEmail({ ...emailDraftDemo.doc, mode: 'reply' }, { mode: 'reply', participants: [], userTyped: ['dana@example.org'] })
     };
     render(<EmailDraftCard data={reply} />);
     expect(screen.getAllByText(/In a reply your mail app chooses the recipients/)).toHaveLength(1);
@@ -127,7 +127,7 @@ describe('EmailDraftCard', () => {
     expect(emailDraftDemo.html).toBe(rendered.html);
     expect(emailDraftDemo.text).toBe(rendered.text);
     expect(emailDraftDemo.review).toEqual(
-      reviewEmail(emailDraftDemo.doc, { mode: emailDraftDemo.doc.mode, participants: [], userTyped: ['dana@northwind.co', 'marcus@northwind.co'] })
+      reviewEmail(emailDraftDemo.doc, { mode: emailDraftDemo.doc.mode, participants: [], userTyped: ['dana@example.org', 'marcus@example.org'] })
     );
   });
 });

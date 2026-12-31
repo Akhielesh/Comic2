@@ -25,7 +25,7 @@ export function RangeTabs<T extends string>({ options, value, onChange, label = 
       label={label}
       value={value}
       onChange={onChange}
-      options={options.map((o) => ({ value: o, label: <span className="text-[11px] font-semibold">{o === 'MAX' ? 'Max' : o}</span> }))}
+      options={options.map((o) => ({ value: o, label: <span className="text-xs font-semibold">{o === 'MAX' ? 'Max' : o}</span> }))}
       fullWidth={fullWidth}
       // Sharing a width already spaces them out, and their own padding would cut the longest name off on a phone. With a
       // width of their own, each takes what its name needs.

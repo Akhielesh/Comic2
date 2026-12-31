@@ -18,6 +18,7 @@ import {
   hotSessions,
   isArtifactWriteInFlight,
   isStreaming,
+  stopAllStreams,
   putHotSession,
   retainChatView,
   streamingIds,
@@ -127,6 +128,14 @@ describe('chatStreams', () => {
     expect(isArtifactWriteInFlight(key)).toBe(true);
     endArtifactWrite(key);
     expect(isArtifactWriteInFlight(key)).toBe(false);
+  });
+
+  it('stops every running answer when the account goes', () => {
+    const running = [new AbortController(), new AbortController()];
+    running.forEach((c, i) => beginStream(`s${i}`, c));
+    stopAllStreams();
+    expect(running.map((c) => c.signal.aborted)).toEqual([true, true]);
+    expect(isStreaming('s0') || isStreaming('s1')).toBe(false);
   });
 
   it('schedules no timer of any kind (nothing here can wake the backend)', () => {

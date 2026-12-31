@@ -1,133 +1,142 @@
-import React, { useId } from 'react';
+import React, { useMemo, useState } from 'react';
 import type { TickerTapeArtifact, TickerTapeItem } from '../../../apiTypes';
-import { Surface, SurfaceTitle, SurfaceSubtitle, Sparkline, SymbolLogo, formatPrice, formatPercent, relativeTime, useCompact, useLiveData, BULL, BEAR, NEUTRAL } from './kit';
+import { stampTogether } from '../../../shared/dataStamp';
+import { cn } from '../../../lib/utils';
+import { Button } from '../../ds/Button';
+import { Segmented } from '../../ds/Segmented';
+import { WIDGET_BODY, WIDGET_CAPTION } from '../studioDesign';
+import { Glance, GlanceMeta, LinkGroup, PeekLine, Surface, SurfaceBody, SurfaceTitle, timeLabel, useCardFrame, useCompact, useLiveData, useWidgetView } from './kit';
+import { MissingLine, useStamp } from './MarketParts';
+import { dayMove, dayText, daysFromToday, isYield, namesText, stampWords, whenText } from './marketWords';
+import { GlanceQuotes, OpenQuotes, lineOf, useTogether, type QuoteLine } from './markets/QuoteRows';
+import { TrailChart } from './markets/TrailChart';
+import { shortPercent } from './markets/model';
+import { Part, finite, sentenceCase } from './markets/parts';
 
-// Live ticker tape — the classic "infinite marquee ribbon", calm-studio edition.
-//  • detailed — a continuously left-scrolling strip of quote chips (symbol · price ·
-//    signed % · mini sparkline) over a divided list of the same quotes, so the data
-//    is readable even while the ribbon is moving. The marquee pauses on hover and,
-//    under prefers-reduced-motion, collapses to a static wrapped grid.
-//  • compact — no marquee at all: the three biggest absolute movers as glance rows.
-// The marquee is a CSS keyframes loop (transform only, 60fps): the chip row is
-// rendered twice and translated by -50%, so the wrap point is seamless.
+// Several markets at once.
+//  - compact: how the set is doing in a sentence, then every quote on one line: where it has been, its price, the day's
+//    move. Pointing at one says its range in the sentence.
+//  - detailed: the rows, in the order asked for or by the day's move, each opening its own month; then all of them on
+//    one scale from the same day.
 
-const trendColor = (changePercent?: number): string =>
-  typeof changePercent === 'number' && changePercent > 0 ? BULL : typeof changePercent === 'number' && changePercent < 0 ? BEAR : NEUTRAL;
+const GLANCE_ITEMS = 8;
 
-/** One marquee chip: symbol · price · signed % · 40px sparkline. */
-const QuoteChip: React.FC<{ item: TickerTapeItem }> = ({ item }) => {
-  const color = trendColor(item.changePercent);
+const nameOf = (item: TickerTapeItem): string => item.name || item.symbol;
+const moveText = (item: TickerTapeItem, digits?: number): string => dayMove(item.symbol, item.change, item.changePercent, digits);
+
+/** "4 of 6 are up. Bitcoin moved the most, -2.4%." Only from the moves that are known. */
+export const marketSentence = (items: readonly TickerTapeItem[], when: string): string => {
+  const known = items.filter((i) => finite(i.changePercent));
+  if (!known.length) return '';
+  const up = known.filter((i) => i.changePercent! > 0).length;
+  const down = known.filter((i) => i.changePercent! < 0).length;
+  // A percentage of a yield is no size to rank by: it leads only when there is nothing else.
+  const ranked = known.some((i) => !isYield(i.symbol)) ? known.filter((i) => !isYield(i.symbol)) : known;
+  const most = [...ranked].sort((a, b) => Math.abs(b.changePercent!) - Math.abs(a.changePercent!))[0];
+  if (known.length === 1) return `${nameOf(most)} ${moveText(most, 1)}${when}.`;
+  const side = up === known.length ? `All ${known.length} are up` : down === known.length ? `All ${known.length} are down` : up >= down ? `${up} of ${known.length} are up` : `${down} of ${known.length} are down`;
+  return `${side}${when}. ${nameOf(most)} moved the most, ${moveText(most, 1)}.`;
+};
+
+/** " today", " on Dec 29", or nothing when the prices are from different days: no day would be true of all of them. */
+export const whenOf = (items: readonly TickerTapeItem[]): string => {
+  const days = new Set(items.map((i) => (i.stamp?.at && !Number.isNaN(daysFromToday(i.stamp.at)) ? dayText(i.stamp.at) : '')));
+  const at = items[0]?.stamp?.at;
+  return days.size !== 1 || !at || days.has('') ? '' : daysFromToday(at) === 0 ? ' today' : ` on ${dayText(at)}`;
+};
+
+/** The lines of a set beside each other, from the first day they share. */
+export const TogetherPart: React.FC<{ lines: readonly QuoteLine[]; period?: string }> = ({ lines, period }) => {
+  const together = useTogether(lines);
+  const [at, setAt] = useState<number | null>(null);
+  if (!together.lines.length) return null;
+  const now = at !== null && at < together.dates.length ? at : null;
   return (
-    <span className="flex shrink-0 items-center gap-2 border-r border-[var(--ds-hairline-soft)] px-3 py-2">
-      <span className="text-[11px] font-semibold text-[var(--ds-ink)]">{item.symbol}</span>
-      <span className="text-[11px] tabular-nums text-[var(--ds-muted)]">{formatPrice(item.price, item.currency ?? 'USD')}</span>
-      <span className="text-[11px] font-semibold tabular-nums" style={{ color }}>{formatPercent(item.changePercent)}</span>
-      {item.spark && item.spark.length > 1 && (
-        <span className="w-10 shrink-0">
-          <Sparkline values={item.spark} color={color} width={40} height={14} fill={false} />
-        </span>
-      )}
-    </span>
+    <Part title={`${period ? sentenceCase(`the past ${period.replace(/^1 /, '')}`) : 'All of them'} on one scale`} aside={`Change since ${dayText(together.dates[0])}`}>
+      <TrailChart
+        name="All of them on one scale"
+        dates={together.dates}
+        range="1M"
+        lines={now === null ? together.lines : together.lines.map((l) => ({ ...l, tag: shortPercent(l.values[now]) }))}
+        baseline={0}
+        format={shortPercent}
+        formatTick={(n) => `${n > 0 ? '+' : ''}${Number(n.toFixed(2))}%`}
+        words={(i, from) => (from === undefined ? timeLabel(together.dates[i], '1M') : `${timeLabel(together.dates[from], '1M')} to ${timeLabel(together.dates[i], '1M')}`)}
+        onRead={(s) => setAt(s.index)}
+      />
+      {together.left.length ? <p className={cn('m-0', WIDGET_CAPTION)}>{`Not drawn here: ${namesText(together.left)}. A yield moves in points, not in percent.`}</p> : null}
+    </Part>
   );
 };
+
+type Order = 'given' | 'up' | 'down';
 
 export const TickerTape: React.FC<{ data: TickerTapeArtifact }> = ({ data }) => {
   const compact = useCompact();
   const live = useLiveData();
-  const uid = useId().replace(/:/g, '');
-  const items = data.items ?? [];
-  if (!items.length) return null;
+  const { showAll } = useCardFrame();
+  const [order, setOrder] = useWidgetView<Order>('order', 'given');
+  const [open, setOpen] = useWidgetView<string | null>('open', null);
+  const items = useMemo(() => (data.items ?? []).filter((i) => finite(i?.price)), [data.items]);
+  const together = useMemo(() => stampTogether(items.map((i) => i.stamp)), [items]);
+  const stamp = useStamp(together);
+  const lines = useMemo(
+    () => items.map((item, i) => {
+      // Its own time, when it is not the one under the card.
+      const own = item.stamp && together && (item.stamp.timing !== together.timing || item.stamp.at?.slice(0, 10) !== together.at?.slice(0, 10)) ? stampWords(item.stamp) : '';
+      return lineOf(item, i, own);
+    }),
+    [items, together]
+  );
+  if (!items.length && !data.missing?.length) return null;
 
-  const updated = relativeTime(live.asOf ?? data.asOf);
-  const header = <SurfaceTitle>{data.title ?? 'Markets'}</SurfaceTitle>;
-  const headerRight = updated ? <SurfaceSubtitle>Updated {updated}</SurfaceSubtitle> : undefined;
+  const say = marketSentence(items, whenOf(items));
+  const title = data.title ?? 'Markets';
+  const readAt = live.asOf ?? data.asOf;
+  const periods = [...new Set(items.filter((i) => (i.spark?.length ?? 0) > 1).map((i) => i.sparkRange ?? ''))].filter(Boolean);
+  const meta = [...(stamp.length ? stamp : readAt ? [`Prices at ${whenText(readAt)}`] : []), periods.length === 1 ? `Each line covers ${periods[0]}` : null];
 
-  // ── Compact: the 3 biggest absolute movers, no marquee, no controls. ─────────
   if (compact) {
-    const movers = [...items]
-      .sort((a, b) => Math.abs(b.changePercent ?? 0) - Math.abs(a.changePercent ?? 0))
-      .slice(0, 3);
+    const shown = lines.length > GLANCE_ITEMS + 1 ? lines.slice(0, GLANCE_ITEMS) : lines;
     return (
-      <Surface header={header} right={headerRight}>
-        <div className="divide-y divide-[var(--ds-hairline-soft)] border-t border-[var(--ds-hairline-soft)]">
-          {movers.map((it, i) => (
-            <div key={`${it.symbol}-${i}`} className="flex items-center gap-2 px-3 py-1.5">
-              <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[var(--ds-ink)]">{it.symbol}</span>
-              <span className="shrink-0 text-xs tabular-nums text-[var(--ds-ink)]">{formatPrice(it.price, it.currency ?? 'USD')}</span>
-              <span className="w-16 shrink-0 text-right text-xs font-semibold tabular-nums" style={{ color: trendColor(it.changePercent) }}>
-                {formatPercent(it.changePercent)}
-              </span>
+      <Surface tone="plain">
+        <SurfaceBody className="pt-[var(--widget-pad)]">
+          <Glance>
+            <LinkGroup>
+              {data.title ? <SurfaceTitle>{title}</SurfaceTitle> : null}
+              {say || !data.title ? <PeekLine className={cn('m-0', WIDGET_BODY)}>{say || title}</PeekLine> : null}
+              <GlanceQuotes lines={shown} className="mt-1.5" />
+            </LinkGroup>
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <GlanceMeta items={meta} />
+              {shown.length < lines.length && showAll ? (
+                <Button size="sm" variant="ghost" onClick={showAll} className="-mx-3">{`Show all ${lines.length}`}</Button>
+              ) : null}
             </div>
-          ))}
-        </div>
+            <MissingLine names={data.missing} className="mt-1" />
+          </Glance>
+        </SurfaceBody>
       </Surface>
     );
   }
 
-  // ── Detailed: marquee ribbon + static divided list. ──────────────────────────
-  const cls = `tt-${uid}`;
-  // Scroll speed scales with the number of chips so density doesn't change pace.
-  const durationS = Math.max(18, items.length * 4);
-  const css = `
-@keyframes ${cls}-scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
-.${cls} .${cls}-track { animation: ${cls}-scroll ${durationS}s linear infinite; }
-.${cls}:hover .${cls}-track { animation-play-state: paused; }
-.${cls}-static { display: none; }
-@media (prefers-reduced-motion: reduce) {
-  .${cls} { display: none; }
-  .${cls}-static { display: flex; }
-}`;
-
+  const sorted = order === 'given' ? lines : [...lines].sort((a, b) => (order === 'up' ? 1 : -1) * ((b.by ?? (order === 'up' ? -Infinity : Infinity)) - (a.by ?? (order === 'up' ? -Infinity : Infinity))));
   return (
-    <Surface header={header} right={headerRight}>
-      <style>{css}</style>
-
-      {/* Marquee ribbon — duplicated chip row, translated by -50% for a seamless loop. */}
-      <div
-        className={`${cls} overflow-hidden border-y border-[var(--ds-hairline-soft)] bg-[var(--ds-well)]`}
-        style={{
-          maskImage: 'linear-gradient(to right, transparent, black 20px, black calc(100% - 20px), transparent)',
-          WebkitMaskImage: 'linear-gradient(to right, transparent, black 20px, black calc(100% - 20px), transparent)'
-        }}
-      >
-        <div className={`${cls}-track flex w-max`}>
-          <div className="flex">
-            {items.map((it, i) => <QuoteChip key={`a-${it.symbol}-${i}`} item={it} />)}
+    <Surface
+      className="flex min-h-full flex-col"
+      header={<SurfaceTitle>{title}</SurfaceTitle>}
+      footer={<><GlanceMeta items={meta} /><MissingLine names={data.missing} className="mt-0.5" /></>}
+    >
+      <SurfaceBody className="flex flex-col gap-5">
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            {say ? <p className={cn('m-0 min-w-0 shrink grow basis-64', WIDGET_BODY)}>{say}</p> : null}
+            {lines.length > 3 ? <Segmented<Order> size="sm" label="Order" value={order} onChange={setOrder} options={[{ value: 'given', label: 'As listed' }, { value: 'up', label: 'Rose most' }, { value: 'down', label: 'Fell most' }]} /> : null}
           </div>
-          <div className="flex" aria-hidden="true">
-            {items.map((it, i) => <QuoteChip key={`b-${it.symbol}-${i}`} item={it} />)}
-          </div>
+          <OpenQuotes className="mt-1.5" lines={sorted} open={open} onOpen={setOpen} />
         </div>
-      </div>
-      {/* Reduced-motion fallback: the same chips as a static wrapped grid. */}
-      <div className={`${cls}-static flex-wrap border-y border-[var(--ds-hairline-soft)] bg-[var(--ds-well)]`}>
-        {items.map((it, i) => <QuoteChip key={`s-${it.symbol}-${i}`} item={it} />)}
-      </div>
-
-      {/* The same quotes as readable divided rows. */}
-      <ul className="studio-stagger divide-y divide-[var(--ds-hairline-soft)]">
-        {items.map((it, i) => {
-          const color = trendColor(it.changePercent);
-          return (
-            <li key={`${it.symbol}-${i}`} className="flex items-center gap-2 px-3 py-1.5 transition-colors duration-200 hover:bg-[var(--ds-well)]">
-              <SymbolLogo symbol={it.symbol} name={it.name} size={24} />
-              <div className="min-w-0 flex-1">
-                <span className="block text-xs font-semibold leading-tight text-[var(--ds-ink)]">{it.symbol}</span>
-                {it.name && <span className="block truncate text-[10px] text-[var(--ds-muted)]">{it.name}</span>}
-              </div>
-              {it.spark && it.spark.length > 1 && (
-                <div className="w-16 shrink-0">
-                  <Sparkline values={it.spark} color={color} width={64} height={20} fill={false} />
-                </div>
-              )}
-              <div className="w-24 shrink-0 text-right">
-                <div className="text-xs font-semibold tabular-nums text-[var(--ds-ink)]">{formatPrice(it.price, it.currency ?? 'USD')}</div>
-                <div className="text-[10px] font-semibold tabular-nums" style={{ color }}>{formatPercent(it.changePercent)}</div>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+        <TogetherPart lines={lines} period={periods.length === 1 ? periods[0] : undefined} />
+      </SurfaceBody>
     </Surface>
   );
 };

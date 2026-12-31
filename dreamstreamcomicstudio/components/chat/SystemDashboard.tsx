@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2, CheckCircle2, AlertTriangle, XCircle, Activity, Plug, Gauge, RefreshCw, Info } from 'lucide-react';
-import type { SystemDashboard as Dash } from '../../apiTypes';
+import { Loader2, CheckCircle2, AlertTriangle, XCircle, Activity, Plug, Gauge, RefreshCw, Info, CircleDashed } from 'lucide-react';
+import type { SystemDashboard as Dash, ToolHealth } from '../../apiTypes';
 import { getSystemDashboard } from '../../services/chatApi';
+import { relativeTime } from './artifacts/kit/format';
 
 const StatusDot: React.FC<{ status: 'ok' | 'degraded' | 'unavailable' }> = ({ status }) => {
   if (status === 'ok') return <CheckCircle2 className="w-4 h-4 text-[var(--ds-success-text)]" />;
@@ -15,6 +16,14 @@ const Section: React.FC<{ icon: React.ReactNode; title: string; children: React.
     {children}
   </div>
 );
+
+/** What is known about a source, in a few words. */
+export const healthWords = (t: ToolHealth): string => {
+  if (t.idle) return 'Not asked yet';
+  if (!t.ok) return t.error || (t.status ? `HTTP ${t.status}` : 'No answer');
+  if (t.lastOkAt) return `Answered ${relativeTime(t.lastOkAt)}`;
+  return t.latencyMs === undefined ? 'Answers' : `${t.latencyMs} ms`;
+};
 
 export const SystemDashboard: React.FC = () => {
   const [data, setData] = useState<Dash | null>(null);
@@ -67,9 +76,11 @@ export const SystemDashboard: React.FC = () => {
         <div className="grid sm:grid-cols-2 gap-1.5">
           {data.toolHealth.map((t) => (
             <div key={t.id} className="flex items-center gap-2 rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-raised)] px-2.5 py-1.5 text-sm">
-              {t.ok ? <CheckCircle2 className="w-4 h-4 text-[var(--ds-success-text)] shrink-0" /> : <XCircle className="w-4 h-4 text-[var(--ds-danger-text)] shrink-0" />}
-              <span className="font-semibold text-[var(--ds-ink)] truncate flex-1">{t.label}</span>
-              <span className="text-[11px] text-[var(--ds-muted)] tabular-nums">{t.ok ? `${t.latencyMs}ms` : (t.error || `HTTP ${t.status}`)}</span>
+              {t.idle ? <CircleDashed aria-hidden="true" className="size-4 shrink-0 text-[var(--ds-muted)]" /> : t.ok ? <CheckCircle2 className="w-4 h-4 text-[var(--ds-success-text)] shrink-0" /> : <XCircle className="w-4 h-4 text-[var(--ds-danger-text)] shrink-0" />}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-semibold text-[var(--ds-ink)]">{t.label}</span>
+                <span className="block text-[11px] text-[var(--ds-muted)] tabular-nums [overflow-wrap:anywhere]">{healthWords(t)}</span>
+              </span>
             </div>
           ))}
         </div>

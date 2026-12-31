@@ -137,13 +137,27 @@ describe('runChat reports the whole turn’s real provider usage', () => {
     fake.steps = [
       () => ({ text: '', toolCalls: [{ id: 'c1', name: 'run_agent_swarm', arguments: '{}' }], usage: { promptTokens: 100_000, completionTokens: 10, costUsd: 0.9 } }),
       // The write-up fails on both models of the chain.
-      () => Object.assign(new Error('context length exceeded'), { status: 400 }),
-      () => Object.assign(new Error('context length exceeded'), { status: 400 })
+      () => Object.assign(new Error('upstream broke'), { status: 400 }),
+      () => Object.assign(new Error('upstream broke'), { status: 400 })
     ];
-    const err = await runChat({ ...base, tools: [probeTool()] }).catch((e) => e);
+    // The tool found nothing either, so there is nothing to answer with (chat.loop.test.ts: when it did).
+    const broken = { ...probeTool(), execute: vi.fn(async () => { throw new Error('no agents'); }) };
+    const err = await runChat({ ...base, tools: [broken] }).catch((e) => e);
     expect(fake.requests.map((q) => q.model)).toEqual(['acme/strong', 'acme/strong', TEXT_FALLBACK]);
     expect(err).toBeInstanceOf(Error);
     expect(spentUsageOf(err)?.providerCostUsd).toBeCloseTo(0.9, 9);
+  });
+
+  it('a turn that keeps what its tools found settles the whole of it, the calls that failed to write it up included', async () => {
+    fake.steps = [
+      () => ({ text: '', toolCalls: [{ id: 'c1', name: 'run_agent_swarm', arguments: '{}' }], usage: { promptTokens: 1_000, completionTokens: 10, costUsd: 0.9 } }),
+      () => Object.assign(new Error('upstream broke'), { status: 400 }),
+      () => Object.assign(new Error('upstream broke'), { status: 400 })
+    ];
+    const r = await runChat({ ...base, tools: [probeTool({ promptTokens: 10, candidatesTokens: 5, totalTokens: 15, providerCostUsd: 0.2 })] });
+    expect(r).toMatchObject({ partial: true, finishReason: 'cut' });
+    expect(r.text).toContain('the agents answered');
+    expect(r.usage.providerCostUsd).toBeCloseTo(1.1, 9);
   });
 
   it('review: paid rounds then a final call that reported no usage keep the reported part as a floor', async () => {

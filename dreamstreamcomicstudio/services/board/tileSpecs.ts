@@ -274,6 +274,10 @@ export const changeTile = (t: BoardTile, raw: string): Extract<BoardOp, { op: 'u
       const box = /\bunread\b/i.test(v) ? 'unread' : /\b(inbox|all|everything)\b/i.test(v) ? 'inbox' : null;
       return box ? to({ ...t.args, box }, box === 'unread' ? 'Unread email' : 'Inbox') : null;
     }
+    case 'sky_tonight': {
+      const place = withoutTimeWords(v).replace(/^(?:the\s+)?(?:night\s+)?sky\s+(?:over|in|at|above)\s+/i, '');
+      return place && !other ? to({ ...t.args, place: properCase(place) }, `Sky over ${properCase(place)}`) : null;
+    }
     case 'get_market_sentiment': {
       const market = v.toLowerCase().match(/\b(stocks|crypto|both)\b/)?.[1];
       return market ? to({ ...t.args, market }, market === 'crypto' ? 'Crypto mood' : market === 'stocks' ? 'Stock market mood' : 'Fear & Greed') : null;

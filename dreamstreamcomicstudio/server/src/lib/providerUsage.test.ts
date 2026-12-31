@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   providerForUrl,
   flushUsageDeltas,
@@ -7,7 +7,11 @@ import {
   getConfiguredProviderBudget,
   assertProviderBudget,
   noteProviderCall,
+  noteProviderCancelled,
+  providerRoomToday,
   releaseProviderReservation,
+  restoreProviderTotals,
+  withProviderMeter,
   getProviderUsageSnapshot,
   ProviderBudgetError,
   __resetProviderUsage
@@ -222,5 +226,111 @@ describe('account connector persistence', () => {
     expect(isKnownConnectorProvider('web-page')).toBe(true);
     expect(isKnownConnectorProvider('private-workspace.example')).toBe(false);
     expect(isKnownConnectorProvider('constructor')).toBe(false);
+  });
+});
+
+describe('plans that count by the month', () => {
+  const url = 'https://api.tavily.com/search';
+  const row = (at: number) => getProviderUsageSnapshot(at).find((r) => r.provider === 'tavily')!;
+  // Spaced so no minute ever fills.
+  const spend = (from: number, calls: number): number => {
+    let passed = 0;
+    for (let i = 0; i < calls; i += 1) {
+      try {
+        assertProviderBudget(url, from + i * 10_000);
+        passed += 1;
+      } catch {
+        /* over the day's limit */
+      }
+    }
+    return passed;
+  };
+
+  it('allows only the plain daily share until the month so far is known', async () => {
+    expect(spend(T0, 100)).toBe(30);
+    __resetProviderUsage();
+    await restoreProviderTotals(async () => { throw new Error('no database'); }, T0);
+    expect(spend(T0, 100)).toBe(30);
+    expect(row(T0 + 3_600_000)).toMatchObject({ monthCalls: 30, perMonth: 950, monthKnown: false });
+  });
+
+  it('a quiet month leaves a busy day more room, a spent month none, whatever the restarts', async () => {
+    // 11 June: 20 days left. 950 - 150 used = 800, three days' share of it is 120.
+    await restoreProviderTotals(async () => [{ provider: 'tavily', day: '2026-06-02', calls: 150 }], T0);
+    expect(spend(T0, 200)).toBe(120);
+    // The process restarts the same day: today's 120 come back with the rest.
+    __resetProviderUsage();
+    await restoreProviderTotals(async () => [
+      { provider: 'tavily', day: '2026-06-02', calls: 150 },
+      { provider: 'tavily', day: '2026-06-11', calls: 100, errors: 2 },
+      { provider: 'tavily', day: '2026-06-11', calls: 20 }
+    ], T0);
+    expect(row(T0)).toMatchObject({ todayCalls: 120, todayErrors: 2, monthCalls: 270, monthKnown: true, health: 'capped' });
+    expect(spend(T0, 5)).toBe(0);
+    __resetProviderUsage();
+    await restoreProviderTotals(async () => [{ provider: 'tavily', day: '2026-06-10', calls: 950 }], T0);
+    expect(providerRoomToday('tavily', T0)).toBe(0);
+    expect(() => assertProviderBudget(url, T0)).toThrow(ProviderBudgetError);
+    // The first of July is a new month.
+    expect(() => assertProviderBudget(url, Date.parse('2026-07-01T00:00:01Z'))).not.toThrow();
+  });
+
+  it('asks for this month up to today, and counts calls made while the totals were on their way', async () => {
+    const load = vi.fn(async () => [{ provider: 'tavily', day: '2026-06-11', calls: 10 }, { provider: 'web-page', day: '2026-06-11', calls: 9 }]);
+    const done = restoreProviderTotals(load, T0);
+    assertProviderBudget(url, T0);
+    await done;
+    expect(load).toHaveBeenCalledWith('2026-06-01', '2026-06-11');
+    expect(row(T0)).toMatchObject({ todayCalls: 11, monthCalls: 11 });
+    expect(getProviderUsageSnapshot(T0)).toHaveLength(1);
+  });
+
+  it('writes nothing to the usage log until the totals are in, so no call is counted twice', async () => {
+    const written: unknown[] = [];
+    let answer!: () => void;
+    const restoring = restoreProviderTotals(() => new Promise((resolve) => { answer = () => resolve([]); }), T0);
+    setUsageCloudSink(async (rows) => { written.push(...rows); });
+    assertProviderBudget(url, T0);
+    const flushed = flushUsageDeltas();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(written).toHaveLength(0);
+    answer();
+    await restoring;
+    await flushed;
+    expect(written).toHaveLength(1);
+  });
+
+  it('PROVIDER_BUDGETS sets a month, and a daily cap written there holds as written', async () => {
+    process.env.PROVIDER_BUDGETS = JSON.stringify({ foursquare: { perMonth: 9000 }, tavily: { perDay: 5 } });
+    const fsq = 'https://places-api.foursquare.com/places/search?query=tea';
+    await restoreProviderTotals(async () => [], T0);
+    assertProviderBudget(fsq, T0);
+    expect(getProviderUsageSnapshot(T0).find((r) => r.provider === 'foursquare')).toMatchObject({ perMonth: 9000, perDay: 1350 });
+    expect(spend(T0, 20)).toBe(5);
+  });
+});
+
+describe('what a failure says', () => {
+  const url = 'https://api.frankfurter.dev/v1/latest';
+  const row = () => getProviderUsageSnapshot().find((r) => r.provider === 'frankfurter')!;
+
+  it('keeps why the last call failed, in a few words', () => {
+    assertProviderBudget(url);
+    noteProviderCall(url, false, Date.now(), undefined, 'returned 503');
+    expect(row()).toMatchObject({ todayErrors: 1, lastError: 'returned 503', lastErrorAt: expect.any(String) });
+  });
+
+  it("a person's own cancel is not an error of the provider", async () => {
+    assertProviderBudget(url);
+    noteProviderCancelled(url);
+    const stop = new AbortController();
+    await expect(withProviderMeter(url, async () => {
+      stop.abort();
+      throw new Error('aborted');
+    }, stop.signal)).rejects.toThrow('aborted');
+    expect(row()).toMatchObject({ todayCalls: 2, todayErrors: 0 });
+    await expect(withProviderMeter(url, async () => { throw new Error('boom'); }, new AbortController().signal)).rejects.toThrow('boom');
+    expect(row().todayErrors).toBe(1);
   });
 });

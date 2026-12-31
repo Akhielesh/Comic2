@@ -12,6 +12,8 @@ import type { CatalogEntry } from '../../services/connectorsApi';
 interface GoogleConnectDialogProps {
   services: CatalogEntry[];
   connectedIds: Set<string>;
+  /** What the person came here to link: ticked with what is linked already, and nothing else. */
+  wanted?: readonly string[];
   configured: boolean;
   submitting: boolean;
   /** selected = services to (re)connect; toDisconnect = currently-connected, now unchecked. */
@@ -24,6 +26,7 @@ const DEFAULT_PRESELECT = ['gmail', 'google_drive', 'google_calendar'];
 export const GoogleConnectDialog: React.FC<GoogleConnectDialogProps> = ({
   services,
   connectedIds,
+  wanted,
   configured,
   submitting,
   onSubmit,
@@ -31,6 +34,8 @@ export const GoogleConnectDialog: React.FC<GoogleConnectDialogProps> = ({
 }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<Set<string>>(() => {
+    const asked = services.filter((s) => wanted?.includes(s.id)).map((s) => s.id);
+    if (asked.length) return new Set([...connectedIds, ...asked]);
     if (connectedIds.size) return new Set(connectedIds);
     const preset = services.filter((s) => DEFAULT_PRESELECT.includes(s.id)).map((s) => s.id);
     return new Set(preset.length ? preset : services.map((s) => s.id));

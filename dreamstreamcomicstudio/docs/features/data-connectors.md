@@ -60,19 +60,38 @@ Key properties you can rely on while researching:
 
 | Domain | Provider | Powers |
 |---|---|---|
-| Stocks/indices/commodities/FX quotes | Yahoo Finance → Stooq fallback | `get_stock`, `get_ticker_tape`, `build_portfolio`, finance terminal |
-| Crypto | CoinGecko public tier | `crypto_price` |
-| Fiat FX + 30-day series | Frankfurter (ECB) | `exchange_rate`, `convert_currency` |
-| Weather/AQ/pollen | Open-Meteo | `get_weather`, trip enrichments |
-| News | Google News RSS | `get_news`, headlines everywhere |
-| Stock sentiment | CNN Fear & Greed | `get_market_sentiment` |
+| Stocks/indices/commodities/FX quotes | Yahoo Finance → Alpaca, CoinGecko, central bank rates or FRED | `get_stock`, `get_ticker_tape`, `build_portfolio`, finance terminal |
+| Crypto | CoinGecko public tier → Yahoo Finance | `crypto_price` |
+| Fiat FX + 30-day series | Frankfurter (central banks) → exchange-api (CC0) | `exchange_rate`, `convert_currency` |
+| Company figures and filings | SEC EDGAR | `get_company_filings` |
+| Products to buy | Shopify Global Catalog for offers; testers' and makers' pages for specs and quotes; the recall lists | `find_products`; `SHOPIFY_CATALOG_CLIENT_ID` and `_SECRET` are optional |
+| Central bank policy rates | BIS statistics | `render_central_banks` |
+| Weather | MET Norway (CC BY 4.0) | `get_weather`, trip enrichments. Air quality and pollen need an Open-Meteo plan or a server of your own |
+| News | Google News RSS → GDELT Project → web search | `get_news`, headlines everywhere |
+| Stock sentiment | CNN Fear & Greed: linked only (it refuses programs); the VIX through `get_stock` | `get_market_sentiment` |
 | Crypto sentiment | alternative.me | `get_market_sentiment` |
 | US yield curve | Treasury daily par-yield XML | `get_yield_curve` |
 | US national debt | Treasury FiscalData (Debt to the Penny) | `get_national_debt` (debt clock) |
-| Places/POI | OpenStreetMap/Nominatim | `find_places`, `show_map`, trip geocoding |
-| Quakes, ISS, space | USGS, Where the ISS at?, SpaceX | space tools |
+| Places/POI | OpenStreetMap/Nominatim | `find_places`, `show_map`, trip geocoding, `plan_day` (with opening hours) |
+| Emergency numbers | The checked list in `shared/medicines/emergency.ts`, then Wikidata (CC0) | `render_cheatsheet` and the entry notes of a trip, both through `shared/medicines/callNumbers.ts`; with neither, the words "your local emergency number" and an official page |
+| Plugs, mains voltage | Wikidata (CC0) | `render_cheatsheet`; what a country has no entry for is left out |
+| Rocket launches | Launch Library 2 (The Space Devs), 15 reads an hour without a key | `space_launches` |
+| The night sky | worked out in the app (astronomy-engine); cloud from MET Norway, storms from NOAA, the space station's orbit from CelesTrak | `sky_tonight`; a source that does not answer is named, and the map, the hours and the eclipses stand without any of them |
+| Football fixtures, results and tables | openfootball (public domain; results can be days behind, and the card says up to when) | `sports_matches` |
+| Series and films | TVmaze (CC BY-SA 4.0); Wikidata and Wikipedia | `tv_show`, `film_lookup` |
+| Departures | Transport for London, opentransportdata.swiss, Entur (Norway) | `transit_departures`; anywhere else it reads the operator's own page |
+| Recipes | the recipe data in public recipe pages, found by web search | `find_recipe`, `cook_along`, `find_cocktail`; cup weights from the USDA and safe temperatures from FoodSafety.gov are part of the app |
+| Books, editions, a remembered line | Open Library | `search_books`, `show_reading_shelf`; free recordings from LibriVox; links to Project Gutenberg, Standard Ebooks, WorldCat and Bookshop.org |
+| Safety recalls | CPSC, NHTSA, FDA (openFDA) and USDA in the US, Safety Gate in the EU, the Food Standards Agency in the UK | `check_recalls`; a list that does not answer is named, never "no recalls" |
+| Medicine labels | FDA labels and shortage list (openFDA), spellings from the National Library of Medicine; DailyMed as a link | `read_medicine_label`; sentences copied from US labels, for the strength and form that were asked, never a judgement; `OPENFDA_API_KEY` is optional |
+| Cars: fuel use, crash tests, recalls, owner reports | FuelEconomy.gov (EPA and US Department of Energy), NHTSA | `compare_cars`; US figures only, no car prices; a VIN is cut to the part that names the model, used once and not kept; a rating or a count for only some of a car's names says so |
+| Rent or buy, home loans | past home prices by US state from the Federal Housing Finance Agency; rents by area from HUD USER with a key | `rent_or_buy`; the sums run on the page; no loan rate is looked up, the person types theirs; `HUD_API_TOKEN` is optional |
+| PC game prices | CheapShark (US stores, US dollars) | `find_game_deals`; the price now and the lowest ever with its date, no price history; another edition is named as one, and another game never stands in; every link goes through CheapShark |
+| Evidence for and against a claim | pages found by web search, Crossref for papers and withdrawals, OpenAlex and Google Fact Check Tools with a key | `check_claim`; quotes are whole sentences from the page, one story and one government count once, papers that could not be checked are marked, and what did not answer is named |
+| Public holidays | a list that is part of the server (from date-holidays, CC BY-SA 4.0) | `public_holidays`, trip planning |
+| Quakes, ISS | USGS, Where the ISS at? | space tools |
 
-**Caveat to watch:** Yahoo and CNN are *unofficial* public endpoints. They work
+**Caveat to watch:** Yahoo and Google News are *unofficial* public endpoints. They work
 today and have for years, but they can change without notice. If finance becomes
 a paying feature, budget for a real market-data vendor (see §4-A).
 
@@ -92,6 +111,15 @@ moment it exists. **No research needed, just sign-up.**
 | `FOURSQUARE_API_KEY` | developer.foursquare.com | Place ratings/photos/price on `find_places` | free tier |
 | `TAVILY_API_KEY` *or* `BRAVE_API_KEY` | tavily.com / brave.com/search/api | Reliable web search (research + deep-research quality jumps) | both have free tiers |
 | `NASA_API_KEY` | api.nasa.gov | APOD limits 30/hr → 1,000/hr | free |
+| `LAUNCH_LIBRARY_KEY` | thespacedevs.com | Rocket launches: more than 15 reads an hour for the whole server | paid supporter plan |
+| `OPENFDA_API_KEY` | open.fda.gov/apis/authentication | Food, medicine and device recalls, and medicine labels: 1,000 → 120,000 look-ups a day | free |
+| `EIA_API_KEY` | eia.gov/opendata | Car chooser: the price of electricity for homes in the person's own US state, instead of the US average | free |
+| `HUD_API_TOKEN` | huduser.gov/hudapi/public/register | Rent or buy: a typical rent for a US city by bedrooms, instead of a guess to change | free |
+| `GOOGLE_FACTCHECK_API_KEY` | console.cloud.google.com (Fact Check Tools API) | Evidence board: what fact checkers have published on a claim | free |
+| `OPENALEX_API_KEY` | openalex.org | Evidence board: summaries of papers that Crossref has none for | free daily allowance |
+| `SHOPIFY_CATALOG_CLIENT_ID` + `SHOPIFY_CATALOG_CLIENT_SECRET` | dev.shopify.com/dashboard (a Catalog client) | Product finder: shop prices on a limit of our own instead of the shared one | free |
+| `TFL_APP_KEY` | api-portal.tfl.gov.uk | London departures: 50 → 500 reads a minute | free |
+| `THEMEALDB_API_KEY` / `THECOCKTAILDB_API_KEY` | themealdb.com, thecocktaildb.com | One more source beside recipe pages. Without a key the collection is not asked: its public test key is for development only | paid supporter plan |
 
 ---
 
@@ -125,18 +153,17 @@ macro-tile release countdowns.
 
 ### C. Earnings extras: implied move
 *Unblocks:* the "±6% implied move" chip on earnings cards (the calendar itself
-is covered by Finnhub in §3).
+is covered by Finnhub in §3). The chip is no longer drawn: a remembered figure is not data.
 - **Candidates:** options chains from Tradier (free sandbox), CBOE delayed,
   Polygon options ($). Implied move = ATM straddle price ÷ spot.
-- **Your question:** is the chip worth an options-data dependency, or do we let
-  the model estimate it with a label saying so?
+- **Your question:** is the chip worth an options-data dependency?
 
 ### D. Central-bank implied path
-*Unblocks:* live market-implied rate path on the Central Bank Watch card
-(card ships now with model-supplied data).
+*Unblocks:* the market-implied rate path on the Central Bank Watch card (the card
+shows the official rate and its history from the BIS; no implied path).
 - **Candidates:** CME FedWatch (no public API — scrape/licensed), Polygon Fed
-  futures, FRED has *target* rates (wired) but not implied paths.
-- **Honest take:** lowest priority — the model keeps this card useful from news.
+  futures.
+- **Honest take:** lowest priority: the official rate and each bank's own calendar are there.
 
 ### E. Positioning & sentiment extras
 - **COT positioning: ✅ BUILT** — `get_cot_positioning` reads the CFTC Socrata
@@ -149,8 +176,9 @@ is covered by Finnhub in §3).
 
 ### F. Crypto depth
 - **Stablecoins (DefiLlama): ✅ BUILT** — `get_stablecoins` (supplies + peg
-  deviations, depeg flags). Keyless.
-- **Funding rates: ✅ BUILT** — `get_funding_rates` (Binance USD-M public).
+  deviations, depeg flags). Keyless. **Its free terms cover non-commercial use only:
+  decide whether to buy a plan or drop it.**
+- **Funding rates: ✅ BUILT** — `get_funding_rates` (Binance USD-M public, OKX where Binance refuses).
   Keyless.
 - **BTC ETF flows:** Farside Investors (scrape-only) or SoSoValue. TOS-check.
 - **Coinglass** ($) if you want aggregated funding/liquidations in one call.

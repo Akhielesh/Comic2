@@ -10,7 +10,8 @@ vi.mock('../../../services/platformExport', () => exporter);
 const admin = vi.hoisted(() => ({ value: true }));
 vi.mock('../../../hooks/useIsAdmin', () => ({ useIsAdmin: () => admin.value }));
 
-import { DocumentCard } from './DocumentCard';
+import { DocumentCard, outlineOf } from './DocumentCard';
+import { WidgetFrame } from './WidgetFrame';
 import { ExportError } from '../../comicstudio/export/errors';
 
 const doc = { title: 'Launch checklist', content: '## Before Friday\n\n- Print the RSVP list\n- Test the projector' };
@@ -61,5 +62,29 @@ describe('DocumentCard: Word (.docx)', () => {
     });
     expect(screen.getByRole('alert').textContent).toBe("Word files can't hold this picture format.");
     expect(exporter.downloadPlatformFile).not.toHaveBeenCalled();
+  });
+});
+
+describe('DocumentCard: the glance', () => {
+  it('opens in place from its title, and downloads on its own button', () => {
+    render(<WidgetFrame type="document" densityAware densityHint="compact" title="Doc"><DocumentCard data={doc} /></WidgetFrame>);
+    expect(screen.queryByRole('button', { name: /\.html/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Download launch-checklist.md' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Launch checklist' }));
+    expect(screen.getByRole('button', { name: /\.html/ })).toBeTruthy();
+  });
+});
+
+describe('outlineOf', () => {
+  it('names the sections and their first words, and keeps the words before them', () => {
+    expect(outlineOf('# Plan\n\nTwo days, **three** stops.\n\n## Before\n- Print the [list](https://example.com)\n- Test it\n\n## After\n1. Pack up. \n2. Go home')).toEqual({
+      opening: 'Two days, three stops.',
+      parts: [{ name: 'Before', opening: 'Print the list; Test it' }, { name: 'After', opening: 'Pack up. Go home' }]
+    });
+  });
+
+  it('leaves out code, rules and table lines, and has no sections when there is one heading', () => {
+    expect(outlineOf('## Only\n\n```\n# not a heading\n```\n---\n|---|---|\nThe text.')).toEqual({ opening: 'The text.', parts: [] });
+    expect(outlineOf('')).toEqual({ opening: '', parts: [] });
   });
 });

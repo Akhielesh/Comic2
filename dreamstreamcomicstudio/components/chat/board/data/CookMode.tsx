@@ -4,9 +4,16 @@ import { ArrowLeft, ArrowRight, Check, Plus, Timer, X } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, IconButton } from '../../../ds';
 import { HAIRLINE, HEADING, INK, MUTED, RADIUS_CONTROL, RADIUS_PILL, TRANSITION, WRAP_TEXT } from '../../studioDesign';
-import type { Recipe } from '../../../../shared/board/data/types';
-import { ingredientAmount, stepIngredients, stepTimers } from '../../../../shared/board/data/kitchen';
+import type { Ingredient, Recipe } from '../../../../shared/board/data/types';
+import { ingredientAmount, noteAt, staysAsWritten, stepIngredients, stepTimers } from '../../../../shared/board/data/kitchen';
+import { useAwake } from '../../artifacts/cook/useAwake';
 import { addMinute, leftWords, startTimer, stopTimer, useTimers } from './timers';
+
+/** What stands behind an ingredient, as it holds for this many servings. A line whose amount could not be read says that it stays. */
+export const IngredientNote: React.FC<{ i: Ingredient; scale: number }> = ({ i, scale }) => {
+  const words = [noteAt(i, scale), scale !== 1 && staysAsWritten(i) ? 'not scaled' : ''].filter(Boolean).join(', ');
+  return words ? <span className={MUTED}>, {words}</span> : null;
+};
 
 /** Counts down in place, once a second, only while a timer is on screen. */
 export const TimerStrip: React.FC<{ className?: string; big?: boolean }> = ({ className, big }) => {
@@ -32,19 +39,6 @@ export const TimerStrip: React.FC<{ className?: string; big?: boolean }> = ({ cl
       ))}
     </ul>
   );
-};
-
-/** Keep the screen on while cooking, where the browser can. */
-const useAwake = (on: boolean) => {
-  useEffect(() => {
-    if (!on || !('wakeLock' in navigator)) return;
-    let lock: WakeLockSentinel | null = null;
-    let over = false;
-    const ask = () => { if (!document.hidden) void navigator.wakeLock.request('screen').then((l) => { if (over) void l.release(); else lock = l; }).catch(() => undefined); };
-    ask();
-    document.addEventListener('visibilitychange', ask);
-    return () => { over = true; document.removeEventListener('visibilitychange', ask); void lock?.release(); };
-  }, [on]);
 };
 
 export const CookMode: React.FC<{ recipe: Recipe; scale: number; open: boolean; onClose: () => void }> = ({ recipe, scale, open, onClose }) => {
@@ -77,7 +71,7 @@ export const CookMode: React.FC<{ recipe: Recipe; scale: number; open: boolean; 
             )}
             {uses.length > 0 && (
               <ul className={cn(RADIUS_CONTROL, HAIRLINE, 'm-0 list-none bg-[var(--ds-well)] px-4 py-3')} aria-label="For this step">
-                {uses.map((i, n) => <li key={n} className="flex gap-3 py-0.5 text-[15px] leading-6"><span className={cn(INK, 'min-w-[5rem] shrink-0 font-medium tabular-nums')}>{ingredientAmount(i, scale) || 'Some'}</span><span className={cn(INK, WRAP_TEXT)}>{i.item}{i.note && <span className={MUTED}>, {i.note}</span>}</span></li>)}
+                {uses.map((i, n) => <li key={n} className="flex gap-3 py-0.5 text-[15px] leading-6"><span className={cn(INK, 'min-w-[5rem] shrink-0 font-medium tabular-nums')}>{ingredientAmount(i, scale) || 'Some'}</span><span className={cn(INK, WRAP_TEXT)}>{i.item}<IngredientNote i={i} scale={scale} /></span></li>)}
               </ul>
             )}
           </div>

@@ -1,146 +1,47 @@
-import React, { useMemo, useState } from 'react';
-import { HelpCircle, Check, Send } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { ClarifyArtifact, ClarifyQuestion } from '../../../apiTypes';
-import { Surface, SurfaceTitle, SurfaceSubtitle } from './kit';
-import type { ArtifactTurn } from './ChatArtifacts';
+import { cn } from '../../../lib/utils';
+import { Button } from '../../ds/Button';
+import { Textarea } from '../../ds/Input';
+import { Icon } from '../../icons';
+import { ACCENT_SOFT_BG, FADE_IN, FOCUS_RING, PRESS, RADIUS_CONTROL, TRANSITION, WIDGET_BODY, WIDGET_CAPTION, WIDGET_LABEL, WIDGET_LEAD, WIDGET_TITLE } from '../studioDesign';
 import { SettledArtifactLine, requestSettleFocus } from './CalendarEventDraft';
+import type { ArtifactTurn } from './ChatArtifacts';
+import { WordButton } from './learn/parts';
+import { Surface, useWidgetView } from './kit';
 
-// Interactive clarifying-questions card (the "ask, don't guess" widget). The model
-// emits this when a request is ambiguous or multi-faceted instead of dumping a wall of
-// questions as text. The user picks chips / types answers inline, and on submit the
-// answers are sent back as their next message via the `dreamstream:send` window event —
-// so the conversation stays a real back-and-forth and the next turn can keep building
-// widgets from the answers.
+// A question that is answered with a press.
 //
-// SENT ONCE (CHAT-0, bug B5). Inside a chat the card records "answers sent" on its turn
-// (`turn.settle`) before posting them, and once the conversation has moved on it settles to one line
-// with no controls (lead decision D3): "You answered 3 questions", or "Not answered — you moved on".
-// A reload never brings the form back.
+//  - One question with one answer: the press is the answer, and it goes into the chat at once.
+//  - Several: one is open at a time, what was said stands in one line and can be changed, and one press sends them all.
+//  - "Something else" is always there, so nobody is held to the choices.
+//
+// SENT ONCE (CHAT-0, bug B5). Inside a chat the card records "answers sent" on its turn (`turn.settle`) before posting
+// them, and once the conversation has moved on it settles to one line with no controls (lead decision D3). A reload
+// never brings the form back. While the chat is answering, the composer drops a send: the answers wait for a press.
 
-const OTHER = '__other__';
+interface Answer { choices: string[]; text: string }
+const NONE: Answer = { choices: [], text: '' };
 
-type Answer = {
-  /** Selected option labels (single = 0–1, multi = 0–N). */
-  choices: string[];
-  /** Free text — the value for `text` questions or the "Other" entry. */
-  text: string;
+export const answerText = (a: Answer): string => [...a.choices, ...(a.text.trim() ? [a.text.trim()] : [])].join(', ');
+/** The message the answers become. Empty when nothing was answered. */
+export const answersMessage = (questions: readonly ClarifyQuestion[], answers: Readonly<Record<string, Answer>>): { text: string; answered: number } => {
+  const lines = questions.flatMap((q) => {
+    const said = answerText(answers[q.id] ?? NONE);
+    return said ? [`• ${q.prompt.replace(/[?:]\s*$/, '')}: ${said}`] : [];
+  });
+  return { text: lines.length ? `Here are my answers:\n${lines.join('\n')}` : '', answered: lines.length };
 };
-
-const emptyAnswer = (): Answer => ({ choices: [], text: '' });
-
-const Chip: React.FC<{ active: boolean; onClick: () => void; children: React.ReactNode; hint?: string }> = ({
-  active,
-  onClick,
-  children,
-  hint
-}) => (
-  <button
-    type="button"
-    onClick={onClick}
-    aria-pressed={active}
-    className={`group inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1.5 text-left text-[12px] font-medium transition-all duration-150 ${
-      active
-        ? 'border-[var(--ds-accent)] bg-[var(--ds-accent-soft)] text-[var(--ds-ink)]'
-        : 'border-[var(--ds-hairline)] bg-[var(--ds-well)] text-[var(--ds-muted)] hover:border-[var(--ds-faint)] hover:text-[var(--ds-ink)]'
-    }`}
-  >
-    <span
-      className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border transition-colors ${
-        active ? 'border-[var(--ds-accent)] bg-[var(--ds-accent)] text-white' : 'border-[var(--ds-faint)]'
-      }`}
-    >
-      {active && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
-    </span>
-    <span className="min-w-0 truncate">
-      {children}
-      {hint && <span className="ml-1 text-[10px] font-normal text-[var(--ds-muted)]">· {hint}</span>}
-    </span>
-  </button>
-);
-
-const QuestionBlock: React.FC<{
-  q: ClarifyQuestion;
-  answer: Answer;
-  onChange: (a: Answer) => void;
-}> = ({ q, answer, onChange }) => {
-  const [otherOpen, setOtherOpen] = useState(false);
-
-  if (q.type === 'text') {
-    return (
-      <textarea
-        value={answer.text}
-        onChange={(e) => onChange({ choices: [], text: e.target.value })}
-        placeholder={q.placeholder || 'Type your answer…'}
-        rows={2}
-        className="w-full resize-y rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-well)] px-3 py-2 text-[13px] text-[var(--ds-ink)] outline-none transition-colors duration-200 placeholder:text-[var(--ds-muted)] focus:border-[var(--ds-accent)] focus:bg-[var(--ds-raised)]"
-      />
-    );
-  }
-
-  const toggle = (label: string) => {
-    if (q.type === 'single') {
-      onChange({ choices: answer.choices[0] === label ? [] : [label], text: answer.text });
-    } else {
-      const has = answer.choices.includes(label);
-      onChange({
-        choices: has ? answer.choices.filter((c) => c !== label) : [...answer.choices, label],
-        text: answer.text
-      });
-    }
-  };
-
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {(q.options ?? []).map((opt) => (
-        <Chip key={opt.label} active={answer.choices.includes(opt.label)} hint={opt.hint} onClick={() => toggle(opt.label)}>
-          {opt.label}
-        </Chip>
-      ))}
-      {/* "Other" → reveals a free-text field whose value rides along in the answer. */}
-      <Chip
-        active={otherOpen || answer.choices.includes(OTHER)}
-        onClick={() => {
-          setOtherOpen((v) => !v);
-          if (answer.choices.includes(OTHER)) onChange({ ...answer, choices: answer.choices.filter((c) => c !== OTHER) });
-        }}
-      >
-        Other…
-      </Chip>
-      {(otherOpen || answer.text) && (
-        <input
-          value={answer.text}
-          onChange={(e) => {
-            const text = e.target.value;
-            const choices = text ? Array.from(new Set([...answer.choices, OTHER])) : answer.choices.filter((c) => c !== OTHER);
-            onChange({ choices, text });
-          }}
-          placeholder="Something else…"
-          className="mt-0.5 w-full rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-well)] px-3 py-1.5 text-[12px] text-[var(--ds-ink)] outline-none transition-colors duration-200 placeholder:text-[var(--ds-muted)] focus:border-[var(--ds-accent)] focus:bg-[var(--ds-raised)]"
-        />
-      )}
-    </div>
-  );
-};
-
-// Render an answer to human text for the reply message.
-const answerText = (q: ClarifyQuestion, a: Answer): string => {
-  const picks = a.choices.filter((c) => c !== OTHER).slice();
-  if (a.text.trim()) picks.push(a.text.trim());
-  return picks.join(', ');
-};
-
-const isAnswered = (a: Answer): boolean => a.choices.some((c) => c !== OTHER) || a.text.trim().length > 0;
 
 /** True when the card shows its settled line: its answers were sent, or the conversation moved on. */
-export const clarifySettled = (_data: ClarifyArtifact, turn?: ArtifactTurn): boolean =>
-  !!turn && (turn.state?.status === 'sent' || turn.passed);
+export const clarifySettled = (_data: ClarifyArtifact, turn?: ArtifactTurn): boolean => !!turn && (turn.state?.status === 'sent' || turn.passed);
 
 const ClarifySettled: React.FC<{ turn: ArtifactTurn }> = ({ turn }) => {
   if (turn.state?.status === 'sent') {
     const n = turn.state.result?.answered ?? 0;
     return <SettledArtifactLine focusKey={turn.writeKey} type="clarify" tone="success" text={n > 0 ? `You answered ${n} question${n === 1 ? '' : 's'}` : 'You answered'} />;
   }
-  return <SettledArtifactLine focusKey={turn.writeKey} type="clarify" tone="neutral" text="Not answered — you moved on" />;
+  return <SettledArtifactLine focusKey={turn.writeKey} type="clarify" tone="neutral" text="Not answered, you moved on" />;
 };
 
 export const ClarifyCard: React.FC<{ data: ClarifyArtifact; turn?: ArtifactTurn }> = ({ data, turn }) => {
@@ -148,82 +49,193 @@ export const ClarifyCard: React.FC<{ data: ClarifyArtifact; turn?: ArtifactTurn 
   return <ClarifyForm data={data} turn={turn} />;
 };
 
+const Choice: React.FC<{ on: boolean; hint?: string; onClick: () => void; children: React.ReactNode; wide?: boolean; quiet?: boolean }> = ({ on, hint, onClick, children, wide, quiet }) => (
+  <button
+    type="button"
+    aria-pressed={on}
+    onClick={onClick}
+    className={cn('inline-flex min-h-9 max-w-full items-center gap-2 border px-3 py-1.5 text-left coarse:min-h-11', wide && 'w-full', RADIUS_CONTROL, TRANSITION, PRESS, FOCUS_RING, on ? cn('border-[var(--ds-ink)]', ACCENT_SOFT_BG) : cn('can-hover:hover:bg-[var(--ds-hover)]', quiet ? 'border-transparent' : 'border-[var(--ds-hairline)] can-hover:hover:border-[var(--ds-control-border)]'))}
+  >
+    {quiet && !on ? <Icon name="pencil" size={16} motion="hover" className="shrink-0 text-[var(--ds-muted)]" /> : null}
+    <span className="min-w-0 flex-1">
+      <span className={cn('block', WIDGET_BODY)}>{quiet && !on ? <span className="text-[var(--ds-muted)]">{children}</span> : children}</span>
+      {hint ? <span className={cn('block', WIDGET_CAPTION)}>{hint}</span> : null}
+    </span>
+    {on ? <Icon name="check" size={16} className="ds-pop shrink-0" /> : null}
+  </button>
+);
+
+/** One question and what can be said to it. */
+const Ask: React.FC<{ q: ClarifyQuestion; answer: Answer; label: string; onChange: (a: Answer) => void; onDone: (a: Answer) => void }> = ({ q, answer, label, onChange, onDone }) => {
+  const options = q.options ?? [];
+  const free = q.type === 'text' || !options.length;
+  const [writing, setWriting] = useState(!!answer.text);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current) field.current?.focus();
+  }, [writing]);
+  const hints = options.some((o) => o.hint);
+
+  const pick = (choice: string) => {
+    if (q.type === 'multi') return onChange({ ...answer, choices: answer.choices.includes(choice) ? answer.choices.filter((c) => c !== choice) : [...answer.choices, choice] });
+    if (answer.choices[0] === choice) return onChange(NONE);
+    setWriting(false);
+    onDone({ choices: [choice], text: '' });
+  };
+  return (
+    <div role="group" aria-label={label}>
+      {options.length ? (
+        <div className={cn('gap-2', hints ? 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))]' : 'flex flex-wrap')}>
+          {options.map((o) => <Choice key={o.label} on={answer.choices.includes(o.label)} hint={o.hint} wide={hints} onClick={() => pick(o.label)}>{o.label}</Choice>)}
+          {free ? null : (
+            <Choice
+              on={writing}
+              wide={hints}
+              quiet
+              onClick={() => {
+                opened.current = true;
+                if (writing) onChange({ ...answer, text: '' });
+                setWriting(!writing);
+              }}
+            >
+              Something else
+            </Choice>
+          )}
+        </div>
+      ) : null}
+      {free || writing ? (
+        <Textarea
+          ref={field}
+          rows={1}
+          value={answer.text}
+          aria-label={free ? label : `Something else, for: ${label}`}
+          placeholder={q.placeholder || (free ? 'Your answer' : 'In your own words')}
+          onChange={(e) => onChange({ choices: q.type === 'single' ? [] : answer.choices, text: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            if (answerText(answer)) onDone(answer);
+          }}
+          className={cn('field-sizing-content max-h-40 min-h-10 overflow-y-auto coarse:min-h-11', options.length > 0 && cn('mt-2', FADE_IN))}
+        />
+      ) : null}
+    </div>
+  );
+};
+
 const ClarifyForm: React.FC<{ data: ClarifyArtifact; turn?: ArtifactTurn }> = ({ data, turn }) => {
   const questions = data.questions ?? [];
-  const [answers, setAnswers] = useState<Record<string, Answer>>({});
+  // Kept with the card until they are sent, so half an answer is not lost by looking elsewhere.
+  const [answers, setAnswers] = useWidgetView<Record<string, Answer>>('answers', {});
+  const [open, setOpen] = useState(() => Math.max(0, questions.findIndex((q) => !answerText(answers[q.id] ?? NONE))));
   const [sent, setSent] = useState(false);
-  // While the chat is answering, the composer drops a send: hold the answers until it is free.
+  const send = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const moved = useRef(false);
   const waiting = !!turn?.busy;
+  const only = questions.length === 1 ? questions[0] : null;
 
-  const get = (id: string): Answer => answers[id] ?? emptyAnswer();
-  const set = (id: string, a: Answer) => setAnswers((prev) => ({ ...prev, [id]: a }));
+  // The next question, or Send after the last one, takes the focus the answered one had.
+  useEffect(() => {
+    if (!moved.current) return;
+    moved.current = false;
+    (open < questions.length ? list.current?.querySelector<HTMLElement>('[data-open] button, [data-open] textarea') : send.current)?.focus({ preventScroll: true });
+  }, [open, questions.length]);
+  if (!questions.length) return null;
 
-  const missingRequired = useMemo(
-    () => questions.some((q) => q.required && !isAnswered(get(q.id))),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [answers, questions]
-  );
-  const anyAnswered = questions.some((q) => isAnswered(get(q.id)));
+  const said = (q: ClarifyQuestion) => answerText(answers[q.id] ?? NONE);
+  const message = answersMessage(questions, answers);
+  const needed = questions.filter((q) => q.required && !said(q));
 
-  const submit = () => {
-    if (missingRequired || sent || waiting) return;
-    const lines = questions
-      .map((q) => {
-        const txt = answerText(q, get(q.id));
-        return txt ? `• ${q.prompt.replace(/[?:]\s*$/, '')}: ${txt}` : null;
-      })
-      .filter(Boolean);
-    if (lines.length === 0) return;
-    const message = `Here are my answers:\n${lines.join('\n')}`;
-    // Recorded on the turn first (saved even if the view goes away): the form never comes back. Its
-    // settled line takes the focus the Send button had (settle §5.8).
+  const post = (all: Record<string, Answer>) => {
+    const out = answersMessage(questions, all);
+    if (sent || waiting || !out.answered || questions.some((q) => q.required && !answerText(all[q.id] ?? NONE))) return;
+    // Recorded on the turn first (saved even if the view goes away): the form never comes back. Its settled line takes
+    // the focus the press had (settle §5.8).
     if (turn) requestSettleFocus(turn.writeKey);
-    turn?.settle({ status: 'sent', at: Date.now(), result: { answered: lines.length } });
-    // Send as the user's next message so the model continues with the answers in context.
-    window.dispatchEvent(new CustomEvent('dreamstream:send', { detail: { text: message } }));
+    turn?.settle({ status: 'sent', at: Date.now(), result: { answered: out.answered } });
+    window.dispatchEvent(new CustomEvent('dreamstream:send', { detail: { text: out.text } }));
     setSent(true);
   };
+  const go = (from: number, all: Record<string, Answer>) => {
+    const after = [...questions.keys()].slice(from + 1);
+    const next = after.find((i) => !answerText(all[questions[i].id] ?? NONE)) ?? [...questions.keys()].find((i) => i !== from && !answerText(all[questions[i].id] ?? NONE));
+    moved.current = true;
+    setOpen(next ?? questions.length);
+  };
+  const done = (i: number, a: Answer) => {
+    const all = { ...answers, [questions[i].id]: a };
+    setAnswers(all);
+    if (only) post(all);
+    else go(i, all);
+  };
+  const change = (i: number, a: Answer) => setAnswers({ ...answers, [questions[i].id]: a });
 
-  if (questions.length === 0) return null;
-
-  const header = (
-    <span className="flex min-w-0 items-center gap-1.5">
-      <HelpCircle className="h-4 w-4 shrink-0 text-[var(--ds-accent)]" />
-      <div className="min-w-0">
-        <SurfaceTitle>{data.title || 'A few quick questions'}</SurfaceTitle>
-        {data.intro && <SurfaceSubtitle>{data.intro}</SurfaceSubtitle>}
-      </div>
-    </span>
+  // What still has to happen before it can go out, in words. Nothing when a press is all it takes.
+  const status = sent
+    ? 'Sent to the chat'
+    : waiting && message.answered
+      ? 'You can send this when the answer above finishes.'
+      : message.answered && needed.length
+        ? `Still needed: ${needed.map((q) => q.prompt.replace(/\?\s*$/, '').toLowerCase()).join(', ')}.`
+        : '';
+  const button = (
+    <Button ref={send} size="sm" disabled={sent || waiting || !message.answered || needed.length > 0} onClick={() => post(answers)}>
+      {data.submitLabel || (only ? 'Send answer' : 'Send answers')}
+    </Button>
   );
 
+  if (only)
+    return (
+      <Surface tone="plain">
+        <p className={cn(WIDGET_LEAD, 'font-semibold')}>{only.prompt}</p>
+        {data.intro ? <p className={cn('m-0', WIDGET_LABEL)}>{data.intro}</p> : null}
+        <div className="mt-2.5"><Ask q={only} label={only.prompt} answer={answers[only.id] ?? NONE} onChange={(a) => change(0, a)} onDone={(a) => done(0, a)} /></div>
+        {/* A single choice goes out by itself: the button is for words, for several choices, and for a chat that is still busy. */}
+        {only.type !== 'single' || message.answered || waiting || sent ? (
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">{button}<p role="status" className={cn('m-0 min-w-0', WIDGET_LABEL)}>{status}</p></div>
+        ) : null}
+      </Surface>
+    );
+
   return (
-    <Surface header={header}>
-      <div className="space-y-3 border-t border-[var(--ds-hairline-soft)] px-3 py-3">
-        {questions.map((q, i) => (
-          <div key={q.id || i}>
-            <p className="mb-1.5 text-[12px] font-semibold text-[var(--ds-ink)]">
-              {q.prompt}
-              {q.required && <span className="ml-1 text-[var(--ds-accent)]">*</span>}
-              {q.type === 'multi' && <span className="ml-1.5 text-[10px] font-normal text-[var(--ds-muted)]">choose any</span>}
-            </p>
-            <QuestionBlock q={q} answer={get(q.id)} onChange={(a) => set(q.id, a)} />
-          </div>
-        ))}
-        <div className="flex items-center justify-between gap-3 pt-0.5">
-          <p className="text-[11px] text-[var(--ds-muted)]">
-            {sent ? 'Answers sent — continuing…' : waiting ? 'You can send these when the answer above finishes.' : missingRequired ? 'Answer the required questions to continue.' : 'Pick what fits — skip anything that doesn’t.'}
-          </p>
-          <button
-            type="button"
-            onClick={submit}
-            disabled={missingRequired || sent || !anyAnswered || waiting}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[var(--ds-accent)] px-3.5 py-1.5 text-[12px] font-semibold text-white transition-opacity duration-200 hover:bg-[var(--ds-accent-hover)] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Send className="h-3.5 w-3.5" />
-            {sent ? 'Sent' : data.submitLabel || 'Send answers'}
-          </button>
+    <Surface tone="plain">
+      {data.title || data.intro ? (
+        <div className="mb-1.5">
+          {data.title ? <h3 className={cn('m-0', WIDGET_TITLE)}>{data.title}</h3> : null}
+          {data.intro ? <p className={cn('m-0', WIDGET_LABEL)}>{data.intro}</p> : null}
         </div>
-      </div>
+      ) : null}
+      <ol ref={list} className="m-0 list-none p-0">
+        {questions.map((q, i) => {
+          const words = said(q);
+          if (i === open)
+            return (
+              <li key={q.id || i} data-open="" className={cn('py-2', FADE_IN)}>
+                <p className={cn('m-0 mb-2 font-semibold', WIDGET_BODY)}>{q.prompt}{q.type === 'multi' ? <span className={cn('font-normal', WIDGET_LABEL)}> Pick any that fit.</span> : null}</p>
+                <Ask q={q} label={q.prompt} answer={answers[q.id] ?? NONE} onChange={(a) => change(i, a)} onDone={(a) => done(i, a)} />
+                {q.type === 'single' && !answers[q.id]?.text && q.required ? null : (
+                  <WordButton className="mt-1" onClick={() => go(i, answers)}>{words ? 'Next' : q.required ? 'Leave it for now' : 'Skip'}</WordButton>
+                )}
+              </li>
+            );
+          return (
+            <li key={q.id || i}>
+              <button type="button" aria-label={words ? `${q.prompt} ${words}. Change it` : q.prompt} onClick={() => { moved.current = true; setOpen(i); }} className={cn('-mx-2 flex w-[calc(100%+1rem)] flex-wrap items-baseline gap-x-2 px-2 py-1.5 text-left can-hover:hover:bg-[var(--ds-hover)] coarse:min-h-11', RADIUS_CONTROL, TRANSITION, FOCUS_RING)}>
+                <span className={words ? WIDGET_LABEL : WIDGET_BODY}>{words ? q.prompt : <span className="text-[var(--ds-muted)]">{q.prompt}</span>}</span>
+                {words ? <span className={cn('min-w-0 font-semibold', WIDGET_BODY)}>{words}</span> : null}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      {message.answered || sent ? (
+        <div className={cn('mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1', FADE_IN)}>
+          {button}
+          <p role="status" className={cn('m-0 min-w-0 flex-1 basis-40', WIDGET_LABEL)}>{status || `${message.answered} of ${questions.length} answered`}</p>
+        </div>
+      ) : null}
     </Surface>
   );
 };

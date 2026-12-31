@@ -29,6 +29,7 @@ export interface TileNoun {
 export const TILE_NOUNS: readonly TileNoun[] = [
   { id: 'econ', name: 'economic calendar', re: /\b(econ(omic)?\s+(calendar|events|releases))\b/, tools: ['get_econ_calendar'] },
   { id: 'earnings', name: 'earnings calendar', re: /\bearnings(\s+calendar)?\b/, tools: ['get_earnings_calendar'] },
+  { id: 'filings', name: 'company filings', re: /\b(company\s+|sec\s+)?filings?\b/, tools: ['get_company_filings'] },
   { id: 'debt', name: 'debt clock', re: /\b(national\s+debt|debt\s+clock)\b/, tools: ['get_national_debt'] },
   { id: 'sentiment', name: 'market mood', re: /\b(fear\s*(and|&)?\s*greed|sentiment|market\s+mood)\b/, tools: ['get_market_sentiment'] },
   { id: 'yield', name: 'yield curve', re: /\byield(\s+curve)?s?\b/, tools: ['get_yield_curve'] },
@@ -39,9 +40,19 @@ export const TILE_NOUNS: readonly TileNoun[] = [
   { id: 'cot', name: 'positioning', re: /\b(cot(\s+positioning)?|positioning)\b/, tools: ['get_cot_positioning'] },
   { id: 'tape', name: 'market tape', re: /\b(ticker\s+tape|market\s+tape|tape)\b/, tools: ['get_ticker_tape'] },
   { id: 'compare', name: 'comparison', re: /\b(comparison|compare\s+chart)\b/, plural: /\bcomparisons\b/, tools: ['compare_stocks'] },
+  { id: 'launches', name: 'rocket launches', re: /\b(rockets?|(rocket|space)\s+launch(es)?|launches)\b/, tools: ['space_launches'] },
+  { id: 'matches', name: 'football matches', re: /\b(football|soccer|fixtures|match(es)?|league\s+table)\b/, tools: ['sports_matches'] },
+  { id: 'books', name: 'books', re: /\b(books?|novels?|audiobooks?)\b/, plural: /\b(books|novels|audiobooks)\b/, tools: ['search_books'] },
+  { id: 'products', name: 'products', re: /\b(products?(\s+finder)?|product\s+comparison)\b/, plural: /\bproducts\b/, tools: ['find_products'] },
+  { id: 'cars', name: 'car chooser', re: /\b(cars?\s+(chooser|comparison|check)|compare\s+cars)\b/, tools: ['compare_cars'] },
+  { id: 'gamedeals', name: 'game deals', re: /\b((video\s+|pc\s+|steam\s+)?games?\s+(deals?|sales?|prices?|wish\s*list)|steam\s+(deals?|sales?|wish\s*list))\b/, tools: ['find_game_deals'] },
+  { id: 'medicines', name: 'medicine leaflet', re: /\b(medicines?|medications?|(medicine|drug)\s+(labels?|leaflets?)|leaflets?)\b/, tools: ['read_medicine_label'] },
+  { id: 'recalls', name: 'recall check', re: /\b(recalls|recall\s+(check|watch|list)|(product|safety|food|car)\s+recalls?)\b/, tools: ['check_recalls'] },
+  { id: 'departures', name: 'departures', re: /\b(departures?|departure\s+board|(trains?|trams?|bus(es)?)\s+times)\b/, tools: ['transit_departures'] },
   { id: 'flight', name: 'flight', re: /\bflights?(\s+status)?\b/, plural: /\bflights\b/, tools: ['get_flight_status'] },
   { id: 'directions', name: 'directions', re: /\b(directions?|route|commute)\b/, plural: /\broutes\b/, tools: ['get_directions'] },
   { id: 'map', name: 'map', re: /\bmaps?\b/, plural: /\bmaps\b/, tools: ['show_map'] },
+  { id: 'sky', name: 'sky tonight', re: /\b((night|tonight['’]?s?)\s+sky|sky\s+(tonight|map)|star\s*gazing|(northern|southern)\s+lights|next\s+eclipse)\b/, tools: ['sky_tonight'] },
   { id: 'weather', name: 'weather', re: /\b(weather|forecasts?|temperatures?)\b/, plural: /\b(forecasts|temperatures)\b/, tools: ['get_weather'] },
   { id: 'news', name: 'news', re: /\b(news|headlines?|stories)\b/, tools: ['get_news'] },
   { id: 'videos', name: 'video', re: /\b(videos?|clips?|tutorials?)\b/, plural: /\b(videos|clips|tutorials)\b/, tools: ['video_search', 'embed'] },
@@ -73,7 +84,7 @@ export const TILE_NOUNS: readonly TileNoun[] = [
   { id: 'email', name: 'email', re: /\b((important|unread)\s+)?(e-?mails?|inbox|gmail|mail)\b/, tools: ['email_inbox', 'important_mail'] },
   { id: 'game', name: 'game', re: /\b(games?|snake|breakout|brick\s+breaker|2048|memory\s+match)\b/, plural: /\bgames\b/, tools: ['play_game'] },
   { id: 'chat', name: 'Ask AI', re: /\b(ask\s+ai|assistant|chat(\s+box)?)\b/, tools: ['ai_chat'] },
-  { id: 'trip', name: 'trip', re: /\btrip\b/, tools: ['my_trip'] }
+  { id: 'trip', name: 'trip', re: /\btrip\b/, tools: ['trip_board', 'my_trip'] }
 ];
 
 export const nounById = (id: string): TileNoun | undefined => TILE_NOUNS.find((n) => n.id === id);

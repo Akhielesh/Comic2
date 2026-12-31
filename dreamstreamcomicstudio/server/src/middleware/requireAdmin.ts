@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
 import { resolveAccessProfile } from '../services/rbac.js';
+import type {} from '../types/requestUser.js';
 
 declare module 'express-serve-static-core' {
   interface Request {

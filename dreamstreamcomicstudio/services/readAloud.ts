@@ -38,6 +38,8 @@ const inline = (s: string): string =>
     // Citation and footnote markers: [1], [12], [^note].
     .replace(/\[\^[^\]]*\]/g, '')
     .replace(/\[(\d{1,3})\](?!\()/g, '')
+    // A place in a file: [Lease.pdf, p. 12].
+    .replace(/\s*\[[^[\]\n]{1,140}\.[a-z0-9]{2,5},\s[^[\]\n]{1,160}\](?!\()/gi, '')
     // Images: their alt text, or nothing.
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, alt: string) => alt.trim())
     // Links: their words, never the address.
@@ -335,12 +337,20 @@ export const pickReadAloudVoice = <V extends ReadAloudVoice>(voices: readonly V[
   return pool.find((v) => v.default) || pool[0];
 };
 
+/**
+ * What to do when the device has no voice for these words. `name` is the language when it is known (languageName);
+ * `what` is what cannot be read: "this reply". "A voice for English", so the sentence is right for every language.
+ */
+export const installVoiceWords = (name: string | null, what?: string): string =>
+  `Install a voice${name ? ` for ${name}` : ''} on this device to listen${what ? ` to ${what}` : ''}.`;
+
 /** "Spanish" for 'es' (in English, the app's language), or null when the browser cannot name it. */
 export const languageName = (lang: string): string | null => {
   try {
     const names = new Intl.DisplayNames(['en'], { type: 'language' });
     const name = names.of(base(lang));
-    return name && name.toLowerCase() !== base(lang) ? name : null;
+    // "und" is a page saying that it does not know its language; browsers call that one "root".
+    return name && base(lang) !== 'und' && name.toLowerCase() !== base(lang) ? name : null;
   } catch {
     return null;
   }

@@ -40,6 +40,7 @@ export const MISSED_WORDS: Record<ChatFailureCode, string> = {
   RATE_LIMITED: 'was too busy',
   MODEL_UNAVAILABLE: 'was not available',
   EMPTY_ANSWER: 'wrote nothing',
+  CONTEXT_TOO_LONG: 'could not read a chat this long',
   KEY_INVALID: 'did not accept the key',
   KEY_LIMIT: 'could not be used, the key is at its limit',
   PLATFORM_CAPPED: 'could not be used, the shared service is full',

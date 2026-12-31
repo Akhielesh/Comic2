@@ -18,7 +18,8 @@ export interface McpCatalogEntry {
   category: 'search' | 'dev' | 'productivity' | 'data' | 'docs' | 'travel';
 }
 
-// NOTE: URLs are illustrative connect targets; the registry SSRF-guards every one on save.
+// Every address is the server's own Streamable HTTP one: our client does not hold an SSE stream open. A server whose terms
+// rule out commercial use is left out (LiveScore MCP does). The registry SSRF-guards every one on save.
 export const MCP_CATALOG: McpCatalogEntry[] = [
   {
     id: 'deepwiki',
@@ -60,7 +61,7 @@ export const MCP_CATALOG: McpCatalogEntry[] = [
     id: 'cloudflare-docs',
     name: 'Cloudflare Docs',
     description: 'Search and read the Cloudflare platform documentation (Workers, R2, DNS, …).',
-    url: 'https://docs.mcp.cloudflare.com/sse',
+    url: 'https://docs.mcp.cloudflare.com/mcp',
     scopes: ['Read public Cloudflare documentation'],
     requiresAuth: false,
     category: 'docs'
@@ -96,7 +97,7 @@ export const MCP_CATALOG: McpCatalogEntry[] = [
     id: 'semgrep',
     name: 'Semgrep',
     description: 'Static code analysis — scan code snippets for bugs and security issues.',
-    url: 'https://mcp.semgrep.ai/sse',
+    url: 'https://mcp.semgrep.ai/mcp',
     scopes: ['Analyze code you submit for scanning'],
     requiresAuth: false,
     category: 'dev'
@@ -107,15 +108,6 @@ export const MCP_CATALOG: McpCatalogEntry[] = [
     description: 'Prediction market data — search markets and read live forecast probabilities.',
     url: 'https://api.manifold.markets/v0/mcp',
     scopes: ['Read public prediction market data'],
-    requiresAuth: false,
-    category: 'data'
-  },
-  {
-    id: 'livescore',
-    name: 'LiveScore',
-    description: 'Live sports scores, fixtures and league standings.',
-    url: 'https://livescoremcp.com/sse',
-    scopes: ['Read public live sports scores and standings'],
     requiresAuth: false,
     category: 'data'
   },

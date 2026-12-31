@@ -1,9 +1,10 @@
 // The shared platform's wave-1 chat tools (plan §5.5, §7, §12 W1.9): `email_draft` and `deck_create`.
 //
 // Both are TEXT tools: the chat model writes the document as the tool's arguments, inside a model turn the chat
-// route already metered (reserveChat), so neither makes a model call, a network call, a connector call or a paid
-// call of its own. They draft; nothing sends. The email card opens a draft in the person's own mail client only
-// when they tap, and only with the recipients the review allowed.
+// route already metered (reserveChat), so neither makes a model call, a connector call or a paid call of its own. The
+// one thing that leaves the app is a deck's search for free pictures, when a slide asks for one (deckStory.ts). They
+// draft; nothing sends. The email card opens a draft in the person's own mail client only when they tap, and only with
+// the recipients the review allowed.
 //
 // How a call runs:
 //   - The tools exist only for a request whose `platformDocsFor(req)` answer is enabled (ai/tools/platformDocs.ts):
@@ -11,9 +12,9 @@
 //     undefined otherwise, so resolveTools leaves them out (registry.ts).
 //   - Each call is bound through platform-core's `bindTools(CHAT_PRODUCT, …)`: parse, delete any model `actor`,
 //     `check()` the capped model-facing schema (no images, no AssetRef, no attachments), the per-turn cap, the gate,
-//     the content-free audit event. The handler then builds the document as `{v: 1, ...input}`, validates it with the
-//     model's own `checkEmailDoc` / `checkDeckSpec` (never a bare `check`), renders and reviews it, and hands the card
-//     its artifact. The model gets back a short summary, never the document.
+//     the content-free audit event. The email handler then builds the document as `{v: 1, ...input}`, validates it with
+//     the model's own `checkEmailDoc` (never a bare `check`), renders and reviews it, and hands the card its artifact;
+//     the deck handler does the same with a deck story (deckStory.ts). The model gets back a short summary, never the document.
 //   - Money (lead decision L3): wave-1 tools reserve nothing. `bindTools` gets `refusingMeter`, which answers
 //     `{ok:false, code:'unavailable'}` from reserve and claim and never throws; a text tool never calls it (tested).
 //     The ledger-backed MeterPort is W3.2's.
@@ -21,16 +22,16 @@
 //     through `stampAgentEmailOp` and `apply*Ops(doc, ops, {seenOpIds})` with the host's op log.
 import { randomUUID } from 'node:crypto';
 import type { ChatTool, ToolContext, ToolExecResult } from './types.js';
-import { emailComposeLinks, type ChatArtifact, type DeckDraftArtifact, type EmailDraftArtifact } from '../../../../apiTypes.js';
+import { emailComposeLinks, type ChatArtifact, type EmailDraftArtifact } from '../../../../apiTypes.js';
 import { CHAT_PRODUCT } from '../../../../packages/platform-core/src/products.js';
 import { bindTools, getPlatformTool, type BoundTool, type ToolCallOutcome, type ToolHandler } from '../../../../packages/platform-core/src/tools/index.js';
 import { dreamstreamAuditSink, type AuditPort, type MeterPort, type PlatformAuditEvent } from '../../../../packages/platform-core/src/gates/index.js';
 import type { CheckError } from '../../../../packages/platform-core/src/contract/schema.js';
 import type { EmailDoc, EmailReview, EmailReviewContext } from '../../../../packages/platform-core/src/contract/email.js';
 import { checkEmailDoc } from '../../../../packages/platform-core/src/models/email/index.js';
-import { checkDeckSpec, deckOverlaps } from '../../../../packages/platform-core/src/models/deck/index.js';
 import { renderEmail, reviewEmail } from '../../../../packages/platform-core/src/email/index.js';
 import { brandKitById } from '../../../../packages/platform-core/src/brand/index.js';
+import { buildDeckStory, deckSummary, type FindPictures } from './deckStory.js';
 import { platformDocsEnabled } from './platformDocs.js';
 import { recordAudit } from '../../observability/auditLog.js';
 import { logger } from '../../lib/logger.js';
@@ -165,22 +166,6 @@ export const buildEmailDraft = (
   return { ok: true, artifact, output };
 };
 
-/** `deck_create`'s document: `{v: 1, ...input}` checked by `checkDeckSpec`, then `deckOverlaps` for the export gate. */
-export const buildDeckDraft = (
-  input: unknown,
-  opts: { draftId: string; governed: boolean }
-): DraftBuild<DeckDraftArtifact, { draftId: string; slides: number; overlaps: number }> => {
-  const checked = checkDeckSpec({ ...(isRecord(input) ? input : {}), v: 1 });
-  if (checked.ok === false) return { ok: false, errors: checked.errors };
-  const deck = checked.value;
-  const overlaps = deckOverlaps(deck).map((o) => ({ slideId: o.slideId, pairs: o.pairs }));
-  return {
-    ok: true,
-    artifact: { draftId: opts.draftId, deck, overlaps, governed: opts.governed },
-    output: { draftId: opts.draftId, slides: deck.slides.length, overlaps: overlaps.reduce((n, o) => n + o.pairs.length, 0) }
-  };
-};
-
 // ── Outcomes → what the model reads and what the card shows ───────────────────────────────────────────────────
 
 interface CallState {
@@ -217,17 +202,6 @@ const emailSummary = (a: EmailDraftArtifact): string => {
   ]
     .filter(Boolean)
     .join('\n');
-};
-
-const deckSummary = (a: DeckDraftArtifact): string => {
-  const pairs = a.overlaps.flatMap((o) => o.pairs.map((p) => `slide ${o.slideId}: ${p.a} and ${p.b}`));
-  return [
-    `Created the deck "${a.deck.title}" (${a.deck.slides.length} slide${a.deck.slides.length === 1 ? '' : 's'}, ${a.deck.size}) as a card: the person can preview it and download it as a PowerPoint file (.pptx).`,
-    pairs.length
-      ? `${pairs.length} pair${pairs.length === 1 ? '' : 's'} of content elements overlap, so the download is refused until they are fixed: ${pairs.slice(0, 10).join('; ')}${pairs.length > 10 ? '; …' : ''}. Call deck_create again with rects that do not overlap.`
-      : 'No content elements overlap.',
-    'Do not repeat the slide text in your reply; point the person to the card.'
-  ].join('\n');
 };
 
 /**
@@ -270,6 +244,8 @@ export interface PlatformToolDeps {
   audit?: AuditPort;
   now?: () => number;
   newId?: () => string;
+  /** The picture search a deck uses (tests). */
+  findPictures?: FindPictures;
 }
 
 /** A model may send `attachments: []` out of habit; wave 1 has none, and an empty list is not a list (W1.2). */
@@ -294,6 +270,8 @@ interface HandlerOpts {
   userTypedAddresses: readonly string[];
   pastedAddresses: readonly string[];
   draftId: () => string;
+  findPictures?: FindPictures;
+  signal?: AbortSignal;
 }
 
 const handlerFor = (name: PlatformChatToolName, call: CallState, opts: HandlerOpts): ToolHandler => async (input) => {
@@ -312,10 +290,10 @@ const handlerFor = (name: PlatformChatToolName, call: CallState, opts: HandlerOp
     call.summary = emailSummary(built.artifact);
     return built.output;
   }
-  const built = buildDeckDraft(input, { draftId: opts.draftId(), governed: opts.governed });
+  const built = await buildDeckStory(input, { draftId: opts.draftId(), governed: opts.governed, find: opts.findPictures, signal: opts.signal });
   if (built.ok === false) {
     call.invalid = built.errors;
-    throw new Error('The deck did not pass the document checks.');
+    throw new Error('The deck did not pass the checks.');
   }
   call.artifact = { type: 'deck_draft', data: built.artifact };
   call.summary = deckSummary(built.artifact);
@@ -345,9 +323,9 @@ export const buildPlatformChatTool = (name: string, ctx?: ToolContext, deps: Pla
     newId: deps.newId ?? (() => `pe-${randomUUID()}`)
   };
   const draftId = deps.newId ? deps.newId : () => `draft-${randomUUID()}`;
-  const bind = (call: CallState): BoundTool | undefined => {
+  const bind = (call: CallState, signal?: AbortSignal): BoundTool | undefined => {
     try {
-      return bindTools(CHAT_PRODUCT, { ...ports, handlers: { [name]: handlerFor(name, call, { governed, userTypedAddresses, pastedAddresses, draftId }) } })[0];
+      return bindTools(CHAT_PRODUCT, { ...ports, handlers: { [name]: handlerFor(name, call, { governed, userTypedAddresses, pastedAddresses, draftId, findPictures: deps.findPictures, signal }) } })[0];
     } catch (err) {
       logger.warn('platform_tool_bind_failed', { tool: name, message: (err as Error)?.message });
       return undefined;
@@ -365,7 +343,7 @@ export const buildPlatformChatTool = (name: string, ctx?: ToolContext, deps: Pla
     parameters: probe.spec.parameters as unknown as Record<string, unknown>,
     execute: async (args, signal) => {
       const call: CallState = {};
-      const bound = bind(call);
+      const bound = bind(call, signal);
       if (!bound) return { content: `${name} is not available right now.`, notice: { level: 'error', message: 'This tool is not available right now.' } };
       const slot = callsThisTurn++;
       let outcome: ToolCallOutcome;

@@ -27,6 +27,8 @@ describe('comic research', () => {
     const [first, second] = await Promise.all([searchComicResearch('Railway fixture'), searchComicResearch('Railway fixture')]);
     expect(first).toEqual(second);
     expect(first).toMatchObject({ incomplete: true, articles: [{ title: 'Railway' }], images: [] });
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    // One search for the two of them; the source that was busy is asked once more (ai/tools/http.ts).
+    const asked = (host: string) => fetcher.mock.calls.filter(([url]) => url.includes(host)).length;
+    expect([asked('wikipedia.org'), asked('commons.wikimedia.org')]).toEqual([1, 2]);
   });
 });

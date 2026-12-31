@@ -1,14 +1,25 @@
 import { MAX_IMAGE_ATTACHMENTS, MAX_INLINE_ATTACHMENT_CHARS } from '../../shared/attachmentLimits';
 import { readAttachmentBatch } from '../../services/attachmentBatch';
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUp, Clock, FileText, LayoutGrid, Loader2, Mic, Paperclip, Plus, Server, Square, Undo2, Volume2, Wand2, X, type LucideIcon } from 'lucide-react';
+import { ArrowUp, BookText, FileText, LayoutGrid, Loader2, Mic, Paperclip, Plus, Server, Square, Undo2, Volume2, Wand2, X, type LucideIcon } from 'lucide-react';
 import type { ChatReasoningLevel } from '../../apiTypes';
 import type { ChatAttachment } from '../../services/chatStorage';
+import { DraftReference } from './library/ReferenceChip';
+import { draftFile, forgetDraftFile, startReading, stillReading, withReadings } from '../../services/chatFiles/drafts';
+import { bytesOfDataUrl } from '../../services/chatFiles/words';
+import { DraftFileRef } from './FileRefChip';
+import { ChipRow } from './files/ChipRow';
+import { DraftFileChip } from './files/FileChip';
+import { FileDrop } from './files/FileDrop';
+import { FileLines } from './files/FileLines';
+import { WaitingLine } from './files/WaitingLine';
+import { HelpNow } from './HelpNow';
+import { keepLargeFiles } from '../../services/chatFiles/keep';
 import { enhancePrompt } from '../../services/chatApi';
 import { REASONING_LEVELS, type ChatModelFeatures } from '../../services/chatFeatures';
 import type { ChatConnector } from '../../services/chatConnectors';
 import { CHAT_CONNECTORS } from '../../services/chatConnectors';
-import { ComposerSlashMenu, filterSlashCommands, type SlashCommand } from './ComposerSlashMenu';
+import { ComposerSlashMenu, SLASH_MENU_ID, filterSlashCommands, slashOptionId, type SlashCommand } from './ComposerSlashMenu';
 import type { McpServerConfig } from '../../apiTypes';
 import { DictationButton, type DictationControl } from './DictationButton';
 import { voiceInputSupported } from '../../hooks/useDictation';
@@ -26,7 +37,7 @@ import { useQueuedMessage } from './useQueuedMessage';
 import { DraftOwnerContext, draftLostNotice, placedPrefill, useComposerDraft, withPrefill, type DraftCodec, type PlacedPrefill } from '../../services/composerDrafts';
 import {
   CANVAS_BG, GLASS_STRONG, HAIRLINE, MUTED, INK, SHADOW_SOFT,
-  RADIUS_CONTROL, RADIUS_PANEL, PILL, ACCENT_TEXT, DENSITY, FOCUS_RING, PRIMARY_BTN, RISE_IN
+  RADIUS_PANEL, PILL, ACCENT_TEXT, DENSITY, FOCUS_RING, PRIMARY_BTN, RISE_IN
 } from './studioDesign';
 
 // Layout: the words get the whole width, and one row of controls sits under them (add, the model, the mic, Send). What a
@@ -94,6 +105,8 @@ interface ChatComposerProps {
   answerLanded?: () => boolean;
   /** Who answers this chat (its model button), shown beside the "+". */
   modelControl?: React.ReactNode;
+  /** Opens the list of models, for a file this one cannot look at. */
+  onChooseModel?: () => void;
   /** A voice entry ("Talk by voice"): open on the "Tap to talk" sheet. `onVoiceEntryDone` when it closes. */
   voiceEntry?: boolean;
   onVoiceEntryDone?: () => void;
@@ -103,19 +116,51 @@ interface ChatComposerProps {
 }
 
 const MAX_ATTACHMENTS = MAX_IMAGE_ATTACHMENTS;
+const LibraryPicker = React.lazy(() => import('./library/LibraryPicker').then((m) => ({ default: m.LibraryPicker })));
 
 /** A file handed to the composer from elsewhere (the Library's "Use in chat", a `dreamstream:attach` event). */
 export interface IncomingAttachment {
   name?: string;
   mimeType?: string;
   dataUrl?: string;
-  kind?: 'image' | 'document';
+  kind?: 'image' | 'document' | 'text';
+  /** A book or document from the library (services/library/reference.ts). */
+  library?: ChatAttachment['library'];
+  /** It came out of a connected account (a mail's attachment): what is asked about it never goes to a free model. */
+  connected?: true;
 }
 
 /** Shown when /api/chat/enhance answers `skipped: 'usage'`: nothing was spent and the draft is unchanged. */
 export const ENHANCE_PAUSED_NOTE = 'Improving is paused while your usage is used up. Your words are unchanged, and you can still send them.';
 /** Shown when the enhance request failed (network, server): calm, no raw error. */
 export const ENHANCE_FAILED_NOTE = 'Could not improve it right now. Your words are unchanged.';
+
+/** Pictures a model takes as they are. */
+const PICTURE = /^image\/(?:jpeg|png|webp|gif|avif)$/;
+const PICTURE_NAME = /\.(?:jpe?g|png|webp|gif|avif|heic|heif|bmp|tiff?|svg|ico)$/i;
+const isPicture = (file: File): boolean => file.type.startsWith('image/') || (!file.type && PICTURE_NAME.test(file.name));
+/** A picture in a format models do not take (a phone's HEIC, a BMP) as a JPEG, when this browser can read it. */
+const asJpeg = async (file: File): Promise<File | null> => {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    context.fillStyle = 'white';
+    context.fillRect(0, 0, bitmap.width, bitmap.height);
+    context.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+    return blob && new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+  } catch {
+    return null;
+  }
+};
+
+/** A document before its bytes are on it; one too large for a message stays like this. */
+const documentAttachment = (file: File): ChatAttachment => ({ id: crypto.randomUUID(), name: file.name, mimeType: file.type || 'application/octet-stream', kind: 'document', dataUrl: '' });
 
 const fileToAttachment = (file: File): Promise<ChatAttachment> =>
   new Promise((resolve, reject) => {
@@ -124,8 +169,8 @@ const fileToAttachment = (file: File): Promise<ChatAttachment> =>
       resolve({
         id: crypto.randomUUID(),
         name: file.name,
-        mimeType: file.type,
-        kind: file.type.startsWith('image/') ? 'image' : 'document',
+        mimeType: file.type || 'application/octet-stream',
+        kind: PICTURE.test(file.type) ? 'image' : 'document',
         dataUrl: reader.result as string
       });
     reader.onerror = reject;
@@ -140,7 +185,7 @@ const PASTED_TEXT_LABEL = 'Pasted text';
  * the name its chip showed (a pasted text is "Pasted text", never its internal file name).
  */
 const CHAT_DRAFT_CODEC: DraftCodec<ChatAttachment> = {
-  toRef: (a) => ({ id: a.id, name: a.kind === 'text' ? PASTED_TEXT_LABEL : a.name }),
+  toRef: (a) => ({ id: a.id, name: a.kind === 'text' && !a.library ? PASTED_TEXT_LABEL : a.name }),
   fromRef: () => null
 };
 
@@ -195,6 +240,7 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
   onStop,
   answerLanded,
   modelControl,
+  onChooseModel,
   voiceEntry = false,
   onVoiceEntryDone,
   spokenReplies,
@@ -220,10 +266,12 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
       ...d,
       text: d.text.trim() && m.text ? withPrefill(m.text, d.text) : m.text || d.text,
       attachments: withFiles(m.files, d.attachments)
-    }))
+    })),
+    keep: (m) => chatDraft.update(({ waiting: _before, ...d }) => (m ? { ...d, waiting: { text: m.text, attachments: m.files } } : d))
   });
   const [slashIndex, setSlashIndex] = useState(0);
   const [fileNote, setFileNote] = useState('');
+  const [pickingBook, setPickingBook] = useState(false);
   const [readingFiles, setReadingFiles] = useState(false);
   const readLock = useRef(false);
   const [enhancing, setEnhancing] = useState(false);
@@ -356,6 +404,8 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
     const onSendEvent = (e: Event) => {
       const text = (e as CustomEvent<{ text?: string }>).detail?.text?.trim();
       if (!text) return;
+      // Taken: a board or a page that asks knows the words are on their way (components/chat/trip/askChat.ts).
+      e.preventDefault();
       if (busy) waiting.add({ text, files: [] });
       else onSend(text, []);
     };
@@ -370,21 +420,25 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
     if (!d?.dataUrl) return;
     if (readLock.current) { setFileNote('Wait for the selected files to finish attaching.'); return; }
     if ((d.kind === 'image' || d.mimeType?.startsWith('image/')) && !features.vision) { setFileNote('Choose an image-capable model before attaching pictures.'); return; }
+    const item: ChatAttachment = {
+      id: crypto.randomUUID(),
+      name: d.name || 'attachment',
+      mimeType: d.mimeType || 'application/octet-stream',
+      kind: d.kind || (d.mimeType?.startsWith('image/') ? 'image' : 'document'),
+      dataUrl: d.dataUrl,
+      ...(d.library ? { library: d.library } : {}),
+      ...(d.connected && !d.library ? { file: { key: '', name: d.name || 'attachment', kind: 'other' as const, part: 'whole' as const, connected: true as const } } : {})
+    };
+    let added = false;
     setAttachments((prev) => {
-      if (prev.length >= MAX_ATTACHMENTS || prev.reduce((n, a) => n + a.dataUrl.length, d.dataUrl!.length) > MAX_INLINE_ATTACHMENT_CHARS) {
+      if (prev.length >= MAX_ATTACHMENTS || prev.reduce((n, a) => n + a.dataUrl.length, item.dataUrl.length) > MAX_INLINE_ATTACHMENT_CHARS) {
         setFileNote('This attachment exceeds the ten-file or 6 MB total limit.'); return prev;
       }
-      return [
-        ...prev,
-        {
-          id: crypto.randomUUID(),
-          name: d.name || 'attachment',
-          mimeType: d.mimeType || 'application/octet-stream',
-          kind: d.kind || (d.mimeType?.startsWith('image/') ? 'image' : 'document'),
-          dataUrl: d.dataUrl as string
-        }
-      ];
+      added = true;
+      return [...prev, item];
     });
+    const bytes = added && item.kind === 'document' && !item.library ? bytesOfDataUrl(item.dataUrl) : null;
+    if (bytes) startReading(item, new File([bytes], item.name, { type: item.mimeType }));
     requestAnimationFrame(() => textareaRef.current?.focus());
   };
   useEffect(() => {
@@ -483,6 +537,9 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
         attachments: withFiles(d.attachments, files)
       }));
     };
+    // What was read of each file goes with it. One too large for the message is kept here before this page can go away.
+    files = withReadings(files);
+    void keepLargeFiles(files, (id) => draftFile(id)?.file);
     let result: ChatSendResult;
     try {
       result = onSend(message, files, { turnId });
@@ -492,6 +549,7 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
     }
     void Promise.resolve(result).then((accepted) => {
       if (accepted === false) putBack();
+      else files.forEach((f) => forgetDraftFile(f.id));
     }, putBack);
   };
 
@@ -503,7 +561,8 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
   const submit = () => {
     if (!canSend || readLock.current) return;
     if (!features.vision && attachments.some(a => a.kind === 'image')) { setFileNote('Choose an image-capable model or remove the pictures.'); return; }
-    if (busy) {
+    // A file that is still being read holds the message, not the person: it goes by itself when the words are out.
+    if (busy || stillReading(attachments).length) {
       if (attachments.length + (waiting.queued?.files.length ?? 0) > MAX_ATTACHMENTS) {
         setFileNote(`The waiting message already has files. Up to ${MAX_ATTACHMENTS} can go together.`);
         return;
@@ -591,32 +650,42 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
     submit();
   };
 
-  const handleFiles = async (files: FileList | null) => {
+  // Pictures need a model that sees; any other file goes, and its words are taken out while the person writes. One that is
+  // too large for the message goes without its bytes: its words travel, and it stays on this device.
+  const handleFiles = async (files: FileList | readonly File[] | null) => {
     if (!files) return;
-    // Images need a vision model; PDFs are always accepted (viewer-only); CSV/JSON/text
-    // data files are accepted so tools like run_python can read/convert/process them.
-    const DATA_TYPES = ['text/csv', 'application/json', 'text/plain'];
-    const DATA_EXTS = /\.(csv|tsv|json|txt)$/i;
-    const isDataFile = (f: File) => DATA_TYPES.includes(f.type) || DATA_EXTS.test(f.name);
     if (readLock.current) { setFileNote('Wait for the selected files to finish attaching.'); return; }
     readLock.current = true;
     setReadingFiles(true);
+    const documents = new Map<string, File>();
+    const asDocument = (item: ChatAttachment, file: File): ChatAttachment => {
+      documents.set(item.id, file);
+      return { ...item, kind: 'document' };
+    };
     try {
       const { added, notice } = await readAttachmentBatch(Array.from(files), attachments.length, attachments.reduce((n, a) => n + a.dataUrl.length, 0), async file => {
         if (!file.size) throw new Error(`${file.name} is empty.`);
-        if (file.type.startsWith('image/') && !features.vision) throw new Error('Choose an image-capable model before attaching pictures.');
-        if (!((features.vision && /^image\/(jpeg|png|webp|gif|avif)$/.test(file.type)) || file.type === 'application/pdf' || isDataFile(file))) {
-          throw new Error(`${file.name} is an unsupported file type.`);
+        if (isPicture(file)) {
+          if (!features.vision) throw new Error('Choose an image-capable model before attaching pictures.');
+          const picture = PICTURE.test(file.type) ? file : await asJpeg(file);
+          if (picture) return fileToAttachment(picture);
         }
-        return fileToAttachment(file);
-      }, a => a.dataUrl);
+        return asDocument(await fileToAttachment(file), file);
+      }, a => a.dataUrl, MAX_INLINE_ATTACHMENT_CHARS, file => (isPicture(file) ? null : asDocument(documentAttachment(file), file)));
       setAttachments(prev => [...prev, ...added].slice(0, MAX_ATTACHMENTS));
+      for (const item of added) if (documents.has(item.id)) startReading(item, documents.get(item.id)!);
       setFileNote(notice);
     } finally {
       readLock.current = false;
       setReadingFiles(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
+  };
+  const handleDrop = (files: File[], folders: number) => {
+    void handleFiles(files).then(() => {
+      if (folders) setFileNote('A folder cannot be attached. Open it and choose the files inside.');
+      textareaRef.current?.focus();
+    });
   };
 
   const autoGrow = (el: HTMLTextAreaElement) => {
@@ -630,12 +699,14 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const dt = e.clipboardData;
     if (!dt) return;
-    if (dt.files && dt.files.length > 0) {
+    const pasted = dt.getData('text/plain');
+    // Cells or words copied from an office program come with a picture of themselves: the words are what was meant.
+    const pictureOfWords = Boolean(pasted?.trim()) && Array.from(dt.files ?? []).every((f) => f.type.startsWith('image/')) && Array.from(dt.types ?? []).includes('text/html');
+    if (dt.files && dt.files.length > 0 && !pictureOfWords) {
       e.preventDefault();
       void handleFiles(dt.files);
       return;
     }
-    const pasted = dt.getData('text/plain');
     if (pasted && pasted.length >= PASTE_TO_FILE_THRESHOLD && attachments.length < MAX_ATTACHMENTS) {
       e.preventDefault();
       const item = textAttachment(pasted);
@@ -714,25 +785,30 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
         </div>
       )}
 
+      {/* It is not sent yet, and the numbers to call do not wait for that. */}
+      {waiting.queued ? <HelpNow text={waiting.queued.text} className="mb-1" /> : null}
       {waiting.queued && (
-        <div className={`mb-1 flex min-w-0 items-center gap-2 px-2 py-1 text-[length:var(--ds-text-sm)] ${RADIUS_CONTROL} bg-[var(--ds-well)] ${RISE_IN}`}>
-          <Clock aria-hidden className={`size-3.5 shrink-0 ${MUTED}`} />
-          <span role="status" className={`shrink-0 ${MUTED}`}>Sends when this finishes</span>
-          <span className={`min-w-0 flex-1 truncate ${INK}`}>{waiting.queued.text || `${waiting.queued.files.length} ${waiting.queued.files.length === 1 ? 'file' : 'files'}`}</span>
-          <IconButton label="Put the waiting message back in the box" size="sm" onClick={() => { waiting.takeBack(); requestAnimationFrame(() => textareaRef.current?.focus()); }}>
-            <X className="size-3.5" />
-          </IconButton>
-        </div>
+        <WaitingLine
+          text={waiting.queued.text || `${waiting.queued.files.length} ${waiting.queued.files.length === 1 ? 'file' : 'files'}`}
+          until={busy || !waiting.reading.length ? 'Sends when this finishes' : waiting.reading.length === 1 ? 'Sends when the file is read' : 'Sends when the files are read'}
+          reading={busy ? [] : waiting.reading}
+          {...(waiting.reading.length > 0 && (waiting.queued.text || waiting.queued.files.length > waiting.reading.length)
+            ? { without: { label: waiting.reading.length === 1 ? 'Send without it' : 'Send without them', go: waiting.goWithout } }
+            : {})}
+          onTakeBack={() => { waiting.takeBack(); requestAnimationFrame(() => textareaRef.current?.focus()); }}
+        />
       )}
 
       {fileNote && <p role="status" className={`mb-1 px-2 pt-1 text-[length:var(--ds-text-sm)] leading-5 ${MUTED}`}>{fileNote}</p>}
-      {/* Attachment previews. On touch each ✕ is a 44 px target centred near its corner, so the chips space out
-          (and the row clears the pills above) far enough that no ✕ reaches a neighbour. */}
       {attachments.length > 0 && (
-        <div role="group" aria-label="Attachments" className="flex flex-wrap gap-2 mb-1 px-2 pt-2 coarse:gap-5 coarse:pt-4">
+        <ChipRow count={attachments.length}>
           {attachments.map((att) => (
-            <div key={att.id} className="relative">
-              {att.kind === 'text' ? (
+            <div key={att.id} className="relative shrink-0 sm:min-w-0 sm:shrink">
+              {att.library ? (
+                <DraftReference item={att.library} />
+              ) : att.kind === 'text' && att.file ? (
+                <DraftFileRef item={att.file} />
+              ) : att.kind === 'text' ? (
                 <div className={`h-14 max-w-[180px] rounded-xl ${HAIRLINE} bg-[var(--ds-surface-soft)] flex items-center gap-2 pl-2.5 pr-3`}>
                   <FileText className={`w-5 h-5 shrink-0 ${ACCENT_TEXT}`} />
                   <span className="min-w-0">
@@ -741,10 +817,7 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
                   </span>
                 </div>
               ) : att.kind === 'document' ? (
-                <div className={`w-14 h-14 rounded-xl ${HAIRLINE} bg-[var(--ds-surface-soft)] flex flex-col items-center justify-center p-1`}>
-                  <FileText className={`w-5 h-5 ${ACCENT_TEXT}`} />
-                  <span className={`text-[8px] font-medium ${MUTED} truncate w-full text-center mt-0.5`}>{att.name}</span>
-                </div>
+                <DraftFileChip item={att} />
               ) : (
                 <img src={att.dataUrl} alt={att.name} className={`w-14 h-14 object-cover rounded-xl ${HAIRLINE}`} />
               )}
@@ -753,7 +826,10 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
                 <IconButton
                   label={`Remove ${att.name}`}
                   size="sm"
-                  onClick={() => setAttachments((prev) => prev.filter((a) => a.id !== att.id))}
+                  onClick={() => {
+                    forgetDraftFile(att.id);
+                    setAttachments((prev) => prev.filter((a) => a.id !== att.id));
+                  }}
                   className="rounded-full hover:bg-transparent"
                 >
                   <span className={`grid size-5 place-items-center rounded-full bg-[var(--ds-ink)] text-[var(--ds-canvas)] ${SHADOW_SOFT}`}>
@@ -763,8 +839,9 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
               </span>
             </div>
           ))}
-        </div>
+        </ChipRow>
       )}
+      <FileLines attachments={attachments} seesPictures={features.vision} onChooseModel={onChooseModel} />
 
       {enhanceNote !== null && (
         <div role="status" className={`mb-1 flex min-w-0 items-start gap-1.5 px-2 pt-1 text-[length:var(--ds-text-sm)] leading-5 ${MUTED}`}>
@@ -806,6 +883,8 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
           onPaste={handlePaste}
           rows={1}
           aria-label="Message the model"
+          aria-controls={slashOpen ? SLASH_MENU_ID : undefined}
+          aria-activedescendant={slashOpen && slashItems[slashIndex] ? slashOptionId(slashItems[slashIndex]) : undefined}
           // Touch: Enter is a newline (the Send button sends), and the keyboard's key says so.
           enterKeyHint={coarse ? 'enter' : 'send'}
           placeholder="Ask anything"
@@ -817,7 +896,6 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
           <input
             ref={fileInputRef}
             type="file"
-            accept={`${features.vision ? 'image/*,' : ''}application/pdf,text/csv,application/json,text/plain,.csv,.tsv,.json,.txt`}
             multiple
             className="hidden"
             onChange={(e) => handleFiles(e.target.files)}
@@ -835,7 +913,11 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
             }}>
               <MenuItem onSelect={() => fileInputRef.current?.click()} disabled={readingFiles || attachments.length >= MAX_ATTACHMENTS}>
                 <Paperclip aria-hidden />
-                <MenuWords label="Attach files" hint={features.vision ? 'Pictures, PDFs and data, up to 10' : 'PDFs and data. This model cannot read pictures.'} />
+                <MenuWords label="Attach files" hint={features.vision ? 'Documents, books, sheets and pictures, up to 10' : 'Documents, books and sheets. This model cannot see pictures.'} />
+              </MenuItem>
+              <MenuItem onSelect={() => setPickingBook(true)} disabled={readingFiles || attachments.length >= MAX_ATTACHMENTS}>
+                <BookText aria-hidden />
+                <MenuWords label="From your library" hint="Ask about a book or a document you keep" />
               </MenuItem>
               <MenuItem onSelect={handleEnhance} disabled={!canEnhance}>
                 <Wand2 aria-hidden />
@@ -908,6 +990,8 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
         </div>
       </div>
       </div>
+      <FileDrop inside={boxRef} hint={features.vision ? 'Documents, books, sheets and pictures, up to 10' : 'Documents, books and sheets, up to 10'} onDrop={handleDrop} />
+      {pickingBook ? <React.Suspense fallback={null}><LibraryPicker onPick={attachIncoming} onClose={() => setPickingBook(false)} /></React.Suspense> : null}
     </div>
   );
 };

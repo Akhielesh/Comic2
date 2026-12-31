@@ -52,7 +52,7 @@ describe('ClarifyCard settles', () => {
     const { container } = render(<Harness store={{ turn: { artifacts: [{ type: 'clarify', data: clarify }], passed: true } }} />);
     expect(screen.queryByRole('button', { name: /send answers/i })).toBeNull();
     expect(container.querySelectorAll('button, input, textarea')).toHaveLength(0);
-    expect(container.textContent).toContain('Not answered — you moved on');
+    expect(container.textContent).toContain('Not answered, you moved on');
   });
 
   it('sending records "sent" on the turn first, then posts the answers once; a reload shows the answered line', () => {
@@ -90,6 +90,54 @@ describe('ClarifyCard settles', () => {
     const line = container.querySelector('[data-settled="clarify"]') as HTMLElement;
     expect(line?.textContent).toContain('You answered 1 question');
     expect(document.activeElement).toBe(line);
+  });
+
+  it('one question with one answer goes out on the press, with nothing else to press', () => {
+    const sent: string[] = [];
+    const onSend = (e: Event) => sent.push((e as CustomEvent<{ text: string }>).detail.text);
+    window.addEventListener('dreamstream:send', onSend);
+    const one: ClarifyArtifact = { questions: [clarify.questions[0]] };
+    const store = { turn: { artifacts: [{ type: 'clarify', data: one }], passed: false } as Stored };
+    const { container } = render(<Harness store={store} />);
+    expect(screen.queryByRole('button', { name: /send/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Autumn' }));
+    window.removeEventListener('dreamstream:send', onSend);
+    expect(sent).toEqual(['Here are my answers:\n• When are you going: Autumn']);
+    expect(container.textContent).toContain('You answered 1 question');
+  });
+
+  it('an answer pressed while the chat is busy is kept, and goes out on Send when it is free', () => {
+    const one: ClarifyArtifact = { questions: [clarify.questions[0]] };
+    const store = { turn: { artifacts: [{ type: 'clarify', data: one }], passed: false, busy: true } as Stored };
+    render(<Harness store={store} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Autumn' }));
+    expect(store.turn.artifactState).toBeUndefined();
+    expect(screen.getByRole('button', { name: 'Autumn' }).getAttribute('aria-pressed')).toBe('true');
+    expect((screen.getByRole('button', { name: 'Send answer' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('opens one question at a time, shows what was said, and lets it be changed or put in own words', () => {
+    const sent: string[] = [];
+    const onSend = (e: Event) => sent.push((e as CustomEvent<{ text: string }>).detail.text);
+    window.addEventListener('dreamstream:send', onSend);
+    const three: ClarifyArtifact = { questions: [...clarify.questions, { id: 'like', prompt: 'What do you like?', type: 'multi', required: true, options: [{ label: 'Food' }, { label: 'Walks' }] }] };
+    render(<Harness store={{ turn: { artifacts: [{ type: 'clarify', data: three }], passed: false } }} />);
+    expect(screen.queryByRole('button', { name: 'Family' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Spring' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Something else' }));
+    const box = screen.getByRole('textbox');
+    fireEvent.change(box, { target: { value: 'My sister and I' } });
+    // Something is said, and the one that is needed is still open.
+    expect((screen.getByRole('button', { name: 'Send answers' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Still needed: what do you like.')).toBeTruthy();
+    fireEvent.keyDown(box, { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: 'Food' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Walks' }));
+    fireEvent.click(screen.getByRole('button', { name: 'When are you going? Spring. Change it' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Autumn' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send answers' }));
+    window.removeEventListener('dreamstream:send', onSend);
+    expect(sent).toEqual(['Here are my answers:\n• When are you going: Autumn\n• Who is coming: My sister and I\n• What do you like: Food, Walks']);
   });
 
   it('while the chat is answering, Send waits (the composer would drop it)', () => {

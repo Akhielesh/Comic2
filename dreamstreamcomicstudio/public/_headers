@@ -66,6 +66,10 @@
 # tests/edge/pyodideRuntime.test.ts fails on any rule that matches a /pyodide path and names
 # Content-Type, Cache-Control or Access-Control-Allow-Origin.
 
+# NO RULE FOR /pdfjs HERE either, for the same reason. What the PDF reader fetches while it draws
+# (services/reader/pdfAssets.ts) is built into /pdfjs/<version>/ by vite.config.ts and served through
+# functions/_middleware.ts by the same code. tests/edge/pdfAssets.test.ts fails on a rule that matches it.
+
 # On-device AI models (baby-monitor sound model). Versioned file names → cache forever.
 /models/*
   Cache-Control: public, max-age=31536000, immutable

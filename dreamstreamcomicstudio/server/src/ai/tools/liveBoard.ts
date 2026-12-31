@@ -20,7 +20,7 @@ import type { BoardChange } from '../../../../shared/board/plan.js';
 import { isTileSize, type NewTile } from '../../../../shared/board/types.js';
 import { PERSONAL_TILE_KINDS, isPersonalTool, personalTile } from '../../../../shared/board/tileKinds.js';
 import type { ChatTool, ToolContext, ToolExecResult } from './types.js';
-import { REFRESHABLE_TOOLS, type LiveBoardArtifact, type LiveBoardTile } from '../../../../apiTypes.js';
+import { REFRESHABLE_TOOLS, type ChatArtifact, type LiveBoardArtifact, type LiveBoardSeen, type LiveBoardTile } from '../../../../apiTypes.js';
 
 /** Client tiles that fetch their own data (no server refresh): the user's calendar and inbox. */
 export const LIVE_BOARD_CLIENT_TILES = ['calendar_agenda', 'email_inbox'] as const;
@@ -80,21 +80,43 @@ export const missingRequired = (tool: ChatTool, args: Record<string, unknown>): 
   return required.filter((k): k is string => typeof k === 'string' && (args[k] === undefined || args[k] === null || args[k] === ''));
 };
 
+const FLIGHT_PHASES = ['scheduled', 'active', 'landed', 'cancelled', 'diverted'] as const;
+
+/** The one or two facts of a tile's first read that the card in the chat shows. A type it does not know gives nothing. */
+export const seenIn = (artifact: ChatArtifact | undefined): LiveBoardSeen | undefined => {
+  const d = (artifact?.data ?? {}) as Record<string, unknown>;
+  const n = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+  const seen: LiveBoardSeen = {};
+  if (artifact?.type === 'stock_quote') Object.assign(seen, { price: n(d.price), currency: str(d.currency, 8), changePct: n(d.changePercent) });
+  else if (artifact?.type === 'weather') {
+    const now = (d.current ?? {}) as Record<string, unknown>;
+    Object.assign(seen, { tempC: n(now.tempC), sky: str(now.description, 60) });
+  } else if (artifact?.type === 'currency_converter') Object.assign(seen, { rate: n(d.rate), currency: str(d.to, 8) });
+  else if (artifact?.type === 'news_results') seen.story = str((Array.isArray(d.items) ? (d.items[0] as Record<string, unknown> | undefined) : undefined)?.title, 160);
+  else if (artifact?.type === 'flight_status' && d.unavailable !== true) {
+    const status = FLIGHT_PHASES.find((p) => p === d.status);
+    if (status) Object.assign(seen, { status, delayMin: n(d.delayMin) });
+  }
+  const kept = Object.fromEntries(Object.entries(seen).filter(([, v]) => v !== undefined)) as LiveBoardSeen;
+  // A currency on its own is not a reading.
+  return Object.keys(kept).some((k) => k !== 'currency') ? kept : undefined;
+};
+
 /**
- * Try one tile. Returns why it cannot be shown, or null when it can. A tile is refused only when it DEFINITELY
+ * Try one tile. `why` is why it cannot be shown, or null when it can, and `seen` what it read. A tile is refused only when it DEFINITELY
  * fails (throws, or returns no card); a slow upstream keeps its tile (the board will fetch it again on its own).
  */
-export const checkTile = async (
+const readTile = async (
   tile: { tool: string; args: Record<string, unknown> },
   resolve: Resolver,
   ctx: ToolContext | undefined,
   opts: { timeoutMs?: number; signal?: AbortSignal } = {}
-): Promise<string | null> => {
-  if (!DATA_TOOLS.has(tile.tool)) return null; // reads its own data in the app, nothing to check here
+): Promise<{ why: string | null; seen?: LiveBoardSeen }> => {
+  if (!DATA_TOOLS.has(tile.tool)) return { why: null }; // reads its own data in the app, nothing to check here
   const impl = resolve([tile.tool], ctx)[0];
-  if (!impl) return 'tool unavailable';
+  if (!impl) return { why: 'tool unavailable' };
   const missing = missingRequired(impl, tile.args);
-  if (missing.length) return `missing ${missing.join(', ')}`;
+  if (missing.length) return { why: `missing ${missing.join(', ')}` };
   const { signal, timeoutMs = PREFLIGHT_TIMEOUT_MS } = opts;
   const deadline = AbortSignal.timeout(timeoutMs);
   const combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
@@ -107,15 +129,20 @@ export const checkTile = async (
         timer = setTimeout(() => r('slow'), timeoutMs);
       })
     ]);
-    if (out === 'slow') return null;
-    return out.artifacts?.length ? null : out.notice?.message || 'no data';
+    if (out === 'slow') return { why: null };
+    if (!out.artifacts?.length) return { why: out.notice?.message || 'no data' };
+    const seen = seenIn(out.artifacts[0]);
+    return { why: null, ...(seen ? { seen } : {}) };
   } catch (err) {
-    if (combined.aborted && !signal?.aborted) return null; // our own deadline: keep it, the board retries
-    return (err as Error)?.message?.slice(0, 120) || 'failed';
+    if (combined.aborted && !signal?.aborted) return { why: null }; // our own deadline: keep it, the board retries
+    return { why: (err as Error)?.message?.slice(0, 120) || 'failed' };
   } finally {
     if (timer) clearTimeout(timer);
   }
 };
+
+/** Why a tile cannot be shown, or null when it can. */
+export const checkTile = async (...args: Parameters<typeof readTile>): Promise<string | null> => (await readTile(...args)).why;
 
 const preflight = async (
   tiles: LiveBoardTile[],
@@ -123,10 +150,10 @@ const preflight = async (
   ctx: ToolContext | undefined,
   signal?: AbortSignal
 ): Promise<{ kept: LiveBoardTile[]; dropped: { label: string; reason: string }[] }> => {
-  const reasons = await Promise.all(tiles.map((tile) => checkTile(tile, resolve, ctx, { signal })));
+  const reads = await Promise.all(tiles.map((tile) => readTile(tile, resolve, ctx, { signal })));
   return {
-    kept: tiles.filter((_, i) => !reasons[i]),
-    dropped: tiles.flatMap((t, i) => (reasons[i] ? [{ label: t.label || t.tool, reason: reasons[i] as string }] : []))
+    kept: tiles.flatMap((t, i) => (reads[i].why ? [] : [{ ...t, ...(reads[i].seen ? { seen: reads[i].seen } : {}) }])),
+    dropped: tiles.flatMap((t, i) => (reads[i].why ? [{ label: t.label || t.tool, reason: reads[i].why as string }] : []))
   };
 };
 
@@ -301,6 +328,7 @@ export const makeLiveBoardTool = (ctx: ToolContext | undefined, resolve: Resolve
       icon: str(args.icon, 8),
       reason: str(args.reason, 160),
       tiles: kept,
+      ...(kept.some((t) => t.seen) ? { seenAt: new Date().toISOString() } : {}),
       ...(dropped.length ? { dropped: dropped.map((d) => d.label) } : {})
     };
     const droppedNote = dropped.length

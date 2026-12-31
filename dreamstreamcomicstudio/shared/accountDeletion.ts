@@ -106,6 +106,8 @@ export interface DeletionCopy {
   kept: string;
   atOnce: string;
   grace: string;
+  /** What only this browser holds goes at the request, and Keep my account has no copy to bring it back from. */
+  here: string;
   confirmLabel: string;
   confirm: string;
   keep: string;
@@ -153,6 +155,7 @@ export function deletionCopy(opts: { young: boolean; purgeDate: string; details?
       kept: 'We only keep what the law asks us to keep. It never has your comics or your words in it.',
       atOnce: 'You’ll be signed out, and your shared comics are hidden straight away.',
       grace: `Changed your mind? Sign back in before ${purgeDate} and choose Keep my account. After that, everything is gone for good.`,
+      here: 'Some things are only saved in this browser, like your lists, game scores and medicines. They go now and can’t come back, even if you keep your account.',
       confirmLabel: `Type ${DELETION_CONFIRM_WORD} to confirm`,
       confirm: 'Delete my account',
       keep: 'Keep my account'
@@ -171,6 +174,7 @@ export function deletionCopy(opts: { young: boolean; purgeDate: string; details?
     kept: 'We keep only what the law or payments require: receipts held by our payment processor, safety records that no longer name you, and your address if you unsubscribed from our emails, so we never write to it again. None of it holds your comics or anything you wrote.',
     atOnce: 'You’ll be signed out everywhere, and your public comics and share links stop working right away.',
     grace: `To cancel, sign back in within ${DELETION_GRACE_DAYS} days and choose Keep my account. On ${purgeDate} the account is deleted for good and can’t be brought back.`,
+    here: 'Things saved only in this browser go now and can’t come back, even if you keep your account: medicines, spending and holdings you entered, your own lists, game scores and files you never added to your account.',
     confirmLabel: `Type ${DELETION_CONFIRM_WORD} to confirm`,
     confirm: 'Delete my account',
     keep: 'Keep my account'

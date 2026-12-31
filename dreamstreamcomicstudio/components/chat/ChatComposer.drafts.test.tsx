@@ -15,7 +15,7 @@ import type { ChatSendResult } from './ChatComposer';
 import { enhancePrompt } from '../../services/chatApi';
 import { createEmptySession, type ChatAttachment, type ChatSession, type ChatTurn } from '../../services/chatStorage';
 import { deriveModelFeatures } from '../../services/chatFeatures';
-import { DraftOwnerContext, __reloadComposerDraftsForTests, COMPOSER_DRAFTS_PREFIX } from '../../services/composerDrafts';
+import { DraftOwnerContext, __reloadComposerDraftsForTests, __resetComposerDraftsForTests, COMPOSER_DRAFTS_PREFIX } from '../../services/composerDrafts';
 
 const OWNER = 'acct-chat';
 const noop = () => {};
@@ -27,13 +27,13 @@ const LONG = 'Scene one. '.repeat(150); // past the 1,200-character paste thresh
 type Send = (text: string, attachments: ChatAttachment[], opts?: { turnId?: string }) => ChatSendResult;
 
 /** AIChatPlatform's way of showing a chat: one view per chat, keyed by its id, under the account's drafts. */
-const Chat: React.FC<{ session: ChatSession; onSend?: Send; onRenameTitle?: (t: string) => void }> = ({ session, onSend = noop, onRenameTitle = noop }) => (
+const Chat: React.FC<{ session: ChatSession; busy?: boolean; onSend?: Send; onRenameTitle?: (t: string) => void }> = ({ session, busy = false, onSend = noop, onRenameTitle = noop }) => (
   <DraftOwnerContext.Provider value={OWNER}>
     <ChatConversation
       key={session.id}
       session={session}
       features={deriveModelFeatures(null)}
-      busy={false}
+      busy={busy}
       sidebarOpen
       onToggleSidebar={noop}
       onOpenModelPicker={noop}
@@ -101,6 +101,51 @@ describe('each chat keeps its own draft', () => {
     expect(screen.queryByText('Pasted text')).not.toBeInTheDocument();
     // Named as its chip was, never by the file name the box gave it inside.
     expect(screen.getByText('“Pasted text” wasn’t kept when the page reloaded. Add it again.')).toBeInTheDocument();
+  });
+
+  describe('a message waiting for the answer in front of it', () => {
+    /** The browser takes the page away as it is: nothing is unmounted first. */
+    const takePageAway = (view: { unmount: () => void }) => {
+      window.dispatchEvent(new Event('pagehide'));
+      const kept = window.sessionStorage.getItem(COMPOSER_DRAFTS_PREFIX + OWNER);
+      view.unmount();
+      __resetComposerDraftsForTests();
+      if (kept) window.sessionStorage.setItem(COMPOSER_DRAFTS_PREFIX + OWNER, kept);
+    };
+    const queue = (words: string) => {
+      fireEvent.change(box(), { target: { value: words } });
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      expect(box().value).toBe('');
+    };
+
+    it('is in the box again after a reload, before what was typed since, with its file named', () => {
+      const onSend = vi.fn();
+      const view = render(<Chat session={A} busy onSend={onSend} />);
+      paste(LONG);
+      queue('Then check the sums');
+      fireEvent.change(box(), { target: { value: 'and one more thing' } });
+      takePageAway(view);
+
+      render(<Chat session={A} onSend={onSend} />);
+      expect(box().value).toBe('Then check the sums\n\nand one more thing');
+      expect(screen.getByText('“Pasted text” wasn’t kept when the page reloaded. Add it again.')).toBeInTheDocument();
+      expect(onSend).not.toHaveBeenCalled();
+    });
+
+    it('does not come back once it went, or twice after a visit to another chat', () => {
+      const onSend = vi.fn();
+      const view = render(<Chat session={A} busy onSend={onSend} />);
+      queue('Then check the sums');
+      view.rerender(<Chat session={B} />);
+      view.rerender(<Chat session={A} busy onSend={onSend} />);
+      expect(box().value).toBe('Then check the sums');
+      queue('Then check the sums');
+      view.rerender(<Chat session={{ ...A, turns: [{ id: 'a1', role: 'assistant', content: 'Done.', createdAt: 1, durationMs: 9 }] }} onSend={onSend} />);
+      expect(onSend).toHaveBeenCalledTimes(1);
+      takePageAway(view);
+      render(<Chat session={A} onSend={onSend} />);
+      expect(box().value).toBe('');
+    });
   });
 
   it('a draft that comes back opens as tall as its words, not one line with a scrollbar', () => {

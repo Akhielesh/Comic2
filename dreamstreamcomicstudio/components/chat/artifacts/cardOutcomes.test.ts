@@ -49,6 +49,9 @@ describe('what identifies a card', () => {
     expect(cardIdentity({ type: 'live_board', data: { key: 'k', name: 'Home', tiles: [], update: { id: 'u1', changes: [] } } })).toBe('board:u1');
     expect(cardIdentity({ type: 'live_board', data: { key: 'k', name: 'Home', tiles: [] } })).toBeUndefined();
     expect(cardIdentity({ type: 'weather', data: {} })).toBeUndefined();
+    const next = (symbol: string) => cardIdentity({ type: 'next_routes', data: { title: 'Get the price', routes: [{ kind: 'retry_tool', label: 'Try again now', tool: 'get_stock', args: { symbol } }] } } as ChatArtifact);
+    expect(next('AAA')).toBe(next('AAA'));
+    expect(next('AAA')).not.toBe(next('BBB'));
     expect(cardIdentity({ type: 'clarify', data: null } as unknown as ChatArtifact)).toBeUndefined();
   });
 });

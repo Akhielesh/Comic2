@@ -9,9 +9,9 @@
 // an optional key or AI-provided context.
 
 import {
-  ArrowRightLeft, Banknote, Bitcoin, CalendarClock, CalendarDays, CalendarRange, CandlestickChart, ChartPie, ChefHat, Clapperboard,
+  ArrowRightLeft, Banknote, Bitcoin, BookOpen, CalendarClock, CalendarDays, CalendarRange, CandlestickChart, Car, ChartPie, ChefHat, Clapperboard,
   CloudSun, Coins, Gamepad2, Gauge, GraduationCap, Landmark, LineChart, Luggage, Mail, MailCheck, Map as MapIcon, MapPin, MessageCircle, Navigation,
-  Newspaper, NotebookPen, PenSquare, PiggyBank, Plane, Repeat, Route, Scale, Sparkles, TrendingUp, Wallet, Youtube
+  Newspaper, NotebookPen, PenSquare, PiggyBank, Pill, Plane, Repeat, Rocket, Route, Scale, ShieldCheck, ShoppingBag, Sparkles, Tag, Telescope, TramFront, TrendingUp, Trophy, Wallet, Youtube
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { WidgetDensity } from './artifacts/kit';
@@ -53,6 +53,8 @@ export interface WidgetField {
   optional?: boolean;
   /** Comma-separated input stored as string[] in args. */
   list?: boolean;
+  /** A figure: the tool gets a number ("$15" is 15, "15,000" is 15000), and it does not name the tile. */
+  number?: boolean;
   /** Renders a <select> instead of a text input. */
   select?: { value: string; label: string }[];
   default?: string;
@@ -187,7 +189,7 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     tool: GAME_TILE,
     label: 'Games',
     icon: Gamepad2,
-    blurb: 'Play Snake, Brick breaker, 2048 or Memory right on the board',
+    blurb: 'Play Snake, Brick breaker, 2048 or the memory game Find the pairs right on the board',
     category: 'Games',
     defaultDensity: 'detailed',
     fields: [{
@@ -198,14 +200,14 @@ export const WIDGET_CATALOG: WidgetDef[] = [
         { value: 'snake', label: 'Snake' },
         { value: 'breakout', label: 'Brick breaker' },
         { value: '2048', label: '2048' },
-        { value: 'memory', label: 'Memory match' }
+        { value: 'memory', label: 'Find the pairs' }
       ]
     }],
     presets: [
       { label: 'Snake', args: { game: 'snake' }, tileLabel: 'Snake' },
       { label: 'Brick breaker', args: { game: 'breakout' }, tileLabel: 'Brick breaker' },
       { label: '2048', args: { game: '2048' }, tileLabel: '2048' },
-      { label: 'Memory match', args: { game: 'memory' }, tileLabel: 'Memory match' }
+      { label: 'Find the pairs', args: { game: 'memory' }, tileLabel: 'Find the pairs' }
     ]
   },
   // -------------------------------------------------------------- Markets ----
@@ -213,7 +215,7 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     tool: 'get_ticker_tape',
     label: 'Market tape',
     icon: CandlestickChart,
-    blurb: 'A scrolling tape of live quotes',
+    blurb: 'Several prices at once, with how each one moved',
     category: 'Markets',
     defaultDensity: 'detailed',
     fields: [{ key: 'symbols', label: 'Symbols (comma-separated)', placeholder: 'Blank = major indices', list: true, optional: true }],
@@ -243,21 +245,10 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     tool: 'get_market_sentiment',
     label: 'Fear & Greed',
     icon: Gauge,
-    blurb: 'Live sentiment gauges for stocks and crypto',
+    blurb: 'How nervous or confident the crypto market is, once a day',
     category: 'Markets',
     defaultDensity: 'compact',
-    fields: [
-      {
-        key: 'market',
-        label: 'Market',
-        select: [
-          { value: 'both', label: 'Stocks + crypto' },
-          { value: 'stocks', label: 'Stocks' },
-          { value: 'crypto', label: 'Crypto' }
-        ],
-        default: 'both'
-      }
-    ]
+    fields: []
   },
   {
     tool: 'get_yield_curve',
@@ -281,7 +272,7 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     tool: 'get_national_debt',
     label: 'US debt clock',
     icon: Landmark,
-    blurb: 'The national debt, ticking live',
+    blurb: 'The national debt, counted on from the last published day',
     category: 'Markets',
     defaultDensity: 'compact',
     fields: []
@@ -290,7 +281,7 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     tool: 'exchange_rate',
     label: 'Exchange rate',
     icon: ArrowRightLeft,
-    blurb: 'Live fiat FX rate (ECB)',
+    blurb: 'Daily fiat exchange rate (central banks)',
     category: 'Markets',
     defaultDensity: 'compact',
     fields: [
@@ -342,23 +333,23 @@ export const WIDGET_CATALOG: WidgetDef[] = [
         label: 'US core set',
         args: {
           tiles: [
-            { label: 'CPI (YoY)', seriesId: 'CPIAUCSL', unit: '%' },
-            { label: 'Unemployment', seriesId: 'UNRATE', unit: '%' },
-            { label: 'Fed funds', seriesId: 'FEDFUNDS', unit: '%' },
-            { label: '30Y mortgage', seriesId: 'MORTGAGE30US', unit: '%' }
+            { label: 'Inflation', seriesId: 'CPIAUCSL' },
+            { label: 'Unemployment', seriesId: 'UNRATE' },
+            { label: 'Fed funds rate', seriesId: 'FEDFUNDS' },
+            { label: '30-year mortgage', seriesId: 'MORTGAGE30US' }
           ]
         },
         tileLabel: 'US indicators'
       }
     ],
-    note: 'Live values need a (free) FRED key on the server.'
+    note: 'Readings come from FRED, each with the month it is for.'
   },
   // --------------------------------------------------------------- Crypto ----
   {
     tool: 'crypto_price',
     label: 'Crypto price',
     icon: Bitcoin,
-    blurb: 'Price, market cap and 24h change',
+    blurb: 'A coin’s price, its change in 24 hours and what all of its coins are worth',
     category: 'Crypto',
     defaultDensity: 'compact',
     fields: [{ key: 'coin', label: 'Coin', placeholder: 'bitcoin, ethereum, solana…' }],
@@ -430,7 +421,161 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     fields: [{ key: 'flightNumber', label: 'Flight number', placeholder: 'UA2402' }],
     note: 'Live tracking depends on provider availability.'
   },
+  {
+    tool: 'transit_departures',
+    label: 'Departures',
+    icon: TramFront,
+    blurb: 'The next trains, trams and buses from a station',
+    category: 'Travel & places',
+    defaultDensity: 'compact',
+    fields: [
+      { key: 'station', label: 'Station or stop', placeholder: 'Oxford Circus, Zürich HB, Oslo S' },
+      { key: 'place', label: 'City or country', placeholder: 'London, Switzerland, Norway', optional: true }
+    ],
+    note: 'Live for London, Switzerland and Norway.'
+  },
   // --------------------------------------------------- Calendars & more ----
+  {
+    tool: 'space_launches',
+    label: 'Rocket launches',
+    icon: Rocket,
+    blurb: 'A countdown to the next launch, anywhere',
+    category: 'Calendars & more',
+    defaultDensity: 'compact',
+    fields: [{ key: 'about', label: 'Only this rocket or company', placeholder: 'Blank = all launches', optional: true }]
+  },
+  {
+    tool: 'sky_tonight',
+    label: 'Sky tonight',
+    icon: Telescope,
+    blurb: 'What is up, where to look, and the best hour to go out',
+    category: 'Calendars & more',
+    defaultDensity: 'compact',
+    fields: [{ key: 'place', label: 'Place', placeholder: 'Blank = where you are', optional: true }],
+    presets: [
+      { label: 'Here', args: {}, tileLabel: 'Sky tonight' },
+      { label: 'Northern lights', args: { focus: 'aurora' }, tileLabel: 'Northern lights' },
+      { label: 'Next eclipse', args: { focus: 'eclipse' }, tileLabel: 'Next eclipse' }
+    ]
+  },
+  {
+    tool: 'sports_matches',
+    label: 'Football',
+    icon: Trophy,
+    blurb: 'Fixtures, results and the table of a league or club',
+    category: 'Calendars & more',
+    defaultDensity: 'compact',
+    fields: [
+      { key: 'competition', label: 'League', placeholder: 'Premier League, La Liga, Serie A' },
+      { key: 'team', label: 'Club', placeholder: 'Blank = the whole league', optional: true }
+    ],
+    note: 'Eight European leagues, from a list kept by volunteers. Results can come late, and the tile says up to when it has them.'
+  },
+  {
+    tool: 'search_books',
+    label: 'Books',
+    icon: BookOpen,
+    blurb: 'Covers to pick from, with free copies and editions',
+    category: 'Calendars & more',
+    defaultDensity: 'compact',
+    fields: [
+      { key: 'subject', label: 'About', placeholder: 'time travel, gardening', optional: true },
+      { key: 'author', label: 'Author', placeholder: 'Blank = anyone', optional: true },
+      { key: 'title', label: 'One book', placeholder: 'Blank = a list', optional: true }
+    ],
+    note: 'Fill in at least one. Books come from Open Library.',
+    presets: [
+      { label: 'Time travel', args: { subject: 'time travel' }, tileLabel: 'Books about time travel' },
+      { label: 'Free classics', args: { subject: 'classic literature', free_only: true }, tileLabel: 'Free classics' }
+    ]
+  },
+  {
+    tool: 'find_products',
+    label: 'Product finder',
+    icon: ShoppingBag,
+    blurb: 'Models that fit what you need, side by side',
+    category: 'Essentials',
+    defaultDensity: 'compact',
+    fields: [
+      { key: 'need', label: 'What you need', placeholder: 'quiet dishwasher under 700' },
+      { key: 'what', label: 'Kind of thing', placeholder: 'dishwasher, running shoes, laptop' }
+    ],
+    note: 'Prices come from shops in one public list and are asked for when you open the board.',
+    presets: [
+      { label: 'Quiet dishwasher', args: { need: 'quiet dishwasher', what: 'dishwasher' }, tileLabel: 'Quiet dishwashers' },
+      { label: 'Running shoes', args: { need: 'running shoes for flat feet', what: 'running shoes' }, tileLabel: 'Running shoes for flat feet' },
+      { label: 'Laptop for video', args: { need: 'laptop for editing video', what: 'laptop' }, tileLabel: 'Laptops for video' }
+    ]
+  },
+  {
+    tool: 'check_recalls',
+    label: 'Recall check',
+    icon: ShieldCheck,
+    blurb: 'Whether something you own is on an official recall list',
+    category: 'Essentials',
+    defaultDensity: 'compact',
+    fields: [
+      { key: 'brand', label: 'Brand', placeholder: 'Blank = any brand', optional: true },
+      { key: 'product', label: 'What it is', placeholder: 'crib, space heater, peanut butter' },
+      { key: 'model', label: 'Model', placeholder: 'From the label, if you have it', optional: true }
+    ],
+    note: 'Looks in the US, the EU and, for food, the UK. For a car, put the make in Brand, the model in What it is, and pick the year on the card.',
+    presets: [
+      { label: 'My things', args: { mine: true }, tileLabel: 'My things' },
+      { label: 'Peanut butter', args: { product: 'peanut butter' }, tileLabel: 'Peanut butter recalls' },
+      { label: 'Space heaters', args: { product: 'space heater' }, tileLabel: 'Space heater recalls' }
+    ]
+  },
+  {
+    tool: 'compare_cars',
+    label: 'Car chooser',
+    icon: Car,
+    blurb: 'Which car costs least to run for you, its recalls, and the years to avoid',
+    category: 'Essentials',
+    defaultDensity: 'compact',
+    fields: [
+      { key: 'cars', label: 'Cars', placeholder: '2024 Honda CR-V, 2024 Toyota RAV4 hybrid', list: true },
+      { key: 'miles_per_year', label: 'Miles a year', placeholder: 'Blank = 15,000', optional: true, number: true }
+    ],
+    note: 'US figures, for cars sold there. No open source has car prices, so you type yours on the card.',
+    presets: [
+      { label: 'CR-V or RAV4', args: { cars: ['Honda CR-V', 'Toyota RAV4'] }, tileLabel: 'CR-V or RAV4' },
+      { label: 'Corolla or Civic', args: { cars: ['Toyota Corolla', 'Honda Civic'] }, tileLabel: 'Corolla or Civic' }
+    ]
+  },
+  {
+    tool: 'find_game_deals',
+    label: 'Game deals',
+    icon: Tag,
+    blurb: 'PC game prices by store, the lowest ever, and your list',
+    category: 'Essentials',
+    defaultDensity: 'compact',
+    fields: [
+      { key: 'games', label: 'Games', placeholder: 'Up to 8 titles, or blank for what is on sale', list: true, optional: true },
+      { key: 'max_price', label: 'Pay up to', placeholder: 'In US dollars', optional: true, number: true }
+    ],
+    note: 'US store prices from CheapShark. Prices are checked when you open the board. There are no alerts.',
+    presets: [
+      { label: 'My games', args: { mine: true }, tileLabel: 'My games' },
+      { label: 'On sale now', args: {}, tileLabel: 'Games on sale' },
+      { label: 'Good and under $15', args: { max_price: 15, min_rating: 85 }, tileLabel: 'Good games under $15' }
+    ]
+  },
+  {
+    tool: 'read_medicine_label',
+    label: 'Medicine leaflet',
+    icon: Pill,
+    blurb: 'What the official US label says, and where one names another',
+    category: 'Essentials',
+    defaultDensity: 'compact',
+    fields: [{ key: 'medicines', label: 'Medicines', placeholder: 'One to five names, with commas between' }],
+    note: 'US labels, quoted word for word. It never says that something is safe, and it is not advice.',
+    presets: [
+      { label: 'My medicines', args: { mine: true }, tileLabel: 'My medicines' },
+      { label: 'One label', args: { medicines: 'ibuprofen' }, tileLabel: 'Ibuprofen label' },
+      { label: 'Two side by side', args: { medicines: 'ibuprofen, warfarin' }, tileLabel: 'Two labels side by side' }
+    ]
+  },
   {
     tool: 'get_econ_calendar',
     label: 'Econ calendar',
@@ -439,7 +584,7 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     category: 'Calendars & more',
     defaultDensity: 'compact',
     fields: [],
-    note: 'Live events need a (free) Finnhub key on the server.'
+    note: 'Dates come from FRED and Finnhub. When neither has any, the tile says so.'
   },
   {
     tool: 'get_earnings_calendar',
@@ -449,7 +594,21 @@ export const WIDGET_CATALOG: WidgetDef[] = [
     category: 'Calendars & more',
     defaultDensity: 'compact',
     fields: [],
-    note: 'Live events need a (free) Finnhub key on the server.'
+    note: 'Dates come from Finnhub. When it has none, the tile says so.'
+  },
+  {
+    tool: 'get_company_filings',
+    label: 'Company reports',
+    icon: Landmark,
+    blurb: 'Sales, profit and filings of a US-listed company',
+    category: 'Markets',
+    defaultDensity: 'compact',
+    fields: [{ key: 'company', label: 'Company or ticker', placeholder: 'Microsoft or MSFT' }],
+    presets: [
+      { label: 'Apple', args: { company: 'AAPL' }, tileLabel: 'Apple reports' },
+      { label: 'Microsoft', args: { company: 'MSFT' }, tileLabel: 'Microsoft reports' },
+      { label: 'Nvidia', args: { company: 'NVDA' }, tileLabel: 'Nvidia reports' }
+    ]
   },
   // ----------------------------------------------------- Connected accounts ----
   {
@@ -552,6 +711,10 @@ export const buildTileFromFields = (
       // build_portfolio expects holdings as [{ symbol }] watch-only entries.
       args[f.key] = def.tool === 'build_portfolio' ? items.map((symbol) => ({ symbol: symbol.toUpperCase() })) : items;
       labelParts.push(items.join(', '));
+    } else if (f.number) {
+      const n = Number(raw.replace(/[^\d.]/g, ''));
+      if (n > 0) args[f.key] = n;
+      else if (!f.optional) return null;
     } else {
       args[f.key] = raw;
       if (!f.select) labelParts.push(raw);
@@ -569,7 +732,7 @@ export const buildTileFromFields = (
   // play_game: a local playable tile — label by the chosen game.
   if (def.tool === GAME_TILE) {
     const game = typeof args.game === 'string' && args.game ? args.game : 'snake';
-    const labels: Record<string, string> = { snake: 'Snake', breakout: 'Brick breaker', '2048': '2048', memory: 'Memory match' };
+    const labels: Record<string, string> = { snake: 'Snake', breakout: 'Brick breaker', '2048': '2048', memory: 'Find the pairs' };
     return { tool: def.tool, args: { game }, label: labels[game] ?? 'Game', density };
   }
   // email: a connector tile that resolves the user's Gmail at render time — label by box.

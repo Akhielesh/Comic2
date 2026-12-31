@@ -19,8 +19,12 @@ import { getActiveConnection, toConnectionRef, type ConnectionRow } from '../../
 import { getValidAccessToken } from '../../connectors/credentials.js';
 import { retrieveItems } from '../../connectors/retrieval.js';
 import { ConnectorAuthError, type AccountConnector, type NormalizedItem } from '../../connectors/types.js';
+import { GmailConnector } from '../../connectors/connectors/gmail.js';
 import { GoogleCalendarConnector } from '../../connectors/connectors/googleCalendar.js';
 import { findFreeSlots, describeSlot } from '../../../../shared/freeTime.js';
+import { clip, senderName, sortMail, type MailNeed } from '../../../../shared/mail/needs.js';
+import { ACCOUNTS, type AccountId } from '../capability/intents.js';
+import { connectStep } from '../capability/nextRoutes.js';
 
 interface DisplayItem {
   title?: string | null;
@@ -30,14 +34,34 @@ interface DisplayItem {
   occurredAt?: string | null;
 }
 
+/** The account behind a label, when the chat has a button that links it. */
+const linkable = (label: string): AccountId | undefined =>
+  (Object.keys(ACCOUNTS) as AccountId[]).find((id) => ACCOUNTS[id].name === label || ACCOUNTS[id].name === `Google ${label}`);
+
+/** The Connect button for an account, as the next step of a result that could not read it. */
+const connectButton = (label: string, again: boolean): Pick<ToolExecResult, 'failure' | 'nextStep'> => {
+  const id = linkable(label);
+  const step = id && connectStep([id], { again });
+  return { failure: 'not_connected', ...(step ? { nextStep: step } : {}) };
+};
+
 const notConnected = (label: string): ToolExecResult => ({
-  content: `No ${label} connection found for this account. Ask the user to connect ${label} in the Connectors section, then try again.`,
-  notice: { level: 'info', message: `${label} isn't connected`, fix: `Open Connectors → connect ${label}.` }
+  content: `${label} is not linked for this person, so nothing was read. Say that in one line. Do not guess what is in it.`,
+  ...connectButton(label, false),
+  notice: { level: 'info', message: `${label} is not linked yet.`, fix: `Connect ${label} in Settings, under Connectors.` }
 });
 
 const needsAuth = (label: string): ToolExecResult => ({
-  content: `The ${label} connection's authorization has expired or was revoked. Ask the user to reconnect ${label} in Connectors.`,
-  notice: { level: 'warn', message: `${label} needs reconnect`, fix: `Open Connectors → reconnect ${label}.` }
+  content: `The access to ${label} has run out or was taken back, so nothing was read. Say that in one line and that it takes one tap to link it again. Do not guess what is in it.`,
+  ...connectButton(label, true),
+  notice: { level: 'warn', message: `${label} needs to be linked again.`, fix: `Reconnect ${label} in Settings, under Connectors.` }
+});
+
+/** The account is linked and its service did not answer. */
+const didNotAnswer = (label: string, err: unknown): ToolExecResult => ({
+  content: `${label} did not answer (${(err as Error)?.message || 'unknown error'}). Nothing was read: say so in one line and offer to try again. Do not guess what is in it.`,
+  failure: 'provider',
+  notice: { level: 'warn', message: `${label} did not answer just now. Try again in a moment.` }
 });
 
 const signInFirst = (): ToolExecResult => ({
@@ -80,7 +104,7 @@ const resolve = async (
   try {
     connection = await getActiveConnection(ctx.userId, connectorId);
   } catch {
-    return { fail: { content: `Could not look up the ${label} connection right now.`, notice: { level: 'warn', message: 'lookup failed' } } };
+    return { fail: { content: `Could not check whether ${label} is linked right now. Say so in one line and offer to try again.`, failure: 'provider', notice: { level: 'warn', message: `Could not check ${label} just now. Try again in a moment.` } } };
   }
   if (!connection) return { fail: notConnected(label) };
   return { connection, connector };
@@ -107,7 +131,7 @@ const fetchAndFormat = async (
     return formatItems(label, (data?.items || []) as DisplayItem[], query);
   } catch (err) {
     if (err instanceof ConnectorAuthError) return needsAuth(label);
-    return { content: `${label} request failed: ${(err as Error)?.message || 'unknown error'}.`, notice: { level: 'warn', message: `${label} error` } };
+    return didNotAnswer(label, err);
   }
 };
 
@@ -144,7 +168,27 @@ interface EmailRowLike {
   snippet?: string | null;
   url?: string;
   unread?: boolean;
+  threadId?: string | null;
+  from?: { name?: string; email?: string } | null;
+  date?: string | null;
+  category?: string | null;
+  bulk?: boolean;
+  lastFromMe?: boolean;
+  answered?: boolean;
+  to?: string | null;
 }
+
+const MAIL_NEEDS: Record<MailNeed, string> = { answer: 'wants an answer', pay: 'to pay', wait: 'waiting for them', read: 'to read' };
+
+/** What the card shows, for the answer beside it: sorted the same way, a dozen lines at most. */
+const mailLines = (emails: EmailRowLike[]): string => {
+  const rank: MailNeed[] = ['answer', 'pay', 'wait', 'read'];
+  const rows = emails.map((e) => ({ e, sort: sortMail(e) })).sort((a, b) => rank.indexOf(a.sort.need) - rank.indexOf(b.sort.need));
+  const lines = rows.slice(0, 12).map(({ e, sort }) =>
+    `- ${MAIL_NEEDS[sort.need]}: ${sort.need === 'wait' ? `written to ${clip(e.to || 'somebody', 60)}` : senderName(e.from)}, "${clip(e.subject || '(no subject)', 90)}"${sort.words ? `: ${sort.words}` : ''}${sort.amount ? ` (${sort.amount}${sort.due ? `, due ${sort.due}` : ''})` : ''} [id ${e.id}${e.date ? `, ${e.date.slice(0, 10)}` : ''}]`
+  );
+  return `${lines.join('\n')}${rows.length > 12 ? `\n${rows.length - 12} more are in the card.` : ''}`;
+};
 
 const enc = (s: string): string => encodeURIComponent(s || '');
 
@@ -187,14 +231,16 @@ const emailWidget = async (
   const userQ = (opts.q || '').trim();
   const catQ = userQ || category === 'all' ? '' : `category:${category}`;
   const q = [catQ, userQ].filter(Boolean).join(' ');
+  const read = (resource: string, params: Record<string, unknown>) =>
+    r.connector.fetch({ connection: toConnectionRef(r.connection), getAccessToken: () => getValidAccessToken(r.connection, r.connector), resource, params }) as Promise<{ emails?: EmailRowLike[]; nextCursor?: string | null }>;
   try {
-    const data = (await r.connector.fetch({
-      connection: toConnectionRef(r.connection),
-      getAccessToken: () => getValidAccessToken(r.connection, r.connector),
-      resource: box,
-      params: { q, max: Math.min(50, opts.max || 25) }
-    })) as { emails?: EmailRowLike[]; nextCursor?: string | null };
-    const emails = data.emails || [];
+    // What the person still waits for sits in their sent mail, not in the inbox. It is a bonus: without it the card still stands.
+    const [data, sent] = await Promise.all([
+      read(box, { q, max: Math.min(50, opts.max || 25) }),
+      box === 'inbox' && !userQ ? read('waiting', {}).catch((err: unknown) => { if (err instanceof ConnectorAuthError) throw err; return null; }) : null
+    ]);
+    const mine = new Set((sent?.emails || []).map((e) => e.threadId).filter(Boolean));
+    const emails = (data.emails || []).map((e) => (e.threadId && mine.has(e.threadId) ? { ...e, answered: true } : e));
     const artifactData = {
       box,
       category: userQ ? undefined : category === 'all' ? undefined : category,
@@ -203,11 +249,14 @@ const emailWidget = async (
       connectionId: r.connection.id,
       query: opts.q || '',
       emails,
-      nextCursor: data.nextCursor ?? null
+      nextCursor: data.nextCursor ?? null,
+      ...(sent?.emails ? { waiting: sent.emails } : {}),
+      ...(GmailConnector.hasWriteScope(r.connection.granted_scopes) ? { canModify: true } : {}),
+      fetchedAt: new Date().toISOString()
     };
     const noun = box === 'unread' ? 'unread message' : 'message';
     const summary = emails.length
-      ? `Loaded ${emails.length} ${noun}${emails.length === 1 ? '' : 's'} from ${r.connection.account_identifier}${opts.q ? ` matching "${opts.q}"` : ''}. An interactive email widget is shown — the user can search, open and reply from it. Briefly note the top senders/subjects; don't dump the whole list.`
+      ? `Loaded ${emails.length} ${noun}${emails.length === 1 ? '' : 's'} from ${r.connection.account_identifier}${opts.q ? ` matching "${opts.q}"` : ''}. The card beside your answer sorts them by what to do and opens each one. Say in one or two sentences who wants an answer and what is due; do not list the mails again.\n${mailLines([...emails, ...(sent?.emails || [])])}`
       : `No ${noun}s${opts.q ? ` matching "${opts.q}"` : ''} in ${r.connection.account_identifier}.`;
     return {
       content: summary,
@@ -219,7 +268,7 @@ const emailWidget = async (
     };
   } catch (err) {
     if (err instanceof ConnectorAuthError) return needsAuth('Gmail');
-    return { content: `Gmail request failed: ${(err as Error)?.message || 'unknown error'}.`, notice: { level: 'warn', message: 'Gmail error' } };
+    return didNotAnswer('Gmail', err);
   }
 };
 
@@ -333,6 +382,7 @@ const calendarAgendaWidget = async (
       timezone: tz || null,
       query: opts.q || '',
       window: data.window,
+      fetchedAt: new Date().toISOString(),
       events
     };
     // Give the MODEL the actual events (not just a count) so it can answer "what do I
@@ -372,7 +422,7 @@ const calendarAgendaWidget = async (
     };
   } catch (err) {
     if (err instanceof ConnectorAuthError) return needsAuth('Calendar');
-    return { content: `Calendar request failed: ${(err as Error)?.message || 'unknown error'}.`, notice: { level: 'warn', message: 'Calendar error' } };
+    return didNotAnswer('Calendar', err);
   }
 };
 
@@ -386,6 +436,44 @@ const makeCalendarAgenda = (ctx?: ToolContext): ChatTool => ({
   }),
   execute: (args) => calendarAgendaWidget(ctx, { q: String(args.query || ''), days: Number(args.days) || 14 })
 });
+
+const DAY_MS = 24 * 3600_000;
+/** A draft waits this long for the calendar around it, no longer. */
+const AROUND_WAIT_MS = 4000;
+
+/**
+ * What a draft sits next to: the events of its days and, for a change, the event as it is now. The person then sees a
+ * clash before they say yes. Best effort: without it the card says that the calendar was not read.
+ */
+const aroundDraft = async (
+  r: { connection: Parameters<typeof toConnectionRef>[0]; connector: { fetch: (input: never) => Promise<unknown> } },
+  drafts: Record<string, unknown>[],
+  eventId?: string
+): Promise<{ day?: Record<string, unknown>; before?: CalEventView }> => {
+  const signal = AbortSignal.timeout(AROUND_WAIT_MS);
+  const read = (resource: string, params: Record<string, unknown>) =>
+    r.connector.fetch({ connection: toConnectionRef(r.connection), getAccessToken: () => getValidAccessToken(r.connection, r.connector as never), resource, params, signal } as never);
+  let before: CalEventView | undefined;
+  try {
+    if (eventId) before = ((await read('event', { eventId })) as { event?: CalEventView }).event;
+  } catch {
+    /* the card shows what is asked for, without what is there now */
+  }
+  try {
+    const times = [...drafts, ...(before ? [before] : [])].flatMap((e) => [Date.parse(String(e.start || '')), Date.parse(String(e.end || e.start || ''))]).filter(Number.isFinite);
+    if (!times.length) return { before };
+    // A day more on each side: the time zone the days are drawn in is the reader's.
+    const from = Math.min(...times) - DAY_MS;
+    const to = Math.min(Math.max(...times) + DAY_MS, from + 32 * DAY_MS);
+    const page = (await read('agenda', { timeMin: new Date(from).toISOString(), timeMax: new Date(to).toISOString(), max: AGENDA_PAGE })) as { events?: CalEventView[] };
+    const events = page.events || [];
+    // A full page says nothing about the time after its last event.
+    const until = events.length >= AGENDA_PAGE ? Date.parse(String(events[events.length - 1]?.start || '')) || from : to;
+    return { before, day: { events, from: new Date(from).toISOString(), to: new Date(until).toISOString(), readAt: new Date().toISOString() } };
+  } catch {
+    return { before };
+  }
+};
 
 /** Build a calendar write-DRAFT artifact (the user confirms it; the model never writes). */
 const calendarDraft = async (
@@ -405,6 +493,7 @@ const calendarDraft = async (
     : !canWrite
       ? ' (This Calendar connection is read-only — the user needs to reconnect to grant edit access, then confirm.)'
       : '';
+  const { day, before } = connected ? await aroundDraft(r, [event], action === 'create' ? undefined : String(event.eventId || '')) : {};
   return {
     content: `Prepared a request to ${verb} ${title}. A confirmation card is shown — nothing changes until the user clicks confirm.${note}`,
     artifacts: [
@@ -416,6 +505,8 @@ const calendarDraft = async (
           account: connection?.account_identifier,
           canWrite,
           event,
+          ...(day ? { day } : {}),
+          ...(before ? { before } : {}),
           ...extra
         }
       }
@@ -452,6 +543,7 @@ const calendarDraftMulti = async (
     : !canWrite
       ? ' (This Calendar connection is read-only — reconnect to grant edit access, then confirm.)'
       : '';
+  const { day } = connected ? await aroundDraft(r, events) : {};
   return {
     content: `Prepared ${events.length} events to add. A confirmation card lists them with an “Add all” action — nothing changes until the user confirms.${note} Tell the user what you found and that they can review/confirm.`,
     artifacts: [
@@ -459,7 +551,7 @@ const calendarDraftMulti = async (
         type: 'calendar_event_draft',
         // `event` mirrors the first so older single-event code paths stay safe; the card
         // renders the full `events` list when present.
-        data: { action: 'create', connectionId: connection?.id, account: connection?.account_identifier, canWrite, event: events[0], events }
+        data: { action: 'create', connectionId: connection?.id, account: connection?.account_identifier, canWrite, event: events[0], events, ...(day ? { day } : {}) }
       }
     ]
   };
@@ -623,7 +715,7 @@ const makeSheetsRead = (ctx?: ToolContext): ChatTool => ({
       return { content: `Read ${rows.length} row(s) from the sheet. Analyze/summarize as asked:\n${preview}` };
     } catch (err) {
       if (err instanceof ConnectorAuthError) return needsAuth('Google Sheets');
-      return { content: `Sheets read failed: ${(err as Error)?.message || 'unknown error'}.`, notice: { level: 'warn', message: 'Sheets error' } };
+      return didNotAnswer('Google Sheets', err);
     }
   }
 });
@@ -676,7 +768,7 @@ const makeConnectedSearch = (ctx?: ToolContext): ChatTool => ({
       }));
       return formatItems('Connected data', display, String(args.query || ''));
     } catch (err) {
-      return { content: `Connected-data search failed: ${(err as Error)?.message || 'unknown error'}.`, notice: { level: 'warn', message: 'search error' } };
+      return didNotAnswer('The search over linked accounts', err);
     }
   }
 });
@@ -789,6 +881,7 @@ const makeCalendarFreeTime = (ctx?: ToolContext): ChatTool => ({
               canWrite,
               timezone: tz,
               window: truncated ? { timeMin: data.window?.timeMin ?? new Date(now).toISOString(), timeMax: new Date(to).toISOString() } : data.window,
+              fetchedAt: new Date().toISOString(),
               events,
               freeSlots: slots.slice(0, 60).map(({ start, end }) => ({ start, end })),
               view: 'week'
@@ -798,7 +891,7 @@ const makeCalendarFreeTime = (ctx?: ToolContext): ChatTool => ({
       };
     } catch (err) {
       if (err instanceof ConnectorAuthError) return needsAuth('Calendar');
-      return { content: `Calendar request failed: ${(err as Error)?.message || 'unknown error'}.`, notice: { level: 'warn', message: 'Calendar error' } };
+      return didNotAnswer('Calendar', err);
     }
   }
 });

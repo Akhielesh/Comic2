@@ -119,6 +119,13 @@ Tagged `platform-core-v1.0.0` after admin QA.
   New test helpers: `FAKE_WIRE_CRYPTO`, `FAKE_APP_SECRET`, `FAKE_KEY_ID`, `FAKE_SUB_SECRET`, `fakeSub`,
   `fakeKeyRing`, `fakeClientConfig` (the real client against the fake).
 
+### Decks as stories (before the tag)
+
+- **`models/deck`:** `DeckStory` with `StoryInputSchema` / `checkStoryInput`; `layoutStory`, `sceneOverlaps` and
+  `DeckScenes`; nine looks (`LOOKS`, `lookFor`); the edits `editSlide`, `moveSlide`, `copySlide`, `hideSlide`,
+  `removeSlide` and `placeSlides`; `storyFromDeck`. DeckSpec v1, its ops and its checks are unchanged.
+- **Tools:** `deck_create` takes `StoryInputSchema` and answers with `pictures` in place of `overlaps`.
+
 ### Release (W1.11)
 
 - `.github/workflows/release-platform-core.yml` attaches both flavours, `MANIFEST.json` (`clean === true` asserted)

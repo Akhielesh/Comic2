@@ -1,13 +1,15 @@
 // Knowledge & reference tools — all free, keyless public APIs.
 //
-// Wikipedia, Free Dictionary, Datamuse, Open Library, arXiv and
-// Hacker News. Each returns clean structured text the model synthesizes PLUS a
+// Wikipedia, Free Dictionary, Datamuse, arXiv and Hacker News (books have their
+// own file, books.ts). Each returns clean structured text the model synthesizes PLUS a
 // rich artifact card where the data is genuinely structured (document /
 // news_results); every network failure degrades to a message.
 
 import type { ChatTool } from './types.js';
 import type { DocumentArtifact, NewsItem, NewsResultsArtifact } from '../../../../apiTypes.js';
 import { fetchJson, fetchText } from './http.js';
+import { decodeText } from './pageTree.js';
+import { notAnswered, notFound } from './sourceAnswers.js';
 import { wikiSearch, wikiSummary } from './wikipedia.js';
 
 // --- Wikipedia: search → summary (extract + thumbnail + canonical URL) ----------
@@ -40,10 +42,10 @@ export const wikiLookupTool: ChatTool = {
   },
   execute: async (args, signal) => {
     const query = String(args?.query || '').trim();
-    if (!query) return { content: 'No topic was provided to look up.' };
+    if (!query) return { content: 'No topic was provided to look up.', failure: 'input' };
     try {
       const [top] = await wikiSearch(WIKI_HOST, query, 1, { signal });
-      if (!top) return { content: `No Wikipedia article found for "${query}".` };
+      if (!top) return notFound({ source: 'Wikipedia', title: `Look up ${query}`, search: query }, `No Wikipedia article found for "${query}".`);
       const summary = await wikiSummary(WIKI_HOST, top.key, { signal });
       const url = summary.url;
       const extract = summary.extract || top.excerpt?.replace(/<[^>]+>/g, '') || top.description || '';
@@ -58,12 +60,12 @@ export const wikiLookupTool: ChatTool = {
       });
       return {
         content,
-        citations: [{ url, title: summary.title || top.title }],
+        citations: [{ url, title: summary.title || top.title, text: extract, readAt: new Date().toISOString(), credit: 'Wikipedia, CC BY-SA 4.0' }],
         ...(thumb ? { images: [{ url: thumb, title: summary.title || top.title, source: 'Wikipedia' }] } : {}),
         artifacts: [{ type: 'document', data: doc }]
       };
     } catch (err) {
-      return { content: `Wikipedia lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return notAnswered({ source: 'Wikipedia', title: `Look up ${query}`, search: query }, err, signal);
     }
   }
 };
@@ -105,14 +107,14 @@ export const defineWordTool: ChatTool = {
   },
   execute: async (args, signal) => {
     const word = String(args?.word || '').trim().split(/\s+/)[0];
-    if (!word) return { content: 'No word was provided to define.' };
+    if (!word) return { content: 'No word was provided to define.', failure: 'input' };
     try {
       const entries = await fetchJson<DictEntry[]>(
         `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word.toLowerCase())}`,
         { signal }
       );
       const entry = Array.isArray(entries) ? entries[0] : undefined;
-      if (!entry?.meanings?.length) return { content: `No definition found for "${word}".` };
+      if (!entry?.meanings?.length) return notFound({ source: 'The dictionary', title: `Define ${word}`, search: `${word} definition` }, `No definition found for "${word}".`);
       const lines = entry.meanings
         .slice(0, 4)
         .map((m) => {
@@ -129,8 +131,7 @@ export const defineWordTool: ChatTool = {
         artifacts: [{ type: 'document', data: dictToDocument(entry, word) }]
       };
     } catch (err) {
-      const msg = (err as Error)?.message || 'unknown error';
-      return { content: msg.includes('404') ? `No dictionary entry found for "${word}".` : `Dictionary lookup failed: ${msg}.` };
+      return notAnswered({ source: 'The dictionary', title: `Define ${word}`, search: `${word} definition` }, err, signal);
     }
   }
 };
@@ -166,87 +167,16 @@ export const wordAssocTool: ChatTool = {
   execute: async (args, signal) => {
     const word = String(args?.word || '').trim();
     const relation = (DATAMUSE_PARAM[(args?.relation as WordRel) || 'related'] ? (args?.relation as WordRel) : 'related') || 'related';
-    if (!word) return { content: 'No seed word was provided.' };
+    if (!word) return { content: 'No seed word was provided.', failure: 'input' };
     try {
       const data = await fetchJson<{ word: string; score?: number }[]>(
         `https://api.datamuse.com/words?${DATAMUSE_PARAM[relation]}=${encodeURIComponent(word)}&max=20`,
         { signal }
       );
-      if (!Array.isArray(data) || !data.length) return { content: `No ${relation.replace('_', ' ')} found for "${word}".` };
+      if (!Array.isArray(data) || !data.length) return notFound({ source: 'The word list', title: `Find words for ${word}`, search: `${relation.replace('_', ' ')} of ${word}` }, `No ${relation.replace('_', ' ')} found for "${word}".`);
       return { content: `${relation.replace('_', ' ')} of "${word}": ${data.map((d) => d.word).join(', ')}` };
     } catch (err) {
-      return { content: `Word association failed: ${(err as Error)?.message || 'unknown error'}.` };
-    }
-  }
-};
-
-// --- Open Library: search books -------------------------------------------------
-interface OLDoc {
-  title?: string;
-  author_name?: string[];
-  first_publish_year?: number;
-  key?: string;
-  cover_i?: number;
-  edition_count?: number;
-}
-
-// Document (not resource_bundle) on purpose: search results are a linked reading
-// list, not files we ship — a bundle card would imply downloadable book content.
-/** Map Open Library docs to a linked reading-list document. Pure. */
-export const booksToDocument = (query: string, docs: OLDoc[]): DocumentArtifact => ({
-  title: `Books — ${query}`,
-  subtitle: `${docs.length} result${docs.length === 1 ? '' : 's'} from Open Library`,
-  content: docs
-    .map((d) => {
-      const author = d.author_name?.length ? ` — ${d.author_name.slice(0, 2).join(', ')}` : '';
-      const year = d.first_publish_year ? ` (${d.first_publish_year})` : '';
-      const editions = d.edition_count ? ` · ${d.edition_count} edition${d.edition_count === 1 ? '' : 's'}` : '';
-      return `- [${d.title}](https://openlibrary.org${d.key})${author}${year}${editions}`;
-    })
-    .join('\n'),
-  filename: `books-${query.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}`
-});
-
-export const searchBooksTool: ChatTool = {
-  name: 'search_books',
-  description:
-    'Search for books by title, author or subject via Open Library. Returns titles, authors, first-published year and a cover image with a link. Use when the user asks about books, authors, "books about X", or for reading recommendations.',
-  parameters: {
-    type: 'object',
-    properties: { query: { type: 'string', description: 'Title, author or subject, e.g. "dune frank herbert" or "machine learning".' } },
-    required: ['query']
-  },
-  execute: async (args, signal) => {
-    const query = String(args?.query || '').trim();
-    if (!query) return { content: 'No book search query was provided.' };
-    try {
-      const data = await fetchJson<{ docs?: OLDoc[] }>(
-        `https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&limit=6&fields=title,author_name,first_publish_year,key,cover_i,edition_count`,
-        { signal }
-      );
-      const docs = (data.docs || []).filter((d) => d.title).slice(0, 6);
-      if (!docs.length) return { content: `No books found for "${query}".` };
-      const content = `Books for "${query}":\n${docs
-        .map(
-          (d, i) =>
-            `[${i + 1}] ${d.title}${d.author_name?.length ? ` — ${d.author_name.slice(0, 2).join(', ')}` : ''}${
-              d.first_publish_year ? ` (${d.first_publish_year})` : ''
-            } · https://openlibrary.org${d.key}`
-        )
-        .join('\n')}`;
-      const images = docs
-        .filter((d) => d.cover_i)
-        .slice(0, 4)
-        .map((d) => ({ url: `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg`, title: d.title, source: 'Open Library' }));
-      const citations = docs.map((d) => ({ url: `https://openlibrary.org${d.key}`, title: d.title }));
-      return {
-        content: `${content}\n(A linked reading-list card is shown to the user — don't repeat the list.)`,
-        citations,
-        ...(images.length ? { images } : {}),
-        artifacts: [{ type: 'document', data: booksToDocument(query, docs) }]
-      };
-    } catch (err) {
-      return { content: `Book search failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return notAnswered({ source: 'The word list', title: `Find words for ${word}`, search: `${relation.replace('_', ' ')} of ${word}` }, err, signal);
     }
   }
 };
@@ -254,10 +184,12 @@ export const searchBooksTool: ChatTool = {
 // --- arXiv: search research papers (Atom XML) -----------------------------------
 const atomTag = (block: string, tag: string): string | undefined => {
   const m = block.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i'));
-  return m ? m[1].replace(/\s+/g, ' ').trim() : undefined;
+  return m ? decodeText(m[1]).replace(/\s+/g, ' ').trim() : undefined;
 };
 
 export interface ArxivPaper {
+  /** The whole abstract, for the source's words; the card shows `summary`. */
+  abstract?: string;
   title: string;
   id: string;
   summary: string;
@@ -291,24 +223,25 @@ export const searchPapersTool: ChatTool = {
   },
   execute: async (args, signal) => {
     const query = String(args?.query || '').trim();
-    if (!query) return { content: 'No research query was provided.' };
+    if (!query) return { content: 'No research query was provided.', failure: 'input' };
     try {
       const xml = await fetchText(
         `https://export.arxiv.org/api/query?search_query=all:${encodeURIComponent(query)}&start=0&max_results=5&sortBy=relevance`,
         { signal, accept: 'application/atom+xml, application/xml, text/xml' }
       );
       const entries = xml.match(/<entry\b[\s\S]*?<\/entry>/gi) || [];
-      if (!entries.length) return { content: `No arXiv papers found for "${query}".` };
+      if (!entries.length) return notFound({ source: 'arXiv', title: `Find papers on ${query}`, search: `${query} research paper` }, `No arXiv papers found for "${query}". It holds physics, maths, computing and near fields: look on the web for others.`);
       const papers: ArxivPaper[] = entries.slice(0, 5).map((block) => {
         const title = atomTag(block, 'title') || 'Untitled';
         // arXiv's Atom ids are http:// links; the abstract pages are served over HTTPS.
         const id = (atomTag(block, 'id') || '').replace(/^http:\/\/arxiv\.org\//, 'https://arxiv.org/');
-        const summary = (atomTag(block, 'summary') || '').slice(0, 320);
+        const abstract = atomTag(block, 'summary') || '';
+        const summary = abstract.slice(0, 320);
         const authors = (block.match(/<name>([\s\S]*?)<\/name>/gi) || [])
           .map((a) => a.replace(/<\/?name>/gi, '').trim())
           .slice(0, 3);
         const published = (atomTag(block, 'published') || '').slice(0, 10);
-        return { title, id, summary, authors, published };
+        return { title, id, summary, abstract, authors, published };
       });
       const content = `arXiv papers for "${query}":\n${papers
         .map(
@@ -318,11 +251,16 @@ export const searchPapersTool: ChatTool = {
         .join('\n\n')}\n(A linked papers card is shown to the user — don't repeat the abstracts.)`;
       return {
         content,
-        citations: papers.filter((p) => p.id).map((p) => ({ url: p.id, title: p.title })),
+        citations: papers.filter((p) => p.id).map((p) => ({
+          url: p.id,
+          title: p.title,
+          ...(p.abstract ? { text: p.abstract, readAt: new Date().toISOString() } : {}),
+          ...(p.published ? { publishedAt: p.published } : {})
+        })),
         artifacts: [{ type: 'document', data: papersToDocument(query, papers) }]
       };
     } catch (err) {
-      return { content: `arXiv search failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return notAnswered({ source: 'arXiv', title: `Find papers on ${query}`, search: `${query} research paper` }, err, signal);
     }
   }
 };
@@ -369,7 +307,7 @@ export const hackerNewsTool: ChatTool = {
         : 'https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=8';
       const data = await fetchJson<{ hits?: HNHit[] }>(endpoint, { signal });
       const hits = (data.hits || []).filter((h) => h.title).slice(0, 8);
-      if (!hits.length) return { content: `No Hacker News stories found for "${query}".` };
+      if (!hits.length) return notFound({ source: 'Hacker News', title: query ? `Find tech stories about ${query}` : 'Find the top tech stories', search: `${query || 'top'} tech news` }, `No Hacker News stories found${query ? ` for "${query}"` : ''}.`);
       const content = `Hacker News${query ? ` — "${query}"` : ' front page'}:\n${hits
         .map(
           (h, i) =>
@@ -381,6 +319,7 @@ export const hackerNewsTool: ChatTool = {
       const citations = hits.map((h) => ({
         url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}`,
         title: h.title
+        // No words: points and comments are ours to count, not what the page says.
       }));
       const newsData: NewsResultsArtifact = { query, items: hnToNewsItems(hits) };
       return {
@@ -389,7 +328,7 @@ export const hackerNewsTool: ChatTool = {
         artifacts: [{ type: 'news_results', data: newsData }]
       };
     } catch (err) {
-      return { content: `Hacker News lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      return notAnswered({ source: 'Hacker News', title: query ? `Find tech stories about ${query}` : 'Find the top tech stories', search: `${query || 'top'} tech news` }, err, signal);
     }
   }
 };
@@ -398,7 +337,6 @@ export const KNOWLEDGE_TOOLS: ChatTool[] = [
   wikiLookupTool,
   defineWordTool,
   wordAssocTool,
-  searchBooksTool,
   searchPapersTool,
   hackerNewsTool
 ];

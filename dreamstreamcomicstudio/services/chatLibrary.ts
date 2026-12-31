@@ -1,7 +1,8 @@
 // Library aggregation — a single, cross-session view of every file & image that has
-// passed through Chat Studio. Two sources feed it:
+// passed through Chat Studio. Three sources feed it:
 //   • user uploads      — `turn.attachments` on user turns (images + documents), stored
 //                          as base64 data URLs.
+//   • made files        — the `files` card on assistant turns (what a script saved), as data URLs.
 //   • generated content — `turn.images` on assistant turns (image generation / search
 //                          results), referenced by URL. Variant (regenerate) history is
 //                          included so nothing the model made is lost.
@@ -10,8 +11,10 @@
 // chat sessions that already live in IndexedDB. This keeps it always in sync and avoids
 // a second copy of every asset.
 
-import type { ChatToolImage } from '../apiTypes';
+import type { ChatToolImage, FilesArtifact, MadeFile } from '../apiTypes';
+import { turnCarriesConnectorData } from '../components/chat/connectorPrivacy';
 import type { ChatSession } from './chatStorage';
+import type { FileSource } from './reader/types';
 import { listChatSessions } from './chatStorage';
 
 /** Coarse media class used by the All / Images / Files tabs. */
@@ -22,7 +25,7 @@ export type LibraryItemKind = 'image' | 'file';
  * conflated:
  *   • upload    — a file the user attached.
  *   • generated — an image a model *created* (image-generation tool; embedded as a
- *                 data URL, or tagged with a generation provider).
+ *                 data URL, or tagged with a generation provider), or a file a script made.
  *   • sourced   — an image *found* on the web / returned by a tool or MCP (image
  *                 search etc.) — a pointer to someone else's image, not ours.
  */
@@ -61,6 +64,10 @@ export interface LibraryItem {
   /** Originating conversation, so the user can jump back to its context. */
   sessionId: string;
   sessionTitle: string;
+  /** It came out of a connected account, or was made from one: what is asked about it never goes to a free model. */
+  connected?: true;
+  /** Where the reader finds the file again (services/reader). Nothing for a picture that is only an address. */
+  source?: FileSource;
 }
 
 // Approx decoded byte length of a `data:...;base64,...` URL's payload. Remote URLs
@@ -96,6 +103,9 @@ export const collectLibraryItems = (sessions: ChatSession[]): LibraryItem[] => {
       // 1) Files the user attached (images + documents).
       if (turn.attachments) {
         for (const att of turn.attachments) {
+          // A kept book or document stands in the library itself (services/library), and words quoted from a file are not
+          // one. A file too large for its message is not on it (services/chatFiles/keep.ts).
+          if (att.library || (att.file && att.file.part !== 'whole') || !att.dataUrl) continue;
           const isFile = att.kind === 'document' || att.kind === 'text';
           push({
             id: `att:${att.id}`,
@@ -108,12 +118,42 @@ export const collectLibraryItems = (sessions: ChatSession[]): LibraryItem[] => {
             bytes: dataUrlBytes(att.dataUrl),
             createdAt: turn.createdAt,
             sessionId: session.id,
-            sessionTitle: session.title
+            sessionTitle: session.title,
+            source: { from: 'attachment', chatId: session.id, turnId: turn.id, attachmentId: att.id },
+            ...(att.file?.connected ? { connected: true } : {})
           });
         }
       }
 
-      // 2) Images on assistant turns — current answer plus regenerate history. These
+      const fromAccount = turnCarriesConnectorData(turn) || (turn.variants || []).some((v) => v.connectorData === true) ? { connected: true as const } : {};
+
+      // 2) Files a script made (the `files` card, server/src/ai/tools/runPython.ts), in every version of the answer, each
+      //    once. One from a script that stopped early may not be whole: it stays in its chat, where the card says so.
+      const versions: MadeFile[] = [];
+      for (const cards of [...(turn.variants || []).map((v) => v.artifacts), turn.artifacts]) {
+        for (const file of (cards ?? []).flatMap((c) => (c.type === 'files' ? (c.data as FilesArtifact | undefined)?.files ?? [] : []))) {
+          if (file.partial || !file.dataUri || versions.some((f) => f.name === file.name && f.dataUri === file.dataUri)) continue;
+          versions.push(file);
+          const n = versions.filter((f) => f.name === file.name).length;
+          push({
+            id: `made:${turn.id}:${file.name}${n > 1 ? `:${n}` : ''}`,
+            kind: file.mimeType.startsWith('image/') ? 'image' : 'file',
+            origin: 'generated',
+            name: file.name.split('/').pop() || file.name,
+            url: file.dataUri,
+            mimeType: file.mimeType,
+            bytes: file.bytes,
+            createdAt: turn.createdAt,
+            sessionId: session.id,
+            sessionTitle: session.title,
+            // An older version under the same name is only here, in its bytes.
+            source: n > 1 ? { from: 'bytes' } : { from: 'made', chatId: session.id, turnId: turn.id, name: file.name },
+            ...fromAccount
+          });
+        }
+      }
+
+      // 3) Images on assistant turns — current answer plus regenerate history. These
       //    split into model-CREATED ('generated') vs web/tool-SOURCED ('sourced').
       const imageLists = [turn.images, ...((turn.variants || []).map((v) => v.images))];
       for (const list of imageLists) {
@@ -132,7 +172,8 @@ export const collectLibraryItems = (sessions: ChatSession[]): LibraryItem[] => {
             bytes: dataUrlBytes(img.url),
             createdAt: turn.createdAt,
             sessionId: session.id,
-            sessionTitle: session.title
+            sessionTitle: session.title,
+            ...fromAccount
           });
         }
       }

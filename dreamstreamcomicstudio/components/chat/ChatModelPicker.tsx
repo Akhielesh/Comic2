@@ -18,7 +18,7 @@ import { fetchModelHealth, healthWords, modelHealthIn, type HealthTone } from '.
 import type { ModelHealthReport } from '../../shared/chatStream';
 import { requestAccountSettings } from '../account/accountNav';
 import { useFormFactor } from '../comicstudio/mobile/useFormFactor';
-import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, ErrorState, FilterChips, SearchField, Select, Skeleton } from '../ds';
+import { Button, Checkbox, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, ErrorState, FilterChips, SearchField, Select, Skeleton } from '../ds';
 import { BottomSheet } from '../ds/sheet';
 import { cn } from '../../lib/utils';
 import { CLIP_TEXT, DENSITY, FOCUS_RING, HAIRLINE, HOVER_ROW, INK, MUTED, OVERLINE, RADIUS_CONTROL, RADIUS_PANEL, WRAP_TEXT } from './studioDesign';
@@ -38,6 +38,9 @@ interface ChatModelPickerProps {
   recentIds?: readonly string[];
   onSelect: (model: CatalogModel) => void;
   onSelectAuto: (lockedSource: LockSource) => void;
+  /** The chat keeps to its model even when that model cannot answer. */
+  onlyThisModel?: boolean;
+  onOnlyThisModel?: (on: boolean) => void;
   onClose: () => void;
 }
 
@@ -140,7 +143,7 @@ const Group: React.FC<{ title: string; children: React.ReactNode }> = ({ title, 
   </section>
 );
 
-const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessages, conversationHasImages, autoMode, lockedSource, recentIds, onSelect, onSelectAuto, onClose }) => {
+const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessages, conversationHasImages, autoMode, lockedSource, recentIds, onSelect, onSelectAuto, onlyThisModel = false, onOnlyThisModel, onClose }) => {
   const [models, setModels] = useState<CatalogModel[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -308,6 +311,15 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
                   options={[{ value: '', label: 'any service' }, ...usableServices.map((d) => ({ value: d.id, label: d.label }))]}
                 />
               </label>
+            ) : null}
+            {selectedModelId && !autoMode && onOnlyThisModel ? (
+              <div className="px-3 pt-2">
+                <Checkbox
+                  checked={onlyThisModel} onCheckedChange={onOnlyThisModel}
+                  label="Only the model I chose"
+                  description={onlyThisModel ? 'If it cannot answer, you are told and nothing else is asked.' : 'If it cannot answer, another model does, and the reply says which.'}
+                />
+              </div>
             ) : null}
           </section>
         ) : null}

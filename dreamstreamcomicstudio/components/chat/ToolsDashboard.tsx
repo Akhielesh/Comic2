@@ -34,6 +34,14 @@ interface ProviderUsageRow {
   perDay: number;
   dayUsedPct: number;
   health: 'ok' | 'hot' | 'failing' | 'near-cap' | 'capped';
+  /** Only for a source whose free allowance runs by the month. */
+  monthCalls?: number;
+  perMonth?: number;
+  /** False: earlier days could not be read back after a restart, so `monthCalls` may be low. */
+  monthKnown?: boolean;
+  lastOkAt?: string;
+  lastErrorAt?: string;
+  lastError?: string;
 }
 
 // Curated MCP marketplace — vetted, keyless https servers a user can connect in one
@@ -48,18 +56,17 @@ interface McpMarketEntry {
   blurb: string;
   category: McpMarketCategory;
 }
-const MCP_MARKETPLACE: McpMarketEntry[] = [
+export const MCP_MARKETPLACE: McpMarketEntry[] = [
   { id: 'deepwiki', name: 'DeepWiki', url: 'https://mcp.deepwiki.com/mcp', blurb: 'Ask questions about any public GitHub repo — docs, architecture, code.', category: 'docs' },
   { id: 'context7', name: 'Context7', url: 'https://mcp.context7.com/mcp', blurb: 'Up-to-date docs + code examples for thousands of libraries.', category: 'docs' },
   { id: 'microsoft-learn', name: 'Microsoft Learn', url: 'https://learn.microsoft.com/api/mcp', blurb: 'Q&A over official Microsoft and Azure documentation.', category: 'docs' },
-  { id: 'cloudflare-docs', name: 'Cloudflare Docs', url: 'https://docs.mcp.cloudflare.com/sse', blurb: 'Cloudflare platform docs — Workers, R2, DNS and more.', category: 'docs' },
+  { id: 'cloudflare-docs', name: 'Cloudflare Docs', url: 'https://docs.mcp.cloudflare.com/mcp', blurb: 'Cloudflare platform docs — Workers, R2, DNS and more.', category: 'docs' },
   { id: 'astro-docs', name: 'Astro Docs', url: 'https://mcp.docs.astro.build/mcp', blurb: 'Official documentation for the Astro web framework.', category: 'docs' },
   { id: 'aws-knowledge', name: 'AWS Knowledge', url: 'https://knowledge-mcp.global.api.aws', blurb: 'AWS documentation, API references and guidance.', category: 'docs' },
   { id: 'gitmcp', name: 'GitMCP', url: 'https://gitmcp.io/docs', blurb: "Explore any public GitHub repository's docs and code.", category: 'dev' },
-  { id: 'semgrep', name: 'Semgrep', url: 'https://mcp.semgrep.ai/sse', blurb: 'Static code analysis — scan code for bugs and security issues.', category: 'dev' },
+  { id: 'semgrep', name: 'Semgrep', url: 'https://mcp.semgrep.ai/mcp', blurb: 'Static code analysis — scan code for bugs and security issues.', category: 'dev' },
   { id: 'huggingface', name: 'Hugging Face', url: 'https://huggingface.co/mcp', blurb: 'Search models, datasets and Spaces on the Hugging Face Hub.', category: 'data' },
   { id: 'manifold-markets', name: 'Manifold Markets', url: 'https://api.manifold.markets/v0/mcp', blurb: 'Prediction market data — live forecast probabilities.', category: 'data' },
-  { id: 'livescore', name: 'LiveScore', url: 'https://livescoremcp.com/sse', blurb: 'Live sports scores, fixtures and league standings.', category: 'data' },
   { id: 'ferryhopper', name: 'Ferryhopper', url: 'https://mcp.ferryhopper.com/mcp', blurb: 'Ferry routes, schedules and booking information.', category: 'travel' },
   { id: 'subwayinfo-nyc', name: 'SubwayInfo NYC', url: 'https://subwayinfo.nyc/mcp', blurb: 'NYC subway and transit status — lines, delays, alerts.', category: 'travel' }
 ];
@@ -486,6 +493,14 @@ export const ToolsDashboard: React.FC = () => {
                     {u.todayErrors > 0 && <span className="text-[var(--ds-danger-text)]"> · {u.todayErrors} errors</span>}
                     {u.blockedToday > 0 && <span className="text-[var(--ds-warning-text)]"> · {u.blockedToday} blocked</span>}
                   </div>
+                  {u.perMonth !== undefined && (
+                    <div className="text-[10px] text-[var(--ds-muted)] tabular-nums">
+                      {u.monthKnown === false ? 'At least ' : ''}{(u.monthCalls ?? 0).toLocaleString()} / {u.perMonth.toLocaleString()} this month
+                    </div>
+                  )}
+                  {u.lastError && u.lastErrorAt && u.lastErrorAt > (u.lastOkAt ?? '') && (
+                    <div className="text-[10px] text-[var(--ds-danger-text)] [overflow-wrap:anywhere]">Last answer: {u.lastError}</div>
+                  )}
                   <div className="h-1.5 rounded-full bg-[var(--ds-well)] mt-1.5 overflow-hidden">
                     <div
                       className={`h-full rounded-full ${u.dayUsedPct >= 80 ? 'bg-[var(--ds-danger-mark)]' : u.dayUsedPct >= 50 ? 'bg-[var(--ds-warning)]' : 'bg-[var(--ds-success)]'}`}

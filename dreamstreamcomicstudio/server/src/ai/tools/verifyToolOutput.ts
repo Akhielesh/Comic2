@@ -11,9 +11,6 @@ import type { ToolExecResult } from './types.js';
 // a heuristic on the output's plausibility — so it cannot fire on well-formed data
 // (genuine zeros, legitimately-empty results, real errors the tool already noticed).
 
-/** The exact "did nothing" sentinel run_python emits (runPython.ts). */
-const PY_NO_OUTPUT = 'The code ran but printed nothing and produced no /output files.';
-
 /**
  * Count the points render_chart had to leave out: a `y` that is there but is not a number, and an empty `x`. A `y` that
  * is missing or null is a gap the model meant, and a real 0 is a value; neither is counted.
@@ -49,29 +46,11 @@ export const verifyToolOutput = (
     const rawSeries = Array.isArray(args?.series) ? (args.series as unknown[]) : [];
     if (!rawSeries.length) return null;
     const { badY, noLabel } = countLeftOut(rawSeries);
-    const issues: string[] = [];
-    if (badY > 0) issues.push(`left out ${badY} point${badY === 1 ? '' : 's'} whose y was not a number`);
-    if (noLabel > 0) issues.push(`left out ${noLabel} point${noLabel === 1 ? '' : 's'} with an empty x-label`);
-    if (issues.length) {
-      return {
-        level: 'warn',
-        message: `render_chart ${issues.join(' and ')} — the chart may be misleading; re-check the data you charted before relying on it.`
-      };
-    }
-    return null;
-  }
-
-  if (toolName === 'run_python') {
-    // Empty output, no error (would carry a notice), and no produced image — the code
-    // did nothing useful. Exact sentinel match so a script that prints "0"/"[]" is fine.
-    if ((out.images?.length ?? 0) === 0 && typeof out.content === 'string' && out.content.startsWith(PY_NO_OUTPUT)) {
-      return {
-        level: 'warn',
-        message:
-          'run_python produced no stdout, no files and no error — the code likely did nothing useful (a missing print()/save, or a no-op). Re-examine the code and re-run if a result was expected.'
-      };
-    }
-    return null;
+    const left: string[] = [];
+    if (badY > 0) left.push(`${badY} point${badY === 1 ? '' : 's'} without a usable number`);
+    if (noLabel > 0) left.push(`${noLabel} point${noLabel === 1 ? '' : 's'} without a name`);
+    // The person reads this under the answer.
+    return left.length ? { level: 'warn', message: `The chart leaves out ${left.join(' and ')}, so it does not show everything. Ask for the missing values.` } : null;
   }
 
   return null;

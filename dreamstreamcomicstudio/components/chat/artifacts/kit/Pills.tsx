@@ -26,7 +26,7 @@ export const TrendPill: React.FC<{
   const hasPercent = typeof changePercent === 'number';
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-semibold tabular-nums ${size === 'sm' ? 'text-[11px] leading-4' : 'text-xs'}`}
+      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-semibold tabular-nums ${size === 'sm' ? 'text-xs leading-4' : 'text-xs'}`}
       style={{ color, backgroundColor: withAlpha(color, 0.1) }}
     >
       <Icon aria-hidden="true" className={size === 'sm' ? 'size-3' : 'size-3.5'} />
@@ -44,7 +44,7 @@ export const Badge: React.FC<{ children: React.ReactNode; color?: string; title?
   // A 10 % tint of its own colour: a hex as rgba, a token (var(--ds-muted)) through color-mix.
   <span
     title={title}
-    className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+    className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold uppercase tracking-wide"
     style={{ color, backgroundColor: withAlpha(color, 0.1) }}
   >
     {children}
@@ -60,7 +60,7 @@ export const Chip: React.FC<{
   <button
     onClick={onClick}
     aria-pressed={active}
-    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors duration-[var(--ds-motion-medium)] ${
+    className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors duration-[var(--ds-motion-medium)] ${
       active ? 'border-transparent bg-[var(--ds-accent)] text-[var(--ds-on-accent)]' : 'border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] text-[var(--ds-muted)] hover:bg-[var(--ds-hover)]'
     }`}
   >

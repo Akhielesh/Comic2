@@ -1,396 +1,205 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import {
-  GraduationCap,
-  BookOpen,
-  PenLine,
-  HelpCircle,
-  Layers,
-  Hammer,
-  Flag,
-  Link2,
-  Check,
-  ChevronDown,
-  Sparkles,
-  ArrowRight,
-  ExternalLink
-} from 'lucide-react';
-import type { LearningPathArtifact, LearningStep, LearningStepKind } from '../../../apiTypes';
-import { Surface, SurfaceTitle, SurfaceSubtitle, useCompact, resolveTheme, Badge, withAlpha } from './kit';
+import React, { useMemo, useState } from 'react';
+import type { LearningPathArtifact } from '../../../apiTypes';
+import { cn } from '../../../lib/utils';
+import { Button } from '../../ds/Button';
+import { Collapse } from '../../ds';
+import { Slider } from '../../ds/Slider';
+import { Icon } from '../../icons';
 import { ChatMarkdown } from '../ChatMarkdown';
+import { FOCUS_RING, HOVER_ROW, STATUS_INK, TRANSITION, WIDGET_BODY, WIDGET_LABEL, WIDGET_LEAD, WIDGET_TITLE, WIDGET_VALUE } from '../studioDesign';
+import { useAskChat } from '../trip/askChat';
+import { Glance, GlanceMeta, LinkGroup, Surface, SurfaceBody, safeHref, useCardFrame, useCompact, useLinked, useWidgetView } from './kit';
+import { AskButton, CardHead, Trail, WordButton, type TrailStop } from './learn/parts';
+import { KIND, finishDay, loadDone, loadPace, minutesText, pathState, saveDone, savePace, whyNext, type DoneSteps, type PathStep } from './learn/pathLogic';
+import { dayName, midSentence, useNow } from './liveWords';
+import './learn/learn.css';
 
-// Guided learning path — an interactive, progress-tracked course card.
-//  • detailed — module accordions with per-step round check toggles, inline lesson
-//    bodies (markdown), external resources, one-click "Do this with AI" prompts,
-//    an overall progress ring and a "Next up" continue footer.
-//  • compact — a glance card: title, ring, X/Y steps, level and the next step.
-// Progress is client-side only: localStorage `ds.learning.progress.v1`, a JSON map
-// of pathId → array of completed step ids. No server round-trip.
+// A study plan someone walks along.
+//  - compact: what is next, how long it takes and why, opened or started in place, over the way as a trail.
+//  - detailed: the whole way as one rail. Every step opens where it stands: the lesson to read, or the quiz, the cards
+//    and the exercise, which the chat makes. The minutes a day set the day it is done.
+// What is ticked off stays in this browser (learn/pathLogic.ts).
 
-const PROGRESS_KEY = 'ds.learning.progress.v1';
+const partWords = (n: number): string => `${n} part${n === 1 ? '' : 's'}`;
 
-const loadDone = (pathId: string): Set<string> => {
-  try {
-    const raw = window.localStorage.getItem(PROGRESS_KEY);
-    if (!raw) return new Set();
-    const map = JSON.parse(raw) as Record<string, unknown>;
-    const entry = map?.[pathId];
-    if (Array.isArray(entry)) return new Set(entry.filter((v): v is string => typeof v === 'string'));
-    // Tolerate an object map ({stepId: true}) from older writes.
-    if (entry && typeof entry === 'object') return new Set(Object.keys(entry as Record<string, unknown>));
-    return new Set();
-  } catch {
-    return new Set();
-  }
-};
+const OpenLink: React.FC<{ href: string }> = ({ href }) => (
+  <a href={href} target="_blank" rel="noopener noreferrer" className={cn('inline-flex min-h-8 items-center gap-1 font-medium underline decoration-[var(--ds-faint)] underline-offset-2 can-hover:hover:decoration-current coarse:min-h-11', WIDGET_BODY, FOCUS_RING)}>
+    {new URL(href).hostname.replace(/^www\./, '')}
+    <Icon name="arrow-up-right" size={16} />
+  </a>
+);
 
-const saveDone = (pathId: string, done: Set<string>) => {
-  try {
-    let map: Record<string, unknown> = {};
-    const raw = window.localStorage.getItem(PROGRESS_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) map = parsed;
-    }
-    map[pathId] = Array.from(done);
-    window.localStorage.setItem(PROGRESS_KEY, JSON.stringify(map));
-  } catch {
-    // Storage unavailable (private mode, SSR) — progress just won't persist.
-  }
-};
-
-const KIND_ICONS: Record<LearningStepKind, React.ComponentType<{ className?: string }>> = {
-  read: BookOpen,
-  practice: PenLine,
-  quiz: HelpCircle,
-  flashcards: Layers,
-  project: Hammer,
-  checkpoint: Flag,
-  resource: Link2
-};
-
-const LEVEL_COLORS: Record<string, string> = {
-  beginner: '#059669',
-  intermediate: '#d97706',
-  advanced: '#dc2626'
-};
-
-/** A small full-circle progress ring with the percent in the hub. */
-const ProgressRing: React.FC<{ fraction: number; accent: string; size?: number }> = ({ fraction, accent, size = 44 }) => {
-  const stroke = 4;
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  const frac = Math.max(0, Math.min(1, fraction));
+/** What one step has: the lesson, a link, and the press that starts it. */
+const StepBody: React.FC<{ step: PathStep; done: boolean; onDone: () => void; primary?: boolean; lesson?: boolean }> = ({ step, done, onDone, primary = false, lesson = true }) => {
+  const { ask, said } = useAskChat();
+  const href = safeHref(step.url);
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`${Math.round(frac * 100)}% complete`}>
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--ds-hairline-soft)" strokeWidth={stroke} />
-      <circle
-        cx={size / 2}
-        cy={size / 2}
-        r={r}
-        fill="none"
-        stroke={accent}
-        strokeWidth={stroke}
-        strokeLinecap="round"
-        strokeDasharray={`${frac * c} ${c}`}
-        transform={`rotate(-90 ${size / 2} ${size / 2})`}
-        style={{ transition: 'stroke-dasharray 0.4s ease-out' }}
-      />
-      <text x="50%" y="50%" dy="0.36em" textAnchor="middle" fontSize={size * 0.27} fontWeight="600" fill="var(--ds-ink)" style={{ letterSpacing: '-0.02em' }}>
-        {Math.round(frac * 100)}%
-      </text>
-    </svg>
+    <div className="grid gap-2">
+      {lesson && step.content ? <ChatMarkdown text={step.content} className="learn-lesson" /> : null}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {step.prompt ? <Button size="sm" variant={primary || !step.content ? 'default' : 'outline'} onClick={() => ask(step.prompt!)}>{said ?? KIND[step.kind]?.go ?? 'Start it in the chat'}</Button> : null}
+        {href ? <OpenLink href={href} /> : null}
+        {done || step.prompt ? <WordButton icon={done ? 'undo' : 'check'} onClick={onDone}>{done ? 'Not done after all' : 'I have done it'}</WordButton> : <Button size="sm" variant="outline" onClick={onDone}>{step.kind === 'read' ? 'I have read it' : 'I have done it'}</Button>}
+      </div>
+    </div>
   );
 };
 
-const composeWithAI = (prompt: string) => {
-  window.dispatchEvent(new CustomEvent('dreamstream:compose', { detail: { text: prompt } }));
-};
-
-/** One step row: check toggle, kind icon, title, est minutes, and per-kind actions. */
-const StepRow: React.FC<{
-  step: LearningStep;
-  done: boolean;
-  accent: string;
-  onToggle: () => void;
-}> = ({ step, done, accent, onToggle }) => {
-  const [open, setOpen] = useState(false);
-  const Icon = KIND_ICONS[step.kind] ?? BookOpen;
-  const expandable = step.kind === 'read' && !!step.content;
+/** One stop on the rail. */
+const StepRow: React.FC<{ step: PathStep; doneAt: number | undefined; here: boolean; last: boolean; open: boolean; onOpen: () => void; onDone: () => void; now: number }> = ({ step, doneAt, here, last, open, onOpen, onDone, now }) => {
+  const link = useLinked(step.id);
+  const done = doneAt !== undefined;
+  const kind = KIND[step.kind] ?? KIND.read;
   return (
-    <li>
-      <div className="group flex items-center gap-2.5 px-3 py-2">
-        <button
-          onClick={onToggle}
-          aria-pressed={done}
-          aria-label={done ? `Mark "${step.title}" as not done` : `Mark "${step.title}" as done`}
-          className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border transition-colors duration-200"
-          style={done ? { backgroundColor: accent, borderColor: accent } : { borderColor: 'rgba(0,0,0,0.2)', backgroundColor: 'transparent' }}
-        >
-          {done && <Check className="h-3 w-3 text-white" strokeWidth={3} />}
+    <li className="relative grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3" {...link.bind}>
+      {last ? null : <span aria-hidden="true" className={cn('absolute bottom-[-0.375rem] start-[0.8125rem] top-9 w-0.5 rounded-full transition-colors duration-[var(--ds-motion-slow)] motion-reduce:transition-none', done ? 'bg-[var(--ds-ink)]' : 'bg-[var(--ds-hairline)]')} />}
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={done}
+        aria-label={`${step.title}, done`}
+        onClick={onDone}
+        className={cn('mt-1.5 flex size-7 items-center justify-center rounded-full border coarse:-m-1 coarse:mt-0.5 coarse:size-9', TRANSITION, FOCUS_RING, done ? 'border-[var(--ds-ink)] bg-[var(--ds-ink)] text-[var(--ds-canvas)]' : here ? 'border-2 border-[var(--ds-ink)] text-[var(--ds-ink)]' : 'border-[var(--ds-hairline)] text-[var(--ds-muted)] can-hover:hover:border-[var(--ds-ink)] can-hover:hover:text-[var(--ds-ink)]')}
+      >
+        <Icon name={done ? 'check' : kind.icon} size={16} className={done ? 'ds-pop' : undefined} />
+      </button>
+      <div className="min-w-0">
+        <button type="button" aria-expanded={open} onClick={onOpen} className={cn('-mx-2 flex w-[calc(100%+1rem)] flex-col gap-x-3 px-2 py-2 text-left [@container_glance_(min-width:26rem)]:flex-row [@container_glance_(min-width:26rem)]:items-baseline coarse:min-h-11', HOVER_ROW, link.on && 'bg-[var(--ds-hover)]', FOCUS_RING)}>
+          <span className={cn('min-w-0 flex-1', WIDGET_BODY, here && 'font-semibold')}>{step.title}</span>
+          <span className={cn('shrink-0 tabular-nums', WIDGET_LABEL)}>{[kind.say, done && doneAt ? midSentence(dayName(new Date(doneAt).toISOString(), now)) : step.minutes ? minutesText(step.minutes) : ''].filter(Boolean).join(', ')}</span>
         </button>
-
-        <Icon className="h-3.5 w-3.5 shrink-0 text-[var(--ds-muted)]" />
-
-        {expandable ? (
-          <button
-            onClick={() => setOpen((v) => !v)}
-            aria-expanded={open}
-            className={`min-w-0 flex-1 text-left text-xs transition-colors duration-200 ${done ? 'text-[var(--ds-muted)] line-through decoration-[var(--ds-hairline)]' : 'text-[var(--ds-ink)]'}`}
-          >
-            <span className="truncate align-middle">{step.title}</span>
-            <ChevronDown className={`ml-1 inline h-3 w-3 align-middle text-[var(--ds-muted)] transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
-          </button>
-        ) : step.kind === 'resource' && step.url ? (
-          <a
-            href={step.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`min-w-0 flex-1 truncate text-xs font-medium transition-colors duration-200 hover:underline ${done ? 'text-[var(--ds-muted)] line-through decoration-[var(--ds-hairline)]' : ''}`}
-            style={done ? undefined : { color: accent }}
-          >
-            {step.title}
-            <ExternalLink className="ml-1 inline h-3 w-3 align-[-1px] opacity-70" />
-          </a>
-        ) : (
-          <span className={`min-w-0 flex-1 truncate text-xs ${done ? 'text-[var(--ds-muted)] line-through decoration-[var(--ds-hairline)]' : 'text-[var(--ds-ink)]'}`}>
-            {step.title}
-          </span>
-        )}
-
-        {step.prompt && (
-          <button
-            onClick={() => composeWithAI(step.prompt!)}
-            className="hidden shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors duration-200 hover:brightness-95 sm:inline-flex"
-            style={{ color: accent, backgroundColor: withAlpha(accent, 0.1) }}
-          >
-            <Sparkles className="h-3 w-3" />
-            Do this with AI
-            <ArrowRight className="h-3 w-3" />
-          </button>
-        )}
-        {typeof step.estMinutes === 'number' && (
-          <span className="shrink-0 text-[10px] tabular-nums text-[var(--ds-muted)]">{step.estMinutes}m</span>
-        )}
+        <Collapse open={open}>
+          <div className="pb-3 pt-1">
+            {step.why ? <p className={cn('m-0 mb-2', WIDGET_LABEL)}>{step.why}</p> : null}
+            <StepBody step={step} done={done} onDone={onDone} />
+          </div>
+        </Collapse>
       </div>
-
-      {expandable && open && (
-        <div className="animate-fade-in mx-3 mb-2 ml-[42px] rounded-xl border border-[var(--ds-hairline-soft)] bg-[var(--ds-well)] px-3 py-2">
-          <ChatMarkdown text={step.content!} className="text-xs" />
-          {step.prompt && (
-            <button
-              onClick={() => composeWithAI(step.prompt!)}
-              className="mt-1.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors duration-200 hover:brightness-95 sm:hidden"
-              style={{ color: accent, backgroundColor: withAlpha(accent, 0.1) }}
-            >
-              <Sparkles className="h-3 w-3" />
-              Do this with AI
-            </button>
-          )}
-        </div>
-      )}
     </li>
   );
 };
 
 export const LearningPathCard: React.FC<{ data: LearningPathArtifact }> = ({ data }) => {
   const compact = useCompact();
-  const theme = resolveTheme({ palette: (data.palette as never) ?? 'violet' });
-  const accent = theme.accent;
-  const modules = data.modules ?? [];
+  const { showAll } = useCardFrame();
+  const now = useNow(60_000);
+  const modules = useMemo(() => (data.modules ?? []).filter((m) => m?.steps?.length), [data.modules]);
+  const [done, setDone] = useWidgetView<DoneSteps>('done', useMemo(() => loadDone(data.id), [data.id]));
+  const [pace, setPace] = useWidgetView<number>('pace', useMemo(() => loadPace(data.id), [data.id]));
+  const [open, setOpen] = useWidgetView<string | null>('open', null);
+  const [reading, setReading] = useState(false);
+  const state = pathState(modules, done);
+  const { steps, next, doneCount, minutesLeft } = state;
+  if (!steps.length) return null;
 
-  const [done, setDone] = useState<Set<string>>(() => loadDone(data.id));
+  const tick = (id: string) => {
+    const change = { ...done };
+    if (id in change) delete change[id];
+    else change[id] = Date.now();
+    setDone(change);
+    saveDone(data.id, change);
+    setReading(false);
+    if (open === id) setOpen(null);
+  };
+  const stops: TrailStop[] = steps.map((s) => ({ id: s.id, label: `${s.title}, ${s.id in done ? 'done' : s === next ? 'next' : 'still to come'}`, state: s.id in done ? 'done' : s === next ? 'next' : 'open', weight: s.minutes ?? 15 }));
+  const trail = (onPick?: (i: number) => void) => <Trail stops={stops} onPick={onPick} label={`${doneCount} of ${steps.length} steps done`} />;
+  const left = minutesLeft === null ? `${steps.length - doneCount} step${steps.length - doneCount === 1 ? '' : 's'} left` : `${minutesText(minutesLeft)} left`;
 
-  const toggleStep = useCallback(
-    (stepId: string) => {
-      setDone((prev) => {
-        const next = new Set(prev);
-        if (next.has(stepId)) next.delete(stepId);
-        else next.add(stepId);
-        saveDone(data.id, next);
-        return next;
-      });
-    },
-    [data.id]
-  );
-
-  const totalSteps = useMemo(() => modules.reduce((n, m) => n + m.steps.length, 0), [modules]);
-  const doneCount = useMemo(
-    () => modules.reduce((n, m) => n + m.steps.filter((s) => done.has(s.id)).length, 0),
-    [modules, done]
-  );
-
-  // The first step (and its module) not yet completed — drives the default-open
-  // accordion and the "Next up" continue footer.
-  const next = useMemo(() => {
-    for (const m of modules) {
-      for (const s of m.steps) {
-        if (!done.has(s.id)) return { module: m, step: s };
-      }
-    }
-    return null;
-  }, [modules, done]);
-
-  const [openModules, setOpenModules] = useState<Set<string>>(() => {
-    const initial = loadDone(data.id);
-    const firstIncomplete = modules.find((m) => m.steps.some((s) => !initial.has(s.id)));
-    return new Set(firstIncomplete ? [firstIncomplete.id] : []);
-  });
-
-  const toggleModule = (id: string) =>
-    setOpenModules((prev) => {
-      const next2 = new Set(prev);
-      if (next2.has(id)) next2.delete(id);
-      else next2.add(id);
-      return next2;
-    });
-
-  const levelColor = data.level ? LEVEL_COLORS[data.level] ?? theme.neutral : theme.neutral;
-  const subtitleBits = [
-    data.topic,
-    `${modules.length} module${modules.length === 1 ? '' : 's'}`,
-    data.estMinutes ? `~${data.estMinutes} min` : null
-  ].filter(Boolean);
-
-  const header = (
-    <div className="flex min-w-0 items-center gap-2">
-      <GraduationCap className="h-4 w-4 shrink-0" style={{ color: accent }} />
-      <div className="min-w-0">
-        <SurfaceTitle>{data.title}</SurfaceTitle>
-        <SurfaceSubtitle>{subtitleBits.join(' · ')}</SurfaceSubtitle>
-      </div>
-    </div>
-  );
-
-  // ── Compact: a ~140px glance card — ring, counts, level, next step. ──────────
-  if (compact) {
+  if (compact)
     return (
-      <Surface accent={accent} header={header} right={data.level && <Badge color={levelColor}>{data.level}</Badge>}>
-        <div className="flex items-center gap-3 px-3 pb-3 pt-0.5">
-          <ProgressRing fraction={totalSteps ? doneCount / totalSteps : 0} accent={accent} size={48} />
-          <div className="min-w-0">
-            <p className="text-xs font-semibold tabular-nums text-[var(--ds-ink)]">
-              {doneCount} of {totalSteps} steps
-            </p>
-            <p className="truncate text-[11px] text-[var(--ds-muted)]">
-              {next ? (
-                <>
-                  Next up: <span className="font-medium text-[var(--ds-ink)] opacity-80">{next.step.title}</span>
-                </>
-              ) : (
-                'Path complete — nice work.'
-              )}
-            </p>
+      <Surface tone="plain">
+        <Glance>
+          <div className="grid gap-2.5">
+            {next ? (
+              <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+                <div className="min-w-0 flex-1 basis-56">
+                  <p className={cn('m-0', WIDGET_LEAD)}><span className="font-semibold">{next.title}</span></p>
+                  <p className={cn('m-0', WIDGET_LABEL)}>{[`${doneCount ? 'Next' : 'First'}, ${KIND[next.kind]?.say.toLowerCase() ?? 'a step'}`, next.minutes ? minutesText(next.minutes) : ''].filter(Boolean).join(', ')}. {whyNext(next, state)}</p>
+                </div>
+                {next.content ? <Button size="sm" aria-expanded={reading} onClick={() => setReading(!reading)}>{reading ? 'Close' : 'Open the lesson'}</Button> : <StepStart step={next} />}
+              </div>
+            ) : (
+              <p className={cn('m-0 flex items-start gap-2', WIDGET_LEAD)}><Icon name="certificate" size={20} className={STATUS_INK.healthy} />All {steps.length} steps done. That was {data.title}.</p>
+            )}
+            {next && reading ? <div className={cn('ds-fade-in')}><StepBody step={next} done={false} onDone={() => tick(next.id)} primary /></div> : null}
+            {trail()}
+            <div className="flex flex-wrap items-center justify-between gap-x-4">
+              <GlanceMeta items={[next ? data.title : null, next ? `${doneCount} of ${steps.length} steps` : null, next && minutesLeft !== null ? left : null]} />
+              {next && !next.content ? <WordButton icon="check" onClick={() => tick(next.id)}>I have done it</WordButton> : showAll && next ? <WordButton onClick={showAll}>See the whole plan</WordButton> : null}
+            </div>
           </div>
-        </div>
+        </Glance>
       </Surface>
     );
-  }
 
-  // ── Detailed: outcomes, module accordions with tracked steps, continue footer. ──
+  const end = minutesLeft ? finishDay(minutesLeft, pace, now) : null;
+  const total = steps.some((s) => s.minutes === null) ? null : steps.reduce((n, s) => n + (s.minutes ?? 0), 0);
+  const level = data.level ? data.level.replace(/^./, (c) => c.toUpperCase()) : null;
   return (
-    <Surface
-      accent={accent}
-      header={header}
-      right={
-        <div className="flex items-center gap-2.5">
-          {data.level && <Badge color={levelColor}>{data.level}</Badge>}
-          <div className="flex items-center gap-2">
-            <ProgressRing fraction={totalSteps ? doneCount / totalSteps : 0} accent={accent} size={44} />
-            <span className="whitespace-nowrap text-[11px] tabular-nums text-[var(--ds-muted)]">
-              <span className="font-semibold text-[var(--ds-ink)]">{doneCount}</span> of {totalSteps} steps
-            </span>
-          </div>
-        </div>
-      }
-      footer={
-        next ? (
-          <div className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-[11px] text-[var(--ds-muted)]">
-              Next up: <span className="font-medium text-[var(--ds-ink)]">{next.step.title}</span>
-            </span>
-            {next.step.prompt && (
-              <button
-                onClick={() => composeWithAI(next.step.prompt!)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold text-white transition-colors duration-200 hover:brightness-110"
-                style={{ backgroundColor: accent }}
-              >
-                <Sparkles className="h-3 w-3" />
-                Do it with AI
-              </button>
-            )}
-            <button
-              onClick={() => setOpenModules((prev) => new Set(prev).add(next.module.id))}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--ds-ink)] transition-colors duration-200 hover:bg-[var(--ds-hover)]"
-            >
-              Continue
-              <ArrowRight className="h-3 w-3" />
-            </button>
-          </div>
-        ) : (
-          <div className="flex items-center gap-1.5 text-[11px] font-medium" style={{ color: accent }}>
-            <Check className="h-3.5 w-3.5" strokeWidth={3} />
-            All {totalSteps} steps complete — path finished.
-          </div>
-        )
-      }
-    >
-      <div className="px-3 pb-3 pt-0.5">
-        {data.description && <p className="mb-2 text-xs leading-relaxed text-[var(--ds-ink)] opacity-80">{data.description}</p>}
-
-        {data.outcomes && data.outcomes.length > 0 && (
-          <div className="mb-3 rounded-xl border border-[var(--ds-hairline-soft)] bg-[var(--ds-well)] px-3 py-2">
-            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-muted)]">You&rsquo;ll be able to…</div>
-            <ul className="space-y-0.5">
-              {data.outcomes.map((o, i) => (
-                <li key={i} className="flex items-start gap-1.5 text-xs text-[var(--ds-ink)] opacity-80">
-                  <Check className="mt-0.5 h-3 w-3 shrink-0" style={{ color: accent }} strokeWidth={3} />
-                  <span className="min-w-0">{o}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        <div className="overflow-hidden rounded-xl border border-[var(--ds-hairline-soft)] divide-y divide-[var(--ds-hairline-soft)]">
-          {modules.map((m, mi) => {
-            const open = openModules.has(m.id);
-            const mDone = m.steps.filter((s) => done.has(s.id)).length;
-            const complete = m.steps.length > 0 && mDone === m.steps.length;
-            return (
-              <div key={m.id}>
-                <button
-                  onClick={() => toggleModule(m.id)}
-                  aria-expanded={open}
-                  className="flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors duration-200 hover:bg-[var(--ds-well)]"
-                >
-                  <span
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-semibold tabular-nums"
-                    style={complete ? { color: '#fff', backgroundColor: accent } : { color: 'var(--ds-muted)', backgroundColor: 'var(--ds-well-strong)' }}
-                  >
-                    {complete ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : mi + 1}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-semibold text-[var(--ds-ink)]">{m.title}</span>
-                    {m.summary && <span className="block truncate text-[11px] text-[var(--ds-muted)]">{m.summary}</span>}
-                  </span>
-                  <span className="shrink-0 text-[10px] tabular-nums text-[var(--ds-muted)]">
-                    {mDone}/{m.steps.length}
-                    {m.estMinutes ? ` · ${m.estMinutes}m` : ''}
-                  </span>
-                  <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-[var(--ds-muted)] transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
-                </button>
-                {open && (
-                  <ul className="animate-fade-in divide-y divide-[var(--ds-hairline-soft)] border-t border-[var(--ds-hairline-soft)] bg-[var(--ds-well)]">
-                    {m.steps.map((s) => (
-                      <StepRow key={s.id} step={s} done={done.has(s.id)} accent={accent} onToggle={() => toggleStep(s.id)} />
-                    ))}
-                  </ul>
-                )}
+    <Surface>
+      <CardHead title={data.title} sub={[level, partWords(modules.length), total ? minutesText(total) : `${steps.length} steps`, doneCount ? left : ''].filter(Boolean).join(', ')} />
+      <SurfaceBody>
+        <LinkGroup>
+          <Glance><div className="grid gap-4">
+            {data.description ? <p className={cn('m-0', WIDGET_BODY)}>{data.description}</p> : null}
+            {trail((i) => {
+              setOpen(steps[i].id);
+            })}
+            {next ? null : (
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                <p className={cn('m-0 flex items-start gap-2', WIDGET_LEAD)}><Icon name="certificate" size={20} className={STATUS_INK.healthy} />All {steps.length} steps done.</p>
+                <AskButton icon="arrow-right" text={`I finished the study plan “${data.title}”. What should I learn next, and can you test me on all of it once?`}>What comes next?</AskButton>
               </div>
-            );
-          })}
-        </div>
-      </div>
+            )}
+            {end ? (
+              <div className="grid items-center gap-x-6 gap-y-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+                <div>
+                  <p className={cn('m-0', WIDGET_LEAD)}>With <span className="font-semibold tabular-nums">{pace} minutes a day</span> you finish <span className="font-semibold">{midSentence(dayName(end.at, now))}</span>.</p>
+                  <p className={cn('m-0', WIDGET_LABEL)}>{end.days === 1 ? 'That is one sitting.' : `That is ${end.days} days of study, today included.`}</p>
+                </div>
+                <div className="grid gap-1">
+                  <Slider aria-label="Minutes a day" min={10} max={90} step={5} value={pace} onValueChange={(v) => { setPace(v); savePace(data.id, v); }} valueText={(v) => `${v} minutes a day, done ${midSentence(dayName(finishDay(minutesLeft ?? 0, v, now).at, now))}`} />
+                  <AskButton icon="calendar-add" text={`Put ${pace} minutes a day for “${data.title}” in my calendar, from today until ${dayName(end.at, now)}. Show me the times first.`}>Put it in my calendar</AskButton>
+                </div>
+              </div>
+            ) : null}
+            {modules.map((m) => {
+              const own = steps.filter((s) => s.module === m);
+              const n = own.filter((s) => s.id in done).length;
+              const min = own.some((s) => s.minutes === null) ? null : own.reduce((x, s) => x + (s.minutes ?? 0), 0);
+              return (
+                <section key={m.id} aria-label={m.title}>
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+                    <h4 className={cn('m-0', WIDGET_TITLE)}>{m.title}</h4>
+                    <span className={cn('tabular-nums', WIDGET_LABEL)}><span className={WIDGET_VALUE}>{n}</span> of {own.length} done{min ? `, ${minutesText(min)}` : ''}</span>
+                  </div>
+                  {m.summary ? <p className={cn('m-0', WIDGET_LABEL)}>{m.summary}</p> : null}
+                  <ol className="m-0 mt-1.5 grid list-none gap-0.5 p-0">
+                    {own.map((s, i) => <StepRow key={s.id} step={s} doneAt={done[s.id]} here={s === next} last={i === own.length - 1} open={open === s.id || (open === null && s === next)} onOpen={() => setOpen(open === s.id || (open === null && s === next) ? '' : s.id)} onDone={() => tick(s.id)} now={now} />)}
+                  </ol>
+                </section>
+              );
+            })}
+            {data.outcomes?.length ? (
+              <div className="border-t border-[var(--ds-hairline-soft)] pt-3">
+                <p className={cn('m-0', WIDGET_LABEL)}>{next ? 'At the end you can' : 'You can now'}</p>
+                <ul className="m-0 mt-1 grid list-none gap-1 p-0">
+                  {data.outcomes.map((o) => <li key={o} className={cn('flex items-start gap-2', WIDGET_BODY)}><Icon name={next ? 'target' : 'check'} size={16} className="mt-0.5 text-[var(--ds-muted)]" />{o.charAt(0).toLowerCase() + o.slice(1)}</li>)}
+                </ul>
+              </div>
+            ) : null}
+          </div></Glance>
+        </LinkGroup>
+      </SurfaceBody>
     </Surface>
   );
+};
+
+/** The next step when there is nothing to read here: the chat makes it, or it opens elsewhere. */
+const StepStart: React.FC<{ step: PathStep }> = ({ step }) => {
+  const { ask, said } = useAskChat();
+  const href = safeHref(step.url);
+  if (step.prompt) return <Button size="sm" onClick={() => ask(step.prompt!)}>{said ?? KIND[step.kind]?.go ?? 'Start it'}</Button>;
+  if (href) return <OpenLink href={href} />;
+  return <AskButton text={`Help me with this step of my study plan: ${step.title}`}>Ask for help with it</AskButton>;
 };

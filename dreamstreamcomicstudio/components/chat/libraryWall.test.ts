@@ -4,7 +4,7 @@ import type { ChatSession } from '../../services/chatStorage';
 import type { CustomDashboard } from '../../services/customDashboards';
 import type { LibraryItem } from '../../services/chatLibrary';
 import type { Project } from '../../types';
-import { buildWall, countWall, filterWall, previewOf, textPreview } from './libraryWall';
+import { buildWall, countWall, filterWall, isFileEntry, previewOf, textPreview } from './libraryWall';
 
 const at = (day: number) => new Date(2026, 11, day, 12).getTime();
 const sessions = [
@@ -40,7 +40,46 @@ describe('the Library wall', () => {
       ['file', 'Pasted text', 'Added by you'],
       ['comic', 'Untitled comic', 'Published']
     ]);
-    expect(countWall(wall)).toEqual({ all: 6, image: 1, file: 2, board: 1, comic: 2 });
+    expect(countWall(wall)).toEqual({ all: 6, book: 0, document: 0, story: 0, image: 1, file: 2, board: 1, comic: 2 });
+  });
+
+  it('holds the news stories kept for later, with who wrote them and how far they were read', () => {
+    const stories = [
+      { url: 'https://port.test/ferry', title: 'The night ferry returns', source: 'Port Post', dek: 'It sails at nine.', readMinutes: 4, savedAt: new Date(at(26)).toISOString(), place: 0.4 },
+      { url: 'https://port.test/tram', title: 'The tram budget', readMinutes: 3, savedAt: new Date(at(1)).toISOString() }
+    ];
+    const kept = buildWall({ sessions, stories });
+    expect(kept[0]).toMatchObject({ kind: 'story', name: 'The night ferry returns', facts: 'Port Post · 40% read' });
+    expect(kept.at(-1)).toMatchObject({ kind: 'story', facts: '3 min' });
+    expect(countWall(kept).story).toBe(2);
+    expect(filterWall(kept, { tab: 'story', source: 'all', query: 'nine ferry' }).map((e) => e.name)).toEqual(['The night ferry returns']);
+  });
+
+  it('holds the files a script made, each version once, and not one that stopped half way', () => {
+    const file = (name: string, text: string, more = {}) => ({ name, mimeType: name.endsWith('.png') ? 'image/png' : 'text/csv', bytes: text.length, dataUri: `data:text/csv;base64,${btoa(text)}`, ...more });
+    const now = [{ type: 'files', data: { files: [file('reports/costs.csv', 'a\n2\n'), file('costs.png', 'x'), file('half.csv', 'a', { partial: true })] } }, { type: 'weather', data: {} }];
+    const before = [{ type: 'files', data: { files: [file('reports/costs.csv', 'a\n1\n')] } }];
+    const made = [{ id: 's9', title: 'House costs', turns: [{ id: 't9', role: 'assistant', content: 'Here it is.', createdAt: at(23), artifacts: now, variants: [{ artifacts: before }, { artifacts: now }], activeVariant: 1 }] }] as unknown as ChatSession[];
+    const got = buildWall({ sessions: made });
+    expect(got.map((e) => [e.kind, e.name, e.facts]).sort()).toEqual([
+      ['file', 'costs.csv', 'Made in a chat'],
+      ['file', 'costs.csv', 'Made in a chat'],
+      ['image', 'costs.png', 'Made in a chat']
+    ]);
+    expect(new Set(got.map((e) => e.id)).size).toBe(3);
+    expect(got.map((e) => (isFileEntry(e) ? textPreview(e.item.url) : '')).sort()).toEqual(['a\n1\n', 'a\n2\n', 'x']);
+    expect(filterWall(got, { tab: 'file', source: 'generated', query: 'house costs' })).toHaveLength(2);
+  });
+
+  it('says which files and pictures came out of a connected account', () => {
+    const file = { name: 'inbox.csv', mimeType: 'text/csv', bytes: 1, dataUri: 'data:text/csv;base64,YQ==' };
+    const from = (turn: object) => buildWall({ sessions: [{ id: 's', title: 'Mail', turns: [{ id: 't', content: '', createdAt: 1, ...turn }] }] as unknown as ChatSession[] }).filter(isFileEntry).map((e) => e.item.connected === true);
+    const card = [{ type: 'files', data: { files: [file] } }];
+    expect(from({ role: 'assistant', artifacts: card, images: [{ url: 'data:image/png;base64,AA', title: 'chart.png' }], connectorData: true })).toEqual([true, true]);
+    expect(from({ role: 'assistant', artifacts: card, toolEvents: [{ tool: 'gmail_search' }] })).toEqual([true]);
+    expect(from({ role: 'assistant', artifacts: card })).toEqual([false]);
+    const mail = { id: 'a', name: 'Bill.pdf', mimeType: 'application/pdf', kind: 'document', dataUrl: 'data:application/pdf;base64,JVBERg==' };
+    expect(from({ role: 'user', attachments: [{ ...mail, file: { key: '', name: 'Bill.pdf', kind: 'other', part: 'whole', connected: true } }, { ...mail, id: 'b' }] })).toEqual([true, false]);
   });
 
   it('is empty when there is nothing', () => {
@@ -75,5 +114,15 @@ describe('showing a file', () => {
     expect(textPreview(b64('\u00e9'.repeat(50)), 9)).toMatch(/^\u00e9+$/);
     expect(textPreview('data:text/plain,a%20b')).toBe('a b');
     expect(textPreview('data:text/plain;base64,@@@')).toBe('');
+  });
+
+  it('finds a title with accents, however it is typed', () => {
+    const mixed = buildWall({
+      sessions: [], comics: [{ id: 'c', name: 'Café de nuit', createdAt: 1, state: { panels: [] } }] as unknown as Project[],
+      shelf: [{ id: 'b', shelf: 'book', title: 'Les Misérables', kept: 'account', compression: 'none', addedBy: 'upload', highlights: [], tags: [], createdAt: 2, updatedAt: 2 }]
+    });
+    const names = (query: string) => filterWall(mixed, { tab: 'all', source: 'all', query }).map((e) => e.name);
+    for (const typed of ['misérables', 'Miserables', 'MISÉRABLES']) expect(names(typed)).toEqual(['Les Misérables']);
+    for (const typed of ['café', 'cafe']) expect(names(typed)).toEqual(['Café de nuit']);
   });
 });

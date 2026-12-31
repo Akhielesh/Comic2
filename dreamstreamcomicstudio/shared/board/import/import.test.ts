@@ -5,6 +5,7 @@ import type { LedgerData, StudyData, TripData } from '../data/types';
 import { detect, readAs } from './read';
 import { dateOrder, parseBankDate } from './bank';
 import type { ReadContext } from './types';
+import { parseRecipe } from './recipe';
 
 let n = 0;
 const ctx = (o: Partial<ReadContext> = {}): ReadContext => ({ today: '2026-12-28', newId: (p) => `${p}${++n}`, currency: 'USD', ...o });
@@ -234,6 +235,8 @@ describe('other pastes', () => {
     const bare = readAs('kitchen', 'Pancakes\n2 cups flour\n2 eggs\n300 ml milk\n1. Mix everything together well.\n2. Fry in butter until golden.', ctx())!.apply(blankData('kitchen')).data as typeof d;
     expect(bare.recipes[0]).toMatchObject({ title: 'Pancakes', steps: ['Mix everything together well.', 'Fry in butter until golden.'] });
     expect(bare.recipes[0].servings).toBeUndefined();
+    // A name that starts with a number word is a name, not two of something.
+    expect(parseRecipe('One pot pasta\n200 g pasta\n2 tomatoes\n1. Boil the pasta with the tomatoes until soft.')?.recipe.title).toBe('One pot pasta');
   });
 
   it('reads a broker export, leaves cash and totals out, and updates a changed count', () => {

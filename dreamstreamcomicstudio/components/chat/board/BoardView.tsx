@@ -12,6 +12,7 @@ import { datasetReader, defaultDataset, loadDatasets, useStayingRows } from '../
 import { markRows, plantBoard } from '../../../services/board/seeds';
 import { recordFailure, recordOpen, recordRefresh } from '../../../services/board/signals';
 import { personalTile } from '../../../shared/board/tileKinds';
+import { removeTripsOf, type PicksResult } from '../../../services/board/tripBoard';
 import { changedHere, getDashboard, listDashboards, newBoardId, removeDashboard, saveBoard, updateDashboard } from '../../../services/customDashboards';
 import { deriveSmartPicks, tileKey, type SmartPick } from '../../../services/smartPicks';
 import { getChatMemory, listChatSessions } from '../../../services/chatStorage';
@@ -34,6 +35,7 @@ import type { BoardActions } from './boardActions';
 import { EmptyBoards } from './EmptyBoards';
 import { FocusView } from './FocusView';
 import { ImportSheet } from './import/ImportSheet';
+import { nextForBoard } from './NextForBoard';
 import { startSpace, type StartingSpace } from './startingSpaces';
 import { SuggestionStrip } from './SuggestionStrip';
 import { TileEditDialog } from './TileForm';
@@ -44,6 +46,7 @@ import type { DropPlace } from './useTileDrag';
 import { TILE_FOR } from './data/personalTiles';
 import { clearFieldWords, fieldWordsWaiting, putFieldWords } from './data/fieldWords';
 import { rememberNote, turnToNote } from './data/shownNote';
+import { TripPage, isTripPage } from './tiles/TripBoardTile';
 
 const NOT_SAVED = 'Not saved: this browser’s storage is full.';
 /** Long enough for a tile's own code to arrive before the tile is opened in full instead. */
@@ -119,7 +122,8 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
     setLit(new Set(ids));
     if (!look || !ids[0]) return;
     window.requestAnimationFrame(() => {
-      const el = canvas.current?.tileElement(ids[0]);
+      // A trip's page is not in the grid, so it is found by its name on the page.
+      const el = canvas.current?.tileElement(ids[0]) ?? scroller.current?.querySelector<HTMLElement>(`[data-tile-id="${CSS.escape(ids[0])}"]`);
       // A tile still gliding is measured where it was, so wait until it has landed.
       void Promise.allSettled((el?.getAnimations?.() ?? []).map((a) => a.finished)).then(() => el?.scrollIntoView?.({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }));
     });
@@ -329,7 +333,15 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
     [change, refresh, refused]
   );
 
-  const move = useCallback((id: string, place: DropPlace) => void change([{ op: 'move', tileId: id, toIndex: place.index, sectionId: place.sectionId }]), [change]);
+  const move = useCallback(
+    (id: string, place: DropPlace) => {
+      // The grid counts its own tiles; the board's list also has the trip that is drawn above it.
+      const others = (latest.current?.tiles ?? []).filter((t) => t.id !== id);
+      const before = others.filter((t) => !isTripPage(t))[place.index];
+      change([{ op: 'move', tileId: id, toIndex: before ? others.indexOf(before) : others.length, sectionId: place.sectionId }]);
+    },
+    [change]
+  );
 
   const add = useCallback(
     (tile: NewTile, by: By = 'you') => {
@@ -392,6 +404,14 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
     [finishIn, light, onSwitch, readAgain]
   );
 
+  const onPicksSaved = useCallback(
+    (result: PicksResult) => {
+      const made = result.undo;
+      toast({ title: result.says, ...(result.ok ? {} : { tone: 'waiting' as const }), ...(made ? { action: { label: 'Undo', onClick: () => undo(made.boardId, made.entryId) } } : {}) });
+    },
+    [undo]
+  );
+
   const onImported = useCallback(
     (datasetId: string, kind: DatasetKind) => {
       setPanel(null);
@@ -429,14 +449,17 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
     removeDashboard(board.id);
     setPanel(null);
     if (getDashboard(board.id)) return void toast({ title: 'The board could not be deleted.', tone: 'error' });
+    const bringTripsBack = removeTripsOf(board);
     onSwitch(next);
     toast({
       title: `Deleted ${board.name}`,
       action: {
         label: 'Undo',
         onClick: () => {
-          if (saveBoard(board)) onSwitch(board.id);
-          else toast({ title: NOT_SAVED, tone: 'error' });
+          if (saveBoard(board)) {
+            bringTripsBack();
+            onSwitch(board.id);
+          } else toast({ title: NOT_SAVED, tone: 'error' });
         }
       }
     });
@@ -500,6 +523,9 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
     () => (panel?.kind === 'new' ? null : board?.locked && board.sections ? { ...board, sections: board.sections.map((s) => (s.id in folds ? { ...s, collapsed: folds[s.id] } : s)) } : board),
     [board, folds, panel?.kind]
   );
+  /** A researched trip is the page, above the grid with the other tiles. */
+  const pages = useMemo(() => (shown?.tiles ?? []).filter(isTripPage), [shown?.tiles]);
+  const gridded = useMemo(() => (shown && pages.length ? { ...shown, tiles: shown.tiles.filter((t) => !pages.includes(t)) } : shown), [shown, pages]);
   const busy = holding || menuOpen || typing || !!panel;
   const sections = board?.sections ?? [];
 
@@ -566,7 +592,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
         </div>
       </div>
 
-      <div ref={scroller} className={cn('min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain', BOARD_BAR_ROOM)}>
+      <div ref={scroller} data-board-scroller="" className={cn('min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain', BOARD_BAR_ROOM)}>
         {/* First in the scroller: on a desk it stays at the top while the board moves under it; on a phone it sits at the bottom of the screen. */}
         <WithSummaries board={shown}>
           {(summaries) => <BoardAgentBar board={shown} summaries={summaries} lastTouchedTileId={touched} onAsk={onAsk} onResult={onCommand} />}
@@ -579,7 +605,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
               <WithSummaries board={shown}>
                 {(summaries) => (
                   <>
-                    <BoardHero board={shown} summaries={summaries} onFocusTile={(id) => light([id], true)} onRetry={refresh} onHighlight={point} />
+                    <BoardHero board={shown} summaries={summaries} named={pages.some((p) => tileName(p) === shown.name)} onFocusTile={(id) => light([id], true)} onRetry={refresh} onHighlight={point} />
                     <SuggestionStrip board={shown} summaries={summaries} busy={busy} onApply={onSuggestion} onHighlight={point} />
                   </>
                 )}
@@ -598,16 +624,29 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
                   ))}
                 </nav>
               )}
+              {pages.map((tile) => (
+                <TripPage key={tile.id} tile={tile} boardId={shown.id} sections={sections} locked={locked} lit={lit.has(tile.id)} actions={actions} onSaved={onPicksSaved} />
+              ))}
+              {pages.length > 0 && !!gridded?.tiles.length && !sections.length && <h2 className={cn('m-0 border-t border-[var(--ds-hairline)] pb-3 pt-7 text-base leading-6', HEADING)}>Also on this board</h2>}
               {bare ? (
                 <div className="max-w-3xl pb-6 pt-2">
                   <h2 className={cn('m-0 mb-3 text-[15px] leading-6', HEADING)}>What should this board keep an eye on?</h2>
                   <AddPanel focus={!phone && !panel} picks={picks} onAdd={add} onImport={() => setPanel({ kind: 'import' })} />
                 </div>
+              ) : pages.length > 0 && !gridded?.tiles.length && !sections.length ? (
+                // Only the trip so far: what could stand beside it.
+                !locked && (
+                  <div className="grid gap-3 border-t border-[var(--ds-hairline)] pt-7 sm:grid-cols-3">
+                    {nextForBoard({ picks, onAdd: (pick) => add({ ...pick.tile, why: pick.reason }, 'suggestion'), onImport: () => setPanel({ kind: 'import' }), onMore: () => setPanel({ kind: 'add' }) }).map((offer) => (
+                      <div key={offer.key} className="min-w-0">{offer.node}</div>
+                    ))}
+                  </div>
+                )
               ) : (
                 <BoardCanvas
                   key={shown.id}
                   ref={canvas}
-                  board={shown}
+                  board={gridded ?? shown}
                   scroller={scroller}
                   actions={actions}
                   sectionActions={sectionActions}

@@ -115,11 +115,11 @@ describe('FlightStatus without live data', () => {
 });
 
 describe('FlightStatus with live data', () => {
-  it('still renders the route, both endpoints and the live badge', () => {
+  it('still renders the route, both endpoints and how old the reading is', () => {
     render(<FlightStatus data={LIVE} />);
     expect(screen.getByText('Departure')).toBeInTheDocument();
     expect(screen.getByText('Arrival')).toBeInTheDocument();
-    expect(screen.getByText('Live')).toBeInTheDocument();
+    expect(screen.getByText(/^Read .+ ago$/)).toBeInTheDocument();
     expect(screen.queryByText('Live status needs a data source')).toBeNull();
   });
 });

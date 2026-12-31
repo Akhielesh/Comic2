@@ -29,10 +29,14 @@ export async function fetchAccountProviderUsage(ownerId: string, signal: AbortSi
   return report;
 }
 
-export async function checkPersonalProviderBalance(ownerId: string, provider: ApiKeyProvider, signal: AbortSignal) {
+/**
+ * `credential` names which of the person's own keys to read: left out, the one this device uses (else the account's);
+ * a key, that one; null, the account's saved key. The key only ever travels in its own header.
+ */
+export async function checkPersonalProviderBalance(ownerId: string, provider: ApiKeyProvider, signal: AbortSignal, credential?: string | null) {
   const authorization = await ownerBearer(ownerId, signal);
   if (!isProviderEnabled(provider) || !isLocalOwner(ownerId)) throw new Error('Provider unavailable');
-  const key = getProviderKeyValue(provider)?.trim();
+  const key = (credential === undefined ? getProviderKeyValue(provider) : credential)?.trim();
   const response = await fetch(buildApiUrl('/api/keys/balance'), {
     method: 'POST',
     headers: {

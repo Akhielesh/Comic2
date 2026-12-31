@@ -26,6 +26,7 @@ const coerceStep = (raw: unknown, moduleIdx: number, stepIdx: number): LearningS
     content: str(r.content, 6000),
     url: typeof r.url === 'string' && /^https:\/\//.test(r.url) ? r.url.slice(0, 500) : undefined,
     prompt: str(r.prompt, 500),
+    why: str(r.why, 240),
     estMinutes: typeof r.estMinutes === 'number' && r.estMinutes > 0 ? Math.min(600, Math.round(r.estMinutes)) : undefined
   };
 };
@@ -55,6 +56,12 @@ export const coerceLearningPath = (args: Record<string, unknown>): LearningPathA
     .map((m, i) => coerceModule(m, i))
     .filter((m): m is LearningModule => !!m);
   if (!title || modules.length === 0) return null;
+  // Progress is kept under a step's id: two steps with one id would be ticked off together.
+  const used = new Set<string>();
+  modules.forEach((m, mi) => m.steps.forEach((s, si) => {
+    if (used.has(s.id)) s.id = `m${mi + 1}-s${si + 1}-${s.id}`.slice(0, 80);
+    used.add(s.id);
+  }));
   const level = args.level === 'beginner' || args.level === 'intermediate' || args.level === 'advanced' ? args.level : undefined;
   return {
     id: str(args.id, 80) ?? slug(title),
@@ -77,7 +84,7 @@ export const learningPathTool: ChatTool = {
     'Create a guided, progress-tracked learning path (course) the user can follow inside chat: modules of lessons, ' +
     'practice tasks, quiz/flashcard checkpoints and one-click "do this with me" prompts. Use whenever someone wants to ' +
     'LEARN a topic over time — "teach me X", "make me a study plan / curriculum / roadmap", "how do I get good at X". ' +
-    'Write rich markdown lesson content into read steps; add `prompt` to steps the user should practice in chat ' +
+    'Write the whole lesson as markdown into read steps (it opens inside the card); give every step its `estMinutes` and a one-sentence `why`; add `prompt` to steps the user should practice in chat ' +
     '(e.g. "Quiz me on module 2 of <topic>"). Keep it realistic: 3–6 modules, 3–6 steps each.',
   parameters: {
     type: 'object',
@@ -106,7 +113,8 @@ export const learningPathTool: ChatTool = {
                   content: { type: 'string', description: 'Markdown lesson body (read steps) or task description.' },
                   url: { type: 'string', description: 'https resource link (resource steps).' },
                   prompt: { type: 'string', description: 'Ready-to-send chat prompt for this step.' },
-                  estMinutes: { type: 'number' }
+                  why: { type: 'string', description: 'Why this step comes now, in one plain sentence.' },
+                  estMinutes: { type: 'number', description: 'Honest minutes for this step: the card works out the finish date from them.' }
                 },
                 required: ['title']
               }
@@ -125,7 +133,7 @@ export const learningPathTool: ChatTool = {
     }
     const steps = data.modules.reduce((n, m) => n + m.steps.length, 0);
     return {
-      content: `Created guided learning path "${data.title}": ${data.modules.length} modules, ${steps} steps${data.estMinutes ? `, ~${data.estMinutes} min` : ''}. It renders as an interactive course card with tracked progress.`,
+      content: `Created guided learning path "${data.title}": ${data.modules.length} modules, ${steps} steps${data.estMinutes ? `, ~${data.estMinutes} min` : ''}. It renders as a course card: what is next and why, each lesson in place, progress kept, and a finish date for the minutes a day the user picks.`,
       artifacts: [{ type: 'learning_path', data }]
     };
   }

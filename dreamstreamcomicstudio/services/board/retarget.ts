@@ -87,6 +87,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 export const retarget = (board: Board, toRaw: string): BoardOp[] | null => {
   const to = toRaw.replace(/\s+/g, ' ').replace(/[.!]+$/, '').trim();
+  // A researched trip is about its own places: other words on the board would sit over the same flights and stays.
+  if (board.tiles.some((t) => t.tool === 'trip_board')) return null;
   const subject = subjectOf(board);
   if (!to || !subject) return null;
   const asset = resolveKnownSymbol(to);

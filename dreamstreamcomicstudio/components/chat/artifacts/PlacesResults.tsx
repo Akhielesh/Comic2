@@ -1,239 +1,283 @@
-import React, { useEffect, useState } from 'react';
-import { MapPin, Clock, Globe, Heart, Navigation, Star } from 'lucide-react';
-import type { PlacesResultsArtifact, PlaceResult, MapArtifact } from '../../../apiTypes';
-import { Surface, SurfaceTitle, SurfaceSubtitle, useCompact } from './kit';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Heart } from 'lucide-react';
+import type { MapArtifact, PlacePoint, PlaceResult, PlacesResultsArtifact } from '../../../apiTypes';
+import { HERE, placesAway } from '../../../shared/places/keep';
+import type { TripImage } from '../../../shared/trip/types';
+import { cn } from '../../../lib/utils';
+import { isShortlisted, listShortlist, onShortlistChanged, toggleShortlist, type ShortlistPick } from '../../../services/shortlist';
+import { Button } from '../../ds/Button';
+import { IconButton } from '../../ds/IconButton';
+import { WIDGET_BODY, WIDGET_CAPTION, WIDGET_LABEL, WIDGET_LEAD, WIDGET_MEASURE, WIDGET_VALUE, WRAP_TEXT } from '../studioDesign';
+import { SourceLink } from '../SourceLink';
+import { weekWords } from '../trip/hours';
+import { matchWords } from '../trip/dietTags';
+import { readPhoto } from '../trip/photo';
+import { PhotoCredit, PhotoSet, PlacePhoto } from '../trip/PlacePhoto';
 import { InlineMap } from './InlineMap';
-import { placeKind, PLACE_KIND_ICONS } from './placeKinds';
-import { isShortlisted, listShortlist, onShortlistChanged, shortlistId, toggleShortlist } from '../../../services/shortlist';
+import { GlanceMeta, safeHref, Surface, SurfaceBody, SurfaceTitle, useCompact, useLiveData } from './kit';
+import { QuietLink } from './MarketParts';
+import { placeKind } from './placeKinds';
 import { ShortlistPanel } from './ShortlistPanel';
 
-const distanceLabel = (km?: number): string | undefined => {
-  if (typeof km !== 'number') return undefined;
-  if (km < 1) return `${Math.round(km * 1000)} m`;
-  return `${km.toFixed(1)} km`;
+// Places near somewhere (search_places). The rating, the price level and the distance stand in the same place in every
+// row, so the eye runs down them. A place without a picture simply has none.
+//  - compact: the first three in a line each.
+//  - detailed: the map, then every place with what guests said, the diet and why, its hours in words and its links.
+//  - saved: names and links alone, when the service that gave the places lets nobody keep them; a press looks again.
+// Who the facts come from is always named: the licences of the map and of the place services ask for it.
+
+const FEW = 3;
+
+const distanceText = (km?: number): string | null => (typeof km !== 'number' ? null : km < 1 ? `${Math.max(10, Math.round(km * 100) * 10)} m` : `${km.toFixed(1)} km`);
+const ratingText = (p: PlaceResult): string | null => (typeof p.rating === 'number' ? `${p.rating.toFixed(1)} of ${p.ratingScale ?? 5}` : null);
+const kindText = (p: PlaceResult): string => {
+  const words = (p.cuisine || p.category || '').replace(/_/g, ' ').split(/\s*[;,]\s*/).filter(Boolean).slice(0, 3).join(', ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+const DIET_WORDS: Record<NonNullable<PlaceResult['diet']>, string> = {
+  all: 'The whole kitchen fits the diet', marked: 'Marks the dishes that fit', said: 'Said to cook for the diet', ask: 'Ask before you go'
+};
+const host = (url?: string): string | null => {
+  const href = safeHref(url);
+  return href ? new URL(href).hostname.replace(/^www\./, '') : null;
+};
+/** The service that gave the place, else the place's own site: whose picture it is. */
+const photoOf = (p: PlaceResult): TripImage | undefined => {
+  const lender = p.source && p.source !== 'OpenStreetMap' ? p.source : host(p.website);
+  return p.image ? { url: p.image, alt: p.name, credit: `Photo: ${lender ?? 'the place itself'}`, pageUrl: p.website ?? p.sourceUrl ?? p.image } : undefined;
 };
 
-// Local-results card in two densities:
-//  • compact — the top 3 places: name + rating + distance, nothing else.
-//  • detailed — a Google-local-pack-style list (photo, distance, hours, website,
-//    directions) plus a map of all results.
+const CREDIT: Record<string, { words: string; url: string }> = {
+  Foursquare: { words: 'Powered by Foursquare', url: 'https://foursquare.com/' },
+  OpenStreetMap: { words: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright' },
+  LiteAPI: { words: 'Hotels from LiteAPI', url: 'https://www.liteapi.travel/' }
+};
+const creditsOf = (places: readonly PlaceResult[]): React.ReactNode[] =>
+  [...new Set(places.map((p) => p.source).filter((s): s is string => !!s))].map((s) => (CREDIT[s] ? <QuietLink key={s} href={CREDIT[s].url}>{CREDIT[s].words}</QuietLink> : `From ${s}`));
+
+/** What guests said, each line leading to where it was read. */
+const Said: React.FC<{ head: string; points?: readonly PlacePoint[] }> = ({ head, points }) =>
+  points?.length ? (
+    <div className="min-w-0">
+      <span className={cn('block', WIDGET_LABEL)}>{head}</span>
+      <ul className="m-0 list-none space-y-0.5 p-0">
+        {points.slice(0, FEW).map((point) => (
+          <li key={point.text} className={WIDGET_BODY}>
+            {point.url ? <SourceLink source={{ url: point.url, site: point.source, snippet: point.text }} fact={point.text}>{point.text}</SourceLink> : <span title={point.source}>{point.text}</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  ) : null;
+
+const Figure: React.FC<{ label: string; value: string | null; note?: string | null }> = ({ label, value, note }) => (
+  <div className="min-w-0">
+    <dt className={WIDGET_LABEL}>{label}</dt>
+    <dd className={cn('m-0', value ? WIDGET_VALUE : WIDGET_LABEL)}>
+      {value ?? 'Not known'}
+      {note ? <span className={cn('block font-normal', WIDGET_CAPTION)}>{note}</span> : null}
+    </dd>
+  </div>
+);
+
 export const PlacesResults: React.FC<{ data: PlacesResultsArtifact }> = ({ data }) => {
   const compact = useCompact();
   const [shortlistOpen, setShortlistOpen] = useState(false);
   const [savedCount, setSavedCount] = useState(() => listShortlist().length);
   useEffect(() => onShortlistChanged(() => setSavedCount(listShortlist().length)), []);
-  if (!data?.results?.length) return null;
+  const places = useMemo(() => data?.results ?? [], [data?.results]);
+  const photos = useMemo(() => places.map((p) => ({ name: p.name, image: photoOf(p) })), [places]);
+  if (!places.length) return null;
 
-  const header = (
-    <span className="flex min-w-0 items-center gap-2">
-      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[var(--ds-accent-soft)] text-[var(--ds-accent)]">
-        <MapPin className="h-4 w-4" />
-      </span>
-      <span className="min-w-0">
-        <SurfaceTitle className="capitalize">{data.query}</SurfaceTitle>
-        <SurfaceSubtitle className="truncate">near {data.near}</SurfaceSubtitle>
-      </span>
-    </span>
+  const title = data.query.charAt(0).toUpperCase() + data.query.slice(1);
+  const head = (
+    <>
+      <SurfaceTitle>{title}</SurfaceTitle>
+      <p className={cn('m-0', WIDGET_LABEL)}>{`${places.length === 1 ? '1 place' : `${places.length} places`} near ${data.near}`}</p>
+    </>
   );
+  const foot = creditsOf(places);
+  if (placesAway({ type: 'places_results', data })) return <SavedPlaces head={head} foot={foot} places={places} near={data.near} compact={compact} />;
 
-  // "Shortlist (N)" chip — opens the user's saved picks, grouped by category.
-  const shortlistChip = savedCount > 0 && (
-    <button
-      type="button"
-      onClick={() => setShortlistOpen(true)}
-      title="Open your shortlist"
-      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--ds-hairline)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ds-muted)] transition-colors duration-200 hover:border-[var(--ds-accent)] hover:text-[var(--ds-ink)]"
-    >
-      <Heart className="h-3 w-3 fill-[var(--ds-accent)] text-[var(--ds-accent)]" /> {savedCount}
-    </button>
-  );
-
-  // ── Compact: top 3 places at a glance. ──────────────────────────────────────
   if (compact) {
     return (
-      <Surface header={header} right={<SurfaceSubtitle>{data.results.length} places</SurfaceSubtitle>}>
-        <ul className="divide-y divide-[var(--ds-hairline-soft)] border-t border-[var(--ds-hairline-soft)]">
-          {data.results.slice(0, 3).map((p, i) => {
-            const dist = distanceLabel(p.distanceKm);
-            return (
-              <li key={`${p.name}-${i}`} className="flex items-center gap-2 px-3 py-1.5">
-                <span className="w-3.5 shrink-0 text-[10px] font-semibold text-[var(--ds-muted)]">{i + 1}</span>
-                <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[var(--ds-ink)]">{p.name}</span>
-                {typeof p.rating === 'number' && (
-                  <span className="flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-[var(--ds-ink)]">
-                    <Star className="h-3 w-3 fill-amber-500 text-amber-500" />
-                    {p.rating.toFixed(1)}
-                  </span>
-                )}
-                {dist && <span className="shrink-0 text-[11px] text-[var(--ds-muted)]">{dist}</span>}
+      <Surface tone="plain">
+        <SurfaceBody className="pt-[var(--widget-pad)]">
+          {head}
+          <ul className="m-0 mt-2 list-none divide-y divide-[var(--ds-hairline-soft)] p-0">
+            {places.slice(0, FEW).map((p, i) => (
+              <li key={`${p.name}-${i}`} className="flex items-baseline justify-between gap-4 py-1.5">
+                <span className="min-w-0">
+                  <span className={WIDGET_VALUE}>{p.name}</span>
+                  {p.diet ? <span className={cn('block', WIDGET_LABEL)}>{DIET_WORDS[p.diet]}</span> : null}
+                </span>
+                <span className={cn('shrink-0 text-end tabular-nums', WIDGET_LABEL)}>{[ratingText(p), distanceText(p.distanceKm)].filter(Boolean).join(', ')}</span>
               </li>
-            );
-          })}
-        </ul>
+            ))}
+          </ul>
+          <GlanceMeta className="mt-1.5" items={foot} />
+        </SurfaceBody>
       </Surface>
     );
   }
 
-  // ── Detailed: map + full rows. Markers carry the place category so the map
-  //    draws category glyphs (🍽️ 🏨 🌳 …) instead of identical dots. ───────────
-  const mapData: MapArtifact = {
-    title: `${data.query} near ${data.near}`,
-    markers: data.results.map((p) => ({
-      lat: p.lat,
-      lng: p.lng,
-      label: p.name,
-      category: placeKind(p.category || p.cuisine || data.query),
-      description: [distanceLabel(p.distanceKm), p.cuisine, p.address].filter(Boolean).join(' · ')
-    }))
+  const map: MapArtifact = {
+    title: `${title} near ${data.near}`,
+    markers: places.flatMap((p) => (p.lat === undefined || p.lng === undefined ? [] : [{
+      lat: p.lat, lng: p.lng, label: p.name, category: placeKind(p.category || p.cuisine || data.query),
+      description: [distanceText(p.distanceKm), kindText(p), p.address].filter(Boolean).join(', ')
+    }]))
   };
-
+  // A column nobody has a figure for is not drawn. One that some have says "Not known" for the others.
+  const has = { rating: places.some((p) => ratingText(p)), price: places.some((p) => p.price), distance: places.some((p) => distanceText(p.distanceKm)) };
+  const say = sayOf(places);
   return (
-    <Surface
-      header={header}
-      right={
-        <span className="flex shrink-0 items-center gap-1.5">
-          {shortlistChip}
-          <SurfaceSubtitle>{data.results.length} places</SurfaceSubtitle>
-        </span>
-      }
-    >
-      <div className="px-3 pb-2.5">
-        <div className="animate-scale-in overflow-hidden rounded-xl ring-1 ring-[var(--ds-hairline)]">
-          <InlineMap data={mapData} height={210} />
+    <Surface>
+      <SurfaceBody className="pt-[var(--widget-pad)] [container-type:inline-size]">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">{head}</div>
+          {savedCount > 0 ? <Button size="sm" variant="ghost" onClick={() => setShortlistOpen(true)} aria-label={`Open your shortlist, ${savedCount} saved`} className="-me-3 -mt-1 shrink-0"><Heart aria-hidden="true" className="size-4 fill-current" />{savedCount}</Button> : null}
         </div>
-      </div>
-      <ul className="studio-stagger divide-y divide-[var(--ds-hairline-soft)] border-t border-[var(--ds-hairline-soft)]">
-        {data.results.map((p, i) => (
-          <PlaceRow key={`${p.name}-${i}`} place={p} index={i + 1} source={`${data.query} near ${data.near}`} />
-        ))}
-      </ul>
-      {shortlistOpen && <ShortlistPanel onClose={() => setShortlistOpen(false)} />}
+        {say ? <p className={cn(WIDGET_LEAD, WIDGET_MEASURE, 'mt-2')}>{say}</p> : null}
+        {map.markers.length ? <div className="mt-3"><InlineMap data={map} height={220} /></div> : null}
+        <PhotoSet label={title} photos={photos}>
+          <ul className="m-0 mt-2 list-none divide-y divide-[var(--ds-hairline-soft)] p-0">
+            {places.map((p, i) => <PlaceRow key={`${p.name}-${i}`} place={p} has={has} from={`${data.query} near ${data.near}`} />)}
+          </ul>
+        </PhotoSet>
+        <GlanceMeta className="mt-2" items={foot} />
+      </SurfaceBody>
+      {shortlistOpen ? <ShortlistPanel onClose={() => setShortlistOpen(false)} /> : null}
     </Surface>
   );
 };
 
-// One small status/meta pill. Keeps the metadata row clean + scannable.
-const Pill: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = '' }) => (
-  <span className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold ${className}`}>{children}</span>
-);
-
-const PlaceRow: React.FC<{ place: PlaceResult; index: number; source?: string }> = ({ place, index, source }) => {
-  const dist = distanceLabel(place.distanceKm);
-  const directions = `https://www.google.com/maps/dir/?api=1&destination=${place.lat},${place.lng}`;
-  const kind = placeKind(place.category || place.cuisine || source);
-  const KindIcon = PLACE_KIND_ICONS[kind];
-  // Shortlist heart — kept in sync across every card via the shortlist change event.
-  const id = shortlistId(place.name, place.lat, place.lng);
-  const [saved, setSaved] = useState(() => isShortlisted(id));
-  useEffect(() => onShortlistChanged(() => setSaved(isShortlisted(id))), [id]);
-  const categoryLabel = (place.cuisine || place.category)?.replace(/_/g, ' ');
-  const openNow = !!place.openingHours && /\bopen\b/i.test(place.openingHours) && !/\bclosed\b/i.test(place.openingHours);
-
+/** What a chat may keep of places that were only lent (shared/places/keep.ts), and the press that looks them up again. */
+const SavedPlaces: React.FC<{ head: React.ReactNode; foot: React.ReactNode[]; places: readonly PlaceResult[]; near: string; compact: boolean }> = ({ head, foot, places, near, compact }) => {
+  const live = useLiveData();
+  const from = places.find((p) => p.source)?.source ?? 'the service';
   return (
-    <li className="group/place relative flex gap-3 px-3 py-3 transition-colors duration-200 hover:bg-[var(--ds-well)]">
-      {/* Accent rail slides in on hover. */}
-      <span className="absolute inset-y-2 left-0 w-0.5 origin-top scale-y-0 rounded-r-full bg-[var(--ds-accent)] transition-transform duration-200 group-hover/place:scale-y-100" aria-hidden />
-      {/* Imagery — larger, rounded, with a rank chip + a gentle zoom on hover. */}
-      <div className="relative h-[76px] w-[76px] shrink-0 overflow-hidden rounded-xl bg-[var(--ds-well)] ring-1 ring-[var(--ds-hairline)] transition-all duration-300 group-hover/place:ring-[color:color-mix(in_srgb,var(--ds-accent)_40%,transparent)] group-hover/place:shadow-[0_6px_18px_-8px_rgba(0,0,0,0.3)]">
-        {place.image ? (
-          <img
-            src={place.image}
-            alt={place.name}
-            loading="lazy"
-            className="h-full w-full object-cover transition-transform duration-500 group-hover/place:scale-110"
-          />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center transition-transform duration-300 group-hover/place:scale-110">
-            <KindIcon className="h-7 w-7 text-[var(--ds-faint)]" />
+    <Surface tone={compact ? 'plain' : undefined}>
+      <SurfaceBody className="pt-[var(--widget-pad)]">
+        {head}
+        <p className={cn('m-0 mt-2', WIDGET_BODY, WIDGET_MEASURE)}>{`Only the names and links are saved. What ${from} says about each place, like its address and hours, is ${live.canRefresh ? 'looked up again when you ask' : 'on its page'}.`}</p>
+        <ul className="m-0 mt-2 list-none divide-y divide-[var(--ds-hairline-soft)] p-0">
+          {(compact ? places.slice(0, FEW) : places).map((p, i) => <SavedPlace key={`${p.name}-${i}`} place={p} near={near} />)}
+        </ul>
+        {live.canRefresh ? (
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Button size="sm" variant="outline" loading={live.refreshing} onClick={() => void live.refresh()}>Look them up again</Button>
+            {near === HERE ? <span className={WIDGET_LABEL}>This looks around where you are now.</span> : null}
           </div>
-        )}
-        <span className="absolute left-1 top-1 grid h-5 min-w-[1.25rem] place-items-center rounded-md bg-black/55 px-1 text-[10px] font-bold leading-none text-white backdrop-blur-sm transition-transform duration-200 group-hover/place:scale-110">
-          {index}
-        </span>
+        ) : null}
+        <GlanceMeta className="mt-2" items={foot} />
+      </SurfaceBody>
+    </Surface>
+  );
+};
+
+const SavedPlace: React.FC<{ place: PlaceResult; near: string }> = ({ place, near }) => {
+  const why = place.matchWhy ? matchWords(place.matchWhy) : null;
+  return (
+    <li data-place="" className="py-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+        <span className={cn(WIDGET_VALUE, WRAP_TEXT)}>{place.name}</span>
+        <GlanceMeta
+          items={[
+            near === HERE ? null : <QuietLink key="way" href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${place.name}, ${near}`)}`} label={`Directions to ${place.name}`}>Directions</QuietLink>,
+            place.sourceUrl ? <QuietLink key="page" href={place.sourceUrl} label={`${place.name} on ${place.source}`}>{`On ${place.source}`}</QuietLink> : null
+          ]}
+        />
       </div>
+      {place.diet ? <p className={cn('m-0', WIDGET_LABEL)}>{[DIET_WORDS[place.diet], why].filter(Boolean).join('. ')}</p> : null}
+    </li>
+  );
+};
 
-      {/* Body */}
-      <div className="min-w-0 flex-1">
+/** The one thing the figures say together: the best rated, and the nearest when that is another place. */
+const sayOf = (places: readonly PlaceResult[]): string | null => {
+  const near = places.filter((p) => typeof p.distanceKm === 'number').sort((a, b) => a.distanceKm! - b.distanceKm!)[0];
+  const rated = places.filter((p) => typeof p.rating === 'number');
+  if (places.length < 2) return null;
+  const sure = places.filter((p) => p.diet === 'all').length;
+  if (places.some((p) => p.diet)) return sure ? `${sure === 1 ? 'One kitchen fits' : `${sure} kitchens fit`} the diet completely. ${sure === places.length ? '' : 'For the others, the reason is with each place.'}`.trim() : 'None of them is known to fit the diet completely. The reason is with each place.';
+  if (rated.length < 2) return null;
+  const best = [...rated].sort((a, b) => b.rating! - a.rating!)[0];
+  const words = `${best.name} is rated highest, ${ratingText(best)}`;
+  return near && near !== best ? `${words}. ${near.name} is the nearest, ${distanceText(near.distanceKm)} away.` : `${words}${near === best ? ', and also the nearest' : ''}.`;
+};
+
+const PlaceRow: React.FC<{ place: PlaceResult; has: { rating: boolean; price: boolean; distance: boolean }; from: string }> = ({ place, has, from }) => {
+  const photo = useMemo(() => readPhoto(photoOf(place)), [place]);
+  const [gone, setGone] = useState(false);
+  const shown = photo && !gone ? photo : null;
+  // The same heart on every card of the same place (services/shortlist.ts says what of it is kept).
+  const pick = useMemo((): ShortlistPick => ({ name: place.name, kind: placeKind(place.category || place.cuisine || from), lat: place.lat, lng: place.lng, address: place.address, source: from, service: place.source, page: place.sourceUrl }), [place, from]);
+  const [saved, setSaved] = useState(() => isShortlisted(pick));
+  useEffect(() => onShortlistChanged(() => setSaved(isShortlisted(pick))), [pick]);
+  const why = place.matchWhy ? matchWords(place.matchWhy) : null;
+  const hours = weekWords(place.openingHours) ?? place.openingHours;
+  const phone = place.phone?.replace(/[^\d+]/g, '');
+  // The distance alone is no column to compare: it stands with the kind of place.
+  const lone = has.distance && !has.rating && !has.price;
+  const away = distanceText(place.distanceKm);
+  const under = [kindText(place), lone && away ? `${away} away` : null].filter(Boolean).join(', ');
+  const figures = lone ? 0 : [has.rating, has.price, has.distance].filter(Boolean).length;
+  const page = place.sourceUrl && place.source && place.source !== 'LiteAPI' ? { url: place.sourceUrl, site: place.source, title: `${place.name} on ${place.source}` } : null;
+  return (
+    <li data-place="" className={cn('grid min-w-0 gap-x-5 gap-y-2.5 py-4', shown && '[@container(min-width:34rem)]:grid-cols-[12.5rem_minmax(0,1fr)]')}>
+      {shown ? (
+        <figure className="m-0 min-w-0">
+          <PlacePhoto photo={shown} name={place.name} className="aspect-[16/9] [@container(min-width:34rem)]:aspect-[4/3]" onGone={() => setGone(true)} />
+          <figcaption className={cn('mt-1', WIDGET_CAPTION, WRAP_TEXT)}><PhotoCredit photo={shown} /></figcaption>
+        </figure>
+      ) : null}
+      <div className="min-w-0 space-y-2">
         <div className="flex items-start justify-between gap-2">
-          <h4 className="truncate text-[13.5px] font-semibold leading-snug text-[var(--ds-ink)]">{place.name}</h4>
-          <button
-            type="button"
-            onClick={() => toggleShortlist({ id, name: place.name, kind, lat: place.lat, lng: place.lng, address: place.address, source })}
-            title={saved ? 'Remove from shortlist' : 'Shortlist this place'}
-            aria-pressed={saved}
-            className={`-mr-1 -mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg transition-all duration-200 ${
-              saved
-                ? 'text-[var(--ds-accent)]'
-                : 'text-[var(--ds-faint)] opacity-0 hover:text-[var(--ds-accent)] focus-visible:opacity-100 group-hover/place:opacity-100 [@media(pointer:coarse)]:opacity-70'
-            }`}
-          >
-            <Heart className={`h-4 w-4 transition-transform duration-200 ${saved ? 'scale-110 fill-[var(--ds-accent)]' : ''}`} />
-          </button>
-        </div>
-
-        {/* Metadata — clean pills. */}
-        <div className="mt-1 flex flex-wrap items-center gap-1">
-          {typeof place.rating === 'number' && (
-            <Pill className="bg-[var(--ds-well-strong)] text-[var(--ds-ink)]">
-              <Star className="h-2.5 w-2.5 fill-amber-500 text-amber-500" />
-              {place.rating.toFixed(1)}
-            </Pill>
-          )}
-          {typeof place.price === 'number' && place.price > 0 && (
-            <Pill className="bg-[var(--ds-well-strong)] text-[var(--ds-ink)]">{'$'.repeat(Math.min(4, place.price))}</Pill>
-          )}
-          {dist && (
-            <Pill className="bg-[var(--ds-well-strong)] text-[var(--ds-ink)]">
-              <Navigation className="h-2.5 w-2.5" />
-              {dist}
-            </Pill>
-          )}
-          {openNow && (
-            <Pill className="bg-[color:color-mix(in_srgb,var(--ds-success)_10%,transparent)] text-[var(--ds-success-text)]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[var(--ds-success)]" />
-              Open
-            </Pill>
-          )}
-          {categoryLabel && (
-            <span className="rounded-full border border-[var(--ds-hairline)] px-1.5 py-0.5 text-[10.5px] font-medium capitalize text-[var(--ds-muted)]">{categoryLabel}</span>
-          )}
-        </div>
-
-        {/* Hours + address */}
-        {(place.openingHours || place.address) && (
-          <div className="mt-1 space-y-0.5">
-            {place.openingHours && (
-              <p className="flex items-center gap-1 truncate text-[11px] text-[var(--ds-muted)]">
-                <Clock className="h-3 w-3 shrink-0" />
-                <span className="truncate">{place.openingHours}</span>
-              </p>
-            )}
-            {place.address && <p className="truncate text-[11px] text-[var(--ds-muted)]">{place.address}</p>}
+          <div className="min-w-0">
+            <h4 className={cn('m-0 text-[length:var(--ds-text-md)] font-semibold leading-5 text-[var(--ds-ink)]', WRAP_TEXT)}>{place.name}</h4>
+            {under ? <span className={cn('block', WIDGET_LABEL)}>{under}</span> : null}
           </div>
-        )}
-
-        {/* Actions — quiet glass buttons. */}
-        <div className="mt-2 flex items-center gap-1.5">
-          <a
-            href={directions}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2 py-1 text-[11px] font-semibold text-[var(--ds-ink)] transition-colors duration-200 hover:bg-[var(--ds-hover)]"
+          <IconButton
+            label={saved ? `Take ${place.name} off your shortlist` : `Put ${place.name} on your shortlist`}
+            aria-pressed={saved}
+            onClick={() => toggleShortlist(pick)}
+            className="-me-1.5 -mt-1 shrink-0"
           >
-            <Navigation className="h-3 w-3 text-[var(--ds-accent)]" /> Directions
-          </a>
-          {place.website && (
-            <a
-              href={place.website}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2 py-1 text-[11px] font-semibold text-[var(--ds-muted)] transition-colors duration-200 hover:text-[var(--ds-ink)]"
-            >
-              <Globe className="h-3 w-3" /> Website
-            </a>
-          )}
+            <Heart className={cn('size-4', saved && 'fill-current text-[var(--ds-ink)]')} />
+          </IconButton>
         </div>
+        {figures ? (
+          <dl className={cn('m-0 grid min-w-0 gap-x-4', FIGURES[figures as 1 | 2 | 3])}>
+            {has.rating ? <Figure label="Rating" value={ratingText(place)} note={place.reviewCount ? `${place.reviewCount.toLocaleString()} ${place.reviewCount === 1 ? 'review' : 'reviews'}` : null} /> : null}
+            {has.price ? <Figure label="Price level" value={place.price ? `${Math.min(4, place.price)} of 4` : null} /> : null}
+            {has.distance ? <Figure label="Distance" value={away} /> : null}
+          </dl>
+        ) : null}
+        {place.diet ? (
+          <p className={cn('m-0', WIDGET_BODY)}>
+            <span className="font-medium">{DIET_WORDS[place.diet]}</span>
+            {why ? <span className="text-[var(--ds-muted)]">. {page ? <SourceLink source={{ ...page, snippet: place.matchWhy }} fact={why}>{why}</SourceLink> : why}</span> : null}
+          </p>
+        ) : null}
+        {place.pros?.length || place.cons?.length ? (
+          <div className="grid min-w-0 grid-cols-2 gap-x-5 gap-y-2">
+            <Said head="Guests liked" points={place.pros} />
+            <Said head="Guests complained about" points={place.cons} />
+          </div>
+        ) : null}
+        {hours ? <p className={cn('m-0 tabular-nums', WIDGET_BODY)}>{hours}</p> : null}
+        {place.address ? <p className={cn('m-0', WIDGET_LABEL)}>{place.address}</p> : null}
+        <GlanceMeta
+          items={[
+            <QuietLink key="way" href={`https://www.google.com/maps/dir/?api=1&destination=${place.lat},${place.lng}`} label={`Directions to ${place.name}`}>Directions</QuietLink>,
+            place.website ? <QuietLink key="site" href={place.website} label={`Website of ${place.name}`}>Website</QuietLink> : null,
+            phone ? <a key="call" href={`tel:${phone}`} className="underline decoration-[color:var(--ds-faint)] underline-offset-2">{place.phone}</a> : null,
+            page ? <QuietLink key="page" href={page.url} label={page.title}>{`On ${page.site}`}</QuietLink> : null
+          ]}
+        />
       </div>
     </li>
   );
 };
+const FIGURES = { 1: 'grid-cols-1', 2: 'grid-cols-[repeat(2,minmax(0,9rem))]', 3: 'grid-cols-[repeat(3,minmax(0,9rem))]' } as const;

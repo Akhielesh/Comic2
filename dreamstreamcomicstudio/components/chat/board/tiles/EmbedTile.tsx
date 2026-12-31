@@ -17,7 +17,7 @@ export const VideoPoster: React.FC<{ tile: BoardTile; narrow: boolean; onPlay: (
   return (
     <button type="button" onClick={onPlay} aria-label={`Play ${name}`} className={cn('flex min-h-0 min-w-0 flex-1 items-stretch gap-3 text-left', RADIUS_CONTROL, FOCUS_RING)}>
       <span className={cn('relative flex h-full items-center justify-center overflow-hidden bg-black', RADIUS_CONTROL, narrow ? 'w-full' : 'aspect-video')}>
-        {embed.provider === 'youtube' && <img src={`https://i.ytimg.com/vi/${embed.id}/mqdefault.jpg`} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />}
+        {embed.provider === 'youtube' && <img src={`https://i.ytimg.com/vi/${embed.id}/mqdefault.jpg`} alt="" loading="lazy" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-cover" />}
         <span className="relative flex size-10 items-center justify-center rounded-full bg-black/70 text-white">
           <Play className="ml-0.5 size-4 fill-current" aria-hidden="true" />
         </span>
@@ -44,6 +44,8 @@ export const EmbedTile: React.FC<{ tile: BoardTile; play?: boolean }> = ({ tile,
           src={src}
           title={tile.label || 'Video'}
           loading="lazy"
+          // The player is told which site shows it, never which page of it. Without that it refuses to play.
+          referrerPolicy="strict-origin-when-cross-origin"
           allow="autoplay; accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
           allowFullScreen
           className="h-full w-full border-0"

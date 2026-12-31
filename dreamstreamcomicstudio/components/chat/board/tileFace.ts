@@ -1,10 +1,40 @@
 // What a small tile says: one number (or the first lines of a list) taken straight from the card's own data.
 // Pure. A type it does not know gives null, and the tile shows the card's compact layout instead.
 import type {
-  ChatArtifact, CurrencyConverterArtifact, DebtClockArtifact, FlightPhase, FlightStatusArtifact, MarketSentimentArtifact, MetricBoardArtifact,
-  NewsResultsArtifact, PlacesResultsArtifact, StockQuoteArtifact, TickerTapeArtifact, WeatherArtifact, YieldCurveArtifact
+  BookFinderArtifact, ChatArtifact, EvidenceBoardArtifact, CookAlongArtifact, CurrencyConverterArtifact, DebtClockArtifact, Design3DArtifact, FlightPhase, FlightStatusArtifact, MarketSentimentArtifact, MetricBoardArtifact,
+  NewsResultsArtifact, PlacesResultsArtifact, MedicineLeafletArtifact, ProductFinderArtifact, RecallWatchArtifact, StockQuoteArtifact, TickerTapeArtifact, WeatherArtifact, YieldCurveArtifact
 } from '../../../apiTypes';
+import { readTripBoard, researchOf, tripFacts } from '../../../shared/board/data/tripBoard';
+import type { TripBoardSaved } from '../../../shared/board/data/types';
+import { dayOf } from '../../../shared/board/when';
+import { minutesWords } from '../../../shared/cook/method';
+import { rankIdeas } from '../../../shared/cook/pantry';
+import { designFacts } from '../../../shared/design3d/facts';
+import { pricesFresh } from '../../../shared/products/keep';
+import { priceText, rankProducts } from '../../../shared/products/rank';
+import { wholeBoard } from '../../../shared/evidence/whole';
+import { applyMoves, KIND_NAMES, SIDE_NAMES, summarize } from '../../../shared/evidence/strength';
+import { partName } from '../../../shared/medicines/parts';
+import { byWeight, labelName, pairWords } from '../../../shared/medicines/words';
+import { recallWords, useWords as carUse, namesOf as carNames } from '../../../shared/cars/words';
+import { unitsFor } from '../../../shared/cars/units';
+import { thingName } from '../../../shared/recalls/match';
+import { answerState, dayWords, stateName } from '../../../shared/recalls/words';
+import { formatTemp, tempIn, unitsOf } from '../../../shared/weather/units';
 import { formatPrice } from '../artifacts/kit/format';
+import type { CarChooserArtifact, GameDealsArtifact, RentOrBuyArtifact } from '../../../apiTypes';
+import type { SkyTonightArtifact } from '../../../apiTypes';
+import { bestOf, hoursOf } from '../../../shared/sky/judge';
+import { clockFor } from '../../../shared/sky/when';
+import { listed, planetsUp } from '../../../shared/sky/words';
+import { orderGames, fits, usd, verdictOf, verdictShort } from '../../../shared/games/deals';
+import { affordable, loanPlan, runHome, tippingPoint } from '../../../shared/homes/rentOrBuy';
+import { about, money, percent, TIPPING_RANGE } from '../../../shared/homes/words';
+import { keptChoices as gameChoices } from '../artifacts/games/useGames';
+import { plannedHome } from '../artifacts/homes/usePlan';
+import { keptMoves } from '../artifacts/evidence/useMoves';
+import { keptChoices } from '../artifacts/products/choices';
+import { staleAt, stampWords } from '../artifacts/marketWords';
 
 export type Direction = 'up' | 'down' | 'flat';
 
@@ -48,10 +78,8 @@ const price = (n: number, currency = 'USD'): string => {
   return formatPrice(1, currency).replace(/1(\.0+)?/, num(n, 2, digits));
 };
 
-/** The same rule the weather card uses, so the small tile and the full card never disagree. */
-const usesFahrenheit = () => ['US', 'LR', 'MM'].includes((typeof navigator === 'undefined' ? '' : navigator.language).split('-')[1]?.toUpperCase() ?? '');
-const inUnit = (c: number, f: boolean) => Math.round(f ? (c * 9) / 5 + 32 : c);
-const degrees = (c: number, f: boolean) => `${inUnit(c, f)}°`;
+/** The weather card's own units, so the small tile and the full card never disagree. */
+const readerTemp = () => unitsOf(typeof navigator === 'undefined' ? undefined : navigator.language).temp;
 
 const weekday = (iso: string) => {
   const d = new Date(`${iso.slice(0, 10)}T12:00:00`);
@@ -72,10 +100,18 @@ const FLIGHT_WORDS: Record<FlightPhase, string> = {
   unknown: 'Status not known'
 };
 
-const faces: Partial<Record<ChatArtifact['type'], (data: never) => TileFace | null>> = {
+const today = () => dayOf(new Date())!;
+/** A saved trip: its dates, how soon, the price and the picks. Null when its research cannot be read here. */
+export const tripFace = (saved: TripBoardSaved, day: string = today()): TileFace | null => {
+  const board = researchOf(saved);
+  return board ? { rows: tripFacts(saved, board, day) } : null;
+};
+
+const faces: Partial<Record<ChatArtifact['type'] | 'trip_board', (data: never) => TileFace | null>> = {
   stock_quote: (d: StockQuoteArtifact) => {
     if (!isNum(d.price)) return null;
-    const caption = d.marketState === 'pre' ? 'Before the open' : d.marketState === 'after' ? 'After hours' : d.marketState === 'closed' ? 'Market closed' : 'Today';
+    // When the price is from, once a card says so: "Delayed 15 min, 3:42 PM".
+    const caption = d.stamp ? stampWords(d.stamp) : d.marketState === 'pre' ? 'Before the open' : d.marketState === 'after' ? 'After hours' : d.marketState === 'closed' ? 'Market closed' : 'Today';
     return {
       value: price(d.price, d.currency || 'USD'),
       raw: d.price,
@@ -83,7 +119,8 @@ const faces: Partial<Record<ChatArtifact['type'], (data: never) => TileFace | nu
       ...(isNum(d.changePercent) ? { move: { text: `${signed(d.changePercent, 2)}%`, direction: dir(d.changePercent) } } : {}),
       caption,
       spark: d.series?.map((p) => p.close).filter(isNum),
-      ...(d.marketState === 'open' ? { live: 'Market open' } : {})
+      // A live mark only on a price that is: not on a delayed one, nor on one read a while ago.
+      ...(d.marketState === 'open' && (!d.stamp || (d.stamp.timing === 'live' && (staleAt(d.stamp) ?? 0) > Date.now())) ? { live: 'Market open' } : {})
     };
   },
   currency_converter: (d: CurrencyConverterArtifact) => {
@@ -100,14 +137,14 @@ const faces: Partial<Record<ChatArtifact['type'], (data: never) => TileFace | nu
   weather: (d: WeatherArtifact) => {
     if (!isNum(d.current?.tempC)) return null;
     const today = d.daily?.[0];
-    const f = usesFahrenheit();
+    const unit = readerTemp();
     return {
-      value: degrees(d.current.tempC, f),
-      raw: inUnit(d.current.tempC, f),
+      value: formatTemp(d.current.tempC, unit),
+      raw: Math.round(tempIn(d.current.tempC, unit)),
       moveBy: { one: 'degree', many: 'degrees', digits: 0 },
-      caption: [d.current.description, today ? `${degrees(today.minC, f)} to ${degrees(today.maxC, f)}` : ''].filter(Boolean).join(', '),
+      caption: [d.current.description, today ? `${formatTemp(today.minC, unit)} to ${formatTemp(today.maxC, unit)}` : ''].filter(Boolean).join(', '),
       weather: { code: d.current.code, isDay: d.current.isDay },
-      rows: (d.daily ?? []).slice(1, 6).map((day) => ({ label: weekday(day.date), value: degrees(day.maxC, f), meta: degrees(day.minC, f), weather: day.code }))
+      rows: (d.daily ?? []).slice(1, 6).map((day) => ({ label: weekday(day.date), value: formatTemp(day.maxC, unit), meta: formatTemp(day.minC, unit), weather: day.code }))
     };
   },
   market_sentiment: (d: MarketSentimentArtifact) => {
@@ -183,6 +220,106 @@ const faces: Partial<Record<ChatArtifact['type'], (data: never) => TileFace | nu
   places_results: (d: PlacesResultsArtifact) => {
     const rows = (d.results ?? []).slice(0, 4).map((p): FaceRow => ({ label: p.name, meta: isNum(p.distanceKm) ? (p.distanceKm < 1 ? `${Math.round(p.distanceKm * 1000)} m away` : `${p.distanceKm.toFixed(1)} km away`) : p.category }));
     return rows.length ? { rows } : null;
+  },
+  book_finder: (d: BookFinderArtifact) => {
+    const rows = (d.books ?? []).slice(0, 4).map((b): FaceRow => ({ label: b.title, meta: isNum(b.pages) ? `${b.pages} pages` : b.by?.[0] }));
+    return rows.length ? { rows } : null;
+  },
+  /** One recipe: how long it takes and who it feeds. Several: the ones that miss the least first. */
+  cook_along: (d: CookAlongArtifact) => {
+    const r = d.recipe;
+    const feeds = r && isNum(r.servings) ? (r.makes ? `Makes ${r.servings} ${r.makes}` : `Serves ${r.servings}`) : undefined;
+    if (r) return isNum(r.minutes) ? { value: minutesWords(r.minutes), caption: feeds ?? r.title } : { rows: r.ingredients.slice(0, 4).map((i): FaceRow => ({ label: i.item })) };
+    const rows = rankIdeas(d.ideas ?? [], d.have ?? []).slice(0, 4).map(({ recipe, missing }): FaceRow => ({ label: recipe.title, meta: !d.have?.length ? undefined : missing.length ? `${missing.length} missing` : 'Nothing missing' }));
+    return rows.length ? { rows } : null;
+  },
+  /** In the order this person's own choices give. A price only while it may be shown; after that the names stand alone. */
+  product_finder: (d: ProductFinderArtifact) => {
+    const fresh = pricesFresh(d.prices);
+    const rows = rankProducts(d, keptChoices(d)).list.slice(0, 4).map(({ item, offer, recalled }): FaceRow => ({
+      label: item.name,
+      ...(fresh && offer ? { value: priceText(offer.price, offer.currency) } : {}),
+      ...(recalled ? { meta: 'Safety recall' } : {})
+    }));
+    return rows.length ? { rows } : null;
+  },
+  /** One thing: its closest notices. Several: how each one stands. A list that did not answer reads "Not checked". */
+  recall_watch: (d: RecallWatchArtifact) => {
+    const [first, ...more] = d.answers ?? [];
+    if (!first) return null;
+    if (more.length) return { rows: [first, ...more].slice(0, 6).map((a): FaceRow => ({ label: thingName(a.thing), meta: stateName(answerState(a), a.kind) })) };
+    const close = first.notices.filter((n) => n.strength !== 'similar' || !first.thing.brand);
+    const rows = close.slice(0, 4).map((n): FaceRow => ({ label: n.title, meta: dayWords(n.date) || 'No date listed' }));
+    return { rows: rows.length ? rows : [{ label: thingName(first.thing), meta: stateName(answerState(first), first.kind) }] };
+  },
+  /** The sides by separate source, as this person sorted them. */
+  evidence_board: (d: EvidenceBoardArtifact) => {
+    const board = wholeBoard(d);
+    const { sides } = summarize(applyMoves(board.findings, keptMoves(board)), board.about);
+    const rows = (['for', 'against', 'unclear'] as const).filter((s) => sides[s].origins).map((s): FaceRow => ({ label: SIDE_NAMES[s], value: String(sides[s].origins), meta: `Strongest: ${KIND_NAMES[sides[s].lead[0].kind].one.toLowerCase()}` }));
+    return rows.length ? { rows } : null;
+  },
+  /** Each car's official fuel use, and its recalls. No cost: that follows the person's own driving, which is on the card. */
+  car_chooser: (d: CarChooserArtifact) => {
+    const cars = d.cars ?? [];
+    const names = carNames(cars);
+    const rows = cars.slice(0, 4).map((c): FaceRow => {
+      const use = carUse(c.use, unitsFor(d));
+      return { label: names[c.id], ...(use ? { value: use } : {}), meta: c.checks.find((k) => k.source === 'recalls')?.state === 'missed' ? 'Recalls not checked' : recallWords(c).replace(/^None listed$/, 'No recalls listed').replace(/^Only checked in part$/, 'Recalls only checked in part') };
+    });
+    return rows.length ? { rows } : null;
+  },
+  /** The one figure the card leads with, from the figures this person set. */
+  rent_or_buy: (d: RentOrBuyArtifact) => {
+    const { asks, figures: f, monthly, cash, currency, rules, needsRate } = plannedHome(d);
+    if (asks === 'afford') {
+      const a = affordable(monthly, cash, f, rules);
+      return { value: a ? about(a.price, currency) : 'No home', caption: a ? `for ${money(monthly, currency)} a month` : `reached with ${money(monthly, currency)} a month` };
+    }
+    if (asks === 'loan') return { value: money(loanPlan(f.price * (1 - f.depositPct / 100), f.rate, f.years, 0, rules.compounding).payment, currency), caption: 'a month on the loan' };
+    if (needsRate) {
+      const turn = tippingPoint(f, rules, 'rate', TIPPING_RANGE.rate);
+      return turn ? { value: percent(Math.round(turn.at * 10) / 10), caption: 'loan rate up to which buying costs less' } : { value: 'Your loan rate', caption: 'decides whether buying costs less' };
+    }
+    const { ahead } = runHome(f, rules);
+    return ahead === null ? { value: 'Renting', caption: 'costs less for 30 years' } : { value: `Year ${ahead}`, caption: 'Buying comes out ahead' };
+  },
+  /** Their choices and order. How the price compares is said in words. */
+  game_deals: (d: GameDealsArtifact) => {
+    const own = gameChoices(d);
+    const rows = orderGames((d.games ?? []).filter((g) => fits(g, own)), own.order).slice(0, 4).map((g): FaceRow => {
+      const v = verdictOf(g);
+      return { label: g.title, ...(v.now !== undefined ? { value: usd(v.now) } : {}), meta: verdictShort(v) };
+    });
+    return rows.length ? { rows } : null;
+  },
+  /** One label: its strongest warnings in its own words. Several: how each pair stands, in words and with no verdict. */
+  medicine_leaflet: (d: MedicineLeafletArtifact) => {
+    if (d.pairs?.length) return { rows: byWeight(d.pairs).slice(0, 6).map((p): FaceRow => ({ label: `${d.medicines[p.a].name}, ${d.medicines[p.b].name}`, meta: pairWords(p) })) };
+    const l = d.medicines?.[0]?.labels[0];
+    if (!l) return d.medicines?.[0] ? { rows: [{ label: d.medicines[0].name, meta: d.medicines[0].state === 'missed' ? 'Not checked' : 'No US label found' }] } : null;
+    const rows = l.parts.filter((p) => ['boxed', 'avoid', 'mixing'].includes(p.id)).map((p): FaceRow => ({ label: partName(p.id), meta: p.texts[0].lines[0].replace(/^\u2022 /, '') }));
+    return { rows: rows.length ? rows : [{ label: labelName(l), meta: l.date ? `Label from ${dayWords(l.date)}` : 'No date listed' }] };
+  },
+  /** The best hour of that night and what is up in it. A night with no good hour says why. */
+  sky_tonight: ({ night, place, cloud }: SkyTonightArtifact) => {
+    if (night.kind === 'sun_up') return { value: 'No night', caption: 'The Sun does not set here' };
+    const now = Date.now();
+    const best = bestOf(night, place, hoursOf(night, place, cloud), now > night.from && now < night.to ? now : undefined);
+    if (!best) return { value: 'No good hour', caption: `in ${place.label} on this night` };
+    const up = planetsUp(night, place).filter((p) => p.view.from <= best.at + 2_700_000 && p.view.to >= best.at + 900_000).map((p) => p.body.name);
+    const what = best.spoiled === 'cloud' ? 'Best chance between the clouds' : 'Best hour';
+    return { value: clockFor(place.tz)(best.at), caption: up.length ? `${what}, with ${listed(up)}` : `${what} in ${place.label}` };
+  },
+  /** A design made in the chat: how many parts, how big and how heavy, as its card says it. */
+  design_3d: (d: Design3DArtifact) => {
+    const facts = designFacts(d);
+    return facts ? { value: facts.parts, caption: `${facts.size}, ${facts.mass}` } : null;
+  },
+  /** Pinned as a picture of the answer: nobody has chosen or picked anything on it. */
+  trip_board: (d: unknown) => {
+    const board = readTripBoard(d);
+    return board ? { rows: tripFacts({ tripId: board.tripId, research: [], choices: [], picks: [], hidden: [], notes: [] }, board, today()).filter((r) => r.label !== 'Picked') } : null;
   }
 };
 

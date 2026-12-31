@@ -51,6 +51,7 @@ import { useAdminAccess } from './components/account/useAdminAccess';
 import { AccountProvider, accountPersonOf, type AccountContextValue } from './components/account/AccountContext';
 import { ProfileNudge } from './components/account/ProfileNudge';
 import { settingsBackTarget, useAccountSettingsListener, type AccountResume } from './components/account/accountNav';
+import { onSignInRequest } from './services/signInRequest';
 import { useProductAccess, PRODUCT_LABELS, type ProductId } from './services/productAccess';
 import { AuthPage } from './components/AuthPage';
 // Eager, as before: a lazy chunk that failed would reload the tab while the link's one-time code is still being used.
@@ -96,7 +97,7 @@ import { installAppStatusCapture } from './services/appStatus';
 import { StaticSiteHeader } from './components/layout/StaticSiteHeader';
 import { ComicsHeader } from './components/comicshost/ComicsHeader';
 import { LegalMicroLinks } from './components/layout/LegalMicroLinks';
-import { FeedbackWidget } from './components/feedback/FeedbackWidget';
+import { FeedbackHost } from './components/feedback/FeedbackHost';
 import { useComicsHost } from './components/comicshost/useComicsHost';
 import { resolveProjectOpen } from './services/projectOpen';
 import { comicsChromeFor, shouldBootToDashboard } from './components/comicshost/hostRouting';
@@ -1506,6 +1507,10 @@ const App: React.FC = () => {
   // The account menu (components/account): every settings link asks here, so Settings opens inside the app with this
   // view as Back's destination (openSettings keeps the Back Settings had when a request comes from inside it).
   useAccountSettingsListener((tab, opts) => openSettings(tab, currentView, opts.resume ?? null));
+  // A card that says "you are signed out" (the chat's) opens the sign-in page.
+  const goToAuthRef = useRef(goToAuth);
+  goToAuthRef.current = goToAuth;
+  useEffect(() => onSignInRequest(() => goToAuthRef.current('signin')), []);
   // Who the account menu shows (session data only), whether it lists the Admin console (display only: the server
   // enforces every admin route), and the same signed-out handler Settings calls.
   const signedOutRef = useRef(handleSignedOut);
@@ -1989,7 +1994,7 @@ const App: React.FC = () => {
           </Suspense>
         )}
 
-        <FeedbackWidget key={user?.id ?? 'guest'} showLauncher={showFeedbackWidget} ownerId={user?.id} surface={effectiveView} />
+        <FeedbackHost key={user?.id ?? 'guest'} showLauncher={showFeedbackWidget} ownerId={user?.id} surface={effectiveView} />
 
         {showQuickFinder && (
           <Suspense fallback={null}>

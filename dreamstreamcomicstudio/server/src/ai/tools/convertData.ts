@@ -150,7 +150,7 @@ export function toDataTableArtifact(table: ParsedTable, title?: string): unknown
     const v = r[i] ?? '';
     return numericCol[i] && isNumeric(v) ? Number(v) : v;
   }));
-  return { title, columns, rows };
+  return { title, columns, rows, source: { name: 'the data you gave' } };
 }
 
 export const convertDataTool: ChatTool = {

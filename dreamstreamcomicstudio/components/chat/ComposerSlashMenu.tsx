@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   Inbox,
   Mail,
@@ -12,6 +12,7 @@ import {
   Newspaper,
   CloudSun,
   LineChart,
+  Luggage,
   type LucideIcon
 } from 'lucide-react';
 
@@ -40,7 +41,7 @@ export interface SlashCommand {
 
 // Connector actions first (the focus), then the highest-traffic tool groups.
 export const SLASH_COMMANDS: SlashCommand[] = [
-  { id: 'gmail-inbox', label: 'Gmail · Inbox', hint: 'Open your inbox as an email terminal', Icon: Inbox, prompt: 'Open my Gmail inbox', send: true, toolCategory: 'productivity', keywords: ['email', 'mail', 'gmail', 'inbox'] },
+  { id: 'gmail-inbox', label: 'Gmail · Inbox', hint: 'Open your inbox', Icon: Inbox, prompt: 'Open my Gmail inbox', send: true, toolCategory: 'productivity', keywords: ['email', 'mail', 'gmail', 'inbox'] },
   { id: 'gmail-unread', label: 'Gmail · Unread', hint: 'Just the unread messages', Icon: Mail, prompt: 'Show my unread emails', send: true, toolCategory: 'productivity', keywords: ['email', 'unread', 'new mail', 'gmail'] },
   { id: 'gmail-compose', label: 'Gmail · Compose', hint: 'Draft an email to send from Gmail', Icon: PenSquare, prompt: 'Compose an email to ', toolCategory: 'productivity', keywords: ['email', 'write', 'compose', 'draft', 'reply', 'gmail'] },
   { id: 'gmail-search', label: 'Gmail · Search', hint: 'Find messages (from:, subject:, …)', Icon: Search, prompt: 'Search my email for ', toolCategory: 'productivity', keywords: ['email', 'find', 'search', 'gmail'] },
@@ -51,6 +52,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { id: 'web', label: 'Web search', hint: 'Search the web', Icon: Globe, prompt: 'Search the web for ', toolCategory: 'search', keywords: ['web', 'google', 'search', 'look up'] },
   { id: 'news', label: 'News', hint: 'Latest headlines on a topic', Icon: Newspaper, prompt: 'Latest news on ', toolCategory: 'news', keywords: ['news', 'headlines', 'latest'] },
   { id: 'weather', label: 'Weather', hint: 'Forecast for a place', Icon: CloudSun, prompt: 'Weather in ', toolCategory: 'weather', keywords: ['weather', 'forecast', 'temperature'] },
+  { id: 'trip', label: 'Trip', hint: 'Fares, stays, food and weather on one board', Icon: Luggage, prompt: 'Plan a trip to ', keywords: ['trip', 'travel', 'itinerary', 'vacation', 'holiday', 'flights', 'hotels'] },
   { id: 'finance', label: 'Stocks & crypto', hint: 'A quote or chart', Icon: LineChart, prompt: 'Stock price of ', toolCategory: 'finance', keywords: ['stock', 'crypto', 'price', 'ticker', 'market'] }
 ];
 
@@ -71,17 +73,25 @@ export const filterSlashCommands = (query: string): SlashCommand[] => {
     .map((x) => x.c);
 };
 
+/** The box keeps the focus while the arrow keys move here: it names the marked row for a screen reader. */
+export const SLASH_MENU_ID = 'composer-slash-menu';
+export const slashOptionId = (cmd: SlashCommand): string => `${SLASH_MENU_ID}-${cmd.id}`;
+
 export const ComposerSlashMenu: React.FC<{
   items: SlashCommand[];
   activeIndex: number;
   onPick: (cmd: SlashCommand) => void;
   onHover: (index: number) => void;
 }> = ({ items, activeIndex, onPick, onHover }) => {
+  // The arrow keys move past what fits: the marked one is always in view.
+  const activeRow = useRef<HTMLButtonElement>(null);
+  useEffect(() => { activeRow.current?.scrollIntoView?.({ block: 'nearest' }); }, [activeIndex]);
   if (!items.length) return null;
   return (
     <div
+      id={SLASH_MENU_ID}
       role="listbox"
-      aria-label="Slash commands"
+      aria-label="Things you can ask for"
       className="absolute bottom-full left-0 z-40 mb-2 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] shadow-xl backdrop-blur-md"
     >
       <div className="border-b border-[var(--ds-hairline-soft)] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--ds-faint)]">
@@ -94,6 +104,8 @@ export const ComposerSlashMenu: React.FC<{
           return (
             <li key={cmd.id} role="presentation">
               <button
+                ref={active ? activeRow : undefined}
+                id={slashOptionId(cmd)}
                 type="button"
                 role="option"
                 aria-selected={active}

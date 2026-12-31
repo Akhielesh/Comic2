@@ -351,9 +351,13 @@ describe('backend routing', () => {
     const broken = await call('/api/health', { ua: HUMAN }, { BACKEND: ns }).res;
     expect(broken.status).toBe(502);
     expect(broken.headers.get('retry-after')).toBe('5');
+    // The code is how a page tells this from an answer of the backend's own; the words are for a person.
+    const told = (await broken.json()).error;
+    expect(told.code).toBe('backend_unreachable');
+    expect(told.message).not.toMatch(/proxy|backend/i);
     const none = await call('/api/health', { ua: HUMAN }, {}).res;
     expect(none.status).toBe(503);
-    expect((await none.json()).error.message).toMatch(/No backend/);
+    expect((await none.json()).error.code).toBe('backend_unreachable');
   });
 
   it('still keeps AI agents away from the container', async () => {

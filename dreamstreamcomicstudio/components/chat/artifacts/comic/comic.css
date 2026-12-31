@@ -1,0 +1,57 @@
+/* An idea told as panels, laid out the way it would be told, and a comic's pages as they stand. */
+.comic-story { display: grid; min-width: 0; margin: 0; padding: 0; list-style: none; gap: 0.5rem; grid-template-columns: minmax(0, 1fr); }
+.comic-panel { position: relative; display: grid; min-width: 0; min-height: 5rem; align-content: space-between; gap: 0.75rem; padding: 0.625rem 0.75rem; border: 1.5px solid var(--ds-ink); border-radius: 2px; transition: background-color var(--ds-motion-fast) var(--ds-ease); }
+@media (hover: hover) { .comic-panel:hover { background: var(--ds-hover); } }
+@container glance (min-width: 26rem) {
+  .comic-story { grid-template-columns: repeat(60, minmax(0, 1fr)); }
+  .comic-story > li { grid-column: span var(--wide); }
+  .comic-panel { min-height: 5.75rem; }
+  .comic-story[data-kind='strip'] .comic-panel { min-height: 8rem; }
+  .comic-story[data-kind='strip'] > li { grid-column: span 30; }
+  .comic-story[data-kind='strip'] > li:last-child:nth-child(odd) { grid-column: span 60; }
+  .comic-story[data-kind='webtoon'] { max-width: 26rem; margin-inline: auto; width: 100%; }
+}
+
+@container glance (min-width: 40rem) { .comic-story[data-kind='strip'] > li, .comic-story[data-kind='strip'] > li:last-child:nth-child(odd) { grid-column: span var(--wide); } }
+
+/* The way to tell it: five page shapes, one picked. */
+.comic-kinds { display: grid; min-width: 0; margin: 0 -0.5rem; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.125rem; }
+.comic-kind { position: relative; display: grid; min-width: 0; justify-items: center; align-content: start; gap: 0.375rem; padding: 0.5rem 0.125rem; cursor: pointer; color: var(--ds-muted); border-radius: var(--ds-radius-control); transition: background-color var(--ds-motion-fast) var(--ds-ease), color var(--ds-motion-fast) var(--ds-ease); }
+.comic-kind:has(input:checked) { color: var(--ds-ink); background: var(--ds-active); }
+@media (hover: hover) { .comic-kind:hover:not(:has(input:checked)) { background: var(--ds-hover); } }
+.comic-kind:has(input:focus-visible) { outline: 2px solid var(--ds-focus); outline-offset: 1px; }
+.comic-kind input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+
+/* Beside the words: the page shape, or the cover. */
+.comic-lead { display: grid; min-width: 0; grid-template-columns: auto minmax(0, 1fr); gap: 0 0.875rem; align-items: start; }
+.comic-cover { width: 3.25rem; overflow: hidden; border-radius: 2px; background: var(--ds-well); aspect-ratio: 2 / 3; }
+.comic-cover[data-size='large'] { width: 5.5rem; }
+@container glance (min-width: 34rem) { .comic-cover[data-size='large'] { width: 8rem; } .comic-lead[data-size='large'] { gap: 0 1.25rem; } }
+.comic-cover img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+
+/* The pages: a small sheet each, as many as there are. */
+.comic-pages { display: flex; min-width: 0; flex-wrap: wrap; gap: 4px; }
+.comic-sheet { width: var(--sheet, 14px); aspect-ratio: 2 / 3; border-radius: 1.5px; transition: opacity var(--ds-motion-fast) var(--ds-ease); }
+.comic-sheet[data-state='drawn'] { background: var(--ds-ink); }
+.comic-sheet[data-state='old'] { background: linear-gradient(135deg, var(--ds-ink) 49%, transparent 51%); box-shadow: inset 0 0 0 1.5px var(--ds-ink); }
+.comic-sheet[data-state='now'] { box-shadow: inset 0 0 0 1.5px var(--ds-ink); background: repeating-linear-gradient(0deg, var(--ds-ink) 0 1.5px, transparent 1.5px 4px); }
+.comic-sheet[data-state='trouble'] { box-shadow: inset 0 0 0 1.5px var(--ds-ink); background: linear-gradient(to top right, transparent 42%, var(--ds-ink) 42% 58%, transparent 58%); }
+.comic-sheet[data-state='planned'] { box-shadow: inset 0 0 0 1.5px var(--ds-muted); }
+.comic-sheet[data-state='open'] { box-shadow: inset 0 0 0 1px var(--ds-faint); opacity: 0.7; }
+.comic-sheet[data-dim] { opacity: 0.25; }
+
+/* From the first line to the reader: five steps on one line. */
+.comic-steps { display: grid; min-width: 0; margin: 0; padding: 0; list-style: none; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.comic-step { position: relative; display: grid; min-width: 0; justify-items: start; gap: 0.375rem; }
+.comic-step::before { content: ''; position: absolute; inset-inline: 1rem 0; top: 7.25px; height: 1.5px; background: var(--ds-hairline); }
+.comic-step[data-done]::before { background: var(--ds-ink); }
+.comic-step:last-child::before { display: none; }
+.comic-dot { position: relative; display: grid; width: 1rem; height: 1rem; place-items: center; border-radius: 50%; background: var(--ds-canvas); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .comic-panel { animation: comic-in var(--ds-motion-medium) var(--ds-ease-enter) both; animation-delay: calc(var(--i, 0) * 50ms); }
+  .comic-sheet[data-state='now'] { animation: comic-draw 1.6s linear infinite; }
+  @keyframes comic-in { from { opacity: 0; transform: translateY(4px); } }
+  @keyframes comic-draw { to { background-position: 0 4px; } }
+}
+@media (prefers-reduced-motion: reduce) { .comic-panel, .comic-kind, .comic-sheet { transition: none; } }

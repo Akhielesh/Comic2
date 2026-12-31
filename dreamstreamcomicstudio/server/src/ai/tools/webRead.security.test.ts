@@ -114,6 +114,18 @@ describe('a redirect into the private network is refused, not followed', () => {
     expect(web.calls).toEqual(['https://news.test/story']);
   });
 
+  it('deep research stops where a piece for subscribers stops for a visitor, though the whole text is in the page', async () => {
+    const open = para('The bridge opened on Monday.');
+    const kept = Array.from({ length: 6 }, (_, i) => para(`KEPT FOR SUBSCRIBERS ${i}.`)).join('');
+    const ld = JSON.stringify({ '@context': 'https://schema.org', '@type': 'NewsArticle', headline: 'The bridge', isAccessibleForFree: false, hasPart: { '@type': 'WebPageElement', isAccessibleForFree: false, cssSelector: '.kept' } });
+    const page = (head: string) => `<html><head><title>The bridge</title>${head}</head><body><article>${open}<div class="kept">${kept}</div></article></body></html>`;
+    const web = fakeWeb((url) => new Response(page(url.includes('/paid') ? `<script type="application/ld+json">${ld}</script>` : ''), { status: 200, headers: { 'content-type': 'text/html' } }));
+    install(web);
+    expect((await fetchReadable('https://news.test/paid')) ?? '').not.toContain('KEPT FOR SUBSCRIBERS');
+    // The same words on a page that is free are read as before.
+    expect(await fetchReadable('https://news.test/free')).toContain('KEPT FOR SUBSCRIBERS 5');
+  });
+
   it('unfurl: refused, after one request', async () => {
     const web = redirectTo('https://169.254.169.254/latest/meta-data/');
     install(web);
@@ -204,7 +216,7 @@ describe('fetchJson / fetchText: the deadline and the caller cancel cover the bo
 
   it('fetchText: same deadline over the body', async () => {
     vi.stubGlobal('fetch', stalledBody('Date,Open,'));
-    await expect(fetchText('https://stooq.com/q/d/l/?s=x', { timeoutMs: 120 })).rejects.toThrow(/timed out/);
+    await expect(fetchText('https://api.fiscaldata.treasury.gov/x', { timeoutMs: 120 })).rejects.toThrow(/timed out/);
   }, 4000);
 
   it('a non-JSON body is still an honest error, and a good one still parses', async () => {

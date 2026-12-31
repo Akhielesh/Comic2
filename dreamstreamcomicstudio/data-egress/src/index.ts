@@ -2,7 +2,7 @@
  * dreamstream-data-egress — allowlisted upstream fetch relay on Cloudflare's edge.
  *
  * Why: the backend's datacenter egress IPs are blocked by several market-data
- * upstreams (Yahoo Finance chart/quote hosts, Stooq, Treasury FiscalData
+ * upstreams (Yahoo Finance chart/quote hosts, Treasury FiscalData
  * intermittently) — every stock/metals/ticker widget returned nothing in
  * production while working everywhere else. Cloudflare's edge fetches these
  * public endpoints fine, so the backend retries failed calls through this

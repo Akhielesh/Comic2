@@ -33,8 +33,31 @@ export type Resolver = (hostname: string) => Promise<ResolvedAddress[]>;
 /** fetch-shaped transport used for every pinned request. */
 export type Transport = (url: string, init?: RequestInit) => Promise<Response>;
 
-const systemResolver: Resolver = async (hostname) =>
-  (await dns.promises.lookup(hostname, { all: true, verbatim: true })).map((a) => ({ address: a.address, family: a.family }));
+/** For one question to one name server. */
+const LOOKUP_MS = 3_000;
+
+/**
+ * Asks the name servers itself. `dns.lookup` holds one of the process's four threads until the system gives up, and those
+ * also read files, unpack, and look up the names of the model providers and the database: a few links to names that never
+ * answer would hold up everybody. `servers`: others than the machine's own, for a test.
+ */
+export const nameServerResolver = (servers?: readonly string[], timeout = LOOKUP_MS): Resolver => async (hostname) => {
+  const family = net.isIP(hostname);
+  if (family) return [{ address: hostname, family }];
+  // Always this machine, whatever a name server would say.
+  if (/(?:^|\.)localhost\.?$/i.test(hostname)) return [{ address: '127.0.0.1', family: 4 }];
+  const ask = new dns.promises.Resolver({ timeout, tries: 1 });
+  if (servers) ask.setServers(servers);
+  const [v4, v6] = await Promise.allSettled([ask.resolve4(hostname), ask.resolve6(hostname)]);
+  const found = [v4, v6].flatMap((answer, i) => (answer.status === 'fulfilled' ? answer.value.map((address) => ({ address, family: i ? 6 : 4 })) : []));
+  if (found.length) return found;
+  const reason = v4.status === 'rejected' ? (v4.reason as NodeJS.ErrnoException) : undefined;
+  // No name server can be reached from here at all: the system may still have its own way.
+  if (reason?.code === 'ECONNREFUSED') return (await dns.promises.lookup(hostname, { all: true, verbatim: true })).map(({ address, family: f }) => ({ address, family: f }));
+  if (reason) throw reason;
+  return [];
+};
+const systemResolver: Resolver = nameServerResolver();
 
 let resolver: Resolver = systemResolver;
 let transportOverride: Transport | null = null;
@@ -72,7 +95,7 @@ const isPrivateV4 = ([a, b, c]: number[]): boolean =>
   a >= 224; // multicast, reserved, broadcast
 
 /** Expand an IPv6 address to its 8 hextets (embedded dotted IPv4 tail allowed), or null. */
-const parseV6 = (input: string): number[] | null => {
+export const parseV6 = (input: string): number[] | null => {
   let s = input;
   const zone = s.indexOf('%');
   if (zone >= 0) s = s.slice(0, zone);
@@ -151,8 +174,15 @@ export const isPrivateAddress = (ip: string): boolean => {
   return true;
 };
 
-export class UnsafeAddressError extends Error {
+/** An address this server never calls: private, internal, or not https. Its own class, so it is never handed on. */
+export class UnsafeUrlError extends Error {
   code = 'EUNSAFEADDR';
+  constructor(message: string) {
+    super(message);
+    this.name = 'UnsafeUrlError';
+  }
+}
+export class UnsafeAddressError extends UnsafeUrlError {
   constructor(hostname: string) {
     super(`${hostname} resolves to a private/internal address`);
     this.name = 'UnsafeAddressError';

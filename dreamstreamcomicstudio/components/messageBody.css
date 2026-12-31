@@ -72,16 +72,23 @@
 .message-body h3:first-child { margin-top: 0; }
 
 /* Links read the readable info ink (bridge D4): a neutral grey ≥ 4.5:1 in both default themes since the colour
-   layer (it was the blue-700 / blue-300 pair), near-ink under the skin; always bold and underlined, so a link is
-   never told by colour alone. */
+   layer (it was the blue-700 / blue-300 pair), near-ink under the skin; always underlined, so a link is never told by
+   colour alone. The line is thin and light until the link is answered: an answer with ten links still reads as text. */
 .message-body a {
   color: var(--ds-info-text);
-  font-weight: 700;
+  font-weight: 500;
   text-decoration: underline;
-  text-underline-offset: 2px;
-  word-break: break-word;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
 }
-.message-body a:hover { color: var(--ds-ink); }
+.message-body a:is(:hover, [data-state='open']) { color: var(--ds-ink); text-decoration-color: currentColor; }
+/* A source number after a sentence is a small tile (AnswerLink.tsx): it inverts when it is answered, and it stands on
+   its own, not in a footnote's raised line. */
+.message-body a[data-source-mark] { color: var(--ds-ink); text-decoration: none; }
+.message-body a[data-source-mark]:is(:hover, [data-state='open']) { color: var(--ds-canvas); }
+.message-body sup:has(> [data-source-mark]) { position: static; font-size: inherit; line-height: inherit; vertical-align: baseline; }
 
 .message-body code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

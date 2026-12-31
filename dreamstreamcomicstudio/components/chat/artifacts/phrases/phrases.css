@@ -1,0 +1,48 @@
+/* The cheat sheet: phrases to hold up, numbers to tap. */
+.ph-view {
+  width: 100vw;
+  max-width: none;
+  height: var(--app-h, 100dvh);
+  max-height: none;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 1rem;
+  padding: max(1.25rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right)) max(1.25rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
+  border: 0;
+  border-radius: 0;
+  background: var(--ds-canvas);
+}
+.ph-stage { display: grid; place-items: center; min-height: 0; overflow: auto; container-type: inline-size; }
+.ph-stage[data-turned] { rotate: 180deg; }
+.ph-large { margin: 0; text-align: center; font-size: clamp(2.25rem, calc(var(--ph) * 1cqi), 9rem); line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; color: var(--ds-ink); overflow-wrap: anywhere; text-wrap: balance; word-break: auto-phrase; }
+.ph-in { display: inline-block; }
+
+.ph-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 2.5rem; margin: 0; padding: 0; list-style: none; }
+@container glance (min-width: 38rem) {
+  .ph-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.ph-row:only-child { grid-column: 1 / -1; }
+.ph-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 0.5rem; min-width: 0; border-bottom: 1px solid var(--ds-hairline-soft); }
+.ph-open { display: block; min-width: 0; padding-block: 0.5rem; text-align: start; border-radius: var(--ds-radius-control); }
+.ph-open > b { display: block; font-size: var(--ds-text-lg); line-height: 1.35; font-weight: 600; color: var(--ds-ink); overflow-wrap: anywhere; }
+/* The phrase being said is underlined as it is spoken. */
+.ph-open > b > span { display: inline-block; background: linear-gradient(var(--ds-ink), var(--ds-ink)) 0 100% / 0 2px no-repeat; }
+[dir="rtl"] .ph-open > b > span { background-position: 100% 100%; }
+.ph-row[data-saying] .ph-open > b > span { background-size: 100% 2px; }
+@media (hover: hover) {
+  .ph-row::before { content: ''; position: absolute; inset: 0 -0.5rem; z-index: -1; border-radius: var(--ds-radius-control); background: var(--ds-hover); opacity: 0; }
+  .ph-row { isolation: isolate; }
+  .ph-row:hover::before { opacity: 1; }
+}
+.ph-glance { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 2.5rem; }
+@container glance (min-width: 30rem) {
+  .ph-glance { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.ph-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.75rem), 1fr)); gap: 0.25rem 1.25rem; margin: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .ph-stage { transition: rotate var(--ds-motion-panel) var(--ds-ease); }
+  .ph-in { animation: ph-in var(--ds-motion-medium) var(--ds-ease-enter) both; }
+  .ph-row::before { transition: opacity var(--ds-motion-fast) var(--ds-ease); }
+  .ph-open > b > span { transition: background-size var(--ds-motion-slow) var(--ds-ease); }
+}
+@keyframes ph-in { from { opacity: 0; transform: translateY(0.25rem); } }

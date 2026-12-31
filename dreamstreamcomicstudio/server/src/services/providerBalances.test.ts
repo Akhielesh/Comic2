@@ -115,4 +115,24 @@ describe('personal provider balance reads', () => {
     expect(normalizeSavedBalanceReport(raw, 'deepseek')).toEqual({ provider: 'deepseek', status: 'reported', checkedAt: 1000,
       accountBalances: [{ currency: 'CNY', remaining: 4 }], keyQuotaUsd: null });
   });
+
+  it('reports what a key used today and how its limit starts over, only in forms it knows', async () => {
+    const info = { is_management_key: false, limit: 25, limit_remaining: 20, usage: 5, usage_daily: 0.4, limit_reset: 'monthly' };
+    upstream(() => json({ data: info }));
+    expect((await read('openrouter', 'with-day')).keyQuotaUsd).toEqual({ limit: 25, remaining: 20, usage: 5, usedToday: 0.4, resets: 'monthly' });
+    upstream(() => json({ data: { ...info, usage_daily: 'soon', limit_reset: 'whenever' } }));
+    expect((await read('openrouter', 'odd-day')).keyQuotaUsd).toEqual({ limit: 25, remaining: 20, usage: 5 });
+  });
+
+  it('tells a refused key from a provider that did not answer', async () => {
+    upstream(() => json({ error: { message: 'do not echo' } }, 401));
+    for (const provider of ['openrouter', 'deepseek', 'minimax'] as const) {
+      const report = await read(provider, 'refused-demo');
+      expect(report).toMatchObject({ status: 'unavailable', refused: true, accountBalances: null, keyQuotaUsd: null });
+      expect(JSON.stringify(report)).not.toMatch(/refused-demo|echo/);
+    }
+    upstream(() => json({}, 503));
+    expect(await read('openrouter', 'outage-demo')).not.toHaveProperty('refused');
+    expect(await read('deepseek', 'outage-demo')).not.toHaveProperty('refused');
+  });
 });

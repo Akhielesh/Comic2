@@ -18,3 +18,8 @@ are kept; the names "IBM Plex" and "Space Grotesk" are Reserved Font Names under
 
 The subsets follow the Fontsource packaging (`@fontsource/ibm-plex-sans`, `@fontsource/space-grotesk`),
 which redistributes the families unchanged under the same licence.
+
+Four of the files are also here in the older `woff` format (`ibm-plex-sans-latin-{400,600}-normal.woff`,
+`space-grotesk-latin-{500,700}-normal.woff`, from the same Fontsource 5.3.0 packages). They are fetched only when someone
+downloads a deck as a PDF, which puts the faces into the file so its words stay text
+(`components/chat/artifacts/deck/deckPdf.ts`).

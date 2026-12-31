@@ -22,13 +22,22 @@ const renderTool: ChatTool = {
   execute: async (args): Promise<ToolExecResult> => {
     const template = String(args?.template || '');
     const check = validateLiveTemplate(template);
-    if (!check.ok) return { content: `Template rejected: ${check.reason}. Live templates are data-only HTML (no JS).` };
+    if (!check.ok) {
+      return {
+        content: `Template rejected: ${check.reason}. Live templates are data-only HTML (no JS). Write it again without that part.`,
+        failure: 'input',
+      };
+    }
     try {
       const html = renderLiveTemplate(template, args?.data && typeof args.data === 'object' ? args.data : {});
       const out = html.length > MAX_OUTPUT ? `${html.slice(0, MAX_OUTPUT)}\n<!-- …truncated -->` : html;
       return { content: out };
-    } catch (err) {
-      return { content: `Render failed: ${(err as Error)?.message || 'unknown error'}` };
+    } catch {
+      return {
+        content:
+          'That template could not be filled in with this data. Check that every {{ path }} names something in the data, or give the answer as a table or text instead.',
+        failure: 'input',
+      };
     }
   },
 };

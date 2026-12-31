@@ -1,5 +1,5 @@
-import React from 'react';
-import { Download, ExternalLink } from 'lucide-react';
+import React, { useState } from 'react';
+import { Check, Copy, Download, ExternalLink } from 'lucide-react';
 import { buttonClasses } from '../ds/Button';
 import { DENSITY } from './studioDesign';
 import { safeHref } from './artifacts/kit/format';
@@ -24,4 +24,23 @@ export const PictureActions: React.FC<{ src: string; name: string }> = ({ src, n
       <ExternalLink aria-hidden="true" />
     </a>
   ) : null;
+};
+
+/** Copies the line that names a picture's author and licence, for wherever the picture is used. */
+export const CopyCredit: React.FC<{ credit: string }> = ({ credit }) => {
+  const [said, setSaid] = useState<{ for: string; words: string } | null>(null);
+  // The viewer moves on to another picture under the same button.
+  const words = said?.for === credit ? said.words : 'Copy credit';
+  const copy = () => {
+    const say = (w: string) => setSaid({ for: credit, words: w });
+    if (!navigator.clipboard?.writeText) return say('Copying is not allowed here');
+    navigator.clipboard.writeText(credit).then(() => say('Credit copied'), () => say('Copying is not allowed here'));
+  };
+  const Icon = words === 'Credit copied' ? Check : Copy;
+  return (
+    <button type="button" onClick={copy} title={credit} className={`${buttonClasses({ variant: 'ghost', size: 'sm' })} ${DENSITY.coarse}`}>
+      <Icon aria-hidden="true" />
+      <span aria-live="polite">{words}</span>
+    </button>
+  );
 };

@@ -1,0 +1,26 @@
+/* A slider beside money (MarkedSlider.tsx): ink, never a colour, on a thin line. Marks for figures worth
+   knowing have a row of their own over it, so a finger always has the whole line. */
+.money-range { --ds-accent-fill: var(--ds-ink); }
+.money-range::-webkit-slider-runnable-track { height: 4px; }
+.money-range::-moz-range-track,
+.money-range::-moz-range-progress { height: 4px; }
+.money-range::-webkit-slider-thumb { margin-top: -6px; }
+
+/* Marks over a slider: where the answer turns, and a tick for every stretch of past years */
+.lever-marks { position: relative; display: block; height: 0.75rem; margin: 0 8px; pointer-events: none; }
+.lever-marks > [data-mark="turn"] {
+  position: absolute;
+  bottom: -3px;
+  left: calc(var(--at) * 100%);
+  height: 0.75rem;
+  border-left: 1.5px solid var(--ds-ink);
+}
+.lever-marks > [data-mark="past"] {
+  position: absolute;
+  bottom: 0;
+  left: calc(var(--at) * 100%);
+  height: 6px;
+  border-left: 1px solid var(--ds-muted);
+  opacity: 0.55;
+}
+@media (pointer: coarse) { .lever-marks { margin-bottom: -14px; } }

@@ -83,6 +83,8 @@ vi.mock('./ChatConversation', () => ({
     busy: boolean;
     onSend: (t: string, a: never[]) => void;
     onFailureAction: (turnId: string, action: TurnFailureAction) => void;
+    onStop: () => void;
+    onRegenerate: (turnId: string) => void;
     onToggleSidebar: () => void;
   }) => {
     const answer = [...props.session.turns].reverse().find((t) => t.role === 'assistant');
@@ -94,6 +96,8 @@ vi.mock('./ChatConversation', () => ({
         <button onClick={() => props.onSend('Trains north', [])}>ask trains</button>
         <button onClick={props.onToggleSidebar}>toggle sidebar</button>
         <button onClick={() => answer && props.onFailureAction(answer.id, 'faster')}>faster</button>
+        <button onClick={props.onStop}>stop</button>
+        <button onClick={() => answer && props.onRegenerate(answer.id)}>retry</button>
       </div>
     );
   }
@@ -104,6 +108,8 @@ vi.stubGlobal('indexedDB', idb);
 afterAll(() => vi.unstubAllGlobals());
 
 import { AIChatPlatform } from './AIChatPlatform';
+import { fetchModelSpeed } from '../../services/modelSpeed';
+import { gatherClientContext } from '../../services/clientContext';
 import { listChatSessions, setChatSessionUser } from '../../services/chatStorage';
 import { __resetChatStreamsForTests } from '../../services/chatStreams';
 import { setLocalOwner } from '../../services/localOwner';
@@ -160,6 +166,80 @@ it('asks the quicker model at once, while another chat is still being answered',
   expect(streams()[1].stopped).toBe(false);
   expect(streams()[2].body.model).toBe('fixture/quick');
   expect(question(streams()[2])).toBe('Tides today');
+});
+
+it('two quick taps ask one quicker model, once, and its answer is the one that lands', async () => {
+  const speeds = vi.mocked(fetchModelSpeed);
+  const report = await speeds();
+  render(<AIChatPlatform onBack={() => {}} projects={[]} />);
+  await screen.findByRole('button', { name: 'ask tides' });
+  await flush();
+  click('ask tides');
+  await waitFor(() => expect(streams()).toHaveLength(1));
+  // The second tap's look-up ends after the first tap's run has begun.
+  let late!: (v: typeof report) => void;
+  let looks = 0;
+  speeds.mockImplementation(() => {
+    looks += 1;
+    return looks === 1 ? Promise.resolve(report) : new Promise((resolve) => { late = resolve; });
+  });
+  click('faster');
+  click('faster');
+  await flush();
+  late?.(report);
+  speeds.mockImplementation(async () => report);
+  await flush();
+  expect(streams()).toHaveLength(2);
+  expect(streams()[1].stopped).toBe(false);
+  await act(async () => { streams()[1].resolve({ text: 'High tide is at 14:05.', model: 'fixture/quick' }); });
+  await flush();
+  const [tides] = (await listChatSessions()).filter((s) => s.turns.length > 0);
+  expect(tides.turns[1]).toMatchObject({ content: 'High tide is at 14:05.', model: 'fixture/quick' });
+  expect(tides.turns[1].stopped).toBeFalsy();
+});
+
+it('an answer that lands while a quicker model is looked for is left alone', async () => {
+  render(<AIChatPlatform onBack={() => {}} projects={[]} />);
+  await screen.findByRole('button', { name: 'ask tides' });
+  await flush();
+  click('ask tides');
+  await waitFor(() => expect(streams()).toHaveLength(1));
+  let speeds!: (v: Record<string, { p50Ms: number; samples: number }>) => void;
+  vi.mocked(fetchModelSpeed).mockImplementationOnce(() => new Promise((resolve) => { speeds = resolve; }));
+  click('faster');
+  await act(async () => { streams()[0].resolve({ text: 'High tide is at 14:05.', model: 'fixture/slow' }); });
+  await flush();
+  await act(async () => { speeds({ 'fixture/slow': { p50Ms: 30_000, samples: 9 }, 'fixture/quick': { p50Ms: 900, samples: 9 } }); });
+  await flush();
+  expect(streams()).toHaveLength(1);
+  expect(screen.getByTestId('state').textContent).toBe('idle');
+});
+
+it('a run stopped while it was still being prepared never touches the one asked after it', async () => {
+  render(<AIChatPlatform onBack={() => {}} projects={[]} />);
+  await screen.findByRole('button', { name: 'ask tides' });
+  await flush();
+  click('ask tides');
+  await waitFor(() => expect(streams()).toHaveLength(1));
+  await act(async () => { streams()[0].resolve({ text: 'First.', model: 'fixture/slow' }); });
+  await flush();
+  // Asked again, stopped before its request had left, and asked once more at once.
+  let ready!: () => void;
+  vi.mocked(gatherClientContext).mockImplementationOnce(() => new Promise((resolve) => { ready = () => resolve(undefined as never); }));
+  click('retry');
+  click('stop');
+  click('retry');
+  await waitFor(() => expect(streams()).toHaveLength(2));
+  await act(async () => { ready(); });
+  await flush();
+  expect(screen.getByTestId('state').textContent).toBe('busy');
+  const live = streams().find((s, i) => i > 0 && !s.stopped)!;
+  await act(async () => { live.resolve({ text: 'Second.', model: 'fixture/slow' }); });
+  await flush();
+  const [tides] = (await listChatSessions()).filter((s) => s.turns.length > 0);
+  expect(tides.turns[1]).toMatchObject({ content: 'Second.' });
+  expect(tides.turns[1].stopped).toBeFalsy();
+  expect(tides.turns[1].variants?.map((v) => v.content)).toEqual(['First.', 'Second.']);
 });
 
 it('still happens when the person opens another chat right after the tap', async () => {

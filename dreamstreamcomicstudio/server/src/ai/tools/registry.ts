@@ -5,19 +5,28 @@
 // uniform interface, so adding a connector never touches the loop or the routes.
 
 import type { ToolSpec } from '../providers/types.js';
-import { ddgImageSearch, ddgVideoSearch, type ImageResult, type VideoSearchResult } from './duckduckgo.js';
-import { youtubeVideoSearch } from './youtubeSearch.js';
+import { type ImageResult } from './duckduckgo.js';
+import { makeCheckVideoTool } from './checkVideo.js';
+import { makeVideoSearchTool } from './videoSearch.js';
+import { makeOfficialPageTool } from './officialPage.js';
 import { webSearch } from './search.js';
+import { isRecency } from './searchRank.js';
+import { imageSearch } from './imageSearch.js';
 import { readArticle, isFetchableUrl } from './readArticle.js';
-import { hostOf } from './http.js';
-import { isHostBlocked, markHostBlocked, getCachedPage, setCachedPage } from './readCache.js';
-import { getWeatherDetailed } from './weather.js';
-import { geocodePlaces } from './maps.js';
+import { blocksAsText, cannotReadNote } from './readNotes.js';
+import { failureReason, hostOf } from './http.js';
+import { canonicalUrl, copyWords } from '../../../../shared/citations.js';
+import { isHostBlocked, noteHostRefusal, getCachedPage, setCachedPage } from './readCache.js';
+import { PLAN_IDS } from '../../../../shared/weather/plans.js';
+import { weatherCard } from './weatherCard.js';
+import { MAX_MAP_PLACES, placeMarkers } from './maps.js';
 import { getDirections } from './directions.js';
-import { fetchNews } from './news.js';
-import { getStockQuote } from './stocks.js';
-import { PLACES_BUDGET_MS, findPlaces, osmFilters } from './places.js';
-import { foursquareEnabled, findPlacesFoursquare } from './foursquare.js';
+import { fetchNews, newsAsText } from './news.js';
+import { getStockQuote, quoteUnavailable } from './stocks.js';
+import { stampText } from './stamp.js';
+import { ORIGIN_PARAMS, originOf } from './origin.js';
+import { placeLine, searchPlaces } from './placeSearch.js';
+import { dietsFrom } from '../../lib/travel/diet.js';
 import { learningPathTool } from './learningPath.js';
 import { makePlanTripTool } from './travel.js';
 import { makeLiveBoardTool, LIVE_BOARD_TOOL_NAME } from './liveBoard.js';
@@ -29,7 +38,11 @@ import { FINANCE2_TOOLS } from './finance2.js';
 import { GEO_TOOLS } from './geo.js';
 import { SPACE_TOOLS } from './space.js';
 import { CULTURE_TOOLS } from './culture.js';
+import { COOK_TOOL_NAMES, isCookTool, makeCookTool } from './cookAlong.js';
 import { DEV_TOOLS } from './dev.js';
+import { SCREEN_TOOLS } from './screen.js';
+import { SPORTS_TOOLS } from './sports.js';
+import { TRANSIT_TOOLS } from './departures.js';
 import { FINANCE_TERMINAL_TOOLS } from './financeTerminal.js';
 import { NANGO_TOOLS } from './nango.js';
 import { CONNECTOR_TOOL_NAMES, buildConnectorTool } from './connectors.js';
@@ -38,9 +51,20 @@ import { LIVE_TEMPLATE_TOOLS } from './liveTemplateTool.js';
 import { MARKET_WIDGET_TOOLS } from './marketWidgets.js';
 import { MACRO_WIDGET_TOOLS } from './macroData.js';
 import { MARKET_INTEL_TOOLS } from './marketIntel.js';
+import { FILING_TOOLS } from './filings.js';
+import { makeRecallTool } from './recalls.js';
+import { makeSkyTool } from './skyTonight.js';
+import { makeCarTool } from './cars.js';
+import { makeGameDealsTool } from './gameDeals.js';
+import { makeRentOrBuyTool } from './rentOrBuy.js';
+import { makeMedicineTool } from './medicineLeaflet.js';
+import { makeEvidenceTool } from './evidence.js';
+import { makeFindProductsTool } from './products.js';
+import { BOOK_TOOLS, makeSearchBooksTool } from './books.js';
 import { TRAVEL_WIDGET_TOOLS } from './travelWidgets.js';
 import { FLIGHT_TOOLS } from './flights.js';
 import { PRODUCTIVITY_TOOLS } from './productivity.js';
+import { codeExerciseTool, flashcardsTool, quizTool, sqlExerciseTool } from './practice.js';
 import { REFRESHABLE_TOOLS, type ChatArtifact, type ImageResultsArtifact } from '../../../../apiTypes.js';
 import { currentAccountId } from '../../lib/accountContext.js';
 import { generativeUiTool, renderReactTool } from './generativeUi.js';
@@ -48,7 +72,7 @@ import { convertDataTool } from './convertData.js';
 import { analyzeDataTool } from './analyzeData.js';
 import { transformDataTool } from './transformData.js';
 import { convertImageTool } from './convertImage.js';
-import { runPythonTool } from './runPython.js';
+import { makeRunPythonTool, runPythonTool } from './runPython.js';
 import { PLATFORM_CHAT_TOOL_NAMES, buildPlatformChatTool, isPlatformChatToolName } from './platformTools.js';
 import { buildComicStatusTool, startComicIdeaTool } from './comicLink.js';
 import { design3DTool, makeDesign3DTool } from './design3d.js';
@@ -79,11 +103,12 @@ const regionLangFromCtx = (ctx?: ToolContext): { region?: string; lang?: string 
 const webSearchTool: ChatTool = {
   name: 'web_search',
   description:
-    'Search the live web via DuckDuckGo for current, factual, or post-training information. Returns ranked results with titles, URLs and snippets. Use it whenever the user asks about recent events, specific facts, products, docs, or anything you are unsure about.',
+    'Search the live web for current, factual, or post-training information. Returns ranked results with titles, URLs, dates when known, and snippets. Use it whenever the user asks about recent events, specific facts, products, docs, or anything you are unsure about.',
   parameters: {
     type: 'object',
     properties: {
-      query: { type: 'string', description: 'The search query.' }
+      query: { type: 'string', description: 'The search query: a few plain words, with the name, place or year that matters.' },
+      recency: { type: 'string', enum: ['day', 'week', 'month', 'year'], description: 'Only pages this recent. Set it only when older ones would be wrong.' }
     },
     required: ['query']
   },
@@ -91,7 +116,8 @@ const webSearchTool: ChatTool = {
     const query = String(args?.query || '').trim();
     if (!query) return { content: 'No search query was provided.' };
     try {
-      const { results, provider, status } = await webSearch(query, signal);
+      const recency = isRecency(args?.recency) ? args.recency : undefined;
+      const { results, provider, status, referenceOnly, stale, asOf } = await (recency ? webSearch(query, signal, undefined, { recency }) : webSearch(query, signal));
       if (!results.length) {
         // Be HONEST about WHY there's nothing: a failed/blocked search ('error') is not
         // the same as a genuinely empty one ('empty'). Telling the model the difference
@@ -101,25 +127,39 @@ const webSearchTool: ChatTool = {
           // Be explicit so the model PIVOTS instead of re-querying web_search (which is
           // what produced the "8 empty searches then a fabricated TBD table" failure).
           content: unavailable
-            ? `Live web search is currently UNAVAILABLE for "${query}" — every search provider failed or was blocked. This is an outage on our side, NOT evidence that nothing exists. Do NOT retry web_search. Tell the user plainly that you could not reach live sources right now. You may answer from your own knowledge ONLY with an explicit caveat that it is not from a live source and may be outdated; NEVER fabricate facts, prices, or specs, and never present a guess as verified.`
-            : `No results were found for "${query}" from any available search provider. Do NOT retry web_search with reworded variations — it will keep returning nothing. Instead: use a more specific tool if one fits (wiki_lookup for background/definitions, get_news for recent events), OR answer from your own knowledge while CLEARLY stating it is not from a live search and may be out of date. NEVER fabricate facts, prices, or specs, and never fill a table with "TBD"/placeholder values.`,
+            ? `Live web search is currently UNAVAILABLE for "${query}" — every search provider failed or was blocked. This is an outage on our side, NOT evidence that nothing exists. Do NOT retry web_search this turn. Try the tool that fits the question directly: get_news for events, wiki_lookup for background, read_url for an official page whose address you know. If none fits, tell the user plainly that the web could not be searched right now and offer to look again. You may answer from your own knowledge ONLY with an explicit caveat that it is not from a live source and may be outdated; NEVER fabricate facts, prices, or specs, and never present a guess as verified.`
+            : `No results were found for "${query}"${recency ? ` from the last ${recency}` : ''} from any available search provider. ${recency ? 'Search once more without recency. ' : 'Do NOT retry web_search with reworded variations — it will keep returning nothing. '}Instead: use a more specific tool if one fits (wiki_lookup for background/definitions, get_news for recent events), OR answer from your own knowledge while CLEARLY stating it is not from a live search and may be out of date. NEVER fabricate facts, prices, or specs, and never fill a table with "TBD"/placeholder values.`,
+          failure: unavailable ? 'provider' : 'empty',
           notice: {
             level: unavailable ? 'error' : 'warn',
-            message: unavailable
-              ? `Live web search is temporarily unavailable (every provider failed or was blocked) for "${query}".`
-              : `Web search returned no results for "${query}".`,
-            fix: provider === 'none' ? 'Web search is on free/keyless sources right now; self-host SearXNG and set SEARXNG_URL (or add a free TAVILY_API_KEY/BRAVE_API_KEY) for reliable results' : undefined
+            message: unavailable ? `The web could not be searched for "${query}" just now. Try again in a few minutes.` : `Web search returned no results for "${query}".`
           }
         };
       }
+      // The same page twice would shift the numbers: [3] must mean the third source the person sees.
+      const seen = new Set<string>();
+      const pages = results.filter((r) => {
+        const page = canonicalUrl(r.url);
+        return seen.has(page) ? false : Boolean(seen.add(page));
+      });
       const content =
-        results.map((r, i) => `[${i + 1}] ${r.title}\nURL: ${r.url}\n${r.snippet}`).join('\n\n') +
-        `\n\n(${results.length} result${results.length === 1 ? '' : 's'} via ${provider})`;
-      return { content, citations: results.map((r) => ({ url: r.url, title: r.title })) };
+        (stale && asOf ? `No search service answers right now. These results were found earlier, on ${asOf.slice(0, 16).replace('T', ' ')} UTC: say so when you use them.\n\n` : '') +
+        (referenceOnly ? 'No web search could run, so these are encyclopedia pages only. They may not hold anything recent: say so if the question is about now.\n\n' : '') +
+        pages.map((r, i) => `[${i + 1}] ${r.title}\nURL: ${r.url}${r.date ? `\nDate: ${r.date}` : ''}\n${r.snippet}`).join('\n\n') +
+        `\n\n(${pages.length} result${pages.length === 1 ? '' : 's'} via ${provider})`;
+      const readAt = new Date().toISOString();
+      return {
+        content,
+        citations: pages.map((r, i) => {
+          const snippet = copyWords(r.snippet);
+          return { url: r.url, title: r.title, n: i + 1, ...(r.date ? { publishedAt: r.date } : {}), ...(snippet ? { snippet, readAt } : {}) };
+        })
+      };
     } catch (err) {
       return {
-        content: `Web search failed: ${(err as Error)?.message || 'unknown error'}.`,
-        notice: { level: 'error', message: 'Web search is temporarily unavailable.' }
+        content: `Web search failed (${failureReason(err, signal)}). Say so; do not answer as if you had searched.`,
+        failure: 'provider',
+        notice: { level: 'error', message: 'The web could not be searched just now. Try again in a few minutes.' }
       };
     }
   }
@@ -136,7 +176,9 @@ export const imageResultsArtifact = (query: string, results: ImageResult[]): Cha
       source: r.pageUrl ? hostOf(r.pageUrl) : undefined,
       pageUrl: r.pageUrl,
       width: r.width,
-      height: r.height
+      height: r.height,
+      // Only what the source itself states.
+      ...(r.license ? { license: r.license, licenseUrl: r.licenseUrl, author: r.author } : {})
     }))
   };
   return { type: 'image_results', data };
@@ -145,11 +187,12 @@ export const imageResultsArtifact = (query: string, results: ImageResult[]): Cha
 const imageSearchTool: ChatTool = {
   name: 'image_search',
   description:
-    'Find images on the web via DuckDuckGo. Use ONLY when the user explicitly wants to see images/pictures/photos of something. The pictures are shown to the user as a card with their sources, so do not repeat them as links or markdown images; keep your text brief.',
+    'Find images on the web. Use ONLY when the user explicitly wants to see images/pictures/photos of something. The pictures are shown to the user as a card with their sources, so do not repeat them as links or markdown images; keep your text brief. Set free_to_use when the pictures are for something the user makes, prints, publishes or sells: only pictures with a stated open licence are returned, with their author.',
   parameters: {
     type: 'object',
     properties: {
-      query: { type: 'string', description: 'What to find images of.' }
+      query: { type: 'string', description: 'What to find images of.' },
+      free_to_use: { type: 'boolean', description: 'Only pictures whose source states a licence that allows use.' }
     },
     required: ['query']
   },
@@ -157,84 +200,72 @@ const imageSearchTool: ChatTool = {
     const query = String(args?.query || '').trim();
     if (!query) return { content: 'No image query was provided.' };
     try {
-      const results: ImageResult[] = await ddgImageSearch(query, signal);
+      const freeToUse = args?.free_to_use === true;
+      const { results, status, asOf } = await imageSearch(query, signal, 12, { freeToUse });
       if (!results.length) {
+        const down = status === 'error';
         return {
-          content: `No images found for "${query}".`,
-          notice: { level: 'warn', message: `Image search returned no results for "${query}".` }
+          content: down
+            ? `The picture search did not answer for "${query}". That does not mean there are no pictures. Say so in one line and offer to look again.`
+            : freeToUse
+              ? `No pictures with a stated open licence were found for "${query}". Say so, and offer a search of the whole web (free_to_use false), where rights must be checked for each picture.`
+              : `No images found for "${query}".`,
+          failure: down ? 'provider' : 'empty',
+          notice: down
+            ? { level: 'error', message: 'The picture search did not answer just now. Try again in a few minutes.' }
+            : { level: 'warn', message: `Image search returned no results for "${query}".` }
         };
       }
-      const content = `Found ${results.length} images for "${query}":\n${results
-        .map((r, i) => `[${i + 1}] ${r.title || 'image'} — ${r.url}`)
-        .join('\n')}`;
+      const licensed = results.filter((r) => r.license).length;
+      const content = `Found ${results.length} images for "${query}"${asOf ? ` (found earlier, on ${asOf.slice(0, 10)}; the search does not answer now)` : ''}:\n${results
+        .map((r, i) => `[${i + 1}] ${r.title || 'image'} — ${r.url}${r.license ? ` (${r.license}${r.author ? `, by ${r.author}` : ''})` : ''}`)
+        .join('\n')}\n${licensed === results.length ? 'Each picture shows its licence and author on the card; the terms differ, so tell the user to check them before use.' : 'A picture with no licence listed here may be protected: never say it is free to use.'}`;
       return { content, images: results, artifacts: [imageResultsArtifact(query, results)] };
     } catch (err) {
       return {
-        content: `Image search failed: ${(err as Error)?.message || 'unknown error'}.`,
-        notice: { level: 'error', message: 'Image search is unavailable right now.' }
+        content: `Image search failed (${failureReason(err, signal)}).`,
+        failure: 'provider',
+        notice: { level: 'error', message: 'The picture search did not answer just now. Try again in a few minutes.' }
       };
     }
   }
 };
 
+/** Why a place lookup threw: a place nobody knows is an empty answer, anything else is a source that did not answer. */
+const placeFailure = (err: unknown): 'empty' | 'provider' =>
+  /^(?:Couldn't find|I need a location)/.test((err as Error)?.message || '') ? 'empty' : 'provider';
+
 const weatherTool: ChatTool = {
   name: 'get_weather',
   description:
-    'Get current weather and a short forecast for a place. Use whenever the user asks about weather, temperature, rain, or forecast. Returns a weather card shown to the user — keep your text brief and let the card carry the detail.',
+    'Weather for one place or several: now, the next two days hour by hour, the next week, official warnings where they can be read (US, Norway), rain in the next hour (Nordic countries), what is usual for the week, and the best hours for something outside. Use whenever the user asks about weather, rain, wind, UV, what to wear or when to do something outdoors. Put places to compare in ONE call. Returns a weather card shown to the user: keep your text to a sentence or two that answers their question.',
   parameters: {
     type: 'object',
     properties: {
-      location: { type: 'string', description: 'City or place name, e.g. "Tokyo" or "Austin, TX".' }
+      location: { type: 'string', description: 'City or place name, e.g. "Tokyo" or "Austin, TX".' },
+      also: { type: 'array', items: { type: 'string' }, maxItems: 4, description: 'Other places the user wants to compare with the first one (up to 4). They share one card and one scale.' },
+      day: { type: 'string', description: 'The day the user asks about, YYYY-MM-DD, when it is not today. The card opens on it. A day past the forecast shows what is usual then.' },
+      plan: { type: 'string', enum: PLAN_IDS, description: 'What they want to do outside, when they say it: walk, run, cycle, outside (eating or sitting outside), washing (drying laundry), photos, stars. The card then shows the hours that suit it and why.' }
     },
     required: ['location']
   },
   execute: async (args, signal) => {
     const location = String(args?.location || '').trim();
-    if (!location) return { content: 'No location was provided.' };
+    if (!location) return { content: 'No location was provided.', failure: 'input' };
     try {
-      const { weather, source } = await getWeatherDetailed(location, signal);
-      const content = `Weather for ${weather.location}: ${weather.current.tempC}°C (${weather.current.tempF}°F), ${weather.current.description}, wind ${weather.current.windKph} km/h. A weather card with the 5-day forecast is shown to the user.`;
+      const { artifact, content, sources } = await weatherCard(location, { also: args?.also, day: args?.day, plan: args?.plan }, signal);
       // CC BY 4.0 sources — surface the credit as a visible citation.
-      return { content, artifacts: [{ type: 'weather', data: weather }], citations: [{ url: source.url, title: source.attribution }] };
+      return { content, artifacts: [{ type: 'weather', data: artifact }], citations: sources };
     } catch (err) {
-      return { content: `Weather lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
-    }
-  }
-};
-
-const videoSearchTool: ChatTool = {
-  name: 'video_search',
-  description:
-    'Find videos to watch (tutorials, how-tos, reviews, clips) — prefers the YouTube Data API when configured, else DuckDuckGo. Use whenever the user types a topic and wants to find/see videos (e.g. "how to make X", "lo-fi beats", "Rivian review"); results render as playable cards. This is the "type a topic → get videos right here" search.',
-  parameters: {
-    type: 'object',
-    properties: {
-      query: { type: 'string', description: 'What videos to find.' }
-    },
-    required: ['query']
-  },
-  execute: async (args, signal) => {
-    const query = String(args?.query || '').trim();
-    if (!query) return { content: 'No video query was provided.' };
-    try {
-      // Prefer YouTube (reliable, real results) when a key is set; the keyless DuckDuckGo
-      // scraper is the fallback (and the recovery path if YouTube errors / returns empty).
-      const fromYt = await youtubeVideoSearch(query, signal).catch(() => [] as VideoSearchResult[]);
-      const results = fromYt.length ? fromYt : await ddgVideoSearch(query, signal);
-      if (!results.length) {
-        return {
-          content: `No videos found for "${query}".`,
-          notice: { level: 'warn', message: `Video search returned no results for "${query}".` }
-        };
-      }
-      const content = `Found ${results.length} videos for "${query}":\n${results
-        .map((r, i) => `[${i + 1}] ${r.title}${r.publisher ? ` — ${r.publisher}` : ''} (${r.url})`)
-        .join('\n')}`;
-      return { content, artifacts: [{ type: 'video_results', data: { query, results } }] };
-    } catch (err) {
+      if (signal?.aborted) throw err;
+      const failure = placeFailure(err);
       return {
-        content: `Video search failed: ${(err as Error)?.message || 'unknown error'}.`,
-        notice: { level: 'error', message: 'Video search is unavailable right now.' }
+        content:
+          failure === 'empty'
+            ? `No place called "${location}" was found. Ask which place they mean, or try again with the country. Do not give a forecast from memory.`
+            : `${/^The place look-up/.test((err as Error)?.message || '') ? (err as Error).message : `The weather service did not answer (${failureReason(err, signal)})`}. Say so in one line. Do not give a forecast from memory.`,
+        failure,
+        notice: { level: 'warn', message: failure === 'empty' ? `No place called "${location}" was found.` : 'The weather service did not answer just now. Try again in a moment.' }
       };
     }
   }
@@ -270,10 +301,23 @@ const mapTool: ChatTool = {
   },
   execute: async (args, signal) => {
     const places = Array.isArray(args?.places) ? (args.places as unknown[]).map((p) => String(p)).filter(Boolean) : [];
-    if (!places.length) return { content: 'No places were provided for the map.' };
+    if (!places.length) return { content: 'No places were provided for the map.', failure: 'input' };
     try {
-      const markers = await geocodePlaces(places, signal);
-      if (!markers.length) return { content: `Couldn't locate any of: ${places.join(', ')}.` };
+      const { markers, missing, unasked, tooMany, reason } = await placeMarkers(places, signal);
+      if (!markers.length) {
+        return unasked.length
+          ? {
+              content: `The place look-up did not answer (${reason}), so nothing is known about: ${unasked.join(', ')}. Say so in one line; it does not mean the places do not exist.`,
+              failure: 'provider',
+              notice: { level: 'warn', message: 'The place search did not answer just now. Try again in a moment.' }
+            }
+          : { content: `Couldn't locate any of: ${missing.join(', ')}. Try fuller names with the city or country.`, failure: 'empty' };
+      }
+      const left = [
+        missing.length ? ` Not on it, because they could not be found: ${missing.join(', ')}. Say so.` : '',
+        unasked.length ? ` Not on it, because the place look-up did not answer for them (this does not mean they do not exist): ${unasked.join(', ')}. Say so.` : '',
+        tooMany.length ? ` A map takes ${MAX_MAP_PLACES} places; not on it: ${tooMany.join(', ')}. Say so.` : ''
+      ].join('');
       // Connect the stops as per-leg segments so a flight-scale hop (> ~600 km) bows
       // into a dashed curved arc while short legs stay straight — one polished route
       // instead of a single straight line cutting across the globe.
@@ -285,13 +329,14 @@ const mapTool: ChatTool = {
               return { points: [{ lat: a.lat, lng: a.lng }, { lat: m.lat, lng: m.lng }], arc: longHop, dashed: longHop };
             })
           : undefined;
-      const content = `Showing a map with ${markers.length} location(s): ${markers.map((m) => m.label).join(', ')}. The interactive map is shown to the user.`;
+      const content = `Showing a map with ${markers.length} location(s): ${markers.map((m) => m.label).join(', ')}. The interactive map is shown to the user.${left}`;
       return {
         content,
         artifacts: [{ type: 'map', data: { title: typeof args?.title === 'string' ? args.title : undefined, markers, segments } }]
       };
     } catch (err) {
-      return { content: `Map lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      if (signal?.aborted) throw err;
+      return { content: `The map lookup did not answer (${failureReason(err, signal)}). Say so in one line.`, failure: 'provider' };
     }
   }
 };
@@ -312,7 +357,7 @@ const directionsTool: ChatTool = {
   execute: async (args, signal) => {
     const from = String(args?.from || '').trim();
     const to = String(args?.to || '').trim();
-    if (!from || !to) return { content: 'Both a start ("from") and a destination ("to") are needed for directions.' };
+    if (!from || !to) return { content: 'Both a start ("from") and a destination ("to") are needed for directions.', failure: 'input' };
     try {
       const mode = args?.mode === 'walk' || args?.mode === 'bike' || args?.mode === 'drive' ? args.mode : undefined;
       const data = await getDirections({ from, to, mode }, signal);
@@ -328,8 +373,9 @@ const directionsTool: ChatTool = {
       };
     } catch (err) {
       return {
-        content: `Directions lookup failed: ${(err as Error)?.message || 'unknown error'}.`,
-        notice: { level: 'error', message: 'Route lookup is unavailable right now.' }
+        content: `Directions lookup failed: ${(err as Error)?.message || 'unknown error'}. Say so in one line; do not estimate a route or a time from memory.`,
+        failure: placeFailure(err),
+        notice: { level: 'error', message: 'The route could not be looked up just now.' }
       };
     }
   }
@@ -340,7 +386,7 @@ const directionsTool: ChatTool = {
 const makeNewsTool = (ctx?: ToolContext): ChatTool => ({
   name: 'get_news',
   description:
-    'Get the latest news headlines from real news outlets (via Google News). Use this — NOT web_search — whenever the user asks for news, headlines, "latest", "what\'s happening", or news on a topic/place. Provide a `query` for a topic ("Apple Vision Pro", "Bitcoin") OR a `topic` section for general feeds. Returns a news card with sourced, dated headlines shown to the user; summarize the top items briefly and cite them.',
+    'Get the latest news headlines from real news outlets, grouped by story. Use this — NOT web_search — whenever the user asks for news, headlines, "latest", "what\'s happening", or news on a topic/place. Provide a `query` for a topic ("Apple Vision Pro", "Bitcoin") OR a `topic` section for general feeds. Returns a news card with sourced, dated headlines shown to the user; summarize the top items briefly and cite them.',
   parameters: {
     type: 'object',
     properties: {
@@ -360,30 +406,36 @@ const makeNewsTool = (ctx?: ToolContext): ChatTool => ({
     const topic = typeof args?.topic === 'string' ? args.topic.trim() : '';
     const { region, lang } = regionLangFromCtx(ctx);
     try {
-      const data = await fetchNews({ query, topic, region, lang }, signal);
+      const data = await fetchNews({ query, topic, region, lang }, signal, 12, { web: true });
       if (!data.items.length) {
         return {
           content: `No news found for "${query || topic || 'top headlines'}".`,
+          failure: 'empty',
           notice: { level: 'warn', message: `No news results for "${query || topic || 'top headlines'}".` }
         };
       }
       const label = query || (topic ? `${topic} news` : 'top headlines');
-      const content = `Latest ${label}${region ? ` (${region})` : ''}:\n${data.items
-        .map(
-          (n, i) =>
-            `[${i + 1}] ${n.title}${n.source ? ` — ${n.source}` : ''}${
-              n.publishedAt ? ` (${n.publishedAt.slice(0, 10)})` : ''
-            }\n${n.url}`
-        )
-        .join('\n\n')}`;
+      const content = newsAsText(data, `${label}${region ? ` (${region})` : ''}`);
       return {
         content,
-        citations: data.items.map((n) => ({ url: n.url, title: n.title })),
+        // The link is a news redirect: the outlet is named here, or a source would read "news.google.com".
+        citations: data.items.map((n) => {
+          const snippet = copyWords(n.snippet);
+          const site = n.sourceDomain ?? n.source;
+          return {
+            url: n.url,
+            title: n.title,
+            ...(site ? { site } : {}),
+            ...(n.publishedAt ? { publishedAt: n.publishedAt } : {}),
+            ...(snippet ? { snippet, readAt: new Date().toISOString() } : {})
+          };
+        }),
         artifacts: [{ type: 'news_results', data }]
       };
     } catch (err) {
       return {
-        content: `News lookup failed: ${(err as Error)?.message || 'unknown error'}.`,
+        content: `News lookup failed: ${(err as Error)?.message || 'unknown error'}. Say so in one line and offer to try again; do not give headlines from memory.`,
+        failure: 'provider',
         notice: { level: 'error', message: 'Live news is unavailable right now.' }
       };
     }
@@ -406,7 +458,6 @@ const stockTool: ChatTool = {
     if (!symbol) return { content: 'No ticker symbol was provided.' };
     try {
       const q = await getStockQuote(symbol, signal);
-      const dir = q.change > 0 ? '▲' : q.change < 0 ? '▼' : '■';
       const pct = (n?: number) => (typeof n === 'number' ? `${n >= 0 ? '+' : ''}${n.toFixed(2)}%` : '—');
       const big = (n?: number) =>
         typeof n !== 'number' ? undefined : n >= 1e12 ? `${(n / 1e12).toFixed(2)}T` : n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : String(n);
@@ -417,26 +468,23 @@ const stockTool: ChatTool = {
           ? Math.round(((q.price - s.week52Low) / (s.week52High - s.week52Low)) * 100)
           : undefined;
       const facts = [
-        `${q.name || q.symbol} (${q.symbol}${q.exchange ? `, ${q.exchange}` : ''}): ${q.price.toFixed(2)}${q.currency ? ` ${q.currency}` : ''} ${dir} ${q.change >= 0 ? '+' : ''}${q.change.toFixed(2)} (${pct(q.changePercent)})${q.asOf ? ` as of ${q.asOf}` : ''}${q.marketState ? ` [${q.marketState}]` : ''}.`,
+        `${q.name || q.symbol} (${q.symbol}${q.exchange ? `, ${q.exchange}` : ''}): ${q.price.toLocaleString('en-US', Math.abs(q.price) >= 1 ? { maximumFractionDigits: 2 } : { maximumSignificantDigits: 4 })}${q.currency ? ` ${q.currency}` : ''}, ${q.change === undefined ? 'change since the last close not known: do not state one' : `${q.change >= 0 ? '+' : ''}${q.change.toFixed(2)} (${pct(q.changePercent)}) since the last close`}.`,
+        stampText(q.stamp),
         s?.week52Low != null && s?.week52High != null ? `52-week range ${s.week52Low.toFixed(2)}–${s.week52High.toFixed(2)}${pos52 != null ? ` (now ~${pos52}% of range)` : ''}.` : '',
         s?.marketCap != null ? `Market cap ${big(s.marketCap)}.` : '',
         s?.peRatio != null ? `P/E ${s.peRatio.toFixed(1)}.` : '',
         s?.dividendYield != null ? `Dividend yield ${s.dividendYield.toFixed(2)}%.` : '',
         q.volume != null ? `Volume ${big(q.volume)}.` : '',
+        q.against?.length ? `The same day: ${q.against.map((a) => `${a.name} ${pct(a.changePercent)}`).join(', ')}.` : '',
+        q.results?.next ? `Next results ${q.results.next.to ? `between ${q.results.next.date} and ${q.results.next.to}` : `on ${q.results.next.date}`}${q.results.next.estimated ? ' (expected, not confirmed)' : ''}.` : '',
         q.related?.length ? `Related: ${q.related.map((p) => `${p.symbol} ${pct(p.changePercent)}`).join(', ')}.` : '',
         q.headlines?.length ? `Recent headlines: ${q.headlines.slice(0, 3).map((h) => `"${h.title}"`).join('; ')}.` : ''
       ].filter(Boolean);
       const content = `${facts.join(' ')}\nA rich interactive quote card is shown to the user. Add a brief, insightful read (52-week position, momentum, valuation, notable news/peers) — do not just restate these numbers.`;
       return { content, artifacts: [{ type: 'stock_quote', data: q }] };
     } catch (err) {
-      // Be explicit that this FAILED (no card was shown) so the model doesn't claim a
-      // price was "retrieved" or invent one / deflect the user to another website.
-      return {
-        content: `Could not fetch a live quote for "${symbol}" right now (${(err as Error)?.message || 'unknown error'}). No card was shown. Tell the user the market data is temporarily unavailable and do NOT invent a price or tell them to check another site.`,
-        // Carry the per-source reasons — a datacenter-IP block upstream is
-        // undiagnosable from a generic "unavailable".
-        notice: { level: 'error', message: `Market quote unavailable for "${symbol}" — ${(err as Error)?.message || 'unknown error'}` }
-      };
+      if (signal?.aborted) throw err;
+      return quoteUnavailable(symbol, err);
     }
   }
 };
@@ -451,7 +499,13 @@ const makePlacesTool = (ctx?: ToolContext): ChatTool => ({
     type: 'object',
     properties: {
       query: { type: 'string', description: 'What to find, e.g. "restaurants", "italian food", "coffee", "hotels".' },
-      near: { type: 'string', description: 'Optional place to search around (e.g. "Eiffel Tower", "downtown Austin"). Omit for the user\'s current location.' }
+      near: { type: 'string', description: 'Optional place to search around (e.g. "Eiffel Tower", "downtown Austin"). Omit for the user\'s current location.' },
+      diet: {
+        type: 'array',
+        items: { type: 'string', enum: ['vegetarian', 'vegan', 'eggless', 'pescatarian', 'halal', 'kosher', 'jain', 'gluten-free', 'dairy-free', 'nut-free'] },
+        description: 'Food rules they mentioned, in this chat or in what you remember of them. Every place then says whether it can keep them and how that is known.'
+      },
+      dietNote: { type: 'string', description: 'Their own words about food when it matters, e.g. "severe nut allergy".' }
     },
     required: ['query']
   },
@@ -463,61 +517,32 @@ const makePlacesTool = (ctx?: ToolContext): ChatTool => ({
         ? { lat: ctx.location.lat, lng: ctx.location.lng }
         : undefined;
     if (!query) return { content: 'No place type was provided to search for.' };
-    const startedAt = Date.now();
+    const dietNote = typeof args?.dietNote === 'string' ? args.dietNote.slice(0, 200) : undefined;
+    // What their own words add to these is read where the places are searched.
+    const diet = dietsFrom([...(Array.isArray(args?.diet) ? args.diet : [args?.diet]), query].filter((d) => typeof d === 'string').join(', '));
     try {
-      // Prefer Foursquare (rich: ratings, price, photos) when configured; fall back
-      // to keyless OpenStreetMap on absence or any Foursquare failure.
-      let data;
-      const fsqOn = foursquareEnabled();
-      let usedFsq = false;
-      let fsqFailed = false; // a Foursquare ERROR (auth/rate-limit/5xx), distinct from "no matches"
-      if (fsqOn) {
-        try {
-          data = await findPlacesFoursquare(
-            { query, near: near || undefined, userLocation, label: osmFilters(query).label },
-            signal
-          );
-          if (!data.results.length) data = undefined; // fall through to OSM
-          else usedFsq = true;
-        } catch {
-          data = undefined;
-          fsqFailed = true;
-        }
-      }
-      if (!data) {
-        data = await findPlaces({ query, near: near || undefined, userLocation }, signal, PLACES_BUDGET_MS - (Date.now() - startedAt));
-      }
-      // Be honest about degraded mode — and don't misreport a Foursquare OUTAGE as "no matches".
-      const notice = !usedFsq
-        ? {
-            level: fsqFailed ? ('warn' as const) : ('info' as const),
-            message: fsqFailed
-              ? 'Foursquare is unavailable right now (auth or rate limit) — showing OpenStreetMap results (no ratings/photos).'
-              : fsqOn
-                ? 'Foursquare had no matches here, so these are OpenStreetMap results (no ratings/photos).'
-                : 'Showing OpenStreetMap results — ratings, photos and price need a Foursquare key.',
-            fix: fsqOn ? undefined : 'Set FOURSQUARE_API_KEY'
-          }
-        : undefined;
+      // Which service answers, and what is said when the first choice could not: placeSearch.ts.
+      const { data, notice } = await searchPlaces({ query, near: near || undefined, userLocation, ...(diet.length ? { diet } : {}), ...(dietNote ? { dietNote } : {}) }, signal);
       if (!data.results.length) {
-        return { content: `No ${data.query} found near ${data.near}.`, notice };
+        return { content: `No ${data.query} found near ${data.near}.`, failure: 'empty', notice };
       }
-      const lines = data.results
-        .slice(0, 8)
-        .map(
-          (p, i) =>
-            `[${i + 1}] ${p.name}${p.distanceKm != null ? ` — ${p.distanceKm} km` : ''}${
-              p.cuisine ? ` · ${p.cuisine}` : ''
-            }${p.openingHours ? ` · ${p.openingHours}` : ''}${p.website ? ` · ${p.website}` : ''}`
-        )
-        .join('\n');
-      const content = `Found ${data.results.length} ${data.query} near ${data.near}:\n${lines}\nA rich local results card with a map is shown to the user.`;
+      const content = `Found ${data.results.length} ${data.query} near ${data.near}:\n${data.results.slice(0, 8).map(placeLine).join('\n')}\nA rich local results card with a map is shown to the user. Say only what is stated above: a place marked "not stated, ask first" must not be called suitable.`;
       return { content, artifacts: [{ type: 'places_results', data }], notice };
     } catch (err) {
-      return {
-        content: `Places lookup failed: ${(err as Error)?.message || 'unknown error'}.`,
-        notice: { level: 'error', message: 'Local place search is unavailable right now.' }
-      };
+      if (signal?.aborted) throw err;
+      const failure = placeFailure(err);
+      const why = (err as Error)?.message || 'unknown error';
+      return failure === 'empty'
+        ? {
+            content: `No search was made. ${why}. Say so and ask which place they mean, or for its town or country. Do not show places around them instead, and do not name places from memory.`,
+            failure,
+            notice: { level: 'warn', message: near ? `No place called "${near.slice(0, 80)}" was found.` : 'Name a place to search around, or share your location.' }
+          }
+        : {
+            content: `Places lookup failed: ${why}. Do not name places from memory as if you had looked them up.`,
+            failure,
+            notice: { level: 'error', message: 'Places could not be looked up just now.', fix: 'Try again in a moment.' }
+          };
     }
   }
 });
@@ -527,7 +552,7 @@ const makePlacesTool = (ctx?: ToolContext): ChatTool => ({
 const chartTool: ChatTool = {
   name: 'render_chart',
   description:
-    'Render an interactive chart (line, area, bar, grouped-bar, stacked-bar, pie, donut or scatter) from data YOU provide. Use this to visualize any quantitative data you have gathered or computed — trends over time, category comparisons, breakdowns/parts-of-a-whole, distributions, benchmarks, poll results. Provide one or more named series of {x, y} points (for pie/donut, a single series whose points are the slices). A polished chart card with a legend and hover tooltips is shown to the user; keep prose brief and let the chart carry the detail.',
+    'Draw an interactive chart from data YOU provide: trends over time, category comparisons, parts of a whole, distributions, results. Give one or more named series of {x, y} points. The person gets a chart card with a legend and the value under the pointer; keep prose brief and let the chart carry the detail.',
   parameters: {
     type: 'object',
     properties: {
@@ -556,22 +581,26 @@ const chartTool: ChatTool = {
               items: {
                 type: 'object',
                 properties: {
-                  x: { type: 'string', description: 'Category label, or a number/date written as a string.' },
-                  y: { type: 'number' }
+                  x: { type: 'string', description: 'Category label, or a number/date written as a string. Dates as YYYY-MM-DD, months as YYYY-MM.' },
+                  y: { type: 'number', description: 'The value. Leave it out where there is none, never a guess or a zero.' }
                 },
-                required: ['x', 'y']
+                required: ['x']
               }
             }
           },
           required: ['points']
         }
-      }
+      },
+      ...ORIGIN_PARAMS
     },
     required: ['variant', 'series']
   },
   execute: async (args) => {
     const variant = String(args?.variant || 'bar');
     const rawSeries = Array.isArray(args?.series) ? (args!.series as unknown[]) : [];
+    // Every place along the bottom, also one without a figure: the chart leaves it open instead of closing the gap.
+    const places = new Map<string, string | number>();
+    let gaps = false;
     const series = rawSeries
       .map((s) => {
         const so = s as Record<string, unknown>;
@@ -582,15 +611,19 @@ const chartTool: ChatTool = {
                 const y = po?.y === null || po?.y === '' ? NaN : Number(po?.y);
                 return { x: typeof po?.x === 'number' ? po.x : String(po?.x ?? ''), y };
               })
-              // A missing value is left out, never drawn as a zero nobody measured.
-              .filter((p) => p.x !== '' && Number.isFinite(p.y))
+              .filter((p) => p.x !== '')
           : [];
-        return { name: typeof so?.name === 'string' ? so.name : undefined, color: typeof so?.color === 'string' ? so.color : undefined, points };
+        for (const p of points) {
+          if (!places.has(String(p.x))) places.set(String(p.x), p.x);
+          if (!Number.isFinite(p.y)) gaps = true;
+        }
+        // A missing value is left out, never drawn as a zero nobody measured.
+        return { name: typeof so?.name === 'string' ? so.name : undefined, color: typeof so?.color === 'string' ? so.color : undefined, points: points.filter((p) => Number.isFinite(p.y)) };
       })
       .filter((s) => s.points.length > 0);
     if (!series.length) return { content: 'No usable chart data was provided (need at least one series with points).' };
     const str = (k: string) => (typeof args?.[k] === 'string' ? (args[k] as string) : undefined);
-    const data = { variant, title: str('title'), subtitle: str('subtitle'), unit: str('unit'), xLabel: str('xLabel'), yLabel: str('yLabel'), palette: str('palette'), yFromZero: args?.yFromZero === true ? true : undefined, series };
+    const data = { variant, title: str('title'), subtitle: str('subtitle'), unit: str('unit'), xLabel: str('xLabel'), yLabel: str('yLabel'), palette: str('palette'), yFromZero: args?.yFromZero === true ? true : undefined, labels: gaps ? [...places.values()] : undefined, source: originOf(args), series };
     return { content: `Rendered a ${variant} chart${data.title ? ` ("${data.title}")` : ''} with ${series.length} series. A chart card is shown to the user.`, artifacts: [{ type: 'chart', data }] };
   }
 };
@@ -636,7 +669,8 @@ const dashboardTool: ChatTool = {
           },
           required: ['id', 'kind']
         }
-      }
+      },
+      ...ORIGIN_PARAMS
     },
     required: ['title', 'widgets']
   },
@@ -657,7 +691,8 @@ const dashboardTool: ChatTool = {
     const data = {
       title: typeof args?.title === 'string' && args.title.trim() ? args.title.trim().slice(0, 120) : 'Dashboard',
       subtitle: typeof args?.subtitle === 'string' ? args.subtitle.slice(0, 240) : undefined,
-      widgets
+      widgets,
+      source: originOf(args)
     };
     return {
       content: `Built the "${data.title}" dashboard with ${widgets.length} widgets (${widgets.map((w) => w.kind).join(', ')}). It is shown to the user, live and drag-to-rearrange — keep your prose to one short line.`,
@@ -669,7 +704,7 @@ const dashboardTool: ChatTool = {
 const metricsTool: ChatTool = {
   name: 'show_metrics',
   description:
-    'Show a board of KPI / stat tiles from data YOU provide — totals, rates, scores, deltas. Each tile has a label and value, plus an optional change (delta), a sparkline trend, a progress ring, and a status (good/warn/bad). Use for at-a-glance dashboards, summaries, before/after comparisons or scorecards. A polished metric board is shown to the user.',
+    'Show a board of key figures from data YOU provide: totals, rates, scores, changes. Each tile has a label and a value, and may have a change, a small trend line, a progress ring and a status. Use it for summaries, before and after, and scorecards.',
   parameters: {
     type: 'object',
     properties: {
@@ -692,7 +727,9 @@ const metricsTool: ChatTool = {
           },
           required: ['label', 'value']
         }
-      }
+      },
+      comparedWith: { type: 'string', description: 'What a delta is measured against: "the 30 days before".' },
+      ...ORIGIN_PARAMS
     },
     required: ['tiles']
   },
@@ -719,72 +756,9 @@ const metricsTool: ChatTool = {
       .filter((t): t is NonNullable<typeof t> => t !== null);
     if (!tiles.length) return { content: 'No usable metric tiles were provided (each needs a label and value).' };
     const columns = typeof args?.columns === 'number' ? Math.max(1, Math.min(4, Math.round(args.columns))) : undefined;
-    const data = { title: typeof args?.title === 'string' ? args.title : undefined, columns, tiles };
+    const comparedWith = typeof args?.comparedWith === 'string' && args.comparedWith.trim() ? args.comparedWith.trim().slice(0, 80) : undefined;
+    const data = { title: typeof args?.title === 'string' ? args.title : undefined, columns, tiles, comparedWith, source: originOf(args) };
     return { content: `Rendered a metric board with ${tiles.length} tiles. A KPI board is shown to the user.`, artifacts: [{ type: 'metric_board', data }] };
-  }
-};
-
-// Build an interactive, self-grading quiz from questions the model authors — for
-// on-demand learning/practice. Pure + local (no external API).
-const quizTool: ChatTool = {
-  name: 'generate_quiz',
-  description:
-    'Generate an interactive, self-grading quiz to help the user learn or test a topic. Use it whenever the user is studying/learning and would benefit from practice ("quiz me", "test me", "practice questions"), or PROACTIVELY right after explaining a concept. Mix question types: "single" (one correct choice), "multi" (several correct), "true_false", and "short" (typed answer). For single/multi/true_false provide `choices` (each with an id + text) and put the correct choice id(s) in `correct`; for "short" put accepted answer strings in `correct`. Add a brief `explanation` per question (shown after grading) and an optional `hint`. The interactive quiz card is shown to the user — keep prose brief.',
-  parameters: {
-    type: 'object',
-    properties: {
-      title: { type: 'string' },
-      topic: { type: 'string', description: 'Subject area, e.g. "Biology" or "SQL joins".' },
-      description: { type: 'string' },
-      questions: {
-        type: 'array',
-        description: 'The quiz questions (aim for 3–8, varied types and difficulty).',
-        items: {
-          type: 'object',
-          properties: {
-            type: { type: 'string', enum: ['single', 'multi', 'true_false', 'short'] },
-            prompt: { type: 'string', description: 'The question text.' },
-            choices: {
-              type: 'array',
-              description: 'For single/multi/true_false. Omit for "short".',
-              items: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' } }, required: ['id', 'text'] }
-            },
-            correct: { type: 'array', items: { type: 'string' }, description: 'Choice id(s) for single/multi/true_false; accepted answer strings for "short".' },
-            explanation: { type: 'string', description: 'Shown after the user checks answers.' },
-            hint: { type: 'string' }
-          },
-          required: ['type', 'prompt', 'correct']
-        }
-      }
-    },
-    required: ['title', 'questions']
-  },
-  execute: async (args) => {
-    const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined);
-    const types = new Set(['single', 'multi', 'true_false', 'short']);
-    const rawQs = Array.isArray(args?.questions) ? (args!.questions as unknown[]) : [];
-    const questions = rawQs
-      .map((raw, i) => {
-        const q = raw as Record<string, unknown>;
-        const type = types.has(String(q?.type)) ? String(q.type) : 'single';
-        const choices = Array.isArray(q?.choices)
-          ? (q.choices as unknown[])
-              .map((c, ci) => {
-                const co = c as Record<string, unknown>;
-                return { id: str(co?.id) || String.fromCharCode(97 + ci), text: str(co?.text) || '' };
-              })
-              .filter((c) => c.text)
-          : undefined;
-        const correct = Array.isArray(q?.correct) ? (q.correct as unknown[]).map((x) => String(x)).filter(Boolean) : [];
-        return { id: str(q?.id) || `q${i + 1}`, type, prompt: str(q?.prompt) || '', choices, correct, explanation: str(q?.explanation), hint: str(q?.hint) };
-      })
-      .filter((q) => q.prompt && q.correct.length > 0);
-    if (!questions.length) return { content: 'No usable quiz questions were provided (each needs a prompt and at least one correct answer).' };
-    const data = { title: str(args?.title) || 'Quiz', topic: str(args?.topic), description: str(args?.description), questions };
-    return {
-      content: `Created a ${questions.length}-question quiz${data.topic ? ` on ${data.topic}` : ''}. An interactive, self-grading quiz card is shown to the user.`,
-      artifacts: [{ type: 'quiz', data }]
-    };
   }
 };
 
@@ -815,95 +789,6 @@ const documentTool: ChatTool = {
       content: `Created the document "${title}". A downloadable document card (.md / .html / PDF) is shown to the user.`,
       artifacts: [{ type: 'document', data }]
     };
-  }
-};
-
-// Build a flip-card study deck the user can drill — for memorization/vocab. Pure + local.
-const flashcardsTool: ChatTool = {
-  name: 'generate_flashcards',
-  description:
-    'Create a deck of study flashcards (flip cards) to help the user memorize terms, definitions, vocabulary, formulas or facts. Use it when the user wants to MEMORIZE/DRILL something ("flashcards", "help me memorize", "vocab", "study cards"), or proactively alongside an explanation of definition-heavy material. Each card has a `front` (term/question) and `back` (definition/answer). The user gets an interactive deck they can flip, shuffle and mark known/review.',
-  parameters: {
-    type: 'object',
-    properties: {
-      title: { type: 'string' },
-      topic: { type: 'string' },
-      cards: {
-        type: 'array',
-        description: 'The cards (aim for 5–20).',
-        items: { type: 'object', properties: { front: { type: 'string' }, back: { type: 'string' } }, required: ['front', 'back'] }
-      }
-    },
-    required: ['cards']
-  },
-  execute: async (args) => {
-    const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined);
-    const cards = (Array.isArray(args?.cards) ? (args!.cards as unknown[]) : [])
-      .map((c) => { const co = c as Record<string, unknown>; return { front: str(co?.front) || '', back: str(co?.back) || '' }; })
-      .filter((c) => c.front && c.back);
-    if (!cards.length) return { content: 'No usable flashcards were provided (each needs a front and back).' };
-    const data = { title: str(args?.title) || 'Flashcards', topic: str(args?.topic), cards };
-    return { content: `Created a ${cards.length}-card flashcard deck${data.topic ? ` on ${data.topic}` : ''}. An interactive deck is shown to the user.`, artifacts: [{ type: 'flashcards', data }] };
-  }
-};
-
-// Build an interactive SQL practice exercise. The model provides a schema + task; the
-// user runs real queries against a sandboxed in-memory SQLite (server-side sql.js).
-const sqlExerciseTool: ChatTool = {
-  name: 'sql_exercise',
-  description:
-    'Create an interactive SQL practice playground where the user writes and RUNS real SQL against a sandboxed in-memory SQLite database (real results, real errors). Use this whenever the user is learning/practicing SQL or databases ("teach me SQL", "practice joins", "give me a SQL exercise"). Provide `schema` = the SQL that sets up the practice tables (CREATE TABLE … plus a few INSERT rows of realistic seed data), a clear `task` describing what to query, optional `instructions`, and an optional `starterSql` to prefill the editor. Keep prose brief — the playground is interactive.',
-  parameters: {
-    type: 'object',
-    properties: {
-      title: { type: 'string' },
-      instructions: { type: 'string', description: 'What the user is learning / context.' },
-      schema: { type: 'string', description: 'SQL that creates the practice tables AND inserts a few seed rows.' },
-      task: { type: 'string', description: 'The query challenge for the user to solve.' },
-      starterSql: { type: 'string', description: 'Optional starter query to prefill the editor.' }
-    },
-    required: ['schema', 'task']
-  },
-  execute: async (args) => {
-    const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined);
-    const schema = str(args?.schema);
-    const task = str(args?.task);
-    if (!schema || !task) return { content: 'A SQL exercise needs a schema (CREATE + seed) and a task.' };
-    const data = { title: str(args?.title) || 'SQL practice', instructions: str(args?.instructions), schema, task, starterSql: str(args?.starterSql) };
-    return { content: `Created an interactive SQL exercise${data.title ? ` ("${data.title}")` : ''}. A runnable, sandboxed SQL playground is shown to the user.`, artifacts: [{ type: 'sql_exercise', data }] };
-  }
-};
-
-// Build an interactive JavaScript practice playground. The model provides a task +
-// starter code; the user edits and RUNS it in a sandboxed Web Worker (real console
-// output, real JS errors). Pure + local.
-const codeExerciseTool: ChatTool = {
-  name: 'code_exercise',
-  description:
-    'Create an interactive coding playground where the user writes and RUNS real code in a sandboxed in-browser terminal (real output, real errors/tracebacks). JavaScript and Python run live (set `language` to "javascript" or "python"). Use this whenever the user is learning/practicing JS or Python or general programming ("teach me Python", "practice array methods", "give me a coding exercise", "let me try it"). Provide a clear `task`, optional `instructions`, and `starterCode` to prefill the editor (use console.log / print to show output). Keep prose brief — the playground is interactive. (For SQL use sql_exercise.)',
-  parameters: {
-    type: 'object',
-    properties: {
-      title: { type: 'string' },
-      instructions: { type: 'string', description: 'What the user is learning / context.' },
-      task: { type: 'string', description: 'The coding challenge for the user to solve.' },
-      language: { type: 'string', description: '"javascript" or "python" — both run live. Default "javascript".' },
-      starterCode: { type: 'string', description: 'Starter code to prefill the editor (use console.log / print for output).' }
-    },
-    required: ['task']
-  },
-  execute: async (args) => {
-    const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined);
-    const task = str(args?.task);
-    if (!task) return { content: 'A code exercise needs a task.' };
-    const data = {
-      title: str(args?.title) || 'Code practice',
-      instructions: str(args?.instructions),
-      task,
-      language: str(args?.language) || 'javascript',
-      starterCode: str(args?.starterCode)
-    };
-    return { content: `Created an interactive code exercise${data.title ? ` ("${data.title}")` : ''}. A runnable, sandboxed ${data.language === 'python' ? 'Python' : 'JavaScript'} playground is shown to the user.`, artifacts: [{ type: 'code_exercise', data }] };
   }
 };
 
@@ -946,7 +831,7 @@ const bundleTool: ChatTool = {
         if (!name || content === undefined) return [];
         // Sanitize the path: no directory traversal / leading slashes in zip entry names.
         const safe = name.replace(/^[/\\]+/, '').replace(/\.\.[/\\]/g, '').slice(0, 120);
-        return [{ name: safe || 'file.txt', content: content.slice(0, MAX_FILE_CHARS), label: str(fo?.label) }];
+        return [{ name: safe || 'file.txt', content: content.slice(0, MAX_FILE_CHARS), label: str(fo?.label), ...(content.length > MAX_FILE_CHARS ? { cut: true } : {}) }];
       })
       .slice(0, MAX_FILES);
     if (!files.length) return { content: 'No usable files were provided for the bundle (each needs a name and content).' };
@@ -959,12 +844,12 @@ const bundleTool: ChatTool = {
 };
 
 // Drop a fully playable mini-game into the chat. Pure + local — it just emits a
-// `game` artifact; the client renders the real, interactive game (each ships with
-// its own Compact/Medium/Large size control and a fullscreen toggle).
+// `game` artifact; the client renders the real, interactive game (levels, the last tries,
+// the other games and the whole screen are in the card).
 const playGameTool: ChatTool = {
   name: 'play_game',
   description:
-    'Drop a fully playable mini-game into the chat for the user to play right now. Use whenever the user wants to play a game, take a break, or asks for one by name. Supported games: "snake" (classic grid snake), "breakout" (brick breaker / paddle), "2048" (slide-and-merge puzzle), "memory" (flip-card matching / concentration). Pick the one the user names; default to "snake" if they just say "a game". Optional `difficulty` ("easy"|"normal"|"hard") tunes Snake/Breakout speed and the Memory board size. The game card carries everything (controls, score, sizes, fullscreen) — keep your reply to one short line.',
+    'Drop a fully playable mini-game into the chat for the user to play right now. Use whenever the user wants to play a game, take a break, or asks for one by name. Supported games: "snake" (classic grid snake), "breakout" (brick breaker / paddle), "2048" (slide-and-merge puzzle), "memory" (find the pairs / concentration). Pick the one the user names; default to "snake" if they just say "a game". Optional `difficulty` ("easy"|"normal"|"hard") tunes Snake/Breakout speed and the Memory board size. The game card carries everything (controls, score, levels, the last tries, the other games, whole screen) — keep your reply to one short line.',
   parameters: {
     type: 'object',
     properties: {
@@ -977,9 +862,9 @@ const playGameTool: ChatTool = {
     const games = new Set(['snake', 'breakout', '2048', 'memory']);
     const game = games.has(String(args?.game)) ? String(args.game) : 'snake';
     const difficulty = ['easy', 'normal', 'hard'].includes(String(args?.difficulty)) ? String(args.difficulty) : undefined;
-    const label = game === 'breakout' ? 'Brick breaker' : game === '2048' ? '2048' : game === 'memory' ? 'Memory match' : 'Snake';
+    const label = game === 'breakout' ? 'Brick breaker' : game === '2048' ? '2048' : game === 'memory' ? 'Find the pairs' : 'Snake';
     return {
-      content: `Launched ${label} — a fully playable game card is shown to the user (keyboard + touch, Compact/Medium/Large sizes and a fullscreen toggle). Invite them to play; one short line is enough.`,
+      content: `Launched ${label} — a fully playable game card is shown to the user (keyboard and touch, levels, and the whole screen). You do not see the score: do not guess it. Invite them to play; one short line is enough.`,
       artifacts: [{ type: 'game', data: { game, ...(difficulty ? { difficulty } : {}) } }]
     };
   }
@@ -1017,21 +902,30 @@ const monitorTool: ChatTool = {
     const tool = String(args?.tool || '').trim();
     if (!(REFRESHABLE_TOOLS as readonly string[]).includes(tool)) {
       return {
-        content: `"${tool}" is not a refreshable live-data tool. Pick one of: ${REFRESHABLE_TOOLS.join(', ')} and pass its args.`
+        content: `"${tool}" is not a refreshable live-data tool. Pick one of: ${REFRESHABLE_TOOLS.join(', ')} and pass its args.`,
+        failure: 'input'
       };
     }
     const toolArgs =
       args?.args && typeof args.args === 'object' && !Array.isArray(args.args) ? (args.args as Record<string, unknown>) : {};
     const intervalSec = clampMonitorInterval(args?.intervalSec);
     const impl = resolveTools([tool])[0];
-    if (!impl) return { content: `Tool "${tool}" is unavailable right now.` };
+    if (!impl) return { content: `Tool "${tool}" is unavailable right now.`, failure: 'not_configured' };
     // Take the initial snapshot so the monitor renders with real data immediately.
-    const out = await impl.execute(toolArgs, signal);
+    const out = await impl.execute(toolArgs, signal).catch((err): ToolExecResult => {
+      if (signal?.aborted) throw err;
+      return { content: failureReason(err, signal), failure: 'provider' };
+    });
     const inner = out.artifacts?.[0];
-    if (!inner) {
+    // A source that is only busy now is worth watching all the same: the card starts empty and says so. Nothing found,
+    // or wrong arguments, would stay empty for good.
+    const waiting = !inner && out.failure === 'provider';
+    if (!inner && !waiting) {
       return {
         content: `Could not start the monitor: ${tool} returned no widget (${out.content.slice(0, 200)}). Fix the args and try again.`,
-        notice: { level: 'warn' as const, message: `Monitor setup failed — ${tool} produced no artifact for those args.` }
+        failure: out.failure ?? 'input',
+        ...(out.routes ? { routes: out.routes } : {}),
+        notice: { level: 'warn' as const, message: 'There was nothing to watch for those details. Check the name and try again.' }
       };
     }
     const label = typeof args?.label === 'string' && args.label.trim() ? args.label.trim().slice(0, 80) : undefined;
@@ -1040,10 +934,15 @@ const monitorTool: ChatTool = {
       tool,
       args: toolArgs,
       intervalSec,
-      artifact: { ...inner, origin: { tool, args: toolArgs } },
-      asOf: new Date().toISOString()
+      ...(inner ? { artifact: { ...inner, origin: { tool, args: toolArgs } }, asOf: new Date().toISOString() } : {})
     };
     const mins = intervalSec % 60 === 0 ? `${intervalSec / 60} min` : `${intervalSec}s`;
+    if (waiting) {
+      return {
+        content: `A live card for ${tool}(${JSON.stringify(toolArgs)}) is shown, with NO reading yet: the source did not answer just now. It fills in when the person taps Refresh or comes back to it. Say exactly that in one short line, and give no value.`,
+        artifacts: [{ type: 'live_monitor', data }]
+      };
+    }
     return {
       content: `Live monitor started: ${tool}(${JSON.stringify(toolArgs)}), fresh for ${mins}. The widget reads again when the user comes back to it after ${mins}, or taps Refresh; it does not poll while they watch. Tell the user that in one short line.`,
       artifacts: [{ type: 'live_monitor', data }]
@@ -1057,14 +956,13 @@ const monitorTool: ChatTool = {
 const stackTool: ChatTool = {
   name: 'create_widget_stack',
   description:
-    'Create a SMART STACK — one widget that auto-rotates between 2–4 live cards (Apple-watch-style): e.g. a stock + the weather + headlines in one slot. Use when the user wants several things "in one widget", a glanceable morning slot, or a rotating dashboard tile. Each item is one refreshable live-data tool call (' +
+    'Put 2–4 live cards in ONE widget: a line for each with what it says now, and the card itself when the user opens the line. E.g. a stock + the weather + headlines. Use when the user wants several things "in one widget" or a morning glance. Each item is one refreshable live-data tool call (' +
     REFRESHABLE_TOOLS.join(', ') +
-    ') with its exact args. The stack rotates every `intervalSec` seconds (4–60, default 8), pauses on hover, and each card refreshes live through its own source.',
+    ') with its exact args. Each card refreshes through its own source.',
   parameters: {
     type: 'object',
     properties: {
       label: { type: 'string', description: 'Short stack label, e.g. "Morning glance".' },
-      intervalSec: { type: 'number', description: 'Rotation cadence in seconds (4–60, default 8).' },
       items: {
         type: 'array',
         description: '2–4 live cards.',
@@ -1072,7 +970,8 @@ const stackTool: ChatTool = {
           type: 'object',
           properties: {
             tool: { type: 'string', enum: [...REFRESHABLE_TOOLS] },
-            args: { type: 'object', description: 'Arguments for that tool, exactly as it expects them.' }
+            args: { type: 'object', description: 'Arguments for that tool, exactly as it expects them.' },
+            label: { type: 'string', description: 'What this line is about, in one to three words: "Lisbon", "Apple", "Tech news".' }
           },
           required: ['tool']
         }
@@ -1085,12 +984,13 @@ const stackTool: ChatTool = {
     const specs = raw
       .map((it) => ({
         tool: String(it?.tool ?? '').trim(),
-        args: it?.args && typeof it.args === 'object' && !Array.isArray(it.args) ? (it.args as Record<string, unknown>) : {}
+        args: it?.args && typeof it.args === 'object' && !Array.isArray(it.args) ? (it.args as Record<string, unknown>) : {},
+        label: typeof it?.label === 'string' ? it.label.trim().slice(0, 40) : ''
       }))
       .filter((it) => (REFRESHABLE_TOOLS as readonly string[]).includes(it.tool))
       .slice(0, 4);
     if (specs.length < 2) {
-      return { content: `A widget stack needs 2–4 items, each using a refreshable tool (${REFRESHABLE_TOOLS.join(', ')}).` };
+      return { content: `A widget stack needs 2–4 items, each using a refreshable tool (${REFRESHABLE_TOOLS.join(', ')}).`, failure: 'input' };
     }
     const settled = await Promise.allSettled(
       specs.map(async (spec) => {
@@ -1106,20 +1006,22 @@ const stackTool: ChatTool = {
     if (items.length < 2) {
       return {
         content: 'Could not assemble the stack — fewer than two of the requested live calls produced a widget. Check the per-tool args and try again.',
-        notice: { level: 'warn' as const, message: 'Widget stack setup failed (not enough live cards).' }
+        failure: 'empty',
+        notice: { level: 'warn' as const, message: 'Too few of those cards had anything to show, so they were not put together.' }
       };
     }
-    const intervalSec = Math.max(4, Math.min(60, typeof args?.intervalSec === 'number' && Number.isFinite(args.intervalSec) ? Math.round(args.intervalSec) : 8));
+    const labels = specs.filter((_, i) => settled[i].status === 'fulfilled').map((s) => s.label);
     const data = {
       label: typeof args?.label === 'string' && args.label.trim() ? args.label.trim().slice(0, 80) : undefined,
-      intervalSec,
-      items
+      items,
+      ...(labels.some(Boolean) ? { labels } : {}),
+      readAt: new Date().toISOString()
     };
     return {
-      content: `Smart stack assembled: ${items.length} live cards (${items.map((i) => i.type).join(' → ')}), rotating every ${intervalSec}s. One short line is enough — the stack speaks for itself.`,
+      content: `Put ${items.length} live cards in one widget (${items.map((i) => i.type).join(', ')}): a line for each, opened with a press. One short line from you is enough.`,
       artifacts: [{ type: 'widget_stack', data }],
       ...(items.length < specs.length
-        ? { notice: { level: 'info' as const, message: `${specs.length - items.length} stack item(s) failed to load and were dropped.` } }
+        ? { notice: { level: 'info' as const, message: `${specs.length - items.length === 1 ? 'One card had' : `${specs.length - items.length} cards had`} nothing to show and ${specs.length - items.length === 1 ? 'was' : 'were'} left out.` } }
         : {})
     };
   }
@@ -1137,6 +1039,8 @@ const FREE_API_TOOLS: ChatTool[] = [
   ...MACRO_WIDGET_TOOLS,
   // Keyless market intelligence (predictions, funding, stablecoins, COT).
   ...MARKET_INTEL_TOOLS,
+  // What a US-listed company reported to the SEC: figures over time and its filings.
+  ...FILING_TOOLS,
   // Travel widgets (boarding pass, world clocks, packing list, trip countdown).
   ...TRAVEL_WIDGET_TOOLS,
   ...FLIGHT_TOOLS,
@@ -1145,6 +1049,12 @@ const FREE_API_TOOLS: ChatTool[] = [
   ...GEO_TOOLS,
   ...SPACE_TOOLS,
   ...CULTURE_TOOLS,
+  // Films and series; football fixtures and results; station departures. Where no source allows it, the official page is read.
+  ...SCREEN_TOOLS,
+  // Books to find and the person's reading shelf.
+  ...BOOK_TOOLS,
+  ...SPORTS_TOOLS,
+  ...TRANSIT_TOOLS,
   ...DEV_TOOLS,
   // External API connectors via a self-hosted Nango (800+ providers). Always registered so the
   // tool names resolve; each call returns a clear "not configured" notice until NANGO_SECRET_KEY is set.
@@ -1156,6 +1066,12 @@ const FREE_API_TOOLS: ChatTool[] = [
 ];
 
 /** All context-free built-in tools, keyed by the name the model/clients reference. */
+/** A cached page is kept as the model reads it: "# Title", "By …", "Source: …", then its text. */
+const cachedPageParts = (content: string): { title?: string; url?: string; text: string } => {
+  const head = /^(?:# (.+)\n(?:By .+\n)?)?Source: (\S+)\n\n/.exec(content);
+  return { title: head?.[1], url: head?.[2], text: head ? content.slice(head[0].length) : content };
+};
+
 // Read a web page / article and return its full readable text. Closes the gap where
 // web_search only returns short snippets: with this the model can actually READ the
 // most relevant result(s) before answering (the search→read chain), and read any URL
@@ -1185,44 +1101,44 @@ const readUrlTool: ChatTool = {
     // ~9s fetch timeout (this is what turned "Couldn't read etihad.com ×5" into ~45s wasted).
     if (isHostBlocked(host)) {
       return {
-        content: `Skipped ${url} — ${host} already blocked automated reads moments ago. Do NOT fabricate its contents; answer from web_search snippets or a different source instead.`,
+        // The site is not asked again so soon; the same story elsewhere still is.
+        content: await cannotReadNote(url, { url, host, blocks: [], ok: false, access: 'refused' }, signal),
+        failure: 'empty',
         notice: { level: 'warn', message: `Couldn't read ${host}` }
       };
     }
     // Reuse a page read very recently (the agent often re-reads the same URL across rounds).
     const cached = getCachedPage(url);
-    if (cached) return { content: cached, citations: [{ url, title: host || url }] };
+    if (cached) {
+      const page = cachedPageParts(cached);
+      return { content: cached, citations: [{ url: page.url || url, title: page.title || host || url, text: page.text, readAt: new Date().toISOString() }] };
+    }
     try {
       // The Jina fallback (a shared, budgeted quota) only for a signed-in caller of this turn.
       const data = await readArticle(url, signal, { allowJina: Boolean(currentAccountId()) });
       if (!data.ok || !data.blocks.length) {
-        // Only a fetch-level failure means the HOST blocks reads — penalize the whole host.
-        // A merely-thin page (`empty`) is page-specific, so don't skip the rest of the host.
-        if (data.reason === 'fetch_failed') {
-          markHostBlocked(host);
-          if (data.resolvedHost && data.resolvedHost !== host) markHostBlocked(data.resolvedHost);
-        }
+        // Only a refusal that is the whole site's stops other pages there from being tried.
+        if (data.siteWide && !signal?.aborted) noteHostRefusal(data.resolvedHost || host, data.resolvedUrl || url);
         return {
-          content: `Could not extract readable content from ${url} (the page may be paywalled, JavaScript-only, or blocking automated reads). Do NOT fabricate its contents — tell the user it couldn't be read, then try a different source or web_search.`,
-          notice: { level: 'warn', message: `Couldn't read ${data.host || url}` }
+          content: await cannotReadNote(url, data, signal),
+          failure: data.access === 'unreachable' ? 'provider' : 'empty',
+          notice: { level: 'warn', message: `Couldn't read ${data.resolvedHost || data.host || url}` }
         };
       }
       const sourceUrl = data.resolvedUrl || url;
-      const body = data.blocks
-        .map((b) => (b.type === 'h' ? `\n## ${b.text}` : b.text))
-        .join('\n')
-        .slice(0, 8000);
+      const body = blocksAsText(data.blocks).slice(0, 8000);
       const header = data.title ? `# ${data.title}${data.byline ? `\nBy ${data.byline}` : ''}\n` : '';
       const content = `${header}Source: ${sourceUrl}\n\n${body}`;
       setCachedPage(url, content);
       return {
         content,
-        citations: [{ url: sourceUrl, title: data.title || data.host || sourceUrl }]
+        citations: [{ url: sourceUrl, title: data.title || data.host || sourceUrl, text: body, readAt: new Date().toISOString() }]
       };
     } catch (err) {
       return {
-        content: `Failed to read ${url}: ${(err as Error)?.message || 'unknown error'}.`,
-        notice: { level: 'error', message: 'Page read failed.' }
+        content: `Failed to read ${url} (${failureReason(err, signal)}). Do NOT fabricate its contents.`,
+        failure: 'provider',
+        notice: { level: 'error', message: `Couldn't read ${host || url}` }
       };
     }
   }
@@ -1232,7 +1148,8 @@ const STATIC_TOOLS: Record<string, ChatTool> = {
   web_search: webSearchTool,
   read_url: readUrlTool,
   image_search: imageSearchTool,
-  video_search: videoSearchTool,
+  video_search: makeVideoSearchTool(),
+  check_video: makeCheckVideoTool(),
   get_weather: weatherTool,
   show_map: mapTool,
   get_directions: directionsTool,
@@ -1265,11 +1182,11 @@ const STATIC_TOOLS: Record<string, ChatTool> = {
 };
 
 /** Names of tools that are built per-request with situational context. */
-const CONTEXTUAL_TOOL_NAMES = ['get_news', 'find_places', 'comic_status', 'plan_trip', LIVE_BOARD_TOOL_NAME] as const;
+const CONTEXTUAL_TOOL_NAMES = ['get_news', 'find_places', 'check_recalls', 'read_medicine_label', 'check_claim', 'search_books', 'find_products', 'compare_cars', 'rent_or_buy', 'find_game_deals', 'sky_tonight', 'comic_status', 'plan_trip', 'official_page', LIVE_BOARD_TOOL_NAME, ...COOK_TOOL_NAMES] as const;
 
 // Meta-tools built outside resolveTools (they need provider creds / user keys), but still part
-// of the client allowlist. `run_agent_swarm` and `generate_image` are wired in by the routes.
-const META_TOOL_NAMES = ['run_agent_swarm', 'generate_image'] as const;
+// of the client allowlist. `run_agent_swarm`, `generate_image` and `offer_picture` are wired in by the routes.
+const META_TOOL_NAMES = ['run_agent_swarm', 'generate_image', 'offer_picture'] as const;
 
 // Shared-platform tools (email_draft, deck_create) are built per request like get_news, but only for a request whose
 // server-only `platformDocsFor(req)` answer is enabled (ctx.platformDocs; PLATFORM_DOCS kill switch + rollout stage
@@ -1304,6 +1221,60 @@ export const resolveTools = (names: string[] | undefined, ctx?: ToolContext): Ch
       tools.push(makePlacesTool(ctx));
       continue;
     }
+    if (name === 'video_search' || name === 'check_video') {
+      // Whether a video is shown depends on the country the person is in.
+      tools.push(name === 'video_search' ? makeVideoSearchTool(ctx) : makeCheckVideoTool(ctx));
+      continue;
+    }
+    if (isCookTool(name)) {
+      tools.push(makeCookTool(name, ctx));
+      continue;
+    }
+    if (name === 'check_recalls') {
+      // The registers of the country the person is in, unless they name another.
+      tools.push(makeRecallTool(ctx));
+      continue;
+    }
+    if (name === 'read_medicine_label') {
+      // The emergency number is the one of the country the person is in.
+      tools.push(makeMedicineTool(ctx));
+      continue;
+    }
+    if (name === 'search_books') {
+      // A free text goes to the person's library by itself only in the country its source gives it away in.
+      tools.push(makeSearchBooksTool(ctx));
+      continue;
+    }
+    if (name === 'check_claim') {
+      // Its two calls share what the first one found, through this request's context.
+      tools.push(makeEvidenceTool(ctx));
+      continue;
+    }
+    if (name === 'find_products') {
+      // Shops, prices and money of the country the person is in, unless they name another.
+      tools.push(makeFindProductsTool(ctx));
+      continue;
+    }
+    if (name === 'compare_cars') {
+      // The person's state sets the price of electricity; outside the US it says what is missing.
+      tools.push(makeCarTool(ctx));
+      continue;
+    }
+    if (name === 'rent_or_buy') {
+      // The person's own words are what the figures are checked against; where they are picks the official tables.
+      tools.push(makeRentOrBuyTool(ctx));
+      continue;
+    }
+    if (name === 'find_game_deals') {
+      // The prices are US prices; someone elsewhere is told so.
+      tools.push(makeGameDealsTool(ctx));
+      continue;
+    }
+    if (name === 'sky_tonight') {
+      // The sky over the place the person is in, unless they name another.
+      tools.push(makeSkyTool(ctx));
+      continue;
+    }
     if (name === 'comic_status') {
       // dr-chatlink: the person's own comics, read only while this chat's DreamStream switch is on (ctx.dreamstream).
       tools.push(buildComicStatusTool(ctx));
@@ -1319,8 +1290,15 @@ export const resolveTools = (names: string[] | undefined, ctx?: ToolContext): Ch
       tools.push(makePlanTripTool(ctx));
       continue;
     }
-    // Paused while Python moves to a process of its own. Every caller gets its tools here, so nothing can run a script.
-    if (name === 'run_python') continue;
+    if (name === 'official_page') {
+      tools.push(makeOfficialPageTool(ctx));
+      continue;
+    }
+    if (name === 'run_python') {
+      // Built per-request so the current turn's attachments (on ctx) reach the sandbox.
+      tools.push(makeRunPythonTool(ctx));
+      continue;
+    }
     if (name === DESIGN3D_TOOL_NAME) {
       // Built per-request: the design this chat already shows (on ctx) is the one it changes, and the calls of one
       // answer share one session that no other request sees. Left out while CHAT_3D_DESIGN is off.

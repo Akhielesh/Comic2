@@ -9,7 +9,7 @@
 // effort parses it into `structured`. Every run also emits a `recipe_run` artifact
 // so the chat/Recipe Studio can show what was run with which parameters.
 
-import { runChat } from '../chat.js';
+import { runChat, type RunChatParams } from '../chat.js';
 import { runSwarm } from '../agents/orchestrator.js';
 import { runDeepResearch, type ResearchDepth } from '../research/deepResearch.js';
 import { resolveTools, type ToolContext } from '../tools/registry.js';
@@ -29,6 +29,7 @@ import type {
   CapabilityNotice,
   ApiUsage
 } from '../../../../apiTypes.js';
+import type { ChatFinalReceipt } from '../../../../shared/chatStream.js';
 import { resolveRecipe } from './validate.js';
 import {
   connectedDataFreeModelMessage,
@@ -63,10 +64,17 @@ export interface RunRecipeParams {
    * `freeOnly` on every provider request, and a free planner/agents pick (RunSwarmParams.noPaidRetry).
    */
   noPaidRetry?: boolean;
+  /** What is held for the run: its own agent opens no further round of tools past it (ai/chat.ts TurnBudget). */
+  budget?: RunChatParams['budget'];
   timeoutMs?: number;
   signal?: AbortSignal;
   onDelta?: (delta: { content?: string; reasoning?: string }) => void;
   onProgress?: (trace: unknown) => void;
+  /**
+   * A version 2 stream (shared/chatStream.ts): what the engine reports while it works. A run that fails is then
+   * thrown with what it had spent, so the page gets the cause; without it the failure is the reply's own words.
+   */
+  live?: Pick<RunChatParams, 'onStatus' | 'onAttempt' | 'onArtifact' | 'onReset' | 'onToolEvent' | 'failWhenEmpty'>;
 }
 
 export interface RecipeRunArtifactData {
@@ -78,7 +86,21 @@ export interface RecipeRunArtifactData {
   status: 'done' | 'error';
   structured?: unknown;
   activities?: string[];
+  steps?: { tool: string; times: number; failed?: number }[];
+  sources?: number;
+  seconds?: number;
 }
+
+/** What a run did, for its card: each tool with how often it was used, the sources it named and the time it took. */
+export const whatItDid = (res: { toolEvents?: readonly ChatToolEvent[]; citations?: readonly ChatCitation[] }, ms: number): Pick<RecipeRunArtifactData, 'steps' | 'sources' | 'seconds'> => {
+  const by = new Map<string, { tool: string; times: number; failed?: number }>();
+  for (const e of res.toolEvents ?? []) {
+    const s = by.get(e.tool) ?? { tool: e.tool, times: 0 };
+    by.set(e.tool, { ...s, times: s.times + 1, ...(e.ok ? {} : { failed: (s.failed ?? 0) + 1 }) });
+  }
+  const steps = [...by.values()].sort((a, b) => b.times - a.times).slice(0, 12);
+  return { ...(steps.length ? { steps } : {}), ...(res.citations?.length ? { sources: new Set(res.citations.map((c) => c.url)).size } : {}), seconds: Math.max(1, Math.round(ms / 1000)) };
+};
 
 export interface RunRecipeResult {
   recipeId?: string;
@@ -98,6 +120,10 @@ export interface RunRecipeResult {
   structured?: unknown;
   /** Suggested follow-ups (templated). */
   activities: string[];
+  /** How the written answer ended (ai/chat.ts). */
+  finishReason?: ChatFinalReceipt['finishReason'];
+  partial?: true;
+  artifactKeys?: string[];
 }
 
 // The request's clientContext object also carries, out of band, its platform scope (ai/tools/platformDocs.ts): for a
@@ -174,7 +200,8 @@ export const runRecipe = async (params: RunRecipeParams): Promise<RunRecipeResul
     value: String(value).slice(0, 200)
   }));
 
-  const baseArtifact = (status: 'done' | 'error', structured?: unknown, mode: 'swarm' | 'agent' = recipe.swarm ? 'swarm' : 'agent'): ChatArtifact => ({
+  const startedAt = Date.now();
+  const baseArtifact = (status: 'done' | 'error', structured?: unknown, res: Parameters<typeof whatItDid>[0] = {}, mode: 'swarm' | 'agent' = recipe.swarm ? 'swarm' : 'agent'): ChatArtifact => ({
     type: 'recipe_run',
     data: {
       recipeId: recipe.id,
@@ -184,7 +211,8 @@ export const runRecipe = async (params: RunRecipeParams): Promise<RunRecipeResul
       mode,
       status,
       structured,
-      activities: r.activities
+      activities: r.activities,
+      ...whatItDid(res, Date.now() - startedAt)
     } satisfies RecipeRunArtifactData
   });
 
@@ -222,7 +250,7 @@ export const runRecipe = async (params: RunRecipeParams): Promise<RunRecipeResul
         artifacts: [
           { type: 'research_report', data: res.report },
           { type: 'swarm_trace', data: res.trace },
-          baseArtifact('done')
+          baseArtifact('done', undefined, res)
         ],
         notices: res.notices,
         usage: res.usage,
@@ -246,6 +274,7 @@ export const runRecipe = async (params: RunRecipeParams): Promise<RunRecipeResul
         timeoutMs: params.timeoutMs,
         signal: params.signal,
         onDelta: params.onDelta,
+        ...(params.live ? { onReset: params.live.onReset, onStatus: params.live.onStatus, onAttempt: params.live.onAttempt } : {}),
         onProgress: params.onProgress ? (t) => params.onProgress?.(t) : undefined
       }));
       const structured = wantsJson ? coerceJsonOrNull(res.text) ?? undefined : undefined;
@@ -259,11 +288,13 @@ export const runRecipe = async (params: RunRecipeParams): Promise<RunRecipeResul
         citations: res.citations,
         toolEvents: res.toolEvents,
         images: res.images,
-        artifacts: [baseArtifact('done', structured), ...res.artifacts],
+        artifacts: [baseArtifact('done', structured, res), ...res.artifacts],
         notices: res.notices,
         usage: res.usage,
         structured,
-        activities: r.activities
+        activities: r.activities,
+        ...(res.finishReason ? { finishReason: res.finishReason } : {}),
+        ...(res.partial ? { partial: true as const } : {})
       };
     }
 
@@ -287,9 +318,11 @@ export const runRecipe = async (params: RunRecipeParams): Promise<RunRecipeResul
       temperature,
       maxTokens: 3072,
       ...retry,
+      ...(params.budget ? { budget: params.budget } : {}),
       timeoutMs: params.timeoutMs,
       signal: params.signal,
-      onDelta: params.onDelta
+      onDelta: params.onDelta,
+      ...params.live
     }));
     const structured = wantsJson ? coerceJsonOrNull(res.text) ?? undefined : undefined;
     return {
@@ -302,13 +335,18 @@ export const runRecipe = async (params: RunRecipeParams): Promise<RunRecipeResul
       citations: res.citations,
       toolEvents: res.toolEvents,
       images: res.images,
-      artifacts: [baseArtifact('done', structured), ...(res.artifacts || [])],
+      artifacts: [baseArtifact('done', structured, res), ...(res.artifacts || [])],
       notices: res.notices,
       usage: res.usage,
       structured,
-      activities: r.activities
+      activities: r.activities,
+      ...(res.finishReason ? { finishReason: res.finishReason } : {}),
+      ...(res.partial ? { partial: true as const } : {}),
+      // The recipe's own card leads the list and was not announced: its key stands for no early card.
+      ...(res.artifactKeys ? { artifactKeys: ['recipe', ...res.artifactKeys] } : {})
     };
   } catch (err) {
+    if (params.live) throw err;
     return {
       recipeId: recipe.id,
       title: recipe.title,

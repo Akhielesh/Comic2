@@ -17,11 +17,18 @@
 // when another tab switches the device to account B, a tab still running as A keeps tagging
 // what A writes as A's — never as B's, whose next sync would upload it.
 
-import type { AgentActivityStep, ChatReasoningLevel, ChatToolEvent, ChatToolImage, ChatArtifact, CapabilityNotice } from '../apiTypes';
+import type { AgentActivityStep, ChatCitation, ChatReasoningLevel, ChatToolEvent, ChatToolImage, ChatArtifact, CapabilityNotice } from '../apiTypes';
 import type { ModelSourceId } from './modelSelection';
-import type { ChatAttempt } from '../shared/chatStream';
+import type { ChatAttempt, ChatFinalReceipt, ChatGathered, ChatOpenTask } from '../shared/chatStream';
+import { recordForCopy } from '../shared/context/copies';
+import type { ChatContextRecord } from '../shared/context/record';
+import { stableStringify } from '../shared/comic/hash';
+import { savedTurns } from '../shared/products/keep';
 import type { ChatTurnFailure } from './chatErrors';
-import { pullBodies, pullManifest, pushSession, pushProject, readSyncBase, removeRemote, syncDecision, writeSyncBase } from './chatSync';
+import { mergeChats } from './chatMerge';
+import type { LibraryRef } from './library/reference';
+import type { FileRef } from './reader/askAbout';
+import { pullBodies, pullManifest, pullOne, pushSession, pushProject, readSyncBase, removeRemote, REMOVED_HERE, syncDecision, writeSyncBase } from './chatSync';
 import { getLocalOwner, getUnownedDataOwner } from './localOwner';
 
 const DB_NAME = 'dreamstream_chat';
@@ -58,6 +65,27 @@ export interface ChatAttachment {
   kind?: 'image' | 'document' | 'text';
   /** data:...;base64,... — images go to vision models; documents open in the viewer. */
   dataUrl: string;
+  /** A book or document from the library: `dataUrl` holds what the model was given of it (services/library/reference.ts). */
+  library?: LibraryRef;
+  /** Words from a file that is not in the library, for a question asked while reading it (services/reader/askAbout.ts). */
+  file?: FileRef;
+}
+
+/** How an answer that is not the whole of it ended (ChatFinalReceipt.finishReason). */
+export type UnfinishedReason = Exclude<NonNullable<ChatFinalReceipt['finishReason']>, 'stop'>;
+
+/**
+ * A question whose answer is being written now (kept on the question's own turn, saved with the chat). A page that opens
+ * the chat and finds it picks the same answer up from the server (services/turnStream.ts) instead of asking again.
+ */
+export interface PendingAnswer {
+  /** The answer's turn: a new one, or the one being regenerated. */
+  turnId: string;
+  /** ChatRequest.runId of this run. */
+  runId: string;
+  startedAt: number;
+  /** The stream said this answer may carry connected-account content: what is kept of it stays marked. */
+  connectorPrivacy?: true;
 }
 
 /**
@@ -66,12 +94,14 @@ export interface ChatAttachment {
  */
 export interface ChatTurnVariant {
   content: string;
+  /** The run that wrote it (PendingAnswer.runId): the same answer picked up in two places is one version. */
+  runId?: string;
   model?: string;
   requestedModel?: string;
   reasoningLevel?: ChatReasoningLevel;
   webSearch?: boolean;
   reasoning?: string;
-  citations?: { url: string; title?: string }[];
+  citations?: ChatCitation[];
   toolEvents?: ChatToolEvent[];
   images?: ChatToolImage[];
   artifacts?: ChatArtifact[];
@@ -89,10 +119,17 @@ export interface ChatTurnVariant {
   followUps?: string[];
   /** Every model asked for this answer, in order (more than one when it was switched). */
   attempts?: ChatAttempt[];
-  /** The answer ended before it was finished: its length limit, or the model stopped part-way. */
-  finishReason?: 'length' | 'cut';
+  /** The answer ended before it was finished: its length limit, the model stopped part-way, or it stopped looking things up. */
+  finishReason?: UnfinishedReason;
   /** The cards are real, but the model could not write them up. */
   partial?: boolean;
+  /** What an unfinished answer still wanted to look up, and what it had found, for Continue (shared/chatStream.ts). */
+  openTasks?: ChatOpenTask[];
+  gathered?: ChatGathered[];
+  /** This version ended early with some words, beside an earlier one: how it ended (as on the turn that shows it). */
+  stopped?: true;
+  interrupted?: ChatTurnInterruption;
+  failure?: ChatTurnFailure;
 }
 
 /**
@@ -121,6 +158,8 @@ export interface ChatTurnInterruption {
   lightRetry?: boolean;
   /** Some of this answer had arrived: its words stay, and the note says the rest did not come. */
   partial?: boolean;
+  /** The server could not be asked whether it still has this answer: looking again under this id costs nothing. */
+  runId?: string;
 }
 
 /**
@@ -165,6 +204,11 @@ export interface ChatArtifactState {
       message?: string;
       skipped?: { label: string; reason: string }[];
     };
+    /**
+     * Next steps: which way was taken and what came of it. A drawn picture is named by its id in the person's saved
+     * pictures, never by an address (those run out).
+     */
+    next?: { did: 'asked' | 'watching' | 'drawing' | 'drawn'; route: number; imageId?: string; at?: string };
   };
 }
 
@@ -195,7 +239,7 @@ export interface ChatTurn {
   /** Step-by-step reasoning trace, shown in the "thinking" dropdown. */
   reasoning?: string;
   /** Web sources cited when web search was on. */
-  citations?: { url: string; title?: string }[];
+  citations?: ChatCitation[];
   /** Tools the agent ran (DuckDuckGo etc.). */
   toolEvents?: ChatToolEvent[];
   /** Images surfaced by an image-search tool. */
@@ -234,9 +278,18 @@ export interface ChatTurn {
   /** Every model asked for the shown answer (ChatTurnVariant.attempts). */
   attempts?: ChatAttempt[];
   /** ChatTurnVariant.finishReason of the shown answer. */
-  finishReason?: 'length' | 'cut';
+  finishReason?: UnfinishedReason;
   /** ChatTurnVariant.partial of the shown answer. */
   partial?: boolean;
+  /** ChatTurnVariant.openTasks and .gathered of the shown answer. */
+  openTasks?: ChatOpenTask[];
+  gathered?: ChatGathered[];
+  /** On a question: its answer is being written. Gone once the answer has ended, however it ended. */
+  pendingAnswer?: PendingAnswer;
+  /** On a question: when the newest run that is over set out, so a copy that still waits for it is told (chatMerge.ts). */
+  lastRunAt?: number;
+  /** On a question: when its words were last changed. The later change is the one kept (chatMerge.ts). */
+  editedAt?: number;
   /** The shown answer version's follow-up chips (ChatTurnVariant.followUps); older turns have none. */
   followUps?: string[];
   /**
@@ -271,6 +324,8 @@ export interface ChatSession {
   autoMode?: boolean;
   /** In Auto mode, restrict picks to this source (null = any allowed source). */
   lockedSource?: ModelSourceId | null;
+  /** With a chosen model: that one or none, never another in its place when it cannot answer. */
+  onlyThisModel?: boolean;
   systemPrompt?: string;
   turns: ChatTurn[];
   createdAt: number;
@@ -286,6 +341,15 @@ export interface ChatSession {
    * is shown for it.
    */
   spokenReplies?: boolean;
+  /**
+   * The summary of this chat's older turns, the turns kept word for word, and what the last answer measured
+   * (docs/features/chat-context.md). Extra to the turns, which it never changes.
+   */
+  context?: ChatContextRecord;
+  /** Turns the person took out by changing an earlier question: another device's copy does not bring them back. */
+  removedTurns?: string[];
+  /** On this device's stored row only, never sent: which writer's copy it is (putSession). */
+  rev?: string;
 }
 
 // Open the IndexedDB. Hardened so it can NEVER hang the caller: a timeout and an
@@ -352,6 +416,39 @@ const runTransaction = async <T>(
   });
 };
 
+/** Take a row away, unless it was written again after it was read. */
+const dropUnchanged = async (storeName: string, row: { id: string; updatedAt?: number }): Promise<void> => {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    const read = store.get(row.id) as IDBRequest<{ updatedAt?: number } | undefined>;
+    read.onsuccess = () => { if (read.result && read.result.updatedAt === row.updatedAt) store.delete(row.id); };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || read.error);
+  });
+};
+
+/** Read one stored chat and write what `change` makes of it, with nothing else writing in between (null: leave it). */
+const changeSessionRow = async (id: string, change: (stored: ChatSession | undefined) => ChatSession | null): Promise<void> => {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(SESSIONS_STORE, 'readwrite');
+    const store = tx.objectStore(SESSIONS_STORE);
+    const read = store.get(id) as IDBRequest<ChatSession | undefined>;
+    read.onsuccess = () => {
+      try {
+        const next = change(read.result);
+        if (next) store.put(next);
+      } catch (err) {
+        reject(err);
+      }
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || read.error);
+  });
+};
+
 // Backfill defaults for sessions saved before newer fields existed.
 const normalizeSession = (s: ChatSession): ChatSession => ({
   ...s,
@@ -361,7 +458,8 @@ const normalizeSession = (s: ChatSession): ChatSession => ({
   dreamstreamAccess: Boolean(s.dreamstreamAccess),
   tools: Array.isArray(s.tools) ? s.tools : [],
   mcpServers: Array.isArray(s.mcpServers) ? s.mcpServers : [],
-  turns: Array.isArray(s.turns) ? s.turns : []
+  // A chat stored before a kind of card had such a rule still holds what may not be kept: nobody is shown it (tidyRows).
+  turns: Array.isArray(s.turns) ? (savedTurns(s.turns) as ChatTurn[]) : []
 });
 
 // --- Ownership ------------------------------------------------------------------
@@ -421,9 +519,28 @@ const listAllSessionRows = async (): Promise<ChatSession[]> =>
 const listAllProjectRows = async (): Promise<ChatProject[]> =>
   (await runTransaction<ChatProject[]>('readonly', (store) => store.getAll(), PROJECTS_STORE)) || [];
 
+const keptTurns = (s: ChatSession | undefined): ChatTurn[] | null => {
+  if (!s || !Array.isArray(s.turns)) return null;
+  const turns = savedTurns(s.turns) as ChatTurn[];
+  return turns === s.turns ? null : turns;
+};
+/**
+ * Chats stored before such a rule lose on the disk what they lose when they are read, whoever they belong to. Their times
+ * stay as they are, so nothing is sent for it.
+ */
+const tidyRows = async (rows: ChatSession[]): Promise<void> => {
+  for (const { id } of rows.filter(keptTurns)) {
+    await changeSessionRow(id, (stored) => {
+      const turns = keptTurns(stored);
+      return stored && turns ? { ...stored, turns } : null;
+    });
+  }
+};
+
 export const listChatSessions = async (): Promise<ChatSession[]> => {
   try {
     const all = await listAllSessionRows();
+    void tidyRows(all).catch(() => {}); // no room, or closing: the next visit does it
     return all.filter(isVisible).map(withResolvedOwner).map(normalizeSession).sort((a, b) => b.updatedAt - a.updatedAt);
   } catch {
     return [];
@@ -440,19 +557,158 @@ export const getChatSession = async (id: string): Promise<ChatSession | undefine
 };
 
 export const saveChatSession = async (session: ChatSession): Promise<void> => {
+  const saved = await putSession(session);
+  if (saved && pushable(saved.owner)) sendSession(saved.row);
+};
+
+/**
+ * Save an answer that is still being written, on this device only: a page closed on it loses nothing, and the other
+ * devices get the chat once, when the answer has ended.
+ */
+export const saveChatSessionHere = async (session: ChatSession): Promise<void> => {
+  await putSession(session);
+};
+
+// --- One chat, more than one writer ---------------------------------------------
+//
+// Every save writes the whole chat, and a chat can be open in two tabs and on two devices. A copy that did not grow out
+// of the stored row is therefore joined with it (chatMerge.ts), never written over it. `rev` on the stored row says whose
+// it is: this page's own (its next save grew out of it), or a row another tab, the account or a merge wrote, which
+// a copy grew out of only when it carries the same mark. The account's copy is guarded the same way (chatSync.ts).
+
+const PAGE_REV = `page.${crypto.randomUUID()}`;
+const joinedRev = (): string => `joined.${crypto.randomUUID()}`;
+
+/** Whether a copy held by this page already has everything the stored row has. */
+const grewFrom = (copy: ChatSession, stored: ChatSession): boolean => stored.rev === copy.rev || stored.rev === PAGE_REV;
+
+/** A chat's stored row changed under the copies held by this page. */
+export interface ChatRowChange {
+  session: ChatSession;
+  /** The time of the row it took the place of: a copy of that time holds nothing the new row does not. */
+  replaced?: number;
+}
+const rowListeners = new Set<(change: ChatRowChange) => void>();
+
+/** Hear about a chat whose stored copy was joined with, or replaced by, one written elsewhere. */
+export const onChatRowChanged = (listener: (change: ChatRowChange) => void): (() => void) => {
+  rowListeners.add(listener);
+  return () => rowListeners.delete(listener);
+};
+const tellRowChanged = (change: ChatRowChange): void => {
+  for (const listener of Array.from(rowListeners)) {
+    try {
+      listener({ ...change, session: normalizeSession(withResolvedOwner(change.session)) });
+    } catch {
+      /* a listener never stops a save */
+    }
+  }
+};
+
+const putSession = async (session: ChatSession): Promise<{ row: ChatSession; owner: string | null } | null> => {
   // Never resurrect a chat the user deleted THIS session. Many saves are fire-and-forget
   // (stream finalize, a late auto-title, background memory updates) and can land AFTER a
   // delete — without this guard that late put re-creates the local row and pushSession then
   // syncs it back to every device. Same tombstone syncFromCloud already trusts; a genuinely
   // new chat gets a fresh uuid, so it can never collide with a deleted id.
-  if (deletedThisSession.has(session.id)) return;
-  const { row, owner } = tagForSave(session);
+  if (deletedThisSession.has(session.id)) return null;
+  // Shop prices may only be kept for minutes, and a map service's times not at all: the saved card asks again when it is opened.
+  const turns = savedTurns(session.turns ?? []) as ChatTurn[];
+  const tagged = tagForSave(session.turns && turns !== session.turns ? { ...session, turns } : session);
+  let row: ChatSession = { ...tagged.row, rev: PAGE_REV };
+  let joined = false;
   try {
-    await runTransaction('readwrite', (store) => store.put(row));
+    await changeSessionRow(session.id, (stored) => {
+      if (stored && !grewFrom(tagged.row, stored) && rowOwner(stored) === tagged.owner) {
+        joined = true;
+        row = { ...mergeChats(tagged.row, normalizeSession(stored)), updatedAt: Math.max(tagged.row.updatedAt || 0, (stored.updatedAt || 0) + 1), rev: joinedRev() };
+      }
+      return row;
+    });
   } catch {
     /* best-effort persistence */
   }
-  if (pushable(owner)) void pushSession(row).catch(() => {});
+  if (joined) tellRowChanged({ session: row });
+  return { row, owner: tagged.owner };
+};
+
+/** Send a stored chat to the account. When the account's copy had moved on, the two are joined there, and here. */
+const sendSession = (row: ChatSession): void => {
+  const { rev: _here, ...sent } = row;
+  void pushSession(sent, (joined) => void keepJoined(joined)).catch(() => {});
+};
+
+/** What the account's copy became when it was joined with this device's: kept here too. */
+const keepJoined = async (joined: ChatSession): Promise<void> => {
+  let row: ChatSession | null = null;
+  try {
+    await changeSessionRow(joined.id, (stored) => {
+      if (!stored || deletedThisSession.has(joined.id) || rowOwner(stored) !== rowOwner(joined)) return null;
+      // Saved again while it was being sent: that save goes up after this one, and is joined there in turn.
+      row = { ...mergeChats(normalizeSession(stored), joined), updatedAt: Math.max(stored.updatedAt || 0, joined.updatedAt || 0), rev: joinedRev() };
+      return row;
+    });
+  } catch {
+    /* the next sync brings it */
+  }
+  if (row) tellRowChanged({ session: row });
+};
+
+const contentOf = (s: ChatSession): string => stableStringify({ ...normalizeSession(s), updatedAt: 0, rev: undefined, ownerUserId: undefined });
+
+/**
+ * Take the account's copy of a chat (its time there: `at`) onto this device. A chat changed here since the two last
+ * agreed (`base`) is joined with it instead of replaced; true when the account does not have the result yet.
+ */
+const takeRemote = async (remote: ChatSession, at: number, owner: string, base: number | undefined): Promise<{ row: ChatSession; ahead: boolean } | null> => {
+  let taken: { row: ChatSession; ahead: boolean } | null = null;
+  let replaced: number | undefined;
+  await changeSessionRow(remote.id, (stored) => {
+    // The row's time is the cloud's, so the next manifest reads it as already in step.
+    const row: ChatSession = { ...remote, updatedAt: at || remote.updatedAt || 0, ownerUserId: owner, rev: `cloud.${at}` };
+    const mine = stored && rowOwner(stored) === owner ? stored : undefined;
+    if (stored && !mine && rowOwner(stored) !== null) return null; // another account's row with this id
+    replaced = mine?.updatedAt;
+    taken = { row, ahead: false };
+    if (mine && mine.updatedAt !== base) {
+      const joined = mergeChats(normalizeSession(mine), row);
+      if (contentOf(joined) !== contentOf(row)) {
+        taken = { row: { ...joined, updatedAt: Math.max(mine.updatedAt || 0, row.updatedAt + 1), rev: joinedRev() }, ahead: true };
+      }
+    }
+    return taken.row;
+  });
+  const done = taken as { row: ChatSession; ahead: boolean } | null;
+  if (done) tellRowChanged({ session: done.row, ...(done.ahead || replaced === undefined ? {} : { replaced }) });
+  return done;
+};
+
+/**
+ * Bring one chat up to date with what another tab or another device did to it (the open chat, once each time the person
+ * comes back to the page: one small request, and its body only when it changed there). Quiet when it cannot be asked.
+ */
+export const refreshChatSession = async (id: string): Promise<void> => {
+  try {
+    const stored = await runTransaction<ChatSession | undefined>('readonly', (store) => store.get(id));
+    if (!stored || !isVisible(stored) || deletedThisSession.has(id)) return;
+    if (stored.rev !== PAGE_REV) tellRowChanged({ session: stored });
+    const owner = rowOwner(stored);
+    if (!pushable(owner) || !owner) return;
+    const key = `session:${id}`;
+    const there = await pullOne(owner, key);
+    const base = readSyncBase(owner)[key];
+    if (there === null || there === base) return;
+    const bodies = await pullBodies(owner, [key]);
+    const remote = bodies?.sessions[0];
+    if (!remote || remote.id !== id || deletedThisSession.has(id)) return;
+    const at = bodies.updatedAt.get(key) ?? there;
+    const taken = await takeRemote(remote, at, owner, base);
+    if (!taken) return;
+    writeSyncBase(owner, { ...readSyncBase(owner), [key]: at });
+    if (taken.ahead) sendSession(taken.row);
+  } catch {
+    /* the next save joins the two */
+  }
 };
 
 // Session-lifetime tombstones: ids deleted in THIS browsing session. Cloud sync now runs
@@ -473,7 +729,7 @@ export const deleteChatSession = async (id: string): Promise<void> => {
   } catch {
     /* ignore */
   }
-  void removeRemote('session', id).catch(() => {});
+  void removeRemote('session', id, currentUser()).catch(() => {});
 };
 
 // --- Projects (folders) ------------------------------------------------------
@@ -528,7 +784,7 @@ export const deleteChatProject = async (id: string): Promise<void> => {
   } catch {
     /* ignore */
   }
-  void removeRemote('project', id).catch(() => {});
+  void removeRemote('project', id, currentUser()).catch(() => {});
 };
 
 /**
@@ -541,6 +797,9 @@ export const deleteChatProject = async (id: string): Promise<void> => {
  * (chatSync `syncDecision`), so an edit from a device whose clock runs behind still arrives.
  */
 export const syncFromCloud = async (): Promise<void> => {
+  // Read before the account is: what it held then and holds no more was deleted, not merely sent a moment ago.
+  const heldOwner = getLocalOwner();
+  const held = heldOwner ? readSyncBase(heldOwner) : {};
   const manifest = await pullManifest();
   if (!manifest) return;
   const owner = manifest.userId.toLowerCase();
@@ -567,6 +826,11 @@ export const syncFromCloud = async (): Promise<void> => {
   const remoteAt = new Map<string, number>();
   for (const entry of manifest.entries) {
     remoteAt.set(entry.key, entry.updatedAt);
+    // Deleted here while the account could not be told: it is told now, and the row never comes back.
+    if (base[entry.key] === REMOVED_HERE) {
+      void removeRemote(entry.kind, entry.id, owner).catch(() => {});
+      continue;
+    }
     // Rows deleted during this browsing session are never re-inserted (or pushed), even if the
     // manifest predates the delete — otherwise a just-deleted chat resurrects everywhere.
     if (deletedThisSession.has(entry.id)) continue;
@@ -590,16 +854,18 @@ export const syncFromCloud = async (): Promise<void> => {
   // account's. If the bodies can't be fetched, nothing is pulled this time and the rows decided
   // "pull" are left exactly as they are (never pushed over the newer remote copy).
   const bodies = toPull.length ? await pullBodies(manifest.userId, toPull) : null;
+  // Chats changed on both sides: joined here, and sent once the base knows what the account had.
+  const joinedHere: ChatSession[] = [];
   if (bodies) {
     for (const rs of bodies.sessions) {
       if (!rs || typeof rs.id !== 'string' || deletedThisSession.has(rs.id)) continue;
       const key = `session:${rs.id}`;
       const at = bodies.updatedAt.get(key) ?? remoteAt.get(key) ?? rs.updatedAt ?? 0;
-      // The row's time is the cloud's, so the next manifest reads it as already in step.
-      const row: ChatSession = { ...rs, updatedAt: at || rs.updatedAt || 0, ownerUserId: owner };
       try {
-        await runTransaction('readwrite', (store) => store.put(row));
+        const taken = await takeRemote(rs, at, owner, base[key]);
+        if (!taken) continue;
         nextBase[key] = at;
+        if (taken.ahead) joinedHere.push(taken.row);
       } catch {
         /* ignore */
       }
@@ -622,15 +888,37 @@ export const syncFromCloud = async (): Promise<void> => {
   // push that landed meanwhile — chatSync records each push as it lands).
   writeSyncBase(owner, { ...readSyncBase(owner), ...nextBase });
 
+  for (const row of joinedHere) sendSession(row);
+
+  // Deleted on another device: gone here too, unless it changed here since. An account that reads as holding nothing
+  // this device knows (all of it deleted, or not this account's after all) takes nothing away.
+  const sameAccount = manifest.entries.some((e) => held[e.key] > 0);
+  const deletedElsewhere = (key: string, updatedAt: number | undefined): boolean =>
+    sameAccount && held[key] > 0 && !remoteAt.has(key) && (updatedAt || 0) === held[key];
+  const forgotten: string[] = [];
+
   // Local → remote: this account's rows that changed here, or that the cloud does not have — never
   // another account's, never an unclaimed one.
   for (const ls of allSessions) {
     if (rowOwner(ls) !== owner || deletedThisSession.has(ls.id)) continue;
-    if (pushS.has(ls.id) || !remoteAt.has(`session:${ls.id}`)) void pushSession(normalizeSession(withResolvedOwner(ls))).catch(() => {});
+    if (deletedElsewhere(`session:${ls.id}`, ls.updatedAt)) {
+      await dropUnchanged(SESSIONS_STORE, ls).then(() => forgotten.push(`session:${ls.id}`), () => {});
+      continue;
+    }
+    if (pushS.has(ls.id) || !remoteAt.has(`session:${ls.id}`)) sendSession(normalizeSession(withResolvedOwner(ls)));
   }
   for (const lp of allProjects) {
     if (rowOwner(lp) !== owner || deletedThisSession.has(lp.id)) continue;
+    if (deletedElsewhere(`project:${lp.id}`, lp.updatedAt)) {
+      await dropUnchanged(PROJECTS_STORE, lp).then(() => forgotten.push(`project:${lp.id}`), () => {});
+      continue;
+    }
     if (pushP.has(lp.id) || !remoteAt.has(`project:${lp.id}`)) void pushProject(withResolvedOwner(lp)).catch(() => {});
+  }
+  if (forgotten.length) {
+    const left = readSyncBase(owner);
+    for (const key of forgotten) delete left[key];
+    writeSyncBase(owner, left);
   }
 };
 
@@ -667,22 +955,19 @@ export const createEmptySession = (overrides: Partial<ChatSession> = {}): ChatSe
   };
 };
 
-/** A short, human title derived from the first user message. */
-export const deriveSessionTitle = (text: string): string => {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  if (!clean) return 'New chat';
-  return clean.length > 48 ? `${clean.slice(0, 48)}…` : clean;
-};
-
 // --- Branching ---------------------------------------------------------------
 
 /** Create a new session containing the turns up to (and including) the given turn. */
 export const branchSession = (source: ChatSession, throughTurnId: string): ChatSession => {
   const idx = source.turns.findIndex((t) => t.id === throughTurnId);
-  const turns = (idx >= 0 ? source.turns.slice(0, idx + 1) : source.turns).map((t) => ({
-    ...t,
-    id: crypto.randomUUID()
-  }));
+  const newIds = new Map<string, string>();
+  const turns = (idx >= 0 ? source.turns.slice(0, idx + 1) : source.turns).map((t) => {
+    const id = crypto.randomUUID();
+    newIds.set(t.id, id);
+    // The answer on its way belongs to the chat it was asked in.
+    return { ...t, id, ...(t.pendingAnswer ? { pendingAnswer: undefined } : {}) };
+  });
+  const context = recordForCopy(source.context, newIds);
   const now = Date.now();
   return {
     ...createEmptySession(),
@@ -697,6 +982,7 @@ export const branchSession = (source: ChatSession, throughTurnId: string): ChatS
     mcpServers: [...(source.mcpServers || [])],
     systemPrompt: source.systemPrompt,
     turns,
+    ...(context ? { context } : {}),
     // A branch belongs to whoever owns the chat it came from (not to whoever is signed in now).
     ...(source.ownerUserId ? { ownerUserId: source.ownerUserId } : {}),
     parentSessionId: source.id,

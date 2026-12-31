@@ -10,6 +10,7 @@ import { isStudioV4Project } from "./studioDeepLink";
 import { isContentRating } from "../shared/comic/safety";
 import { CARD_STATE, isCardState } from './projectCardState';
 import { filterPublicListing, isPubliclyListed } from './publicListing';
+import { canSee, DEVICE_OWNER, ownerTag } from './board/owner';
 
 // --- Local Storage (IndexedDB) for Ephemeral Data (Tests, Learning, UI State) ---
 const DB_NAME = "dreamstream_local_cache"; // Renamed to avoid confusion, though we can keep same name if we migrated data.
@@ -1420,7 +1421,7 @@ export const countArtifactsForProject = async (projectId: string): Promise<numbe
 export const saveTestImage = async (dataUrl: string): Promise<string> => {
   const id = crypto.randomUUID();
   const { mimeType } = parseDataUrl(dataUrl);
-  const record = { id, dataUrl, mimeType, createdAt: Date.now() };
+  const record = { id, dataUrl, mimeType, createdAt: Date.now(), owner: ownerTag() };
   await runTransaction(TEST_IMAGES_STORE, "readwrite", (store) => store.put(record));
   return id;
 };
@@ -1431,24 +1432,37 @@ export const getTestImageUrl = async (imageId: string): Promise<string | undefin
   return URL.createObjectURL(dataUrlToBlob(record.dataUrl));
 };
 
+// Lessons done and places in comics are kept per account: the owner is on the row and in front of its id, so two people can
+// take the same lesson in one browser. A row from before that has the plain id and is whoever's board/owner.ts says.
+const ownId = (owner: string, id: string): string => `${owner}|${id}`;
+/** Where this person's row can be, best first: their own, one made signed out, one from before owners. */
+const placesOf = (id: string): string[] => [...new Set([ownId(ownerTag(), id), ownId(DEVICE_OWNER, id)]), ...(canSee(undefined) ? [id] : [])];
+
 export const saveLearnProgress = async (progress: LearnProgress): Promise<void> => {
-  await runTransaction(LEARN_PROGRESS_STORE, "readwrite", (store) => store.put(progress));
+  const owner = ownerTag();
+  await runTransaction(LEARN_PROGRESS_STORE, "readwrite", (store) => store.put({ ...progress, moduleId: ownId(owner, progress.moduleId), owner }));
 };
 
 export const loadLearnProgress = async (): Promise<LearnProgress[]> => {
-  return loadStoreAll<LearnProgress>(LEARN_PROGRESS_STORE);
+  const rows = new Map((await loadStoreAll<LearnProgress>(LEARN_PROGRESS_STORE)).map((row) => [row.moduleId, row]));
+  const modules = new Set([...rows.keys()].map((key) => key.slice(key.indexOf('|') + 1)));
+  return [...modules].flatMap((moduleId) => {
+    const row = placesOf(moduleId).map((key) => rows.get(key)).find(Boolean);
+    return row ? [{ ...row, moduleId }] : [];
+  });
 };
 
 export const saveReaderState = async (state: ReaderState): Promise<void> => {
-  await runTransaction(READER_STATE_STORE, "readwrite", (store) => store.put(state));
+  const owner = ownerTag();
+  await runTransaction(READER_STATE_STORE, "readwrite", (store) => store.put({ ...state, projectId: ownId(owner, state.projectId), owner }));
 };
 
 export const loadReaderState = async (projectId: string): Promise<ReaderState | undefined> => {
-  return runTransaction<ReaderState | undefined>(
-    READER_STATE_STORE,
-    "readonly",
-    (store) => store.get(projectId)
-  );
+  for (const key of placesOf(projectId)) {
+    const row = await runTransaction<ReaderState | undefined>(READER_STATE_STORE, "readonly", (store) => store.get(key));
+    if (row) return { ...row, projectId };
+  }
+  return undefined;
 };
 
 

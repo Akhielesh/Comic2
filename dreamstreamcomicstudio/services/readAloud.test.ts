@@ -1,7 +1,7 @@
 // Read aloud's text, pieces, language and voice (fx-chatmodels: code-recent-read-aloud-markdown,
 // code-chat-read-aloud-language). Synthetic replies only.
 import { describe, expect, it } from 'vitest';
-import { guessReplyLang, pickReadAloudVoice, readAloudLang, speechChunks, toSpokenText } from './readAloud';
+import { guessReplyLang, installVoiceWords, languageName, pickReadAloudVoice, readAloudLang, speechChunks, toSpokenText } from './readAloud';
 
 describe('toSpokenText', () => {
   it('drops markup, names code blocks and reads links by their words', () => {
@@ -37,6 +37,10 @@ describe('toSpokenText', () => {
   it('keeps the sentence’s full stop after a bare address, so the pause stays', () => {
     expect(toSpokenText('See https://www.example.org/path. Also try this.')).toBe('See example.org. Also try this.');
     expect(toSpokenText('Open https://example.com/a, then sign in.')).toBe('Open example.com, then sign in.');
+  });
+
+  it('passes over the places cited in a file, and keeps other brackets', () => {
+    expect(toSpokenText('Sixty days [Lease.pdf, p. 12]. The fee is one month [Costs.xlsx, Fees, rows 1 to 40] [a, b].')).toBe('Sixty days. The fee is one month [a, b].');
   });
 
   it('is empty for an empty or markup-only reply', () => {
@@ -116,6 +120,14 @@ describe('language', () => {
     expect(pickReadAloudVoice(voices, 'en-AU', true)?.name).toBe('US');
     expect(pickReadAloudVoice(voices, 'es', true)).toBeNull();
     expect(pickReadAloudVoice(voices, 'es', false)?.name).toBe('US');
+  });
+
+  it('says which voice to install, in a sentence that fits every language', () => {
+    expect(installVoiceWords('English', 'this reply')).toBe('Install a voice for English on this device to listen to this reply.');
+    expect(installVoiceWords('Arabic')).toBe('Install a voice for Arabic on this device to listen.');
+    expect(installVoiceWords(null, 'replies')).toBe('Install a voice on this device to listen to replies.');
+    // A page that says it does not know its language names none.
+    expect(['und', 'xx', '', 'es-MX'].map(languageName)).toEqual([null, null, null, 'Spanish']);
   });
 
   it('Listen never picks a novelty voice when the device has a real one', () => {

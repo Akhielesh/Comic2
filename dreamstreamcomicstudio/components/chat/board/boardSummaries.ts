@@ -3,7 +3,8 @@ import { useMemo, useSyncExternalStore } from 'react';
 import type { Board, BoardTile, TileSummaries, TileSummary } from '../../../shared/board/types';
 import { summarizeDataset } from '../../../shared/board/data/summarize';
 import { failedSummary, summarizeTile } from '../../../shared/board/summarize';
-import { datasetReader } from '../../../services/board/datasets';
+import { datasetReader, getDataset } from '../../../services/board/datasets';
+import { TRIP_TILE } from '../../../services/board/tripBoard';
 import { isLiveTile } from './BoardTile';
 import { personalTool, personalView } from './data/personalTiles';
 import { tileSays } from './data/tileSays';
@@ -34,6 +35,8 @@ export const summariesOf = (board: Board | null, now: Date): TileSummaries => {
   };
   for (const tile of board?.tiles ?? []) {
     if (personalTool(tile.tool)) put(tile.id, personal(tile, now));
+    // This trip or none: another saved trip never speaks for it.
+    else if (tile.tool === TRIP_TILE) put(tile.id, datasetReader.ready() ? summarizeDataset(tile.datasetId ? getDataset(tile.datasetId) : null, undefined, now) : null);
     else if (isLiveTile(tile)) put(tile.id, live(tile, now));
     else out[tile.id] = { ...summarizeTile(tile, tile.snapshot ?? null, now), ...(tile.tool.startsWith('email') || tile.tool.startsWith('calendar') ? { private: true } : {}) };
   }

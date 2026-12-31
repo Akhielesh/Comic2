@@ -1,9 +1,8 @@
 // Recipes that can be scaled, shopped for and timed. Reads what the text says and leaves the rest empty.
 import { findDate, without } from './dates.js';
-import type { Ingredient, KitchenData, Meal, PlannedMeal, Recipe, ShoppingItem } from './types.js';
+import { endsInNumber, FIGURES, FRACTION_CHARS, GRAMS, hasFigure, inUnit, ML, NUMBER_WORDS, numberOf, PART_WORDS, plainSlashes } from './numbers.js';
+import type { Ingredient, KitchenData, Meal, FoodAmount, PlannedMeal, Recipe, ShoppingItem } from './types.js';
 
-const FRACTIONS: Record<string, number> = { '\u00bd': 1 / 2, '\u2153': 1 / 3, '\u2154': 2 / 3, '\u00bc': 1 / 4, '\u00be': 3 / 4, '\u215b': 1 / 8, '\u215c': 3 / 8, '\u215d': 5 / 8, '\u215e': 7 / 8, '\u2155': 1 / 5 };
-const FRACTION_CHARS = Object.keys(FRACTIONS).join('');
 const UNITS: [string, RegExp][] = [
   ['tbsp', /^(?:tbsps?|tbs|tablespoons?|tblsp)\.?$/i], ['tsp', /^(?:tsps?|teaspoons?)\.?$/i], ['cup', /^cups?$/i], ['oz', /^(?:oz|ounces?)\.?$/i],
   ['lb', /^(?:lbs?|pounds?)\.?$/i], ['g', /^(?:g|grams?|gr)\.?$/i], ['kg', /^(?:kg|kilos?|kilograms?)\.?$/i], ['ml', /^(?:ml|millilit(?:er|re)s?)\.?$/i],
@@ -12,44 +11,130 @@ const UNITS: [string, RegExp][] = [
 ];
 const PLURAL: Record<string, string> = { cup: 'cups', pint: 'pints', quart: 'quarts', clove: 'cloves', can: 'cans', pinch: 'pinches', handful: 'handfuls', bunch: 'bunches', slice: 'slices', stick: 'sticks', sprig: 'sprigs', pack: 'packs', piece: 'pieces', head: 'heads', stalk: 'stalks', dash: 'dashes' };
 
-const NUM = `(?:\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d+(?:[.,]\\d+)?\\s*[${FRACTION_CHARS}]?|[${FRACTION_CHARS}])`;
-const toNumber = (s: string): number => {
-  let total = 0;
-  for (const part of s.trim().replace(new RegExp(`([${FRACTION_CHARS}])`, 'g'), ' $1 ').split(/\s+/).filter(Boolean)) {
-    if (part in FRACTIONS) total += FRACTIONS[part];
-    else if (part.includes('/')) {
-      const [a, b] = part.split('/').map(Number);
-      total += b ? a / b : 0;
-    } else total += Number(part.replace(',', '.'));
-  }
-  return total;
-};
+/** Figures, or "half a", "two", "a dozen": at the start of a line. "Half and half" and "a little" are no numbers. */
+const COUNT = new RegExp(`^(?:(?:about|approx\\.?|around|roughly)\\s+)?(?:(${FIGURES})(?:\\s*(-|\\u2013|\\u2014|\\bto\\b|\\bor\\b)\\s*(${FIGURES}))?|(${PART_WORDS})(?=\\s)(?!\\s+(?:and|&|fat|the)\\b)|(${NUMBER_WORDS}|a\\s+dozen|an?)(?:\\s+(?:to|or)\\s+(${NUMBER_WORDS}))?(?=\\s)(?!\\s+(?:few|little|bit|lot|touch|couple|handful|pinch|dash|bunch)\\b))\\s*(?:x\\s+|\\u00d7\\s*)?`, 'i');
+const MEASURES = 'fl\\.?\\s?oz|tbsps?|tablespoons?|tblsp|tbs|tsps?|teaspoons?|cups?|ounces?|oz|pounds?|lbs?|kilograms?|kilos?|kg|grams?|gr|g|millilit(?:er|re)s?|ml|lit(?:er|re)s?|l|pints?|quarts?|qts?|sticks?';
+/** One measure: "9 oz", "4 1/2 oz", "2lb". */
+const MEASURE = `(${FIGURES})(?:\\s*(?:-|\\u2013|to)\\s*(${FIGURES}))?[\\s-]*(${MEASURES})\\b\\.?`;
+const AT_MEASURE = new RegExp(`^${MEASURE}`, 'i');
+const unitOf = (word: string): string | undefined => UNITS.find(([, re]) => re.test(word))?.[0];
 
-/** "1 1/2 cups plain flour, sifted" into a quantity, a unit, an item and a note. The line itself is always kept. */
+/** "2 lb 4 oz", "1 cup + 2 tbsp": one amount in two units. */
+const readMeasure = (text: string): { more: FoodAmount; length: number } | null => {
+  const m = AT_MEASURE.exec(text);
+  const unit = m && unitOf(m[3].replace(/^fl\.?\s?oz$/i, 'fl oz'));
+  if (!unit) return null;
+  const qty = numberOf(m[1], unit);
+  const max = m[2] ? numberOf(m[2], unit) : 0;
+  if (!(qty > 0)) return null;
+  return joined({ more: { qty, ...(max > qty ? { qtyMax: max } : {}), unit }, length: m[0].length }, text);
+};
+const joined = <T extends { more: FoodAmount; length: number }>(first: T, text: string): T => {
+  const plus = /^\s*(?:(\+|&|plus\b|and\b|minus\b|less\b)\s*)?/i.exec(text.slice(first.length))!;
+  const at = first.length + plus[0].length;
+  const m = first.more.qtyMax ? null : AT_MEASURE.exec(text.slice(at));
+  const unit = m && !m[2] ? unitOf(m[3]) : undefined;
+  const one = unit ? inUnit(unit, first.more.unit!) : null;
+  // The second part is the smaller unit: "2 lb 4 oz". Anything else is another amount, not more of this one.
+  if (!m || !one || one >= 1) return first;
+  const length = at + m[0].length;
+  return { ...first, more: { ...first.more, qty: first.more.qty + numberOf(m[1], unit) * one * (/minus|less/i.test(plus[1] ?? '') ? -1 : 1), written: text.slice(0, length).trim() }, length };
+};
+const ABOUT = '(?:(?:about|approx(?:imately|\\.)?|around|roughly|or|scant|total(?:\\s+of)?|~|\\u2248|=)\\s*)*';
+/** The same amount said again, and nothing else: "120 g", "about 4 1/2 oz / 125 g". Null when it says anything more. */
+const sayAgain = (text: string): FoodAmount[] | null => {
+  const out: FoodAmount[] = [];
+  let rest = text.trim();
+  while (rest && out.length < 4) {
+    rest = rest.slice(new RegExp(`^${ABOUT}`, 'i').exec(rest)![0].length);
+    const one = readMeasure(rest);
+    if (!one) return null;
+    out.push(one.more);
+    rest = rest.slice(one.length).replace(/^\s*(?:(?:in\s+)?total|altogether|combined|in all)\b/i, '').replace(/^\s*[;,/|]\s*/, '').trim();
+  }
+  return out.length && !rest ? out : null;
+};
+const MEASURED = new Set([...Object.keys(ML), ...Object.keys(GRAMS), 'stick']);
+
+/**
+ * "1 1/2 cups plain flour, sifted" into a quantity, a unit, an item and a note. The line itself is always kept. An
+ * amount said twice ("250 g/9 oz", "1 cup (120 g)") goes into `also`, so that both follow the servings.
+ */
 export const parseIngredient = (line: string): Ingredient => {
   const raw = line.replace(/^[\s\u2022\u25aa\u25a2\u25e6*\-\u2013\u2014]+/, '').replace(/\s+/g, ' ').trim();
-  const m = new RegExp(`^(?:(?:about|approx\\.?|around)\\s+)?(${NUM})(?:\\s*(?:-|\\u2013|to)\\s*(${NUM}))?\\s*(?:x\\s+)?(.*)$`, 'i').exec(raw);
-  if (!m || !m[3]) {
-    const pinch = /^(?:an?\s+)?(pinch|handful|dash|bunch|splash|knob|drizzle)\s+(?:of\s+)?(.+)$/i.exec(raw);
-    if (pinch) {
-      const unit = UNITS.find(([, re]) => re.test(pinch[1]))?.[0];
-      if (unit) return { ...splitNote(pinch[2]), qty: 1, unit, raw };
-    }
-    return { ...splitNote(raw), raw };
+  const text = plainSlashes(raw);
+  // "Juice of 1 lemon": the lemon is what is counted.
+  const part = /^((?:finely |freshly )?(?:grated |squeezed )?(?:juice|zest|rind|peel)(?:(?: and| &) (?:juice|zest))?) (?:of|from) (?=\S)/i.exec(text);
+  if (part) {
+    const of = parseIngredient(text.slice(part[0].length));
+    if (of.qty !== undefined && !of.unit) return { ...of, note: [part[1].toLowerCase(), of.note].filter(Boolean).join(', '), raw };
   }
-  const qty = toNumber(m[1]);
-  const max = m[2] ? toNumber(m[2]) : undefined;
-  let rest = m[3].trim();
+  const m = COUNT.exec(text);
+  let rest = m ? text.slice(m[0].length).trim() : '';
+  if (!m || !rest) {
+    const pinch = /^(?:an?\s+)?(pinch|handful|dash|bunch|splash|knob|drizzle)\s+(?:of\s+)?(.+)$/i.exec(text);
+    const unit = pinch && unitOf(pinch[1]);
+    return unit ? { ...splitNote(pinch[2]), qty: 1, unit, raw } : { ...splitNote(text), raw };
+  }
+  // "1-inch piece of ginger": a size, not a count.
+  const size = /^-?\s*(?:inch(?:es)?|cm|mm|")(?=[\s-])[\s-]+(?:(?:long|thick)\s+)?(?:(piece|knob|length|chunk|stick|strip)s?\s+(?:of\s+)?)?/i.exec(rest);
+  if (size) {
+    const words = `${m[0]}${rest.slice(0, /^-?\s*(?:inch(?:es)?|cm|mm|")/i.exec(rest)![0].length)}`.trim();
+    if (!size[1]) return { ...splitNote(text), qty: 1, raw };
+    const of = splitNote(rest.slice(size[0].length));
+    return { item: of.item, note: [words, of.note].filter(Boolean).join(', '), qty: 1, unit: 'piece', raw };
+  }
   // "1 (14 oz) can tomatoes": the pack size stays in the note.
   const pack = /^\(([^)]*)\)\s*/.exec(rest);
   if (pack) rest = rest.slice(pack[0].length);
-  const two = /^(fl\.?\s?oz\.?)\s+/i.exec(rest);
-  const word = two ? two[1] : (/^([a-zA-Z]+\.?)(?=\s|$)/.exec(rest)?.[1] ?? '');
-  const unit = two ? 'fl oz' : UNITS.find(([, re]) => re.test(word))?.[0];
-  if (unit) rest = rest.slice(word.length).trim().replace(/^of\s+/i, '');
-  const split = splitNote(rest || word);
-  const note = [pack?.[1], split.note].filter(Boolean).join(', ');
-  return { item: split.item, ...(note ? { note } : {}), ...(qty > 0 ? { qty } : {}), ...(max && max > qty ? { qtyMax: max } : {}), ...(unit ? { unit } : {}), raw };
+  const two = /^(fl\.?\s?oz\.?)(?=[\s/(]|$)/i.exec(rest);
+  const word = two ? two[1] : (/^([a-zA-Z]+\.?)(?=[\s/(,+]|$)/.exec(rest)?.[1] ?? '');
+  const unit = two ? 'fl oz' : unitOf(word);
+  let main: FoodAmount = { qty: numberOf(m[1] ?? m[4] ?? m[5], unit), ...(unit ? { unit } : {}) };
+  const max = m[3] || m[6] ? numberOf(m[3] ?? m[6], unit) : 0;
+  // "2-1/2 cups" is two and a half: no range goes down.
+  if (m[2] === '-' && max > 0 && max < 1 && main.qty >= 1) main = { ...main, qty: main.qty + max };
+  else if (max > main.qty) main = { ...main, qtyMax: max };
+  const also: FoodAmount[] = [];
+  const asides = pack?.[1] ? [pack[1]] : [];
+  if (unit) {
+    rest = rest.slice(word.length);
+    if (MEASURED.has(unit)) {
+      const start = text.length - rest.length - word.length;
+      const sum = joined({ more: main, length: 0 }, rest);
+      if (sum.length) main = { ...sum.more, written: `${text.slice(0, start)}${word}${rest.slice(0, sum.length)}`.trim() };
+      rest = rest.slice(sum.length);
+      for (let next = /^\s*(?:\/|=|or\b)\s*/i.exec(rest); next; next = /^\s*(?:\/|=|or\b)\s*/i.exec(rest)) {
+        const one = readMeasure(rest.slice(next[0].length));
+        if (!one) break;
+        also.push(one.more);
+        rest = rest.slice(next[0].length + one.length);
+      }
+      const aside = /^\s*\(([^)]*)\)/.exec(rest);
+      if (aside) {
+        const same = sayAgain(aside[1]);
+        if (same) also.push(...same);
+        else aside[1].trim() && asides.push(aside[1].trim());
+        rest = rest.slice(aside[0].length);
+      }
+    }
+    rest = rest.trim().replace(/^of\s+/i, '');
+  }
+  let split = splitNote(rest || word);
+  // "Flour (120 g)" after a cup, or "2 chicken breasts (about 1 lb)": the same again. "(150 g)" beside a count could be one of them.
+  const same = split.note && (MEASURED.has(unit ?? '') || /^\s*(?:about|approx|around|roughly|~|\u2248)|\b(?:total|altogether|combined|in all)\b/i.test(split.note)) ? sayAgain(split.note) : null;
+  if (same) {
+    also.push(...same);
+    split = splitNote(split.item);
+  }
+  // "Eggs plus 1 yolk": the yolk is not part of the count.
+  const extra = new RegExp(`\\s+((?:\\+|&|plus|and|minus|less)\\s+(?:${FIGURES})\\s.*)$`, 'i').exec(split.item);
+  if (extra) {
+    asides.push(extra[1]);
+    split = { ...split, item: split.item.slice(0, extra.index) };
+  }
+  const note = [...asides, split.note].filter(Boolean).join(', ');
+  return { item: split.item, ...(note ? { note } : {}), ...(main.qty > 0 ? main : {}), ...(also.length && main.qty > 0 ? { also } : {}), raw };
 };
 const splitNote = (s: string): { item: string; note?: string } => {
   const paren = /^([^(]+)\(([^)]*)\)\s*(.*)$/.exec(s);
@@ -57,6 +142,21 @@ const splitNote = (s: string): { item: string; note?: string } => {
   const at = s.indexOf(', ');
   return at > 0 ? { item: s.slice(0, at).trim(), note: s.slice(at + 2).trim() || undefined } : { item: s.trim() };
 };
+
+const COUNTED = new RegExp(`^(?:from\\s+|${ABOUT})(?:${FIGURES}|${NUMBER_WORDS}|an?\\b|half\\b)(?!\\s*-?\\s*(?:inch(?:es)?|cm|mm|"|%|\\u00b0|degrees?|minutes?|mins?|hours?|days?)(?![a-z]))`, 'i');
+const EXTRA = new RegExp(`^(?:\\+|&|plus|and|minus|less)\\s+(?:${FIGURES}|${NUMBER_WORDS}|an?\\b|half\\b)`, 'i');
+/**
+ * The note as it holds for this many servings. "About 3 medium" is true of the recipe as written only; a size, a time,
+ * a pack ("14 oz" on a can) and what is said of each one stay.
+ */
+export const noteAt = (i: Ingredient, scale = 1): string | undefined => {
+  if (!i.note || scale === 1) return i.note;
+  if (EXTRA.test(i.note)) return `${i.note} (not scaled)`;
+  if (['can', 'pack', 'piece'].includes(i.unit ?? '') || /\b(?:each|per|apiece)\b/i.test(i.note) || !COUNTED.test(i.note)) return i.note;
+  return i.note.split(', ').slice(1).join(', ') || undefined;
+};
+/** A line with a number in it that could not be read as an amount: it does not follow the servings, and that has to be said. */
+export const staysAsWritten = (i: Ingredient): boolean => i.qty === undefined && hasFigure(i.item.replace(/\d+(?:[.,]\d+)?\s?%/g, ''));
 
 const NICE = [0, 1 / 8, 1 / 4, 1 / 3, 3 / 8, 1 / 2, 5 / 8, 2 / 3, 3 / 4, 7 / 8, 1];
 const GLYPH: Record<number, string> = { [1 / 8]: '\u215b', [1 / 4]: '\u00bc', [1 / 3]: '\u2153', [3 / 8]: '\u215c', [1 / 2]: '\u00bd', [5 / 8]: '\u215d', [2 / 3]: '\u2154', [3 / 4]: '\u00be', [7 / 8]: '\u215e' };
@@ -77,6 +177,7 @@ export const niceQty = (n: number, unit?: string): string => {
 };
 export const ingredientAmount = (i: Ingredient, scale = 1): string => {
   if (i.qty === undefined) return '';
+  if (i.written && scale === 1) return i.written;
   const low = niceQty(i.qty * scale, i.unit);
   const high = i.qtyMax ? niceQty(i.qtyMax * scale, i.unit) : '';
   const range = high && high !== low ? `${low} to ${high}` : low;
@@ -85,31 +186,63 @@ export const ingredientAmount = (i: Ingredient, scale = 1): string => {
   return `${range} ${many ? (PLURAL[i.unit] ?? i.unit) : i.unit}`;
 };
 
-export interface StepTimer { seconds: number; label: string; start: number; end: number }
-/** Every time a step names. A range uses the shorter end, so nothing burns while the timer still runs. */
+export interface StepTimer { seconds: number; /** The longer end of a range. */ most?: number; label: string; start: number; end: number }
+const TIME_COUNT = `(?:${FIGURES}|${NUMBER_WORDS}|${PART_WORDS}|an?\\s+couple(?:\\s+of)?|an?)`;
+const TIME_UNIT = '(hours?|hrs?|h|minutes?|mins?|seconds?|secs?)\\b';
+const TIME = new RegExp(`(?<![a-z\\d])(${TIME_COUNT})(?:\\s*(-|\\u2013|\\u2014|\\bto\\b|\\bor\\b)\\s*(${TIME_COUNT}))?\\s*(?:more\\s+)?${TIME_UNIT}`, 'gi');
+/** "1 hour 15 minutes", "an hour and a half". */
+const TIME_MORE = new RegExp(`^\\s*(?:and\\s+)?(?:(${FIGURES}|${NUMBER_WORDS})\\s*${TIME_UNIT}|(?<=\\sand\\s+)(a\\s+(?:half|quarter)|three[\\s-]+quarters)\\b)`, 'i');
+const TIME_TO = new RegExp(`^\\s*(?:-|\\u2013|\\u2014|to\\b|or\\b)\\s*(${TIME_COUNT})\\s*${TIME_UNIT}`, 'i');
+/** "20 minutes per pound" depends on the piece. */
+const TIME_EACH = /^\s*(?:\/|(?:for\s+)?(?:per|each|every)\b)\s*(?:\d+\s*)?(?:g|kg|kilos?|kilograms?|lbs?|pounds?|half)\b/i;
+const secondsIn = (unit: string): number => (/^h/i.test(unit) ? 3600 : /^m/i.test(unit) ? 60 : 1);
+/**
+ * Every time a step names. A range uses the shorter end, so nothing burns while the timer still runs. A time that is
+ * only partly understood gets no timer: a wrong one is worse than none.
+ */
 export const stepTimers = (step: string): StepTimer[] => {
-  const re = /(\d+(?:\.\d+)?|\u00bd|half an?|an?|one|two|three|five|ten|fifteen|twenty|thirty)(?:\s*(?:-|\u2013|to)\s*(\d+))?\s*(?:more\s+)?(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b(?:\s*(?:and\s+)?(\d+)\s*(minutes?|mins?))?/gi;
-  const words: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, five: 5, ten: 10, fifteen: 15, twenty: 20, thirty: 30, '\u00bd': 0.5, 'half a': 0.5, 'half an': 0.5 };
+  const text = plainSlashes(step);
   const out: StepTimer[] = [];
-  for (const m of step.matchAll(re)) {
-    const word = m[1].toLowerCase();
-    const n = words[word] ?? Number(word);
-    if (!Number.isFinite(n)) continue;
-    const unit = /^h/i.test(m[3]) ? 3600 : /^m/i.test(m[3]) ? 60 : 1;
-    const seconds = Math.round(n * unit) + (m[4] ? Number(m[4]) * 60 : 0);
-    if (seconds < 5 || seconds > 24 * 3600) continue;
-    // "a minute" inside "for a minute" is a time; "a second pan" is not.
-    if (unit === 1 && (word === 'a' || word === 'an' || word === 'one')) continue;
-    const start = m.index ?? 0;
-    out.push({ seconds, label: timerWords(seconds), start, end: start + m[0].length });
+  TIME.lastIndex = 0;
+  for (let m = TIME.exec(text); m; m = TIME.exec(text)) {
+    const [, count, dash, to, unitWord] = m;
+    const unit = secondsIn(unitWord);
+    let end = m.index + m[0].length;
+    let n = numberOf(count);
+    let most = to ? numberOf(to) : 0;
+    // "2-1/2 hours" is two and a half.
+    if (dash === '-' && most > 0 && most < 1 && n >= 1) [n, most] = [n + most, 0];
+    const more = (from: number, one: number): [number, number] => {
+      const t = TIME_MORE.exec(text.slice(from, from + 60));
+      const rest = !t ? 0 : t[3] ? numberOf(t[3]) * one : secondsIn(t[2]) < one ? numberOf(t[1]) * secondsIn(t[2]) : 0;
+      return rest ? [rest, from + t![0].length] : [0, from];
+    };
+    const [rest, after] = more(end, unit);
+    end = after;
+    let seconds = Math.round(n * unit + (most > n ? 0 : rest));
+    let long = most > n ? Math.round(most * unit + rest) : 0;
+    const on = TIME_TO.exec(text.slice(end, end + 60));
+    if (on) {
+      const one = secondsIn(on[2]);
+      const [tail, last] = more(end + on[0].length, one);
+      const other = Math.round(numberOf(on[1]) * one + tail);
+      if (other > seconds) [long, end] = [other, last];
+    }
+    TIME.lastIndex = end;
+    // Half a number before it, or another right after it ("1 hour 30"), "a second pan", and "20 minutes per pound".
+    const lone = /^an?$|^one$/i.test(count);
+    if (endsInNumber(text.slice(Math.max(0, m.index - 40), m.index)) || /^\s?\d/.test(text.slice(end)) || TIME_EACH.test(text.slice(end, end + 40))) continue;
+    if ((unit === 1 && lone) || (/^h$/i.test(unitWord) && !hasFigure(count)) || seconds < 5 || seconds > 24 * 3600) continue;
+    const same = out.find((t) => t.seconds === seconds);
+    if (same) same.most = Math.max(same.most ?? 0, long) || undefined;
+    else out.push({ seconds, ...(long ? { most: long } : {}), label: timerWords(seconds), start: m.index, end });
   }
-  return out.filter((t, i) => out.findIndex((x) => x.seconds === t.seconds) === i).slice(0, 4);
+  return out.slice(0, 4);
 };
 export const timerWords = (s: number): string => {
-  const h = Math.floor(s / 3600);
-  const m = Math.round((s % 3600) / 60);
-  if (!h && s < 60) return `${s} sec`;
-  return [h ? `${h} hr` : '', m ? `${m} min` : ''].filter(Boolean).join(' ');
+  const [h, m, sec] = [Math.floor(s / 3600), Math.floor((s % 3600) / 60), Math.round(s % 60)];
+  // Seconds beside hours are noise.
+  return [h ? `${h} hr` : '', m ? `${m} min` : '', sec && !h ? `${sec} sec` : ''].filter(Boolean).join(' ') || '0 sec';
 };
 /** The ingredients a step uses, by name, so cook mode can show how much without scrolling back. */
 export const stepIngredients = (step: string, all: readonly Ingredient[]): Ingredient[] => {

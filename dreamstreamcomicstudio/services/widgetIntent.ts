@@ -61,7 +61,7 @@ const GAMES: { match: RegExp; game: string; title: string }[] = [
   { match: /\bsnake\b/, game: 'snake', title: 'Snake' },
   { match: /\b(brick\s*breaker|breakout)\b/, game: 'breakout', title: 'Brick breaker' },
   { match: /\b2048\b/, game: '2048', title: '2048' },
-  { match: /\bmemory\s+(match|game)\b/, game: 'memory', title: 'Memory match' }
+  { match: /\bmemory\s+(match|game)\b|\bfind\s+the\s+pairs\b/, game: 'memory', title: 'Find the pairs' }
 ];
 
 // Phrases that name a specific keyless/no-config tool directly.

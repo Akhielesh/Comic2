@@ -453,6 +453,15 @@ full rules are in [contract.md](../platform/contract.md).
 - **W3.2 owns the ledger-backed MeterPort.** Conformance checks 5, 10 and 11 come off the skip list then.
 - **P10 fixes speaker-notes line breaks.** The vendored PptxGenJS now writes one paragraph per notes line; upstream
   put the whole text, CR/LF included, into one run. §5's list is now P0–P10.
+- **`deck_create` takes a story (added before the tag).** The frozen DeckSpec is unchanged and still the pitch deck's
+  model. The chat tool no longer asks a model for rectangles: it takes `StoryInputSchema` (`models/deck/story.ts`), and
+  `layoutStory` turns the checked story into finished slides (`DeckScenes`, points on a 720-point-wide page) that the
+  card draws, `renderScenes` writes as native PowerPoint and the app writes as PDF. The tool's output counts `pictures`
+  in place of `overlaps`, because a laid-out deck has none.
+- **(k) still holds.** A model names what a picture should show; it can not give an address or an asset. The host finds
+  the picture, and only one whose licence allows it to be reused and cut.
+- **P11–P14.** The vendored PptxGenJS keeps a title's own options and place in its placeholder, takes two more chart
+  options and writes one axis element in the schema's order (`PATCHES.md`). §5's list is now P0–P14.
 
 ## Consequences
 

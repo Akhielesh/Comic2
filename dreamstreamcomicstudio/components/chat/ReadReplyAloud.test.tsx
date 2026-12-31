@@ -100,7 +100,7 @@ it('says which voice to install when the reply is clearly in a language the devi
   synth.getVoices.mockReturnValue([EN]);
   render(<ReadReplyAloud text="Bonjour, voici la réponse que vous cherchiez pour le voyage et les billets." />);
   fireEvent.click(screen.getByRole('button', { name: 'Listen' }));
-  expect(screen.getByRole('status')).toHaveTextContent('Install a French voice on this device');
+  expect(screen.getByRole('status')).toHaveTextContent('Install a voice for French on this device to listen to this reply.');
   expect(synth.speak).not.toHaveBeenCalled();
 });
 

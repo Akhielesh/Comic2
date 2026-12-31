@@ -1,8 +1,4 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import {
-  LayoutDashboard, ArrowUpRight, Undo2, Plus, CloudSun, LineChart, Newspaper, MapPin, Map as MapIcon,
-  Plane, Coins, Navigation, CalendarDays, Mail, Activity, Bitcoin, Check
-} from 'lucide-react';
 import type { LiveBoardArtifact } from '../../../apiTypes';
 import {
   findDashboardByKey, getDashboard, isAsMade, onDashboardsChanged, requestOpenDashboard, saveBoard, takeBackBoard, upsertLiveBoard, type CustomDashboard
@@ -11,10 +7,16 @@ import { cardSave, hasArrived, keepCardSave, takeArrival, type CardSave } from '
 import { BOARD_HISTORY_CHANGED, boardHistory, undoChange } from '../../../services/board/commit';
 import { announce } from '../../ds/announce';
 import type { ArtifactTurn } from './ChatArtifacts';
-import { Surface, SurfaceTitle, SurfaceSubtitle } from './kit';
-import { Button } from '../../ds/Button';
-import { CHIP, RADIUS_CONTROL, ACCENT_SOFT_BG, INK, MUTED, TONE_TEXT, WRAP_TEXT } from '../studioDesign';
 import { cn } from '../../../lib/utils';
+import { Button } from '../../ds/Button';
+import { Icon } from '../../icons';
+import { INK, MUTED, STATUS_INK, WIDGET_BODY, WIDGET_CAPTION, WIDGET_LABEL, WIDGET_LEAD, WIDGET_MEASURE, WIDGET_VALUE, WRAP_TEXT } from '../studioDesign';
+import { GlanceMeta, LinkGroup, Surface, SurfaceBody, SurfaceTitle, useCompact, useLinked } from './kit';
+import { partsOf, type BoardPart } from './data/boardModel';
+import { Change } from './data/Change';
+import { listWords } from './data/figures';
+import { whenText } from './marketWords';
+import './data/data.css';
 
 // Loaded only when chat changes a board: reading the change's words is not part of every conversation.
 const BoardUpdateCard = lazy(() => import('../board/agent/BoardUpdateCard').then((m) => ({ default: m.BoardUpdateCard })));
@@ -26,24 +28,6 @@ const BoardUpdateCard = lazy(() => import('../board/agent/BoardUpdateCard').then
 // the answer made is removed only while nobody has changed it.
 // A chat opened again saves nothing by itself: the card shows the board that is here, or offers to save it.
 // `preview` (the Gallery) renders the card without touching the user's dashboards.
-
-const TILE_ICON: Record<string, React.FC<{ className?: string }>> = {
-  get_weather: CloudSun,
-  get_stock: LineChart,
-  compare_stocks: LineChart,
-  build_portfolio: LineChart,
-  get_ticker_tape: Activity,
-  crypto_price: Bitcoin,
-  get_news: Newspaper,
-  find_places: MapPin,
-  show_map: MapIcon,
-  get_directions: Navigation,
-  get_flight_status: Plane,
-  convert_currency: Coins,
-  exchange_rate: Coins,
-  calendar_agenda: CalendarDays,
-  email_inbox: Mail
-};
 
 const toInput = (data: LiveBoardArtifact) => ({
   key: data.key,
@@ -77,6 +61,7 @@ export const LiveBoardCard: React.FC<{ data: LiveBoardArtifact; preview?: boolea
   );
 
 const SavedBoardCard: React.FC<{ data: LiveBoardArtifact; preview?: boolean }> = ({ data, preview }) => {
+  const compact = useCompact();
   const [now, setNow] = useState<{ board?: CustomDashboard; save?: CardSave; undo: boolean } | null>(null);
   /** Why Undo did nothing. */
   const [note, setNote] = useState('');
@@ -121,9 +106,10 @@ const SavedBoardCard: React.FC<{ data: LiveBoardArtifact; preview?: boolean }> =
     ? 'removed'
     : 'absent';
 
-  const tiles = data.tiles;
-  const count = status === 'saved' && board ? board.tiles.length : tiles.length;
-  const subtitle = {
+  const parts = partsOf(data.tiles);
+  const count = status === 'saved' && board ? board.tiles.length : parts.length;
+  /** How the board stands, when it is not simply saved. */
+  const standing = {
     loading: '',
     preview: '',
     saved: '',
@@ -131,7 +117,7 @@ const SavedBoardCard: React.FC<{ data: LiveBoardArtifact; preview?: boolean }> =
     failed: board ? 'Not changed' : 'Not saved',
     removed: 'Removed from Dashboards',
     absent: 'Not in your dashboards'
-  }[status] || `Live dashboard · ${count} tile${count === 1 ? '' : 's'} · refreshes itself`;
+  }[status];
 
   const undo = () => {
     if (save?.made) {
@@ -160,74 +146,95 @@ const SavedBoardCard: React.FC<{ data: LiveBoardArtifact; preview?: boolean }> =
 
   const said = save?.problem || note;
 
-  const header = (
-    <div className="flex min-w-0 items-center gap-2">
-      <span aria-hidden className={cn('flex h-8 w-8 shrink-0 items-center justify-center text-base leading-none', RADIUS_CONTROL, ACCENT_SOFT_BG)}>
-        {data.icon || <LayoutDashboard className="h-4 w-4 text-[var(--ds-ink)]" />}
-      </span>
-      <div className="min-w-0">
-        <SurfaceTitle>{data.name}</SurfaceTitle>
-        <SurfaceSubtitle>{subtitle}</SurfaceSubtitle>
-      </div>
+  const many = `${count} ${count === 1 ? 'part' : 'parts'}`;
+  const facts = [
+    status === 'saved' && <span key="saved" className={cn('inline-flex items-center gap-1', STATUS_INK.healthy)}><Icon name="check" size={14} />Saved</span>,
+    standing,
+    many,
+    data.seenAt && `As of ${whenText(data.seenAt)}`
+  ];
+  const leftOut = status === 'saved' ? save?.leftOut ?? [] : [];
+  const buttons = status === 'preview' ? null : (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      {board || status === 'loading' ? (
+        <Button size="sm" variant="secondary" onClick={() => board && requestOpenDashboard(board.id)} disabled={!board}>
+          <Icon name="dashboard" size={16} />Open dashboard
+        </Button>
+      ) : null}
+      {status === 'saved' || status === 'loading' ? null : (
+        <Button size="sm" variant="secondary" onClick={saveAgain}>
+          {status === 'failed' ? 'Try again' : <><Icon name="plus" size={16} />Save to Dashboards</>}
+        </Button>
+      )}
+      {now?.undo ? <Button size="sm" variant="ghost" onClick={undo}><Icon name="undo" size={16} />Undo</Button> : null}
     </div>
   );
+  const spoken = <p role="status" className={cn(WIDGET_BODY, WRAP_TEXT, said && 'mt-1.5')}>{said}</p>;
+
+  if (compact) {
+    const first = parts.slice(0, 4);
+    return (
+      <Surface tone="plain">
+        <SurfaceBody className="pt-[var(--widget-pad)]">
+          <p className={cn(WIDGET_LEAD, WIDGET_MEASURE, WRAP_TEXT)}><span className="font-semibold">{data.name}</span></p>
+          <div className="data-box mt-1">
+            <ul aria-label="On this board" className="board-parts m-0 list-none gap-y-0.5 p-0">
+              {first.map((p) => <Line key={p.id} part={p} />)}
+            </ul>
+          </div>
+          <GlanceMeta className="mt-1.5" items={[...facts, parts.length > first.length && `${parts.length - first.length} more in the full view`]} />
+          {spoken}
+          {buttons}
+        </SurfaceBody>
+      </Surface>
+    );
+  }
 
   return (
-    <Surface
-      header={header}
-      right={
-        status === 'saved' ? (
-          <span className={cn('inline-flex items-center gap-1 text-[11px] font-medium', TONE_TEXT.success)}>
-            <Check aria-hidden className="h-3.5 w-3.5" /> Saved
-          </span>
-        ) : undefined
-      }
-    >
-      {data.reason && <p className="px-3 pb-2 text-[13px] leading-5 text-[var(--ds-ink)]">{data.reason}</p>}
-      <ul className="flex flex-wrap gap-1.5 px-3 pb-3" aria-label="Tiles on this board">
-        {tiles.map((t, i) => {
-          const Icon = TILE_ICON[t.tool] ?? Activity;
-          return (
-            <li key={`${t.tool}-${i}`} className={cn(CHIP, 'border-[var(--ds-hairline)] bg-[var(--ds-well)] text-[var(--ds-ink)]')}>
-              <Icon className="h-3 w-3 text-[var(--ds-muted)]" />
-              <span className="truncate">{t.label || t.tool}</span>
-            </li>
-          );
-        })}
-      </ul>
-      {(data.dropped?.length ?? 0) > 0 && (
-        <p className="px-3 pb-2 text-[11px] text-[var(--ds-muted)]">
-          Left out {data.dropped!.join(', ')} — no live data right now.
-        </p>
-      )}
-      {(save?.leftOut?.length ?? 0) > 0 && status === 'saved' && (
-        <p className={cn('px-3 pb-2 text-[11px]', MUTED, WRAP_TEXT)}>This board is full, so {save!.leftOut!.join(', ')} did not fit.</p>
-      )}
-      {status !== 'preview' && (
-        <>
-          <p role="status" className={cn('m-0 px-3 text-[13px] leading-5', said && 'pb-3', INK, WRAP_TEXT)}>
-            {said}
-          </p>
-          <div className="flex flex-wrap items-center gap-2 border-t border-[var(--ds-hairline-soft)] px-3 py-2">
-            {board || status === 'loading' ? (
-              <Button size="sm" onClick={() => board && requestOpenDashboard(board.id)} disabled={!board}>
-                Open dashboard <ArrowUpRight />
-              </Button>
-            ) : null}
-            {now?.undo ? (
-              <Button size="sm" variant="ghost" onClick={undo}>
-                <Undo2 /> Undo
-              </Button>
-            ) : null}
-            {status === 'saved' || status === 'loading' ? null : (
-              <Button size="sm" variant="outline" onClick={saveAgain}>
-                {status === 'failed' ? 'Try again' : <><Plus /> Save to Dashboards</>}
-              </Button>
-            )}
+    <Surface tone="plain">
+      <SurfaceBody className="pt-[var(--widget-pad)]">
+        <LinkGroup>
+          <SurfaceTitle>{data.name}</SurfaceTitle>
+          <GlanceMeta items={facts} />
+          {data.reason ? <p className={cn(WIDGET_LEAD, WIDGET_MEASURE, WRAP_TEXT, 'mt-2')}>{data.reason}</p> : null}
+          <div className="data-box mt-3">
+            <ul aria-label="On this board" className="board-parts m-0 list-none p-0">
+              {parts.map((p) => <Row key={p.id} part={p} />)}
+            </ul>
           </div>
-        </>
-      )}
+          {data.dropped?.length ? <p className={cn(WIDGET_LABEL, WRAP_TEXT, 'mt-2')}>Left out {listWords(data.dropped)}: no live data right now.</p> : null}
+          {leftOut.length ? <p className={cn(WIDGET_LABEL, WRAP_TEXT, 'mt-2')}>This board is full, so {listWords(leftOut)} did not fit.</p> : null}
+          <p className={cn(WIDGET_CAPTION, 'mt-2')}>Each part reads itself again while the board is open.</p>
+          {spoken}
+          {buttons}
+        </LinkGroup>
+      </SurfaceBody>
     </Surface>
+  );
+};
+
+/** A part in one line: its name and what it read, or its headline. */
+const Line: React.FC<{ part: BoardPart }> = ({ part: p }) => (
+  <li className="flex min-w-0 items-center gap-2">
+    <Icon name={p.icon} size={16} className={cn('shrink-0', MUTED)} />
+    <span className={cn('min-w-0 truncate', WIDGET_BODY, p.story && 'shrink-0 max-w-[45%]')}><bdi>{p.name}</bdi></span>
+    {p.value ? <span className={cn('shrink-0', WIDGET_VALUE)}><bdi>{p.value}</bdi></span> : null}
+    {p.move ? <span className="shrink-0"><Change metric={p.move} text={p.move.short} /></span> : null}
+    {p.story && !p.value ? <span className={cn('min-w-0 truncate', WIDGET_LABEL)}><bdi>{p.story}</bdi></span> : null}
+  </li>
+);
+
+const Row: React.FC<{ part: BoardPart }> = ({ part: p }) => {
+  const link = useLinked(p.id);
+  return (
+    <li {...link.bind} className={cn('flex min-w-0 items-start gap-3 border-0 border-t border-solid border-[var(--ds-hairline-soft)] py-2.5', link.dim && 'opacity-60')}>
+      <Icon name={p.icon} size={20} className={cn('shrink-0', MUTED)} />
+      <div className="min-w-0 flex-1">
+        <p className={cn(WIDGET_BODY, WRAP_TEXT, INK)}><bdi>{p.name}</bdi></p>
+        {p.story ? <p className={cn(WIDGET_LABEL, WRAP_TEXT)}><bdi>{p.story}</bdi></p> : p.own ? <p className={WIDGET_LABEL}>Yours, read only on the board</p> : !p.value ? <p className={WIDGET_LABEL}>Opens on the board</p> : null}
+      </div>
+      {p.value ? <div className="flex shrink-0 flex-col items-end text-end"><span className={WIDGET_VALUE}><bdi>{p.value}</bdi></span>{p.move ? <Change metric={p.move} /> : null}</div> : null}
+    </li>
   );
 };
 

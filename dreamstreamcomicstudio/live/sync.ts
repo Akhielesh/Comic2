@@ -189,6 +189,8 @@ export async function signOut(scope: 'local' | 'global' = 'local'): Promise<{ ok
   // already on screen, whose "I'm on it" would still act as the person who signed out.
   purgeLiveAccountData();
   await import('./monitor/push').then((m) => m.closeAlertNotifications()).catch(() => undefined);
+  // The cards the chat's boards kept here go at every sign-out (contexts/AuthContext.tsx), also when no tab of it is open.
+  void import('@/services/board/tileWipe').then((m) => m.wipeTiles()).catch(() => undefined);
   // In the background (a hidden frame on the old address; the page stays open after signing out).
   void import('./monitor/push').then((m) => m.retireLegacyAlerts('signout', uid)).catch(() => undefined);
   return { ok: scope === 'local' ? true : ok };

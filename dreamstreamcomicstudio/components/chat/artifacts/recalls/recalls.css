@@ -1,0 +1,37 @@
+/* A list of notices and the open one. A short list, or a narrow card: the open notice follows its own row. A longer list
+   on a wide card stands beside it, and the last, flexible row takes the notice's height so the list stays tight. */
+.recall-desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.recall-desk[data-beside] {
+  column-gap: 1.5rem;
+  grid-template-columns: minmax(12rem, 17rem) minmax(0, 1fr);
+  grid-template-rows: repeat(var(--rows), auto) 1fr;
+}
+.recall-desk[data-beside] > * { grid-column: 1; }
+.recall-desk[data-beside] > .recall-open {
+  grid-column: 2;
+  grid-row: 1 / span calc(var(--rows) + 1);
+  border-left: 1px solid var(--ds-hairline-soft);
+  padding: 0 0 0 1.5rem;
+}
+/* Beside a list longer than itself, the open notice stays in sight while the list goes by. */
+.recall-desk[data-beside] .recall-notice-room { position: sticky; top: 1rem; }
+.recall-open { padding: 0.25rem 0 1rem; }
+.recall-open[data-single] { padding: 0; }
+
+/* The picture stands beside the words where there is room for both, and under them where there is not. */
+.recall-notice-room { container: notice / inline-size; }
+.recall-notice { display: grid; gap: 0.75rem 1.5rem; grid-template-columns: minmax(0, 1fr); }
+.recall-notice > figure { max-width: 12rem; }
+@container notice (min-width: 27rem) {
+  .recall-notice[data-photo] { grid-template-columns: minmax(0, 1fr) 9rem; }
+}
+@container notice (min-width: 38rem) {
+  .recall-notice[data-photo] { grid-template-columns: minmax(0, 1fr) 12rem; }
+}
+
+/* A row of a list of things: the name takes what the state leaves, so every state ends on the same edge. */
+.recall-row { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; }
+.recall-row > :first-child { min-width: 0; }

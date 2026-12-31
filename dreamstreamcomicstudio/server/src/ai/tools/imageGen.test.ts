@@ -32,10 +32,11 @@ vi.mock('../gateway.js', () => ({
   resolveProviderContext: (apiKey: string) => ({ apiKey, byok: true })
 }));
 
-import { makeImageTool, imageGenAvailable, imageFailureKind } from './imageGen.js';
+import { makeImageTool, makeOfferPictureTool, pictureWay, imageGenAvailable, imageFailureKind } from './imageGen.js';
 import { generateGeminiImage } from '../image.js';
 import { generateIdeogramImage } from '../ideogram.js';
 import { generateFluxImage } from '../flux.js';
+import { stepForResult } from '../capability/nextRoutes.js';
 
 describe('imageGen (BYOK)', () => {
   it('imageGenAvailable reflects whether any user key is present', () => {
@@ -79,6 +80,7 @@ describe('imageGen (BYOK)', () => {
     const FAKE = `sk-proj-${'test0000'.repeat(6)}`;
     const sentence = (vendor: string, why: string) =>
       `That picture couldn't be made with your ${vendor} key: ${why}. Try again, or pick another picture model.`;
+    const declined = (vendor: string) => `That picture was not made: ${vendor} does not draw what it describes. Describe it differently, or ask for another picture.`;
     const tagged = (status: number, message: string) => Object.assign(new Error(message), { status });
 
     it('a provider error that contains a key yields the fixed sentence and no key text', async () => {
@@ -102,7 +104,7 @@ describe('imageGen (BYOK)', () => {
       gatewayFailure.next = new Error('xAI /images/generations failed: 402 Payment Required (insufficient_credits) top up');
       expect((await makeImageTool({ xaiKey: 'k' }).execute({ prompt: 'x' })).content).toBe(sentence('xAI', 'it is out of credit'));
 
-      gatewayFailure.next = new Error('OpenAI /images/generations failed: 400 Bad Request (content_policy_violation) rejected');
+      gatewayFailure.next = new Error('OpenAI /images/generations failed: 400 Bad Request (invalid_request_error) rejected');
       expect((await makeImageTool({ openaiKey: 'k' }).execute({ prompt: 'x' })).content).toBe(sentence('OpenAI', 'it was refused'));
 
       gatewayFailure.next = new Error('OpenAI /images/generations failed: 503 Service Unavailable');
@@ -125,9 +127,26 @@ describe('imageGen (BYOK)', () => {
       expect(imageFailureKind(credit)).toBe('credit');
     });
 
-    it('a picture blocked for safety reads as refused', async () => {
-      vi.mocked(generateGeminiImage).mockRejectedValueOnce(new Error('Image generation returned no image. finishReason=SAFETY'));
-      expect((await makeImageTool({ geminiKey: 'k' }).execute({ prompt: 'x' })).content).toBe(sentence('Google', 'it was refused'));
+    it('a picture the vendor will not draw says so, and is not offered again on a button', async () => {
+      const turnedDown: [string, Parameters<typeof makeImageTool>[0], () => void][] = [
+        ['Google', { geminiKey: 'k' }, () => vi.mocked(generateGeminiImage).mockRejectedValueOnce(new Error('Image generation returned no image. finishReason=SAFETY'))],
+        ['Google', { geminiKey: 'k' }, () => vi.mocked(generateGeminiImage).mockRejectedValueOnce(new Error('Image generation returned no image. blockReason=OTHER'))],
+        ['OpenAI', { openaiKey: 'k' }, () => (gatewayFailure.next = new Error('OpenAI /images/generations failed: 400 Bad Request (content_policy_violation) rejected'))],
+        ['xAI', { xaiKey: 'k' }, () => (gatewayFailure.next = Object.assign(new Error('xAI /images/generations failed: 403 Forbidden flagged by moderation'), { status: 502, vendorStatus: 403 }))]
+      ];
+      for (const [vendor, keys, fails] of turnedDown) {
+        fails();
+        const out = await makeImageTool(keys).execute({ prompt: 'x' });
+        expect(out.summary).toBe(declined(vendor));
+        expect(out.content).toContain(declined(vendor));
+        expect(out.failure).toBe('input');
+        expect(stepForResult('generate_image', { prompt: 'x' }, out)).toBeNull();
+      }
+    });
+
+    it('a refused key that mentions rules is still about the key', () => {
+      expect(imageFailureKind(Object.assign(new Error('failed: 401 Unauthorized, see our content policy'), { vendorStatus: 401 }))).toBe('refused');
+      expect(imageFailureKind(new Error('OpenAI /images/generations failed: 503 safety system unavailable'))).not.toBe('declined');
     });
   });
 
@@ -204,5 +223,42 @@ describe('imageGen (BYOK)', () => {
       await draw({ geminiKey: 'g' });
       expect(generateGeminiImage).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('a picture that could not be drawn here', () => {
+  it('goes on a button that draws it on the tap, whatever went wrong', async () => {
+    gatewayFailure.next = Object.assign(new Error('busy'), { status: 503 });
+    const busy = await makeImageTool({ openaiKey: 'k' }).execute({ prompt: 'A fox in the snow', aspectRatio: '16:9' });
+    expect(busy).toMatchObject({ failure: 'provider', nextStep: { routes: [{ kind: 'draw_picture', prompt: 'A fox in the snow', aspect: '16:9' }] } });
+    const keyless = await makeImageTool({}).execute({ prompt: 'A fox in the snow' });
+    expect(keyless.failure).toBe('not_configured');
+    expect(keyless.nextStep?.routes.map((r) => r.kind)).toEqual(['draw_picture', 'open_settings']);
+    expect((await makeImageTool({ geminiKey: 'k' }).execute({ prompt: '' })).nextStep).toBeUndefined();
+  });
+});
+
+describe('offer_picture', () => {
+  it('shows the button and says nothing was drawn', async () => {
+    const out = await makeOfferPictureTool(async () => true).execute({ prompt: 'A fox in the snow, ink and wash', aspectRatio: '3:4' });
+    expect(out.artifacts).toMatchObject([{ type: 'next_routes', data: { routes: [{ kind: 'draw_picture', prompt: 'A fox in the snow, ink and wash', aspect: '3:4' }] } }]);
+    expect(out.content).toMatch(/Nothing is drawn yet/);
+    expect(gatewayCalls.filter((c) => c.request.prompt === 'A fox in the snow, ink and wash')).toEqual([]);
+  });
+
+  it('an account without the picture studio gets the way to it, and a check that fails does not close it', async () => {
+    const closed = await makeOfferPictureTool(async () => false).execute({ prompt: 'A fox' });
+    expect(closed.artifacts).toMatchObject([{ data: { routes: [{ kind: 'open_settings' }] } }]);
+    const unsure = await makeOfferPictureTool(async () => { throw new Error('no database'); }).execute({ prompt: 'A fox', aspectRatio: '99:1' });
+    expect(unsure.artifacts).toMatchObject([{ data: { routes: [{ kind: 'draw_picture' }] } }]);
+    expect((await makeOfferPictureTool(async () => true).execute({})).failure).toBe('input');
+  });
+
+  it('draws at once only with the person’s own key, off free models and away from their linked accounts', () => {
+    const own = { geminiKey: 'k' };
+    expect(pictureWay({ ownKeys: own, freeOnly: false, connected: false })).toBe('draw');
+    expect(pictureWay({ ownKeys: own, freeOnly: true, connected: false })).toBe('offer');
+    expect(pictureWay({ ownKeys: own, freeOnly: false, connected: true })).toBe('offer');
+    expect(pictureWay({ ownKeys: {}, freeOnly: false, connected: false })).toBe('offer');
   });
 });

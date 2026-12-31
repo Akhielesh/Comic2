@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { TurnLive } from '../../services/chatStreams';
-import { answeredBy, aboutDuration, answerTime, deriveTurnStage, toolsLine, toolWords } from './turnStage';
+import {
+  answeredBy, aboutDuration, answerTime, deriveTurnStage, livePatchOf, liveStepsOf, openNotices, openTaskWords, receiptStepsOf, toolsLine, toolWords
+} from './turnStage';
 
 const T0 = 1_000_000;
 const live = (patch: Partial<TurnLive>): TurnLive => ({ phase: 'preparing', startedAt: T0, phaseAt: T0, ...patch });
@@ -73,5 +75,71 @@ describe('answeredBy', () => {
     expect(answeredBy({ model: 'a/two', attempts })).toBe('Model Two');
     expect(answeredBy({ model: 'a/two' })).toBe('two');
     expect(answeredBy({})).toBe('');
+  });
+});
+
+describe('the connection, said before anything the answer was doing', () => {
+  it.each<[string, Partial<TurnLive>, string]>([
+    ['the server is starting', { link: 'starting' }, 'Starting the server. Your message is sent as soon as it is up'],
+    ['the connection dropped', { phase: 'writing', link: 'reconnecting' }, 'The connection dropped. Picking up your answer'],
+    ['the person is offline', { phase: 'writing', link: 'offline' }, 'You are offline. Your answer is picked up when you are back']
+  ])('%s', (_name, patch, text) => {
+    expect(at(patch, 500).text).toBe(text);
+  });
+  it('is over once events arrive again', () => {
+    expect(at({ phase: 'writing', modelName: 'Fixture Mid', link: undefined }, 500).text).toBe('Fixture Mid is writing');
+  });
+});
+
+describe('livePatchOf', () => {
+  it('names a model the event leaves unnamed, and forgets the switch once words arrive', () => {
+    expect(livePatchOf({ phase: 'asking', model: 'fixture/mid', expectedMs: 900 }, () => 'Fixture Mid')).toMatchObject({
+      phase: 'asking', model: 'fixture/mid', modelName: 'Fixture Mid', expectedMs: 900
+    });
+    expect(livePatchOf({ phase: 'writing' })).toEqual({ phase: 'writing', fromName: undefined, reason: undefined });
+  });
+});
+
+describe('several tries of one thing', () => {
+  const code = (ok: boolean, summary?: string) => ({ tool: 'run_python', ok, ...(summary ? { summary } : {}) });
+
+  it('a script that worked at last is one line', () => {
+    const steps = receiptStepsOf([code(false, 'KeyError'), code(false, 'NameError'), code(true, '3 rows')]);
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatchObject({ state: 'done', tries: 3, result: '3 rows' });
+  });
+  it('a script that never worked is one line too, with the last error', () => {
+    const steps = receiptStepsOf([code(false, 'KeyError'), code(false, 'NameError')]);
+    expect(steps).toEqual([expect.objectContaining({ state: 'failed', tries: 2, result: 'NameError' })]);
+  });
+  it('two scripts that both worked stay two', () => {
+    expect(receiptStepsOf([code(true, 'first'), code(true, 'second')]).map((s) => s.result)).toEqual(['first', 'second']);
+  });
+  it('a lookup that failed stays on the list when a different one worked', () => {
+    const steps = receiptStepsOf([
+      { tool: 'get_stock', query: 'AAA', ok: false }, { tool: 'get_stock', query: 'BBB', ok: true }, { tool: 'get_stock', ok: false }, { tool: 'get_stock', ok: true }
+    ]);
+    expect(steps.map((s) => s.state)).toEqual(['failed', 'done', 'failed', 'done']);
+  });
+  it('the same lookup made again is folded, also while it runs', () => {
+    const steps = liveStepsOf([
+      { tool: 'read_url', query: 'example.com/a', status: 'error', round: 1 }, { tool: 'read_url', query: 'example.com/a', status: 'running', round: 2 }
+    ]);
+    expect(steps).toEqual([expect.objectContaining({ state: 'running', tries: 2 })]);
+  });
+  it('its error is no gap in the answer once it worked', () => {
+    const notices = [{ tool: 'run_python', level: 'error' as const, message: 'Python error' }, { tool: 'get_stock', level: 'error' as const, message: 'No price' }];
+    expect(openNotices(notices, [code(false), code(true)]).map((n) => n.tool)).toEqual(['get_stock']);
+    expect(openNotices(notices, [code(true), code(false)])).toHaveLength(2);
+  });
+});
+
+describe('openTaskWords', () => {
+  it('names what was still to be looked up', () => {
+    expect(openTaskWords([{ tool: 'web_search', query: 'ferry times' }])).toBe('web search (ferry times)');
+    expect(openTaskWords([{ tool: 'web_search', query: 'ferry times' }, { tool: 'get_weather' }])).toBe('web search (ferry times) and weather');
+    expect(openTaskWords([1, 2, 3, 4, 5].map((n) => ({ tool: 'read_url', query: `example.com/${n}` })))).toBe(
+      'page (example.com/1), page (example.com/2), page (example.com/3) and 2 more'
+    );
   });
 });

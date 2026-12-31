@@ -58,6 +58,16 @@ describe('runModelChain', () => {
     expect(call).toHaveBeenCalledTimes(1);
   });
 
+  it('a service that is down hands over: the rest of its models are not asked', async () => {
+    const call = vi.fn(async () => {
+      throw down();
+    });
+    const handOver = vi.fn(async () => true);
+    await expect(runModelChain(steps, { maxAttempts: 3 }, call, { handOver })).rejects.toThrow(/503/);
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(handOver).toHaveBeenCalledWith(expect.anything(), 'MODEL_OVERLOADED');
+  });
+
   it('says who did not answer and why before the next model starts', async () => {
     const order: string[] = [];
     const out = await runModelChain(

@@ -9,6 +9,8 @@
  * - every `src` is a `data:` PNG, JPEG or WebP image that passed `s.assetRef()` (MIME, base64, magic bytes, ≤ 5 MB);
  *   a host asset id is shown only when `options.resolveAsset` hands back such a `data:` URI, never fetched;
  * - colours are `#RRGGBB` and fonts come from the font registry, so a BrandKit cannot inject CSS;
+ * - a mail whose letters read from right to left (Arabic, Hebrew) is laid out that way, and a piece written the other
+ *   way keeps its own side;
  * - the same document and kit always give the same bytes (no clock, no randomness).
  *
  * Hosts still sanitize what they show and preview it in a `srcdoc` iframe with `sandbox=""`.
@@ -18,6 +20,7 @@ import { HEX_COLOR_PATTERN } from '../contract/schema.js';
 import { BRAND_LIMITS, DEFAULT_BRAND, brandKitById, type BrandKit } from '../brand/brandKit.js';
 import { fontStack } from '../brand/fonts.js';
 import { check } from '../schema/check.js';
+import { directionOf } from '../schema/direction.js';
 import { s } from '../schema/s.js';
 import {
   CONTENT_WIDTH,
@@ -38,6 +41,7 @@ import {
   trimEnd,
   wrapHtml,
   type EmailStyle,
+  type Reading,
 } from './layout.js';
 import { emailToPlainText } from './plainText.js';
 import { readDoc, type ReadBlock, type ReadRun } from './read.js';
@@ -49,7 +53,7 @@ export interface RenderEmailOptions {
    * `undefined`, shows the image's alt text instead.
    */
   resolveAsset?: (id: string) => string | undefined;
-  /** The document language for `<html lang>` (a BCP 47 tag); default `en`. */
+  /** The document language for `<html lang>` (a BCP 47 tag); without one `en`, or the script of a mail read from the right. */
   lang?: string;
 }
 
@@ -134,35 +138,67 @@ const blank = (runs: readonly ReadRun[]): boolean => runs.every((r) => r.text.tr
 
 const nonEmpty = (parts: string[]): string[] => parts.filter((x) => x !== '');
 
-const placeholder = (st: EmailStyle, alt: string): string => muted(st, textHtml(alt.trim() ? `[Image: ${alt.trim()}]` : '[Image]'));
+const plain = (runs: readonly ReadRun[]): string => runs.map((r) => r.text).join('');
 
-const blockHtml = (st: EmailStyle, b: ReadBlock, resolveAsset: RenderEmailOptions['resolveAsset'], width: number): string => {
+/** What a block says, for the way it reads. */
+const wordsOf = (b: ReadBlock): string => {
   switch (b.type) {
     case 'heading':
-      return blank(b.runs) ? '' : heading(st, b.level, runsHtml(st, b.runs));
     case 'paragraph':
-      return blank(b.runs) ? '' : paragraph(st, runsHtml(st, b.runs));
+    case 'quote':
+      return plain(b.runs);
+    case 'list':
+      return b.items.map((it) => plain(it.runs)).join(' ');
+    case 'button':
+      return b.label;
+    case 'columns':
+      return b.columns.map((col) => col.map(wordsOf).join(' ')).join(' ');
+    default:
+      return '';
+  }
+};
+
+/** How a piece of the mail reads, said in its tag only when it is not the way of the mail. */
+const readingOf = (words: string, mail: Reading): Reading => {
+  const dir = directionOf(words);
+  if (dir === undefined || (dir === 'rtl') === mail.rtl) return mail;
+  return { rtl: dir === 'rtl', own: true };
+};
+
+/** The script of a mail read from the right. Its language is for the caller to say: several share each script. */
+const scriptOf = (words: string): string => (/[\u0600-\u06ff]/.test(words) ? 'und-Arab' : /[\u0590-\u05ff]/.test(words) ? 'und-Hebr' : 'und');
+
+const placeholder = (st: EmailStyle, alt: string, mail: Reading): string => muted(st, textHtml(alt.trim() ? `[Image: ${alt.trim()}]` : '[Image]'), readingOf(alt, mail));
+
+const blockHtml = (st: EmailStyle, b: ReadBlock, resolveAsset: RenderEmailOptions['resolveAsset'], width: number, mail: Reading): string => {
+  const at = readingOf(wordsOf(b), mail);
+  switch (b.type) {
+    case 'heading':
+      return blank(b.runs) ? '' : heading(st, b.level, runsHtml(st, b.runs), at);
+    case 'paragraph':
+      return blank(b.runs) ? '' : paragraph(st, runsHtml(st, b.runs), at);
     case 'list':
       return list(
         st,
         b.ordered,
-        b.items.map((it): [string, number] => [runsHtml(st, it.runs), it.indent])
+        b.items.map((it): [string, number] => [runsHtml(st, it.runs), it.indent]),
+        at
       );
     case 'button':
       if (!b.label.trim()) return b.href ? button(st, b.href, b.href) : '';
-      return button(st, b.label, b.href);
+      return button(st, b.label, b.href, at);
     case 'quote':
       if (blank(b.runs) && !b.cite) return '';
-      return quote(st, runsHtml(st, b.runs), b.cite ? textHtml(b.cite) : '');
+      return quote(st, runsHtml(st, b.runs), b.cite ? textHtml(b.cite) : '', at);
     case 'divider':
       return divider(st);
     case 'image': {
       const src = imageSource(b.ref, resolveAsset);
-      return src ? image(src, b.alt, Math.min(b.width ?? width, width)) : placeholder(st, b.alt);
+      return src ? image(src, b.alt, Math.min(b.width ?? width, width)) : placeholder(st, b.alt, mail);
     }
     case 'columns': {
       const colWidth = b.columns.length > 1 ? Math.floor((width - 24) / 2) : width;
-      return columns(b.columns.map((col) => nonEmpty(col.map((x) => blockHtml(st, x, resolveAsset, colWidth))).join('\n')));
+      return columns(b.columns.map((col) => nonEmpty(col.map((x) => blockHtml(st, x, resolveAsset, colWidth, mail))).join('\n')), mail);
     }
   }
 };
@@ -186,9 +222,14 @@ export const renderEmail = (doc: EmailDoc, brand?: BrandKit | null, options?: Re
   const kit = brand ?? brandKitById(d.brand);
   const st = emailStyleOf(kit);
   const resolveAsset = options?.resolveAsset;
-  const parts = nonEmpty(d.blocks.map((b) => blockHtml(st, b, resolveAsset, CONTENT_WIDTH)));
   const sig = trimEnd(d.signature);
-  if (sig.trim()) parts.push(signature(st, sig));
+  // The body says which way the mail reads; a mail without a word in it reads like its subject.
+  const body = d.blocks.map(wordsOf).concat(sig).join(' ');
+  const words = directionOf(body) ? body : d.subject;
+  const rtl = directionOf(words) === 'rtl';
+  const mail: Reading = { rtl };
+  const parts = nonEmpty(d.blocks.map((b) => blockHtml(st, b, resolveAsset, CONTENT_WIDTH, mail)));
+  if (sig.trim()) parts.push(signature(st, sig, readingOf(sig, mail)));
   const footer = own(own(kit, 'emailTheme'), 'footer');
   const html = wrapHtml({
     style: st,
@@ -197,7 +238,8 @@ export const renderEmail = (doc: EmailDoc, brand?: BrandKit | null, options?: Re
     headerHtml: headerHtml(st, kit, resolveAsset),
     content: parts.join('\n'),
     footer: typeof footer === 'string' ? footer.slice(0, BRAND_LIMITS.footer) : '',
-    lang: options?.lang !== undefined && LANG.test(options.lang) ? options.lang : 'en',
+    lang: options?.lang !== undefined && LANG.test(options.lang) ? options.lang : rtl ? scriptOf(words) : 'en',
+    rtl,
   });
   return { html, text: emailToPlainText(doc) };
 };

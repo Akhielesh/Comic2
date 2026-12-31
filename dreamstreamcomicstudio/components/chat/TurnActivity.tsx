@@ -10,7 +10,6 @@ import { attemptWords } from '../../services/chatErrors';
 import type { ChatAttempt } from '../../shared/chatStream';
 import { sameModel } from '../../shared/modelIdentity';
 import { aboutDuration, answeredBy, answerTime, deriveTurnStage, liveStepsOf, receiptStepsOf, switchWords, type ReceiptStep, type ToolIcon } from './turnStage';
-import { SourceCard } from './SourceCard';
 import { announce } from '../ds/announce';
 import { Collapse } from '../ds/Collapse';
 import { LiveDot } from '../ds/LiveDot';
@@ -18,7 +17,8 @@ import { cn } from '../../lib/utils';
 import { CLIP_TEXT, DENSITY, FADE_IN, FOCUS_RING, HAIRLINE, INK, MUTED, OVERLINE, RADIUS_CONTROL, RADIUS_PANEL, TONE_TEXT, WRAP_TEXT } from './studioDesign';
 
 // One line above an answer that says what is happening while it is written and, in the same place, what happened once
-// it is done: the model, its tools and sources, and the time. Tapping it opens the steps. It replaces the bouncing
+// it is done: the model, its tools and the time. Tapping it opens the steps. The sources are counted and listed once,
+// under the answer they belong to (SourcesRow.tsx). It replaces the bouncing
 // dots, the running clock, the thinking block, the "How it answered" panel and the switched-model note.
 
 const TOOL_ICON: Record<ToolIcon, LucideIcon> = {
@@ -48,9 +48,10 @@ const StepRow: React.FC<{ step: ReceiptStep }> = ({ step }) => {
       <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', step.state === 'failed' ? TONE_TEXT.warning : MUTED)} />
       <span className={cn('flex-1', WRAP_TEXT)}>
         <span className={cn('font-medium', INK)}>{step.state === 'running' ? step.words.doing : step.words.name}</span>
+        {step.tries && step.state !== 'failed' ? <span>, {step.state === 'running' ? 'try' : 'worked on try'} {step.tries}</span> : null}
         {step.query ? <span> {step.query}</span> : null}
         {step.state === 'failed'
-          ? <span className={cn('block', TONE_TEXT.warning)}>{step.result ? `Did not work: ${step.result}` : 'Did not work'}</span>
+          ? <span className={cn('block', TONE_TEXT.warning)}>{`Did not work${step.tries ? ` in ${step.tries} tries` : ''}${step.result ? `: ${step.result}` : ''}`}</span>
           : step.result ? <span className="block">{step.result}</span> : null}
       </span>
       {step.state === 'running' ? <LiveDot className={cn('mt-1.5', INK)} /> : null}
@@ -96,8 +97,6 @@ const receiptParts = (turn: ActivityTurn, steps: readonly ReceiptStep[]): string
   if (lost && model) parts.push(switchWords(lost.modelName || nameOf(lost.model), lost.code));
   else if (model && turn.model && turn.requestedModel && !sameModel(turn.requestedModel, turn.model)) parts.push(`asked for ${nameOf(turn.requestedModel)}`);
   if (steps.length) parts.push(`${steps.length} ${steps.length === 1 ? 'tool' : 'tools'}`);
-  const sources = turn.citations?.length ?? 0;
-  if (sources) parts.push(`${sources} ${sources === 1 ? 'source' : 'sources'}`);
   if (typeof turn.durationMs === 'number' && turn.durationMs >= 0) parts.push(answerTime(turn.durationMs));
   return parts;
 };
@@ -137,9 +136,8 @@ export const TurnActivity: React.FC<TurnActivityProps> = ({ turn, generating, on
     [generating, turn.activity, turn.toolEvents]
   );
   const attempts = generating ? live?.attempts : turn.attempts;
-  const citations = generating ? undefined : turn.citations;
   const showAttempts = (attempts?.length ?? 0) > 1 || Boolean(attempts?.some((a) => !a.ok));
-  const hasDetails = steps.length > 0 || Boolean(turn.reasoning) || Boolean(citations?.length) || showAttempts;
+  const hasDetails = steps.length > 0 || Boolean(turn.reasoning) || showAttempts;
 
   const parts = generating ? [] : receiptParts(turn, steps);
   if (!generating && !parts.length && !hasDetails) return null;
@@ -172,8 +170,13 @@ export const TurnActivity: React.FC<TurnActivityProps> = ({ turn, generating, on
         <p className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 pb-1', FADE_IN)}>
           <span>{stage.slow.usualMs ? `Slower than usual. It usually starts in ${aboutDuration(stage.slow.usualMs)}.` : 'Slow to answer.'}</span>
           {onFaster ? (
-            <button type="button" onClick={onFaster} className={cn('font-medium underline underline-offset-4', INK, RADIUS_CONTROL, DENSITY.coarse, FOCUS_RING)}>
-              Try a faster model
+            <button
+              type="button"
+              onClick={onFaster}
+              aria-disabled={live?.findingFaster || undefined}
+              className={cn('font-medium', live?.findingFaster ? 'cursor-default' : cn('underline underline-offset-4', INK), RADIUS_CONTROL, DENSITY.coarse, FOCUS_RING)}
+            >
+              {live?.findingFaster ? 'Looking for a faster model' : 'Try a faster model'}
             </button>
           ) : null}
         </p>
@@ -190,13 +193,6 @@ export const TurnActivity: React.FC<TurnActivityProps> = ({ turn, generating, on
             {showAttempts && attempts ? (
               <Section title="Models asked">
                 <ul>{attempts.map((a, i) => <AttemptRow key={`${a.model}-${i}`} attempt={a} />)}</ul>
-              </Section>
-            ) : null}
-            {citations?.length ? (
-              <Section title={`Sources (${citations.length})`}>
-                <div className="grid gap-1.5 sm:grid-cols-2">
-                  {citations.map((c, i) => <SourceCard key={`${c.url}-${i}`} index={i + 1} url={c.url} title={c.title} />)}
-                </div>
               </Section>
             ) : null}
             {turn.reasoning ? (

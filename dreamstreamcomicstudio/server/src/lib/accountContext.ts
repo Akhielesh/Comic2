@@ -4,6 +4,7 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { NextFunction, Request, Response } from 'express';
+import type {} from '../types/requestUser.js';
 
 const als = new AsyncLocalStorage<{ accountId: string | null }>();
 

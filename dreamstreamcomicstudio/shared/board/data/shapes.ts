@@ -9,7 +9,13 @@ export const DATASET_TITLES: Record<DatasetKind, string> = {
   kitchen: 'Kitchen',
   study: 'Study',
   habits: 'Habits',
-  pad: 'Notes'
+  pad: 'Notes',
+  tripboard: 'Trip board',
+  reading: 'Reading',
+  belongings: 'My things',
+  driving: 'My driving',
+  medicines: 'My medicines',
+  games: 'Games I want'
 };
 
 export const blankData = <K extends DatasetKind>(kind: K, currency = 'USD'): DatasetShapes[K] => {
@@ -20,7 +26,13 @@ export const blankData = <K extends DatasetKind>(kind: K, currency = 'USD'): Dat
     kitchen: { recipes: [], plan: [], shopping: [] },
     study: { courses: [], deadlines: [], decks: [], sessions: [] },
     habits: { habits: [], ticks: [], measures: [], points: [] },
-    pad: { notes: [], checklist: [], countdowns: [] }
+    pad: { notes: [], checklist: [], countdowns: [] },
+    tripboard: { tripId: '', research: [], choices: [], picks: [], hidden: [], notes: [] },
+    reading: { books: [], logs: [], goals: [] },
+    belongings: { things: [], checks: [], marks: [] },
+    driving: { me: [], cars: [] },
+    medicines: { medicines: [] },
+    games: { wishes: [] }
   };
   return all[kind];
 };
@@ -43,7 +55,8 @@ const ROW_NEEDS: Partial<Record<DatasetKind, Record<string, (r: Rec) => boolean>
   trip: {
     stops: (r) => isDay(r.date) && text(r.title),
     packing: (r) => text(r.text) && text(r.group),
-    expenses: (r) => isDay(r.date) && num(r.amount) && text(r.label)
+    expenses: (r) => isDay(r.date) && num(r.amount) && text(r.label),
+    planned: (r) => text(r.label) && num(r.low) && num(r.high) && text(r.currency)
   },
   holdings: { lots: (r) => text(r.symbol) && num(r.shares), watch: (r) => text(r.symbol) },
   kitchen: {
@@ -63,7 +76,35 @@ const ROW_NEEDS: Partial<Record<DatasetKind, Record<string, (r: Rec) => boolean>
     measures: (r) => text(r.name),
     points: (r) => text(r.measureId) && isDay(r.date) && num(r.value)
   },
-  pad: { notes: (r) => text(r.text), checklist: (r) => text(r.text), countdowns: (r) => text(r.title) && isDay(r.date) }
+  pad: { notes: (r) => text(r.text), checklist: (r) => text(r.text), countdowns: (r) => text(r.title) && isDay(r.date) },
+  tripboard: {
+    // A payload a newer version wrote is kept and synced on; whoever draws it asks researchOf (tripBoard.ts) first.
+    research: (r) => text(r.asOf) && isRec(r.payload),
+    choices: (r) => isDay(r.start) && num(r.nights),
+    picks: (r) => text(r.key) && text(r.title),
+    hidden: (r) => text(r.key) && text(r.title),
+    notes: (r) => text(r.key) && text(r.text)
+  },
+  reading: {
+    books: (r) => text(r.title) && ['want', 'reading', 'finished'].includes(String(r.list)) && num(r.place),
+    logs: (r) => text(r.bookId) && isDay(r.date) && num(r.page) && num(r.pages),
+    goals: (r) => num(r.year) && num(r.books)
+  },
+  belongings: {
+    things: (r) => text(r.product) && text(r.added),
+    checks: (r) => text(r.at) && Array.isArray(r.notices) && Array.isArray(r.checks) && Array.isArray(r.areas) && isRec(r.found),
+    marks: (r) => text(r.thing) && text(r.notice) && ['seen', 'not_mine', 'done'].includes(String(r.as))
+  },
+  driving: {
+    me: (r) => text(r.at),
+    cars: (r) => text(r.name) && text(r.on)
+  },
+  medicines: {
+    medicines: (r) => text(r.name) && text(r.added)
+  },
+  games: {
+    wishes: (r) => text(r.game) && text(r.title) && text(r.added)
+  }
 };
 
 export const safeData = <K extends DatasetKind>(kind: K, raw: unknown): DatasetShapes[K] => {
@@ -100,6 +141,8 @@ export const safeDataset = (raw: unknown): Dataset | null => {
 export const isEmptyDataset = (d: Dataset | null): boolean => {
   if (!d) return true;
   if (d.kind === 'trip' && ((d.data as DatasetShapes['trip']).start || (d.data as DatasetShapes['trip']).destination)) return false;
+  // Marks on a trip that was never researched have nothing to be shown on.
+  if (d.kind === 'tripboard') return !(d.data as DatasetShapes['tripboard']).research.length;
   // A course is only a name until something is due, studied or on a card.
   if (d.kind === 'study') return !['deadlines', 'decks', 'sessions'].some((k) => (d.data as unknown as Record<string, unknown[]>)[k].length > 0);
   return Object.values(d.data as object).every((v) => !Array.isArray(v) || v.length === 0);

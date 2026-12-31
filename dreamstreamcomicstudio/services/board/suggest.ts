@@ -38,7 +38,11 @@ type Draft = Omit<BoardSuggestion, 'id' | 'rule'>;
 
 const DAY = 86_400_000;
 const PINNED = 'pinned_artifact';
-const SELF_MADE = new Set([PINNED, 'ai_chat', 'embed', 'play_game', 'email_compose']);
+/** The researched trip: it fills the top of its board and has the climate and the exchange rate in it. */
+const TRIP_BOARD = 'trip_board';
+const SELF_MADE = new Set([PINNED, 'ai_chat', 'embed', 'play_game', 'email_compose', TRIP_BOARD]);
+/** A forecast reaches about this far. */
+const FORECAST_DAYS = 7;
 const HOLDINGS = new Set(['build_portfolio', 'my_holdings']);
 
 export const homeCurrency = (): string | null => {
@@ -48,8 +52,10 @@ export const homeCurrency = (): string | null => {
 
 const TOOL_NAME: Record<string, string> = {
   get_weather: 'Weather', get_news: 'News', get_flight_status: 'Flight', find_places: 'Places', get_directions: 'Directions', convert_currency: 'Exchange rate', exchange_rate: 'Exchange rate',
-  show_map: 'Map', get_earnings_calendar: 'Earnings', get_econ_calendar: 'Economic calendar', calendar_agenda: 'Calendar', email_inbox: 'Inbox', video_search: 'Videos',
-  build_portfolio: 'Portfolio', get_ticker_tape: 'Prices'
+  show_map: 'Map', get_earnings_calendar: 'Earnings', get_econ_calendar: 'Economic calendar', get_company_filings: 'Company filings', calendar_agenda: 'Calendar', email_inbox: 'Inbox', video_search: 'Videos',
+  build_portfolio: 'Portfolio', get_ticker_tape: 'Prices', trip_board: 'Trip board', cook_along: 'Recipe', space_launches: 'Rocket launches', sports_matches: 'Football', transit_departures: 'Departures', search_books: 'Books',
+  find_products: 'Products', check_recalls: 'Recall check', check_claim: 'Evidence board', read_medicine_label: 'Medicine leaflet', compare_cars: 'Cars',
+  find_game_deals: 'Game deals', sky_tonight: 'Sky tonight'
 };
 export const tileName = (t: Pick<BoardTile, 'label' | 'tool'> & { view?: string }): string => t.label || PERSONAL_TILE_KINDS[t.tool]?.views[viewOf(t)!]?.label || TOOL_NAME[t.tool] || t.tool.replace(/^(get|show|find|my)_/, '').replace(/_/g, ' ');
 
@@ -96,6 +102,12 @@ export const forecastFor = (tiles: { tile: BoardTile; said?: TileSummary }[], pl
   const have = tiles.filter((t) => t.said?.forecast?.length);
   const match = place ? have.find((t) => samePlace(t.said!.subject, place) || samePlace(text(t.tile.args.location), place)) : have.length === 1 ? have[0] : undefined;
   return match?.said!.forecast ?? [];
+};
+
+/** On a researched trip with several stops, the one place the person is in today, or arrives in first. */
+export const tripStop = (tiles: { tile: BoardTile; said?: TileSummary }[], today: string): string | undefined => {
+  const dates = tiles.find((t) => t.tile.tool === TRIP_BOARD)?.said?.dates ?? [];
+  return (dates.find((d) => dayOf(d.at) === today && d.kind !== 'start' && d.subject) ?? dates.find((d) => d.kind === 'start'))?.subject;
 };
 
 /** "$1,240 of $2,000" when the summary gives its limit, or says it that way itself. */
@@ -189,7 +201,8 @@ const RULES: Record<string, (look: Look) => Draft[]> = {
     const next = stops.find((d) => instantOf(d.at) > look.now.getTime());
     const before = [...stops].reverse().find((d) => instantOf(d.at) <= look.now.getTime());
     if (next && before && !look.tiles.some((s) => s.tile.tool === 'get_directions' && text(s.tile.args.to).toLowerCase().includes(next.label.toLowerCase()))) {
-      const at = (d: TileDate) => d.subject || (trip.place ? `${d.label}, ${trip.place}` : d.label);
+      const near = tripStop(look.tiles, look.today) ?? trip.place;
+      const at = (d: TileDate) => d.subject || (near ? `${d.label}, ${near}` : d.label);
       out.push({
         subject: `next:${look.today}:${next.label}`,
         title: `Add directions to ${next.label}`,
@@ -299,7 +312,8 @@ const RULES: Record<string, (look: Look) => Draft[]> = {
 
   wet_day: (look) => {
     const { trip } = look;
-    if (!trip || trip.endedFor > 0 || !trip.place) return [];
+    // A researched trip already lists what to see in each of its places.
+    if (!trip || trip.endedFor > 0 || !trip.place || look.tiles.some((s) => s.tile.tool === TRIP_BOARD)) return [];
     if (look.tiles.some((s) => s.tile.tool === 'find_places' && /indoor|museum|galler/i.test(text(s.tile.args.query)))) return [];
     const stops = look.tiles.flatMap((s) => s.said?.dates ?? []).filter((d) => d.kind !== 'start' && d.kind !== 'end' && outdoors(d));
     for (const day of forecastFor(look.tiles, trip.place)) {
@@ -322,9 +336,11 @@ const RULES: Record<string, (look: Look) => Draft[]> = {
 
   missing_piece: (look) => {
     const has = (...tools: string[]) => look.tiles.some((s) => tools.includes(kindOf(s.tile)));
-    const place = look.purpose?.kind === 'trip' && (!look.trip || look.trip.endedFor <= 0) ? look.purpose.subject : undefined;
+    const place = look.purpose?.kind === 'trip' && (!look.trip || look.trip.endedFor <= 0) ? tripStop(look.tiles, look.today) ?? look.purpose.subject : undefined;
+    // A researched trip says what the weather is usually like. A forecast adds something once the days are close.
+    const early = has(TRIP_BOARD) && (!look.trip || look.trip.startsIn > FORECAST_DAYS);
     const out: Draft[] = [];
-    if (place && !has('get_weather', 'weather'))
+    if (place && !early && !has('get_weather', 'weather'))
       out.push({
         subject: 'weather',
         title: `Add the weather in ${place}`,
@@ -334,7 +350,7 @@ const RULES: Record<string, (look: Look) => Draft[]> = {
         when: 'soon'
       });
     const money = place ? currencyOfPlace(place) : null;
-    if (place && money && look.home && money !== look.home && !has('convert_currency', 'exchange_rate', 'currency_converter'))
+    if (place && money && look.home && money !== look.home && !has('convert_currency', 'exchange_rate', 'currency_converter', TRIP_BOARD))
       out.push({
         subject: 'currency',
         title: `Add ${look.home} to ${money}`,
@@ -413,7 +429,7 @@ const RULES: Record<string, (look: Look) => Draft[]> = {
   used_most: (look) => {
     const since = look.now.getTime() - 7 * DAY;
     const count = (s: Seen) => (s.used?.opens ?? []).filter((at) => Date.parse(at) >= since).length;
-    const best = look.tiles.filter((s) => s.index >= 3 && count(s) >= 5).sort((a, b) => count(b) - count(a))[0];
+    const best = look.tiles.filter((s) => s.tile.tool !== TRIP_BOARD && s.index >= 3 && count(s) >= 5).sort((a, b) => count(b) - count(a))[0];
     const ops = best ? toFront(look, [best]) : [];
     return best && ops.length ? [{ subject: best.tile.id, title: `Move ${tileName(best.tile)} to the top`, reason: `You opened it ${count(best)} times this week.`, ops, score: 36, when: 'tidy' }] : [];
   },
@@ -423,7 +439,7 @@ const RULES: Record<string, (look: Look) => Draft[]> = {
     if (!look.tiles.some((s) => s.used?.opens.length)) return [];
     const cutoff = look.now.getTime() - 21 * DAY;
     if (look.signals.visits.filter((at) => Date.parse(at) >= cutoff).length < 6) return [];
-    const idle = look.tiles.filter((s) => s.used && Date.parse(s.used.firstSeenAt) <= cutoff && Date.parse(s.used.lastTouchAt ?? s.used.firstSeenAt) <= cutoff && sizeOf(s.tile) !== 's' && (s.said?.urgency ?? 0) < 2);
+    const idle = look.tiles.filter((s) => s.tile.tool !== TRIP_BOARD && s.used && Date.parse(s.used.firstSeenAt) <= cutoff && Date.parse(s.used.lastTouchAt ?? s.used.firstSeenAt) <= cutoff && sizeOf(s.tile) !== 's' && (s.said?.urgency ?? 0) < 2);
     if (!idle.length || idle.length === look.tiles.length) return [];
     return [
       {

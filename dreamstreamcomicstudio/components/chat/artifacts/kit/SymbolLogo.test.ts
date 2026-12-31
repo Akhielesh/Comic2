@@ -1,5 +1,7 @@
-import { describe, it, expect } from 'vitest';
-import { symbolLogoSources } from './SymbolLogo';
+import { createElement } from 'react';
+import { cleanup, render } from '@testing-library/react';
+import { afterEach, describe, it, expect } from 'vitest';
+import { initialsOf, SymbolLogo, symbolLogoSources } from './SymbolLogo';
 
 describe('symbolLogoSources', () => {
   it('returns stock logo CDN candidates for a plain ticker', () => {
@@ -42,5 +44,27 @@ describe('symbolLogoSources', () => {
 
   it('does NOT mistake a dual-class stock ticker (BRK-B) for a crypto pair', () => {
     expect(symbolLogoSources('BRK-B')[0]).toBe('https://assets.parqet.com/logos/symbol/BRK-B');
+  });
+});
+
+describe('the letters of a company without a picture', () => {
+  afterEach(cleanup);
+  it('are never smaller than the smallest text of a card, whatever the size of the disc', () => {
+    // Every size the cards use. An index has no picture, so its letters are drawn at once.
+    for (const size of [16, 20, 24, 28, 36]) {
+      const { container, unmount } = render(createElement(SymbolLogo, { symbol: '^GSPC', name: 'Sample Index', size }));
+      const disc = container.firstElementChild as HTMLElement;
+      expect(disc.style.width).toBe(`${size}px`);
+      expect(disc.style.fontSize).toBe('');
+      expect(disc.className).toMatch(/(^| )text-xs( |$)/);
+      expect(disc.textContent).toBe(size < 28 ? 'S' : 'SI');
+      expect(disc.getAttribute('aria-label')).toBe('Sample Index');
+      unmount();
+    }
+  });
+  it('come from the name, else from the ticker', () => {
+    expect([initialsOf('ACME', 'Acme', 28), initialsOf('ACME', undefined, 28), initialsOf('ACME', undefined, 16), initialsOf('^', '', 16)]).toEqual(['A', 'AC', 'A', '?']);
+    // The sort of company says nothing about which one it is.
+    expect([initialsOf('AAPL', 'Apple Inc.', 28), initialsOf('BRK-B', 'Berkshire Hathaway Inc. Class B', 28), initialsOf('CO', 'The Company', 28)]).toEqual(['A', 'BH', 'TC']);
   });
 });

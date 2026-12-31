@@ -10,6 +10,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { AlertTriangle, Trash2 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { oweErase } from '../../services/deviceData/personal';
 import { SUPPORT_EMAIL } from '../legal/contacts';
 import {
   DELETION_GRACE_DAYS,
@@ -30,6 +31,8 @@ const NOTE = cn('flex items-start gap-2 border px-3 py-2', RADIUS_CONTROL, TEXT)
 
 // The API modules load when the row first needs them (never with Settings itself): a status read, the caps, a request.
 const deletionApi = () => import('../../services/accountDeletion');
+/** The account is signed out here: take what this browser holds of it. What fails is finished at the next visit. */
+const eraseHere = () => import('../../services/deviceData/erase').then((m) => m.eraseAccount(true)).catch(() => undefined);
 
 /** Young creators' caps, read only when the sheet opens. An account without Comic Studio has none. */
 const readYoung = async (): Promise<boolean> => {
@@ -108,10 +111,12 @@ export function DeleteAccountDialog({ open, onOpenChange, onDeleted, young: youn
     try {
       const status = await (await deletionApi()).requestAccountDeletion(user.id, typed);
       const date = status.purgeAfter ? deletionDateLabel(status.purgeAfter) : purgeDate;
+      oweErase(user.id);
       onOpenChange(false);
       toast({ title: 'Your account is set to be deleted', message: `Sign back in before ${date} to keep it.`, duration: 0 });
       await signOutAll();
       onDeleted?.();
+      await eraseHere();
     } catch (err) {
       setError(failureText(err));
       setBusy(false);
@@ -172,6 +177,7 @@ export function DeleteAccountDialog({ open, onOpenChange, onDeleted, young: youn
           </div>
 
           <p className={cn(TEXT, WRAP_TEXT)}>{copy.grace}</p>
+          <p className={cn(TEXT, WRAP_TEXT)}>{copy.here}</p>
           <p className={cn(SMALL, WRAP_TEXT)}>{copy.kept}</p>
 
           <div className="grid gap-1.5">

@@ -54,4 +54,13 @@ describe('one sign-in check per request', () => {
     expect(next).not.toHaveBeenCalled();
     expect(res.statusCode).toBe(401);
   });
+
+  it('a sign-in that ran out is told apart from any other 401, so the app can renew it', async () => {
+    asked.user = null;
+    const { res } = await run(requireAuth, request('t1'));
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: expect.objectContaining({ code: 'AUTH_TOKEN_EXPIRED' }) }));
+    const none = await run(requireAuth, { headers: {} });
+    expect(none.res.statusCode).toBe(401);
+    expect(JSON.stringify(none.res.json.mock.calls)).not.toContain('AUTH_TOKEN_EXPIRED');
+  });
 });

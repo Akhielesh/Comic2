@@ -151,13 +151,14 @@ describe('CalendarEventDraft never writes twice', () => {
   });
 
   it('a failed write clears its pending mark: the card stays live and can be tried again', async () => {
-    calendar.mutateEvent.mockRejectedValueOnce(new Error('Calendar said no.'));
+    calendar.mutateEvent.mockRejectedValueOnce(Object.assign(new Error('Calendar said no.'), { status: 400 }));
     const store = { turn: { artifacts: [{ type: 'calendar_event_draft', data: single }], passed: false } as Stored };
     mount(store);
     fireEvent.click(screen.getByRole('button', { name: /create/i }));
     await flush();
     expect(store.turn.artifactState?.['0:0']).toBeUndefined();
-    expect(screen.getByText('Calendar said no.')).toBeTruthy();
+    // In plain words, never the raw answer.
+    expect(screen.getByRole('alert').textContent).toBe('Google Calendar did not take it. Nothing was changed.');
     expect((screen.getByRole('button', { name: /create/i }) as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -165,7 +166,7 @@ describe('CalendarEventDraft never writes twice', () => {
     const store = { turn: { artifacts: [{ type: 'calendar_event_draft', data: single }], passed: true } as Stored };
     const { container } = mount(store);
     expect(container.querySelectorAll('button, input, textarea')).toHaveLength(0);
-    expect(container.textContent).toContain('Not added — you moved on');
+    expect(container.textContent).toContain('Not added, you moved on');
   });
 
   it('batch: a reload restores each row; only the rows not yet added can be added', async () => {
@@ -185,7 +186,7 @@ describe('CalendarEventDraft never writes twice', () => {
     expect(container.textContent).toMatch(/may already be in your calendar/i);
   });
 
-  it('batch: every row added → settled line; the chat moved on mid-way → "Added 2 of 4 — you moved on"', async () => {
+  it('batch: every row added → settled line; the chat moved on mid-way → "Added 2 of 4, you moved on"', async () => {
     const store = { turn: { artifacts: [{ type: 'calendar_event_draft', data: batch }], passed: false } as Stored };
     mount(store);
     fireEvent.click(screen.getByRole('button', { name: /add all 4/i }));
@@ -200,7 +201,7 @@ describe('CalendarEventDraft never writes twice', () => {
     const passed = { turn: { artifacts: [{ type: 'calendar_event_draft', data: batch }], passed: true, artifactState: { '0:0': { status: 'pending', at: 1, result: { rows: ['done', 'done', 'idle', 'idle'] } } } } as Stored };
     const { container: c2 } = mount(passed);
     expect(c2.querySelectorAll('button, input')).toHaveLength(0);
-    expect(c2.textContent).toContain('Added 2 of 4 events — you moved on');
+    expect(c2.textContent).toContain('Added 2 of 4 events, you moved on');
   });
 
   it('outside a chat (the Gallery) the card works as before: Confirm, then a local done line', async () => {
@@ -321,9 +322,9 @@ describe('the settled line', () => {
     const store: Store = { turn: { artifacts: [{ type: 'calendar_event_draft', data: single }], passed: false, artifactState: { '0:0': { status: 'pending', at: 1 } } } };
     const { container } = mount(store);
     const line = container.querySelector('[data-settled="calendar_event_draft"]') as HTMLElement;
-    const text = Array.from(line.querySelectorAll('span')).find((el) => el.textContent?.includes('check it before asking again')) as HTMLElement;
+    const text = Array.from(line.querySelectorAll('span')).find((el) => el.textContent?.includes('Look there before you ask again')) as HTMLElement;
     expect(text).toBeTruthy();
-    expect(text.textContent).toContain('This may already be in your calendar — check it before asking again · Coffee with Priya');
+    expect(text.textContent).toContain('This may already be in your calendar. Look there before you ask again · Coffee with Priya');
     expect(text.className).not.toMatch(/\btruncate\b|\bline-clamp|\bwhitespace-nowrap\b/);
     expect(text.className).toMatch(/\bbreak-words\b/);
     expect(line.querySelectorAll('.truncate')).toHaveLength(0);

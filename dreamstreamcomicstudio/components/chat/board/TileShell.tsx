@@ -128,7 +128,7 @@ export const TileShell = React.forwardRef<HTMLElement, TileShellProps>(function 
             <span className="sr-only">Refreshing</span>
           </span>
         ) : (
-          !narrow && <Ago iso={asOf} className={cn('shrink-0 text-[11px] leading-4 tabular-nums', MUTED)} />
+          !narrow && <Ago iso={asOf} className={cn('shrink-0 text-xs leading-4 tabular-nums', MUTED)} />
         )}
         {own && <span ref={actionsRef} className="flex shrink-0 items-center" />}
         <TileMenu tile={tile} size={size} sections={sections} locked={locked} canRefresh={canRefresh} canEdit={canEdit} actions={actions} />

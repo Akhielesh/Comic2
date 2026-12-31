@@ -11,6 +11,8 @@
 //
 // Best-effort: any failure returns null and the caller keeps the original link.
 
+import { TtlCache } from '../../lib/cache.js';
+import { withProviderMeter } from '../../lib/providerUsage.js';
 import { fetchText } from './http.js';
 
 /** True for news.google.com article-redirect links (RSS or web variants). */
@@ -80,7 +82,7 @@ const BATCH_URL = 'https://news.google.com/_/DotsSplashUi/data/batchexecute';
 /** Resolve a new-format handle via the interstitial's signature + timestamp. */
 const resolveViaBatchexecute = async (token: string, signal?: AbortSignal): Promise<string | null> => {
   const page = await fetchText(`https://news.google.com/rss/articles/${token}`, {
-    timeoutMs: 8000,
+    timeoutMs: 6_000,
     accept: 'text/html,*/*',
     signal
   });
@@ -97,49 +99,58 @@ const resolveViaBatchexecute = async (token: string, signal?: AbortSignal): Prom
   ]);
   const fReq = JSON.stringify([[['Fbv4je', inner, null, 'generic']]]);
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
-  const onAbort = () => controller.abort();
-  if (signal) {
-    if (signal.aborted) controller.abort();
-    else signal.addEventListener('abort', onAbort, { once: true });
-  }
-  try {
+  const limit = AbortSignal.timeout(6_000);
+  const body = await withProviderMeter(BATCH_URL, async () => {
     const res = await fetch(BATCH_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
       body: `f.req=${encodeURIComponent(fReq)}`,
-      signal: controller.signal
+      signal: signal ? AbortSignal.any([signal, limit]) : limit
     });
-    if (!res.ok) return null;
-    return parseBatchexecuteUrl(await res.text());
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', onAbort);
-  }
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new Error(`news.google.com returned ${res.status}`);
+    }
+    return res.text();
+  });
+  return parseBatchexecuteUrl(body);
 };
 
-// Decoded URLs are immutable — cache them so re-opening an article is instant.
-const cache = new Map<string, string | null>();
-const CACHE_MAX = 500;
+// A publisher's address never changes once found, so it is kept; a miss (a lost connection, a busy
+// moment) is only remembered long enough to stop a burst of repeats.
+const found = new Map<string, string>();
+const FOUND_MAX = 500;
+const missed = new TtlCache<true>(90_000, 200);
+
+/** Test hook. */
+export const __resetGoogleNewsLinks = (): void => {
+  found.clear();
+  missed.clear();
+};
 
 /** Resolve a news.google.com article link to the publisher's URL (null = couldn't). */
 export const decodeGoogleNewsUrl = async (raw: string, signal?: AbortSignal): Promise<string | null> => {
   const token = tokenOf(raw);
   if (!token) return null;
-  if (cache.has(token)) return cache.get(token) ?? null;
+  const known = found.get(token);
+  if (known) return known;
+  if (missed.get(token)) return null;
 
-  let resolved: string | null = null;
-  const local = decodeArticleToken(token);
-  if (local?.url) resolved = local.url;
-  else {
+  let resolved = decodeArticleToken(token)?.url ?? null;
+  if (!resolved) {
     try {
       resolved = await resolveViaBatchexecute(token, signal);
     } catch {
       resolved = null;
     }
+    // Someone who left says nothing about the link: the next person asks again.
+    if (!resolved && signal?.aborted) return null;
   }
-  if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
-  cache.set(token, resolved);
+  if (!resolved) {
+    missed.set(token, true);
+    return null;
+  }
+  if (found.size >= FOUND_MAX) found.delete(found.keys().next().value as string);
+  found.set(token, resolved);
   return resolved;
 };

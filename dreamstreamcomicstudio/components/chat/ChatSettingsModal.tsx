@@ -38,6 +38,8 @@ interface ChatSettingsModalProps {
   /** The Tools and System tabs are for admins: hidden unless true. */
   isAdmin?: boolean;
   initialTab?: Tab;
+  /** The accounts a card in the chat sent the person here to link. */
+  accountsWanted?: readonly string[];
   onMemoryChange: (memory: string) => void;
   onAgentsChange: (agents: CustomAgentDef[]) => void;
   onClose: () => void;
@@ -76,7 +78,7 @@ const Group: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 );
 
 export const ChatSettingsModal: React.FC<ChatSettingsModalProps> = ({
-  userId, isAdmin = false, initialTab = 'memory', onMemoryChange, onAgentsChange, onClose
+  userId, isAdmin = false, initialTab = 'memory', accountsWanted, onMemoryChange, onAgentsChange, onClose
 }) => {
   const visibleTabs = TABS.filter(([id]) => isAdmin || !ADMIN_TABS.has(id));
   const safeInitial: Tab = ADMIN_TABS.has(initialTab) && !isAdmin ? 'memory' : initialTab;
@@ -156,7 +158,7 @@ export const ChatSettingsModal: React.FC<ChatSettingsModalProps> = ({
                 {tab === 'agents' && <AgentsTab userId={userId} onAgentsChange={onAgentsChange} />}
                 {tab === 'recipes' && <RecipeStudio userId={userId} />}
                 {tab === 'tools' && isAdmin && <ToolsDashboard />}
-                {tab === 'connectors' && <ConnectorsPage embedded />}
+                {tab === 'connectors' && <ConnectorsPage embedded wanted={accountsWanted} />}
                 {tab === 'system' && isAdmin && <SystemDashboard />}
                 {tab === 'gallery' && (
                   <React.Suspense fallback={<div className="studio-shimmer h-64 rounded-[var(--ds-radius-panel)]" role="status" aria-label="Loading the gallery" />}>

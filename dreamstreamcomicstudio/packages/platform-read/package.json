@@ -1,0 +1,28 @@
+{
+  "name": "@dreamstream/platform-read",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The DreamStream platform's file readers: Word, EPUB, OpenDocument, rich text, web pages, spreadsheets, CSV and slides to plain data. They never fetch, run or keep markup from a file. Loaded lazily in the reader's worker (services/reader) and in tests.",
+  "sideEffects": false,
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contract": "./src/contract.ts",
+    "./detect": "./src/detect.ts",
+    "./caps": "./src/caps.ts",
+    "./zip": "./src/zip.ts",
+    "./xml": "./src/xml.ts",
+    "./decode": "./src/decode.ts",
+    "./package.json": "./package.json"
+  },
+  "peerDependencies": {
+    "fflate": "0.8.4",
+    "saxes": "6.0.0"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "cd ../.. && vitest run packages/platform-read"
+  }
+}

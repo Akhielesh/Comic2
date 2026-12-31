@@ -16,6 +16,8 @@ describe('the idea text New comic is filled in with', () => {
   it('leads with the idea and labels the rest, so the Director reads it as the source', () => {
     expect(comicIdeaSeedText(idea)).toBe(`${CHAT_IDEA_LEAD} A shy fox carries the last lantern across a frozen lake.\n\nFormat: Storybook, 8 pages\nLook: Ink wash\nCast: Wren (the fox); Moss`);
     expect(comicIdeaSeedText({ title: 'x', logline: 'Just a line.' })).toBe(`${CHAT_IDEA_LEAD} Just a line.`);
+    // What happens stays in the idea's own paragraph; the feel is one of the lines New comic reads.
+    expect(comicIdeaSeedText({ title: 'x', logline: 'Just a line.', beats: ['It starts.', 'It ends.'], feel: 'Cozy' })).toBe(`${CHAT_IDEA_LEAD} Just a line.\nWhat happens:\n1. It starts.\n2. It ends.\n\nFeel: Cozy`);
   });
 });
 

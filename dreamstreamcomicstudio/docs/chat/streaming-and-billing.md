@@ -6,24 +6,66 @@ code-chat-followups-rebought.
 
 ## What the person sees
 
-- **Stop, deleting a chat, a reload or closing the tab** ends the server's work. Only what was used
-  is billed; the rest of the turn's hold is released.
-- **A dropped connection** (a phone losing signal mid-reply) shows a calm notice, "Connection lost:
-  The connection dropped before the answer could arrive.", with a **Retry** button. The reply is
-  never paid for again behind the person's back, and a Retry ends any run of the same turn the
-  server is still serving before it starts.
+- **Stop, deleting a chat or signing out** ends the server's work. Only what was used
+  is billed; the rest of the turn's hold is released. Signing out where an answer was only joined (another device asked
+  for it) leaves it running for that device; **Stop** ends it from either.
+- **A dropped connection, a reload or a closed tab** does not end it. The answer is kept for a while and comes back by
+  itself where it stopped; see "Coming back to an answer". Nothing is asked, or paid for, a second time.
+- **An answer that cannot be reached** shows "Connection lost" with what arrived so far and the steps that work:
+  **Get the answer** while the server may still have it, **Continue** from the part that is there, and **Retry**. The
+  reply is never paid for again behind the person's back, and a Retry ends any run of the same turn the server is still
+  serving before it starts.
+- **The server was asleep**: "Starting the server. Your message is sent as soon as it is up", and it is.
+- **Offline**: the message stays, with "Send when I am back online". It goes once, and only after that tap. Several in one
+  chat go one after the other, each after the answer to the one before.
+- **"Try a faster model"** looks first and swaps then: the button says so meanwhile, a second tap does nothing, and an
+  answer that lands during the look is kept.
 - **A reply that came back empty** shows "No answer came back" with **Retry**. On a medium or high
   thinking turn the Retry runs once with light thinking, and the card says so.
-- **A regenerate cut the same way** shows the earlier answer again, with a short note under it
+- **A regenerate stopped or cut after some words** is a version of its own: the note says how it ended, and the arrows
+  lead back to the earlier answer.
+- **A regenerate cut before a word** shows the earlier answer again, with a short note under it
   ("…Your earlier answer is still here."). It is still the answer, with its versions, chips and its
   own Retry, and it is sent back as history.
 - **An answer that fully arrived** is kept even when the connection drops in the moment before the
   stream closes.
 - **Follow-up suggestions** ("You might ask") are paid for once per answer and kept with it.
 
-## The server: a closed connection ends the turn
+## Coming back to an answer
 
-`routes/chat.ts` `stopOnClose(res)` gives every turn an `AbortController` that aborts when the
+A page sends a random `runId` with every streamed turn (`ChatRequest.runId`, version 2 only, also on
+`/api/recipes/run`). The server then keeps the run in memory under that id and the signed-in person
+(`server/src/ai/turnLog.ts`), and a closed connection no longer ends it.
+
+| Route | What it does |
+|---|---|
+| `POST /api/chat/turns/:runId/resume` | The turn from its start in short form (`resumed`, then the words so far, the cards, the last status), then everything still to come. Free, starts nothing. 404 `TURN_NOT_KEPT` when it is gone or not this person's. |
+| `POST /api/chat/turns/:runId/stop` | Ends the run. Stop, deleting the chat, signing out and sending the turn again end it too. |
+
+- **Limits.** A run nobody is connected to ends after 10 minutes. A finished answer waits 15 minutes, at most 6 for one
+  person and 24 MB for everyone. A restart of the server forgets them. It first gives running turns 17 s to finish and
+  then stops them (`drainTurns`), so each is settled or released all the same.
+- **The client** (`services/turnStream.ts` `followTurn`): after `meta`, a drop is followed by joining the same run once
+  the network or the page is back (`services/resume.ts` `onReturn`: events, never a clock). Before `meta`, it first asks
+  whether the server has the run, and only then sends the turn again.
+- **After a reload** (`AIChatPlatform.tsx` `catchUp`): the question carries `pendingAnswer` (turn id, run id, start), and
+  the words so far are saved on this device every few seconds. The page joins the run it finds there. When the server no
+  longer has it, the part that arrived stays as an answer with **Continue**, or the question says it has no answer yet.
+  Only its 404 means that: an overloaded or failing server is asked again, and then **Get the answer** stays on offer.
+  What follows an answer (the summary of older messages, the chips, what to remember) is bought by the tab that asked,
+  also after its reload (`services/askedRuns.ts`), and never by a page that only joined.
+- **Another account signs in, or the person signs out.** The answer ends. Signing out waits up to 1.5 s for the server to
+  hear that (`services/chatStreams.ts` `stopsHeard`), because the server ends a run only for a session that is still valid.
+  The part that came is saved in its owner's chat. When the session was ended elsewhere (another tab or device), nobody is
+  left to say so: the run ends by itself, at the latest after the 10 minutes above.
+- **Outside a chat** (a recipe's run, the board's quick question) `components/chat/useOneAnswer.ts` does the same for one
+  answer. Leaving the page ends that run: nobody would see its answer.
+- **An expired sign-in** answers 401 `AUTH_TOKEN_EXPIRED`. `services/apiClient.ts` renews it and sends the request once
+  more, for the same account only.
+
+## The server: when a turn ends early
+
+Without a `runId`, a closed connection ends the turn. `routes/chat.ts` `stopOnClose(res)` gives every turn an `AbortController` that aborts when the
 response's connection closes before the response ended (`res.on('close')` with
 `!res.writableEnded`). Each handler makes it first, before any await, so a Stop, delete or reload
 while the turn is still being prepared and reserved is seen too. `'close'` fires once and is never
@@ -98,13 +140,60 @@ person's request with the same id stops nothing, and a run that ended is forgott
 - **Money.** Each attempt is metered on its own. An attempt that was cut is metered by what it had been sent and had
   written; a cut free attempt is $0. A second paid attempt starts only while the turn's budget still covers it.
 - **After the first words**, a model that breaks off leaves its words on screen with `finishReason: 'cut'`.
-- **Tools that worked are kept.** When no model can write up what the tools found, the turn ends with the cards, an
-  empty text and `partial: true`, and is billed for what it used. The lookups are not run again.
+- **Tools that worked are kept.** When no model can write up what the tools found, the turn ends with `partial: true`:
+  with the cards and an empty text, or, when there is no card, with a plain list of what was found, its sources and what
+  is still open (`ai/turnFindings.ts`). It is billed for what it used. The lookups are not run again.
+- **An empty answer is asked for once more**, of the next model, or of the same one without thinking and without tools
+  when there is no other or the person wants only this one. Two empty answers are an honest `EMPTY_ANSWER`.
+- **A chat longer than the model can read** goes whole to one of the turn's models that reads more, or loses its least
+  important parts for that call (old tool results first, never the question): `ai/contextFit.ts`. A refusal for length is
+  answered once more the same way. What still does not fit is `CONTEXT_TOO_LONG`.
 - **Tools have a deadline** (`ai/tools/toolDeadline.ts`): 12 s for a lookup, 20 s for a build or a lookup with a backup
   source, 30 s for a tool on someone's own server, 90 s for a Python script. The model is told there is no result. Tools
   that run models or render keep their own limits.
-- **A script's 90 s has parts** (`services/pyodideRunner.ts`): up to 60 s in line, 45 s for its packages, and 15 s of its
-  own that start when the script does. One whose turn was stopped is skipped if it is still in line.
+- **A tool that throws** is told to the model and shown on its step in one line, without keys, the query of an address
+  or a path on the server (`ai/turnFindings.ts` `toolErrorLine`).
+- **A run of several models that breaks** (the agents, the helpers, deep research) is a failed step like any other
+  (`ai/agents/failedRun.ts`). The model may not start it again by itself. What the agents and helpers found reaches the
+  model that puts it together marked as data, as the result of any tool does.
+- **A script's 90 s has parts** (`services/pyodideRunner.ts`): up to 60 s in line, 45 s for its packages, and its own
+  time, which starts when the script does: 30 s when nobody waits behind it, 15 s when someone does, and never more than
+  what is left of the 90 s. One whose turn was stopped is skipped if it is still in line. A script that is stopped still
+  hands over what it printed and saved.
+
+## How a turn with tools ends
+
+The loop in `ai/chat.ts` is the same for models with function calls and for those that write their calls as text. A turn
+always ends in an answer made of what was found.
+
+- **A call that did not work is a failed step** (`ok: false`), with the real reason in one line. That goes for a tool that
+  throws and for one that says so itself (`failed`, `failure`, or an error notice with nothing to show). What the tool wrote
+  stays marked as data; the person reads a plain line.
+- **Arguments that arrive broken** are put right when nothing is lost (`ai/tools/repairToolArgs.ts`: a code fence, real
+  line breaks, a comma too many). Arguments that were cut are never run on what is left: the model reads where they
+  stopped and how much room it has.
+- **The same call is not run twice** (`ai/toolLoopGuard.ts`): one that failed for good is refused, a lookup that worked is
+  not paid for again, a tool that fails the same way twice gets a note with what to do instead, and one that failed in three
+  rounds is off for the turn. Two rounds with nothing new end the lookups.
+- **The rounds are counted out loud.** There are nine. The model is told when two and when one are left. After the last it
+  may still name what is missing: that is not run, it is listed.
+- **The time is limited** (`ai/turnClock.ts`). After 150 s no further round starts and the model writes the answer. After
+  240 s a call that has not begun to write is given up; one that is writing is never cut. Agent runs, videos, pictures
+  and trip plans keep their own limits and do not count. `CHAT_TURN_SOFT_MS` and `CHAT_TURN_HARD_MS` change both.
+- **What the receipt says**: `finishReason: 'steps'` with `stoppedBy` (`steps`, `time` or `usage`) and `openTasks`, the
+  lookups that were still wanted.
+- **Continue does not start over.** `final.gathered` holds the finished lookups of an answer that is not complete, cut
+  short. The page sends them back as `ChatRequest.gathered`; the server checks and shortens them again and gives them to the
+  model as data in front of the question. Results from connected accounts and from someone's own tool server are never
+  in it.
+- **An answer that wrongly says the app can't do something** is asked for once more with the right tool
+  (`ai/capability/secondLook.ts`, `CHAT_SECOND_LOOK`). A refusal is left alone: the check looks at what was asked, counts
+  only an ability the answer names as missing, and the model may keep its answer. When the second call brings nothing,
+  is cut or fails, the finished first answer comes back.
+- **Money.** Every call above is metered. A second try, a longer model and the extra call after the last round start only
+  while the hold of the turn covers them. A recipe with tools has the same hold and the same limit.
+- **The platform's key at its limit.** A turn that has spent nothing is planned again from the start on free models, with
+  its free tools. One that has spent something goes on from where it is, on a free model.
 
 ## Version 2 of the stream
 
@@ -123,7 +212,7 @@ unchanged: open tabs and the iPhone app keep working (`routes/chat.streamV2.test
 | `artifact` | A card, as soon as its tool is done. `final.artifacts` is the full list; `final.artifactKeys` says which announced card each one is. |
 | `delta`, `reasoning`, `reset`, `agent_step` | As in version 1. |
 | `answer_done` | The words are all there. Billing is written after this, so the person can go on typing. |
-| `final` | The whole answer with its billing, plus `attempts`, `finishReason`, `partial` and `timings`. |
+| `final` | The whole answer with its billing, plus `attempts`, `finishReason`, `stoppedBy`, `openTasks`, `gathered`, `partial` and `timings`. |
 | `error` | Code, plain message, model, whether another try can help, and what would (`action`). |
 | `refused` | A refusal found after the stream opened, with the status and body the JSON answer has. Nothing ran. |
 
@@ -133,7 +222,9 @@ unchanged: open tabs and the iPhone app keep working (`routes/chat.streamV2.test
 - Leaving at `answer_done` still settles the turn. If the billing write itself fails, `final` is still sent and the
   failure is logged: the person has their answer.
 - An empty answer is an `error` with the code `EMPTY_ANSWER`, not a blank reply.
-- `/api/chat/swarm` sends version 1 events whatever the header says.
+- `/api/chat/swarm` and `/api/recipes/run` speak version 2 as well, plus `trace` for the agents at work. On a service the
+  agent team cannot use, one model answers and the reply says so.
+- `resumed` opens a joined run (`{ running }`): empty what was shown of the turn, it is told again from its start.
 
 ## Getting ready to answer
 
@@ -179,8 +270,8 @@ running it. `services/chatApi.ts`:
 | What happened | What the client does |
 |---|---|
 | No `meta` (the stream never opened, a proxy withheld it, it ended empty) and a transport error, a 45 s silent stall, a timeout or an empty stream | Re-runs once more on the buffered `POST /api/chat` (up to 3 attempts; a medium/high-thinking turn retries light). The server never started a turn. |
-| `meta`, then the connection drops or goes silent, no answer on screen | `ChatInterruptedError('connection-lost')`: the turn becomes a "Connection lost" notice with Retry. Never re-run, including after `agent_step` tool activity. |
-| `meta`, a partial answer, then the drop | The partial answer stays, with the note "The connection dropped, so the rest of this reply didn't arrive." and the answer's own Retry. Logged as `chat_turn_interrupted` (`partial: true`), not `chat_failed`. |
+| `meta`, then the connection drops or goes silent, no answer on screen | Joins the same run again. Out of reach or no longer kept: `ChatInterruptedError('connection-lost')`, a "Connection lost" notice with Get the answer (`canPickUp`) and Retry. Never re-run, including after `agent_step` tool activity. |
+| `meta`, a partial answer or cards, then a drop that joining does not mend | The part that arrived stays, with the note "The connection dropped, so the rest of this reply didn't arrive.", Continue and the answer's own Retry. Logged as `chat_turn_interrupted` (`partial: true`), not `chat_failed`. |
 | `meta`, the whole `final`, then the drop before the stream closed | The `final` is the answer (with its citations, images and cards), handled as if the stream had ended cleanly. Also for the swarm. |
 | `meta`, then a `final` with no words but something its tools made (a generated image, a chart, a card) | That is the answer (`hasAnswerToShow`): it is shown, never a notice whose Retry would buy the image again. The live tool trace and the swarm plan alone do not count. |
 | `meta`, then a `final` with nothing to show | `ChatInterruptedError('no-answer')`: "No answer came back" + Retry (light on a medium/high-thinking turn). |
@@ -258,6 +349,12 @@ shows a kind it does not know with its copy and no actions.
 - `server/src/routes/chat.streamV2.test.ts`: both versions of the stream over real HTTP.
 - `server/src/ai/textModelHealth.test.ts`, `server/src/ai/tools/toolDeadline.test.ts`,
   `server/src/ai/tools/mcpClient.test.ts`: health, tool deadlines and slow tool servers.
+
+- `server/src/ai/turnLog.test.ts`, `services/turnStream.test.ts`, `components/chat/AIChatPlatform.resume.test.tsx`: who
+  finds a kept run, its limits, joining after a drop and after a reload, and that nothing is asked twice.
+- `components/chat/answerRun.test.ts`, `components/chat/TurnNotice.ways.test.tsx`: what stays of an answer that ended
+  early, and the steps each card offers.
+- `services/apiClient.renewSignIn.test.ts`: a sign-in that ran out, one renewal, never another account.
 
 ## Left out
 

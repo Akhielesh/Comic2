@@ -6,6 +6,47 @@ All notable user-facing changes. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **Chat plans trips, looks things up on ten new cards, and reads files and books with you (2026-12-31).** Prices, opening
+  hours, fares and other facts on these cards come from outside services. Some can be missing, late or not available where
+  you are: the card then says so, and names where each figure is from.
+  - **Trip planner.** Ask for a trip in your own words, in any language. One board shows ways to get there, places to stay,
+    food, sights, past weather, holidays, entry rules, a plan for each day and a budget. Slide the dates and all of it
+    follows, with prices by month where fares are known. What you add later ("my son is allergic to peanuts") is kept.
+  - **Food rules, allergies and wheelchairs count in the plan.** A place is marked as fitting only when a source says so, else
+    "ask first". Whether a train, bus, taxi or plane can be boarded with a wheelchair is not looked up, and the board says it.
+  - **One day out.** "Plan my Saturday in Lisbon" gives a line of time: when to leave for the next stop, what is closed, and
+    what moves when you run late. Public transport times are not part of it.
+  - **Keep a trip on a board.** Prices on a trip opened on a later day are marked as old until you look them up again.
+  - **Links show their page.** Rest on a link or a source mark in an answer to see what the page says before you open it.
+  - **Shopping:** products side by side for your budget and what matters to you, with prices from shops and a link to each.
+  - **Books:** find one, or a line you remember, with its editions and free ways to read it, and keep a reading shelf.
+  - **Cooking:** a recipe in your servings and measures, one step at a time, with timers that ring while the page is open.
+  - **Recalls:** whether something you own is on an official recall list, with what to do. Your list stays in this browser.
+  - **Cars:** what two to four cars cost to run for the miles you drive, with official fuel use, crash tests and recalls (US).
+  - **Medicine leaflets:** the official US label in parts, and the sentences where one label names another. It is not advice.
+  - **Evidence:** what speaks for and against a claim, in the exact words of each source, and how strong that is.
+  - **Rent or buy:** the first year in which buying costs less, with every figure yours to change.
+  - **Night sky:** what is up tonight where you are, and when to look.
+  - **Games:** PC game prices in US stores next to the lowest price so far, and your own target price.
+  - **The other cards are rebuilt.** They sit in the answer instead of in boxes, say the useful thing first and open to the
+    whole. Weather, maps, news, videos, pictures, markets, flights, slides, mail, calendar, quizzes and flashcards all changed.
+  - **Open files beside the chat.** PDF, Word, spreadsheets, slides, e-books, web pages, code, pictures and more, without a
+    download. Mark words to highlight or ask about them; the answer names the page, and a press takes you there. A few
+    formats depend on your browser.
+  - **A library** for your books and documents: up to 500 MB, 50 MB a file, with your place and highlights. Free books that an
+    answer finds can be saved by themselves; you can turn that off. Without an account it stays on your device.
+  - **A calmer news reader.** Read a story without what is around it, find and listen, and keep it for later. When a site asks
+    for a subscription, it says so and offers open reports of the same news where there are any.
+  - **Balances and limits in Chat.** See what is left of your usage and on each of your own keys that reports it, and switch
+    between them in place. A service that does not tell shows no figure.
+  - **Long chats keep going.** A ring by the model's name shows how full the chat is. When it fills up, the oldest messages are
+    summed up for the model. You can read and change that summary, and your messages stay as they are.
+  - **Answers survive a lost connection.** Reload or come back within a few minutes and the same answer goes on. A chat open on
+    two devices is joined instead of one copy replacing the other.
+  - **When something cannot be done,** the answer says why and offers what can be done instead, as buttons.
+  - **Numbers to call.** When a message sounds like an emergency, the numbers for your country stand right under it, worked out
+    on your device. It understands English, Spanish, French, German, Portuguese and Hindi, and can miss things.
+  - **One set of icons** for the whole app, with its own page in the Gallery.
 - **Design a physical thing in 3D, by talking.** Ask the chat for an object (a drone, a bracket, a boat hull, or a
   picture of one) and the answer is a 3D design made of named parts with real sizes and materials. Turn it, pull it
   apart, cut it open, measure it, and pick any part to read about it, ask about it or change it. Keep talking and the
@@ -202,8 +243,8 @@ All notable user-facing changes. Format loosely follows
   by the server (`GET /api/account/studios`) so the apps can't disagree.
 
 ### Changed
-- **Python in chat is paused for a short while (2026-12-31).** It is moving to a runtime of its own and comes back with the
-  next chat update. A file only Python could open is now said to be unread, instead of being guessed at.
+- **Python in chat is back, in a runtime of its own (2026-12-31).** Scripts run in a separate process that has no network and
+  none of the server's settings. A file it cannot open is said to be unread, instead of being guessed at.
 - **Stream Studio needs your DreamStream account (2026-10-29):** signed out, Stream Studio now
   shows one screen — sign in or create your DreamStream account, the same one as Comic Studio
   and Chat Studio — instead of the whole studio. Nothing sits behind it: no dashboard, events,

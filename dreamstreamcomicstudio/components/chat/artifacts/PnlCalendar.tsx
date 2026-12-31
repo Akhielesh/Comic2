@@ -1,240 +1,219 @@
-import React, { useState } from 'react';
-import type { PnlCalendarArtifact, PnlDay } from '../../../apiTypes';
-import { Surface, SurfaceTitle, SurfaceSubtitle, formatPrice, formatSigned, shortDate, useCompact, withAlpha, BULL, BEAR } from './kit';
+import React, { useMemo, useState } from 'react';
+import type { PnlCalendarArtifact } from '../../../apiTypes';
+import { cn } from '../../../lib/utils';
+import { IconButton } from '../../ds/IconButton';
+import { Icon } from '../../icons';
+import { FOCUS_RING, WIDGET_BODY, WIDGET_CAPTION, WIDGET_CAPTION_SIZE, WIDGET_FIGURE, WIDGET_FIGURE_LG, WIDGET_VALUE } from '../studioDesign';
+import { Glance, GlanceMeta, LinkGroup, PeekLine, Surface, SurfaceBody, SurfaceTitle, formatSigned, timeLabel, useCompact, useWidgetView, BEAR, BULL } from './kit';
+import { Move } from './MarketParts';
+import { dayText, moveInk, quoteText } from './marketWords';
+import { byWeekday, daysOf, monthsOf, recordSentence, runOf, runningOf, sumOf, usualTop, weeksOf, type Day } from './markets/days';
+import { MoveRows, NextSteps, Part, RangeMoves } from './markets/parts';
+import { TrailChart } from './markets/TrailChart';
 
-// P&L calendar — a GitHub-contribution-style heatmap of daily profit and loss.
-//  • detailed — ISO-week columns × Mon-first weekday rows of larger 13px rounded
-//    cells: green/red intensity scales with |value| against the 90th-percentile day
-//    (clamped 0.15–1); empty/zero days stay hairline-toned so the grid reads in
-//    both themes. Month labels mark column boundaries, M/W/F label the rows, an
-//    interactive readout above the grid names the hovered day, an intensity legend
-//    explains the colour scale, and a richer stats footer shows total, green-day
-//    rate, average/day, current green streak, and best/worst day.
-//  • compact — total + win rate beside a 14-day mini strip of the latest cells.
+// What each day made or lost, as somebody told it in this chat.
+//  - compact: the sum, how many days were up, and every day in its week. A day up is filled, a day down is an outline, so
+//    the picture reads without its colours.
+//  - detailed: the sum as it grew, the months with what each came to, a month with its days written out and its weeks added
+//    up, the weekdays, and the largest days, which lead to their place in the calendar.
+// A day without a figure stays empty. It is not a day at zero.
 
-// Compact mini-strip cells.
-const CELL = 10;
-const GAP = 2;
-const PITCH = CELL + GAP;
-// Detailed grid — deliberately larger / more expansive than the mini strip.
-const D_CELL = 13;
-const D_GAP = 3;
-const D_PITCH = D_CELL + D_GAP;
-const LEFT = 22; // weekday label gutter
-const TOP = 16; // month label band
-const DAY_MS = 86_400_000;
+const WEEKDAY = (weekday: number, style: 'short' | 'long' = 'short'): string => new Date(Date.UTC(2024, 0, 1 + weekday)).toLocaleDateString(undefined, { weekday: style, timeZone: 'UTC' });
+const monthName = (id: string, year: boolean): string => new Date(`${id}-01T00:00:00Z`).toLocaleDateString(undefined, { month: year ? 'long' : 'short', ...(year ? { year: 'numeric' } : {}), timeZone: 'UTC' });
+/** Months beside each other before one has to page. */
+const MONTHS_SHOWN = 6;
 
-/** Parse an ISO day as a LOCAL date so weekday bucketing doesn't shift by TZ. */
-const parseDay = (iso: string): Date | null => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
-  if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
+/** Short enough for a day of a calendar: "+$1.2K", "-84.5". */
+const shortAmount = (n: number, currency: string, unit?: string): string => {
+  const size = Math.abs(n);
+  const sign = n > 0 ? '+' : n < 0 ? '-' : '';
+  const digits = size >= 1000 ? 1 : size >= 10 || size === 0 ? 0 : 2;
+  if (unit) return `${sign}${size.toLocaleString(undefined, { maximumFractionDigits: 1 })}${unit}`;
+  try {
+    return `${sign}${size.toLocaleString(undefined, { style: 'currency', currency, notation: 'compact', minimumFractionDigits: digits === 2 ? 2 : 0, maximumFractionDigits: digits })}`;
+  } catch {
+    return `${sign}${size.toLocaleString(undefined, { notation: 'compact', maximumFractionDigits: digits })}`;
+  }
 };
 
-const keyOf = (d: Date): string => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-const addDays = (d: Date, n: number): Date => new Date(d.getTime() + n * DAY_MS);
-/** Monday-first weekday index (Mon 0 … Sun 6). */
-const weekday = (d: Date): number => (d.getDay() + 6) % 7;
+/** Every week a column, over the whole width. The weekend is there only when something happened on one. */
+const YearGrid: React.FC<{ days: readonly Day[]; label: string }> = ({ days, label }) => {
+  const top = usualTop(days);
+  const byDate = new Map(days.map((d) => [d.date, d]));
+  const rows = days.some((d) => d.weekday > 4) ? 7 : 5;
+  const at = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
+  const [first, last] = [days[0], days[days.length - 1]];
+  const start = at(first.date) - first.weekday * 86_400_000;
+  const weeks = Math.floor((at(last.date) - start) / (7 * 86_400_000)) + 1;
+  // The newest half year: more weeks than that and a day is too small to see.
+  const from = Math.max(0, weeks - 27);
+  return (
+    <div role="img" aria-label={label} className="mk-year" style={{ gridTemplateRows: `repeat(${rows}, auto)`, '--weeks': weeks - from } as React.CSSProperties}>
+      {Array.from({ length: (weeks - from) * rows }, (_, i) => {
+        const time = start + ((from + Math.floor(i / rows)) * 7 + (i % rows)) * 86_400_000;
+        const day = byDate.get(new Date(time).toISOString().slice(0, 10));
+        const outside = time < at(first.date) || time > at(last.date);
+        const much = day?.value ? `${Math.round(35 + 65 * Math.min(1, Math.abs(day.value) / top))}%` : undefined;
+        return <span key={time} data-up={day && day.value > 0 ? '' : undefined} data-down={day && day.value < 0 ? '' : undefined} data-none={outside ? '' : undefined} style={much ? ({ '--much': much } as React.CSSProperties) : undefined} />;
+      })}
+    </div>
+  );
+};
+
+const Key: React.FC = () => (
+  <span className="inline-flex items-center gap-1.5">
+    <span aria-hidden="true" className="size-2.5 rounded-[3px]" style={{ background: BULL }} />made
+    <span aria-hidden="true" className="ms-1.5 size-2.5 rounded-[3px]" style={{ boxShadow: `inset 0 0 0 2px ${BEAR}` }} />lost
+  </span>
+);
 
 export const PnlCalendar: React.FC<{ data: PnlCalendarArtifact }> = ({ data }) => {
   const compact = useCompact();
-  const [hovered, setHovered] = useState<(PnlDay & { dt: Date }) | null>(null);
-
-  const entries = (data.days ?? [])
-    .map((d) => ({ ...d, dt: parseDay(d.date) }))
-    .filter((d): d is PnlDay & { dt: Date } => d.dt !== null && typeof d.value === 'number' && Number.isFinite(d.value));
-  if (!entries.length) return null;
+  const days = useMemo(() => daysOf(data.days), [data.days]);
+  const months = useMemo(() => monthsOf(days), [days]);
+  const [chosen, setMonth] = useWidgetView<string | null>('month', null);
+  const [picked, setPicked] = useState<string | null>(null);
+  if (!days.length) return null;
 
   const currency = data.currency ?? 'USD';
-  const fmtVal = (v: number): string =>
-    data.unit
-      ? `${formatSigned(v, Math.abs(v) >= 100 ? 0 : 1)}${data.unit}`
-      : `${v < 0 ? '-' : '+'}${formatPrice(Math.abs(v), currency)}`;
+  const plain = (n: number): string => (data.unit ? `${Math.abs(n).toLocaleString(undefined, { maximumFractionDigits: 2 })}${data.unit}` : quoteText(Math.abs(n), currency));
+  const money = (n: number): string => (data.unit ? `${formatSigned(n, 2)}${data.unit}` : `${n > 0 ? '+' : n < 0 ? '-' : ''}${plain(n)}`);
+  const short = (n: number): string => shortAmount(n, currency, data.unit);
+  const title = data.title ?? 'Day by day';
+  const total = sumOf(days);
+  const running = runningOf(days);
+  const [first, last] = [days[0], days[days.length - 1]];
+  const run = runOf(days);
+  const say = `${recordSentence(days, plain)}${run && run.days > 2 ? ` The last ${run.days} were all ${run.side}.` : ''}`;
+  const span = days.length > 1 ? `${dayText(first.date)} to ${dayText(last.date)}` : dayText(first.date);
+  // Whose figures these are: nobody published them.
+  const source = 'Figures from this chat';
+  const sum = (size: string) => <Move text={money(total)} by={total} className={cn(size, 'tabular-nums')} />;
 
-  const byKey = new Map<string, PnlDay & { dt: Date }>();
-  for (const e of entries) byKey.set(keyOf(e.dt), e);
-
-  // Intensity reference: the 90th-percentile |value| so one outlier doesn't wash
-  // every other day down to the floor alpha.
-  const absSorted = entries.map((e) => Math.abs(e.value)).filter((v) => v > 0).sort((a, b) => a - b);
-  const p90 = absSorted.length ? absSorted[Math.min(absSorted.length - 1, Math.floor(absSorted.length * 0.9))] : 1;
-  const cellFill = (day?: PnlDay): string => {
-    if (!day || day.value === 0) return 'var(--ds-hairline-soft)';
-    const alpha = Math.min(1, Math.max(0.15, Math.abs(day.value) / (p90 || 1)));
-    return withAlpha(day.value > 0 ? BULL : BEAR, alpha);
-  };
-  const cellTitle = (day: PnlDay): string => `${shortDate(day.date)} · ${fmtVal(day.value)}${day.note ? ` · ${day.note}` : ''}`;
-
-  // Stats.
-  const total = entries.reduce((sum, e) => sum + e.value, 0);
-  const winRate = Math.round((entries.filter((e) => e.value > 0).length / entries.length) * 100);
-  const best = entries.reduce((a, b) => (b.value > a.value ? b : a));
-  const worst = entries.reduce((a, b) => (b.value < a.value ? b : a));
-  const avg = total / entries.length;
-  // Current green streak: consecutive most-recent traded days that closed positive.
-  const chrono = [...entries].sort((a, b) => a.dt.getTime() - b.dt.getTime());
-  let streak = 0;
-  for (let i = chrono.length - 1; i >= 0 && chrono[i].value > 0; i -= 1) streak += 1;
-
-  const header = (
-    <>
-      <SurfaceTitle>{data.title ?? 'P&L calendar'}</SurfaceTitle>
-      <SurfaceSubtitle>{entries.length} {entries.length === 1 ? 'day' : 'days'} tracked</SurfaceSubtitle>
-    </>
-  );
-
-  const minDate = entries.reduce((a, b) => (b.dt < a.dt ? b : a)).dt;
-  const maxDate = entries.reduce((a, b) => (b.dt > a.dt ? b : a)).dt;
-
-  // ── Compact: total + win rate + a 14-day mini strip. ─────────────────────────
   if (compact) {
-    const strip = Array.from({ length: 14 }, (_, i) => addDays(maxDate, i - 13));
     return (
-      <Surface header={header}>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pb-3">
-          <span
-            className="text-lg font-semibold tabular-nums tracking-tight"
-            style={{ color: total > 0 ? BULL : total < 0 ? BEAR : 'var(--ds-ink)' }}
-          >
-            {fmtVal(total)}
-          </span>
-          <span className="text-[11px] text-[var(--ds-muted)]">
-            <span className="font-semibold tabular-nums text-[var(--ds-ink)]">{winRate}%</span> green days
-          </span>
-          <svg width={14 * PITCH - GAP} height={CELL} className="ml-auto shrink-0" role="img" aria-label="Last 14 days">
-            {strip.map((d, i) => {
-              const day = byKey.get(keyOf(d));
-              return (
-                <rect key={i} x={i * PITCH} y={0} width={CELL} height={CELL} rx={2} fill={cellFill(day)}>
-                  {day && <title>{cellTitle(day)}</title>}
-                </rect>
-              );
-            })}
-          </svg>
-        </div>
+      <Surface tone="plain">
+        <SurfaceBody className="pt-[var(--widget-pad)]">
+          <LinkGroup><Glance>
+            <div className="mk-quote">
+              <div className="min-w-0">
+                <SurfaceTitle>{title}</SurfaceTitle>
+                <p className="m-0">{sum(WIDGET_FIGURE)}</p>
+                <PeekLine className={cn('mt-0.5', WIDGET_BODY)}>{say}</PeekLine>
+                <GlanceMeta items={[span, source]} className="mt-1" />
+              </div>
+              <div className="min-w-0">
+                {days.length > 4 ? <YearGrid days={days} label={`Each day from ${span}`} /> : <MoveRows rows={days.map((d) => ({ id: d.date, name: dayText(d.date), value: d.value, text: money(d.value), detail: d.note }))} className="mk-inside" />}
+                {days.length > 4 ? <p className={cn('m-0 mt-1.5', WIDGET_CAPTION)}><Key /></p> : null}
+              </div>
+            </div>
+          </Glance></LinkGroup>
+        </SurfaceBody>
       </Surface>
     );
   }
 
-  // ── Detailed: the full contribution grid. ────────────────────────────────────
-  const start = addDays(minDate, -weekday(minDate)); // Monday of the first week
-  const end = addDays(maxDate, 6 - weekday(maxDate)); // Sunday of the last week
-  const weeks: Date[] = [];
-  for (let d = start; d <= end; d = addDays(d, 7)) weeks.push(d);
-
-  const width = LEFT + weeks.length * D_PITCH - D_GAP;
-  const height = TOP + 7 * D_PITCH - D_GAP;
-  const fmtDay = (d: Date): string => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  const hoveredKey = hovered ? keyOf(hovered.dt) : null;
-
-  // Intensity legend — small swatches from loss → neutral → profit, GitHub-style.
-  const swatch = (fill: string, key: string) => (
-    <span key={key} className="h-[11px] w-[11px] rounded-[3px]" style={{ background: fill }} />
-  );
-  const legend = (
-    <div className="ml-auto flex items-center gap-1 text-[10px] text-[var(--ds-muted)]">
-      <span>Loss</span>
-      {[0.85, 0.5, 0.25].map((a, i) => swatch(withAlpha(BEAR, a), `l-${i}`))}
-      {swatch('var(--ds-hairline-soft)', 'zero')}
-      {[0.25, 0.5, 0.85].map((a, i) => swatch(withAlpha(BULL, a), `g-${i}`))}
-      <span>Profit</span>
-    </div>
-  );
-
-  const footer = (
-    <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-1.5 text-[10.5px] text-[var(--ds-muted)]">
-      <span>
-        total{' '}
-        <span className="font-semibold tabular-nums" style={{ color: total > 0 ? BULL : total < 0 ? BEAR : 'var(--ds-ink)' }}>
-          {fmtVal(total)}
-        </span>
-      </span>
-      <span>
-        <span className="font-semibold tabular-nums text-[var(--ds-ink)]">{winRate}%</span> green
-      </span>
-      <span>
-        avg <span className="font-semibold tabular-nums" style={{ color: avg > 0 ? BULL : avg < 0 ? BEAR : 'var(--ds-ink)' }}>{fmtVal(avg)}</span>/day
-      </span>
-      {streak > 0 && (
-        <span>
-          <span className="font-semibold tabular-nums" style={{ color: BULL }}>{streak}</span>-day streak
-        </span>
-      )}
-      <span>
-        best <span className="font-semibold tabular-nums" style={{ color: BULL }}>{fmtVal(best.value)}</span> · {shortDate(best.date)}
-      </span>
-      <span>
-        worst <span className="font-semibold tabular-nums" style={{ color: BEAR }}>{fmtVal(worst.value)}</span> · {shortDate(worst.date)}
-      </span>
-    </div>
-  );
+  const at = Math.max(0, months.findIndex((m) => m.id === chosen) >= 0 ? months.findIndex((m) => m.id === chosen) : months.length - 1);
+  const month = months[at];
+  const to = Math.min(months.length, Math.max(MONTHS_SHOWN, at + 1 + (at < months.length - 1 ? 1 : 0)));
+  const shown = months.slice(Math.max(0, to - MONTHS_SHOWN), to);
+  const byDate = new Map(month.days.map((d) => [d.date, d]));
+  const weekend = days.some((d) => d.weekday > 4);
+  const columns = weekend ? 7 : 5;
+  const top = usualTop(days);
+  const weeks = weeksOf(month.id).filter((w) => w.slice(0, columns).some(Boolean) && w.some((d) => d && d >= first.date) && w.some((d) => d && d <= last.date));
+  const day = days.find((d) => d.date === picked);
+  const order = [...days].sort((a, b) => b.value - a.value);
+  const largest = days.length > 6 ? [...order.slice(0, 3).filter((d) => d.value > 0), ...order.slice(-3).filter((d) => d.value < 0)] : [];
+  const weekdays = byWeekday(days);
+  const go = (date: string) => { setMonth(date.slice(0, 7)); setPicked(date); };
+  const choose = (id: string) => { setMonth(id); setPicked(null); };
+  const inMonth = [days.findIndex((d) => d.date === month.days[0].date), days.findIndex((d) => d.date === month.days[month.days.length - 1].date)] as const;
+  const readAs = (i: number, from?: number): string =>
+    from === undefined ? `${dayText(days[i].date)}, ${money(days[i].value)}, ${money(running[i])} in all` : `${dayText(days[from].date)} to ${dayText(days[i].date)}, ${money(running[i] - running[from])}`;
 
   return (
-    <Surface header={header} footer={footer}>
-      {/* Readout: names the hovered day (date · value · note), else the tracked range + legend. */}
-      <div className="flex min-h-[20px] items-center gap-2 px-3 pt-0.5 text-[11px]">
-        {hovered ? (
-          <>
-            <span className="font-medium text-[var(--ds-ink)]">{shortDate(hovered.date)}</span>
-            <span className="font-semibold tabular-nums" style={{ color: hovered.value > 0 ? BULL : hovered.value < 0 ? BEAR : 'var(--ds-ink)' }}>
-              {fmtVal(hovered.value)}
-            </span>
-            {hovered.note && <span className="min-w-0 truncate text-[var(--ds-muted)]">{hovered.note}</span>}
-          </>
-        ) : (
-          <span className="text-[var(--ds-muted)]">
-            {fmtDay(minDate)} – {fmtDay(maxDate)}
-          </span>
-        )}
-        <span className="ml-auto hidden sm:flex">{legend}</span>
-      </div>
+    <Surface
+      header={<><SurfaceTitle>{title}</SurfaceTitle><GlanceMeta items={[days.length === 1 ? '1 day' : `${days.length} days`, span]} /></>}
+      footer={<p className={cn('m-0', WIDGET_CAPTION)}>{`${source}. A day without a figure is left out, not counted as zero.${data.unit === '%' ? ' Percentages are added up, not compounded.' : ''}`}</p>}
+    >
+      <SurfaceBody className="flex flex-col gap-6">
+        <div>
+          <p className="m-0">{sum(WIDGET_FIGURE_LG)}</p>
+          <p className={cn('m-0 mt-0.5', WIDGET_BODY)}>{say}</p>
+          {days.length > 3 ? (
+            <TrailChart
+              name="The sum, day by day" dates={days.map((d) => d.date)} range={months.length > 7 ? '1Y' : months.length > 1 ? '6M' : '1M'} zero area shade={months.length > 1 ? inMonth : null}
+              lines={[{ id: 'sum', name: 'Sum', color: 'var(--ds-ink)', values: running }]} format={money} formatTick={(n) => (n === 0 ? (data.unit ? `0${data.unit}` : plain(0).replace(/[.,]00$/, '')) : short(n))} words={readAs} height={180} aspect={0.28} maxHeight={260}
+            />
+          ) : null}
+        </div>
 
-      <div className="overflow-x-auto px-3 pb-2 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <svg width={width} height={height} role="img" aria-label="Daily P&L heatmap" onMouseLeave={() => setHovered(null)}>
-          {/* Month labels where the column's Monday enters a new month. */}
-          {weeks.map((monday, w) => {
-            if (w > 0 && monday.getMonth() === weeks[w - 1].getMonth()) return null;
-            // Skip a leading stub label that would collide with next week's change.
-            if (w === 0 && weeks.length > 1 && weeks[1].getMonth() !== monday.getMonth()) return null;
-            return (
-              <text key={`m-${w}`} x={LEFT + w * D_PITCH} y={10} fontSize="10" fontWeight={600} fill="var(--ds-muted)">
-                {monday.toLocaleDateString(undefined, { month: 'short' })}
-              </text>
-            );
-          })}
-          {/* Weekday labels on Mon/Wed/Fri rows. */}
-          {([[0, 'M'], [2, 'W'], [4, 'F']] as const).map(([row, label]) => (
-            <text key={label} x={0} y={TOP + row * D_PITCH + D_CELL - 3} fontSize="10" fill="var(--ds-muted)">
-              {label}
-            </text>
-          ))}
-          {weeks.map((monday, w) =>
-            Array.from({ length: 7 }, (_, row) => {
-              const d = addDays(monday, row);
-              const day = byKey.get(keyOf(d));
-              const isHovered = hoveredKey === keyOf(d);
-              return (
-                <rect
-                  key={`${w}-${row}`}
-                  x={LEFT + w * D_PITCH}
-                  y={TOP + row * D_PITCH}
-                  width={D_CELL}
-                  height={D_CELL}
-                  rx={3}
-                  fill={cellFill(day)}
-                  stroke={isHovered ? 'var(--ds-ink)' : 'transparent'}
-                  strokeWidth={1.5}
-                  style={{ cursor: day ? 'pointer' : 'default' }}
-                  onMouseEnter={() => setHovered(day ?? null)}
-                >
-                  {day && <title>{cellTitle(day)}</title>}
-                </rect>
-              );
-            })
-          )}
-        </svg>
-      </div>
+        <Part title={monthName(month.id, true)} aside={<span className="tabular-nums">{`${month.days.length === 1 ? '1 day' : `${month.days.length} days`}, `}<Move text={money(month.total)} by={month.total} /></span>}>
+          {months.length > 1 ? (
+            <div className="flex items-center gap-1">
+              {months.length > MONTHS_SHOWN ? <IconButton size="sm" label="The month before" disabled={at === 0} onClick={() => choose(months[at - 1].id)}><Icon name="chevron-left" size={16} className="rtl:rotate-180" /></IconButton> : null}
+              <div className="min-w-0 flex-1"><RangeMoves<string> label="Month" value={month.id} onChange={choose} options={shown.map((m) => ({ value: m.id, label: monthName(m.id, false), name: monthName(m.id, true), text: short(m.total), percent: m.total }))} /></div>
+              {months.length > MONTHS_SHOWN ? <IconButton size="sm" label="The month after" disabled={at === months.length - 1} onClick={() => choose(months[at + 1].id)}><Icon name="chevron-right" size={16} className="rtl:rotate-180" /></IconButton> : null}
+            </div>
+          ) : null}
+          <table className="mk-month mt-1.5">
+            <thead className={WIDGET_CAPTION}>
+              <tr>
+                {Array.from({ length: columns }, (_, i) => <th key={i} scope="col"><abbr title={WEEKDAY(i, 'long')} className="no-underline">{WEEKDAY(i)}</abbr></th>)}
+                <th scope="col" className="!text-end">Week</th>
+              </tr>
+            </thead>
+            <tbody>
+              {weeks.map((week) => {
+                const had = week.map((d) => (d ? byDate.get(d) : undefined)).filter((d): d is Day => Boolean(d));
+                const made = sumOf(had);
+                return (
+                  <tr key={week.find(Boolean)}>
+                    {week.slice(0, columns).map((date, i) => {
+                      const d = date ? byDate.get(date) : undefined;
+                      const number = date ? Number(date.slice(8)) : '';
+                      return (
+                        <td key={i}>
+                          {d ? (
+                            <button
+                              type="button" data-day="" aria-pressed={picked === d.date} aria-label={`${dayText(d.date)}, ${money(d.value)}${d.note ? `, ${d.note}` : ''}`} onClick={() => setPicked((p) => (p === d.date ? null : d.date))}
+                              className={FOCUS_RING} style={{ '--tone': d.value ? moveInk(d.value) : 'var(--ds-ink)', '--much': `${d.value ? Math.round(6 + 22 * Math.min(1, Math.abs(d.value) / top)) : 5}%` } as React.CSSProperties}
+                            >
+                              <span className={cn('flex w-full items-center justify-between', WIDGET_CAPTION)}>{number}{d.note ? <Icon name="file-text" size={12} /> : null}</span>
+                              <span className={cn('truncate font-semibold tabular-nums', WIDGET_CAPTION_SIZE)} style={{ color: moveInk(d.value) }}>{short(d.value)}</span>
+                            </button>
+                          ) : <span className={WIDGET_CAPTION}>{number}</span>}
+                        </td>
+                      );
+                    })}
+                    <td><span className={cn('!items-end justify-end tabular-nums', WIDGET_CAPTION_SIZE)} style={{ color: moveInk(made) }}>{had.length ? short(made) : ''}</span></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <p aria-live="polite" className={cn('m-0 mt-1 min-h-5', WIDGET_BODY)}>
+            {day && day.date.startsWith(month.id) ? <><span className={WIDGET_VALUE}>{timeLabel(day.date, '1Y')}</span>{', '}<Move text={money(day.value)} by={day.value} />{day.note ? `. ${day.note}` : ''}</> : <span className={WIDGET_CAPTION}>Press a day to read it in full.</span>}
+          </p>
+        </Part>
+
+        {weekdays.length > 1 && days.length > 9 ? (
+          <Glance>
+            <div className="mk-split">
+              <Part title="By weekday, on average">
+                <MoveRows rows={weekdays.map((w) => ({ id: String(w.weekday), name: WEEKDAY(w.weekday, 'long'), value: w.mean, text: money(Number(w.mean.toFixed(2))), detail: `${w.count === 1 ? '1 day' : `${w.count} days`}` }))} />
+              </Part>
+              {largest.length ? (
+                <Part title="Largest days">
+                  <MoveRows onPick={go} rows={largest.map((d) => ({ id: d.date, name: dayText(d.date), value: d.value, text: money(d.value), detail: d.note, on: picked === d.date }))} />
+                </Part>
+              ) : null}
+            </div>
+          </Glance>
+        ) : null}
+        <NextSteps steps={[{ label: 'What the bad days share', icon: 'table', ask: 'Look at my losing days on the calendar. What do they have in common?' }, { label: 'Add more days', icon: 'plus', ask: 'Add these days to my calendar: ' }]} />
+      </SurfaceBody>
     </Surface>
   );
 };

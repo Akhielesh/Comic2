@@ -27,6 +27,8 @@ const agenda = (over: Partial<CalendarAgendaArtifact> = {}): CalendarAgendaArtif
     ...over
   }) as CalendarAgendaArtifact;
 
+/** The plan in the list (its name also stands over the line of the day). */
+const plan = (name: string) => screen.queryAllByRole('button', { name: new RegExp(name) });
 const offers = () => screen.queryAllByTitle('Book something in this free time');
 
 const bookFirst = async () => {
@@ -50,7 +52,7 @@ describe('CalendarAgenda free time after a booking', () => {
     expect(offers()).toHaveLength(2);
     await bookFirst();
     await waitFor(() => expect(offers()).toHaveLength(1));
-    expect(screen.getByText('Dentist')).toBeTruthy();
+    expect(plan('Dentist')).toHaveLength(1);
   });
 
   it('stops offering it when the read is a moment behind, and shows the event once when it catches up', async () => {
@@ -59,7 +61,7 @@ describe('CalendarAgenda free time after a booking', () => {
     await bookFirst();
     await waitFor(() => expect(offers()).toHaveLength(1));
     rerender(<CalendarAgenda data={agenda({ events: [{ id: 'new', title: 'Dentist', start: at(9).toISOString(), end: at(10).toISOString() }] as CalendarAgendaArtifact['events'] })} />);
-    await waitFor(() => expect(screen.getAllByText('Dentist')).toHaveLength(1));
+    await waitFor(() => expect(plan('Dentist')).toHaveLength(1));
     expect(offers()).toHaveLength(1);
   });
 
@@ -74,7 +76,7 @@ describe('CalendarAgenda free time after a booking', () => {
   it('shows the events of a refreshed answer', async () => {
     const { rerender } = render(<CalendarAgenda data={agenda()} />);
     rerender(<CalendarAgenda data={agenda({ events: [{ id: 'x', title: 'Standup', start: at(14).toISOString(), end: at(15).toISOString() }] as CalendarAgendaArtifact['events'] })} />);
-    await waitFor(() => expect(screen.getByText('Standup')).toBeTruthy());
+    await waitFor(() => expect(plan('Standup')).toHaveLength(1));
     expect(offers()).toHaveLength(1);
   });
 });

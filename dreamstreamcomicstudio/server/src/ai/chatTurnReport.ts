@@ -34,7 +34,7 @@ export interface TurnReport {
   /** Words reached the person (called for each piece; the first one counts). */
   words(): void;
   answerDone(result: { model: string; finishReason: ChatFinalReceipt['finishReason'] }): void;
-  receipt(result: Pick<ChatFinalReceipt, 'finishReason' | 'partial' | 'artifactKeys'>): ChatFinalReceipt;
+  receipt(result: Pick<ChatFinalReceipt, 'finishReason' | 'partial' | 'artifactKeys' | 'stoppedBy' | 'openTasks' | 'gathered'>): ChatFinalReceipt;
   failure(error: unknown, turn: { model: string; provider: string; byok: boolean; pinned: boolean; connected?: boolean }): ChatFailure;
 }
 
@@ -89,6 +89,9 @@ export const createTurnReport = (
         ...(result.finishReason ? { finishReason: result.finishReason } : {}),
         ...(result.partial ? { partial: true } : {}),
         ...(result.artifactKeys ? { artifactKeys: result.artifactKeys } : {}),
+        ...(result.stoppedBy ? { stoppedBy: result.stoppedBy } : {}),
+        ...(result.openTasks?.length ? { openTasks: result.openTasks } : {}),
+        ...(result.gathered?.length ? { gathered: result.gathered } : {}),
         timings: {
           prepareMs: (reservedAt ?? now()) - startedAt,
           ...(firstWordsAt !== undefined ? { ttftMs: firstWordsAt - startedAt } : {}),

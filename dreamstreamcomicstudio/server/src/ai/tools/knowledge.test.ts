@@ -3,7 +3,6 @@ import {
   hnToNewsItems,
   wikiToDocument,
   dictToDocument,
-  booksToDocument,
   papersToDocument,
   searchPapersTool,
   wikiLookupTool
@@ -133,19 +132,6 @@ describe('dictToDocument', () => {
   });
 });
 
-describe('booksToDocument', () => {
-  it('builds a linked reading list with authors, year and editions', () => {
-    const doc = booksToDocument('dune', [
-      { title: 'Dune', author_name: ['Frank Herbert'], first_publish_year: 1965, key: '/works/OL893415W', edition_count: 120 },
-      { title: 'Dune Messiah', author_name: ['Frank Herbert'], first_publish_year: 1969, key: '/works/OL893416W', edition_count: 1 }
-    ]);
-    expect(doc.title).toBe('Books — dune');
-    expect(doc.subtitle).toBe('2 results from Open Library');
-    expect(doc.content).toContain('[Dune](https://openlibrary.org/works/OL893415W) — Frank Herbert (1965) · 120 editions');
-    expect(doc.content).toContain('· 1 edition');
-  });
-});
-
 describe('papersToDocument', () => {
   it('builds linked paper sections with author/date meta and an ellipsis for truncated abstracts', () => {
     const longSummary = 'Diffusion models have emerged as a powerful class of generative models. '.padEnd(320, 'x');
@@ -176,7 +162,7 @@ describe('search_papers', () => {
     <published>2026-01-02T00:00:00Z</published>
     <title>Lantern  Keepers and
       Harbor Light Models</title>
-    <summary>An invented abstract about guiding boats with lanterns.</summary>
+    <summary>An invented abstract about guiding boats &amp; ships with lanterns.</summary>
     <author><name>A. Example</name></author>
   </entry>
 </feed>`;
@@ -186,7 +172,11 @@ describe('search_papers', () => {
     const out = await searchPapersTool.execute({ query: 'harbor lights' });
     expect(urls).toHaveLength(1);
     expect(urls[0]).toBe('https://export.arxiv.org/api/query?search_query=all:harbor%20lights&start=0&max_results=5&sortBy=relevance');
-    expect(out.citations).toEqual([{ url: 'https://arxiv.org/abs/2601.00001v1', title: 'Lantern Keepers and Harbor Light Models' }]);
+    // The whole abstract goes with it: the end of the turn takes the passage the answer used from it.
+    expect(out.citations).toEqual([{
+      url: 'https://arxiv.org/abs/2601.00001v1', title: 'Lantern Keepers and Harbor Light Models', publishedAt: '2026-01-02',
+      text: 'An invented abstract about guiding boats & ships with lanterns.', readAt: expect.any(String)
+    }]);
     expect(out.content).toContain('https://arxiv.org/abs/2601.00001v1');
     expect(out.content).not.toContain('http://arxiv.org');
   });
@@ -208,7 +198,10 @@ describe('wiki_lookup', () => {
         'Harbor Lights is a coastal folk tale in which two lantern keepers guide boats home through a storm.\n' +
         `Source: ${url}\n` +
         "(A document card with this summary is shown to the user — don't repeat the extract.)",
-      citations: [{ url, title: 'Harbor Lights (folk tale)' }],
+      citations: [{
+        url, title: 'Harbor Lights (folk tale)', credit: 'Wikipedia, CC BY-SA 4.0', readAt: expect.any(String),
+        text: 'Harbor Lights is a coastal folk tale in which two lantern keepers guide boats home through a storm.'
+      }],
       images: [{ url: thumb, title: 'Harbor Lights (folk tale)', source: 'Wikipedia' }],
       artifacts: [
         {

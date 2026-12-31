@@ -1,237 +1,187 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { EconCalendarArtifact, EconEvent } from '../../../apiTypes';
-import { Surface, SurfaceTitle, SurfaceSubtitle, Badge, relativeTime, shortDate, useCompact, useLiveData, withAlpha, BULL, BEAR, NEUTRAL } from './kit';
+import { cn } from '../../../lib/utils';
+import { Segmented } from '../../ds/Segmented';
+import { Icon } from '../../icons';
+import { FOCUS_RING, MUTED, RADIUS_CONTROL, TRANSITION, WIDGET_BODY, WIDGET_CAPTION, WIDGET_FIGURE, WIDGET_LABEL, WIDGET_VALUE } from '../studioDesign';
+import { Glance, GlanceMeta, LinkGroup, PeekLine, Surface, SurfaceBody, SurfaceTitle, useCompact, usePeek, useWidgetView } from './kit';
+import { QuietLink, StampLine, UnsourcedCard, useStamp } from './MarketParts';
+import { dayText, daysFromToday } from './marketWords';
+import { clock, isOver, meaningOf, numberIn, releaseDay, releaseDue, resultWords, timeOf, unitText } from './markets/economyWords';
+import { NextSteps, finite, sentenceCase } from './markets/parts';
 
-// Economic calendar — the day's (or week's) data prints on a timeline.
-//  • detailed — a horizontal "today strip" SVG spanning min→max event time: one dot
-//    per event positioned by time, sized by importance, colored by outcome (future
-//    neutral; past green on a beat, red on a miss, faded gray otherwise) with a
-//    vertical NOW hairline when now falls inside the range. Below, divided rows
-//    grouped by day (Today / Tomorrow / date): time, country chip, importance dots,
-//    title, and an "act · fcst · prev" mini-table with the actual tinted beat/miss.
-//  • compact — the next three upcoming events as glance rows (last three if the
-//    calendar is entirely in the past).
-// Header right shows a Live badge (or "model data") plus "Updated Xm ago".
+// Figures about the economy that are due, and what came out.
+//  - compact: when the next one that matters comes, what is expected of it against the last one, what came out before it,
+//    and what follows.
+//  - detailed: the releases on their days along a line. Each says what is expected, the last figure and, once it is out,
+//    what came, on one short scale. It opens on what the figure measures. They can be narrowed to those that move markets.
+// A source that gives only the day gets no clock time here: a guessed time is worse than none.
 
-const DAY_MS = 86_400_000;
-/** Importance dots tint (amber, from the kit sunset ramp). */
-// Importance is a count, not a status: filled dots in ink, the rest on the hairline.
-const IMPORTANCE_TINT = 'var(--ds-ink)';
+const WEIGHT = { 1: 'Little effect on markets', 2: 'Some effect on markets', 3: 'Often moves markets' } as const;
+const GLANCE_ITEMS = 3;
 
-/** Parse "3.2%", "-0.4", 3.2 → number; undefined when it doesn't look numeric. */
-const parseNum = (v?: string | number): number | undefined => {
-  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
-  if (typeof v !== 'string') return undefined;
-  const n = parseFloat(v.replace(/[^\d.+-]/g, ''));
-  return Number.isFinite(n) ? n : undefined;
-};
+/** One to three bars: how much a release tends to move markets. The words are in its name. */
+const Weight: React.FC<{ of?: 1 | 2 | 3 }> = ({ of }) =>
+  of ? (
+    <span role="img" aria-label={WEIGHT[of]} title={WEIGHT[of]} className="inline-flex shrink-0 items-end gap-0.5">
+      {[1, 2, 3].map((n) => <span key={n} className={cn('w-1 rounded-full', n <= of ? 'bg-[var(--ds-ink)]' : 'bg-[var(--ds-well-strong)]')} style={{ height: 3 + n * 3 }} />)}
+    </span>
+  ) : null;
 
-/** Dot color: future neutral; past beat/miss; faded gray when uncomparable. */
-const dotColor = (ev: EconEvent, now: number): string => {
-  const t = new Date(ev.time).getTime();
-  if (!Number.isFinite(t) || t > now) return NEUTRAL;
-  const actual = parseNum(ev.actual);
-  const forecast = parseNum(ev.forecast);
-  if (actual !== undefined && forecast !== undefined) {
-    if (actual > forecast) return BULL;
-    if (actual < forecast) return BEAR;
-  }
-  return withAlpha(NEUTRAL, 0.45);
-};
-
-const startOfDay = (t: number): number => {
-  const d = new Date(t);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-};
-
-const dayLabelFor = (iso: string, now: number): string => {
-  const t = new Date(iso).getTime();
-  if (!Number.isFinite(t)) return iso;
-  const diff = Math.round((startOfDay(t) - startOfDay(now)) / DAY_MS);
-  if (diff === 0) return 'Today';
-  if (diff === 1) return 'Tomorrow';
-  return shortDate(iso);
-};
-
-const timeLabel = (iso: string): string =>
-  new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-
-/** 1–3 stacked importance dots; unfilled slots stay hairline-toned. */
-const ImportanceDots: React.FC<{ importance?: 1 | 2 | 3 }> = ({ importance = 1 }) => (
-  <span className="flex shrink-0 flex-col-reverse gap-[2px]" title={`Importance ${importance}/3`}>
-    {[1, 2, 3].map((n) => (
-      <span
-        key={n}
-        className="h-1 w-1 rounded-full"
-        style={{ backgroundColor: n <= importance ? IMPORTANCE_TINT : 'var(--ds-hairline)' }}
-      />
-    ))}
-  </span>
-);
-
-/** The "today strip": dots by time/importance/outcome plus a NOW hairline. */
-const TimelineStrip: React.FC<{ events: EconEvent[]; now: number }> = ({ events, now }) => {
-  const times = events.map((e) => new Date(e.time).getTime()).filter((t) => Number.isFinite(t));
-  if (times.length < 2) return null;
-  const min = Math.min(...times);
-  const max = Math.max(...times);
-  const span = max - min || 1;
-  // Keep the largest dot fully inside the strip.
-  const pctOf = (t: number): number => 3 + ((t - min) / span) * 94;
-  const showNow = now >= min && now <= max;
-  const nowPct = pctOf(now);
+/** The last figure (a stroke), the expected one (a ring) and what came (a full dot), where they stand to each other. */
+const Three: React.FC<{ event: EconEvent }> = ({ event }) => {
+  const [came, wanted, last] = [numberIn(event.actual), numberIn(event.forecast), numberIn(event.previous)];
+  const all = [came, wanted, last].filter(finite);
+  if (all.length < 2) return null;
+  const [lo, hi] = [Math.min(...all), Math.max(...all)];
+  const at = (n: number): string => `${hi > lo ? 6 + ((n - lo) / (hi - lo)) * 88 : 50}%`;
   return (
-    <div className="border-y border-[var(--ds-hairline-soft)] bg-[var(--ds-well)]">
-      <svg className="block h-10 w-full" role="img" aria-label="Event timeline">
-        <line x1="2%" y1={24} x2="98%" y2={24} stroke="var(--ds-hairline)" strokeWidth="1" />
-        {events.map((ev, i) => {
-          const t = new Date(ev.time).getTime();
-          if (!Number.isFinite(t)) return null;
-          const r = ev.importance === 3 ? 4.5 : ev.importance === 2 ? 3.5 : 2.5;
-          return (
-            <circle key={i} cx={`${pctOf(t)}%`} cy={24} r={r} fill={dotColor(ev, now)}>
-              <title>{`${timeLabel(ev.time)} · ${ev.title}`}</title>
-            </circle>
-          );
-        })}
-        {showNow && (
-          <g>
-            <line x1={`${nowPct}%`} y1={12} x2={`${nowPct}%`} y2={36} stroke="var(--ds-accent)" strokeWidth="1" />
-            <text
-              x={`${Math.min(Math.max(nowPct, 5), 95)}%`}
-              y={9}
-              textAnchor="middle"
-              fontSize="7"
-              fontWeight="700"
-              letterSpacing="0.1em"
-              fill="var(--ds-accent)"
-            >
-              NOW
-            </text>
-          </g>
-        )}
-      </svg>
-    </div>
+    <span aria-hidden="true" className="mk-three block">
+      {finite(last) ? <span data-last="" style={{ left: at(last) }} /> : null}
+      {finite(wanted) ? <span style={{ left: at(wanted) }} /> : null}
+      {finite(came) ? <span data-came="" style={{ left: at(came) }} /> : null}
+    </span>
   );
 };
 
-/** "act 3.2 · fcst 3.0 · prev 2.9" with the actual tinted by beat/miss. */
-const StatLine: React.FC<{ event: EconEvent; now: number }> = ({ event, now }) => {
-  const actual = parseNum(event.actual);
-  const forecast = parseNum(event.forecast);
-  const tint =
-    actual !== undefined && forecast !== undefined ? (actual > forecast ? BULL : actual < forecast ? BEAR : undefined) : undefined;
-  const isPast = new Date(event.time).getTime() <= now;
-  const parts: React.ReactNode[] = [];
-  if (event.actual !== undefined && isPast) {
-    parts.push(
-      <span key="a">
-        act{' '}
-        <span className="font-semibold" style={tint ? { color: tint } : undefined}>
-          {String(event.actual)}
-        </span>
-      </span>
-    );
-  }
-  if (event.forecast !== undefined) parts.push(<span key="f">fcst {String(event.forecast)}</span>);
-  if (event.previous !== undefined) parts.push(<span key="p">prev {String(event.previous)}</span>);
-  if (!parts.length) return null;
+const NextRow: React.FC<{ event: EconEvent; id: string; now: number }> = ({ event, id, now }) => {
+  const means = meaningOf(event.title);
+  const peek = usePeek(id, means ? `${event.title}: ${means.charAt(0).toLowerCase()}${means.slice(1)}` : undefined);
+  const inside = (
+    <>
+      <span className="min-w-0 py-0.5 text-start"><span className={cn('block', WIDGET_BODY)}>{event.title}</span><span className={cn('block', WIDGET_CAPTION)}>{[event.country, clock(event.time)].filter(Boolean).join(', ')}</span></span>
+      <span className={cn('text-end tabular-nums', WIDGET_LABEL)}>{event.forecast !== undefined && event.forecast !== '' ? `${unitText(event.forecast, event.unit)} expected` : event.previous !== undefined && event.previous !== '' ? `${unitText(event.previous, event.unit)} last` : ''}</span>
+      <span className={cn('text-end tabular-nums', WIDGET_VALUE)}>{releaseDay(event.time, now)}</span>
+    </>
+  );
+  return peek.can ? <button {...peek.button} className={cn(RADIUS_CONTROL, TRANSITION, 'can-hover:hover:bg-[var(--ds-hover)] can-hover:hover:shadow-[0_0_0_4px_var(--ds-hover)]', FOCUS_RING)}>{inside}<span className="sr-only">. {means}</span></button> : <div {...peek.bind}>{inside}</div>;
+};
+
+const Release: React.FC<{ event: EconEvent; now: number; open: boolean; onToggle: () => void }> = ({ event, now, open, onToggle }) => {
+  const words = resultWords(event);
+  const means = meaningOf(event.title);
+  const over = isOver(event, now);
   return (
-    <span className="shrink-0 text-right text-[10px] tabular-nums text-[var(--ds-muted)]">
-      {parts.map((p, i) => (
-        <React.Fragment key={i}>
-          {i > 0 && ' · '}
-          {p}
-        </React.Fragment>
-      ))}
-    </span>
+    <div className="min-w-0">
+      <button type="button" aria-expanded={open} onClick={onToggle} className={cn('mk-held -mx-2 w-[calc(100%+1rem)] px-2 py-2 text-start can-hover:hover:bg-[var(--ds-hover)]', RADIUS_CONTROL, TRANSITION, FOCUS_RING)}>
+        <span className="min-w-0">
+          <span className={cn('flex items-center gap-2', WIDGET_VALUE)}><span className="min-w-0">{event.title}</span><Weight of={event.importance} /><Icon name="chevron-down" size={12} className={cn('shrink-0', MUTED, TRANSITION, open && 'rotate-180')} /></span>
+          <span className={cn('block', words ? WIDGET_BODY : WIDGET_LABEL)}>{words ? sentenceCase(words) : over ? 'The figure is not known here' : 'No forecast was given'}</span>
+        </span>
+        <span data-bar=""><Three event={event} /></span>
+        <span className={cn('text-end tabular-nums', WIDGET_LABEL)}>{[clock(event.time), event.country].filter(Boolean).join(', ')}</span>
+      </button>
+      {open ? (
+        <div className="mk-open flex flex-col gap-2.5 pb-3 pt-0.5">
+          {means ? <p className={cn('m-0', WIDGET_BODY)}>{means}</p> : null}
+          <p className={cn('m-0', WIDGET_LABEL)}>
+            {event.importance ? `${WEIGHT[event.importance]}. ` : ''}
+            {event.url ? <QuietLink href={event.url}>The release's own page</QuietLink> : null}
+          </p>
+          <NextSteps steps={[{ label: 'Past readings', icon: 'chart-line', ask: `Show me the past readings of ${event.title}${event.country ? ` for ${event.country}` : ''}` }, over ? { label: 'What was said about it', icon: 'file-text', ask: `What was reported about the latest ${event.title}${event.country ? ` in ${event.country}` : ''}?` } : null]} />
+        </div>
+      ) : null}
+    </div>
   );
 };
 
 export const EconCalendar: React.FC<{ data: EconCalendarArtifact }> = ({ data }) => {
   const compact = useCompact();
-  const live = useLiveData();
+  const [only, setOnly] = useWidgetView<'all' | 'big'>('only', 'all');
+  const [open, setOpen] = useState<string | null>(null);
+  const stamp = data.stamp ?? (data.live ? { source: 'Finnhub' } : undefined);
+  const when = useStamp(stamp);
   const now = Date.now();
-
-  const events = (data.events ?? [])
-    .filter((e) => e?.title && Number.isFinite(new Date(e.time).getTime()))
-    .sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
+  const events = (data.events ?? []).filter((e) => e?.title && Number.isFinite(timeOf(e))).sort((a, b) => timeOf(a) - timeOf(b));
   if (!events.length) return null;
 
-  const updated = relativeTime(live.asOf ?? data.asOf);
-  const header = (
-    <>
-      <SurfaceTitle>{data.title ?? 'Economic calendar'}</SurfaceTitle>
-      <SurfaceSubtitle>{events.length} {events.length === 1 ? 'event' : 'events'}</SurfaceSubtitle>
-    </>
-  );
-  const headerRight = (
-    <div className="flex flex-col items-end gap-0.5">
-      {data.live ? <Badge color={BULL}>Live</Badge> : <SurfaceSubtitle>model data</SurfaceSubtitle>}
-      {updated && <SurfaceSubtitle>Updated {updated}</SurfaceSubtitle>}
-    </div>
-  );
+  const title = data.title ?? 'Economic calendar';
+  if (!stamp) return <UnsourcedCard title={title} about={[...new Set(events.map((e) => e.title))]} />;
+  const ahead = events.filter((e) => !isOver(e, now));
 
-  // ── Compact: the next three upcoming events (last three if all are past). ────
   if (compact) {
-    const upcoming = events.filter((e) => new Date(e.time).getTime() >= now);
-    const picks = upcoming.length ? upcoming.slice(0, 3) : events.slice(-3);
+    // The next one that often moves markets within the coming days, else simply the next one.
+    const soon = ahead.filter((e) => daysFromToday(e.time, now) <= 7);
+    const next = soon.find((e) => e.importance === 3) ?? ahead[0];
+    const out = [...events].reverse().filter((e) => isOver(e, now) && e.actual !== undefined && e.actual !== '');
+    const latest = out.find((e) => e.importance === 3) ?? out[0];
+    const all = next ? ahead.filter((e) => e !== next) : [];
+    const rest = all.slice(0, GLANCE_ITEMS);
+    const means = next ? meaningOf(next.title) : undefined;
+    const words = next ? resultWords(next) : '';
     return (
-      <Surface header={header} right={headerRight}>
-        <div className="divide-y divide-[var(--ds-hairline-soft)] border-t border-[var(--ds-hairline-soft)]">
-          {picks.map((ev, i) => {
-            const label = dayLabelFor(ev.time, now);
-            return (
-              <div key={`${ev.title}-${i}`} className="flex items-center gap-2 px-3 py-1.5">
-                <span className="w-16 shrink-0 text-[11px] tabular-nums text-[var(--ds-muted)]">
-                  {label === 'Today' ? timeLabel(ev.time) : label}
-                </span>
-                <ImportanceDots importance={ev.importance} />
-                <span className="min-w-0 flex-1 truncate text-xs font-medium text-[var(--ds-ink)]">{ev.title}</span>
+      <Surface tone="plain">
+        <SurfaceBody className="pt-[var(--widget-pad)]">
+          <LinkGroup>
+            <Glance>
+              <div className="mk-quote">
+                <div className="min-w-0">
+                  <SurfaceTitle>{title}</SurfaceTitle>
+                  {next ? (
+                    <>
+                      <p className="m-0"><span className={WIDGET_FIGURE}>{next.title}</span>{next.country ? <span className={cn('ms-2', WIDGET_LABEL)}>{next.country}</span> : null}</p>
+                      <PeekLine className={cn('mt-0.5', WIDGET_BODY)}>{`Due ${releaseDue(next.time, now)}. ${words ? `${sentenceCase(words)}.` : means ?? ''}`}</PeekLine>
+                    </>
+                  ) : <p className={cn('m-0', WIDGET_BODY)}>Everything on this list is out.</p>}
+                  {latest ? <p className={cn('m-0 mt-0.5', WIDGET_LABEL)}>{`Out ${releaseDay(latest.time, now).toLowerCase() === 'yesterday' ? 'yesterday' : releaseDay(latest.time, now) === 'Today' ? 'today' : `on ${dayText(latest.time, now)}`}: ${latest.title}, ${resultWords(latest).split('. ')[0]}.`}</p> : null}
+                  <GlanceMeta items={when} className="mt-1" />
+                </div>
+                {rest.length ? (
+                  <div className="mk-next">
+                    {rest.map((e, i) => <NextRow key={`${e.title}:${i}`} id={`${e.title}:${i}`} event={e} now={now} />)}
+                    {all.length > rest.length ? <p className={cn('m-0', WIDGET_CAPTION)}><span className="col-span-full">{`and ${all.length - rest.length} more`}</span></p> : null}
+                  </div>
+                ) : null}
               </div>
-            );
-          })}
-        </div>
+            </Glance>
+          </LinkGroup>
+        </SurfaceBody>
       </Surface>
     );
   }
 
-  // ── Detailed: timeline strip + day-grouped rows. ─────────────────────────────
-  const groups: { label: string; events: EconEvent[] }[] = [];
-  for (const ev of events) {
-    const label = dayLabelFor(ev.time, now);
+  const big = events.filter((e) => e.importance === 3);
+  const mixed = events.length > 3 && big.length > 0 && big.length < events.length;
+  const list = mixed && only === 'big' ? big : events;
+  const groups: { day: string; time: string; events: { event: EconEvent; id: string }[] }[] = [];
+  list.forEach((event) => {
+    const day = releaseDay(event.time, now);
+    const row = { event, id: `${event.time}:${event.title}` };
     const last = groups[groups.length - 1];
-    if (last && last.label === label) last.events.push(ev);
-    else groups.push({ label, events: [ev] });
-  }
+    if (last?.day === day) last.events.push(row);
+    else groups.push({ day, time: event.time, events: [row] });
+  });
+  const next = list.find((e) => !isOver(e, now));
+  const drawn = list.some((e) => [e.actual, e.forecast, e.previous].map(numberIn).filter(finite).length > 1);
 
   return (
-    <Surface header={header} right={headerRight}>
-      <TimelineStrip events={events} now={now} />
-      <div>
-        {groups.map((group) => (
-          <section key={group.label}>
-            <div className="sticky top-0 border-b border-[var(--ds-hairline-soft)] bg-[var(--ds-well)] px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-muted)]">
-              {group.label}
-            </div>
-            <ul className="divide-y divide-[var(--ds-hairline-soft)]">
-              {group.events.map((ev, i) => (
-                <li key={`${ev.title}-${i}`} className="flex items-center gap-2 px-3 py-1.5 transition-colors duration-200 hover:bg-[var(--ds-well)]">
-                  <span className="w-12 shrink-0 text-[11px] tabular-nums text-[var(--ds-muted)]">{timeLabel(ev.time)}</span>
-                  {ev.country && (
-                    <span className="shrink-0 rounded bg-[var(--ds-well)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--ds-muted)]">
-                      {ev.country}
-                    </span>
-                  )}
-                  <ImportanceDots importance={ev.importance} />
-                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--ds-ink)]">{ev.title}</span>
-                  <StatLine event={ev} now={now} />
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-      </div>
+    <Surface
+      header={<><SurfaceTitle>{title}</SurfaceTitle><GlanceMeta items={[`${events.length} ${events.length === 1 ? 'release' : 'releases'}`, ahead.length ? `next ${releaseDue(ahead[0].time, now)}` : 'all out']} /></>}
+      footer={<><StampLine stamp={stamp} />{events.some((e) => clock(e.time)) ? <p className={cn('m-0', WIDGET_CAPTION)}>Times are in your own time zone.</p> : null}</>}
+    >
+      <SurfaceBody className="flex flex-col gap-2">
+        {mixed ? <div><Segmented<'all' | 'big'> size="sm" label="Show" value={only} onChange={setOnly} options={[{ value: 'all', label: 'All releases' }, { value: 'big', label: 'Market movers' }]} /></div> : null}
+        <Glance>
+          <div className="mk-when">
+            {groups.map((g, at) => (
+              <React.Fragment key={g.day}>
+                <div data-when="" data-past={g.events.every((r) => isOver(r.event, now)) || undefined} data-next={g.events.some((r) => r.event === next) || undefined} data-last={at === groups.length - 1 || undefined}>
+                  <span className={cn('block', WIDGET_VALUE)}>{g.day}</span>
+                  {/^[A-Z][a-z]+day$|^Tomorrow$/.test(g.day) ? <span className={cn('block', WIDGET_CAPTION)}>{dayText(g.time, now)}</span> : null}
+                </div>
+                <div className="min-w-0">{g.events.map((r) => <Release key={r.id} event={r.event} now={now} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} />)}</div>
+              </React.Fragment>
+            ))}
+          </div>
+        </Glance>
+        {drawn ? (
+          <p className={cn('m-0 flex flex-wrap items-center gap-x-4', WIDGET_CAPTION)}>
+            <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-3 w-0.5 rounded-sm bg-[var(--ds-faint)]" />last time</span>
+            <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="size-2.5 rounded-full border-2 border-[var(--ds-muted)]" />expected</span>
+            <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="size-2.5 rounded-full bg-[var(--ds-ink)]" />what came</span>
+          </p>
+        ) : null}
+      </SurfaceBody>
     </Surface>
   );
 };

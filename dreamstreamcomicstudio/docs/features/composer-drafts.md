@@ -9,7 +9,7 @@ This is the composer's G20 rule ("Never lose a draft") as built. It covers the C
 
 ## The one store (`services/composerDrafts.ts`)
 
-- **A draft** is `{ text, attachments, seeds, lost, at }`. It belongs to an **owner** (`sessionIdentity.identityKey`:
+- **A draft** is `{ text, attachments, seeds, lost, at, waiting? }`. It belongs to an **owner** (`sessionIdentity.identityKey`:
   the account id, or `guest` signed out), a **surface** and the conversation it is for:
 
   | Surface | Box | Id |
@@ -37,6 +37,8 @@ This is the composer's G20 rule ("Never lose a draft") as built. It covers the C
 - **A draft clears** when its box sends it (exactly the words and files that went), after **seven days** without an edit,
   and on an **account change**: `forgetOtherIdentities` drops the other owners' drafts from memory and storage, and a
   late write for an owner who left (a reply that answers after sign-out) is ignored. Deleting a chat drops its draft.
+- **A question from the file reader** that waits for an answer is kept beside the drafts, `ds.reader.asks.v1.<owner>`, by the
+  same rules (`services/reader/waitingAsks.ts`). One that is not sent joins the draft of its chat (`changeComposerDraft`).
 - **No owner** (a test, the QA scenes): the box gets a memory slot of its own that goes with it, exactly as plain
   component state did.
 - `withPrefill(draft, add, last)`: words go after the draft on a new line (a blank line between). The same words already
@@ -86,6 +88,8 @@ This is the composer's G20 rule ("Never lose a draft") as built. It covers the C
 - **A new chat** lives only in memory until its first message, so a chat with a draft counts as in use: when Chat opens
   again (after a visit elsewhere, or a reload) on a chat that was never stored but still has a draft, it opens that chat
   again, blank, under the same id, with its words; and synced history arriving never drops it.
+- **A message that waits for the answer in front of it** (`useQueuedMessage`) is kept with the draft (`waiting`). Leaving
+  the chat puts it back in the box; so does a reload, before anything typed since. It is never sent by itself after either.
 - A seed (`seedText`) is in the box from its first frame, after any draft (`initialText`). `dreamstream:compose`
   (Chat home's starters, a Learning path step) goes through `withPrefill` like Comic Studio's prefills: after the
   draft, taking only an untouched prefill's place; `append: true` (a handoff) always goes after and stays.
@@ -121,7 +125,8 @@ clears it; a sign-out drops it with the thread.
 - `components/chat/ChatComposer.drafts.test.tsx`: A→B→A with a pasted file, the title editor not following, a reload
   naming the file (as "Pasted text"), the box's height for a draft that comes back, a polish that answers after a switch,
   `dreamstream:compose` after the draft, the pasted file never sent twice through a remount and a late confirmation, a
-  refusal bringing it back once, a late failure for a held turn bringing nothing back.
+  refusal bringing it back once, a late failure for a held turn bringing nothing back, a waiting message back in the box
+  after a reload.
 - `components/chat/AIChatPlatform.drafts.test.tsx`: a chat switch in the real platform mounts the next view fresh; a
   deleted chat's draft goes; a new chat's draft comes back with its chat after a remount and a reload (and synced history
   keeps it), while an empty new chat does not.

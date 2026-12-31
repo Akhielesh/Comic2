@@ -40,6 +40,7 @@ import {
   syncFromCloud,
   branchSession,
   isChatOwnedBy,
+  saveChatSessionHere,
   type ChatSession,
 } from './chatStorage';
 import { pushSession } from './chatSync';
@@ -302,5 +303,29 @@ describe('chat history is scoped to the account that owns it', () => {
     expect(cloud.upserts).toEqual([]);
     await pushSession({ ...chat('B: fine'), ownerUserId: B });
     expect(cloud.upserts.map((u) => [u.user_id, u.data.title])).toEqual([[B, 'B: fine']]);
+  });
+});
+
+describe('an answer still being written', () => {
+  const pendingAnswer = { turnId: 'a', runId: 'run-1', startedAt: 1 };
+  const asked = { id: 'q', role: 'user' as const, content: 'A question', createdAt: 1, pendingAnswer };
+
+  it('is saved on this device while it grows, and goes to the account only when it is there', async () => {
+    signIn(A);
+    setChatSessionUser(A);
+    const session = chat('Tides', { turns: [asked, { id: 'a', role: 'assistant', content: 'High ti', createdAt: 2 }] });
+    await saveChatSessionHere(session);
+    await flush();
+    expect((await getChatSession(session.id))?.turns[1].content).toBe('High ti');
+    expect(cloud.upserts).toHaveLength(0);
+    await saveChatSession(session);
+    await flush();
+    expect(cloud.upserts.length).toBeGreaterThan(0);
+  });
+
+  it('stays with the chat it was asked in: a branch does not wait for it', () => {
+    const copy = branchSession(chat('Tides', { turns: [asked] }), 'q');
+    expect(copy.turns[0].pendingAnswer).toBeUndefined();
+    expect(copy.turns[0].content).toBe('A question');
   });
 });

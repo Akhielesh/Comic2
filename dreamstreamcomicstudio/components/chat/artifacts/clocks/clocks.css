@@ -1,0 +1,17 @@
+/* The world clocks. Loaded with the card, not with every page. Widths are container queries on .glance. */
+
+.wc-row {
+  display: grid;
+  gap: 0.25rem 1rem;
+  align-items: center;
+}
+@container glance (min-width: 35rem) {
+  .wc-row { grid-template-columns: var(--wc-names) minmax(0, 1fr); }
+}
+
+/* The hand of the strip glides to the hour that was picked and follows a finger without delay. */
+.wc-hand { transition: transform var(--ds-motion-medium) var(--ds-ease); }
+[data-dragging] .wc-hand { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .wc-hand { transition: none; }
+}

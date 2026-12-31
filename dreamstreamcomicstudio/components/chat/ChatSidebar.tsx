@@ -10,6 +10,7 @@ import { iconByName, colorByKey } from '../../services/chatProjectStyle';
 import { useTheme, type ThemePreference } from '../../services/theme';
 import { IconButton } from '../ds/IconButton';
 import { isImeComposing } from '../ds/enterKey';
+import { SourcesLine } from '../usage/sources/SourceChip';
 import {
   SIDEBAR_BG, HAIRLINE, MENU, MENU_ITEM, MUTED, INK, LABEL, TRANSITION,
   PRIMARY_BTN, CONTROL_BTN, NAV_ROW, NAV_ROW_ACTIVE, RAIL_ROW, RAIL_ROW_ACTIVE,
@@ -593,6 +594,7 @@ const ChatSidebarView: React.FC<ChatSidebarProps> = ({
 
       {/* Footer respects the home-indicator safe area when shown as a mobile drawer. */}
       <div className="px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] border-t border-[var(--ds-hairline)]">
+        <SourcesLine />
         <FooterAccount
           userName={displayName}
           subLine={subLine}

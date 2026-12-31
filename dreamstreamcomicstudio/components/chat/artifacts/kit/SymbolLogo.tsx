@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
+import { cn } from '../../../../lib/utils';
+import { WIDGET_CAPTION } from '../../studioDesign';
 
-// SymbolLogo — a real company / crypto brand mark for a ticker, with a graceful
-// seeded-gradient initials fallback. Shared by every finance card (MarketCard,
-// TickerTape, EarningsCountdown, PortfolioCard, comparison cards) so a ticker looks
-// like the company, not a coloured monogram.
+// SymbolLogo — a real company / crypto brand mark for a ticker, and its letters on a
+// quiet disc when there is none. Shared by every finance card (MarketCard, TickerTape,
+// EarningsCountdown, PortfolioCard, comparison cards) so a ticker looks like the company.
 //
 // Logos are pulled from a keyless CDN as plain <img> sources (no server fetch, no
 // CORS read), tried in order; the moment one loads we keep it, and if every source
-// 404s we render the calm initials avatar. Failed URLs are remembered per-symbol for
+// 404s we draw the letters. Failed URLs are remembered per-symbol for
 // the session so we don't re-hit dead endpoints on every re-render.
 
 const cleanSymbol = (s: string): string => s.replace(/[^A-Za-z0-9.-]/g, '').toUpperCase();
@@ -52,14 +53,17 @@ export const symbolLogoSources = (symbolRaw: string, kindHint?: 'stock' | 'crypt
   ];
 };
 
-const seededGradient = (seed: string): string => {
-  let h = 0;
-  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) % 360;
-  return `linear-gradient(135deg, hsl(${h} 45% 60%), hsl(${(h + 40) % 360} 45% 48%))`;
-};
-const initialsOf = (symbol?: string, name?: string): string => {
+/** Two letters at the smallest text size (12 px) need a disc of 28; a smaller one holds a single letter. */
+const TWO_LETTERS_FROM = 28;
+/** "SB" for Sample Bank, "S" where the disc is too small for both. Pure. */
+export const initialsOf = (symbol: string | undefined, name: string | undefined, size: number): string => [...letters(symbol, name)].slice(0, size < TWO_LETTERS_FROM ? 1 : 2).join('');
+/** What sort of company it is says nothing about which: Apple Inc. is A, not AI. */
+const LEGAL_FORM = /^(?:the|inc|incorporated|corp|corporation|co|company|ltd|limited|llc|lp|plc|ag|se|sa|nv|spa|gmbh|ab|asa|oyj|kk|holdings?|class|cl|common|stock|ordinary|shares?|adr)$/i;
+const letters = (symbol?: string, name?: string): string => {
   if (name) {
-    const words = name.replace(/[^A-Za-z0-9 ]/g, '').split(/\s+/).filter(Boolean);
+    const all = name.replace(/[^A-Za-z0-9 ]/g, '').split(/\s+/).filter(Boolean);
+    const own = all.filter((w) => !LEGAL_FORM.test(w));
+    const words = own.length ? own : all;
     if (words.length) return words.slice(0, 2).map((w) => w[0]).join('').toUpperCase();
   }
   return (symbol ?? '?').replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || '?';
@@ -108,14 +112,9 @@ export const SymbolLogo: React.FC<SymbolLogoProps> = ({ symbol, name, size = 36,
     );
   }
 
-  // Fallback — the calm seeded-gradient monogram (matches the prior look everywhere).
   return (
-    <span
-      className={`inline-flex shrink-0 items-center justify-center font-bold text-white ${rounded} ${className}`}
-      style={{ ...style, background: seededGradient(symbol || name || '?'), fontSize: Math.round(size * 0.32) }}
-      aria-label={name || symbol}
-    >
-      {initialsOf(symbol, name)}
+    <span className={cn('inline-flex shrink-0 items-center justify-center bg-[var(--ds-well)]', WIDGET_CAPTION, rounded, className)} style={style} aria-label={name || symbol}>
+      {initialsOf(symbol, name, size)}
     </span>
   );
 };

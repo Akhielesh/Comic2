@@ -151,6 +151,25 @@ describe('an answer the person stopped', () => {
     expect(net.streams[1].body.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
   });
 
+  it('a second version stopped part-way leaves the first one a step back', async () => {
+    await mount();
+    await send();
+    await act(async () => { net.streams[0].resolve({ text: 'High tide is at 14:05, low tide at 20:12.', model: 'test/model' }); });
+    await flush();
+    click('retry');
+    await waitFor(() => expect(net.streams).toHaveLength(2));
+    await act(async () => { net.streams[1].opts.onDelta?.('The tides tod'); });
+    click('stop');
+    await flush();
+    const last = (await stored()).turns.at(-1)!;
+    expect(last).toMatchObject({ content: 'The tides tod', stopped: true, activeVariant: 1 });
+    expect(last.variants?.map((v) => v.content)).toEqual(['High tide is at 14:05, low tide at 20:12.', 'The tides tod']);
+    // On screen: the note, and the way back to the whole answer.
+    const view = render(<ChatMessageView turn={last} isLast onRegenerate={() => {}} onSelectVariant={() => {}} />);
+    expect(within(view.container).getByText('You stopped this answer.')).toBeTruthy();
+    expect(within(view.container).getByText('2/2')).toBeTruthy();
+  });
+
   it('stopped before a word: no empty bubble, a way to ask again, and nothing sent back as an answer', async () => {
     await mount();
     await send();

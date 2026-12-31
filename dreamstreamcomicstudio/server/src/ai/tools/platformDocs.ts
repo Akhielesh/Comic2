@@ -19,11 +19,13 @@
 // is read from the object's own properties, and the binding exists only when the tools are enabled, so with
 // PLATFORM_DOCS unset every agent path builds exactly the ToolContext it built before.
 import type { Request } from 'express';
+import type {} from '../../types/requestUser.js';
 import { PLATFORM_DOCS_STAGE, platformDocsAllowed, platformKillSwitchOn, type PlatformStage } from '../../../../shared/platform/flags.js';
 import { hydrateAccessProfile } from '../../middleware/requireAdmin.js';
 import { getAllowanceStatus } from '../../services/platformAllowance.js';
 import { logger } from '../../lib/logger.js';
 import { addressesIn } from '../../../../packages/platform-core/src/email/index.js';
+import { MATERIAL_HEADER } from '../../../../shared/files/blocks.js';
 
 /** Why the platform tools are off for a request (or 'on'). */
 export type PlatformDocsReason = 'on' | 'kill-switch' | 'stage' | 'signed-out' | 'lookup-failed';
@@ -134,8 +136,8 @@ const SCOPES = new WeakMap<object, PlatformToolScope>();
 // its closing quotes) fails closed: a paste that itself holds a `"""` line, or a file name with a `]` in it, cannot
 // end the block early and turn the rest of the paste into "typed" text.
 
-/** The line that opens a pasted-text block in a chat message (see above). */
-export const PASTED_BLOCK_HEADER = /(?:^|\n)\[Pasted text — /;
+/** The line that opens a pasted text, a book's or a file's words in a chat message (shared/files/blocks.ts). */
+export const PASTED_BLOCK_HEADER = MATERIAL_HEADER;
 
 /** Split a user message into what the person typed and what they pasted (see above). Pure; never throws. */
 export const splitUserText = (text: string): { typed: string; pasted: string } => {

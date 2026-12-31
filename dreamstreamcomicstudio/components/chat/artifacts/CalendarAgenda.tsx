@@ -1,706 +1,447 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  CalendarPlus, ChevronLeft, ChevronRight, Clock, ExternalLink, MapPin, Pencil, Trash2, Users, Video, Loader2, Check, Sparkles
-} from 'lucide-react';
+// The person's own calendar. In the answer it says what is next, where, and when to leave, over the day as one line of
+// time. Opened, a day, a week as seven lines on one scale, or a month; each plan opens in its place with who comes, what
+// to have looked at before and the way there; free time is found here, and with the right to write it is filled from here.
+// Every button that writes to the calendar says what it does and who hears of it.
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CalendarAgendaArtifact, CalendarEventView } from '../../../apiTypes';
-import {
-  Surface, SurfaceTitle, SurfaceSubtitle, Badge, useCompact, DetailPopover, anchorFromEvent,
-  type PopoverAnchor, BULL, BEAR, NEUTRAL, withAlpha
-} from './kit';
-import { TONE_CHIP } from '../studioDesign';
-import { fetchAgenda, mutateEvent, type CalendarAction, type MutateResult } from '../../../services/calendarApi';
+import { cn } from '../../../lib/utils';
 import { findFreeSlots, subtractBusy } from '../../../shared/freeTime';
-
-// The connected Google Calendar, as a calm-studio widget.
-//  • detailed — Agenda / Week / Month views with a click-to-detail popover per event;
-//    when the connection has write access you can create, edit, RSVP and delete inline
-//    (each calls the scoped mutate route — the same confirmed path the chat draft uses).
-//  • compact — the next three upcoming events as glance rows.
-
-const DAY_MS = 86_400_000;
-/** The most events one agenda read returns (the server's connector cap). */
-const AGENDA_PAGE = 50;
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
-const startOfDay = (t: number): number => {
-  const d = new Date(t);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-};
-const ms = (iso?: string | null): number => (iso ? new Date(iso).getTime() : NaN);
-const localTz = (): string => {
-  try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return 'UTC'; }
-};
-
-const dayLabel = (t: number, now: number): string => {
-  const diff = Math.round((startOfDay(t) - startOfDay(now)) / DAY_MS);
-  if (diff === 0) return 'Today';
-  if (diff === 1) return 'Tomorrow';
-  if (diff === -1) return 'Yesterday';
-  return new Date(t).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-};
-const timeLabel = (ev: CalendarEventView): string => {
-  if (ev.allDay) return 'All day';
-  const s = ms(ev.start);
-  if (!Number.isFinite(s)) return '';
-  const start = new Date(s).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  const e = ms(ev.end);
-  if (!Number.isFinite(e)) return start;
-  const end = new Date(e).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  return `${start} – ${end}`;
-};
-
-// Google calendarColorId → a tasteful hex; default to the brand accent.
-const COLOR_BY_ID: Record<string, string> = {
-  '1': '#7986cb', '2': '#33b679', '3': '#8e24aa', '4': '#e67c73', '5': '#f6bf26',
-  '6': '#f4511e', '7': '#039be5', '8': '#616161', '9': '#3f51b5', '10': '#0b8043', '11': '#d50000'
-};
-const eventColor = (ev: CalendarEventView): string => (ev.colorId && COLOR_BY_ID[ev.colorId]) || 'var(--ds-accent)';
-
-// RSVP is status: Going / Maybe / Declined read the status inks (words beside them), never a spelled hue.
-const RSVP_TINT: Record<string, string> = { accepted: BULL, declined: BEAR, tentative: 'var(--ds-warning-text)' };
-const RSVP_TONE = { accepted: 'success', tentative: 'warning', declined: 'danger' } as const;
-const rsvpLabel: Record<string, string> = { accepted: 'Going', declined: 'Declined', tentative: 'Maybe', needsAction: 'Invited' };
+import { Button, Collapse, IconButton, Segmented, toast } from '../../ds';
+import { Icon } from '../../icons';
+import { FOCUS_RING, INK, MUTED, RADIUS_CONTROL, STATUS_INK, WIDGET_BODY, WIDGET_CAPTION, WIDGET_CAPTION_SIZE, WIDGET_LABEL, WIDGET_LABEL_SIZE, WIDGET_LEAD, WIDGET_TITLE, WIDGET_VALUE, WRAP_TEXT } from '../studioDesign';
+import { CalendarLine } from './calendar/CalendarLine';
+import { EventForm } from './calendar/EventForm';
+import { PlanDetails } from './calendar/PlanDetails';
+import { addDays, barsOn, busyMinutes, clashesIn, clock, counts, dayName, farPlace, guestWords, hoursFor, leavingFor, longestFree, minuteOn, named, onDay, placeOf, plansOn, readPlans, span, startOfDay, timesOf, upcoming, videoOf, type Leaving, type Plan } from './calendar/model';
+import { useCalendar, type CalendarState } from './calendar/useCalendar';
+import { useWays } from './calendar/useWays';
+import { useMinute } from './clocks/useMinute';
+import { formatClock } from '../trip/format';
+import { Glance, GlanceMeta, LinkGroup, PeekLine, Surface, SurfaceBody, SurfaceTitle, useCardFrame, useCompact, useLinked, useWidgetView } from './kit';
+import './calendar/calendar.css';
 
 type View = 'agenda' | 'week' | 'month';
-
-type Popover =
-  | { kind: 'event'; anchor: PopoverAnchor; event: CalendarEventView }
-  | { kind: 'day'; anchor: PopoverAnchor; date: number }
-  | { kind: 'create'; anchor: PopoverAnchor; slot?: FreeSlotView }
-  | { kind: 'edit'; anchor: PopoverAnchor; event: CalendarEventView }
-  | null;
-
-const sortByStart = (a: CalendarEventView, b: CalendarEventView): number => (ms(a.start) || 0) - (ms(b.start) || 0);
-
-/** An open slot drawn on the calendar (from calendar_find_free_time, or computed here on demand). */
-interface FreeSlotView {
+interface Slot {
   start: string;
   end: string;
 }
-
-const slotLabel = (slot: FreeSlotView): string => {
-  const fmt = (iso: string) => new Date(ms(iso)).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  return `${fmt(slot.start)} – ${fmt(slot.end)}`;
-};
-
-/** A new event seeded from a free slot: its start, one hour (or the whole slot if shorter). */
-const eventFromSlot = (slot: FreeSlotView): CalendarEventView => {
-  const start = ms(slot.start);
-  const end = Math.min(ms(slot.end), start + 60 * 60_000);
-  return { id: '', title: '', start: new Date(start).toISOString(), end: new Date(end).toISOString() };
-};
-
-/** The free-slot chip: a dashed outline in the success tone, tappable to book when writable. */
-const FREE_CHIP =
-  'block w-full truncate rounded-md border border-dashed border-[var(--ds-success)] bg-[color-mix(in_srgb,var(--ds-success)_8%,transparent)] px-1.5 py-1 text-left text-[10px] font-medium text-[var(--ds-success-text)]';
-
-// ---------------------------------------------------------------- Event form --
-// One compact form drives both "create" and "edit" (seeded from an event).
-interface FormProps {
-  initial?: CalendarEventView;
-  busy: boolean;
-  error?: string;
-  onCancel: () => void;
-  onSubmit: (params: Record<string, unknown>) => void;
-}
-const toDateInput = (iso?: string | null): string => {
-  const t = ms(iso);
-  if (!Number.isFinite(t)) return new Date().toISOString().slice(0, 10);
-  const d = new Date(t);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
-const toTimeInput = (iso?: string | null, fallbackHour = 9): string => {
-  const t = ms(iso);
-  const d = Number.isFinite(t) ? new Date(t) : (() => { const x = new Date(); x.setHours(fallbackHour, 0, 0, 0); return x; })();
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-};
-
-const EventForm: React.FC<FormProps> = ({ initial, busy, error, onCancel, onSubmit }) => {
-  const nextHour = useMemo(() => { const d = new Date(); d.setHours(d.getHours() + 1, 0, 0, 0); return d; }, []);
-  const [title, setTitle] = useState(initial?.title && initial.title !== '(busy)' ? initial.title : '');
-  const [allDay, setAllDay] = useState(Boolean(initial?.allDay));
-  const [date, setDate] = useState(toDateInput(initial?.start ?? nextHour.toISOString()));
-  const [start, setStart] = useState(toTimeInput(initial?.start ?? nextHour.toISOString(), nextHour.getHours()));
-  const [end, setEnd] = useState(toTimeInput(initial?.end ?? new Date(nextHour.getTime() + DAY_MS / 24).toISOString(), nextHour.getHours() + 1));
-  const [location, setLocation] = useState(initial?.location ?? '');
-  const [attendees, setAttendees] = useState((initial?.attendees || []).map((a) => a.email).filter(Boolean).join(', '));
-
-  const submit = () => {
-    if (!title.trim()) return;
-    const tz = localTz();
-    const startIso = allDay ? date : `${date}T${start}:00`;
-    const endIso = allDay ? date : `${date}T${end}:00`;
-    onSubmit({
-      title: title.trim(),
-      start: startIso,
-      end: endIso,
-      allDay,
-      location: location.trim() || undefined,
-      attendees: attendees.split(',').map((s) => s.trim()).filter(Boolean),
-      timeZone: tz
-    });
-  };
-
-  const inputCls = 'w-full rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface)] px-2.5 py-1.5 text-[13px] text-[var(--ds-ink)] outline-none focus:border-[var(--ds-accent)]';
-  return (
-    <div className="w-[20rem] max-w-full space-y-2.5">
-      <input className={inputCls} placeholder="Event title" value={title} autoFocus onChange={(e) => setTitle(e.target.value)} />
-      <label className="flex items-center gap-2 text-[12px] text-[var(--ds-muted)]">
-        <input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} className="accent-[var(--ds-accent)]" />
-        All-day
-      </label>
-      <div className="flex gap-2">
-        <input type="date" className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} />
-        {!allDay && (
-          <>
-            <input type="time" className={inputCls} value={start} onChange={(e) => setStart(e.target.value)} />
-            <input type="time" className={inputCls} value={end} onChange={(e) => setEnd(e.target.value)} />
-          </>
-        )}
-      </div>
-      <input className={inputCls} placeholder="Location (optional)" value={location} onChange={(e) => setLocation(e.target.value)} />
-      <input className={inputCls} placeholder="Guests — emails, comma-separated (optional)" value={attendees} onChange={(e) => setAttendees(e.target.value)} />
-      {error && <p className="text-[11px] text-[var(--ds-danger-text)]">{error}</p>}
-      <div className="flex items-center justify-end gap-2 pt-0.5">
-        <button onClick={onCancel} className="rounded-lg px-2.5 py-1.5 text-[12px] font-medium text-[var(--ds-muted)] hover:bg-[var(--ds-hover)]">Cancel</button>
-        <button
-          onClick={submit}
-          disabled={busy || !title.trim()}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--ds-accent)] px-3 py-1.5 text-[12px] font-semibold text-white transition-colors hover:bg-[var(--ds-accent-hover)] disabled:opacity-50"
-        >
-          {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          {initial ? 'Save changes' : 'Create event'}
-        </button>
-      </div>
-    </div>
-  );
-};
-
-// --------------------------------------------------------------- Event detail --
-const Detail: React.FC<{
-  event: CalendarEventView;
-  now: number;
-  canWrite: boolean;
-  busy: boolean;
-  error?: string;
-  onEdit: () => void;
-  onDelete: () => void;
-  onRsvp: (r: 'accepted' | 'declined' | 'tentative') => void;
-}> = ({ event, now, canWrite, busy, error, onEdit, onDelete, onRsvp }) => {
-  const invited = (event.attendees || []).some((a) => a.self) || Boolean(event.responseStatus && event.responseStatus !== 'accepted');
-  const isPast = Number.isFinite(ms(event.end)) ? ms(event.end) < now : ms(event.start) < now;
-  return (
-    <div className="space-y-2.5">
-      <div className="flex items-center gap-1.5 text-[12px] text-[var(--ds-muted)]">
-        <Clock className="h-3.5 w-3.5 shrink-0" />
-        <span className="tabular-nums">{dayLabel(ms(event.start) || now, now)} · {timeLabel(event)}</span>
-      </div>
-      {event.location && (
-        <div className="flex items-start gap-1.5 text-[12px] text-[var(--ds-ink)]">
-          <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--ds-muted)]" />
-          <span className="break-words">{event.location}</span>
-        </div>
-      )}
-      {event.hangoutLink && (
-        <a href={event.hangoutLink} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--ds-accent-soft)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--ds-accent)] hover:bg-[var(--ds-active)]">
-          <Video className="h-3.5 w-3.5" /> Join video call
-        </a>
-      )}
-      {event.description && <p className="whitespace-pre-wrap break-words text-[12px] leading-relaxed text-[var(--ds-muted)]">{event.description.slice(0, 600)}</p>}
-      {!!(event.attendees && event.attendees.length) && (
-        <div className="flex items-start gap-1.5 text-[12px] text-[var(--ds-muted)]">
-          <Users className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>{event.attendees.length} guest{event.attendees.length === 1 ? '' : 's'}{event.organizer?.name ? ` · ${event.organizer.name}` : ''}</span>
-        </div>
-      )}
-      {error && <p className="text-[11px] text-[var(--ds-danger-text)]">{error}</p>}
-
-      {canWrite && invited && !isPast && (
-        <div className="flex items-center gap-1.5 pt-0.5">
-          {(['accepted', 'tentative', 'declined'] as const).map((r) => {
-            const active = event.responseStatus === r;
-            return (
-              <button
-                key={r}
-                disabled={busy}
-                onClick={() => onRsvp(r)}
-                className={`flex-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition-colors disabled:opacity-50 ${active ? `border-transparent ${TONE_CHIP[RSVP_TONE[r]]}` : 'border-[var(--ds-hairline)] text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]'}`}
-                aria-pressed={active}
-              >
-                {r === 'accepted' ? 'Yes' : r === 'tentative' ? 'Maybe' : 'No'}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      <div className="flex items-center justify-between gap-2 border-t border-[var(--ds-hairline-soft)] pt-2.5">
-        {event.htmlLink ? (
-          <a href={event.htmlLink} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[12px] font-medium text-[var(--ds-accent)] hover:underline">
-            <ExternalLink className="h-3.5 w-3.5" /> Open
-          </a>
-        ) : <span />}
-        {canWrite && (
-          <div className="flex items-center gap-1">
-            <button disabled={busy} onClick={onEdit} title="Edit" className="rounded-lg p-1.5 text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] disabled:opacity-50"><Pencil className="h-3.5 w-3.5" /></button>
-            <button disabled={busy} onClick={onDelete} title="Delete" className="rounded-lg p-1.5 text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-danger-text)] disabled:opacity-50">{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}</button>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-};
-
-const inOrder = (events: CalendarEventView[] | undefined): CalendarEventView[] => (events ?? []).filter((e) => e?.id).slice().sort(sortByStart);
-
-/** The event a write left on the calendar, from what the calendar answered and, where it said nothing, what was sent. */
-const savedEvent = (params: Record<string, unknown>, result: MutateResult | undefined, before?: CalendarEventView): CalendarEventView => {
-  const text = (k: string) => (typeof params[k] === 'string' ? (params[k] as string) : undefined);
-  const said = Object.fromEntries(Object.entries(result?.event ?? {}).filter(([, v]) => v !== undefined && v !== null)) as Partial<CalendarEventView>;
-  const start = text('start');
-  return {
-    ...before,
-    title: text('title') ?? before?.title ?? 'Event',
-    start: start ?? before?.start,
-    end: text('end') ?? before?.end,
-    allDay: typeof params.allDay === 'boolean' ? params.allDay : before?.allDay,
-    location: text('location') ?? before?.location,
-    ...said,
-    id: said.id ?? result?.eventId ?? before?.id ?? `saved:${start}`
-  } as CalendarEventView;
-};
-
-// --------------------------------------------------------------------- Widget --
-export const CalendarAgenda: React.FC<{ data: CalendarAgendaArtifact; initialView?: View }> = ({ data, initialView }) => {
-  const compact = useCompact();
-  const now = Date.now();
-  const [view, setView] = useState<View>(initialView ?? data.view ?? 'agenda');
-  // Free time: shown when the AI found it (calendar_find_free_time), or on demand from the toggle.
-  const [showFree, setShowFree] = useState<boolean>(Boolean(data.freeSlots?.length));
-  const [events, setEvents] = useState<CalendarEventView[]>(() => inOrder(data.events));
-  const eventsNow = useRef(events);
-  eventsNow.current = events;
-  const [popover, setPopover] = useState<Popover>(null);
-  const [cursor, setCursor] = useState<number>(now); // month/week navigation anchor
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | undefined>();
-  const [flash, setFlash] = useState<string | undefined>();
-
-  const canWrite = Boolean(data.canWrite && data.connectionId);
-
-  // What was just saved here and has not come back in a read yet. It counts as busy at once: a read that fails, or that
-  // is a moment behind, must not offer the same time again.
-  const unread = useRef(new Map<string, CalendarEventView>());
-  const take = useCallback((list: CalendarEventView[] | undefined) => {
-    const read = inOrder(list);
-    for (const e of read) unread.current.delete(e.id);
-    setEvents(unread.current.size ? inOrder([...read, ...unread.current.values()]) : read);
-  }, []);
-
-  // A refresh hands this card a new answer: show it.
-  const given = useMemo(() => JSON.stringify(data.events ?? []), [data.events]);
-  const shown = useRef(given);
-  useEffect(() => {
-    if (shown.current === given) return;
-    shown.current = given;
-    take(data.events);
-  }, [given, data.events, take]);
-
-  const reload = useCallback(async () => {
-    if (!data.connectionId) return;
-    try {
-      const r = await fetchAgenda(data.connectionId, {
-        max: AGENDA_PAGE,
-        ...(data.window?.timeMin ? { timeMin: data.window.timeMin } : {}),
-        ...(data.window?.timeMax ? { timeMax: data.window.timeMax } : { days: 45 })
-      });
-      take(r.events);
-    } catch { /* keep the last good list */ }
-  }, [data.connectionId, data.window?.timeMin, data.window?.timeMax, take]);
-
-  const runWrite = useCallback(async (action: CalendarAction, params: Record<string, unknown>, okMsg: string) => {
-    if (!data.connectionId) { setError('Calendar isn’t connected.'); return; }
-    setBusy(true); setError(undefined);
-    try {
-      const result = await mutateEvent(data.connectionId, action, params);
-      if (action === 'delete') {
-        unread.current.delete(String(params.eventId));
-        setEvents((list) => list.filter((e) => e.id !== params.eventId));
-      } else if (action !== 'rsvp') {
-        const saved = savedEvent(params, result, eventsNow.current.find((e) => e.id === params.eventId));
-        unread.current.set(saved.id, saved);
-        setEvents((list) => inOrder([...list.filter((e) => e.id !== saved.id), saved]));
-      }
-      await reload();
-      setPopover(null);
-      setFlash(okMsg);
-      window.setTimeout(() => setFlash(undefined), 2400);
-    } catch (e) {
-      setError((e as Error)?.message || 'That didn’t go through.');
-    } finally {
-      setBusy(false);
-    }
-  }, [data.connectionId, reload]);
-
-  const openEvent = (e: React.MouseEvent, event: CalendarEventView) => setPopover({ kind: 'event', anchor: anchorFromEvent(e.currentTarget as HTMLElement), event });
-
-  // The AI's slots when it sent them; otherwise computed here from the loaded events (weekdays
-  // 9–6 in the calendar's zone, the same rules as the server tool), so "Free time" always works.
-  // Both are checked against the events as they are NOW: booking (or editing) inside a slot takes
-  // it off the board on the reload, so the same time is never offered twice.
-  const freeSlots = useMemo<FreeSlotView[]>(() => {
-    if (!showFree) return [];
-    const timeZone = data.timezone || localTz();
-    if (data.freeSlots?.length) {
-      return subtractBusy(data.freeSlots.filter((f) => ms(f.end) > now), events, { timeZone }).map(({ start, end }) => ({ start, end }));
-    }
-    let to = data.window?.timeMax ? ms(data.window.timeMax) : now + 14 * DAY_MS;
-    if (!Number.isFinite(to)) to = now + 14 * DAY_MS;
-    // A full page of events may hide later ones: only claim free time up to the last event we have.
-    if (events.length >= AGENDA_PAGE) {
-      const lastStart = ms(events[events.length - 1]?.start);
-      if (Number.isFinite(lastStart)) to = Math.min(to, lastStart);
-    }
-    return findFreeSlots(events, { timeZone, from: now, to }).map(({ start, end }) => ({ start, end }));
-  }, [showFree, data.freeSlots, data.window?.timeMax, data.timezone, events, now]);
-  const freeHours = Math.round(freeSlots.reduce((n, f) => n + (ms(f.end) - ms(f.start)), 0) / 3_600_000);
-  const openSlot = canWrite
-    ? (e: React.MouseEvent, slot: FreeSlotView) => setPopover({ kind: 'create', anchor: anchorFromEvent(e.currentTarget as HTMLElement), slot })
-    : undefined;
-
-  const title = data.accountLabel || data.account || 'Calendar';
-  const headerRight = (
-    <div className="flex items-center gap-1.5">
-      {flash && <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--ds-success-text)]"><Check className="h-3 w-3" />{flash}</span>}
-      {canWrite && !compact && (
-        <button
-          onClick={(e) => setPopover({ kind: 'create', anchor: anchorFromEvent(e.currentTarget as HTMLElement) })}
-          className="inline-flex items-center gap-1 rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2 py-1 text-[11px] font-medium text-[var(--ds-ink)] transition-colors hover:bg-[var(--ds-hover)]"
-        >
-          <CalendarPlus className="h-3.5 w-3.5" /> New
-        </button>
-      )}
-    </div>
-  );
-
-  // ── Compact: next three upcoming events. ───────────────────────────────────
-  if (compact) {
-    const upcoming = events.filter((e) => (ms(e.end) || ms(e.start)) >= now);
-    const picks = (upcoming.length ? upcoming : events).slice(0, 3);
-    return (
-      <Surface header={<SurfaceTitle>{title}</SurfaceTitle>} right={<SurfaceSubtitle>{events.length} event{events.length === 1 ? '' : 's'}</SurfaceSubtitle>}>
-        {picks.length ? (
-          <div className="divide-y divide-[var(--ds-hairline-soft)] border-t border-[var(--ds-hairline-soft)]">
-            {picks.map((ev) => (
-              <div key={ev.id} className="flex items-center gap-2 px-3 py-1.5">
-                <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: eventColor(ev) }} />
-                <span className="w-28 shrink-0 truncate text-[11px] tabular-nums text-[var(--ds-muted)]">{dayLabel(ms(ev.start) || now, now)} {ev.allDay ? '' : new Date(ms(ev.start)).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>
-                <span className="min-w-0 flex-1 truncate text-xs font-medium text-[var(--ds-ink)]">{ev.title}</span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="px-3 py-4 text-center text-xs text-[var(--ds-muted)]">Nothing scheduled — you’re free.</div>
-        )}
-      </Surface>
-    );
+const ms = (iso?: string | null): number => Date.parse(iso ?? '');
+const here = (): string => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  } catch {
+    return 'UTC';
   }
+};
+const slotWords = (s: Slot): string => `${clock(ms(s.start))} to ${clock(ms(s.end))}`;
+const slotsOn = (slots: readonly Slot[], day: number): Slot[] => slots.filter((s) => ms(s.start) < addDays(day, 1) && ms(s.end) > day);
+const weekday = (day: number, style: 'short' | 'long'): string => new Date(day).toLocaleDateString(undefined, { weekday: style });
 
-  // ── Detailed: view switcher + the selected view. ───────────────────────────
-  const tabs: View[] = ['agenda', 'week', 'month'];
-  const header = (
+const wordsFor = (plans: readonly Plan[], now: number) => (id: string): string => {
+  const p = plans.find((x) => x.id === id);
+  if (!p) return '';
+  const where = placeOf(p.ev);
+  return `${p.title}, ${startOfDay(p.start) === startOfDay(now) ? '' : `${weekday(p.start, 'long')} `}${timesOf(p)}${where ? `, ${where}` : ''}${p.no ? ', turned down' : p.open ? ', not answered with yes' : ''}`;
+};
+
+/** How long until then; the last half minute is now. */
+const untilWords = (t: number): string => (t < 30_000 ? 'starting now' : `in ${span(t / 60_000)}`);
+
+/** What there is to say first: what is on, what comes, and when to go. */
+const leadOf = (plans: readonly Plan[], now: number, knownTo: number, leaving: Leaving | null): string => {
+  const { running, next, then } = upcoming(plans, now);
+  const soon = next && startOfDay(next.start) === startOfDay(now);
+  if (running) return `${named(running.title)} is on until ${clock(running.end)}.${soon ? ` Then ${named(next.title)} at ${clock(next.start)}.` : ' Nothing after it today.'}`;
+  if (soon) {
+    const until = next.start - now;
+    const go = leaving ? (leaving.at <= now ? ' It is time to leave.' : ` Leave by ${clock(leaving.at)}.`) : '';
+    return `${named(next.title)} at ${clock(next.start)}, ${untilWords(until)}.${go}${!go && then && startOfDay(then.start) === startOfDay(now) ? ` Then ${named(then.title)} at ${clock(then.start)}.` : ''}`;
+  }
+  const had = plansOn(plans, startOfDay(now)).timed.some(counts);
+  if (next) return `Nothing ${had ? 'else ' : ''}today. Next is ${named(next.title)}, ${onDay(next.start, now)} at ${clock(next.start)}.`;
+  return `Nothing in your calendar up to ${new Date(knownTo - 1).toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}.`;
+};
+
+const Warnings: React.FC<{ plans: readonly Plan[]; day: number; now: number; ways: Readonly<Record<string, number>>; most?: number }> = ({ plans, day, now, ways, most = 4 }) => {
+  const { timed } = plansOn(plans, day);
+  const said = [
+    ...clashesIn(timed).filter((c) => c.b.end > now).map((c) => `${named(c.a.title)} and ${named(c.b.title)} overlap by ${span(c.minutes)}.`),
+    ...timed.filter((p) => p.start > now && counts(p)).flatMap((p) => {
+      const l = leavingFor(p, plans, ways);
+      return l?.late ? [`For ${named(p.title)} you leave at ${clock(l.at)}, and ${named(l.late.plan.title)} ends at ${clock(l.late.plan.end)}.`] : [];
+    })
+  ];
+  return (
     <>
-      <SurfaceTitle>{title}</SurfaceTitle>
-      <SurfaceSubtitle>{events.length} event{events.length === 1 ? '' : 's'}{data.timezone ? ` · ${data.timezone}` : ''}</SurfaceSubtitle>
+      {said.slice(0, most).map((w) => (
+        <p key={w} className={cn('m-0 flex min-w-0 items-start gap-2', WIDGET_BODY)}><Icon name="warning" size={20} className={STATUS_INK.attention} /><span className="min-w-0">{w}</span></p>
+      ))}
     </>
   );
+};
 
+const Glimpse: React.FC<{ data: CalendarAgendaArtifact; plans: readonly Plan[]; free: readonly Slot[]; now: number; knownTo: number }> = ({ data, plans, free, now, knownTo }) => {
+  const ways = useWays();
+  const { showAll, expand } = useCardFrame();
+  const open = showAll ?? expand;
+  const [, setOpen] = useWidgetView<string | null>('cal-open', null);
+  const { running, next, then } = upcoming(plans, now);
+  const asked = Boolean(data.freeSlots);
+  const main = running ?? next;
+  const day = startOfDay(asked && free[0] ? ms(free[0].start) : main && main !== running ? main.start : now);
+  const isToday = day === startOfDay(now);
+  const bars = barsOn(plans, day, ways);
+  const minute = isToday ? minuteOn(now, day) : null;
+  const leave = main && main !== running ? leavingFor(main, plans, ways) : null;
+  // Somewhere to go, and nobody has said yet how long that takes: the full card asks.
+  const ask = main && main !== running && !leave && farPlace(main.ev) && open ? () => { setOpen(main.id); open(); } : null;
+  const mine = slotsOn(free, day);
+  const words = useCallback((id: string) => wordsFor(plans, now)(id), [plans, now]);
+  const whole = plansOn(plans, day).whole.filter((p) => !p.no);
+
+  let title: React.ReactNode;
+  let meta: React.ReactNode[] = [];
+  if (asked) {
+    title = free[0] ? `Free ${onDay(day, now)}, ${mine.slice(0, 2).map(slotWords).join(' and ')}` : 'No free time of that length was found';
+    const days = new Set(free.slice(mine.length).map((s) => startOfDay(ms(s.start))));
+    meta = [mine.length > 2 ? `${mine.length - 2} more that day` : null, days.size ? `${free.length - mine.length} more on ${days.size === 1 ? 'one other day' : `${days.size} other days`}` : null];
+  } else if (main) {
+    title = main === running ? `${named(main.title)}, until ${clock(main.end)}` : `${named(main.title)} ${isToday ? '' : `${onDay(main.start, now)} `}at ${clock(main.start)}`;
+    meta = [
+      main !== running && isToday ? <span className="text-[var(--ds-ink)]">{untilWords(main.start - now)}</span> : null,
+      leave ? <span className="font-semibold text-[var(--ds-ink)]">{leave.at <= now ? 'Time to leave' : `Leave by ${clock(leave.at)}`}</span> : null,
+      placeOf(main.ev), guestWords(main.ev) || null,
+      ask ? <button type="button" onClick={ask} className={cn('rounded-[2px] text-[var(--ds-ink)] underline decoration-[var(--ds-hairline)] underline-offset-2 can-hover:hover:decoration-current', FOCUS_RING)}>How long is the way?</button> : null
+    ];
+  } else {
+    title = plansOn(plans, startOfDay(now)).timed.some(counts) ? 'Nothing else is planned' : 'Nothing is planned';
+    meta = [`Read up to ${new Date(knownTo - 1).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}`];
+  }
+  const after = running ? next : then;
+  const gap = data.query ? null : longestFree(plans, day, now);
+  const clash = clashesIn(plansOn(plans, day).timed).find((c) => c.b.end > now);
   return (
-    <Surface header={header} right={headerRight}>
-      <div className="flex items-center gap-1 border-y border-[var(--ds-hairline-soft)] bg-[var(--ds-well)] px-2 py-1.5">
-        {tabs.map((t) => (
-          <button
-            key={t}
-            onClick={() => setView(t)}
-            className={`rounded-lg px-2.5 py-1 text-[12px] font-medium capitalize transition-colors ${view === t ? 'bg-[var(--ds-raised)] text-[var(--ds-ink)] shadow-sm' : 'text-[var(--ds-muted)] hover:bg-[var(--ds-hover)]'}`}
-          >
-            {t}
-          </button>
-        ))}
-        {view !== 'month' && (
-          <button
-            onClick={() => setShowFree((v) => !v)}
-            aria-pressed={showFree}
-            title={showFree ? 'Hide free time' : 'Show your free time (weekdays, 9–6)'}
-            className={`ml-1 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${showFree ? 'bg-[var(--ds-raised)] text-[var(--ds-ink)] shadow-sm' : 'text-[var(--ds-muted)] hover:bg-[var(--ds-hover)]'}`}
-          >
-            <Sparkles className="h-3 w-3" /> Free time{showFree && freeSlots.length ? ` · ${freeHours}h` : ''}
-          </button>
-        )}
-        {(view === 'week' || view === 'month') && (
-          <div className="ml-auto flex items-center gap-1">
-            <button onClick={() => setCursor((c) => c - (view === 'week' ? 7 * DAY_MS : 28 * DAY_MS))} className="rounded-md p-1 text-[var(--ds-muted)] hover:bg-[var(--ds-hover)]"><ChevronLeft className="h-4 w-4" /></button>
-            <button onClick={() => setCursor(now)} className="rounded-md px-2 py-0.5 text-[11px] font-medium text-[var(--ds-muted)] hover:bg-[var(--ds-hover)]">Today</button>
-            <button onClick={() => setCursor((c) => c + (view === 'week' ? 7 * DAY_MS : 28 * DAY_MS))} className="rounded-md p-1 text-[var(--ds-muted)] hover:bg-[var(--ds-hover)]"><ChevronRight className="h-4 w-4" /></button>
-          </div>
-        )}
-      </div>
-
-      {view === 'agenda' && <AgendaView events={events} now={now} onOpen={openEvent} freeSlots={freeSlots} onOpenSlot={openSlot} />}
-      {view === 'week' && <WeekView events={events} now={now} cursor={cursor} onOpen={openEvent} freeSlots={freeSlots} onOpenSlot={openSlot} />}
-      {view === 'month' && (
-        <MonthView
-          events={events}
-          now={now}
-          cursor={cursor}
-          onOpenDay={(e, date) => setPopover({ kind: 'day', anchor: anchorFromEvent(e.currentTarget as HTMLElement), date })}
-        />
-      )}
-
-      {popover && (
-        <DetailPopover
-          anchor={popover.anchor}
-          onClose={() => { setPopover(null); setError(undefined); }}
-          accent={popover.kind === 'event' ? eventColor(popover.event) : undefined}
-          title={popover.kind === 'event' ? popover.event.title : popover.kind === 'create' ? 'New event' : popover.kind === 'edit' ? 'Edit event' : new Date(popover.date).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
-        >
-          {popover.kind === 'event' && (
-            <Detail
-              event={popover.event}
-              now={now}
-              canWrite={canWrite}
-              busy={busy}
-              error={error}
-              onEdit={() => setPopover({ kind: 'edit', anchor: popover.anchor, event: popover.event })}
-              onDelete={() => runWrite('delete', { eventId: popover.event.id }, 'Deleted')}
-              onRsvp={(r) => runWrite('rsvp', { eventId: popover.event.id, response: r }, 'RSVP sent')}
-            />
-          )}
-          {popover.kind === 'day' && (
-            <DayList
-              date={popover.date}
-              events={events}
-              onPick={(event) => setPopover({ kind: 'event', anchor: popover.anchor, event })}
-            />
-          )}
-          {(popover.kind === 'create' || popover.kind === 'edit') && (
-            <EventForm
-              initial={popover.kind === 'edit' ? popover.event : popover.slot ? eventFromSlot(popover.slot) : undefined}
-              busy={busy}
-              error={error}
-              onCancel={() => { setPopover(null); setError(undefined); }}
-              onSubmit={(params) =>
-                popover.kind === 'edit'
-                  ? runWrite('update', { eventId: popover.event.id, ...params }, 'Saved')
-                  : runWrite('create', params, 'Event created')
-              }
-            />
-          )}
-        </DetailPopover>
-      )}
-    </Surface>
+    <LinkGroup className="grid min-w-0 gap-1">
+      <h3 className={WIDGET_TITLE}>{title}</h3>
+      {meta.some(Boolean) ? <GlanceMeta items={meta} /> : null}
+      {bars.length || (asked && mine.length) ? (
+        <div className="mb-0.5 mt-1.5">
+          <CalendarLine bars={bars} range={hoursFor(bars, minute)} minute={minute} free={asked ? mine.map((s) => ({ from: minuteOn(ms(s.start), day), to: minuteOn(ms(s.end), day) })) : []} words={words} label={`${dayName(day, now, true)}, plan by plan`} names={clashesIn(plansOn(plans, day).timed).length ? 2 : 1} />
+        </div>
+      ) : null}
+      {clash ? <p className={cn('m-0 flex items-start gap-1.5', WIDGET_LABEL_SIZE, STATUS_INK.attention)}><Icon name="warning" size={16} className="mt-px" /><span className="min-w-0">{named(clash.a.title)} and {named(clash.b.title)} overlap by {span(clash.minutes)}</span></p> : null}
+      <GlanceMeta items={[
+        !asked && after ? `Then ${named(after.title)}${startOfDay(after.start) === day ? '' : `, ${onDay(after.start, now)}`} at ${clock(after.start)}` : null,
+        !asked && gap && bars.length ? `Free ${formatClock(gap[0])} to ${formatClock(gap[1])}` : null,
+        whole.length ? `All day: ${whole.map((p) => named(p.title)).slice(0, 2).join(', ')}` : null,
+        data.query ? `Only what matches “${data.query}”` : null
+      ]} />
+    </LinkGroup>
   );
 };
 
-// ----------------------------------------------------------------- Subviews ---
-const EventRow: React.FC<{ ev: CalendarEventView; onOpen: (e: React.MouseEvent, ev: CalendarEventView) => void }> = ({ ev, onOpen }) => (
-  <button
-    onClick={(e) => onOpen(e, ev)}
-    className="flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors hover:bg-[var(--ds-well)]"
-  >
-    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: eventColor(ev) }} />
-    <span className="w-24 shrink-0 truncate text-[11px] tabular-nums text-[var(--ds-muted)]">{ev.allDay ? 'All day' : new Date(ms(ev.start)).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>
-    <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--ds-ink)]">{ev.title}</span>
-    {ev.responseStatus && ev.responseStatus !== 'accepted' && (
-      <Badge color={RSVP_TINT[ev.responseStatus] || NEUTRAL}>{rsvpLabel[ev.responseStatus] || ev.responseStatus}</Badge>
-    )}
-    {ev.location && <MapPin className="h-3 w-3 shrink-0 text-[var(--ds-faint)]" />}
-  </button>
-);
-
-type AgendaItem = { kind: 'event'; at: number; ev: CalendarEventView } | { kind: 'free'; at: number; slot: FreeSlotView };
-
-const AgendaView: React.FC<{
-  events: CalendarEventView[];
-  now: number;
-  onOpen: (e: React.MouseEvent, ev: CalendarEventView) => void;
-  freeSlots?: FreeSlotView[];
-  onOpenSlot?: (e: React.MouseEvent, slot: FreeSlotView) => void;
-}> = ({ events, now, onOpen, freeSlots = [], onOpenSlot }) => {
-  const groups = useMemo(() => {
-    // Events and free slots in one timeline, so the open time reads in context of the day.
-    const items: AgendaItem[] = [
-      ...events.map((ev) => ({ kind: 'event' as const, at: ms(ev.start), ev })),
-      ...freeSlots.map((slot) => ({ kind: 'free' as const, at: ms(slot.start), slot }))
-    ].filter((i) => Number.isFinite(i.at));
-    items.sort((a, b) => a.at - b.at);
-    const map: { label: string; key: number; items: AgendaItem[] }[] = [];
-    for (const item of items) {
-      const key = startOfDay(item.at);
-      const last = map[map.length - 1];
-      if (last && last.key === key) last.items.push(item);
-      else map.push({ label: dayLabel(key, now), key, items: [item] });
-    }
-    return map;
-  }, [events, freeSlots, now]);
-
-  if (!groups.length) return <div className="px-3 py-8 text-center text-sm text-[var(--ds-muted)]">Nothing scheduled in this window.</div>;
+const PlanRow: React.FC<{ plan: Plan; now: number; on: boolean; onPress(): void }> = ({ plan, now, on, onPress }) => {
+  const { bind, on: lit } = useLinked(plan.id);
+  const past = plan.end < now;
+  const about = [placeOf(plan.ev) ?? (videoOf(plan.ev) ? 'Video call' : null), guestWords(plan.ev)].filter(Boolean).join(', ');
   return (
-    <div className="max-h-[28rem] overflow-y-auto [scrollbar-width:thin]">
-      {groups.map((g) => (
-        <section key={g.key}>
-          <div className="sticky top-0 z-[1] border-b border-[var(--ds-hairline-soft)] bg-[var(--ds-well)]/95 px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-muted)] backdrop-blur-sm">{g.label}</div>
-          <ul className="divide-y divide-[var(--ds-hairline-soft)]">
-            {g.items.map((item, i) =>
-              item.kind === 'event' ? (
-                <li key={item.ev.id}><EventRow ev={item.ev} onOpen={onOpen} /></li>
-              ) : (
-                <li key={`free-${i}-${item.slot.start}`} className="px-3 py-1">
-                  <button
-                    type="button"
-                    disabled={!onOpenSlot}
-                    onClick={onOpenSlot ? (e) => onOpenSlot(e, item.slot) : undefined}
-                    className={`${FREE_CHIP} disabled:cursor-default`}
-                    title={onOpenSlot ? 'Book something in this free time' : 'Free'}
-                  >
-                    Free · {slotLabel(item.slot)}{onOpenSlot ? ' — tap to book' : ''}
-                  </button>
-                </li>
-              )
-            )}
-          </ul>
-        </section>
+    <button type="button" {...bind} onClick={onPress} aria-expanded={on} data-on={lit || undefined} className={cn('cal-row', RADIUS_CONTROL, FOCUS_RING)}>
+      <span className={cn('cal-time tabular-nums', WIDGET_LABEL)}>{timesOf(plan)}</span>
+      <span className={cn('cal-what', 'text-[length:var(--ds-text-base)] leading-5', WRAP_TEXT, past || plan.no ? MUTED : INK)}>
+        <span className={cn(plan.no ? 'line-through' : !past && 'font-semibold')} dir="auto">{plan.title}</span>
+        {about ? <span className={cn('ms-2', MUTED)} dir="auto">{about}</span> : null}
+      </span>
+      <span className={cn('cal-note', WIDGET_LABEL)}>{plan.no ? 'Turned down' : plan.open && !past ? (plan.ev.responseStatus === 'tentative' ? 'Maybe' : 'Not answered') : plan.free ? 'Free' : ''}</span>
+    </button>
+  );
+};
+
+const byDay = (plans: readonly Plan[]): [number, Plan[]][] => {
+  const out = new Map<number, Plan[]>();
+  for (const p of plans) out.set(startOfDay(p.start), [...(out.get(startOfDay(p.start)) ?? []), p]);
+  return [...out];
+};
+
+/** So many of the plans after the day stand at once. */
+const LATER = 6;
+
+const Desk: React.FC<{ data: CalendarAgendaArtifact; cal: CalendarState; plans: readonly Plan[]; free: readonly Slot[]; canFree: boolean; showFree: boolean; setShowFree(v: boolean): void; now: number; initialView: View }> = ({ data, cal, plans, free, canFree, showFree, setShowFree, now, initialView }) => {
+  const ways = useWays();
+  const today = startOfDay(now);
+  const canWrite = Boolean(data.canWrite && data.connectionId);
+  const { next, running } = upcoming(plans, now);
+  // The day to open on: the first free time that was asked for, today while something is still to come, else the next one.
+  const firstDay = data.freeSlots?.length && free[0] ? startOfDay(ms(free[0].start)) : running || plansOn(plans, today).timed.some((p) => p.end > now) || !next ? today : startOfDay(next.start);
+  const [view, setView] = useWidgetView<View>('cal-view', initialView);
+  const [picked, setDay] = useWidgetView<number | null>('cal-day', null);
+  const [first] = useState(firstDay);
+  const day = picked ?? first;
+  const [anchor, setAnchor] = useWidgetView<number | null>('cal-anchor', null);
+  const [open, setOpen] = useWidgetView<string | null>('cal-open', null);
+  const [form, setForm] = useState<{ kind: 'new'; slot?: Slot } | { kind: 'edit'; id: string } | null>(null);
+  const [allLater, setAllLater] = useState(false);
+
+  // The seven days on show: from today on, or around the day that was picked further away.
+  const week = anchor ?? (day >= today && day < addDays(today, 7) ? today : day);
+  const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
+  const month = new Date(new Date(anchor ?? day).getFullYear(), new Date(anchor ?? day).getMonth(), 1).getTime();
+  const { need } = cal;
+  const [from, to] = view === 'month' ? [month, new Date(new Date(month).getFullYear(), new Date(month).getMonth() + 1, 1).getTime()] : [week, addDays(week, 7)];
+  useEffect(() => need(Math.max(from, Math.min(from, today)), to), [need, from, to, today]);
+
+  const goTo = (d: number, id: string | null = null) => {
+    setDay(d);
+    setView('agenda');
+    setOpen(id);
+    if (d < week || d >= addDays(week, 7) || view === 'month') setAnchor(d >= today && d < addDays(today, 7) ? null : d);
+  };
+  const step = (n: number) => {
+    if (view === 'month') return setAnchor(new Date(new Date(month).getFullYear(), new Date(month).getMonth() + n, 1).getTime());
+    const to = addDays(week, 7 * n);
+    setAnchor(to === today ? null : to);
+    if (view === 'agenda') setDay(to);
+  };
+  const toToday = () => {
+    setAnchor(null);
+    setDay(today);
+  };
+
+  const write = async (action: Parameters<CalendarState['save']>[0], params: Record<string, unknown>, said: string) => {
+    if (!(await cal.save(action, params))) return;
+    setForm(null);
+    if (action === 'delete') setOpen(null);
+    if (action === 'create' && typeof params.start === 'string') goTo(startOfDay(new Date(params.allDay ? `${params.start.slice(0, 10)}T12:00:00` : params.start).getTime()));
+    toast({ title: said });
+  };
+  const planPanel = (plan: Plan) =>
+    form?.kind === 'edit' && form.id === plan.id ? (
+      <div className="cal-inside"><EventForm edit initial={plan.ev} busy={cal.busy} error={cal.error} onCancel={() => { setForm(null); cal.clearError(); }} onSubmit={(p) => void write('update', { ...p, eventId: plan.id }, 'Saved in your calendar')} /></div>
+    ) : (
+      <PlanDetails
+        plan={plan} plans={plans} ways={ways} now={now} canWrite={canWrite} busy={cal.busy} error={open === plan.id && !form ? cal.error : undefined}
+        onEdit={() => { cal.clearError(); setForm({ kind: 'edit', id: plan.id }); }}
+        onDelete={() => void write('delete', { eventId: plan.id }, 'Deleted from your calendar')}
+        onAnswer={(response) => void write('rsvp', { eventId: plan.id, response }, response === 'accepted' ? 'You said yes' : response === 'tentative' ? 'You said maybe' : 'You said no')}
+      />
+    );
+  const rows = (list: readonly Plan[]) => (
+    <ul className="cal-list">
+      {list.map((p) => (
+        <li key={p.id} className="min-w-0">
+          <PlanRow plan={p} now={now} on={open === p.id} onPress={() => { setForm(null); cal.clearError(); setOpen(open === p.id ? null : p.id); }} />
+          <Collapse open={open === p.id}>{planPanel(p)}</Collapse>
+        </li>
       ))}
-    </div>
+    </ul>
   );
-};
 
-const WeekView: React.FC<{
-  events: CalendarEventView[];
-  now: number;
-  cursor: number;
-  onOpen: (e: React.MouseEvent, ev: CalendarEventView) => void;
-  freeSlots?: FreeSlotView[];
-  onOpenSlot?: (e: React.MouseEvent, slot: FreeSlotView) => void;
-}> = ({ events, now, cursor, onOpen, freeSlots = [], onOpenSlot }) => {
-  const freeByDay = useMemo(() => {
-    const m = new Map<number, FreeSlotView[]>();
-    for (const f of freeSlots) { const t = ms(f.start); if (Number.isFinite(t)) { const k = startOfDay(t); (m.get(k) || m.set(k, []).get(k)!).push(f); } }
-    return m;
-  }, [freeSlots]);
-  const weekStart = useMemo(() => { const d = new Date(startOfDay(cursor)); d.setDate(d.getDate() - d.getDay()); return d.getTime(); }, [cursor]);
-  const days = Array.from({ length: 7 }, (_, i) => weekStart + i * DAY_MS);
-  const byDay = useMemo(() => {
-    const m = new Map<number, CalendarEventView[]>();
-    for (const ev of events) { const t = ms(ev.start); if (Number.isFinite(t)) { const k = startOfDay(t); (m.get(k) || m.set(k, []).get(k)!).push(ev); } }
-    return m;
-  }, [events]);
-  return (
-    <div className="grid grid-cols-7 gap-px bg-[var(--ds-hairline-soft)]">
+  const words = useCallback((id: string) => wordsFor(plans, now)(id), [plans, now]);
+  const lead = data.freeSlots
+    ? data.freeSlots.length && free.length ? `You have ${span(free.reduce((n, s) => n + (ms(s.end) - ms(s.start)) / 60_000, 0))} free, the first ${onDay(ms(free[0].start), now)} from ${slotWords(free[0])}.` : 'No free time of that length was found.'
+    : leadOf(plans, now, cal.knownTo, next ? leavingFor(next, plans, ways) : null);
+
+  // ── The day ──
+  const { timed, whole } = plansOn(plans, day);
+  const bars = barsOn(plans, day, ways);
+  const minute = day === today ? minuteOn(now, day) : null;
+  const mine = showFree ? slotsOn(free, day) : [];
+  const known = cal.isKnown(day);
+  const taken = busyMinutes(plans, day);
+  const later = plans.filter((p) => p.start >= addDays(day, 1) && p.end > now);
+  const freeBars = mine.map((s) => ({ from: minuteOn(ms(s.start), day), to: minuteOn(ms(s.end), day) }));
+  const fullest = Math.max(60, ...days.map((d) => busyMinutes(plans, d)));
+
+  const strip = (
+    <div role="group" aria-label="Pick a day" className="cal-days">
       {days.map((d) => {
-        const isToday = startOfDay(now) === d;
-        const list = (byDay.get(d) || []).slice().sort(sortByStart);
+        const busy = busyMinutes(plans, d);
+        const n = plansOn(plans, d).timed.filter((p) => !p.no).length + plansOn(plans, d).whole.filter((p) => !p.no).length;
         return (
-          <div key={d} className="min-h-[8rem] bg-[var(--ds-surface)] p-1.5">
-            <div className={`mb-1 text-center text-[10px] font-semibold uppercase ${isToday ? 'text-[var(--ds-accent)]' : 'text-[var(--ds-muted)]'}`}>
-              {WEEKDAYS[new Date(d).getDay()]}<br />
-              <span className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] ${isToday ? 'bg-[var(--ds-accent)] text-white' : 'text-[var(--ds-ink)]'}`}>{new Date(d).getDate()}</span>
-            </div>
-            <div className="space-y-1">
-              {list.slice(0, 6).map((ev) => (
-                <button
-                  key={ev.id}
-                  onClick={(e) => onOpen(e, ev)}
-                  className="block w-full truncate rounded-md px-1.5 py-1 text-left text-[10px] font-medium text-white"
-                  style={{ backgroundColor: withAlpha(typeof eventColor(ev) === 'string' && eventColor(ev).startsWith('#') ? eventColor(ev) : '#525252', 0.92) }}
-                  title={`${timeLabel(ev)} · ${ev.title}`}
-                >
-                  {ev.allDay ? '' : `${new Date(ms(ev.start)).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} `}{ev.title}
-                </button>
-              ))}
-              {list.length > 6 && <div className="px-1 text-[10px] text-[var(--ds-muted)]">+{list.length - 6}</div>}
-              {(freeByDay.get(d) || []).slice(0, 3).map((slot) => (
-                <button
-                  key={`free-${slot.start}`}
-                  type="button"
-                  disabled={!onOpenSlot}
-                  onClick={onOpenSlot ? (e) => onOpenSlot(e, slot) : undefined}
-                  className={`${FREE_CHIP} disabled:cursor-default`}
-                  title={`Free ${slotLabel(slot)}${onOpenSlot ? ' — tap to book' : ''}`}
-                >
-                  Free {slotLabel(slot)}
-                </button>
-              ))}
-            </div>
-          </div>
+          <button key={d} type="button" aria-pressed={d === day} onClick={() => goTo(d)} aria-label={`${dayName(d, now, true)}, ${cal.isKnown(d) ? (n ? `${n} ${n === 1 ? 'plan' : 'plans'}` : 'nothing planned') : 'not read yet'}`} className={cn('cal-day', RADIUS_CONTROL, FOCUS_RING)}>
+            <span className={cn('max-w-full truncate', d === today ? WIDGET_VALUE : WIDGET_LABEL, 'text-[13px] leading-[18px]')}>{weekday(d, 'short')}</span>
+            <span className={cn('tabular-nums', WIDGET_BODY, d === today && 'font-semibold')}>{new Date(d).getDate()}</span>
+            <span aria-hidden="true" className="cal-full"><span style={{ width: `${Math.round((busy / fullest) * 100)}%` }} /></span>
+          </button>
         );
       })}
     </div>
   );
-};
 
-const MonthView: React.FC<{ events: CalendarEventView[]; now: number; cursor: number; onOpenDay: (e: React.MouseEvent, date: number) => void }> = ({ events, now, cursor, onOpenDay }) => {
-  const { gridStart, monthIdx, label } = useMemo(() => {
-    const c = new Date(cursor);
-    const first = new Date(c.getFullYear(), c.getMonth(), 1);
-    const gs = new Date(first); gs.setDate(1 - first.getDay());
-    return { gridStart: gs.getTime(), monthIdx: c.getMonth(), label: c.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) };
-  }, [cursor]);
-  const countByDay = useMemo(() => {
-    const m = new Map<number, CalendarEventView[]>();
-    for (const ev of events) { const t = ms(ev.start); if (Number.isFinite(t)) { const k = startOfDay(t); (m.get(k) || m.set(k, []).get(k)!).push(ev); } }
-    return m;
-  }, [events]);
-  const cells = Array.from({ length: 42 }, (_, i) => gridStart + i * DAY_MS);
-  return (
-    <div>
-      <div className="px-3 py-1.5 text-center text-[12px] font-semibold text-[var(--ds-ink)]">{label}</div>
-      <div className="grid grid-cols-7 border-b border-[var(--ds-hairline-soft)] text-center text-[10px] font-semibold uppercase tracking-wide text-[var(--ds-faint)]">
-        {WEEKDAYS.map((w) => <div key={w} className="py-1">{w[0]}</div>)}
+  const dayView = (
+    <LinkGroup className="grid min-w-0 gap-3">
+      {strip}
+      <div className="grid min-w-0 gap-1">
+        <h3 className={WIDGET_TITLE}>{dayName(day, now, true)}{/^(Today|Tomorrow|Yesterday)$/.test(dayName(day, now, true)) ? <span className={cn('font-normal', MUTED)}>, {new Date(day).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</span> : null}</h3>
+        <GlanceMeta items={[
+          !known ? (cal.reading === 'reading' ? 'Reading this day' : 'This day was not read') : taken ? `${span(taken)} planned` : timed.some((p) => !p.no) || whole.length ? null : 'Nothing planned',
+          whole.length ? <span dir="auto">All day: {whole.map((p) => p.title).join(', ')}</span> : null
+        ]} />
       </div>
-      <div className="grid grid-cols-7 gap-px bg-[var(--ds-hairline-soft)]">
-        {cells.map((d) => {
-          const inMonth = new Date(d).getMonth() === monthIdx;
-          const isToday = startOfDay(now) === d;
-          const list = (countByDay.get(d) || []).slice().sort(sortByStart);
+      {bars.length || freeBars.length ? <CalendarLine bars={bars} range={hoursFor(bars, minute)} minute={minute} free={freeBars} words={words} label={`${dayName(day, now, true)}, plan by plan`} names={2} onPick={(id) => setOpen(open === id ? null : id)} /> : null}
+      <Warnings plans={plans} day={day} now={now} ways={ways} />
+      {timed.length || whole.length ? rows([...whole, ...timed]) : null}
+      {mine.length ? (
+        <div role="group" aria-label="Free time" className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className={WIDGET_LABEL}>Free</span>
+          {mine.map((s) => canWrite
+            ? <Button key={s.start} size="sm" variant="outline" title="Book something in this free time" onClick={() => { cal.clearError(); setForm({ kind: 'new', slot: s }); }}><Icon name="plus" size={16} />{slotWords(s)}</Button>
+            : <span key={s.start} className={cn('tabular-nums', WIDGET_BODY)}>{slotWords(s)}</span>)}
+        </div>
+      ) : showFree && known && canFree ? <p className={cn('m-0', WIDGET_LABEL)}>{[0, 6].includes(new Date(day).getDay()) ? 'Free time is looked for on working days, 9 to 18.' : 'No free half hour between 9 and 18.'}</p> : null}
+      {later.length ? (
+        <section className="mt-2 min-w-0">
+          <h3 className={cn(WIDGET_TITLE, 'mb-2')}>After that</h3>
+          <div className="grid min-w-0 gap-2">
+            {byDay(allLater ? later : later.slice(0, LATER)).map(([d, list]) => (
+              <div key={d} className="min-w-0"><h4 className={cn('m-0', WIDGET_LABEL)}>{dayName(d, now, true)}</h4>{rows(list)}</div>
+            ))}
+          </div>
+          {later.length > LATER ? <Button size="sm" variant="ghost" className="-ms-2.5 mt-1" aria-expanded={allLater} onClick={() => setAllLater((v) => !v)}>{allLater ? `Only the next ${LATER}` : `All ${later.length} plans`}</Button> : null}
+        </section>
+      ) : null}
+    </LinkGroup>
+  );
+
+  // ── The week: seven lines on one scale ──
+  const weekBars = days.map((d) => barsOn(plans, d, ways));
+  const hours = hoursFor(weekBars.flat(), week <= today && today < addDays(week, 7) ? minuteOn(now, today) : null);
+  const sum = days.reduce((n, d) => n + busyMinutes(plans, d), 0);
+  const most = [...days].sort((a, b) => busyMinutes(plans, b) - busyMinutes(plans, a))[0];
+  const weekView = (
+    <LinkGroup className="grid min-w-0 gap-2">
+      <PeekLine>{sum ? `${span(sum)} planned in these seven days, most of it ${onDay(most, now)}.` : days.every(cal.isKnown) ? 'Nothing planned in these seven days.' : cal.reading === 'reading' ? 'Reading these days.' : 'These days were not read.'}</PeekLine>
+      <ul className="cal-week">
+        {days.map((d, i) => {
+          const { whole } = plansOn(plans, d);
+          const busy = busyMinutes(plans, d);
           return (
-            <button
-              key={d}
-              onClick={list.length ? (e) => onOpenDay(e, d) : undefined}
-              className={`min-h-[3.6rem] p-1 text-left align-top transition-colors ${inMonth ? 'bg-[var(--ds-surface)]' : 'bg-[var(--ds-well)]'} ${list.length ? 'cursor-pointer hover:bg-[var(--ds-hover)]' : 'cursor-default'}`}
-            >
-              <div className={`text-[11px] tabular-nums ${isToday ? 'font-bold text-[var(--ds-accent)]' : inMonth ? 'text-[var(--ds-ink)]' : 'text-[var(--ds-faint)]'}`}>{new Date(d).getDate()}</div>
-              <div className="mt-0.5 space-y-0.5">
-                {list.slice(0, 2).map((ev) => (
-                  <div key={ev.id} className="flex items-center gap-1 truncate text-[9px] text-[var(--ds-muted)]">
-                    <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: eventColor(ev) }} />
-                    <span className="truncate">{ev.title}</span>
-                  </div>
-                ))}
-                {list.length > 2 && <div className="text-[9px] font-medium text-[var(--ds-faint)]">+{list.length - 2} more</div>}
+            <li key={d} className="cal-week-row">
+              <button type="button" onClick={() => goTo(d)} aria-label={`Open ${dayName(d, now, true)}`} className={cn('-ms-2 justify-self-start px-2 py-1 text-start can-hover:hover:bg-[var(--ds-hover)]', RADIUS_CONTROL, FOCUS_RING, d === today ? WIDGET_VALUE : WIDGET_BODY)}>
+                {weekday(d, 'short')} <span className="tabular-nums">{new Date(d).getDate()}</span>
+              </button>
+              <div className="min-w-0">
+                <CalendarLine
+                  thin names={0} axis={i === 6} bars={weekBars[i]} range={hours} minute={d === today ? minuteOn(now, d) : null} words={words} label={`${dayName(d, now, true)}, plan by plan`}
+                  free={showFree ? slotsOn(free, d).map((s) => ({ from: minuteOn(ms(s.start), d), to: minuteOn(ms(s.end), d) })) : []} onPick={(id) => goTo(d, id)}
+                />
               </div>
-            </button>
+              <span className={cn('cal-week-sum tabular-nums', WIDGET_LABEL)}>{!cal.isKnown(d) ? 'Not read' : busy ? span(busy) : whole.length ? <span className="block truncate" dir="auto" title={whole.map((p) => p.title).join(', ')}>{whole[0].title}</span> : 'Free'}</span>
+            </li>
           );
         })}
+      </ul>
+    </LinkGroup>
+  );
+
+  // ── The month ──
+  const firstWeekday = firstDayOfWeek();
+  const lead0 = (new Date(month).getDay() - firstWeekday + 7) % 7;
+  const cells = Array.from({ length: Math.ceil((lead0 + new Date(new Date(month).getFullYear(), new Date(month).getMonth() + 1, 0).getDate()) / 7) * 7 }, (_, i) => addDays(month, i - lead0));
+  const monthView = (
+    <div className="grid min-w-0 gap-2">
+      <h3 className={WIDGET_TITLE}>{new Date(month).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h3>
+      <div>
+        <div aria-hidden="true" className="cal-month mb-1">{cells.slice(0, 7).map((d) => <span key={d} className={cn('truncate px-1.5', WIDGET_LABEL)}>{weekday(d, 'short')}</span>)}</div>
+        <div className="cal-month">
+          {cells.map((d) => {
+            if (new Date(d).getMonth() !== new Date(month).getMonth()) return <span key={d} />;
+            const on = plansOn(plans, d);
+            const list = [...on.whole, ...on.timed].filter((p) => !p.no);
+            const read = cal.isKnown(d);
+            return (
+              <button key={d} type="button" data-today={d === today || undefined} onClick={() => goTo(d)} aria-label={`${dayName(d, now, true)}, ${read ? (list.length ? `${list.length} ${list.length === 1 ? 'plan' : 'plans'}` : 'nothing planned') : 'not read'}`} className={cn('cal-cell', RADIUS_CONTROL, FOCUS_RING)}>
+                <span className={cn('tabular-nums', d === today ? WIDGET_VALUE : WIDGET_BODY, !read && MUTED)}>{new Date(d).getDate()}</span>
+                <span className="cal-cell-dots">{list.slice(0, 5).map((p) => <span key={p.id} />)}</span>
+                {list.slice(0, 2).map((p) => <span key={p.id} className={cn('cal-cell-name truncate', WIDGET_CAPTION_SIZE, d >= today ? INK : MUTED)} dir="auto">{p.allDay ? '' : `${clock(p.start)} `}{p.title}</span>)}
+                {list.length > 2 ? <span className={cn('cal-cell-name', WIDGET_CAPTION)}>{list.length - 2} more</span> : null}
+              </button>
+            );
+          })}
+        </div>
       </div>
+    </div>
+  );
+
+  const zone = here();
+  return (
+    <div className="grid min-w-0 gap-4">
+      <div className="grid min-w-0 gap-3">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <SurfaceTitle>{data.query ? <>Plans with “{data.query}”</> : 'Your calendar'}</SurfaceTitle>
+          {canWrite ? <Button size="sm" variant="outline" aria-expanded={form?.kind === 'new'} onClick={() => { cal.clearError(); setForm(form?.kind === 'new' ? null : { kind: 'new' }); }}><Icon name="calendar-add" size={16} />New</Button> : null}
+        </div>
+        <p className={WIDGET_LEAD}>{lead}</p>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <Segmented<View> size="sm" label="How much to see" value={view} onChange={(v) => { setView(v); if (v !== 'month') setAnchor(null); }} options={[{ value: 'agenda', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} />
+          <div className="flex min-w-0 items-center gap-1">
+            {canFree && view !== 'month' ? <Button size="sm" variant={showFree ? 'secondary' : 'ghost'} aria-pressed={showFree} onClick={() => setShowFree(!showFree)}>Free time</Button> : null}
+            {data.query ? null : (
+              <>
+                <IconButton size="sm" label={view === 'month' ? 'The month before' : 'Seven days back'} onClick={() => step(-1)}><Icon name="chevron-left" size={16} className="rtl:-scale-x-100" /></IconButton>
+                <Button size="sm" variant="ghost" onClick={toToday}>Today</Button>
+                <IconButton size="sm" label={view === 'month' ? 'The month after' : 'Seven days on'} onClick={() => step(1)}><Icon name="chevron-right" size={16} className="rtl:-scale-x-100" /></IconButton>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+      <Collapse open={form?.kind === 'new'}>
+        {form?.kind === 'new' ? (
+          <EventForm
+            key={form.slot?.start ?? 'new'} busy={cal.busy} error={cal.error} onCancel={() => { setForm(null); cal.clearError(); }}
+            initial={form.slot ? { start: form.slot.start, end: new Date(Math.min(ms(form.slot.end), ms(form.slot.start) + 3_600_000)).toISOString() } : { start: new Date(day + (day === today ? Math.ceil((now + 1 - day) / 3_600_000) : 10) * 3_600_000).toISOString() }}
+            onSubmit={(p) => void write('create', p, 'Added to your calendar')}
+          />
+        ) : null}
+      </Collapse>
+      {view === 'agenda' ? dayView : view === 'week' ? weekView : monthView}
+      {cal.reading === 'failed' ? <p className={cn('m-0', WIDGET_LABEL)}>Your calendar did not answer for these days. <button type="button" onClick={() => need(from, to)} className={cn('rounded-[2px] text-[var(--ds-ink)] underline underline-offset-2', FOCUS_RING)}>Try again</button></p> : null}
+      <p className={cn('m-0', WIDGET_CAPTION)}>
+        {data.fetchedAt ? `Read ${startOfDay(ms(data.fetchedAt)) === today ? '' : `${onDay(ms(data.fetchedAt), now)} `}at ${clock(ms(data.fetchedAt))} from ` : 'From '}
+        {data.accountLabel || data.account || 'your Google Calendar'}. Times in your time zone, {zone.replace(/_/g, ' ')}{data.timezone && data.timezone !== zone ? `; the calendar itself is set to ${data.timezone.replace(/_/g, ' ')}` : ''}.
+        {canWrite ? '' : ' DreamStream can only read this calendar.'}{plans.some((p) => leavingFor(p, plans, ways)) ? ' How long a way takes is what you set, kept on this device.' : ''}
+      </p>
     </div>
   );
 };
 
-const DayList: React.FC<{ date: number; events: CalendarEventView[]; onPick: (ev: CalendarEventView) => void }> = ({ date, events, onPick }) => {
-  const list = events.filter((e) => startOfDay(ms(e.start)) === date).slice().sort(sortByStart);
-  if (!list.length) return <p className="text-[12px] text-[var(--ds-muted)]">No events.</p>;
+/** 0 for Sunday, 1 for Monday, as the reader's own calendar has it. */
+const firstDayOfWeek = (): number => {
+  try {
+    const locale = new Intl.Locale(navigator.language) as Intl.Locale & { getWeekInfo?(): { firstDay: number }; weekInfo?: { firstDay: number } };
+    return (locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay! % 7 || 0;
+  } catch {
+    return 1;
+  }
+};
+
+export const CalendarAgenda: React.FC<{ data: CalendarAgendaArtifact; initialView?: View }> = ({ data, initialView }) => {
+  const compact = useCompact();
+  const now = useMinute();
+  const cal = useCalendar(data, now);
+  const plans = useMemo(() => readPlans(cal.events), [cal.events]);
+  // A list that was narrowed down to some words says nothing about the time between them.
+  const canFree = !data.query;
+  const [showFree, setShowFree] = useWidgetView<boolean>('cal-free', Boolean(data.freeSlots?.length));
+  const wanted = canFree && (showFree || (compact && Boolean(data.freeSlots)));
+  const { events, knownTo } = cal;
+  // The slots the answer brought, or found here by the same rules. Both are held against the calendar as it is now, so a
+  // time that was just booked is not offered again.
+  const free = useMemo<Slot[]>(() => {
+    if (!wanted) return [];
+    const timeZone = data.timezone || here();
+    if (data.freeSlots && (data.freeSlots.length || compact)) return subtractBusy(data.freeSlots.filter((f) => ms(f.end) > now), events.map((e) => (e.free ? { ...e, status: 'cancelled' } : e)), { timeZone });
+    return findFreeSlots(events.filter((e: CalendarEventView) => !e.free), { timeZone, from: now, to: knownTo });
+  }, [wanted, compact, data.freeSlots, data.timezone, events, knownTo, now]);
   return (
-    <ul className="space-y-1">
-      {list.map((ev) => (
-        <li key={ev.id}>
-          <button onClick={() => onPick(ev)} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-[var(--ds-hover)]">
-            <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: eventColor(ev) }} />
-            <span className="w-20 shrink-0 text-[11px] tabular-nums text-[var(--ds-muted)]">{ev.allDay ? 'All day' : new Date(ms(ev.start)).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>
-            <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[var(--ds-ink)]">{ev.title}</span>
-          </button>
-        </li>
-      ))}
-    </ul>
+    <Surface tone="plain">
+      <SurfaceBody>
+        <Glance>
+          {compact
+            ? <Glimpse data={data} plans={plans} free={free} now={now} knownTo={knownTo} />
+            : <Desk data={data} cal={cal} plans={plans} free={free} canFree={canFree} showFree={showFree} setShowFree={setShowFree} now={now} initialView={initialView ?? data.view ?? 'agenda'} />}
+        </Glance>
+      </SurfaceBody>
+    </Surface>
   );
 };

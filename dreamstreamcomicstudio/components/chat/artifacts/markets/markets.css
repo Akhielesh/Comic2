@@ -1,0 +1,251 @@
+/* The market cards' own chart and rows (TrailChart.tsx, parts.tsx, docs/design/widgets.md). Loaded with them. */
+
+/* ---- Words on a chart: 12 px, with the ground around them so a line can pass behind ---- */
+.mk-chart text {
+  font-size: 0.75rem;
+  fill: var(--ds-muted);
+  stroke: var(--widget-ground, var(--ds-canvas));
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font-variant-numeric: tabular-nums;
+}
+.mk-chart text[data-strong] {
+  fill: var(--ds-ink);
+  font-weight: 600;
+}
+.mk-chart .mk-grid {
+  stroke: var(--ds-hairline-soft);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+.mk-chart .mk-lines { transition: opacity var(--ds-motion-fast) var(--ds-ease); }
+
+/* ---- What happened: a small mark under the line, on its own day ---- */
+.mk-mark { color: var(--ds-muted); transition: color var(--ds-motion-fast) var(--ds-ease); }
+.mk-mark[data-on] { color: var(--ds-ink); }
+
+/* ---- Ranges: each says how far it moved, the one that is drawn has the line under it ---- */
+.mk-ranges {
+  display: flex;
+  border-bottom: 1px solid var(--ds-hairline-soft);
+}
+.mk-ranges > button {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0.25rem 0.125rem 0.4375rem;
+  text-align: center;
+}
+.mk-ranges > button::after {
+  content: "";
+  position: absolute;
+  inset: auto 12% -1px;
+  height: 2px;
+  background: var(--ds-ink);
+  transform: scaleX(0);
+  transition: transform var(--ds-motion-medium) var(--ds-ease);
+}
+.mk-ranges > button[aria-checked="true"]::after { transform: none; }
+
+/* ---- Moves on one scale: the name, a bar from the shared zero, the figure ---- */
+.mk-moves {
+  display: grid;
+  grid-template-columns: fit-content(46%) minmax(3.5rem, 1fr) max-content;
+  align-items: center;
+  column-gap: 0.75rem;
+}
+.mk-moves > * {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 1.75rem;
+}
+/* A worth and a move in place of the bar. */
+.mk-moves.mk-weights { grid-template-columns: minmax(0, 1fr) max-content max-content max-content; }
+/* In a glance nothing may stand out past the text: the highlight is drawn around the row. */
+.mk-moves:is(.mk-weights, .mk-inside) > * { margin-inline: 0; padding-inline: 0; }
+.mk-moves:is(.mk-weights, .mk-inside) > :is(:hover, :focus-visible) { box-shadow: 0 0 0 4px var(--ds-hover); }
+.mk-bar { position: relative; height: 0.625rem; }
+.mk-bar::before {
+  content: "";
+  position: absolute;
+  inset-block: -0.5625rem;
+  left: var(--zero);
+  width: 1px;
+  background: var(--ds-hairline);
+}
+.mk-bar > span {
+  position: absolute;
+  inset-block: 0;
+  border-radius: 2px;
+  transition: left var(--ds-motion-medium) var(--ds-ease), width var(--ds-motion-medium) var(--ds-ease);
+}
+
+/* ---- Two parts side by side where there is room ---- */
+.mk-split { display: grid; gap: 1.25rem 2rem; grid-template-columns: minmax(0, 1fr); }
+.mk-split > :only-child { grid-column: 1 / -1; }
+@container glance (min-width: 40rem) {
+  .mk-split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (pointer: coarse) {
+  .mk-ranges > button { min-height: 2.75rem; }
+  .mk-moves > button { min-height: 2.75rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mk-mark, .mk-chart .mk-lines, .mk-ranges > button::after, .mk-bar > span { transition: none; }
+}
+
+/* ---- A quote at a glance: the words, then its month over the whole width; beside each other where there is room ---- */
+.mk-quote { display: grid; gap: 0.5rem 1.5rem; grid-template-columns: minmax(0, 1fr); }
+@container glance (min-width: 34rem) {
+  .mk-quote { grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr); align-items: center; }
+}
+/* ---- Results by quarter: what was earned stands on the same scale as what was expected ---- */
+.mk-quarters { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.5rem; }
+/* ---- A market map: tiles glide to their new place when a group opens, so it is clear what became what ---- */
+.mk-tile {
+  position: absolute;
+  overflow: hidden;
+  border-radius: var(--ds-radius-sm);
+  text-align: start;
+  color: var(--ds-ink);
+  transition: left var(--ds-motion-medium) var(--ds-ease), top var(--ds-motion-medium) var(--ds-ease), width var(--ds-motion-medium) var(--ds-ease), height var(--ds-motion-medium) var(--ds-ease), background-color var(--ds-motion-medium) var(--ds-ease), opacity var(--ds-motion-fast) var(--ds-ease);
+}
+.mk-tile[data-on] { box-shadow: inset 0 0 0 2px var(--ds-ink); }
+@media (prefers-reduced-motion: reduce) { .mk-tile { transition: none; } }
+/* ---- Several quotes: name, a line, price and move. One set of columns for all rows, two sets where there is room ---- */
+.mk-quotes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(2.5rem, 3rem) max-content max-content;
+  column-gap: 0.75rem;
+}
+.mk-quotes > * {
+  display: grid;
+  grid-column: span 4;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 1.75rem;
+}
+@container glance (min-width: 26rem) {
+  .mk-quotes { grid-template-columns: minmax(0, 1fr) minmax(2.5rem, 5.5rem) max-content max-content; }
+}
+@container glance (min-width: 36rem) {
+  .mk-quotes[data-two] { grid-template-columns: repeat(2, minmax(0, 1fr) minmax(2.5rem, 5.5rem) max-content max-content); }
+  .mk-quotes[data-two] > :nth-child(odd) { padding-inline-end: 1.25rem; }
+}
+@media (pointer: coarse) { .mk-quotes > * { min-height: 2.75rem; } }
+/* ---- A row that opens: its month, under it ---- */
+.mk-open { animation: mk-open var(--ds-motion-medium) var(--ds-ease); }
+@keyframes mk-open { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .mk-open { animation: none; } }
+/* ---- The mood of a market: one scale from fear to greed, where it stands and where it came from ---- */
+.mk-mood { position: relative; padding-block: 1.25rem 1.125rem; }
+.mk-mood-bands { display: flex; gap: 2px; height: 0.5rem; }
+.mk-mood-bands > span { border-radius: 2px; background: color-mix(in srgb, var(--band) 26%, var(--ds-well-strong)); transition: background-color var(--ds-motion-medium) var(--ds-ease); }
+.mk-mood-bands > span[data-on] { background: var(--band); }
+.mk-mood-dot { position: absolute; top: 1.5rem; translate: -50% -50%; border-radius: 9999px; transition: scale var(--ds-motion-fast) var(--ds-ease); }
+.mk-mood-dot[data-on] { scale: 1.5; }
+@media (prefers-reduced-motion: reduce) { .mk-mood-bands > span, .mk-mood-dot { transition: none; } }
+/* ---- Figures for the same lengths on several days ---- */
+.mk-table { width: 100%; border-collapse: collapse; }
+.mk-table th, .mk-table td { padding-block: 0.25rem; text-align: end; font-weight: inherit; }
+.mk-table th:first-child, .mk-table td:first-child { text-align: start; }
+.mk-table td { overflow-wrap: normal; }
+.mk-table tbody tr { transition: background-color var(--ds-motion-fast) var(--ds-ease); }
+.mk-table tbody tr[data-on] { background: var(--ds-hover); }
+/* ---- How a whole is split: one bar over the full width, each part a piece of it ---- */
+.mk-parts { display: flex; gap: 2px; height: 0.75rem; }
+.mk-parts > span { min-width: 3px; border-radius: 2px; transition: opacity var(--ds-motion-fast) var(--ds-ease); }
+.mk-parts > span:first-child { border-start-start-radius: 0.375rem; border-end-start-radius: 0.375rem; }
+.mk-parts > span:last-child { border-start-end-radius: 0.375rem; border-end-end-radius: 0.375rem; }
+/* ---- One holding: name, weight on a shared scale, worth and move ---- */
+.mk-held { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 0.125rem 0.75rem; align-items: center; }
+.mk-held > [data-bar] { display: none; }
+@container glance (min-width: 34rem) {
+  .mk-held { grid-template-columns: minmax(0, 1.2fr) minmax(5rem, 1fr) 10rem; }
+  .mk-held > [data-bar] { display: block; }
+}
+@media (prefers-reduced-motion: reduce) { .mk-parts > span { transition: none; } }
+/* ---- A record of days: every week a column. A day that lost is an outline, one that made money is filled ---- */
+.mk-year { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; direction: ltr; max-width: calc(var(--weeks) * 1.5rem); }
+.mk-year > span { aspect-ratio: 1; border-radius: 3px; background: var(--ds-well-strong); opacity: 0.55; }
+.mk-year > [data-up] { opacity: 1; background: color-mix(in srgb, var(--ds-success-text) var(--much), var(--widget-ground, var(--ds-canvas))); }
+.mk-year > [data-down] { opacity: 1; background: none; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ds-danger-text) var(--much), var(--widget-ground, var(--ds-canvas))); }
+.mk-year > [data-none] { opacity: 0; }
+/* ---- A month with its days written out, and what each week came to ---- */
+.mk-month { width: 100%; border-collapse: separate; border-spacing: 3px; table-layout: fixed; margin-inline: -3px; }
+.mk-month th { font-weight: 400; text-align: start; padding-inline: 0.25rem; }
+.mk-month td { padding: 0; vertical-align: top; }
+.mk-month td > * { display: flex; flex-direction: column; width: 100%; min-height: 3rem; padding: 0.25rem; border-radius: var(--ds-radius-sm); text-align: start; }
+.mk-month [data-day] { background: color-mix(in srgb, var(--tone) var(--much), transparent); transition: box-shadow var(--ds-motion-fast) var(--ds-ease); }
+.mk-month [data-day]:hover { box-shadow: inset 0 0 0 1px var(--ds-faint); }
+.mk-month [data-day][aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ds-ink); }
+@media (prefers-reduced-motion: reduce) { .mk-month [data-day] { transition: none; } }
+/* ---- What comes when: the days down one side, joined by a line, what happens on each beside them ---- */
+.mk-when { display: grid; grid-template-columns: 5rem minmax(0, 1fr); column-gap: 1.75rem; }
+.mk-when > [data-when] { position: relative; padding-block: 0.625rem; }
+.mk-when > [data-when]::before { content: ""; position: absolute; inset-block: 0; inset-inline-end: -0.6875rem; width: 1px; background: var(--ds-hairline); }
+.mk-when > [data-when]::after { content: ""; position: absolute; top: 1rem; inset-inline-end: -0.90625rem; width: 0.5rem; height: 0.5rem; border-radius: 9999px; background: var(--widget-ground, var(--ds-canvas)); box-shadow: 0 0 0 1.5px var(--ds-muted); }
+.mk-when > [data-when][data-past]::after { background: var(--ds-muted); }
+.mk-when > [data-when][data-next]::after { background: var(--ds-ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ds-ink) 18%, transparent); }
+.mk-when > [data-when]:first-child::before { top: 1rem; }
+.mk-when > [data-when][data-last]::before { bottom: calc(100% - 1rem); }
+@container glance (min-width: 40rem) { .mk-when { grid-template-columns: 7.5rem minmax(0, 1fr); } }
+/* ---- Rows of a glance: a name, what is expected, a day ---- */
+.mk-next { display: grid; grid-template-columns: minmax(0, 1fr) max-content max-content; column-gap: 0.875rem; }
+.mk-next > * { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 1.75rem; }
+@media (pointer: coarse) { .mk-next > button { min-height: 2.75rem; } }
+/* ---- Readings: a name with its period, a line, a figure and its change ---- */
+.mk-reads { display: grid; grid-template-columns: minmax(0, 1fr) minmax(3rem, 5rem) max-content; column-gap: 0.875rem; }
+.mk-reads > * { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 2.75rem; }
+@container glance (min-width: 44rem) {
+  .mk-reads[data-wide] { grid-template-columns: repeat(2, minmax(0, 1fr) minmax(3rem, 5rem) max-content); }
+  .mk-reads[data-wide] > * { grid-column: span 3; }
+  .mk-reads[data-wide] > :nth-child(odd) { margin-inline-end: 0.75rem; }
+}
+/* ---- Last time, expected and what came, on one short line ---- */
+.mk-three { position: relative; height: 0.75rem; min-width: 5rem; direction: ltr; }
+.mk-three::before { content: ""; position: absolute; inset-inline: 0; top: 50%; height: 1px; background: var(--ds-hairline); }
+.mk-three > span { position: absolute; top: 50%; width: 0.625rem; height: 0.625rem; translate: -50% -50%; border-radius: 9999px; background: var(--widget-ground, var(--ds-canvas)); border: 2px solid var(--ds-muted); }
+.mk-three > [data-last] { width: 0.125rem; height: 0.75rem; border: 0; border-radius: 1px; background: var(--ds-faint); }
+.mk-three > [data-came] { border-color: var(--ds-ink); background: var(--ds-ink); }
+/* ---- Bars of years or quarters: the figure over each, its period under it, a part of it filled ---- */
+.mk-years { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.375rem; direction: ltr; }
+.mk-years > * { display: flex; flex-direction: column; min-width: 0; text-align: center; border-radius: var(--ds-radius-sm); }
+.mk-years [data-space] { position: relative; display: block; height: var(--tall, 7rem); }
+.mk-years [data-column] { position: absolute; inset-inline: 12%; border-radius: 3px; background: color-mix(in srgb, var(--ds-ink) 32%, var(--widget-ground, var(--ds-canvas))); transition: background-color var(--ds-motion-fast) var(--ds-ease), top var(--ds-motion-medium) var(--ds-ease), height var(--ds-motion-medium) var(--ds-ease); }
+.mk-years [data-column][data-new], .mk-years :is(:hover, [aria-pressed="true"]) > [data-space] > [data-column] { background: color-mix(in srgb, var(--ds-ink) 62%, var(--widget-ground, var(--ds-canvas))); }
+.mk-years [data-column] > span { position: absolute; inset: auto 0 0; border-radius: 0 0 3px 3px; background: var(--ds-ink); }
+.mk-years [data-zero] { position: absolute; inset-inline: -0.1875rem; height: 1px; background: var(--ds-hairline); }
+.mk-years > :first-child [data-zero] { left: 0; }
+.mk-years > :last-child [data-zero] { right: 0; }
+@media (prefers-reduced-motion: reduce) { .mk-years [data-column] { transition: none; } }
+/* ---- The rates of several banks ---- */
+.mk-banks { display: grid; grid-template-columns: minmax(0, 1fr) max-content; column-gap: 1rem; }
+.mk-banks > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
+/* ---- Very narrow: a name keeps a line of its own, and what stood beside it goes under it ---- */
+@container glance (max-width: 23.99rem) {
+  .mk-when .mk-held { grid-template-columns: minmax(0, 1fr); }
+  .mk-when .mk-held > :last-child { text-align: start; }
+  /* A row that opens shows its line when it is open. */
+  .mk-openrow > [data-line] { display: none; }
+}
+@container glance (max-width: 20rem) {
+  .mk-when .mk-quarters { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container glance (max-width: 17.5rem) {
+  .mk-quotes { grid-template-columns: minmax(0, 1fr) max-content; }
+  .mk-quotes > * { grid-column: 1 / -1; grid-template-rows: auto auto; min-height: 2.75rem; }
+  .mk-quotes > * > :nth-child(2) { grid-area: 2 / 1; max-width: 6rem; }
+  .mk-quotes > * > :nth-child(3) { grid-area: 1 / 2; }
+  .mk-quotes > * > :nth-child(4) { grid-area: 2 / 2; }
+  .mk-openrow > [data-logo] { display: none; }
+  .mk-next { grid-template-columns: minmax(0, 1fr) max-content; }
+  .mk-next > * { min-height: 2.75rem; }
+  .mk-next > * > :nth-child(2) { grid-area: 2 / 1; text-align: start; }
+  .mk-next > * > :nth-child(3) { grid-area: 1 / 2; }
+  .mk-reads { grid-template-columns: minmax(0, 1fr) 2.25rem max-content; column-gap: 0.5rem; }
+}

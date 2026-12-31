@@ -1,5 +1,5 @@
 // Edge egress relay client. Several market-data upstreams (Yahoo Finance,
-// Stooq, Treasury FiscalData intermittently) block this backend's datacenter
+// Treasury FiscalData intermittently) block this backend's datacenter
 // egress IPs — production probing showed every stock/metals/ticker tool
 // returning nothing while the same calls worked elsewhere. The data-egress
 // Cloudflare Worker (data-egress/) fetches those public endpoints from the
@@ -21,7 +21,6 @@ export const EGRESS_HOSTS = new Set([
   'query1.finance.yahoo.com',
   'query2.finance.yahoo.com',
   'fc.yahoo.com',
-  'stooq.com',
   'api.fiscaldata.treasury.gov'
 ]);
 

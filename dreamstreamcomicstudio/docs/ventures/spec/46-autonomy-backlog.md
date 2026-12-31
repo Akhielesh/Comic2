@@ -352,7 +352,7 @@ owner approves the production checkpoint, deploys to the user's connected Cloudf
 account. Verify green.
 
 **Owner action:** per-venture (BYO) — connect provider accounts (the P1 tokens from
-[`../OWNER-ACTIONS.md`](../OWNER-ACTIONS.md), now per-venture). Optionally set platform deploy
+`OWNER-ACTIONS.md` (removed with Code Studio, ADR 0005), now per-venture). Optionally set platform deploy
 tokens for managed mode.
 
 ---

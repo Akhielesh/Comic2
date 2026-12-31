@@ -21,6 +21,17 @@ One rule decides the model of a message (`resolveRequest` in `components/chat/AI
   models: Auto picks among them only and tells the recommender the turn needs vision
   (`services/chatSuggest.ts` `recommendModels(…, { vision: true })`), even when the words never say "image". Until the
   model list loads, or where no such model is in scope, Auto says it cannot take pictures, as before.
+- **Auto is Auto.** A chat request says how it is routed in its body (`services/chatRouting.ts`: `routing`, and by name
+  "Lock to one provider" and "Preferred default source" from Settings). The app-wide text model of the comic tools is no
+  longer sent with it: left over from a library pick, it pinned every Auto chat to one model.
+- **A source that cannot answer** (no key, switched off under Sources, its key turned down, a model that does not chat
+  or cannot see the picture) hands the turn to one that can (`server/src/ai/turnSource.ts`), and the reply says so in
+  one line: who answered, and on whose key or usage. A service that fails in the middle of a turn hands over the same
+  way, once, before any words are shown (`server/src/ai/standIns.ts`), and stays on the purse the turn was held for: the
+  person's own keys, or DreamStream's. Free only never becomes a paid call. Never left: a Settings lock, and **Only the model I chose** (a checkbox in the model picker, kept with the
+  chat).
+- **On a card's button, for one turn:** "Retry with Auto" goes past a Settings lock, and "Allow a paid model for this
+  message" lets a paid model see a picture while Free only stays on.
 - **No key:** when the locked model's service has no usable key, the chip reads "Locked · no key" (with a key icon,
   at every width) and the pill's detail "<service> · no key", instead of failing at Send.
 - **The selector hidden in Settings** (Settings → General → "Show model selector in chat" off): the chip is not shown,

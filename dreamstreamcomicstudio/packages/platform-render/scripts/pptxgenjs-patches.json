@@ -86,6 +86,41 @@
    "patch": "P10",
    "old": "<a:p><a:r><a:rPr lang=\"en-US\" dirty=\"0\"/><a:t>${encodeXmlEntities(getNotesFromSlide(slide))}</a:t></a:r><a:endParaRPr lang=\"en-US\" dirty=\"0\"/></a:p>",
    "new": "${dsNotesParagraphs(getNotesFromSlide(slide))}"
+  },
+  {
+   "patch": "P11",
+   "old": "                if (placeHold === null || placeHold === void 0 ? void 0 : placeHold.options)\n                    itemOpts = Object.assign(Object.assign({}, itemOpts), placeHold.options);\n",
+   "new": "                // [DreamStream P11] the text's own options win over its placeholder's (upstream let the placeholder overwrite\n                // them), and each text keeps its own _bodyProp (upstream shared one object between every slide's title).\n                if (placeHold === null || placeHold === void 0 ? void 0 : placeHold.options)\n                    itemOpts = Object.assign(Object.assign(Object.assign({}, placeHold.options), itemOpts), { _bodyProp: {} });\n"
+  },
+  {
+   "patch": "P11",
+   "old": "        // If using a placeholder then inherit it's position\n        if (placeholderObj) {\n",
+   "new": "        // If using a placeholder then inherit it's position\n        // [DreamStream P11] only when the item has no place of its own\n        if (placeholderObj && typeof slideItemObj.options.x === 'undefined') {\n"
+  },
+  {
+   "patch": "P11",
+   "old": "\t\t${placeholderIdx ? ' idx=\"' + placeholderIdx.toString() + '\"' : ''}\n",
+   "new": "\t\t${placeholderIdx && placeholderType !== 'title' ? ' idx=\"' + placeholderIdx.toString() + '\"' : '' /* [DreamStream P11] a title is index 0, as PowerPoint writes it */}\n"
+  },
+  {
+   "patch": "P12",
+   "old": "function makeXmlTheme(pres) {\n",
+   "new": "// [DreamStream P12] The file's own theme colours (`theme.colors`: dk1, lt1, dk2, lt2, accent1 to accent6, hlink, folHlink,\n// each RRGGBB), so that what is added in PowerPoint later takes the deck's colours. Without them, upstream's Office set.\nfunction dsThemeColors(pres, office) {\n    const colors = pres.theme && pres.theme.colors;\n    const names = ['dk1', 'lt1', 'dk2', 'lt2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'];\n    if (!colors || !names.every(n => /^[0-9A-Fa-f]{6}$/.test(colors[n])))\n        return office;\n    return '<a:clrScheme name=\"Deck\">' + names.map(n => `<a:${n}><a:srgbClr val=\"${colors[n]}\"/></a:${n}>`).join('') + '</a:clrScheme>';\n}\nfunction makeXmlTheme(pres) {\n"
+  },
+  {
+   "patch": "P12",
+   "old": "return `<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" name=\"Office Theme\"><a:themeElements><a:clrScheme name=\"Office\"><a:dk1><a:sysClr val=\"windowText\" lastClr=\"000000\"/></a:dk1><a:lt1><a:sysClr val=\"window\" lastClr=\"FFFFFF\"/></a:lt1><a:dk2><a:srgbClr val=\"44546A\"/></a:dk2><a:lt2><a:srgbClr val=\"E7E6E6\"/></a:lt2><a:accent1><a:srgbClr val=\"4472C4\"/></a:accent1><a:accent2><a:srgbClr val=\"ED7D31\"/></a:accent2><a:accent3><a:srgbClr val=\"A5A5A5\"/></a:accent3><a:accent4><a:srgbClr val=\"FFC000\"/></a:accent4><a:accent5><a:srgbClr val=\"5B9BD5\"/></a:accent5><a:accent6><a:srgbClr val=\"70AD47\"/></a:accent6><a:hlink><a:srgbClr val=\"0563C1\"/></a:hlink><a:folHlink><a:srgbClr val=\"954F72\"/></a:folHlink></a:clrScheme>",
+   "new": "return `<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" name=\"Office Theme\"><a:themeElements>${dsThemeColors(pres, '<a:clrScheme name=\"Office\"><a:dk1><a:sysClr val=\"windowText\" lastClr=\"000000\"/></a:dk1><a:lt1><a:sysClr val=\"window\" lastClr=\"FFFFFF\"/></a:lt1><a:dk2><a:srgbClr val=\"44546A\"/></a:dk2><a:lt2><a:srgbClr val=\"E7E6E6\"/></a:lt2><a:accent1><a:srgbClr val=\"4472C4\"/></a:accent1><a:accent2><a:srgbClr val=\"ED7D31\"/></a:accent2><a:accent3><a:srgbClr val=\"A5A5A5\"/></a:accent3><a:accent4><a:srgbClr val=\"FFC000\"/></a:accent4><a:accent5><a:srgbClr val=\"5B9BD5\"/></a:accent5><a:accent6><a:srgbClr val=\"70AD47\"/></a:accent6><a:hlink><a:srgbClr val=\"0563C1\"/></a:hlink><a:folHlink><a:srgbClr val=\"954F72\"/></a:folHlink></a:clrScheme>')}"
+  },
+  {
+   "patch": "P13",
+   "old": "<a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/table\"><a:tbl><a:tblPr/>';\n",
+   "new": "<a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/table\"><a:tbl>' +\n                    (objTabOpts.headRow ? '<a:tblPr firstRow=\"1\"/>' : '<a:tblPr/>'); // [DreamStream P13] says which row is the head\n"
+  },
+  {
+   "patch": "P14",
+   "old": "    strXml += ` <c:noMultiLvlLbl val=\"${opts.catAxisMultiLevelLabels ? 0 : 1}\"/>`;\n    if (opts.catAxisLabelFrequency)\n        strXml += ' <c:tickLblSkip val=\"' + opts.catAxisLabelFrequency + '\"/>';\n",
+   "new": "    // [DreamStream P14] tickLblSkip comes before noMultiLvlLbl in the schema (upstream wrote it after)\n    if (opts.catAxisLabelFrequency)\n        strXml += ' <c:tickLblSkip val=\"' + opts.catAxisLabelFrequency + '\"/>';\n    strXml += ` <c:noMultiLvlLbl val=\"${opts.catAxisMultiLevelLabels ? 0 : 1}\"/>`;\n"
   }
  ]
 }

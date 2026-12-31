@@ -11,6 +11,7 @@ import type { Infer, Schema } from '../contract/schema.js';
 import { SchemaDefinitionError } from '../errors.js';
 import { assertSchema, s, toJsonSchema } from '../schema/index.js';
 import { getCapability } from '../capabilities.js';
+import { StoryInputSchema, refineStoryInput } from '../models/deck/story.js';
 import { GATE_CLASSES, GATE_TARGETS } from '../gates/gates.js';
 import type { AnyPlatformTool, PlatformTool, PlatformToolName } from './types.js';
 import { DATA_NOT_INSTRUCTIONS, FORBIDDEN_NAME, PLATFORM_TOOL_NAMES, TOOL_COSTS, TOOL_MODES, TOOL_NAME_PATTERN } from './types.js';
@@ -102,8 +103,8 @@ export const deckCreateTool = defineTool({
   name: 'deck_create',
   title: 'Create a slide deck',
   description:
-    'Create a slide deck: a title, a 16:9 or 4:3 size, a theme and up to 60 slides of text, shapes, tables and bar, line or pie charts. Place every element with rect [x, y, w, h] as fractions of the slide; content elements must not overlap or the export is refused. You never add images or web addresses: the app adds pictures it already holds.',
-  input: AgentDeckBodySchema,
+    'Create a slide deck. You write what each slide says; the app lays it out, fits the words and picks a look, so never give positions, sizes or colours. Tell one story: open with the claim, then one idea a slide in the order someone needs them, and end with what to do next. Six to twelve slides unless another number is asked for. Make each title the point in a short sentence, not a topic. Show the proof in its strongest form (figures, a chart with a reading, two sides, dated steps, a table, a quote, a picture), use points for the rest, and vary the forms. Few words on the slide; what the speaker says goes in notes on every slide. Use only figures and quotes you hold from a source in this chat or from a search, with that source and its link on the slide; look them up first, and leave out what you cannot source. Ask for a picture only where seeing the thing helps: the app finds a free one and prints its credit. To redo a slide or add one to a deck they have, send just those slides with into.',
+  input: StoryInputSchema,
   output: DeckDraftOutputSchema,
   capability: 'deck.export',
   mode: 'draft',
@@ -112,6 +113,7 @@ export const deckCreateTool = defineTool({
   target: 'own-draft',
   maxPerTurn: 2, // PROVISIONAL, not a plan number (owner W1.9; ADR 0008 to confirm)
   wave: 1,
+  refine: refineStoryInput,
 });
 
 // ── Wave 2: engine tools (gated by quota; edits of a user's PDF are proposals that produce a copy) ─────────────

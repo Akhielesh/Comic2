@@ -1,9 +1,10 @@
 // Short-TTL caches for `read_url`, to stop the agent burning time on reads that can't
 // succeed. The motivating failure: a flight query produced "Couldn't read etihad.com ×5"
 // + "Couldn't read expedia.com" — every one of those re-paid the 9s fetch timeout (~45s
-// wasted) on hosts that hard-block automated reads. With a host-block negative cache, the
-// FIRST failed read of a host marks it; subsequent reads of ANY page on that host
-// fast-fail instantly. A small positive cache also avoids re-fetching a page already read.
+// wasted) on hosts that hard-block automated reads. With a host-block negative cache, a host
+// that refused two different pages is marked; subsequent reads of ANY page on that host
+// fast-fail instantly. One refused page says nothing about the rest of a site, so it only
+// starts the count. A small positive cache also avoids re-fetching a page already read.
 //
 // In-process, bounded, TTL'd — no external store. Safe to share across turns: a host that
 // blocks us now will still block us a minute from now, and a page read seconds ago is
@@ -44,6 +45,21 @@ export const markHostBlocked = (host: string): void => {
   prune(blockedHosts);
 };
 
+const refusedPages = new Map<string, { url: string; expiry: number }>(); // host → the page it refused
+
+/** `host` refused `url` (or never answered). A second, different page within two minutes marks the host. */
+export const noteHostRefusal = (host: string, url: string): void => {
+  if (!host) return;
+  const before = refusedPages.get(host);
+  if (before && before.expiry >= Date.now() && before.url !== url) {
+    refusedPages.delete(host);
+    markHostBlocked(host);
+    return;
+  }
+  refusedPages.set(host, { url, expiry: Date.now() + HOST_BLOCK_TTL_MS });
+  prune(refusedPages);
+};
+
 /** Cached readable text for a URL read recently, or null. */
 export const getCachedPage = (url: string): string | null => {
   if (!url) return null;
@@ -66,5 +82,6 @@ export const setCachedPage = (url: string, text: string): void => {
 /** Test helper — clear all cached state. */
 export const __resetReadCache = (): void => {
   blockedHosts.clear();
+  refusedPages.clear();
   pageCache.clear();
 };

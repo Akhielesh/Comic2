@@ -38,7 +38,8 @@ export function readLicenceTexts(dir) {
 }
 
 /**
- * @typedef {{ title: string, version?: string, licence: string, note?: string, source?: string, texts: {file:string, text:string}[] }} NoticeEntry
+ * @typedef {{ title: string, version?: string, licence: string, note?: string, source?: string, texts: {file:string, text:string}[], credit?: boolean }} NoticeEntry
+ * credit: a line that names a source and its licence and has no text of its own to print.
  */
 
 /**
@@ -57,7 +58,7 @@ export function renderNotices(doc) {
       out.push(`${e.title}${e.version ? `@${e.version}` : ''} — ${e.licence}${e.source ? ` — ${e.source}` : ''}`);
       if (e.note) out.push(`    ${e.note}`);
       const label = `${e.title}${e.version ? `@${e.version}` : ''}`;
-      if (!e.texts.length) {
+      if (!e.texts.length && !e.credit) {
         const k = `(The package ships no licence file. Its licence is ${e.licence}; the standard text is at https://spdx.org/licenses/${encodeURIComponent(e.licence.replace(/[()]/g, '').split(/\s+/)[0])}.html)`;
         byText.set(k, [...(byText.get(k) ?? []), label]);
       }
@@ -251,6 +252,23 @@ export function bundledNotices(name, key, root) {
   return { note: `Bundles ${parts.map((p) => `${p.name} (${p.licence})`).join(' and ')}; their notices are printed with this package's.`, texts };
 }
 
+/**
+ * Licence files that lie beside data files we copy out of a package, not at its top: pdf.js's character maps, its
+ * standard fonts and its picture decoders (services/reader/pdfAssets.ts); and the licences of what the renderer of slides
+ * carries (its notice says where the source of the MPL-2.0 part is). Printed with the package.
+ * @type {Record<string, string[]>}
+ */
+export const PACKAGE_DATA_LICENCES = {
+  '@aiden0z/pptx-renderer': ['THIRD_PARTY_NOTICES.md', 'licenses/mtx-decompressor-MPL-2.0.txt', 'licenses/ECMA-text-copyright-notice.txt'],
+  'pdfjs-dist': ['cmaps/LICENSE', 'standard_fonts/LICENSE_FOXIT', 'wasm/LICENSE_JBIG2', 'wasm/LICENSE_PDFJS_JBIG2', 'wasm/LICENSE_OPENJPEG', 'wasm/LICENSE_PDFJS_OPENJPEG'],
+};
+
+/** @param {string} name @param {string} dir @returns {{file:string, text:string}[]} */
+const dataLicenceTexts = (name, dir) =>
+  (Object.prototype.hasOwnProperty.call(PACKAGE_DATA_LICENCES, name) ? PACKAGE_DATA_LICENCES[name] : []).flatMap((file) => {
+    try { return [{ file, text: readFileSync(path.join(dir, file), 'utf8').replace(/\r\n/g, '\n').trim() }]; } catch { return []; }
+  });
+
 /** Records of one scope set, as notice entries. @param {any} policy @param {string[]} scopes @param {string} root */
 function assetEntries(policy, scopes, root) {
   return (policy.dataAssets.records ?? [])
@@ -276,24 +294,31 @@ export function webNotices(report, opts = {}) {
     const eff = effectiveLicence(p, policy);
     const bundled = bundledNotices(p.name, p.key, root);
     const note = [eff.note, bundled?.note].filter(Boolean).join('; ') || undefined;
-    return { title: p.name, version: p.version, licence: eff.licence ?? 'UNKNOWN', note, texts: [...readLicenceTexts(path.join(root, p.key)), ...(bundled?.texts ?? [])] };
+    return { title: p.name, version: p.version, licence: eff.licence ?? 'UNKNOWN', note, texts: [...readLicenceTexts(path.join(root, p.key)), ...dataLicenceTexts(p.name, path.join(root, p.key)), ...(bundled?.texts ?? [])] };
   });
   const vendored = (policy.vendored?.records ?? [])
     .filter((/** @type {any} */ r) => (report.vendored ?? []).includes(r.path))
     .map((/** @type {any} */ r) => ({ title: r.name, version: r.version, licence: r.licence, source: r.source, texts: readLicenceTexts(path.join(root, r.path)) }));
+  const data = (policy.credits?.data ?? [])
+    .map((/** @type {any} */ c) => ({ title: c.name, licence: c.licence, source: c.source, note: c.use, texts: [], credit: true }));
+  const python = (policy.credits?.python ?? [])
+    .map((/** @type {any} */ c) => ({ title: c.name, version: c.version, licence: c.licence, note: 'Runs on our servers. Its licence text is inside the package.', texts: [], credit: true }));
   const cdn = (policy.externalScripts ?? []).map((/** @type {any} */ s) => ({ title: s.name, version: s.version, licence: s.licence, source: s.src, texts: [] }));
   return renderNotices({
     heading: `DreamStream — ${WEB_NOTICES_TITLE}`,
     intro: [
       'This web app includes the open-source software below. Each item is listed with its licence and',
       'followed by the licence text it ships with. Generated at build time from the modules actually in',
-      'the browser bundle (scripts/notices.mjs; policy: scripts/licence-policy.json).',
+      'the browser bundle (scripts/notices.mjs; policy: scripts/licence-policy.json). The data the app',
+      'shows and the Python packages on our servers are credited after it.',
     ],
     sections: [
       { title: 'npm packages in the browser bundle', entries: packages },
       { title: 'Vendored code', entries: vendored },
       { title: 'Fonts, models and other data assets', entries: assetEntries(policy, ['browser'], root) },
       { title: 'Scripts loaded from a CDN (not bundled)', entries: cdn },
+      { title: 'Data shown in the app', entries: data },
+      { title: 'Python packages on our servers', entries: python },
     ],
   });
 }

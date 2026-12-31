@@ -120,66 +120,75 @@ export const CATEGORY_META: CategoryMeta[] = [
 export const TOOL_CATALOG: ToolMeta[] = [
   // ---------------------------------------------------------------- search ------
   {
-    name: 'web_search', label: 'Web search', category: 'search', kind: 'builtin', provider: 'SearXNG → DuckDuckGo → Bing → Wikipedia (free, keyless) · Tavily/Brave/Serper/Google if keyed',
+    name: 'web_search', label: 'Web search', category: 'search', kind: 'builtin', provider: 'DuckDuckGo, Bing, SearXNG and Wikipedia (free, keyless) · Tavily, Brave, Exa and Serper if keyed',
     description: 'Search the live web for current, factual or post-training information with ranked results and citations.',
-    auth: 'optional', authEnv: 'SEARXNG_URL', rateLimit: 'Free keyless sources by default (open-source SearXNG + scrapers); self-host SearXNG via SEARXNG_URL, or add a TAVILY_API_KEY (1k free/mo) / BRAVE_API_KEY ($5 credit ≈ 1k/mo) / SERPER_API_KEY, for higher reliability',
+    auth: 'optional', authEnv: 'SEARXNG_URL', rateLimit: 'Free keyless sources for settled subjects; for news, prices and research the keyed ones first, each inside its free month: TAVILY_API_KEY (1k/mo), BRAVE_API_KEY ($5 credit ≈ 1k/mo), EXA_API_KEY, SERPER_API_KEY, or your own SearXNG via SEARXNG_URL',
     license: 'conditional', licenseNote: 'Keyless scrapers are best-effort and block-prone from datacenter IPs; production should run a self-hosted SearXNG plus one keyed, non-scraping provider (Tavily/Brave).',
-    dataShape: 'Ranked results: title, URL, snippet + citations.', docsUrl: 'https://duckduckgo.com',
+    dataShape: 'Ranked results: title, URL, date when known, snippet + citations.', docsUrl: 'https://duckduckgo.com',
     // Deliberately distinctive keywords only — web_search is also a guaranteed
     // backstop in routing/fallback, so it shouldn't win ties on generic words.
     keywords: ['search the web', 'web search', 'look up', 'google', 'search for', 'find online', 'browse', 'website']
   },
   {
-    name: 'read_url', label: 'Read page', category: 'search', kind: 'builtin', provider: 'Direct fetch + readability extraction (Jina Reader fallback)',
+    name: 'read_url', label: 'Read page', category: 'search', kind: 'builtin', provider: 'Direct fetch + own extraction (Jina Reader when a page does not answer or has no text)',
     description: 'Fetch a web page/article and return its full readable text. Reads the page behind a search result (the search→read chain) or any URL the user pastes — search alone only returns short snippets.',
-    auth: 'none', rateLimit: 'Best-effort direct fetch; some sites paywall or block automated reads.',
-    dataShape: 'Extracted article: title, byline, headings + paragraphs (capped), with a citation.',
+    auth: 'none', rateLimit: 'Best-effort direct fetch. A page kept for subscribers, or a site that refuses, is never read another way: the answer says so and names the same story at open publishers.',
+    dataShape: 'Extracted article: title, byline, date, headings, paragraphs, lists, quotes, tables and picture captions (capped), with a citation.',
     docsUrl: 'https://r.jina.ai',
     keywords: ['read', 'read this', 'read the page', 'read the article', 'read this url', 'open the link', 'open this link', 'summarize this', 'summarize the article', 'summarize this page', 'what does this say', 'full text', 'full article', 'fetch the page', 'this link', 'this url', 'reader mode']
   },
   {
-    name: 'image_search', label: 'Image search', category: 'search', kind: 'builtin', provider: 'DuckDuckGo',
-    description: 'Find images/photos/pictures of something on the web.',
-    auth: 'none', rateLimit: 'Fair use (no key)',
-    dataShape: 'Image results: URL, title, thumbnail.', docsUrl: 'https://duckduckgo.com',
+    name: 'image_search', label: 'Image search', category: 'search', kind: 'builtin', provider: 'DuckDuckGo → Wikimedia Commons (→ Openverse with an app)',
+    description: 'Find images/photos/pictures of something on the web, or only ones with an open licence, each with its author.',
+    auth: 'none', rateLimit: 'Fair use (no key); Openverse 10,000 calls a day with OPENVERSE_CLIENT_ID and OPENVERSE_CLIENT_SECRET',
+    dataShape: 'Image results: URL, title, thumbnail, and the licence and author when the source states them.', docsUrl: 'https://duckduckgo.com',
     keywords: ['image', 'photo', 'picture', 'pic', 'show me', 'what does', 'look like']
   },
   {
-    name: 'video_search', label: 'Video search', category: 'search', kind: 'builtin', provider: 'DuckDuckGo',
-    description: 'Find videos, tutorials, how-tos, reviews and clips.',
-    auth: 'none', rateLimit: 'Fair use (no key)',
-    dataShape: 'Video cards: title, publisher, URL (plays inline).', docsUrl: 'https://duckduckgo.com',
+    name: 'video_search', label: 'Video search', category: 'search', kind: 'builtin', provider: 'YouTube Data API (keyed) → DuckDuckGo (keyless)',
+    description: 'Find videos, tutorials, how-tos, reviews and clips, by length and age, with the chapter that holds what was asked.',
+    auth: 'none', rateLimit: 'YouTube 10/min, 80/day; then DuckDuckGo, fair use',
+    dataShape: 'Video cards: title, maker, length, date, chapters, whether each still plays, URL (plays inline).', docsUrl: 'https://developers.google.com/youtube/v3',
     keywords: ['video', 'youtube', 'watch', 'tutorial', 'how to', 'clip', 'trailer']
+  },
+  {
+    name: 'check_video', label: 'Check a video link', category: 'search', kind: 'builtin', provider: 'YouTube Data API (keyed) → YouTube oEmbed (keyless)',
+    description: 'Check a YouTube link: whether the video is there and public, with its title, channel, length and date.',
+    auth: 'optional', authEnv: 'YOUTUBE_API_KEY', rateLimit: 'Own budget: 30/min, 1,000/day (1 unit each of the key\'s 10,000)',
+    license: 'conditional', licenseNote: 'YouTube API terms; details are kept for an hour at most.',
+    dataShape: 'One playable video card, or why the link has none.', docsUrl: 'https://developers.google.com/youtube/v3/docs/videos/list',
+    // Offered only when the message holds a video link (server: ai/capability/toolset.ts).
+    keywords: ['is this video real', 'check this video', 'youtube link', 'video still up']
   },
   // ----------------------------------------------------------------- news -------
   {
-    name: 'get_news', label: 'News', category: 'news', kind: 'builtin', provider: 'Google News RSS',
-    description: 'Latest news headlines from real outlets by topic or region.',
-    auth: 'none', rateLimit: 'Fair use (public RSS)',
-    license: 'unofficial', licenseNote: 'Unofficial public RSS — fine as a headline pointer (links go to the outlets), but never the sole source for a paid feature.',
-    dataShape: 'News card: dated, sourced headlines + citations.', docsUrl: 'https://news.google.com',
+    name: 'get_news', label: 'News', category: 'news', kind: 'builtin', provider: 'Google News RSS → GDELT Project → web search',
+    description: 'Latest news headlines from real outlets by topic or region, one row per story with every outlet that carries it.',
+    auth: 'none', rateLimit: 'Fair use (public RSS); lists kept for 10 minutes. GDELT is asked once every 5 seconds at most.',
+    license: 'unofficial', licenseNote: 'Google News is an unofficial public RSS: fine as a headline pointer (links go to the outlets), never the sole source for a paid feature. GDELT stands behind it and is credited with a link.',
+    dataShape: 'News card: dated, sourced headlines grouped by story, a reader for each, citations that name the source that answered.', docsUrl: 'https://news.google.com',
     keywords: ['news', 'headline', 'breaking', 'happening', 'latest on', 'updates', 'press']
   },
   // ---------------------------------------------------------------- weather -----
   {
-    name: 'get_weather', label: 'Weather', category: 'weather', kind: 'builtin', provider: 'MET Norway (primary) → Open-Meteo (fallback / when keyed)',
+    name: 'get_weather', label: 'Weather', category: 'weather', kind: 'builtin', provider: 'MET Norway, Open-Meteo when keyed',
     description: 'Current weather, forecast, UV and air quality for a place.',
-    auth: 'optional', authEnv: 'OPEN_METEO_API_KEY', rateLimit: 'MET Norway ~20 req/s fair use (keyless); Open-Meteo free tier is non-commercial — set OPEN_METEO_API_KEY or OPEN_METEO_BASE_URL (self-host) to make it primary',
-    license: 'attribution', licenseNote: 'MET Norway is free for commercial use (CC BY 4.0, credit shown as a citation). Open-Meteo runs only as uptime fallback unless a paid key / self-hosted instance is configured.',
+    auth: 'optional', authEnv: 'OPEN_METEO_API_KEY', rateLimit: 'MET Norway ~20 req/s fair use (keyless). Open-Meteo free hosts are non-commercial and never asked: set OPEN_METEO_API_KEY or OPEN_METEO_BASE_URL (self-host) to use it first',
+    license: 'attribution', licenseNote: 'MET Norway is free for commercial use (CC BY 4.0, credit shown as a citation). Places come from GeoNames (CC BY 4.0) and OpenStreetMap (ODbL).',
     dataShape: 'Weather card: temp, conditions, 5-day forecast.', docsUrl: 'https://api.met.no',
     keywords: ['weather', 'temperature', 'forecast', 'rain', 'snow', 'humidity', 'wind', 'uv', 'air quality', 'hot', 'cold']
   },
   // ---------------------------------------------------------------- finance -----
   {
-    name: 'get_stock', label: 'Markets (stocks, commodities, FX)', category: 'finance', kind: 'builtin', provider: 'Alpaca IEX (US equities, if keyed) → Yahoo Finance → Stooq',
-    description: 'Live quote for stocks, ETFs, indices, commodities (gold, oil, metals), FX pairs and crypto — with an intraday→multi-year range timeline, 52-week range, stats, peers and headlines.',
-    auth: 'optional', authEnv: 'ALPACA_API_KEY_ID', rateLimit: 'Alpaca free Basic: ~200 req/min (IEX feed); keyless Yahoo/Stooq: fair use',
-    license: 'conditional', licenseNote: 'Set free Alpaca keys to serve US equity prices from a licensed IEX feed; keyless Yahoo/Stooq are unofficial endpoints (indices/commodities/FX stay on them).',
-    dataShape: 'Rich market card: price, range timeline, 52-wk, peers, news.', docsUrl: 'https://finance.yahoo.com',
+    name: 'get_stock', label: 'Markets (stocks, commodities, FX)', category: 'finance', kind: 'builtin', provider: 'Yahoo Finance → Alpaca, CoinGecko, central banks or FRED',
+    description: 'Price of a stock, fund, index, commodity (gold, oil, metals), currency pair or coin, with its time, source and whether it is delayed. Shows charts from one day to all years, the 52-week range, peers and headlines. When no live price comes, it gives the last one with its date and a link to the exchange page.',
+    auth: 'optional', authEnv: 'ALPACA_API_KEY_ID', rateLimit: 'Yahoo: fair use. Alpaca free plan: about 200 requests a minute',
+    license: 'conditional', licenseNote: 'Yahoo Finance is an unofficial endpoint. Set free Alpaca keys for a licensed backup for US stocks (IEX feed). Currencies fall back to central bank rates, and indices and commodities to FRED daily closes when its key is set.',
+    dataShape: 'Market card: price, time and source, range timeline, 52 weeks, peers, news.', docsUrl: 'https://finance.yahoo.com',
     keywords: ['stock', 'share', 'ticker', 'nasdaq', 's&p', 'dow', 'index', 'equity', 'market', 'gold', 'silver', 'platinum', 'copper', 'oil', 'crude', 'brent', 'commodity', 'commodities', 'metals', 'natural gas', 'futures']
   },
   {
-    name: 'crypto_price', label: 'Crypto prices', category: 'finance', kind: 'api', provider: 'CoinGecko',
+    name: 'crypto_price', label: 'Crypto prices', category: 'finance', kind: 'api', provider: 'CoinGecko → Yahoo Finance → Alpaca',
     description: 'Current price, market cap and 24h change of a cryptocurrency.',
     auth: 'optional', authEnv: 'COINGECKO_API_KEY', rateLimit: '~10-30 calls/min keyless · 10k calls/mo with a free Demo key · 100k credits/mo on Basic ($35/mo)',
     license: 'conditional', licenseNote: 'Keyless/Demo tiers are non-commercial; commercial display rights start at CoinGecko Basic ($35/mo) and require the "Data provided by CoinGecko" credit (always attached). Exchange-direct "free" feeds (Binance/Coinbase) prohibit commercial display — not a legal fallback.',
@@ -187,115 +196,120 @@ export const TOOL_CATALOG: ToolMeta[] = [
     keywords: ['crypto', 'bitcoin', 'btc', 'ethereum', 'eth', 'coin', 'token', 'solana', 'dogecoin', 'altcoin']
   },
   {
-    name: 'exchange_rate', label: 'Currency exchange', category: 'finance', kind: 'api', provider: 'Frankfurter (ECB)',
-    description: 'Convert between fiat currencies using official ECB reference rates.',
+    name: 'exchange_rate', label: 'Currency exchange', category: 'finance', kind: 'api', provider: 'Frankfurter (central banks) → exchange-api',
+    description: 'Convert between currencies with daily reference rates. Each rate comes with its own date and source, and any currency nobody publishes is named.',
     auth: 'none', rateLimit: 'Unlimited fair use (no key)',
-    license: 'commercial-ok', licenseNote: 'Open-source service over official ECB reference rates (public data).',
-    dataShape: 'Text: converted amount(s) + rate date.', docsUrl: 'https://www.frankfurter.app',
+    license: 'commercial-ok', licenseNote: 'Frankfurter is an open service over reference rates published by central banks. Currencies it leaves out come from exchange-api, daily files released under CC0.',
+    dataShape: 'Text: converted amount(s), with each rate\'s date.', docsUrl: 'https://frankfurter.dev',
     keywords: ['currency', 'exchange', 'convert', 'usd', 'eur', 'gbp', 'forex', 'rate', 'money']
   },
   {
-    name: 'build_finance_terminal', label: 'Finance terminal', category: 'finance', kind: 'builtin', provider: 'DreamStream (Yahoo/Stooq)',
+    name: 'build_finance_terminal', label: 'Finance terminal', category: 'finance', kind: 'builtin', provider: 'DreamStream (same prices as Markets)',
     description: 'Assemble a live finance terminal — focus quote, index/KPI ribbon, watchlist table, sector heatmap and news — for a dashboard/overview of multiple tickers at once.',
     auth: 'none', rateLimit: 'Fair use (keyless quotes)',
     dataShape: 'Composite terminal: quote + KPIs + table + heatmap + news.', docsUrl: 'https://dreamstream.app',
     keywords: ['terminal', 'dashboard', 'watchlist', 'portfolio', 'markets today', 'market overview', 'track stocks', 'movers', 'indices', 'my stocks', 'finance dashboard']
   },
   {
-    name: 'get_ticker_tape', label: 'Ticker tape', category: 'finance', kind: 'builtin', provider: 'Yahoo Finance (Stooq fallback)',
-    description: 'A live scrolling market strip — price, day change and sparkline for a set of symbols (or a default market tape). The at-a-glance companion to the full quote card.',
+    name: 'get_ticker_tape', label: 'Ticker tape', category: 'finance', kind: 'builtin', provider: 'Yahoo Finance → Alpaca, CoinGecko, central banks or FRED',
+    description: 'A strip of prices for a set of symbols (or the main markets): price, change today and a small chart each, with source and time. Symbols that do not answer are named.',
     auth: 'none', rateLimit: 'Fair use (keyless quotes)',
     dataShape: 'Marquee strip + rows: symbol, price, Δ%, sparkline.', docsUrl: 'https://finance.yahoo.com',
     keywords: ['ticker tape', 'ticker', 'tape', 'market strip', 'watchlist strip', 'tickers', 'prices at a glance', 'marquee', 'how are markets']
   },
   {
-    name: 'compare_stocks', label: 'Compare assets', category: 'finance', kind: 'builtin', provider: 'Yahoo Finance (Stooq fallback)',
+    name: 'compare_stocks', label: 'Compare assets', category: 'finance', kind: 'builtin', provider: 'Yahoo Finance → Alpaca, CoinGecko, central banks or FRED',
     description: 'Overlay 2–6 assets (stocks, ETFs, indices, commodities, FX, crypto) on ONE interactive chart to compare TRENDS — % change rebased to the window start (the right way to compare different price scales, e.g. gold vs oil vs the S&P) or absolute price, with 1D…MAX range tabs and a legend that toggles each line. The go-to for "compare X vs Y", "X vs Y vs Z" and "how have gold, oil and the S&P moved".',
     auth: 'none', rateLimit: 'Fair use (keyless quotes)',
     dataShape: 'One overlay chart: rebased %/price lines + range tabs + legend toggle.', docsUrl: 'https://finance.yahoo.com',
     keywords: ['compare', 'comparison', 'versus', 'vs', 'overlay', 'relative performance', 'against', 'gold vs oil', 'trend comparison', 'outperform', 'correlation']
   },
   {
-    name: 'get_market_sentiment', label: 'Fear & Greed', category: 'finance', kind: 'api', provider: 'CNN Fear & Greed · alternative.me',
-    description: 'Live Fear & Greed sentiment gauges for stocks (CNN, with component indicators) and crypto (alternative.me), with history.',
-    auth: 'none', rateLimit: 'Fair use (public endpoints)',
-    dataShape: 'Animated 0–100 gauges + history sparkline + components.', docsUrl: 'https://www.cnn.com/markets/fear-and-greed',
+    name: 'get_market_sentiment', label: 'Fear & Greed', category: 'finance', kind: 'api', provider: 'alternative.me',
+    description: 'How nervous or confident the crypto market is: an index from 0 (fear) to 100 (greed), set once a day, with the past month. The index for shares is CNN\'s: it is linked, and the VIX can be shown instead.',
+    auth: 'none', rateLimit: 'One look-up a question (its own limit is 60 a minute)',
+    license: 'attribution', licenseNote: 'alternative.me allows commercial use with its name right next to the figure. CNN\'s index is not read: it turns programs away and offers no terms for showing it elsewhere.',
+    dataShape: 'Gauge 0–100, the past month as a small chart, the day it was set.', docsUrl: 'https://alternative.me/crypto/fear-and-greed-index/',
     keywords: ['fear and greed', 'fear & greed', 'sentiment', 'market mood', 'greedy', 'fearful', 'risk appetite', 'market sentiment']
   },
   {
     name: 'get_yield_curve', label: 'Yield curve', category: 'finance', kind: 'api', provider: 'US Treasury',
-    description: 'The live US Treasury par yield curve (1M–30Y) with 1-month / 1-year-ago comparison snapshots, the 10Y−2Y spread and an inversion flag.',
+    description: 'The US Treasury yield curve (1 month to 30 years) with its date, next to one month and one year ago, the gap between 10 and 2 years, and whether it is inverted. FRED takes over when the Treasury is slow and a key is set.',
     auth: 'none', rateLimit: 'Fair use (public XML feed)',
     dataShape: 'Morphing curve chart + spread + inversion badge.', docsUrl: 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates',
     keywords: ['yield curve', 'treasury yields', 'inversion', 'inverted curve', '10 year', '2 year', 'bond yields', 'rates curve', 'recession signal']
   },
   {
-    name: 'build_portfolio', label: 'Portfolio (live-priced)', category: 'finance', kind: 'builtin', provider: 'DreamStream (Yahoo/Stooq quotes)',
-    description: 'Turn listed holdings into a live-priced portfolio card — the server quotes every position and computes value, day P&L, total P&L and allocation weights.',
+    name: 'build_portfolio', label: 'Portfolio (live-priced)', category: 'finance', kind: 'builtin', provider: 'DreamStream (same prices as Markets)',
+    description: 'Turn listed holdings into a priced portfolio card: the server prices every position and works out value, change today, total gain and share of the whole. Holdings in other currencies are converted, with the rate and its date.',
     auth: 'none', rateLimit: 'Fair use (keyless quotes)',
     dataShape: 'Portfolio hero: totals, allocation donut, holdings table.', docsUrl: 'https://dreamstream.app',
     keywords: ['portfolio', 'holdings', 'positions', 'i own', 'my stocks', 'allocation', 'p&l', 'pnl', 'gains', 'cost basis', 'net worth']
   },
   {
-    name: 'convert_currency', label: 'Currency converter (widget)', category: 'finance', kind: 'api', provider: 'Frankfurter (ECB)',
-    description: 'An interactive live currency converter card — current ECB rate, editable amount, 30-day trend and a "vs 30-day average" verdict.',
+    name: 'convert_currency', label: 'Currency converter (widget)', category: 'finance', kind: 'api', provider: 'Frankfurter (central banks) → exchange-api',
+    description: 'A currency converter card: the latest daily rate with its date and source, an amount you can edit, the last 30 days, and how today compares with their average.',
     auth: 'none', rateLimit: 'Unlimited fair use (no key)',
-    dataShape: 'Converter card: rate, amount ⇄, 30-day sparkline, verdict.', docsUrl: 'https://www.frankfurter.app',
+    dataShape: 'Converter card: rate, amount ⇄, 30-day sparkline, verdict.', docsUrl: 'https://frankfurter.dev',
     keywords: ['convert currency', 'currency converter', 'exchange rate widget', 'good time to exchange', 'fx trend', 'money for trip', 'convert money']
   },
   {
-    name: 'show_macro_tiles', label: 'Macro indicator tiles', category: 'finance', kind: 'builtin', provider: 'DreamStream (+ FRED when keyed)',
-    description: 'A wall of macro indicator tiles (CPI, unemployment, GDP, Fed funds…) with change, sparkline and next-release countdown. Tiles with a FRED series id fill live when a key is set.',
-    auth: 'optional', authEnv: 'FRED_API_KEY', rateLimit: 'FRED free tier is generous (120 req/min)',
-    dataShape: 'Tile wall: value + delta + spark + release countdown.', docsUrl: 'https://fred.stlouisfed.org/docs/api/fred/',
+    name: 'show_macro_tiles', label: 'Macro indicator tiles', category: 'finance', kind: 'api', provider: 'FRED (Federal Reserve Bank of St. Louis)',
+    description: 'US economy figures as tiles (inflation, unemployment, growth, interest rates and more): the latest reading and its month, the change, a small chart and the next release. Every figure comes from FRED; without its key the assistant links the official pages instead.',
+    auth: 'required', authEnv: 'FRED_API_KEY', rateLimit: 'FRED free key: 120 requests a minute',
+    license: 'attribution', licenseNote: 'FRED\'s terms ask for its notice and for care with series other people own: series whose notes restrict reuse are not shown.',
+    dataShape: 'Tile wall: reading, change, small chart, next release.', docsUrl: 'https://fred.stlouisfed.org/docs/api/fred/',
     keywords: ['macro', 'cpi', 'inflation', 'unemployment', 'gdp', 'economy', 'economic indicators', 'fed funds', 'jobs report', 'pmi', 'macro dashboard']
   },
   {
-    name: 'get_econ_calendar', label: 'Economic calendar', category: 'finance', kind: 'builtin', provider: 'DreamStream (+ Finnhub when keyed)',
-    description: 'The week\'s economic releases on a timeline — importance dots, beat/miss coloring for past events, a "now" line. Live with a Finnhub key (tier-dependent); model-supplied otherwise.',
-    auth: 'optional', authEnv: 'FINNHUB_API_KEY', rateLimit: 'Finnhub free: 60 calls/min (verify econ-calendar tier)',
-    dataShape: 'Timeline strip + day-grouped event rows with actual/forecast/previous.', docsUrl: 'https://finnhub.io/docs/api/economic-calendar',
+    name: 'get_econ_calendar', label: 'Economic calendar', category: 'finance', kind: 'api', provider: 'Finnhub → FRED release dates',
+    description: 'The economic releases of the coming days, grouped by day: how much each matters, the forecast, the last figure and the result once it is out. When Finnhub does not answer, FRED\'s official release dates are shown without forecasts.',
+    auth: 'required', authEnv: 'FINNHUB_API_KEY', rateLimit: 'Finnhub free: 60 calls a minute (its calendar may need a paid plan)',
+    dataShape: 'Timeline by day, with result, forecast and last figure.', docsUrl: 'https://finnhub.io/docs/api/economic-calendar',
     keywords: ['economic calendar', 'econ calendar', 'fomc', 'nfp', 'cpi release', 'data this week', 'releases', 'economic events', 'jobs friday']
   },
   {
-    name: 'get_earnings_calendar', label: 'Earnings countdown', category: 'finance', kind: 'builtin', provider: 'DreamStream (+ Finnhub when keyed)',
-    description: 'Upcoming earnings as a countdown carousel — report date, before/after the bell, EPS estimates, implied move and an agent preview per company. Live dates with a Finnhub key.',
-    auth: 'optional', authEnv: 'FINNHUB_API_KEY', rateLimit: 'Finnhub free: 60 calls/min',
-    dataShape: 'Carousel cards: countdown, session, EPS est, implied move, preview.', docsUrl: 'https://finnhub.io/docs/api/earnings-calendar',
+    name: 'get_earnings_calendar', label: 'Earnings countdown', category: 'finance', kind: 'api', provider: 'Finnhub',
+    description: 'Which companies report earnings soon: the date, before or after the market, and what analysts expect per share. Dates and estimates come from Finnhub only.',
+    auth: 'required', authEnv: 'FINNHUB_API_KEY', rateLimit: 'Finnhub free: 60 calls a minute',
+    dataShape: 'Cards by date: countdown, before or after the market, expected earnings per share.', docsUrl: 'https://finnhub.io/docs/api/earnings-calendar',
     keywords: ['earnings', 'earnings calendar', 'who reports', 'earnings this week', 'reports after close', 'eps estimate', 'earnings season', 'implied move']
   },
   {
     name: 'get_national_debt', label: 'National debt clock', category: 'finance', kind: 'api', provider: 'US Treasury FiscalData',
-    description: 'The live US national debt as a running odometer, ticking per second from the recent drift ("Debt to the Penny", keyless).',
+    description: 'The US national debt as the Treasury last published it, drawn as a counter that moves on at the average pace of the last twelve months (an estimate).',
     auth: 'none', rateLimit: 'Fair use (public API)',
-    dataShape: 'Odometer: live amount + $/second drift + Δ since previous record.', docsUrl: 'https://fiscaldata.treasury.gov/datasets/debt-to-the-penny/',
+    dataShape: 'Counter: published amount and day, average pace per second over a year, change since the figure before.', docsUrl: 'https://fiscaldata.treasury.gov/datasets/debt-to-the-penny/',
     keywords: ['national debt', 'debt clock', 'us debt', 'deficit', 'debt to the penny', 'how much debt']
   },
   {
-    name: 'render_central_banks', label: 'Central bank watch', category: 'finance', kind: 'builtin', provider: 'DreamStream (in-app)',
-    description: 'A card per central bank (Fed, ECB, BoJ…) — current policy rate, days to the next meeting, market-implied path and the latest communication read.',
-    auth: 'none', rateLimit: 'Unlimited (renders locally, no API)',
-    dataShape: 'Bank rows: rate, meeting countdown, implied-path mini chart.', docsUrl: 'https://dreamstream.app',
+    name: 'render_central_banks', label: 'Central bank watch', category: 'finance', kind: 'api', provider: 'Bank for International Settlements (BIS)',
+    description: 'The policy rate of each central bank (Fed, ECB, Bank of Japan and more), when it last changed and by how much, its path over the past years, and a link to the bank\'s own meeting calendar.',
+    auth: 'none', rateLimit: 'Fair use (public statistics)',
+    license: 'attribution', licenseNote: 'BIS statistics may be used, commercially too, with the source named and nobody charged for the figures themselves; the card names it.',
+    dataShape: 'Bank rows: rate, last change, rate path.', docsUrl: 'https://data.bis.org/topics/CBPOL',
     keywords: ['fed', 'central bank', 'ecb', 'boj', 'rate decision', 'fomc meeting', 'interest rate', 'rate cut', 'rate hike', 'monetary policy', 'when does the fed meet']
   },
   {
     name: 'get_predictions', label: 'Prediction markets', category: 'finance', kind: 'api', provider: 'Polymarket (Gamma API)',
-    description: 'Live prediction-market odds — top open markets (or a searched topic) with implied probability, 24h volume and close date.',
+    description: 'What people bet on at Polymarket: the open questions with the most money on them, or those about a topic, with the chance the bets give, the money of the last day and the closing date. Bets, not forecasts.',
     auth: 'none', rateLimit: 'Fair use (public API)',
-    dataShape: 'Sortable table: market, yes %, volume, close date.', docsUrl: 'https://docs.polymarket.com',
+    license: 'conditional', licenseNote: 'The API is open to programs, but its pages do not say whether a commercial product may show the figures.',
+    dataShape: 'Sortable table: question, chance, money in the last day, close date.', docsUrl: 'https://docs.polymarket.com',
     keywords: ['odds', 'prediction market', 'polymarket', 'probability of', 'will x happen', 'election odds', 'betting markets', 'implied probability']
   },
   {
-    name: 'get_funding_rates', label: 'Perp funding rates', category: 'finance', kind: 'api', provider: 'Binance USD-M (public)',
-    description: 'Live crypto perpetual funding rates — 8h rate, annualized equivalent and mark price; positive = crowded long.',
-    auth: 'none', rateLimit: 'Binance public limits (generous)',
-    dataShape: 'Table: contract, 8h rate, annualized, mark, next funding.', docsUrl: 'https://binance-docs.github.io/apidocs/futures/en/',
+    name: 'get_funding_rates', label: 'Perp funding rates', category: 'finance', kind: 'api', provider: 'Binance → OKX (public)',
+    description: 'Funding rates of crypto perpetual futures: the rate, how often it is paid, what it comes to in a year and the mark price. Above zero means buyers pay sellers.',
+    auth: 'none', rateLimit: 'Public limits of each exchange',
+    dataShape: 'Table: contract, rate and how often it is paid, yearly rate, mark, next payment.', docsUrl: 'https://binance-docs.github.io/apidocs/futures/en/',
     keywords: ['funding rate', 'funding', 'perp', 'perpetual', 'crowded long', 'crypto positioning', 'overheated', 'basis']
   },
   {
     name: 'get_stablecoins', label: 'Stablecoin board', category: 'finance', kind: 'api', provider: 'DefiLlama',
     description: 'Live stablecoin supplies, prices and peg deviation in bps for the largest USD stablecoins; depegs over 30 bps flagged.',
     auth: 'none', rateLimit: 'Fair use (public API)',
+    license: 'conditional', licenseNote: 'DefiLlama\'s free terms cover personal, non-commercial use; a commercial product needs its paid plan.',
     dataShape: 'Table: coin, supply, price, peg Δ bps, mechanism.', docsUrl: 'https://defillama.com/docs/api',
     keywords: ['stablecoin', 'usdt', 'usdc', 'dai', 'depeg', 'peg', 'tether', 'stablecoin supply']
   },
@@ -303,8 +317,73 @@ export const TOOL_CATALOG: ToolMeta[] = [
     name: 'get_cot_positioning', label: 'COT positioning', category: 'finance', kind: 'api', provider: 'CFTC (Socrata public API)',
     description: 'Weekly Commitments of Traders speculative positioning — non-commercial net longs and weekly change for major futures (gold, oil, S&P, FX, rates, BTC).',
     auth: 'none', rateLimit: 'Fair use (public API; weekly data)',
+    license: 'commercial-ok', licenseNote: 'Open US government data; the card names the CFTC and the day the positions are from.',
     dataShape: 'Table: market, net spec, Δ week, long/short, open interest.', docsUrl: 'https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm',
     keywords: ['cot', 'commitments of traders', 'positioning', 'net longs', 'speculators', 'cftc', 'crowded trade', 'futures positioning']
+  },
+  {
+    name: 'get_company_filings', label: 'Company filings', category: 'finance', kind: 'api', provider: 'SEC EDGAR',
+    description: 'What a US-listed company reported to its regulator: revenue, profit, earnings per share, cash, debt and more over years and quarters, and its latest filings. Every figure links to the filing it is from.',
+    auth: 'none', rateLimit: '10 requests a second at most (we stay far under it)',
+    license: 'commercial-ok', licenseNote: 'Filings and reported figures are open US government data; the SEC asks programs to name themselves and keep to its request limit.',
+    dataShape: 'Company card: key figures, a chart by year or quarter, filings with links.', docsUrl: 'https://www.sec.gov/search-filings/edgar-application-programming-interfaces',
+    keywords: ['sec', 'edgar', '10-k', '10-q', '8-k', 'annual report', 'quarterly report', 'filing', 'filings', 'fundamentals', 'revenue', 'net income', 'profit', 'balance sheet', 'cash flow', 'financials', 'how much did they make']
+  },
+  {
+    name: 'check_recalls', label: 'Recall check', category: 'knowledge', kind: 'api', provider: 'CPSC, NHTSA, FDA, USDA, EU Safety Gate, UK FSA',
+    description: 'Check a product, a car, a food or a medicine against the official recall lists of the US, the EU and the UK. Each notice says how well it fits, the hazard, what to do and where it is published. A list that did not answer is named.',
+    auth: 'optional', authEnv: 'OPENFDA_API_KEY', rateLimit: 'FDA: 1,000 a day without a key; the others state none (we stay low and keep answers)',
+    license: 'attribution', licenseNote: 'US government data is free to use; Safety Gate and the UK Food Standards Agency ask for credit, which each notice shows. FDA data is for looking things up, not for alerts.',
+    dataShape: 'Recall card: notices by how well they fit, hazard, what to do, official link, and the list of things the person owns.', docsUrl: 'https://www.cpsc.gov/Recalls/CPSC-Recalls-Application-Program-Interface-API-Information',
+    keywords: ['recall', 'recalls', 'recalled', 'recalling', 'recall notice', 'recall check', 'safety notice', 'safety recall', 'product safety', 'is it safe to use', 'safe to use', 'safe to eat', 'lot number', 'batch number', 'cpsc', 'nhtsa', 'safety gate', 'defective', 'contaminated', 'salmonella', 'listeria', 'fire hazard', 'my things']
+  },
+  {
+    name: 'compare_cars', label: 'Car chooser', category: 'knowledge', kind: 'api', provider: 'FuelEconomy.gov, NHTSA, EIA',
+    description: 'Compare two to four cars, or check one, with official US data: fuel use or electricity, crash tests, recalls, what owners report by part and by model year, and what a year costs for the miles, city share and prices the person sets. Starts from names or a VIN, which is never kept. No car prices: no open source has them.',
+    auth: 'optional', authEnv: 'EIA_API_KEY', rateLimit: 'No stated limit at NHTSA or FuelEconomy.gov (we stay low and keep answers a day to a week)',
+    license: 'attribution', licenseNote: 'US government data, free to use with the source named. Read the EPA data licence before launch. Owner reports are unchecked and the card says so.',
+    dataShape: 'Car card: yearly cost with sliders, crash stars, recalls, a grid of owner reports by part and model year.', docsUrl: 'https://www.fueleconomy.gov/feg/ws/',
+    keywords: ['compare cars', 'which car', 'used car', 'suv', 'pickup truck', 'minivan', 'electric car', 'hybrid car', 'ev', 'mpg', 'fuel economy', 'gas mileage', 'running cost', 'cost to run a car', 'crash rating', 'crash test', 'years to avoid', 'reliable car', 'vin', 'vin check', 'model year', 'car complaints', 'commute cost']
+  },
+  {
+    name: 'rent_or_buy', label: 'Rent or buy', category: 'knowledge', kind: 'api', provider: 'FHFA, HUD USER',
+    description: 'Rent against buy, year by year: the first year buying comes out ahead, what each year costs both ways, and which three guesses decide it, all to drag. Also what a monthly figure can pay for, and one loan on its own with extra payments. A calculation, not advice.',
+    auth: 'optional', authEnv: 'HUD_API_TOKEN', rateLimit: 'FHFA publishes a file each quarter; HUD USER allows 60 a minute. Both are kept a week',
+    license: 'commercial-ok', licenseNote: 'US government data. Past prices are the FHFA House Price Index; rents are HUD fair market rents, shown only with a key. No loan rates: the only open series may not be stored or used here, so the person types theirs.',
+    dataShape: 'Home card: the crossing year, both paths, sliders for every figure with where it came from, the tax switch, versions kept to compare.', docsUrl: 'https://www.fhfa.gov/data/hpi',
+    keywords: ['rent or buy', 'rent vs buy', 'renting or buying', 'buy a house', 'buy a home', 'buying a home', 'mortgage', 'mortgage payment', 'mortgage calculator', 'home loan', 'down payment', 'house deposit', 'first home', 'afford a house', 'afford a home', 'how much house', 'home affordability', 'property tax', 'break even', 'pay off mortgage', 'extra payments', 'amortization']
+  },
+  {
+    name: 'find_game_deals', label: 'Game deals', category: 'search', kind: 'api', provider: 'CheapShark',
+    description: 'PC game prices in US stores: what each store asks now, the lowest price ever and its date, how good the sale is, player ratings, and the games on sale by price and rating. The person keeps a list with target prices, checked when they open it.',
+    auth: 'none', rateLimit: 'No stated limit (we stay under 45 a minute and 2,500 a day, and keep answers 15 minutes to a day)',
+    license: 'attribution', licenseNote: 'CheapShark asks that every link goes through its own redirect and that it is credited; the card does both. US stores and US dollars only. It has no price history, so none is drawn.',
+    dataShape: 'Game card: art, price by store, the lowest ever with its date, player rating, filters, the list the person keeps.', docsUrl: 'https://apidocs.cheapshark.com/',
+    keywords: ['game deals', 'game sale', 'games on sale', 'steam sale', 'steam deals', 'pc game', 'pc games', 'video game price', 'cheap games', 'lowest price ever', 'historical low', 'all time low', 'gog', 'epic games store', 'humble bundle', 'steam wishlist', 'game wishlist', 'co-op games', 'indie games', 'buy now or wait']
+  },
+  {
+    name: 'check_claim', label: 'Evidence board', category: 'knowledge', kind: 'api', provider: 'Web search, Crossref, OpenAlex, published fact checks',
+    description: 'Look into one claim: what was found for it, against it and unclear, each with the exact quote, who said it and when, how strong the evidence is, and whether a paper was withdrawn. Copies of one story count once. Not for private people.',
+    auth: 'optional', authEnv: 'GOOGLE_FACTCHECK_API_KEY', rateLimit: 'Crossref: one list a second for everyone; each answer is kept a day',
+    license: 'attribution', licenseNote: 'Paper records are open facts (Crossref, OpenAlex CC0). Quotes are short and link to their page. Published fact checks keep their publisher\u2019s name and words, link to it, and are never kept.',
+    dataShape: 'Evidence card: findings on two sides and unclear, with quote, source, date, kind and strength.', docsUrl: 'https://www.crossref.org/documentation/retrieve-metadata/rest-api/',
+    keywords: ['fact check', 'fact-check', 'factcheck', 'is it true', 'is this true', 'true or false', 'evidence', 'evidence for', 'evidence against', 'debunk', 'debunked', 'myth', 'hoax', 'rumour', 'rumor', 'claim', 'misinformation', 'retracted', 'retraction', 'studies show', 'proven', 'both sides']
+  },
+  {
+    name: 'read_medicine_label', label: 'Medicine leaflet', category: 'knowledge', kind: 'api', provider: 'openFDA drug labels, DailyMed links',
+    description: 'Read the official US label of a medicine in parts a person can use: warnings first, who should not take it, how to take it, side effects, what not to mix, pregnancy, storing. For two to five medicines it quotes the sentences in which one label names the other. It gives no score and no advice.',
+    auth: 'optional', authEnv: 'OPENFDA_API_KEY', rateLimit: '1,000 a day without a key, shared with the recall check; 120,000 with a free one',
+    license: 'commercial-ok', licenseNote: 'openFDA data is free to use (CC0) and credited on the card. The FDA asks that it is not used to decide on medical care, and the card says so. DailyMed is only linked to.',
+    dataShape: 'Leaflet card: the label in parts, boxed warnings, search in the label, pairs of medicines with quoted sentences, emergency number, the person\u2019s own list on their device.', docsUrl: 'https://open.fda.gov/apis/drug/label/',
+    keywords: ['medicine', 'medicines', 'medication', 'medications', 'drug label', 'leaflet', 'package insert', 'patient information', 'side effects', 'side effect', 'drug interaction', 'drug interactions', 'contraindications', 'boxed warning', 'dosage', 'overdose', 'painkiller', 'antibiotic', 'prescription', 'over the counter', 'mix medicines', 'pharmacist', 'my medicines', 'drug shortage']
+  },
+  {
+    name: 'find_products', label: 'Product finder', category: 'search', kind: 'api', provider: 'Shopify Global Catalog, the web, recall registers',
+    description: 'Choose something to buy: two to six real models side by side with live offers from several shops, specs with the page each is from, what testers liked and disliked, and whether a recall names it. The person changes budget and what matters, and the order moves.',
+    auth: 'optional', authEnv: 'SHOPIFY_CATALOG_CLIENT_ID', rateLimit: '5 questions a second; without a key the limit is shared by everyone at one address',
+    license: 'attribution', licenseNote: 'Every offer names its shop and links to it. Prices and stock are kept ten minutes at most, so a saved card asks again when it is opened. Specs and quotes are short, copied from the page they link to.',
+    dataShape: 'Product card: ranked models, offers with price, shop and stock, specs with sources, liked and disliked quotes, recall check.', docsUrl: 'https://shopify.dev/docs/agents/catalog',
+    keywords: ['product', 'products', 'shopping', 'which one should i buy', 'should i buy', 'worth buying', 'good price', 'good deal', 'best price', 'where to buy', 'in stock', 'cheapest', 'alternatives to', 'compare products', 'product comparison', 'product review', 'gift', 'gift ideas', 'laptop', 'headphones', 'dishwasher', 'running shoes', 'appliance', 'gadget']
   },
   // ----------------------------------------------------------------- places -----
   {
@@ -366,31 +445,32 @@ export const TOOL_CATALOG: ToolMeta[] = [
     keywords: ['flight status', 'track flight', 'is my flight on time', 'flight delayed', 'where is flight', 'arrival time', 'departure status', 'flight tracker']
   },
   {
-    name: 'search_flights', label: 'Flight deals', category: 'travel', kind: 'builtin', provider: 'Amadeus (Self-Service, when keyed)',
-    description: 'Search flights for a route + date (one-way or round-trip). ALWAYS use this for flight price/deal/option questions instead of web_search — even without the Amadeus key it returns a card with a live Google Flights link for the exact route+date (web snippets are NOT date-accurate for fares). With Amadeus keys (AMADEUS_API_KEY + AMADEUS_API_SECRET) it also shows real fares: airline, price, total duration, stops and layovers, cheapest first.',
-    auth: 'optional', authEnv: 'AMADEUS_API_KEY', rateLimit: 'Amadeus self-service: free quota then pay-as-you-go',
-    dataShape: 'Flight-deals card: rows of airline, price, total duration, stops/layovers; cheapest & fastest badged.', docsUrl: 'https://developers.amadeus.com/self-service/category/flights',
-    keywords: ['flight deals', 'cheap flights', 'cheapest flight', 'book a flight', 'flights to', 'flights from', 'airfare', 'one way flight', 'round trip flight', 'flight prices', 'best flights', 'plane tickets', 'find flights', 'one way', 'one-way', 'round trip', 'round-trip', 'roundtrip', 'fly to', 'fly from', 'flying to', 'flying from', 'fly', 'flying', 'nonstop', 'non-stop', 'layover', 'airline', 'airlines', 'tickets to', 'deal from', 'deal to']
+    name: 'search_flights', label: 'Flight deals', category: 'travel', kind: 'builtin', provider: 'Ignav, then Travelpayouts (when keyed)',
+    description: 'Search flights for a route and exact dates (one way or round trip). ALWAYS use this for flight price, deal and option questions instead of web_search: even without a key it returns a card with a link that opens the exact route and dates (web snippets are NOT about those dates). With IGNAV_API_KEY it shows live fares: airline, price per person, total time, stops and layovers, cheapest first. With TRAVELPAYOUTS_TOKEN it shows fares travellers have seen lately, marked as not live.',
+    auth: 'optional', authEnv: 'IGNAV_API_KEY', rateLimit: 'Ignav: 1,000 searches free once, then from $2 per 1,000; budgeted 20/min, 32/day (PROVIDER_BUDGETS raises it). Travelpayouts: free token.',
+    license: 'conditional', licenseNote: 'Ignav says commercial use is allowed; read its terms before launch. Prices are kept for minutes only. Travelpayouts fares are cached, not live, and are labelled so.',
+    dataShape: 'Flight-deals card: rows of airline, price, total duration, stops/layovers; cheapest & fastest badged.', docsUrl: 'https://ignav.com/docs',
+    keywords: ['flight', 'flights', 'flight to', 'flight from', 'plane ticket', 'flight deals', 'cheap flights', 'cheapest flight', 'book a flight', 'flights to', 'flights from', 'airfare', 'one way flight', 'round trip flight', 'flight prices', 'best flights', 'plane tickets', 'find flights', 'one way', 'one-way', 'round trip', 'round-trip', 'roundtrip', 'fly to', 'fly from', 'flying to', 'flying from', 'fly', 'flying', 'nonstop', 'non-stop', 'layover', 'airline', 'airlines', 'tickets to', 'deal from', 'deal to']
   },
   {
     name: 'render_trip_budget', label: 'Trip budget burn', category: 'travel', kind: 'builtin', provider: 'DreamStream (in-app)',
-    description: 'A budget fuel-gauge for a trip — spent vs total with banded warning zones, per-category bars, and a pace verdict computed from the trip dates.',
+    description: 'What a trip has cost against its budget: what a day may still cost, by day and by kind, in two currencies, and what is not counted.',
     auth: 'none', rateLimit: 'Unlimited (renders locally, no API)',
-    dataShape: 'Fuel gauge + category bars + "exceed by day N" pace verdict.', docsUrl: 'https://dreamstream.app',
+    dataShape: 'Spent against budget by day and by kind, expenses, what is left a day.', docsUrl: 'https://dreamstream.app',
     keywords: ['trip budget', 'travel budget', 'am i on budget', 'spending on trip', 'budget burn', 'overspend', 'travel expenses', 'vacation budget']
   },
   {
-    name: 'render_cheatsheet', label: 'Destination cheat-sheet', category: 'travel', kind: 'builtin', provider: 'DreamStream (in-app)',
-    description: 'A per-city survival card — emergency numbers, tipping, plug type & voltage, cash norms, tap water, key phrases with pronunciation, scam warnings, etiquette.',
-    auth: 'none', rateLimit: 'Unlimited (renders locally, no API)',
+    name: 'render_cheatsheet', label: 'Destination cheat-sheet', category: 'travel', kind: 'builtin', provider: 'Checked list and Wikidata',
+    description: 'Phrases to show large or hear, checked emergency numbers, plugs and mains for a country from Wikidata, and tipping, cash and tap water as told.',
+    auth: 'none', rateLimit: 'Wikimedia\'s own limits; kept for a week',
     dataShape: 'Facts grid + phrases + warnings + etiquette.', docsUrl: 'https://dreamstream.app',
     keywords: ['cheat sheet', 'what should i know about', 'emergency number', 'tipping in', 'plug type', 'local customs', 'phrases', 'scams in', 'travel tips for']
   },
   {
     name: 'render_loyalty_wallet', label: 'Loyalty wallet', category: 'travel', kind: 'builtin', provider: 'DreamStream (in-app)',
-    description: 'Stacked airline/hotel membership cards — points balances, tier progress to the next status, expiries and the agent\'s best redemption suggestion.',
+    description: 'Airline, hotel and shop points in one place: what expires first, how far the next tier is, and what a point is worth for a booking with two prices.',
     auth: 'none', rateLimit: 'Unlimited (renders locally, no API)',
-    dataShape: 'Stacked brand cards: points, tier progress, redemption tip.', docsUrl: 'https://dreamstream.app',
+    dataShape: 'Balances, tiers on one scale, a year of expiry dates, points against money.', docsUrl: 'https://dreamstream.app',
     keywords: ['loyalty', 'miles', 'points balance', 'frequent flyer', 'hotel points', 'status tier', 'redeem points', 'membership', 'rewards']
   },
   // -------------------------------------------------------------- knowledge -----
@@ -399,14 +479,22 @@ export const TOOL_CATALOG: ToolMeta[] = [
     description: 'Encyclopedic summary of a topic, person, place, event or concept.',
     auth: 'none', rateLimit: '~200 req/s per IP (no key)',
     dataShape: 'Document card: image, extract + source link (downloadable).', docsUrl: 'https://www.mediawiki.org/wiki/API:REST_API',
-    keywords: ['wikipedia', 'who is', 'what is', 'history of', 'about', 'encyclopedia', 'biography', 'background']
+    keywords: ['wikipedia', 'who is', 'history of', 'about', 'encyclopedia', 'biography', 'background']
   },
   {
     name: 'search_books', label: 'Books', category: 'knowledge', kind: 'api', provider: 'Open Library',
-    description: 'Search books by title, author or subject with covers and links.',
-    auth: 'none', rateLimit: 'Fair use (~100/min suggested)',
-    dataShape: 'Document card: linked reading list (title, author, year) + covers.', docsUrl: 'https://openlibrary.org/developers/api',
-    keywords: ['book', 'books', 'author', 'novel', 'read', 'reading', 'isbn', 'publication']
+    description: 'Find a book by title, author, subject or a line somebody remembers, choose an edition by language, length and year, and get it: free text, free recording, a library or a shop. No key needed. Recordings come from LibriVox.',
+    auth: 'none', rateLimit: 'Up to 3 requests a second for an app that names itself (we stay under it)',
+    license: 'commercial-ok', licenseNote: 'Open Library asks for light use and a link back; LibriVox recordings are public domain in the USA. Free texts are linked, never copied by the server.',
+    dataShape: 'Book card: covers to browse, editions, reading time, a player and ways to get it.', docsUrl: 'https://openlibrary.org/developers/api',
+    keywords: ['books', 'novel', 'novels', 'author', 'isbn', 'audiobook', 'audiobooks', 'paperback', 'translation of', 'edition of', 'book about', 'book like', 'book by', 'a book', 'who wrote']
+  },
+  {
+    name: 'show_reading_shelf', label: 'Reading shelf', category: 'knowledge', kind: 'builtin', provider: 'DreamStream (in-app), Open Library',
+    description: 'Your own shelf: want to read, reading and finished, with pages logged, the day you will finish and help to pick the next one. Only you can see it; the assistant can offer books for it but cannot read it.',
+    auth: 'none', rateLimit: 'Unlimited (the shelf is yours; books are looked up at Open Library)',
+    dataShape: 'Shelf card: progress, spines to put in order, pages by week, a yearly goal.', docsUrl: 'https://openlibrary.org/developers/api',
+    keywords: ['reading list', 'bookshelf', 'my shelf', 'reading shelf', 'read next', 'finished reading', 'started reading', 'pages today', 'reading goal', 'am i reading', 'on page']
   },
   {
     name: 'search_papers', label: 'Research papers', category: 'knowledge', kind: 'api', provider: 'arXiv',
@@ -455,24 +543,27 @@ export const TOOL_CATALOG: ToolMeta[] = [
     keywords: ['ip', 'ip address', 'geolocate', 'whois', 'server location', 'hostname', 'isp']
   },
   {
-    name: 'public_holidays', label: 'Public holidays', category: 'geo', kind: 'api', provider: 'Nager.Date',
+    name: 'public_holidays', label: 'Public holidays', category: 'geo', kind: 'builtin', provider: 'date-holidays (list in the app)',
     description: 'National/public holidays for a country and year.',
-    auth: 'none', rateLimit: 'Fair use (no key)',
-    dataShape: 'Data table: date, holiday, weekday.', docsUrl: 'https://date.nager.at/swagger',
+    auth: 'none', rateLimit: 'None for the years in the list',
+    license: 'attribution', licenseNote: 'date-holidays is an open list (CC BY-SA 4.0), credited beside the answer.',
+    dataShape: 'Data table: date, holiday, weekday.', docsUrl: 'https://github.com/commenthol/date-holidays',
     keywords: ['holiday', 'holidays', 'public holiday', 'bank holiday', 'day off', 'national day']
   },
   {
-    name: 'sun_times', label: 'Sunrise / sunset', category: 'geo', kind: 'api', provider: 'sunrise-sunset.org',
-    description: 'Sunrise, sunset, solar noon and day length for a place.',
-    auth: 'none', rateLimit: 'Fair use (no key)',
-    dataShape: 'Metric board: sunrise, sunset, solar noon, day length.', docsUrl: 'https://sunrise-sunset.org/api',
+    name: 'sun_times', label: 'Sunrise / sunset', category: 'geo', kind: 'builtin', provider: 'Worked out in the app',
+    description: 'Sunrise, sunset, solar noon and day length for a place, today or on a date.',
+    auth: 'none', rateLimit: 'None (a small place may need one look-up)',
+    license: 'attribution', licenseNote: 'The sun is computed. Places come from GeoNames (CC BY 4.0) and OpenStreetMap (ODbL).',
+    dataShape: 'Metric board: sunrise, sunset, solar noon, day length, in the time of the place.', docsUrl: 'https://gml.noaa.gov/grad/solcalc/',
     keywords: ['sunrise', 'sunset', 'golden hour', 'daylight', 'day length', 'solar noon', 'dawn', 'dusk']
   },
   {
-    name: 'world_time', label: 'World time', category: 'geo', kind: 'api', provider: 'Open-Meteo geocoding + Intl',
-    description: 'Current local date/time and UTC offset for a place or timezone.',
-    auth: 'none', rateLimit: 'Geocoding fair use; time computed locally',
-    dataShape: 'Live world-clock card + local time text.', docsUrl: 'https://open-meteo.com',
+    name: 'world_time', label: 'World time', category: 'geo', kind: 'builtin', provider: 'Time zones in the app',
+    description: 'Current local date/time and UTC offset for a place, country or timezone.',
+    auth: 'none', rateLimit: 'None (a small place may need one look-up)',
+    license: 'attribution', licenseNote: 'The time is computed. Places come from GeoNames (CC BY 4.0) and OpenStreetMap (ODbL).',
+    dataShape: 'Live world-clock card + local time text.', docsUrl: 'https://www.iana.org/time-zones',
     keywords: ['time in', 'what time', 'timezone', 'current time', 'utc offset', 'time difference', 'clock']
   },
   {
@@ -485,24 +576,33 @@ export const TOOL_CATALOG: ToolMeta[] = [
   // ----------------------------------------------------------------- space ------
   {
     name: 'iss_location', label: 'ISS tracker', category: 'space', kind: 'api', provider: 'Where the ISS at?',
-    description: "The International Space Station's live position, altitude and speed.",
+    description: "Where the International Space Station is at the moment you ask, with the time, altitude and speed.",
     auth: 'none', rateLimit: '~1 req/s (no key)',
-    dataShape: 'Live map: ISS ground point with altitude/speed.', docsUrl: 'https://wheretheiss.at/w/developer',
+    dataShape: 'Map: the point under the station, with its time, altitude and speed.', docsUrl: 'https://wheretheiss.at/w/developer',
     keywords: ['iss', 'space station', 'international space station', 'where is the iss', 'satellite position']
   },
   {
     name: 'earthquakes', label: 'Earthquakes', category: 'space', kind: 'api', provider: 'USGS',
-    description: 'Recent significant earthquakes worldwide with magnitude and a map.',
+    description: 'Recent earthquakes with magnitude and a map: the strongest worldwide, or those around one place.',
     auth: 'none', rateLimit: 'Fair use (no key)',
     dataShape: 'Map: quake pins (magnitude/place, depth/time).', docsUrl: 'https://earthquake.usgs.gov/fdsnws/event/1',
     keywords: ['earthquake', 'earthquakes', 'seismic', 'tremor', 'magnitude', 'quake', 'richter']
   },
   {
-    name: 'space_launches', label: 'Rocket launches', category: 'space', kind: 'api', provider: 'SpaceX API',
-    description: 'Upcoming or recent SpaceX launches with dates, details and webcasts.',
-    auth: 'none', rateLimit: 'Fair use (no key)',
-    dataShape: 'Data table: mission, date, status + webcast links.', docsUrl: 'https://github.com/r-spacex/SpaceX-API',
-    keywords: ['rocket', 'launch', 'launches', 'spacex', 'falcon', 'mission', 'liftoff', 'space flight']
+    name: 'space_launches', label: 'Rocket launches', category: 'space', kind: 'api', provider: 'Launch Library 2 (The Space Devs)',
+    description: 'Upcoming or recent rocket launches of any country or company: when, from where, what flies, how it went and where to watch.',
+    auth: 'optional', authEnv: 'LAUNCH_LIBRARY_KEY', rateLimit: '15 an hour without a key; two lists for everyone, kept 15 minutes',
+    license: 'attribution', licenseNote: 'Free in products that add something of their own; credited on the card. A picture is shown only with its own credit.',
+    dataShape: 'Launch card: countdown, how sure the time is, rocket, pad, mission, webcast.', docsUrl: 'https://thespacedevs.com/llapi',
+    keywords: ['rocket', 'rocket launch', 'launch', 'launches', 'spacex', 'falcon', 'starship', 'ariane', 'mission', 'liftoff', 'space flight']
+  },
+  {
+    name: 'sky_tonight', label: 'Sky tonight', category: 'space', kind: 'api', provider: 'Worked out here; MET Norway, NOAA, CelesTrak',
+    description: 'The night sky over one place on one night: which planets are up and where to look, the Moon, how dark it gets, meteors, eclipses to come, northern lights and crossings of the space station. Also says what a bright light in one direction is.',
+    auth: 'none', rateLimit: 'No key. Positions are worked out here; cloud is kept half an hour for a place, storms and the station orbit are read once for everyone',
+    license: 'attribution', licenseNote: 'MET Norway CC BY 4.0, credited on the card. NOAA is US government data. The use terms of CelesTrak for a paid product are not stated: it can be left out with SKY_STATION=off.',
+    dataShape: 'Sky card: a map of the sky with an hour slider, what is up, what spoils the night, dates ahead.', docsUrl: 'https://www.swpc.noaa.gov/content/data-access',
+    keywords: ['night sky', 'stargazing', 'stars', 'planets', 'planet', 'constellation', 'constellations', 'moon phase', 'full moon', 'new moon', 'moonrise', 'eclipse', 'lunar eclipse', 'solar eclipse', 'meteor shower', 'shooting stars', 'perseids', 'geminids', 'northern lights', 'southern lights', 'aurora', 'milky way', 'venus', 'jupiter', 'saturn', 'telescope', 'binoculars', 'space station pass', 'bright light in the sky', 'sky tonight']
   },
   {
     name: 'nasa_apod', label: 'NASA picture of the day', category: 'space', kind: 'api', provider: 'NASA APOD',
@@ -513,17 +613,27 @@ export const TOOL_CATALOG: ToolMeta[] = [
   },
   // ------------------------------------------------------------------ food ------
   {
-    name: 'find_recipe', label: 'Recipes', category: 'food', kind: 'api', provider: 'TheMealDB',
-    description: 'Cooking recipe with ingredients and step-by-step instructions.',
-    auth: 'none', rateLimit: 'Fair use (test key)',
-    dataShape: 'Document card: photo, ingredients, steps (downloadable).', docsUrl: 'https://www.themealdb.com/api.php',
-    keywords: ['recipe', 'cook', 'cooking', 'how to make', 'dish', 'meal', 'ingredients', 'food recipe']
+    name: 'find_recipe', label: 'Recipes', category: 'food', kind: 'api', provider: 'Recipe pages (schema.org), TheMealDB with a key',
+    description: 'Real recipes for a dish, or for what is in the kitchen in the order of what is missing, each with its ingredients, times and a link.',
+    auth: 'optional', authEnv: 'THEMEALDB_API_KEY', rateLimit: 'A few recipe pages for each question, kept for a day',
+    license: 'conditional', licenseNote: 'Ingredients and times only, with a link: the method stays on its page. TheMealDB is asked only with a supporter key.',
+    dataShape: 'Cooking card: recipes to choose from, what is missing, times, links.', docsUrl: 'https://schema.org/Recipe',
+    keywords: ['recipe', 'recipes', 'cook', 'cooking', 'how to make', 'dish', 'meal', 'ingredients', 'food recipe', 'what can i make', 'what can i cook', 'in my fridge', 'for dinner']
   },
   {
-    name: 'find_cocktail', label: 'Cocktails', category: 'food', kind: 'api', provider: 'TheCocktailDB',
-    description: 'Cocktail/drink recipe with ingredients, measures and instructions.',
-    auth: 'none', rateLimit: 'Fair use (test key)',
-    dataShape: 'Document card: photo, ingredients, instructions.', docsUrl: 'https://www.thecocktaildb.com/api.php',
+    name: 'cook_along', label: 'Cook along', category: 'food', kind: 'builtin', provider: 'DreamStream (in-app), recipe pages (schema.org)',
+    description: 'One recipe on a kitchen screen: scale it, weigh it or use cups, follow it step by step with timers, swap what is missing, and send the rest to the shopping list.',
+    auth: 'none', rateLimit: 'Unlimited; a page is read once a day',
+    license: 'commercial-ok', licenseNote: 'Cup weights from the USDA and safe temperatures from FoodSafety.gov are public domain.',
+    dataShape: 'Cooking card: ingredients, steps, timers, swaps, safe temperatures.', docsUrl: 'https://www.foodsafety.gov/food-safety-charts/safe-minimum-internal-temperatures',
+    keywords: ['recipe', 'cook', 'cooking', 'bake', 'baking', 'how to make', 'how do i cook', 'step by step recipe', 'servings', 'scale the recipe', 'ingredients', 'cooking timer', 'cups to grams', 'substitute for']
+  },
+  {
+    name: 'find_cocktail', label: 'Cocktails', category: 'food', kind: 'api', provider: 'Recipe pages (schema.org), TheCocktailDB with a key',
+    description: 'Real recipes for a cocktail or another mixed drink, with measures and a link.',
+    auth: 'optional', authEnv: 'THECOCKTAILDB_API_KEY', rateLimit: 'A few recipe pages for each question, kept for a day',
+    license: 'conditional', licenseNote: 'Ingredients and measures only, with a link: the method stays on its page. TheCocktailDB is asked only with a supporter key.',
+    dataShape: 'Cooking card: drinks to choose from, measures, links.', docsUrl: 'https://schema.org/Recipe',
     keywords: ['cocktail', 'drink', 'mocktail', 'bartender', 'mixology', 'how to make a', 'margarita', 'mojito']
   },
   // ------------------------------------------------------------ entertainment ---
@@ -549,11 +659,36 @@ export const TOOL_CATALOG: ToolMeta[] = [
     keywords: ['game', 'games', 'play', 'play a game', 'snake', 'breakout', 'brick breaker', '2048', 'memory', 'memory match', 'concentration', 'matching game', 'arcade', 'mini game', 'bored', 'take a break']
   },
   {
-    name: 'tv_show', label: 'TV shows', category: 'entertainment', kind: 'api', provider: 'TVMaze',
-    description: 'TV show genres, premiere, network, rating and summary.',
+    name: 'tv_show', label: 'TV shows', category: 'entertainment', kind: 'api', provider: 'TVmaze',
+    description: 'A series: the next episode and when, every episode with what viewers gave it, seasons, cast, who made it, channel, critics and what it is about. The trailer plays in the card.',
     auth: 'none', rateLimit: '~20 calls / 10s (no key)',
-    dataShape: 'Document card: poster, facts, summary.', docsUrl: 'https://www.tvmaze.com/api',
-    keywords: ['tv show', 'series', 'episode', 'season', 'sitcom', 'show about', 'aired', 'tv series']
+    license: 'attribution', licenseNote: 'CC BY-SA 4.0: free for commercial use with credit and a link, both on the card.',
+    dataShape: 'Series card: next episode, all episodes rated on one scale, trailer, critics, where to watch, cast.', docsUrl: 'https://www.tvmaze.com/api',
+    keywords: ['tv show', 'series', 'episode', 'next episode', 'season', 'sitcom', 'show about', 'aired', 'tv series', 'renewed', 'cancelled show']
+  },
+  {
+    name: 'film_lookup', label: 'Films', category: 'entertainment', kind: 'api', provider: 'Wikidata and Wikipedia',
+    description: 'A film: year, director, cast and roles, length, genre, what critics gave it and plot. The trailer plays in the card. For cinema times it finds and reads the cinema or listings page.',
+    auth: 'none', rateLimit: 'Fair use; answers kept a day',
+    license: 'attribution', licenseNote: 'Facts from Wikidata (CC0), words from Wikipedia (CC BY-SA 4.0, credited). Posters are not free to use, so only Wikimedia Commons pictures are shown.',
+    dataShape: 'Film card: trailer, critics on one scale with their counts, where to watch, cast, summary, links.', docsUrl: 'https://www.wikidata.org/wiki/Wikidata:Data_access',
+    keywords: ['film', 'films', 'movie', 'movies', 'directed', 'cast of', 'actor', 'actress', 'who plays', 'cinema', 'showtimes', 'box office']
+  },
+  {
+    name: 'sports_matches', label: 'Sports', category: 'entertainment', kind: 'api', provider: 'openfootball, official league sites',
+    description: 'Football fixtures, results and tables of eight European leagues. For any other sport or competition, and for the latest scores, it finds and reads the official page.',
+    auth: 'none', rateLimit: 'None (files; kept an hour)',
+    license: 'commercial-ok', licenseNote: 'openfootball is public domain, kept by volunteers: results come late, and the card says up to when. The free live score feeds we checked do not allow a commercial app.',
+    dataShape: 'Match card: fixtures, results, table, link to the league.', docsUrl: 'https://github.com/openfootball/football.json',
+    keywords: ['football', 'soccer', 'match', 'matches', 'fixture', 'fixtures', 'scores', 'final score', 'league table', 'standings', 'premier league', 'champions league', 'bundesliga', 'la liga', 'serie a', 'nba', 'nfl', 'mlb', 'nhl', 'formula 1', 'grand prix', 'cricket', 'tennis', 'kick off', 'who won']
+  },
+  {
+    name: 'transit_departures', label: 'Departures', category: 'geo', kind: 'api', provider: 'TfL, opentransportdata.swiss, Entur',
+    description: 'The next trains, trams, buses and boats from a station: live for London, Switzerland and Norway. Elsewhere it finds and reads the operator page.',
+    auth: 'optional', authEnv: 'TFL_APP_KEY', rateLimit: 'TfL ~50 a minute without a key; a board is kept 30 seconds',
+    license: 'attribution', licenseNote: 'TfL open data ("Powered by TfL Open Data"), Swiss timetable data (opentransportdata.swiss), Entur (NLOD): commercial use with the credit on the card.',
+    dataShape: 'Departure board: line, destination, planned and expected time, platform, delays.', docsUrl: 'https://api.tfl.gov.uk',
+    keywords: ['departure', 'departures', 'next train', 'next bus', 'next tram', 'train from', 'train station', 'timetable', 'tube', 'metro', 'subway', 'train times', 'bus times', 'public transport']
   },
   {
     name: 'anime_info', label: 'Anime', category: 'entertainment', kind: 'api', provider: 'Jikan (MyAnimeList)',
@@ -590,6 +725,13 @@ export const TOOL_CATALOG: ToolMeta[] = [
     auth: 'optional', authEnv: 'GITHUB_TOKEN', rateLimit: '10 req/min keyless · 30/min with token',
     dataShape: 'Data table: repos × stars/forks/issues/language.', docsUrl: 'https://docs.github.com/rest',
     keywords: ['github', 'repo', 'repository', 'open source', 'library for', 'package on github', 'star']
+  },
+  {
+    name: 'official_page', label: 'GitHub page, filled in', category: 'dev', kind: 'builtin', provider: 'GitHub (link only)',
+    description: 'A button that opens a GitHub codespace or the new repository page with the details filled in. The person finishes it there.',
+    auth: 'none', rateLimit: 'No provider call',
+    dataShape: 'Next steps card with an official link.', docsUrl: 'https://docs.github.com/en/codespaces/setting-up-your-project-for-codespaces/setting-up-your-repository/facilitating-quick-creation-and-resumption-of-codespaces',
+    keywords: ['codespace', 'codespaces', 'new repo', 'create a repo', 'create a repository']
   },
   {
     name: 'npm_package', label: 'npm packages', category: 'dev', kind: 'api', provider: 'npm registry',
@@ -646,6 +788,13 @@ export const TOOL_CATALOG: ToolMeta[] = [
     auth: 'required', authEnv: 'GEMINI_API_KEY', rateLimit: "Your provider account's limits",
     dataShape: 'An image (shown to the user) + a short confirmation.', docsUrl: 'https://ai.google.dev/gemini-api/docs/image-generation',
     keywords: ['image', 'generate image', 'illustration', 'picture', 'art', 'hero image', 'icon', 'og image', 'cover', 'render image', 'imagen', 'ideogram', 'flux']
+  },
+  {
+    name: 'offer_picture', label: 'Draw button', category: 'dev', kind: 'builtin', provider: 'DreamStream Images',
+    description: 'Put a draw button in the chat for a picture the person asked for. It draws only on their tap, with the price shown first.',
+    auth: 'none', rateLimit: 'No provider call',
+    dataShape: 'Next steps card with one draw button.', docsUrl: 'https://ai.google.dev/gemini-api/docs/image-generation',
+    keywords: ['draw me']
   },
   {
     name: 'render_video', label: 'HTML → MP4 video', category: 'dev', kind: 'api', provider: 'HyperFrames render worker (self-hosted)',
@@ -763,11 +912,20 @@ export const TOOL_CATALOG: ToolMeta[] = [
     keywords: ['learn', 'teach me', 'course', 'curriculum', 'study plan', 'roadmap', 'learning path', 'lesson plan', 'syllabus', 'get good at', 'master', 'bootcamp', 'guided learning']
   },
   {
-    name: 'plan_trip', label: 'Travel planner', category: 'places', kind: 'builtin', provider: 'DreamStream (plan) + OpenStreetMap geocoding + Open-Meteo weather',
-    description: 'Create an interactive day-by-day travel itinerary: timeline of stops with a live map (auto-geocoded), budget lines, packing list and live destination weather. For trip planning, weekend getaways, road trips and multi-city journeys.',
-    auth: 'none', rateLimit: 'Fair use (Nominatim + Open-Meteo public APIs)',
-    dataShape: 'Itinerary widget: day tabs, stop timeline with kind icons, map with numbered pins + route, budget + packing, weather strip.', docsUrl: 'https://dreamstream.app',
+    name: 'plan_trip', label: 'Trip planner', category: 'places', kind: 'builtin', provider: 'Many at once: flight fares, OpenStreetMap, Open-Meteo, Wikipedia and Wikivoyage, web search',
+    description: 'Research a trip and show it on one board: flights, trains, buses and rides, stays, food for a diet, sights, past weather, holidays, entry rules, money, news and photos, looked up at the same time, with a source for every fact and a link where nothing was published. Also for one fare or route, and to change the trip already on the board.',
+    auth: 'none', rateLimit: 'The sources\' own limits; live fares need IGNAV_API_KEY or TRAVELPAYOUTS_TOKEN',
+    license: 'conditional', licenseNote: 'Each fact names its source, with the credit its licence asks for. The sources\' own rows here say what each allows.',
+    dataShape: 'Trip board: time slider, prices by month, ways to travel, stays, food, sights, day plan, map, weather, entry rules, budget, sources, gaps.', docsUrl: 'https://dreamstream.app',
     keywords: ['trip', 'travel', 'itinerary', 'vacation', 'holiday', 'plan my trip', 'days in', 'weekend in', 'road trip', 'visit', 'travel plan', 'getaway', 'tour']
+  },
+  {
+    name: 'plan_day', label: 'Day planner', category: 'places', kind: 'builtin', provider: 'OpenStreetMap (Nominatim, OSRM), MET Norway or Open-Meteo, Wikimedia Commons',
+    description: 'One day out in one place: where each stop is, its opening hours that day, the way from one to the next, the weather and any public holiday, with what does not fit said before anybody goes.',
+    auth: 'none', rateLimit: 'The sources\' own limits; one place look-up a second',
+    license: 'conditional', licenseNote: 'Places, hours and ways: OpenStreetMap contributors (ODbL). Forecast: MET Norway or Open-Meteo (CC BY 4.0). Each picture carries its own credit.',
+    dataShape: 'The day as a line of time: stops with hours, ways between them, clashes, weather, map, pictures.', docsUrl: 'https://dreamstream.app',
+    keywords: ['plan my day', 'day plan', 'day out', 'one day in', 'saturday in', 'sunday in', 'tomorrow in', 'walking route', 'opening hours', 'does this day work', 'what to do on']
   },
   {
     name: 'generate_flashcards', label: 'Flashcards', category: 'learning', kind: 'builtin', provider: 'DreamStream (in-app)',
@@ -841,10 +999,10 @@ export const TOOL_CATALOG: ToolMeta[] = [
     keywords: ['track', 'tracking', 'watchlist', 'watch list', 'keep an eye on', 'keep track', 'follow', 'monitor', 'dashboard', 'live board', 'board', 'pin', 'every morning', 'daily', 'commute', 'keep me posted', 'keep me updated', 'alert me']
   },
   {
-    name: 'create_widget_stack', label: 'Smart stack', category: 'productivity', kind: 'builtin', provider: 'DreamStream (rotates refreshable live tools)',
-    description: 'One widget that auto-rotates between 2–4 live cards (stock + weather + news…), Apple-watch style — pauses on hover, each card refreshes through its own live source.',
+    name: 'create_widget_stack', label: 'Cards in one', category: 'productivity', kind: 'builtin', provider: 'DreamStream (several live tools together)',
+    description: 'Two to four live cards (stock, weather, news…) in one: a line for each with what it says now, and the card itself when a line is opened. Each refreshes through its own source.',
     auth: 'none', rateLimit: 'Inherits the stacked tools\' limits',
-    dataShape: 'Rotating stack with dots/arrows around live widget snapshots.', docsUrl: 'https://dreamstream.app',
+    dataShape: 'One line per live card, and the picked card under them.', docsUrl: 'https://dreamstream.app',
     keywords: ['stack', 'smart stack', 'rotate', 'combine widgets', 'all in one widget', 'morning glance', 'rotating dashboard', 'carousel widget']
   },
   {
@@ -870,11 +1028,11 @@ export const TOOL_CATALOG: ToolMeta[] = [
     keywords: ['code review', 'review my code', 'review this', 'critique code', 'audit code', 'find bugs', 'security review', 'lint', 'feedback on code']
   },
   {
-    name: 'run_python', label: 'Run Python (sandbox)', category: 'codegen', kind: 'builtin', provider: 'DreamStream (Pyodide sandbox)',
-    description: 'Write and run Python in a sandboxed Pyodide (CPython/WASM) runtime to compute, convert/transform data, or convert/resize/modify images. Pillow, numpy and pandas are available. Reads attached files from /input/, writes results to /output/, and returns stdout plus any images/files produced.',
-    auth: 'none', rateLimit: 'Runs in a memory-sandboxed WASM runtime (no host filesystem/network); a single instance serializes runs with a per-run timeout.',
-    dataShape: 'stdout text + produced images (shown inline) and small text/data files (echoed inline).', docsUrl: 'https://pyodide.org',
-    keywords: ['run python', 'python', 'code', 'convert image', 'process file', 'compute', 'script', 'pillow', 'numpy', 'pandas']
+name: 'run_python', label: 'Run Python (sandbox)', category: 'codegen', kind: 'builtin', provider: 'DreamStream (Pyodide sandbox)',
+    description: 'Write and run Python in a sandboxed Pyodide (CPython/WASM) runtime to compute, read and convert data, change pictures, and make files the person keeps: Excel, Word, slides, PDF, charts, CSV, JSON, zip. pandas, numpy, matplotlib, openpyxl, python-docx, python-pptx, reportlab and Pillow load when a script imports them. Reads attached files from /input/; whatever a script saves in /output/ comes back on a files card with a look inside and a download.',
+    auth: 'none', rateLimit: 'Runs in a memory-sandboxed WASM runtime (no host files, no network). Scripts of one answer share their variables and files. 30 s per script, about 6 MB of files per answer.',
+    dataShape: 'What the script printed, its pictures shown in the answer, and a files card (name, size, preview, download).', docsUrl: 'https://pyodide.org',
+    keywords: ['run python', 'python', 'code', 'convert image', 'process file', 'compute', 'script', 'pillow', 'numpy', 'pandas', 'matplotlib', 'excel file', 'xlsx', 'word file', 'docx', 'pptx', 'powerpoint file', 'pdf file', 'make a spreadsheet', 'downloadable file']
   },
   // ------------------------------------------------------------ connectors -----
   // Per-user account connectors (Gmail/Drive/Calendar/Sheets/Maps). These act on the
@@ -918,9 +1076,9 @@ export const TOOL_CATALOG: ToolMeta[] = [
   },
   {
     name: 'deck_create', label: 'Slide deck (.pptx)', category: 'productivity', kind: 'builtin', provider: 'DreamStream platform (in-app, no account needed)',
-    description: 'Create a slide deck (title, 16:9 or 4:3, light/dark/brand theme, up to 60 slides of text, shapes, tables and bar/line/pie charts) as a card the person previews and downloads as a PowerPoint file. Elements are placed by exact rectangles; overlapping content is flagged and blocks the download until fixed.',
-    auth: 'none', rateLimit: 'Up to 2 decks per chat turn (built in the browser, no API, no extra model call)',
-    dataShape: 'Deck card: slide previews, overlap warnings, Download .pptx.', docsUrl: 'https://dreamstream.app',
+    description: 'Create a slide deck that tells a story: one point a slide, with figures, charts, tables, timelines, comparisons, quotes and free pictures with their credit, speaker notes, and the source on the slide. The app lays the slides out in one of nine looks. The person can present it full screen, change the words, the look and the order, and download it as PowerPoint or PDF.',
+    auth: 'none', rateLimit: 'Up to 2 decks per chat turn (built in the browser, no extra model call; pictures come from Wikimedia Commons and Openverse)',
+    dataShape: 'Deck card: the slides, notes, sources, looks, presenting, and downloads as .pptx and .pdf.', docsUrl: 'https://dreamstream.app',
     keywords: ['slide deck', 'slides', 'presentation', 'pitch deck', 'powerpoint', 'pptx', 'deck', 'make slides', 'keynote', 'slideshow'],
     rollout: 'platform-docs'
   },
@@ -929,14 +1087,14 @@ export const TOOL_CATALOG: ToolMeta[] = [
     name: 'start_comic_idea', label: 'Make this a comic', category: 'media', kind: 'builtin', provider: 'DreamStream Comic Studio (in-app)',
     description: "Turn an idea or this chat into a comic idea card (title, logline, format, look, cast) with Open in Comic Studio. Free: nothing is created, planned or drawn until the person sends it in Comic Studio.",
     auth: 'none', rateLimit: 'No API call (the card is built from the chat turn)',
-    dataShape: 'Comic idea card: title, logline, format and look chips, the cast, Open in Comic Studio.', docsUrl: 'https://dreamstream.app',
+    dataShape: 'Comic idea card: title, logline, the story in three to six panels, the cast, the way of telling, pages and feel, Open in Comic Studio.', docsUrl: 'https://dreamstream.app',
     keywords: ['make this a comic', 'make it a comic', 'turn this into a comic', 'turn it into a comic', 'turn our chat into a comic', 'comic idea', 'comic about', 'make a comic', 'start a comic', 'write a comic', 'make a webtoon', 'make a manga', 'make a storybook']
   },
   {
     name: 'comic_status', label: 'My comic status', category: 'media', kind: 'builtin', provider: 'DreamStream Comic Studio (your comics)',
     description: "How one of the person's own Comic Studio comics is going: its stage, pages drawn and what it waits on, as a card with Open. Read-only, and only while the chat's DreamStream switch is on.",
     auth: 'none', rateLimit: 'One small read of your own comics per call',
-    dataShape: 'Comic status card: cover, stage, pages drawn, what it waits on, Open.', docsUrl: 'https://dreamstream.app',
+    dataShape: 'Comic status card: cover, five steps, every page in its state, what it waits on, Open, the other comics.', docsUrl: 'https://dreamstream.app',
     keywords: ["how's my comic", 'how is my comic', 'my comic going', 'my comic', 'my comics', 'comic status', 'where is my comic', 'pages drawn', 'is my comic done', 'comic progress']
   },
   {
@@ -1052,9 +1210,9 @@ export interface ConnectorKeyMeta {
 export const CONNECTOR_KEYS: ConnectorKeyMeta[] = [
   {
     env: 'ALPACA_API_KEY_ID', provider: 'Alpaca Market Data',
-    unlocks: 'Licensed IEX fallback feed for US equity quotes (plus ALPACA_API_SECRET_KEY) that keeps stock cards alive if Yahoo blocks the server. Yahoo stays primary — IEX volume/ranges understate the consolidated tape.',
+    unlocks: 'Licensed IEX backup for US stock, fund and coin prices (plus ALPACA_API_SECRET_KEY): it answers when Yahoo does not. Yahoo stays first, because IEX volume and ranges are only part of the market.',
     cost: 'Free (Basic plan, ~200 req/min). Paid SIP feed from $99/mo — not needed for display.',
-    signupUrl: 'https://alpaca.markets', tools: ['get_stock']
+    signupUrl: 'https://alpaca.markets', tools: ['get_stock', 'get_ticker_tape', 'build_portfolio', 'compare_stocks']
   },
   {
     env: 'TAVILY_API_KEY', provider: 'Tavily',
@@ -1075,6 +1233,18 @@ export const CONNECTOR_KEYS: ConnectorKeyMeta[] = [
     signupUrl: 'https://serper.dev', tools: ['web_search']
   },
   {
+    env: 'EXA_API_KEY', provider: 'Exa',
+    unlocks: 'A third non-scraping web search, strong on research questions, with the matching passages of each page.',
+    cost: 'Some free credit each month; then pay as you go.',
+    signupUrl: 'https://exa.ai', tools: ['web_search']
+  },
+  {
+    env: 'OPENVERSE_CLIENT_ID', provider: 'Openverse',
+    unlocks: 'More openly licensed pictures, each with its licence and author (plus OPENVERSE_CLIENT_SECRET). Without it, Wikimedia Commons answers alone.',
+    cost: 'Free with a registered app: 100 calls a minute, 10,000 a day.',
+    signupUrl: 'https://api.openverse.org/v1/', tools: ['image_search']
+  },
+  {
     env: 'SEARXNG_URL', provider: 'SearXNG (self-hosted)',
     unlocks: 'Your own metasearch instance — unlimited, private, free (self-host the searxng/searxng container).',
     cost: 'Free software; ~$5/mo of container hosting.',
@@ -1087,10 +1257,58 @@ export const CONNECTOR_KEYS: ConnectorKeyMeta[] = [
     signupUrl: 'https://www.coingecko.com/en/api/pricing', tools: ['crypto_price']
   },
   {
+    env: 'FRED_API_KEY', provider: 'FRED (St. Louis Fed)',
+    unlocks: 'Economy tiles, release dates, and a backup for the yield curve, indices, oil and gas prices.',
+    cost: 'Free (120 requests a minute). Its notice must be shown; the app shows it.',
+    signupUrl: 'https://fred.stlouisfed.org/docs/api/api_key.html', tools: ['show_macro_tiles', 'get_econ_calendar', 'get_yield_curve', 'get_stock']
+  },
+  {
+    env: 'OPENFDA_API_KEY', provider: 'openFDA',
+    unlocks: 'More look-ups of medicine labels, and of recalls for food, medicines and devices. They work without it, up to a shared 1,000 a day.',
+    cost: 'Free (120,000 requests a day).',
+    signupUrl: 'https://open.fda.gov/apis/authentication/', tools: ['check_recalls', 'read_medicine_label']
+  },
+  {
+    env: 'EIA_API_KEY', provider: 'U.S. Energy Information Administration',
+    unlocks: 'The price of electricity in the person\'s own state for the car chooser. Without it the card starts at the US average, and they can type their own.',
+    cost: 'Free.',
+    signupUrl: 'https://www.eia.gov/opendata/register.php', tools: ['compare_cars']
+  },
+  {
+    env: 'HUD_API_TOKEN', provider: 'HUD USER (US housing department)',
+    unlocks: 'A typical rent for a US city or county on the rent or buy card, by number of bedrooms. Without it the card starts from the rent they give or a guess it marks.',
+    cost: 'Free.',
+    signupUrl: 'https://www.huduser.gov/hudapi/public/register', tools: ['rent_or_buy']
+  },
+  {
+    env: 'GOOGLE_FACTCHECK_API_KEY', provider: 'Google Fact Check Tools',
+    unlocks: 'Published fact checks on the evidence board, in the fact checkers\u2019 own words. Without it the board says they were not looked up.',
+    cost: 'Free. Its terms do not say plainly that a paid product may use it: check them first.',
+    signupUrl: 'https://developers.google.com/fact-check/tools/api', tools: ['check_claim']
+  },
+  {
+    env: 'OPENALEX_API_KEY', provider: 'OpenAlex',
+    unlocks: 'A second register of papers for the evidence board. Crossref answers without it.',
+    cost: 'A free key covers about 1,000 searches a day.',
+    signupUrl: 'https://openalex.org/pricing', tools: ['check_claim']
+  },
+  {
+    env: 'SHOPIFY_CATALOG_CLIENT_ID', provider: 'Shopify Global Catalog',
+    unlocks: 'Its own limit for shop prices in the product finder. Without it the limit is shared by everyone at one address, and prices may be missing at busy times. Needs SHOPIFY_CATALOG_CLIENT_SECRET too.',
+    cost: 'Free (5 questions a second).',
+    signupUrl: 'https://dev.shopify.com/dashboard', tools: ['find_products']
+  },
+  {
+    env: 'FINNHUB_API_KEY', provider: 'Finnhub',
+    unlocks: 'Earnings dates and estimates. The economic calendar with forecasts too, if the plan includes it.',
+    cost: 'Free for personal use (60 calls a minute); check its terms for a commercial plan.',
+    signupUrl: 'https://finnhub.io/register', tools: ['get_earnings_calendar', 'get_econ_calendar']
+  },
+  {
     env: 'JINA_API_KEY', provider: 'Jina Reader',
-    unlocks: 'Reliable in-app article reading: extracts stories from publishers that 403 datacenter IPs (the keyless tier is heavily rate-limited and best-effort).',
+    unlocks: 'Reads open pages that did not answer us or that only show their text with a script (the keyless tier is heavily rate-limited). Never used for a page that refused or asks for a subscription.',
     cost: 'Free key with a generous monthly token grant; pay-as-you-go after.',
-    signupUrl: 'https://jina.ai/reader', tools: ['get_news']
+    signupUrl: 'https://jina.ai/reader', tools: ['read_url', 'get_news']
   },
   {
     env: 'IPINFO_TOKEN', provider: 'IPinfo Lite',
@@ -1105,10 +1323,46 @@ export const CONNECTOR_KEYS: ConnectorKeyMeta[] = [
     signupUrl: 'https://open-meteo.com/en/pricing', tools: ['get_weather']
   },
   {
+    env: 'LAUNCH_LIBRARY_KEY', provider: 'Launch Library 2',
+    unlocks: 'More rocket launch look-ups than the free 15 an hour. The free amount is enough while the lists are kept 15 minutes.',
+    cost: 'Offered to its supporters; see its site.',
+    signupUrl: 'https://thespacedevs.com/llapi', tools: ['space_launches']
+  },
+  {
+    env: 'TFL_APP_KEY', provider: 'Transport for London',
+    unlocks: 'More London departure boards a minute than without a key.',
+    cost: 'Free.',
+    signupUrl: 'https://api-portal.tfl.gov.uk/', tools: ['transit_departures']
+  },
+  {
+    env: 'THEMEALDB_API_KEY', provider: 'TheMealDB',
+    unlocks: 'One more source of recipes, beside the recipe pages of the web. Without it TheMealDB is not asked: its shared test key is for development only.',
+    cost: 'A small monthly support payment.',
+    signupUrl: 'https://www.themealdb.com/api.php', tools: ['find_recipe']
+  },
+  {
+    env: 'THECOCKTAILDB_API_KEY', provider: 'TheCocktailDB',
+    unlocks: 'One more source of drink recipes, beside the recipe pages of the web. Without it TheCocktailDB is not asked: its shared test key is for development only.',
+    cost: 'A small monthly support payment.',
+    signupUrl: 'https://www.thecocktaildb.com/api.php', tools: ['find_cocktail']
+  },
+  {
     env: 'FOURSQUARE_API_KEY', provider: 'Foursquare Places',
     unlocks: 'Ratings, photos and price tiers on local place search (OpenStreetMap stays the keyless fallback).',
     cost: 'Free tier; usage-based beyond it.',
     signupUrl: 'https://location.foursquare.com', tools: ['find_places']
+  },
+  {
+    env: 'IGNAV_API_KEY', provider: 'Ignav',
+    unlocks: 'Live air fares for exact dates and the lowest fare for each day of a month, in flight search and trip plans. Without it flights are links to fare sites.',
+    cost: '1,000 searches free once; then $2.00 per 1,000 (a card and a monthly limit are set on their site).',
+    signupUrl: 'https://ignav.com/dashboard', tools: ['search_flights']
+  },
+  {
+    env: 'TRAVELPAYOUTS_TOKEN', provider: 'Travelpayouts (Aviasales data)',
+    unlocks: 'Fares travellers have seen in the last days, by month and by date. Shown as seen lately, never as live.',
+    cost: 'Free with a partner account.',
+    signupUrl: 'https://www.travelpayouts.com/programs/100/tools/api', tools: ['search_flights']
   }
 ];
 
@@ -1125,9 +1379,9 @@ export const toolsByCategory = (category: ToolCategory): ToolMeta[] =>
 export const ALL_TOOL_NAMES: string[] = TOOL_CATALOG.map((t) => t.name);
 
 // Route-built META tools: attached explicitly by the chat route (the swarm with provider
-// creds; image gen with the user's BYOK image keys on explicit enable). They are NOT in the
+// creds; image gen with the user's BYOK image keys, or the draw button in its place). They are NOT in the
 // static tool registry, so routing them would just waste a smart-routing slot — exclude them.
-const META_TOOL_NAMES = new Set(['run_agent_swarm', 'generate_image']);
+const META_TOOL_NAMES = new Set(['run_agent_swarm', 'generate_image', 'offer_picture']);
 
 /** Tools behind the shared-platform rollout (`rollout: 'platform-docs'`): routed only for an admitted person. */
 export const PLATFORM_ROLLOUT_TOOL_NAMES: string[] = TOOL_CATALOG.filter((t) => t.rollout === 'platform-docs').map((t) => t.name);

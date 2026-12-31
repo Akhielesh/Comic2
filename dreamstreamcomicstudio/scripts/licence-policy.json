@@ -202,7 +202,7 @@
     "records": [
       {
         "name": "IBM Plex Sans",
-        "files": ["public/fonts/ibm-plex-sans-latin-*-normal.woff2"],
+        "files": ["public/fonts/ibm-plex-sans-latin-*-normal.woff2", "public/fonts/ibm-plex-sans-latin-*-normal.woff"],
         "licence": "OFL-1.1",
         "scope": "browser",
         "terms": "SIL Open Font License 1.1: may be bundled, embedded and redistributed with the software, not sold on their own; copyright and licence notices kept; Reserved Font Name 'Plex' (served unmodified).",
@@ -211,12 +211,22 @@
       },
       {
         "name": "Space Grotesk",
-        "files": ["public/fonts/space-grotesk-latin-*-normal.woff2"],
+        "files": ["public/fonts/space-grotesk-latin-*-normal.woff2", "public/fonts/space-grotesk-latin-*-normal.woff"],
         "licence": "OFL-1.1",
         "scope": "browser",
         "terms": "SIL Open Font License 1.1: may be bundled, embedded and redistributed with the software, not sold on their own; copyright and licence notices kept (served unmodified).",
         "licenceFile": "public/fonts/LICENSE-OFL.md",
         "source": "https://github.com/floriankarsten/space-grotesk"
+      },
+      {
+        "name": "Liberation Sans",
+        "version": "2.1.5",
+        "files": ["services/reader/pdfFonts/LiberationSans-*.ttf"],
+        "licence": "OFL-1.1",
+        "scope": "browser",
+        "terms": "SIL Open Font License 1.1: may be bundled, embedded and redistributed with the software, not sold on their own; copyright and licence notices kept; Reserved Font Name 'Liberation' (served unmodified). The PDF reader draws Helvetica and Arial with it when a file names them without carrying them. pdfjs-dist ships version 1 of these files, which is GPL-2.0 with a font exception: vite.config.ts pdfAssets() never copies those.",
+        "licenceFile": "services/reader/pdfFonts/OFL.txt",
+        "source": "https://github.com/liberationfonts/liberation-fonts"
       },
       {
         "name": "Bangers",
@@ -300,6 +310,32 @@
         "licenceFile": "public/models/mediapipe/LICENSE",
         "source": "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/"
       }
+    ]
+  },
+  "credits": {
+    "$comment": "What the app shows or runs that is neither in the browser bundle nor a file it serves: tables and outside sources whose terms ask for a credit, and the Python packages of the backend. THIRD-PARTY-NOTICES.txt lists them (scripts/notices.mjs); the cards name their source beside what they show. 'table' is the file our copy is in.",
+    "data": [
+      {"name": "OurAirports", "licence": "Public domain", "source": "https://ourairports.com/data/", "use": "Airports with scheduled flights: names, codes and positions.", "table": "server/src/data/airports.ts"},
+      {"name": "GeoNames", "licence": "CC-BY-4.0", "source": "https://www.geonames.org", "use": "Positions of cities. Our table holds the cities of 100,000 people and more, and every capital.", "table": "server/src/data/cities.ts"},
+      {"name": "date-holidays", "licence": "CC-BY-SA-4.0", "source": "https://github.com/commenthol/date-holidays", "use": "Public holidays by country. Our table is made from it and is under the same licence.", "table": "server/src/data/holidays.ts"},
+      {"name": "Meteostat", "licence": "CC-BY-4.0", "source": "https://github.com/meteostat/weather-stations", "use": "Weather stations and what they measured in past years. Data: Meteostat and its data providers.", "table": "server/src/data/weatherStations.ts"},
+      {"name": "OpenStreetMap", "licence": "ODbL-1.0", "source": "https://www.openstreetmap.org/copyright", "use": "Maps, places, opening hours and ways between places. (c) OpenStreetMap contributors."},
+      {"name": "Wikipedia and Wikivoyage", "licence": "CC-BY-SA-4.0", "source": "https://creativecommons.org/licenses/by-sa/4.0/", "use": "Short passages, each shown with a link to its article, whose history names the authors."},
+      {"name": "TVmaze", "licence": "CC-BY-SA-4.0", "source": "https://www.tvmaze.com/api", "use": "Series, episodes and their ratings, each card with a link."},
+      {"name": "MET Norway", "licence": "CC-BY-4.0", "source": "https://api.met.no/doc/TermsOfService", "use": "Weather forecasts."},
+      {"name": "Wikimedia Commons", "licence": "The licence of each picture", "source": "https://commons.wikimedia.org/", "use": "Pictures, each shown with who made it, its licence and a link to its page."},
+      {"name": "GOV.UK and the Food Standards Agency", "licence": "OGL-UK-3.0", "source": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/", "use": "Travel advice and food recalls. Contains public sector information licensed under the Open Government Licence v3.0."}
+    ],
+    "python": [
+      {"name": "et-xmlfile", "version": "2.0.0", "licence": "MIT"},
+      {"name": "openpyxl", "version": "3.1.5", "licence": "MIT"},
+      {"name": "pypdf", "version": "7.4.2", "licence": "BSD-3-Clause"},
+      {"name": "python-docx", "version": "1.2.0", "licence": "MIT"},
+      {"name": "python-pptx", "version": "1.0.2", "licence": "MIT"},
+      {"name": "reportlab", "version": "4.5.1", "licence": "BSD-3-Clause"},
+      {"name": "seaborn", "version": "0.13.2", "licence": "BSD-3-Clause"},
+      {"name": "tabulate", "version": "0.10.0", "licence": "MIT"},
+      {"name": "XlsxWriter", "version": "3.3.7", "licence": "BSD-2-Clause"}
     ]
   }
 }

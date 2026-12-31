@@ -1,10 +1,12 @@
 /* Loaded with the first map; index.css is what every page waits for. */
 /* ==========================================================================
-   Leaflet map — restyled to the calm studio language (the background comes from
-   services/basemap.ts). Popups, zoom controls and attribution all use the --ds-*
-   tokens so the map matches the surrounding widgets in both themes.
+   The chat's maps (components/chat/map, MapPanel, DirectionsCard), in the Atlas language: paper, a hairline, a soft
+   shadow, ink words. Colours, radii, shadows and times are --ds-* tokens, so both themes and the skins are right
+   without a rule of their own. The street picture itself comes from services/basemap.ts.
    ========================================================================== */
-.ds-map { background: var(--ds-well); }
+.ds-map { background: var(--ds-well-strong); font-family: var(--ds-font-sans); }
+.ds-map.leaflet-container { font-family: var(--ds-font-sans); font-size: 12px; line-height: 1.4; }
+.ds-map.leaflet-container:focus-visible { outline: 2px solid var(--ds-focus); outline-offset: -2px; }
 /* The street map is drawn for daylight and is louder than the cards around it. Only the tile layer is filtered, so
    pins and routes keep their colours. */
 .ds-map .leaflet-tile-pane { filter: saturate(0.55) contrast(0.96); }
@@ -12,74 +14,195 @@
 .ds-map .leaflet-pane,
 .ds-map .leaflet-control { z-index: 1; }
 
-/* Popup — a small frosted card instead of Leaflet's default white balloon. */
-.ds-map .leaflet-popup-content-wrapper {
-  background: var(--ds-surface-strong);
-  color: var(--ds-ink);
-  border: 1px solid var(--ds-hairline);
-  border-radius: 0.75rem;
-  box-shadow: 0 1px 2px rgba(0,0,0,0.04), 0 8px 24px var(--ds-hairline);
-  backdrop-filter: blur(8px);
-}
-.ds-map .leaflet-popup-content { margin: 0.5rem 0.7rem; font-size: 12px; line-height: 1.35; }
-.ds-map .ds-map-pop b { display: block; color: var(--ds-ink); font-weight: 600; }
-.ds-map .ds-map-pop span { display: block; margin-top: 2px; color: var(--ds-muted); }
-.ds-map .leaflet-popup-tip { background: var(--ds-surface-strong); border: 1px solid var(--ds-hairline); }
-.ds-map .leaflet-popup-close-button { color: var(--ds-muted); }
-.ds-map .leaflet-popup-close-button:hover { color: var(--ds-ink); }
+/* A map in a page lets the page scroll: one finger moves the page, two move the map (MapCanvas useGestures). Leaflet
+   says "none" with three classes, so a finger that came down on the map was stuck there. */
+.ds-map-shared.leaflet-container,
+.ds-map-shared.leaflet-container.leaflet-touch-drag.leaflet-touch-zoom { touch-action: pan-x pan-y; }
 
-/* Zoom control — calm rounded glass buttons. */
-.ds-map.leaflet-container .leaflet-control-zoom { border: none; box-shadow: 0 1px 3px rgba(0,0,0,0.12); border-radius: 0.6rem; overflow: hidden; }
-.ds-map .leaflet-control-zoom a {
-  background: var(--ds-surface-strong);
-  color: var(--ds-ink);
-  border-bottom: 1px solid var(--ds-hairline-soft);
-  width: 28px; height: 28px; line-height: 28px;
-  backdrop-filter: blur(8px);
+/* Pins --------------------------------------------------------------------
+   Every mark is drawn around the point it stands for (0, 0). --mark is its colour, --on-mark what is drawn on it. */
+.ds-map-mark { position: absolute; width: 0; height: 0; outline: none; }
+.ds-map-mark[data-shape='pin'] { width: 30px; height: 36px; margin: -34px 0 0 -15px; }
+.ds-map-mark[data-shape='dot'], .ds-map-mark[data-shape='town'] { width: 24px; height: 24px; margin: -12px 0 0 -12px; }
+.ds-map-mark[data-shape='group'] { width: 36px; height: 36px; margin: -18px 0 0 -18px; }
+.ds-pin, .ds-pin-dot, .ds-town { position: absolute; }
+.ds-map-mark > * > .ds-pin { left: 15px; top: 34px; }
+.ds-map-mark > * > :is(.ds-pin-dot, .ds-town) { left: 12px; top: 12px; }
+
+.ds-pin { width: 0; height: 0; transform-origin: 0 0; transition: transform var(--ds-motion-medium) var(--ds-ease-spring); }
+.ds-pin[data-on] { transform: scale(1.16); }
+.ds-pin-disc {
+  position: absolute; left: -14px; top: -33px; width: 28px; height: 28px;
+  display: grid; place-items: center;
+  border: 2px solid var(--ds-raised); border-radius: var(--ds-radius-pill);
+  background: linear-gradient(var(--mark), var(--mark)) var(--ds-raised);
+  color: var(--on-mark);
+  box-shadow: 0 0 0 1px var(--ds-hairline), var(--ds-shadow-soft);
 }
+.ds-pin-disc > svg { width: 14px; height: 14px; }
+.ds-pin-tail {
+  position: absolute; left: -5px; top: -11.5px; width: 10px; height: 10px;
+  background: linear-gradient(var(--mark), var(--mark)) var(--ds-raised);
+  border-radius: 0 0 2px 0; transform: rotate(45deg);
+  box-shadow: 0 0 0 1.5px var(--ds-raised);
+}
+/* A stop of a day carries its number in ink on paper; the day's colour is the ring, as it is the route's. */
+.ds-pin[data-look] .ds-pin-disc { background: var(--ds-raised); color: var(--ds-ink); border: 3px solid var(--mark); }
+.ds-pin-disc b { font-size: 13px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.ds-pin-disc b[data-long] { font-size: 10px; letter-spacing: -0.02em; }
+.ds-pin[data-look='outline'] .ds-pin-disc { border-width: 2px; }
+.ds-pin[data-on] .ds-pin-disc { box-shadow: 0 0 0 2px var(--ds-ink), var(--ds-shadow-soft); }
+.ds-pin-check {
+  position: absolute; left: 5px; top: -38px; width: 15px; height: 15px;
+  display: grid; place-items: center;
+  background: var(--ds-ink); color: var(--ds-canvas);
+  border: 1.5px solid var(--ds-raised); border-radius: var(--ds-radius-pill);
+}
+.ds-pin-check > svg { width: 9px; height: 9px; }
+
+.ds-pin-dot::before {
+  content: ''; position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; box-sizing: border-box;
+  background: linear-gradient(var(--mark), var(--mark)) var(--ds-raised);
+  border: 2px solid var(--ds-raised); border-radius: var(--ds-radius-pill);
+  box-shadow: 0 0 0 1px var(--ds-hairline);
+}
+.ds-pin-dot { transition: transform var(--ds-motion-medium) var(--ds-ease-spring); }
+.ds-pin-dot[data-on]::before { transform: scale(1.35); box-shadow: 0 0 0 2px var(--ds-ink); }
+
+.ds-group { position: absolute; left: 0; top: 0; width: 36px; height: 36px; display: grid; place-items: center; transition: transform var(--ds-motion-medium) var(--ds-ease-spring); }
+.ds-group::before { content: ''; position: absolute; inset: 0; border-radius: var(--ds-radius-pill); background: var(--ds-raised); box-shadow: 0 0 0 1px var(--ds-hairline), var(--ds-shadow-soft); }
+.ds-group > svg { position: absolute; inset: 0; width: 36px; height: 36px; }
+.ds-group > b[data-long] { font-size: 11.5px; letter-spacing: -0.02em; }
+.ds-group > b { position: relative; font-size: 13px; font-weight: 700; line-height: 1; color: var(--ds-ink); font-variant-numeric: tabular-nums; }
+.ds-group[data-on] { transform: scale(1.1); }
+
+.ds-town-dot { position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; box-sizing: border-box; background: var(--ds-raised); border: 2.5px solid var(--ds-ink); border-radius: var(--ds-radius-pill); }
+.ds-town-tag {
+  position: absolute;
+  display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; white-space: nowrap;
+  background: var(--ds-raised); color: var(--ds-ink);
+  border-radius: var(--ds-radius-pill); box-shadow: 0 0 0 1px var(--ds-hairline), var(--ds-shadow-soft);
+}
+.ds-town-tag > svg { width: 13px; height: 13px; }
+.ds-town-tag > b { font-size: 12.5px; font-weight: 650; }
+.ds-town-tag > span { font-size: 12px; color: var(--ds-muted); font-variant-numeric: tabular-nums; }
+.ds-town-tag[data-side='top'] { left: 0; bottom: 9px; transform: translateX(-50%); }
+.ds-town-tag[data-side='bottom'] { left: 0; top: 9px; transform: translateX(-50%); }
+.ds-town-tag[data-side='right'] { left: 11px; top: -14px; }
+.ds-town-tag[data-side='left'] { right: 11px; top: -14px; }
+.ds-town-tag > i { display: inline-flex; gap: 8px; padding-left: 8px; border-left: 1px solid var(--ds-hairline); font-style: normal; }
+.ds-town-tag em { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ds-town-tag em > svg { width: 13px; height: 13px; color: var(--mark); }
+.ds-town[data-on] .ds-town-tag { box-shadow: 0 0 0 2px var(--ds-ink), var(--ds-shadow-soft); }
+
+/* The mark a keyboard is on. Leaflet puts the focus on its own box; the ring is drawn on the face. */
+.ds-map-mark:focus-visible :is(.ds-pin-disc, .ds-town-tag, .ds-town-dot) { outline: 2px solid var(--ds-focus); outline-offset: 2px; }
+.ds-map-mark:focus-visible .ds-group { outline: 2px solid var(--ds-focus); outline-offset: 2px; border-radius: var(--ds-radius-pill); }
+.ds-map-mark:focus-visible .ds-pin-dot::before { outline: 2px solid var(--ds-focus); outline-offset: 2px; }
+
+/* A finger needs more room than the eye does. */
+@media (pointer: coarse) {
+  .ds-pin-disc::after, .ds-group::after { content: ''; position: absolute; inset: -9px; }
+  .ds-group::after { inset: -4px; }
+  .ds-pin-dot::after { content: ''; position: absolute; left: -18px; top: -18px; width: 36px; height: 36px; }
+  .ds-town-tag::after { content: ''; position: absolute; inset: -9px 0; }
+}
+
+/* A name on the map is written like a map's own names: ink with a paper halo, no box. */
+.ds-pin-name {
+  position: absolute; width: max-content; max-width: 200px; pointer-events: none;
+  color: var(--ds-ink); font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; overflow: clip; overflow-clip-margin: 4px; text-overflow: ellipsis;
+  text-shadow: 1px 1px 1px var(--ds-raised), -1px 1px 1px var(--ds-raised), 1px -1px 1px var(--ds-raised), -1px -1px 1px var(--ds-raised), 0 0 4px var(--ds-raised), 0 0 4px var(--ds-raised);
+}
+.ds-pin .ds-pin-name[data-side='right'] { left: 18px; top: -28px; }
+.ds-pin .ds-pin-name[data-side='left'] { right: 18px; top: -28px; }
+.ds-pin .ds-pin-name[data-side='top'] { left: 0; top: -56px; transform: translateX(-50%); }
+.ds-pin .ds-pin-name[data-side='bottom'] { left: 0; top: 2px; transform: translateX(-50%); }
+.ds-group .ds-pin-name[data-side='right'] { left: 40px; top: 9px; }
+.ds-group .ds-pin-name[data-side='left'] { right: 40px; top: 9px; }
+.ds-group .ds-pin-name[data-side='top'] { left: 50%; top: -20px; transform: translateX(-50%); }
+.ds-group .ds-pin-name[data-side='bottom'] { left: 50%; top: 38px; transform: translateX(-50%); }
+.ds-pin-dot .ds-pin-name[data-side='right'] { left: 10px; top: -9px; }
+.ds-pin-dot .ds-pin-name[data-side='left'] { right: 10px; top: -9px; }
+.ds-pin-dot .ds-pin-name[data-side='top'] { left: 0; top: -26px; transform: translateX(-50%); }
+.ds-pin-dot .ds-pin-name[data-side='bottom'] { left: 0; top: 8px; transform: translateX(-50%); }
+/* Looked at, it steps forward onto paper of its own. */
+.ds-pin-name[data-strong] { padding: 1px 7px; text-shadow: none; background: var(--ds-raised); border-radius: var(--ds-radius-pill); box-shadow: 0 0 0 1px var(--ds-hairline), var(--ds-shadow-soft); }
+.ds-pin .ds-pin-name[data-strong][data-side='top'] { top: -60px; }
+.ds-pin .ds-pin-name[data-strong][data-side='bottom'] { top: 5px; }
+
+/* The same marks in a legend, a list row or a control. */
+.ds-swatch {
+  flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; box-sizing: border-box;
+  border-radius: var(--ds-radius-pill); background: linear-gradient(var(--mark), var(--mark)) var(--ds-raised); color: var(--on-mark);
+}
+.ds-swatch[data-look] { background: var(--ds-raised); color: var(--ds-ink); border: 2px solid var(--mark); }
+.ds-swatch > svg { width: 11px !important; height: 11px !important; }
+.ds-swatch > b { font-size: 11px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.ds-swatch > b[data-long] { font-size: 9px; letter-spacing: -0.03em; }
+
+/* Lines --------------------------------------------------------------------*/
+.ds-map-way { stroke: var(--mark); stroke-width: 3.5; transition: opacity var(--ds-motion-slow) var(--ds-ease); }
+.ds-map-way-halo { stroke: var(--ds-raised); stroke-width: 7; opacity: 0.75; transition: opacity var(--ds-motion-slow) var(--ds-ease); }
+.ds-map-way[data-dashed] { stroke-dasharray: 1 8; stroke-width: 4; }
+.ds-map-way[data-faint] { opacity: 0.45; stroke-width: 2.5; }
+.ds-map-way-halo[data-faint] { opacity: 0; }
+.ds-way-note {
+  position: absolute; left: 0; top: 0; transform: translate(-50%, -50%);
+  display: flex; align-items: center; gap: 4px; padding: 1px 8px; white-space: nowrap; pointer-events: none;
+  background: var(--ds-raised); color: var(--ds-ink); border-radius: var(--ds-radius-pill); box-shadow: 0 0 0 1px var(--ds-hairline), var(--ds-shadow-soft);
+  font-size: 12px; font-weight: 600; line-height: 20px; font-variant-numeric: tabular-nums;
+}
+.ds-way-note > svg { width: 13px; height: 13px; color: var(--ds-muted); }
+
+/* Where the person is: only after they asked. */
+.ds-map-me { position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; box-sizing: border-box; border: 3px solid var(--ds-raised); border-radius: var(--ds-radius-pill); background: var(--ds-ink); box-shadow: 0 0 0 1px var(--ds-hairline), var(--ds-shadow-soft); }
+.ds-map-me-area { fill: var(--ds-ink); fill-opacity: 0.08; stroke: var(--ds-ink); stroke-opacity: 0.35; stroke-width: 1; }
+
+/* Popup: the app's own raised card. The words in it are React, never a string of HTML. */
+.ds-map .leaflet-popup-content-wrapper {
+  background: var(--ds-raised); color: var(--ds-ink);
+  border: 1px solid var(--ds-overlay-edge); border-radius: var(--ds-radius-panel);
+  box-shadow: var(--ds-shadow-overlay); overflow: hidden;
+}
+.ds-map .leaflet-popup-content { margin: 0; font-size: 13px; line-height: 1.45; }
+.ds-map .leaflet-popup-content p { margin: 0; }
+.ds-map .leaflet-popup-tip-container { margin-top: -1px; }
+.ds-map .leaflet-popup-tip { background: var(--ds-raised); border: 1px solid var(--ds-overlay-edge); box-shadow: none; }
+.ds-map.leaflet-container a { color: inherit; }
+
+/* Leaflet's own zoom buttons (the directions card still uses them). */
+.ds-map.leaflet-container .leaflet-control-zoom { border: 1px solid var(--ds-overlay-edge); box-shadow: var(--ds-shadow-overlay); border-radius: var(--ds-radius-control); overflow: hidden; }
+.ds-map .leaflet-control-zoom a { background: var(--ds-raised); color: var(--ds-ink); border-bottom: 1px solid var(--ds-hairline-soft); width: 28px; height: 28px; line-height: 28px; }
 @media (pointer: coarse) {
   .ds-map.leaflet-container .leaflet-control-zoom a { width: 44px; height: 44px; line-height: 44px; }
 }
 .ds-map .leaflet-control-zoom a:hover { background: var(--ds-hover); color: var(--ds-ink); }
 .ds-map .leaflet-bar a:last-child { border-bottom: none; }
 
-/* Attribution: quiet, legible, in both themes (the map's authors must be named). Leaflet's own sheet loads later, so
-   this has to be the stronger rule. */
-.ds-map.leaflet-container .leaflet-control-attribution {
-  background: var(--ds-surface-soft);
-  color: var(--ds-muted);
-  border-top-left-radius: 0.4rem;
-  font-size: 10px;
-  backdrop-filter: blur(6px);
-}
+/* Attribution and scale: quiet, legible, in both themes (the map's authors must be named). Leaflet's own sheet loads
+   later, so these have to be the stronger rules. */
+.ds-map.leaflet-container .leaflet-control-attribution { padding: 0 6px; background: color-mix(in srgb, var(--ds-raised) 88%, transparent); color: var(--ds-muted); border-top-left-radius: var(--ds-radius-sm); font-size: 11px; line-height: 18px; }
 .ds-map.leaflet-container .leaflet-control-attribution a { color: var(--ds-muted); }
+.ds-map.leaflet-container .leaflet-control-attribution a:hover { color: var(--ds-ink); }
+.ds-map.leaflet-container .leaflet-control-scale { margin: 0 0 8px 10px; pointer-events: none; }
+.ds-map[data-bare].leaflet-container .leaflet-control-scale { margin-bottom: 58px; }
+@media (pointer: coarse) {
+  .ds-map[data-bare].leaflet-container .leaflet-control-scale { margin-bottom: 82px; }
+}
+.ds-map.leaflet-container .leaflet-control-scale-line {
+  padding: 0 4px; background: none; color: var(--ds-ink); border: 1.5px solid var(--ds-ink); border-top: none;
+  font-size: 11px; font-weight: 600; line-height: 13px; text-shadow: 0 0 3px var(--ds-raised), 0 0 3px var(--ds-raised), 0 0 2px var(--ds-raised); font-variant-numeric: tabular-nums;
+}
+
+/* The directions card's own marks. */
 .ds-map-pin { background: transparent; border: none; }
-
-/* Route summary chip (mode · ≈time · distance · tolls) — bottom-left glass pill. */
-.ds-map-route-chip {
-  display: flex; align-items: center; gap: 0.5rem;
-  background: var(--ds-surface-strong);
-  color: var(--ds-ink);
-  border: 1px solid var(--ds-hairline);
-  border-radius: 9999px;
-  padding: 0.3rem 0.7rem;
-  font-size: 11px; font-weight: 600;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.12);
-  backdrop-filter: blur(8px);
-}
-/* Clear of the line that names the map's authors, which runs across a narrow map. */
-.ds-map.leaflet-container .ds-map-route-chip { margin-bottom: 24px; }
-.ds-map-route-chip i { width: 1px; height: 0.8em; background: var(--ds-hairline); }
-
-/* Zoomed-in pin labels — quiet glass tags that appear past street-level zoom. */
-.ds-map .ds-map-label {
-  background: var(--ds-surface-strong);
-  color: var(--ds-ink);
-  border: 1px solid var(--ds-hairline);
-  border-radius: 0.5rem;
-  padding: 1px 6px;
-  font-size: 10px; font-weight: 600;
-  box-shadow: 0 1px 2px rgba(0,0,0,0.08);
-  backdrop-filter: blur(6px);
-}
+.ds-map .ds-map-label { padding: 1px 7px; background: var(--ds-raised); color: var(--ds-ink); border: 1px solid var(--ds-hairline); border-radius: var(--ds-radius-pill); font-size: 12px; font-weight: 600; box-shadow: var(--ds-shadow-soft); }
 .ds-map .ds-map-label::before { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-pin, .ds-group, .ds-map-way, .ds-map-way-halo { transition: none; }
+}
+@media (forced-colors: active) {
+  .ds-pin-disc, .ds-pin-dot::before, .ds-swatch, .ds-town-tag, .ds-group::before { border: 2px solid CanvasText; }
+}

@@ -1,0 +1,34 @@
+/* The line of minutes on a departure board. Loaded with the card, not with every page. */
+.db-dot { transition: r var(--ds-motion-fast) var(--ds-ease), cx var(--ds-motion-slow) linear; }
+.db-walk { transition: width var(--ds-motion-medium) var(--ds-ease); }
+.db-mark { transition: opacity var(--ds-motion-fast) var(--ds-ease); }
+/* A late one is drawn out from where it should have left. */
+@media (prefers-reduced-motion: no-preference) {
+  .db-late { stroke-dasharray: 600; animation: db-late var(--ds-motion-panel) var(--ds-ease-enter) both; }
+  @keyframes db-late { from { stroke-dashoffset: 600; } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .db-dot, .db-walk, .db-mark { transition: none; }
+}
+
+/* A row: when, what and where to, the platform. */
+.db-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 4.75rem minmax(0, 1fr) auto;
+  gap: 0 0.75rem;
+  align-items: start;
+}
+@container glance (min-width: 30rem) {
+  .db-row { grid-template-columns: 5.5rem minmax(0, 1fr) auto; }
+}
+/* The light behind the one that is pointed at reaches past the words; the line between rows does not bend with it. */
+.db-row::before {
+  content: "";
+  position: absolute;
+  inset: 0 -0.5rem;
+  z-index: -1;
+  border-radius: var(--ds-radius-control);
+}
+.db-row { z-index: 0; }
+.db-row[data-on]::before { background: var(--ds-hover); }

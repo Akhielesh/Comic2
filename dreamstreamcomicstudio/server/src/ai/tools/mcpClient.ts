@@ -12,7 +12,7 @@ import type { McpServerConfig } from '../../../../apiTypes.js';
 import type { ChatTool, ToolExecResult } from './registry.js';
 import { capToolOutput, MCP_TOOL_OUTPUT_MAX } from './capToolOutput.js';
 import { envDesignMcpServers } from '../studio/designSystem.js';
-import { isPrivateAddress, pinnedFetch, resolveHost } from './safeNet.js';
+import { isPrivateAddress, pinnedFetch, resolveHost, UnsafeUrlError } from './safeNet.js';
 import { readTextCapped } from './cappedBody.js';
 
 const MCP_TIMEOUT_MS = 15_000;
@@ -90,11 +90,11 @@ const assertResolvedHostSafe = async (url: string, allowInternal: boolean): Prom
   let addrs: { address: string }[] = [];
   try {
     addrs = await resolveHost(hostname);
-  } catch {
-    throw new Error('MCP server host could not be resolved');
+  } catch (err) {
+    throw new Error('MCP server host could not be resolved', { cause: err });
   }
   if (!addrs.length || addrs.some((a) => isPrivateAddress(a.address))) {
-    throw new Error('MCP server resolves to a private/internal address');
+    throw new UnsafeUrlError('MCP server resolves to a private/internal address');
   }
 };
 
@@ -104,7 +104,7 @@ const assertResolvedHostSafe = async (url: string, allowInternal: boolean): Prom
 // above so callers don't reimplement SSRF protection.
 export const assertSafePublicUrl = async (url: string): Promise<void> => {
   const r = isSafeMcpUrl(url);
-  if (!r.ok) throw new Error(r.reason || 'unsafe URL');
+  if (!r.ok) throw new UnsafeUrlError(r.reason || 'unsafe URL');
   await assertResolvedHostSafe(url, false);
 };
 
@@ -118,10 +118,13 @@ export const assertSafePublicUrl = async (url: string): Promise<void> => {
 export const fetchPublicUrl = async (
   url: string,
   init: RequestInit = {},
-  maxRedirects = 3
+  maxRedirects = 3,
+  /** Told the address of every hop before it is asked, so a caller knows where the link really led. */
+  onHop?: (url: string) => void
 ): Promise<Response> => {
   let current = url;
   for (let hop = 0; hop <= maxRedirects; hop++) {
+    onHop?.(current);
     await assertSafePublicUrl(current);
     const res = await pinnedFetch(current, { ...init, redirect: 'manual' });
     if (res.status >= 300 && res.status < 400) {

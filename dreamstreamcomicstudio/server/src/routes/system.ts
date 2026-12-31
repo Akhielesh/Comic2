@@ -11,7 +11,7 @@ import { blockedAssetPaths } from '../comic/ownerAssetVisibility.js';
 import { sanitizeImagePath } from '../../../shared/comic/imagePaths.js';
 import { WORLD_EXTRACTION_CONTRACT_VERSION } from '../../../shared/contracts/worldExtraction.js';
 import { capabilityReport } from '../ai/capabilities.js';
-import { pingTools, dependencyInfo, rateLimitSummary } from '../services/systemDashboard.js';
+import { readToolHealth, dependencyInfo, rateLimitSummary } from '../services/systemDashboard.js';
 import { projectHasComicDoc, createSupabaseDocStore } from '../comic/store.js';
 import { legacyArtScope, migratedArtPaths } from '../comic/legacyArtLocation.js';
 import { PRIVATE_BUCKET, PUBLIC_BUCKET, bucketForPath, isPrivateDraftPath, isPrivatePath, isPublicationPath, isQuarantinePath, SIGNED_TTL_SEC } from '../comic/storagePaths.js';
@@ -413,7 +413,7 @@ systemRouter.get('/capabilities', requireAuth, requireAdmin, (_req, res) => {
 systemRouter.get('/dashboard', requireAuth, requireAdmin, async (_req, res, next) => {
   try {
     const report = capabilityReport();
-    const toolHealth = await pingTools();
+    const toolHealth = await readToolHealth();
     res.json({
       generatedAt: new Date().toISOString(),
       version: { appVersion: APP_VERSION, gitSha: GIT_SHA, buildTimestamp: BUILD_TIMESTAMP },

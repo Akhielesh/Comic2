@@ -3,6 +3,7 @@ import {
   normalizeSavedBalanceReport,
   PROVIDER_BALANCE_CAPABILITIES,
   type BalanceProvider,
+  type BalanceReset,
   type ProviderBalanceReport
 } from '../../../shared/providerBalances.js';
 import { fetchOpenRouterCredits, fetchOpenRouterKeyStatus } from '../ai/providers/openrouter.js';
@@ -26,18 +27,28 @@ const percent = (value: unknown): number | null => {
   return n !== null && n >= 0 && n <= 100 ? n : null;
 };
 
+/** The provider said this key is not accepted: a fact about the key, unlike an outage or a slow answer. */
+class KeyRefused extends Error {}
+
 // GET /key reports key spend and its own cap. GET /credits requires a management
 // credential. A missing cap says nothing about the account's available credit.
 // https://openrouter.ai/docs/api/api-reference/credits/get-remaining-credits
 // https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key
 async function openRouterData(key: string): Promise<Data> {
-  const info = await fetchOpenRouterKeyStatus(key, READ_TIMEOUT_MS);
+  let refused = false;
+  const info = await fetchOpenRouterKeyStatus(key, READ_TIMEOUT_MS, status => { refused = status === 401; });
+  if (refused) throw new KeyRefused();
   const credits = info?.is_management_key === false ? null : await fetchOpenRouterCredits(key, READ_TIMEOUT_MS);
   const quota = { limit: amount(info?.limit), remaining: amount(info?.limit_remaining), usage: amount(info?.usage) };
   const remaining = amount(credits?.remaining);
+  const usedToday = amount(info?.usage_daily);
+  const resets = info?.limit_reset;
   return {
     accountBalances: remaining === null ? null : [{ currency: 'USD', remaining }],
-    keyQuotaUsd: Object.values(quota).some(value => value !== null) ? quota : null
+    // The day's spend and how the limit starts over are optional: the shared normalizer keeps only what it knows.
+    keyQuotaUsd: Object.values(quota).some(value => value !== null)
+      ? { ...quota, ...(usedToday !== null ? { usedToday } : {}), ...(typeof resets === 'string' ? { resets: resets as BalanceReset } : {}) }
+      : null
   };
 }
 
@@ -60,6 +71,7 @@ async function query(provider: keyof typeof endpoints, key: string): Promise<Rec
     redirect: 'error',
     signal: AbortSignal.timeout(READ_TIMEOUT_MS)
   });
+  if (response.status === 401) throw new KeyRefused();
   return response.ok ? obj(await response.json()) : {};
 }
 
@@ -148,7 +160,7 @@ export async function getProviderBalanceReport({ ownerId, provider, key, fresh =
   const unavailable: ProviderBalanceReport = { ...empty, status: 'unavailable' };
   const pending = read(provider, credential)
     .then(data => normalizeSavedBalanceReport({ provider, checkedAt, ...data, status: 'reported' }, provider) ?? unavailable)
-    .catch(() => unavailable);
+    .catch((error: unknown): ProviderBalanceReport => error instanceof KeyRefused ? { ...unavailable, refused: true } : unavailable);
   const entry: { pending: Promise<ProviderBalanceReport>; expires: number; settled?: ProviderBalanceReport } = { pending, expires: checkedAt + CACHE_TTL_MS };
   cache.set(cacheKey, entry);
   void pending.then(report => { entry.settled = report; });

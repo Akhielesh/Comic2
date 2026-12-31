@@ -8,6 +8,12 @@ const photos = vi.hoisted(() => ({ answer: (async () => ({ image: 'https://a.exa
 vi.mock('./unfurl.js', () => ({ unfurlUrl: (url: string) => photos.answer(url) }));
 const { findPlaces } = await import('./places.js');
 const { toolDeadlineMs } = await import('./toolDeadline.js');
+const { __resetOverpass, OVERPASS_HEDGE_MS } = await import('../../lib/travel/overpass.js');
+const { __resetProviderUsage } = await import('../../lib/providerUsage.js');
+
+// A server of our own, then the public one.
+const FIRST = 'osm.example';
+const SECOND = 'overpass.private.coffee';
 
 const LIMIT = toolDeadlineMs('find_places')!;
 const never = (signal?: AbortSignal | null) =>
@@ -32,7 +38,10 @@ const search = async (near?: string, budgetMs?: number): Promise<{ ms: number; o
 };
 
 beforeEach(() => {
+  vi.stubEnv('OVERPASS_URL', `https://${FIRST}/api/interpreter`);
   vi.useFakeTimers();
+  __resetOverpass();
+  __resetProviderUsage();
   asked = [];
   photos.answer = async () => ({ image: 'https://a.example/p.jpg' });
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
@@ -44,26 +53,31 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe('find_places inside its time', () => {
   it('the first map server hangs: the second one answers in time', async () => {
-    server = (host, signal) => (host.startsWith('nominatim') ? after(2_000, town()) : host === 'overpass-api.de' ? never(signal) : after(5_000, found()));
+    server = (host, signal) => (host.startsWith('nominatim') ? after(2_000, town()) : host === FIRST ? never(signal) : after(5_000, found()));
     const { ms, out } = await search('Lisbon');
     expect(out?.results.map((p) => p.name)).toEqual(['Corner Cafe']);
-    expect(asked).toEqual(['nominatim.openstreetmap.org', 'overpass-api.de', 'overpass.kumi.systems']);
+    expect(asked).toEqual(['nominatim.openstreetmap.org', FIRST, SECOND]);
     expect(ms).toBeLessThan(LIMIT);
   });
 
-  it('a slow answer that is still coming is waited for', async () => {
-    server = () => after(9_000, found());
-    const { out } = await search();
-    expect(asked).toHaveLength(1);
-    expect(out?.results).toHaveLength(1);
+  it('a quick answer needs one server; a slow one is waited for while the second is asked too', async () => {
+    server = () => after(OVERPASS_HEDGE_MS - 1_000, found());
+    expect((await search()).out?.results).toHaveLength(1);
+    expect(asked).toEqual([FIRST]);
+    __resetOverpass();
+    asked = [];
+    server = (host, signal) => (host === FIRST ? after(9_000, found()) : never(signal));
+    expect((await search()).out?.results).toHaveLength(1);
+    expect(asked).toEqual([FIRST, SECOND]);
   });
 
   it('photos that do not come in time are left out; the list is kept', async () => {
-    server = (host) => (host.startsWith('nominatim') ? after(5_000, town()) : host === 'overpass-api.de' ? after(1_000, new Response('', { status: 429 })) : after(9_000, found()));
+    server = (host) => (host.startsWith('nominatim') ? after(5_000, town()) : host === FIRST ? after(1_000, new Response('', { status: 429 })) : after(9_000, found()));
     photos.answer = () => after(15_000, { image: 'https://a.example/late.jpg' });
     const { ms, out } = await search('Lisbon');
     expect(out?.results[0]).toMatchObject({ name: 'Corner Cafe' });
@@ -81,7 +95,7 @@ describe('find_places inside its time', () => {
   });
 
   it('asked after another source had its turn, both servers still share what is left', async () => {
-    server = (host, signal) => (host === 'overpass-api.de' ? never(signal) : after(4_000, found()));
+    server = (host, signal) => (host === FIRST ? never(signal) : after(4_000, found()));
     const { ms, out } = await search(undefined, 12_000);
     expect(out?.results).toHaveLength(1);
     expect(ms).toBeLessThan(12_000);

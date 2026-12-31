@@ -203,15 +203,17 @@ export default {
           redirect: 'manual',
         });
       }
-      return unreachable('No backend is configured for the API proxy', 503);
+      return unreachable(503); // no backend is bound or configured
     } catch {
-      return unreachable('Backend unreachable through the API proxy', 502);
+      return unreachable(502);
     }
   },
 };
 
-function unreachable(message: string, status: number): Response {
-  return new Response(JSON.stringify({ error: { message } }), {
+/** The backend gave no answer at all. The code is what a page goes by: it waits and asks again (services/turnStream.ts). */
+function unreachable(status: number): Response {
+  const error = { message: 'The DreamStream server could not be reached. Try again in a few seconds.', code: 'backend_unreachable' };
+  return new Response(JSON.stringify({ error }), {
     status,
     headers: { 'content-type': 'application/json', 'retry-after': '5', 'cache-control': 'no-store' },
   });

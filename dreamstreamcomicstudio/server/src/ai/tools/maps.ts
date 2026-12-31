@@ -1,50 +1,44 @@
-// Geocoding via OpenStreetMap Nominatim — free, keyless. Turns place names into
-// map markers for the map artifact. Nominatim asks for a descriptive User-Agent
-// and light usage; we geocode a handful of places sequentially.
-//
-// Public endpoint — not runtime-verifiable in the sandbox; failures degrade.
+// Place names to map markers, through the shared look-up (geocode.ts).
 
 import type { MapMarker } from '../../../../apiTypes.js';
+import { locate, __resetGeocode as reset } from './geocode.js';
 
-const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
-const UA = 'DreamStreamComicStudio/1.0 (chat maps tool)';
+/** Test hook. */
+export const __resetGeocode = reset;
 
-const geocodeOne = async (place: string, signal?: AbortSignal): Promise<MapMarker | null> => {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 10_000);
-  const onAbort = () => controller.abort();
-  signal?.addEventListener('abort', onAbort, { once: true });
-  try {
-    const res = await fetch(
-      `${NOMINATIM}?q=${encodeURIComponent(place)}&format=json&limit=1&addressdetails=0`,
-      { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: controller.signal }
-    );
-    if (!res.ok) return null;
-    const rows = (await res.json()) as any[];
-    const hit = Array.isArray(rows) ? rows[0] : null;
-    if (!hit) return null;
-    const lat = Number(hit.lat);
-    const lng = Number(hit.lon);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-    return {
-      lat,
-      lng,
-      label: place,
-      description: typeof hit.display_name === 'string' ? hit.display_name : undefined
-    };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', onAbort);
-  }
-};
+/** More places than this would keep a person waiting: the map service takes one a second. */
+export const MAX_MAP_PLACES = 8;
+/** All together, waiting for their turn included: under the turn's own limit for a tool. */
+const LOOKUP_MS = 10_500;
 
-export const geocodePlaces = async (places: string[], signal?: AbortSignal): Promise<MapMarker[]> => {
-  const markers: MapMarker[] = [];
-  for (const place of places.slice(0, 8)) {
-    const m = await geocodeOne(place, signal);
-    if (m) markers.push(m);
-  }
-  return markers;
+export interface PlacedMarkers {
+  /** In the order asked. */
+  markers: MapMarker[];
+  /** The map service answered: there is no such place. */
+  missing: string[];
+  /** Nobody could be asked about these, so nothing is known. */
+  unasked: string[];
+  /** Past the first eight. */
+  tooMany: string[];
+  /** Why `unasked`, in a few safe words. */
+  reason?: string;
+}
+
+/** Where each place is. Never throws, except for the caller's own stop. */
+export const placeMarkers = async (places: string[], signal?: AbortSignal): Promise<PlacedMarkers> => {
+  const asked = places.slice(0, MAX_MAP_PLACES);
+  const out: PlacedMarkers = { markers: [], missing: [], unasked: [], tooMany: places.slice(MAX_MAP_PLACES) };
+  const answers = await Promise.all(asked.map((place) => locate(place, signal, LOOKUP_MS)));
+  answers.forEach((at, i) => {
+    const place = asked[i];
+    if (at.status === 'found') {
+      const { lat, lng, full, label } = at.spot;
+      out.markers.push({ lat, lng, label: place, description: full ?? (label === place ? undefined : label) });
+    } else if (at.status === 'none') out.missing.push(place);
+    else {
+      out.unasked.push(place);
+      out.reason ??= at.reason;
+    }
+  });
+  return out;
 };

@@ -17,6 +17,7 @@ import { composePersona, withAgentPersona } from '../persona.js';
 import { verifyFindings, verificationBlock, type AgentFinding } from './verify.js';
 import { isFreeModelId } from '../privacy/connectorData.js';
 import { connectorPrivacyActive } from '../privacy/scope.js';
+import { spotlightToolOutput } from '../tools/spotlight.js';
 import type {
   ChatArtifact,
   ChatClientContext,
@@ -43,6 +44,9 @@ const AGGREGATOR_PROMPT = composePersona(
 );
 
 const MAX_SUBTASKS = 4;
+
+/** How a helper's own text ended (ai/chat.ts FINISH_NOTICE_TOOL) says nothing about the answer the person reads. */
+const ENDING = 'answer_end';
 
 export interface RunDelegationParams {
   provider: AIProviderId;
@@ -176,10 +180,12 @@ const runDelegationWith = async (params: RunDelegationParams, usageParts: ApiUsa
   const notices: CapabilityNotice[] = [];
 
   // GATHER — every sub-task in parallel.
+  const times: { startedAt: number; endedAt?: number }[] = [];
   const findings: AgentFinding[] = await Promise.all(
     subtasks.map(async (task, i): Promise<AgentFinding> => {
       const id = `d${i + 1}`;
       const name = `Helper ${i + 1}`;
+      times[i] = { startedAt: Date.now() };
       try {
         const r = await runChat({
           ...baseReq,
@@ -194,22 +200,26 @@ const runDelegationWith = async (params: RunDelegationParams, usageParts: ApiUsa
         });
         usageParts.push(r.usage);
         if (r.citations) citations.push(...r.citations);
-        if (r.notices) notices.push(...r.notices);
+        if (r.notices) notices.push(...r.notices.filter((n) => n.tool !== ENDING));
         return { id, name, task, text: r.text || '', citations: r.citations || [], status: 'done' };
       } catch (err) {
         // What the failed helper had already spent still bills.
         pushSpent(usageParts, err);
-        notices.push({ tool: 'delegate_tasks', level: 'warn', message: `Helper ${i + 1} failed: ${(err as Error)?.message || 'unknown error'}` });
         return { id, name, task, text: '', citations: [], status: 'error' };
+      } finally {
+        times[i].endedAt = Date.now();
       }
     })
   );
 
   // A stopped turn (ai/abort.ts) aggregates nothing: each helper's spend is already in usageParts.
   throwIfStopped(params.signal);
+  // First in the list: the tool passes on one notice (delegateTool.ts).
+  const missing = findings.filter((f) => f.status === 'error').map((f) => f.task.slice(0, 80));
+  if (missing.length) notices.unshift({ tool: 'delegate_tasks', level: 'warn', message: `Not looked up this time: ${missing.join('; ')}. Ask again for that part.` });
   // VERIFY — deterministic confidence/flags per finding (reused from the swarm verifier).
   const verification = verifyFindings(findings);
-  const agents: SwarmAgentRun[] = findings.map((f) => {
+  const agents: SwarmAgentRun[] = findings.map((f, i) => {
     const a = verification.assessments.find((x) => x.id === f.id);
     return {
       id: f.id,
@@ -218,7 +228,8 @@ const runDelegationWith = async (params: RunDelegationParams, usageParts: ApiUsa
       status: f.status,
       summary: (f.text || '').slice(0, 400),
       confidence: a?.confidence,
-      flags: a?.flags
+      flags: a?.flags,
+      ...times[i]
     };
   });
   const trace: SwarmTraceArtifact = { goal: params.goal, agents };
@@ -234,7 +245,7 @@ const runDelegationWith = async (params: RunDelegationParams, usageParts: ApiUsa
     })
     .join('\n\n');
   const synthInput =
-    `User request: ${params.goal}\n\nFindings from the helper agents:\n\n${findingsBlock}\n\n` +
+    `User request: ${params.goal}\n\nFindings from the helper agents:\n\n${spotlightToolOutput('helper agents', findingsBlock)}\n\n` +
     `${verificationBlock(findings, verification)}\n\nNow write the single best, accurate answer for the user.`;
 
   const synthRes = await runChat({
@@ -249,7 +260,7 @@ const runDelegationWith = async (params: RunDelegationParams, usageParts: ApiUsa
   });
   usageParts.push(synthRes.usage);
   if (synthRes.citations) citations.push(...synthRes.citations);
-  if (synthRes.notices) notices.push(...synthRes.notices);
+  if (synthRes.notices) notices.push(...synthRes.notices.filter((n) => n.tool !== ENDING));
 
   const merged = dedupeCitations(citations);
   return {

@@ -1,5 +1,5 @@
 // QA scene `ds-overlays` (DS-1c; the scene contract is in qa/app/index.tsx): the design system's overlays on Radix —
-// Dialog, AlertDialog, Menu, Popover, Tooltip — and the app's one toast slot (the Toast host and its card in every
+// Dialog, AlertDialog, Menu, Popover, HoverPanel, Tooltip — and the app's one toast slot (the Toast host and its card in every
 // status), so the app layout smoke (DS-1b) measures their triggers at every viewport, light and dark, with and without
 // the Atlas skin, and a person can open each one with a pointer, a finger or the keyboard. "Inside a sheet" opens a
 // menu and a confirm from a phone BottomSheet, where they open on phones: each is the top layer there (drawn above the
@@ -42,6 +42,7 @@ import {
   MenuSubTrigger,
   MenuTrigger
 } from '../../../components/ds/Menu';
+import { HoverPanel } from '../../../components/ds/HoverPanel';
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '../../../components/ds/Popover';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../../components/ds/Tooltip';
 import { toast, ToastCard, ToastHost, type ToastTone } from '../../../components/ds/Toast';
@@ -216,6 +217,28 @@ function PopoverDemo() {
   );
 }
 
+function HoverPanelDemo() {
+  return (
+    <SectionCard title="Hover panel" description="What is behind a link, after 250 ms of hover or focus, or on a first tap. Focus stays on the link; Down arrow goes in." icon={<Info />}>
+      <p className={NOTE} data-qa-overlay="hover-panel">
+        The first page takes about a minute, says{' '}
+        <HoverPanel
+          label="What the guide says"
+          panel={(state) => (
+            <div className="flex flex-col items-start gap-2 p-3.5">
+              <p id={state.wordsId} className={NOTE}>A page is drawn in about a minute. Larger pages take longer.</p>
+              <Button size="sm" variant="outline" onClick={state.close}>Got it</Button>
+            </div>
+          )}
+        >
+          {(trigger) => <a {...trigger} href="#guide" className="underline underline-offset-4">the guide</a>}
+        </HoverPanel>
+        .
+      </p>
+    </SectionCard>
+  );
+}
+
 function TooltipDemo() {
   const tools: Array<{ label: string; tip: string; icon: React.ReactNode }> = [
     { label: 'Undo', tip: 'Undo · Ctrl+Z', icon: <Undo2 /> },
@@ -347,6 +370,7 @@ function DsOverlays() {
           <AlertDialogDemo />
           <MenuDemo />
           <PopoverDemo />
+          <HoverPanelDemo />
           <TooltipDemo />
           <ToastDemo />
           <SheetDemo />

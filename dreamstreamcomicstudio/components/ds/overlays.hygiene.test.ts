@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * The DS-1c overlay sources (components/ds/{Dialog,AlertDialog,Menu,Popover,Tooltip,Toast}.tsx, overlayLayer.ts) and their QA scene
+ * The DS-1c overlay sources (components/ds/{Dialog,AlertDialog,Menu,Popover,HoverPanel,Tooltip,Toast}.tsx, overlayLayer.ts) and their QA scene
  * (qa/app/scenes/ds-overlays.tsx) hold the design-system rules, so DS-0's app-wide guards find nothing at integration:
  * no hex, no raw z-index (layers come from Z), no local cx, no legacy kit, no raw hue ink, no spelled duration, no
  * stacked inks, no hand-rolled eyebrow; every --ds-* token they read exists; and every motion, ease and radius token
@@ -13,7 +13,7 @@ import * as design from '../chat/studioDesign';
 import { findCompetingInks, findHandRolledOverlines } from '../../tests/config/classLists';
 import { APP_ROOT } from '../../tests/config/cssTokens';
 
-const FILES = ['Dialog', 'AlertDialog', 'Menu', 'Popover', 'Tooltip', 'Toast']
+const FILES = ['Dialog', 'AlertDialog', 'Menu', 'Popover', 'HoverPanel', 'Tooltip', 'Toast']
   .map((n) => `components/ds/${n}.tsx`)
   .concat('components/ds/overlayLayer.ts', 'qa/app/scenes/ds-overlays.tsx');
 const source = (rel: string) => readFileSync(path.join(APP_ROOT, rel), 'utf8');

@@ -8,7 +8,7 @@ export interface ChatHomeProps {
 }
 
 export const ChatHome: React.FC<ChatHomeProps> = ({ composer }) => (
-  <div className="flex min-h-full flex-col py-6 sm:px-3 sm:py-10">
+  <div data-chat-drop="" className="relative flex min-h-full flex-col py-6 sm:px-3 sm:py-10">
     <StartScreen key={composer?.draftId} composer={composer} />
   </div>
 );

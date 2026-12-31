@@ -14,6 +14,8 @@ export { renderDocx, DOCX_STYLE_IDS } from './docx.js';
 export type { DocxRenderOptions } from './docx.js';
 export { renderPptx, contentOverlaps } from './pptx.js';
 export type { PptxRenderOptions } from './pptx.js';
+export { renderScenes, SCENE_MAX_SLIDES } from './scenes.js';
+export type { SceneRenderOptions } from './scenes.js';
 export { richdocFromMarkdown, MARKDOWN_MAX_CHARS } from './markdown.js';
 export type { MarkdownOptions } from './markdown.js';
 export { RenderError, isRenderError, RENDER_ERROR_CODES } from './errors.js';

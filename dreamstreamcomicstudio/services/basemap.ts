@@ -52,6 +52,10 @@ export const addBasemap = (L: typeof Leaflet, map: Leaflet.Map, { credit, onMiss
       attribution: credit ? `${base.attribution} · ${credit}` : base.attribution,
       maxZoom: base.maxZoom,
       className: base.className ?? '',
+      // Modest use of a shared server: load what the map comes to rest on, not every zoom it flies through.
+      updateWhenIdle: true,
+      updateWhenZooming: false,
+      keepBuffer: 1,
       // OpenStreetMap turns away requests that do not say which site they come from.
       referrerPolicy: 'strict-origin-when-cross-origin'
     });
@@ -80,6 +84,22 @@ export const addBasemap = (L: typeof Leaflet, map: Leaflet.Map, { credit, onMiss
   };
 };
 
-/** The place in the person's own maps app, for when the picture is missing. */
-export const openInMapsUrl = ({ lat, lng }: { lat: number; lng: number }): string =>
-  `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat},${lng}`)}`;
+type Spot = { lat: number; lng: number };
+const pair = ({ lat, lng }: Spot): string => encodeURIComponent(`${lat},${lng}`);
+
+/** The place in Google Maps: by its position, so it is never another place with the same name. */
+export const openInMapsUrl = (spot: Spot): string => `https://www.google.com/maps/search/?api=1&query=${pair(spot)}`;
+
+/** The same place in Apple Maps, which writes the name on the pin. */
+export const openInAppleMapsUrl = (spot: Spot, name?: string): string => `https://maps.apple.com/?ll=${pair(spot)}&q=${name ? encodeURIComponent(name) : pair(spot)}`;
+
+export type RouteMode = 'driving' | 'walking' | 'bicycling' | 'transit';
+/** Google takes a start, an end and at most nine stops between them. */
+export const ROUTE_STOPS = 11;
+
+/** The way through several places in Google Maps, in order. Null when there is no way to show or too many stops for one link. */
+export const openRouteUrl = (spots: readonly Spot[], mode?: RouteMode): string | null => {
+  if (spots.length < 2 || spots.length > ROUTE_STOPS) return null;
+  const between = spots.slice(1, -1).map(pair).join('%7C');
+  return `https://www.google.com/maps/dir/?api=1&origin=${pair(spots[0])}&destination=${pair(spots[spots.length - 1])}${between ? `&waypoints=${between}` : ''}${mode ? `&travelmode=${mode}` : ''}`;
+};

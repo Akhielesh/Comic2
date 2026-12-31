@@ -107,6 +107,11 @@ describe('buildStartCards', () => {
     expect(build({ comics: [comic('c', {}, { panels: [{}, {}], coverImageUrl: 'https://x/c.png' })] })[0]).toMatchObject({ cover: 'https://x/c.png', why: '0 of 2 panels drawn' });
   });
 
+  it('brings back a chat that made a card, whatever the card is, and only a trip has a date to come up for', () => {
+    const made = (type: string) => chat(type, { title: 'A small camera drone', turns: [turn({ role: 'user', content: 'Hi' }), turn({ artifacts: [{ type, data: { title: 'Camera drone', parts: [] } }] } as Partial<ChatTurn>)] });
+    for (const type of ['design_3d', 'quiz']) expect(build({ sessions: [made(type)] }), type).toEqual([expect.objectContaining({ kind: 'chat', title: 'A small camera drone', why: 'You left this yesterday' })]);
+  });
+
   it('never shows more than four', () => {
     const cards = build({
       sessions: [chat('a'), chat('b'), chat('c'), chat('t', { turns: [trip({ destination: 'Oslo', startDate: iso(3) })] })],

@@ -109,5 +109,6 @@ it('a chat without connected content keeps the short card and may use another mo
   const { text, steps } = card(arrivals[0][1](plain));
   expect(text).toMatch(/use another model/);
   expect(text).not.toMatch(/connected|sent/);
-  expect(steps).toEqual(['Choose a model', 'Retry']);
+  // Auto may still find a free model, or another service: the likeliest way to an answer now.
+  expect(steps).toEqual(['Retry with Auto', 'Choose a model', 'Retry']);
 });

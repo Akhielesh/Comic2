@@ -99,7 +99,8 @@ These are product rules, not web details. An iOS build that breaks one does not 
   a `429` from `status` means the button stays hidden for now.
 - **Delete my account** (owner decision 29; [docs/features/account-deletion.md](../features/account-deletion.md)). The
   app uses the web's three routes and the web's words (`shared/accountDeletion.ts`: `deletionCopy`,
-  `welcomeBackCopy`, `deletionDateLabel`, the UTC day, so the app and the email name the same date):
+  `welcomeBackCopy`, `deletionDateLabel`, the UTC day, so the app and the email name the same date).
+  `deletionCopy`'s `here` is about the browser and is the web's alone. The routes:
   - `GET /api/account/deletion` → `{ available, state: 'none' | 'scheduled' | 'purging', requestedAt?, purgeAfter?,
     keptPrivate? }` (`?details=1` adds `{ paidPlan, nurseries, classicPublic }` for the sheet's extra lines;
     `keptPrivate`, scheduled only, feeds `welcomeBackCopy`). The web shows its Settings row only while `available` is true

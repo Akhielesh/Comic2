@@ -1,9 +1,9 @@
-import React, { createContext, useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { Suspense, createContext, lazy, useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { REFRESHABLE_TOOLS } from '../../../apiTypes';
 import { LiveDataContext, type LiveDataApi } from './kit';
-import type { ChatArtifact, ImageResultsArtifact, WeatherArtifact, VideoResultsArtifact, MapArtifact, NewsResultsArtifact, StockQuoteArtifact, SwarmTraceArtifact, PlacesResultsArtifact, ChartArtifact, MetricBoardArtifact, DataTableArtifact, HeatmapArtifact, FinanceTerminalArtifact, RecipeCardArtifact, RecipeRunArtifact, ResearchReportArtifact, QuizArtifact, DocumentArtifact, FlashcardsArtifact, SqlExerciseArtifact, ResourceBundleArtifact, CodeExerciseArtifact, GenerativeUIArtifact, LearningPathArtifact, ItineraryArtifact, StockComparisonArtifact, ReactComponentArtifact, LegacyCodeStudioArtifact } from '../../../apiTypes';
+import type { ChatArtifact, ImageResultsArtifact, WeatherArtifact, VideoResultsArtifact, MapArtifact, NewsResultsArtifact, StockQuoteArtifact, SwarmTraceArtifact, PlacesResultsArtifact, ChartArtifact, MetricBoardArtifact, DataTableArtifact, HeatmapArtifact, FinanceTerminalArtifact, RecipeCardArtifact, RecipeRunArtifact, ResearchReportArtifact, QuizArtifact, DocumentArtifact, FlashcardsArtifact, SqlExerciseArtifact, ResourceBundleArtifact, FilesArtifact, CodeExerciseArtifact, GenerativeUIArtifact, LearningPathArtifact, ItineraryArtifact, StockComparisonArtifact, ReactComponentArtifact, LegacyCodeStudioArtifact } from '../../../apiTypes';
 import type { DashboardArtifact, LiveBoardArtifact, TickerTapeArtifact, MarketSentimentArtifact, YieldCurveArtifact, PortfolioArtifact, WhatsChangedArtifact, BoardingPassArtifact, CurrencyConverterArtifact, WorldClocksArtifact, PackingListArtifact, TripCountdownArtifact, GoalTrackerArtifact, CodeReviewArtifact, LiveMonitorArtifact } from '../../../apiTypes';
-import type { MacroTilesArtifact, EconCalendarArtifact, EarningsCalendarArtifact, CentralBankWatchArtifact, PnlCalendarArtifact, DebtClockArtifact, FlightStatusArtifact, TripBudgetArtifact, LocalCheatsheetArtifact, LoyaltyWalletArtifact, WidgetStackArtifact, DirectionsArtifact } from '../../../apiTypes';
+import type { MacroTilesArtifact, EconCalendarArtifact, CookAlongArtifact, EarningsCalendarArtifact, CentralBankWatchArtifact, CompanyFilingsArtifact, LaunchScheduleArtifact, SportsBoardArtifact, ScreenTitleArtifact, DepartureBoardArtifact, PnlCalendarArtifact, DebtClockArtifact, FlightStatusArtifact, TripBudgetArtifact, LocalCheatsheetArtifact, LoyaltyWalletArtifact, WidgetStackArtifact, DirectionsArtifact } from '../../../apiTypes';
 import { ArtifactBoundary } from './ArtifactBoundary';
 import { WidgetFrame } from './WidgetFrame';
 import { widgetInstanceKey, widgetTitle } from './kit/widgetPrefs';
@@ -35,6 +35,7 @@ import { DocumentCard } from './DocumentCard';
 import { Flashcards } from './Flashcards';
 import { SqlPlayground } from './SqlPlayground';
 import { ResourceBundle } from './ResourceBundle';
+import { FilesCard } from './FilesCard';
 import { CodePlayground } from './CodePlayground';
 import { GenerativeUICard } from './GenerativeUICard';
 import { DashboardCard } from './DashboardCard';
@@ -58,6 +59,11 @@ import { MacroTiles } from './MacroTiles';
 import { EconCalendar } from './EconCalendar';
 import { EarningsCountdown } from './EarningsCountdown';
 import { CentralBankWatch } from './CentralBankWatch';
+import { CompanyFilingsCard } from './CompanyFilingsCard';
+import { LaunchScheduleCard } from './LaunchScheduleCard';
+import { SportsBoardCard } from './SportsBoardCard';
+import { ScreenTitleCard } from './ScreenTitleCard';
+import { DepartureBoardCard } from './DepartureBoardCard';
 import { PnlCalendar } from './PnlCalendar';
 import { DebtClock } from './DebtClock';
 import { FlightStatus } from './FlightStatus';
@@ -67,23 +73,43 @@ import { LocalCheatsheet } from './LocalCheatsheet';
 import { LoyaltyWallet } from './LoyaltyWallet';
 import { WidgetStack } from './WidgetStack';
 import { ClarifyCard, clarifySettled } from './ClarifyCard';
+import { NextRoutesCard } from './NextRoutesCard';
 import { GameCard } from './GameCard';
 import { EmailTerminal } from './EmailTerminal';
 import { EmailCompose } from './EmailCompose';
 import { CalendarAgenda } from './CalendarAgenda';
 import { CalendarEventDraft, calendarDraftSettled } from './CalendarEventDraft';
 import { EmailDraftCard } from './EmailDraftCard';
-import { DeckDraftCard } from './DeckDraftCard';
 import { ComicIdeaCard } from './ComicIdeaCard';
 import { ComicStatusCard } from './ComicStatusCard';
 import { Design3DCard } from './Design3DCard';
 import type { ComicIdeaArtifact, ComicStatusArtifact, Design3DArtifact } from '../../../apiTypes';
-import type { ClarifyArtifact, GameArtifact, EmailInboxArtifact, EmailComposeArtifact, AgentActivityArtifact, CalendarAgendaArtifact, CalendarEventDraftArtifact, FlightResultsArtifact } from '../../../apiTypes';
-import type { EmailDraftArtifact, DeckDraftArtifact } from '../../../apiTypes';
+import type { ClarifyArtifact, NextRoutesArtifact, GameArtifact, EmailInboxArtifact, EmailComposeArtifact, AgentActivityArtifact, CalendarAgendaArtifact, CalendarEventDraftArtifact, FlightResultsArtifact } from '../../../apiTypes';
+import type { EmailDraftArtifact, DeckDraftArtifact, TripBoardArtifact, BookFinderArtifact, EvidenceBoardArtifact, ReadingShelfArtifact, ProductFinderArtifact, RecallWatchArtifact, MedicineLeafletArtifact } from '../../../apiTypes';
+import type { CarChooserArtifact } from '../../../apiTypes';
+import type { GameDealsArtifact, RentOrBuyArtifact } from '../../../apiTypes';
+import type { SkyTonightArtifact } from '../../../apiTypes';
 import type { ChatArtifactState } from '../../../services/chatStorage';
 import { artifactWriteKey, isArtifactWriteInFlight, subscribeChatStreams } from '../../../services/chatStreams';
 import { drawnCards } from '../../../services/chatDesign3d';
 import { cardIdentity, outcomeOfCard, type OutcomeSource } from './cardOutcomes';
+
+// Loaded with the first trip: a whole board with its map and charts is not part of every conversation.
+const TripBoardCard = lazy(() => import('../trip/TripBoardCard'));
+// A deck brings the slide layouts and the show with it.
+const DeckDraftCard = lazy(() => import('./DeckDraftCard').then((m) => ({ default: m.DeckDraftCard })));
+const CookAlongCard = lazy(() => import('./CookAlongCard').then((m) => ({ default: m.CookAlongCard })));
+// Books and the shelf load with the first of them.
+const BookFinderCard = lazy(() => import('./BookFinderCard').then((m) => ({ default: m.BookFinderCard })));
+const ProductFinderCard = lazy(() => import('./ProductFinderCard').then((m) => ({ default: m.ProductFinderCard })));
+const RecallWatchCard = lazy(() => import('./RecallWatchCard').then((m) => ({ default: m.RecallWatchCard })));
+const CarChooserCard = lazy(() => import('./CarChooserCard').then((m) => ({ default: m.CarChooserCard })));
+const RentOrBuyCard = lazy(() => import('./RentOrBuyCard').then((m) => ({ default: m.RentOrBuyCard })));
+const GameDealsCard = lazy(() => import('./GameDealsCard').then((m) => ({ default: m.GameDealsCard })));
+const EvidenceBoardCard = lazy(() => import('./EvidenceBoardCard').then((m) => ({ default: m.EvidenceBoardCard })));
+const MedicineLeafletCard = lazy(() => import('./MedicineLeafletCard').then((m) => ({ default: m.MedicineLeafletCard })));
+const SkyTonightCard = lazy(() => import('./SkyTonightCard').then((m) => ({ default: m.SkyTonightCard })));
+const ReadingShelfCard = lazy(() => import('./ReadingShelfCard').then((m) => ({ default: m.ReadingShelfCard })));
 
 // --- The turn an artifact sits on (CHAT-0, settle §6) ----------------------------------------------
 //
@@ -141,7 +167,9 @@ const ACTING_TYPES: Record<string, (data: unknown, turn: ArtifactTurn) => boolea
 export const ACTING_ARTIFACT_TYPES: readonly string[] = Object.freeze(Object.keys(ACTING_TYPES));
 
 /** These act on arrival and wait on nobody, but keep their outcome on the turn too. */
-const TOLD_TYPES = new Set(['live_board']);
+const TOLD_TYPES = new Set(['live_board', 'next_routes']);
+/** These fill up while the answer is written, so they need to know when it has ended. */
+const LIVE_TYPES = new Set(['trip_board']);
 
 /** Everything a card may be waiting on: its own write, or one of its events that another card is adding. */
 const keysOf = (turn: ArtifactTurn): string[] => [turn.writeKey, ...(turn.rowKeys ?? [])];
@@ -202,6 +230,8 @@ const ARTIFACT_RENDERERS: Record<string, (data: unknown, key: number, turn?: Art
   flashcards: (d, k) => <Flashcards key={k} data={d as FlashcardsArtifact} />,
   sql_exercise: (d, k) => <SqlPlayground key={k} data={d as SqlExerciseArtifact} />,
   resource_bundle: (d, k) => <ResourceBundle key={k} data={d as ResourceBundleArtifact} />,
+  // What a script made, to keep (server: ai/tools/runPython.ts). The bytes are in the artifact.
+  files: (d, k) => <FilesCard key={k} data={d as FilesArtifact} />,
   code_exercise: (d, k) => <CodePlayground key={k} data={d as CodeExerciseArtifact} />,
   generative_ui: (d, k) => <GenerativeUICard key={k} data={d as GenerativeUIArtifact} />,
   dashboard: (d, k) => <DashboardCard key={k} data={d as DashboardArtifact} />,
@@ -226,15 +256,34 @@ const ARTIFACT_RENDERERS: Record<string, (data: unknown, key: number, turn?: Art
   econ_calendar: (d, k) => <EconCalendar key={k} data={d as EconCalendarArtifact} />,
   earnings_calendar: (d, k) => <EarningsCountdown key={k} data={d as EarningsCalendarArtifact} />,
   central_bank_watch: (d, k) => <CentralBankWatch key={k} data={d as CentralBankWatchArtifact} />,
+  company_filings: (d, k) => <CompanyFilingsCard key={k} data={d as CompanyFilingsArtifact} />,
+  launch_schedule: (d, k) => <LaunchScheduleCard key={k} data={d as LaunchScheduleArtifact} />,
+  sports_board: (d, k) => <SportsBoardCard key={k} data={d as SportsBoardArtifact} />,
+  screen_title: (d, k) => <ScreenTitleCard key={k} data={d as ScreenTitleArtifact} />,
+  departure_board: (d, k) => <DepartureBoardCard key={k} data={d as DepartureBoardArtifact} />,
+  book_finder: (d, k) => <Suspense key={k} fallback={<div aria-busy="true" className="min-h-56" />}><BookFinderCard data={d as BookFinderArtifact} /></Suspense>,
+  reading_shelf: (d, k) => <Suspense key={k} fallback={<div aria-busy="true" className="min-h-56" />}><ReadingShelfCard data={d as ReadingShelfArtifact} /></Suspense>,
+  product_finder: (d, k) => <Suspense key={k} fallback={<div aria-busy="true" className="min-h-56" />}><ProductFinderCard data={d as ProductFinderArtifact} /></Suspense>,
+  evidence_board: (d, k) => <Suspense key={k} fallback={<div aria-busy="true" className="min-h-56" />}><EvidenceBoardCard data={d as EvidenceBoardArtifact} /></Suspense>,
+  recall_watch: (d, k) => <Suspense key={k} fallback={<div aria-busy="true" className="min-h-56" />}><RecallWatchCard data={d as RecallWatchArtifact} /></Suspense>,
+  car_chooser: (d, k) => <Suspense key={k} fallback={<div aria-busy="true" className="min-h-56" />}><CarChooserCard data={d as CarChooserArtifact} /></Suspense>,
+  rent_or_buy: (d, k) => <Suspense key={k} fallback={<div aria-busy="true" className="min-h-56" />}><RentOrBuyCard data={d as RentOrBuyArtifact} /></Suspense>,
+  game_deals: (d, k) => <Suspense key={k} fallback={<div aria-busy="true" className="min-h-56" />}><GameDealsCard data={d as GameDealsArtifact} /></Suspense>,
+  medicine_leaflet: (d, k) => <Suspense key={k} fallback={<div aria-busy="true" className="min-h-56" />}><MedicineLeafletCard data={d as MedicineLeafletArtifact} /></Suspense>,
+  sky_tonight: (d, k) => <Suspense key={k} fallback={<div aria-busy="true" className="min-h-56" />}><SkyTonightCard data={d as SkyTonightArtifact} /></Suspense>,
   pnl_calendar: (d, k) => <PnlCalendar key={k} data={d as PnlCalendarArtifact} />,
   debt_clock: (d, k) => <DebtClock key={k} data={d as DebtClockArtifact} />,
   flight_status: (d, k) => <FlightStatus key={k} data={d as FlightStatusArtifact} />,
   flight_results: (d, k) => <FlightResults key={k} data={d as FlightResultsArtifact} />,
   trip_budget: (d, k) => <TripBudget key={k} data={d as TripBudgetArtifact} />,
+  // Its room is kept while the code loads, so the words under it do not jump.
+  trip_board: (d, k, turn) => <Suspense key={k} fallback={<div aria-busy="true" className="min-h-80" />}><TripBoardCard data={d as TripBoardArtifact} live={turn ? turn.busy && !turn.passed : undefined} /></Suspense>,
+  cook_along: (d, k) => <Suspense key={k} fallback={<div aria-busy="true" className="min-h-40" />}><CookAlongCard data={d as CookAlongArtifact} /></Suspense>,
   local_cheatsheet: (d, k) => <LocalCheatsheet key={k} data={d as LocalCheatsheetArtifact} />,
   loyalty_wallet: (d, k) => <LoyaltyWallet key={k} data={d as LoyaltyWalletArtifact} />,
   widget_stack: (d, k) => <WidgetStack key={k} data={d as WidgetStackArtifact} renderEmbedded={renderArtifactNode} />,
   clarify: (d, k, turn) => <ClarifyCard key={k} data={d as ClarifyArtifact} turn={turn} />,
+  next_routes: (d, k, turn) => <NextRoutesCard key={k} data={d as NextRoutesArtifact} turn={turn} renderEmbedded={renderArtifactNode} />,
   game: (d, k) => <GameCard key={k} data={d as GameArtifact} />,
   email_inbox: (d, k) => <EmailTerminal key={k} data={d as EmailInboxArtifact} />,
   email_unread: (d, k) => <EmailTerminal key={k} data={d as EmailInboxArtifact} />,
@@ -243,7 +292,7 @@ const ARTIFACT_RENDERERS: Record<string, (data: unknown, key: number, turn?: Art
   calendar_event_draft: (d, k, turn) => <CalendarEventDraft key={k} data={d as CalendarEventDraftArtifact} turn={turn} />,
   // Shared-platform drafts (server: ai/tools/platformTools.ts): agents draft, people send or download.
   email_draft: (d, k) => <EmailDraftCard key={k} data={d as EmailDraftArtifact} />,
-  deck_draft: (d, k) => <DeckDraftCard key={k} data={d as DeckDraftArtifact} />,
+  deck_draft: (d, k) => <Suspense key={k} fallback={<div aria-busy="true" className="min-h-56" />}><DeckDraftCard data={d as DeckDraftArtifact} /></Suspense>,
   // Chat and Comic Studio as one (dr-chatlink; server: ai/tools/comicLink.ts): free cards that only open Comic Studio.
   comic_idea: (d, k) => <ComicIdeaCard key={k} data={d as ComicIdeaArtifact} />,
   comic_status: (d, k) => <ComicStatusCard key={k} data={d as ComicStatusArtifact} />,
@@ -282,6 +331,7 @@ export const DENSITY_AWARE_TYPES = new Set([
   'agent_activity',
   'flashcards',
   'document',
+  'files',
   'map',
   'directions',
   'learning_path',
@@ -295,23 +345,46 @@ export const DENSITY_AWARE_TYPES = new Set([
   'currency_converter',
   'world_clocks',
   'packing_list',
+  'cook_along',
   'trip_countdown',
   'goal_tracker',
   'code_review',
   'live_monitor',
+  'next_routes',
   'macro_tiles',
   'econ_calendar',
   'earnings_calendar',
   'central_bank_watch',
+  'company_filings',
+  'launch_schedule',
+  'sports_board',
+  'screen_title',
+  'departure_board',
+  'book_finder',
+  'reading_shelf',
+  'product_finder',
+  'recall_watch',
+  'evidence_board',
+  'car_chooser',
+  'rent_or_buy',
+  'game_deals',
+  'medicine_leaflet',
+  'sky_tonight',
   'pnl_calendar',
   'debt_clock',
   'flight_status',
   'flight_results',
   'trip_budget',
+  'trip_board',
   'local_cheatsheet',
   'loyalty_wallet',
   'widget_stack',
   'react_component',
+  'dashboard',
+  'generative_ui',
+  'live_board',
+  'resource_bundle',
+  'code_studio',
   'game',
   'email_inbox',
   'email_unread',
@@ -322,6 +395,12 @@ export const DENSITY_AWARE_TYPES = new Set([
   'deck_draft',
   'comic_idea',
   'comic_status',
+  'quiz',
+  'code_exercise',
+  'sql_exercise',
+  'recipe_card',
+  'recipe_run',
+  'clarify',
   'design_3d'
 ]);
 
@@ -341,7 +420,7 @@ const sameArtifact = (a: ChatArtifact, b: ChatArtifact): boolean => {
  * the new data in place. Any other card whose incoming data really changes is another card (another answer version), and
  * starts clean instead of keeping the ticks, tabs and answers someone left on the old one.
  */
-const PROGRESS_TYPES = new Set(['agent_activity', 'swarm_trace']);
+const PROGRESS_TYPES = new Set(['agent_activity', 'swarm_trace', 'trip_board']);
 
 /** What a refresh changed, on top of the artifact the answer holds. */
 interface FreshCopy {
@@ -437,6 +516,9 @@ const LiveArtifact: React.FC<{ artifact: ChatArtifact; turn?: ArtifactTurn }> = 
 
   const node = ARTIFACT_RENDERERS[current.type]?.(current.data, 0, turn) ?? null;
   if (node === null) return null;
+  // A board is kept in the browser's small storage, so a card of files (megabytes of them) is not offered for one; and
+  // the ways to finish one answer mean nothing away from it.
+  const keepable = current.type !== 'files' && current.type !== 'next_routes';
   // The AI can pre-pick a glance card by emitting `density: 'compact'` in the data.
   const hint = (current.data as { density?: string } | null | undefined)?.density;
   return (
@@ -447,7 +529,7 @@ const LiveArtifact: React.FC<{ artifact: ChatArtifact; turn?: ArtifactTurn }> = 
         densityHint={hint === 'compact' || hint === 'detailed' ? hint : undefined}
         densityAware={DENSITY_AWARE_TYPES.has(current.type)}
         origin={canRefresh ? origin : undefined}
-        snapshot={canRefresh ? undefined : current.type === IMAGE_RESULTS ? imageSnapshot(current.data) : { type: current.type, data: current.data }}
+        snapshot={canRefresh || !keepable ? undefined : current.type === IMAGE_RESULTS ? imageSnapshot(current.data) : { type: current.type, data: current.data }}
         instanceKey={widgetInstanceKey(artifact)}
         title={widgetTitle(current)}
       >
@@ -492,7 +574,7 @@ const renderArtifact = (artifact: ChatArtifact, index: number, key: string, turn
 // KPI boards, news) ride a narrower column so several pack into view at once — e.g.
 // "compare gold, oil and the S&P" → three quote cards you swipe through instead of a
 // tall stack you scroll past.
-const WIDE_IN_GALLERY = new Set(['weather', 'map', 'directions', 'places_results', 'video_results', 'image_results', 'swarm_trace', 'agent_activity', 'recipe_card', 'recipe_run', 'research_report', 'quiz', 'document', 'flashcards', 'sql_exercise', 'resource_bundle', 'code_exercise', 'generative_ui', 'dashboard', 'learning_path', 'itinerary', 'ticker_tape', 'portfolio', 'goal_tracker', 'code_review', 'live_monitor', 'macro_tiles', 'econ_calendar', 'earnings_calendar', 'central_bank_watch', 'pnl_calendar', 'flight_status', 'flight_results', 'local_cheatsheet', 'widget_stack', 'stock_comparison', 'react_component', 'code_studio', 'game', 'email_inbox', 'email_unread', 'email_compose', 'calendar_agenda', 'calendar_event_draft', 'email_draft', 'deck_draft', 'design_3d']);
+const WIDE_IN_GALLERY = new Set(['live_board', 'weather', 'map', 'directions', 'places_results', 'video_results', 'image_results', 'swarm_trace', 'agent_activity', 'recipe_card', 'recipe_run', 'research_report', 'quiz', 'document', 'flashcards', 'sql_exercise', 'resource_bundle', 'files', 'code_exercise', 'generative_ui', 'dashboard', 'learning_path', 'itinerary', 'trip_board', 'ticker_tape', 'portfolio', 'goal_tracker', 'code_review', 'live_monitor', 'macro_tiles', 'econ_calendar', 'earnings_calendar', 'central_bank_watch', 'company_filings', 'launch_schedule', 'sports_board', 'screen_title', 'departure_board', 'book_finder', 'reading_shelf', 'product_finder', 'recall_watch', 'evidence_board', 'car_chooser', 'rent_or_buy', 'game_deals', 'medicine_leaflet', 'sky_tonight', 'pnl_calendar', 'flight_status', 'flight_results', 'local_cheatsheet', 'cook_along', 'widget_stack', 'stock_comparison', 'react_component', 'code_studio', 'game', 'email_inbox', 'email_unread', 'email_compose', 'calendar_agenda', 'calendar_event_draft', 'email_draft', 'deck_draft', 'design_3d']);
 
 // When an assistant turn produces several cards, present them as a horizontal
 // scrolling gallery (snap + edge fades + arrows + dots) rather than a tall vertical
@@ -511,18 +593,26 @@ export const ChatArtifacts: React.FC<{ artifacts?: ChatArtifact[] }> = ({ artifa
   if (!artifacts || artifacts.length === 0) return null;
   const inFlight = new Set(writing ? writing.split('|') : []);
   const turnOf = (i: number): ArtifactTurn | undefined => {
-    if (!ref || !(ACTING_TYPES[artifacts[i].type] || TOLD_TYPES.has(artifacts[i].type))) return undefined;
+    if (!ref || !(ACTING_TYPES[artifacts[i].type] || TOLD_TYPES.has(artifacts[i].type) || LIVE_TYPES.has(artifacts[i].type))) return undefined;
     const t = artifactTurnOf(ref, artifacts, i, false);
     return { ...t, writing: keysOf(t).some((k) => inFlight.has(k)) };
   };
   const keys = artifactKeys(artifacts);
-  if (artifacts.length === 1) return <>{renderArtifact(artifacts[0], 0, keys[0], turnOf(0))}</>;
   // Keys and turn state follow each artifact's index in the TURN (not in the filtered list). A 3D design the model
   // built and then fixed in the same answer is one card, the last (services/chatDesign3d.ts): the turn keeps them all.
   const items = drawnCards(artifacts)
     .filter(({ artifact: a }) => ARTIFACT_RENDERERS[a.type])
-    .map(({ artifact: a, index: i }) => ({ key: keys[i], node: renderArtifact(a, i, keys[i], turnOf(i)), wide: WIDE_IN_GALLERY.has(a.type) }));
+    .map(({ artifact: a, index: i }) => ({ key: keys[i], node: renderArtifact(a, i, keys[i], turnOf(i)), wide: WIDE_IN_GALLERY.has(a.type), last: a.type === 'next_routes' }));
   if (items.length === 0) return null;
-  if (items.length === 1) return <>{items[0].node}</>;
-  return <WidgetGallery items={items} />;
+  // What is still to do stands under the other cards: in a row of cards its button would be a swipe away.
+  const row = items.filter((item) => !item.last);
+  return (
+    <>
+      {/* One card goes through the set as well: drawn another way it would start over when a second one arrives. */}
+      {row.length ? <WidgetGallery items={row} /> : null}
+      {items.filter((item) => item.last).map((item, i) => (
+        <div key={item.key} className={row.length || i ? 'mt-3 min-w-0' : 'min-w-0'}>{item.node}</div>
+      ))}
+    </>
+  );
 };

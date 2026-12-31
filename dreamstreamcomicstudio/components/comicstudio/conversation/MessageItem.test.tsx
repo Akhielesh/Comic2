@@ -47,7 +47,10 @@ describe('AssistantMessage — director markdown images are stripped', () => {
   it('leaves a genuine markdown link clickable (only images are neutralised)', () => {
     const studio = makeFakeStudio();
     render(<AssistantMessage msg={msg('See [the brief](https://example.com/brief).')} studio={studio} />);
-    expect(screen.getByRole('link', { name: 'the brief' })).toHaveAttribute('href', 'https://example.com/brief');
+    // Its name also says where it goes: links in an answer open a new tab.
+    const link = screen.getByRole('link', { name: /^the brief\s?\(opens in a new tab\)$/ });
+    expect(link).toHaveAttribute('href', 'https://example.com/brief');
+    expect(link).toHaveAttribute('target', '_blank');
   });
 });
 

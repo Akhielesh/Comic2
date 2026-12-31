@@ -494,7 +494,7 @@ MIT). Radix supplies the focus trap, roving focus, typeahead, dismissal (Esc, a 
 the primitives add the recipes. All portal to `<body>`. Nothing enters with motion under reduced motion (the hook drops
 `ds-fade-in` / `ds-scale-in`, and `styles/ds-motion.css` stops them too); there is no exit animation, so a closing
 overlay leaves at once. Each root (`Dialog`, `AlertDialog`, `Menu`, `Popover`, `Tooltip`) takes `open` + `onOpenChange`
-or `defaultOpen`, as Radix's does.
+or `defaultOpen`, as Radix's does; a `HoverPanel` keeps its own.
 
 **The top layer** (`components/ds/overlayLayer.ts`). On phones the overlays open from sheets, and an open overlay is the top
 layer of the app: it is drawn above the sheets (the dialog scrim is on `Z.dialog`, 88, above `Z.sheet`); Esc closes the
@@ -540,6 +540,11 @@ a ⋯ trigger does not open it.
   <PopoverContent aria-label="Filters">…</PopoverContent>
 </Popover>
 
+<HoverPanel label="What the park says"   {/* what is behind a link or a mark: hover or focus 250 ms, or a first tap */}
+  panel={(state) => <blockquote id={state.wordsId}>…</blockquote>}>
+  {(trigger) => <a {...trigger} href={url}>152 soles</a>}
+</HoverPanel>                           {/* a Popover nobody has to open; kind="button" when the trigger goes nowhere */}
+
 <TooltipProvider>                       {/* around a toolbar or a lazy surface: one skip delay for the tooltips inside */}
   <Tooltip>
     <TooltipTrigger asChild><IconButton label="Undo" title={null}><Undo2 /></IconButton></TooltipTrigger>
@@ -551,6 +556,15 @@ a ⋯ trigger does not open it.
 A tooltip repeats or adds to a name, never replaces one: its trigger keeps its own label (an IconButton's `label`, with
 `title={null}` so the native title does not double it). On touch it never depends on hover: a long press (500 ms) shows
 it for 1.5 s after the finger lifts, and that press does not press the control; a plain tap is a plain tap.
+
+**HoverPanel** is for what a tooltip cannot hold: words to read and a control to use, beside the link they belong to
+(the source links and marks in chat, `components/chat/SourceLink.tsx`, are built on it). A Popover still opens on a press
+only. One panel is open at a time in the whole app. It never takes focus: Down arrow goes from the trigger into it, Tab
+past its last control goes on after the trigger, and Esc closes it and gives focus back. The pointer may cross into it, it
+follows its trigger while the page scrolls and goes when the trigger scrolls out of sight. On touch the first tap on a link
+shows it and the second follows the link. A panel shows what the page already has: nothing may be fetched because a pointer
+rested on a link, and what does have to be asked for is asked once, after the panel is open. A closed panel renders nothing
+and listens to nothing.
 
 **The one toast slot.** `toast({ title, message?, tone?, action?, duration?, onDismiss?, onLost? })` shows an app
 toast in `<ToastHost />` (mounted once at the App root; a second mounted host renders nothing) and returns

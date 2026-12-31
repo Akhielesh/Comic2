@@ -19,6 +19,8 @@ export interface CardPicture {
   pageUrl?: string;
   /** Its own size, when known. */
   size?: { width: number; height: number };
+  /** The licence its source states, and who made it. Nothing here means nobody said. */
+  licence?: { name: string; url?: string; author?: string };
 }
 
 const text = (v: unknown, max = 300): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
@@ -101,6 +103,7 @@ export const readPictures = (data: ImageResultsArtifact | null | undefined): Car
     const pageUrl = isPage(img.pageUrl) ? img.pageUrl : isPage(img.source) ? img.source : undefined;
     const width = side(img.width);
     const height = side(img.height);
+    const licence = data?.generated ? '' : text(img.license, 60);
     out.push({
       src,
       thumb: safePictureSrc(img.thumbnail),
@@ -108,12 +111,35 @@ export const readPictures = (data: ImageResultsArtifact | null | undefined): Car
       // On a made picture `source` is an internal id, not something to read.
       source: (isPage(img.source) || data?.generated ? undefined : text(img.source, 60)) || hostOfPage(pageUrl),
       pageUrl,
-      size: width && height ? { width, height } : inlinePictureSize(src)
+      size: width && height ? { width, height } : inlinePictureSize(src),
+      ...(licence ? { licence: { name: licence, url: isPage(img.licenseUrl) ? img.licenseUrl : undefined, author: text(img.author, 120) || undefined } } : {})
     });
     if (out.length === MAX_PICTURES) break;
   }
   return out;
 };
+
+/** The line to put next to a picture that is used somewhere: title, author, licence and links. */
+export const creditLine = (p: CardPicture): string | undefined => {
+  if (!p.licence) return undefined;
+  const { name, url, author } = p.licence;
+  return [`"${p.title || 'Untitled'}"${author ? ` by ${author}` : ''}${p.source ? `, from ${p.source}` : ''}`, `${name}${url ? ` (${url})` : ''}`, p.pageUrl].filter(Boolean).join('. ');
+};
+
+/** "From nasa.gov", "From nasa.gov and esa.int", "From nasa.gov, esa.int and 3 more sites". */
+export const fromWords = (pictures: readonly CardPicture[]): string => {
+  const names = [...new Set(pictures.map((p) => p.source).filter((s): s is string => Boolean(s)))];
+  if (!names.length) return '';
+  if (names.length === 1) return `From ${names[0]}`;
+  if (names.length === 2) return `From ${names[0]} and ${names[1]}`;
+  return `From ${names[0]}, ${names[1]} and ${names.length - 2} more ${names.length === 3 ? 'site' : 'sites'}`;
+};
+
+/** "1,200 by 960 px". Only when the source or the picture itself says so. */
+export const sizeWords = (size: CardPicture['size']): string => (size ? `${size.width.toLocaleString('en')} by ${size.height.toLocaleString('en')} px` : '');
+
+/** What to ask for to get more of the same. A made picture is not looked for. */
+export const moreLikeWords = (p: CardPicture, query?: string): string => `Find more pictures like ${p.title ? `“${p.title}”` : query ? `these of ${query}` : 'this one'}${p.pageUrl ? ` (${p.pageUrl})` : ''}`;
 
 // ── Rows ─────────────────────────────────────────────────────────────────────────────────────────────
 

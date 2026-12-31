@@ -1,52 +1,41 @@
-// US equity quotes via Alpaca Market Data (free Basic plan, IEX feed, ~200 req/min).
-// Alpaca is the cleanest free real-time US equities source for end-user display
-// (markets itself for "display data" in trading apps — verify display rights in your
-// data agreement before relying on it for compliance). When ALPACA_API_KEY_ID +
-// ALPACA_API_SECRET_KEY are set, stocks.ts prefers this path for plain US tickers so
-// the live price no longer rides on unofficial Yahoo endpoints. IEX covers US
-// stocks/ETFs only — indices, futures, FX and non-US listings stay on the old chain.
+// Prices from Alpaca Market Data (free Basic plan, about 200 calls a minute): the first backup for US stocks and
+// coins when the consolidated source does not answer (stocks.ts). It has a key, so it needs ALPACA_API_KEY_ID and
+// ALPACA_API_SECRET_KEY; check the display rights in the data agreement before relying on it for compliance.
+// The free feed sees one exchange (IEX): the price is real, its volume and day range are a small part of the market,
+// and every answer says so. Indices, futures, currencies and listings outside the US are not covered.
 
 import { candleSetsOf, roundCandle, thinRange } from '../../../../shared/priceHistory.js';
-import type { StockQuoteArtifact, StockPoint, StockCandle, StockRange } from '../../../../apiTypes.js';
-import { assertProviderBudget, noteProviderCall } from '../../lib/providerUsage.js';
+import type { DataStamp, MarketState, StockQuoteArtifact, StockPoint, StockCandle } from '../../../../apiTypes.js';
+import { envKey, fetchJson as fetchJsonFrom } from './http.js';
+import { dailyRanges } from './priceRanges.js';
+import { stampAt } from './stamp.js';
+import { exchangeDay } from './yahoo.js';
 
-const DATA_BASE = 'https://data.alpaca.markets/v2/stocks';
-const TIMEOUT_MS = 9_000;
+const HOST = 'https://data.alpaca.markets';
+const DATA_BASE = `${HOST}/v2/stocks`;
+const TIMEOUT_MS = 5_000;
 
-export const alpacaEnabled = (): boolean =>
-  Boolean(process.env.ALPACA_API_KEY_ID && process.env.ALPACA_API_SECRET_KEY);
+export const alpacaEnabled = (): boolean => Boolean(envKey('ALPACA_API_KEY_ID') && envKey('ALPACA_API_SECRET_KEY'));
 
-/** Plain US-equity-looking ticker (AAPL, BRK.B is excluded — IEX wants plain). */
+/** Plain US-equity-looking ticker (AAPL, BRK.B is excluded: IEX wants plain). */
 export const isAlpacaSymbol = (symbol: string): boolean => /^[A-Za-z]{1,5}$/.test(symbol.trim());
 
-const fetchJson = async <T>(url: string, signal?: AbortSignal): Promise<T> => {
-  assertProviderBudget(url);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  const onAbort = () => controller.abort();
-  signal?.addEventListener('abort', onAbort, { once: true });
-  let noted = false; // meter once per attempt — rejections (timeouts) count too
-  try {
-    const res = await fetch(url, {
-      headers: {
-        Accept: 'application/json',
-        'APCA-API-KEY-ID': process.env.ALPACA_API_KEY_ID || '',
-        'APCA-API-SECRET-KEY': process.env.ALPACA_API_SECRET_KEY || ''
-      },
-      signal: controller.signal
-    });
-    noted = true;
-    noteProviderCall(url, res.ok);
-    if (!res.ok) throw new Error(`Alpaca ${res.status}`);
-    return (await res.json()) as T;
-  } catch (err) {
-    if (!noted) noteProviderCall(url, false);
-    throw err;
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', onAbort);
-  }
+/** Coins Alpaca trades against the dollar, as the market symbols people use write them ("BTC-USD"). */
+const COINS = new Set(['AAVE', 'AVAX', 'BCH', 'BTC', 'DOGE', 'DOT', 'ETH', 'LINK', 'LTC', 'SHIB', 'SOL', 'SUSHI', 'UNI', 'XRP', 'YFI']);
+export const alpacaCoin = (symbol: string): string | null => {
+  const m = /^([A-Z]{2,5})-USD$/.exec(symbol.trim().toUpperCase());
+  return m && COINS.has(m[1]) ? `${m[1]}/USD` : null;
 };
+
+const fetchJson = <T>(url: string, signal?: AbortSignal): Promise<T> =>
+  fetchJsonFrom<T>(url, {
+    signal,
+    timeoutMs: TIMEOUT_MS,
+    headers: { 'APCA-API-KEY-ID': envKey('ALPACA_API_KEY_ID') ?? '', 'APCA-API-SECRET-KEY': envKey('ALPACA_API_SECRET_KEY') ?? '' }
+  });
+
+const stampOf = (at: string | undefined, note?: string, market?: MarketState): DataStamp => stampAt({ source: 'Alpaca', url: 'https://alpaca.markets/data', at, note, market });
+const ONE_EXCHANGE = 'One exchange only (IEX)';
 
 interface AlpacaBar { t: string; o: number; h: number; l: number; c: number; v: number }
 interface AlpacaSnapshot {
@@ -71,13 +60,74 @@ const toPoints = (bars: AlpacaBar[], intraday: boolean): { points: StockPoint[];
   return { points, candles };
 };
 
-const sliceTail = (pts: StockPoint[], n: number): StockPoint[] => (pts.length > n ? pts.slice(-n) : pts);
+const NEW_YORK = 'America/New_York';
+const newYorkDay = (at: string | undefined): string | undefined => {
+  const ms = Date.parse(at ?? '');
+  return Number.isFinite(ms) ? exchangeDay(ms / 1000, NEW_YORK) : undefined;
+};
+/** A stock's last trade on a day whose own bar has not begun: `dailyBar` is still the session before, over and done. */
+const beforeFirstBar = (snap: AlpacaSnapshot | undefined): boolean => {
+  const trade = newYorkDay(snap?.latestTrade?.t);
+  const bar = newYorkDay(snap?.dailyBar?.t);
+  return trade !== undefined && bar !== undefined && trade > bar;
+};
+/** The close a stock's change is measured from. */
+const closeBefore = (snap: AlpacaSnapshot | undefined): number | undefined => num(beforeFirstBar(snap) ? snap?.dailyBar?.c : snap?.prevDailyBar?.c);
 
-/** Quote + range timeline from Alpaca IEX. Throws on any failure (caller falls back). */
+const newYorkClock = new Intl.DateTimeFormat('en-GB', { timeZone: NEW_YORK, hour: '2-digit', minute: '2-digit' });
+/** Trading now: it is between the bells in New York and there was a trade today (so not a holiday). */
+const openNow = (at: string | undefined, now = Date.now()): MarketState | undefined => {
+  const time = newYorkClock.format(now);
+  return newYorkDay(at) === exchangeDay(now / 1000, NEW_YORK) && time >= '09:30' && time < '16:00' ? 'open' : undefined;
+};
+
+/** The change since the previous close, or nothing when that close is not known. */
+const moveFrom = (price: number, previous: number | undefined): { change?: number; changePercent?: number } =>
+  previous === undefined || previous === 0 ? {} : { change: price - previous, changePercent: ((price - previous) / previous) * 100 };
+
+export interface AlpacaPrice {
+  price: number;
+  previousClose?: number;
+  change?: number;
+  changePercent?: number;
+  stamp: DataStamp;
+}
+const priceOf = (snap: AlpacaSnapshot | undefined, kind: 'stock' | 'coin'): AlpacaPrice | null => {
+  const price = num(snap?.latestTrade?.p) ?? num(snap?.dailyBar?.c);
+  if (price === undefined) return null;
+  const at = snap?.latestTrade?.t ?? snap?.dailyBar?.t;
+  // A coin trades every minute, so its bar for the day is always there.
+  const previousClose = kind === 'stock' ? closeBefore(snap) : num(snap?.prevDailyBar?.c);
+  return { price, previousClose, ...moveFrom(price, previousClose), stamp: kind === 'stock' ? stampOf(at, ONE_EXCHANGE, openNow(at)) : stampOf(at) };
+};
+
+/** Several US stocks in one call: their last trade and the change since the previous close. */
+export const getAlpacaPrices = async (symbols: string[], signal?: AbortSignal): Promise<Map<string, AlpacaPrice>> => {
+  const want = [...new Set(symbols.map((s) => s.trim().toUpperCase()).filter(isAlpacaSymbol))].slice(0, 50);
+  const out = new Map<string, AlpacaPrice>();
+  if (!want.length) return out;
+  const body = await fetchJson<Record<string, AlpacaSnapshot | null>>(`${DATA_BASE}/snapshots?symbols=${want.join(',')}&feed=iex`, signal);
+  for (const symbol of want) {
+    const price = priceOf(body?.[symbol] ?? undefined, 'stock');
+    if (price) out.set(symbol, price);
+  }
+  return out;
+};
+
+/** One coin against the dollar. */
+export const getAlpacaCoin = async (pair: string, signal?: AbortSignal): Promise<AlpacaPrice> => {
+  const body = await fetchJson<{ snapshots?: Record<string, AlpacaSnapshot> }>(`${HOST}/v1beta3/crypto/us/snapshots?symbols=${encodeURIComponent(pair)}`, signal);
+  const price = priceOf(body?.snapshots?.[pair], 'coin');
+  if (!price) throw new Error('data.alpaca.markets has no price for this coin');
+  return price;
+};
+
+/** One US stock with its history. Throws when there is no price (the caller has other sources). */
 export const getAlpacaQuote = async (rawSymbol: string, signal?: AbortSignal): Promise<StockQuoteArtifact> => {
   const symbol = rawSymbol.trim().toUpperCase();
   const yearAgo = new Date(Date.now() - 366 * 24 * 60 * 60 * 1000).toISOString();
-  const todayStart = new Date(new Date().toISOString().slice(0, 10)).toISOString();
+  // Midnight in New York is 04:00 or 05:00 UTC; the evening there is already tomorrow in UTC.
+  const todayStart = `${exchangeDay(Date.now() / 1000, NEW_YORK)}T04:00:00Z`;
 
   const [snapR, dailyR, intradayR] = await Promise.allSettled([
     fetchJson<AlpacaSnapshot>(`${DATA_BASE}/${encodeURIComponent(symbol)}/snapshot?feed=iex`, signal),
@@ -100,19 +150,15 @@ export const getAlpacaQuote = async (rawSymbol: string, signal?: AbortSignal): P
 
   const price = num(snap?.latestTrade?.p) ?? num(snap?.dailyBar?.c) ?? daily.points.at(-1)?.close;
   if (price === undefined) throw new Error('No Alpaca price');
-  const prevClose = num(snap?.prevDailyBar?.c) ?? daily.points.at(-2)?.close;
-  const change = prevClose !== undefined ? price - prevClose : 0;
-  const changePercent = prevClose ? (change / prevClose) * 100 : 0;
+  // The daily bars are only trusted for the close before when they include the day of this price.
+  const at = snap?.latestTrade?.t ?? snap?.dailyBar?.t;
+  const day = newYorkDay(at) ?? daily.points.at(-1)?.date;
+  const prevClose = closeBefore(snap) ?? (day ? daily.points.filter((p) => p.date < day).at(-1)?.close : undefined);
 
-  const ranges: Partial<Record<StockRange, StockPoint[]>> = {};
-  const thin = (pts: StockPoint[]) => thinRange(pts, 160);
-  if (intra.points.length > 1) ranges['1D'] = thin(intra.points);
-  if (daily.points.length > 1) {
-    ranges['5D'] = thin(sliceTail(daily.points, 5));
-    ranges['1M'] = thin(sliceTail(daily.points, 22));
-    ranges['6M'] = thin(sliceTail(daily.points, 126));
-    ranges['1Y'] = thin(daily.points);
-  }
+  const { series, ranges: past } = dailyRanges(daily.points);
+  const ranges: StockQuoteArtifact['ranges'] = { ...(intra.points.length > 1 ? { '1D': thinRange(intra.points, 160) } : {}), ...past };
+  // Before today's first bar the snapshot still holds the last session: its open, high, low and volume are not today's.
+  const today = beforeFirstBar(snap) ? undefined : snap?.dailyBar;
 
   const closes = daily.points.map((p) => p.close);
   const stats =
@@ -121,17 +167,17 @@ export const getAlpacaQuote = async (rawSymbol: string, signal?: AbortSignal): P
   return {
     symbol,
     price,
-    change,
-    changePercent,
-    open: num(snap?.dailyBar?.o),
-    high: num(snap?.dailyBar?.h),
-    low: num(snap?.dailyBar?.l),
-    volume: num(snap?.dailyBar?.v),
+    ...moveFrom(price, prevClose),
+    stamp: stampOf(at ?? daily.points.at(-1)?.date, ONE_EXCHANGE, openNow(at)),
+    open: num(today?.o),
+    high: num(today?.h),
+    low: num(today?.l),
+    volume: num(today?.v),
     previousClose: prevClose,
-    asOf: snap?.latestTrade?.t ? snap.latestTrade.t.slice(0, 10) : undefined,
+    asOf: newYorkDay(snap?.latestTrade?.t),
     currency: 'USD',
-    exchange: 'IEX (Alpaca)',
-    series: sliceTail(daily.points, 30),
+    exchange: 'IEX',
+    series: series ?? daily.points,
     ranges: Object.keys(ranges).length ? ranges : undefined,
     candles: daily.candles.length > 1 ? daily.candles.slice(-60).map(roundCandle) : undefined,
     candleSets: candleSetsOf(daily.candles),

@@ -10,7 +10,8 @@ import type { ChatTool } from '../tools/types.js';
 import type { AIProviderId, ChatMessage } from '../providers/types.js';
 import type { ChatClientContext } from '../../../../apiTypes.js';
 import { runDeepResearch, type ResearchDepth } from './deepResearch.js';
-import { spentUsageOf } from '../usage.js';
+import { stepsFromTrace } from '../agents/liveSteps.js';
+import { failedRun } from '../agents/failedRun.js';
 
 export interface DeepResearchToolContext {
   provider: AIProviderId;
@@ -46,7 +47,7 @@ export const makeDeepResearchTool = (ctx: DeepResearchToolContext): ChatTool => 
     },
     required: ['topic']
   },
-  execute: async (args, signal) => {
+  execute: async (args, signal, live) => {
     const topic = String(args?.topic || '').trim();
     if (!topic) return { content: 'No research topic was provided.' };
     const depthRaw = String(args?.depth || 'standard');
@@ -63,8 +64,18 @@ export const makeDeepResearchTool = (ctx: DeepResearchToolContext): ChatTool => 
         fallbackModel: ctx.noPaidRetry ? undefined : ctx.fallbackModel,
         ...(ctx.noPaidRetry ? { noPaidRetry: true } : {}),
         timeoutMs: ctx.timeoutMs,
-        signal
+        signal,
+        onProgress: stepsFromTrace(live, (id) => (id === 'read' ? 'read_sources' : 'search_part'))
       });
+      if (!res.report.sourceCount) {
+        const looked = res.notices?.[0]?.level === 'warn';
+        return {
+          content: `${res.text}\n\n(Tell the user this in your own words. Do NOT write the brief from memory.)`,
+          failure: looked ? 'empty' : 'provider',
+          usage: res.usage,
+          ...(res.notices?.length ? { notice: res.notices[0] } : {})
+        };
+      }
       const content =
         `Deep research complete (${res.report.sourceCount} sources, ${res.report.readCount} read in full). ` +
         `PRESENT THE BRIEF BELOW TO THE USER essentially verbatim — keep its structure and the [n] citations, ` +
@@ -81,12 +92,7 @@ export const makeDeepResearchTool = (ctx: DeepResearchToolContext): ChatTool => 
         ...(res.notices?.length ? { notice: res.notices[0] } : {})
       };
     } catch (err) {
-      return {
-        content: `Deep research failed: ${(err as Error)?.message || 'unknown error'}.`,
-        notice: { level: 'error', message: 'Deep research is unavailable right now.' },
-        // What the failed run had already spent still bills to the turn.
-        usage: spentUsageOf(err)
-      };
+      return failedRun('The research', err);
     }
   }
 });

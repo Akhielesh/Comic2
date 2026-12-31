@@ -701,6 +701,41 @@ export const INVERSE_ACTION = 'border-transparent bg-[var(--ds-canvas)] text-[va
 export const INVERSE_ACTION_QUIET = 'border-[color:color-mix(in_srgb,var(--ds-canvas)_30%,transparent)] bg-transparent text-[var(--ds-canvas)] hover:bg-[color:color-mix(in_srgb,var(--ds-canvas)_10%,transparent)]';
 
 // ---------------------------------------------------------------------------
+// Widgets (the cards inside an answer; docs/design/widgets.md). One type scale for all of them, in the answer's own type
+// system: a card's title is the size of the answer's words, and nothing is under 12 px. A card picks a recipe by what
+// the words are, and never spells a text size of its own.
+// ---------------------------------------------------------------------------
+
+/** What the card is: 15/20 semibold, two lines at most. */
+export const WIDGET_TITLE = `m-0 text-[length:var(--ds-text-md)] font-semibold leading-5 tracking-[-0.01em] text-[var(--ds-ink)] ${TWO_LINE_TEXT}`;
+/** The one figure a card leads with: 24/28. One in a card, always beside words that say what it means. */
+export const WIDGET_FIGURE = 'text-[length:var(--ds-text-2xl)] font-semibold leading-7 tracking-[-0.02em] tabular-nums text-[var(--ds-ink)]';
+/** The same for a detailed card with room around it: 30/36. */
+export const WIDGET_FIGURE_LG = 'text-[length:var(--ds-text-3xl)] font-semibold leading-9 tracking-[-0.02em] tabular-nums text-[var(--ds-ink)]';
+/** The sentence that says the most useful thing: the answer's own size and leading, so a glance reads as part of it. */
+export const WIDGET_LEAD = `m-0 text-pretty text-[length:var(--ds-text-md)] leading-[1.5] text-[var(--ds-ink)] ${WRAP_TEXT}`;
+/** Running words and rows: 14/20. */
+export const WIDGET_BODY = `text-[length:var(--ds-text-base)] leading-5 text-[var(--ds-ink)] ${WRAP_TEXT}`;
+/** A fact's value: 14/20 semibold, figures that line up. */
+export const WIDGET_VALUE = `text-[length:var(--ds-text-base)] font-semibold leading-5 tabular-nums text-[var(--ds-ink)] ${WRAP_TEXT}`;
+/** What a value or a group is called: 13/18 muted, sentence case, never capitals. */
+export const WIDGET_LABEL = `text-[length:var(--ds-text-sm)] leading-[1.125rem] text-[var(--ds-muted)] ${WRAP_TEXT}`;
+/** The same size without its colour, for words that choose one (`on ? INK : MUTED`, a status). Never stack a colour on a recipe. */
+export const WIDGET_LABEL_SIZE = `text-[length:var(--ds-text-sm)] leading-[1.125rem] ${WRAP_TEXT}`;
+/** Time, source, units, axis marks: 12/16 muted. The smallest text a card may hold. */
+export const WIDGET_CAPTION = 'text-xs leading-4 tabular-nums text-[var(--ds-muted)]';
+export const WIDGET_CAPTION_SIZE = 'text-xs leading-4 tabular-nums';
+/** Running words never get longer than the answer's own lines, however wide the card (the expanded view, a board). */
+export const WIDGET_MEASURE = 'max-w-[44rem] text-pretty';
+/** The edge of a card that needs one: a light hairline, no shadow. It is part of the answer, not a window over it. */
+export const WIDGET_EDGE = `overflow-hidden ${RADIUS_PANEL} border border-[var(--ds-hairline-soft)] bg-[var(--ds-surface)] text-[var(--ds-ink)]`;
+/** The room a card or a set of cards takes in an answer: 16 px under the words; each card brings the 24 px line below it. */
+export const WIDGET_FLOW = 'mt-4 flex min-w-0 flex-col empty:hidden';
+/** A tile or card that opens something: it answers a real pointer with a firmer edge and a 1 px rise. Never on a price. */
+export const WIDGET_OPENS =
+  'transition-[transform,border-color,background-color] duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] motion-reduce:transition-none can-hover:hover:border-[color:color-mix(in_srgb,var(--ds-ink)_22%,transparent)] can-hover:motion-safe:hover:-translate-y-px';
+
+// ---------------------------------------------------------------------------
 // Composites (the everyday building blocks)
 // ---------------------------------------------------------------------------
 

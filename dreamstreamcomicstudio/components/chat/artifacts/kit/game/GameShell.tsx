@@ -1,255 +1,295 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Maximize2, Minimize2, RotateCcw, Volume2, VolumeX } from 'lucide-react';
-import { Surface } from '../Surface';
+import type { GameKind } from '../../../../../apiTypes';
+import { cn } from '../../../../../lib/utils';
+import { Button } from '../../../../ds/Button';
+import { IconButton } from '../../../../ds/IconButton';
+import { Segmented } from '../../../../ds/Segmented';
+import { useInViewPause } from '../../../../ds/useInViewPause';
+import { Icon } from '../../../../icons';
+import { FADE_IN, FOCUS_RING, RADIUS_CONTROL, WIDGET_BODY, WIDGET_CAPTION, WIDGET_FIGURE, WIDGET_LABEL, WIDGET_LEAD, WIDGET_TITLE, Z } from '../../../studioDesign';
+import { KeyHints, WordButton } from '../../learn/parts';
+import type { Level, Tries } from '../../games/scores';
+import { useCardFrame } from '../flow';
 import { useCompact } from '../density';
-import { isGameKey } from './useInput';
+import { useMeasure } from '../measure';
+import { Surface, SurfaceBody } from '../Surface';
 import type { GameAudio } from './useGameAudio';
+import { isGameKey } from './useInput';
 
-// The shared chrome every game sits in — the game-world equivalent of WidgetFrame.
-// It owns the three things the brief asked for and the chat's house style can't give
-// a game for free:
+// What every game in the chat shares: the board, what it says before, between and after a try, the score beside it,
+// the last tries on one scale, how hard it is, the other games, sound and the whole screen.
 //
-//  1. SIZE. A real Compact / Medium / Large segmented control (persisted per game)
-//     that caps the playfield width, so a game is a neat glance card or a roomy board
-//     on demand — distinct from the frame's compact⇄detailed density (which here just
-//     picks the starting size).
-//  2. FULLSCREEN. A true Fullscreen-API toggle on the shell (with a fixed-overlay
-//     fallback for browsers that block it), edge-to-edge over everything. The DOM is
-//     never remounted, so the run in progress survives entering/leaving fullscreen.
-//  3. A RESPONSIVE PLAYFIELD. It measures its area and hands the game exact pixel
-//     dimensions for the current size/fullscreen, plus a focusable surface that
-//     captures arrow/WASD/space so they drive the game instead of scrolling the page.
-//
-// All chrome is quiet macOS glass (Surface, --ds-* tokens) — never the legacy comic
-// styles, per the widget house rules.
+// A game never holds the chat: the board takes the finger only while somebody plays, a game that scrolls out of view
+// or into another tab waits, and Escape lets go of the keys.
 
-export type GameSize = 'compact' | 'medium' | 'large';
+export interface GameDims { width: number; height: number; fullscreen: boolean }
 
-const SIZE_CAP: Record<GameSize, number> = { compact: 300, medium: 460, large: 640 };
-const SIZE_LABEL: Record<GameSize, string> = { compact: 'S', medium: 'M', large: 'L' };
-const MIN_FIELD = 220;
-const SIZE_STORE = 'ds.game.size.v1';
+/** Which game and how hard: the card keeps both, every game shows them. */
+export interface GameChoice { game: GameKind; onGame: (g: GameKind) => void; level: Level; onLevel: (l: Level) => void }
+export const GameChoiceContext = createContext<GameChoice | null>(null);
 
-const readSize = (key: string): GameSize | null => {
-  try {
-    const all = JSON.parse(localStorage.getItem(SIZE_STORE) ?? '{}') as Record<string, unknown>;
-    const v = all[key];
-    return v === 'compact' || v === 'medium' || v === 'large' ? v : null;
-  } catch {
-    return null;
-  }
-};
+const GAMES: { value: GameKind; label: string }[] = [
+  { value: 'snake', label: 'Snake' },
+  { value: 'breakout', label: 'Brick breaker' },
+  { value: '2048', label: '2048' },
+  { value: 'memory', label: 'Find the pairs' }
+];
+const LEVELS: { value: Level; label: string }[] = [
+  { value: 'easy', label: 'Easy' },
+  { value: 'normal', label: 'Normal' },
+  { value: 'hard', label: 'Hard' }
+];
 
-const writeSize = (key: string, size: GameSize) => {
-  try {
-    const all = JSON.parse(localStorage.getItem(SIZE_STORE) ?? '{}') as Record<string, unknown>;
-    all[key] = size;
-    localStorage.setItem(SIZE_STORE, JSON.stringify(all));
-  } catch {
-    /* private mode — size just won't persist */
-  }
-};
-
-export interface GameDims {
-  width: number;
-  height: number;
-  fullscreen: boolean;
-}
+/** The words over a board that is not being played. */
+export interface GameCover { title?: string; say?: string; action: string; onAction: () => void; other?: { label: string; onPress: () => void }; /** The press sits at the foot of the board. */ low?: boolean }
 
 interface GameShellProps {
-  /** Game title for the header. */
   title: string;
-  subtitle?: string;
-  /** Stable key for persisting the size preference (the game id). */
-  storageKey: string;
-  /** Preferred playfield aspect ratio (width / height). Defaults to square. */
+  /** How it is played, in one sentence. */
+  say: string;
+  /** Width by height. */
   aspect?: number;
-  /** Status content (score, lives…) shown on the left of the status row. */
-  status?: React.ReactNode;
-  /** A short controls hint, shown muted under the field. */
-  hint?: React.ReactNode;
-  /** Forwarded keydown for game controls (arrows/WASD/space are pre-swallowed). */
+  /** The one number that counts, and up to two beside it. */
+  score: { label: string; value: number };
+  more?: { label: string; value: React.ReactNode }[];
+  tries: Tries;
+  /** Fewer is better: a game that counts turns. */
+  fewer?: boolean;
+  levels?: boolean;
+  /** The board is a field with an edge. A table of cards is not. */
+  framed?: boolean;
+  cover?: GameCover | null;
+  keys: ReadonlyArray<readonly [string, string]>;
+  /** Nothing has been played yet: the board shows what it is, and no score. */
+  ready: boolean;
+  /** The board is being played: keys and the finger belong to it. */
+  playing: boolean;
+  /** Told when the board left the screen, or Escape was pressed. */
+  onAway?: () => void;
+  onRestart: () => void;
   onKeyDown?: (e: React.KeyboardEvent) => void;
-  /** Restart handler — renders a quiet restart button in the header when given. */
-  onRestart?: () => void;
-  /** Audio controller — renders a mute toggle in the header when given. */
-  audio?: Pick<GameAudio, 'muted' | 'setMuted'>;
-  /** Render the playfield for the resolved pixel dimensions. */
+  onKeyUp?: (e: React.KeyboardEvent) => void;
+  audio: Pick<GameAudio, 'muted' | 'setMuted'>;
+  /** One more press that belongs to this game only. */
+  extra?: React.ReactNode;
   children: (dims: GameDims) => React.ReactNode;
 }
 
-export const GameShell: React.FC<GameShellProps> = ({
-  title, subtitle, storageKey, aspect = 1, status, hint, onKeyDown, onRestart, audio, children
-}) => {
-  const frameCompact = useCompact();
-  const [size, setSize] = useState<GameSize>(() => readSize(storageKey) ?? (frameCompact ? 'compact' : 'medium'));
-  const [apiFs, setApiFs] = useState(false);
-  const [fallbackFs, setFallbackFs] = useState(false);
-  const fullscreen = apiFs || fallbackFs;
+/** The last tries as bars on one scale, the best one full ink. */
+const TriesStrip: React.FC<{ tries: Tries; fewer?: boolean }> = ({ tries, fewer }) => {
+  if (tries.last.length < 2) return null;
+  const top = Math.max(1, ...tries.last, tries.best ?? 0);
+  return (
+    <div role="img" aria-label={`Your last ${tries.last.length} tries: ${tries.last.join(', ')}. ${fewer ? 'Fewest' : 'Best'}: ${tries.best}.`}>
+      <div dir="ltr" aria-hidden="true" className="flex h-10 items-end gap-1 border-b border-[var(--ds-hairline)]">
+        {tries.last.map((n, i) => (
+          <span key={i} title={String(n)} className={cn('min-w-0 max-w-4 flex-1 rounded-t-[2px]', n === tries.best ? 'bg-[var(--ds-ink)]' : 'bg-[color:color-mix(in_srgb,var(--ds-ink)_30%,transparent)]')} style={{ height: `${Math.max(4, (n / top) * 100)}%` }} />
+        ))}
+      </div>
+      <p aria-hidden="true" className={cn('m-0 mt-1', WIDGET_CAPTION)}>Your last {tries.last.length} tries</p>
+    </div>
+  );
+};
 
-  const containerRef = useRef<HTMLDivElement>(null);
-  const areaRef = useRef<HTMLDivElement>(null);
-  const fieldRef = useRef<HTMLDivElement>(null);
-  const [box, setBox] = useState({ w: 0, h: 0 });
+const SIDE = 220;
+const GAP = 20;
+export const GameShell: React.FC<GameShellProps> = ({ title, say, aspect = 1, score, more = [], tries, fewer, levels, framed = true, cover, keys, ready, playing, onAway, onRestart, onKeyDown, onKeyUp, audio, extra, children }) => {
+  const compact = useCompact();
+  const { showAll } = useCardFrame();
+  const choice = useContext(GameChoiceContext);
+  const [attach, size] = useMeasure<HTMLDivElement>();
+  const [real, setReal] = useState(false);
+  const [over, setOver] = useState(false);
+  const fullscreen = real || over;
+  const holder = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLDivElement>(null);
+  const away = useRef(onAway);
+  away.current = onAway;
+  // The holder stays in place through every size, so what it says about being on screen can be trusted.
+  const big = useRef(false);
+  big.current = fullscreen;
+  useInViewPause(holder, (inView) => {
+    if (!inView && (!big.current || document.visibilityState === 'hidden')) away.current?.();
+  });
 
-  const pickSize = (s: GameSize) => {
-    setSize(s);
-    writeSize(storageKey, s);
-  };
-
-  // Measure the available area; the playfield fits inside it for the current cap.
-  useLayoutEffect(() => {
-    const el = areaRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver((entries) => {
-      const r = entries[0]?.contentRect;
-      if (r) setBox({ w: r.width, h: r.height });
-    });
-    ro.observe(el);
-    const r = el.getBoundingClientRect();
-    setBox({ w: r.width, h: r.height });
-    return () => ro.disconnect();
-  }, []);
-
-  // Resolve the playfield pixel box: fill the area in fullscreen, else cap by size.
-  // Height is only bounded by the area when fullscreen gives it a real height.
-  const capW = fullscreen ? box.w : Math.min(box.w, SIZE_CAP[size]);
-  let fieldW = Math.max(MIN_FIELD, Math.floor(capW || MIN_FIELD));
-  let fieldH = Math.round(fieldW / aspect);
-  if (fullscreen && box.h > 0 && fieldH > box.h) {
-    fieldH = Math.floor(box.h);
-    fieldW = Math.round(fieldH * aspect);
-  }
-
-  // Keep apiFs in sync with the browser (Esc, F11, etc. all route through here).
   useEffect(() => {
-    const onChange = () => setApiFs(document.fullscreenElement === containerRef.current);
-    document.addEventListener('fullscreenchange', onChange);
-    return () => document.removeEventListener('fullscreenchange', onChange);
+    const sync = () => setReal(document.fullscreenElement !== null && document.fullscreenElement === holder.current);
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
   }, []);
-
-  // Esc leaves the fixed-overlay fallback (the real API handles its own Esc).
   useEffect(() => {
-    if (!fallbackFs) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setFallbackFs(false); };
-    window.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
+    if (!over) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOver(false);
+    };
+    const before = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
-  }, [fallbackFs]);
-
-  const toggleFullscreen = useCallback(async () => {
-    const el = containerRef.current;
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = before;
+    };
+  }, [over]);
+  useEffect(() => {
+    if (fullscreen) field.current?.focus({ preventScroll: true });
+  }, [fullscreen]);
+  // Where the browser gives no whole screen to a part of a page, the board lies over the page instead.
+  const whole = useCallback(async () => {
     if (fullscreen) {
-      if (document.fullscreenElement) { try { await document.exitFullscreen(); } catch { /* ignore */ } }
-      setFallbackFs(false);
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
+      setOver(false);
       return;
     }
-    if (el?.requestFullscreen) {
-      try { await el.requestFullscreen(); return; } catch { /* fall through to overlay */ }
+    if (holder.current?.requestFullscreen) {
+      try {
+        await holder.current.requestFullscreen();
+        return;
+      } catch {
+        /* Not allowed here: over the page. */
+      }
     }
-    setFallbackFs(true);
+    setOver(true);
   }, [fullscreen]);
 
-  // Focus the playfield so keys land immediately on enter-fullscreen.
-  useEffect(() => { if (fullscreen) fieldRef.current?.focus(); }, [fullscreen]);
+  const beside = !fullscreen && size.width >= (compact ? 416 : 560);
+  const room = beside ? size.width - SIDE - GAP : size.width;
+  const most = fullscreen ? Infinity : compact ? (beside ? 236 : 340) : 520;
+  const bar = 56;
+  let width = Math.max(200, Math.floor(Math.min(room, most)));
+  if (fullscreen && size.height) width = Math.max(200, Math.floor(Math.min(size.width, (size.height - bar) * aspect)));
+  const height = Math.round(width / aspect);
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (isGameKey(e.key)) e.preventDefault();
-    onKeyDown?.(e);
+  const press = (action: () => void) => () => {
+    action();
+    field.current?.focus({ preventScroll: true });
   };
-
-  const ctrlBtn =
-    'flex h-6 w-6 items-center justify-center rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] text-[var(--ds-muted)] shadow-[0_1px_3px_rgba(0,0,0,0.1)] backdrop-blur-sm transition-all duration-200 hover:text-[var(--ds-ink)]';
-
-  const inner = (
-    <div className={`flex min-h-0 flex-1 flex-col ${fullscreen ? 'p-3 sm:p-4' : ''}`}>
-      {/* Header: title + size control + fullscreen */}
-      <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-2">
-        <div className="min-w-0">
-          <h3 className="truncate text-sm font-semibold tracking-tight text-[var(--ds-ink)]">{title}</h3>
-          {subtitle && <p className="truncate text-[11px] text-[var(--ds-muted)]">{subtitle}</p>}
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {onRestart && (
-            <button onClick={onRestart} title="New game" aria-label="New game" className={ctrlBtn}>
-              <RotateCcw className="h-3 w-3" />
-            </button>
-          )}
-          {audio && (
-            <button
-              onClick={() => audio.setMuted(!audio.muted)}
-              title={audio.muted ? 'Unmute' : 'Mute'}
-              aria-label={audio.muted ? 'Unmute sound' : 'Mute sound'}
-              aria-pressed={audio.muted}
-              className={ctrlBtn}
-            >
-              {audio.muted ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
-            </button>
-          )}
-          {!fullscreen && (
-            <div className="inline-flex rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-well)] p-0.5 text-[10px] font-semibold" role="group" aria-label="Game size">
-              {(['compact', 'medium', 'large'] as GameSize[]).map((s) => (
-                <button
-                  key={s}
-                  onClick={() => pickSize(s)}
-                  aria-pressed={size === s}
-                  title={`${s[0].toUpperCase()}${s.slice(1)} size`}
-                  className={`h-5 w-5 rounded-md transition-all duration-200 ${
-                    size === s ? 'bg-[var(--ds-raised)] text-[var(--ds-ink)] shadow-[0_1px_2px_rgba(0,0,0,0.12)]' : 'text-[var(--ds-muted)] hover:text-[var(--ds-ink)]'
-                  }`}
-                >
-                  {SIZE_LABEL[s]}
-                </button>
-              ))}
+  const board = (
+    <div
+      ref={field}
+      role="group"
+      aria-label={`${title}, the board`}
+      tabIndex={0}
+      onKeyDown={(e) => {
+        const onControl = e.target instanceof HTMLElement && e.target !== e.currentTarget && e.target.closest('button') !== null;
+        if (e.key === 'Escape' && playing) {
+          away.current?.();
+          return;
+        }
+        // A button inside the board keeps Space and Enter for itself.
+        if (onControl && (e.key === ' ' || e.key === 'Enter')) return;
+        if (isGameKey(e.key)) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        onKeyDown?.(e);
+      }}
+      onKeyUp={onKeyUp}
+      className={cn('relative shrink-0 select-none', framed && 'bg-[var(--ds-well)] shadow-[inset_0_0_0_1px_var(--ds-hairline)]', RADIUS_CONTROL, FOCUS_RING)}
+      style={{ width, height, touchAction: playing ? 'none' : 'pan-y' }}
+    >
+      {children({ width, height, fullscreen })}
+      {cover ? (
+        <div className={cn('absolute inset-0 flex flex-col items-center gap-3 p-4 text-center', cover.title ? 'justify-center bg-[color:color-mix(in_srgb,var(--ds-surface)_80%,transparent)]' : cover.low ? 'justify-end pb-[9%]' : 'justify-end pb-[20%]', RADIUS_CONTROL, FADE_IN)}>
+          {cover.title || cover.say ? (
+            <div role="status">
+              {cover.title ? <p className={cn('m-0', WIDGET_LEAD, 'font-semibold')}>{cover.title}</p> : null}
+              {cover.say ? <p className={cn('m-0', WIDGET_LABEL)}>{cover.say}</p> : null}
             </div>
-          )}
-          <button onClick={toggleFullscreen} title={fullscreen ? 'Exit fullscreen (Esc)' : 'Play fullscreen'} aria-label={fullscreen ? 'Exit fullscreen' : 'Play fullscreen'} className={ctrlBtn}>
-            {fullscreen ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
-          </button>
+          ) : null}
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button onClick={press(cover.onAction)}><Icon name="play" size={16} />{cover.action}</Button>
+            {cover.other ? <Button variant="outline" onClick={press(cover.other.onPress)}>{cover.other.label}</Button> : null}
+          </div>
         </div>
-      </div>
-
-      {/* Playfield area — measured; the game draws into the resolved pixel box. */}
-      <div ref={areaRef} className="flex min-h-0 flex-1 items-center justify-center px-3">
-        <div
-          ref={fieldRef}
-          tabIndex={0}
-          onKeyDown={handleKeyDown}
-          onPointerDown={(e) => e.currentTarget.focus()}
-          className="relative outline-none"
-          style={{ width: fieldW, height: fieldH, touchAction: 'none' }}
-        >
-          {children({ width: fieldW, height: fieldH, fullscreen })}
-        </div>
-      </div>
-
-      {/* Status + hint row */}
-      <div className="flex items-center justify-between gap-2 px-3 pb-3 pt-2">
-        <div className="min-w-0 text-xs text-[var(--ds-ink)]">{status}</div>
-        {hint && <div className="shrink-0 truncate text-[11px] text-[var(--ds-faint)]">{hint}</div>}
-      </div>
+      ) : null}
     </div>
   );
 
-  // Fallback fullscreen (browsers without the element Fullscreen API — notably iOS
-  // Safari): portal an edge-to-edge overlay to <body>. It can't live inside Surface
-  // because Surface's `backdrop-filter` would make `position: fixed` resolve against
-  // the card instead of the viewport. The real API path stays in-tree so the run
-  // survives entering/leaving fullscreen.
-  if (fallbackFs && typeof document !== 'undefined') {
-    return createPortal(
-      <div className="fixed inset-0 z-[90] flex h-[100dvh] w-screen flex-col bg-[var(--ds-canvas)]">{inner}</div>,
-      document.body
+  const figures = [...(ready ? [] : [score, ...more]), ...(tries.best !== null ? [{ label: fewer ? 'Fewest' : 'Best', value: tries.best }] : [])];
+  const line = figures.length ? (
+    <dl className={cn('m-0 flex flex-wrap items-baseline gap-x-3', WIDGET_LABEL)}>
+      {figures.map((f) => (
+        <div key={f.label} className="flex items-baseline gap-1"><dt>{f.label}</dt><dd className="m-0 font-semibold tabular-nums text-[var(--ds-ink)]">{f.value}</dd></div>
+      ))}
+    </dl>
+  ) : null;
+  const sound = <WordButton icon={audio.muted ? 'mute' : 'volume'} aria-pressed={!audio.muted} onClick={() => audio.setMuted(!audio.muted)}>{audio.muted ? 'Sound is off' : 'Sound is on'}</WordButton>;
+
+  if (fullscreen) {
+    const inner = (
+      <div ref={attach} className="flex h-full w-full flex-col bg-[var(--ds-canvas)]">
+        <div className="flex shrink-0 items-center justify-between gap-3 px-4" style={{ height: bar }}>
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-4"><h3 className={cn('m-0', WIDGET_TITLE)}>{title}</h3>{line}</div>
+          <IconButton label="Leave the whole screen" onClick={() => void whole()}><Icon name="shrink" size={20} /></IconButton>
+        </div>
+        <div className="grid min-h-0 flex-1 place-items-center">{board}</div>
+      </div>
     );
+    return <div ref={holder} className="h-full w-full">{over ? createPortal(<div className={cn('fixed inset-0 h-dvh w-screen', Z.dialog)}>{inner}</div>, document.body) : inner}</div>;
   }
 
-  return (
-    <Surface className="flex flex-col">
-      <div ref={containerRef} className={apiFs ? 'flex h-full w-full flex-col bg-[var(--ds-canvas)]' : 'flex flex-col'}>
-        {inner}
+  if (compact)
+    return (
+      <div ref={holder}>
+       <Surface tone="plain">
+        <div ref={attach} className={cn('flex min-w-0', beside ? 'items-center gap-5' : 'flex-col gap-2.5')}>
+          {beside ? null : <div className="flex flex-wrap items-baseline justify-between gap-x-3"><h3 className={cn('m-0', WIDGET_TITLE)}>{title}</h3>{line}</div>}
+          {board}
+          <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5">
+            {beside ? <h3 className={cn('m-0', WIDGET_TITLE)}>{title}</h3> : null}
+            <p className={cn('m-0', beside ? WIDGET_BODY : WIDGET_LABEL)}>{say}</p>
+            {beside ? line : null}
+            {beside ? <KeyHints keys={keys} /> : null}
+            <div className="flex flex-wrap items-center gap-x-5">{sound}{ready ? null : extra}{showAll ? <WordButton icon="gamepad" onClick={showAll}>{levels ? 'Level and more games' : 'More games'}</WordButton> : null}</div>
+          </div>
+        </div>
+       </Surface>
       </div>
-    </Surface>
+    );
+
+  return (
+    <div ref={holder}>
+     <Surface>
+      <SurfaceBody className="pt-[var(--widget-pad)]">
+        <div ref={attach} className={cn('flex min-w-0', beside ? 'items-start gap-5' : 'flex-col gap-4')}>
+          {beside ? null : <div className="flex flex-wrap items-baseline justify-between gap-x-3"><h3 className={cn('m-0', WIDGET_TITLE)}>{title}</h3>{line}</div>}
+          {board}
+          <div className="flex min-w-0 flex-1 flex-col gap-4 self-stretch">
+            {beside ? (
+              <>
+                <div>
+                  <h3 className={cn('m-0', WIDGET_TITLE)}>{title}</h3>
+                  <p className={cn('m-0 mt-0.5', WIDGET_LABEL)}>{say}</p>
+                </div>
+                {ready ? line : <div>
+                  <p className={cn('m-0 tabular-nums', WIDGET_FIGURE)}>{score.value}</p>
+                  <dl className={cn('m-0 flex flex-wrap items-baseline gap-x-3', WIDGET_LABEL)}>
+                    <div><dt>{score.label}</dt></div>
+                    {figures.slice(1).map((f) => <div key={f.label} className="flex items-baseline gap-1"><dt>{f.label}</dt><dd className="m-0 font-semibold tabular-nums text-[var(--ds-ink)]">{f.value}</dd></div>)}
+                  </dl>
+                </div>}
+              </>
+            ) : <p className={cn('m-0 -mt-2', WIDGET_LABEL)}>{say}</p>}
+            <TriesStrip tries={tries} fewer={fewer} />
+            {levels && choice ? <Segmented<Level> size="sm" label="How hard" value={choice.level} onChange={choice.onLevel} options={LEVELS} /> : null}
+            <KeyHints keys={keys} />
+            <div className={cn('flex', beside ? 'flex-col items-start' : 'flex-wrap gap-x-6')}>
+              {ready ? null : <WordButton icon="refresh" onClick={press(onRestart)}>Start again</WordButton>}
+              {ready ? null : extra}
+              {sound}
+              <WordButton icon="expand" onClick={() => void whole()}>Play on the whole screen</WordButton>
+            </div>
+            {choice ? (
+              <div className={cn(beside && 'mt-auto')}>
+                <p className={cn('m-0', WIDGET_CAPTION)}>Another game</p>
+                <div className="flex flex-wrap gap-x-6">{GAMES.filter((g) => g.value !== choice.game).map((g) => <WordButton key={g.value} onClick={() => choice.onGame(g.value)}>{g.label}</WordButton>)}</div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </SurfaceBody>
+     </Surface>
+    </div>
   );
 };

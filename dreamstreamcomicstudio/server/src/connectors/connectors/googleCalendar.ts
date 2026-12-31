@@ -31,6 +31,10 @@ interface CalEvent {
   hangoutLink?: string;
   colorId?: string;
   recurringEventId?: string;
+  /** 'transparent': it blocks no time. */
+  transparency?: string;
+  attachments?: { fileUrl?: string; title?: string; mimeType?: string }[];
+  conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] };
   start?: CalEventTime;
   end?: CalEventTime;
   attendees?: CalAttendee[];
@@ -63,6 +67,10 @@ export interface CalendarEventView {
   responseStatus?: string | null;
   colorId?: string | null;
   recurring?: boolean;
+  /** Marked as free: it blocks no time. */
+  free?: boolean;
+  /** Files somebody put on the event. */
+  files?: { title: string; url: string; mime?: string }[];
 }
 
 const whenOf = (t?: CalEventTime): string | null => t?.dateTime || (t?.date ? new Date(t.date).toISOString() : null);
@@ -70,6 +78,8 @@ const whenOf = (t?: CalEventTime): string | null => t?.dateTime || (t?.date ? ne
 /** Map a raw Calendar event to the rich view shape the widget renders. */
 const toView = (e: CalEvent): CalendarEventView => {
   const self = e.attendees?.find((a) => a.self);
+  const call = e.hangoutLink || e.conferenceData?.entryPoints?.find((p) => p.entryPointType === 'video')?.uri;
+  const files = (e.attachments || []).filter((f) => /^https:\/\//i.test(f.fileUrl || '')).slice(0, 10).map((f) => ({ title: (f.title || 'File').slice(0, 200), url: f.fileUrl as string, ...(f.mimeType ? { mime: f.mimeType } : {}) }));
   return {
     id: e.id,
     title: e.summary || '(busy)',
@@ -80,7 +90,7 @@ const toView = (e: CalEvent): CalendarEventView => {
     allDay: Boolean(e.start?.date && !e.start?.dateTime),
     status: e.status || null,
     htmlLink: e.htmlLink || null,
-    hangoutLink: e.hangoutLink || null,
+    hangoutLink: call && /^https:\/\//i.test(call) ? call : null,
     organizer: e.organizer ? { email: e.organizer.email, name: e.organizer.displayName } : null,
     attendees: (e.attendees || []).map((a) => ({
       email: a.email,
@@ -91,7 +101,9 @@ const toView = (e: CalEvent): CalendarEventView => {
     })),
     responseStatus: self?.responseStatus || (e.organizer?.self ? 'accepted' : null),
     colorId: e.colorId || null,
-    recurring: Boolean(e.recurringEventId)
+    recurring: Boolean(e.recurringEventId),
+    ...(e.transparency === 'transparent' ? { free: true } : {}),
+    ...(files.length ? { files } : {})
   };
 };
 
@@ -210,6 +222,12 @@ export class GoogleCalendarConnector extends GoogleOAuthConnector {
         .map(toView);
       return { events, timezone: res.timeZone || null, window: { timeMin, timeMax } };
     }
+    // One event as it is now, for a card that is about to change it.
+    if (input.resource === 'event') {
+      const id = str(p.eventId || p.id);
+      if (!id) throw new Error('event requires an eventId');
+      return { event: toView(await googleApiFetch<CalEvent>(`${CAL_BASE}/${encodeURIComponent(id)}`, { accessToken: token, signal: input.signal })) };
+    }
     throw new Error(`Unsupported Calendar resource: ${input.resource}`);
   }
 
@@ -245,6 +263,8 @@ export class GoogleCalendarConnector extends GoogleOAuthConnector {
           .map((a) => (typeof a === 'string' ? a.trim() : ''))
           .filter(Boolean)
           .map((email) => ({ email }));
+      } else if (action === 'update' && Array.isArray(p.attendees)) {
+        body.attendees = [];
       }
       if (action === 'create') {
         const created = await googleApiFetch<CalEvent>(CAL_BASE, {
@@ -258,6 +278,11 @@ export class GoogleCalendarConnector extends GoogleOAuthConnector {
       }
       const id = str(p.eventId || p.id);
       if (!id) throw new Error('update requires an eventId');
+      if (Array.isArray(body.attendees)) {
+        // The calendar replaces the whole guest list: who was on it already keeps their answer and their role.
+        const kept = new Map(((await googleApiFetch<CalEvent>(`${CAL_BASE}/${encodeURIComponent(id)}`, { accessToken: token, signal: input.signal })).attendees || []).map((a) => [(a.email || '').toLowerCase(), a]));
+        body.attendees = (body.attendees as { email: string }[]).map((a) => kept.get(a.email.toLowerCase()) ?? a);
+      }
       const updated = await googleApiFetch<CalEvent>(`${CAL_BASE}/${encodeURIComponent(id)}`, {
         accessToken: token,
         method: 'PATCH',

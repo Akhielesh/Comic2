@@ -9,7 +9,7 @@ import type { ChatTool } from '../tools/registry.js';
 import type { AIProviderId, ChatMessage } from '../providers/types.js';
 import type { ChatClientContext } from '../../../../apiTypes.js';
 import { runDelegation } from './delegate.js';
-import { spentUsageOf } from '../usage.js';
+import { failedRun } from './failedRun.js';
 
 export interface DelegateToolContext {
   provider: AIProviderId;
@@ -78,12 +78,7 @@ export const makeDelegateTool = (ctx: DelegateToolContext): ChatTool => ({
         ...(result.notices?.length ? { notice: result.notices[0] } : {})
       };
     } catch (err) {
-      return {
-        content: `Task delegation failed: ${(err as Error)?.message || 'unknown error'}.`,
-        notice: { level: 'error', message: 'Task delegation is unavailable right now.' },
-        // What the failed run had already spent still bills to the turn.
-        usage: spentUsageOf(err)
-      };
+      return failedRun('The helpers', err);
     }
   }
 });

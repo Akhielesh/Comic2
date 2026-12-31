@@ -58,6 +58,23 @@ describe('meta-tools report their nested usage', () => {
     expect((await makeDeepResearchTool(ctx).execute({ topic: 'x' })).usage).toEqual(spent);
   });
 
+  it('a run that failed is a failed step with a plain line, never a result; its own words reach nobody whole', async () => {
+    const broke = new Error('POST https://api.example.test/v1?key=abc123 answered 500\n    at run (/app/server/dist/index.js:1:2)');
+    for (const engine of [engines.swarm, engines.delegate, engines.research]) engine.mockRejectedValueOnce(broke);
+    const outs = [
+      await makeSwarmTool(ctx).execute({ goal: 'x' }),
+      await makeDelegateTool(ctx).execute({ goal: 'x', subtasks: ['a'] }),
+      await makeDeepResearchTool(ctx).execute({ topic: 'x' })
+    ];
+    for (const out of outs) {
+      expect(out).toMatchObject({ failed: true, summary: 'Did not finish', notice: { level: 'error', message: expect.stringMatching(/did not finish.*Ask again/) } });
+      expect(out.retryable).toBeUndefined(); // the model may not start the same paid run again by itself
+      expect(out.content).toContain('answered 500');
+      expect(JSON.stringify(out)).not.toMatch(/abc123|index\.js/);
+      expect(out.notice?.message).not.toContain('500');
+    }
+  });
+
   it('a run that spent nothing reports nothing', async () => {
     engines.swarm.mockRejectedValueOnce(new Error('planner down'));
     expect((await makeSwarmTool(ctx).execute({ goal: 'x' })).usage).toBeUndefined();

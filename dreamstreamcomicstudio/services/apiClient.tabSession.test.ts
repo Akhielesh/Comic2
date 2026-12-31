@@ -186,6 +186,22 @@ describe('apiClient bearer token — follows this tab’s own session', () => {
   });
 });
 
+describe('a call that names its account', () => {
+  it('is refused before it is sent when somebody else is signed in by then, with every method', async () => {
+    const call = (account: string) => [
+      () => get('/api/x', { expectedAccountId: account }),
+      () => post('/api/x', {}, { expectedAccountId: account }),
+      () => put('/api/x', {}, { expectedAccountId: account }),
+      () => patch('/api/x', {}, { expectedAccountId: account }),
+      () => del('/api/x', { expectedAccountId: account })
+    ];
+    for (const send of call('user-a')) await expect(send()).resolves.toEqual({ ok: true });
+    fetchMock.mockClear();
+    for (const send of call('user-b')) await expect(send()).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('apiClient bearer token — a sign-out the auth server could not be told about', () => {
   it('clearCachedAuthToken forgets the token: with the stored session dropped, the next request carries no Authorization', async () => {
     await get('/api/x');

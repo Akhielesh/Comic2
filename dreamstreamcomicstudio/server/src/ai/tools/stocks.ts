@@ -1,111 +1,49 @@
-// Stock & index quotes. PRIMARY source is Yahoo Finance's public, keyless chart +
-// quote endpoints, which give a real range timeline (intraday 1D through multi-year),
-// 52-week range, volume, exchange/currency, fundamentals (market cap, P/E, dividend —
-// best-effort via the crumb flow), related peers and recent headlines — everything the
-// MarketCard renders. With Alpaca keys set, the IEX feed is the FIRST fallback for
-// plain US equities (licensed, real-time, but thin — see getStockQuoteUncached);
-// Stooq (CSV) remains the dependency-free last resort.
+// Market prices: stocks, funds, indices, commodities, coins and currencies, from one place.
 //
-// All upstreams are public and not runtime-verifiable in the build sandbox; every
-// enrichment is wrapped so failures degrade to a still-useful quote, never throw.
+// Who answers, in order:
+//   1. Yahoo Finance (yahoo.ts): the whole market's price and volume, long history, company figures. No key, and nobody
+//      promises it: it can refuse this server at any time.
+//   2. A source for that kind of asset: Alpaca for US stocks and coins (with a key; one exchange only, so it never goes
+//      first), CoinGecko for coins, central bank rates for currencies (fx.ts), FRED for oil, gas and Treasury yields
+//      (with a key; the day's published price).
+//   3. The last price read today, with its own time on it.
+// Every quote carries its source, its time and how late it is (`stamp`). When nothing answers there is no number at
+// all: the caller gets a `QuoteUnavailableError` and `quoteUnavailable` turns it into the next real steps.
+// A change is only ever measured against yesterday's close; when that is not known there is no change, never a 0.
 
 import type {
-  StockQuoteArtifact,
-  StockPoint,
-  StockCandle,
-  StockRange,
-  StockStats,
-  StockPeer,
+  DataStamp,
   MarketState,
-  NewsItem
+  NewsItem,
+  NextRoute,
+  QuoteAgainst,
+  QuoteEvent,
+  QuoteResults,
+  StockCandle,
+  StockPeer,
+  StockPoint,
+  StockQuoteArtifact,
+  StockRange,
+  StockStats
 } from '../../../../apiTypes.js';
-import { fetchNews } from './news.js';
-import { alpacaEnabled, isAlpacaSymbol, getAlpacaQuote } from './alpaca.js';
+import { exchangePageLink, quotePageLink } from '../../../../shared/officialLinks.js';
 import { candleSetsOf, evenRange, roundCandle, thinRange } from '../../../../shared/priceHistory.js';
-import { TtlCache } from '../../lib/cache.js';
-import { assertProviderBudget, noteProviderCall } from '../../lib/providerUsage.js';
-import { EGRESS_COOKIE_HEADER, egressRequestHeaders, egressUrlFor } from '../../lib/egressProxy.js';
+import { TtlCache, orStopped } from '../../lib/cache.js';
+import { alpacaEnabled, getAlpacaPrices, getAlpacaQuote, isAlpacaSymbol } from './alpaca.js';
+import { coinQuote, resolveKnownCoin } from './coins.js';
+import { resultsDays } from './filings.js';
+import { fredEnabled, fredSeries, fredSeriesUrl } from './fred.js';
+import { latestRates, rateHistory } from './fx.js';
+import { HttpStatusError } from './http.js';
+import { fetchNews } from './news.js';
+import { dailyRanges, lastDays } from './priceRanges.js';
+import { keptStamp, stampAt, stampWhen } from './stamp.js';
+import type { ToolExecResult } from './types.js';
+import { exchangeDay, isBudgetError, keptYahooChart, num, yahooChart, yahooCompany, yahooQuotes, yahooRelated, type YahooChart, type YahooCompany } from './yahoo.js';
 
-const QUOTE_URL = 'https://stooq.com/q/l/';
-const HISTORY_URL = 'https://stooq.com/q/d/l/';
-const YF_CHART = 'https://query1.finance.yahoo.com/v8/finance/chart';
-const YF_SUMMARY = 'https://query1.finance.yahoo.com/v10/finance/quoteSummary';
-const YF_RECO = 'https://query1.finance.yahoo.com/v6/finance/recommendationsbysymbol';
-const YF_CRUMB = 'https://query2.finance.yahoo.com/v1/test/getcrumb';
-const DEFAULT_TIMEOUT_MS = 9_000;
-const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36';
+const HOUR = 3_600_000;
 
-// ---------------------------------------------------------------- Stooq (fallback) ---
-
-// Stooq expects a market suffix; plain alphabetic tickers are assumed US equities.
-export const normalizeSymbol = (raw: string): string => {
-  const s = raw.trim().toLowerCase();
-  if (!s) return s;
-  if (s.startsWith('^') || s.includes('.')) return s;
-  if (/^[a-z]{1,5}$/.test(s)) return `${s}.us`;
-  return s;
-};
-
-const num = (v: unknown): number | undefined => {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : undefined;
-};
-
-export interface StooqQuote {
-  symbol: string;
-  name?: string;
-  date?: string;
-  open?: number;
-  high?: number;
-  low?: number;
-  close?: number;
-  volume?: number;
-}
-
-export const parseStooqQuoteCsv = (csv: string): StooqQuote | null => {
-  const lines = csv.trim().split(/\r?\n/);
-  if (lines.length < 2) return null;
-  const header = lines[0].split(',').map((h) => h.trim().toLowerCase());
-  const row = lines[1].split(',');
-  const get = (key: string): string => {
-    const i = header.indexOf(key);
-    return i >= 0 ? (row[i] || '').trim() : '';
-  };
-  const close = num(get('close'));
-  if (close === undefined || get('close').toUpperCase() === 'N/D') return null;
-  return {
-    symbol: get('symbol').toUpperCase(),
-    name: get('name') || undefined,
-    date: get('date') || undefined,
-    open: num(get('open')),
-    high: num(get('high')),
-    low: num(get('low')),
-    close,
-    volume: num(get('volume'))
-  };
-};
-
-export const parseStooqHistoryCsv = (csv: string, limit = 30): StockPoint[] => {
-  const lines = csv.trim().split(/\r?\n/);
-  if (lines.length < 2) return [];
-  const header = lines[0].split(',').map((h) => h.trim().toLowerCase());
-  const di = header.indexOf('date');
-  const ci = header.indexOf('close');
-  if (di < 0 || ci < 0) return [];
-  const points: StockPoint[] = [];
-  for (const line of lines.slice(1)) {
-    const cols = line.split(',');
-    const close = num((cols[ci] || '').trim());
-    const date = (cols[di] || '').trim();
-    if (close !== undefined && date) points.push({ date, close });
-  }
-  return points.slice(-limit);
-};
-
-// ----------------------------------------------------------------------- helpers -----
-
-const yyyymmdd = (d: Date): string =>
-  `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
+// ----------------------------------------------------------------------- symbols -----
 
 // Common-name → Yahoo symbol so the model (and users) can ask for "gold", "oil",
 // "the S&P", "EURUSD" etc. and get the SAME rich market card as a stock. The card is
@@ -145,107 +83,99 @@ export const resolveMarketSymbol = (raw: string): string => {
   return raw.trim();
 };
 
-// Yahoo uses raw tickers (AAPL, ^GSPC). Strip any Stooq ".us" suffix; keep ^/dots.
+/** The symbol as Yahoo writes it: upper case, no ".us". */
 const yahooSymbol = (raw: string): string => raw.trim().replace(/\.us$/i, '').toUpperCase();
 
-const withTimeout = (signal?: AbortSignal, ms = DEFAULT_TIMEOUT_MS) => {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ms);
-  if (signal) {
-    if (signal.aborted) controller.abort();
-    else signal.addEventListener('abort', () => controller.abort(), { once: true });
-  }
-  return { signal: controller.signal, done: () => clearTimeout(timer) };
+/** What people call a symbol, when its own name is a contract month or a code. */
+const nameOf = (symbol: string, meta: Record<string, unknown>): string =>
+  FRIENDLY_NAMES[symbol] ||
+  (typeof meta.longName === 'string' && meta.longName) ||
+  (typeof meta.shortName === 'string' && meta.shortName) ||
+  symbol;
+
+// ------------------------------------------------------------------ time and change ---
+
+const SESSION: Record<string, MarketState> = { PRE: 'pre', PREPRE: 'pre', REGULAR: 'open', POST: 'after', POSTPOST: 'closed', CLOSED: 'closed' };
+
+/** Whether the exchange is trading, from its own hours for today. */
+const marketStateOf = (meta: Record<string, unknown>, now = Date.now()): MarketState | undefined => {
+  if (typeof meta.marketState === 'string' && SESSION[meta.marketState]) return SESSION[meta.marketState];
+  const hours = meta.currentTradingPeriod as Record<string, { start?: unknown; end?: unknown } | undefined> | undefined;
+  const at = now / 1000;
+  const within = (part: string): boolean => {
+    const start = num(hours?.[part]?.start);
+    const end = num(hours?.[part]?.end);
+    return start !== undefined && end !== undefined && at >= start && at < end;
+  };
+  if (!hours || num(hours.regular?.start) === undefined) return undefined;
+  return within('regular') ? 'open' : within('pre') ? 'pre' : within('post') ? 'after' : 'closed';
 };
 
-// Direct fetch first; on ANY failure retry once through the edge egress relay
-// (Yahoo/Stooq block this backend's datacenter IPs — see lib/egressProxy.ts).
-// Both attempts are metered against the ORIGINAL provider.
-const fetchWithEgressRetry = async (
-  url: string,
-  accept: string,
-  signal?: AbortSignal,
-  cookie?: string
-): Promise<Response> => {
-  const headers = { Accept: accept, 'User-Agent': UA, ...(cookie ? { Cookie: cookie } : {}) };
-  const direct = withTimeout(signal);
-  try {
-    const res = await fetch(url, { headers, signal: direct.signal });
-    if (res.ok) return res;
-    throw new Error(`HTTP ${res.status}`);
-  } catch (err) {
-    const relay = egressUrlFor(url);
-    if (!relay) throw err;
-    const t = withTimeout(signal, 14_000);
-    try {
-      const res = await fetch(relay, { headers: egressRequestHeaders(headers), signal: t.signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status} (via egress)`);
-      return res;
-    } finally {
-      t.done();
-    }
-  } finally {
-    direct.done();
-  }
+/**
+ * Yesterday's close. A chart window reports the close before ITS first bar, so only the one-day window's figure is
+ * yesterday's: from five years of days it is the close of five years ago. Without that window it is the last daily close
+ * from before the day of the newest price, by the exchange's calendar. Monthly bars cannot say. `newest` is the meta the
+ * price came from: kept days were read earlier, and "today" is the price's day, not theirs.
+ */
+export const previousCloseOf = (w: { intraday?: YahooChart; daily?: YahooChart; month?: YahooChart }, newest?: Record<string, unknown>): number | undefined => {
+  const day = w.intraday && (num(w.intraday.meta.chartPreviousClose) ?? num(w.intraday.meta.previousClose));
+  if (day) return day;
+  const bars = w.daily ?? w.month;
+  if (!bars) return undefined;
+  const at = num((newest ?? bars.meta).regularMarketTime);
+  const today = at !== undefined ? exchangeDay(at, bars.meta.exchangeTimezoneName) : bars.points.at(-1)?.date;
+  return today ? bars.points.filter((p) => p.date < today).at(-1)?.close || undefined : undefined;
 };
 
-const fetchJson = async <T>(url: string, signal?: AbortSignal, cookie?: string): Promise<T> => {
-  assertProviderBudget(url);
-  try {
-    const res = await fetchWithEgressRetry(url, 'application/json', signal, cookie);
-    noteProviderCall(url, true);
-    return (await res.json()) as T;
-  } catch (err) {
-    noteProviderCall(url, false);
-    throw err;
-  }
+const moveFrom = (price: number, previous: number | undefined): { change?: number; changePercent?: number } =>
+  previous ? { change: price - previous, changePercent: ((price - previous) / previous) * 100 } : {};
+
+/** A window read longer ago than this only gives history: its price is an old one, whatever the market did since. */
+const PRICE_FRESH_MS = 2 * 60_000;
+/**
+ * The newest price among the windows read just now, with its time. Long windows are kept for hours, and the price in them
+ * with them: when only those are at hand Yahoo has not answered, and the next source is asked.
+ */
+const justRead = (c: YahooChart | undefined): c is YahooChart => c !== undefined && Date.now() - c.readAt <= PRICE_FRESH_MS;
+const newestMeta = (charts: (YahooChart | undefined)[]): Record<string, unknown> | undefined =>
+  charts
+    .filter(justRead)
+    .sort((a, b) => (num(b.meta.regularMarketTime) ?? 0) - (num(a.meta.regularMarketTime) ?? 0))[0]?.meta;
+/** For an answer that has bars and no price of its own. */
+const lastCloseOf = (charts: (YahooChart | undefined)[]): number | undefined => charts.filter(justRead).flatMap((c) => c.points.at(-1)?.close ?? [])[0];
+
+const yahooStamp = (symbol: string, meta: Record<string, unknown>, lastDay?: string): { stamp: DataStamp; asOf?: string; marketState?: MarketState } => {
+  const at = num(meta.regularMarketTime);
+  const market = marketStateOf(meta);
+  return {
+    stamp: stampAt({
+      source: 'Yahoo Finance',
+      url: quotePageLink(symbol)?.url,
+      at: at !== undefined ? new Date(at * 1000).toISOString() : lastDay?.slice(0, 10),
+      market
+    }),
+    asOf: at !== undefined ? exchangeDay(at, meta.exchangeTimezoneName) : lastDay?.slice(0, 10),
+    marketState: market
+  };
 };
 
-const fetchText = async (url: string, signal?: AbortSignal): Promise<string> => {
-  assertProviderBudget(url);
-  try {
-    const res = await fetchWithEgressRetry(url, 'text/csv,text/plain', signal);
-    noteProviderCall(url, true);
-    return res.text();
-  } catch (err) {
-    noteProviderCall(url, false);
-    throw err;
-  }
+/** Today's price on the end of kept days. */
+const pointsWith = (points: StockPoint[], price: number, day: string | undefined): StockPoint[] => {
+  const last = points.at(-1);
+  if (!last || !day || last.date > day) return points;
+  return [...(last.date === day ? points.slice(0, -1) : points), { date: day, close: price }];
+};
+const candlesWith = (candles: StockCandle[], meta: Record<string, unknown>, price: number, day: string | undefined): StockCandle[] => {
+  const last = candles.at(-1);
+  if (!last || !day || last.date > day) return candles;
+  if (last.date === day) return [...candles.slice(0, -1), { ...last, high: Math.max(last.high, price), low: Math.min(last.low, price), close: price }];
+  const high = num(meta.regularMarketDayHigh);
+  const low = num(meta.regularMarketDayLow);
+  const open = num(meta.regularMarketOpen);
+  return high === undefined || low === undefined || open === undefined ? candles : [...candles, { date: day, open, high, low, close: price }];
 };
 
-const MARKET_STATE: Record<string, MarketState> = { PRE: 'pre', REGULAR: 'open', POST: 'after', POSTPOST: 'closed', PREPRE: 'pre', CLOSED: 'closed' };
-
-interface YfChart {
-  meta: Record<string, unknown>;
-  points: StockPoint[];
-  candles: StockCandle[];
-}
-
-// Fetch one Yahoo chart window → closing series + OHLC candles + raw meta.
-const yfChart = async (symbol: string, range: string, interval: string, signal?: AbortSignal): Promise<YfChart> => {
-  const url = `${YF_CHART}/${encodeURIComponent(symbol)}?range=${range}&interval=${interval}&includePrePost=false`;
-  const data = await fetchJson<any>(url, signal);
-  const r = data?.chart?.result?.[0];
-  if (!r) throw new Error('No chart data');
-  const meta = (r.meta || {}) as Record<string, unknown>;
-  const ts: number[] = r.timestamp || [];
-  const q = r.indicators?.quote?.[0] || {};
-  const points: StockPoint[] = [];
-  const candles: StockCandle[] = [];
-  const intraday = /m$/.test(interval); // minute intervals → label with time, else date
-  for (let i = 0; i < ts.length; i++) {
-    const close = num(q.close?.[i]);
-    if (close === undefined) continue;
-    const d = new Date(ts[i] * 1000);
-    const label = intraday ? d.toISOString() : d.toISOString().slice(0, 10);
-    points.push({ date: label, close });
-    const o = num(q.open?.[i]);
-    const h = num(q.high?.[i]);
-    const l = num(q.low?.[i]);
-    if (o !== undefined && h !== undefined && l !== undefined) candles.push({ date: label, open: o, high: h, low: l, close });
-  }
-  return { meta, points, candles };
-};
+// ------------------------------------------------------------------------- history -----
 
 const sliceTail = (pts: StockPoint[], n: number): StockPoint[] => (pts.length > n ? pts.slice(-n) : pts);
 
@@ -256,305 +186,394 @@ const COMPARE_POINTS = 120;
 type RangePoints = Partial<Record<StockRange, StockPoint[]>>;
 
 /** The ranges of one symbol, from whichever windows came back. */
-const rangesFrom = (windows: { intraday?: YfChart; week?: YfChart; daily?: YfChart; max?: YfChart }, thin: (pts: StockPoint[]) => StockPoint[]): RangePoints | undefined => {
-  const { intraday, week, daily, max } = windows;
+const rangesFrom = (
+  windows: { intraday?: StockPoint[]; week?: StockPoint[]; daily?: StockPoint[]; max?: StockPoint[] },
+  thin: (pts: StockPoint[]) => StockPoint[]
+): RangePoints | undefined => {
+  const { intraday, week, daily = [], max } = windows;
   const ranges: RangePoints = {};
-  const dailyPts = daily?.points ?? [];
   const put = (range: StockRange, pts: StockPoint[] | undefined) => {
     if (pts && pts.length > 1) ranges[range] = thin(pts);
   };
-  put('1D', intraday?.points);
-  put('5D', week && week.points.length > 5 ? week.points : sliceTail(dailyPts, 5));
-  put('1M', sliceTail(dailyPts, 22));
-  put('6M', sliceTail(dailyPts, 126));
-  put('1Y', sliceTail(dailyPts, 252));
-  put('5Y', dailyPts);
-  put('MAX', max?.points);
+  put('1D', intraday);
+  // By the calendar, never by a number of points: a coin trades every day and a share does not, and a comparison of the
+  // two must cover the same stretch of time. Five sessions of a share are a week.
+  put('5D', week && week.length > 5 ? week : lastDays(daily, 7));
+  put('1M', lastDays(daily, '1M'));
+  put('6M', lastDays(daily, '6M'));
+  put('1Y', lastDays(daily, '1Y'));
+  put('5Y', daily);
+  put('MAX', max);
   return Object.keys(ranges).length ? ranges : undefined;
 };
 
-// Best-effort fundamentals via Yahoo quoteSummary (needs a crumb + cookie). Any
-// failure (consent walls, missing crumb) silently yields no stats. Both the
-// cookie and crumb steps retry through the egress relay — without that, stats
-// silently vanish in production where Yahoo blocks the backend's IPs.
-const yfFundamentals = async (symbol: string, signal?: AbortSignal): Promise<StockStats | undefined> => {
-  try {
-    const cookieFrom = (res: Response): string => {
-      // Through the relay the cookie pairs arrive ready to send; direct, they come as Set-Cookie.
-      const relayed = res.headers.get(EGRESS_COOKIE_HEADER);
-      if (relayed) return relayed;
-      const sc = (res.headers as { getSetCookie?: () => string[] }).getSetCookie?.();
-      return (sc && sc.length ? sc : [res.headers.get('set-cookie') || ''])
-        .map((c) => c.split(';')[0])
-        .filter(Boolean)
-        .join('; ');
-    };
-    // 1) get a session cookie (any status — fc.yahoo.com 404s by design),
-    //    falling back to the relay when the direct host is blocked.
-    let cookie = '';
-    const cookieAttempt = async (url: string, extra: Record<string, string>): Promise<string> => {
-      const t = withTimeout(signal, 6_000);
-      try {
-        const res = await fetch(url, { headers: { 'User-Agent': UA, ...extra }, signal: t.signal });
-        return cookieFrom(res);
-      } finally {
-        t.done();
-      }
-    };
-    try {
-      cookie = await cookieAttempt('https://fc.yahoo.com/', {});
-    } catch {
-      /* blocked/unreachable — try the relay below */
-    }
-    if (!cookie) {
-      const relay = egressUrlFor('https://fc.yahoo.com/');
-      if (relay) {
-        try {
-          cookie = await cookieAttempt(relay, egressRequestHeaders());
-        } catch {
-          /* fundamentals stay best-effort */
-        }
-      }
-    }
-    if (!cookie) return undefined;
-    // 2) exchange it for a crumb, 3) call quoteSummary — both egress-retried.
-    const crumbRes = await fetchWithEgressRetry(YF_CRUMB, 'text/plain,*/*', signal, cookie);
-    const crumb = (await crumbRes.text()).trim();
-    if (!crumb || crumb.includes('<')) return undefined;
-    const url = `${YF_SUMMARY}/${encodeURIComponent(symbol)}?modules=summaryDetail,defaultKeyStatistics,price&crumb=${encodeURIComponent(crumb)}`;
-    const data = await fetchJson<any>(url, signal, cookie);
-    const r = data?.quoteSummary?.result?.[0];
-    if (!r) return undefined;
-    const sd = r.summaryDetail || {};
-    const ks = r.defaultKeyStatistics || {};
-    const pr = r.price || {};
-    const raw = (o: any): number | undefined => num(o?.raw);
-    const stats: StockStats = {
-      marketCap: raw(pr.marketCap) ?? raw(sd.marketCap),
-      peRatio: raw(sd.trailingPE),
-      week52High: raw(sd.fiftyTwoWeekHigh),
-      week52Low: raw(sd.fiftyTwoWeekLow),
-      dividendYield: raw(sd.dividendYield) !== undefined ? raw(sd.dividendYield)! * 100 : undefined,
-      avgVolume: raw(sd.averageVolume) ?? raw(sd.averageDailyVolume3Month),
-      eps: raw(ks.trailingEps),
-      beta: raw(sd.beta) ?? raw(ks.beta)
-    };
-    return Object.values(stats).some((v) => v !== undefined) ? stats : undefined;
-  } catch {
-    return undefined;
-  }
+const valueOf = <T>(r: PromiseSettledResult<T>): T | undefined => (r.status === 'fulfilled' ? r.value : undefined);
+
+/** Yahoo answered and has no such symbol, as opposed to not answering. */
+class UnknownSymbolError extends Error {}
+const yahooFailure = (results: PromiseSettledResult<unknown>[]): Error => {
+  const reasons = results.flatMap((r) => (r.status === 'rejected' ? [r.reason as Error] : []));
+  const notFound = reasons.length > 0 && reasons.every((e) => e instanceof HttpStatusError && e.status === 404);
+  return notFound ? new UnknownSymbolError('Yahoo has no such symbol') : (reasons[0] ?? new Error('Yahoo sent no price'));
 };
 
-// Best-effort related/peer companies (keyless), each with a light quote.
-const yfRelated = async (symbol: string, signal?: AbortSignal): Promise<StockPeer[] | undefined> => {
+/** The answer, or undefined when it takes longer than there is time for. */
+const within = async <T>(work: Promise<T>, until: number): Promise<T | undefined> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const data = await fetchJson<any>(`${YF_RECO}/${encodeURIComponent(symbol)}`, signal);
-    const recs: any[] = data?.finance?.result?.[0]?.recommendedSymbols || [];
-    const symbols = recs.map((x) => String(x?.symbol || '')).filter(Boolean).slice(0, 4);
-    if (!symbols.length) return undefined;
-    const peers = await Promise.allSettled(
-      symbols.map(async (sym): Promise<StockPeer> => {
-        const { meta } = await yfChart(sym, '1d', '1d', signal);
-        const price = num(meta.regularMarketPrice);
-        const prev = num(meta.chartPreviousClose) ?? num(meta.previousClose);
-        const changePercent = price !== undefined && prev ? ((price - prev) / prev) * 100 : undefined;
-        return {
-          symbol: sym,
-          name: (typeof meta.shortName === 'string' && meta.shortName) || (typeof meta.longName === 'string' ? (meta.longName as string) : undefined),
-          price,
-          changePercent,
-          currency: typeof meta.currency === 'string' ? meta.currency : undefined
-        };
+    return await Promise.race([
+      work.catch(() => undefined),
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), Math.max(0, until - Date.now()));
       })
-    );
-    const out = peers.filter((p): p is PromiseFulfilledResult<StockPeer> => p.status === 'fulfilled' && p.value.price !== undefined).map((p) => p.value);
-    return out.length ? out : undefined;
-  } catch {
-    return undefined;
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
 };
 
-const yfHeadlines = async (name: string, signal?: AbortSignal): Promise<NewsItem[] | undefined> => {
-  try {
-    const news = await fetchNews({ query: `${name} stock` }, signal, 3);
-    return news.items.length ? news.items : undefined;
-  } catch {
-    return undefined;
-  }
+/** Related companies, each with its price today. */
+const relatedPeers = async (symbol: string, until: number): Promise<StockPeer[] | undefined> => {
+  const symbols = await yahooRelated(symbol, until);
+  const peers = await Promise.allSettled(
+    symbols.map(async (sym): Promise<StockPeer> => {
+      const intraday = await yahooChart(sym, '1d', '2m', until);
+      const { meta } = intraday;
+      const price = num(meta.regularMarketPrice);
+      return {
+        symbol: sym,
+        name: nameOf(sym, meta),
+        price,
+        changePercent: price === undefined ? undefined : moveFrom(price, previousCloseOf({ intraday })).changePercent,
+        currency: typeof meta.currency === 'string' ? meta.currency : undefined
+      };
+    })
+  );
+  const out = peers.flatMap((p) => (p.status === 'fulfilled' && p.value.price !== undefined ? [p.value] : []));
+  return out.length ? out : undefined;
 };
 
-// Assemble a rich quote from Yahoo. Throws if the core chart calls all fail (caller
-// then falls back to Stooq).
-const getYahooQuote = async (rawSymbol: string, signal?: AbortSignal): Promise<StockQuoteArtifact> => {
-  const symbol = yahooSymbol(rawSymbol);
+const headlinesFor = async (name: string, until: number): Promise<NewsItem[] | undefined> => {
+  const news = await fetchNews({ query: `${name} stock` }, AbortSignal.timeout(Math.max(1, until - Date.now())), 3);
+  return news.items.length ? news.items : undefined;
+};
 
-  // Core windows: intraday (1D) for the live tick + meta, 15-minute bars for the five days,
-  // ~5y daily for the mid ranges + candles, monthly max for the long view. Parallel, best-effort each.
-  const [intradayR, weekR, dailyR, maxR] = await Promise.allSettled([
-    yfChart(symbol, '1d', '2m', signal),
-    yfChart(symbol, '5d', '15m', signal),
-    yfChart(symbol, '5y', '1d', signal),
-    yfChart(symbol, 'max', '1mo', signal)
+// ------------------------------------------------------------ what a move is measured against ---
+
+/** The broad index of the exchange, by the ending of the symbol. */
+const INDEX_OF: Record<string, [symbol: string, name: string]> = {
+  L: ['^FTSE', 'FTSE 100'], DE: ['^GDAXI', 'DAX'], F: ['^GDAXI', 'DAX'], PA: ['^FCHI', 'CAC 40'], AS: ['^AEX', 'AEX'], BR: ['^BFX', 'BEL 20'], MI: ['FTSEMIB.MI', 'FTSE MIB'],
+  MC: ['^IBEX', 'IBEX 35'], SW: ['^SSMI', 'SMI'], ST: ['^OMX', 'OMX Stockholm 30'], T: ['^N225', 'Nikkei 225'], HK: ['^HSI', 'Hang Seng'], TO: ['^GSPTSE', 'S&P/TSX'], V: ['^GSPTSE', 'S&P/TSX'],
+  AX: ['^AXJO', 'S&P/ASX 200'], NS: ['^NSEI', 'Nifty 50'], BO: ['^BSESN', 'Sensex'], KS: ['^KS11', 'KOSPI'], SS: ['000001.SS', 'Shanghai Composite'], SA: ['^BVSP', 'Bovespa']
+};
+const US_INDEX: [string, string] = ['^GSPC', 'S&P 500'];
+/** US indices people set beside the S&P 500. A volatility index or a bond yield has no market to beat. */
+const US_BESIDE = new Set(['^IXIC', '^NDX', '^DJI', '^RUT']);
+
+/** What a symbol is measured against. Nothing for a commodity, a currency, a yield, or the index itself. Pure. */
+export const marketFor = (symbol: string): { symbol: string; name: string } | null => {
+  const pair = (p: [string, string] | undefined) => (p && p[0] !== symbol ? { symbol: p[0], name: p[1] } : null);
+  if (/^[A-Z0-9]{2,10}-USD$/.test(symbol)) return symbol === 'BTC-USD' ? null : { symbol: 'BTC-USD', name: 'Bitcoin' };
+  if (symbol.startsWith('^')) return US_BESIDE.has(symbol) ? pair(US_INDEX) : null;
+  if (/[=]/.test(symbol) || symbol === 'DX-Y.NYB') return null;
+  const ending = /\.([A-Z]{1,2})$/.exec(symbol)?.[1];
+  // "BRK.B" and "BRK-B" are share classes, not exchanges.
+  if (ending && ending !== 'A' && ending !== 'B') return pair(INDEX_OF[ending]);
+  return pair(US_INDEX);
+};
+
+/** The fund that holds a US sector, by the name Yahoo gives the sector. */
+const SECTOR_FUND: Record<string, [symbol: string, name: string]> = {
+  Technology: ['XLK', 'US technology shares'], 'Financial Services': ['XLF', 'US financial shares'], Healthcare: ['XLV', 'US health care shares'], Energy: ['XLE', 'US energy shares'],
+  'Consumer Cyclical': ['XLY', 'US consumer shares'], 'Consumer Defensive': ['XLP', 'US household goods shares'], Industrials: ['XLI', 'US industrial shares'], 'Basic Materials': ['XLB', 'US materials shares'],
+  Utilities: ['XLU', 'US utility shares'], 'Real Estate': ['XLRE', 'US property shares'], 'Communication Services': ['XLC', 'US communication shares']
+};
+
+/** Points of the market's line on a quote: a quiet line behind the price, on every quote kept in a chat. */
+const AGAINST_POINTS = 32;
+const MOVE_RANGES: StockRange[] = ['5D', '1M', '6M', '1Y', '5Y', 'MAX'];
+/** How far something moved over each range, cut by the same calendar as a quote's own ranges, and its line when asked. */
+const readAgainst = async (of: { symbol: string; name: string; kind: QuoteAgainst['kind'] }, until: number, withLine: boolean): Promise<QuoteAgainst | undefined> => {
+  const windows = await Promise.allSettled([
+    yahooChart(of.symbol, '1d', '2m', until),
+    yahooChart(of.symbol, '5y', '1d', until),
+    ...(withLine ? [yahooChart(of.symbol, '5d', '15m', until), yahooChart(of.symbol, 'max', '1mo', until)] : [])
   ]);
-
-  const intraday = intradayR.status === 'fulfilled' ? intradayR.value : undefined;
-  const week = weekR.status === 'fulfilled' ? weekR.value : undefined;
-  const daily = dailyR.status === 'fulfilled' ? dailyR.value : undefined;
-  const max = maxR.status === 'fulfilled' ? maxR.value : undefined;
-  const primary = intraday || daily || max;
-  if (!primary) throw new Error('Yahoo chart unavailable');
-  const meta = primary.meta;
-
-  const price = num(meta.regularMarketPrice) ?? daily?.points.at(-1)?.close;
-  if (price === undefined) throw new Error('No price');
-  const prevClose = num(meta.chartPreviousClose) ?? num(meta.previousClose) ?? daily?.points.at(-2)?.close;
-  const change = prevClose !== undefined ? price - prevClose : 0;
-  const changePercent = prevClose ? (change / prevClose) * 100 : 0;
-
-  const dailyPts = daily?.points ?? [];
-  const ranges = rangesFrom({ intraday, week, daily, max }, (pts) => thinRange(pts, QUOTE_POINTS));
-
-  const stats: StockStats = {
-    week52High: num(meta.fiftyTwoWeekHigh),
-    week52Low: num(meta.fiftyTwoWeekLow)
+  const [intraday, daily, week, max] = windows.map(valueOf);
+  const meta = newestMeta([intraday, daily, week, max]);
+  const price = num(meta?.regularMarketPrice);
+  if (!meta || price === undefined) return undefined;
+  const at = num(meta.regularMarketTime);
+  const day = at !== undefined ? exchangeDay(at, meta.exchangeTimezoneName) : undefined;
+  const ranges = rangesFrom(
+    { intraday: intraday?.points, week: week?.points, daily: daily && pointsWith(daily.points, price, day), max: max && pointsWith(max.points, price, day) },
+    (pts) => pts
+  );
+  const { changePercent } = moveFrom(price, previousCloseOf({ intraday, daily }, meta));
+  const moves: QuoteAgainst['moves'] = changePercent !== undefined ? { '1D': Number(changePercent.toFixed(2)) } : {};
+  for (const range of MOVE_RANGES) {
+    // Without the five-day window the first of these days is not the one the quote starts on.
+    if (range === '5D' && !week) continue;
+    const first = ranges?.[range]?.[0]?.close;
+    if (first) moves[range] = Number(((price / first - 1) * 100).toFixed(2));
+  }
+  if (!Object.keys(moves).length) return undefined;
+  return {
+    ...of,
+    ...(changePercent !== undefined ? { changePercent } : {}),
+    moves,
+    ...(withLine && ranges ? { ranges: Object.fromEntries(Object.entries(ranges).map(([r, pts]) => [r, evenRange(pts, AGAINST_POINTS)])) } : {})
   };
+};
+/** The sector a US company belongs to, by the fund that holds it. */
+const sectorFor = (symbol: string, company: YahooCompany | undefined): { symbol: string; name: string } | null => {
+  const fund = !/[.^=]/.test(symbol) && company?.sector ? SECTOR_FUND[company.sector] : undefined;
+  return fund && fund[0] !== symbol ? { symbol: fund[0], name: fund[1] } : null;
+};
 
-  const name =
-    FRIENDLY_NAMES[symbol] ||
-    (typeof meta.longName === 'string' && meta.longName) ||
-    (typeof meta.shortName === 'string' ? (meta.shortName as string) : undefined) ||
-    symbol;
-  const exchange =
-    (typeof meta.fullExchangeName === 'string' && meta.fullExchangeName) ||
-    (typeof meta.exchangeName === 'string' ? (meta.exchangeName as string) : undefined);
-  const marketState = typeof meta.marketState === 'string' ? MARKET_STATE[meta.marketState as string] : undefined;
-  const asOf = num(meta.regularMarketTime) ? new Date((meta.regularMarketTime as number) * 1000).toISOString().slice(0, 10) : undefined;
+/** Dividends, splits and results inside the last five years, oldest first. */
+const eventsOf = (daily: YahooChart | undefined, results: { date: string; url: string }[] | undefined): QuoteEvent[] | undefined => {
+  const from = daily?.points[0]?.date;
+  const told = (results ?? []).filter((r) => from !== undefined && r.date >= from).map((r): QuoteEvent => ({ date: r.date, kind: 'results', url: r.url }));
+  const paid = (daily?.events ?? []).slice(-60);
+  const all = [...paid, ...told].sort((a, b) => a.date.localeCompare(b.date));
+  return all.length ? all : undefined;
+};
 
-  // Enrichments — parallel, each degrades to undefined.
-  const [fund, related, headlines] = await Promise.allSettled([
-    yfFundamentals(symbol, signal),
-    yfRelated(symbol, signal),
-    yfHeadlines(name, signal)
+/** The price windows get this long; what surrounds the price gets what is left before the tool's own limit. */
+const PRICE_MS = 9_000;
+const EXTRAS_MS = 4_500;
+
+/** The full quote from Yahoo. Throws when no window gave a price. */
+const fromYahoo = async (symbol: string): Promise<StockQuoteArtifact> => {
+  const until = Date.now() + PRICE_MS;
+  // The day with its newest price, 15-minute bars for five days, five years of days, and months for the long view.
+  const windows = await Promise.allSettled([
+    yahooChart(symbol, '1d', '2m', until),
+    yahooChart(symbol, '5d', '15m', until),
+    yahooChart(symbol, '5y', '1d', until),
+    yahooChart(symbol, 'max', '1mo', until)
   ]);
-  const fundStats = fund.status === 'fulfilled' ? fund.value : undefined;
-  const mergedStats: StockStats = { ...stats, ...(fundStats || {}) };
+  const [intraday, week, daily, max] = windows.map(valueOf);
+  const meta = newestMeta([intraday, daily, week, max]);
+  if (!meta) throw yahooFailure(windows);
+  const price = num(meta.regularMarketPrice) ?? lastCloseOf([daily]);
+  if (price === undefined) throw new Error('Yahoo sent no price');
 
-  // Candlesticks from the daily series (~60 most recent sessions).
-  const candles: StockCandle[] | undefined = daily && daily.candles.length > 1 ? daily.candles.slice(-60).map(roundCandle) : undefined;
+  const previousClose = previousCloseOf({ intraday, daily }, meta);
+  const { stamp, asOf, marketState } = yahooStamp(symbol, meta, daily?.points.at(-1)?.date);
+  const day = num(meta.regularMarketTime) !== undefined ? asOf : undefined;
+  const days = daily && pointsWith(daily.points, price, day);
+  const sessions = daily && candlesWith(daily.candles, meta, price, day);
+  const name = nameOf(symbol, meta);
+
+  // The price is in hand: figures, related companies and headlines never hold it up for long.
+  const extras = Date.now() + EXTRAS_MS;
+  const share = /^[A-Z]{1,5}(?:[.-][A-Z])?$/.test(symbol);
+  const market = marketFor(symbol);
+  const known = yahooCompany(symbol, extras).catch(() => undefined);
+  const [company, related, headlines, theMarket, theSector, told] = await Promise.all([
+    within(known, extras),
+    within(relatedPeers(symbol, extras), extras),
+    within(headlinesFor(name, extras), extras),
+    market ? within(readAgainst({ ...market, kind: 'market' }, extras, true), extras) : undefined,
+    within(known.then((c) => { const fund = sectorFor(symbol, c); return fund ? readAgainst({ ...fund, kind: 'sector' }, extras, false) : undefined; }), extras),
+    share ? within(resultsDays(symbol), extras) : undefined
+  ]);
+  const facts = company?.stats;
+  const against = [theMarket, theSector].filter((a): a is QuoteAgainst => a !== undefined);
+  const events = eventsOf(daily, told);
+  const results: QuoteResults | undefined =
+    company?.quarters || company?.next
+      ? {
+          quarters: company.quarters ?? [],
+          ...(company.next ? { next: company.next } : {}),
+          source: { source: 'Yahoo Finance', url: `https://finance.yahoo.com/quote/${encodeURIComponent(symbol)}/analysis/` }
+        }
+      : undefined;
+  const stats: StockStats = {
+    ...facts,
+    week52High: num(meta.fiftyTwoWeekHigh) ?? facts?.week52High,
+    week52Low: num(meta.fiftyTwoWeekLow) ?? facts?.week52Low
+  };
 
   return {
     symbol,
     name,
     price,
-    change,
-    changePercent,
-    open: num(meta.regularMarketOpen) ?? num(intraday?.candles?.[0]?.open) ?? num(daily?.candles.at(-1)?.open),
+    ...moveFrom(price, previousClose),
+    stamp,
+    open: num(meta.regularMarketOpen) ?? intraday?.candles[0]?.open ?? daily?.candles.at(-1)?.open,
     high: num(meta.regularMarketDayHigh),
     low: num(meta.regularMarketDayLow),
     volume: num(meta.regularMarketVolume),
-    previousClose: prevClose,
+    previousClose,
     asOf,
     currency: typeof meta.currency === 'string' ? meta.currency : undefined,
-    exchange,
+    exchange:
+      (typeof meta.fullExchangeName === 'string' && meta.fullExchangeName) ||
+      (typeof meta.exchangeName === 'string' ? meta.exchangeName : undefined),
     marketState,
-    series: dailyPts.length ? evenRange(sliceTail(dailyPts, 30), 30) : intraday && thinRange(intraday.points, QUOTE_POINTS),
-    ranges,
-    candles,
-    candleSets: daily && candleSetsOf(daily.candles),
-    stats: Object.values(mergedStats).some((v) => v !== undefined) ? mergedStats : undefined,
-    headlines: headlines.status === 'fulfilled' ? headlines.value : undefined,
-    related: related.status === 'fulfilled' ? related.value : undefined
+    series: days?.length ? evenRange(sliceTail(days, 30), 30) : intraday && thinRange(intraday.points, QUOTE_POINTS),
+    ranges: rangesFrom({ intraday: intraday?.points, week: week?.points, daily: days, max: max && pointsWith(max.points, price, day) }, (pts) => thinRange(pts, QUOTE_POINTS)),
+    candles: sessions && sessions.length > 1 ? sessions.slice(-60).map(roundCandle) : undefined,
+    candleSets: sessions && candleSetsOf(sessions),
+    stats: Object.values(stats).some((v) => v !== undefined) ? stats : undefined,
+    headlines,
+    related,
+    ...(against.length ? { against } : {}),
+    ...(events ? { events } : {}),
+    ...(results ? { results } : {}),
+    ...(company?.sector ? { sector: company.sector } : {}),
+    ...(company?.industry ? { industry: company.industry } : {})
   };
 };
 
-// Stooq fallback: basic quote + ~30-session sparkline (no fundamentals/peers).
-const getStooqQuote = async (rawSymbol: string, signal?: AbortSignal): Promise<StockQuoteArtifact> => {
-  const symbol = normalizeSymbol(rawSymbol);
-  if (!symbol) throw new Error('No ticker symbol was provided.');
-  const quoteCsv = await fetchText(`${QUOTE_URL}?s=${encodeURIComponent(symbol)}&f=sd2t2ohlcvn&h&e=csv`, signal);
-  const quote = parseStooqQuoteCsv(quoteCsv);
-  if (!quote || quote.close === undefined) throw new Error(`No quote found for "${rawSymbol}".`);
+// ------------------------------------------------------------------------- backups -----
 
-  let series: StockPoint[] = [];
-  try {
-    const since = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000);
-    const histCsv = await fetchText(
-      `${HISTORY_URL}?s=${encodeURIComponent(symbol)}&d1=${yyyymmdd(since)}&d2=${yyyymmdd(new Date())}&i=d`,
-      signal
-    );
-    series = parseStooqHistoryCsv(histCsv, 30);
-  } catch {
-    /* sparkline is optional */
-  }
+/** "EURUSD=X" and "JPY=X" (dollars into yen) as a pair of currencies. */
+export const currencyPair = (symbol: string): { base: string; quote: string } | null => {
+  const m = /^([A-Z]{3})?([A-Z]{3})=X$/.exec(symbol);
+  return m && m[1] !== m[2] ? { base: m[1] ?? 'USD', quote: m[2] } : null;
+};
 
-  const price = quote.close;
-  const previousClose = series.length >= 2 ? series[series.length - 2].close : quote.open;
-  const change = typeof previousClose === 'number' ? price - previousClose : 0;
-  const changePercent = typeof previousClose === 'number' && previousClose !== 0 ? (change / previousClose) * 100 : 0;
+/** A currency pair from the published reference rates: one rate a day, and its day is on it. */
+const fromReferenceRates = async (symbol: string, pair: { base: string; quote: string }): Promise<StockQuoteArtifact> => {
+  const start = new Date(Date.now() - 366 * 86_400_000).toISOString().slice(0, 10);
+  const [latest, history] = await Promise.all([
+    latestRates(pair.base, [pair.quote]),
+    rateHistory(pair.base, pair.quote, start).catch(() => [])
+  ]);
+  const price = latest.rates[pair.quote];
+  const date = latest.dates[pair.quote];
+  if (price === undefined) throw new Error(`no published rate for ${pair.base}/${pair.quote}`);
+  const source = latest.sources[pair.quote];
+  const daily = [...history.filter((p) => p.date < date).map((p) => ({ date: p.date, close: p.rate })), { date, close: price }];
+  const previousClose = daily.at(-2)?.close;
+  const stamp = stampAt({ source: source.title.replace(/ \(.*\)$/, ''), url: source.url, at: date, note: 'Reference rate, not a market price' });
   return {
-    symbol: quote.symbol,
-    name: quote.name,
+    symbol,
+    name: `${pair.base} to ${pair.quote}`,
     price,
-    change,
-    changePercent,
-    open: quote.open,
-    high: quote.high,
-    low: quote.low,
-    volume: quote.volume,
-    previousClose: typeof previousClose === 'number' ? previousClose : undefined,
-    asOf: quote.date,
-    series: series.length ? series : undefined
+    ...moveFrom(price, previousClose),
+    previousClose,
+    asOf: date,
+    currency: pair.quote,
+    stamp: latest.kept.includes(pair.quote) ? keptStamp(stamp) : stamp,
+    ...dailyRanges(daily)
   };
 };
 
-// Quotes within a minute are "live enough" for chat display; the cache collapses
-// repeated agent calls (comparisons, monitors, dashboards) into one upstream fetch.
-const quoteCache = new TtlCache<StockQuoteArtifact>(60_000, 300);
-
-export const getStockQuote = async (rawSymbol: string, signal?: AbortSignal): Promise<StockQuoteArtifact> => {
-  const trimmed = rawSymbol?.trim();
-  if (!trimmed) throw new Error('No ticker symbol was provided.');
-  // The compute is shared across coalesced callers, so it must NOT be tied to the
-  // first caller's abort signal (their cancel would reject everyone else's await);
-  // the internal per-request timeouts bound it instead.
-  const cacheKey = trimmed.toLowerCase();
-  void signal;
-  return quoteCache.getOrSet(cacheKey, () => getStockQuoteUncached(trimmed, undefined));
+/** Published by US agencies once a working day: the spot price of a fuel, the yield of a Treasury. */
+const DAILY_SERIES: Record<string, { id: string; name: string; note: string; currency?: string }> = {
+  'CL=F': { id: 'DCOILWTICO', name: 'WTI crude oil', note: 'Spot price, not the futures price', currency: 'USD' },
+  'BZ=F': { id: 'DCOILBRENTEU', name: 'Brent crude oil', note: 'Spot price, not the futures price', currency: 'USD' },
+  'NG=F': { id: 'DHHNGSP', name: 'Natural gas (Henry Hub)', note: 'Spot price, not the futures price', currency: 'USD' },
+  '^TNX': { id: 'DGS10', name: 'US 10-year Treasury yield', note: 'Yield in percent' },
+  '^TYX': { id: 'DGS30', name: 'US 30-year Treasury yield', note: 'Yield in percent' },
+  '^FVX': { id: 'DGS5', name: 'US 5-year Treasury yield', note: 'Yield in percent' }
+};
+const fromDailySeries = async (symbol: string): Promise<StockQuoteArtifact> => {
+  const spec = DAILY_SERIES[symbol];
+  const daily = (await fredSeries(spec.id, { limit: 262, timeoutMs: 4_000 })).map((o) => ({ date: o.date, close: o.value })).reverse();
+  const last = daily.at(-1);
+  if (!last) throw new Error('FRED has no recent price');
+  const previousClose = daily.at(-2)?.close;
+  return {
+    symbol,
+    name: spec.name,
+    price: last.close,
+    ...moveFrom(last.close, previousClose),
+    previousClose,
+    asOf: last.date,
+    currency: spec.currency,
+    stamp: stampAt({ source: 'FRED', url: fredSeriesUrl(spec.id), at: last.date, note: spec.note }),
+    ...dailyRanges(daily)
+  };
 };
 
-const getStockQuoteUncached = async (trimmed: string, signal?: AbortSignal): Promise<StockQuoteArtifact> => {
-  // Map "gold"/"oil"/"the S&P"/"EURUSD" → a real Yahoo symbol before quoting.
-  const symbol = resolveMarketSymbol(trimmed);
-  // ACCURACY-FIRST chain: Yahoo's consolidated tape is the primary for everything —
-  // real market-wide price/volume, true 52-week range, fundamentals, 5Y/MAX history,
-  // peers. Alpaca (IEX feed) is the FALLBACK for plain US equities when Yahoo is
-  // blocked: it keeps a live price + 1Y chart alive, but IEX is a thin slice of the
-  // market (its volume and ranges understate the consolidated tape), so it must
-  // never preempt Yahoo — running it first is what made cards inaccurate and bare
-  // (no name/fundamentals/5Y) the moment Alpaca keys were configured. Stooq stays
-  // the last-resort basic quote. When EVERY source fails, the error names each
-  // source's reason — datacenter IP blocks are invisible without this.
-  const failures: string[] = [];
-  try {
-    return await getYahooQuote(symbol, signal);
-  } catch (err) {
-    failures.push(`Yahoo: ${(err as Error)?.message || 'failed'}`);
+/** The coin behind a dollar pair ("BTC-USD"), when it is one of the big ones. */
+const coinOf = (symbol: string) => (/^[A-Z]{2,5}-USD$/.test(symbol) ? resolveKnownCoin(symbol.slice(0, -4)) : null);
+
+/** The source to ask when Yahoo does not answer, by what kind of thing the symbol is. */
+const backupFor = (symbol: string): { name: string; read: () => Promise<StockQuoteArtifact> } | null => {
+  const coin = coinOf(symbol);
+  if (coin) return { name: 'Coin prices', read: async () => ({ ...(await coinQuote(coin, 'usd', { yahoo: false })), symbol }) };
+  const pair = currencyPair(symbol);
+  if (pair) return { name: 'Reference rates', read: () => fromReferenceRates(symbol, pair) };
+  if (DAILY_SERIES[symbol] && fredEnabled()) return { name: 'FRED', read: () => fromDailySeries(symbol) };
+  if (alpacaEnabled() && isAlpacaSymbol(symbol)) return { name: 'Alpaca', read: () => getAlpacaQuote(symbol) };
+  return null;
+};
+
+// ---------------------------------------------------------------- the last price read ---
+
+/** What a quote keeps when it stands in later: the price and a small chart, not five years of candles. */
+const slim = (q: StockQuoteArtifact): StockQuoteArtifact => {
+  const { candles: _c, candleSets: _s, headlines: _h, related: _r, ranges: _g, against: _a, ...rest } = q;
+  return rest;
+};
+const lastRead = new TtlCache<StockQuoteArtifact>(24 * HOUR, 300);
+const standIn = (symbol: string): StockQuoteArtifact | undefined => {
+  const kept = lastRead.get(symbol);
+  return kept?.stamp && { ...kept, marketState: undefined, stamp: keptStamp(kept.stamp) };
+};
+
+export class QuoteUnavailableError extends Error {
+  /** `unknown`: a source answered that this symbol does not exist. */
+  constructor(readonly symbol: string, readonly unknown: boolean, readonly reasons: string[]) {
+    super(unknown ? `No market lists "${symbol}"` : `No source has a price for ${symbol} right now`);
+    this.name = 'QuoteUnavailableError';
   }
-  if (alpacaEnabled() && isAlpacaSymbol(symbol)) {
+}
+
+/** Yahoo, then the backup, then the last price read. */
+const chain = async (symbol: string, yahoo: () => Promise<StockQuoteArtifact>): Promise<StockQuoteArtifact> => {
+  const reasons: string[] = [];
+  let unknown = false;
+  try {
+    const quote = await yahoo();
+    lastRead.set(symbol, slim(quote));
+    return quote;
+  } catch (err) {
+    unknown = err instanceof UnknownSymbolError;
+    reasons.push(`Yahoo: ${(err as Error)?.message || 'failed'}`);
+  }
+  const backup = unknown ? null : backupFor(symbol);
+  if (backup) {
     try {
-      const quote = await getAlpacaQuote(symbol, signal);
-      const headlines = await yfHeadlines(quote.name || quote.symbol, signal);
-      return headlines ? { ...quote, headlines } : quote;
+      const quote = await backup.read();
+      // A figure read an hour ago from the whole market beats nothing, but a backup that answers now beats both.
+      if (quote.stamp?.timing !== 'kept') lastRead.set(symbol, slim(quote));
+      return quote;
     } catch (err) {
-      failures.push(`Alpaca: ${(err as Error)?.message || 'failed'}`);
+      reasons.push(`${backup.name}: ${(err as Error)?.message || 'failed'}`);
     }
   }
-  try {
-    return await getStooqQuote(symbol, signal);
-  } catch (err) {
-    failures.push(`Stooq: ${(err as Error)?.message || 'failed'}`);
-    throw new Error(failures.join(' · '));
-  }
+  // Which source refused, and how, is for the server log: people read what to do next.
+  console.warn(`[quotes] no price for ${symbol}: ${reasons.join(' | ')}`);
+  const kept = standIn(symbol);
+  if (kept) return kept;
+  throw new QuoteUnavailableError(symbol, unknown, reasons);
+};
+
+// -------------------------------------------------------------------------- readers -----
+
+const NO_SYMBOL = 'No ticker symbol was provided.';
+/** The symbol a person's words stand for: "gold", "the S&P", "aapl". */
+export const marketSymbol = (raw: string): string => {
+  const trimmed = raw?.trim();
+  if (!trimmed) throw new Error(NO_SYMBOL);
+  return yahooSymbol(resolveMarketSymbol(trimmed));
+};
+
+// A price read within the minute is as good as a new one, and every caller of the same symbol shares one read.
+const quoteCache = new TtlCache<StockQuoteArtifact>(60_000, 300);
+
+/** One market quote with its history, figures, related companies and headlines. */
+export const getStockQuote = async (rawSymbol: string, signal?: AbortSignal): Promise<StockQuoteArtifact> => {
+  const symbol = marketSymbol(rawSymbol);
+  return orStopped(quoteCache.getOrSet(symbol, () => chain(symbol, () => fromYahoo(symbol))), signal);
 };
 
 /** Price history per range for ONE symbol, WITHOUT the heavy enrichment (peers,
@@ -564,8 +583,9 @@ export interface StockRangeQuote {
   name?: string;
   currency?: string;
   last?: number;
+  stamp?: DataStamp;
   ranges?: Partial<Record<StockRange, StockPoint[]>>;
-  /** ~30 closes fallback when ranges are unavailable (Stooq path). */
+  /** ~30 closes when there are no ranges. */
   series?: StockPoint[];
 }
 
@@ -574,48 +594,48 @@ const rangesCache = new TtlCache<StockRangeQuote>(60_000, 300);
 /** Bucketed price history for one asset, cheap enough to fan out across a comparison.
  * Same range windows as get_stock, but skips peers/news/fundamentals. */
 export const getStockRanges = async (rawSymbol: string, signal?: AbortSignal): Promise<StockRangeQuote> => {
-  const trimmed = rawSymbol?.trim();
-  if (!trimmed) throw new Error('No ticker symbol was provided.');
-  void signal;
-  return rangesCache.getOrSet(trimmed.toLowerCase(), () => getStockRangesUncached(trimmed, undefined));
+  const symbol = marketSymbol(rawSymbol);
+  return orStopped(rangesCache.getOrSet(symbol, () => readRanges(symbol)), signal);
 };
 
-const getStockRangesUncached = async (trimmed: string, signal?: AbortSignal): Promise<StockRangeQuote> => {
-  const resolved = resolveMarketSymbol(trimmed);
-  const symbol = yahooSymbol(resolved);
-  const friendly = FRIENDLY_NAMES[resolved];
-  try {
-    const [intradayR, dailyR, maxR] = await Promise.allSettled([
-      yfChart(symbol, '1d', '2m', signal),
-      yfChart(symbol, '5y', '1d', signal),
-      yfChart(symbol, 'max', '1mo', signal)
+const readRanges = async (symbol: string): Promise<StockRangeQuote> => {
+  const quote = await chain(symbol, async () => {
+    const until = Date.now() + PRICE_MS;
+    const windows = await Promise.allSettled([
+      yahooChart(symbol, '1d', '2m', until),
+      yahooChart(symbol, '5y', '1d', until),
+      yahooChart(symbol, 'max', '1mo', until)
     ]);
-    const intraday = intradayR.status === 'fulfilled' ? intradayR.value : undefined;
-    const daily = dailyR.status === 'fulfilled' ? dailyR.value : undefined;
-    const max = maxR.status === 'fulfilled' ? maxR.value : undefined;
-    const primary = intraday || daily || max;
-    if (!primary) throw new Error('Yahoo chart unavailable');
-    const meta = primary.meta;
-    const last = num(meta.regularMarketPrice) ?? daily?.points.at(-1)?.close ?? intraday?.points.at(-1)?.close;
-    // Daily closes only (no 15-minute window), and every line keeps the same days.
-    const ranges = rangesFrom({ intraday, daily, max }, (pts) => evenRange(pts, COMPARE_POINTS));
-    const name =
-      friendly ||
-      (typeof meta.shortName === 'string' && meta.shortName) ||
-      (typeof meta.longName === 'string' ? (meta.longName as string) : undefined) ||
-      symbol;
+    const [intraday, daily, max] = windows.map(valueOf);
+    const meta = newestMeta([intraday, daily, max]);
+    if (!meta) throw yahooFailure(windows);
+    const price = num(meta.regularMarketPrice) ?? lastCloseOf([daily, intraday]);
+    if (price === undefined) throw new Error('Yahoo sent no price');
+    const { stamp, asOf } = yahooStamp(symbol, meta, daily?.points.at(-1)?.date);
+    const day = num(meta.regularMarketTime) !== undefined ? asOf : undefined;
+    const days = daily && pointsWith(daily.points, price, day);
     return {
       symbol,
-      name,
+      name: nameOf(symbol, meta),
       currency: typeof meta.currency === 'string' ? meta.currency : undefined,
-      last,
-      ranges
+      price,
+      ...moveFrom(price, previousCloseOf({ intraday, daily }, meta)),
+      asOf,
+      stamp,
+      series: days?.length ? evenRange(sliceTail(days, 30), 30) : undefined,
+      // Daily closes only (no 15-minute window), and every line keeps the same days.
+      ranges: rangesFrom({ intraday: intraday?.points, daily: days, max: max && pointsWith(max.points, price, day) }, (pts) => evenRange(pts, COMPARE_POINTS))
     };
-  } catch {
-    // Stooq fallback: a basic quote with ~30 daily closes as `series`.
-    const q = await getStooqQuote(resolved, signal);
-    return { symbol: q.symbol, name: friendly || q.name, currency: q.currency, last: q.price, series: q.series };
-  }
+  });
+  return {
+    symbol: quote.symbol,
+    name: quote.name,
+    currency: quote.currency,
+    last: quote.price,
+    stamp: quote.stamp,
+    ranges: quote.ranges,
+    series: quote.ranges ? undefined : quote.series
+  };
 };
 
 /** A trimmed quote for building watchlists/heatmaps where the full enrichment
@@ -624,55 +644,195 @@ export interface LightQuote {
   symbol: string;
   name?: string;
   price: number;
-  change: number;
-  changePercent: number;
+  /** Since the previous close. Absent when that is not known. */
+  change?: number;
+  changePercent?: number;
   currency?: string;
-  /** ~20–30 recent closes for a sparkline. */
+  /** Recent closes for a sparkline. */
   spark?: number[];
+  /** The day of each point in `spark`. */
+  sparkDates?: string[];
+  /** The period `spark` covers, for people. */
+  sparkRange?: string;
+  stamp?: DataStamp;
 }
 
-// Fast quote: one intraday window (live tick + meta) + one month of daily closes
-// for a spark. Degrades to the Stooq quote if Yahoo is blocked. Never throws on a
-// recoverable gap — callers Promise.allSettled across a watchlist.
+const LIGHT_MS = 6_000;
+
+const lightFromYahoo = async (symbol: string): Promise<StockQuoteArtifact> => {
+  const until = Date.now() + LIGHT_MS;
+  // A quote card may already have read five years of days: a month of them needs no second read.
+  const kept = keptYahooChart(symbol, '5y', '1d');
+  const windows = await Promise.allSettled([
+    yahooChart(symbol, '1d', '2m', until),
+    kept ? Promise.resolve(kept) : yahooChart(symbol, '1mo', '1d', until)
+  ]);
+  const [intraday, month] = windows.map(valueOf);
+  const meta = newestMeta([intraday, month]);
+  if (!meta) throw yahooFailure(windows);
+  const price = num(meta.regularMarketPrice) ?? lastCloseOf([month, intraday]);
+  if (price === undefined) throw new Error('Yahoo sent no price');
+  const { stamp, asOf } = yahooStamp(symbol, meta, month?.points.at(-1)?.date);
+  const days = month && pointsWith(month.points, price, num(meta.regularMarketTime) !== undefined ? asOf : undefined);
+  return {
+    symbol,
+    name: nameOf(symbol, meta),
+    price,
+    ...moveFrom(price, previousCloseOf({ intraday, month }, meta)),
+    asOf,
+    currency: typeof meta.currency === 'string' ? meta.currency : undefined,
+    stamp,
+    series: days && lastDays(days, '1M'),
+    ranges: intraday && !days ? { '1D': intraday.points } : undefined
+  };
+};
+
+const lightOf = (q: StockQuoteArtifact): LightQuote => {
+  const month = (q.ranges?.['1M'] ?? q.series ?? []).slice(-31);
+  const line = month.length > 1 ? month : (q.ranges?.['1D'] ?? []).slice(-160);
+  return {
+    symbol: q.symbol,
+    name: q.name,
+    price: q.price,
+    ...(q.change !== undefined ? { change: q.change, changePercent: q.changePercent } : {}),
+    currency: q.currency,
+    stamp: q.stamp,
+    ...(line.length > 1 ? { spark: line.map((p) => p.close), ...(month.length > 1 ? { sparkDates: line.map((p) => p.date) } : {}), sparkRange: month.length > 1 ? 'past month' : 'today' } : {})
+  };
+};
+
+/** One quick quote: the price, the change and a small chart. */
 export const getLightQuote = async (rawSymbol: string, signal?: AbortSignal): Promise<LightQuote> => {
-  const trimmed = rawSymbol?.trim();
-  if (!trimmed) throw new Error('No ticker symbol was provided.');
-  // Map "gold"/"oil"/"the S&P"/"EURUSD" → a real Yahoo symbol, same as get_stock.
-  const resolved = resolveMarketSymbol(trimmed);
-  const symbol = yahooSymbol(resolved);
-  const friendly = FRIENDLY_NAMES[resolved];
-  try {
-    const [intradayR, monthR] = await Promise.allSettled([
-      yfChart(symbol, '1d', '5m', signal),
-      yfChart(symbol, '1mo', '1d', signal)
-    ]);
-    const intraday = intradayR.status === 'fulfilled' ? intradayR.value : undefined;
-    const month = monthR.status === 'fulfilled' ? monthR.value : undefined;
-    const primary = intraday || month;
-    if (!primary) throw new Error('No chart data');
-    const meta = primary.meta;
-    const price = num(meta.regularMarketPrice) ?? month?.points.at(-1)?.close ?? intraday?.points.at(-1)?.close;
-    if (price === undefined) throw new Error('No price');
-    const prev = num(meta.chartPreviousClose) ?? num(meta.previousClose) ?? month?.points.at(-2)?.close;
-    const change = prev !== undefined ? price - prev : 0;
-    const changePercent = prev ? (change / prev) * 100 : 0;
-    const name =
-      friendly ||
-      (typeof meta.shortName === 'string' && meta.shortName) ||
-      (typeof meta.longName === 'string' ? (meta.longName as string) : undefined) ||
-      symbol;
-    const spark = (month?.points ?? intraday?.points ?? []).map((p) => p.close).slice(-30);
-    return { symbol, name, price, change, changePercent, currency: typeof meta.currency === 'string' ? meta.currency : undefined, spark: spark.length > 1 ? spark : undefined };
-  } catch {
-    const q = await getStooqQuote(resolved, signal);
+  const symbol = marketSymbol(rawSymbol);
+  return orStopped(chain(symbol, () => lightFromYahoo(symbol)).then(lightOf), signal);
+};
+
+/**
+ * Quick quotes for a list, in the order asked, and the names no source had a price for. US stocks Yahoo refuses are asked
+ * for together, in one call.
+ */
+export const getLightQuotes = async (rawSymbols: string[], signal?: AbortSignal): Promise<{ quotes: LightQuote[]; missing: string[] }> => {
+  const asked = [...new Map(rawSymbols.filter((s) => s?.trim()).map((s) => [marketSymbol(s), s.trim()])).entries()];
+  const found = new Map<string, LightQuote>();
+  const refused: string[] = [];
+  const work = async () => {
+    await Promise.all(
+      asked.map(async ([symbol]) => {
+        const together = alpacaEnabled() && isAlpacaSymbol(symbol);
+        try {
+          if (!together) {
+            found.set(symbol, lightOf(await chain(symbol, () => lightFromYahoo(symbol))));
+            return;
+          }
+          const quote = await lightFromYahoo(symbol);
+          lastRead.set(symbol, quote);
+          found.set(symbol, lightOf(quote));
+        } catch (err) {
+          if (together && !(err instanceof UnknownSymbolError)) refused.push(symbol);
+        }
+      })
+    );
+    if (!refused.length) return;
+    const prices = await getAlpacaPrices(refused).catch((err: unknown) => {
+      console.warn(`[quotes] no price for ${refused.join(', ')}: ${(err as Error)?.message || 'failed'}`);
+      return new Map() as Awaited<ReturnType<typeof getAlpacaPrices>>;
+    });
+    for (const symbol of refused) {
+      const price = prices.get(symbol);
+      const kept = standIn(symbol);
+      if (price) {
+        const { previousClose: _p, ...rest } = price;
+        found.set(symbol, { symbol, name: kept?.name, currency: 'USD', ...rest, ...(kept ? { spark: lightOf(kept).spark, sparkRange: lightOf(kept).sparkRange } : {}) });
+      } else if (kept) found.set(symbol, lightOf(kept));
+    }
+  };
+  await orStopped(work(), signal);
+  return {
+    quotes: asked.flatMap(([symbol]) => found.get(symbol) ?? []),
+    missing: asked.flatMap(([symbol, typed]) => (found.has(symbol) ? [] : [typed]))
+  };
+};
+
+/** A year of daily closes and what the share paid, for adding holdings up. Undefined when nobody has the days. */
+export const getYear = async (rawSymbol: string, signal?: AbortSignal): Promise<{ points: StockPoint[]; events?: QuoteEvent[] } | undefined> => {
+  const symbol = marketSymbol(rawSymbol);
+  const daily = await orStopped(yahooChart(symbol, '5y', '1d', Date.now() + LIGHT_MS).catch(() => undefined), signal);
+  const points = daily && lastDays(daily.points, '1Y');
+  return points && points.length > 1 ? { points, ...(daily.events ? { events: daily.events } : {}) } : undefined;
+};
+
+/** A name on a market map: how far it moved today and what the whole company is worth. */
+export interface MapQuote {
+  symbol: string;
+  name?: string;
+  price: number;
+  changePercent?: number;
+  marketCap?: number;
+  currency?: string;
+  stamp?: DataStamp;
+}
+/** Up to this many names come from the backup: it is asked name by name. */
+const MAP_BACKUP = 16;
+/** Many names in one call, with their market values. When that call is refused, the first few come one by one, without. */
+export const getMapQuotes = async (rawSymbols: string[], signal?: AbortSignal): Promise<{ quotes: MapQuote[]; missing: string[] }> => {
+  const asked = [...new Map(rawSymbols.filter((s) => s?.trim()).map((s) => [marketSymbol(s), s.trim()])).entries()];
+  const rows = await orStopped(yahooQuotes(asked.map(([s]) => s), Date.now() + LIGHT_MS).catch(() => []), signal);
+  const quotes = rows.map((r): MapQuote => {
+    const stamp = yahooStamp(r.symbol, r.meta).stamp;
+    return { symbol: r.symbol, name: FRIENDLY_NAMES[r.symbol] ?? r.name, price: r.price, ...(r.changePercent !== undefined ? { changePercent: r.changePercent } : {}), ...(r.marketCap ? { marketCap: r.marketCap } : {}), currency: r.currency, stamp };
+  });
+  if (!quotes.length) {
+    const light = await getLightQuotes(asked.slice(0, MAP_BACKUP).map(([s]) => s), signal);
+    return { quotes: light.quotes.map(({ symbol, name, price, changePercent, currency, stamp }) => ({ symbol, name, price, changePercent, currency, stamp })), missing: [...light.missing, ...asked.slice(MAP_BACKUP).map(([, typed]) => typed)] };
+  }
+  const found = new Map(quotes.map((q) => [q.symbol, q]));
+  return { quotes: asked.flatMap(([s]) => found.get(s) ?? []), missing: asked.flatMap(([s, typed]) => (found.has(s) ? [] : [typed])) };
+};
+
+// ---------------------------------------------------------- when there is no number ---
+
+/** The next real steps for a symbol nobody has a price for: read again, or its own page. */
+const routesFor = (tool: string, args: Record<string, unknown>, symbol: string): NextRoute[] => {
+  const pages = [quotePageLink(symbol), exchangePageLink(symbol)].flatMap((l) => (l ? [{ kind: 'open_link' as const, ...l }] : []));
+  return [
+    { kind: 'retry_tool', tool, args, label: 'Try again now', hint: 'Reads the price again, here.' },
+    ...pages,
+    { kind: 'monitor', tool, args, label: 'Keep a live card here', hint: 'It fills in when a source answers, and reads again when you come back.' }
+  ];
+};
+
+/**
+ * What a tool answers when no source had a price: no figure anywhere, the reason in plain words, and where to go. `asked`
+ * is what the person or the model wrote.
+ */
+export const quoteUnavailable = (asked: string, err: unknown, call: { tool: string; args: Record<string, unknown> } = { tool: 'get_stock', args: { symbol: asked } }): ToolExecResult => {
+  const symbol = err instanceof QuoteUnavailableError ? err.symbol : yahooSymbol(resolveMarketSymbol(asked));
+  if (err instanceof QuoteUnavailableError && err.unknown) {
     return {
-      symbol: q.symbol,
-      name: friendly || q.name,
-      price: q.price,
-      change: q.change,
-      changePercent: q.changePercent,
-      currency: q.currency,
-      spark: q.series && q.series.length > 1 ? q.series.map((p) => p.close) : undefined
+      content: `No market lists "${asked}" under that symbol. No card was shown. Say so in one line and ask for the company's name or the right symbol; if you know which company is meant, call the tool again with its symbol. Do NOT invent a price.`,
+      failure: 'empty',
+      routes: [{ kind: 'compose', label: 'Try another symbol', hint: 'Type the company or its symbol.', text: 'What is the price of ' }],
+      notice: { level: 'warn', message: `No market lists "${asked}".`, fix: 'Check the symbol, or ask for the company by name.' }
     };
   }
+  const busy = isBudgetError(err);
+  return {
+    content: `No source has a price for "${asked}" right now${busy ? ' (too many price checks this minute)' : ''}. No card was shown. Say that in one line, then help with what does not need today's price. Buttons to try again and to open its quote page are shown. Do NOT invent a price and do NOT give one from memory, not even as a rough idea.`,
+    failure: 'provider',
+    routes: routesFor(call.tool, call.args, symbol),
+    notice: { level: 'warn', message: `No live price for ${symbol} right now.`, fix: 'Try again in a minute.' }
+  };
+};
+
+/** "AAPL from 2026-12-30 14:05 UTC": the line a tool adds for prices that are not from just now. */
+export const staleLine = (quotes: Pick<LightQuote, 'symbol' | 'stamp'>[]): string => {
+  const old = quotes.filter((q) => q.stamp?.timing === 'kept');
+  return old.length ? `No source answered for ${old.map((q) => `${q.symbol} (last read ${stampWhen(q.stamp?.at) || 'earlier'})`).join(', ')}: say those prices may have moved.` : '';
+};
+
+/** Test helper. */
+export const __resetQuotes = (): void => {
+  quoteCache.clear();
+  rangesCache.clear();
+  lastRead.clear();
 };

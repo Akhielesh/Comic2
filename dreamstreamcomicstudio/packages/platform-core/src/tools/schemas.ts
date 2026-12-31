@@ -325,7 +325,7 @@ export const EmailDraftOutputSchema = s.object({
   links: count(),
   warnings: codes,
 });
-export const DeckDraftOutputSchema = s.object({ draftId: id, slides: count(), overlaps: count('Pairs of content elements that overlap; the export is refused until it is 0.') });
+export const DeckDraftOutputSchema = s.object({ draftId: id, slides: count(), pictures: count('Pictures the app found for the slides that asked for one.') });
 export const DocDraftOutputSchema = s.object({ draftId: id, sections: count(), blocks: count() });
 export const RevisionOutputSchema = s.object({ draftId: id, rev: count(), applied: count(), rejected: count(), problems: codes });
 export const ProposalOutputSchema = s.object({ suggestions: count(), rejected: count(), problems: codes });

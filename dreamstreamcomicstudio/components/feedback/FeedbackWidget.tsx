@@ -7,6 +7,7 @@ import {
   sendFeedbackReport,
   type PreparedScreenshot
 } from '../../services/feedbackReports';
+import { FEEDBACK_REPORT_EVENT } from '../../services/openFeedbackReport';
 import { REPORT_LIMITS, type ReportKind } from '../../shared/feedbackReports';
 import { cn } from '../../lib/utils';
 import {
@@ -80,16 +81,20 @@ export const pastedImages = (data: DataTransfer | null): File[] =>
   data && !data.getData('text/plain') ? Array.from(data.files ?? []).filter((file) => /^image\/(?:png|jpeg|webp)$/.test(file.type)) : [];
 const OVER_LIMIT = 'Attach up to 10 screenshots. Remove one before adding more.';
 
+export interface FeedbackWidgetProps {
+  showLauncher?: boolean;
+  surface?: string;
+  ownerId?: string;
+  /** It hears openFeedbackReport from here on (FeedbackHost). */
+  onReady?: () => void;
+}
+
 /**
  * The global "Send feedback" pill and its panel (Atlas: the overlay surface over the scrim, a plain title,
  * the DS fields and the ink primary). Escape, the close button or a click on the scrim closes it, and focus
  * goes back to the pill, so a keyboard or screen-reader user keeps their place.
  */
-export const FeedbackWidget: React.FC<{ showLauncher?: boolean; surface?: string; ownerId?: string }> = ({
-  showLauncher = true,
-  surface,
-  ownerId
-}) => {
+export const FeedbackWidget: React.FC<FeedbackWidgetProps> = ({ showLauncher = true, surface, ownerId, onReady }) => {
   const [kind, setKind] = useState<ReportKind>('feedback');
   const [images, setImages] = useState<PreparedScreenshot[]>([]);
   const [preparing, setPreparing] = useState(false);
@@ -200,8 +205,9 @@ export const FeedbackWidget: React.FC<{ showLauncher?: boolean; surface?: string
       launch(detail?.kind === 'bug' ? 'bug' : 'feedback', undefined,
         typeof detail?.editorialContext === 'string' ? detail.editorialContext : undefined);
     };
-    window.addEventListener('dreamstream:open-feedback-report', handler);
-    return () => window.removeEventListener('dreamstream:open-feedback-report', handler);
+    window.addEventListener(FEEDBACK_REPORT_EVENT, handler);
+    onReady?.();
+    return () => window.removeEventListener(FEEDBACK_REPORT_EVENT, handler);
   }, []);
 
   useEffect(() => {

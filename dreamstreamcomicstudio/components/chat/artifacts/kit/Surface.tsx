@@ -1,54 +1,94 @@
-import React, { useState } from 'react';
+import React, { createContext, useContext, useId, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
-import { FOCUS_RING, SECTION_CARD } from '../../studioDesign';
+import { FOCUS_RING, INK, TRANSITION, WIDGET_EDGE, WIDGET_LABEL, WIDGET_LABEL_SIZE, WIDGET_OPENS, WIDGET_TITLE } from '../../studioDesign';
+import { useCardFrame } from './flow';
+import { useWholeLines } from './preview';
+import './glance.css';
 
-// The card shell every rich-output component sits in, built from the Atlas section-card
-// recipe (SECTION_CARD: an opaque --ds-surface, a hairline, the soft shadow and the panel
-// radius, no blur), so a single file restyles every card and every card matches the
-// sibling DS cards around it.
+// The ground every card stands on. It belongs to the answer around it (docs/design/widgets.md): a light hairline and no
+// shadow, no margin of its own there (the frame and the answer keep the rhythm), and no entrance of its own (the frame
+// plays one, once).
 //
-// NO comic borders (`border-2 border-black`), NO hard offset shadows (`shadow-comic`),
-// NO display lettering, NO spelled radius, shadow or hue.
+//  - `card`: an edge, its padding inside. For something with parts, or something that opens.
+//  - `plain`: no edge and no padding, so its words line up with the text above. For a glance. Only in an answer:
+//    anywhere else (the expanded view, a board, the gallery wall) a plain card is an ordinary one.
+//
+// A surface inside a surface draws no edge: there is never a box in a box.
+//
+// A card that opens (`onOpen`) is one target: its title is the button and reaches over the whole card. Controls and
+// links inside it stay their own.
+
+export type SurfaceTone = 'card' | 'plain';
+
+const InsideSurface = createContext(false);
+const OpenContext = createContext<(() => void) | undefined>(undefined);
 
 interface SurfaceProps {
   /** Left-aligned header content (title, subtitle). */
   header?: React.ReactNode;
-  /** Right-aligned header content (price, controls). */
+  /** Right-aligned header content (a figure, controls). */
   right?: React.ReactNode;
+  tone?: SurfaceTone;
+  /** Opens the card. Its SurfaceTitle becomes the button. Never on a card that shows a price or spends. */
+  onOpen?: () => void;
   /**
-   * Kept for callers and model data that still pass a colour. The card no longer draws a
-   * coloured strip: identity comes from the content (a chart's series, a status chip),
-   * never from the card edge.
+   * Kept for callers and model data that still pass a colour. Identity comes from the content (a chart's series, a
+   * status chip), never from the card edge.
    */
   accent?: string;
-  /** Optional footer row, divided from the body. */
+  /** Optional footer row, divided from the body by a hairline. */
   footer?: React.ReactNode;
   className?: string;
   children?: React.ReactNode;
 }
 
-export const Surface: React.FC<SurfaceProps> = ({ header, right, footer, className = '', children }) => (
-  <div data-surface="" className={cn('my-2 animate-fade-in', SECTION_CARD, className)}>
-    {(header || right) && (
-      <div className="flex items-start justify-between gap-2 p-3 pb-2">
-        <div className="min-w-0">{header}</div>
-        {right && <div className="shrink-0 text-right">{right}</div>}
-      </div>
-    )}
-    {children}
-    {footer && <div className="border-t border-[var(--ds-hairline-soft)] bg-[var(--ds-well)] px-3 py-2">{footer}</div>}
-  </div>
+export const Surface: React.FC<SurfaceProps> = ({ header, right, tone = 'card', onOpen, footer, className = '', children }) => {
+  const frame = useCardFrame();
+  const inside = useContext(InsideSurface);
+  const plain = tone === 'plain' && frame.inAnswer && !frame.edged;
+  const bare = !plain && (inside || frame.edged);
+  return (
+    <InsideSurface.Provider value>
+      <OpenContext.Provider value={onOpen}>
+        <div
+          data-surface={plain ? 'plain' : bare ? 'bare' : 'card'}
+          data-opens={onOpen ? '' : undefined}
+          className={cn(!frame.framed && !inside && 'my-2', plain || bare ? 'text-[var(--ds-ink)]' : WIDGET_EDGE, onOpen && 'relative', onOpen && !plain && !bare && WIDGET_OPENS, className)}
+        >
+          {(header || right) && (
+            <div data-surface-header="" className="flex items-start justify-between gap-3 px-[var(--widget-pad)] pb-2 pt-[var(--widget-pad)]">
+              <div className="min-w-0">{header}</div>
+              {right && <div className="shrink-0 text-right">{right}</div>}
+            </div>
+          )}
+          {children}
+          {footer && <div className="border-t border-[var(--ds-hairline-soft)] px-[var(--widget-pad)] py-2">{footer}</div>}
+        </div>
+      </OpenContext.Provider>
+    </InsideSurface.Provider>
+  );
+};
+
+/** The body of a card on the card's own padding, so a plain card's words stay on the answer's left edge. */
+export const SurfaceBody: React.FC<{ className?: string; children?: React.ReactNode }> = ({ className, children }) => (
+  <div data-surface-body="" className={cn('px-[var(--widget-pad)] pb-[var(--widget-pad)]', className)}>{children}</div>
 );
 
-// Standard widget header text: quiet semibold title + small muted subtitle, matching
-// the calm-studio HEADING/MUTED tokens. Use these instead of font-display headers.
-export const SurfaceTitle: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = '' }) => (
-  <h3 className={`text-sm font-semibold tracking-tight text-[var(--ds-ink)] truncate ${className}`}>{children}</h3>
-);
+/** The card's name: the size of the answer's own words, semibold, two lines at most. The button of a card that opens. */
+export const SurfaceTitle: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = '' }) => {
+  const open = useContext(OpenContext);
+  if (!open) return <h3 className={cn(WIDGET_TITLE, className)}>{children}</h3>;
+  return (
+    <h3 className={cn(WIDGET_TITLE, className)}>
+      <button type="button" data-open-title="" onClick={open} className="text-left outline-none">{children}</button>
+    </h3>
+  );
+};
 
+/** One quiet line under the name. */
 export const SurfaceSubtitle: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = '' }) => (
-  <p className={`text-[11px] text-[var(--ds-muted)] truncate ${className}`}>{children}</p>
+  <p className={cn('m-0 truncate', WIDGET_LABEL, className)}>{children}</p>
 );
 
 // A reusable "More / Less detail" disclosure so every card expands the same way.
@@ -60,17 +100,58 @@ export const Expandable: React.FC<{
   children: React.ReactNode;
 }> = ({ moreLabel = 'More detail', lessLabel = 'Less detail', defaultOpen = false, children }) => {
   const [open, setOpen] = useState(defaultOpen);
+  const id = useId();
   return (
-    <>
+    <div className="border-t border-[var(--ds-hairline-soft)]">
       <button
+        type="button"
         onClick={() => setOpen((v) => !v)}
-        className={cn('w-full flex items-center justify-center gap-1 border-t border-[var(--ds-hairline-soft)] bg-[var(--ds-well)] py-1.5 text-[11px] font-semibold text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] transition-colors duration-[var(--ds-motion-medium)] coarse:min-h-[44px]', FOCUS_RING)}
+        className={cn('flex w-full items-center justify-between gap-2 px-[var(--widget-pad)] py-2 text-left font-medium can-hover:hover:text-[var(--ds-ink)] coarse:min-h-11', WIDGET_LABEL, TRANSITION, FOCUS_RING, '-outline-offset-2')}
         aria-expanded={open}
+        aria-controls={open ? id : undefined}
       >
         {open ? lessLabel : moreLabel}
-        <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-[var(--ds-motion-medium)] motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+        <ChevronDown className={cn('size-4 shrink-0 transition-transform duration-[var(--ds-motion-medium)] motion-reduce:transition-none', open && 'rotate-180')} aria-hidden="true" />
       </button>
-      {open && <div className="animate-fade-in border-t border-[var(--ds-hairline-soft)]">{children}</div>}
+      {open && <div id={id} className="ds-fade-in">{children}</div>}
+    </div>
+  );
+};
+
+/**
+ * A long body in a full card (a document, a transcript). It ends on a whole line with the rest one press away, so there
+ * is never a scroller inside the page's own scroll. The expanded view, and a row that ends its cards itself, show it all.
+ */
+export const LongBody: React.FC<{ limit?: number; more?: string; className?: string; children: React.ReactNode }> = ({ limit = 448, more = 'Show all', className, children }) => {
+  const { edged } = useCardFrame();
+  const [all, setAll] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const measured = useWholeLines(ref, !all && !edged, limit);
+  const cut = all || edged ? null : measured;
+  return (
+    <>
+      <div
+        className={cut === null ? undefined : 'overflow-hidden'}
+        style={cut === null ? undefined : { height: cut }}
+        onFocus={(e) => {
+          // The keyboard went past the cut: show the rest rather than something that cannot be seen.
+          if (cut === null || e.target.getBoundingClientRect().top < e.currentTarget.getBoundingClientRect().bottom) return;
+          e.currentTarget.scrollTop = 0;
+          setAll(true);
+        }}
+      >
+        <div ref={ref} className={className}>{children}</div>
+      </div>
+      {cut !== null && (
+        <button
+          type="button"
+          onClick={() => setAll(true)}
+          className={cn('mt-1 flex w-full items-center justify-between gap-2 px-[var(--widget-pad)] py-2 text-left coarse:min-h-11', WIDGET_LABEL_SIZE, INK, 'font-medium', FOCUS_RING, '-outline-offset-2')}
+        >
+          {more}
+          <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
+        </button>
+      )}
     </>
   );
 };

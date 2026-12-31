@@ -1,6 +1,6 @@
 import React from 'react';
 import { cn } from '../lib/utils';
-import { CANVAS_BG, DISPLAY_SECTION, LEGAL_PROSE, OVERLINE, OVERLINE_DISPLAY, SECTION_CARD } from './chat/studioDesign';
+import { CANVAS_BG, DISPLAY_SECTION, FOCUS_RING, INK, LEGAL_PROSE, OVERLINE, OVERLINE_DISPLAY, SECTION_CARD } from './chat/studioDesign';
 
 // On the Atlas tokens (Atlas LegalDocumentPage's values: the "Legal" eyebrow, the display title, the date, the text in
 // a reading column on a card). No Back button: the header's lockup goes home on both hosts. `onBack` stays in the
@@ -96,6 +96,16 @@ export const TermsOfService: React.FC<{ onBack?: () => void }> = () => {
 
                     <h3>16. Contact</h3>
                     <p>For legal or terms-related questions, use the in-app support/contact flow in Account Settings.</p>
+
+                    <h3>Software and data credits</h3>
+                    <p>DreamStream is built with open-source software and shows data that others share. Cards in Chat name their source beside what they show. Every package with its licence text, and every data source that asks for a credit, is in the <a href="/THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener noreferrer" className={cn(INK, FOCUS_RING, 'underline underline-offset-2')}>third-party notices</a>.</p>
+                    <ul className="list-disc pl-5 space-y-2">
+                        <li>Maps, places, opening hours and ways between places: © OpenStreetMap contributors, ODbL.</li>
+                        <li>Passages from Wikipedia and Wikivoyage, series from TVmaze and public holidays from date-holidays: CC BY-SA 4.0.</li>
+                        <li>City positions from GeoNames, past weather from Meteostat and its data providers, forecasts from MET Norway: CC BY 4.0.</li>
+                        <li>Airports from OurAirports, which is in the public domain.</li>
+                        <li>This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.</li>
+                    </ul>
 
                     <h3>Terms FAQs</h3>
                     <ul className="list-disc pl-5 space-y-2">

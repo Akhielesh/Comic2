@@ -7,14 +7,15 @@
 // executing live. Designed to run on free/open models by default (planner + agents
 // use a free model; only synthesis uses the user's chosen model).
 
-import { runChat } from '../chat.js';
+import { runChat, type RunChatParams } from '../chat.js';
 import type { ChatMessage, AIProviderId } from '../providers/types.js';
 import { resolveTools, type ToolContext } from '../tools/registry.js';
 import { platformToolContext } from '../tools/platformDocs.js';
+import { spotlightToolOutput } from '../tools/spotlight.js';
 import { pickTextModel, TEXT_FALLBACK } from '../autoRouter.js';
 import { coerceJsonOrNull } from '../jsonCoerce.js';
 import { spentUsageOf, withSpentUsage, type MeteredUsage } from '../usage.js';
-import { throwIfStopped } from '../abort.js';
+import { isTurnStopped, throwIfStopped } from '../abort.js';
 import {
   AGENTS,
   agentCatalogForPlanner,
@@ -53,6 +54,8 @@ Return ONLY a JSON array, no prose:
 const SYNTH_SYSTEM = composePersona(
   `You are the lead agent of a swarm. Specialized sub-agents have completed focused subtasks and their findings are provided to you. Synthesize them into ONE clear, accurate, well-structured answer that fully addresses the user's goal. Integrate and reconcile the findings, cite sources where given, prefer the most reliable information, flag anything the agents could not verify, and do not describe the orchestration process unless asked.`
 );
+
+type RunChatResult = Awaited<ReturnType<typeof runChat>>;
 
 /** Agents a swarm run launches at most (routes/chat.ts SWARM_HOLD_MAX_AGENTS sizes a connector run's hold from it). */
 export const MAX_AGENTS = 4;
@@ -95,6 +98,11 @@ export interface RunSwarmParams {
   extraAgents?: AgentDefinition[];
   /** Stream the final synthesized answer. */
   onDelta?: (delta: { content?: string; reasoning?: string }) => void;
+  /** The words streamed so far are not the answer: they start again (the last step fell back). */
+  onReset?: () => void;
+  /** Which model is asked to write the answer, and what each attempt came to (version 2 streams). */
+  onStatus?: RunChatParams['onStatus'];
+  onAttempt?: RunChatParams['onAttempt'];
   /** Report plan/agent progress so the UI can render a live trace. */
   onProgress?: (trace: SwarmTraceArtifact) => void;
 }
@@ -110,7 +118,25 @@ export interface RunSwarmResult {
   notices?: CapabilityNotice[];
   usage: ApiUsage;
   trace: SwarmTraceArtifact;
+  /** How the written answer ended (ai/chat.ts). */
+  finishReason?: RunChatResult['finishReason'];
+  /** The agents did their work but it could not be put together: the text is each agent's own. */
+  partial?: true;
 }
+
+/** Notices about how an answer ended (ai/chat.ts FINISH_NOTICE_TOOL): a client that reads `partial` says it itself. */
+const ENDING = 'answer_end';
+/** Said when the last step failed: the agents' finished work is the answer, never thrown away. */
+export const SWARM_PARTIAL_NOTICE = 'The agents finished, but their work could not be put together. What each one found is above.';
+
+type Finding = AgentFinding & { name: string; status: 'done' | 'error' };
+
+/** What the agents wrote, one part each, in the order they were asked. */
+const agentsOwnWords = (findings: Finding[]): string =>
+  findings
+    .filter((f) => f.status === 'done' && f.text.trim())
+    .map((f) => `### ${f.name}\n\n${f.text.trim()}`)
+    .join('\n\n');
 
 const lastUserText = (messages: ChatMessage[]): string => {
   const last = [...messages].reverse().find((m) => m.role === 'user');
@@ -309,6 +335,7 @@ const runSwarmWith = async (params: RunSwarmParams, usageParts: ApiUsage[]): Pro
     plan.map(async (p, i) => {
       const def = pool[p.agent];
       agents[i].status = 'running';
+      agents[i].startedAt = Date.now();
       emit();
       try {
         // Wrap the agent's focused prompt in the shared brand voice (Phase 11) so all
@@ -336,14 +363,16 @@ const runSwarmWith = async (params: RunSwarmParams, usageParts: ApiUsage[]): Pro
         if (r.artifacts) agentArtifacts.push(...r.artifacts);
         if (r.citations) citations.push(...r.citations);
         if (r.toolEvents) toolEvents.push(...r.toolEvents);
-        if (r.notices) notices.push(...r.notices);
+        // How an agent's own text ended says nothing about the answer.
+        if (r.notices) notices.push(...r.notices.filter((n) => n.tool !== ENDING));
         if (r.images) images.push(...r.images);
         agents[i] = {
           ...agents[i],
           // Its tools worked but no model wrote them up: the cards are kept, the finding is missing.
           status: r.partial ? 'error' : 'done',
           summary: r.partial ? 'Found the data, but could not write it up' : (r.text || '').slice(0, 400),
-          toolEvents: r.toolEvents
+          toolEvents: r.toolEvents,
+          endedAt: Date.now()
         };
         emit();
         return {
@@ -358,7 +387,7 @@ const runSwarmWith = async (params: RunSwarmParams, usageParts: ApiUsage[]): Pro
       } catch (err) {
         // What the failed agent (its last attempt) had already spent still bills.
         pushSpent(usageParts, err);
-        agents[i] = { ...agents[i], status: 'error', summary: (err as Error)?.message || 'agent failed' };
+        agents[i] = { ...agents[i], status: 'error', summary: 'Did not finish', endedAt: Date.now() };
         emit();
         return {
           id: def.id,
@@ -400,27 +429,47 @@ const runSwarmWith = async (params: RunSwarmParams, usageParts: ApiUsage[]): Pro
     })
     .join('\n\n');
   const verifyBlock = verificationBlock(findings as AgentFinding[], verification);
-  const synthInput = `User goal: ${goal}\n\nFindings from the specialized agents:\n\n${findingsBlock}\n\n${verifyBlock}\n\nNow write the single best answer for the user.`;
+  const synthInput = `User goal: ${goal}\n\nFindings from the specialized agents:\n\n${spotlightToolOutput('specialized agents', findingsBlock)}\n\n${verifyBlock}\n\nNow write the single best answer for the user.`;
   const synthMessages: ChatMessage[] = [
     ...params.messages.slice(0, -1),
     { role: 'user', content: synthInput }
   ];
 
-  const synthRes = await runWithConnectorPrivacy(connectorRun, () => runChat({
-    ...baseReq,
-    model: params.model,
-    ...(freeOnly && params.fallbackModels?.length ? { fallbackModels: params.fallbackModels } : {}),
-    messages: synthMessages,
-    systemPrompt: SYNTH_SYSTEM,
-    conversationPreferences: userMemory,
-    clientContext: params.clientContext,
-    temperature: 0.5,
-    maxTokens: 3072,
-    onDelta: params.onDelta
-  }));
-  usageParts.push(synthRes.usage);
-  if (synthRes.citations) citations.push(...synthRes.citations);
-  if (synthRes.notices) notices.push(...synthRes.notices);
+  const ownWords = agentsOwnWords(findings as Finding[]);
+  let synthRes: RunChatResult | null = null;
+  try {
+    synthRes = await runWithConnectorPrivacy(connectorRun, () => runChat({
+      ...baseReq,
+      model: params.model,
+      ...(freeOnly && params.fallbackModels?.length ? { fallbackModels: params.fallbackModels } : {}),
+      messages: synthMessages,
+      systemPrompt: SYNTH_SYSTEM,
+      conversationPreferences: userMemory,
+      clientContext: params.clientContext,
+      temperature: 0.5,
+      maxTokens: 3072,
+      onDelta: params.onDelta,
+      ...(params.onReset ? { onReset: params.onReset } : {}),
+      ...(params.onStatus ? { onStatus: params.onStatus } : {}),
+      ...(params.onAttempt ? { onAttempt: params.onAttempt } : {})
+    }));
+    usageParts.push(synthRes.usage);
+  } catch (err) {
+    // Only the last step failed. What the agents found was paid for and is real, so it is the answer; a stop, or a
+    // run whose agents found nothing either, still fails. No second try: that would be another paid call.
+    if (params.signal?.aborted || isTurnStopped(err)) throw err;
+    if (!ownWords && !agentArtifacts.length && !images.length) throw err;
+    pushSpent(usageParts, err);
+  }
+  // A last step that came back with nothing at all is the same case.
+  const partial = !synthRes || (!synthRes.text?.trim() && Boolean(ownWords || agentArtifacts.length || images.length));
+  if (partial) {
+    params.onReset?.();
+    if (ownWords) params.onDelta?.({ content: ownWords });
+    notices.push({ tool: ENDING, level: 'warn', message: SWARM_PARTIAL_NOTICE, at: new Date().toISOString() });
+  }
+  if (synthRes?.citations) citations.push(...synthRes.citations);
+  if (synthRes?.notices) notices.push(...synthRes.notices);
 
   const finalTrace: SwarmTraceArtifact = { goal, agents: agents.map((a) => ({ ...a })) };
   const mergedCitations = dedupeCitations(citations);
@@ -438,16 +487,17 @@ const runSwarmWith = async (params: RunSwarmParams, usageParts: ApiUsage[]): Pro
   });
 
   return {
-    text: synthRes.text,
-    model: synthRes.model || params.model,
-    reasoning: synthRes.reasoning,
+    text: partial ? ownWords : synthRes!.text,
+    model: synthRes?.model || params.model,
+    reasoning: synthRes?.reasoning,
     citations: mergedCitations.length ? mergedCitations : undefined,
     toolEvents: toolEvents.length ? toolEvents : undefined,
     images: images.length ? images : undefined,
     artifacts: [{ type: 'swarm_trace', data: finalTrace }, ...dedupedArtifacts],
     notices: notices.length ? notices : undefined,
     usage: mergeUsage(usageParts),
-    trace: finalTrace
+    trace: finalTrace,
+    ...(partial ? { finishReason: 'cut' as const, partial: true as const } : synthRes?.finishReason ? { finishReason: synthRes.finishReason } : {})
   };
 };
 

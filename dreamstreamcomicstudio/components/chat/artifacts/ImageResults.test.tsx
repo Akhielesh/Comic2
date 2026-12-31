@@ -46,13 +46,19 @@ describe('ImageResults', () => {
   });
 
   it('shows three rows, then the rest on request', () => {
-    render(<ImageResults data={many(12)} />);
-    const first = tiles().length;
-    expect(first).toBeLessThan(12);
-    fireEvent.click(screen.getByRole('button', { name: 'Show all 12' }));
-    expect(tiles()).toHaveLength(12);
-    fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
-    expect(tiles()).toHaveLength(first);
+    // jsdom has no layout: each tile says which row it is in.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const row = this.tagName === 'BUTTON' ? this.closest('ul')?.parentElement : null;
+      const at = row ? [...row.parentElement!.children].indexOf(row) : 0;
+      return new DOMRect(0, at * 200, WIDTH, row ? 190 : 400);
+    });
+    const { container } = render(<ImageResults data={many(24)} />);
+    const cut = () => container.querySelector<HTMLElement>('.overflow-hidden[style*="height"]:not(button)')?.style.height;
+    expect(cut()).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 24' }));
+    expect(cut()).toBeUndefined();
+    expect(tiles()).toHaveLength(24);
+    expect(screen.queryByRole('button', { name: 'Show all 24' })).toBeNull();
   });
 
   it('tries the full picture when the small copy fails, then says so and links to the page', () => {
@@ -103,6 +109,28 @@ describe('ImageResults', () => {
     expect(tile.querySelector('img')!.getAttribute('src')).toBe('https://cdn.example/1.jpg');
   });
 
+  it('says the licence and author a source states, and copies them as one line', async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+    try {
+      const open = { license: 'CC BY-SA 4.0', licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/', author: 'A. Painter' };
+      render(<ImageResults data={{ query: 'red foxes', images: [picture(1, open), picture(2)] }} />);
+      expect(screen.getAllByText('CC BY-SA 4.0')).toHaveLength(1);
+      fireEvent.click(tiles()[0]);
+      const dialog = await screen.findByRole('dialog', { name: 'Pictures of red foxes' });
+      expect(within(dialog).getByRole('link', { name: 'CC BY-SA 4.0' }).getAttribute('href')).toBe(open.licenseUrl);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Copy credit' }));
+      await within(dialog).findByText('Credit copied');
+      expect(writeText).toHaveBeenCalledWith('"Fox 1" by A. Painter, from nature.example. CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). https://nature.example/1');
+      // The next picture's source states nothing, so nothing is claimed and there is nothing to copy.
+      fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+      expect(within(dialog).queryByRole('button', { name: /credit/i })).toBeNull();
+      expect(within(dialog).queryByRole('link', { name: 'CC BY-SA 4.0' })).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('is one row at glance size, with the rest counted', () => {
     render(
       <DensityProvider value="compact">
@@ -113,6 +141,50 @@ describe('ImageResults', () => {
     expect(shown).toBeGreaterThan(2);
     expect(screen.getByText(`+${12 - shown}`)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Show all/ })).toBeNull();
+  });
+
+  it('says in its glance how many, of what and from where', () => {
+    render(<DensityProvider value="compact"><ImageResults data={{ query: 'red foxes', images: [picture(1), picture(2, { source: 'wild.example' })] }} /></DensityProvider>);
+    expect(screen.getByText('2 pictures of red foxes')).toBeTruthy();
+    expect(screen.getByText('From nature.example and wild.example')).toBeTruthy();
+  });
+
+  it('puts one picture beside its words in the glance, with what can be done with it', () => {
+    const asked = vi.fn();
+    window.addEventListener('dreamstream:compose', asked);
+    render(<DensityProvider value="compact"><ImageResults data={{ images: [picture(1)] }} /></DensityProvider>);
+    expect(screen.getByText('1,200 by 800 px')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Find more like this' }));
+    expect(asked.mock.calls[0][0].detail.text).toBe('Find more pictures like “Fox 1” (https://nature.example/1)');
+    window.removeEventListener('dreamstream:compose', asked);
+  });
+
+  it('gives a made picture to the next message, and a link to one that lives elsewhere', async () => {
+    const attached = vi.fn();
+    const asked = vi.fn();
+    window.addEventListener('dreamstream:attach', attached);
+    window.addEventListener('dreamstream:compose', asked);
+    const made = 'data:image/png;base64,AAAA';
+    const { unmount } = render(<ImageResults data={{ generated: true, images: [{ url: made, title: 'Lantern shop' }] }} />);
+    expect(screen.queryByRole('button', { name: 'Find more like this' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Use in my next message' }));
+    await waitFor(() => expect(attached.mock.calls[0]?.[0].detail).toEqual({ name: 'Lantern shop', mimeType: 'image/png', kind: 'image', dataUrl: made }));
+    unmount();
+    render(<ImageResults data={{ images: [picture(1)] }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Use in my next message' }));
+    await waitFor(() => expect(asked.mock.calls[0]?.[0].detail.text).toBe('About the picture “Fox 1” (https://nature.example/1): '));
+    window.removeEventListener('dreamstream:attach', attached);
+    window.removeEventListener('dreamstream:compose', asked);
+  });
+
+  it('can show only the ones whose source states a licence', () => {
+    render(<ImageResults data={{ query: 'red foxes', images: [picture(1, { license: 'CC0 1.0' }), picture(2), picture(3, { license: 'CC BY 4.0' })] }} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Licence stated' }));
+    expect(tiles().map((t) => t.getAttribute('aria-label'))).toEqual(['Open picture 1 of 2: Fox 1', 'Open picture 2 of 2: Fox 3']);
+    cleanup();
+    render(<ImageResults data={many(2)} />);
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.getByText(/No licence was stated for these/)).toBeTruthy();
   });
 
   it('opens the viewer on the picture pressed and gives focus back to the last one seen', async () => {

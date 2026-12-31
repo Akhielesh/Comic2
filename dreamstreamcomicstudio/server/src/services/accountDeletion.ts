@@ -22,6 +22,7 @@ import { COMICS_ORIGIN } from '../../../services/productHost.js';
 import { APP_PUBLIC_URL, COMIC_PRIVATE_BUCKET, STORAGE_BUCKET } from '../config.js';
 import { againAfterDeadlock } from '../lib/deadlock.js';
 import { logger } from '../lib/logger.js';
+import { LIBRARY_BUCKET } from '../library/limits.js';
 import { stopStudioWorkFor } from '../comic/session.js';
 import { protectedEditionKeys, type EditionKeys } from '../comic/originals/protectedKeys.js';
 import { disconnectAccountConnector } from '../connectors/disconnect.js';
@@ -383,7 +384,7 @@ export async function drainFolder(storage: DeletionStorage, bucket: string, fold
 }
 
 /**
- * Every folder that holds the account's files: its publication copies, its lane u/<id>/ in both buckets, the classic
+ * Every folder that holds the account's files: its publication copies, its lane u/<id>/ in every bucket, the classic
  * lane <id>/ the browser writes in the public bucket (uploads and the avatar), and the images held for a safety review
  * q/<id>/ in the private one (nothing could ever sweep those once the account's image records are gone).
  */
@@ -678,6 +679,8 @@ export function supabaseDeletionStorage(db: () => Db = getSupabaseAdmin): Deleti
   return {
     async list(bucket, folder, limit) {
       const { data, error } = await db().storage.from(bucket).list(folder, { limit, offset: 0, sortBy: { column: 'name', order: 'asc' } });
+      // A bucket whose SQL was never applied holds nothing of anybody's.
+      if (error && /bucket not found/i.test(error.message)) return [];
       if (error) throw new Error(`Storage list failed: ${error.message}`);
       return (data || []).map((f) => ({ name: String(f.name), id: f.id ?? null }));
     },
@@ -739,7 +742,8 @@ let defaults: DeletionDeps | null = null;
 /** The production wiring, built once on first use. */
 export function defaultDeps(): DeletionDeps {
   if (defaults) return defaults;
-  const buckets = [...new Set([STORAGE_BUCKET, COMIC_PRIVATE_BUCKET].filter(Boolean))];
+  // The library's books and documents have a bucket of their own (server/sql/chat_library_files.sql).
+  const buckets = [...new Set([STORAGE_BUCKET, COMIC_PRIVATE_BUCKET, LIBRARY_BUCKET].filter(Boolean))];
   defaults = {
     store: supabaseDeletionStore(),
     storage: supabaseDeletionStorage(),

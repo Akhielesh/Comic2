@@ -37,7 +37,7 @@ export async function refreshPlatformBalance(ownerId: string, provider: BalanceP
     const clean = normalizeSavedBalanceReport(report, provider);
     if (clean) return { report: clean, saved: data.saved };
   } else if (['missing', 'unsupported', 'unavailable'].includes(report.status)) {
-    return { report: { provider, status: report.status, checkedAt: Date.now(), keyQuotaUsd: null, accountBalances: null }, saved: false };
+    return { report: { provider, status: report.status, checkedAt: Date.now(), keyQuotaUsd: null, accountBalances: null, ...(report.refused === true ? { refused: true as const } : {}) }, saved: false };
   }
   throw new Error('Invalid provider reading');
 }

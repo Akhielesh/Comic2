@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import { addDays, deviceOrder, findDate, findTime } from './dates';
-import { ingredientAmount, missingFor, parseIngredient, parseShopLine, stepIngredients, stepTimers } from './kitchen';
+import { ingredientAmount, missingFor, noteAt, parseIngredient, parseShopLine, staysAsWritten, stepIngredients, stepTimers } from './kitchen';
 import { countdownLeft, habitView, parseHabit, parseLot, positions, tickId } from './life';
 import { cleanPayee, monthView, parseAmount, parseQuickBill, parseQuickMoney, recurringCharges, upcomingCharges } from './money';
 import { blankData } from './shapes';
@@ -108,6 +108,41 @@ describe('kitchen', () => {
     expect(stepTimers('Bake for 1 hour 15 minutes')[0].seconds).toBe(4500);
     const ing = ['2 onions', '1 tbsp olive oil', '200 g red lentils'].map(parseIngredient);
     expect(stepIngredients('Fry the onion in the oil.', ing).map((x) => x.item)).toEqual(['onions', 'olive oil']);
+  });
+  it.each([
+    ['1,200 g flour', 1200, 'g', 'flour'], ['1,000 ml water', 1000, 'ml', 'water'], ['1,5 l milk', 1.5, 'l', 'milk'], ['1.200 g flour', 1200, 'g', 'flour'], ['0,250 kg beef', 0.25, 'kg', 'beef'], ['1\u20442 tsp salt', 0.5, 'tsp', 'salt'], ['1 1\u20442 cups milk', 1.5, 'cup', 'milk'],
+    ['2-1/2 cups flour', 2.5, 'cup', 'flour'], ['1 and 1/2 cups flour', 1.5, 'cup', 'flour'], ['250g/9oz plain flour', 250, 'g', 'plain flour'], ['1 cup (120 g) flour', 1, 'cup', 'flour'], ['1 cup + 2 tbsp sugar', 1.125, 'cup', 'sugar'], ['1 cup less 2 tbsp flour', 0.875, 'cup', 'flour'], ['2lb 4oz potatoes', 2.25, 'lb', 'potatoes'],
+    ['half an onion', 0.5, undefined, 'onion'], ['two eggs', 2, undefined, 'eggs'], ['a dozen eggs', 12, undefined, 'eggs'], ['half cup sugar', 0.5, 'cup', 'sugar'], ['2 or 3 sprigs thyme', 2, 'sprig', 'thyme'], ['1-inch piece ginger', 1, 'piece', 'ginger'], ['Juice of 1 lemon', 1, undefined, 'lemon']
+  ])('reads "%s"', (line, qty, unit, item) => {
+    const i = parseIngredient(line);
+    expect(i.qty).toBeCloseTo(qty as number, 3);
+    expect([i.unit, i.item, i.raw]).toEqual([unit, item, line]);
+  });
+  it('scales an amount that is said twice, and leaves no stale one beside it', () => {
+    expect(parseIngredient('1 cup (120 g) flour')).toMatchObject({ also: [{ qty: 120, unit: 'g' }] });
+    expect(parseIngredient('1 cup (120 g) flour').note).toBeUndefined();
+    const at = (line: string, scale: number) => noteAt(parseIngredient(line), scale);
+    expect([at('300 g carrots (about 2 medium)', 1), at('300 g carrots (about 2 medium)', 2)]).toEqual(['about 2 medium', undefined]);
+    expect([at('4 fillets of cod (150 g each)', 2), at('1 (14 oz) can tomatoes', 2), at('1 onion, cut into 2 cm pieces', 2)]).toEqual(['150 g each', '14 oz', 'cut into 2 cm pieces']);
+    expect(at('1 egg plus 1 yolk', 2)).toBe('plus 1 yolk (not scaled)');
+    expect(ingredientAmount(parseIngredient('1 cup + 2 tbsp sugar'))).toBe('1 cup + 2 tbsp');
+  });
+  it('says so when the amount of a line cannot be read, and takes no number from words that are none', () => {
+    expect(staysAsWritten(parseIngredient('scant 1 cup sugar'))).toBe(true);
+    for (const line of ['Half and half', 'a little oil', 'a few sprigs mint', 'Salt to taste']) expect([line, parseIngredient(line).qty, staysAsWritten(parseIngredient(line))]).toEqual([line, undefined, false]);
+  });
+  it.each([
+    ['1½ hours', 5400], ['1/2 hour', 1800], ['2 1/2 hours', 9000], ['2-1/2 hours', 9000], ['1 1\u20442 hours', 5400], ['6½ minutes', 390], ['¾ hour', 2700], ['1.5 hours', 5400], ['forty-five minutes', 2700], ['twenty-five minutes', 1500], ['an hour and a half', 5400], ['one and a half hours', 5400],
+    ['three quarters of an hour', 2700], ['half an hour', 1800], ['1 to 1½ hours', 3600], ['1 1/2 to 2 hours', 5400], ['45 minutes to 1 hour', 2700], ['90 seconds', 90], ['2 minutes 30 seconds', 150]
+  ])('a timer for "%s"', (said, seconds) => {
+    expect(stepTimers(`Cook for ${said}.`).map((t) => t.seconds)).toEqual([seconds]);
+  });
+  it.each(['1 hour 30', 'one hundred and twenty minutes', '1 / 2 hours', '20 minutes per pound', '20 minutes per 500 g', 'a second pan', '48 hours'])('no timer for "%s": a wrong one is worse than none', (said) => {
+    expect(stepTimers(`Cook ${said} over it.`)).toEqual([]);
+  });
+  it('says the time it really runs', () => {
+    expect(['90 seconds', '6½ minutes', '1½ hours'].map((t) => stepTimers(t)[0].label)).toEqual(['1 min 30 sec', '6 min 30 sec', '1 hr 30 min']);
+    expect(stepTimers('Bake 20 to 25 minutes')[0].most).toBe(1500);
   });
   it('shops only for what is missing', () => {
     const recipe = { id: 'r', title: 'Dal', tags: [], steps: [], ingredients: ['200 g red lentils', '2 onions', 'Salt', '1 onion, sliced'].map(parseIngredient) };

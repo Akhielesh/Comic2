@@ -26,7 +26,9 @@ export const PRICE_CALLS: ReadonlySet<string> = new Set([
   // and Chat's model picker and suggester rows (chatModelPriceText: costLabel, or "about 4×" / "≈0.4%/img").
   'modelPrice', 'imagePriceText', 'tokenPriceText', 'observedCostText', 'relativePrice', 'chatModelPriceText',
   // What planning a Director draft uses, beside "Draft it for me" and "Draft page plan" (conversation/planningQuote.ts).
-  'planningCostText'
+  'planningCostText',
+  // The Trip Board's money (components/chat/trip/format.ts): fares, room rates, tickets and totals.
+  'formatMoney', 'formatRange'
 ]);
 /** Price constants: the governed "uses a little of your usage" while the share is unknown (costDisplay.ts, wording.ts). */
 export const PRICE_IDENTS: ReadonlySet<string> = new Set(['UNKNOWN_USAGE_SHARE', 'UNKNOWN_USAGE_SHARE_IN_SENTENCE']);

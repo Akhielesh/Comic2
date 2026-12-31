@@ -26,7 +26,7 @@ const line = (value: unknown, max: number): string => {
   return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
 };
 
-export const IDEA_LIMITS = { title: 80, logline: 280, format: 40, look: 120, cast: 8, name: 40, role: 60, pagesMax: 60 } as const;
+export const IDEA_LIMITS = { title: 80, logline: 280, format: 40, look: 120, cast: 8, name: 40, role: 60, pagesMax: 60, beats: 6, beat: 160, feel: 24 } as const;
 
 /** The idea card from the model's arguments, clipped; null without a title and a logline. */
 export function comicIdeaFromArgs(args: Record<string, unknown> | undefined): ComicIdeaArtifact | null {
@@ -42,13 +42,19 @@ export function comicIdeaFromArgs(args: Record<string, unknown> | undefined): Co
     .filter((c) => c.name)
     .slice(0, IDEA_LIMITS.cast)
     .map((c) => (c.role ? c : { name: c.name }));
-  return { title, logline, ...(format ? { format } : {}), ...(look ? { look } : {}), ...(pages ? { pages } : {}), ...(cast.length ? { cast } : {}) };
+  const beats = (Array.isArray(args?.beats) ? args.beats : []).map((b) => line(b, IDEA_LIMITS.beat)).filter(Boolean).slice(0, IDEA_LIMITS.beats);
+  const feel = line(args?.feel, IDEA_LIMITS.feel);
+  return {
+    title, logline, ...(format ? { format } : {}), ...(look ? { look } : {}), ...(pages ? { pages } : {}), ...(cast.length ? { cast } : {}),
+    // One part is the logline again: a story has at least a start and an end.
+    ...(beats.length > 1 ? { beats } : {}), ...(feel ? { feel } : {})
+  };
 }
 
 export const startComicIdeaTool: ChatTool = {
   name: 'start_comic_idea',
   description:
-    "Turn what the person wants into a comic idea card (\"make this a comic\", \"turn our chat into a comic\"): a title, a one-line logline, the format and look in a few words, and the cast. FREE: it creates, plans and draws nothing. The card's Open in Comic Studio fills in New comic in Comic Studio, where the person sends it. Never say the comic was made.",
+    "Turn what the person wants into a comic idea card (\"make this a comic\", \"turn our chat into a comic\"): a title, a one-line logline, the format and look in a few words, the cast, and what happens in three to six short parts. FREE: it creates, plans and draws nothing. The card's Open in Comic Studio fills in New comic in Comic Studio, where the person sends it. Never say the comic was made.",
   parameters: {
     type: 'object',
     properties: {
@@ -57,6 +63,8 @@ export const startComicIdeaTool: ChatTool = {
       format: { type: 'string', description: 'Comic book, Storybook, Webtoon, Manga or Comic strip.' },
       look: { type: 'string', description: 'The art style in a few words.' },
       pages: { type: 'integer', description: 'Only when the person said how long.' },
+      feel: { type: 'string', description: 'Funny, Cozy, Exciting, Mysterious, Spooky, Romantic, Dramatic or Quiet, when it is clear.' },
+      beats: { type: 'array', items: { type: 'string' }, description: 'What happens, in 3 to 6 parts of one short sentence each, start to end. Concrete moments that can be drawn.' },
       cast: {
         type: 'array',
         items: { type: 'object', properties: { name: { type: 'string' }, role: { type: 'string' } }, required: ['name'] },

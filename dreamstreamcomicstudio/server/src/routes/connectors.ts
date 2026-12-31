@@ -22,6 +22,7 @@ import {
 } from '../config.js';
 import { connectorRegistry } from '../connectors/index.js';
 import { disconnectAccountConnector } from '../connectors/disconnect.js';
+import { GmailConnector } from '../connectors/connectors/gmail.js';
 import { GoogleCalendarConnector } from '../connectors/connectors/googleCalendar.js';
 import { buildClientCatalog } from '../connectors/catalog.js';
 import {
@@ -516,6 +517,12 @@ connectorsRouter.post('/connections/:connectionId/mutate', async (req, res, next
           message: 'This Google Calendar connection is read-only. Reconnect it in Connectors to grant edit access.',
           code: 'insufficient_scope'
         }
+      });
+    }
+
+    if (conn.connector_id === 'gmail' && !GmailConnector.hasWriteScope(conn.granted_scopes)) {
+      return res.status(403).json({
+        error: { message: 'This Gmail connection can only read. Marking and archiving happen in Gmail itself.', code: 'insufficient_scope' }
       });
     }
 

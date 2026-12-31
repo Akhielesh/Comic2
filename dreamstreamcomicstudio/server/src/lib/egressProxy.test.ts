@@ -16,19 +16,21 @@ describe('egressUrlFor', () => {
       'https://dreamstreamstudio.ai/egress/fetch?url=' +
         encodeURIComponent('https://query1.finance.yahoo.com/v8/finance/chart/AAPL?range=1d')
     );
-    expect(egressUrlFor('https://stooq.com/q/l/?s=aapl.us')).toContain('/egress/fetch?url=');
+    expect(egressUrlFor('https://api.fiscaldata.treasury.gov/services/api/x')).toContain('/egress/fetch?url=');
+    // Its terms allow personal use only, so nothing here may ask it.
+    expect(egressUrlFor('https://stooq.com/q/l/?s=aapl.us')).toBeNull();
     expect(egressUrlFor('https://api.coingecko.com/api/v3/ping')).toBeNull();
-    expect(egressUrlFor('http://stooq.com/q/l/')).toBeNull(); // https only
+    expect(egressUrlFor('http://query1.finance.yahoo.com/v8/finance/chart/AAPL')).toBeNull(); // https only
     expect(egressUrlFor('not a url')).toBeNull();
   });
 
   it('honors DATA_EGRESS_URL override and the empty-string kill switch', () => {
     process.env.DATA_EGRESS_URL = 'https://relay.example.com/egress/';
     expect(egressBase()).toBe('https://relay.example.com/egress');
-    expect(egressUrlFor('https://stooq.com/q/l/?s=spy.us')).toContain('relay.example.com');
+    expect(egressUrlFor('https://query1.finance.yahoo.com/v8/finance/chart/SPY')).toContain('relay.example.com');
     process.env.DATA_EGRESS_URL = '';
     expect(egressBase()).toBeNull();
-    expect(egressUrlFor('https://stooq.com/q/l/?s=spy.us')).toBeNull();
+    expect(egressUrlFor('https://query1.finance.yahoo.com/v8/finance/chart/SPY')).toBeNull();
   });
 
   it('never relays the relay itself', () => {
@@ -39,7 +41,7 @@ describe('egressUrlFor', () => {
   it('keeps the allowlist in sync expectations', () => {
     expect(EGRESS_HOSTS.has('query2.finance.yahoo.com')).toBe(true);
     expect(EGRESS_HOSTS.has('api.fiscaldata.treasury.gov')).toBe(true);
-    expect(EGRESS_HOSTS.size).toBe(5);
+    expect(EGRESS_HOSTS.size).toBe(4);
   });
 });
 

@@ -16,13 +16,18 @@
 // if no sources can be retrieved, it says so instead of fabricating a brief.
 
 import { runChat } from '../chat.js';
-import { webSearch } from '../tools/search.js';
+import { webSearch, type WebSearchOutcome } from '../tools/search.js';
+import { spotlightToolOutput } from '../tools/spotlight.js';
+import type { WebResult } from '../tools/searchRank.js';
 import { fetchReadable } from './readable.js';
+import { relevantPassage } from './passages.js';
+import { outlineOf, type BriefSection } from './outline.js';
 import { coerceJsonOrNull } from '../jsonCoerce.js';
 import { pickTextModel, TEXT_FALLBACK } from '../autoRouter.js';
 import { composePersona } from '../persona.js';
 import { spentUsageOf, withSpentUsage, type MeteredUsage } from '../usage.js';
 import { throwIfStopped } from '../abort.js';
+import { canonicalUrl, settleCitations, type CitedPage } from '../../../../shared/citations.js';
 import { isFreeModelId } from '../privacy/connectorData.js';
 import { connectorPrivacyActive } from '../privacy/scope.js';
 import type { ChatMessage, AIProviderId } from '../providers/types.js';
@@ -67,7 +72,14 @@ export interface ResearchReport {
   sourceCount: number;
   /** How many of those sources were fetched & read in full (vs. snippet only). */
   readCount: number;
-  sources: { title: string; url: string }[];
+  /** In the order the brief numbers them. `read`: opened and read in full, not only the search result. */
+  sources: { title: string; url: string; read?: boolean; date?: string; snippet?: string }[];
+  /** Each question with the numbers of the pages found for it. `unasked`: it could not be searched. */
+  findings?: { question: string; sources: number[]; unasked?: true }[];
+  answer?: string;
+  sections?: BriefSection[];
+  finishedAt?: string;
+  tookMs?: number;
 }
 
 export interface DeepResearchResult {
@@ -148,6 +160,25 @@ const pushSpent = (parts: ApiUsage[], err: unknown) => {
   if (spent) parts.push(spent);
 };
 
+/** Searches under way at once: the services behind them count requests per second. */
+const SEARCHES_AT_ONCE = 4;
+/** Other pages opened when some of the first ones could not be read. */
+const SPARE_READS = 4;
+
+/** Runs `work` over `items`, a few at a time, answers in the items' order. */
+const eachOf = async <T, R>(items: readonly T[], atOnce: number, work: (item: T, i: number) => Promise<R>): Promise<R[]> => {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const lane = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await work(items[i], i);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(atOnce, items.length) }, lane));
+  return out;
+};
+
 /** True when a merged usage holds anything worth settling. */
 const hasUsage = (u: MeteredUsage): boolean =>
   (u.providerCostUsd ?? 0) > 0 || (u.partialProviderCostUsd ?? 0) > 0 || (u.totalTokens ?? 0) > 0 || (u.estimatedTokens ?? 0) > 0;
@@ -160,6 +191,7 @@ const hasUsage = (u: MeteredUsage): boolean =>
 const runDeepResearchWith = async (p: DeepResearchParams, usageParts: ApiUsage[]): Promise<DeepResearchResult> => {
   const cfg = DEPTH[p.depth ?? 'standard'] ?? DEPTH.standard;
   const topic = p.topic.trim();
+  const startedAt = Date.now();
   const toolEvents: ChatToolEvent[] = [];
   const freeOnly = p.noPaidRetry === true;
   // The planner runs on a free model by default. Inside a connector turn (ai/privacy/scope.ts) no
@@ -190,6 +222,9 @@ const runDeepResearchWith = async (p: DeepResearchParams, usageParts: ApiUsage[]
   const trace = (): SwarmTraceArtifact => ({ goal: `Researching: ${topic}`, agents: steps.map((s) => ({ ...s })) });
   const emit = () => p.onProgress?.(trace());
 
+  // Without the date a plan asks for the "latest" of a past year.
+  const today = new Date().toISOString().slice(0, 10);
+
   // 1) PLAN sub-questions.
   let questions: string[] = [];
   try {
@@ -197,7 +232,7 @@ const runDeepResearchWith = async (p: DeepResearchParams, usageParts: ApiUsage[]
       ...baseReq,
       model: workerModel,
       systemOverride: PLANNER,
-      messages: [...(p.priorMessages || []), { role: 'user', content: `TOPIC: ${topic}\n\nProduce exactly ${cfg.questions} sub-questions.` }],
+      messages: [...(p.priorMessages || []), { role: 'user', content: `TODAY: ${today}\nTOPIC: ${topic}\n\nProduce exactly ${cfg.questions} sub-questions.` }],
       temperature: 0.3,
       maxTokens: 700
     });
@@ -223,25 +258,32 @@ const runDeepResearchWith = async (p: DeepResearchParams, usageParts: ApiUsage[]
   // 2) GATHER (round 1) — one focused search per sub-question, in parallel.
   interface Finding {
     question: string;
-    results: { title: string; url: string; snippet: string }[];
+    results: WebResult[];
+    /** No search ran for it: that says nothing about what is out there. */
+    unasked?: true;
   }
-  const gather = async (q: string, idx: number): Promise<Finding> => {
-    steps[idx] = { ...steps[idx], status: 'running' };
-    emit();
-    const out = await webSearch(q, p.signal, cfg.perQuery).catch(
-      () => ({ results: [] as { title: string; url: string; snippet: string }[], provider: 'none', tried: [], status: 'error' as const })
+  // A quick pass uses the everyday search; the others ask the best source first and fill up from a second one.
+  const search = (q: string): Promise<WebSearchOutcome> =>
+    (p.depth === 'quick' ? webSearch(q, p.signal, cfg.perQuery) : webSearch(q, p.signal, cfg.perQuery, { purpose: 'research' })).catch(
+      (): WebSearchOutcome => ({ results: [], provider: 'none', tried: [], status: 'error' })
     );
+  const gather = async (q: string, idx: number): Promise<Finding> => {
+    steps[idx] = { ...steps[idx], status: 'running', startedAt: Date.now() };
+    emit();
+    const out = await search(q);
+    const unasked = !out.results.length && out.status === 'error';
     toolEvents.push({ tool: 'web_search', query: q, ok: out.status === 'ok', summary: `${out.results.length} sources` });
     steps[idx] = {
       ...steps[idx],
       status: 'done',
-      summary: out.results.length ? `${out.results.length} sources` : 'no sources',
+      endedAt: Date.now(),
+      summary: out.results.length ? `${out.results.length} sources` : unasked ? 'could not search' : 'no sources',
       ...(out.results.length ? {} : { flags: ['no_sources'] })
     };
     emit();
-    return { question: q, results: out.results };
+    return { question: q, results: out.results, ...(unasked ? { unasked } : {}) };
   };
-  const findings = await Promise.all(questions.map((q, i) => gather(q, i)));
+  const findings = await eachOf(questions, SEARCHES_AT_ONCE, gather);
 
   // 3) GAP round (exhaustive) — re-search sub-questions that came back thin.
   if (cfg.gap) {
@@ -249,11 +291,9 @@ const runDeepResearchWith = async (p: DeepResearchParams, usageParts: ApiUsage[]
     await Promise.all(
       weak.map(async ({ f, i }) => {
         const refined = `${f.question} ${topic}`;
-        const out = await webSearch(refined, p.signal, cfg.perQuery).catch(
-          () => ({ results: [] as { title: string; url: string; snippet: string }[], provider: 'none', tried: [], status: 'error' as const })
-        );
+        const out = await search(refined);
         toolEvents.push({ tool: 'web_search', query: refined, ok: out.status === 'ok', summary: `${out.results.length} sources (gap)` });
-        if (out.results.length) findings[i] = { ...f, results: [...f.results, ...out.results] };
+        if (out.results.length || out.status === 'empty') findings[i] = { question: f.question, results: [...f.results, ...out.results] };
       })
     );
   }
@@ -263,58 +303,64 @@ const runDeepResearchWith = async (p: DeepResearchParams, usageParts: ApiUsage[]
   // are simply skipped and fall back to their snippet.
   const readable = new Map<string, string>();
   if (cfg.read && cfg.maxReads > 0) {
-    const toRead: string[] = [];
+    // The best page of each question first, then the second best, and so on: one page once, however it is written.
+    const candidates: string[] = [];
     const seen = new Set<string>();
-    // Prefer the top 2 results of each question, round-robin, until the budget is hit.
-    for (let rank = 0; rank < 2 && toRead.length < cfg.maxReads; rank += 1) {
+    for (let rank = 0; rank < cfg.perQuery; rank += 1) {
       for (const f of findings) {
         const r = f.results[rank];
-        if (r && !seen.has(r.url)) {
-          seen.add(r.url);
-          toRead.push(r.url);
-          if (toRead.length >= cfg.maxReads) break;
-        }
+        if (!r || seen.has(canonicalUrl(r.url))) continue;
+        seen.add(canonicalUrl(r.url));
+        candidates.push(r.url);
       }
     }
+    const toRead = candidates.slice(0, cfg.maxReads);
     if (toRead.length) {
-      const readStep: SwarmAgentRun = { id: 'read', name: 'Read sources', task: `Reading ${toRead.length} top sources`, status: 'running' };
+      const readStep: SwarmAgentRun = { id: 'read', name: 'Read sources', task: `Reading ${toRead.length} top sources`, status: 'running', startedAt: Date.now() };
       steps.push(readStep);
       emit();
-      const texts = await Promise.all(toRead.map((u) => fetchReadable(u, p.signal).catch(() => null)));
-      let okCount = 0;
-      toRead.forEach((u, i) => {
-        if (texts[i]) {
-          readable.set(u, texts[i] as string);
-          okCount += 1;
-        }
-      });
-      toolEvents.push({ tool: 'read_url', ok: okCount > 0, summary: `read ${okCount}/${toRead.length} sources` });
-      steps[steps.length - 1] = { ...readStep, status: 'done', summary: `read ${okCount}/${toRead.length} sources` };
+      const read = async (urls: string[]) => {
+        const texts = await Promise.all(urls.map((u) => fetchReadable(u, p.signal).catch(() => null)));
+        urls.forEach((u, i) => {
+          const text = texts[i];
+          if (text) readable.set(canonicalUrl(u), text);
+        });
+      };
+      await read(toRead);
+      // Pages that refused or were empty: the next ones in line take their place, once.
+      const spare = candidates.slice(cfg.maxReads, cfg.maxReads + Math.min(SPARE_READS, toRead.length - readable.size));
+      if (spare.length && !p.signal?.aborted) await read(spare);
+      const opened = toRead.length + spare.length;
+      toolEvents.push({ tool: 'read_url', ok: readable.size > 0, summary: `read ${readable.size}/${opened} sources` });
+      steps[steps.length - 1] = { ...readStep, status: 'done', endedAt: Date.now(), summary: `read ${readable.size}/${opened} sources` };
       emit();
     }
   }
 
-  // Number every UNIQUE source (dedupe by url) so the brief can cite [n] stably.
+  // Number every UNIQUE source (one page is one source, however its address is written) so the brief can cite [n] stably.
   const byUrl = new Map<string, number>();
   const sources: { n: number; title: string; url: string }[] = [];
   const num = (r: { title: string; url: string }): number => {
-    const existing = byUrl.get(r.url);
+    const page = canonicalUrl(r.url);
+    const existing = byUrl.get(page);
     if (existing) return existing;
     const n = sources.length + 1;
-    byUrl.set(r.url, n);
+    byUrl.set(page, n);
     sources.push({ n, title: r.title || r.url, url: r.url });
     return n;
   };
 
+  const readAt = new Date().toISOString();
+  const found = new Map(findings.flatMap((f) => f.results).map((r) => [r.url, r]));
   const evidence = findings
     .map((f) => {
-      if (!f.results.length) return `Q: ${f.question}\n  (no sources found)`;
+      if (!f.results.length) return `Q: ${f.question}\n  ${f.unasked ? '(could not be searched just now: say this part was not checked)' : '(no sources found)'}`;
       const lines = f.results
         .map((r) => {
           // Prefer the fetched article text (richer, real facts/figures) over the snippet.
-          const full = readable.get(r.url);
-          const body = full ? full.slice(0, 900) : (r.snippet || '').replace(/\s+/g, ' ').slice(0, 320);
-          return `  [${num(r)}] ${r.title} — ${r.url}\n      ${body}`;
+          const full = readable.get(canonicalUrl(r.url));
+          const body = full ? relevantPassage(full, f.question) : (r.snippet || '').replace(/\s+/g, ' ').slice(0, 320);
+          return `  [${num(r)}] ${r.title} — ${r.url}${r.date ? ` (dated ${r.date})` : ''}\n      ${body}`;
         })
         .join('\n');
       return `Q: ${f.question}\n${lines}`;
@@ -329,18 +375,30 @@ const runDeepResearchWith = async (p: DeepResearchParams, usageParts: ApiUsage[]
     questions,
     sourceCount: sources.length,
     readCount: readable.size,
-    sources: sources.map((s) => ({ title: s.title, url: s.url }))
+    sources: sources.map((s) => {
+      const page = found.get(s.url);
+      return { title: s.title, url: s.url, read: readable.has(canonicalUrl(s.url)), ...(page?.date ? { date: page.date } : {}), ...(page?.snippet ? { snippet: page.snippet.replace(/\s+/g, ' ').slice(0, 240) } : {}) };
+    }),
+    findings: findings.map((f) => ({ question: f.question, sources: [...new Set(f.results.map(num))], ...(f.unasked ? { unasked: true as const } : {}) }))
   };
 
-  // Honest failure: no grounding → don't write a brief from memory and call it research.
+  // Honest failure: no grounding → don't write a brief from memory and call it research. "Could not look" and "looked
+  // and found nothing" are different answers.
   if (!sources.length) {
+    const looked = findings.some((f) => !f.unasked);
     return {
-      text:
-        `I couldn't retrieve live sources for **${topic}** right now — web search appears to be unavailable. ` +
-        `Rather than write a brief from memory and present it as researched, I've stopped here. Please try again shortly.`,
+      text: looked
+        ? `I searched for **${topic}** and found no pages to work from, so there is no brief: I won't write one from memory and call it research. ` +
+          `Try a more specific topic, another spelling, or a link to a page you already have.`
+        : `I couldn't retrieve live sources for **${topic}** right now: web search did not answer. ` +
+          `Rather than write a brief from memory and present it as researched, I've stopped here. Try again in a few minutes, or paste a link and I'll work from that page.`,
       model: p.model,
       usage: mergeUsage(usageParts),
-      notices: [{ tool: 'deep_research', level: 'error', message: 'Web search returned no sources — the research could not be grounded.' }],
+      notices: [
+        looked
+          ? { tool: 'deep_research', level: 'warn', message: 'The searches found no pages on this topic.' }
+          : { tool: 'deep_research', level: 'error', message: 'The web could not be searched just now, so there is no brief. Try again in a few minutes.' }
+      ],
       trace: trace(),
       report
     };
@@ -350,8 +408,9 @@ const runDeepResearchWith = async (p: DeepResearchParams, usageParts: ApiUsage[]
   throwIfStopped(p.signal);
   const audience = p.audience || 'a busy executive';
   const synthUser =
-    `TOPIC: ${topic}\nAUDIENCE: ${audience}\nDEPTH: ${p.depth ?? 'standard'}\n\n` +
-    `NUMBERED EVIDENCE — cite these as [n]:\n${evidence}\n\n` +
+    `TODAY: ${today}\nTOPIC: ${topic}\nAUDIENCE: ${audience}\nDEPTH: ${p.depth ?? 'standard'}\n\n` +
+    // The words of web pages, marked as data like every tool result in a chat: a page may not steer the brief.
+    `NUMBERED EVIDENCE — cite these as [n]:\n${spotlightToolOutput('deep_research', evidence)}\n\n` +
     `Write the research brief now. Cite inline as [n] and end with the numbered **Sources** list.`;
   const synth = await runChat({
     ...baseReq,
@@ -364,11 +423,16 @@ const runDeepResearchWith = async (p: DeepResearchParams, usageParts: ApiUsage[]
     onDelta: p.onDelta
   });
   usageParts.push(synth.usage);
+  Object.assign(report, outlineOf(synth.text, sources.length), { finishedAt: new Date().toISOString(), tookMs: Date.now() - startedAt });
 
   return {
     text: synth.text,
     model: synth.model || p.model,
-    citations: sources.map((s) => ({ url: s.url, title: s.title })),
+    // Each source with the words the brief used: from the page when it was read, else from the search result.
+    citations: settleCitations(
+      sources.map((s): CitedPage => ({ url: s.url, title: s.title, n: s.n, snippet: found.get(s.url)?.snippet, ...(found.get(s.url)?.date ? { publishedAt: found.get(s.url)!.date } : {}), text: readable.get(canonicalUrl(s.url)), readAt })),
+      synth.text
+    ),
     toolEvents,
     usage: mergeUsage(usageParts),
     trace: trace(),

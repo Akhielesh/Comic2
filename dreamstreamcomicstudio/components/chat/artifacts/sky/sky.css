@@ -1,0 +1,113 @@
+/* The sky plot (SkyTonightCard.tsx). It is dark in the light theme too, because the picture is of a dark sky: its own
+   inks, all from one night blue, read the same on both. Nothing in it glows, twinkles or moves by itself. */
+.sky-inks {
+  --sky-night: color-mix(in srgb, var(--ds-hue-1) 17%, #0a0c16);
+  --sky-dusk: color-mix(in srgb, var(--ds-hue-1) 34%, #28406e);
+  --sky-day: color-mix(in srgb, var(--ds-hue-7) 30%, #35598f);
+  --sky-low: color-mix(in srgb, var(--ds-hue-3) 82%, #ffd9a0);
+  --sky-ground: color-mix(in srgb, var(--ds-hue-1) 9%, #07080e);
+  --sky-ink: #f5f6fc;
+  --sky-dim: #b4bcd8;
+  --sky-line: #7d8cc4;
+  --sky-planet: #ffe2ae;
+  --sky-mars: color-mix(in srgb, var(--ds-hue-3) 70%, #ffd2a8);
+  --sky-moon: #f2efe4;
+  --sky-earthlit: color-mix(in srgb, #f2efe4 17%, #10142a);
+  --sky-shadow: color-mix(in srgb, var(--ds-hue-3) 52%, #2a1410);
+}
+.sky-plot {
+  position: relative;
+  display: block;
+  width: 100%;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+.sky-plot[data-over] { cursor: pointer; }
+.sky-plot[data-turning] { cursor: grabbing; }
+.sky-plot svg { display: block; }
+.sky-plot text { font-family: var(--ds-font-sans); }
+.sky-word { fill: var(--sky-ink); paint-order: stroke; stroke: var(--sky-night); stroke-width: 3px; stroke-linejoin: round; }
+.sky-word[data-kind="figure"] { fill: var(--sky-dim); }
+
+/* The night from dusk to dawn, with the hour on it. The range input lies over the drawing, a little wider than it, so the
+   middle of its thumb stands exactly on the hour. */
+.sky-hours { position: relative; }
+.sky-range {
+  position: absolute;
+  inset: 0 -11px;
+  width: calc(100% + 22px);
+  height: 100%;
+  border-radius: 0;
+}
+.sky-range::-webkit-slider-runnable-track { height: 100%; background: transparent; border-radius: 0; }
+.sky-range::-moz-range-track,
+.sky-range::-moz-range-progress { height: 100%; background: transparent; border-radius: 0; }
+.sky-range::-webkit-slider-thumb {
+  width: 22px;
+  height: 22px;
+  margin-top: calc((var(--bar) - 22px) / 2);
+  border: 0;
+  background: radial-gradient(circle, var(--ds-canvas) 0 5px, var(--ds-ink) 5.5px 8.5px, var(--ds-canvas) 9px 10.5px, transparent 11px);
+  box-shadow: none;
+}
+/* The whole input is wider than the strip, so the ring goes round the thumb. */
+.sky-range:focus-visible { outline: none; }
+.sky-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--ds-canvas), 0 0 0 4px var(--ds-focus); }
+.sky-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 2px var(--ds-canvas), 0 0 0 4px var(--ds-focus); }
+.sky-range::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  background: radial-gradient(circle, var(--ds-canvas) 0 5px, var(--ds-ink) 5.5px 8.5px, var(--ds-canvas) 9px 10.5px, transparent 11px);
+}
+
+/* The hours under the strip: only the app's own short times, already spaced so that none touch. */
+.sky-tick { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+
+/* A line of the night: its name, what it does at this hour where there is room to say it, then its hours. */
+.sky-lane { display: grid; column-gap: 0.75rem; grid-template-columns: 6rem minmax(0, 1fr); }
+.sky-lane-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@container glance (min-width: 34rem) {
+  .sky-lane { grid-template-columns: 13rem minmax(0, 1fr); }
+  .sky-lane-say { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+}
+
+/* The big card: the sky and what is pointed at side by side, the night under both. On a phone one under the other. */
+.sky-page {
+  display: grid;
+  gap: 1rem 1.75rem;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "dome" "pick" "bar" "facts";
+}
+.sky-page > [data-part="dome"] { grid-area: dome; }
+.sky-page > [data-part="pick"] { grid-area: pick; }
+.sky-page > [data-part="bar"] { grid-area: bar; }
+.sky-page > [data-part="facts"] { grid-area: facts; }
+@container glance (min-width: 38rem) {
+  .sky-page {
+    grid-template-columns: minmax(0, 23rem) minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas: "dome pick" "dome facts" "bar bar";
+  }
+}
+@container glance (min-width: 56rem) {
+  .sky-page { grid-template-columns: minmax(0, 28rem) minmax(0, 1fr); column-gap: 2.5rem; }
+}
+
+/* A row of buttons on the right. Where it has a line to itself it takes all of it, the arrows at its two ends. */
+.sky-spread { width: 100%; justify-content: space-between; }
+@container glance (min-width: 24rem) { .sky-spread { width: auto; justify-content: flex-start; margin-inline-end: -0.5rem; } }
+
+/* The glance: the sky over the hours, and beside them, where there is room, what is up. */
+.sky-more { display: none; }
+.sky-glance { display: grid; gap: 0.625rem 1.25rem; grid-template-columns: minmax(0, 1fr); }
+@container glance (min-width: 34rem) {
+  .sky-glance { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+  .sky-more { display: inline; }
+}
+
+/* Dates to come: one column, two where there is room. */
+.sky-ahead { display: grid; column-gap: 1.75rem; grid-template-columns: minmax(0, 1fr); }
+@container glance (min-width: 38rem) { .sky-ahead { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

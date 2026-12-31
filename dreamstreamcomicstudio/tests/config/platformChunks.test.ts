@@ -82,6 +82,7 @@ const LAZY_ONLY: ProOnly[] = [
   // model catalogue with it once its prices came from there: together about 60 kB gzip on every page's first load.
   { name: 'classic drawing engine', markers: ['STRICT_STYLE_LOCK_UNRESOLVED'] },
   { name: 'image model catalogue', markers: ['The everyday choice: pages up to 4K, and careful edits.'] },
+  { name: 'file reader (components/reader)', markers: ['These pages are pictures, so there are no words to mark or find.', 'Save it as EPUB, then open it here.'] },
 ];
 
 /**
@@ -121,8 +122,16 @@ const LAZY_ONLY: ProOnly[] = [
  *
  * The drawing engine left the first load (LAZY_ONLY above): CI measured 328,848 B before the cut, a build of the same
  * tree 32,042 B less after it, so about 296,800 B. The ceiling comes down with it, to 300,000 B; live.html is unchanged.
+ *
+ * Lead decision (the trip, cards and readers release): production measured 296,271 B on the same machine and packages.
+ * The joined tree first measured 342,473 B. The words that tell a health question in five languages, the sums of an
+ * evidence board and what sums a chat up went out of the saved chats' module (services/chatTitle.ts,
+ * shared/evidence/whole.ts, shared/context/copies.ts), and the feedback panel comes after the page
+ * (components/feedback/FeedbackHost.tsx): 303,974 B. What is left (+7,703 B) has to be there from the first moment:
+ * saving a chat that two devices changed, what may be kept of a card's lent facts, and clearing one account's things
+ * when another signs in. The ceiling is the measured size plus the same ~2 KB of noise.
  */
-const EAGER_GZ_CEILING: Record<string, number> = { 'index.html': 300_000, 'live.html': 330_850 };
+const EAGER_GZ_CEILING: Record<string, number> = { 'index.html': 306_000, 'live.html': 330_850 };
 
 /**
  * The first-load STYLESHEET ceiling per HTML entry (CL-6): the gzip -9 bytes of the stylesheets the page
@@ -136,8 +145,13 @@ const EAGER_GZ_CEILING: Record<string, number> = { 'index.html': 300_000, 'live.
  * are the colour-off block's chart greys and the landing, studio and Settings utility classes. The ceiling is the
  * measured size plus 1 kB for zlib and build noise. A rise beyond the noise is a reviewed change, with its reason
  * named here.
+ *
+ * Lead decision (the trip, cards and readers release): 53,017 B, +6,779 B on production's 46,238 B. All of it is utility
+ * classes of the new cards, the trip board and the readers, a good half of them container queries: a card lays itself
+ * out by its own width, in the chat, on a board and full screen. Tailwind writes one sheet for the whole app, and a
+ * second one loaded later would win over the first one's breakpoints, so it is not split. Ceiling: measured plus 1 kB.
  */
-export const EAGER_CSS_GZ_CEILING: Record<string, number> = { 'index.html': 46_423, 'live.html': 36_515 };
+export const EAGER_CSS_GZ_CEILING: Record<string, number> = { 'index.html': 54_050, 'live.html': 36_515 };
 
 /**
  * What opening a page adds to the first load of index.html: the gzip -9 bytes of its chunk and every static import the

@@ -227,4 +227,44 @@ describe('GmailConnector sync (mocked Google)', () => {
     });
     expect(out.emails.map((e: any) => e.id)).toEqual(['a', 'c']);
   });
+
+  const ask = (resource: string, params: Record<string, unknown> = {}) =>
+    new GmailConnector().fetch({ connection: ctx().connection, getAccessToken: async () => 'tok', resource, params }) as Promise<any>;
+
+  it('says which mails carry files and which were sent to a list', async () => {
+    global.fetch = router({
+      list: (url) => ({ messages: decodeURIComponent(url).includes('has:attachment') ? [{ id: 'b' }] : [{ id: 'a' }, { id: 'b' }] }),
+      message: (id) => {
+        const m = sampleMessage(id);
+        return id === 'a' ? { ...m, snippet: 'It&#39;s &lt;new&gt; &amp; free', payload: { headers: [...m.payload.headers, { name: 'List-Unsubscribe', value: '<mailto:off@example.org>' }] } } : m;
+      }
+    }) as any;
+    const { emails } = await ask('inbox');
+    expect(emails.map((e: any) => [e.id, e.hasAttachments, Boolean(e.bulk)])).toEqual([['a', false, true], ['b', true, false]]);
+    expect(emails[0].snippet).toBe("It's <new> & free");
+  });
+
+  it('lists the conversations the person wrote in last, and only those', async () => {
+    const mine = (id: string, labelIds: string[]) => ({ ...sampleMessage(id), labelIds });
+    global.fetch = vi.fn(async (url: string) => {
+      if (url.includes('/threads/t1')) return mockResponse({ id: 't1', messages: [mine('m1', ['INBOX']), mine('m2', ['SENT']), mine('m3', ['DRAFT'])] });
+      if (url.includes('/threads/t2')) return mockResponse({ id: 't2', messages: [mine('m4', ['SENT']), mine('m5', ['INBOX'])] });
+      return mockResponse({ messages: [{ id: 'm2', threadId: 't1' }, { id: 'm4', threadId: 't2' }, { id: 'm0', threadId: 't1' }] });
+    }) as any;
+    const { emails } = await ask('waiting');
+    expect(emails).toHaveLength(1);
+    expect(emails[0]).toMatchObject({ id: 'm2', lastFromMe: true, inThread: 2 });
+  });
+
+  it('archives and marks through labels, and knows when it may', async () => {
+    const calls: any[] = [];
+    global.fetch = vi.fn(async (url: string, init: any) => (calls.push([url, init.method, JSON.parse(init.body)]), mockResponse({ id: 'a', labelIds: [] }))) as any;
+    const act = (action: string, params: Record<string, unknown>) => new GmailConnector().mutate({ connection: ctx().connection, getAccessToken: async () => 'tok', action, params });
+    await act('archive', { id: 'a' });
+    expect(calls[0]).toEqual([expect.stringContaining('/messages/a/modify'), 'POST', { removeLabelIds: ['INBOX'] }]);
+    await expect(act('send', { id: 'a' })).rejects.toThrow(/Unsupported/);
+    await expect(act('read', {})).rejects.toThrow(/required/);
+    expect(GmailConnector.hasWriteScope(['https://www.googleapis.com/auth/gmail.readonly'])).toBe(false);
+    expect(GmailConnector.hasWriteScope(['https://www.googleapis.com/auth/gmail.modify'])).toBe(true);
+  });
 });

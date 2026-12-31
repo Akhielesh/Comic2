@@ -50,6 +50,8 @@ export interface ChainHooks {
   isEmpty?(result: GenerateTextResult): boolean;
   /** Does the next model's worst case still fit the turn's hold? */
   canSpend?(step: ChainStep): boolean | Promise<boolean>;
+  /** The service itself failed and another one can take the turn: the rest of its models are not asked. */
+  handOver?(error: unknown, code: ChatFailureCode): boolean | Promise<boolean>;
 }
 
 export interface ChainOutcome {
@@ -115,6 +117,7 @@ export const runModelChain = async (
         throw err;
       }
       if (!next || !canSwitchAfter(code)) throw err;
+      if (await hooks.handOver?.(err, code)) throw err;
       if (hooks.canSpend && !(await hooks.canSpend(next))) throw err;
       throwIfStopped(stop);
       if (progress.anythingShown) hooks.onReset?.();

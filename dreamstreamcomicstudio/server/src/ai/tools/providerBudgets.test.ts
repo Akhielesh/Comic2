@@ -17,13 +17,14 @@ vi.hoisted(() => {
 import {
   __resetProviderUsage,
   getConfiguredProviderBudget,
+  getMonthlyProviderBudget,
   getProviderUsageSnapshot,
   pageProviderFor,
   providerForUrl,
   ProviderBudgetError,
   assertProviderBudget
 } from '../../lib/providerUsage.js';
-import { findPlacesFoursquare } from './foursquare.js';
+import { __resetFoursquare, findPlacesFoursquare } from './foursquare.js';
 import { youtubeVideoSearch } from './youtubeSearch.js';
 
 const FSQ_URL = 'https://places-api.foursquare.com/places/search?query=coffee';
@@ -35,6 +36,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   __resetProviderUsage();
+  __resetFoursquare();
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -53,10 +55,11 @@ const spendToday = (url: string, calls: number, perMin: number): void => {
 };
 
 describe('provider mapping and budgets', () => {
-  it('maps Foursquare and YouTube to their own providers (YouTube never spends the search budget)', () => {
+  it('maps Foursquare and YouTube to their own providers', () => {
     expect(providerForUrl(FSQ_URL)).toBe('foursquare');
     expect(providerForUrl(YT_URL)).toBe('youtube');
-    expect(providerForUrl('https://www.googleapis.com/customsearch/v1?q=x')).toBe('google-cse');
+    // Google's web search API closes on 2027-01-01: nothing calls it, and it has no budget.
+    expect(getConfiguredProviderBudget(providerForUrl('https://www.googleapis.com/customsearch/v1?q=x'))).toBeNull();
   });
 
   it('a URL that merely mentions a provider host is not that provider', () => {
@@ -73,8 +76,10 @@ describe('provider mapping and budgets', () => {
     expect(providerForUrl('https://r.jina.ai/https://attacker.test/?x=wikipedia.org')).toBe('jina-reader');
   });
 
-  it('has the documented daily budgets', () => {
-    expect(getConfiguredProviderBudget('foursquare')).toEqual({ perMin: 20, perDay: 300 });
+  it('has the documented budgets: Foursquare by the month, 500 free calls since June 2026', () => {
+    expect(getConfiguredProviderBudget('foursquare')).toEqual({ perMin: 8, perDay: 16 });
+    expect(getMonthlyProviderBudget('foursquare')).toBe(480);
+    expect(getMonthlyProviderBudget('youtube')).toBeNull();
     expect(getConfiguredProviderBudget('youtube')).toEqual({ perMin: 10, perDay: 80 });
   });
 
@@ -122,7 +127,7 @@ describe('Foursquare goes through the budget', () => {
   it('a spent daily budget refuses before anything is sent', async () => {
     const fetchMock = okJson();
     vi.stubGlobal('fetch', fetchMock);
-    spendToday(FSQ_URL, 300, 20);
+    spendToday(FSQ_URL, 16, 8);
     await expect(findPlacesFoursquare({ query: 'coffee', near: 'Austin', label: 'Coffee' })).rejects.toBeInstanceOf(ProviderBudgetError);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -130,7 +135,7 @@ describe('Foursquare goes through the budget', () => {
   it('a tool-refresh-shaped search naming other providers is still refused by the Foursquare budget', async () => {
     const fetchMock = okJson();
     vi.stubGlobal('fetch', fetchMock);
-    spendToday(FSQ_URL, 300, 20);
+    spendToday(FSQ_URL, 16, 8);
     await expect(
       findPlacesFoursquare({ query: 'pizza bing.com', near: 'wikipedia.org', label: 'Pizza' })
     ).rejects.toMatchObject({ name: 'ProviderBudgetError', provider: 'foursquare', window: 'day' });
@@ -139,7 +144,7 @@ describe('Foursquare goes through the budget', () => {
     expect(getProviderUsageSnapshot().map((r) => r.provider)).toEqual(['foursquare']);
   });
 
-  it('30 concurrent searches: at most the 20 the minute allows ever reach the network', async () => {
+  it('30 concurrent searches: at most the 8 the minute allows ever reach the network', async () => {
     const fetchMock = vi.fn(
       (_url: string, init?: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
@@ -160,9 +165,9 @@ describe('Foursquare goes through the budget', () => {
       )
     );
     await new Promise((resolve) => setImmediate(resolve));
-    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(20);
-    expect(outcomes.filter((o) => o === 'budget')).toHaveLength(10);
-    expect(outcomes.filter((o) => o === 'pending')).toHaveLength(20);
+    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(8);
+    expect(outcomes.filter((o) => o === 'budget')).toHaveLength(22);
+    expect(outcomes.filter((o) => o === 'pending')).toHaveLength(8);
     stop.abort();
     await Promise.allSettled(runs);
   });

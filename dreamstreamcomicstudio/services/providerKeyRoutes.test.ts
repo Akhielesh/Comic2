@@ -65,6 +65,10 @@ describe('routeUsesProviderKeys', () => {
       '/api/chat/memory/prefs',
       '/api/chat/memory/all',
       '/api/chat/memory/m1',
+      '/api/chat/models/health',
+      '/api/chat/trip-ways',
+      '/api/chat/turns/abc/resume',
+      '/api/chat/turns/abc/stop',
       '/api/comic/public/library',
       '/api/comic/admin/library',
       '/api/comic/oembed'

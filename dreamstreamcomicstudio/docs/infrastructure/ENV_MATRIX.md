@@ -1,15 +1,14 @@
 # Environment Variable Matrix
 
-**Status:** Authoritative env-var → consumer map. **Last verified:** 2026-06-16 (hosting section 2026-10-19; Stream Studio security and observability rows 2026-10-29, ADR 0006 Phase 0).
+**Status:** Authoritative env-var → consumer map. **Last verified:** 2026-12-31 (every name the server, the website and its build read; hosting section 2026-10-19; Stream Studio security and observability rows 2026-10-29, ADR 0006 Phase 0).
 **Companion:** `INFRA_MAP.md`, `COST_RUNBOOK.md`. Central definition: `server/src/config.ts`.
 **Maintain this:** add a row when code starts reading a new env var; mark cost impact.
 
 Legend — **Req?**: ✅ required (in the stated condition) · ⭕ optional (feature degrades/
 off) · 🔐 secret. **Cost**: 💸 can drive spend · — negligible.
 
-> ⚠️ The vars marked **"missing from `.env.example`"** are read by code but were not in the
-> canonical example file as of the audit. They are added to `.env.example` in the same PR
-> as this doc.
+`tests/config/envNames.test.ts` collects the names from the code. It fails when a setting has no row here or no line in
+`.env.example`, and when a row or a line names something that nothing reads any more.
 
 ## Where the backend's env lives (since 2026-10-19)
 
@@ -36,15 +35,40 @@ from `Dockerfile.cloudflare`. Railway-injected `RAILWAY_*` vars were deliberatel
 | Var | Consumer | Req? | Cost | Notes |
 |---|---|---|---|---|
 | `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` | frontend + backend JWT validation | ✅ | — | Anon client; JWT-only on backend |
-| `SUPABASE_URL` / `SUPABASE_ANON_KEY` | backend | ✅ | — | |
+| `NODE_ENV` | server | ✅ in production | — | `production` comes from the image. It turns strict checks on and developer detail off |
+| `PORT` | `config.ts` | ⭕ | — | Where the server listens. Default 7071; the image sets 8080 |
+| `VITE_PORT` | `vite.config.ts` | ⭕ | — | Port of the local development site. Default 7000 |
+| `CORS_ORIGIN` | `config.ts` | ✅ | — | Sites that may call the API, with commas between. Our own hosts are always allowed |
+| `APP_PUBLIC_URL` | `config.ts` (links in mail, the way back after a sign-in) | ⭕ | — | Default `https://dreamstreamstudio.ai` |
+| `PUBLIC_SITE_ORIGIN` | `config.ts` (share links and previews of comics) | ⭕ | — | Default `https://dreamstreamstudio.ai` |
+| `STRICT_ENV_VALIDATION` | `config.ts` | ⭕ | — | On in production: the server does not start while a required setting is missing |
+| `TRUST_PROXY` | `config.ts` | ⭕ | — | How many proxies stand in front, so a limit counts the right address. Default: one in production, none locally |
+| `MAX_BODY_SIZE` | `config.ts` | ⭕ | — | Largest request body. Default `10mb` |
+| `RATE_LIMIT_WINDOW_MS` / `RATE_LIMIT_MAX_REQUESTS` / `RATE_LIMIT_TEXT_MAX_REQUESTS` / `RATE_LIMIT_IMAGE_MAX_REQUESTS` / `RATE_LIMIT_VISION_MAX_REQUESTS` / `RATE_LIMIT_SYSTEM_MAX_REQUESTS` | `config.ts` → `middleware/rateLimit.ts` | ⭕ | 💸 | Requests one caller may make in a window, by kind. Defaults: one minute; 120, 120, 40, 120 and 240 |
+| `IDEMPOTENCY_TTL_MS` | `config.ts` | ⭕ | — | How long a repeated request is recognised as the same one. Default 15 minutes |
+| `SHUTDOWN_DRAIN_MS` | `server/src/index.ts` | ⭕ | — | How long a stopping server may finish its work. Default 25 seconds |
+| `APP_VERSION` | `routes/system.ts` | ⭕ | — | The version the server reports. Unset: the one in `package.json` |
+| `GIT_SHA` / `BUILD_TIMESTAMP` | `buildInfo.ts` | ⭕ | — | Which build runs. Set by the image; `RAILWAY_*`, `VERCEL_*` and `CF_PAGES_*` below stand in for them elsewhere |
+| `RAILWAY_GIT_COMMIT_SHA` / `RAILWAY_DEPLOYMENT_TIMESTAMP` / `VERCEL_GIT_COMMIT_SHA` / `CF_PAGES_COMMIT_SHA` / `CF_PAGES_COMMIT_TIMESTAMP` | `buildInfo.ts` | ⭕ | — | Set by those hosts themselves. Nobody types them |
+| `SUPABASE_URL` | `comic/publication/publication.ts` | ⭕ | — | Used for addresses of published pictures only when `VITE_SUPABASE_URL` is unset. The live Worker has a variable of the same name (below) |
 | `SUPABASE_SERVICE_ROLE_KEY` | `services/supabase.ts` (admin client) | ✅ 🔐 | — | The workhorse client (~43 sites). Also seals stored secrets while `SECURE_STORE_KEY` is unset: **set that first, then replace this one** (live-security-runbook.md §1) |
 | `SECURE_STORE_KEY` | `lib/secureStore.ts` | ⭕ 🔐 | — | 32+ random characters. Seals `user_api_keys`, `connection_credentials`, `user_settings`, `user_space_docs` and the sign-in flows. Unset or shorter: the service role key does it, as before. Never remove or change it without the steps in live-security-runbook.md §1; keep a copy outside D1 |
 | `SECURE_STORE_PREVIOUS_KEY` | `lib/secureStore.ts`, `services/resealStoredSecrets.ts` | ⭕ 🔐 | — | Only during a key change: the key used before. While it is set, each start moves the stored rows to `SECURE_STORE_KEY` and logs `stored_secrets_resealed`. Used exactly as stored. Remove it only after the last step in live-security-runbook.md §1 (`settled: true`) |
 | `VITE_API_BASE_URL` | frontend | ✅ | — | Unset in production → same-origin `/api` (the `dreamstream-api` Worker → backend container) |
 | `VITE_AUTH_REDIRECT_URL` | frontend auth | ✅ | — | |
+| `VITE_MAP_TILES_URL` / `VITE_MAP_TILES_ATTRIBUTION` | frontend (`services/basemap.ts`) | ⭕ | 💸 depends on the provider | Where map pictures come from, and the credit that provider asks for. Unset: OpenStreetMap's public tiles, which are meant for modest traffic |
+| `VITE_SUPABASE_BUCKET` | frontend (`components/comicstudio/signedAssets.ts`) | ⭕ | — | Name of the public bucket. Default `comic-assets`; keep it equal to `STORAGE_BUCKET` |
+| `VITE_COMIC_AGENT_ENABLED` | frontend (`components/ComicEditor.tsx`) | ⭕ | — | `true` opens the classic comic editor in its stream view. Default: the step view |
+| `VITE_APP_GIT_SHA` | frontend (`services/geminiService.ts`) | ⭕ | — | Lets the site compare its build with the server's. Unset: reported as unknown |
+| `LICENCE_MODULES_OUT` / `QA_BUILD` | build only (`vite.config.ts`) | ⭕ | — | Set by CI: where to write the list of packages in the bundle, and whether to build the test pages |
 | `VITE_DS_SKIN_EVERYWHERE` | build only (`vite.config.ts` `dsSkinEverywherePlugin`; docs/design/atlas-skin.md "Wave 9 (bridge)") | ⭕ | — | Cloudflare Pages **build** var, the kill switch for the Atlas design language on every host. Unset (the default) or any value but exactly `off` keeps the `data-ds-skin="atlas"` attribute that `index.html` (and every page entry that carries it, such as `live.html`) ships on `<html>`. `off` strips the skin attribute (the Atlas token block) from every HTML entry at build time; the comics host still boots the skin at runtime (`services/dsSkin.ts`). It is not a full rollback: dark on every page from first paint (`public/theme-boot.js` plus the root `initTheme()` in `index.tsx`) and the bridge D4 token moves stay, so a saved dark theme still opens the legacy pages in dark. Reverting the theme change needs a code revert of the `<script src="/theme-boot.js">` tag in `index.html` and of that `initTheme()` call. Only the exact value `off` strips the attribute; `OFF`, `false`, `0` keep the skin, and the build logs a warning for them. Setting `off` takes a rebuild |
 | `VITE_DS_COLOUR` | build only (`vite.config.ts` `dsColourPlugin`; docs/design/design-system.md § Colour layer) | ⭕ | — | Cloudflare Pages **build** var, the one switch for the colour layer "Ink, Paper & Colour" (R02). Unset (the default) or any value but exactly `off` ships the colour. `off` marks the `<html>` of every HTML entry (index.html, live.html, the QA harness) with `data-ds-colour="off"` at build time, and one block in `index.css` then points every colour-layer token added in R02 back to neutral (hue tints transparent, hue text muted, solids the strong well, chart ramps the ink steps, no washes, no studio accent); the hues 1-5, the spark and the ink chart steps stay as before. No component changes. Only the exact value `off` turns it off; `OFF`, `false`, `0` keep the colour and the build logs a warning. Turning it off, or on again, takes a rebuild and a redeploy |
 | `STORAGE_BUCKET` | `imageStorage.ts` | ⭕ | — | Defaults `comic-assets` |
+| `COMIC_PRIVATE_BUCKET` | `config.ts` | ⭕ | — | Bucket for reference photos and drafts. Default `comic-private` |
+| `IMAGE_INCLUDE_DATA_URL_LEGACY` | `config.ts` | ⭕ | — | `true` also sends a picture's bytes inside the answer, for old clients. Default `false` |
+| `FEEDBACK_IMAGE_STORAGE_LIMIT_BYTES` | `services/feedbackReports.ts` | ⭕ | storage | Room for screenshots in feedback reports. Default 1 GB; 0 takes text only |
+| `LIBRARY_LIMIT_MB` | `library/limits.ts` | ⭕ | storage | Room per person in Chat's library, in megabytes. Defaults 500 (`shared/library/limits.ts` says why); one person's can be set in `chat_library_usage.limit_bytes` |
+| `LIBRARY_FILE_LIMIT_MB` | `library/limits.ts` | ⭕ | storage | Largest file the library keeps, in megabytes. Defaults 50, which is also the `chat-library` bucket's own ceiling |
 | `DATA_EGRESS_URL` / `DATA_EGRESS_SECRET` | `lib/egressProxy.ts` | ⭕ 🔐 | — | Finance host failover via the data-egress Worker. Every relay call carries `DATA_EGRESS_SECRET` as `x-egress-key`; the Worker's `EGRESS_SHARED_SECRET` holds the same value and, once set, refuses calls without it (compared by SHA-256 digest). Set the backend value first, then the Worker secret. Optional: the same value as `DATA_EGRESS_SECRET` in the GitHub `production-deploy` Environment lets the deploy check probe through the relay |
 | `REDIS_URL` | `ventures:worker` / `connectors:worker` only | ⭕ | 💸 | **Keep UNSET on the always-on backend** (blocks App-Sleeping) |
 
@@ -55,57 +79,112 @@ from `Dockerfile.cloudflare`. Railway-injected `RAILWAY_*` vars were deliberatel
 | `DREAMSTREAMSTUDIO_ALL` → `OPENROUTER_API_KEY` | `ai/gateway.ts` | ⭕ 🔐 | 💸 | Effective default gateway; per-call USD |
 | `DREAMSTREAMSTUDIO_MODELTEST` | `comic/library/adminSpend.ts` (library runner + Model Lab via `comic/keys.ts adminSpendKeys`), bench, `jobs/preferModelTestKey.ts` | ⭕ 🔐 | 💸 | All admin image spend runs on it; unset → Admin › Library and Model Lab refuse (fail closed). Owner sets an OpenRouter limit of $35/month (limit_reset monthly) through December, then $15 (D4). Kept out of the user-serving pool. A running build is pinned to the key setting (COMIC_ADMIN_SPEND_KEY), not to this value: after rotating DREAMSTREAMSTUDIO_MODELTEST, cancel any running build and start a new one (its preflight checks the new key) |
 | `OPENROUTER_API_KEYS` / `NVIDIA_API_KEYS` | `ai/reliability/keyPool.ts` | ⭕ 🔐 | 💸 | Key-pool + circuit breaker |
-| `NVIDIA_API_KEY`, `NVIDIA_TEXT_MODEL` | NVIDIA NIM | ⭕ 🔐 | 💸 | `NVIDIA_TEXT_MODEL` **missing from .env.example** |
+| `NVIDIA_API_KEY`, `NVIDIA_TEXT_MODEL` | NVIDIA NIM | ⭕ 🔐 | 💸 | The model is used when a request names none |
 | `OPENAI_API_KEY` | OpenAI | ⭕ 🔐 | 💸 | BYOK |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_VERSION` | Anthropic | ⭕ 🔐 | 💸 | BYOK |
 | `GEMINI_API_KEY`, `ASSISTANT_GEMINI_API_KEY` | Gemini | ⭕ 🔐 | 💸 | Platform-served |
 | `DEEPSEEK_API_KEY`, `ZAI_API_KEY`, `MINIMAX_API_KEY`, `TENCENT_API_KEY`, `XAI_API_KEY` | respective providers | ⭕ 🔐 | 💸 | BYOK |
-| `OPENROUTER_SMART_TEXT_MODEL` | routing | ⭕ | — | **missing from .env.example** |
+| `HUNYUAN_API_KEY` | `config.ts` | ⭕ 🔐 | 💸 | Another name for `TENCENT_API_KEY`, read when that one is unset |
+| `OPENROUTER_BASE_URL` / `OPENAI_BASE_URL` / `ANTHROPIC_BASE_URL` / `GEMINI_BASE_URL` / `GEMINI_OPENAI_BASE_URL` / `DEEPSEEK_BASE_URL` / `ZAI_BASE_URL` / `MINIMAX_BASE_URL` / `TENCENT_BASE_URL` / `XAI_BASE_URL` / `NVIDIA_BASE_URL` | `config.ts`, `shared/providers.ts` | ⭕ | — | Address of each provider. The defaults are the providers' own; change one only to go through a gateway |
+| `OPENROUTER_REQUEST_TIMEOUT_MS` / `OPENAI_REQUEST_TIMEOUT_MS` / `ANTHROPIC_REQUEST_TIMEOUT_MS` / `GEMINI_REQUEST_TIMEOUT_MS` / `DEEPSEEK_REQUEST_TIMEOUT_MS` / `ZAI_REQUEST_TIMEOUT_MS` / `MINIMAX_REQUEST_TIMEOUT_MS` / `TENCENT_REQUEST_TIMEOUT_MS` / `XAI_REQUEST_TIMEOUT_MS` / `NVIDIA_REQUEST_TIMEOUT_MS` | `config.ts` | ⭕ | — | How long one request to a provider may take. Default one minute |
+| `OPENROUTER_APP_URL` / `OPENROUTER_APP_TITLE` | `config.ts` | ⭕ | — | How the app names itself to OpenRouter |
+| `OPENROUTER_TEXT_MODEL` / `GEMINI_TEXT_MODEL` | `config.ts` | ⭕ | 💸 | Model for short text work when a request names none |
+| `OPENROUTER_FREE_TEXT_MODEL` | `config.ts` | ⭕ | — | Kept in the settings, used by no path today |
+| `REASONING_EFFORT` | `config.ts` | ⭕ | 💸 | How long a model that can think may think: `off`, `low`, `medium` (default) or `high` |
+| `REASONING_BUDGET_LOW` / `REASONING_BUDGET_MEDIUM` / `REASONING_BUDGET_HIGH` | `ai/reasoning.ts` | ⭕ | 💸 | The most tokens for that thinking. Defaults 1,024, 2,048 and 4,096 |
+| `TEXT_REQUEST_TIMEOUT_MS` / `ASSISTANT_REQUEST_TIMEOUT_MS` / `IMAGE_REQUEST_TIMEOUT_MS` | `config.ts` | ⭕ | — | Time limits of text, assistant and picture requests. Defaults 50, 30 and 60 seconds |
+| `CHAT_MAX_OUTPUT_TOKENS` / `CHAT_STREAM_MAX_TOTAL_MS` | `config.ts` | ⭕ | 💸 | Longest chat answer (8,192 tokens) and the longest one model call may write (5 minutes) |
+| `JSON_TOOL_PROTOCOL_ENABLED` | `config.ts` | ⭕ | — | Lets models without tool calls of their own use the chat's tools. Default on |
+| `SHARED_KEY_COOLDOWN_MS` | `ai/providerCircuit.ts` | ⭕ | — | How long the shared key rests after it ran out. Default 30 minutes |
+| `MODEL_CATALOG_TTL_MS` | `services/modelCatalog.ts` | ⭕ | — | How long the list of models is kept. Default one hour, at least a minute |
+| `METERING_ENABLED` | `config.ts` | ⭕ | 💸 | On by default. `false` removes the usage limits altogether: for an emergency only |
+| `PLATFORM_ALLOWANCE_DEFAULT_USD` | `services/platformAllowance.ts` | ⭕ | 💸 | Usage budget of a person who has none of their own, in US dollars, once and not per month. Default 10; 0 or less means there is no such default |
+| `GEMINI_PRICING_SOURCE_URL` / `PIXAZO_PRICING_SOURCE_URL` / `PRICING_MAJOR_DELTA_THRESHOLD` | `jobs/dailyPricingSync.ts` (a job run by hand) | ⭕ | — | Pages the price check reads, and the change (35%) from which a person has to look at it |
+| `GOOGLE_API_KEY` | `comic/golden/run.ts` (a test tool) | ⭕ 🔐 | 💸 | Read when `GEMINI_API_KEY` is unset |
+| `OPENROUTER_SMART_TEXT_MODEL` | routing | ⭕ | — | Pins the model for harder questions. Empty: the best one in the live list |
 | `AI_PROVIDER` | `config.ts` | ⭕ | — | Default `gemini`; set `openrouter` for the gateway cost model |
-| `PLATFORM_MONTHLY_ALLOWANCE_USD` | `services/platformAllowance.ts` | ⭕ | 💸 | Default $5/user/mo cap |
-| `PROVIDER_BUDGETS` | `lib/providerUsage.ts` | ⭕ | — | JSON override of per-provider caps |
+| `PROVIDER_BUDGETS` | `lib/providerUsage.ts` | ⭕ | — | JSON override of per-provider caps: `perMin`, `perDay`, and `perMonth` for plans that count by the month |
 | `CHAT_FIRST_TOKEN_MS` | server (`ai/chatChain.ts`) | ⭕ | — | How long a chat model may take to start before the next one is asked. Unset: 8 s to 45 s by kind of turn (`docs/chat/streaming-and-billing.md`). For tuning; not needed in production |
+| `CHAT_TURN_SOFT_MS` / `CHAT_TURN_HARD_MS` | server (`ai/turnClock.ts`) | ⭕ | — | How long one chat turn may look things up (150 s), and when an answer that has not started is given up (240 s). For tuning; not needed in production |
+| `CHAT_SECOND_LOOK` | server (`ai/capability/secondLook.ts`) | ⭕ | — | What happens to an answer that says the app can't do something it can. Unset or `on`: asked once more with the right tool, inside the usage held for the turn. `card`: only the card with the way to do it. `off`: the answer is left alone. A refusal is never asked again, whatever this says. Not needed in production |
 
 ## Image generation
 
 | Var | Consumer | Req? | Cost | Notes |
 |---|---|---|---|---|
 | `PIXAZO_API_KEY` | Flux/Pixazo | ⭕ 🔐 | 💸 | |
+| `PIXAZO_SUBSCRIPTION_KEY` / `FLUX_API_KEY` | `middleware/keys.ts` | ⭕ 🔐 | 💸 | Older names of the same key, read when it is unset |
+| `PIXAZO_ENDPOINT` / `FLUX_MODEL_ID` / `FLUX_REQUEST_TIMEOUT_MS` / `FLUX_FETCH_IMAGE_TIMEOUT_MS` | `config.ts` | ⭕ | — | Address, model and time limits (2 minutes to draw, 30 seconds to fetch the picture) |
 | `IDEOGRAM_API_KEY` | Ideogram | ⭕ 🔐 | 💸 | |
+| `IDEOGRAM_ENDPOINT` / `IDEOGRAM_MODEL_ID` / `IDEOGRAM_MODEL_VERSION` / `IDEOGRAM_REQUEST_TIMEOUT_MS` / `IDEOGRAM_FETCH_IMAGE_TIMEOUT_MS` | `config.ts` | ⭕ | — | Address, model and time limits, as above |
+| `GEMINI_IMAGE_MODEL` / `OPENROUTER_IMAGE_MODEL` | `comic/defaultModel.ts` | ⭕ | 💸 | Picture model by provider. Empty: the app's everyday model |
+| `OPENAI_IMAGE_MODEL` / `XAI_IMAGE_MODEL` | `ai/tools/imageGen.ts` | ⭕ | 💸 BYOK | Picture model in chat with a person's own OpenAI or xAI key |
+| `NVIDIA_IMAGE_MODEL` | `config.ts` | ⭕ | — | Picture model at NVIDIA |
 
 ## Data connectors (all optional; degrade honestly)
 
 | Var | Provider | Req? | Cost | Notes |
 |---|---|---|---|---|
-| `TAVILY_API_KEY` / `BRAVE_API_KEY` / `SERPER_API_KEY` / `GOOGLE_CSE_KEY` + `GOOGLE_CSE_CX` | web search chain | ⭕ 🔐 | 💸 free tiers | First key present wins; works with none |
+| `TAVILY_API_KEY` / `BRAVE_API_KEY` / `EXA_API_KEY` / `SERPER_API_KEY` | web search | ⭕ 🔐 | 💸 free tiers | The one with most of its month left is asked first; works with none |
+| `OPENVERSE_CLIENT_ID` / `OPENVERSE_CLIENT_SECRET` | openly licensed pictures (`image_search`) | ⭕ 🔐 | — | Free registered app; without it Wikimedia Commons answers alone |
 | `SEARXNG_URL` | self-hosted search | ⭕ | — | Unset (the Railway SearXNG service is dormant); public fallback exists |
 | `ALPACA_API_KEY_ID` / `ALPACA_API_SECRET_KEY` | equities (IEX) | ⭕ 🔐 | — | Must not preempt Yahoo |
 | `COINGECKO_API_KEY` / `COINGECKO_API_PLAN` | crypto | ⭕ 🔐 | 💸 **$35/mo if Basic** | Keep free/demo unless commercial |
-| `FRED_API_KEY` / `FINNHUB_API_KEY` | macro/finance | ⭕ 🔐 | — | **missing from .env.example** |
+| `FRED_API_KEY` / `FINNHUB_API_KEY` | macro/finance | ⭕ 🔐 | — | Without them the economy tiles and the earnings and release calendars link official pages instead of showing figures; FRED also backs up the yield curve, indices and commodities |
 | `OPEN_METEO_API_KEY` / `OPEN_METEO_BASE_URL` / `MET_USER_AGENT` | weather | ⭕ | — | |
-| `FOURSQUARE_API_KEY` | places | ⭕ 🔐 | — | |
-| `AMADEUS_API_KEY` / `AMADEUS_API_SECRET` / `AMADEUS_PRODUCTION` | flights | ⭕ 🔐 | — | `AMADEUS_PRODUCTION` **missing from .env.example** |
+| `FOURSQUARE_API_KEY` | places | ⭕ 🔐 | — | 480 look-ups a month, shared out by the day |
+| `FOURSQUARE_PREMIUM` | `ai/tools/foursquare.ts` | ⭕ | 💸 | `on` also asks for hours, ratings, prices and photos, which Foursquare charges for. Unset: names, places and contact details only |
+| `FOURSQUARE_API_VERSION` | `config.ts` | ⭕ | — | The date of the interface the code speaks |
+| `AVIATIONSTACK_API_KEY` | live state of a flight (`ai/tools/travelWidgets.ts`) | ⭕ 🔐 | 💸 paid plan | Without it a flight card shows the number and a link, never times or gates |
+| `IGNAV_API_KEY` / `TRAVELPAYOUTS_TOKEN` | flight fares | ⭕ 🔐 | 💸 Ignav after 1,000 free searches | Without them the answer links the exact route on a fare site |
+| `LITEAPI_API_KEY` / `SERPAPI_API_KEY` | rooms and guest scores on the trip board | ⭕ 🔐 | 💸 SerpApi past 250 searches a month | Unset, and an owner decision (`docs/DATA_CONNECTORS.md`). A sandbox key of LiteAPI counts as no key |
+| `LITEAPI_PRICE_INDEX` | room prices by month on the trip board | ⭕ | 💸 per call | `on` asks for them. Leave it unset |
+| `OVERPASS_URL` | places from OpenStreetMap | ⭕ | — | One public server answers without it; several with commas are asked in order. It is told roughly where somebody is looking |
 | `OSRM_BASE_URL` | directions | ⭕ | — | |
 | `IPINFO_TOKEN` | IP geo | ⭕ 🔐 | — | |
+| `NAGER_DATE_SPONSORED` | public holidays | ⭕ | 💸 sponsorship | Set to 1 only with an active sponsorship; without it the list in the app answers |
+| `LAUNCH_LIBRARY_KEY` | rocket launches | ⭕ 🔐 | 💸 supporter plan | Works without it: 15 reads an hour for the whole server, each list kept 15 minutes |
+| `SKY_STATION` | crossings of the space station on the night sky card | ⭕ | — | `off` leaves them out, and CelesTrak is not asked. Anything else, or nothing, keeps them |
+| `OPENFDA_API_KEY` | food, medicine and device recalls, medicine labels | ⭕ 🔐 | — | Works without it, at 1,000 look-ups a day for the whole server |
+| `EIA_API_KEY` | electricity price by US state on the car chooser | ⭕ 🔐 | — | Works without it, on the US average from FuelEconomy.gov |
+| `HUD_API_TOKEN` | rents by US area on the rent or buy card | ⭕ 🔐 | — | Works without it: the rent is the person's own, or a guess that says so |
+| `GOOGLE_FACTCHECK_API_KEY` | published fact checks on the evidence board | ⭕ 🔐 | — | Without it none is looked up and the card says so. Check that the terms fit before setting it |
+| `OPENALEX_API_KEY` | summaries of papers on the evidence board | ⭕ 🔐 | — | Works without it, on Crossref alone |
+| `CROSSREF_MAILTO` | papers and withdrawals on the evidence board | ⭕ | — | A product address for Crossref's faster pool. Never a person's address |
+| `TFL_APP_KEY` | London departures | ⭕ 🔐 | — | Works without it, at about 50 reads a minute |
+| `THEMEALDB_API_KEY` / `THECOCKTAILDB_API_KEY` | recipes, drinks | ⭕ 🔐 | 💸 supporter plan | Optional. Recipes come from recipe pages without them; with one, that collection is asked too. The public test key (`1`) is for development only and is ignored |
+| `SHOPIFY_CATALOG_CLIENT_ID` / `SHOPIFY_CATALOG_CLIENT_SECRET` | shop prices in the product finder | ⭕ 🔐 | — | Works without them on a limit shared by everyone at one address: prices may be missing at busy times, and the card says so. `public/ucp-agent.json` must be live on our site |
 | `JINA_API_KEY` | article reader | ⭕ 🔐 | — | |
-| `NASA_API_KEY` / `GITHUB_TOKEN` / `YOUTUBE_API_KEY` | misc tools | ⭕ 🔐 | — | In code, not in 58-var set |
-| `GOOGLE_MAPS_API_KEY` | maps | ⭕ 🔐 | 💸 | |
+| `NASA_API_KEY` / `GITHUB_TOKEN` / `YOUTUBE_API_KEY` | NASA's daily picture, GitHub look-ups, video search | ⭕ 🔐 | — | All work without a key, with fewer look-ups. Without the YouTube key, videos come from a web search |
+| `GOOGLE_MAPS_API_KEY` | trains and buses on a trip (`lib/travel/googleRoutes.ts`), the Google Maps connector | ⭕ 🔐 | 💸 past the free calls | Without it the trip planner reads pages and links the operator |
 
 ## Billing / security / connectors
 
 | Var | Consumer | Req? | Cost | Notes |
 |---|---|---|---|---|
-| `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | billing | ✅ when `BILLING_ENABLED=true` 🔐 | — | **missing from .env.example** |
-| `STRIPE_PRICE_ID*` (×10) | billing | ⭕ | — | Fall back to DB configs |
+| `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | billing | ✅ when `BILLING_ENABLED=true` 🔐 | — | |
+| `BILLING_ENABLED` | `config.ts` | ⭕ | — | Whether anybody can pay. **Production: `false`** |
+| `STRIPE_PRICE_ID` / `STRIPE_PRICE_ID_CREATOR` / `STRIPE_PRICE_ID_CREATOR_ANNUAL` / `STRIPE_PRICE_ID_STUDIO` / `STRIPE_PRICE_ID_STUDIO_ANNUAL` / `STRIPE_PRICE_ID_CREDIT_PACK_10` / `STRIPE_PRICE_ID_CREDIT_PACK_25` / `STRIPE_PRICE_ID_CREDIT_PACK_100` | `services/stripePriceConfig.ts` | ⭕ | — | Fall back to the prices in the database |
+| `CLIENT_URL` / `STRIPE_BILLING_PORTAL_RETURN_URL` | `services/stripe.ts` | ⭕ | — | Where a person lands after paying, and after the billing page. Defaults: the local site, and its billing settings |
+| `STRIPE_WEBHOOK_MAX_AGE_SECONDS` | `services/stripe.ts` | ⭕ | — | Older payment messages are not acted on. Default one day |
+| `BILLING_PLATFORM_MARKUP` | `services/pricingCatalog.ts` | ⭕ | 💸 | Factor between what a model costs and what is charged. Default 1.30 |
+| `BILLING_RECON_WINDOW_HOURS` / `BILLING_SWEEP_MAX_AGE_HOURS` | `jobs/dailyBillingReconciliation.ts` (a job run by hand) | ⭕ | — | How far back that check looks |
 | `TURNSTILE_SECRET_KEY` / `VITE_TURNSTILE_SITE_KEY` | bot protection | ⭕ 🔐 | — | No-op until both set. The same Turnstile widget's secret also goes into Supabase → Attack Protection (ADR 0006 owner action #3) |
 | `INTEREST_EMAILS` | `routes/newsletter.ts` | ⭕ | — | **Off unless exactly `on`; leave unset.** Governs only the register-interest and product-updates emails (`access-requested`, `newsletter-confirm`, `newsletter-welcome`). Never governs admin invites, auth emails or member notifications. Not in `wrangler.jsonc` on purpose ([register interest](../features/register-interest.md)) |
 | `PWNED_PASSWORDS_CHECK` | `routes/authEmail.ts` (sign-up) | ⭕ | — | k-anonymity Pwned Passwords check at sign-up (first 5 SHA-1 hex characters only, padded; 2.5 s timeout, fails open). On unless `off` (ADR 0006 WS-4) |
-| `ADMIN_EMAILS` | `middleware/rbac.ts` | ✅ 🔐 | — | **Security-critical; missing from .env.example** — controls bootstrap admin |
-| `MCP_OUTBOUND_TOKEN` | `/api/connect` | ⭕ 🔐 | — | **missing from .env.example**. One token, or the old and new tokens joined by a pipe during a rotation (either accepted); compared by digest |
+| `ADMIN_EMAILS` | `services/rbac.ts` | ✅ 🔐 | — | **Security-critical**: the first administrators |
+| `MCP_OUTBOUND_TOKEN` | `/api/connect` | ⭕ 🔐 | — | One token, or the old and new tokens joined by a pipe during a rotation (either accepted); compared by digest |
 | `CONNECTORS_WEBHOOK_TOKEN` / `CONNECTORS_SYNC_COLOR` / `CONNECTORS_APP_RETURN_URL` | connectors | ⭕ 🔐 | — | The webhook token is compared by digest (`server/src/lib/tokenMatch.ts`); unset keeps `/api/connectors/webhooks` off (503) |
-| `NANGO_SECRET_KEY` / `NANGO_HOST` | connector SaaS | ⭕ 🔐 | 💸 | In code, not in 58-var set |
+| `NANGO_SECRET_KEY` / `NANGO_HOST` / `NANGO_DEFAULT_CONNECTION_ID` | `ai/tools/nango.ts` | ⭕ 🔐 | 💸 | A Nango server of our own for apps people connect. Without the key its tools are not offered |
+| `CONNECTORS_ENABLED` | `config.ts` | ⭕ | — | `false` hides connected accounts altogether. Default on |
+| `CONNECTORS_OAUTH_STATE_TTL_MS` | `config.ts` | ⭕ | — | How long a started sign-in with an account stays valid. Default 10 minutes |
+| `CONNECTORS_QUEUE_PREFIX` / `CONNECTORS_WORKER_CONCURRENCY` / `CONNECTORS_SYNC_PAGE_SIZE` / `CONNECTORS_SYNC_DEBUG` | `config.ts`, the separate `connectors:worker` | ⭕ | — | Name, width, page size and log detail of the background sync |
+| `STUDIO_SHADCN_MCP_URL` / `STUDIO_MAGIC_MCP_URL` / `STUDIO_MAGICUI_MCP_URL` / `STUDIO_OPENDESIGN_MCP_URL` / `STUDIO_NANGO_MCP_URL` | `ai/studio/designSystem.ts` | ⭕ | 💸 their host | Tool servers of our own for chat (`deploy/studio-tools/`). Unset: not offered. A `<name>_HEADERS` value beside one holds its sign-in headers as JSON |
+| `STUDIO_VIDEO_RENDER_URL` | `ai/tools/videoRender.ts` | ⭕ | 💸 its host | Address of a service that renders video. Unset: not offered |
+| `STUDIO_DISABLE_EXTERNAL_MCP` | `ai/studio/designSystem.ts` | ⭕ | — | `1` turns off the two documentation services that are always offered (Context7, DeepWiki) |
+| `GITHUB_AUTO_FIX_REPO` / `GITHUB_AUTO_FIX_TOKEN` | `verification/githubIssueFiler.ts` | ⭕ 🔐 | — | Lets the checks page file an issue for a finding. Unset: it does not |
 | `CONNECTOR_PROVIDERS_CONFIRMED` | `ai/privacy/providerPolicies.ts` (`routes/chat.ts`, `services/userMemory.ts`) | ⭕ | — | Comma-separated direct providers (e.g. `gemini,nvidia`) whose **platform** key the owner confirmed for connected-account content (a paid, no-training tier). Unset = none: those providers get no connector tools, connector context or memory distilled from connected content on the platform key, and that memory is stored without a Gemini embedding until `gemini` is listed (nor is the memory query of a conversation that may carry connected content embedded). OpenAI and Anthropic need no entry; BYOK keys are never gated. See `docs/DATA_CONNECTORS.md` |
-| `GOOGLE_OAUTH_CLIENT_ID` / `_SECRET` / `_REDIRECT_URL` | Google connectors | ⭕ 🔐 | — | |
+| `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET` / `GOOGLE_OAUTH_REDIRECT_URL` | Google connectors | ⭕ 🔐 | — | |
 | `APPLE_TEAM_ID` / `APPLE_KEY_ID` / `APPLE_SERVICES_ID` / `APPLE_BUNDLE_ID` | Sign in with Apple (`server/src/services/appleIdentity.ts`; [sign-in-with-apple.md](../features/sign-in-with-apple.md)) | ⭕ | — | Not secret: D1 `backend_env` rows or `vars`. With the Team ID, Key ID and `APPLE_PRIVATE_KEY`, the Services ID turns on the web button and the bundle ID the iOS app's exchange (`GET /api/auth/apple/status` → `enabled` / `native`); unset keeps Apple hidden. Needs `server/sql/apple_login.sql` applied |
 | `APPLE_PRIVATE_KEY` | Sign in with Apple (the client secret JWT, ES256) | ⭕ 🔐 | — | The `.p8` key's text. **Secret:** a D1 `backend_env` row or a Worker secret on `dreamstream-api`, never `api-proxy/wrangler.jsonc`. Line breaks may be stored as `\n`. A key that is not Apple's P-256 kind keeps Apple hidden |
 | `APPLE_LOGIN_REDIRECT_URL` | Sign in with Apple (the web Return URL) | ⭕ | — | Default `<APP_PUBLIC_URL>/api/auth/apple/callback`; must match the Services ID's Return URL exactly and be `https://` (otherwise the web button stays hidden) |
@@ -216,6 +295,28 @@ the line) and deploy the API Worker (minutes). `COMIC_RUN_CHAINS` is not set any
 | `COMIC_QC_V2` | P5-QC page check v2: heads keep their own scale and never collapse, acting and gaze per character, left/right sides from the frame words, drawn names read as inscriptions; an edit keeps its parent's trusted marks. Stores `qc.inscriptions`. See `docs/features/comic-studio-v4.md` | unset = `off`; **production: `admins`** (`api-proxy/wrangler.jsonc`) | 💸 about 100–250 more output tokens a page in the same call (≈ +$0.0004–0.001 a page, ≈ +1 ¢ a 10-page comic). Before `all`, lift `QC_USD_PER_PAGE` (`jobs.ts`) and the plan quote's check part by about $0.001 a page | One admin week; the quote follows the new per-page check cost |
 | *(not an env var)* `CARD_LINT_STAGE` | `shared/comic/world/lookLint.ts`: a **code constant**, `'admins'`. The free "Card check" note on a cast card when its look contradicts itself (a warning only: nothing changed, blocked or spent) | `admins` | — | One admin week with no false warnings. Off = set `'off'` and redeploy |
 
+## Comic Studio: text models, safety and the other switches
+
+All optional. A model chain is up to three model names with commas between; the first one that works is used, and each has
+a default in `server/src/comic/textModels.ts`.
+
+| Var | Consumer | Req? | Cost | Notes |
+|---|---|---|---|---|
+| `COMIC_DIRECTOR_MODEL` / `COMIC_WRITER_MODEL` / `COMIC_VISION_MODEL` / `COMIC_SAFETY_MODEL` / `COMIC_TRANSLATOR_MODEL` / `COMIC_LINGUIST_MODEL` | `comic/textModels.ts` | ⭕ | 💸 | Models for the Director, the script, the page check, the safety check, translations and their review. The translator follows the writer when it has no chain of its own |
+| `COMIC_TTS_MODEL` | `comic/tableRead/voice.ts` | ⭕ | 💸 | Voice model of a Table read. Unset or malformed: the default in the price book |
+| `COMIC_TABLE_READ` | `shared/comic/capabilities.ts` | ⭕ | — | Staged: `off`, `admins` or `all`. Unset = `all`. Nothing is recorded without Approve either way |
+| `COMIC_HISTORY` | `shared/comic/capabilities.ts` | ⭕ | — | `1` or `true` turns Comic History on. Unset = off |
+| `COMIC_FAST_INTENTS` | `config.ts`, `routes/comic.ts` | ⭕ | — | `true`: a clear request such as "swap pages 2 and 3" is done without a model call. Default off |
+| `COMIC_IDENTITY_NOTICES` | `comic/qcNotice.ts` | ⭕ | — | `1`: the page check also says when a character does not look like themselves. Default off |
+| `COMIC_AUTO_PANELIZE` | `comic/panelize/server.ts` | ⭕ | — | `1`: a new page is split into panels by itself. Default off |
+| `COMIC_LAYOUT_GUIDE` | `comic/panelize/wireframe.ts` | ⭕ | — | A drawing request carries a small map of the panels. Default off |
+| `COMIC_CONSISTENCY_ANCHORS` | `shared/comic/anchors.ts` | ⭕ | 💸 | More reference pictures for places, props and style: `all`, or some of `places,props,styleKey,sheetV2`. Default none |
+| `COMIC_LAB_AB_BUDGET_USD` | `comic/models/lab.ts` | ⭕ | 💸 | Budget for the Model Lab's comparison drawings, held to a fixed ceiling. Unset: they cannot run |
+| `COMIC_SAFETY_ENABLED` / `COMIC_SAFETY_CLASSIFIER` | `config.ts` | ⭕ | 💸 | The PG-13 checks, and their model step (`off` leaves the word rules only). Both on by default |
+| `COMIC_TEXT_CONCURRENCY` / `COMIC_IMAGE_CONCURRENCY` | `config.ts` | ⭕ | 💸 | Text and picture calls at the same time for the whole server. Defaults 12 and 6 |
+| `COMIC_OG_FONT_DIR` | `comic/publication/ogImage.ts` | ⭕ | — | Another folder to look for the fonts of share pictures |
+| `COMIC_REPORT_SALT` / `SHARE_VIEW_SALT` | `routes/comicSafety.ts`, `api-proxy/src/shareViewSalt.ts` | ⭕ 🔐 | — | 32 or more random characters. The first separates two reports of one comic; the second counts views of a shared comic without keeping an address, and stands in for the first. Without the second no views are counted |
+
 ## Comic Studio: library and admin image spend (Program 3 ST-A, ST-4)
 
 Server only. `server/src/comic/library/adminSpend.ts` reads its two per call, at a Build / Regenerate click or a Model
@@ -238,12 +339,18 @@ image spend is the Library builds and the Model Lab. The rules are in `docs/feat
 | `STREAM_DO_NAMESPACES` | `services/streamCosts.ts` (Admin → Costs → Stream Studio) | ⭕ | — | Non-secret. `MonitorRoom=<id>,EventRoom=<id>,UserLine=<id>,CallRoom=<id>` (32-hex Durable Object namespace ids) — splits measured DO requests / rows / GB-s by room and gives exact per-nursery-day KPIs. Unset ⇒ DO figures are account-wide (labelled so). The same token above also reads the `stream_usage` Analytics Engine dataset. Also a GitHub Actions *variable* for `stream-cost-watch.yml` |
 | `STREAM_PHASE0_SHIPPED` | `services/streamCosts.ts` | ⭕ | — | `1` once ADR 0006 Phase 0 ships (Wave 2 deployed): applies the per-nursery-day budget alerts — ≤ 1,800 rows (`write_diet`) and ≤ 2,600 DO invocations as Cloudflare counts them ≈ 1,000 billed requests (`request_diet`), both on the 7-day median. Also a GitHub Actions *variable* for `stream-cost-watch.yml` |
 | `CSP_REPORTS_DATASET` | `services/securitySignals.ts` (Admin → Costs → Security) | ⭕ | — | Non-secret. The Analytics Engine dataset the Pages binding `CSP_REPORTS` writes to; default `csp_reports`. Set only if the binding uses another name (a plain identifier; anything else falls back to the default) |
+| `CLOUDFLARE_API_TOKEN` / `RAILWAY_API_TOKEN` | `services/systemDashboard.ts` | ⭕ 🔐 | — | Only whether they are set is shown, as "connected", on the admin page. No request is made with them |
 
 ## Live / email workers (set on the workers, mirrored on backend)
 
 | Var | Consumer | Req? | Cost | Notes |
 |---|---|---|---|---|
 | `EMAIL_WORKER_URL` / `EMAIL_HMAC_SECRET` / `EMAIL_PUBLIC_BASE_URL` | backend → email-worker | ⭕ 🔐 | — | |
+| `EMAIL_MAX_PER_DAY` / `EMAIL_MAX_PER_MONTH` | `config.ts` | ⭕ | 💸 | Mails the server sends at most. Defaults 200 and 2,500, under the plan's 3,000 a month |
+| `EMAIL_REQUEST_TIMEOUT_MS` / `NEWSLETTER_CONFIRM_TTL_HOURS` | `config.ts` | ⭕ | — | Time limit of one send (15 seconds), and how long a confirmation link works (168 hours; 0 = for ever) |
+| `EMAIL_ACKNOWLEDGEMENTS` / `EMAIL_OPEN_SIGNALS` | `routes/email.ts`, `services/mailer.ts` | ⭕ | — | An optional "I have read this" link (on by default) and the count of first opens (off by default) |
+| `PRODUCT_UPDATE_TRANSPORT` / `POSTMARK_BROADCAST_SERVER_TOKEN` / `POSTMARK_BROADCAST_STREAM` / `POSTMARK_BROADCAST_FROM` | `services/postmarkBroadcast.ts` | ⭕ 🔐 | 💸 | Product updates through Postmark: only with `postmark` and all three values |
+| `COMPANY_NAME` / `COMPANY_ADDRESS` / `SUPPORT_EMAIL` / `LOGO_URL` | `services/postmarkBroadcast.ts`, `email-worker` | ⭕ | — | What stands at the foot and head of a mail |
 | `SECURITY_HOOK_SECRET` (email Worker) | `email-worker` `POST /security` | ⭕ 🔐 | — | New-sign-in alerts from the Supabase access-token hook (`x-ds-signature`, ±5 min). The same value is the Supabase Vault secret `SECURITY_HOOK_SECRET` and the live Worker secret of that name; `old\|new` while rotating. Unset ⇒ `/security` answers 503 and no alert is sent (sign-ins are unaffected). Runbook §1 |
 | `SECURE_ACCOUNT_PAGE` (email Worker var) | `email-worker` sign-in alert template | ⭕ | — | `on` ⇒ the alert carries the one-time "Not you? Secure my account" button (`/live#/secure/<token>`); anything else ⇒ it points to Settings → Security. Set in `email-worker/wrangler.jsonc` when the `#/secure` page ships (ADR 0006 WS-5) |
 | `AUTH_LINK_ORIGINS` | `services/authEmailLinks.ts` (backend auth emails) | ⭕ | — | Comma-separated **exact** origins auth-email links may point at besides `APP_PUBLIC_URL` (e.g. `http://localhost:3000,http://localhost:7000` for local dev). Default empty. Never wildcards — see `docs/email/SETUP.md`. The admin Email Console preview and Postmark product updates also accept them as link origins (`services/emailLinkOrigins.ts`); for mail sent through the email Worker, the same origins go in its `EMAIL_LINK_ORIGINS` |
@@ -252,12 +359,17 @@ image spend is the Library builds and the Model Lab. The rules are in `docs/feat
 | `VITE_LIVE_WORKER_URL` | frontend (Stream Studio) | ⭕ | — | |
 | `SECURITY_HOOK_SECRET` | `services/liveKick.ts` (backend → live Worker) | ⭕ 🔐 | — | The same secret the database (Vault) and the email Worker share; `old\|new` while rotating (the newest signs). "Not you? Secure my account" signs its server-side kick with it (`POST /live-api/x/user/<uid>/kick`) — the account's own tokens are dead by then. Unset: the account is still secured, and the page says open monitors may stay connected. D1 `backend_env` row or a `dreamstream-api` secret, never `wrangler.jsonc` |
 | `LIVE_API_ORIGIN` | `services/liveKick.ts` | ⭕ | — | Where the live Worker's `/live-api` is served. Default `https://dreamstreamstudio.ai`; only `https://` (or localhost for dev) is accepted |
-| `VENTURES_ENABLED` / `VENTURES_KILL` / `VENTURES_*` | autopilot | ⭕ | 💸 (Redis, only for `ventures:worker`) | `false` in `wrangler.jsonc` (admins still get in); `VENTURES_PILOT_INLINE=false`. Build stage retired (ADR 0005). `VENTURES_INTAKE_TIMEOUT_MS` (default 120000) bounds the intake model call |
+| `VENTURES_ENABLED` / `VENTURES_KILL` / `VENTURES_PILOT_INLINE` / `VENTURES_INTAKE_TIMEOUT_MS` / `VENTURES_MAX_CONCURRENT_TICKS` / `VENTURES_WORKER_CONCURRENCY` / `VENTURES_TICK_INTERVAL_MS` / `VENTURES_QUEUE_PREFIX` / `VENTURES_DEFAULT_USD_PER_DAY` / `VENTURES_DEFAULT_USD_TOTAL` | autopilot | ⭕ | 💸 (Redis, only for `ventures:worker`) | `false` in `wrangler.jsonc` (admins still get in); `VENTURES_PILOT_INLINE=false`. Build stage retired (ADR 0005). `VENTURES_INTAKE_TIMEOUT_MS` (default 120000) bounds the intake model call. The ticks, the queue and the default budgets (5 a day, 50 in all) matter only to `ventures:worker` |
 
-### Retired with Code Studio (ADR 0005, 2026-10-22) — remove wherever still set
+### Retired: remove wherever still set
+
+Code Studio's went with ADR 0005 on 2026-10-22, the others with the sources that used them.
 
 | Var | Where it may still live | Notes |
 |---|---|---|
+| `GOOGLE_CSE_KEY` / `GOOGLE_CSE_CX` | backend env | No longer read: that search service closes on 2027-01-01 |
+| `AMADEUS_CLIENT_ID` / `AMADEUS_CLIENT_SECRET` | backend env | No longer read: the service for flight fares closed |
+| `PLATFORM_MONTHLY_ALLOWANCE_USD` | backend env | No longer read. `PLATFORM_ALLOWANCE_DEFAULT_USD` and the budgets of the persons replaced it |
 | `STUDIO_WORKER_URL` | was a var in `api-proxy/wrangler.jsonc` (removed) | Backend → `dreamstream-studio` Worker |
 | `STUDIO_HMAC_SECRET` | `dreamstream-studio` Worker secret + D1 `backend_env` row | Delete both |
 | `STUDIO_MAX_CONCURRENT_PER_USER` / `STUDIO_DAILY_BUILD_MINUTES` / `STUDIO_REQUEST_TIMEOUT_MS` / `STUDIO_COST_PER_AWAKE_SEC` | backend env, if ever set | No longer read |
@@ -294,14 +406,6 @@ Vault secret `SECURITY_HOOK_SECRET`; `public.live_private_config` row `security_
 (JWT) Claims* hook → `public.live_access_token_hook`. Owner checklist §4.
 
 ---
-
-## Quick remediation list (from the 2026-06 audit)
-
-Add to `.env.example` (read by code, were absent): `STRIPE_SECRET_KEY`,
-`STRIPE_WEBHOOK_SECRET`, `FINNHUB_API_KEY`, `FRED_API_KEY`, `ADMIN_EMAILS`,
-`VENTURES_ENABLED`, `MCP_OUTBOUND_TOKEN`,
-`AMADEUS_PRODUCTION`, `OPENROUTER_SMART_TEXT_MODEL`, `NVIDIA_TEXT_MODEL`.
-
 
 ## Private Comic artwork backup
 

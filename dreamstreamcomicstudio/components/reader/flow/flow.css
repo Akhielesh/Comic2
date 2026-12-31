@@ -1,0 +1,107 @@
+/* The page of a document or a book (components/reader/flow/Blocks.tsx). Loaded with the first one that is opened, and used
+   once more for paper (print.tsx). Colours are the reader's own tokens, so every tone of the page keeps its contrast. */
+
+.flow {
+  --flow-serif: ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
+  --flow-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --flow-line: var(--ds-hairline);
+  color: var(--ds-ink);
+  font-size: var(--read-size, 17px);
+  line-height: var(--read-leading, 1.65);
+  font-kerning: normal;
+  overflow-wrap: break-word;
+  -webkit-hyphens: auto;
+  hyphens: auto;
+  hyphenate-limit-chars: 7 3 3;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+.flow[data-face="serif"] { font-family: var(--flow-serif); }
+.flow [data-out] { -webkit-user-select: none; user-select: none; }
+
+.flow-b { margin: 0; white-space: pre-line; orphans: 2; widows: 2; }
+.flow-b[data-spaced] { white-space: pre-wrap; }
+/* Lines are broken one after the other: a mark set in the middle of a paragraph must never move the words around it. */
+.flow .flow-b { text-wrap-style: auto; }
+.flow .flow-b:is(.flow-h, [data-align="center"]) { text-wrap-style: balance; }
+.flow-b[data-align="center"] { text-align: center; }
+.flow-b[data-align="end"] { text-align: end; }
+.flow[data-wide] .flow-b[data-align="justify"] { text-align: justify; }
+.flow-b[data-step] { text-indent: 1.5em; }
+
+.flow-h { font-weight: 650; line-height: 1.25; letter-spacing: -0.01em; -webkit-hyphens: manual; hyphens: manual; break-after: avoid; break-inside: avoid; }
+.flow-h[data-level="1"] { font-size: 1.65em; line-height: 1.18; letter-spacing: -0.018em; }
+.flow-h[data-level="2"] { font-size: 1.36em; line-height: 1.22; letter-spacing: -0.014em; }
+.flow-h[data-level="3"] { font-size: 1.17em; }
+.flow-h[data-level="4"] { font-size: 1.05em; }
+.flow-h[data-level="5"], .flow-h[data-level="6"] { font-size: 1em; color: var(--ds-muted); }
+
+.flow-item { display: grid; grid-template-columns: minmax(1.35em, max-content) minmax(0, 1fr); column-gap: 0.5em; }
+.flow-item > [data-out] { color: var(--ds-muted); text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.flow-quote { border-inline-start: 2px solid var(--ds-control-border, var(--ds-hairline)); padding-inline-start: 1.1em; color: var(--ds-muted); }
+
+.flow-code { margin: 0; padding: 0.85em 1em; font-family: var(--flow-mono); font-size: 0.82em; line-height: 1.55; tab-size: 4; background: var(--ds-well); border-radius: var(--ds-radius-control); overflow-x: auto; white-space: pre; -webkit-hyphens: none; hyphens: none; text-align: left; }
+.flow[data-turned] .flow-code, .flow[data-paper] .flow-code { white-space: pre-wrap; overflow-x: visible; overflow-wrap: anywhere; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.flow code { font-family: var(--flow-mono); font-size: 0.86em; background: var(--ds-well); border-radius: 0.25em; padding: 0.08em 0.3em; -webkit-hyphens: none; hyphens: none; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+
+.flow-formula { margin: 0; text-align: center; overflow-x: auto; white-space: pre-wrap; font-size: 1.06em; -webkit-hyphens: none; hyphens: none; }
+.flow-rule { border: 0; width: 5em; margin-inline: auto; border-top: 1px solid var(--ds-control-border, var(--ds-hairline)); }
+.flow-missing { margin: 0; padding: 0.7em 1em; font-size: 0.86em; line-height: 1.5; color: var(--ds-muted); border: 1px dashed var(--ds-control-border, var(--ds-hairline)); border-radius: var(--ds-radius-control); }
+
+.flow-picture { margin: 0; break-inside: avoid; }
+.flow-picture button { display: block; max-width: 100%; margin-inline: auto; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: var(--ds-radius-sm); outline-offset: 3px; }
+.flow-picture button:focus-visible { outline: 2px solid var(--ds-focus); }
+.flow-picture img { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: var(--ds-radius-sm); }
+.flow-picture[data-side] button { margin-inline: 0; }
+/* A drawing in black lines on nothing would be lost on a dark page. */
+.dark .flow-picture img[data-clear], [data-reader-tone="night"] .flow-picture img[data-clear] { background: var(--ds-reader-paper-back); }
+.flow-caption { margin: 0.6em 0 0; font-size: 0.84em; line-height: 1.5; color: var(--ds-muted); text-align: center; text-wrap: balance; white-space: pre-wrap; }
+.flow-table-caption { margin: 0 0 0.6em; font-size: 0.84em; line-height: 1.5; color: var(--ds-muted); white-space: pre-wrap; }
+
+.flow-table { position: relative; }
+.flow-table > div { overflow-x: auto; overscroll-behavior-x: contain; border-radius: var(--ds-radius-sm); }
+.flow-table > div:focus-visible { outline: 2px solid var(--ds-focus); outline-offset: 2px; }
+.flow-table[data-more="end"] > div { mask-image: linear-gradient(to left, transparent, black 2.5rem); }
+.flow-table[data-more="start"] > div { mask-image: linear-gradient(to right, transparent, black 2.5rem); }
+.flow-table[data-more="both"] > div { mask-image: linear-gradient(to right, transparent, black 2.5rem, black calc(100% - 2.5rem), transparent); }
+.flow-table:dir(rtl)[data-more="end"] > div { mask-image: linear-gradient(to right, transparent, black 2.5rem); }
+.flow-table:dir(rtl)[data-more="start"] > div { mask-image: linear-gradient(to left, transparent, black 2.5rem); }
+.flow table { border-collapse: collapse; font-size: 0.88em; line-height: 1.5; font-variant-numeric: tabular-nums; text-wrap: wrap; }
+.flow th, .flow td { border: 1px solid var(--flow-line); padding: 0.5em 0.75em; vertical-align: top; text-align: start; font-weight: inherit; }
+.flow th { background: var(--ds-well); font-weight: 600; vertical-align: bottom; }
+.flow tr { break-inside: avoid; }
+.flow[data-turned] .flow-table[data-fits] > div, .flow[data-paper] .flow-table > div { overflow: visible; }
+
+.flow a { color: inherit; cursor: pointer; border-radius: 2px; }
+.flow a:focus-visible { outline: 2px solid var(--ds-focus); outline-offset: 2px; }
+.flow a[data-link], .flow a[data-to] { text-decoration-line: underline; text-decoration-thickness: 1px; text-underline-offset: 0.18em; text-decoration-color: var(--ds-muted); }
+@media (hover: hover) { .flow a[data-link]:hover, .flow a[data-to]:hover { text-decoration-color: currentColor; } }
+.flow a[data-note] { position: relative; font-size: 0.7em; line-height: 0; vertical-align: super; font-weight: 600; padding-inline: 0.18em; color: var(--ds-muted); font-variant-numeric: tabular-nums; }
+.flow a[data-note]::after { content: ""; position: absolute; inset: -0.9rem -0.7rem; }
+@media (hover: hover) { .flow a[data-note]:hover { color: var(--ds-ink); text-decoration: underline; } }
+.flow sup, .flow sub { font-size: 0.72em; line-height: 0; }
+.flow rt { font-size: 0.5em; line-height: 1.1; color: var(--ds-muted); }
+
+.flow mark { color: inherit; background: none; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.flow mark[data-as="highlight"] { --mark: var(--ds-hue-3); background: color-mix(in srgb, var(--mark) 30%, transparent); cursor: pointer; }
+.flow mark[data-hue="1"] { --mark: var(--ds-hue-1); }
+.flow mark[data-hue="2"] { --mark: var(--ds-hue-2); }
+.flow mark[data-hue="4"] { --mark: var(--ds-hue-4); }
+.flow mark[data-hue="5"] { --mark: var(--ds-hue-5); }
+.flow mark[data-hue="6"] { --mark: var(--ds-hue-6); }
+.flow mark[data-hue="7"] { --mark: var(--ds-hue-7); }
+.flow mark[data-as="hit"] { background: color-mix(in srgb, var(--ds-hue-4) 26%, transparent); }
+.flow mark[data-as="current-hit"] { background: color-mix(in srgb, var(--ds-hue-4) 52%, transparent); outline: 2px solid currentColor; outline-offset: 0; border-radius: 2px; }
+.flow mark[data-as="shown"] { background: color-mix(in srgb, currentColor 11%, transparent); box-shadow: inset 0 -2px 0 currentColor; }
+.flow mark .flow-sign { display: inline-block; width: 0.42em; height: 0.42em; margin-inline-start: 0.2em; vertical-align: super; border-radius: 999px; background: var(--mark, currentColor); }
+
+.flow-notes { margin: 0; padding-top: 1em; border-top: 1px solid var(--flow-line); font-size: 0.84em; font-weight: 600; color: var(--ds-muted); }
+.flow-note { display: grid; grid-template-columns: minmax(1.6em, max-content) minmax(0, 1fr); column-gap: 0.6em; font-size: 0.86em; line-height: 1.55; }
+.flow-note > a { text-align: end; font-variant-numeric: tabular-nums; color: var(--ds-muted); text-decoration: none; }
+
+/* Where the file itself starts a new page. On a wide screen the sheet ends and the next one begins. */
+.flow-break { border: 0; margin: 0 auto; width: 100%; height: 0; border-top: 1px dashed var(--ds-control-border, var(--ds-hairline)); }
+.flow[data-sheet] .flow-break { width: auto; height: 1.75rem; margin-inline: calc(-1px - var(--flow-pad)); border-top: 1px solid var(--flow-line); border-bottom: 1px solid var(--flow-line); background: var(--flow-desk); }
+.flow[data-turned] .flow-break { display: none; }
+.flow[data-turned][data-alone] { display: grid; place-content: center; }

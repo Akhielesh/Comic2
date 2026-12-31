@@ -226,6 +226,13 @@ describe('sign out of this device', () => {
     expect(localStorage.getItem('ds-monitor-push-11111111-2222-4333-8444-555555555555')).toBeNull();
     expect(localStorage.getItem('ds-theme')).toBe('dark');
   });
+
+  it('takes the cards the chat’s boards kept here with it, when no tab of the chat is open to do it', async () => {
+    const deleteDatabase = vi.fn(() => ({}));
+    vi.stubGlobal('indexedDB', { deleteDatabase, open: () => ({}) });
+    await account.signOutThisDevice();
+    await vi.waitFor(() => expect(deleteDatabase).toHaveBeenCalledWith('ds-board-tiles'));
+  });
 });
 
 describe('signing out leaves no alert that can act for the person who left', () => {

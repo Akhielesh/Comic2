@@ -1,0 +1,212 @@
+/* The base every card stands on (docs/design/widgets.md). Loaded with the cards; index.css is what every page waits for
+   before it can paint. Everything a glance does at another width is a container query, so a card fits the room it is
+   given: a phone, half a row, the chat's column, a board tile. */
+
+/* ---- The one padding ---- */
+[data-surface] {
+  --widget-pad: 0.75rem;
+}
+[data-surface="plain"] {
+  --widget-pad: 0px;
+}
+/* What is behind a card's words, for a part that has to cover others (a held column). In an answer it is the page. */
+[data-surface="card"] {
+  --widget-ground: var(--ds-surface);
+}
+
+/* The frame and the answer keep the space around a card and play its one entrance. A card that still brings a margin or
+   an entrance of its own gives them up here. In a frame dragged taller, or beside a taller neighbour, the card fills it. */
+.widget-fit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 100%;
+}
+.widget-fit > .my-2 {
+  margin-block: 0;
+  animation: none;
+}
+/* A short preview is drawn with the frame's edge, so the card in it has none. */
+[data-widget-preview] .widget-fit {
+  min-height: 0;
+}
+[data-widget-preview] .widget-fit > * {
+  border: 0;
+  border-radius: 0;
+}
+
+/* ---- A card that opens: its title is the button, and the button reaches over the card. What else can be pressed stays above it ---- */
+[data-open-title]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+[data-opens] :is(a, button, input, label, [tabindex]):not([data-open-title]) {
+  position: relative;
+  z-index: 1;
+}
+[data-opens]:has([data-open-title]:focus-visible) {
+  outline: 2px solid var(--ds-focus);
+  outline-offset: 2px;
+}
+
+/* ---- Small facts in a line. Each brings the dot before it, and the first of every line has its own cut off ---- */
+.glance-meta {
+  overflow-x: clip;
+}
+.glance-meta > div {
+  display: flex;
+  flex-wrap: wrap;
+  margin-inline-start: -0.875rem;
+}
+.glance-meta > div > span {
+  position: relative;
+  min-width: 0;
+  padding-inline-start: 0.875rem;
+}
+.glance-meta > div > span::before {
+  content: "\00B7";
+  position: absolute;
+  inset-inline-start: 0.3125rem;
+}
+
+/* ---- Lead, sentence, picture, time and source ---- */
+.glance {
+  container: glance / inline-size;
+  width: 100%;
+  min-width: 0;
+}
+.glance-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.875rem;
+}
+.glance-row > [data-part="lead"] { order: 1; min-width: 0; }
+.glance-row > [data-part="lead"][data-figure] { flex: 1 1 auto; }
+.glance-row > [data-part="visual"] { order: 2; margin-left: auto; flex: 0 1 45%; min-width: 0; }
+.glance-row > [data-part="action"] { order: 3; flex: none; margin-left: auto; }
+.glance-row > [data-part="words"] { order: 4; flex: 1 1 100%; min-width: 0; }
+/* A lead that is a small picture sits beside the words at any width; only a figure takes a row of its own. */
+.glance-row:not(:has(> [data-figure])) > [data-part="words"] { order: 2; flex: 1 1 0; }
+.glance-row:not(:has(> [data-figure])) > [data-part="lead"] { align-self: flex-start; }
+.glance-row:not(:has(> [data-figure])) > [data-part="visual"] { order: 4; flex: 1 1 100%; margin-left: 0; }
+
+@container glance (min-width: 30rem) {
+  .glance-row { flex-wrap: nowrap; column-gap: 1.25rem; }
+  .glance-row > [data-part="lead"][data-figure] { flex: none; }
+  .glance-row > [data-part="words"] { order: 2; flex: 1 1 0; }
+  .glance-row > [data-part="visual"],
+  .glance-row:not(:has(> [data-figure])) > [data-part="visual"] { order: 3; flex: 0 1 34%; margin-left: 0; }
+  .glance-row > [data-part="action"] { order: 4; margin-left: 0; }
+}
+
+/* ---- Facts: from two columns to six, the count picked so the last row is as full as it can be ---- */
+.glance-grid {
+  display: grid;
+  gap: 0.75rem 1.25rem;
+  grid-template-columns: repeat(var(--cols-2), minmax(0, 1fr));
+}
+@container glance (min-width: 24rem) {
+  .glance-grid { grid-template-columns: repeat(var(--cols-3), minmax(0, 1fr)); }
+}
+@container glance (min-width: 34rem) {
+  .glance-grid { grid-template-columns: repeat(var(--cols-4), minmax(0, 1fr)); }
+}
+@container glance (min-width: 43rem) {
+  .glance-grid { grid-template-columns: repeat(var(--cols-6), minmax(0, 1fr)); }
+}
+
+/* ---- Names and their values: the value sits beside its name, never across the card from it ---- */
+.glance-facts {
+  display: grid;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  gap: 0.375rem 1rem;
+  margin: 0;
+}
+.glance-facts > * {
+  display: grid;
+  grid-column: span 2;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+}
+@container glance (min-width: 34rem) {
+  .glance-facts[data-pairs] {
+    grid-template-columns: repeat(2, fit-content(20%) minmax(0, 1fr));
+  }
+  .glance-facts[data-pairs] > :nth-child(even) {
+    padding-left: 0.75rem;
+  }
+}
+
+/* ---- Groups of rows, read down the first column and then the second ---- */
+.glance-columns > * { margin-bottom: 1rem; }
+.glance-columns > :last-child { margin-bottom: 0; }
+@container glance (min-width: 34rem) {
+  .glance-columns { columns: 2; column-gap: 1.75rem; }
+  .glance-columns > * { break-inside: avoid; }
+}
+
+/* ---- The words on a strip: never cut and never touching. The strip writes only as many as fit (labelStep) ---- */
+.glance-mark {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  white-space: nowrap;
+}
+.glance-label {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.125rem;
+  white-space: nowrap;
+}
+/* A word wider than its own stop starts or ends at the strip's edge, so it stays inside the card. */
+[data-thinned] > [data-end="first"] > .glance-mark { left: 0; translate: none; }
+[data-thinned] > [data-end="first"].glance-label { align-items: flex-start; }
+[data-thinned] > [data-end="last"] > .glance-mark { left: auto; right: 0; translate: none; }
+[data-thinned] > [data-end="last"].glance-label { align-items: flex-end; }
+
+/* ---- Several cards ---- */
+/* A card stretched to its row fills it (WidgetGallery says which are). */
+[data-card-set] > * > [data-widget-frame] {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+[data-card-set] > * > [data-widget-frame] > [data-widget-content] {
+  display: grid;
+  flex: 1 0 auto;
+}
+[data-card-set] [data-widget-preview] {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+[data-card-set="swipe"] {
+  scrollbar-width: none;
+}
+[data-card-set="swipe"]::-webkit-scrollbar {
+  display: none;
+}
+
+/* ---- A light that follows the pointer over a picture. Pictures only, a real pointer only ---- */
+.picture-light {
+  position: relative;
+  overflow: hidden;
+}
+.picture-light::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: 0;
+  background: radial-gradient(14rem circle at var(--light-x, 50%) var(--light-y, 0%), rgb(255 255 255 / 0.18), transparent 70%);
+  transition: opacity var(--ds-motion-slow) var(--ds-ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .picture-light:hover::after { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .picture-light::after { display: none; }
+}

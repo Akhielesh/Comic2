@@ -5,7 +5,6 @@ export const ALLOWED_HOSTS = new Set([
   'query1.finance.yahoo.com',
   'query2.finance.yahoo.com',
   'fc.yahoo.com',
-  'stooq.com',
   'api.fiscaldata.treasury.gov'
 ]);
 
@@ -38,7 +37,7 @@ export const keyMatches = async (presented: string | null, expected: string): Pr
 
 export const allowlisted = (url: URL): boolean => url.protocol === 'https:' && ALLOWED_HOSTS.has(url.hostname);
 
-/** The registrable part of an allowlisted host (yahoo.com, stooq.com, treasury.gov). */
+/** The registrable part of an allowlisted host (yahoo.com, treasury.gov). */
 const siteOf = (host: string): string => host.split('.').slice(-2).join('.');
 
 /** name=value pairs from every Set-Cookie on a response, attributes dropped, joined for a cookie header. */

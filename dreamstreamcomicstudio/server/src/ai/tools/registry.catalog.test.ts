@@ -23,11 +23,8 @@ describe('registry ↔ catalogue consistency', () => {
   it('resolves every static/contextual tool to a callable spec', () => {
     // Exclude meta-tools built in the routes with provider creds / user keys, and the shared-platform drafts, which
     // resolve only with a request's enabled platformDocs answer (platformTools.test.ts covers them).
-    const META = new Set<string>(['run_agent_swarm', 'generate_image', ...PLATFORM_CHAT_TOOL_NAMES]);
+    const META = new Set<string>(['run_agent_swarm', 'generate_image', 'offer_picture', ...PLATFORM_CHAT_TOOL_NAMES]);
     expect(resolveTools([...PLATFORM_CHAT_TOOL_NAMES])).toEqual([]);
-    // Paused: no caller gets it, whoever lists it.
-    expect(resolveTools(['run_python'])).toEqual([]);
-    META.add('run_python');
     const resolvable = KNOWN_TOOL_NAMES.filter((n) => !META.has(n));
     const tools = resolveTools(resolvable, { savesBoards: true });
     expect(tools.length).toBe(resolvable.length);

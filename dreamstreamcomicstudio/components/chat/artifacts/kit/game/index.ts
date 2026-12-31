@@ -1,6 +1,6 @@
 // Dependency-free game-engine kit — the shared building blocks every game widget
 // composes (a delta-time loop, theme-resolved canvas colors, input helpers, and the
-// GameShell that adds size + fullscreen chrome). Import from
+// GameShell with the score, the tries and the whole screen). Import from
 // '@/components/chat/artifacts/kit/game'.
 
 export { useGameLoop } from './useGameLoop';
@@ -12,4 +12,5 @@ export { useGameAudio } from './useGameAudio';
 export type { GameAudio, SoundName } from './useGameAudio';
 export { useGamepad } from './useGamepad';
 export { GameShell } from './GameShell';
-export type { GameSize, GameDims } from './GameShell';
+export { GameChoiceContext } from './GameShell';
+export type { GameChoice, GameCover, GameDims } from './GameShell';

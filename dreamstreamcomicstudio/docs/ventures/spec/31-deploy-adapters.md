@@ -302,7 +302,7 @@ Static / SPA / framework-output sites on the user's own Cloudflare account.
 
 | Aspect | Detail |
 |---|---|
-| **Credential** | Per-venture `ConnectionRef` via **Nango** (`providerConfigKey:'cloudflare'`) — OAuth (default) or a scoped API token (PAT path). **Least-privilege scopes:** `Pages:edit`, `Account:read` (and `DNS:edit` *only* if a custom domain is requested). Maps to the P1 `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` in [`../OWNER-ACTIONS.md`](../OWNER-ACTIONS.md), now **per-venture** not one global set. |
+| **Credential** | Per-venture `ConnectionRef` via **Nango** (`providerConfigKey:'cloudflare'`) — OAuth (default) or a scoped API token (PAT path). **Least-privilege scopes:** `Pages:edit`, `Account:read` (and `DNS:edit` *only* if a custom domain is requested). Maps to the P1 `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` in `OWNER-ACTIONS.md` (removed with Code Studio, ADR 0005), now **per-venture** not one global set. |
 | **provision?** | No (`supports.provision:false`). Pages needs no backing infra; data is a separate `supabase-provision` concern. |
 | **Inputs** | `BuildArtifact{ kind:'static'|'spa', outputDir:'dist', artifactKey }`; optional `customDomain`. |
 | **Outputs** | `DeployResult{ deploymentId: <pages deployment id>, url: '<project>.pages.dev' or custom domain, status }`. |
@@ -330,7 +330,7 @@ Framework deploys (Next.js, Vite, static) on the user's Vercel account.
 
 | Aspect | Detail |
 |---|---|
-| **Credential** | Per-venture Nango `vercel` connection (OAuth) or a scoped `VERCEL_TOKEN` (PAT path, per [`../OWNER-ACTIONS.md`](../OWNER-ACTIONS.md) P1). **Least-privilege:** `deployments:write`, `projects:read` (+ `domains:write` only for custom domains); scoped to one team/project, never account-admin. |
+| **Credential** | Per-venture Nango `vercel` connection (OAuth) or a scoped `VERCEL_TOKEN` (PAT path, per `OWNER-ACTIONS.md` P1). **Least-privilege:** `deployments:write`, `projects:read` (+ `domains:write` only for custom domains); scoped to one team/project, never account-admin. |
 | **provision?** | No (`supports.provision:false`). Vercel infers framework from the artifact; backing data is a separate connection. |
 | **Inputs** | `BuildArtifact{ kind:'spa'|'static'|'node-server', buildCommand, outputDir, envVars }`; optional `customDomain`. |
 | **Outputs** | `DeployResult{ deploymentId: <vercel deployment id>, url: '<project>-<hash>.vercel.app' or alias, status }`. Aliasing to a stable prod URL is part of a production ship. |
@@ -358,7 +358,7 @@ is the only adapter whose primary job is `provision`, not `deploy`.
 
 | Aspect | Detail |
 |---|---|
-| **Credential** | Per-venture **Supabase Management** connection — OAuth app or a management PAT (`SUPABASE_MANAGEMENT_TOKEN`, [`../OWNER-ACTIONS.md`](../OWNER-ACTIONS.md) P1#5). **Least-privilege:** project-create/read within one org; never platform-owner. Distinct from the *platform* Supabase (our system-of-record) — this provisions a **user's** project. |
+| **Credential** | Per-venture **Supabase Management** connection — OAuth app or a management PAT (`SUPABASE_MANAGEMENT_TOKEN`, `OWNER-ACTIONS.md` P1#5). **Least-privilege:** project-create/read within one org; never platform-owner. Distinct from the *platform* Supabase (our system-of-record) — this provisions a **user's** project. |
 | **provision** | Creates a Supabase project (or branch), applies the venture's schema migrations, enables RLS, and returns `ProvisionResult{ resources:[{type:'database',coords:{url}}, {type:'auth'}, {type:'storage'}], connections:[ref] }`. Project anon/service keys land in **Nango** (a new `ConnectionRef`), never in our DB. Wraps the Supabase MCP/management API ([§30](./30-integrations-framework.md)). |
 | **deploy** | Mostly a no-op pass-through (it provisions, it doesn't host a frontend); `deploy()` applies pending migrations idempotently and returns `status` of the project. The frontend ships via Pages/Workers/Vercel, wired to these coords via `envVars`. |
 | **status / rollback** | `status()` reads project health/migration state. `rollback` (`supports.rollback:true` via branches): merge/rebase or drop a DB branch — but **any destructive DB op is a destructive checkpoint** (Master Plan §8); the adapter refuses a data-dropping rollback without an approved checkpoint. |

@@ -9,7 +9,11 @@
 // On top of the sync pipeline, fetch() also serves the Chat Studio EMAIL WIDGETS
 // (the email "terminal"): the resources `inbox` / `unread` / `search` return rich
 // EmailMessage rows (sender, flags, labels, link), `message` reads a single message's
-// full decoded body, and `thread` reads a whole conversation. All read-only.
+// full decoded body, `thread` reads a whole conversation, and `waiting` lists the
+// conversations whose newest words are the person's own. All read-only.
+//
+// mutate() can mark, star and archive, and only on a connection whose person granted
+// gmail.modify. The app asks for gmail.readonly, so it answers no until that changes.
 // ============================================================================
 
 import { GoogleOAuthConnector } from '../base.js';
@@ -19,6 +23,7 @@ import { ConnectorAuthError } from '../types.js';
 import type {
   ConnectorMetadata,
   FetchInput,
+  MutateInput,
   NormalizedItem,
   SyncContext,
   SyncResult
@@ -30,6 +35,12 @@ const MAX_BODY_CHARS = 20_000;
 // HTML can be much larger than the plain-text body (markup + base64 inline css); the
 // sandboxed renderer handles big docs, but cap it so one email can't bloat transport.
 const MAX_HTML_CHARS = 800_000;
+/** Messages read at the same time. Google allows 250 quota units a second for one person; one message costs 5. */
+const READ_AT_ONCE = 6;
+/** How far back, and how many of the person's own mails, are looked at for one that nobody answered. */
+const SENT_QUERY = 'in:sent newer_than:21d';
+const SENT_LIST = 40;
+const SENT_THREADS = 12;
 
 type EmailCategoryV = 'primary' | 'social' | 'promotions' | 'updates' | 'forums';
 const CATEGORY_BY_LABEL: Record<string, EmailCategoryV> = {
@@ -95,6 +106,12 @@ interface EmailMessageView {
   labels: string[];
   url: string;
   hasAttachments?: boolean;
+  /** Sent to a list or by a machine: the mail's own headers say so. */
+  bulk?: boolean;
+  /** The newest mail in the conversation is the person's own. */
+  lastFromMe?: boolean;
+  /** Mails in the conversation, when it was read. */
+  inThread?: number;
   body?: string;
   text?: string;
   html?: string | null;
@@ -117,6 +134,39 @@ const msToIso = (ms: number): string | null => {
   } catch {
     return null;
   }
+};
+
+/** Gmail writes its snippet as HTML text: "Let&#39;s" is "Let's". */
+const plainSnippet = (snippet?: string): string | null =>
+  snippet
+    ? snippet
+        .replace(/&#(\d{1,7});/g, (all, n: string) => (Number(n) > 0 && Number(n) <= 0x10ffff ? String.fromCodePoint(Number(n)) : all))
+        .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
+    : null;
+
+/** A list or a machine sent it: RFC 2369 List-Unsubscribe, RFC 3834 Auto-Submitted, or the old Precedence header. */
+const isBulkMail = (msg: GmailMessage): boolean =>
+  Boolean(header(msg, 'List-Unsubscribe')) ||
+  /^auto-/i.test((header(msg, 'Auto-Submitted') ?? '').trim()) ||
+  /^(?:bulk|list|junk)$/i.test((header(msg, 'Precedence') ?? '').trim());
+
+/** `each` over `items`, a few at a time, in order. An item that fails is null, unless the sign-in itself is refused. */
+const inBatches = async <T, R>(items: readonly T[], each: (item: T) => Promise<R>, signal?: AbortSignal): Promise<(R | null)[]> => {
+  const out: (R | null)[] = new Array(items.length).fill(null);
+  let next = 0;
+  const work = async (): Promise<void> => {
+    while (next < items.length && !signal?.aborted) {
+      const i = next++;
+      try {
+        out[i] = await each(items[i]);
+      } catch (err) {
+        if (err instanceof ConnectorAuthError) throw err;
+        // A mail deleted between the list and the read must not empty the page: the rest is shown.
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(READ_AT_ONCE, items.length) }, work));
+  return out;
 };
 
 /** Parse a `"Name" <email>` header into its parts. Handles display names containing
@@ -223,6 +273,16 @@ const extractAttachments = (payload?: GmailPart): AttachmentView[] => {
   return out;
 };
 
+/** What each action does to a mail's labels. */
+const LABEL_CHANGES: Record<string, { addLabelIds?: string[]; removeLabelIds?: string[] }> = {
+  archive: { removeLabelIds: ['INBOX'] },
+  unarchive: { addLabelIds: ['INBOX'] },
+  read: { removeLabelIds: ['UNREAD'] },
+  unread: { addLabelIds: ['UNREAD'] },
+  star: { addLabelIds: ['STARRED'] },
+  unstar: { removeLabelIds: ['STARRED'] }
+};
+
 const clampMax = (v: unknown, fallback: number, cap: number): number => {
   const n = Number(v);
   return Number.isFinite(n) && n > 0 ? Math.min(cap, Math.floor(n)) : fallback;
@@ -262,7 +322,7 @@ export class GmailConnector extends GoogleOAuthConnector {
   private getMessage(token: string, id: string, signal?: AbortSignal): Promise<GmailMessage> {
     // metadataHeaders repeats, so pass it via an explicit query string.
     return googleApiFetch<GmailMessage>(
-      `${GMAIL_BASE}/messages/${encodeURIComponent(id)}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&metadataHeaders=Date`,
+      `${GMAIL_BASE}/messages/${encodeURIComponent(id)}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&metadataHeaders=Date&metadataHeaders=List-Unsubscribe&metadataHeaders=Auto-Submitted&metadataHeaders=Precedence`,
       { accessToken: token, signal }
     );
   }
@@ -317,14 +377,15 @@ export class GmailConnector extends GoogleOAuthConnector {
       subject: header(msg, 'Subject') || '(no subject)',
       from: parseAddress(header(msg, 'From')),
       to: header(msg, 'To') || null,
-      snippet: msg.snippet || null,
+      snippet: plainSnippet(msg.snippet),
       date,
       unread: labels.includes('UNREAD'),
       starred: labels.includes('STARRED'),
       important: labels.includes('IMPORTANT'),
       category: categoryOf(labels),
       labels,
-      url: `https://mail.google.com/mail/u/0/#all/${msg.id}`
+      url: `https://mail.google.com/mail/u/0/#all/${msg.id}`,
+      ...(isBulkMail(msg) ? { bulk: true } : {})
     };
     if (full) {
       const attachments = extractAttachments(msg.payload);
@@ -349,19 +410,61 @@ export class GmailConnector extends GoogleOAuthConnector {
       signal: opts.signal
     });
     const ids = (list.messages || []).map((m) => m.id);
-    const emails: EmailMessageView[] = [];
-    for (const id of ids) {
-      if (opts.signal?.aborted) break;
-      try {
-        emails.push(this.toEmailView(await this.getMessage(token, id, opts.signal)));
-      } catch (err) {
-        // Auth failure is terminal → bubble up so the caller can prompt a reconnect.
-        if (err instanceof ConnectorAuthError) throw err;
-        // A transient error / a message deleted between list and get (404) shouldn't
-        // blank the whole page — skip that one and keep the rest of the inbox.
-      }
-    }
+    // Which of them carry files: one more list, because a mail read without its body does not say. The newest mails with
+    // files cover the newest mails, so this holds for the first page only.
+    const files = ids.length && !opts.pageToken
+      ? this.listMessages(token, { q: [opts.q, 'has:attachment'].filter(Boolean).join(' '), maxResults: opts.max ?? 25, signal: opts.signal }).then(
+          (l) => new Set((l.messages || []).map((m) => m.id)),
+          () => null
+        )
+      : Promise.resolve(null);
+    const read = await inBatches(ids, async (id) => this.toEmailView(await this.getMessage(token, id, opts.signal)), opts.signal);
+    const withFiles = await files;
+    const emails = read.filter((e): e is EmailMessageView => e !== null);
+    if (withFiles) for (const e of emails) e.hasAttachments = withFiles.has(e.id);
     return { emails, nextCursor: list.nextPageToken || null };
+  }
+
+  /** The conversations the person wrote in last, newest first: what is still waiting for somebody else. */
+  private async waitingThreads(token: string, signal?: AbortSignal): Promise<EmailMessageView[]> {
+    const sent = await this.listMessages(token, { q: SENT_QUERY, maxResults: SENT_LIST, signal });
+    const ids = [...new Set((sent.messages || []).map((m) => m.threadId).filter((id): id is string => Boolean(id)))].slice(0, SENT_THREADS);
+    const threads = await inBatches(
+      ids,
+      (id) =>
+        googleApiFetch<GmailThreadResponse>(
+          `${GMAIL_BASE}/threads/${encodeURIComponent(id)}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&metadataHeaders=Date`,
+          { accessToken: token, signal }
+        ),
+      signal
+    );
+    const out: EmailMessageView[] = [];
+    for (const thread of threads) {
+      const messages = (thread?.messages || []).filter((m) => !(m.labelIds || []).some((l) => l === 'DRAFT' || l === 'TRASH'));
+      const last = messages[messages.length - 1];
+      if (last?.labelIds?.includes('SENT')) out.push({ ...this.toEmailView(last), lastFromMe: true, inThread: messages.length });
+    }
+    return out;
+  }
+
+  /** True when the person let the app change labels: marking as read, starring, archiving. */
+  static hasWriteScope(grantedScopes: string[]): boolean {
+    return (grantedScopes || []).some((s) => s === 'https://www.googleapis.com/auth/gmail.modify' || s === 'https://mail.google.com/');
+  }
+
+  /** Marks, stars and archives. Never sends, never deletes. */
+  async mutate(input: MutateInput): Promise<unknown> {
+    const change = LABEL_CHANGES[input.action];
+    if (!change) throw new Error(`Unsupported Gmail action: ${input.action}`);
+    const id = String(input.params.id ?? '');
+    if (!id) throw new Error('message id is required');
+    const res = await googleApiFetch<{ id?: string; labelIds?: string[] }>(`${GMAIL_BASE}/messages/${encodeURIComponent(id)}/modify`, {
+      accessToken: await input.getAccessToken(),
+      method: 'POST',
+      body: change,
+      signal: input.signal
+    });
+    return { action: input.action, id: res.id || id, labels: res.labelIds || [] };
   }
 
   // --- Data lifecycle (sync) ---
@@ -455,6 +558,9 @@ export class GmailConnector extends GoogleOAuthConnector {
       }));
       return { box, emails, nextCursor, items };
     }
+
+    // The person's own last words nobody has answered yet.
+    if (resource === 'waiting') return { emails: await this.waitingThreads(token, input.signal) };
 
     // A single message with its full decoded body (the reading pane).
     if (resource === 'message' || resource === 'body') {

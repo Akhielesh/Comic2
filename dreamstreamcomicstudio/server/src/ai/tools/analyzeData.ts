@@ -136,7 +136,8 @@ export const analyzeDataTool: ChatTool = {
           { label: table.columns[gi] || groupBy, kind: 'text', align: 'left' },
           { label: valueLabel, kind: 'number', align: 'right' }
         ],
-        rows: grouped.map((g) => [g.key, g.value])
+        rows: grouped.map((g) => [g.key, g.value]),
+        source: { name: 'worked out from the data you gave' }
       };
       return {
         content: `Grouped ${table.rows.length} rows into ${grouped.length} group${grouped.length === 1 ? '' : 's'} by "${table.columns[gi] || groupBy}" (${valueLabel}). Top: ${grouped.slice(0, 3).map((g) => `${g.key}=${g.value}`).join(', ')}. A results table is shown — chart it with render_chart if useful.`,
@@ -157,7 +158,8 @@ export const analyzeDataTool: ChatTool = {
         { label: 'Max', kind: 'number', align: 'right' },
         { label: 'Sum', kind: 'number', align: 'right' }
       ],
-      rows: stats.map((s) => [s.column, s.count, s.mean, s.median, s.min, s.max, s.sum])
+      rows: stats.map((s) => [s.column, s.count, s.mean, s.median, s.min, s.max, s.sum]),
+      source: { name: 'worked out from the data you gave' }
     };
     return {
       content: `Analyzed ${stats.length} numeric column${stats.length === 1 ? '' : 's'} across ${table.rows.length} rows. A statistics table is shown.`,

@@ -26,12 +26,14 @@ import { attachFreeOnly } from './middleware/freeOnly.js';
 import { errorHandler } from './middleware/errors.js';
 import { optionalAuth, requireAuth } from './middleware/auth.js';
 import { assistantLimits } from './middleware/assistantLimits.js';
-import { createRateLimit } from './middleware/rateLimit.js';
+import { createRateLimit, limitByPath } from './middleware/rateLimit.js';
 import { attachRequestContext, requestLogger } from './middleware/requestContext.js';
 import { applySecurityHeaders } from './middleware/security.js';
 import { assistantRouter } from './routes/assistant.js';
 import { chatPublicRouter, chatRouter } from './routes/chat.js';
 import { boardExtractRouter } from './routes/boardExtract.js';
+import { chatCompactRouter } from './routes/chatCompact.js';
+import { tripWaysRouter } from './routes/tripWays.js';
 import { textRouter } from './routes/text.js';
 import bytes from 'bytes';
 import { imageBodyBudget } from './middleware/imageBodyBudget.js';
@@ -41,8 +43,10 @@ import { visionRouter } from './routes/vision.js';
 import { systemRouter } from './routes/system.js';
 import { usageRouter } from './routes/usage.js';
 import { attachAccountContext } from './lib/accountContext.js';
+import { refuseCrowdedBody } from './lib/jsonParts.js';
 import { requireStudioProduct } from './middleware/studioProduct.js';
-import { flushUsageDeltas, setUsageCloudSink } from './lib/providerUsage.js';
+import { flushUsageDeltas, restoreProviderTotals, setUsageCloudSink } from './lib/providerUsage.js';
+import { loadProviderTotals } from './services/providerUsageTotals.js';
 import { getSupabaseAdmin } from './services/supabase.js';
 import webhookRouter from './routes/webhook.js';
 import { billingRouter } from './routes/billing.js';
@@ -77,6 +81,8 @@ import { invitesRouter } from './routes/invites.js';
 import { accountRouter } from './routes/account.js';
 import { accountDeletionRouter } from './routes/accountDeletion.js';
 import { spaceDocsRouter } from './routes/spaceDocs.js';
+import { libraryRouter } from './routes/library.js';
+import { filesRouter } from './routes/files.js';
 import { accountStudiosRouter } from './routes/accountStudios.js';
 import { contactRouter } from './routes/contact.js';
 import { learnRouter } from './routes/learn.js';
@@ -88,6 +94,7 @@ import { connectorsPublicRouter, connectorsRouter } from './routes/connectors.js
 import { comicPublicRouter, comicRouter } from './routes/comic.js';
 import { mountComicOwnerRoutes, mountComicPublicRoutes, type ComicRateLimits } from './routes/comicMounts.js';
 import { drainStudioSessions, studioSessionsReadyForRelease } from './comic/session.js';
+import { drainTurns } from './ai/turnLog.js';
 import { comicImageCapacity, comicTextCapacity } from './comic/generationCapacity.js';
 import { connectorsWebhookRouter } from './connectors/sync/webhooks.js';
 import { seedConnectorCatalog } from './connectors/index.js';
@@ -158,7 +165,7 @@ app.use('/api/webhook', express.raw({ type: 'application/json' }), webhookRouter
 // Reserve the largest possible body BEFORE JSON inflation, raw ref buffering or a Sharp decode.
 const imageUploads = imageBodyBudget(Math.max(bytes.parse(MAX_BODY_SIZE), REF_LIMITS.maxUploadBytes));
 app.use(['/api/image', '/api/comic/projects/:id/refs', '/api/comic/projects/:id/stream', '/api/telemetry/reports'], imageUploads);
-app.use(express.json({ limit: MAX_BODY_SIZE }));
+app.use(express.json({ limit: MAX_BODY_SIZE, verify: refuseCrowdedBody }));
 app.use('/api/internal/catalog', catalogMaintenanceRouter);
 app.use('/api/internal/originals', originalsPublisherRouter);
 app.use(attachKeys);
@@ -174,6 +181,13 @@ const textRateLimit = createRateLimit({
   windowMs: RATE_LIMIT_WINDOW_MS,
   maxRequests: RATE_LIMIT_TEXT_MAX_REQUESTS
 });
+// What the chat asks for by itself around an answer: a limit of its own, so one question counts as one request.
+const chatHelperRateLimit = createRateLimit({
+  scope: 'chat-helper',
+  windowMs: RATE_LIMIT_WINDOW_MS,
+  maxRequests: RATE_LIMIT_TEXT_MAX_REQUESTS
+});
+const chatRateLimit = limitByPath(['/title', '/followups', '/memory'], chatHelperRateLimit, textRateLimit);
 const imageRateLimit = createRateLimit({
   scope: 'image',
   windowMs: RATE_LIMIT_WINDOW_MS,
@@ -314,6 +328,9 @@ try {
     const { error } = await getSupabaseAdmin().from('provider_usage_log').upsert(rows, { onConflict: 'id', ignoreDuplicates: true });
     if (error) throw new Error(error.message);
   });
+  // What today and this month already used, read back once: nothing waits for it.
+  const usageAdmin = getSupabaseAdmin();
+  void restoreProviderTotals((monthStart, today) => loadProviderTotals(usageAdmin, monthStart, today));
 } catch {
   console.warn('[provider-usage] cloud sink not configured (no Supabase admin) — usage stays in-memory');
 }
@@ -345,12 +362,16 @@ app.use('/api/admin/model-bench', adminRateLimit, requireResearcher, modelBenchR
 app.use('/api/moderation', moderationRateLimit, moderationRouter);
 app.use('/api/text', textRateLimit, textRouter);
 app.use('/api/chat/board-extract', textRateLimit, requireStudioProduct('chat_studio', 'Chat Studio', 'Chat Studio'), boardExtractRouter);
-app.use('/api/chat', textRateLimit, requireStudioProduct('chat_studio', 'Chat Studio', 'Chat Studio'), chatRouter);
+app.use('/api/chat/compact', chatHelperRateLimit, requireStudioProduct('chat_studio', 'Chat Studio', 'Chat Studio'), chatCompactRouter);
+// What a map service only lends to a trip board, asked for again when somebody opens it.
+app.use('/api/chat/trip-ways', chatHelperRateLimit, requireStudioProduct('chat_studio', 'Chat Studio', 'Chat Studio'), tripWaysRouter);
+app.use('/api/chat', chatRateLimit, requireStudioProduct('chat_studio', 'Chat Studio', 'Chat Studio'), chatRouter);
 app.use('/api/image', imageRateLimit, imageRouter);
 app.use('/api/vision', visionRateLimit, visionRouter);
 app.use('/api/shares', systemRateLimit, sharingRouter);
 app.use('/api/agents', systemRateLimit, agentsRouter);
-app.use('/api/recipes', textRateLimit, recipesRouter);
+// A recipe run is a chat turn, so it asks for the same access.
+app.use('/api/recipes', textRateLimit, requireStudioProduct('chat_studio', 'Chat Studio', 'Chat Studio'), recipesRouter);
 app.use('/api/mcp', systemRateLimit, mcpRouter);
 // Autopilot control plane (Epic A1). Admin-only while VENTURES_ENABLED is off; the build stage
 // was retired with Code Studio (ADR 0005), see the ventures router.
@@ -368,6 +389,10 @@ app.use('/api/auth/handoff', authHandoffRouter);
 app.use('/api/account/deletion', systemRateLimit, accountDeletionRouter);
 // Your boards and saved data sets, encrypted per document, so they follow you between devices (routes/spaceDocs.ts).
 app.use('/api/account/space', systemRateLimit, spaceDocsRouter);
+// Books and documents kept in Chat's library, with the files in a private bucket (routes/library.ts, docs/features/library.md).
+app.use('/api/library', systemRateLimit, requireStudioProduct('chat_studio', 'Chat Studio', 'Chat Studio'), libraryRouter);
+// One file from an address a person pressed, handed through to the reader in the app; its own limits (routes/files.ts).
+app.use('/api/files', filesRouter);
 app.use('/api/account', systemRateLimit, accountRouter);
 app.use('/api/contact', systemRateLimit, contactRouter); // Settings › Contact (signed in; 5/hour, 20/day per user in the router)
 // Account connectors (authenticated): catalog, connect, sync, disconnect, query, dashboard.
@@ -407,18 +432,21 @@ const httpServer = app.listen(PORT, () => {
 
 // Graceful shutdown: on a deploy/scale-down (Cloudflare Containers send SIGTERM), stop
 // accepting new requests, then flush the Comic Studio's in-memory sessions so debounced
-// commits, pending save retries and in-flight paid renders aren't lost. Bounded so a hung
-// store can never block exit past the drain timeout.
+// commits, pending save retries and in-flight paid renders aren't lost. A chat answer may be
+// written with nobody connected (ai/turnLog.ts): it gets most of that time to finish, and is then
+// stopped so that what it spent is recorded. Bounded so a hung store can never block exit past the
+// drain timeout.
+const TURN_SETTLE_MS = 8_000;
 let shuttingDown = false;
 const shutdown = (signal: string) => {
   if (shuttingDown) return;
   shuttingDown = true;
-  console.log(`[shutdown] ${signal} — draining studio sessions`);
+  console.log(`[shutdown] ${signal} — draining studio sessions and chat turns`);
   const requestsDrained = new Promise<void>((resolve) => httpServer.close(() => resolve()));
   const drainMs = Number(process.env.SHUTDOWN_DRAIN_MS) || 25_000;
   // Persist the current batch promptly. Once outstanding requests and studio jobs
   // finish, drain any deltas they produced during shutdown as well.
-  const drain = Promise.all([requestsDrained, drainStudioSessions(drainMs), flushUsageDeltas()])
+  const drain = Promise.all([requestsDrained, drainStudioSessions(drainMs), drainTurns(drainMs - TURN_SETTLE_MS), flushUsageDeltas()])
     .then(() => flushUsageDeltas());
   void Promise.race([drain, new Promise<void>((resolve) => setTimeout(resolve, drainMs).unref())])
     .catch((err) => console.warn('[shutdown] drain error', (err as Error)?.message))

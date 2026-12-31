@@ -62,12 +62,12 @@ vi.mock('../services/modelCatalog.js', async (importOriginal) => {
 
 // Every model call the engine makes — where money would be spent. The turn's own calls are told
 // apart from the (documented, separately metered) auto-memory helper by its system prompt.
-type ProviderCall = { model: string; fallbackModel?: string; models?: string[]; freeOnly?: boolean; helper: boolean };
-type Scripted = { timeout?: boolean; costUsd?: number };
+type ProviderCall = { model: string; fallbackModel?: string; models?: string[]; freeOnly?: boolean; helper: boolean; toolsOffered: boolean };
+type Scripted = { timeout?: boolean; costUsd?: number; toolCall?: string };
 const engine = vi.hoisted(() => ({ providerCalls: [] as ProviderCall[], script: [] as Scripted[] }));
 vi.mock('../ai/gateway.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../ai/gateway.js')>();
-  type Req = { model: string; fallbackModel?: string; models?: string[]; freeOnly?: boolean; messages: { role: string; content: unknown }[] };
+  type Req = { model: string; fallbackModel?: string; models?: string[]; freeOnly?: boolean; tools?: unknown[]; messages: { role: string; content: unknown }[] };
   const reply = (req: Req) => {
     const system = String(req.messages[0]?.role === 'system' ? req.messages[0].content : '');
     engine.providerCalls.push({
@@ -75,12 +75,14 @@ vi.mock('../ai/gateway.js', async (importOriginal) => {
       fallbackModel: req.fallbackModel,
       models: req.models,
       freeOnly: req.freeOnly,
-      helper: system.includes('long-term memory')
+      helper: system.includes('long-term memory'),
+      toolsOffered: Boolean(req.tools?.length)
     });
     const step = engine.script.shift();
     if (step?.timeout) throw Object.assign(new Error('The model timed out before answering.'), { status: 504, publicCode: 'MODEL_TIMEOUT' });
     const free = /:free$/.test(req.model);
     const usage = { promptTokens: 10, completionTokens: 10, totalTokens: 20, costUsd: step?.costUsd ?? (free ? 0 : 0.002) };
+    if (step?.toolCall) return { text: '', model: req.model, usage, toolCalls: [{ id: 'c1', name: step.toolCall, arguments: '{}' }] };
     return { text: 'Here is your answer.', model: req.model, usage };
   };
   const provider = {
@@ -265,6 +267,15 @@ describe('free-only recipes (X-Free-Only) never reach a paid model', () => {
     expect(runEvents(user)).toEqual([expect.objectContaining({ status: 'SETTLED', costUsd: 0 })]);
   });
 
+  it('a distill that fails says so and gives its hold back, instead of answering "nothing learned"', async () => {
+    const user = freshUser();
+    engine.script = Array.from({ length: 8 }, () => ({ timeout: true }));
+    const r = await post('/distill', { goal: 'Plan my week', transcript: 'User: plan my week\nAI: Here is your plan.', messages }, { 'x-test-user': user, ...FREE_ONLY });
+    expect(r.status).toBe(500);
+    expect(r.text).not.toContain('learnings');
+    expect(runEvents(user)).toEqual([expect.objectContaining({ status: 'RELEASED' })]);
+  });
+
   it('the hold still prices the paid net (never under-reserved)', async () => {
     const user = freshUser();
     await post('/run', single, { 'x-test-user': user, ...FREE_ONLY });
@@ -287,5 +298,36 @@ describe('free-only OFF (the user opted into paid models): unchanged', () => {
     await post('/run', team, { 'x-test-user': user });
     expect(turnCalls().length).toBeGreaterThanOrEqual(3);
     for (const c of turnCalls()) expect(c.fallbackModel).toBe(TEXT_FALLBACK);
+  });
+});
+
+describe('a recipe with tools stays within what is held for it, like a chat', () => {
+  const withTools = { recipe: { title: 'Look it up', prompt: 'Look up the tides.', tools: ['web_search'] }, messages };
+
+  it('the round past the hold is not run: the answer is written from what is there, and the spend settles', async () => {
+    const user = freshUser();
+    engine.script = [{ toolCall: 'no_such_tool', costUsd: 5 }, { costUsd: 0.01 }];
+    const r = await post('/run', withTools, { 'x-test-user': user });
+    expect(r.status).toBe(200);
+    expect(r.text).toContain('Here is your answer.');
+    expect(r.text).toContain('stay within your usage');
+    expect(turnCalls().map((c) => c.toolsOffered)).toEqual([true, false]);
+    const [run] = runEvents(user);
+    expect(run.status).toBe('SETTLED');
+    expect(run.costUsd).toBeCloseTo(5.01, 9);
+  });
+
+  it('within the hold its rounds go on', async () => {
+    engine.script = [{ toolCall: 'no_such_tool', costUsd: 0.0001 }, { costUsd: 0.0001 }];
+    await post('/run', withTools, { 'x-test-user': freshUser() });
+    expect(turnCalls().map((c) => c.toolsOffered)).toEqual([true, true]);
+  });
+
+  it('the hold covers those rounds: more than for the same recipe without tools', async () => {
+    const [plain, looking] = [freshUser(), freshUser()];
+    const priced = { model: 'vendor/pricey' };
+    await post('/run', { ...single, ...priced }, { 'x-test-user': plain });
+    await post('/run', { ...withTools, ...priced }, { 'x-test-user': looking });
+    expect(runEvents(looking)[0].holdUsd).toBeGreaterThan(runEvents(plain)[0].holdUsd * 2);
   });
 });
