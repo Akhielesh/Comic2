@@ -65,17 +65,18 @@ public struct DeletionWords: Sendable, Equatable {
         } else {
             askFirst = nil
             atOnce = "You’ll be signed out everywhere, and your public comics and share links stop working right away."
-            goesLead = "Deleting your account removes everything in it:"
+            goesLead = "Deleting your account removes everything in it, in every studio:"
             goes = [
                 "Every comic, drawing, photo and upload",
                 "Your chats and the Director’s history",
                 "Your share links and your comics in the Library",
                 "Your usage history and whatever is left of your allowance or credit"
             ] + also
-            grace = "Sign back in within \(AccountDeletion.graceDays) days to cancel. "
+            grace = "To cancel, sign back in within \(AccountDeletion.graceDays) days and choose Keep my account. "
                 + "On \(day) the account is deleted for good and can’t be brought back."
             kept = "We keep only what the law or payments require: receipts held by our payment processor, "
-                + "and safety records that no longer name you. Neither holds your comics or anything you wrote."
+                + "safety records that no longer name you, and your address if you unsubscribed from our emails, "
+                + "so we never write to it again. None of it holds your comics or anything you wrote."
         }
     }
 
