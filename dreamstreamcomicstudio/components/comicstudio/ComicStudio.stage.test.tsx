@@ -231,6 +231,20 @@ describe('a link in the conversation goes where it says', () => {
     expect(pane('chat')).not.toHaveAttribute('inert');
   });
 
+  it('"Read from here" opens over the studio at that page, on a phone and on a desktop: the chat stays where it was', () => {
+    for (const at of [PHONE, DESK]) {
+      const studio = makeFakeStudio({ doc: withChip({ label: 'Read from here', client: { type: 'open_reader', pageId: 'pg_1' } }, 1) });
+      const view = mountAt(at, studio);
+      if (at === DESK) fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Panes' })).getByRole('radio', { name: 'Chat only' }));
+      fireEvent.click(chip('Read from here'));
+      expect(studio.runClientAction).toHaveBeenCalledWith({ type: 'open_reader', pageId: 'pg_1' });
+      expect(pane('chat')).not.toHaveAttribute('inert');
+      expect(pane('board')).toHaveAttribute('inert');
+      view.unmount();
+      window.localStorage.clear();
+    }
+  });
+
   it('"See your book" brings the card that waits into view, with focus on it, and approves nothing', () => {
     const doc = awaitingApproval();
     doc.conversation.push({ id: 'm3', role: 'user', text: 'And the title?', at: 3 }, { id: 'm4', role: 'assistant', text: 'It stays.', at: 4, nextSteps: [{ label: 'See your book', client: { type: 'show_book' } }] });

@@ -427,7 +427,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
         <span className="inline-flex max-w-full items-center gap-1">
           <span className="truncate">{qualityText}</span>
           <Lock className="h-3 w-3 shrink-0" aria-hidden />
-          <span className="sr-only">, locked for this comic</span>
+          <span className="sr-only">, used for every picture in this comic</span>
         </span>
       ) : (
         qualityText
@@ -584,7 +584,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
               onClick={() => toggle('quality')}
               aria-haspopup="dialog"
               aria-expanded={open === 'quality'}
-              aria-label={`Quality: ${qualityText}${lock ? ', locked for this comic' : ''}`}
+              aria-label={`Quality: ${qualityText}${lock ? ', used for every picture in this comic' : ''}`}
               className={headerBtn}
               title="Quality"
               data-action="quality"
@@ -1086,7 +1086,7 @@ interface LookRequest {
 const opensOverTheStudio = (action: Extract<ClientAction, { type: 'open_reader' }>, doc: ComicDoc | null, caps: StudioCaps, phone: boolean): boolean => {
   if (action.tableRead) return phone && tableReadAvailable(doc, caps);
   if (action.storyboard) return storyboardOffered(doc);
-  return !!(action.immersive || action.guided || action.readAloud || action.premiere || action.premiereAgain);
+  return !!(action.immersive || action.guided || action.readAloud || action.premiere || action.premiereAgain || action.pageId);
 };
 
 /** A comic that knows nothing yet: no story, no cast, no look, no pages, and no book being brought in. */
