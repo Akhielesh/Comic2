@@ -40,7 +40,7 @@ describe('YourDrawingsTile', () => {
   it('before they lead: "3 drawings in Style" and Draw like these makes them lead, with an Undo toast', () => {
     const studio = studioFor(comic({ refs: THREE }));
     render(<YourDrawingsTile studio={studio} />);
-    expect(screen.getByRole('heading', { name: '3 drawings in Style' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '3 drawings in Look' })).toBeInTheDocument();
     expect(screen.queryByRole('radiogroup')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Draw like these' }));
     expect(studio.patch).toHaveBeenCalledWith([{ op: 'style_lead', lead: 'samples', strength: 'exact' }], { label: 'Draw like your drawings' });
@@ -60,7 +60,7 @@ describe('YourDrawingsTile', () => {
     const studio = studioFor(comic({ refs: [drawing('u/style/d1.png', { best: true }), drawing('u/style/d2.png'), drawing('u/style/d3.png', { hidden: true })], lead: 'samples' }));
     render(<YourDrawingsTile studio={studio} />);
     expect(screen.getByRole('heading', { name: 'Led by your drawings (2)' })).toBeInTheDocument();
-    const strip = screen.getByRole('list', { name: 'Your drawings in Style' });
+    const strip = screen.getByRole('list', { name: 'Your drawings in Look' });
     expect(within(strip).getAllByRole('listitem')).toHaveLength(3);
     expect(screen.getByRole('button', { name: 'Send drawing 1 first' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Send drawing 2 first' })).toHaveAttribute('aria-pressed', 'false');
@@ -110,7 +110,7 @@ describe('YourDrawingsTile', () => {
     render(<YourDrawingsTile studio={studio} />);
     fireEvent.click(screen.getByRole('button', { name: 'Stop drawing like these' }));
     expect(opsOf(studio)).toEqual([{ op: 'style_lead', lead: null }]);
-    expect(screen.getByText('The style words lead again. Your drawings are kept in Style.')).toBeInTheDocument();
+    expect(screen.getByText('The style words lead again. Your drawings are kept in Look.')).toBeInTheDocument();
   });
 
   it('remove: gone with an Undo toast that puts it back', () => {
@@ -194,7 +194,7 @@ describe('YourDrawingsTile', () => {
     const onManage = vi.fn();
     render(<YourDrawingsTile studio={studioFor(comic({ refs: THREE }))} adds={false} onManage={onManage} />);
     expect(screen.queryByRole('button', { name: 'Add drawings' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'All pictures in Style' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All pictures in Look' }));
     expect(onManage).toHaveBeenCalled();
   });
 
@@ -206,7 +206,7 @@ describe('YourDrawingsTile', () => {
     expect(live).toHaveTextContent('Led by your drawings (3). Inspired by them.');
     const after = { ...doc, style: { ...doc.style, lead: null } } as ComicDoc;
     act(() => rerender(<YourDrawingsTile studio={studioFor(after)} />));
-    expect(live).toHaveTextContent('3 drawings in Style.');
+    expect(live).toHaveTextContent('3 drawings in Look.');
   });
 
   describe.each([
@@ -222,7 +222,7 @@ describe('YourDrawingsTile', () => {
       const section = container.querySelector('[data-slot="your-drawings"]')!;
       expect(section.className).toContain('min-w-0');
       expect(section.className).not.toContain('max-w-');
-      const strip = screen.getByRole('list', { name: 'Your drawings in Style' });
+      const strip = screen.getByRole('list', { name: 'Your drawings in Look' });
       for (const c of ['overflow-x-auto', 'snap-x', 'min-w-0']) expect(strip.className).toContain(c);
       const band = strip.parentElement!.parentElement!;
       expect(band.className).toContain('[@container(min-width:56rem)]:grid-cols-2');

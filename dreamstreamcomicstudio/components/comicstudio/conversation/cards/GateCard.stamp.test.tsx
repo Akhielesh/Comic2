@@ -36,9 +36,9 @@ const renderGate = (card: GateCardStamped, docGate: Gate | undefined) =>
 describe('GateCard closed copy from the stamp', () => {
   it('a gate the studio closed never reads "Not now"', () => {
     for (const [closed, words] of [
-      [{ status: 'declined', by: 'system', at: 2 }, /Closed by the studio — nothing was spent\./],
-      [{ status: 'superseded', by: 'system', at: 2 }, /Closed — a newer request covered it\. Nothing was spent here\./],
-      [{ status: 'expired', by: 'system', at: 2 }, /Closed after a day without an answer — nothing was spent\./]
+      [{ status: 'declined', by: 'system', at: 2 }, /Closed by the studio\. Nothing was spent\./],
+      [{ status: 'superseded', by: 'system', at: 2 }, /Closed\. A newer request covered it, and nothing was spent here\./],
+      [{ status: 'expired', by: 'system', at: 2 }, /Closed after a day without an answer\. Nothing was spent\./]
     ] as const) {
       const { unmount } = renderGate(stamped(closed), gate);
       expect(screen.getByText(words)).toBeInTheDocument();
@@ -50,19 +50,19 @@ describe('GateCard closed copy from the stamp', () => {
 
   it('the creator’s own "Not now" still reads "Not now"', () => {
     renderGate(stamped({ status: 'declined', by: 'user', at: 2 }), gate);
-    expect(screen.getByText(/Not now — nothing was spent\./)).toBeInTheDocument();
+    expect(screen.getByText(/Not now\. Nothing was spent\./)).toBeInTheDocument();
   });
 
   it('an approval that a later gate followed still reads "Approved", with its quote, never "replaced"', () => {
     const closed = gateClosedFor({ estimateUsd: 0.42, imageCount: 6, model: 'Nano Banana 2.1' }, 'approved', 'user', 2);
     const { unmount } = renderGate(stamped(closed), { ...gate, id: 'gate_2', status: 'open' });
-    expect(screen.getByText('Approved · ≈ $0.42 · 6 images.')).toBeInTheDocument();
+    expect(screen.getByText('Approved · ≈ $0.42 · 6 pictures.')).toBeInTheDocument();
     expect(screen.queryByText(/replaced by a newer one/)).toBeNull();
     unmount();
     // A governed creator reads a share of their usage, never a dollar.
     showUsagePrices(2);
     const { container } = renderGate(stamped(closed), { ...gate, id: 'gate_2', status: 'open' });
-    expect(container.textContent).toMatch(/Approved · .*of your usage · 6 images\./);
+    expect(container.textContent).toMatch(/Approved · .*of your usage · 6 pictures\./);
     expect(container.textContent).not.toMatch(/[$¢]/);
   });
 
@@ -71,15 +71,15 @@ describe('GateCard closed copy from the stamp', () => {
     expect(screen.getByText(/replaced by a newer one/)).toBeInTheDocument();
     r1.unmount();
     const r2 = renderGate({ type: 'gate', id: 'card_g', gateId: 'gate_1' }, gate);
-    expect(screen.getByText(/Not now — nothing was spent\./)).toBeInTheDocument();
+    expect(screen.getByText(/Not now\. Nothing was spent\./)).toBeInTheDocument();
     r2.unmount();
     renderGate(stamped(gateClosedFor(gate, 'approved', 'user', 2)), { ...gate, status: 'approved' });
-    expect(screen.getByText(/Approved — drawing now\./)).toBeInTheDocument();
+    expect(screen.getByText(/Approved\. Drawing now\./)).toBeInTheDocument();
   });
 
   it('gateClosedCopy: words for every stamp, no amount for an approval that drew nothing priced', () => {
     const dollars = costFormat({ governed: false });
-    expect(gateClosedCopy({ status: 'nothing_to_draw', by: 'system', at: 1 }, dollars, true)).toBe('Nothing left to draw — nothing was spent.');
+    expect(gateClosedCopy({ status: 'nothing_to_draw', by: 'system', at: 1 }, dollars, true)).toBe('Nothing left to draw. Nothing was spent.');
     expect(gateClosedCopy({ status: 'approved', by: 'user', at: 1 }, dollars, true)).toBeNull();
     expect(gateClosedCopy({ status: 'approved', by: 'user', usd: 0, at: 1 }, dollars, false)).toBe('Approved.');
   });

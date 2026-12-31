@@ -11,12 +11,14 @@
 import type { Box, ComicDoc, Line, LineKind, Page } from '../doc.js';
 import { pageSideOf } from '../book.js';
 import { scriptOf } from '../languages.js';
-import { estimateMeasure, type Measure } from '../lettering/layout.js';
+import { estimateMeasure, planLettering, type Measure } from '../lettering/layout.js';
 import { fontString, resolveLetteringFont } from '../lettering/fonts.js';
 import type { AnyFontId } from '../lettering/proFonts.js';
 import { speakerName, speakerTone } from '../lettering/speakers.js';
 import { wrapLines } from '../textLayout.js';
-import { designOf, paperTone, routesToBand, PLATE_INK, PLATE_INK_SOFT, TYPE_FACES, type ResolvedDesign } from './designs.js';
+import { designEntry, designOf, numberable, paperTone, routesToBand, PLATE_INK, PLATE_INK_SOFT, TYPE_FACES, wearsPlate, type ResolvedDesign } from './designs.js';
+
+export { pageNumbersShown, wearsPlate } from './designs.js';
 
 export const PLATE_W = 1000;
 /** Type shrinks to this share of its size before the band is called crowded (and then grows to fit: no word is lost). */
@@ -26,6 +28,11 @@ const SHRINK_STEPS: readonly number[] = [1, 0.95, 0.9, PLATE_SHRINK_FLOOR];
 const BODY_PX: Readonly<Record<'tagged_strips' | 'prose_under' | 'captions_under', number>> = { tagged_strips: 21, prose_under: 25, captions_under: 20 };
 const HEAD_PX = 17;
 const FOLIO_PX = 17;
+/** A page number the person switched on (BookSettings.pageNumbers): about 11 px on a phone page, so it can be read there. */
+const NUMBER_PX = 30;
+/** How far a number drawn on the art keeps from the page's edges: outside what a print shop may cut off. */
+const NUMBER_EDGE = 40;
+const NUMBER_PATCH = { h: 42, pad: 13, min: 46, radius: 10 } as const;
 /** At most this share of the band's width for a speaker's name column. */
 const TAG_COL_MAX = 0.28;
 const GRAIN_SPECKS = 260;
@@ -288,13 +295,59 @@ export interface PlateOptions {
   measure?: Measure;
 }
 
+/** A rounded rectangle in the plate's path grammar: every number in it is a length, so scaledPath can scale it. */
+const roundRect = (x: number, y: number, w: number, h: number, r: number): string =>
+  `M${r1(x + r)} ${r1(y)}h${r1(w - 2 * r)}q${r} 0 ${r} ${r}v${r1(h - 2 * r)}q0 ${r} ${-r} ${r}h${r1(2 * r - w)}q${-r} 0 ${-r} ${-r}v${r1(2 * r - h)}q0 ${-r} ${r} ${-r}z`;
+
+/** The page's balloons as boxes in fractions of the page as drawn, for as long as the page and its lettering last. */
+const letteredBoxes = new WeakMap<Page, { key: readonly unknown[]; boxes: Box[] }>();
+const balloonBoxes = (doc: ComicDoc, page: Page, aspect: number): Box[] => {
+  if (doc.format?.lettering !== 'overlay' || !page.panels?.some((p) => p.lines?.length)) return [];
+  const key = [doc.format, doc.letterStyle, doc.cast, doc.brief, aspect];
+  const hit = letteredBoxes.get(page);
+  if (hit && hit.key.every((k, i) => k === key[i])) return hit.boxes;
+  const H = PLATE_W / aspect;
+  // Always the estimate, never the screen's own metrics: the number stands in the same corner on every surface.
+  const boxes = planLettering(doc, page, aspect, estimateMeasure).map((p) => ({
+    x: (p.x - p.pad.x) / PLATE_W,
+    y: (p.y - p.pad.y) / H,
+    w: (p.w + 2 * p.pad.x) / PLATE_W,
+    h: (p.h + 2 * p.pad.y) / H
+  }));
+  letteredBoxes.set(page, { key, boxes });
+  return boxes;
+};
+const overlap = (a: Box, b: Box): number =>
+  Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+
 /**
- * The plate a page is drawn on, or null when the comic has no design (Classic, a handmade book, a webtoon): then the
- * page is drawn exactly as today. `innerAspect` is the page as drawn (its picture's or its frames' width / height).
+ * The page's number on the art itself: dark ink on a small patch of the paper's colour, so it reads on any picture. It
+ * stands in the page's outer bottom corner, or the inner one when a balloon covers the outer.
+ */
+function numberOnArt(doc: ComicDoc, page: Page, live: Box, textW: number): Box & { cx: number } {
+  const w = Math.max(NUMBER_PATCH.min, Math.ceil(textW) + 2 * NUMBER_PATCH.pad);
+  const y = live.y + live.h - NUMBER_EDGE - NUMBER_PATCH.h;
+  const at = (right: boolean): Box => ({ x: right ? live.x + live.w - NUMBER_EDGE - w : live.x + NUMBER_EDGE, y, w, h: NUMBER_PATCH.h });
+  const outer = at(pageSideOf(doc, page) === 'right');
+  const inner = at(pageSideOf(doc, page) !== 'right');
+  const balloons = balloonBoxes(doc, page, live.w / live.h).map((b) => ({ x: live.x + b.x * live.w, y: live.y + b.y * live.h, w: b.w * live.w, h: b.h * live.h }));
+  const covered = (spot: Box) => balloons.reduce((sum, b) => sum + overlap(spot, b), 0);
+  const spot = covered(inner) < covered(outer) ? inner : outer;
+  return { ...spot, cx: spot.x + spot.w / 2 };
+}
+
+/**
+ * The plate a page is drawn on, or null when the comic has no design (Classic, a handmade book, a webtoon) and no page
+ * numbers switched on: then the page is drawn exactly as today. `innerAspect` is the page as drawn (its picture's or
+ * its frames' width / height).
+ *
+ * Page numbers (BookSettings.pageNumbers) without a design: the art fills the whole plate, which keeps the page's own
+ * shape, and only the number is drawn over it. With a design that prints no number, the same number stands on its art.
  */
 export function platePage(doc: ComicDoc, page: Page, innerAspect: number, opts: PlateOptions = {}): Plate | null {
-  const design = designOf(doc);
-  if (!design || !(innerAspect > 0) || !Number.isFinite(innerAspect)) return null;
+  if (!wearsPlate(doc) || !(innerAspect > 0) || !Number.isFinite(innerAspect)) return null;
+  const own = designOf(doc);
+  const design: ResolvedDesign = own ?? { ...designEntry('classic'), stored: { id: 'classic' } };
   const measure = opts.measure ?? estimateMeasure;
   const W = PLATE_W;
   const lang = doc.format?.language || 'en';
@@ -332,11 +385,12 @@ export function platePage(doc: ComicDoc, page: Page, innerAspect: number, opts: 
     bandNodes = chosen?.nodes ?? [];
     for (const f of chosen?.faces ?? []) faces.push(f);
   }
-  const H = Math.round((band ? band.y + band.h : top + liveH) + bottom);
+  // Without a design the plate is the page itself, to the unit: nothing around it, no paper.
+  const H = own ? Math.round((band ? band.y + band.h : top + liveH) + bottom) : liveH;
 
   const nodes: PlateNode[] = [];
   const paper = paperTone(design);
-  nodes.push({ kind: 'rect', part: 'paper', x: 0, y: 0, w: W, h: H, fill: paper });
+  if (own) nodes.push({ kind: 'rect', part: 'paper', x: 0, y: 0, w: W, h: H, fill: paper });
   if (design.grain) nodes.push({ kind: 'path', part: 'paper', d: grainPath(W, H, seedText(`${doc.id}:${page.id}`)), fill: PLATE_INK, opacity: 0.07 });
 
   // Furniture: running head (top, centred), page number (outer corner or centred; top or bottom). Hidden from
@@ -378,7 +432,8 @@ export function platePage(doc: ComicDoc, page: Page, innerAspect: number, opts: 
       nodes.push({ kind: 'path', part: 'furniture', d: `M${r1(side)} ${y}H${r1(W - side)}`, stroke: PLATE_INK_SOFT, sw: 1, opacity: 0.55 });
     }
   }
-  if (design.folio !== 'none' && Number.isFinite(page.n)) {
+  const switched = numberable(doc) ? doc.book?.pageNumbers : doc.book?.pageNumbers === false ? false : undefined;
+  if (design.folio !== 'none' && switched !== false && Number.isFinite(page.n)) {
     const f = furnitureFace(tf.body, 400);
     // The outer corner of the side the page falls on in the readers' spreads (cover, Meet the cast and "Page 1 on the
     // right" all count: book.ts pageSideOf; a right-to-left book mirrors it).
@@ -386,19 +441,43 @@ export function platePage(doc: ComicDoc, page: Page, innerAspect: number, opts: 
     const x = design.folio === 'center' ? W / 2 : outerRight ? W - side : side;
     const align: Align = design.folio === 'center' ? 'center' : outerRight ? 'right' : 'left';
     const y = design.folioAt === 'top' ? headY : H - bottom * 0.42;
+    // Switched on by the person: large enough for a phone, never larger than its margin holds.
+    const px = switched ? Math.max(FOLIO_PX, Math.min(NUMBER_PX, Math.floor(design.folioAt === 'top' ? top * 0.72 : bottom * 0.75))) : FOLIO_PX;
     nodes.push({
       kind: 'text',
       part: 'furniture',
       x: r1(x),
       y: r1(y),
       text: String(page.n),
-      font: fontString(f.fontId, FOLIO_PX, f.weight, false),
+      font: fontString(f.fontId, px, f.weight, false),
       fontId: f.fontId,
-      px: FOLIO_PX,
+      px,
       weight: f.weight,
       italic: false,
       fill: PLATE_INK_SOFT,
       align,
+      dir: 'ltr',
+      lang
+    });
+  } else if (design.folio === 'none' && switched === true && Number.isFinite(page.n)) {
+    const f = furnitureFace(tf.body, 700);
+    const text = String(page.n);
+    const font = fontString(f.fontId, NUMBER_PX, f.weight, false);
+    const spot = numberOnArt(doc, routed.length ? withoutBandLines(page, routed) : page, { x: side, y: top, w: liveW, h: liveH }, estimateMeasure(text, font));
+    nodes.push({ kind: 'path', part: 'furniture', d: roundRect(spot.x, spot.y, spot.w, spot.h, NUMBER_PATCH.radius), fill: paper });
+    nodes.push({
+      kind: 'text',
+      part: 'furniture',
+      x: r1(spot.cx),
+      y: r1(spot.y + spot.h / 2 + NUMBER_PX * 0.36),
+      text,
+      font,
+      fontId: f.fontId,
+      px: NUMBER_PX,
+      weight: f.weight,
+      italic: false,
+      fill: PLATE_INK,
+      align: 'center',
       dir: 'ltr',
       lang
     });
@@ -409,7 +488,7 @@ export function platePage(doc: ComicDoc, page: Page, innerAspect: number, opts: 
     design,
     w: W,
     h: H,
-    aspect: W / H,
+    aspect: own ? W / H : innerAspect,
     live: { x: side / W, y: top / H, w: liveW / W, h: liveH / H },
     routed,
     ...(band ? { band } : {}),
@@ -548,6 +627,6 @@ export function drawPlateNodes(ctx: PlateCanvas, plate: Plate, parts: readonly P
   }
 }
 
-/** A path's numbers scaled (the plate's paths are absolute M/H/V/h/v/z commands with plain numbers). */
+/** A path's numbers scaled (the plate's paths are M/H/V/h/v/q/z commands: every number in them is a length). */
 export const scaledPath = (d: string, scale: number): string =>
   scale === 1 ? d : d.replace(/-?\d+(?:\.\d+)?/g, (v) => String(Math.round(Number(v) * scale * 100) / 100));

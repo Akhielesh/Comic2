@@ -29,7 +29,7 @@
 // stored, so the extra fields survive a load.
 
 import { normalizeReleaseLook, releaseLookWords } from './release/look.js';
-import type { Card, ClientAction, ComicDoc, ConflictCard, Gate, Msg, RenderTarget, WorkPlanCard, WorkPlanCardClosed } from './doc.js';
+import type { BookAutoPart, Card, ClientAction, ComicDoc, ConflictCard, Gate, Msg, RenderTarget, WorkPlanCard, WorkPlanCardClosed } from './doc.js';
 import { getRender, PAGE_DESIGN_IDS } from './doc.js';
 import { designEntry } from './composition/designs.js';
 import type { DocOp } from './ops.js';
@@ -38,10 +38,12 @@ import { structureNoteKey } from './structure/card.js';
 import { editionProgress } from './i18n.js';
 import { languageSpec } from './languages.js';
 import { languageName } from '../appLanguage.js';
+import { newestLooks } from './keptLook.js';
 import { getImageModel } from './models.js';
 import { getStylePreset } from './stylePresets.js';
 import { progressState } from './renderOutcome.js';
 import { castPageShown } from './finish.js';
+import { closingWords } from './closing.js';
 import { hasRead, lookName } from './style/traits.js';
 import { sourceWords } from './style/sourceWords.js';
 import { styleCheckPlanEnded, styleRestWaits } from './style/check.js';
@@ -310,7 +312,7 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   },
   breakdown: { kind: 'view', settles: 'a newer plan view, or moved past; a gate’s own breakdown folds into the gate', staysLive: 'a gate’s own breakdown, while its gate is open' },
   plan: { kind: 'view', settles: 'a newer plan view, or moved past (approving posts the drawing’s message)' },
-  style_choice: { kind: 'view', settles: 'a newer style card, or moved past (a pick posts “Locked …”)' },
+  style_choice: { kind: 'view', settles: 'a newer look card, the person’s next message, or drawing starts (a pick posts nothing: the card marks it)' },
   cast: { kind: 'view', settles: 'a newer cast card, or moved past (drawing sheets posts its progress)' },
   recap: { kind: 'view', settles: 'a newer recap, or moved past (a change is sent as a message)' },
   renders: { kind: 'view', settles: 'a newer card for the same pictures, or moved past once nothing it shows is drawing', staysLive: 'the latest card that includes a picture still drawing' },
@@ -325,7 +327,7 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   credit: { kind: 'status', settles: 'moved past (a new message, or the run its “Draw” button starts)' },
   handmade_plan: { kind: 'view', settles: 'a newer plan view, or moved past (the storyboard stays on the bench)' },
   finishing: { kind: 'view', settles: 'Skip (stamped), a newer “While it draws” card, the premiere, or moved past; its line says what the book has' },
-  look: { kind: 'view', settles: 'a newer Look card, or moved past (the Style panel keeps the live one; its line names the look)' },
+  look: { kind: 'view', settles: 'a newer Look card, or moved past (the Look panel keeps the live one; its line names the look)' },
   source_note: { kind: 'status', settles: 'moved past (a closest look tapped applies at once; its line keeps the reason)' },
   structure_change: { kind: 'status', settles: 'moved past (its Undo stays on the card and on the receipt)', staysLive: 'while it is the newest proposal and its pages are as it shows them' },
   variations: { kind: 'view', settles: 'a newer card for the same page, or moved past' },
@@ -511,6 +513,17 @@ const translationRunning = (doc: ComicDoc, languages: unknown): boolean => {
 
 const gateOpen = (doc: ComicDoc, gateId: unknown): boolean => !!doc.gate && doc.gate.id === gateId && doc.gate.status === 'open';
 
+/** Whether pages, characters or the cover started drawing after this message (a run that was already going doesn't count). */
+const drewAfter = (ctx: SettleContext, msgIndex: number): boolean => {
+  const asked = ctx.conv[msgIndex]?.at ?? 0;
+  return ctx.conv.some(
+    (m, i) =>
+      i > msgIndex &&
+      !(typeof m.runAt === 'number' && m.runAt < asked) &&
+      cardsOf(m).some((c) => isCard(c) && c.type === 'renders' && Array.isArray(c.targets) && c.targets.some((t) => isObject(t) && t.kind !== 'style_option'))
+  );
+};
+
 function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, card: Card): CardSettle {
   const { doc } = ctx;
   // Moved past by the stored conversation: a later user message or a later assistant turn (movesOn).
@@ -585,8 +598,14 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
       return view();
     }
     case 'style_presets':
-      if (typeof card.picked === 'string' && card.picked) return settled('picked');
+      // A pick marks the card, which stays as long as it would have (another look is one tap away); then one line.
+      if (typeof card.picked === 'string' && card.picked) return latest && !passed ? LIVE : settled('picked');
       return view();
+    case 'style_choice':
+      // The looks stay open to compare, whatever the studio says after them, until the person's next message or until
+      // drawing starts (their look is decided then, chosen or not).
+      if (!latest) return settled('newer');
+      return ctx.pending || ctx.lastUser > msgIndex || drewAfter(ctx, msgIndex) ? settled('passed') : LIVE;
     case 'finishing':
       // "While it draws": Skip settles it at once; so does the premiere (the book is finished). Otherwise a live view.
       if (card.skipped === true) return settled('skipped');
@@ -608,7 +627,6 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
       return passed ? settled('passed') : LIVE;
     case 'plan':
     case 'handmade_plan':
-    case 'style_choice':
     case 'cast':
     case 'recap':
     case 'refs':
@@ -900,14 +918,14 @@ const targetWords = (doc: ComicDoc, target: unknown): string => {
       return 'the cover';
     case 'sheet': {
       const c = (doc.cast || []).find((x) => x.id === target.id);
-      return c ? `${c.name}’s sheet` : 'a character sheet';
+      return c ? `${c.name}’s picture` : 'a character picture';
     }
     case 'place': {
       const p = (doc.places || []).find((x) => x.id === target.id);
       return p ? p.name : 'a place';
     }
     case 'style_option':
-      return 'a style option';
+      return 'a look';
     default:
       return 'this picture';
   }
@@ -924,7 +942,7 @@ const targetLink = (doc: ComicDoc, target: unknown): SettledLink => {
   }
   if (isObject(target) && target.kind === 'cover') return BOARD_LINK;
   if (isObject(target) && target.kind === 'sheet') return { label: 'Open the cast', client: { type: 'open_tab', tab: 'cast' } };
-  if (isObject(target) && target.kind === 'style_option') return { label: 'Open the style', client: { type: 'open_tab', tab: 'style' } };
+  if (isObject(target) && target.kind === 'style_option') return { label: 'See the looks', client: { type: 'open_tab', tab: 'style' } };
   return ASSETS_LINK;
 };
 
@@ -949,33 +967,33 @@ function gateSummary(card: GateCard, doc: ComicDoc, cost?: SettleCost | null): S
     case 'approved': {
       const parts = ['Approved'];
       if (cost && typeof out.usd === 'number') parts.push(cost.approx(out.usd));
-      if (typeof out.imageCount === 'number' && out.imageCount > 0) parts.push(plural(out.imageCount, 'image'));
+      if (typeof out.imageCount === 'number' && out.imageCount > 0) parts.push(plural(out.imageCount, 'picture'));
       return { text: parts.join(' · '), tone: 'done' };
     }
     case 'declined':
-      return { text: out.by === 'user' ? 'Not now — nothing spent' : 'Closed — nothing spent', tone: 'quiet' };
+      return { text: out.by === 'user' ? 'Not now · nothing spent' : 'Closed · nothing spent', tone: 'quiet' };
     case 'nothing_to_draw':
-      return { text: 'Nothing left to draw — nothing spent', tone: 'quiet' };
+      return { text: 'Nothing left to draw · nothing spent', tone: 'quiet' };
     case 'replaced':
-      return { text: 'Closed — a newer approval replaced it', tone: 'quiet' };
+      return { text: 'Closed · a newer price replaced it', tone: 'quiet' };
     case 'superseded':
-      return { text: 'Closed — a newer request covered it', tone: 'quiet' };
+      return { text: 'Closed · a newer request covered it', tone: 'quiet' };
     case 'expired':
-      return { text: 'Closed after a day — nothing spent', tone: 'quiet' };
+      return { text: 'Closed after a day · nothing spent', tone: 'quiet' };
     default:
       return { text: 'An earlier approval', tone: 'quiet' };
   }
 }
 
-/** "6 pages", "the cover", "2 character sheets", … for a set of render targets. */
+/** "6 pages", "the cover", "2 character pictures", … for a set of render targets. */
 const targetTally = (targets: readonly RenderTarget[]): string[] => {
   const n = (kind: RenderTarget['kind']) => targets.filter((t) => t.kind === kind).length;
   return [
     n('page') ? plural(n('page'), 'page') : '',
     n('cover') ? 'the cover' : '',
-    n('sheet') ? plural(n('sheet'), 'character sheet') : '',
+    n('sheet') ? plural(n('sheet'), 'character picture') : '',
     n('place') ? plural(n('place'), 'place') : '',
-    n('style_option') ? plural(n('style_option'), 'style option') : ''
+    n('style_option') ? plural(n('style_option'), 'look') : ''
   ].filter(Boolean);
 };
 
@@ -1048,19 +1066,21 @@ export const workPlanEnd = (card: WorkPlanCard, doc: Pick<ComicDoc, 'workPlan'>)
 /**
  * What the book has now from the "While it draws" card, in its words: the title when it is one of the card's ideas,
  * then the title page, Meet the cast, The End, the back cover and the inside-cover line. Read from the doc, so an Undo
- * or a change on the Pages tab shows here too.
+ * or a change on the Pages tab shows here too. A part a new comic starts with by itself is not a pick: only one the
+ * person switched (it left the automatic list) counts.
  */
 export const finishingPicks = (card: { titles?: unknown }, doc: Pick<ComicDoc, 'book' | 'reader' | 'brief' | 'cover' | 'cast'>): string[] => {
   const book = doc.book;
+  const chosen = (part: BookAutoPart): boolean => !book?.auto?.includes(part);
   const title = str(doc.cover?.title) || str(doc.brief?.title);
   const ideas = Array.isArray(card.titles) ? card.titles.filter((t): t is string => typeof t === 'string') : [];
   return [
     title && ideas.some((t) => normalizeAnswer(t) === normalizeAnswer(title)) ? `“${clip(title, 40)}”` : '',
-    book?.titlePage ? 'title page' : '',
+    book?.titlePage && chosen('titlePage') ? 'title page' : '',
     // Only when the page is in the book: switched on AND someone has a sheet to show (what the reader and exports draw).
     castPageShown(doc) ? 'Meet the cast' : '',
-    book?.endPage ? 'The End' : '',
-    book?.backCover === 'auto' ? 'back cover' : '',
+    book?.endPage && chosen('endPage') ? closingWords(doc) : '',
+    book?.backCover === 'auto' && chosen('backCover') ? 'back cover' : '',
     str(doc.reader?.dedication) ? 'a dedication' : ''
   ].filter(Boolean);
 };
@@ -1070,14 +1090,14 @@ const workPlanSummary = (card: WorkPlanCard, doc: ComicDoc): SettledSummary => {
   const steps = Array.isArray(card.steps) ? card.steps.length : 0;
   switch (workPlanEnd(card, doc)) {
     case 'done':
-      return { text: `Plan of work · done${steps ? ` · ${plural(steps, 'step')}` : ''}`, tone: 'done' };
+      return { text: `Done${steps ? ` · ${plural(steps, 'step')}` : ''}`, tone: 'done' };
     case 'declined':
-      return { text: 'Plan of work · not now', tone: 'quiet' };
+      return { text: 'Your book · not now', tone: 'quiet' };
     case 'ended':
-      return { text: 'Plan of work · ended', tone: 'quiet' };
+      return { text: 'Stopped here. What is drawn is kept.', tone: 'quiet' };
     case 'replaced':
     default:
-      return { text: 'Plan of work · replaced by a fresh one', tone: 'quiet' };
+      return { text: 'A newer price replaced this one', tone: 'quiet' };
   }
 };
 
@@ -1132,7 +1152,7 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
       if (card.gateId) return { text: '', tone: 'plain', folded: true };
     // falls through: a book view
     case 'plan': {
-      if (settle.outcome === 'newer') return { text: 'Closed — a newer plan replaced it', tone: 'quiet' };
+      if (settle.outcome === 'newer') return { text: 'Closed · a newer plan replaced it', tone: 'quiet' };
       const counts = planCountsOf(card);
       // A look at the pages as they were drawn, or an old card about a book that is drawn now, is not a plan.
       if ((card.type === 'breakdown' && card.view === 'status') || (!counts && bookIsDrawn(doc)))
@@ -1142,19 +1162,19 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
         : { text: 'An earlier page plan', tone: 'plain' };
     }
     case 'handmade_plan': {
-      if (settle.outcome === 'newer') return { text: 'Closed — a newer plan replaced it', tone: 'quiet' };
+      if (settle.outcome === 'newer') return { text: 'Closed · a newer plan replaced it', tone: 'quiet' };
       return { text: handmadePlanSummary(card), tone: 'plain' };
     }
     case 'style_choice': {
       const style = doc.style;
-      const link: SettledLink = { label: 'Open the style', client: { type: 'open_tab', tab: 'style' } };
-      if (style?.status === 'locked' && style.name) return { text: `Style locked: ${clip(style.name, 40)}`, tone: 'done', link };
-      const n = Array.isArray(style?.options) ? style.options.length : 0;
-      return { text: n ? plural(n, 'style option') : 'Style options', tone: 'plain', link };
+      const link: SettledLink = { label: 'See the looks', client: { type: 'open_tab', tab: 'style' } };
+      if (style?.status === 'locked' && style.name) return { text: `Your book uses ${clip(style.name, 40)}`, tone: 'done', link };
+      const n = style ? newestLooks({ style: { ...style, options: Array.isArray(style.options) ? style.options : [] } }).length : 0;
+      return { text: n ? plural(n, 'look') : 'Looks', tone: 'plain', link };
     }
     case 'style_presets': {
       const presetName = (id: unknown) => (typeof id === 'string' ? getStylePreset(id)?.name : undefined);
-      if (settle.outcome === 'picked') return { text: `You picked the ${presetName(card.picked) ?? 'suggested'} style`, tone: 'done' };
+      if (settle.outcome === 'picked') return { text: `You picked ${presetName(card.picked) ?? 'one of these looks'}`, tone: 'done' };
       // Looks nobody picked disappear, like an unanswered question.
       return HIDDEN;
     }
@@ -1239,8 +1259,8 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
       return { text: 'Share link', tone: 'plain' };
     case 'style_check': {
       // Words only, never an amount: what the person chose, or that a newer check replaced it.
-      const link: SettledLink = { label: 'Open the style', client: { type: 'open_tab', tab: 'style' } };
-      if (settle.outcome === 'newer') return { text: 'Closed — a newer Style check replaced it', tone: 'quiet', link };
+      const link: SettledLink = { label: 'See your look', client: { type: 'open_tab', tab: 'style' } };
+      if (settle.outcome === 'newer') return { text: 'Closed · a newer Style check replaced it', tone: 'quiet', link };
       if (settle.outcome === 'picked') return { text: 'Style check · you kept page 1 and the rest carried on', tone: 'done', link };
       if (settle.outcome === 'done') return { text: 'Style check · page 1 now matches your drawings', tone: 'done', link };
       if (settle.outcome === 'closed') return { text: 'Style check · closed when the plan of work ended', tone: 'quiet', link };
@@ -1249,8 +1269,8 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     case 'look': {
       // The look as it stands (the person may have renamed it since), never a trait or an amount.
       const profile = doc.style?.profile;
-      const link: SettledLink = { label: 'Open the style', client: { type: 'open_tab', tab: 'style' } };
-      if (settle.outcome === 'newer') return { text: 'Closed — a newer Look card replaced it', tone: 'quiet', link };
+      const link: SettledLink = { label: 'See your look', client: { type: 'open_tab', tab: 'style' } };
+      if (settle.outcome === 'newer') return { text: 'Closed · a newer Look card replaced it', tone: 'quiet', link };
       return hasRead(profile) ? { text: `What I learned · ${clip(lookName(profile), 40)}`, tone: 'plain', link } : { text: 'Your drawings', tone: 'plain', link };
     }
     case 'finishing': {
@@ -1280,7 +1300,7 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     }
     case 'source_note':
       // The reason, as the card said it (the looks it offered are not repeated).
-      return { text: clip(sourceWords(card.code, card.limit).replace(/\s*These have a similar feel:$/, ''), 200), tone: 'quiet', link: { label: 'Open the style', client: { type: 'open_tab', tab: 'style' } } };
+      return { text: clip(sourceWords(card.code, card.limit).replace(/\s*These have a similar feel:$/, ''), 200), tone: 'quiet', link: { label: 'See your look', client: { type: 'open_tab', tab: 'style' } } };
     case 'next_issue':
       // PUB-2: the series card's one tap, in its own words.
       return { text: card.mode === 'series' ? 'Series · make it a series' : `Series · ${nextIssueCardLabel(card).toLowerCase()}`, tone: 'plain' };

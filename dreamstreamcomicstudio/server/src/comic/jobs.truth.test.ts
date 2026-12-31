@@ -126,7 +126,7 @@ describe('COMIC_STORY_FIXES reaches the writer', () => {
       return { pages: doc.pages, newCast: [], model: 'writer-x' };
     });
     const ctx = testContext(newSession(plannedDoc()), { caps: { ...DEFAULT_CAPS, admin } });
-    await planPages(ctx, { instructions: 'tighten page 2' });
+    await planPages(ctx, { instructions: 'tighten page 2', replaces: true, quotedUsd: 99, of: '' });
     return vi.mocked(writePagePlan).mock.calls[0][0];
   };
 

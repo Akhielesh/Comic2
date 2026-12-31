@@ -1,16 +1,20 @@
 // Plan of work (shared/comic/workPlan.ts): derivation, the next move and every stop, as golden cases on synthetic docs.
 import { describe, expect, it } from 'vitest';
 import { normalizeStudioHint } from './events';
-import { createEmptyDoc, emptyRender, normalizeDoc, normalizeWorkPlan, normalizeWorkPlanCard, pageSpecHash, type ComicDoc, type Page, type WorkPlan, type WorkStep } from './doc';
+import { createEmptyDoc, emptyRender, normalizeDoc, normalizeWorkPlan, normalizeWorkPlanCard, pageSpecHash, type Card, type ComicDoc, type Gate, type Msg, type Page, type WorkPlan, type WorkStep } from './doc';
 import { applyOps } from './ops';
 import {
   BOOK_SHEET_ROOM,
-  bookHappens,
   bookPlanFor,
   ceilingFor,
   checkpointLabel,
   checkpointable,
   nextStep,
+  offerDiffers,
+  offerFaceOf,
+  offerOpen,
+  offerWaits,
+  pagesFirstRow,
   overCeiling,
   planGrew,
   planMaxUsd,
@@ -22,6 +26,7 @@ import {
   scaledBookTotal,
   stepLabel,
   stepNoun,
+  wasLine,
   type StepFacts
 } from './workPlan';
 import { profileKeyOf } from './style/sampleSet';
@@ -228,7 +233,7 @@ describe('money and words', () => {
   it('labels, checkpoint words and which rows offer one', () => {
     expect(stepLabel('plan', 8)).toBe('Plan 8 pages');
     expect(stepLabel('pages', 1)).toBe('Draw 1 page');
-    expect(stepLabel('sheets', 3)).toBe('Cast sheets (3)');
+    expect(stepLabel('sheets', 3)).toBe('Character pictures (3)');
     const p = runPlan([step('plan', 0.03), step('sheets', 0.1, { count: 2 }), step('pages', 0.4), step('cover', 0.05), step('ready', 0)]);
     expect(checkpointable(p, p.steps[0])).toBe(false);
     expect(checkpointable(p, p.steps[4])).toBe(false);
@@ -238,9 +243,9 @@ describe('money and words', () => {
   });
 
   it('stepNoun: what a row draws, for a sentence ("not enough credit for drawing 3 pages")', () => {
-    expect(stepNoun({ kind: 'plan' })).toBe('the page plan');
-    expect(stepNoun({ kind: 'sheets', count: 1 })).toBe('the cast sheet');
-    expect(stepNoun({ kind: 'sheets', count: 3 })).toBe('the cast sheets');
+    expect(stepNoun({ kind: 'plan' })).toBe('writing the pages');
+    expect(stepNoun({ kind: 'sheets', count: 1 })).toBe('the character picture');
+    expect(stepNoun({ kind: 'sheets', count: 3 })).toBe('the character pictures');
     expect(stepNoun({ kind: 'pages', count: 3 })).toBe('drawing 3 pages');
     expect(stepNoun({ kind: 'pages', count: 1 })).toBe('drawing 1 page');
     expect(stepNoun({ kind: 'cover' })).toBe('the cover');
@@ -332,8 +337,9 @@ describe('the book kind (KID-4: Make my comic)', () => {
     expect(stepLabel('sheets', 2, 'book')).toBe('Character pictures (2)');
     expect(stepLabel('pages', 1, 'book')).toBe('Draw 1 page');
     expect(stepLabel('cover', undefined, 'book')).toBe('Cover');
-    // The run kind keeps its words.
-    expect(stepLabel('sheets', 2)).toBe('Cast sheets (2)');
+    // The run kind names the same work the same way, and the pages it plans.
+    expect(stepLabel('sheets', 2)).toBe('Character pictures (2)');
+    expect(stepLabel('plan', 4)).toBe('Plan 4 pages');
   });
 
   it('one more friend than approved fits the row’s room; two more is a grown plan', () => {
@@ -346,17 +352,11 @@ describe('the book kind (KID-4: Make my comic)', () => {
     expect(planGrew({ steps: [step('sheets', 0.04, { count: 2 })] }, [{ kind: 'sheets', count: 3 }])).toBe(true);
   });
 
-  it('says what happens in the card’s own words', () => {
-    const steps = [step('plan', 0.01), step('sheets', 0.04, { count: 1 }), step('pages', 0.2, { count: 4 }), step('cover', 0.05)];
-    expect(bookHappens(steps, ['Bo'])).toBe('I write the story · I draw Bo · I draw 4 pages and a cover');
-    expect(bookHappens([step('sheets', 0.04, { count: 2 })], ['Bo', 'Tam'])).toBe('I draw Bo and Tam');
-    expect(bookHappens([step('sheets', 0.04, { count: 3 })], ['Bo', 'Tam', 'Kit'])).toBe('I draw Bo and 2 friends');
-    expect(bookHappens([step('sheets', 0.04, { count: 2 })], [])).toBe('I draw 2 characters');
-    expect(bookHappens([step('cover', 0.05)], [])).toBe('I draw the cover');
-    expect(bookHappens([], ['Bo'])).toBe('');
-    // One picture names only the first friend (never "Bo and 0 friends"); a row before the story names anyone.
-    expect(bookHappens([step('sheets', 0.02, { count: 1 })], ['Bo', 'Crowd'])).toBe('I draw Bo');
-    expect(bookHappens([step('sheets', 0.02, { count: 1 })], [])).toBe('I draw the hero');
+  it('"Show me the pages before you draw" stops at the first paid row after the writing; with nothing to write there is none', () => {
+    const steps = [step('read', 0.01), step('plan', 0.01), step('ready', 0), step('sheets', 0.04, { count: 1 }), step('pages', 0.2, { count: 4 })];
+    expect(pagesFirstRow(steps)?.kind).toBe('sheets');
+    expect(pagesFirstRow([step('plan', 0.01), step('pages', 0.2, { count: 4 })])?.kind).toBe('pages');
+    expect(pagesFirstRow([step('sheets', 0.04), step('pages', 0.2)])).toBeUndefined();
   });
 
   it('an idea alone (no cast yet) still gets the hero’s picture row, so the writer’s cast is the book approved', () => {
@@ -408,6 +408,22 @@ describe('the book kind (KID-4: Make my comic)', () => {
     const roomy = normalizeWorkPlan({ ...book, steps: [{ ...book.steps[1], room: 9 }] });
     expect(roomy?.steps[0]).not.toHaveProperty('room');
     expect(normalizeWorkPlanCard({ type: 'work_plan', id: 'card_b', planId: 'wp_b', kind: 'book', steps: book.steps })).toMatchObject({ kind: 'book' });
+  });
+
+  it('what the price was, and why it moved, rides the offer; a reason this version does not know is dropped with no harm', () => {
+    const book: WorkPlan = { id: 'wp_b', kind: 'book', status: 'proposed', steps: [step('pages', 0.2, { count: 4 })], createdAt: 1, was: { usd: 0.31, reason: 'pages', n: 4 } };
+    expect(normalizeWorkPlan(JSON.parse(JSON.stringify(book)))).toEqual(book);
+    expect(normalizeWorkPlan({ ...book, was: { usd: 0.31, reason: 'weather' } })).not.toHaveProperty('was');
+    expect(normalizeWorkPlan({ ...book, was: { usd: -1, reason: 'pages' } })).not.toHaveProperty('was');
+    expect(normalizeWorkPlan({ ...book, was: { usd: 0.31, reason: 'look', n: 0.5 } })?.was).toEqual({ usd: 0.31, reason: 'look' });
+    expect(normalizeWorkPlan({ ...book, was: undefined })).not.toHaveProperty('was');
+  });
+
+  it('a comic the person said has no cover gets no cover row, in either kind', () => {
+    const doc = plannedDoc();
+    doc.book = { ...(doc.book ?? { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true }), cover: 'none' };
+    expect(runStepsFor(doc).map((n) => n.kind)).toEqual(['sheets', 'pages', 'ready']);
+    expect(bookPlanFor(doc).map((n) => n.kind)).toEqual(['sheets', 'pages']);
   });
 
   it('the per-message hint carries a Simple start and nothing else under that name', () => {
@@ -462,7 +478,7 @@ describe('the style read row (STY-2: What I learned from your drawings)', () => 
     expect(runStepsFor(reading, { styleRead: true })[0].kind).toBe('plan');
   });
 
-  it('words: run, book, the live line, the noun, the detail, the checkpoint and "What happens"', () => {
+  it('words: run, book, the live line, the noun, the detail, and the checkpoint', () => {
     expect(stepLabel('read', 3)).toBe('Learn the style from your 3 drawings');
     expect(stepLabel('read', 1)).toBe('Learn the style from your drawing');
     expect(stepLabel('read', 3, 'book')).toBe('Study your drawings');
@@ -471,9 +487,6 @@ describe('the style read row (STY-2: What I learned from your drawings)', () => 
     const plan = { steps: [step('read', 0.01, { count: 2 }), step('plan', 0.02)] };
     expect(checkpointLabel(plan, plan.steps[1])).toBe('Show me what you learned first');
     expect(checkpointable(plan, plan.steps[0])).toBe(false);
-    const steps = [step('read', 0.01, { count: 2 }), step('plan', 0.01), step('sheets', 0.04, { count: 1 }), step('pages', 0.2, { count: 4 }), step('cover', 0.05)];
-    expect(bookHappens(steps, ['Bo'])).toBe('I study your drawings · I write the story · I draw Bo · I draw 4 pages and a cover');
-    expect(bookHappens([step('read', 0.01, { count: 1 })], [])).toBe('I study your drawing');
     // A shorter book keeps the read as it is (it does not scale with the pages).
     expect(scaledBookTotal([step('read', 0.01), step('pages', 0.8, { count: 8 })], 8, 4)).toBeCloseTo(0.41, 4);
   });
@@ -484,5 +497,113 @@ describe('the style read row (STY-2: What I learned from your drawings)', () => 
     expect(planGrew({ steps: [{ ...plan.steps[0], status: 'done' }, plan.steps[1]] }, [{ kind: 'read', count: 3 }, { kind: 'plan', count: 4 }])).toBe(false);
     // A run approved without a read never stops because the drawings are not read.
     expect(planGrew({ steps: [plan.steps[1]] }, [{ kind: 'read', count: 2 }, { kind: 'plan', count: 4 }])).toBe(false);
+  });
+});
+
+describe('the one offer (Book card)', () => {
+  const NOW = 1_800_000_000_000;
+  const drawn = (p: Page): Page => ({ ...p, render: { status: 'ready', asset: { path: `u/p/${p.id}.webp`, source: 'generated', at: NOW }, history: [], updatedAt: NOW } });
+  const offer = (over: Partial<WorkPlan> = {}): WorkPlan => ({
+    id: 'wp_1',
+    kind: 'book',
+    status: 'proposed',
+    cardId: 'card_1',
+    createdAt: NOW,
+    steps: [step('sheets', 0.08, { count: 2, room: 1 }), step('pages', 0.6, { count: 3 }), step('cover', 0.1)],
+    ...over
+  });
+  const book: Card = { type: 'work_plan', id: 'card_1', planId: 'wp_1', kind: 'book', steps: [step('pages', 0.6, { count: 3 })] };
+  const said = (id: string, cards: Card[] = [], extra: Partial<Msg> = {}): Msg => ({ id, role: 'assistant', text: 'Here.', at: NOW, ...(cards.length ? { cards } : {}), ...extra });
+  const asks = (id: string): Msg => ({ id, role: 'user', text: 'What about the look?', at: NOW });
+  const offered = (conversation: Msg[] = [said('a1', [book])], patch: Partial<ComicDoc> = {}): ComicDoc => ({ ...plannedDoc(), workPlan: offer(), conversation, ...patch });
+  const look = (id: string, status: 'ready' | 'rendering' = 'ready') => ({
+    id,
+    name: `Look ${id}`,
+    spec: `Look ${id} in soft pencil`,
+    render: status === 'ready' ? { status, asset: { path: `u/p/${id}.webp`, source: 'generated' as const, at: NOW }, history: [] } : { status, history: [] }
+  });
+  const gate = (action: Gate['action']): Gate => ({ id: 'g1', action, title: 'Looks', summary: '', estimateUsd: 0.1, imageCount: 2, model: 'm', createdAt: NOW, status: 'open', reason: 'policy' }) as Gate;
+
+  it('is open while something paid is left, and a book drawn another way ends it for every surface', () => {
+    expect(offerOpen(offered())).toBe(true);
+    expect(offerOpen({ ...offered(), workPlan: offer({ status: 'running' }) })).toBe(false);
+    expect(offerOpen({ ...offered(), workPlan: undefined })).toBe(false);
+    expect(offerOpen({ ...offered(), workPlan: offer({ steps: [step('ready', 0)] }) })).toBe(false);
+    const pages = plannedDoc().pages.map(drawn);
+    expect(offerOpen(offered(undefined, { pages }))).toBe(false);
+    // One page short (or one that failed) is not drawn: the offer still stands.
+    expect(offerOpen(offered(undefined, { pages: [...pages.slice(0, 2), plannedDoc().pages[2]] }))).toBe(true);
+  });
+
+  it('waits for nothing by itself, whatever was said before the card', () => {
+    expect(offerWaits(offered())).toBeNull();
+    const style = { ...plannedDoc().style, options: [look('o1'), look('o2')] };
+    expect(offerWaits(offered([said('a0', [{ type: 'style_choice', id: 'sc' }]), said('a1', [book])], { style }))).toBeNull();
+    // Not offered at all: nothing waits.
+    expect(offerWaits({ ...offered(), workPlan: offer({ status: 'paused' }) }, { planning: true })).toBeNull();
+  });
+
+  it('waits while the pages are being written, for an old plan of work too', () => {
+    expect(offerWaits(offered(), { planning: true })).toBe('writing');
+    expect(offerWaits({ ...offered(), workPlan: offer({ kind: 'run' }) }, { planning: true })).toBe('writing');
+  });
+
+  it('waits for the look: its price, its drawing, then the pick; a pick or a message brings the card back', () => {
+    expect(offerWaits(offered(undefined, { gate: gate({ type: 'render_style_options', count: 2 }) }))).toBe('looks');
+    const base = plannedDoc().style;
+    expect(offerWaits(offered(undefined, { style: { ...base, options: [look('o1', 'rendering')] } }))).toBe('looks');
+    const chat = [said('a1', [book]), asks('u2'), said('a2', [{ type: 'style_choice', id: 'sc' }])];
+    const options = [look('o1'), look('o2')];
+    expect(offerWaits(offered(chat, { style: { ...base, status: 'drafted', options } }))).toBe('looks');
+    expect(offerWaits(offered(chat, { style: { ...base, status: 'locked', name: 'Look o2', spec: options[1].spec, options } }))).toBeNull();
+    expect(offerWaits(offered([...chat, asks('u3')], { style: { ...base, status: 'drafted', options } }))).toBeNull();
+    // The free looks ask the same way, until one is picked.
+    const free = (picked?: string): Msg[] => [said('a1', [book]), asks('u2'), said('a2', [{ type: 'style_presets', id: 'sp', presetIds: ['noir-ink'], ...(picked ? { picked } : {}) }])];
+    expect(offerWaits(offered(free()))).toBe('looks');
+    expect(offerWaits(offered(free('noir-ink')))).toBeNull();
+  });
+
+  it('waits for another paid question: one picture, or writing the pages again', () => {
+    expect(offerWaits(offered(undefined, { gate: gate({ type: 'render_sheets', characterIds: ['c_pip'] }) }))).toBe('question');
+    const rewrite: Card = { type: 'notice', id: 'n1', tone: 'info', text: 'Write the pages again?', fixes: [{ label: 'Write the pages again', free: false, action: { type: 'plan_pages', replaces: true, quotedUsd: 0.2 } }] };
+    expect(offerWaits(offered([said('a1', [book]), asks('u2'), said('a2', [rewrite])]))).toBe('question');
+    // The new pages landed: the card moved below the question, which asks nothing any more.
+    expect(offerWaits(offered([said('a2', [rewrite]), said('a3', [book])]))).toBeNull();
+    // A free chip that plans pages is no question.
+    expect(offerWaits(offered([said('a1', [book]), said('a2', [], { nextSteps: [{ label: 'Plan the pages', action: { type: 'plan_pages' } }] })]))).toBeNull();
+  });
+
+  it('an old plan of work beside an open price keeps its own card and Approve', () => {
+    expect(offerWaits({ ...offered(undefined, { gate: gate({ type: 'render_pages' }) }), workPlan: offer({ kind: 'run' }) })).toBeNull();
+  });
+
+  it('the face changes with what the card shows, and with nothing else', () => {
+    const doc = offered();
+    const face = offerFaceOf(doc);
+    expect(offerFaceOf({ ...doc, conversation: [], updatedAt: NOW + 5, book: { ...(doc.book ?? { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true }), premieredAt: NOW } })).toBe(face);
+    expect(offerFaceOf({ ...doc, pages: doc.pages.slice(0, 2) })).not.toBe(face);
+    expect(offerFaceOf({ ...doc, style: { ...doc.style, name: 'Noir ink' } })).not.toBe(face);
+    expect(offerFaceOf({ ...doc, cast: doc.cast.slice(0, 1) })).not.toBe(face);
+    expect(offerFaceOf({ ...doc, book: { titlePage: true, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true } })).not.toBe(face);
+  });
+
+  it('two offers differ by their rows, their counts, or a price past the tolerance in either direction', () => {
+    const a = offer();
+    expect(offerDiffers(a, { steps: a.steps.map((s) => ({ ...s, id: `${s.id}_b`, usd: s.usd * 1.05 })) })).toBe(false);
+    expect(offerDiffers(a, { steps: a.steps.map((s) => ({ ...s, usd: s.usd * 1.4 })) })).toBe(true);
+    expect(offerDiffers(a, { steps: a.steps.map((s) => ({ ...s, usd: s.usd * 0.5 })) })).toBe(true);
+    expect(offerDiffers(a, { steps: a.steps.slice(1) })).toBe(true);
+    expect(offerDiffers(a, { steps: a.steps.map((s) => (s.kind === 'pages' ? { ...s, count: 4 } : s)) })).toBe(true);
+  });
+
+  it('says once what the price was, in the reader’s own cost words, and nothing when they read the same', () => {
+    const usd = (n: number) => `$${n.toFixed(2)}`;
+    const share = (n: number) => `${Math.max(1, Math.round(n * 10))}% of your usage`;
+    expect(wasLine({ usd: 1.9, reason: 'pages', n: 12 }, 2.6, usd)).toBe('12 pages now, so it went from $1.90 to $2.60.');
+    expect(wasLine({ usd: 1.9, reason: 'characters', n: 1 }, 2.0, usd)).toBe('1 character to draw now, so it went from $1.90 to $2.00.');
+    expect(wasLine({ usd: 1.9, reason: 'look' }, 1.4, usd)).toBe('With the new look it went from $1.90 to $1.40.');
+    expect(wasLine({ usd: 1.9, reason: 'price' }, 2.4, share)).toBe('The price went from 19% of your usage to 24% of your usage.');
+    expect(wasLine({ usd: 1.9, reason: 'pages', n: 12 }, 1.92, share)).toBeNull();
+    expect(wasLine(undefined, 1.9, usd)).toBeNull();
   });
 });

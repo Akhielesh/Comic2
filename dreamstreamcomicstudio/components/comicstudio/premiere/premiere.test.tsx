@@ -266,6 +266,8 @@ describe('the owner’s next steps at The End', () => {
     expect(coverToMake(doc)).toBe(true);
     expect(coverToMake(finished())).toBe(false);
     expect(coverToMake(finished((d) => (d.cover = { ...d.cover, render: { status: 'rendering', history: [] } })))).toBe(false);
+    // "No cover" is a choice, not something still to make.
+    expect(coverToMake({ ...doc, book: { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true, cover: 'none' } })).toBe(false);
     const studio = makeStudio(doc, { runClientAction: vi.fn() });
     const onLeave = vi.fn();
     render(<OwnerPremiereSteps studio={studio} doc={doc} kids={false} readAgain={vi.fn()} onShare={vi.fn()} onPublish={vi.fn()} onLeave={onLeave} />);

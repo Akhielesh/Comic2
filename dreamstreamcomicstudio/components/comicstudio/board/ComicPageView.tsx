@@ -42,6 +42,7 @@ import { ImageDevelop } from '../../studio/kit/streamMotion';
 import { SafetyVeil } from '../safety/SafetyVeil';
 import { CoverTitleLayer } from '../lettering/CoverTitleLayer';
 import { withoutBandLines } from '../../../shared/comic/composition/plate';
+import { designOf } from '../../../shared/comic/composition/designs';
 import { BalloonLayer } from './BalloonLayer';
 import { ComposedArt } from './ComposedArt';
 import { fitPlate, PlateLayer, usePagePlate } from './PagePlate';
@@ -413,8 +414,9 @@ export const ComicPageView: React.FC<ComicPageViewProps> = ({
   // its frames has the book's aspect, whatever shape the drawing came back in.
   const naturalAspect = !framed && natural && natural.path === assetPath && natural.w > 0 && natural.h > 0 ? natural.w / natural.h : 0;
   const aspect = naturalAspect || pageAspectOf(doc, page);
-  // The page design's plate (null: the page as drawn). The art and its balloons fill the plate's live rect.
-  const plate = usePagePlate(doc, page, aspect, !editable && !guides && !plain);
+  // The page design's plate (null: the page as drawn). The art and its balloons fill the plate's live rect. A page not
+  // drawn yet has no picture for a page number to stand on (it would cover the plan's own words), only a design's margins.
+  const plate = usePagePlate(doc, page, aspect, !editable && !guides && !plain && (!!assetPath || framed || !!designOf(doc)));
   const fit = plate ? fitPlate(plate, size.width || FALLBACK_WIDTH, size.height || (size.width || FALLBACK_WIDTH) / plate.aspect) : null;
   const width = fit ? fit.liveW : size.width || FALLBACK_WIDTH;
   const height = fit ? fit.liveH : size.height || width / aspect;

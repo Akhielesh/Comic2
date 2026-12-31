@@ -24,7 +24,7 @@ describe('BoardPane', () => {
   it('shows the five tabs with live counts', () => {
     render(<BoardPane studio={makeStudio()} />);
     const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Story', 'Cast3', 'Style✓', 'Pages1/6', 'Read']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['Story', 'Cast3', 'Look✓', 'Pages1/6', 'Read']);
     expect(screen.getByRole('tab', { name: /Pages/ })).toHaveAttribute('aria-selected', 'true');
   });
 
@@ -77,7 +77,7 @@ describe('BoardPane', () => {
 
   it('renders the style tab with current style and look selection', () => {
     render(<BoardPane studio={makeStudio(makeSampleDoc(), { tab: 'style' })} />);
-    const workspace = screen.getByRole('tabpanel', { name: /^Style/ });
+    const workspace = screen.getByRole('tabpanel', { name: /^Look/ });
     expect(within(workspace).getByRole('heading', { name: 'Your look' })).toBeInTheDocument();
     expect(within(workspace).getByRole('tab', { name: 'Your look' })).toHaveAttribute('aria-selected', 'true');
     fireEvent.click(within(workspace).getByRole('tab', { name: 'Choose a look' }));

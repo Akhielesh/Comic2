@@ -404,6 +404,17 @@ export interface StudioSessionApi {
    * so a Director commit keeps the picks on panels that turn did not name. Set when a turn starts.
    */
   directing?: UserSetTurn;
+  /**
+   * The pages the writer is writing right now (jobs.ts planPages sets and clears it; never on a plan of work's own row).
+   * In memory only, so a restart clears it. While it is set, nothing priced for the old pages may be approved.
+   */
+  planning?: PlanningNow | null;
+}
+
+/** Which pages are being written, and since when (ms). */
+export interface PlanningNow {
+  pageIds: 'all' | string[];
+  since: number;
 }
 
 export interface StudioContext {

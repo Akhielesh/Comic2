@@ -277,13 +277,13 @@ describe('StudioNoticeToast — undo / redo / info notices', () => {
   });
 });
 
-describe('SavedByEditorNote — "Free — done by the editor, no AI cost"', () => {
+describe('SavedByEditorNote — "Free. The studio did this without AI"', () => {
   it('appears after a turn that saved something, in dollars for admins / own key', () => {
     const studio = makeFakeStudio({ lastSavedUsd: null });
     const { rerender } = render(<SavedByEditorNote studio={studio} />);
     expect(screen.queryByText(/done by the editor/)).toBeNull();
     rerender(<SavedByEditorNote studio={{ ...studio, lastSavedUsd: 0.07 }} />);
-    expect(screen.getByRole('status')).toHaveTextContent('Free — done by the editor, no AI cost · saved ≈$0.07');
+    expect(screen.getByRole('status')).toHaveTextContent('Free. The studio did this without AI · saved ≈$0.07');
     // Hidden while the studio works again.
     rerender(<SavedByEditorNote studio={{ ...studio, lastSavedUsd: 0.07, busy: true }} />);
     expect(screen.queryByText(/done by the editor/)).toBeNull();

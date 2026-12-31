@@ -7,7 +7,7 @@ import { createEmptyDoc, type ComicDoc, type RefAsset } from '../../../shared/co
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import type { HintInput } from '../../../shared/comic/events.js';
 import { CHIP_CAPS } from '../../../shared/comic/chipPolicy.js';
-import { fullReplyText, sentencesOf, voiceProfile, type Surface, type VoiceChoice } from '../../../shared/comic/voice.js';
+import { firstAnswerOf, fullReplyText, sentencesOf, voiceProfile, type Surface, type VoiceChoice } from '../../../shared/comic/voice.js';
 import { runDirectorTurn } from './director.js';
 import { newSession, scriptedLlm, testContext } from './orchestrator.fakes.js';
 import { LOOK_UP_FACT } from './tools/facts.js';
@@ -16,18 +16,20 @@ const LONG_REPLY =
   'Love it, Mia is in. Her cape is red now. The dog gets a tiny hat. I kept the lake from your first idea. Next we can plan the pages. Or we can pick a style first.';
 const ON: StudioCaps = { ...DEFAULT_CAPS, simple: true };
 
-const docIn = (voice?: VoiceChoice): ComicDoc => {
+/** A comic a few messages in (`first`: its very first message, whose answer retells the story whole). */
+const docIn = (voice?: VoiceChoice, first = false): ComicDoc => {
   const doc = createEmptyDoc('proj-golden');
-  return voice ? { ...doc, settings: { ...doc.settings, voice } } : doc;
+  const conversation: ComicDoc['conversation'] = first ? [] : [{ id: 'u0', role: 'user', text: 'Hello there', at: 1 }, { id: 'a0', role: 'assistant', text: 'Hello.', at: 2 }];
+  return { ...doc, conversation, ...(voice ? { settings: { ...doc.settings, voice } } : {}) };
 };
 
-async function turn(opts: { voice?: VoiceChoice; surface: Surface; caps?: StudioCaps; reply?: string; text?: string; input?: HintInput }) {
-  const session = newSession(docIn(opts.voice));
+async function turn(opts: { voice?: VoiceChoice; surface: Surface; caps?: StudioCaps; reply?: string; text?: string; input?: HintInput; first?: boolean }) {
+  const session = newSession(docIn(opts.voice, opts.first));
   const llm = scriptedLlm({ director: [{ text: opts.reply ?? LONG_REPLY }] });
   const ctx = testContext(session, { llm, caps: opts.caps ?? ON });
   ctx.hint = { surface: opts.surface, input: opts.input ?? (opts.surface === 'phone' ? 'touch' : 'mouse'), viewing: 'chat' };
   await runDirectorTurn(ctx, { text: opts.text ?? 'Mia wears a red cape and her dog wears a hat.', attachments: [] });
-  const reply = session.doc.conversation.find((m) => m.role === 'assistant')!;
+  const reply = [...session.doc.conversation].reverse().find((m) => m.role === 'assistant')!;
   const system = llm.calls[0].messages[0].content as string;
   return { reply, system, llm, ctx };
 }
@@ -49,6 +51,21 @@ describe('the same request in three voices', () => {
       expect(system).toContain(`VOICE (${voice}):`);
     });
   }
+
+  it('the first answer of a comic shows its whole story: two sentences young and simple, three otherwise, never folded', async () => {
+    for (const voice of ['simple', 'balanced', 'detailed'] as const) {
+      const story = 'Mia wears a red cape and never takes it off. Her dog steals it the night the lighthouse goes dark.';
+      const { reply, system } = await turn({ voice, surface: 'phone', first: true, reply: story });
+      expect(reply.text, voice).toBe(story);
+      expect(reply.more, voice).toBeUndefined();
+      const lengths = firstAnswerOf(voiceProfile(voice, 'phone'));
+      expect(lengths.shown, voice).toBe(voice === 'simple' ? 2 : 3);
+      // The block says how long it may be, and later answers keep the shorter length.
+      const later = await turn({ voice, surface: 'phone' });
+      expect(system, voice).not.toBe(later.system);
+      expect(system, voice).toContain(`${lengths.actWords} words`);
+    }
+  });
 
   it('shows fewer sentences on a phone than on a desktop for the balanced voice', async () => {
     const phone = await turn({ voice: 'balanced', surface: 'phone' });

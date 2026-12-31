@@ -82,6 +82,8 @@ export const TOP_LEVEL_SECTIONS: Readonly<Record<keyof ComicDoc, TopLevelSection
   book: 'meta',
   reader: 'meta',
   planInputHash: 'meta',
+  // The plan before this one: a convenience of the live comic, never captured or rewound.
+  keptPlan: 'excluded',
   source: 'source',
   style: 'style',
   cast: 'cast',

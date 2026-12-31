@@ -1,5 +1,10 @@
 // The live status line docked above the composer: what the studio is doing right now
 // ("Drawing page 3…"), with the rest collapsed behind "+2", and Stop for running jobs.
+//
+// A run of pictures says how far it is, not which one started last (§ One calm reply): "5 of 12 pages drawn" and Stop, with
+// no badge and no "+N" for its own drawings. The number changes page by page, so the line itself is not read out for each
+// one: the start and the end of a run are each said once, in a region of their own (RunAnnouncer.tsx).
+//
 // When renders are still landing with no stream of this tab's own (after a reload, or heard from another tab) it says so.
 //
 // Each line carries a tiny cost badge (events.ts `activity.cost`): "Free" when software does
@@ -13,7 +18,8 @@
 // Steps that name no place read exactly as before.
 //
 // Plan of work (live-agent.md § Plan of work): while an approved plan runs, this same line leads with where the run is
-// ("Step 2 of 4 · Drawing page 3…", borrowing only an activity of the kind the row runs, never a Director edit) and
+// ("Step 2 of 4 · Drawing page 3…", borrowing only an activity of the kind the row runs, never a Director edit; while it
+// draws several pictures, the count alone: "5 of 12 pages drawn", the steps are right under it) and
 // shows the run under it: a slim bar on phones, a stepper of the rows on tablets and desktops. Its Stop pauses the plan
 // (the plan's card then offers Resume). While a Director turn is in flight the line offers no Stop: the composer's Stop
 // is the turn's, and it leaves the plan running. One status line, never a second one.
@@ -34,6 +40,7 @@ import type { ActivityItem, StudioPresence } from '../types';
 import type { ComicStudioController } from '../useStudio';
 import { activeActivities, presencePlace } from '../studioReducer';
 import { useFormFactor } from '../mobile/useFormFactor';
+import { drawingRunOf, runLine } from './runNews';
 import { useCostFormat } from './cost';
 import { cx, plural } from './ui';
 import { RADIUS_CONTROL, TONE_CHIP, TRANSITION } from '../../chat/studioDesign';
@@ -56,17 +63,17 @@ export const activityCost = (a: ActivityItem | undefined): ActivityCost | undefi
 const COST_BADGE: Record<ActivityCost, { text: string; title: string; cls: string }> = {
   free: {
     text: 'Free',
-    title: 'Free — done by the editor, no AI cost',
+    title: 'Free. The studio does this without AI.',
     cls: TONE_CHIP.success
   },
   text: {
     text: 'AI',
-    title: 'Uses the AI writer — a fraction of a cent',
+    title: 'Uses the AI writer. A fraction of a cent.',
     cls: 'bg-[var(--ds-well-strong)] text-[var(--ds-muted)]'
   },
   image: {
     text: 'Image',
-    title: 'Draws with the image model — priced before it starts',
+    title: 'Draws a picture. You saw the price before it started.',
     cls: 'bg-[var(--ds-accent-soft)] text-[var(--ds-ink)]'
   }
 };
@@ -95,7 +102,7 @@ const PlaceWords: React.FC<{ words: string }> = ({ words }) => (
 );
 
 /** A governed user's words for the AI-writer step: no money words at all (P1-LIMITS rule). */
-export const GOVERNED_TEXT_COST_TITLE = 'Uses the AI writer — barely touches your usage';
+export const GOVERNED_TEXT_COST_TITLE = 'Uses the AI writer. It barely touches your usage.';
 
 export const CostBadge: React.FC<{ cost: ActivityCost; className?: string; governed?: boolean }> = ({ cost, className, governed }) => {
   const b = COST_BADGE[cost];
@@ -103,7 +110,7 @@ export const CostBadge: React.FC<{ cost: ActivityCost; className?: string; gover
   return (
     <span title={title} className={cx('inline-flex shrink-0 items-center rounded-full px-1.5 py-px text-[10px] font-semibold leading-4', b.cls, className)}>
       {b.text}
-      <span className="sr-only">{` — ${title}`}</span>
+      <span className="sr-only">{`. ${title}`}</span>
     </span>
   );
 };
@@ -212,6 +219,8 @@ export interface LiveLine {
   detached: boolean;
   /** A Stop now would pause the running plan (no Director turn in flight). */
   pausing: boolean;
+  /** The line counts a run's pictures ("5 of 12 pages drawn"). */
+  counting?: boolean;
 }
 
 /**
@@ -238,20 +247,30 @@ export const activityLineLabel = (studio: LiveLineSource, opts: { turnInView?: b
   // A Stop pressed while a Director turn runs is the turn's (the server stops only the turn), so only a Stop with no turn
   // in flight pauses the plan, and only then does the line say so.
   const pausing = !!plan && !studio.messageBusy;
+  // A run of several pictures: how many are done says more than which one started last. A turn's own step that is newer
+  // (the Director at work beside the run) keeps its words.
+  const drawingNow = !!plan || detached || (!!studio.busy && !studio.messageBusy) || active.some((a) => activityCost(a) === 'image');
+  const run = drawingNow && latest?.source !== 'director' ? drawingRunOf(studio.doc) : null;
+  const counted = runLine(run);
   const label = studio.cancelling
     ? pausing
-      ? 'Pausing the plan — anything already drawing will finish and be kept…'
-      : 'Stopping — anything already drawing will finish and be kept…'
-    : plan
-      ? planRunLabel(plan, latest?.label)
-      : latest
-        ? ellipsize(latest.label)
-        : detached
-          ? `${plural(studio.renderingTotal, 'image')} still drawing…`
-          : studio.messageBusy
-            ? 'Thinking…'
-            : 'Working…';
-  return { label, latest, active, plan, detached, pausing };
+      ? 'Pausing. What is being drawn now finishes and is kept…'
+      : 'Stopping. What is being drawn now finishes and is kept…'
+    : counted
+      ? // "5 of 12 pages drawn" is a count, not a step under way: no "…" after it.
+        run?.drawn
+        ? counted
+        : ellipsize(counted)
+      : plan
+        ? planRunLabel(plan, latest?.label)
+        : latest
+          ? ellipsize(latest.label)
+          : detached
+            ? `${plural(studio.renderingTotal, 'picture')} still drawing…`
+            : studio.messageBusy
+              ? 'Thinking…'
+              : 'Working…';
+  return { label, latest, active, plan, detached, pausing, ...(counted && !studio.cancelling ? { counting: true } : {}) };
 };
 
 export const ActivityLine: React.FC<ActivityLineProps> = ({ studio, className, onView, viewLabel = 'View the pages', turnInView = false }) => {
@@ -271,24 +290,25 @@ export const ActivityLine: React.FC<ActivityLineProps> = ({ studio, className, o
   }, [visible, savedUsd]);
 
   if (!line) return null;
-  const { label, latest, active, plan, detached, pausing } = line;
-  const rest = active.filter((a) => a !== latest);
+  const { label, latest, active, plan, detached, pausing, counting } = line;
+  // The run's own drawings are in its count, not behind "+N".
+  const rest = active.filter((a) => (counting ? activityCost(a) !== 'image' : a !== latest));
   const others = rest.length;
   // A running plan can be paused whenever no Director turn is in flight (its run is this tab's action stream, or one
   // heard from elsewhere); during a turn the composer's Stop is the turn's own.
   const canStop = (studio.busy && !studio.messageBusy) || detached || pausing;
-  const cost = studio.cancelling ? undefined : activityCost(latest);
+  const cost = studio.cancelling || counting ? undefined : activityCost(latest);
   const saved = savedSince(savedUsd, baseline.current);
   // Presence: the place goes beside the line it came from (not beside a job's line that happens to be newer).
   const place = studio.cancelling ? null : presencePlace(studio.doc, studio.presence);
   const placeLineId = place ? presenceLineId(active, studio.presence) : undefined;
-  const latestPlace = latest && placeLineId === latest.id ? place : null;
+  const latestPlace = latest && !counting && placeLineId === latest.id ? place : null;
 
   return (
     <div className={cx('min-w-0 px-1', className)}>
       {/* Wraps on a narrow phone: the badges and Stop drop to a second line instead of squeezing
           what the studio is doing down to "Dra…" (the label keeps at least 8rem). */}
-      <div role="status" aria-live="polite" className="flex min-h-[28px] min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[12.5px] text-[var(--ds-muted)]">
+      <div {...(counting ? { 'data-run-count': '' } : { role: 'status', 'aria-live': 'polite' as const })} className="flex min-h-[28px] min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[12.5px] text-[var(--ds-muted)]">
         <span className="relative flex h-2 w-2 shrink-0" aria-hidden>
           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--ds-accent)] opacity-40 motion-reduce:animate-none" />
           <span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--ds-accent)]" />
@@ -324,10 +344,10 @@ export const ActivityLine: React.FC<ActivityLineProps> = ({ studio, className, o
         {saved > 0 && (
           <span
             className={`shrink-0 rounded-full px-1.5 py-px text-[10.5px] font-medium leading-4 ${TONE_CHIP.success}`}
-            title="Free — done by the editor, no AI cost"
+            title="Free. The studio did this without AI."
           >
             {fmt.saved(saved)}
-            <span className="sr-only"> — done by software, no AI cost</span>
+            <span className="sr-only">. The studio did this without AI.</span>
           </span>
         )}
         {others > 0 && (
@@ -348,7 +368,7 @@ export const ActivityLine: React.FC<ActivityLineProps> = ({ studio, className, o
             onClick={() => void studio.cancel()}
             // A real 44 px pill on touch (no ::after spill under the composer — P1-QA hit-target finding).
             className="inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-full border border-[var(--ds-hairline)] px-2.5 py-0.5 text-[11.5px] font-medium hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] coarse:min-h-[44px] coarse:px-3.5"
-            title={pausing ? 'Pause the plan of work (images already drawing finish and are kept; Resume on its card carries on)' : 'Stop queued work (images already drawing finish and are kept)'}
+            title={pausing ? 'Pause here. Pictures being drawn now finish and are kept. Resume carries on.' : 'Stop here. Pictures being drawn now finish and are kept.'}
           >
             <Square className="h-2.5 w-2.5 fill-current" aria-hidden /> Stop
           </button>

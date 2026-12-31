@@ -23,7 +23,7 @@ import {
   type ResolvedDesign
 } from '../../../shared/comic/composition/designs';
 import type { DocOp } from '../../../shared/comic/ops';
-import { currentDesignId, designPhrase, designPickOps, pairedLettering, withDesign } from '../../../shared/comic/composition/designPick';
+import { currentDesignId, designPhrase, designPickOps, folioShown, folioSwitchOps, pairedLettering, withDesign } from '../../../shared/comic/composition/designPick';
 import { isLibraryDesign, LIBRARY_DESIGN_IDS, ORIGINAL_DESIGNS } from '../../../shared/comic/composition/originalDesigns';
 import { familyAllowed } from '../../../shared/comic/composition/change';
 
@@ -135,7 +135,13 @@ export const ownPaperOf = (d: ResolvedDesign): string | undefined => designEntry
 /** A tweak row changed: the design with that one setting (a Type change brings its lettering along). */
 export function designTweakOps<K extends TweakKey>(doc: ComicDoc, key: K, value: DesignTweaks[K]): DocOp[] {
   const d = designOf(doc);
-  if (!d || tweaksOf(d)[key] === value) return [];
+  if (!d || (key === 'folio' ? folioShown(doc) : tweaksOf(d)[key]) === value) return [];
+  if (key === 'folio' && doc.book?.pageNumbers !== undefined) {
+    // The book has its own page-number switch: "None" is that switch, and the design keeps the place for when they come
+    // back on; a place switches them on there.
+    const place = value === 'none' || d.folio === value ? [] : [{ op: 'page_design' as const, design: designWith(d.stored.id, { ...d.stored, folio: value as DesignFolio }) }];
+    return [...place, ...folioSwitchOps(doc, value as DesignFolio)];
+  }
   if (key === 'words' && !wordsCanMove(doc)) return [];
   const { id, ...stored } = d.stored;
   if (key === 'paper' && value === OWN_PAPER) {

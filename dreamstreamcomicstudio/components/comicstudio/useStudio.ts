@@ -100,6 +100,7 @@ import { DEFAULT_CAPS, historyEnabled, liveQueueOn, steerOn, type StudioCaps } f
 import { getImageModel } from '../../shared/comic/models';
 import { rebasePinOps } from '../../shared/comic/direct/pins';
 import type { PublicationOwnerView } from '../../shared/comic/publication';
+import { needsYouOf } from '../../shared/comic/attention';
 import type {
   BoardTab,
   PatchOptions,
@@ -148,6 +149,7 @@ import {
   urlIsFresh,
   visibleStreams,
   type PendingUserMessage,
+  type TabRevs,
   type StreamKind,
   type StudioState
 } from './studioReducer';
@@ -187,6 +189,7 @@ import { unlockSpeech } from '../../services/speech';
 import { hideSignal, isQuiet, isWakeError, onPageHidden, onReturn, pageAway, quietRetry } from '../../services/resume';
 import { awayLine } from './live/awayLine';
 import { forgetStudio, persistStudio, recallStudio, rememberStudio } from './live/studioSnapshot';
+import { forgetLastTab, recallLastTab, rememberLastTab } from './live/lastTab';
 import { dropLoaded, forgetLinks, pictureLinksChanged, providePictureLinks, recallLinks, rememberLinks } from './live/pictureLinks';
 import { openTabSync, type TabSync } from './live/tabSync';
 // --- the iPhone app (bridge v2): its run accessory and its one notification ask ---
@@ -277,6 +280,8 @@ export interface ComicStudioController extends StudioController {
    * resolves a SendOutcome as soon as it is decided (plan §3 A1); test fakes may resolve void (read it as 'sent').
    */
   send(text: string, opts?: MessageSendOptions | PendingAttachment[]): Promise<SendOutcome | void>;
+  /** The comic's pages are on screen beside the chat (the shell says so): a chip that only opens them is not offered. */
+  pagesInView?: boolean;
   /** A director turn is streaming (the composer waits; actions may still run). */
   messageBusy: boolean;
   /** The user's message, shown until the server records it (or marked failed). */
@@ -300,6 +305,8 @@ export interface ComicStudioController extends StudioController {
    * drawing…"), as it did with no stream at all. Absent = false.
    */
   attachOnly?: boolean;
+  /** This tab asked for the pages to be written and they are still coming: the Book card waits for them. Absent = false. */
+  writingPages?: boolean;
   /** Comic History: the latest moment the server saved (the `history` event) — an open History panel updates live. */
   lastHistoryVersion?: VersionRow;
 }
@@ -490,6 +497,15 @@ const initialTabFor = (state: StudioState): BoardTab => {
   if (doc.style.options.length && doc.style.status !== 'locked') return 'style';
   if (doc.cast.length) return 'cast';
   return 'story';
+};
+
+/** Something in this comic waits for the person's answer. */
+const waitsForPerson = (doc: ComicDoc): boolean => {
+  try {
+    return !!needsYouOf(doc);
+  } catch {
+    return false; // an old comic it cannot read keeps the person's tab
+  }
 };
 
 interface QueuedPatch {
@@ -695,6 +711,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   const [notice, setNotice] = useState<StudioNotice | null>(null);
   const [readerRequest, setReaderRequest] = useState<ReaderRequest | null>(null);
   const manualTabAtRef = useRef(0);
+  /** The change each board tab had when it was last on screen (against state.touched: the changed tabs' dots). */
+  const [seenTabs, setSeenTabs] = useState<TabRevs>({});
   // The tab every consumer sees: History's tab never shows while caps.history is off (BoardPane always keeps the
   // ACTIVE registered tab in its strip, so the stored value must not leak out), not even for the one render before the
   // effect below moves the stored tab.
@@ -792,6 +810,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     patchInFlightRef.current = false;
     refreshPromiseRef.current = null;
     manualTabAtRef.current = 0;
+    setSeenTabs({});
     attachingRef.current = null;
     attachBreaksRef.current = 0;
     setServerLive(null);
@@ -866,6 +885,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
           if (!recalled || gone) {
             if (recalled && accountId) forgetStudio(accountId, projectId);
             if (accountId) forgetLinks(accountId, projectId);
+            if (accountId && gone) forgetLastTab(accountId, projectId);
             d({ type: 'load_error', message });
             return;
           }
@@ -911,11 +931,26 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     if (liveBase) liveSyncMirror(liveKeyRef.current, liveBase);
   }, [liveBase]);
 
-  // Pick a sensible board tab once the doc first arrives, unless a tab was already chosen for this comic: an AI activity
-  // task (ComicStudio openTask, a child whose effect runs first in the same commit) or a tap while it loaded.
+  // The tab the person is on is where this comic opens next time, on another day or in a new tab (live/lastTab.ts). Only a
+  // tab they chose in this comic, or that their pages being drawn brought after that: never the one picked by rule below.
   const loadedDocId = state.base?.id;
   useEffect(() => {
+    if (accountId && loadedDocId === projectId && manualTabAtRef.current > 0) rememberLastTab(accountId, projectId, shownTab);
+  }, [accountId, projectId, loadedDocId, shownTab]);
+
+  // Pick a sensible board tab once the doc first arrives, unless a tab was already chosen for this comic: an AI activity
+  // task (ComicStudio openTask, a child whose effect runs first in the same commit) or a tap while it loaded. The tab they
+  // left comes first; where something waits for them (an approval, a question, looks to choose), the comic's state decides.
+  useEffect(() => {
     if (!loadedDocId || manualTabAtRef.current > 0) return;
+    const { base } = stateRef.current;
+    const last = accountId && base && !waitsForPerson(base) ? recallLastTab(accountId, loadedDocId) : null;
+    if (last && (last === HISTORY_TAB ? historyEnabled(capsRef.current) : STUDIO_TABS.has(last))) {
+      // Chosen, but long ago: pages being drawn may still move the board (as after recallStudio).
+      manualTabAtRef.current = 1;
+      setTabState(last as BoardTab);
+      return;
+    }
     setTabState(initialTabFor(stateRef.current));
   }, [loadedDocId]);
 
@@ -2205,8 +2240,9 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     }
   }, []);
 
-  // Follow the work: show the board area the latest server ops touched, unless the user picked a tab (or typed on one)
-  // recently, is reading, has a page open, or is writing on the board or in a sheet over it (board/boardWriting.ts).
+  // The board moves by itself at two moments only: a plan being written and pages being drawn, both on Pages. Never when
+  // the person picked a tab (or typed on one) recently, is reading, has a page open, or is writing on the board or in a
+  // sheet over it (board/boardWriting.ts). Any other change keeps the page they are on; its own tab gets a dot (below).
   const follow = useCallback((target: BoardTab | null) => {
     if (!target || target === tabRef.current || tabRef.current === 'read' || focusedRef.current) return;
     if (Date.now() - manualTabAtRef.current < MANUAL_TAB_HOLD_MS || boardInUse()) return;
@@ -2229,6 +2265,20 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   useEffect(() => {
     if (planId) follow('pages');
   }, [planId, follow]);
+
+  // The dot: a tab the work changed since the person last had it open, in this visit. Pages shows the cover too.
+  const touched = state.touched;
+  useEffect(() => {
+    if (!touched) return;
+    setSeenTabs((prev) => {
+      const open: BoardTab[] = shownTab === 'pages' ? ['pages', 'cover'] : [shownTab];
+      return open.every((t) => prev[t] === touched[t]) ? prev : { ...prev, ...Object.fromEntries(open.map((t) => [t, touched[t]])) };
+    });
+  }, [touched, shownTab]);
+  const changedTabs = useMemo<ReadonlySet<BoardTab>>(() => {
+    const revs = Object.entries(touched ?? {}) as [BoardTab, number][];
+    return new Set(revs.filter(([t, rev]) => t !== shownTab && !(t === 'cover' && shownTab === 'pages') && rev !== seenTabs[t]).map(([t]) => t));
+  }, [touched, seenTabs, shownTab]);
 
   // A focused page that disappeared from the plan closes.
   const pageIds = state.doc?.pages.map((p) => p.id).join('|');
@@ -2449,6 +2499,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   const queueOn = liveQueueOn(caps);
   const queueState = queueOf(state);
   const turnLocked = isTurnLocked(state);
+  // Asked for with a button (its own stream) or in the chat (the writer's progress says so): either way they are being written.
+  const writingPages = isPlanning(state) || !!state.planPreview;
   const queueNotes = queueState.notes;
   // The creator's last message failed before the server took it: the drain must not put a new message in its place.
   const pendingFailed = state.pendingMessage?.status === 'failed';
@@ -2660,6 +2712,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       refresh,
       tab: shownTab,
       setTab,
+      changedTabs,
       focusedPageId,
       openPage,
       isRendering,
@@ -2673,6 +2726,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       lastSavedUsd: state.lastSavedUsd,
       byok,
       renderingTotal: rendering,
+      writingPages,
       attachOnly,
       caps,
       mode,
@@ -2744,6 +2798,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       refresh,
       shownTab,
       setTab,
+      changedTabs,
       focusedPageId,
       openPage,
       isRendering,

@@ -15,12 +15,16 @@
 // written by jobs.ts commitGate and session.ts's expiry): only the creator's own "Not now" reads "Not now"; a gate the
 // studio closed (a newer request covered it, a day passed, the stale quote was re-quoted) says so, and an approval
 // that a later gate followed still reads "Approved", never "replaced". An unstamped (older) card keeps today's words.
+//
+// "Page 1 in 4 looks" shows the looks it will draw, each with its sample picture and one tap from being another
+// (LooksInGate): Approve then draws the ones on the card, at the same price (the same page, the same count).
 
 import React from 'react';
 import { CheckCircle2, CircleSlash, Coins, TriangleAlert } from 'lucide-react';
-import { confirmPolicyFor, type Card, type ComicDoc, type Gate, type Msg } from '../../../../shared/comic/doc';
+import { confirmPolicyFor, findPage, type Card, type ComicDoc, type Gate, type Msg } from '../../../../shared/comic/doc';
 import type { StudioAction } from '../../../../shared/comic/ops';
 import { getImageModel } from '../../../../shared/comic/models';
+import { getStylePreset } from '../../../../shared/comic/stylePresets';
 import { gateClosedOf, type GateClosed } from '../../../../shared/comic/settle';
 import { CountUp } from '../../../studio/kit/streamMotion';
 import { registeredCard } from '../../features';
@@ -31,7 +35,8 @@ import { costFormat, useCostFormat, usageSafeSpendText, type CostFormat } from '
 import { MessageIdScope } from '../messageIdScope';
 import { FOCUS_RING, TONE_CHIP, TONE_TEXT } from '../../../chat/studioDesign';
 import { CardShell, GhostButton, PrimaryButton, plural } from '../ui';
-import { PlanApprovalCard, isPlanApproval } from './PlanApprovalCard';
+import { LooksInGate } from './LooksInGate';
+import { DrawnBy, PlanApprovalCard, isPlanApproval } from './PlanApprovalCard';
 import { useAction } from './useAction';
 
 type GateCardData = Extract<Card, { type: 'gate' }>;
@@ -72,11 +77,11 @@ export const gateReasonCopy = (gate: Gate, doc: ComicDoc, cost: CostFormat = DOL
     case 'plan_review':
       // A handmade book's drawing after page 1 (never the cover): the storyboard isn't new, the pages left wait.
       if (handmadeDrawing(gate, doc)) return 'The pages drawn so far stay as they are. Nothing more is drawn until you approve.';
-      return 'The page plan is new — have a look at it first. Nothing is drawn until you approve.';
+      return 'The page plan is new. Have a look at it first. Nothing is drawn until you approve.';
     case 'redraw':
-      return 'These are already drawn. Redrawing replaces them — the current versions stay in history, so you can switch back for free.';
+      return 'These are already drawn. Drawing them again replaces them. The pictures you have now stay in history, so you can go back for free.';
     case 'no_intent':
-      return 'You didn’t ask me to draw yet, so I’m quoting it first. Nothing is spent unless you approve.';
+      return 'This is the price if you want it drawn. Nothing is spent unless you approve.';
     case 'policy':
     default: {
       const s = doc.settings;
@@ -88,10 +93,19 @@ export const gateReasonCopy = (gate: Gate, doc: ComicDoc, cost: CostFormat = DOL
       // A governed comic stored on 'never' asks like 'big' (confirmPolicyFor), so it reads the threshold words too.
       if (confirmPolicyFor(s, cost.governed) !== 'never' && Number.isFinite(s.bigSpendUsd) && gate.estimateUsd > s.bigSpendUsd)
         return cost.governed ? 'You asked me to check before bigger spends.' : `You asked me to check before spends over ${cost.exact(s.bigSpendUsd)}.`;
-      if (gate.action.type === 'render_style_options') return 'Looks are drawn only after you approve — nothing is spent until then.';
-      return 'Here’s the up-to-date price first — nothing is spent until you approve.';
+      if (gate.action.type === 'render_style_options') return 'Nothing is drawn or spent until you approve.';
+      return 'Nothing is spent until you approve.';
     }
   }
+};
+
+/** The looks a page is about to be drawn in, when they are known by name ("Page 1 in 4 looks"), or null. */
+export const gatePageLooks = (gate: Gate, doc: ComicDoc): { pageId: string; n: number; presetIds: string[] } | null => {
+  const action = gate.action;
+  if (action.type !== 'render_style_options' || typeof action.pageId !== 'string' || !Array.isArray(action.presetIds)) return null;
+  const page = findPage(doc, action.pageId);
+  const presetIds = [...new Set(action.presetIds)].filter((id): id is string => typeof id === 'string' && !!getStylePreset(id));
+  return page && presetIds.length > 1 && presetIds.length === action.presetIds.length ? { pageId: page.id, n: page.n, presetIds } : null;
 };
 
 /** The page breakdown a gate is quoting (render_pages only), or null. */
@@ -126,19 +140,19 @@ export const gateClosedCopy = (stamp: GateClosed, cost: CostFormat, current: boo
       if (current) return null;
       const parts = ['Approved'];
       if (typeof stamp.usd === 'number' && stamp.usd > 0) parts.push(cost.approx(stamp.usd));
-      if (typeof stamp.imageCount === 'number' && stamp.imageCount > 0) parts.push(plural(stamp.imageCount, 'image'));
+      if (typeof stamp.imageCount === 'number' && stamp.imageCount > 0) parts.push(plural(stamp.imageCount, 'picture'));
       return `${parts.join(' · ')}.`;
     }
     case 'declined':
-      return stamp.by === 'user' ? 'Not now — nothing was spent.' : 'Closed by the studio — nothing was spent.';
+      return stamp.by === 'user' ? 'Not now. Nothing was spent.' : 'Closed by the studio. Nothing was spent.';
     case 'nothing_to_draw':
-      return 'Nothing left to draw — nothing was spent.';
+      return 'Nothing left to draw. Nothing was spent.';
     case 'replaced':
       return 'This approval was replaced by a newer one.';
     case 'superseded':
-      return 'Closed — a newer request covered it. Nothing was spent here.';
+      return 'Closed. A newer request covered it, and nothing was spent here.';
     case 'expired':
-      return 'Closed after a day without an answer — nothing was spent.';
+      return 'Closed after a day without an answer. Nothing was spent.';
     default:
       return null;
   }
@@ -147,14 +161,14 @@ export const gateClosedCopy = (stamp: GateClosed, cost: CostFormat, current: boo
 /** "drawing now" / "translating now" — what an approved gate is doing. */
 export const approvedCopy = (gate: Gate): string =>
   gate.action.type === 'translate'
-    ? 'Approved — translating now.'
+    ? 'Approved. Translating now.'
     : gate.action.type === 'edit_page'
-      ? 'Approved — editing now.'
+      ? 'Approved. Editing now.'
       : gate.action.type === 'handmade_read'
-        ? 'Approved — reading now.'
+        ? 'Approved. Reading now.'
         : gate.action.type === 'read_style'
-          ? 'Approved — studying your drawings now.'
-          : 'Approved — drawing now.';
+          ? 'Approved. Studying your drawings now.'
+          : 'Approved. Drawing now.';
 
 /**
  * The big quote. Dollars count up ("≈ $0.21"); a share of the usage reads "≈2%" large with
@@ -206,6 +220,8 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
   const openNow = !!doc?.gate && doc.gate.id === card.gateId && doc.gate.status === 'open';
   // Scoped per surface (messageIdScope.ts): the chat pane and the phone's ask sheet can both show this card at once.
   const approveId = `${React.useContext(MessageIdScope)}gate-approve-${card.id}`;
+  // The looks as swapped on this card, for this approval only (a new one starts from its own).
+  const [swapped, setSwapped] = React.useState<{ gateId: string; presetIds: string[] } | null>(null);
   React.useEffect(() => {
     if (host?.focusApprove && openNow && typeof document !== 'undefined') document.getElementById(approveId)?.focus({ preventScroll: true });
   }, [host?.focusApprove, openNow, approveId]);
@@ -238,6 +254,12 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
   const breakdown = open && !messageHasGateBreakdown(message, gate.id) ? gateBreakdownCard(gate, card.id) : null;
   // The breakdown card lives in its own feature (P1-BOOKMODEL); embed it through the registry.
   const Breakdown = breakdown ? (registeredCard('breakdown')?.Component as EmbeddedCard | undefined) : undefined;
+  const looks = open ? gatePageLooks(gate, doc) : null;
+  const drawIn = looks ? (swapped?.gateId === gate.id ? swapped.presetIds : looks.presetIds) : null;
+  const approve = (): StudioAction =>
+    looks && drawIn && drawIn !== looks.presetIds && drawIn.join() !== looks.presetIds.join()
+      ? { type: 'render_style_options', pageId: looks.pageId, presetIds: drawIn, quotedUsd: gate.estimateUsd }
+      : { type: 'approve_gate', gateId: gate.id };
   const msg: Msg = message || { id: `gate_${card.id}`, role: 'assistant', text: '', at: 0, cards: [card] };
 
   return (
@@ -261,14 +283,17 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
 
       {/* Wraps: the price block drops under the summary when space is short, never squeezing it. */}
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-        <p className="min-w-0 flex-1 basis-[14rem] text-[13px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">{usageSafeSpendText(gate.summary, cost)}</p>
+        <p className="min-w-0 flex-1 basis-[14rem] text-[13px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">
+          {/* A look may be swapped below, so the card says what stays true; the pictures say which looks. */}
+          {looks ? `Page ${looks.n} drawn ${looks.presetIds.length} times, once in each look. The one you use becomes page ${looks.n}, so it isn't ${studio.caps?.youngCreator ? 'drawn' : 'paid'} again.` : usageSafeSpendText(gate.summary, cost)}
+        </p>
         <div className="ml-auto min-w-0 max-w-full shrink-0 text-right">
           <GatePrice usd={gate.estimateUsd} cost={cost} />
-          <div className="mt-1 max-w-[16rem] truncate text-[11px] text-[var(--ds-muted)]" title={gate.model || undefined} data-testid="gate-model">
-            {[gate.imageCount > 0 ? plural(gate.imageCount, 'image') : '', modelName].filter(Boolean).join(' · ')}
-          </div>
+          <DrawnBy images={gate.imageCount} modelName={looks ? '' : modelName} />
         </div>
       </div>
+
+      {looks && drawIn && <LooksInGate doc={doc} presetIds={drawIn} disabled={deciding} onChange={(presetIds) => setSwapped({ gateId: gate.id, presetIds })} />}
 
       {breakdown && Breakdown && (
         <div className="mt-3 min-w-0">
@@ -285,7 +310,7 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
             busy={isPending('approve')}
             disabled={deciding}
             aria-label={host?.approveSpoken}
-            onClick={() => void run('approve', { type: 'approve_gate', gateId: gate.id })}
+            onClick={() => void run('approve', approve())}
           >
             {host?.approveLabel ?? `Approve · ${cost.governed ? cost.approx(gate.estimateUsd) : cost.exact(gate.estimateUsd)}`}
           </PrimaryButton>
@@ -312,7 +337,7 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
         <p className="mt-3 flex items-center gap-1.5 text-[12.5px] text-[var(--ds-muted)]">
           <CircleSlash className="h-4 w-4 shrink-0" aria-hidden />{' '}
           {(stamp && stamp.status !== 'approved' ? gateClosedCopy(stamp, cost, true) : null) ??
-            (gate.closedReason === 'nothing_to_draw' ? 'Nothing left to draw — nothing was spent.' : 'Not now — nothing was spent.')}
+            (gate.closedReason === 'nothing_to_draw' ? 'Nothing left to draw. Nothing was spent.' : 'Not now. Nothing was spent.')}
         </p>
       )}
     </CardShell>

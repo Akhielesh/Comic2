@@ -119,7 +119,7 @@ import { PendingMediaRow } from '../media/PendingMediaRow';
 export const VOICE_AUTOSEND_KEY = 'comicstudio.voiceAutoSend';
 
 /** The + button's name: what its menu holds, so neither a screen reader nor a hover hides a control that lives there. */
-export const plusName = (calm = false): string => `Add images, a script or research, or change the ${calm ? 'book shape' : 'format'} and style`;
+export const plusName = (calm = false): string => `Add images, a script or research, or change the ${calm ? 'book shape' : 'format'} and look`;
 /** The Format row's detail in +: the page shape and the length, as the chip shows them. */
 const formatSummary = (format: { pageAspect?: string; pageCount?: number } | undefined): string => {
   const pages = format?.pageCount ?? 6;
@@ -1615,7 +1615,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
           ? 'Describe your comic, paste a script, or drop in character photos…'
           : 'Describe your comic or paste a script…');
   // The calm voices open the Format panel from "Book shape", and it says so.
-  const panelLabel = panel === 'format' ? (calm ? 'Book shape' : 'Format') : panel === 'style' ? 'Style' : 'Quality';
+  const panelLabel = panel === 'format' ? (calm ? 'Book shape' : 'Format') : panel === 'style' ? 'Look' : 'Quality';
   // Phones: the box never grows past 30 % of the visible height, so the keyboard can't push the
   // conversation away (mobile.md §3.8); elsewhere the 240 px cap of today.
   const textareaMaxHeight = phone ? `min(${MAX_TEXTAREA_PX}px, calc(var(--app-h, 100dvh) * 0.3))` : `${MAX_TEXTAREA_PX}px`;
@@ -1735,7 +1735,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         className="w-80"
       >
         <div role="menu" aria-label="Add to your message" className="flex flex-col p-1.5">
-          {attachRow('photos', <ImageIcon className="h-4 w-4" />, 'Photo library', null, () => pickPhotos('library'), 'Character photos or style references')}
+          {attachRow('photos', <ImageIcon className="h-4 w-4" />, 'Photo library', null, () => pickPhotos('library'), 'Character photos or pictures for the look')}
           {savedPhotos.length > 0 && attachRow('saved', <ImageIcon className="h-4 w-4" />, 'Saved images', `${savedPhotos.length}`, () => setSavedPhotosOpen(true), 'Reuse an image from this comic’s inbox')}
           {doc && styleSamplesOn(studio.caps) && attachRow('mine', <ImagesIcon className="h-4 w-4" />, SOURCE_COPY.composerRow, null, () => setSourceOpen(true), SOURCE_COPY.composerDetail)}
           {coarse && attachRow('camera', <Camera className="h-4 w-4" />, 'Take a photo', null, () => pickPhotos('camera'))}
@@ -1748,7 +1748,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
                 Comic options
               </p>
               {attachRow('format', <AspectGlyph aspect={format?.pageAspect || '2:3'} size={14} />, calm ? 'Book shape' : 'Format', calm && format ? bookWords(format.kind, format.pageCount) : formatSummary(format), () => setPanel('format'))}
-              {attachRow('style', <Palette className="h-4 w-4" />, 'Art style', styleName || 'Not chosen yet', () => setPanel('style'))}
+              {attachRow('style', <Palette className="h-4 w-4" />, 'Look', styleName || 'Not chosen yet', () => setPanel('style'))}
               {/* Where the chip is on screen (or the header has it), quality is not said twice. */}
               {calm && qualityHome && attachRow('quality', <Sparkles className="h-4 w-4" />, 'Quality', tierLabel, () => setPanel('quality'))}
               {draftingOffered(doc) && attachRow('drafting', <Feather className="h-4 w-4" />, 'Drafting', draftingMode(doc), () => setDraftingOpen(true), 'Have the Director plan the whole comic, or take over from it')}

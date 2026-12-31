@@ -70,7 +70,8 @@ const leftIn = (stage: ComicStage, done: boolean, complete: boolean, facts: Stag
       // Live, with a stage before it open again (a page added after publishing): the new work is not out yet.
       if (done) return 'Live · new pages not published yet';
       if (facts.stage !== 'publish') return 'Publish once the pages are drawn';
-      return facts.paused ? 'Paused for review' : 'Ready to publish';
+      if (facts.paused) return 'Paused for review';
+      return facts.cover === 'todo' ? 'The cover is left to make' : 'Ready to publish';
   }
 };
 

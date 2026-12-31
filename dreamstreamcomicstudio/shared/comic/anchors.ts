@@ -605,6 +605,10 @@ export const planAnchors = (doc: ComicDoc, page: Page, spec: ImageModelSpec | un
     attachPrevious();
   }
 
+  // "Page 1 in 4 looks": the look's picture is the page before this one, so it is sent once (prompts.ts).
+  const twice = style.findIndex((s) => s.source === 'board' && previous.some((p) => p.path === s.path));
+  if (twice >= 0) style.splice(twice, 1);
+
   // Your drawings lead: they ride right after the characters (prompts.ts order).
   const attached = drawings
     ? [...guide, ...groups.flatMap((g) => g.refs), ...style, ...places, ...props, ...previous]

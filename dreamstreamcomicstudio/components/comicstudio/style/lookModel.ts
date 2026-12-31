@@ -71,7 +71,7 @@ export const LOOK_COPY = {
   published: 'This looks like published art, so I’ll use it as inspiration only.',
   blocked: 'Looks like a photo or writing, not a drawing.',
   leaveOut: 'Leave it out',
-  leftOut: 'Left out. It stays in Style.',
+  leftOut: 'Left out. It stays in Look.',
   asDrawn: 'As drawn',
   same: 'Same',
   yourWords: (w: string) => `Your words: ${w}`,

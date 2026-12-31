@@ -3,7 +3,8 @@
 // the studio reader (P2-READER-PUBLIC renders plate slots with it); exports use the same layout.
 
 import React, { useId, useMemo } from 'react';
-import { DEFAULT_BOOK, type ComicDoc } from '../../../shared/comic/doc';
+import { storedBookOf, type ComicDoc } from '../../../shared/comic/doc';
+import { creditLinesOf } from '../../../shared/comic/book';
 import { FOCUS_RING, TONE_TEXT } from '../../chat/studioDesign';
 import { PLATE_COLORS, PLATE_FONTS, plateLayout, type PlateKind, type PlateLayout } from './plates';
 import { SET_LIMITS, type PreviouslyPlate } from '../../../shared/comic/release/set';
@@ -109,12 +110,21 @@ export const PlateEditor: React.FC<{
   doc: ComicDoc;
   kind: PlateKind;
   urlFor?: (path: string) => string | undefined;
-  onSave(patch: { credits?: string[]; blurb?: string | null; previously?: PreviouslyPlate }): void;
+  /** A young person's comic (youngPersonIn): their own credit lines show on a shared link, so their name stays out of them. */
+  young?: boolean;
+  onSave(patch: { credits?: string[] | null; blurb?: string | null; previously?: PreviouslyPlate }): void;
   onEditCover(): void;
   onClose(): void;
-}> = ({ doc, kind, urlFor, onSave, onEditCover, onClose }) => {
+}> = ({ doc, kind, urlFor, young, onSave, onEditCover, onClose }) => {
   const book = doc.book;
-  const [credits, setCredits] = React.useState((book?.credits || []).join('\n'));
+  // The lines the page prints now, the software's included, so the box never opens empty over words the person can see.
+  const printed = creditLinesOf(doc).map((l) => l.text).join('\n');
+  const [credits, setCredits] = React.useState(printed);
+  // The lines the software would write: offered back once the person has their own.
+  const automatic = React.useMemo(() => {
+    const { credits: _own, ...rest } = storedBookOf(doc);
+    return creditLinesOf({ ...doc, book: rest }).map((l) => l.text);
+  }, [doc]);
   const [blurb, setBlurb] = React.useState(book?.blurb ?? '');
   const [recap, setRecap] = React.useState(book?.previously?.text ?? '');
   const creditLines = credits
@@ -126,7 +136,7 @@ export const PlateEditor: React.FC<{
   const field = 'mt-1 w-full rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] px-3 py-2 text-[16px] text-[var(--ds-ink)] focus:border-[var(--ds-focus)] focus:outline-none sm:text-[13px]';
   const preview = {
     ...doc,
-    book: { ...(doc.book ?? DEFAULT_BOOK), credits: creditLines.slice(0, 8), blurb, ...(kind === 'previously' ? { previously: { on: true, text: recap } } : {}) }
+    book: { ...storedBookOf(doc), credits: creditLines.slice(0, 8), blurb, ...(kind === 'previously' ? { previously: { on: true, text: recap } } : {}) }
   };
   return (
     <div className="grid min-w-0 gap-4 sm:grid-cols-[minmax(0,180px)_minmax(0,1fr)]">
@@ -136,7 +146,7 @@ export const PlateEditor: React.FC<{
       <div className="min-w-0 space-y-3 text-[13px] text-[var(--ds-ink)]">
         {kind === 'title' && (
           <>
-            <p className="text-[var(--ds-muted)]">The title page shows the cover title and tagline (or the comic’s title and logline). Edit them where they live — free.</p>
+            <p className="text-[var(--ds-muted)]">The title page shows the cover title and tagline (or the comic’s title and logline), and your name once the book has it. Change the words on the Cover tab, free.</p>
             <button type="button" onClick={onEditCover} className={`tap-target h-9 rounded-xl border border-[var(--ds-hairline)] px-3 font-medium hover:bg-[var(--ds-hover)] ${FOCUS_RING}`}>
               Edit cover text
             </button>
@@ -156,9 +166,22 @@ export const PlateEditor: React.FC<{
           <label className="block">
             <span className="font-medium">Credits</span>
             <span className="block text-[12px] text-[var(--ds-muted)]">One line each, up to 8 lines of 120 characters.</span>
+            {young && <span className="block text-[12px] text-[var(--ds-muted)]">These lines show on a shared link, so leave your own name out.</span>}
             <textarea rows={5} value={credits} onChange={(e) => setCredits(e.target.value)} className={field} aria-invalid={tooMany || undefined} />
             {tooMany && <span className={`text-[12px] ${TONE_TEXT.danger}`}>Up to 8 lines of 120 characters.</span>}
           </label>
+        )}
+        {kind === 'end' && Array.isArray(book?.credits) && automatic.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              onSave({ credits: null });
+              onClose();
+            }}
+            className={`tap-target h-9 max-w-full rounded-xl border border-[var(--ds-hairline)] px-3 text-left font-medium hover:bg-[var(--ds-hover)] ${FOCUS_RING}`}
+          >
+            Write them for me again
+          </button>
         )}
         {kind === 'back_cover' && (
           <label className="block">
@@ -182,7 +205,9 @@ export const PlateEditor: React.FC<{
               type="button"
               disabled={kind === 'end' ? tooMany : tooLong}
               onClick={() => {
-                onSave(
+                // Unchanged automatic lines stay automatic: they go on following the cast and the maker's name.
+                const same = kind === 'end' && creditLines.join('\n') === printed;
+                if (!same) onSave(
                   kind === 'end' ? { credits: creditLines } : kind === 'previously' ? { previously: { on: true, text: recap.trim() } } : { blurb: blurb.trim() ? blurb.trim() : null }
                 );
                 onClose();

@@ -250,8 +250,8 @@ export const TIER_CANCEL = 'Cancel';
 /** QualityPanel, after the lock (not §3.6 copy): each tier is a resolution on the locked model. */
 export const sameModelTierLine = (res: Resolution | string) => `Same model, ${res} pages.`;
 /** QualityPanel footer, after the lock (§2.1: swatches of a locked comic use the locked model at its nearest 1K). */
-export const STYLE_OPTIONS_LOCKED = 'Style options use a quick 1K draft on the same model.';
-export const STYLE_OPTIONS_UNLOCKED = 'Style options always use a quick 1K draft.';
+export const STYLE_OPTIONS_LOCKED = 'Quick looks, before your pages are written, use a small 1K picture on the same model.';
+export const STYLE_OPTIONS_UNLOCKED = 'Quick looks, before your pages are written, use a small 1K picture.';
 export const tierUseButton = (tier: string) => `Use ${tier}`;
 
 // ── F. Notice after a switch (posted by the server; the chip labels live here so both sides agree) ──────────

@@ -3,6 +3,7 @@
 // Gallery all read it; nothing here spends or calls the network.
 
 import type { ComicDoc, CoverTitleStyle } from '../../../shared/comic/doc';
+import { bookHasCover } from '../../../shared/comic/book';
 import type { DocOp } from '../../../shared/comic/ops';
 import type { PublicationOwnerView } from '../../../shared/comic/publication';
 import { RELEASE_LIMITS, cleanLine, releaseCardOf, type CardCrop, type CardTemplate, type CardTone, type ReleaseCard } from '../../../shared/comic/release/card';
@@ -69,7 +70,7 @@ export const cardWordsFor = (doc: ComicDoc, view: Pick<PublicationOwnerView, 'ra
     ...(view?.rating ? { chip: `Rated ${view.rating}` } : {}),
     lang: doc.format?.language || 'en',
     ...(opts.themeColor ? { themeColor: opts.themeColor } : {}),
-    hasCover: !!doc.cover?.render?.asset?.path,
+    hasCover: bookHasCover(doc) && !!doc.cover?.render?.asset?.path,
     // The Cover card's words under the title, as the server picks them (its one-line story, else the cover's line).
     ...(doc.brief?.logline || doc.cover?.tagline ? { description: doc.brief?.logline || doc.cover?.tagline } : {})
   };

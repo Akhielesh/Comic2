@@ -71,7 +71,7 @@ describe('storyboard QA scene', () => {
     expect(screen.getAllByTestId('storyboard-estimate')).toHaveLength(1);
     expect(screen.getByTestId('storyboard-estimate').textContent).toMatch(/of your usage/);
     expect(end.textContent).not.toMatch(NO_DOLLARS);
-    fireEvent.click(screen.getByRole('button', { name: /^Approve & render/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Approve and draw/ }));
     await waitFor(() => expect(qaOps().some((op) => op.kind === 'act' && (op.payload as { type?: string }).type === 'approve_plan')).toBe(true));
   });
 

@@ -152,7 +152,7 @@ describe('MyComicCard: stage, status and the next step', () => {
     after.setEndAfter(card.lastChild!);
     expect(after.toString()).toMatch(/^Needs you/);
     expect(within(card).getAllByText('Needs you').filter((el) => !el.closest('[aria-hidden="true"]'))).toHaveLength(1);
-    expect(within(card).getByRole('link', { name: 'Next: review the estimate, Spice Market' })).toHaveAttribute('href', '/?view=studio&id=s1&task=conversation');
+    expect(within(card).getByRole('link', { name: 'Next: check the price, Spice Market' })).toHaveAttribute('href', '/?view=studio&id=s1&task=conversation');
   });
 
   it('a finished comic: Read is the next step and the only button beside the menu', () => {

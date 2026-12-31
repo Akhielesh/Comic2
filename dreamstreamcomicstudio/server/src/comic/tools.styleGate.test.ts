@@ -5,7 +5,7 @@
 // it). The tool takes a count (2–6, clamped and said so), named presets, and directions that are refused when they
 // name an artist, studio or brand. Scripted fakes only: no model or provider call, $0.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ComicDoc } from '../../../shared/comic/doc.js';
+import { pageSpecHash, type ComicDoc } from '../../../shared/comic/doc.js';
 import type { SpendAction } from '../../../shared/comic/ops.js';
 import { JOB_TIMINGS } from './jobs.js';
 import { newSession, plannedDoc, testContext, type TestContext } from './orchestrator.fakes.js';
@@ -16,9 +16,11 @@ let ctx: TestContext;
 let turn: DirectorTurn;
 let tools: Map<string, DirectorTool>;
 
-/** A new comic: nothing drawn, no style yet, the default "ask for big spends" policy. */
+/** A new comic: no pages yet, no style yet, the default "ask for big spends" policy. */
 const newComic = (patch: (doc: ComicDoc) => void = () => undefined): ComicDoc => {
   const doc = plannedDoc();
+  doc.pages = [];
+  doc.planStatus = 'none';
   doc.style = { status: 'empty', refs: [], options: [] };
   doc.settings = { ...doc.settings, confirm: 'big', bigSpendUsd: 0.5 };
   patch(doc);
@@ -186,7 +188,7 @@ describe('propose_styles arguments', () => {
     const spec = tools.get('propose_styles')!.spec.function;
     const params = spec.parameters as { properties: Record<string, { type?: string; description?: string; items?: { type?: string } }> };
     // The range and the default live on count only (said once: the description sits in every director prompt).
-    expect(params.properties.count).toEqual({ type: 'integer', description: '2–6, default 3' });
+    expect(params.properties.count).toEqual({ type: 'integer', description: '2–6, default 3 (4 of a page)' });
     expect(params.properties.directions.type).toBe('array');
     expect(params.properties.presetIds).toEqual({ type: 'array', items: { type: 'string' } });
     expect(spec.description).not.toMatch(/max 6/);
@@ -218,5 +220,92 @@ describe('set_style on an ask to see drawn looks', () => {
     setup(newComic(), 'show me 3 looks');
     expect(await setStyle({ name: 'Ink', spec: 'Bold ink outlines, flat colour, soft grey washes for depth.' })).toMatch(/^Style: Ink/);
     expect(await setStyle({ lock: true })).toMatch(/\(locked\)/);
+  });
+});
+
+describe('propose_styles on a page', () => {
+  /** The same comic with its pages written and nothing drawn. */
+  const written = (patch: (doc: ComicDoc) => void = () => undefined): ComicDoc => {
+    const doc = plannedDoc();
+    doc.settings = { ...doc.settings, confirm: 'big', bigSpendUsd: 0.5 };
+    patch(doc);
+    return doc;
+  };
+  const drawn = { status: 'ready' as const, asset: { path: 'x.webp', source: 'generated' as const, at: 1 }, history: [] };
+
+  it('once the pages are written, a set of looks is page 1 in 4 looks, every look named before it is approved', async () => {
+    setup(written(), 'show me some looks');
+    const out = await propose({});
+    expect(out).toMatch(/^Waiting for the user to approve/);
+    expect(gateAction()).toMatchObject({ type: 'render_style_options', pageId: 'pg_1' });
+    expect(gateAction()?.presetIds).toHaveLength(4);
+    expect(gateAction()?.count).toBeUndefined();
+    expect(ctx.session.doc.gate).toMatchObject({ title: 'Page 1 in 4 looks', imageCount: 4, reason: 'policy' });
+  });
+
+  it('takes the page from the tool, else from the person’s own words, and page 0 means small samples', async () => {
+    setup(written(), 'show me 3 looks');
+    await propose({ page: 2, count: 3 });
+    expect(gateAction()).toMatchObject({ pageId: 'pg_2' });
+    expect(ctx.session.doc.gate?.title).toBe('Page 2 in 3 looks');
+    setup(written((d) => (d.pages[0].render = drawn)), 'draw page 3 in 2 different styles');
+    await propose({ presetIds: ['noir-ink', 'woodcut'] });
+    expect(gateAction()).toMatchObject({ pageId: 'pg_3', presetIds: ['noir-ink', 'woodcut'] });
+    setup(written(), 'show me 3 looks');
+    await propose({ page: 0, count: 3 });
+    expect(gateAction()?.pageId).toBeUndefined();
+    expect(gateAction()?.count).toBe(3);
+  });
+
+  it('with pages already drawn and no page named it is small samples, never a page they did not ask for', async () => {
+    setup(written((d) => (d.pages[0].render = drawn)), 'show me 3 other looks');
+    await propose({ count: 3 });
+    expect(gateAction()?.pageId).toBeUndefined();
+  });
+
+  it('a page that is not written: nothing is quoted, and the Director is told what to offer', async () => {
+    setup(newComic(), 'show me page 1 in 4 looks');
+    expect(await propose({})).toMatch(/^Error: The pages are not written yet/);
+    expect(ctx.session.doc.gate).toBeFalsy();
+    setup(written(), 'show me page 9 in 4 looks');
+    expect(await propose({})).toMatch(/^Error: There is no written page 9 \(the comic has 3\)/);
+    expect(ctx.session.doc.gate).toBeFalsy();
+  });
+});
+
+describe('set_style when pages are drawn', () => {
+  const setStyle = (args: Record<string, unknown>) => tools.get('set_style')!.execute(args);
+  const withDrawn = (n: number): ComicDoc => {
+    const doc = plannedDoc();
+    for (const p of doc.pages.slice(0, n)) p.render = { status: 'ready', asset: { path: `${p.id}.webp`, source: 'generated', at: 1 }, history: [], specHash: pageSpecHash(doc, p) };
+    return doc;
+  };
+
+  it('says how many drawn pages go out of date, at their price, and changes nothing until they said yes', async () => {
+    setup(withDrawn(2), 'use the noir look');
+    const before = ctx.session.doc;
+    const out = await setStyle({ presetId: 'noir-ink' });
+    expect(out).toMatch(/^Not changed yet: this makes 2 drawn pages out of date \(redrawing ≈ \$\d/);
+    expect(out).toContain('confirm:true');
+    expect(ctx.session.doc.style).toEqual(before.style);
+    expect(ctx.session.doc.format).toEqual(before.format);
+    expect(await setStyle({ presetId: 'noir-ink', confirm: true })).toMatch(/^Style: Noir ink/);
+    expect(ctx.session.doc.style.presetId).toBe('noir-ink');
+  });
+
+  it('nothing drawn, or nothing that goes out of date: it applies at once', async () => {
+    setup(withDrawn(0), 'use the noir look');
+    expect(await setStyle({ presetId: 'noir-ink' })).toMatch(/^Style: Noir ink/);
+    setup(withDrawn(1), 'keep this style');
+    expect(await setStyle({ lock: true })).toMatch(/\(locked\)/);
+  });
+
+  it('a look they asked for by name counts as theirs; one the Director picks does not', async () => {
+    setup(withDrawn(0), 'make it noir please');
+    await setStyle({ presetId: 'noir-ink' });
+    expect(ctx.session.doc.style.chosen).toBe(true);
+    setup(withDrawn(0), 'a story about a lighthouse');
+    await setStyle({ presetId: 'noir-ink' });
+    expect(ctx.session.doc.style.chosen).toBeUndefined();
   });
 });
