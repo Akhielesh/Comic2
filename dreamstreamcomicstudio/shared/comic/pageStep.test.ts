@@ -86,7 +86,7 @@ const check = (page: Page, qc: Partial<QcReport>) => {
 
 describe('pageStepOf: the one step a drawn page leads with', () => {
   it('a fine page is read from here', () => {
-    expect(stepOf(book(3), 2)).toEqual({ pageId: 'p2', n: 2, kind: 'fine', line: 'Page 2 is ready to read.', step: { label: 'Read from here', does: { type: 'read' } }, nextPageId: 'p3' });
+    expect(stepOf(book(3), 2)).toEqual({ pageId: 'p2', n: 2, kind: 'fine', line: 'Page 2 is ready to read.', step: { label: 'Read from here', does: { type: 'read' } } });
   });
 
   it('a fault says what it is and opens the fixes of that very panel', () => {

@@ -13,7 +13,7 @@
 // page. Drawn looks keep ≤ 480 px copies and their versions; prices print through formatCostForUser (governed users never
 // see dollars).
 
-import React, { Suspense, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import type { ComicDoc, StyleOption } from '../../../shared/comic/doc';
 import { chosenLookId, lookRetries } from '../../../shared/comic/keptLook';
@@ -34,6 +34,7 @@ import { lookPictureOf, pageLooksOffer, pickLookWords } from '../style/lookPick'
 import { LetteringView } from '../style/LetteringView';
 import { LookGallery, LookStarters } from '../style/LookGallery';
 import { LookView } from '../style/LookView';
+import { onLooksAsked, takeLooksAsked } from '../style/openLooks';
 import { SwitchLook, switchWords } from '../style/SwitchLook';
 import { YourDrawingsTile } from '../style/YourDrawingsTile';
 import { useStyleSwitch } from '../style/useStyleSwitch';
@@ -168,6 +169,14 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
   const [open, setOpen] = useState<string | null>(null);
   const [using, setUsing] = useState<string | null>(null);
   const question = useRef<HTMLDivElement>(null);
+  // "All looks" in the chat opens this tab where the looks are, also when it is on screen already.
+  useEffect(() => {
+    const show = () => {
+      if (takeLooksAsked()) setSection('looks');
+    };
+    show();
+    return onLooksAsked(show);
+  }, []);
   const drawnList = useRef<HTMLUListElement>(null);
   const go = (next: string) => {
     setAsking(null);

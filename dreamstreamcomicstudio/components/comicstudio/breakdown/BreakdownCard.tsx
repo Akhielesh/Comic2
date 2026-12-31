@@ -81,7 +81,10 @@ import {
 } from '../../../shared/comic/plan';
 import type { DocOp, StudioAction } from '../../../shared/comic/ops';
 import { planUsd } from '../../../shared/comic/priceBook';
-import { offerOpen } from '../../../shared/comic/workPlan';
+import { boardTray, changedPagesLabel, changedPagesOffer } from '../../../shared/comic/direct/tray';
+import { everyPageHasPicture } from '../../../shared/comic/direct/pictured';
+import { SEE_WHAT_CHANGED } from '../../../shared/comic/chipPolicy';
+import { bookHold } from '../board/bookHold';
 import { layoutFitFix } from '../../../shared/comic/layoutFit';
 import { needMeter } from '../../../shared/comic/density';
 import { letteringAspect } from '../../../shared/comic/lettering/layout';
@@ -631,14 +634,15 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
   const icon = <LayoutTemplate className="h-4 w-4" aria-hidden />;
   const tileW = compact ? TILE_W_COMPACT : TILE_W;
 
-  // The Book card holds the one price and Approve of an unanswered offer: no second one here.
-  const offered = offerOpen(doc);
+  // The Book card holds the one price and Approve of an unanswered offer, and the run it started draws the rest: no
+  // second price here, on the card or in a page's details.
+  const hold = inGate ? null : bookHold(doc, { planning: !!studio.writingPages });
   if (!doc.pages.length) {
     const writeUsd = planUsd(doc.format.pageCount || 1, byok, prices);
     return (
       <CardShell title={title} icon={icon} aria-label="Your pages" className="min-w-0 max-w-full">
         <p className="text-[13px] text-[var(--ds-muted)]">There are no pages yet. Tell me about the story and I’ll plan them. You’ll see every page here before anything is drawn.</p>
-        {!inGate && !offered && (
+        {!inGate && !hold && (
           <div className="mt-3">
             {doc.handmade?.text?.confirmedAt ? (
               // A handmade book's storyboard is made on the Book bench (its own words, its own stated price).
@@ -816,7 +820,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
         void run(`fit:${page.id}`, { type: 'patch', ops });
       };
     }
-    if (!inGate && (heldBack || anyway)) {
+    if (!inGate && !hold && (heldBack || anyway)) {
       if (heldBack && f?.anywayUsd !== undefined) out.anywayUsd = f.anywayUsd;
       out.onAnyway = (on) => {
         keep();
@@ -834,7 +838,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
         book={book}
         picture={<PagePicture tile={selected} doc={doc} book={book} studio={studio} large />}
         byok={byok}
-        inGate={inGate}
+        inGate={inGate || !!hold}
         open={detailsOpen}
         pro={pro}
         onToggle={() => setDetailsOpen((v) => !v)}
@@ -852,7 +856,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
         s={selected.summary}
         {...(selected.layout ? { layout: selected.layout } : {})}
         byok={byok}
-        inGate={inGate}
+        inGate={inGate || !!hold}
         open={detailsOpen}
         pro={pro}
         picture={(spot) => <PagePicture tile={selected} doc={doc} book={book} studio={studio} large spot={spot} />}
@@ -874,11 +878,22 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
 
   // ── Footer: one primary action ──
   let primary: React.ReactNode = null;
-  if (!inGate && !(offered && !quote.nothing)) {
+  if (!inGate && !(hold && (!quote.nothing || coverNeeds))) {
     if (!quote.nothing) {
-      const drawLabel = drawWhat(quote.pageIds.length, quote.sheetIds.length);
+      // Every page has a picture and some changed: the board's own step, by its name. Where a panel can be drawn on its own
+      // the board sells that, for less, so the card opens it.
+      const tray = approved && !subset && everyPageHasPicture(doc) ? boardTray(doc, { byok, ...(prices ? { prices } : {}) }) : null;
+      const changed = tray && changedPagesOffer(doc, { byok, ...(prices ? { prices } : {}) }, tray);
+      const only = quote.pageIds.length === 1 ? doc.pages.find((p) => p.id === quote.pageIds[0]) : undefined;
+      const drawLabel = changed && changed.pageNs.length === quote.pageIds.length
+        ? changedPagesLabel(changed)
+        : tray ? `Redraw ${only ? `page ${only.n}` : plural(quote.pageIds.length, 'page')}` : `Draw ${drawWhat(quote.pageIds.length, quote.sheetIds.length)}`;
       primary =
-        !approved && !subset ? (
+        tray?.items.some((i) => i.kind === 'panel' && !i.pinsOnly) ? (
+          <PrimaryButton size="sm" className="tap-target" onClick={() => studio.setTab('pages')}>
+            {SEE_WHAT_CHANGED.label}
+          </PrimaryButton>
+        ) : !approved && !subset ? (
           <PrimaryButton
             size="sm"
             className="tap-target"
@@ -901,7 +916,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
               else if (quote.pageIds.length) void run('draw', { type: 'render_pages', pageIds: quote.pageIds, quotedUsd: quote.usd });
             }}
           >
-            Draw {drawLabel} · {cost.badge(quote.usd)}
+            {drawLabel} · {cost.badge(quote.usd)}
           </PrimaryButton>
         );
     } else if (allDrawn && coverNeeds && !coverBusy && book.cover.quoteUsd) {
@@ -935,13 +950,15 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
       ? `Drawing ${plural(drawing, 'page')}. They appear here as they finish.`
       : allDrawn
         ? coverNeeds && !coverBusy
-          ? book.cover.status === 'stale'
-            ? 'Every page is drawn. The title, look or characters changed since the cover was drawn.'
-            : 'Every page is drawn. The cover is the last step.'
+          ? hold
+            ? hold.words
+            : book.cover.status === 'stale'
+              ? 'Every page is drawn. The title, look or characters changed since the cover was drawn.'
+              : 'Every page is drawn. The cover is the last step.'
           : 'Every page is drawn. Ask for changes any time. Only what you change is redrawn.'
         : !quote.nothing
-          ? offered
-            ? 'Your Book card has the price. Nothing is drawn until you approve it.'
+          ? hold
+            ? hold.offered ? 'Your Book card has the price. Nothing is drawn until you approve it.' : hold.words
             : `${approved ? '' : 'Nothing is drawn until you approve. '}${plural(quote.imageCount, 'picture')}${byok ? ', on your own key' : ''}.`
           : null;
   const note = inGate ? null : [heldNote, baseNote].filter(Boolean).join(' ') || null;
@@ -995,7 +1012,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
               Read the plan
             </GhostButton>
           )}
-          {!inGate && !offered && pro && !approved && !quote.nothing && !subset && (
+          {!inGate && !hold && pro && !approved && !quote.nothing && !subset && (
             <GhostButton size="sm" className="tap-target" busy={isPending('approve-only')} disabled={starting} onClick={() => void run('approve-only', { type: 'approve_plan' })}>
               Approve only
             </GhostButton>

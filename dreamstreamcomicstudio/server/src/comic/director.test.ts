@@ -100,6 +100,18 @@ describe('runDirectorTurn', () => {
     expect(reply.nextSteps!.filter((s) => s.action)).toHaveLength(1);
   });
 
+  it('a price the reply brought for a picture nobody named gives way to the one that mends the page', async () => {
+    const session = newSession(lakeDrawnDoc());
+    expect(session.doc.cover.render.status).not.toBe('ready');
+    const ctx = testContext(session, { llm: scriptedLlm({ director: [{ text: 'The duck has two heads there.', toolCalls: [toolCall('c1', 'offer_next', { steps: ['Make the cover'] })] }, { text: 'The duck has two heads there.' }] }) });
+    await runDirectorTurn(ctx, { text: 'page 1 looks wrong', attachments: [] });
+    await ctx.settled();
+    expect(ctx.imagesFake.calls).toHaveLength(0);
+    const steps = session.doc.conversation.at(-1)!.nextSteps!;
+    expect(steps[0]).toMatchObject({ label: 'Redraw page 1', action: { type: 'render_pages', pageIds: [session.doc.pages[0].id] } });
+    expect(steps.map((s) => s.label)).not.toContain('Make the cover');
+  });
+
   it.each(['page 1 is too dark again', 'the way you draw the faces is horrible', 'the characters are not matching, make them the same', 'page 1 is cut off again'])('nor does "%s": the words the card hears as a complaint never spend', async (text) => {
     const session = newSession(lakeDrawnDoc());
     const ctx = testContext(session, { llm: scriptedLlm({ director: [{ text: 'On it.', toolCalls: [toolCall('c1', 'edit_page', { page: 1, instruction: 'more light' })] }, { text: 'I would draw it with more light.' }] }) });

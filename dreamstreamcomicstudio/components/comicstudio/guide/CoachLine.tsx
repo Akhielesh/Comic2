@@ -16,6 +16,7 @@ import { FOCUS_RING, MUTED, RISE_IN } from '../../chat/studioDesign';
 import { Button } from '../../ds/Button';
 import type { Voice } from '../../../shared/comic/voice';
 import { feel } from '../mobile/feedback';
+import { handFocusToMain } from '../handFocus';
 import { tipText, type CoachStep, type CoachTipId } from './guideModel';
 
 export interface CoachLineProps {
@@ -27,22 +28,6 @@ export interface CoachLineProps {
   onSkip(): void;
   onDismissTip(id: CoachTipId): void;
 }
-
-/**
- * Where focus goes when Skip takes the coach row (and Skip with it) away: the studio's main region, made focusable for
- * that one moment only (a tabindex left on it would take focus on every click inside it), so the next Tab carries on
- * from the work instead of the top of the page.
- */
-const handFocusToMain = (): void => {
-  if (typeof document === 'undefined') return;
-  const main = document.getElementById('studio-main');
-  if (!main) return;
-  if (!main.hasAttribute('tabindex')) {
-    main.setAttribute('tabindex', '-1');
-    main.addEventListener('blur', () => main.removeAttribute('tabindex'), { once: true });
-  }
-  main.focus({ preventScroll: true });
-};
 
 /** Esc that only cancels an input method's composition (Japanese, Chinese, Korean…) is the editor's, never the tip's. */
 const composing = (e: KeyboardEvent): boolean => e.isComposing || e.keyCode === 229;

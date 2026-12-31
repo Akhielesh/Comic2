@@ -54,6 +54,7 @@ import { useAction } from '../conversation/cards/useAction';
 import { leftText, spendButtonName, stepPriceText } from '../conversation/cards/workPlanWords';
 import { LookArt } from '../library/LookArt';
 import { KitArt } from '../library/KitArt';
+import { askForLooks } from '../style/openLooks';
 import { SwitchLook, switchWords } from '../style/SwitchLook';
 import { BookPartsPanel, BookPartsRow } from './BookParts';
 import { chosenLookUrl, drawnLookTiles, type LookChoice } from './drawnLookTiles';
@@ -403,8 +404,10 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
   const lookUrl = drawingLook || kitLook ? undefined : chosenLookUrl(doc, studio);
   // What a new look does to the pages that are drawn: asked about once, here as everywhere else. Nothing drawn, nothing to ask.
   const words = switchWords(doc);
+  const drawnLooks = drawnLookTiles(doc, studio, pick);
+  const inUse = drawnLooks.find((l) => l.on)?.name;
   const looks: LookChoice[] = [
-    ...drawnLookTiles(doc, studio, pick),
+    ...drawnLooks,
     ...(kit
       ? [
           {
@@ -433,10 +436,11 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
           }
         ]
       : []),
-    ...rankPresets(doc, { withSampleArt: true }).map((id) => {
-      const name = getStylePreset(id)?.name ?? id;
-      return { id, label: name, name, art: <LookArt presetId={id} size="tile" alt="" />, on: id === presetId, words, use: () => setLook(id) };
-    })
+    ...rankPresets(doc, { withSampleArt: true })
+      .map((id) => ({ id, name: getStylePreset(id)?.name ?? id }))
+      // The look the book is drawn in stands above, as its own page: never offered again as if it were another.
+      .filter(({ name }) => name !== inUse)
+      .map(({ id, name }) => ({ id, label: name, name, art: <LookArt presetId={id} size="tile" alt="" />, on: id === presetId, words, use: () => setLook(id) }))
   ];
   const lookTiles: PickerTile[] = looks.map(({ name: _name, words: asks, use, ...tile }) => ({
     ...tile,
@@ -516,6 +520,7 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
                   className={cn('tap-target min-h-11 self-start text-[13px] font-medium underline underline-offset-2', INK, FOCUS_RING)}
                   onClick={() => {
                     openLooks(false);
+                    askForLooks();
                     studio.setTab?.('style');
                   }}
                 >

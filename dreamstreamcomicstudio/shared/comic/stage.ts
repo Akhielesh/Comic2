@@ -625,7 +625,8 @@ const nextLabel = (facts: StageFacts): string => {
     case 'draw_pages':
       return 'Draw the pages';
     case 'draw_rest':
-      return 'Draw the rest';
+      // Drawn pages that changed are drawn again with it: then it is more than the rest.
+      return facts.outOfDate + (facts.redrawFailed ?? 0) > 0 ? 'Draw the pages' : 'Draw the rest';
     case 'publish':
       return 'Read and publish';
     case 'update_published':

@@ -193,7 +193,7 @@ export interface ComicReaderViewProps {
    */
   overlay?: React.ReactNode;
   /**
-   * The author's working status in the toolbar ("6 of 12 pages drawn · 1 out of date"), for the comic's owner in the
+   * The author's working status in the toolbar ("7 of 12 pages drawn · 1 changed"), for the comic's owner in the
    * studio's Read tab only. Off by default: a reader of a shared or public comic never sees how far its drawing got.
    */
   showDrawnStatus?: boolean;
@@ -1086,8 +1086,8 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
 
   // ── Labels ────────────────────────────────────────────────────────────────
   // Pages in the reading order (anything with art, an out-of-date page included): page numbering.
-  // "Drawn" means one thing everywhere (the board's Pages badge, the timeline, here): drawn AND current.
-  // An out-of-date page still reads (it has art) and is counted apart: "6 of 12 pages drawn · 1 out of date".
+  // "Drawn" means one thing everywhere (the strip, both badges, here): the page has a picture (shared/comic/stage.ts).
+  // One that changed since still reads, and is named beside the count: "7 of 12 pages drawn · 1 changed".
   const drawn = drawnCount(doc);
   const shown = (currentView?.items ?? []).map((i) => items[i]).filter(Boolean);
   const endWords = t(closingWords(doc) === 'The End' ? 'theEnd' : 'toBeContinued');

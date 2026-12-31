@@ -305,11 +305,11 @@ describe('stage boundaries', () => {
     expect(comicStage(doc).next).toEqual({ key: 'update_published', label: 'Publish your changes', place: 'share' });
   });
 
-  it('pages still to draw and a changed one: every page with a picture counts, and drawing the rest leads', () => {
+  it('pages still to draw and a changed one: every page with a picture counts, and drawing them leads', () => {
     const doc = planned(12);
     drawnPages(doc, 7);
     doc.pages[2].render = render('stale', picture());
-    expect(comicStage(doc).line).toBe('Drawing · 7 of 12 pages drawn · 1 changed · Next: draw the rest');
+    expect(comicStage(doc).line).toBe('Drawing · 7 of 12 pages drawn · 1 changed · Next: draw the pages');
   });
 
   it('a summary stored before these words reads the same facts, in the new words', () => {

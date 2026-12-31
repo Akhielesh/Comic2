@@ -718,7 +718,10 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
   const decided = !!take && (kept || wentBack);
   const askedByCard = !!take && !decided && liveCards.some((c) => c.type === 'change');
   // With the pages on screen beside the chat, a chip that only opens them would do nothing.
-  const offered = chipsFor(msg, studio.doc, { fallback: true }).filter((c) => !(studio.pagesInView && opensPages(c.step)));
+  const allChips = chipsFor(msg, studio.doc, { fallback: true });
+  const offered = allChips.filter((c) => !(studio.pagesInView && opensPages(c.step)));
+  // Its next step is on those pages, so nothing left here is the main one.
+  const nextInView = allChips.length > offered.length && allChips[0] !== offered[0];
   const chips = showSuggestions && !askedByCard
     ? chipPolicy(
         voiceChips(decided ? stepsOnceDecided(offered, (c) => c.step) : offered, sv.voice, studio.doc, (c) => c.step, (step) => ({ step })).filter((c) => canReadAloud || !isReadToMeStep(c.step)),
@@ -804,7 +807,7 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
           <NextStepChips
             chips={chips}
             studio={studio}
-            quiet={liveCards.some((c) => isBlockingCard(c, studio.doc))}
+            quiet={nextInView || liveCards.some((c) => isBlockingCard(c, studio.doc))}
             {...(take && !decided && studio.doc ? { onKeep: () => keepTake(studio.doc!.id, take.path) } : {})}
             {...(decided ? { note: wentBack ? 'The earlier picture is back.' : 'Kept.' } : {})}
           />

@@ -64,7 +64,7 @@ import { aspectNumber, pageAspectOf } from './balloonGeometry';
 import { storyboardOffered } from '../confidence/storyboardModel';
 import { drawWhat, estimateDraw, estimateOne, hasImage, heldBackPages, isBusy, jobModel, openPageRenderGate, pageDrawUsd, pageVisualStatus, pagesForIds, plural, renderModelNickname, sheetVisualStatus, studioByok } from './boardModel';
 import { HeldBackNote } from './HeldBackNote';
-import { bookHold, type BookHold } from './bookHold';
+import { bookHold, coverHold, type BookHold } from './bookHold';
 import { useCostFormat, type CostFormat } from './costFormat';
 import { useStudioPrices } from '../usage/useStudioPrices';
 import { OVERLINE, STATUS_INK, TONE_TEXT, TWO_LINE_TEXT } from '../../chat/studioDesign';
@@ -840,6 +840,7 @@ const PlanHeader: React.FC<{
   // drawing of several failed (each keeps its earlier picture) is there still one button for them here.
   const drawnThrough = everyPageHasPicture(doc);
   const triesAgain = drawnThrough && toDraw > 1 && !doc.pages.some((p) => pageChanged(doc, p));
+  const again = quote.pageIds.some((id) => doc.pages.some((p) => p.id === id && hasImage(p.render)));
   // Pages the plan check leaves out of this Render all: said in words beside the price (which leaves them out too),
   // and the label counts what it draws instead of "all" / "remaining".
   const held = heldBackPages(doc, quote.heldBackIds);
@@ -851,7 +852,8 @@ const PlanHeader: React.FC<{
         ? 'Approve and draw all'
         : toDraw === doc.pages.length
           ? 'Draw all pages'
-          : `Draw ${toDraw} more`;
+          // "more" only for pages without a picture yet: a changed page among them is drawn again.
+          : again ? `Draw ${plural(toDraw, 'page')}` : `Draw ${toDraw} more`;
 
   const sizes = (
     <Segmented<PagesDensity>
@@ -1107,11 +1109,10 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
   const takeLanded = studio.takeLanded;
   const changed = useMemo(() => new Set(doc.pages.filter((p) => pageChanged(doc, p)).map((p) => p.id)), [doc]);
   const trayWork = useMemo(() => changed.size > 0 || doc.pages.some((p) => trayMayShow(doc, p, takeLanded)), [doc, takeLanded, changed]);
-  // One thing for sale at a time: the Book card or its run, then an open approval, then the pages, then the cover. It
-  // also waits while the pages are being drawn again: that run may draw a character's picture first, and a cover drawn
-  // before it would be out of date at once and paid for twice.
-  const hold = useMemo(() => bookHold(doc), [doc]);
-  const coverLater = useMemo(() => everyPageHasPicture(doc) && (changed.size > 0 || doc.pages.some((p) => isBusy(p.render))), [doc, changed]);
+  // One thing for sale at a time: the Book card or its run, then an open approval, then the pages, then the cover.
+  const planning = !!studio.writingPages;
+  const hold = useMemo(() => bookHold(doc, { planning }), [doc, planning]);
+  const coverLater = useMemo(() => !!coverHold(doc, { planning }) || (changed.size > 0 && everyPageHasPicture(doc)), [doc, changed, planning]);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [chosenDensity, setChosenDensity] = useState<PagesDensity | null>(storedDensity);
   const density = chosenDensity ?? defaultDensity(doc, ff.widthClass === 'compact');
@@ -1332,7 +1333,7 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
             textOpen={coverText}
             onTextOpenChange={setCoverText}
             waiting={!!gateTargets?.cover}
-            held={!!hold || coverLater || (doc.gate?.status === 'open' && doc.gate.action.type === 'render_cover')}
+            held={coverLater}
           />
         )}
         {pages.map((page) => (

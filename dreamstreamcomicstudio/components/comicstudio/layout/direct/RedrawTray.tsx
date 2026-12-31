@@ -26,7 +26,7 @@
 // moves to the Approve when it appears and back to Redraw all (or the status line) when it goes. Thumbnails follow the
 // studio's safety rule: a drawing over the comic's rating, or still being checked, shows the veil's words, not the art.
 
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, RotateCcw } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
 import type { AssetRef, ComicDoc } from '../../../../shared/comic/doc';
@@ -47,6 +47,7 @@ import type { StudioActOutcome, StudioController } from '../../types';
 import { actOutcomeOf } from '../../actOutcome';
 import { drawWhat } from '../../board/boardModel';
 import { useCostFormat } from '../../board/costFormat';
+import { handFocusToMain } from '../../handFocus';
 import { drawButtonFor, GhostButton, useClickGuard } from '../../board/ui';
 import { useFormFactor } from '../../mobile/useFormFactor';
 import { BottomSheet } from '../../mobile/sheets/BottomSheet';
@@ -194,6 +195,7 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
   const offerRef = useRef<HTMLButtonElement>(null);
   const askRef = useRef<HTMLButtonElement>(null);
   const wasAsking = useRef(false);
+  const trayRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const on = () => setOnline(true);
@@ -280,7 +282,15 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
   const manyDraw = useRef(false);
   manyDraw.current = board && tray.busy.length > 0 && (manyDraw.current || tray.busy.length > 1);
 
-  if (held && !run) return null;
+  // Held: nothing to buy here. A take that just landed keeps its comparison and its free way back (a phone's list is a
+  // sheet behind the bar, so there it waits with the bar).
+  if (held && !run) {
+    return take && !phone ? (
+      <section aria-label="Redraw tray" className={cn('min-w-0', className)} data-testid="redraw-tray" data-state="held">
+        <ChangeCard studio={studio} doc={doc} page={take} byok={byok} phone={false} kid={kid} rating={rating} held onKeep={() => bump((n) => n + 1)} />
+      </section>
+    ) : null;
+  }
   if (!tray.items.length && (!tray.busy.length || manyDraw.current) && !take && !run) return null;
 
   const pageOf = (id: string) => doc.pages.find((p) => p.id === id);
@@ -442,7 +452,7 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
       ? `Redrawing ${run!.done + 1} of ${run!.total}…`
       : run?.ended ?? (offer && offerNote ? offerNote : online ? '' : 'You’re offline. Redraw when you’re back online.');
   const offerCarryOn = !!paused && pausedState === 'unknown' && !studio.busy && online;
-  // Whole pages of the board are sold as one job: here, or by "Draw 5 more" above while some page has no picture yet.
+  // Whole pages of the board are sold as one job: here, or by "Draw 5 pages" above while some page has no picture yet.
   // A sum of their prices beside it would be a second price for the same pages.
   const changedJobs = tray.items.filter((i) => !i.pinsOnly);
   const soldWhole = board && (!!offer || (changedJobs.length > 1 && changedJobs.every((i) => i.kind === 'page')));
@@ -577,11 +587,13 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
 
   return (
     <section
+      ref={trayRef}
       aria-label="Redraw tray"
       data-testid="redraw-tray"
       data-state={held ? 'held' : running ? 'running' : approving ? 'approve' : offer ? 'offer' : tray.items.length ? (tray.items.length > 1 ? 'many' : 'one') : tray.busy.length ? 'drawing' : 'take'}
       className={cn('min-w-0', className)}
     >
+      {board && <FocusHandOn within={trayRef} />}
       {held ? null : offer ? (
         // One thing to do, one price. The words wrap above the buttons on a narrow screen.
         <div className={cn(bar, 'flex-wrap justify-between py-2')}>
@@ -661,6 +673,25 @@ export const RedrawTray: React.FC<RedrawTrayProps> = ({ studio, doc, byok, price
       )}
     </section>
   );
+};
+
+/**
+ * Inside the tray, so its clean-up runs while the tray is still on the page: when the tray goes with the button that was
+ * just used (its pages are on their way), focus is handed on instead of falling to the top of the page.
+ */
+const FocusHandOn: React.FC<{ within: React.RefObject<HTMLElement | null> }> = ({ within }) => {
+  const tray = useRef<HTMLElement | null>(null);
+  // Kept here: a child's layout effect runs before its parent's ref is set, and the ref is empty again at clean-up.
+  useEffect(() => {
+    tray.current = within.current;
+  });
+  useLayoutEffect(
+    () => () => {
+      if (tray.current?.contains(document.activeElement)) handFocusToMain();
+    },
+    []
+  );
+  return null;
 };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;

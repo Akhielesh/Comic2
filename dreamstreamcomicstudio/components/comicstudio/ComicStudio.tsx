@@ -135,6 +135,7 @@ import { INSIGHTS_KIND_ORDER } from '../../shared/comic/modelInsights';
 import { recentLabel } from './insights/copy';
 import { spendSummary } from './insights/insightsModel';
 import { SpendByKindList } from './insights/OverviewTab';
+import { liveStep } from './stage/liveStep';
 import { StageStrip, stageStripOneRow } from './stage/StageStrip';
 import { bookAtRest, isDrawing, pagesDrawnBadge, phoneStep, PLACE_HINT } from './stage/stageMarks';
 import { RemovePhotos } from './handmade/RemovePhotos';
@@ -1506,7 +1507,7 @@ export const ComicStudioShell: React.FC<
   const nextStep: TitleNext | undefined =
     stageNow && !atRest
       ? {
-          label: phoneStep(stageNow.next, !!studio.writingPages),
+          label: liveStep(doc, facts, !!studio.writingPages)?.words ?? phoneStep(stageNow.next, !!studio.writingPages),
           hint: PLACE_HINT[stageNow.next.place],
           onGo: () => goToStage(stageNow.next.place)
         }
@@ -1764,7 +1765,7 @@ export const ComicStudioShell: React.FC<
         onDismissTip={coach.dismissTip}
       />
 
-      {/* focus:outline-none: the coach's Skip hands focus here for a moment (CoachLine handFocusToMain), never a ring. */}
+      {/* focus:outline-none: a control that takes itself away hands focus here for a moment (handFocus.ts), never a ring. */}
       <main id="studio-main" className="flex min-h-0 min-w-0 flex-1 overflow-clip focus:outline-none">
         {railDocked && <aside aria-label="Comic workspace navigation" data-persistent-stage-navigation className={cx('min-h-0 shrink-0 border-r border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)]', navigationExpanded ? 'w-56' : 'w-14')}>
           {/* Where the open panel is a sheet, the sheet's panel is the one the header's toggle opens (PANEL_ID). */}

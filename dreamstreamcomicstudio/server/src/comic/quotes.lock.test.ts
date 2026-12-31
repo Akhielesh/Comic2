@@ -10,6 +10,7 @@ import { estimateJobs, formatUsd, getImageModel, type ImageJobKind } from '../..
 import { estimateDocJobs, quoteLockOf, quoteRenderPages, summarizeBook, unitPrice } from '../../../shared/comic/plan.js';
 import { sheetRefs } from '../../../shared/comic/refRanking.js';
 import { overlayFix, textlessCoverQuote } from './i18n/index.js';
+import { closingSteps } from './closingSteps.js';
 import { routeIntent } from './intents.js';
 import { estimateSpendAction, nextStepsFor } from './jobs.js';
 import { newSession, plannedDoc, testContext } from './orchestrator.fakes.js';
@@ -151,25 +152,21 @@ describe('next-step chips on a Pro-locked comic', () => {
 });
 
 describe('$0 intents on a Pro-locked comic', () => {
-  it('"how much will it cost?" quotes what is left on Pro, and its chips are Pro-priced', () => {
+  it('"how much will it cost?" quotes what is left on Pro', () => {
     const doc = legacyPro();
     const routed = routeIntent(doc, 'how much will it cost?');
     const left = pro(doc, [{ kind: 'page', count: 2 }, { kind: 'sheet', count: 2 }, { kind: 'cover', count: 1 }]);
     expect(routed?.reply).toContain(`is about ${formatUsd(left)}.`);
-    const draw = routed?.nextSteps?.find((s) => s.label === 'Draw 2 pages');
-    expect(draw?.usd).toBe(pro(doc, [{ kind: 'page', count: 2 }, { kind: 'sheet', count: 2 }]));
-    // A page is drawn and the cover is not: the cover chip is quoted on Pro too.
-    expect(routed?.nextSteps?.find((s) => s.label === 'Make the cover')?.usd).toBe(pro(doc, [{ kind: 'cover', count: 1 }]));
   });
 
-  it('"what\'s left?" chips are Pro-priced; nothing left to draw offers a Pro-priced cover', () => {
+  it('the next steps the route adds to an answer about the pages are Pro-priced', () => {
     const doc = legacyPro();
-    expect(routeIntent(doc, "what's left?")?.nextSteps?.find((s) => s.label === 'Draw 2 pages')?.usd).toBe(pro(doc, [{ kind: 'page', count: 2 }, { kind: 'sheet', count: 2 }]));
+    const steps = (d: ComicDoc) => closingSteps({ after: d, shown: d, cards: [], voice: 'balanced', byok: false });
+    expect(steps(doc).find((s) => s.action?.type === 'render_pages')?.usd).toBe(pro(doc, [{ kind: 'page', count: 2 }, { kind: 'sheet', count: 2 }]));
     const done = legacyPro();
     done.pages = [done.pages[0]];
-    const routed = routeIntent(done, 'draw all the pages');
-    expect(routed?.kind).toBe('nothing_to_draw');
-    expect(routed?.nextSteps?.find((s) => s.label === 'Make the cover')?.usd).toBe(pro(done, [{ kind: 'cover', count: 1 }]));
+    expect(routeIntent(done, 'draw all the pages')?.kind).toBe('nothing_to_draw');
+    expect(steps(done).find((s) => s.label === 'Make the cover')?.usd).toBe(pro(done, [{ kind: 'cover', count: 1 }]));
   });
 });
 

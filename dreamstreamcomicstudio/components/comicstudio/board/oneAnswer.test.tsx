@@ -11,7 +11,7 @@ import { pageChanged } from '../../../shared/comic/direct/pictured';
 import { partsOf } from '../../../shared/comic/parts';
 import { applyOps, type DocOp } from '../../../shared/comic/ops';
 import { formatUsd } from '../../../shared/comic/models';
-import { comicStage } from '../../../shared/comic/stage';
+import { comicStage, stageFacts } from '../../../shared/comic/stage';
 // The two files say what sign-in adds to a request: the server code below is type-checked with the website here.
 import type {} from '../../../server/src/middleware/auth';
 import type {} from '../../../server/src/middleware/requireAdmin';
@@ -19,6 +19,7 @@ import { closingSteps } from '../../../server/src/comic/closingSteps';
 import { withPictureMarks } from '../../../server/src/comic/jobs';
 import { registryPriceBook } from '../../../server/src/comic/models/index';
 import { plannedDoc } from '../../../server/src/comic/orchestrator.fakes';
+import { liveStep } from '../stage/liveStep';
 import { phoneStep } from '../stage/stageMarks';
 import { makeStudio } from './__fixtures__/sampleDoc';
 import { PagesTab } from './PagesTab';
@@ -75,7 +76,7 @@ const answersOf = async (doc: ComicDoc): Promise<Answers> => {
     .queryAllByRole('button')
     .map((b) => [b.textContent ?? '', document.getElementById(b.getAttribute('aria-describedby') ?? '')?.textContent ?? ''].join(' ').trim())
     .filter((t) => MONEY.test(t));
-  return { strip: [next.label, phoneStep(next)], chip, selling, board: document.body.textContent ?? '' };
+  return { strip: [next.label, liveStep(doc, stageFacts(doc))?.words ?? phoneStep(next)], chip, selling, board: document.body.textContent ?? '' };
 };
 /** The board sells one thing: the chat's first chip, by the same name and at the same price. */
 const expectOneOffer = ({ chip, selling }: Answers) => {
@@ -107,8 +108,8 @@ describe('one answer to "what now?"', () => {
     doc.gate = { id: 'g', action: { type: 'render_style_options' }, title: 'Four looks', summary: '', estimateUsd: 0.1, imageCount: 4, model: 'x', createdAt: 1, status: 'open', reason: 'policy' } as Gate;
     const a = await answersOf(doc);
     expect(a.strip).toEqual(['Check the price', 'Waiting for your yes']);
-    expect(a.chip?.label).not.toBe('See your book');
-    expect(a.chip?.action).toBeUndefined();
+    // Nothing under the reply competes with the approval: its own buttons are the next step.
+    expect(a.chip).toBeUndefined();
     expect(a.selling).toEqual([]);
     expect(a.board).toContain('Pick a look in the chat first.');
     expect(screen.queryByRole('button', { name: 'See your book' })).toBeNull();
@@ -120,8 +121,29 @@ describe('one answer to "what now?"', () => {
     const a = await answersOf(doc);
     expect(a.board).toContain('Your book waits for your answer.');
     expect(a.board).not.toContain('Approve it in the chat');
-    expect(a.chip?.label).not.toBe('See your book');
+    expect(a.chip).toBeUndefined();
     expect(a.selling).toEqual([]);
+  });
+
+  it('the looks are being drawn: nobody waits for a yes, and nothing is for sale', async () => {
+    const doc = offered();
+    doc.style = { ...doc.style, status: 'drafted', chosen: false };
+    doc.style.options = [{ id: 'lk_1', name: 'Noir ink', spec: 'ink', pageId: doc.pages[0].id, render: { ...emptyRender(), status: 'rendering' } }];
+    const a = await answersOf(doc);
+    expect(a.strip[1]).toBe('Drawing your looks');
+    expect(a.board).toContain('Pick a look in the chat first.');
+    expect(a.chip).toBeUndefined();
+    expect(a.selling).toEqual([]);
+  });
+
+  it('the run draws its cover last: that is said, not "ready to publish"', async () => {
+    const doc = finished();
+    doc.cover.render = { ...emptyRender(), status: 'rendering' };
+    doc.workPlan = { ...book('running'), steps: book('running').steps.map((s) => ({ ...s, status: s.kind === 'cover' ? ('running' as const) : ('done' as const) })) };
+    const a = await answersOf(doc);
+    expect(a.strip[1]).toBe('Drawing your cover');
+    expect(a.selling).toEqual([]);
+    expect(a.board).toContain('Your cover is being drawn.');
   });
 
   it('the book is being drawn: everything says so, and nothing is for sale', async () => {
@@ -142,6 +164,34 @@ describe('one answer to "what now?"', () => {
     expectOneOffer(a);
   });
 
+  it('pages changed and no cover yet: the pages, and no price for the cover beside them', async () => {
+    const doc = change(finished(), [{ op: 'character', id: 'c_maya', patch: { look: { summary: 'Young courier in a long green coat' } } }]);
+    doc.cover.render = emptyRender();
+    const a = await answersOf(doc);
+    expect(a.chip?.label).toBe('Redraw the changed pages');
+    expectOneOffer(a);
+  });
+
+  it('pages changed and one has no picture yet: all of them, never "the rest"', async () => {
+    const doc = change(finished(), [{ op: 'character', id: 'c_maya', patch: { look: { summary: 'Young courier in a long green coat' } } }]);
+    doc.pages[2].render = emptyRender();
+    const a = await answersOf(doc);
+    expect(a.strip).toEqual(['Draw the pages', 'Next: draw the pages']);
+    expect(a.chip?.label).toBe('Draw all pages');
+    expect(a.selling.filter((t) => t.startsWith('Draw all pages'))).toHaveLength(1);
+    expect(/\$[\d.]+/.exec(a.selling.find((t) => t.startsWith('Draw all pages'))!)![0]).toBe(/\$[\d.]+/.exec(formatUsd(a.chip!.usd!))![0]);
+  });
+
+  it('a redraw failed and the page keeps its picture: that page, at one price', async () => {
+    const doc = finished();
+    doc.pages[1].render = { ...doc.pages[1].render, status: 'failed' };
+    const a = await answersOf(doc);
+    expect(a.chip?.label).toBe('Redraw page 2');
+    expect(a.selling).toHaveLength(1);
+    expect(a.selling[0]).toMatch(/^Try again/);
+    expect(/\$[\d.]+/.exec(a.selling[0])![0]).toBe(/\$[\d.]+/.exec(formatUsd(a.chip!.usd!))![0]);
+  });
+
   it('one page changed: it goes by its number, on the board and in the chat', async () => {
     const doc = finished();
     const a = await answersOf(change(doc, [{ op: 'panel', pageId: doc.pages[1].id, id: doc.pages[1].panels[0].id, patch: { action: 'They run for the roof' } }]));
@@ -158,9 +208,13 @@ describe('one answer to "what now?"', () => {
     page.render = { ...page.render, asset: { path: 'p2.webp', w: 1000, h: 1500, source: 'generated', at: 1 }, cuts, parts: partsOf(doc, page) };
     const edit = directEdit(doc, { pageId: page.id, panelId: page.panels[1].id }, { kind: 'shot', shot: 'close_up' });
     if (edit.ok === false) throw new Error(edit.reason);
-    const a = await answersOf(change(doc, edit.ops));
+    const changed = change(doc, edit.ops);
+    const a = await answersOf(changed);
     expect(a.selling).toEqual([expect.stringMatching(/^Redraw panel 2/)]);
     expect(a.chip).toEqual({ label: 'See what changed', client: { type: 'open_tab', tab: 'pages' } });
+    // The same when the person says that page looks wrong: never the dearer price of the whole page.
+    const [mend] = closingSteps({ after: changed, shown: changed, cards: [], voice: 'balanced', byok: true, prices: registryPriceBook(), about: [page.id] });
+    expect(mend).toEqual(a.chip);
   });
 
   it('only the cover is left', async () => {

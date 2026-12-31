@@ -112,6 +112,7 @@ import {
 import { HIDDEN_MESSAGE_TEXT, crisisLineIn } from '../comic/safety/contentPolicy.js';
 import { turnReceipt, watchTurnCommits } from '../comic/receipts.js';
 import { composeTurnReply } from '../comic/replies.js';
+import { closingSteps } from '../comic/closingSteps.js';
 import { sayLine, turnRating, turnVoiceOf } from '../comic/voice.js';
 import { hasWaitingOutage, tryOutageWaits, waitingCards } from '../comic/outageWait.js';
 import { answersLastOffer } from '../../../shared/comic/voiceDoc.js';
@@ -2283,8 +2284,9 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       try {
         // "talk simpler" and friends (voiceIntent) only with the voices on; a young creator stays young.
         const voiceNow = turnVoiceOf(ctx, session.doc, { text });
-        routed = intentFor(session.doc, text, {
-          byok: spendIsByok(ctx.keys),
+        const byok = spendIsByok(ctx.keys);
+        const asked: Parameters<typeof routeIntent>[2] = {
+          byok,
           cost,
           voice: {
             on: simpleOn(ctx.caps),
@@ -2293,7 +2295,15 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
             // A tapped option or chip ("Keep it simple", "More detail") answers its question: never a voice change.
             answering: !!prepared.answer || answersLastOffer(session.doc, text)
           }
-        });
+        };
+        routed = intentFor(session.doc, text, asked);
+        if (routed?.kind === 'show_pages' || routed?.kind === 'nothing_to_draw') {
+          // About the pages: once more at this person's own prices, and it ends with the comic's own next step, as every
+          // other reply does. Never a price beside the Book card, its run, or an approval that already asks.
+          const prices = await priceBookWithin(ctx);
+          routed = intentFor(session.doc, text, prices ? { ...asked, prices } : asked);
+          if (routed) routed = { ...routed, nextSteps: closingSteps({ after: session.doc, shown: session.doc, cards: routed.cards, voice: voiceNow.voice, byok, ...(prices ? { prices } : {}) }) };
+        }
       } catch (err) {
         logger.warn('comic_intent_failed', { requestId: req.requestId, projectId: ctx.projectId, message: (err as Error)?.message });
       }

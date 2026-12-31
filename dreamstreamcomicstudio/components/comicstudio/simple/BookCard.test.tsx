@@ -17,12 +17,14 @@ vi.mock('../../chat/DictationButton', () => ({
 import type { StudioCaps } from '../../../shared/comic/capabilities';
 import { bookOf as bookSettings, emptyRender, type Character, type ComicDoc, type StyleOption, type WorkPlan, type WorkPlanCard as WorkPlanCardData, type WorkStep } from '../../../shared/comic/doc';
 import { applyOps, type DocOp } from '../../../shared/comic/ops';
-import { rankPresets } from '../../../shared/comic/stylePresets';
+import { chosenLookId } from '../../../shared/comic/keptLook';
+import { getStylePreset, rankPresets } from '../../../shared/comic/stylePresets';
 import { stepLabel } from '../../../shared/comic/workPlan';
 import { WorkPlanCard } from '../conversation/cards/WorkPlanCard';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices, showUsagePrices } from '../conversation/testing/fixtures';
 import { makeUndoEntry, type UndoEntry } from '../useUndo';
 import { BOOK_LENGTHS, minutesWords, pagesWords } from '../../../shared/comic/bookShape';
+import { takeLooksAsked } from '../style/openLooks';
 import { BookCard, charactersWords, drawingLookOps } from './BookCard';
 
 const SIMPLE = { simple: true } as Partial<StudioCaps> as StudioCaps;
@@ -177,6 +179,18 @@ describe('the drawn looks in the Look picker', () => {
   });
 
   const samples = (doc: ComicDoc) => rankPresets(doc, { withSampleArt: true });
+
+  it('the drawn look the book uses is not offered again as the sample look of the same name', () => {
+    const doc = drawnDoc();
+    const [id] = samples(doc);
+    const name = getStylePreset(id)!.name;
+    const used = { ...doc, style: { ...doc.style, status: 'locked' as const, chosen: true, name, spec: doc.style.options[0].spec, options: [{ ...doc.style.options[0], name }, doc.style.options[1]] } };
+    expect(chosenLookId(used)).toBe('lk_1');
+    const { tiles } = looksOf(used);
+    expect(tiles.map((t) => t.getAttribute('data-picker-tile'))).toEqual(['lk_1', 'lk_2', ...samples(used).filter((s) => s !== id)]);
+    expect(tiles.filter((t) => t.getAttribute('aria-checked') === 'true')).toEqual([tiles[0]]);
+  });
+
   const idsOf = (tiles: HTMLElement[]) => tiles.map((t) => t.getAttribute('data-picker-tile'));
   /** Written pages, the first `n` of them drawn. */
   const withDrawnPages = (n: number): Partial<ComicDoc> => ({
@@ -207,6 +221,8 @@ describe('the drawn looks in the Look picker', () => {
     fireEvent.click(screen.getByRole('button', { name: 'All looks' }));
     expect(studio.setTab).toHaveBeenCalledTimes(1);
     expect(studio.setTab).toHaveBeenCalledWith('style');
+    // The tab opens where the looks are, once.
+    expect([takeLooksAsked(), takeLooksAsked()]).toEqual([true, false]);
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Pick a look' })).toBeNull());
     expect(studio.act).not.toHaveBeenCalled();
     expect(studio.patch).not.toHaveBeenCalled();

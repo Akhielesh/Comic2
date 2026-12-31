@@ -369,7 +369,7 @@ describe('actions and money', () => {
     const studio = makeFakeStudio({ doc });
     renderCard(bd(), studio);
     const usd = unitPrice(doc, 'cover', { byok: false }).usd;
-    expect(screen.getByRole('button', { name: `Redraw the cover · ≈${formatUsd(usd)}` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Make another cover · ≈${formatUsd(usd)}` })).toBeInTheDocument();
     expect(screen.getByText(/The title, look or characters changed since the cover was drawn/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Cover,.*changed/i })).toBeInTheDocument();
   });

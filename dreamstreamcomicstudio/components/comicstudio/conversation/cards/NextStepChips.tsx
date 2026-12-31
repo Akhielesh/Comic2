@@ -227,6 +227,12 @@ export interface NextStepChipsProps {
   quiet?: boolean;
 }
 
+/**
+ * A redraw of a page whose drawing does not show the comic as it is now. A free edit beside it ("Make the words fit on page
+ * 2") was only the first half, so taking that one leaves the redraw standing.
+ */
+const redrawsOldPicture = ({ step: { action } }: ChipModel, doc: ComicDoc | null | undefined): boolean =>
+  !!doc && action?.type === 'render_pages' && doc.pages.some((p) => !!action.pageIds?.includes(p.id) && !!p.render.asset?.path && isPageStale(doc, p));
 /** A chip that is never the main step: the person's own note and "Make another". */
 const alwaysQuiet = (step: NextStep): boolean => isOwnNoteStep(step) || isQuietStep(step);
 /** The way back to the Book card is the main step where it leads (the book waits for its yes), quiet after another. */
@@ -262,8 +268,8 @@ export const NextStepChips: React.FC<NextStepChipsProps> = ({ chips: offered, st
   const keyed = offered.map((chip, i) => ({ chip, key: `${chip.step.label}:${i}` }));
   // A free edit already in the comic is the creator's choice: the whole row reads it (from the live doc, so a reload and a
   // second tab agree). One whose page is gone is simply not offered.
-  const doneInDoc = keyed.find((k) => chipChosenInDoc(k.chip, studio.doc));
   const live = keyed.filter((k) => !chipAlreadyDone(k.chip, studio.doc));
+  const doneInDoc = live.some((k) => redrawsOldPicture(k.chip, studio.doc)) ? undefined : keyed.find((k) => chipChosenInDoc(k.chip, studio.doc));
   if (!doneInDoc && !live.length && !note) return null;
   // A text chip already waiting in Up next answered this reply too (the queue is the controller's, kept per project).
   const queuedTexts = queueMode ? (studio.queue || []).map((n) => (typeof n?.text === 'string' ? n.text : '')).filter(Boolean) : [];

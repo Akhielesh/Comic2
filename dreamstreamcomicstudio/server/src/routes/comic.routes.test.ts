@@ -19,6 +19,7 @@ import { runDirectorDraft } from '../comic/directorDraft.js';
 import { recoveryOps, DIRECTOR_DRAFT_LEASE_MS, StudioSession } from '../comic/session.js';
 import { sanitizePublicDoc } from '../comic/store.js';
 import { runDirectorTurn } from '../comic/director.js';
+import { closingSteps } from '../comic/closingSteps.js';
 import { lineVariants, variantIndex } from '../comic/voice/lines/index.js';
 import { respondBlocked, screenTurnInput as realScreenTurnInput, type ScreenResult } from '../comic/safety/index.js';
 import { expand, installSafetyFakes, resetSafety, type SafetyFakes } from '../comic/safety/testkit.js';
@@ -1932,6 +1933,9 @@ describe('message pipeline: screen → intent router → director', () => {
       ['assistant', '3 pages, 9 panels.']
     ]);
     expect(convo[1].cards).toHaveLength(1);
+    // It ends with the comic's own next step, as every reply does.
+    expect(convo[1].nextSteps).toEqual(closingSteps({ after: store.docs.get('proj-1')!.doc, shown: store.docs.get('proj-1')!.doc, cards: convo[1].cards!, voice: 'balanced', byok: false }));
+    expect(convo[1].nextSteps!.length).toBeGreaterThan(0);
     expect(infoLines().some((l) => l.event === 'comic_intent_routed' && l.kind === 'show_pages')).toBe(true);
     // Anything else goes to the director.
     llm.script.director = [{ text: 'Sure.' }];

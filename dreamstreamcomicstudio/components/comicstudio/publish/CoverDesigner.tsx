@@ -23,7 +23,7 @@ import { Button } from '../../ds/Button';
 import { PresetGrid } from '../../ds/PresetGrid';
 import { Segmented } from '../../ds/Segmented';
 import type { StudioController } from '../types';
-import { bookHold } from '../board/bookHold';
+import { coverHold, coverTooEarly } from '../board/bookHold';
 import { estimateOne, studioByok } from '../board/boardModel';
 import { useCostFormat } from '../board/costFormat';
 import { useStudioPrices } from '../usage/useStudioPrices';
@@ -120,7 +120,7 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
   const colour = doc.cover?.titleStyle?.title?.textColor?.toLowerCase();
   const noCover = !bookHasCover(doc);
   // The Book card, or the book it started, draws the cover too: one price, on that card.
-  const hold = bookHold(doc);
+  const hold = coverHold(doc, { planning: !!studio.writingPages });
   const drawing = doc.cover?.render?.status === 'queued' || doc.cover?.render?.status === 'rendering';
   const coverUsd = estimateOne(doc, 'cover', byok, 1, prices).usd;
   const patch = (ops: ReturnType<typeof kickerOps>, label: string) => ops.length && void studio.patch(ops, { label });
@@ -167,7 +167,10 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
             </Button>}
           </div>}
           {waiting && !noCover && <p className="m-0 text-[12px] text-[var(--ds-muted)]">Drawing the cover is waiting for your OK above.</p>}
-          {!waiting && hold && !noCover && !drawing && <p className="m-0 text-[12px] text-[var(--ds-muted)]">{hold.words}</p>}
+          {!waiting && hold && !noCover && !drawing && <p className="m-0 text-[12px] text-[var(--ds-muted)]">{hold}</p>}
+          {!waiting && !hold && !noCover && !drawing && coverTooEarly(doc, byok) && (
+            <p className="m-0 text-[12px] text-[var(--ds-muted)]">Redraw your changed pages first: that draws a new character picture, and a cover made before it would show the old one.</p>
+          )}
           {drawing && <p className="m-0 text-[12px] text-[var(--ds-muted)]">The cover is being drawn. The choices come back when it’s done.</p>}
           {picking && !noCover && (
             <div className="min-w-0 space-y-2">

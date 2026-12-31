@@ -37,6 +37,7 @@ import { cn } from '../../../lib/utils';
 import { CLIP_TEXT, FOCUS_RING, MUTED } from '../../chat/studioDesign';
 import type { FormFactor } from '../mobile/formFactor';
 import { useFormFactor } from '../mobile/useFormFactor';
+import { liveStep } from './liveStep';
 import { StageMapButton } from './StageMap';
 import { bookAtRest, bookFinished, isRunning, PLACE_HINT, StageMarks, PAGES_BEING_WRITTEN, waitsForYes, YES_WAITS_IN_CHAT } from './stageMarks';
 
@@ -71,6 +72,7 @@ export function StageStrip({ doc, behind, young, planning, onGo, gate, chatShown
   const ff = useFormFactor();
   const facts = useMemo(() => stageFacts(doc, { behind, young, planning }), [doc, behind, young, planning]);
   const view = useMemo(() => stageView(facts), [facts]);
+  const live = useMemo(() => liveStep(doc, facts, planning), [doc, facts, planning]);
   const hintId = useId();
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
   const hinge = ff.layout === 'dual-screen' && ff.segments.axis === 'horizontal' ? ff.segments.hinge : undefined;
@@ -78,7 +80,7 @@ export function StageStrip({ doc, behind, young, planning, onGo, gate, chatShown
   const finished = bookFinished(facts);
   const marksOnly = !!gate && !finished && ff.width < GATE_NAMED_STAGES_MIN;
   const current = view.steps.find((s) => s.current) ?? view.steps[view.steps.length - 1];
-  const running = isRunning(view.next.key);
+  const running = isRunning(view.next.key) || !!live?.cover;
   // "All pages drawn" is what published means, so beside "publish your changes" the word is enough. A run beside the chat
   // is counted in the chat.
   const wordOnly = (finished && view.next.key === 'update_published') || (running && chatShown);
@@ -88,7 +90,7 @@ export function StageStrip({ doc, behind, young, planning, onGo, gate, chatShown
   /** Where the comic stands, as it shows here. */
   const status = [wordSaid ? '' : word, wordOnly ? '' : view.progress].filter(Boolean).join(' · ');
   // The next step in words, one sentence for the button, its name and the spoken line. None while a run draws.
-  const nextText = running ? '' : planning && view.next.key === 'follow_planning' ? PAGES_BEING_WRITTEN : chatShown && waitsForYes(view.next.key) ? YES_WAITS_IN_CHAT : `Next: ${lowerFirst(view.next.label)}`;
+  const nextText = running ? '' : live?.words ?? (planning && view.next.key === 'follow_planning' ? PAGES_BEING_WRITTEN : chatShown && waitsForYes(view.next.key) ? YES_WAITS_IN_CHAT : `Next: ${lowerFirst(view.next.label)}`);
 
   // A polite word when the stage itself changes (never on each page drawn: the run's own card speaks for those).
   const stageKey = `${view.stage}:${view.complete}`;

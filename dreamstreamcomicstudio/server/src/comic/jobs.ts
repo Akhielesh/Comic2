@@ -8768,8 +8768,8 @@ const askedAlready = (doc: ComicDoc, next: SpendAction): boolean => {
  * carries its action and quote (a tap is the confirmation; a stale quote re-gates), at the request's PriceBook
  * when given (real prices, so the tap starts at the price shown) else the registry list,
  * navigation is a client action, everything else is said to the director.
- * - Never "draw all" when every page is drawn and current.
- * - "Make the cover" as soon as page 1 is ready; "Draw the cover again" when it shows the old clothes, look or title.
+ * - Never "draw all" when every page is drawn and current, and never what an open approval already asks for.
+ * - "Make the cover" as soon as page 1 is ready and no page waits to be drawn again; "Draw the cover again" when it shows the old clothes, look or title.
  * - "Compare versions" before "Redraw" when a low-QC page, or one with a serious note, has ≥ 2 versions.
  * - "Share it" after the last page; "Update the published version" when the comic is behind.
  *
@@ -8785,7 +8785,9 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
   // way, no chip starts the same work beside it.
   const offered = !doc.handmade && isPlanLive(doc.workPlan) && (doc.workPlan!.status !== 'proposed' || offerOpen(doc));
   const add = (s: NextStep | null) => {
-    if (s && !(offered && startsBookWork(s)) && !out.some((o) => o.label === s.label)) out.push(s);
+    if (!s || (offered && startsBookWork(s)) || out.some((o) => o.label === s.label)) return;
+    if (s.action && isSpendAction(s.action) && askedAlready(doc, s.action as SpendAction)) return;
+    out.push(s);
   };
   const say = (label: string): NextStep => ({ label });
   const spend = (label: string, action: SpendAction): NextStep | null => {
@@ -8797,31 +8799,47 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
   if (!hasIdea) return [say('A heist comic set in Mumbai'), say('Paste a script'), say('A cozy fantasy for kids')];
 
   // The book waits for one yes further up the chat: that is the next step, ahead of any idea about it. While its card
-  // waits itself (for a look, an answer, a picture), what it waits for comes first.
-  if (offered && offerOpen(doc) && !offerWaits(doc)) add(SEE_YOUR_BOOK);
+  // waits itself (for a look, an answer, a picture), that is the next step, and it has its own place: no chip beside it.
+  if (offered && offerOpen(doc)) {
+    if (!offerWaits(doc)) add(SEE_YOUR_BOOK);
+    else if (!opts.about) return [];
+  }
 
   const pagesBusy = doc.pages.some((p) => isBusy(p.render));
   const castBusy = doc.cast.some((c) => isBusy(c.sheet));
-  // A page an older version marked as changed still has its picture: it is changed, as the board counts it, never undrawn.
-  const hasDrawing = (p: Page): boolean => p.render.status === 'ready' || (p.render.status === 'stale' && !!p.render.asset?.path);
+  // A page an older version marked as changed, or whose redraw failed, still has its picture: it is drawn, as the board
+  // counts it, and waits to be drawn again.
+  const redrawWaits = (p: Page): boolean => (p.render.status === 'stale' || p.render.status === 'failed') && !!p.render.asset?.path;
+  const hasDrawing = (p: Page): boolean => p.render.status === 'ready' || redrawWaits(p);
   const allDrawn = doc.pages.length > 0 && doc.pages.every(hasDrawing);
   const coverOld = coverOutOfDate(doc);
   const undrawn = doc.pages.filter((p) => !hasDrawing(p) && p.panels.length);
-  const stale = doc.pages.filter((p) => isPageStale(doc, p) || (p.render.status === 'stale' && hasDrawing(p)));
+  const stale = doc.pages.filter((p) => isPageStale(doc, p) || redrawWaits(p));
   // "Render all" holds overfull pages back (plan §4.1): the chip names what it really draws, at the price it shows.
   const drawable = !pagesBusy && (doc.planStatus === 'draft' || doc.planStatus === 'approved') && (undrawn.length > 0 || stale.length > 0);
   const held = drawable ? renderAllGate(doc, { type: 'render_pages' }) : null;
   const heldBack = held?.heldBack ?? [];
   const drawing = held?.pageIds.length ?? 0;
   const label = (verb: string, plain: string) => (heldBack.length ? `${verb} ${plural(drawing, 'page')} (${pagesPhrase(heldBack)} held back)` : plain);
+  // Named for what it draws: "the rest" only when no page of it has a picture yet.
+  const drawPages = (): NextStep | null => {
+    const onlyNew = !(held?.pageIds ?? []).some((id) => doc.pages.some((p) => p.id === id && hasDrawing(p)));
+    const plain = drawing === doc.pages.length ? 'Draw all pages' : onlyNew ? 'Draw the rest' : `Draw ${plural(drawing, 'page')}`;
+    return spend(label('Draw', plain), { type: 'render_pages' });
+  };
   // Every page is drawn, and some changed since: the one step that brings them up to date. Where a panel can be drawn on
   // its own the board sells that, for less: the chat opens it, and never names the dearer price beside it.
+  const panelWaits = (pageIds?: string[]): boolean =>
+    redrawTray(doc, { byok, ...(prices ? { prices } : {}), ...(pageIds ? { pageIds } : {}) }).items.some((i) => i.kind === 'panel' && !i.pinsOnly);
   const redrawChanged = (): NextStep | null => {
     if (doc.planStatus === 'none' || undrawn.length || !stale.length) return null;
-    if (redrawTray(doc, { byok, ...(prices ? { prices } : {}) }).items.some((i) => i.kind === 'panel' && !i.pinsOnly)) return SEE_WHAT_CHANGED;
+    if (panelWaits()) return SEE_WHAT_CHANGED;
     const [only, ...more] = held?.pageIds ?? [];
     const one = more.length ? undefined : doc.pages.find((p) => p.id === only);
-    return spend(label('Redraw', one ? `Redraw page ${one.n}` : REDRAW_CHANGED), { type: 'render_pages' });
+    // A page that did not change comes along (its last drawing failed, or is held back): then it says how many, as the board does.
+    const changed = doc.pages.filter((p) => isPageStale(doc, p) || p.render.status === 'stale');
+    const allChanged = drawing === changed.length && changed.every((p) => held?.pageIds.includes(p.id));
+    return spend(label('Redraw', one ? `Redraw page ${one.n}` : allChanged ? REDRAW_CHANGED : `Redraw ${plural(drawing, 'page')}`), { type: 'render_pages' });
   };
   const fitWords = (h: HeldBackPage): NextStep => {
     const ops = heldBackLayoutFixOps(doc, h.pageId, h.layoutFix);
@@ -8845,11 +8863,12 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
       return coverNamed ? spend('Make another cover', { type: 'render_cover' }) : null;
     };
     const changed = pagesFirst ? redrawChanged() : null;
-    const fix = wait ? null : changed ?? (page ? spend(`Redraw page ${page.n}`, { type: 'render_pages', pageIds: [page.id], force: true }) : coverFix());
+    const redrawPage = (p: Page) => (panelWaits([p.id]) ? SEE_WHAT_CHANGED : spend(`Redraw page ${p.n}`, { type: 'render_pages', pageIds: [p.id], force: true }));
+    const fix = wait ? null : changed ?? (page ? redrawPage(page) : coverFix());
     // Its words do not fit: the free way comes before paying for the page as it is.
     const tight = fix && !changed && page ? heldBack.find((h) => h.pageId === page.id) : undefined;
     if (tight) add(fitWords(tight));
-    if (fix && !(fix.action && askedAlready(doc, fix.action as SpendAction))) add(fix);
+    add(fix);
     if (allDrawn) add(READ_IT);
     return out.slice(0, DOC_NEXT_STEPS);
   }
@@ -8860,23 +8879,21 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
   if (doc.style.status !== 'empty' && !castBusy && doc.cast.some(needsSheet) && doc.planStatus === 'none') add(spend('Draw the characters', { type: 'render_sheets' }));
   if (doc.planStatus === 'none') add({ label: 'Plan the pages', action: { type: 'plan_pages' }, usd: planPagesUsd(doc, byok, prices) });
   if (doc.pages.length && !pagesBusy) {
-    const every = undrawn.length === doc.pages.length;
     if (doc.planStatus === 'draft') {
-      add(undrawn.length ? spend(label('Draw', every ? 'Draw all pages' : 'Draw the rest'), { type: 'render_pages' }) : redrawChanged());
+      add(undrawn.length ? drawPages() : redrawChanged());
       if (look?.action) add(look);
       // The page doctor's best idea by its name (ideas.ts takeIdeaByName does it), never a fixed suggestion.
       const idea = topIdeaChip(doc);
       if (idea) add(say(idea));
     } else if (doc.planStatus === 'approved') {
-      if (undrawn.length) add(spend(label('Draw', every ? 'Draw all pages' : 'Draw the rest'), { type: 'render_pages' }));
-      else add(redrawChanged());
+      add(undrawn.length ? drawPages() : redrawChanged());
       if (look?.action) add(look);
     }
     // Every page left to draw is held back: no draw chip ($0 to draw), so point at the free fix instead.
     if (heldBack.length && !drawing) add(fitWords(heldBack[0]));
   }
   const page1 = doc.pages.find((p) => p.n === 1);
-  if (page1?.render.status === 'ready' && !doc.handmade && !coverOld && doc.cover.render.status !== 'ready' && coverStillToDraw(doc)) add(spend('Make the cover', { type: 'render_cover' }));
+  if (page1?.render.status === 'ready' && !stale.length && !doc.handmade && !coverOld && doc.cover.render.status !== 'ready' && coverStillToDraw(doc)) add(spend('Make the cover', { type: 'render_cover' }));
   // The cover still shows the old clothes, look or title. Only once the pages are right: drawn before the characters'
   // new pictures it would be out of date again, and paid for twice.
   if (coverOld && !castBusy && doc.pages.length && doc.pages.every((p) => p.render.status === 'ready' && !isPageStale(doc, p))) add(spend(DRAW_COVER_AGAIN, { type: 'render_cover' }));
@@ -8884,7 +8901,7 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
   // A page to draw again: a low score, else a fault its check called serious (never one the person set aside, a safety
   // note, or a page that is drawn again with the changed ones).
   const serious = (p: Page): boolean => !isPageStale(doc, p) && !!pageFault(doc, p)?.major;
-  const weak = inOrder.find((p) => typeof p.render.qc?.score === 'number' && p.render.qc.score < LOW_QC_SCORE) ?? inOrder.find(serious);
+  const weak = inOrder.find((p) => !isPageStale(doc, p) && typeof p.render.qc?.score === 'number' && p.render.qc.score < LOW_QC_SCORE) ?? inOrder.find(serious);
   if (weak) {
     if (versionsOf(weak.render).length >= 2) add({ label: `Compare page ${weak.n} versions`, client: { type: 'open_page', pageId: weak.id } });
     add(spend(`Redraw page ${weak.n}`, { type: 'render_pages', pageIds: [weak.id], force: true }));

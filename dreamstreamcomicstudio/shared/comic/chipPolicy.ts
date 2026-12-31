@@ -8,6 +8,7 @@
 // other, in every voice; a quiet "Make another" and those notes never count toward the cap. Pure; the server runs a
 // reply's suggestions through it and the client runs whatever it would show.
 
+import { sayingPins } from './direct/pins.js';
 import { isPageStale, type AssetRef, type Card, type ComicDoc, type NextStep, type Page } from './doc.js';
 import { looksWaiting } from './keptLook.js';
 import { pageReason, type PageReason } from './pageStep.js';
@@ -82,6 +83,8 @@ const isReviewStep = (s: NextStep): boolean => (s.say ?? s.label) === REVIEW_MY_
 /** "See page 1 in 4 looks": the page itself in several looks, with its price (a tap opens the approval). Trying a look that
  *  failed again names its own directions, and is another step. */
 const isPageLooksStep = (s: NextStep | null | undefined): boolean => s?.action?.type === 'render_style_options' && !!s.action.pageId && (s.action.presetIds?.length ?? 0) > 1;
+/** "Make the cover": the book has none yet (jobs.ts nextStepsFor). */
+export const MAKE_THE_COVER = 'Make the cover';
 /** "Draw the cover again": the cover shows the old title, look or clothes (jobs.ts nextStepsFor). */
 export const DRAW_COVER_AGAIN = 'Draw the cover again';
 /** "Redraw the changed pages": pages changed since they were drawn. One alone goes by its number ("Redraw page 2"), and with
@@ -98,11 +101,17 @@ const isDrawnSince = (s: NextStep | null | undefined, doc: ChipDocView): boolean
   const { pages, cover } = doc ?? {};
   if (!s || !pages || !cover) return false;
   try {
-    if (isSeeChangedStep(s)) return pages.length > 0 && !pages.some((p) => isPageStale(doc as ComicDoc, p));
+    // A spot pinned on a page waits there too, though it puts nothing out of date.
+    if (isSeeChangedStep(s)) return pages.length > 0 && !pages.some((p) => isPageStale(doc as ComicDoc, p) || sayingPins(p).length > 0);
     if (!s.action) return false;
+    // Changed pages come first: a cover drawn before them may be out of date at once, and paid for twice.
+    if (s.action.type === 'render_cover' && (s.label === MAKE_THE_COVER || s.label === DRAW_COVER_AGAIN) && pages.some((p) => isPageStale(doc as ComicDoc, p))) return true;
     if (s.label === DRAW_COVER_AGAIN) return s.action.type === 'render_cover' && cover.render.status === 'ready' && !coverOutOfDate(doc as ComicDoc);
-    if (s.action.type !== 'render_pages' || s.action.pageIds || s.action.force || !(s.label === REDRAW_CHANGED || /^Redraw (?:page \d+$|\d+ pages? \()/.test(s.label))) return false;
-    return pages.length > 0 && pages.every((p) => p.render.status === 'ready' && !isPageStale(doc as ComicDoc, p));
+    if (s.action.type !== 'render_pages' || s.action.pageIds || s.action.force || !(s.label === REDRAW_CHANGED || /^Redraw (?:page \d+$|\d+ pages(?: \(|$)|1 page \()/.test(s.label))) return false;
+    // It draws whatever waits when it is tapped: the one that names a page goes as soon as that is not exactly that page.
+    const waiting = pages.filter((p) => p.panels.length > 0 && (p.render.status !== 'ready' || isPageStale(doc as ComicDoc, p)));
+    const named = /^Redraw page (\d+)$/.exec(s.label);
+    return named ? waiting.length !== 1 || waiting[0].n !== Number(named[1]) : pages.length > 0 && !waiting.length;
   } catch {
     return false;
   }

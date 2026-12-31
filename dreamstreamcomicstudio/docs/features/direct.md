@@ -268,13 +268,17 @@ nothing on the board has a price (`board/bookHold.ts`). One line stands where th
 A held card can still be opened and edited: only its draw button and its price are gone. That is the difference to an
 open approval for that page, which also locks the card and says it waits for your OK. While a page's approval is open,
 the redraw bar has no price either. Decline it, and the prices are back. The cover's own tab holds its paid buttons the
-same way; its free choices stay.
+same way; its free choices stay. The chat's "Your book" card and its page details have no price then either. The way
+back to the earlier picture after a redraw ("Back to the earlier take · Free") also stays.
 
 After that, one button sells the whole step, in this order: pages without a picture, then the changed pages, then the
 cover. A changed page's card has no price of its own, because the bar lists it; its ⋯ menu still draws that one page and
-says its price. The cover asks for nothing while pages changed or are being drawn again: that run may draw a character's
-picture first, and a cover drawn before it would be out of date at once and paid for twice. While a page has no picture
-yet, the cover can already be made on its own card.
+says its price. On the board the cover's card asks for nothing while pages changed: drawing them may bring a character's
+new picture first, and a cover drawn before it would be out of date at once and paid for twice. The chat keeps the same
+order. The Cover tab is where somebody goes for the cover alone, so its button stays while pages changed, with a line
+that says when the changed pages are better drawn first (`coverTooEarly`); it waits only while the pages are being drawn
+again, or for the cover's own open approval (`coverHold`). While a page has no picture yet, the cover can already be made
+on its own card.
 
 **The board's cards.** Until somebody picks a size, cards are small while a page has no picture yet, and large once
 every page has one; on a phone they are always small. A size somebody picked always wins. The cover's button says "Make
@@ -356,7 +360,7 @@ on the left ✓ · Maya happy ~ close". Until the check lands, or when it read n
   entry; this card is the board's and the editor's.
 - Hold to compare on the page canvas itself: the Change card's hold and `\` cover the take.
 - Undo entries for whole-page redraws, and the tray's line on the stage strip and the parts tree: both already
-  name every out-of-date page ("· 1 out of date", "Page 3, Out of date"), and the tray is the one place that counts
+  name every changed page ("· 1 changed", "Page 3, Out of date"), and the tray is the one place that counts
   changes. A link from publish readiness's out-of-date row to the tray waits for the Publish sheet release 7 is
   rebuilding (PUB-1).
 
@@ -371,7 +375,7 @@ byte what they were (a test pins it). Its one rule is a short tool hint, not a V
 | Tool | What it does |
 |---|---|
 | `direct_panel {page, panel, shot?, angle?, lens?, mood?, scope?, people?, redraw?}` | The Panel sheet's own `directEdit` changes (vocabulary ids only; an unknown id is refused with the list), committed as one Director edit through the conflict guard (the receipt row has its Undo). A page not drawn yet: free and done. A drawn page: staged for the Redraw tray ("Staged, free: it waits in the Redraw tray (Redraw panel 2 · price)") unless `redraw: 'now'` **and** the person's own words asked for it now (`asksRedrawNow`: a change verb, "can you …?" included, and no "try / what if / later / don't redraw"; never a price question, a question about the change ("should I redraw…?") or a "don't spend / never redraw", read with the server's own spend words, `shared/comic/spendWords.ts`) on a panel their turn names (`targetedPanelIds`, the session guard's own reading: "page 3 panel 2", "panel 2 on page 3", or "On page 3, make panel 2…" with one page named). Then ONE panel redraw starts at once as their direct ask: the Redraw tray's own job for that panel (`redrawTray`: instruction, picks, quote), through tools.ts `spend` with `asked`, so the reply's cost clause is the run's "Started drawing … (≈ $0.05 …)" (a share of usage for governed people). Only the turn's first paid step can be a direct ask (`DirectorTurn.directAsks`): a second panel in the same turn, or one after the turn already started a spend, waits for Approve. Past the big-spend line or under "always ask" it waits for one Approve too (`directAskWaits` → gate 'policy'; a governed person's stored "never" is read as "big"); the balance check, the budget gate, a fresher price and the plan of work still stop it. A page that needs a whole-page redraw is saved and says so with its price; a page drawing now keeps its art, so the change waits in the tray and the reply says so. USER-SET: a part the person set in the Panel sheet on a panel the turn does not name is refused in words and not sent (the session's own guard stays as the second line). The reply names only what the commit really changed (a held-back or guarded change is never claimed). |
-| `redraw_changes {pages?}` | The Redraw tray's quote. Nothing waiting says so. One job: started at once when the words asked for it now; only quoted (no approval card, a next step **Open the Redraw tray**) when they asked about it ("how much would it cost to redraw my changes?", "should I redraw them?") or ruled a spend out; else its one Approve. Two or more: nothing starts; the reply lists them with prices and a next step **Open the Redraw tray** (its Redraw all asks for one Approve and runs them one after another). |
+| `redraw_changes {pages?}` | The Redraw tray's quote. Nothing waiting says so. One job: started at once when the words asked for it now; only quoted (no approval card, a next step **See what changed**) when they asked about it ("how much would it cost to redraw my changes?", "should I redraw them?") or ruled a spend out; else its one Approve. Two or more: nothing starts; the reply lists them with prices and a next step **See what changed** (its Redraw all asks for one Approve and runs them one after another). |
 
 **Picture questions.** `OptionVisual` gains `{kind:'shot', shot, angle?}`, `{kind:'mood', mood}`, `{kind:'pose', pose}`
 and `{kind:'face', face}`, vocabulary ids only (`shared/comic/direct/pictures.ts pictureVisualOf`, used by

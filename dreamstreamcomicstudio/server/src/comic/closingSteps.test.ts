@@ -96,6 +96,60 @@ describe('the chips that close a reply', () => {
     expect(under(cover).map((s) => s.label)).toEqual(['Read it', 'Open the cover']);
   });
 
+  it('the cover comes after the changed pages: never a price for it beside theirs', () => {
+    const doc = change(finished(), COAT);
+    doc.cover.render = emptyRender();
+    expect(under(doc).map((s) => s.label)).toEqual(['Redraw the changed pages', 'Read it']);
+    const right = finished();
+    right.cover.render = emptyRender();
+    expect(under(right).map((s) => s.label)).toEqual(['Make the cover', 'Read it']);
+  });
+
+  it('a page that changed is in the one price already, however low its check', () => {
+    const doc = change(finished(), COAT);
+    doc.pages[1].render.qc = { score: 0.3, issues: ['The map is missing.'], checkedAt: 2 };
+    expect(under(doc).filter((s) => s.action).map((s) => s.label)).toEqual(['Redraw the changed pages']);
+  });
+
+  it('a chip is named for what it draws: never "the rest" when it draws pages again', () => {
+    const doc = change(finished(), COAT);
+    doc.pages[2].render = emptyRender();
+    // Two changed and one without a picture: all of them.
+    expect(under(doc)[0]).toMatchObject({ label: 'Draw all pages', action: { type: 'render_pages' } });
+    const some = change(finished(), [{ op: 'page_panels', id: 'pg_1', panels: finished().pages[0].panels.map((p, i) => (i ? p : { ...p, action: 'They run' })) } as DocOp]);
+    some.pages[2].render = emptyRender();
+    expect(under(some)[0].label).toBe('Draw 2 pages');
+    const missing = finished();
+    missing.pages[2].render = emptyRender();
+    expect(under(missing)[0].label).toBe('Draw the rest');
+  });
+
+  it('a redraw that failed keeps its picture: drawn again by its number, and the book can be read', () => {
+    const doc = finished();
+    doc.pages[1].render = { ...doc.pages[1].render, status: 'failed' };
+    expect(under(doc).map((s) => s.label)).toEqual(['Redraw page 2', 'Read it']);
+    doc.pages[0].render = { ...doc.pages[0].render, status: 'failed' };
+    expect(under(doc).map((s) => s.label)).toEqual(['Redraw 2 pages', 'Read it']);
+  });
+
+  it('an approval that is open already asks for it: no chip sells the same again', () => {
+    const doc = change(finished(), COAT);
+    doc.gate = { id: 'g', action: { type: 'render_pages' }, title: '', summary: '', estimateUsd: 0.2, imageCount: 3, model: 'x', createdAt: 1, status: 'open', reason: 'policy' } as ComicDoc['gate'];
+    expect(under(doc).map((s) => s.label)).toEqual(['Read it', 'Share it']);
+    const cover = finished();
+    cover.cover.render = emptyRender();
+    cover.gate = { ...doc.gate!, action: { type: 'render_cover' } };
+    expect(under(cover).map((s) => s.label)).toEqual(['Read it', 'Share it']);
+  });
+
+  it('beside "Your book", which draws the book itself: only what the card has no button for', () => {
+    const doc = change(finished(), COAT);
+    const book: Card = { type: 'breakdown', id: 'b1', view: 'status' };
+    expect(under(doc, [book]).map((s) => s.label)).toEqual(['Read it', 'Share it']);
+    // A card about some of its pages sells those: the comic's own step stays.
+    expect(under(doc, [{ ...book, pageIds: ['pg_1'] }]).map((s) => s.label)).toContain('Redraw the changed pages');
+  });
+
   it('nothing while the reply asks something', () => {
     const question: Card = { type: 'options', id: 'c1', question: 'Which coat?', choices: [{ id: 'a', label: 'Green' }, { id: 'b', label: 'Blue' }] };
     expect(under(change(finished(), COAT), [question])).toEqual([]);

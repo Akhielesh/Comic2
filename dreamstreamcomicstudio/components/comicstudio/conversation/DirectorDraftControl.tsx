@@ -172,7 +172,7 @@ export function DirectorDraftControl({ studio, readComposerDraft }: Props) {
         </button>
         {readable
           ? <button type="button" onClick={() => studio.runClientAction({ type: 'open_reader', immersive: true })} className={next}><BookOpen size={15} aria-hidden />Read comic</button>
-          : drawing ? <span role="status" className="min-w-0 truncate text-[12.5px] tabular-nums text-[var(--ds-muted)]">Drawing your comic · {readyPages} of {total} {total === 1 ? 'page' : 'pages'} drawn</span>
+          : drawing ? <span role="status" className="min-w-0 truncate text-[12.5px] text-[var(--ds-muted)]">Drawing your comic</span>
           : reviewable
           ? <button type="button" onClick={() => { setOpen(false); studio.setTab('pages'); }} className={next}><BookOpen size={15} aria-hidden />Review page plan</button>
           : statusText && <span role="status" className="text-[12.5px] text-[var(--ds-muted)]">{statusText}</span>}

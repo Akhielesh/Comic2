@@ -156,7 +156,7 @@ each visible row is one `treeitem` with its level, position and set size, so a c
 | --- | --- | --- |
 | Story, Look, Read, the registry tabs (Assets, Languages, History) | the tab's icon and name | that tab |
 | Cast | the cast size; each character under it, leads first, then support, then extras (the Cast tab's order) | the Cast tab; a character: its card, brought into view with focus on it |
-| Pages | drawn/total, current pages only; the pages under it | the Pages tab; a page: the page editor (`openPage`, the board's own page focus) |
+| Pages | drawn/total (a page that changed since still counts: it has its picture); the pages under it | the Pages tab; a page: the page editor (`openPage`, the board's own page focus) |
 | Cover (after Pages: it leads the Pages grid; only once there is a page, as the grid and its cover card) | its picture's state | the Pages tab, with focus on the cover's card |
 | A chapter or a block of pages | its name and drawn/total | nothing: it opens and closes |
 

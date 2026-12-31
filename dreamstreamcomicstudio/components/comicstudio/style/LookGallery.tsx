@@ -4,6 +4,7 @@
 
 import React, { useMemo, useState } from 'react';
 import type { ComicDoc } from '../../../shared/comic/doc';
+import { chosenLookId } from '../../../shared/comic/keptLook';
 import {
   STYLE_COLOUR_LABELS,
   STYLE_MEDIUM_LABELS,
@@ -87,7 +88,9 @@ export const LookGallery: React.FC<LookGalleryProps> = ({ doc, onPick, asking, l
   const shown = all.filter((p) => (colour === 'all' || p.tags.colour === colour) && (medium === 'all' || p.tags.medium === medium));
   const drawn = shown.filter((p) => hasLookArt(p.id));
   const told = shown.filter((p) => !hasLookArt(p.id));
-  const isCurrent = (p: StylePreset) => p.id === style.presetId && style.status !== 'empty';
+  // A look the comic's own page was drawn in is in use by that drawing, not by its preset: it is the same look.
+  const drawnIn = style.lead === 'samples' ? undefined : style.options.find((o) => o.id === chosenLookId(doc))?.name;
+  const isCurrent = (p: StylePreset) => (p.id === style.presetId && style.status !== 'empty') || p.name === drawnIn;
 
   const tile = (p: StylePreset) => (
     <li key={p.id} className="min-w-0">

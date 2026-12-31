@@ -489,7 +489,8 @@ describe('PagesTab', () => {
   it('after approval it offers the pages still to draw (the strip and the Pages badge say the count)', () => {
     const studio = makeStudio(makeSampleDoc((d) => (d.planStatus = 'approved')));
     render(<PagesTab studio={studio} doc={studio.doc!} />);
-    expect(screen.getByRole('button', { name: 'Draw 3 more' })).toBeInTheDocument();
+    // One of the three has a picture that changed: "more" would be wrong.
+    expect(screen.getByRole('button', { name: 'Draw 3 pages' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Approve plan only' })).toBeNull();
   });
 
@@ -1138,7 +1139,7 @@ describe('PagesTab', () => {
     document.body.appendChild(host);
     const open = dollarStudio(makeSampleDoc((d) => (d.planStatus = 'approved')));
     const { unmount } = render(<PagesTab studio={open} doc={open.doc!} toolsHost={host} />);
-    const draw = within(host).getByRole('button', { name: 'Draw 3 more' });
+    const draw = within(host).getByRole('button', { name: 'Draw 3 pages' });
     // The strip steps its own Next aside for this one (stage/StageStrip.tsx).
     expect(draw).toHaveAttribute('data-draws-next');
     expect(host).toHaveTextContent(/≈ \$\d/);

@@ -224,7 +224,7 @@ describe('the coach as a whole', () => {
   it('says nothing while a drawn page has changed: the strip’s step is to redraw it', () => {
     const changed: ComicDoc = { ...doc, pages: doc.pages.map((p) => ({ ...p, render: { ...p.render, status: 'stale' } })) };
     const cf = stageFacts(changed);
-    expect(stageView(cf).next.label).toBe('Redraw the changed pages');
+    expect(stageView(cf).next.label).toBe('Redraw the changed page');
     const view = coachView({ firstComic: true, prefs: undefined, voice: 'balanced', facts: cf, doc: changed });
     expect(view).toEqual({ step: null, sentence: null, tip: null });
     expect(coachView({ firstComic: true, prefs: undefined, voice: 'balanced', facts: cf, doc: changed, editorPageId: doc.pages[0]!.id }).tip).toBeNull();

@@ -21,7 +21,7 @@ import { estimateOne, hasImage, isBusy, jobModel, openPageRenderGate, renderMode
 import { COVER_CARD_ID } from './cardIds';
 import { useCostFormat } from './costFormat';
 import { ImageFrame, VIEW_MAX_W, frameSources } from './ImageFrame';
-import { bookHold } from './bookHold';
+import { coverHold } from './bookHold';
 import { GhostButton, InlineField, RenderOverlay, StatusChip, cx, useClickGuard, useElementSize } from './ui';
 
 const CoverDesigner = lazy(() => import('../publish/CoverDesigner'));
@@ -51,8 +51,8 @@ const Cover: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, 
   const asset = render.asset;
   const drawn = hasImage(render);
   const busy = isBusy(render);
-  // While the Book card waits, or draws the book, nothing here has a price (docs/features/direct.md § One thing for sale).
-  const held = !!bookHold(doc);
+  // One thing for sale at a time (docs/features/direct.md): the cover's own designer says what comes first.
+  const held = !!coverHold(doc, { planning: !!studio.writingPages });
   const status = render.status === 'none' ? 'planned' : sheetVisualStatus(render);
   const aspect = asset?.w && asset?.h ? asset.w / asset.h : aspectNumber(doc.format.pageAspect);
   const src = frameSources(studio.urlFor, asset, { maxW: VIEW_MAX_W });

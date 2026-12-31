@@ -14,7 +14,7 @@ import { userSetLine } from './direct/userSet.js';
 import { compositionOf } from '../../../shared/comic/composition/choose.js';
 import { familyWords, isComposed } from '../../../shared/comic/composition/family.js';
 import { castKindOf, newId, totalPanels, isPageStale, PAGE_DESIGN_IDS, type AssetRef, type Card, type ComicDoc, type LastTurn, type Msg, type NextStep, type PageDesignId, type RefAsset, type RenderTarget } from '../../../shared/comic/doc.js';
-import { applyOps, type DocOp } from '../../../shared/comic/ops.js';
+import { applyOps, isSpendAction, type DocOp } from '../../../shared/comic/ops.js';
 import { offerOpen, offerWaits, startsBookWork } from '../../../shared/comic/workPlan.js';
 import { conflictGuardOn } from '../../../shared/comic/capabilities.js';
 import { answerIsMessage, cardSettle, finishingPicks, isPassed, matchChoices, outcomeForModel, planCountsOf, settledCardsOn } from '../../../shared/comic/settle.js';
@@ -43,7 +43,7 @@ import { lookProfileOf, presetArtLed } from '../../../shared/comic/style/mix.js'
 import type { ChatMessage, MessagePart } from '../ai/providers/types.js';
 import { logger } from '../lib/logger.js';
 import { billedLlm, newTextSpendTracker, noticeCard, planPagesQuoteText, priceBookWithin, recordTextSpend, spendIsByok, writingCostLine, type TextSpendTracker } from './jobs.js';
-import { closingSteps } from './closingSteps.js';
+import { closingSteps, drawsNamed } from './closingSteps.js';
 import { isProviderRefusal, looksLikeRefusal } from './llm.js';
 import { carriedImages, drawingsAsk, drawingsPicked, refIntentHint, unassignedImages, whoIsInTheseCard } from './refs/index.js';
 import { measureAfter } from './style/measure.js';
@@ -1666,9 +1666,11 @@ async function directorTurnBody(
   // way to mend what it names, at its price, and never one that pays for something else.
   const about = complaint?.about.length ? complaint.about : undefined;
   const comicSteps = cancelled || failure ? [] : closingSteps({ after, shown: withOffer, cards, voice: tv.voice, byok, prices, ...(about ? { about } : {}) });
-  // A complaint always ends with that way, also when the reply brought chips of its own and none of them has a price.
-  const mend = complaint && !outages.length && nextSteps.length && !nextSteps.some((s) => s.action) ? comicSteps.filter((s) => s.action || s.label === SEE_WHAT_CHANGED.label) : [];
-  const chips = nextSteps.length ? [...mend, ...nextSteps.filter((s) => !mend.some((m) => m.label === s.label))].slice(0, DOC_LIMITS.nextSteps) : comicSteps;
+  // A complaint always ends with that way, also when the reply brought chips of its own: a price for another picture gives
+  // way to it (a try again after a drawing that failed stays).
+  const own = about && !run.failed.length ? nextSteps.filter((s) => !s.action || !isSpendAction(s.action) || drawsNamed(after, s.action, about)) : nextSteps;
+  const mend = complaint && !outages.length && own.length && !own.some((s) => s.action && isSpendAction(s.action)) ? comicSteps.filter((s) => s.action || s.label === SEE_WHAT_CHANGED.label) : [];
+  const chips = own.length ? [...mend, ...own.filter((s) => !mend.some((m) => m.label === s.label))].slice(0, DOC_LIMITS.nextSteps) : comicSteps;
   const final: Msg = {
     id: msgId,
     role: 'assistant',

@@ -378,6 +378,24 @@ describe('RedrawTray on the board: one offer for the changed pages', () => {
     spy.mockRestore();
   });
 
+  it('its button goes with the bar once the pages are on their way: focus is handed to the studio, never dropped', () => {
+    const main = document.createElement('main');
+    main.id = 'studio-main';
+    document.body.append(main);
+    try {
+      const doc = changedBookDemoDoc(4);
+      const { view, tree } = board(doc);
+      const button = screen.getByTestId('tray-offer');
+      button.focus();
+      expect(button).toHaveFocus();
+      view.rerender(tree({ ...doc, pages: doc.pages.map((p) => ({ ...p, render: { ...p.render, status: 'queued' as const } })) }));
+      expect(screen.queryByTestId('redraw-tray')).toBeNull();
+      expect(main).toHaveFocus();
+    } finally {
+      main.remove();
+    }
+  });
+
   it('while they are being drawn the bar is gone: the chat counts, the cards show it', () => {
     const doc = changedBookDemoDoc(4);
     const { view, tree } = board(doc);
@@ -477,6 +495,17 @@ describe('ChangeCard', () => {
     await waitFor(() => expect(act).toHaveBeenCalledWith({ type: 'restore_render', target: { kind: 'page', id: 'pg_direct_1' }, path: 'gallery/direct-page.svg' }));
     fireEvent.click(within(card).getByTestId('change-again'));
     await waitFor(() => expect(act).toHaveBeenCalledWith(expect.objectContaining({ type: 'fix_panel', panelId: 'pn_direct_2', mode: 'redraw', picks: ['shot:close_up'] })));
+  });
+
+  it('held: the comparison and its free way back stay, and nothing on it has a price', async () => {
+    const doc = redrawDemoDoc('take');
+    const act = vi.fn(async () => OK);
+    render(<RedrawTray studio={makeStudio(doc, { act, ...landed })} doc={doc} byok defaultOpen held />);
+    const card = screen.getByTestId('change-card');
+    expect(within(card).queryByTestId('change-again')).toBeNull();
+    expect(screen.getByTestId('redraw-tray').textContent).not.toMatch(/\$/);
+    fireEvent.click(within(card).getByTestId('change-back'));
+    await waitFor(() => expect(act).toHaveBeenCalledWith(expect.objectContaining({ type: 'restore_render' })));
   });
 
   it('Back uses the take’s own Undo while it is the newest edit; Keep hides the card', () => {

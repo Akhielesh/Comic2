@@ -414,7 +414,7 @@ describe('BoardPane feature tabs and dock (wave 2)', () => {
     );
     const row = document.querySelector<HTMLElement>('[data-pages-header="inline"]')!;
     expect(within(row).getByRole('radio', { name: 'Compact' })).toBeInTheDocument();
-    expect(within(row).getByRole('button', { name: /^Draw 3 more/ })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: /^Draw 3 pages/ })).toBeInTheDocument();
     expect(document.querySelector('[data-book-tools]')).toBeEmptyDOMElement();
   });
 });
