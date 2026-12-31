@@ -30,8 +30,27 @@ describe('SetShelves', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /Retry|Try again/ })[0]);
     await flush();
     expect(load).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole('heading', { level: 2, name: 'Series' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Series and collections' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 3, name: 'Moon Pirates' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 3, name: 'Room 4 Monthly' })).toBeInTheDocument();
+  });
+
+  it('with few of either kind is one row, each card with its words beside the cover; with enough of both it is two', async () => {
+    const card = (n: number, kind: 'series' | 'collection'): SetShelfCard => ({ id: `${kind}-${n}`, slug: SLUG(String.fromCharCode(97 + n)), name: `${kind} ${n}`, kind, count: 2, members: [{ s: SLUG('x'), n: 1 }], rating: 'G' });
+    const of = (series: number, collections: number) => ({ rows: [...Array.from({ length: series }, (_, n) => card(n, 'series')), ...Array.from({ length: collections }, (_, n) => card(n, 'collection'))], followed: [] });
+    const rows = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    const first = render(<SetShelves load={vi.fn().mockResolvedValue(of(2, 1))} />);
+    await flush();
+    expect(rows()).toEqual(['Series and collections']);
+    expect(document.querySelectorAll('a.library-pick .library-pick-words h3')).toHaveLength(3);
+    first.unmount();
+    const second = render(<SetShelves load={vi.fn().mockResolvedValue(of(4, 1))} />);
+    await flush();
+    expect(rows()).toEqual(['Series and collections']);
+    expect(document.querySelector('.library-pick')).toBeNull();
+    second.unmount();
+    render(<SetShelves load={vi.fn().mockResolvedValue(of(4, 4))} />);
+    await flush();
+    expect(rows()).toEqual(['Series', 'Collections and magazines']);
   });
 });

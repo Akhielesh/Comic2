@@ -241,8 +241,9 @@ Each story keeps its own pages, reading direction, lettering, languages and down
 (at most two of the person's family shelves it is not on; one read of the private listing when the moment shows). One
 tap adds it; nothing is published by the tap.
 
-**Library.** One extra listing query (after the first page of comics) for public set rows, shown as the **Series** and
-**Collections & magazines** shelves (ds Shelf: swipe on touch, arrows on fine pointers), plus **New from series you
+**Library.** One extra listing query (after the first page of comics) for public set rows, shown as one
+**Series and collections** shelf, or as **Series** and **Collections and magazines** once there are four of each (ds Shelf: swipe on
+touch, arrows on fine pointers), plus **New from series you
 follow** (this device's Follow list, `services/seriesFollow.ts`; one `.in` query). A series card is a stack with "+3
 issues"; an issue's grid card reads "Issue 2 · Moon Pirates". Set rows never take a grid card of their own. Kids-friendly
 applies to sets (a set is rated as its most grown-up member).

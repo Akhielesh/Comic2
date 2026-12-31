@@ -21,7 +21,7 @@ import { PresetTile } from './PresetTile';
 import { Row } from './Row';
 import { SearchField } from './SearchField';
 import { SelectionBar, selectionText } from './SelectionBar';
-import { Shelf } from './Shelf';
+import { fitCards, Shelf, SHELF_PEEK_PX } from './Shelf';
 import { SourceBadge } from './SourceBadge';
 import { StatusBanner } from './StatusBanner';
 import { pickPillState, pillName, StatusPill, type StatusPillState } from './StatusPill';
@@ -479,6 +479,52 @@ describe('Shelf', () => {
     render(shelf(['a', 'b', 'c']));
     expect(screen.getByRole('button', { name: 'Scroll Trending left' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Scroll Trending right' })).toBeInTheDocument();
+  });
+
+  it('with `fit`, whole cards fill the row and the next one always peeks in, in the gutter or inside the row', () => {
+    for (const [row, wanted, gap, gutter] of [[1325, 176, 16, 57], [1460, 176, 16, 230], [754, 176, 16, 33], [350, 150, 12, 20], [280, 150, 12, 20], [350, 104, 12, 20], [350, 230, 12, 20], [280, 104, 12, 20], [1325, 124, 16, 57], [1325, 256, 16, 57], [600, 176, 16, 0]]) {
+      const { count, cardPx } = fitCards(row, wanted, gap, gutter);
+      const left = row + gutter - count * (cardPx + gap);
+      expect(left, `${row}/${wanted}`).toBeGreaterThanOrEqual(SHELF_PEEK_PX - 1);
+      // Never a whole card more than it counted, and never far from the size asked for.
+      expect(count * (cardPx + gap) + cardPx, `${row}/${wanted}`).toBeGreaterThan(row);
+      expect(cardPx / wanted, `${row}/${wanted}`).toBeLessThanOrEqual(1.2);
+      expect(cardPx / wanted, `${row}/${wanted}`).toBeGreaterThan(0.7);
+    }
+    // Nothing laid out yet (a server, a test): the size asked for.
+    expect(fitCards(0, 176, 16)).toEqual({ count: 1, cardPx: 176 });
+  });
+
+  it('with `fit`, an arrow is hidden at the end it cannot pass, moves by whole cards, and hands its focus on when it hides', () => {
+    setMatchMedia((q) => q === '(pointer: fine)' || q.includes('prefers-reduced-motion'));
+    const layout = { clientWidth: { get: () => 600 }, scrollWidth: { get: () => 1536 } } as const;
+    const before = (Object.keys(layout) as (keyof typeof layout)[]).map((key) => [key, Object.getOwnPropertyDescriptor(HTMLElement.prototype, key)] as const);
+    for (const key of Object.keys(layout) as (keyof typeof layout)[]) Object.defineProperty(HTMLElement.prototype, key, { configurable: true, ...layout[key] });
+    try {
+      render(shelf(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], { fit: true, cardPx: 176, gapPx: 16 }));
+      const list = screen.getByRole('list', { name: 'Trending' });
+      // The test page has no stylesheet, so the list keeps the browser's own 40 px at its start.
+      const { count, cardPx } = fitCards(560, 176, 16);
+      expect(within(list).getAllByRole('listitem')[0]).toHaveStyle({ width: `${cardPx}px` });
+      const [left, right] = [screen.getByRole('button', { name: 'Scroll Trending left' }), screen.getByRole('button', { name: 'Scroll Trending right' })];
+      expect(left).toHaveClass('invisible');
+      expect(right).not.toHaveClass('invisible');
+      const scrollBy = vi.fn();
+      Object.assign(list, { scrollBy });
+      right.focus();
+      fireEvent.click(right);
+      expect(scrollBy).toHaveBeenCalledWith({ left: count * (cardPx + 16), behavior: 'auto' });
+      list.scrollLeft = 936;
+      fireEvent.scroll(list);
+      expect(right).toHaveClass('invisible');
+      expect(left).not.toHaveClass('invisible');
+      expect(left).toHaveFocus();
+    } finally {
+      for (const [key, descriptor] of before) {
+        if (descriptor) Object.defineProperty(HTMLElement.prototype, key, descriptor);
+        else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[key];
+      }
+    }
   });
 
   it('a failed shelf is an inline row with Retry; a loading one shows skeletons', () => {
