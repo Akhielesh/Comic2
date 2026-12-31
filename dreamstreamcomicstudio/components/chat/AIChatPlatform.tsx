@@ -1,6 +1,6 @@
 import { MAX_INLINE_ATTACHMENT_CHARS } from '../../shared/attachmentLimits';
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Code2, Loader2, Map as MapIcon, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, PlayCircle, X } from 'lucide-react';
+import { Box, Code2, Loader2, Map as MapIcon, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, PlayCircle, X } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { initTheme } from '../../services/theme';
 import { getLockedChatModel, getShowChatModelSelector, onAppSettingsChanged } from '../../services/appSettings';
@@ -23,7 +23,7 @@ import { AllowanceBanner } from './AllowanceBanner';
 import { UsageMeter } from '../usage/UsageMeter';
 import { MediaPanel, type MediaPanelData } from './MediaPanel';
 import type { PlaygroundData } from './MultiFilePlayground';
-import type { ChatArtifact, MapArtifact, AgentActivityEvent, AgentActivityStep } from '../../apiTypes';
+import type { ChatArtifact, MapArtifact, AgentActivityEvent, AgentActivityStep, Design3DArtifact } from '../../apiTypes';
 import { CANVAS_BG, SIDEBAR_BG, GLASS, HEADING, INK, MUTED, ACCENT_TEXT, CONTROL_BTN, SCRIM, Z } from './studioDesign';
 import { IconButton } from '../ds/IconButton';
 import { isImeComposing } from '../ds/enterKey';
@@ -68,6 +68,7 @@ import {
 } from '../../services/chatStreams';
 import { CHAT_OPEN_EVENT, chatAnswered, watchChatSeen } from '../../services/alerts/chatAlerts';
 import { setLooking } from '../../services/alerts/bus';
+import { lastDesignArtifact, newestChatDesign } from '../../services/chatDesign3d';
 
 import { StartScreenContext, type StartScreenData } from './StartScreen';
 import type { ChatHomeProps } from './ChatHome';
@@ -75,6 +76,8 @@ import type { LibraryViewProps } from './LibraryView';
 
 const MapPanel = lazy(() => import('./MapPanel'));
 const MultiFilePlayground = lazy(() => import('./MultiFilePlayground'));
+// The 3D design panel, and three.js behind it, load when a design is first opened beside the chat.
+const Design3DPanel = lazy(() => import('./artifacts/design3d/Design3DPanel'));
 
 // ---------------------------------------------------------------------------
 // Studio views (built in parallel — exact prop contracts, see each file).
@@ -1777,6 +1780,9 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
           });
         }
       }
+      // The newest 3D design this chat shows, as it stands before this answer (a regenerate: before the answer being
+      // replaced), so `build_3d_design` changes it part by part instead of starting again.
+      const design3d = newestChatDesign(baseTurns);
       const reqBody = {
         messages: reqMessages,
         // The same id on a Retry: the server ends a run of this turn it may still be serving first.
@@ -1800,6 +1806,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         ...((session.swarm || reqTools.includes('run_agent_swarm')) && customAgents.length ? { customAgents } : {}),
         ...((session.mcpServers || []).length ? { mcpServers: getMcpServersByIds(session.mcpServers || []) } : {}),
         ...(turnAttachments.length ? { attachments: turnAttachments } : {}),
+        ...(design3d ? { design3d } : {}),
         ...(session.dreamstreamAccess ? { dreamstreamContext: buildDreamStreamContext(projects) } : {})
       };
       const onDelta = (chunk: string) => {
@@ -1936,6 +1943,12 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       // answer being read.
       if (mapArtifact && sessionId === activeIdRef.current && window.matchMedia('(min-width: 1024px)').matches) {
         setPanel((open) => (open?.type === 'map' ? mapArtifact : open));
+      }
+      // The same for a 3D design open beside the chat: it follows the design the answer left (its last one), so the
+      // object the person is turning is the one they just asked to change.
+      const designArtifact = lastDesignArtifact(res.artifacts);
+      if (designArtifact && sessionId === activeIdRef.current && window.matchMedia('(min-width: 1024px)').matches) {
+        setPanel((open) => (open?.type === 'design_3d' ? designArtifact : open));
       }
       // Learn durable facts about the user from this exchange (background, throttled).
       updateMemoryInBackground(baseTurns, res.text || '', session.ownerUserId, res.connectorData === true, reqSource);
@@ -2436,14 +2449,14 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
 
   const isPlayground = panel?.type === 'playground';
   const panelTitle = (panel?.data as { title?: string } | undefined)?.title
-    || (panel?.type === 'map' ? 'Map' : 'Preview');
+    || (panel?.type === 'map' ? 'Map' : panel?.type === 'design_3d' ? '3D design' : 'Preview');
 
   const closePanel = () => {
     setPanel(null);
     setPanelFullscreen(false);
   };
 
-  const PanelIcon = isPlayground ? Code2 : panel?.type === 'media' ? PlayCircle : MapIcon;
+  const PanelIcon = isPlayground ? Code2 : panel?.type === 'media' ? PlayCircle : panel?.type === 'design_3d' ? Box : MapIcon;
   // Beside the chat on a wide screen; over everything on a phone, or when it is made full screen.
   const panelInline = Boolean(panel) && !panelOverAll;
   const panelContent = panel && (
@@ -2477,6 +2490,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
           <Suspense fallback={<div className="flex items-center justify-center h-full"><Loader2 className={`w-6 h-6 animate-spin ${ACCENT_TEXT}`} /></div>}>
             {panel.type === 'map' && <MapPanel data={panel.data as MapArtifact} />}
             {panel.type === 'playground' && <MultiFilePlayground data={panel.data as PlaygroundData} />}
+            {panel.type === 'design_3d' && <Design3DPanel data={panel.data as Design3DArtifact} />}
           </Suspense>
         )}
       </div>
