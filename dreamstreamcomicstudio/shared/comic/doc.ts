@@ -5169,14 +5169,14 @@ export const coverCastOf = (doc: ComicDoc): Character[] => {
 
 const sheetSpecTuple = (doc: ComicDoc, c: Character): unknown[] => ['sheet/1', c.look, castKindOf(c), c.count ?? 1, doc.style.spec, doc.style.board?.path, doc.format.colorMode];
 const placeSpecTuple = (doc: ComicDoc, p: Place): unknown[] => ['place/1', p.look, doc.style.spec, doc.style.board?.path, doc.format.colorMode];
-const coverSpecTuple = (doc: ComicDoc): unknown[] => {
+const coverSpecTuple = (doc: ComicDoc, people: Character[] = coverCastOf(doc)): unknown[] => {
   const lettering = doc.cover.lettering ?? 'in_art';
   return [
     'cover/1',
     lettering,
     lettering === 'in_art' ? [doc.cover.title ?? doc.brief.title, doc.cover.tagline ?? ''] : [], // overlay titles are software
     doc.cover.direction ?? '',
-    coverCastOf(doc).map((c) => [c.id, c.look, c.sheet.asset?.path || '', c.count ?? 1]),
+    people.map((c) => [c.id, c.look, c.sheet.asset?.path || '', c.count ?? 1]),
     doc.style.spec,
     doc.style.board?.path,
     doc.format.pageAspect,
@@ -5186,7 +5186,8 @@ const coverSpecTuple = (doc: ComicDoc): unknown[] => {
 
 export const sheetSpecHash = (doc: ComicDoc, c: Character): string => hashString(stableStringify(sheetSpecTuple(doc, c)));
 export const placeSpecHash = (doc: ComicDoc, p: Place): string => hashString(stableStringify(placeSpecTuple(doc, p)));
-export const coverSpecHash = (doc: ComicDoc): string => hashString(stableStringify(coverSpecTuple(doc)));
+/** With `people`: the same cover with its people in that order (pictureFreshness.ts reads an order the pages no longer give). */
+export const coverSpecHash = (doc: ComicDoc, people?: Character[]): string => hashString(stableStringify(coverSpecTuple(doc, people)));
 
 /** The spec tuple of a target (style_option and missing targets → undefined). */
 const specTupleFor = (doc: ComicDoc, target: RenderTarget): unknown[] | undefined => {

@@ -77,8 +77,14 @@ export const changedWhileDrawing = (doc: ComicDoc, targets: readonly RenderTarge
     return matches(doc, target, r) ? [] : [{ op: 'render', target, patch: { status: 'stale' } }];
   });
 
-/** Every order of a short list. */
-const orders = <T>(list: readonly T[]): T[][] => (list.length < 2 ? [[...list]] : list.flatMap((x, i) => orders([...list.slice(0, i), ...list.slice(i + 1)]).map((rest) => [x, ...rest])));
+/** Every order of a short list, one after the other. */
+function* orders<T>(list: readonly T[]): Generator<T[]> {
+  if (list.length < 2) yield [...list];
+  else for (let i = 0; i < list.length; i += 1) for (const rest of orders([...list.slice(0, i), ...list.slice(i + 1)])) yield [list[i], ...rest];
+}
+
+/** Answers of coverMatches for a cover that is not the comic's own hash: six people stand in 720 orders, and one screen asks often. */
+const sameInAnotherOrder = new Map<string, boolean>();
 
 /**
  * The cover shows what the comic says. Its record lists the people by how often they are on the pages, so moving someone
@@ -87,10 +93,17 @@ const orders = <T>(list: readonly T[]): T[][] => (list.length < 2 ? [[...list]] 
  */
 export const coverMatches = (doc: ComicDoc): boolean => {
   const { specHash } = doc.cover.render;
-  if (specHash === coverSpecHash(doc)) return true;
-  const people = coverCastOf(doc);
-  // Without pages the list keeps the cast's own order, which is how each order is read here.
-  return people.length > 1 && people.length <= 4 && orders(people).some((cast) => coverSpecHash({ ...doc, pages: [], cast }) === specHash);
+  const now = coverSpecHash(doc);
+  if (!specHash || specHash === now) return specHash === now;
+  const key = `${specHash} ${now}`;
+  let same = sameInAnotherOrder.get(key);
+  if (same === undefined) {
+    same = false;
+    for (const people of orders(coverCastOf(doc))) if ((same = coverSpecHash(doc, people) === specHash)) break;
+    if (sameInAnotherOrder.size >= 200) sameInAnotherOrder.clear();
+    sameInAnotherOrder.set(key, same);
+  }
+  return same;
 };
 
 /** When the drawing under a version was made: an edit or a fit is as old as the picture it was made from. */
