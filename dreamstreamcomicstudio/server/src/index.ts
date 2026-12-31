@@ -60,6 +60,7 @@ import { modelShowcaseRouter } from './routes/modelShowcase.js';
 import { telemetryRouter } from './routes/telemetry.js';
 import { lifecycleEmailOnRequest, startLifecycleEmail } from './services/lifecycleEmail.js';
 import { accountPurgeOnRequest, startAccountPurge } from './services/accountDeletion.js';
+import { startReseal } from './services/resealStoredSecrets.js';
 import { newsletterRouter } from './routes/newsletter.js';
 import { usernameRouter } from './routes/username.js';
 import { googleLoginRouter } from './routes/googleLogin.js';
@@ -398,6 +399,8 @@ const httpServer = app.listen(PORT, () => {
   startInlineVenturesRunner();
   startLifecycleEmail();
   startAccountPurge();
+  // Only while a key change is under way (SECURE_STORE_PREVIOUS_KEY): move what is stored encrypted to the new key.
+  startReseal();
   // Persist the code-defined connector catalog (enablement/admin config). Best-effort.
   void seedConnectorCatalog();
 });
