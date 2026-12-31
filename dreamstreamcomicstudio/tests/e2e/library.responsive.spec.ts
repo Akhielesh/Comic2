@@ -1,7 +1,8 @@
 // The public Library's shelves and its Arrange panel, in the real app with made-up comics (helpers/realApp.ts; no
 // account, no backend). What only a real browser can show: how covers fill a row, what the arrows do at the ends, a row
 // dragged by its handle, the panel's shape on a phone and on a desktop, and that the arrangement is still there after a
-// reload. What each section holds is tested in components/PublicGallery.sections.test.tsx and services/libraryShelves.test.ts.
+// reload; that a See all page is, too. What each section holds is tested in components/PublicGallery.sections.test.tsx and
+// services/libraryShelves.test.ts.
 import type { Page } from '@playwright/test';
 import { expect, test } from './helpers/harness';
 import { openRealApp } from './helpers/realApp';
@@ -11,7 +12,7 @@ const comics = Array.from({ length: 24 }, (_, n) => {
   return {
     id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, name: `Made-up comic ${n + 1}`, created_at: at, updated_at: at, cover_image_url: null,
     is_public: true, is_forced_private: false, content_rating: n % 3 ? 'PG' : 'PG-13', likes_count: 24 - n, views_count: 0,
-    studioVersion: 4, shareSlug: `MadeUpComic${String(n).padStart(6, '0')}`, publishedAt: Date.parse(at), studioPages: 12, styleCategory: ['Manga', 'Noir ink', 'Ligne claire'][n % 3]
+    studioVersion: 4, shareSlug: `MadeUpComic${String(n).padStart(6, '0')}`, publicCover: `pub/${'A'.repeat(22)}/cover-${n}.webp`, publishedAt: Date.parse(at), studioPages: 12, styleCategory: ['Manga', 'Noir ink', 'Ligne claire'][n % 3]
   };
 });
 
@@ -111,6 +112,46 @@ test.describe('The Library on a desktop', () => {
   });
 });
 
+test.describe('See all', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('is still open after a reload, and Back goes to the Library, on what opened it', async ({ page, baseURL }) => {
+    await openLibrary(page, baseURL);
+    const tile = page.locator('[data-library-style="Manga"]');
+    await tile.click();
+    const title = page.getByRole('heading', { level: 2, name: 'Manga', exact: true });
+    await expect(title).toBeFocused();
+    await expect(page.getByTestId('gallery-card')).toHaveCount(8);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(title).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId('gallery-card')).toHaveCount(8);
+    await page.goBack();
+    await expect(page.getByRole('region', { name: 'New comics' })).toBeVisible();
+    await tile.click();
+    await expect(title).toBeFocused();
+    await page.goBack();
+    await expect(tile).toBeFocused();
+    await expect(tile).toBeInViewport();
+  });
+});
+
+test.describe('The featured comic', () => {
+  for (const [width, height] of [[820, 1180], [1440, 900], [1920, 1080]]) {
+    test(`is the largest cover on the page at ${width} px, at every cover size`, async ({ page, baseURL }) => {
+      await page.setViewportSize({ width, height });
+      await openLibrary(page, baseURL);
+      const panel = await openArrange(page);
+      for (const size of ['Medium', 'Large', 'Small']) {
+        await panel.getByRole('radiogroup', { name: 'Cover size' }).getByRole('radio', { name: size }).click();
+        await expect(page.locator(`[data-covers="${size.toLowerCase()}"]`).first()).toBeAttached();
+        const [art, cover] = await page.evaluate(() => ['.library-featured-frame', '.library-grid .library-cover'].map((at) => document.querySelector(at)!.getBoundingClientRect().height));
+        expect(art, size).toBeGreaterThan(cover);
+      }
+      await expectFits(page);
+    });
+  }
+});
+
 test.describe('The Library on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
 
@@ -123,9 +164,16 @@ test.describe('The Library on a phone', () => {
     const before = await sectionsOnPage(page);
     const panel = await openArrange(page);
     await expect.poll(async () => { const b = (await panel.boundingBox())!; return Math.round(b.width) >= 389 && b.y > 200; }, { message: 'a sheet the page still shows behind' }).toBe(true);
-    // The arrows do what the handle does.
-    await panel.getByRole('button', { name: 'Move For you down' }).click();
-    await expect.poll(async () => (await sectionsOnPage(page)).indexOf('picks')).toBeGreaterThanOrEqual(before.indexOf('picks'));
+    // The arrows do what the handle does. New comics goes past the sections that have nothing to show here, until it
+    // stands above For you, and nothing else has moved.
+    expect(before.indexOf('new')).toBe(before.indexOf('picks') + 1);
+    const order = before.map((id) => (id === 'picks' ? 'new' : id === 'new' ? 'picks' : id));
+    const up = panel.getByRole('button', { name: 'Move New comics up' });
+    for (let i = 0; i < 11 && (await sectionsOnPage(page)).join() !== order.join(); i += 1) await up.click();
+    expect(await sectionsOnPage(page)).toEqual(order);
+    // What was moved is in sight, in the half of the page above the sheet.
+    const sheetTop = (await panel.boundingBox())!.y;
+    await expect.poll(async () => { const y = (await page.locator('[data-library-section="new"]').boundingBox())!.y; return y >= 0 && y < sheetTop - 100; }, { message: 'the moved section above the sheet' }).toBe(true);
     await panel.getByRole('radiogroup', { name: 'Cover size' }).getByRole('radio', { name: 'Large' }).click();
     await expect.poll(async () => (await covers(page, 'New comics')).whole.length).toBe(1);
     await expectFits(page);
