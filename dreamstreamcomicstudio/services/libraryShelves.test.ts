@@ -3,15 +3,15 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LAYOUT, LIBRARY_SECTION_IDS, moveSectionTo, setShown, type LibraryLayout } from './libraryLayout';
 import {
-  dayNumber, FEATURED_CHOICES_MAX, FEATURED_MIN, featuredChoices, featuredComic, isFinished, KIDS_MIN, NEW_MAX, OPENING_MAX, openingWords, planShelves,
-  readingRow, SHELF_MAX, SHELF_MIN, SHELVES_MIN, STYLE_SHELVES_MAX, stylesOf, type ShelfComic, type ShelfPlan
+  BROWSE_STYLE_MIN, dayNumber, discoverOrder, FEATURED_CHOICES_MAX, FEATURED_MIN, featuredChoices, featuredComic, isFinished, KIDS_MIN, NEW_MAX, OPENING_MAX, openingWords, planShelves,
+  readingRow, SHELF_MAX, SHELF_MIN, SHELVES_MIN, STYLE_SHELVES_MAX, stylesOf, TOPIC_MOST_BELOW, type ShelfComic, type ShelfPlan
 } from './libraryShelves';
 
 const slug = (n: number) => `Slug${String(n).padStart(13, '0')}`;
 const comic = (n: number, extra: Partial<ShelfComic> = {}): ShelfComic => ({ key: `c${n}`, slug: slug(n), original: false, kids: false, hasCover: true, publishedAt: 1000 - n, card: null, ...extra });
 const comics = (count: number, extra: (n: number) => Partial<ShelfComic> = () => ({}), from = 0) => Array.from({ length: count }, (_, i) => comic(from + i, extra(i)));
 const originals = (count: number, from = 500) => comics(count, (i) => ({ original: true, kids: true, style: `Technique ${i}` }), from);
-const plan = (list: ShelfComic[], extra: Partial<Parameters<typeof planShelves>[0]> = {}) => planShelves({ comics: list, layout: DEFAULT_LAYOUT, reading: [], picks: [], kidsOnly: false, ...extra });
+const plan = (list: ShelfComic[], extra: Partial<Parameters<typeof planShelves>[0]> = {}) => planShelves({ comics: list, complete: true, layout: DEFAULT_LAYOUT, reading: [], picks: [], kidsOnly: false, ...extra });
 const keys = (list: readonly ShelfComic[] | undefined) => (list ?? []).map((c) => c.key);
 /** Every row of a plan, in the page's order. */
 const rows = (p: ShelfPlan) => [p.picks, p.new?.comics, p.originals?.comics, p.kids?.comics, ...p.styles.map((s) => s.comics)].filter((row): row is ShelfComic[] => !!row?.length);
@@ -39,6 +39,19 @@ describe('the featured comic', () => {
     expect(featuredComic(list, mine(slug(5)), 0)?.key).toBe('c5');
     expect(featuredComic(list, mine(slug(77)), 0)?.key).toBe('c0');
     expect(featuredComic(list, setShown(DEFAULT_LAYOUT, 'featured', false), 0)).toBeUndefined();
+  });
+
+  it('stays the day’s when another comic is hidden, and goes on to the next one only when it is hidden itself', () => {
+    const list = [...originals(4), ...comics(6)];
+    const hiding = (...hidden: string[]) => featuredComic(list, DEFAULT_LAYOUT, 1, (c) => !hidden.includes(c.key))?.key;
+    expect(hiding()).toBe('c501');
+    for (const other of ['c500', 'c502', 'c503', 'c0']) expect(hiding(other)).toBe('c501');
+    expect(hiding('c501')).toBe('c502');
+    expect(hiding('c501', 'c502', 'c503')).toBe('c500');
+    // Without an Original left to show, one of the others.
+    expect(hiding('c500', 'c501', 'c502', 'c503')).toBe('c1');
+    // A comic of the person's own choice that is hidden is not shown either.
+    expect(featuredComic(list, { ...DEFAULT_LAYOUT, featured: { mode: 'mine', slug: slug(3) } }, 1, (c) => c.key !== 'c3')?.key).toBe('c501');
   });
 
   it(`needs ${FEATURED_MIN} comics, and a cover`, () => {
@@ -74,15 +87,21 @@ describe('the shelves of a small Library', () => {
     for (const count of [1, 5, SHELVES_MIN - 1]) expect(rows(plan(comics(count, () => ({ kids: true, style: 'Manga' })), { picks: comics(3) }))).toEqual([]);
   });
 
-  it('nine Originals: the day’s one, three picks and the shelf, which starts with what the picks did not show', () => {
+  it('nine Originals and nothing else: the day’s one, three picks, and All comics starts with the five nobody has seen', () => {
     const list = originals(9);
     const p = plan(list, { featured: list[0], picks: [list[1], list[2], list[3]] });
-    expect(keys(p.picks)).toEqual(['c501', 'c502', 'c503']);
-    expect(keys(p.originals?.comics)).toEqual(['c504', 'c505', 'c506', 'c507', 'c508', 'c501', 'c502', 'c503']);
-    // They are all kids-friendly, and each has a style of its own: those rows would only repeat them.
-    expect(p.kids).toBeUndefined();
+    expect(rows(p).map(keys)).toEqual([['c501', 'c502', 'c503']]);
     expect(p.browse).toEqual([]);
-    expect(p.styles).toEqual([]);
+    expect(keys(discoverOrder(list, [], p.shown))).toEqual(['c504', 'c505', 'c506', 'c507', 'c508', 'c500', 'c501', 'c502', 'c503']);
+  });
+
+  it('nine Originals and three members’ comics: no shelf of Originals, nor of kids-friendly ones, over a grid that is the same again', () => {
+    const list = [...originals(9), ...comics(3, (i) => ({ kids: i > 0 }))];
+    const p = plan(list, { featured: list[0], picks: [list[9], list[1], list[2]] });
+    expect(rows(p).map(keys)).toEqual([['c0', 'c501', 'c502']]);
+    const grid = keys(discoverOrder(list, [], p.shown));
+    // The members' two that nobody has seen, the other Originals, then what the rows above show.
+    expect(grid).toEqual(['c1', 'c2', 'c503', 'c504', 'c505', 'c506', 'c507', 'c508', 'c0', 'c500', 'c501', 'c502']);
   });
 
   it('never shows the featured comic again on a shelf', () => {
@@ -100,6 +119,13 @@ describe('the shelves of a full Library', () => {
     const p = plan(full, { featured: full[0] });
     expect(keys(p.new?.comics)).toEqual(Array.from({ length: NEW_MAX }, (_, i) => `c${i}`));
     expect(p.new?.total).toBe(30);
+  });
+
+  it('leaves New comics out when there are more than the page holds: the newest may not be among the best liked', () => {
+    const p = plan(full, { complete: false });
+    expect(p.new).toBeUndefined();
+    expect(p.originals).toBeDefined();
+    expect(p.kids).toBeDefined();
   });
 
   it('a shelf says how many it has in all, so See all shows when it holds more', () => {
@@ -133,20 +159,39 @@ describe('the shelves of a full Library', () => {
     expect(plan(comics(20, (i) => ({ kids: i < KIDS_MIN - 1 }))).kids).toBeUndefined();
   });
 
+  it('a topic that is most of the Library is no shelf, except Kids-friendly once there are enough comics to choose from', () => {
+    expect(plan([...originals(9), ...comics(8)]).originals).toBeUndefined();
+    expect(plan([...originals(9), ...comics(9)]).originals).toBeDefined();
+    expect(plan(comics(TOPIC_MOST_BELOW - 1, (i) => ({ kids: i > 4 }))).kids).toBeUndefined();
+    expect(plan(comics(TOPIC_MOST_BELOW + 10, (i) => ({ kids: i > 4 }))).kids).toBeDefined();
+  });
+
   it('a style with three comics gets a shelf, four styles at most, and liked styles come first', () => {
     const p = plan(full);
     expect(p.styles).toHaveLength(STYLE_SHELVES_MAX);
-    expect(p.browse).toHaveLength(6 + 18);
+    // The Originals' techniques have one comic each: those stay in Arrange.
+    expect(p.browse.map((s) => s.name).sort()).toEqual([...styles].sort());
     const liked = plan(full, { layout: { ...DEFAULT_LAYOUT, styles: ['Retro pop', 'Dark fantasy'] } });
     expect(liked.styles.slice(0, 2).map((s) => s.name)).toEqual(['Retro pop', 'Dark fantasy']);
     expect(liked.browse.slice(0, 2).map((s) => s.name)).toEqual(['Retro pop', 'Dark fantasy']);
     expect(plan(comics(20, (i) => ({ style: i < 2 ? 'Manga' : undefined }))).styles).toEqual([]);
   });
 
-  it('browse by style needs three styles, and something to browse in one of them', () => {
+  it(`browse by style needs three styles with ${BROWSE_STYLE_MIN} comics or more, and has no tile for a single comic`, () => {
     expect(plan(comics(20, (i) => ({ style: styles[i % 2] }))).browse).toEqual([]);
     expect(plan(comics(20, (i) => ({ style: styles[i % 3] }))).browse).toHaveLength(3);
+    expect(plan(comics(20, (i) => ({ style: i < 4 ? styles[i % 2] : i < 8 ? styles[i - 2] : undefined }))).browse).toEqual([]);
+    expect(plan(comics(20, (i) => ({ style: i < 9 ? styles[i % 3] : i < 11 ? styles[i - 6] : undefined }))).browse.map((s) => s.count)).toEqual([3, 3, 3]);
     expect(stylesOf([comic(1, { style: 'Manga', hasCover: false }), comic(2, { style: 'Manga' })])[0]).toMatchObject({ count: 2, cover: { key: 'c2' } });
+  });
+});
+
+describe('All comics in Discover order', () => {
+  it('has the liked styles first, then what no row has shown, members’ comics before the Originals; the given order otherwise', () => {
+    const list = [...originals(3), ...comics(5, (i) => ({ style: i > 2 ? 'Manga' : undefined }))];
+    expect(keys(discoverOrder(list, [], new Set()))).toEqual(['c0', 'c1', 'c2', 'c3', 'c4', 'c500', 'c501', 'c502']);
+    expect(keys(discoverOrder(list, [], new Set(['c0', 'c500'])))).toEqual(['c1', 'c2', 'c3', 'c4', 'c501', 'c502', 'c0', 'c500']);
+    expect(keys(discoverOrder(list, ['Manga'], new Set(['c0', 'c3', 'c500'])))).toEqual(['c4', 'c3', 'c1', 'c2', 'c501', 'c502', 'c0', 'c500']);
   });
 });
 

@@ -21,7 +21,7 @@ export const LIBRARY_SECTIONS = [
   { id: 'new', name: 'New comics' },
   { id: 'originals', name: 'Studio Originals' },
   { id: 'kids', name: 'Kids-friendly' },
-  { id: 'styles', name: 'Art styles' },
+  { id: 'styles', name: 'Browse by style' },
   { id: 'all', name: 'All comics' },
   { id: 'samples', name: 'Studio samples' }
 ] as const;

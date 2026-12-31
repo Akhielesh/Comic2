@@ -1,4 +1,5 @@
-// The art styles the Library names (components/PublicGallery.tsx; docs/features/public-library.md § Art styles).
+// The art styles the Library names (components/PublicGallery.tsx; docs/features/public-library.md § The names of
+// styles).
 //
 // A listing row carries its comic's style name and page count (state.styleCategory, state.studioPages, both written by
 // the server from the published copy). Both are read here as words from a row: checked, capped, and left out when odd.

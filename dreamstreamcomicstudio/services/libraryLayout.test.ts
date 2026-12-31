@@ -33,7 +33,7 @@ describe('a stored order', () => {
   });
 
   it('puts a section shipped later where it belongs by default, beside the section it follows', () => {
-    // Somebody moved Studio Originals to the top before Art styles and Coming soon existed.
+    // Somebody moved Studio Originals to the top before Browse by style and Coming soon existed.
     const old: LibrarySectionId[] = ['originals', 'featured', 'reading', 'picks', 'series', 'new', 'kids', 'all', 'samples'];
     expect(normaliseOrder(old)).toEqual(['originals', 'featured', 'reading', 'picks', 'soon', 'series', 'new', 'kids', 'styles', 'all', 'samples']);
     // Its neighbour moved: it goes with its neighbour. The first section of all goes to the top.
