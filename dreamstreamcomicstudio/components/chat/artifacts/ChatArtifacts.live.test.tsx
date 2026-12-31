@@ -8,6 +8,8 @@ import { ChatArtifacts } from './ChatArtifacts';
 
 const refreshArtifact = vi.hoisted(() => vi.fn());
 vi.mock('../../../services/chatApi', async (original) => ({ ...(await original<object>()), refreshArtifact }));
+// The 3D card's own drawing is not what is tested here: which design of an answer is on screen is.
+vi.mock('./Design3DCard', () => ({ Design3DCard: ({ data }: { data: { title: string } }) => <div data-testid="design-card">{data.title}</div> }));
 
 const progress = (done: number): ChatArtifact => ({
   type: 'agent_activity',
@@ -29,6 +31,12 @@ const quote = (symbol: string, name: string, price: number, extra: Partial<Stock
   data: { symbol, name, price, change: 1, changePercent: 1, ...extra },
   origin: { tool: 'get_stock', args: { symbol } }
 } as ChatArtifact);
+
+const design = (title: string): ChatArtifact => ({
+  type: 'design_3d',
+  data: { title, units: 'mm', version: 1, parts: [{ id: 'body', name: 'Body', kind: 'box', size: [40, 20, 10] }] }
+});
+const designsShown = () => screen.queryAllByTestId('design-card').map((n) => n.textContent);
 
 const deferred = <T,>() => {
   let resolve!: (v: T) => void;
@@ -76,6 +84,17 @@ describe('a card follows the answer it belongs to', () => {
     view.rerender(show([quote('NVDA', 'NVIDIA', 130)]));
     expect(screen.getByRole('heading', { name: 'NVIDIA' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Apple' })).toBeNull();
+  });
+
+  it('shows one 3D design per answer: the one the model fixed takes the place of the one it built first', () => {
+    const view = render(show([design('First build')]));
+    expect(designsShown()).toEqual(['First build']);
+    // The second call of the same answer arrives while it is still being written.
+    view.rerender(show([design('First build'), design('Checked and fixed')]));
+    expect(designsShown()).toEqual(['Checked and fixed']);
+    view.rerender(show([design('First build'), quote('AAPL', 'Apple', 200), design('Checked and fixed')]));
+    expect(designsShown()).toEqual(['Checked and fixed']);
+    expect(screen.getByRole('heading', { name: 'Apple' })).toBeTruthy();
   });
 });
 

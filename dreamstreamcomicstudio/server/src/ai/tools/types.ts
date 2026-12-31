@@ -5,6 +5,7 @@
 
 import type { ApiUsage, ChatArtifact } from '../../../../apiTypes.js';
 import type { PlatformDocsAccess } from './platformDocs.js';
+import type { DesignScene } from '../../../../shared/design3d/spec.js';
 
 /**
  * Per-request situational context made available to tools that benefit from it
@@ -45,6 +46,11 @@ export interface ToolContext {
   dreamstream?: boolean;
   /** The page that asked saves a live board it is given (ChatClientContext.savesBoards). Absent: no tool makes one. */
   savesBoards?: boolean;
+  /**
+   * The 3D design this chat already shows, read from the request through shared/design3d readRequestDesign
+   * (routes/chat.ts). build_3d_design changes it part by part. Absent: the next design starts from nothing.
+   */
+  design3d?: DesignScene;
 }
 
 export interface ToolExecResult {

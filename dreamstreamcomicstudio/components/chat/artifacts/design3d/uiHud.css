@@ -1,0 +1,142 @@
+/* The heads-up layer over the 3D design stage (Hud.tsx).
+ *
+ * The stage is not always the page's colour: the hologram look draws on the ink in the light theme and on the
+ * canvas in the dark one (stageColors.ts), while the other looks and the flat drawing sit on the card's own
+ * surface. So the layer names its own few colours here, every one taken from a theme token, and Hud.tsx reads
+ * only these. A readout plate is the colour of the stage behind it: opaque, so a part passing under a figure
+ * never makes it unreadable.
+ *
+ * Motion: when the hologram look arrives (and when a new version does), the corner marks close in and one line
+ * sweeps down the stage, once. Nothing loops, and nothing moves under reduced motion.
+ */
+
+.d3-hud {
+  --d3-plate: var(--ds-surface);
+  --d3-ink: var(--ds-ink);
+  --d3-muted: var(--ds-muted);
+  --d3-line: var(--ds-hairline);
+  --d3-mark: var(--ds-muted);
+  --d3-ok: var(--ds-success-text);
+  --d3-warn: var(--ds-warning-text);
+  --d3-fail: var(--ds-danger-text);
+}
+
+/* Light theme: the hologram's stage is the ink, so the layer reads in the page colour. The status marks are the
+   mark colours themselves (the readable text steps are made for paper and are too dark on ink). */
+.d3-hud[data-look='hologram'] {
+  --d3-plate: var(--ds-ink);
+  --d3-ink: var(--ds-canvas);
+  --d3-muted: color-mix(in srgb, var(--ds-canvas) 70%, var(--ds-ink));
+  --d3-line: color-mix(in srgb, var(--ds-hue-7) 50%, var(--ds-ink));
+  --d3-mark: var(--ds-hue-7);
+  --d3-ok: var(--ds-success);
+  --d3-warn: var(--ds-warning);
+  --d3-fail: color-mix(in srgb, var(--ds-danger-mark) 70%, var(--ds-canvas));
+}
+
+/* Dark theme: the stage is the canvas, and the theme's own inks already read on it. */
+.dark .d3-hud[data-look='hologram'] {
+  --d3-plate: var(--ds-canvas);
+  --d3-ink: var(--ds-ink);
+  --d3-muted: var(--ds-muted);
+  --d3-line: color-mix(in srgb, var(--ds-hue-7) 50%, var(--ds-canvas));
+  --d3-ok: var(--ds-success-text);
+  --d3-warn: var(--ds-warning-text);
+  --d3-fail: var(--ds-danger-text);
+}
+
+/* The page's focus colour is the ink, which is the hologram's stage: there, focus on the layer's own controls is
+   drawn in the lighter of the two. */
+.d3-hud[data-look='hologram'] :focus-visible {
+  outline-color: var(--d3-ink);
+}
+
+/* ---- the frame's corner marks ---- */
+.d3-corner {
+  position: absolute;
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 0 solid var(--d3-mark);
+  pointer-events: none;
+}
+
+.d3-corner[data-at='tl'] { top: 0.375rem; left: 0.375rem; border-top-width: 1px; border-left-width: 1px; --d3-from: 0.5rem 0.5rem; }
+.d3-corner[data-at='tr'] { top: 0.375rem; right: 0.375rem; border-top-width: 1px; border-right-width: 1px; --d3-from: -0.5rem 0.5rem; }
+.d3-corner[data-at='bl'] { bottom: 0.375rem; left: 0.375rem; border-bottom-width: 1px; border-left-width: 1px; --d3-from: 0.5rem -0.5rem; }
+.d3-corner[data-at='br'] { bottom: 0.375rem; right: 0.375rem; border-bottom-width: 1px; border-right-width: 1px; --d3-from: -0.5rem -0.5rem; }
+
+@keyframes d3-corner-in {
+  from { opacity: 0; translate: var(--d3-from); }
+}
+
+@keyframes d3-sweep {
+  from { translate: 0 -100%; opacity: 0; }
+  12% { opacity: 1; }
+  80% { opacity: 1; }
+  to { translate: 0 0; opacity: 0; }
+}
+
+.d3-hud[data-look='hologram'] .d3-corner {
+  animation: d3-corner-in var(--ds-motion-enter-slow) var(--ds-ease-enter) backwards;
+}
+
+/* One pass of light down the stage: a soft band with a bright leading edge, on its own layer. */
+.d3-sweep {
+  display: none;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: linear-gradient(
+    to bottom,
+    transparent 72%,
+    color-mix(in srgb, var(--d3-mark) 10%, transparent) 99%,
+    color-mix(in srgb, var(--d3-mark) 70%, transparent) 100%
+  );
+  opacity: 0;
+}
+
+.d3-hud[data-look='hologram'] .d3-sweep {
+  display: block;
+  /* A scan travels at one speed: the entrance curve would spend the pass in its first moments. */
+  animation: d3-sweep calc(var(--ds-motion-enter-slow) * 5) linear 1 both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .d3-hud[data-look='hologram'] .d3-corner {
+    animation: none;
+  }
+
+  .d3-hud[data-look='hologram'] .d3-sweep {
+    display: none;
+    animation: none;
+  }
+}
+
+/* The instrument's own layout and colours live here and not as one-off utility classes: this sheet loads with the
+ * workspace, so none of it is in the stylesheet every page waits for (its size has a ceiling). */
+.d3-plate { background-color: var(--d3-plate); }
+.d3-edge-line { border-color: var(--d3-line); }
+.d3-edge-ink { border-color: var(--d3-ink); }
+.d3-fill-ink { fill: var(--d3-ink); }
+.d3-stroke-ink { stroke: var(--d3-ink); }
+.d3-pairs { grid-template-columns: auto auto; }
+.d3-metrics { grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); }
+.d3-menu { max-height: 16rem; max-width: min(18rem, calc(100cqw - 1rem)); }
+.d3-slider { min-width: 6rem; }
+.d3-track { background-color: color-mix(in srgb, var(--ds-ink) 10%, transparent); }
+.d3-bar { background-color: color-mix(in srgb, var(--ds-ink) 25%, transparent); }
+.d3-scroll-top { scroll-margin-top: 1rem; }
+.d3-scroll-y { scroll-margin-top: 0.75rem; scroll-margin-bottom: 0.75rem; }
+.d3-wrap-up { flex-wrap: wrap-reverse; }
+.d3-edge-x { border-left-width: 1px; border-right-width: 1px; }
+.d3-pull-right { margin-right: -0.375rem; }
+.d3-last-flush:last-child { margin-bottom: 0; }
+
+/* At the card's own width (the workspace is a container): the tool rail stands beside the stage, the stage is
+ * taller, and the details sit in two columns. Each of these replaces a utility class on the same element (a top
+ * edge, a height, one column), so the class is named twice: it wins wherever this sheet lands among the others. */
+@container (min-width: 34rem) {
+  .d3-rail.d3-rail { width: 4.5rem; flex-direction: column; border-top-width: 0; border-right-width: 1px; }
+  .d3-stage-tall.d3-stage-tall { height: 24rem; }
+  .d3-two-cols.d3-two-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
