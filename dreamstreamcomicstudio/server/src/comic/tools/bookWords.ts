@@ -106,12 +106,57 @@ export function bookPartsSummary(doc: ComicDoc): string {
 
 const youngFor = (ctx: StudioContext): boolean => youngPersonIn(youngCreatorOf(ctx.caps), ctx.session.doc);
 
-const squash = (v: string): string => v.toLowerCase().replace(/\s+/g, ' ');
-/** The name was given in this conversation: every word of it stands in something the person wrote. Never one made up. */
-const nameWasSaid = (doc: ComicDoc, turn: DirectorTurn, name: string): boolean => {
-  const said = squash([turn.userText ?? '', ...doc.conversation.filter((m) => m.role === 'user').map((m) => m.text ?? '')].join('\n'));
-  return squash(name).split(' ').every((w) => said.includes(w));
-};
+// ── A name nobody gave is never printed ──────────────────────────────────────
+
+const plainWord = (w: string): string => w.normalize('NFKC').toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+const wordsOf = (v: string): string[] => v.split(/[\s·|/,]+/u).map(plainWord).filter(Boolean);
+/** Writing without spaces between words: a name there is found inside a run of letters. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
+const personWrote = (doc: ComicDoc, turn: DirectorTurn): string =>
+  [turn.userText ?? '', ...doc.conversation.filter((m) => m.role === 'user').map((m) => m.text ?? '')].join('\n').normalize('NFKC').toLowerCase();
+
+/**
+ * The words of `text` that nobody gave: not in anything the person wrote here, and not in the maker's name already on
+ * the book. A name is said as a whole word ("Theo" is not in "theory"); in a language that bends its names an ending may
+ * follow ("Minan").
+ */
+function madeUp(doc: ComicDoc, turn: DirectorTurn, text: string, alsoFine: readonly string[] = []): string[] {
+  const wrote = personWrote(doc, turn);
+  const said = new Set([...wordsOf(wrote), ...wordsOf(wrote.replace(/['’]s(?!\p{L})/gu, '')), ...wordsOf(bookName(storedBookOf(doc).author) ?? ''), ...alsoFine]);
+  const bends = !/^en\b/i.test(doc.format.language || 'en');
+  const given = (w: string): boolean =>
+    said.has(w) || (UNSPACED.test(w) && wrote.includes(w)) || (bends && w.length > 2 && [...said].some((s) => s.startsWith(w) && s.length <= w.length + 3));
+  return wordsOf(text).filter((w) => !given(w));
+}
+
+/** The small words of a cover line ("A comic by …"): they name nobody. */
+const LINE_WORDS = ['a', 'an', 'the', 'of', 'by', 'and', 'for', 'comic', 'story', 'book', 'written', 'drawn', 'words', 'art'];
+
+/**
+ * The date words a cover line may use: today's date, the one date the studio can know by itself, and any month the
+ * person wrote, in its other spellings ("3/2027" may print as "March 2027"). In English and the comic's language.
+ */
+function dateWords(doc: ComicDoc, turn: DirectorTurn, now = new Date()): string[] {
+  const wrote = new Set(wordsOf(personWrote(doc, turn)).flatMap((w) => [w, ...w.split(/[.-]/)]).map((w) => w.replace(/^0/, '')));
+  const out = new Set<string>([String(now.getUTCDate()), String(now.getUTCFullYear())]);
+  for (let m = 0; m < 12; m += 1) {
+    const names = new Set<string>([String(m + 1), String(m + 1).padStart(2, '0')]);
+    for (const lang of ['en', doc.format.language || 'en'])
+      for (const month of ['long', 'short'] as const) {
+        try {
+          for (const w of wordsOf(new Intl.DateTimeFormat(lang, { day: 'numeric', month, timeZone: 'UTC' }).format(new Date(Date.UTC(2024, m, 1))))) if (!/^\d+$/.test(w)) names.add(w);
+        } catch {
+          /* a language this server has no dates for: the English words stay */
+        }
+      }
+    if (m === now.getUTCMonth() || [...names].some((n) => wrote.has(n))) for (const n of names) out.add(n);
+  }
+  return [...out];
+}
+
+/** Who a credit line names: what follows its colon or its "by". Null for a line that names nobody that way. */
+const CREDITED = /(?::|(?<!\p{L})(?:by|von|par|por|di|door|av)(?!\p{L}))\s*(.+)$/iu;
 
 function setBookTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
   const young = youngFor(ctx);
@@ -151,6 +196,9 @@ function setBookTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
           .filter((c): c is string => typeof c === 'string' && !!c.trim())
           .slice(0, DOC_LIMITS.bookCredits)
           .map((c) => c.slice(0, DOC_LIMITS.bookCreditChars));
+        const known = [...LINE_WORDS, ...wordsOf([doc.brief?.title ?? '', doc.cover?.title ?? '', ...doc.cast.map((c) => c.name), 'DreamStream Comic Studio AI'].join(' '))];
+        const guessed = patch.credits.find((c) => madeUp(doc, turn, c.match(CREDITED)?.[1] ?? '', known).length > 0);
+        if (guessed) throw toolArgError(`Nobody gave the name in “${guessed}” here. Ask who to credit, then pass it exactly as they write it.`);
       }
       if (args.closing === 'the_end' || args.closing === 'to_be_continued') patch.closing = args.closing === 'to_be_continued' ? args.closing : null;
       if (typeof args.noCover === 'boolean') patch.cover = args.noCover ? 'none' : null;
@@ -160,7 +208,7 @@ function setBookTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
       }
       if (typeof args.author === 'string') {
         const name = bookName(args.author);
-        if (name && !nameWasSaid(doc, turn, name)) throw toolArgError('Nobody gave that name here. Ask which name to print, then pass it exactly as they write it.');
+        if (name && madeUp(doc, turn, name).length) throw toolArgError('Nobody gave that name here. Ask which name to print, then pass it exactly as they write it.');
         const after: Pick<ComicDoc, 'book' | 'reader'> = patch.credits ? { ...doc, book: { ...storedBookOf(doc), credits: patch.credits } } : doc;
         Object.assign(patch, authorPatch(after, name ?? null));
       }
@@ -229,7 +277,10 @@ function setCoverWordsTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool
       }
       if (typeof args.name_and_date === 'string') {
         const line = cleanLine(args.name_and_date, 200);
-        put('byline', line ? check(line, 'The name and date', BOOK_NAME_MAX, kids ? ['link', 'price', 'handle'] : ['link', 'price']) : null, line, 'name and date');
+        const checked = line ? check(line, 'The name and date', BOOK_NAME_MAX, kids ? ['link', 'price', 'handle'] : ['link', 'price']) : null;
+        const guessed = madeUp(doc, turn, line.replace(/(\d)(?:st|nd|rd|th)(?!\p{L})/giu, '$1'), [...LINE_WORDS, ...dateWords(doc, turn)]);
+        if (guessed.length) throw toolArgError(`Nobody gave “${guessed.join(' ')}” here. Ask which name or date to print, then pass it exactly as they write it (today's date is fine when they ask for the date).`);
+        put('byline', checked, line, 'name and date');
       }
       if (!said.length) throw toolArgError('Pass at least one of title, tagline, line_above, badge, name_and_date.');
       const ops = sanitizePatchOps(doc, [{ op: 'cover', patch: words } as DocOp], sanitizeCtxFor(ctx));

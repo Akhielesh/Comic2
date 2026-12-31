@@ -196,6 +196,14 @@ describe('set_book', () => {
     expect(await off.run('set_book', { author: 'Mina' })).toMatch(/prints once “The End” or the title page is on/);
   });
 
+  it('credits nobody the person did not name', async () => {
+    const { run, session } = setup(newBook(), 'credit my sister Ana for the art, and thank the harbour cats');
+    expect(await run('set_book', { credits: ['Art by Ana', 'Story by Theo Park'] })).toMatch(/^Error: Nobody gave the name in “Story by Theo Park” here/);
+    expect(session.doc.book?.credits).toBeUndefined();
+    await run('set_book', { credits: ['Art by Ana', 'For the harbour cats', 'Made with love'] });
+    expect(session.doc.book?.credits).toEqual(['Art by Ana', 'For the harbour cats', 'Made with love']);
+  });
+
   it('a child: a first name or a pen name, and what a shared link does with it', async () => {
     const caps: StudioCaps = { ...DEFAULT_CAPS, youngCreator: true };
     const { run, ctx, turn, session } = setup(newBook(), 'my name is Pim', caps);
@@ -213,7 +221,7 @@ describe('set_book', () => {
 
 describe('set_cover_words', () => {
   it('letters the words over the cover, free, and takes them off again', async () => {
-    const { run, session, ctx } = setup(newBook((d) => (d.cover = { ...d.cover, lettering: 'overlay', render: { status: 'ready', history: [], asset: asset('u/x/cover.webp') } })));
+    const { run, session, ctx } = setup(newBook((d) => (d.cover = { ...d.cover, lettering: 'overlay', render: { status: 'ready', history: [], asset: asset('u/x/cover.webp') } })), 'Put my name and the date on the cover: Mina Vale, 3/2027');
     const said = await run('set_cover_words', { title: 'Spice Run', line_above: 'Book one', badge: 'No. 2', name_and_date: 'Mina Vale · March 2027' });
     expect(said).toBe('On the cover now: title “Spice Run”, line above the title “Book one”, badge “No. 2”, name and date “Mina Vale · March 2027”. Free, no drawing.');
     expect(session.doc.cover).toMatchObject({ title: 'Spice Run', kicker: 'Book one', badge: { kind: 'text', text: 'No. 2' }, byline: 'Mina Vale · March 2027' });
@@ -225,11 +233,28 @@ describe('set_cover_words', () => {
   });
 
   it('is true about a cover that is not drawn, and about a title painted into the picture', async () => {
-    const plain = setup(newBook());
+    const plain = setup(newBook(), 'by Mina Vale');
     expect(await plain.run('set_cover_words', { name_and_date: 'Mina Vale' })).toMatch(/It shows once the cover is drawn\./);
-    const painted = setup(newBook((d) => (d.cover = { ...d.cover, lettering: 'in_art', render: { status: 'ready', history: [], asset: asset('u/x/cover.webp') } })));
+    const painted = setup(newBook((d) => (d.cover = { ...d.cover, lettering: 'in_art', render: { status: 'ready', history: [], asset: asset('u/x/cover.webp') } })), 'by Mina Vale');
     expect(await painted.run('set_cover_words', { title: 'Spice Run Two' })).toMatch(/painted into this cover.*offer that only if they ask/);
     expect(await painted.run('set_cover_words', { name_and_date: 'Mina Vale' })).not.toMatch(/painted/);
+  });
+
+  it('prints only a name and a date the person gave; today’s date is the one the studio may fill in', async () => {
+    const now = new Date();
+    const thisMonth = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(now);
+    const { run, session } = setup(newBook(), 'Finish the cover in theory by tomorrow, with the date on it');
+    expect(await run('set_cover_words', { name_and_date: 'Mina Vale · March 1987' })).toMatch(/^Error: Nobody gave “mina vale .*1987” here\. Ask which name or date/);
+    expect(await run('set_cover_words', { name_and_date: 'Theo' })).toMatch(/^Error: Nobody gave “theo” here/);
+    expect(session.doc.cover.byline).toBeUndefined();
+    expect(await run('set_cover_words', { name_and_date: thisMonth })).toContain(`name and date “${thisMonth}”`);
+    // The name already on the book is theirs, and so is one they wrote in another language's form.
+    const named = setup(newBook(undefined, { author: 'Mina Vale' }));
+    expect(await named.run('set_cover_words', { name_and_date: 'A comic by Mina Vale' })).toContain('name and date “A comic by Mina Vale”');
+    const finnish = setup(newBook((d) => (d.format = { ...d.format, language: 'fi' })), 'laita kanteen Minan nimi');
+    expect(await finnish.run('set_cover_words', { name_and_date: 'Mina' })).toContain('name and date “Mina”');
+    const japanese = setup(newBook((d) => (d.format = { ...d.format, language: 'ja' })), '表紙に美奈と書いて');
+    expect(await japanese.run('set_cover_words', { name_and_date: '美奈' })).toContain('name and date “美奈”');
   });
 
   it('leaves a handmade cover and a book without one alone, and keeps links and long lines out', async () => {
