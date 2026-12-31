@@ -195,7 +195,8 @@ export interface GithubWorkspaceArtifact {
   repo: string;
   private?: boolean;
   branch: string;
-  baseBranch: string;
+  /** Where the branch started, or where its pull request goes. Left out when it is not known. */
+  baseBranch?: string;
   commit?: { sha: string; message: string };
   changes: GithubFileChange[];
   pull?: { number: number; title: string; draft: boolean; state: 'open' | 'closed' | 'merged' };

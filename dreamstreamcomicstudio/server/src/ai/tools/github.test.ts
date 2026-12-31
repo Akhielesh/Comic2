@@ -365,6 +365,15 @@ describe('repo_write', () => {
     expect((await run('repo_write', write)).content).not.toMatch(/baseBranch/);
   });
 
+  it('a branch whose start is not known claims none, in the words and on the card', async () => {
+    const commit = h.engine.commit;
+    h.engine = engine({ commit: vi.fn(async (input: any) => ({ ...(await commit(input)), baseBranch: undefined, branchCreated: false })) });
+    const out = await run('repo_write', write);
+    expect(out.content).toMatch(/^Committed 1 file to dreamstream\/fix-total in octo\/shop/);
+    expect(out.content).not.toMatch(/undefined|belongs to/);
+    expect(out.artifacts?.[0].data).not.toHaveProperty('baseBranch');
+  });
+
   it('shows no card where a button could not help', async () => {
     h.engine = engine({ workspaces: vi.fn(async () => []), repo: vi.fn(async () => ({ ...REPO, canPush: false })) });
     const out = await run('repo_write', { repo: 'octo/shop' });
@@ -537,6 +546,18 @@ describe('repo_run', () => {
     const names = RUN_SERVICES.flatMap((s) => runWorkflow('r1abcdef-123456', { commands: ['true'], environment: { services: [s] }, timeoutMinutes: 1 }).match(/\b[A-Z]+_URL\b/g) || []);
     expect(names.length).toBeGreaterThanOrEqual(RUN_SERVICES.length);
     for (const name of names) expect(description).toContain(name);
+  });
+
+  it('a start that GitHub did not answer sends the model to look before it starts another', async () => {
+    h.engine = engine({ startRun: vi.fn(async () => { throw new GithubError('unavailable', 'GitHub could not be reached.'); }) });
+    const out = await run('repo_run', { repo: 'octo/shop', commands: ['npm test'] });
+    expect(h.engine.startRun).toHaveBeenCalledTimes(1);
+    expect(out.content).toMatch(/^GitHub could not be reached\. Before you start another run, look at the latest workflow runs.*dreamstream-run\//);
+    expect(out.artifacts).toBeUndefined();
+  });
+
+  it('tells the model that a command which ends the shell keeps a run from passing', () => {
+    expect(GITHUB_TOOL_FACTORIES.repo_run().description).toMatch(/Never end a command with exit or exec: a run passes only when its script reaches the end\./);
   });
 
   it('says which part of the environment does not exist', async () => {

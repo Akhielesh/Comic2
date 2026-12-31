@@ -87,7 +87,7 @@ server/sql/account_connectors_down.sql   # schema (DOWN, reversible)
 
 services/connectorsApi.ts                # client API
 services/connectorSignIn.ts              # the sign-in window: open it, take its answer, finish with the server, say what went wrong
-services/signInSecret.ts                 # the secret of one sign-in, and the hash of it that the server gets
+services/signInSecret.ts                 # the secret of one sign-in, the tab that keeps it, and how the answer finds that tab
 services/githubApi.ts                    # GitHub: approve a card, take a repository back, look at a run
 components/connectors/ConnectorsPage.tsx # Connectors UI (Chat Studio settings tab; supports embedded mode)
 components/connectors/ConnectDialog.tsx  # connect flow (OAuth popup / API-key form; GitHub has a body of its own)
@@ -203,11 +203,13 @@ by sync status, per-connection, and a GIN FTS index over title/snippet/content_t
 > [`connectors/`](./connectors/README.md) — start with
 > [`connectors/google-setup.md`](./connectors/google-setup.md).
 
-1. **Start.** The page makes a random secret for this one attempt, keeps it in memory, and sends its
-   SHA-256 (`browserChallenge`) with `POST /api/connectors/:id/connect`. The connector's
+1. **Start.** The page opens the window, makes a random secret for this one attempt and sends its
+   SHA-256 (`browserChallenge`) with `POST /api/connectors/:id/connect`; `wholePage: true` says that
+   the browser blocked the window and the page itself goes. The secret stays in that tab, in its
+   `sessionStorage` too until the attempt ends; the new window gets no copy. The connector's
    `initiate()` builds the consent URL with **PKCE (S256)**, `access_type=offline` and
    least-privilege scopes. A `connector_oauth_state` row, keyed by a random one-time `state`,
-   keeps the PKCE verifier, the challenge and the page's address **encrypted** for 10 minutes
+   keeps the PKCE verifier, the challenge, the page's address and `wholePage` **encrypted** for 10 minutes
    (`CONNECTORS_OAUTH_STATE_TTL_MS`). Only the exact configured `redirect_uri` is allowed, and a
    sign-in starts only on one of the app's own addresses, each by its full name: `APP_PUBLIC_URL`
    (and the comics host beside it), `CORS_ORIGIN`, `AUTH_LINK_ORIGINS` and Stream Studio's host.
@@ -215,16 +217,17 @@ by sync status, per-connection, and a GIN FTS index over title/snippet/content_t
 2. **Callback.** The provider returns to `GET /api/connectors/oauth/callback` (mounted **before**
    `requireAuth`; a redirect carries no app session). It uses the `state` row up and links
    nothing: it keeps the provider's code encrypted for 5 minutes and answers with a page that
-   hands a one-time grant to the window that started the sign-in, at that address only, and
-   closes. A window that cannot close goes to `CONNECTORS_APP_RETURN_URL` on the address the
-   sign-in started from, with the grant in the fragment of the link.
-3. **Complete.** That page sends the grant and its secret to `POST /api/connectors/oauth/complete`,
+   hands a one-time grant to the page that opened the window, at the address the sign-in started
+   from only. That page closes the window. A window nobody closed within a second goes to
+   `CONNECTORS_APP_RETURN_URL` on that same address, with the grant in the fragment of the link; a
+   page that went to the provider itself (`wholePage`) goes there at once and says nothing to
+   whoever opened its tab. [How the answer finds its tab](#how-the-answer-finds-its-tab) has the rest.
+3. **Complete.** The tab with the secret sends both to `POST /api/connectors/oauth/complete`,
    which needs a signed-in user. Only the person **and** the browser that started the sign-in can
    finish it, once. The code is exchanged (PKCE), the account resolved, the tokens stored
    **encrypted** (`connection_credentials`) and the first sync triggered. The answer is
    `{ ok, connected, error? }`. Anything else, expired and used grants included, gets one and the
-   same `410 invalid_or_expired_state`. When the browser blocks the window, the whole page goes to
-   the provider and back, and the secret waits in that tab's `sessionStorage`.
+   same `410 invalid_or_expired_state`.
 4. `getValidAccessToken` refreshes a near-expiry token automatically and persists it. On
    a revoked/expired refresh token it marks the connection `expired` so the UI shows a
    **Reconnect** prompt — never a silent failure. A refresh token can be single-use
@@ -250,11 +253,35 @@ is stored, and a classic one that lacks a scope is refused with the name of that
 person can link several GitHub accounts; Chat uses a working one, the one linked last
 (`metadata.github.linkedAt`).
 
+### How the answer finds its tab
+
+The challenge is also the attempt's name: the callback sends it back with the grant or the refusal
+(`attempt`, `connector_attempt` in the fragment), so a tab takes the answer to its own attempt and
+leaves every other one alone. Two tabs can each have a sign-in open. An answer without a name counts
+only when it comes from the window that the attempt itself opened.
+
+- **The link between window and page is cut.** The provider's page may have an opener policy
+  (`Cross-Origin-Opener-Policy`). The window then ends up in the app, which offers the answer to the
+  other tabs of the same address over a `BroadcastChannel`. The tab that waits for it takes it, finishes
+  with the server and says how it went; the window closes, or says that it can be closed. When no tab
+  takes it within two seconds the window says that it did not start the sign-in, and offers the answer
+  again to a tab that loads later.
+- **`popup.closed` is a hint.** A window that is cut off reads as closed while the person is still in it.
+  So the page hears `closed` and is free again, but the tab goes on waiting: an answer that still comes is
+  finished, with a notice, and the lists read themselves again (`onSignInReturned`). The attempt ends
+  when the person cancels it or leaves the place that opened the window (`cancel()`).
+- **The page was reloaded**, or a phone dropped the tab. It finds the secret in `sessionStorage`, listens
+  again and asks for an answer that came meanwhile (`receiveSignIns` in `App.tsx`; Stream Studio's
+  `live/driveUpload.ts` does the same for its Drive window).
+
+The channel stays within one address, so a window that is cut off cannot reach Stream Studio on a host
+of its own. The person then connects from the app, or tries again.
+
 ### Seamless multi-service Google connect
 
 Connectors with `providerGroup: 'google'` (Gmail, Drive, Calendar, Sheets, YouTube)
 render as **one "Google" card**. The user ticks the services they want and
-`POST /api/connectors/google/connect { services, browserChallenge }` builds **one consent**
+`POST /api/connectors/google/connect { services, browserChallenge, wholePage? }` builds **one consent**
 for the **union** of those services' least-privilege scopes.
 `connector_oauth_state.connector_ids` records the selection; `/oauth/complete` exchanges the
 single-use code **once** and materializes a connection per service from that one token

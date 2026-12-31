@@ -88,7 +88,7 @@ const summarize = (row: ConnectionRow, sync?: SyncStateRow | null) => ({
 const SIGN_IN_ORIGINS: ReadonlySet<string> = new Set([...LINK_ORIGIN_ALLOWLIST, ...CORS_ORIGINS, STREAM_ORIGIN]);
 
 /** What the page that opens a sign-in must send with it, or null after the refusal has been answered. */
-const readSignInStart = (req: Request, res: Response): Pick<OAuthAttempt, 'browserChallenge' | 'origin'> | null => {
+const readSignInStart = (req: Request, res: Response): Pick<OAuthAttempt, 'browserChallenge' | 'origin' | 'wholePage'> | null => {
   const browserChallenge: unknown = req.body?.browserChallenge;
   if (!isHandshakeToken(browserChallenge)) {
     res.status(400).json({ error: { message: 'This page is from an older version. Reload it, then connect again.', code: 'reload_page' } });
@@ -99,21 +99,22 @@ const readSignInStart = (req: Request, res: Response): Pick<OAuthAttempt, 'brows
     res.status(400).json({ error: { message: 'Accounts cannot be connected from this address. Open DreamStream at its usual address and connect there.', code: 'wrong_address' } });
     return null;
   }
-  return { browserChallenge, origin };
+  return { browserChallenge, origin, wholePage: req.body.wholePage === true };
 };
 
 type CallbackAnswer = { connector_grant: string } | { connector_error: string };
 
 /**
- * Where the window goes when it cannot close: the site the sign-in was started on, whose tab holds the secret (Stream
- * Studio never sends its own tab to the provider). The answer is in the fragment, which no server and no Referer sees.
+ * Where the window goes when no page took its answer: the site the sign-in was started on, whose tab holds the secret (Stream
+ * Studio's own host is the exception, and goes to the app). The answer is in the fragment, which no server and no Referer
+ * sees. `connector_attempt` names the attempt, so that a tab knows its own.
  */
-const appReturnUrl = (answer: CallbackAnswer, origin?: string): string => {
+const appReturnUrl = (answer: CallbackAnswer, attempt: OAuthAttempt | null): string => {
   const [address] = CONNECTORS_APP_RETURN_URL.split('#');
-  const fragment = new URLSearchParams(answer).toString();
+  const fragment = new URLSearchParams({ ...answer, ...(attempt ? { connector_attempt: attempt.browserChallenge } : {}) }).toString();
   try {
     const home = new URL(address);
-    const page = origin && origin !== STREAM_ORIGIN ? new URL(home.pathname + home.search, origin) : home;
+    const page = attempt && attempt.origin !== STREAM_ORIGIN ? new URL(home.pathname + home.search, attempt.origin) : home;
     return `${page.href}#${fragment}`;
   } catch {
     return `${address}#${fragment}`;
@@ -123,20 +124,35 @@ const appReturnUrl = (answer: CallbackAnswer, origin?: string): string => {
 /** JSON for the inside of a <script>: the provider's `?error=` is anybody's text, and JSON alone leaves "</script>" whole. */
 const scriptJson = (value: unknown): string => JSON.stringify(value).replace(/</g, '\\u003c');
 
+/** How long the page that opened the window has to take the answer. It closes the window when it does. */
+const OPENER_MS = 1000;
+
 // The OAuth popup lands here after Google or GitHub. Rather than redirect into the full SPA
 // (which flashes the raw hosting URL in the popup), render a tiny page that hands the answer to
-// the opener and closes itself; the opener finishes the sign-in. It goes back to the app when it can't
-// close, and at once when nobody opened it (a full-page flow).
-const renderCallbackClose = (res: Response, answer: CallbackAnswer, origin?: string) => {
+// the opener, which closes it and finishes the sign-in. A window nobody closes goes to the app, which
+// finds the tab that waits for the answer (services/signInSecret.ts): the opener was reloaded, or the
+// provider's page cut the link to it. A page that came here itself goes back to the app at once: whoever
+// opened that tab has nothing to do with the sign-in.
+const renderCallbackClose = (res: Response, answer: CallbackAnswer, attempt: OAuthAttempt | null) => {
   const ok = 'connector_grant' in answer;
-  // A grant is handed to the page that started the sign-in and to no other opener. A refusal says nothing about anyone.
-  const target = ok ? origin : '*';
   const payload = scriptJson({
     type: 'connector-oauth-result',
-    ...(ok ? { grant: answer.connector_grant } : { error: answer.connector_error })
+    ...(ok ? { grant: answer.connector_grant } : { error: answer.connector_error }),
+    ...(attempt ? { attempt: attempt.browserChallenge } : {})
   });
-  const safeReturn = scriptJson(appReturnUrl(answer, origin));
-  // Per-request nonce so the self-closing inline script runs under a strict CSP. The
+  // An answer to a sign-in is handed to the page that started it and to no other opener. Without a sign-in there is
+  // only a refusal, which says nothing about anyone.
+  const target = scriptJson(attempt ? attempt.origin : '*');
+  const safeReturn = scriptJson(appReturnUrl(answer, attempt));
+  const script = attempt?.wholePage
+    ? `location.replace(${safeReturn});`
+    : `(function(){
+  if(!window.opener) return location.replace(${safeReturn});
+  try{ window.opener.postMessage(${payload}, ${target}); }catch(e){}
+  setTimeout(function(){ location.replace(${safeReturn}); }, ${OPENER_MS});
+})();`;
+  const next = attempt?.wholePage ? 'Taking you back to DreamStream…' : `${ok ? 'DreamStream finishes connecting. ' : ''}This window will close automatically…`;
+  // Per-request nonce so the inline script runs under a strict CSP. The
   // global API CSP is `default-src 'none'` (right for JSON endpoints) — but this is the
   // ONE HTML page the API serves, and that policy would otherwise BLOCK this script,
   // leaving the popup stuck open (which in turn makes the opener's close-detection spin).
@@ -144,9 +160,9 @@ const renderCallbackClose = (res: Response, answer: CallbackAnswer, origin?: str
   res
     .set('Content-Type', 'text/html; charset=utf-8')
     .set('Cache-Control', 'no-store')
-    // Keep window.opener, or the opener never hears the answer. The window comes from the provider's
-    // page, which has no opener policy, and the browser cuts the link when the next page has any
-    // (`same-origin-allow-popups` keeps the windows a page opens, not the one that opened it).
+    // Keep window.opener, or the opener never hears the answer. The browser cuts the link when this
+    // page and the provider's do not have the same opener policy, so it has none, like most providers'
+    // pages (`same-origin-allow-popups` keeps the windows a page opens, not the one that opened it).
     .set('Cross-Origin-Opener-Policy', 'unsafe-none')
     .set(
       'Content-Security-Policy',
@@ -157,17 +173,10 @@ const renderCallbackClose = (res: Response, answer: CallbackAnswer, origin?: str
 <body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;color:#1a1915;background:#FAF9F5">
 <div style="text-align:center;max-width:22rem;padding:1.5rem">
 <p style="font-weight:600;margin:.2rem 0">${ok ? 'Almost there' : 'Could not connect'}</p>
-<p style="color:#6e6a60;margin:.2rem 0">${ok ? 'DreamStream finishes connecting. ' : ''}This window will close automatically…</p>
+<p style="color:#6e6a60;margin:.2rem 0">${next}</p>
 <p style="margin-top:1rem"><a href=${safeReturn} style="color:#c2643f;text-decoration:none">Return to the app</a></p>
 </div>
-<script nonce="${nonce}">(function(){
-  if(!window.opener) return location.replace(${safeReturn});
-  try{ window.opener.postMessage(${payload}, ${scriptJson(target)}); }catch(e){}
-  setTimeout(function(){
-    try{ window.close(); }catch(e){}
-    setTimeout(function(){ if(!window.closed){ location.replace(${safeReturn}); } }, 500);
-  }, 80);
-})();</script>
+<script nonce="${nonce}">${script}</script>
 </body></html>`);
 };
 
@@ -184,8 +193,8 @@ connectorsPublicRouter.get('/oauth/callback', async (req, res) => {
   const oauthError = String(req.query.error || '');
 
   let attempt: OAuthAttempt | null = null;
-  // Resolve to a self-closing popup page rather than a bare JSON error.
-  const fail = (reason: string) => renderCallbackClose(res, { connector_error: reason }, attempt?.origin);
+  // Answer with the page of the sign-in window rather than a bare JSON error.
+  const fail = (reason: string) => renderCallbackClose(res, { connector_error: reason }, attempt);
 
   try {
     // A refusal ends the attempt too.
@@ -196,7 +205,7 @@ connectorsPublicRouter.get('/oauth/callback', async (req, res) => {
     if (!attempt) return fail('invalid_or_expired_state');
     if (code.length > 4096) return fail('callback_failed');
     // Only the person who started the sign-in finishes it (POST /oauth/complete), so nothing is exchanged or linked here.
-    return renderCallbackClose(res, { connector_grant: await saveOAuthGrant(attempt, code) }, attempt.origin);
+    return renderCallbackClose(res, { connector_grant: await saveOAuthGrant(attempt, code) }, attempt);
   } catch (err) {
     logger.warn('connector_oauth_state_error', { message: (err as Error)?.message });
     return fail('storage_unavailable');
@@ -350,7 +359,7 @@ connectorsRouter.post('/oauth/complete', async (req, res, next) => {
 });
 
 // POST /google/connect — connect MULTIPLE Google services in ONE consent.
-// Body: { services: string[], browserChallenge }. Builds a single grant for the union of the
+// Body: { services: string[], browserChallenge, wholePage? }. Builds a single grant for the union of the
 // selected services' scopes; /oauth/complete materializes a connection per service from that one
 // token. This is the seamless "pick your Google services" flow.
 // IMPORTANT: this MUST be registered BEFORE '/:connectorId/connect' — otherwise Express
@@ -400,7 +409,7 @@ connectorsRouter.post('/google/connect', async (req, res, next) => {
 });
 
 // POST /:connectorId/connect — begin connecting.
-//   OAuth   → { mode:'redirect', authorizationUrl }  (body: { browserChallenge })
+//   OAuth   → { mode:'redirect', authorizationUrl }  (body: { browserChallenge, wholePage? })
 //   api_key → { mode:'completed', connection }  (body: { apiKey })
 // A connector may take either (GitHub: sign in, or paste a token). What was used last is what the
 // connection says it uses: auth_type and the stored token's type are always written together.

@@ -12,7 +12,7 @@ export const PrivacyPolicy: React.FC<{ onBack?: () => void }> = () => {
                 <header className="mb-8 sm:mb-10">
                     <p className={OVERLINE_DISPLAY}>Legal</p>
                     <h1 className={cn(DISPLAY_SECTION, 'mt-4 text-[var(--ds-ink)]')}>Privacy Policy</h1>
-                    <p className={cn(OVERLINE, 'mt-5')}>Last updated: December 30, 2026</p>
+                    <p className={cn(OVERLINE, 'mt-5')}>Last updated: December 31, 2026</p>
                 </header>
                 <div className={cn(SECTION_CARD, 'p-6 sm:p-8')}>
                 <div className={LEGAL_PROSE}>
@@ -67,7 +67,7 @@ export const PrivacyPolicy: React.FC<{ onBack?: () => void }> = () => {
                         <li>Data is transmitted over encrypted channels.</li>
                         <li><strong>Your own API keys:</strong> A key you add is kept in this browser's local storage and sent to our servers over an encrypted connection with your requests.</li>
                         <li><strong>Keys saved to your account:</strong> When you are signed in, the keys you add are also saved to your account so your other devices can use them. Our servers encrypt each key before it is stored, and use it on our servers to call that provider for you. Deleting a key in Settings on a device that holds it also removes it from your account.</li>
-                        <li><strong>Your GitHub connection:</strong> We store your GitHub sign-in, or the token you paste, encrypted on our servers, with your GitHub name, when you connected it and the list of repositories you allowed. We use it only to reach GitHub for you. Disconnecting GitHub deletes it from our servers. If you signed in at GitHub, we also ask GitHub to end our access; a token you made yourself is yours to delete there.</li>
+                        <li><strong>Your GitHub connection:</strong> We store your GitHub sign-in, or the token you paste, encrypted on our servers, with your GitHub name, when you connected it, the list of repositories you allowed and, for work that did not start from the default branch, the names of its branch and the one it started from. We use it only to reach GitHub for you. Disconnecting GitHub deletes it from our servers. If you signed in at GitHub, we also ask GitHub to end our access; a token you made yourself is yours to delete there.</li>
                         <li>Payment methods are stored as Stripe token references; DreamStream does not store raw card numbers.</li>
                         <li>Billing policy actions (for example cancellation scheduling, reactivation, credit checkout completion, and overage charge events) are logged for accounting/security auditability.</li>
                         <li>No client-side storage method is perfect. You are responsible for securing your device, rotating keys, and protecting account credentials.</li>

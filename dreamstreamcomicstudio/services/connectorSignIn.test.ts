@@ -1,13 +1,13 @@
-// The sign-in window: it opens in the click, only that window can finish the attempt and only with this attempt's secret, a
-// closed window is noticed when the person comes back (never by polling), and a wrong address is refused. And the way back
-// without a window: this page finishes what this tab started.
+// The sign-in window: it opens in the click, only an answer to this attempt can finish it and only with this attempt's secret,
+// a closed window is noticed when the person comes back (never by polling), and a wrong address is refused. And the answers no
+// page waits for: the tab went to the provider itself, was reloaded, or is the sign-in window and has to find that tab.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ completeSignIn: vi.fn() }));
 vi.mock('./connectorsApi', () => api);
 
-import { CLOSED_GRACE_MS, NO_ANSWER, finishSignInReturn, onSignInReturned, openSignIn, relaySignInReturn, signInProblem, takeSignInReturn } from './connectorSignIn';
-import { signInChallenge } from './signInSecret';
+import { ANSWER_MS, CLOSED_GRACE_MS, NO_ANSWER, finishSignInReturn, onSignInReturned, openSignIn, receiveSignIns, signInProblem, takeSignInReturn, type SignInWords } from './connectorSignIn';
+import { keepSecret, keptSecrets, newSignInSecret, signInChallenge } from './signInSecret';
 
 const GRANT = 'g'.repeat(43);
 const granted = { type: 'connector-oauth-result', grant: GRANT };
@@ -16,8 +16,16 @@ const fakePopup = () => ({ document: { title: '', body: { textContent: '' } }, l
 type FakePopup = ReturnType<typeof fakePopup>;
 const answer = (popup: unknown, data: unknown) => window.dispatchEvent(new MessageEvent('message', { data, source: popup as Window }));
 
+/** What every tab of this address hears about sign-ins. */
+let tabs: BroadcastChannel;
+let told: { type: string; attempt?: string; words?: SignInWords; grant?: string }[];
+const heard = (type: string, attempt: string) => vi.waitFor(() => expect(told.find((one) => one.type === type && one.attempt === attempt)).toBeTruthy());
+
 let popup: FakePopup;
 beforeEach(() => {
+  tabs = new BroadcastChannel('ds.connector-sign-in');
+  told = [];
+  tabs.onmessage = (e: MessageEvent) => void told.push(e.data);
   vi.useFakeTimers();
   sessionStorage.clear();
   api.completeSignIn.mockReset().mockResolvedValue({ ok: true, connected: ['github'] });
@@ -25,6 +33,7 @@ beforeEach(() => {
   vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
 });
 afterEach(() => {
+  tabs.close();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -60,11 +69,12 @@ describe('openSignIn', () => {
     expect(api.completeSignIn).toHaveBeenCalledOnce();
   });
 
-  it('finishes with a secret of its own, which only its challenge was told of and which is kept nowhere', async () => {
+  it('finishes with a secret of its own, which only its challenge was told of and which is kept nowhere after it', async () => {
     const [one, two] = [openSignIn('github'), openSignIn('github')];
-    const challenge = await one.challenge();
+    const { browserChallenge: challenge, ...rest } = await one.start();
     expect(challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(await two.challenge()).not.toBe(challenge);
+    expect(rest).toEqual({});
+    expect((await two.start()).browserChallenge).not.toBe(challenge);
     two.cancel();
     answer(popup, granted);
     await one.result;
@@ -143,6 +153,7 @@ describe('openSignIn', () => {
     vi.stubGlobal('location', { ...window.location, assign });
     const attempt = openSignIn('github');
     expect(attempt.blocked).toBe(true);
+    expect(await attempt.start()).toEqual({ browserChallenge: expect.any(String), wholePage: true });
     expect(sessionStorage).toHaveLength(0); // the secret waits in this tab only when this page really leaves
     attempt.go('https://github.com/login/oauth/authorize');
     expect(sessionStorage).toHaveLength(1);
@@ -152,6 +163,96 @@ describe('openSignIn', () => {
     openSignIn('github').cancel();
     expect(sessionStorage).toHaveLength(0);
   });
+
+  it('keeps the secret in this tab while the window is at the provider, and never hands the window a copy', async () => {
+    const attempt = openSignIn('github');
+    attempt.go('https://github.com/login/oauth/authorize');
+    const [{ secret }] = keptSecrets();
+    expect(await signInChallenge(secret)).toBe((await attempt.start()).browserChallenge);
+    // A new window starts with a copy of this tab's storage.
+    vi.mocked(window.open).mockImplementation(() => (expect(sessionStorage).toHaveLength(0), popup as unknown as Window));
+    openSignIn('google').cancel();
+    expect(window.open).toHaveBeenCalledTimes(2);
+    expect(keptSecrets().map((one) => one.secret)).toEqual([secret]);
+    answer(popup, granted);
+    await attempt.result;
+    expect(sessionStorage).toHaveLength(0);
+    openSignIn('google').go('https://accounts.google.com/o/oauth2');
+    expect(keptSecrets()).toHaveLength(1);
+  });
+
+  it('forgets the secret when it is cancelled', () => {
+    const attempt = openSignIn('github');
+    attempt.go('https://github.com/login/oauth/authorize');
+    attempt.cancel();
+    expect(sessionStorage).toHaveLength(0);
+  });
+});
+
+describe('an answer that does not come from the window itself', () => {
+  beforeEach(() => vi.useRealTimers());
+  const goTo = async () => {
+    const attempt = openSignIn('github');
+    const { browserChallenge } = await attempt.start();
+    attempt.go('https://github.com/login/oauth/authorize');
+    const ended = vi.fn();
+    void attempt.result.then(ended);
+    return { attempt, name: browserChallenge, ended };
+  };
+  const quiet = () => new Promise((resolve) => setTimeout(resolve, 60));
+
+  it('is taken in the name of the attempt, and the other window is told that it was and how it went', async () => {
+    const { attempt, name } = await goTo();
+    tabs.postMessage({ ...granted, attempt: name });
+    await expect(attempt.result).resolves.toEqual({ kind: 'answered', connected: 'github' });
+    await heard('taken', name);
+    await heard('ended', name);
+    expect(told.at(-1)).toEqual({ type: 'ended', attempt: name, words: { connected: true, title: 'GitHub connected', message: undefined } });
+    // A window that could not close asks again, and nothing is sent twice.
+    told.length = 0;
+    tabs.postMessage({ ...granted, attempt: name });
+    await heard('ended', name);
+    expect(api.completeSignIn).toHaveBeenCalledOnce();
+  });
+
+  it('leaves the attempt alone when it belongs to another one or does not say to which', async () => {
+    const { attempt, name, ended } = await goTo();
+    const other = await signInChallenge(newSignInSecret());
+    for (const data of [{ ...granted, attempt: other }, granted, { type: granted.type, error: 'access_denied' }, { type: granted.type, error: 'access_denied', attempt: other }]) {
+      tabs.postMessage(data);
+      answer(window, data);
+    }
+    await quiet();
+    expect(ended).not.toHaveBeenCalled();
+    expect(api.completeSignIn).not.toHaveBeenCalled();
+    expect(told).toEqual([]);
+    tabs.postMessage({ ...granted, attempt: name });
+    await expect(attempt.result).resolves.toMatchObject({ connected: 'github' });
+  });
+
+  it('is finished after the window looked closed, and the lists hear of it', async () => {
+    const { attempt, name } = await goTo();
+    popup.closed = true;
+    window.dispatchEvent(new Event('focus'));
+    await expect(attempt.result).resolves.toEqual({ kind: 'closed' });
+    attempt.cancel(); // what a caller does in the end: too late to stop anything
+    const linked = vi.fn();
+    const stop = onSignInReturned(linked);
+    tabs.postMessage({ ...granted, attempt: name });
+    await vi.waitFor(() => expect(linked).toHaveBeenCalledOnce());
+    expect(api.completeSignIn).toHaveBeenCalledOnce();
+    expect(sessionStorage).toHaveLength(0);
+    stop();
+  });
+
+  it('is not finished after the person stopped waiting', async () => {
+    const { attempt, name } = await goTo();
+    attempt.cancel();
+    tabs.postMessage({ ...granted, attempt: name });
+    await quiet();
+    expect(api.completeSignIn).not.toHaveBeenCalled();
+    expect(told).toEqual([]);
+  });
 });
 
 describe('coming back in the page itself', () => {
@@ -160,12 +261,11 @@ describe('coming back in the page itself', () => {
     vi.mocked(window.open).mockReturnValue(null);
     vi.stubGlobal('location', { ...window.location, assign: vi.fn() });
     const attempt = openSignIn('github');
-    const challenge = await attempt.challenge();
+    const { browserChallenge: challenge } = await attempt.start();
     attempt.go('https://github.com/login/oauth/authorize');
     vi.unstubAllGlobals();
     return challenge;
   };
-  const opener = (value: unknown) => vi.stubGlobal('opener', value);
   afterEach(() => {
     vi.unstubAllGlobals();
     window.history.replaceState(null, '', '/');
@@ -179,6 +279,8 @@ describe('coming back in the page itself', () => {
     expect(takeSignInReturn()).toBeNull();
     window.history.replaceState(null, '', '/?view=chat#connector_error=access_denied');
     expect(takeSignInReturn()).toEqual({ error: 'access_denied' });
+    window.history.replaceState(null, '', `/#connector_grant=${GRANT}&connector_attempt=${'a'.repeat(43)}`);
+    expect(takeSignInReturn()).toEqual({ grant: GRANT, attempt: 'a'.repeat(43) });
     window.history.replaceState(null, '', '/#elsewhere');
     expect(takeSignInReturn()).toBeNull();
     expect(window.location.hash).toBe('#elsewhere');
@@ -206,19 +308,118 @@ describe('coming back in the page itself', () => {
     expect(api.completeSignIn).not.toHaveBeenCalled();
     expect(sessionStorage).toHaveLength(0);
   });
+});
 
-  it('as the sign-in window hands the answer to the page that opened it, at our addresses only', async () => {
-    const close = vi.spyOn(window, 'close').mockImplementation(() => undefined);
-    opener(null);
-    expect(relaySignInReturn({ grant: GRANT }, ['https://a.example'])).toBe(false);
+describe('receiveSignIns', () => {
+  let stop: () => void;
+  let finish: ReturnType<typeof vi.fn>;
+  let say: ReturnType<typeof vi.fn>;
+  let close: ReturnType<typeof vi.spyOn>;
+  const receive = (origins = ['https://a.example']) => {
+    stop = receiveSignIns(origins, finish as never, say as never);
+  };
+  /** This page has just loaded, and before that its tab started an attempt. */
+  const kept = async (over = {}) => {
+    const one = { secret: newSignInSecret(), provider: 'github' as const, at: Date.now(), ...over };
+    keepSecret(one);
+    return { one, name: await signInChallenge(one.secret) };
+  };
+  const address = (fragment: string) => window.history.replaceState(null, '', `/?view=chat#${fragment}`);
+  beforeEach(() => {
+    vi.useRealTimers();
+    [finish, say] = [vi.fn(), vi.fn()];
+    stop = () => undefined;
+    close = vi.spyOn(window, 'close').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    stop();
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it.each(['its window', 'another tab'])('after a reload, takes the answer from %s once, and only in the name of its attempt', async (from) => {
+    const { one, name } = await kept();
+    receive();
+    await vi.waitFor(() => expect(told).toContainEqual({ type: 'waiting' }));
+    const source = { close: vi.fn() };
+    const bring = (data: object) => (from === 'its window' ? answer(source, data) : tabs.postMessage(data));
+    bring({ type: granted.type, error: 'access_denied' });
+    bring(granted);
+    bring({ ...granted, attempt: await signInChallenge(newSignInSecret()) });
+    bring({ ...granted, attempt: name });
+    bring({ ...granted, attempt: name });
+    await heard('taken', name);
+    expect(finish).toHaveBeenCalledExactlyOnceWith({ grant: GRANT, attempt: name, mine: one });
+    expect(source.close).toHaveBeenCalledTimes(from === 'its window' ? 1 : 0);
+    expect(await finishSignInReturn(finish.mock.calls[0][0], true)).toMatchObject({ connected: true, title: 'GitHub connected' });
+    expect(api.completeSignIn).toHaveBeenCalledExactlyOnceWith(GRANT, one.secret);
+    expect(sessionStorage).toHaveLength(0);
+    await heard('ended', name);
+  });
+
+  it('a tab that went to the provider itself finishes there, whoever opened it', async () => {
     const postMessage = vi.fn();
-    opener({ postMessage });
-    expect(relaySignInReturn({ grant: GRANT }, ['https://a.example', 'https://b.example'])).toBe(true);
-    expect(postMessage.mock.calls).toEqual([[granted, 'https://a.example'], [granted, 'https://b.example']]);
-    expect(close).toHaveBeenCalledOnce();
-    // A tab that some other page opened, and that went to the provider itself.
-    await leave();
-    expect(relaySignInReturn({ grant: GRANT }, ['https://a.example'])).toBe(false);
-    expect(close).toHaveBeenCalledOnce();
+    vi.stubGlobal('opener', { postMessage });
+    const { one, name } = await kept({ whole: true });
+    address(`connector_grant=${GRANT}&connector_attempt=${name}`);
+    receive();
+    await vi.waitFor(() => expect(finish).toHaveBeenCalledExactlyOnceWith({ grant: GRANT, attempt: name, mine: one }));
+    // Also when the provider's answer came too late for the server to know the attempt.
+    stop();
+    address('connector_error=invalid_or_expired_state');
+    receive();
+    await vi.waitFor(() => expect(finish).toHaveBeenLastCalledWith({ error: 'invalid_or_expired_state', mine: one }));
+    expect(postMessage).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    expect(told).toEqual([]);
+  });
+
+  it('as the sign-in window, offers the answer at our own addresses only, and closes when a tab has taken it', async () => {
+    const postMessage = vi.fn();
+    vi.stubGlobal('opener', { postMessage });
+    const name = await signInChallenge(newSignInSecret());
+    address(`connector_grant=${GRANT}&connector_attempt=${name}`);
+    // React's strict mode sets the app up twice.
+    receive(['https://a.example', 'https://b.example']);
+    stop();
+    receive(['https://a.example', 'https://b.example']);
+    const message = { ...granted, attempt: name };
+    await vi.waitFor(() => expect(told).toEqual([message]));
+    expect(postMessage.mock.calls).toEqual([[message, 'https://a.example'], [message, 'https://b.example']]);
+    expect(window.location.hash).toBe('');
+    tabs.postMessage({ type: 'taken', attempt: await signInChallenge(newSignInSecret()) });
+    tabs.postMessage({ type: 'taken', attempt: name });
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+    // Still open: the browser did not let it close.
+    const words = { connected: true, title: 'GitHub connected' };
+    tabs.postMessage({ type: 'ended', attempt: name, words });
+    await vi.waitFor(() => expect(say).toHaveBeenCalledExactlyOnceWith(words));
+    expect(finish).not.toHaveBeenCalled();
+  });
+
+  it('when no tab takes it, says so after a moment, still offers it to one that comes back, and stays open then', async () => {
+    const name = await signInChallenge(newSignInSecret());
+    address(`connector_grant=${GRANT}&connector_attempt=${name}`);
+    receive();
+    await vi.waitFor(() => expect(finish).toHaveBeenCalledExactlyOnceWith({ grant: GRANT, attempt: name }), { timeout: ANSWER_MS + 1000 });
+    expect(await finishSignInReturn(finish.mock.calls[0][0], true)).toEqual({ connected: false, title: 'Nothing was connected', message: 'This tab did not start the sign-in. Connect again from where you started.' });
+    expect(close).not.toHaveBeenCalled();
+    told.length = 0;
+    tabs.postMessage({ type: 'waiting' });
+    await vi.waitFor(() => expect(told).toEqual([{ ...granted, attempt: name }]));
+    tabs.postMessage({ type: 'taken', attempt: name });
+    // The person may be working in this window by now: it says how the sign-in ended and is left alone.
+    const words = { connected: true, title: 'GitHub connected' };
+    tabs.postMessage({ type: 'ended', attempt: name, words });
+    await vi.waitFor(() => expect(say).toHaveBeenCalledExactlyOnceWith(words));
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('forgets the secrets of attempts that have run out as soon as a page loads', async () => {
+    const old = { secret: newSignInSecret(), provider: 'github', at: Date.now() - 26 * 60_000 };
+    const { one } = await kept();
+    sessionStorage.setItem('ds.connectorSignIn', JSON.stringify([old, one]));
+    receive();
+    expect(JSON.parse(sessionStorage.getItem('ds.connectorSignIn') || '[]')).toEqual([one]);
   });
 });

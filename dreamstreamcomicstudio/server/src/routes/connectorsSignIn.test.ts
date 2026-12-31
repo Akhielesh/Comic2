@@ -85,7 +85,7 @@ const start = (body: unknown, origin: string | undefined = HOME, user = 'u1') =>
 const comeBack = (query: Record<string, string>) => run(connectorsPublicRouter, 'get', '/oauth/callback', { query });
 const complete = (grant: unknown, secret: unknown, user = 'u1') => run(connectorsRouter, 'post', '/oauth/complete', { user: { id: user }, body: { grant, secret } });
 
-/** What the page that closes itself says to its opener, and to whom. */
+/** What the page of the sign-in window says to its opener, and to whom. */
 const said = (html: string) => {
   const [, payload, target] = html.match(/postMessage\((\{.*?\}), (".*?")\)/)!;
   return { ...JSON.parse(payload), to: JSON.parse(target) };
@@ -95,10 +95,11 @@ const returnTo = (html: string): string => JSON.parse(html.match(/location\.repl
 /** Start a sign-in and answer it as the provider would. */
 const signIn = async (origin = HOME) => {
   const secret = newToken();
-  const { body } = await start({ browserChallenge: challengeOf(secret) }, origin);
+  const attempt = challengeOf(secret);
+  const { body } = await start({ browserChallenge: attempt }, origin);
   const state = new URL(body.authorizationUrl).searchParams.get('state')!;
   const page = (await comeBack({ state, code: 'the-code' })).body as string;
-  return { secret, state, page, grant: said(page).grant as string };
+  return { secret, attempt, state, page, grant: said(page).grant as string };
 };
 
 let exchanges: string[];
@@ -149,9 +150,9 @@ describe('starting a sign-in', () => {
 });
 
 describe('coming back from the provider', () => {
-  it('links nothing and exchanges nothing: the page that started it gets a grant', async () => {
-    const { page, grant, state } = await signIn();
-    expect(said(page)).toEqual({ type: 'connector-oauth-result', grant: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), to: HOME });
+  it('links nothing and exchanges nothing: the page that started it gets a grant, in the name of its attempt', async () => {
+    const { page, grant, state, attempt } = await signIn();
+    expect(said(page)).toEqual({ type: 'connector-oauth-result', grant: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), attempt, to: HOME });
     expect(exchanges).toEqual([]);
     expect(connections()).toEqual([]);
     // The state is used up; the code waits for that person, unreadable, and the grant itself is not kept.
@@ -167,18 +168,34 @@ describe('coming back from the provider', () => {
     [HOME, `${HOME}/?view=chat#connector_grant=`],
     ['http://localhost:5173', 'http://localhost:5173/?view=chat#connector_grant='],
     [STREAM_ORIGIN, `${HOME}/?view=chat#connector_grant=`]
-  ])('a window that cannot close goes back to the app, for a sign-in from %s', async (origin, address) => {
-    const { page, grant } = await signIn(origin);
+  ])('a window whose opener does not take the answer goes to the app with it, for a sign-in from %s', async (origin, address) => {
+    const { page, grant, attempt } = await signIn(origin);
     expect(said(page).to).toBe(origin);
-    expect(returnTo(page)).toBe(address + grant);
+    expect(returnTo(page)).toBe(`${address}${grant}&connector_attempt=${attempt}`);
+    // It stays open until then: only the page that took the answer closes it.
+    expect(page).not.toContain('window.close');
+  });
+
+  it.each([{ code: 'the-code' }, { error: 'access_denied' }])('a tab that went to the provider itself only goes back to the app, whoever opened it (%o)', async (answer) => {
+    const secret = newToken();
+    const { body } = await start({ browserChallenge: challengeOf(secret), wholePage: true });
+    expect(JSON.stringify(waiting())).not.toContain('wholePage');
+    const { body: page } = await comeBack({ state: new URL(body.authorizationUrl).searchParams.get('state')!, ...answer });
+    const [, script] = page.match(/<script[^>]*>([\s\S]*?)<\/script>/)!;
+    expect(script.trim()).toMatch(/^location\.replace\("[^"]*"\);$/);
+    const back = new URLSearchParams(new URL(returnTo(page)).hash.slice(1));
+    expect(back.get('connector_attempt')).toBe(challengeOf(secret));
+    if (answer.error) expect(back.get('connector_error')).toBe('access_denied');
+    else expect((await complete(back.get('connector_grant'), secret)).body.connected).toEqual(['github']);
   });
 
   it('a refusal ends the attempt', async () => {
-    const { body } = await start({ browserChallenge: challengeOf(newToken()) });
+    const attempt = challengeOf(newToken());
+    const { body } = await start({ browserChallenge: attempt });
     const state = new URL(body.authorizationUrl).searchParams.get('state')!;
     const { body: page } = await comeBack({ state, error: 'access_denied' });
-    expect(said(page)).toMatchObject({ error: 'access_denied' });
-    expect(returnTo(page)).toBe(`${HOME}/?view=chat#connector_error=access_denied`);
+    expect(said(page)).toEqual({ type: 'connector-oauth-result', error: 'access_denied', attempt, to: HOME });
+    expect(returnTo(page)).toBe(`${HOME}/?view=chat#connector_error=access_denied&connector_attempt=${attempt}`);
     expect(waiting()).toEqual([]);
   });
 

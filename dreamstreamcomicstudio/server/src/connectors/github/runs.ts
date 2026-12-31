@@ -96,7 +96,30 @@ export const sweepRunBranches = async (ctx: RunContext): Promise<void> => {
   }
 };
 
-export const startRun = async (ctx: RunContext, plan: RunPlan, from: { branch: string; sha: string }): Promise<GithubRunArtifact> => {
+/**
+ * Pushes the run's branch, which is what starts it. When the answer does not come back GitHub may have done it all the
+ * same: a run that is there is gone on with, and one that nobody would hear of is stopped with `abandon`.
+ */
+const pushRun = async (ctx: RunContext, runId: string, commit: string, abandon: (runId: string) => Promise<void>): Promise<void> => {
+  const branch = runBranchFor(runId);
+  try {
+    await ctx.git.createBranch(branch, commit);
+  } catch (err) {
+    const lost = err instanceof GithubError && err.problem === 'unavailable';
+    if (lost && (await ctx.git.head(branch).catch(() => null)) === commit) return;
+    const stopped = ctx.signal?.aborted === true;
+    if (lost || stopped) await abandon(runId);
+    throw stopped ? new DOMException('Aborted', 'AbortError') : err;
+  }
+};
+
+/** `abandon` cancels a run and takes its branch away, by a time limit of its own. It never throws. */
+export const startRun = async (
+  ctx: RunContext,
+  plan: RunPlan,
+  from: { branch: string; sha: string },
+  abandon: (runId: string) => Promise<void>
+): Promise<GithubRunArtifact> => {
   const { treeSha } = await ctx.git.commit(from.sha);
   const files = await ctx.git.files(treeSha);
   if (plan.directory && (await files.find(plan.directory))?.type !== 'tree') {
@@ -107,7 +130,7 @@ export const startRun = async (ctx: RunContext, plan: RunPlan, from: { branch: s
   const runId = newRunId(ctx.now());
   // The repository's own workflows would start on this push as well, with its secrets.
   const own = await files.under('.github/workflows');
-  if (own.truncated) throw new GithubError('invalid', 'This repository is too large for DreamStream to prepare a run.');
+  if (own.truncated) throw new GithubError('invalid', `${ctx.git.full} has more files under .github/workflows than GitHub lists at once, so they cannot be left out of a run.`);
   const added = runFiles(runId, plan);
   const entries: NewTreeEntry[] = [
     ...own.entries
@@ -117,7 +140,7 @@ export const startRun = async (ctx: RunContext, plan: RunPlan, from: { branch: s
   ];
   const note: RunNote = { ...plan, branch: from.branch, sha: from.sha };
   const commit = await ctx.git.writeCommit(runMessage(runId, note), await ctx.git.writeTree(treeSha, entries), from.sha);
-  await ctx.git.createBranch(runBranchFor(runId), commit);
+  await pushRun(ctx, runId, commit, abandon);
   await sweepRunBranches(ctx);
   return { ...shownRun(ctx, runId, note), startedAt: new Date(runStartedMs(runId)).toISOString() };
 };
@@ -294,8 +317,11 @@ export const cancelRun = async (ctx: RunContext, runId: string): Promise<void> =
       return;
     }
   };
+  const removeBranch = (): Promise<void> => ctx.git.deleteBranch(runBranchFor(runId));
   // Side by side: without its branch a run that has not started yet never will, however long the first part takes.
-  const [stopped, gone] = await Promise.allSettled([stop(), ctx.git.deleteBranch(runBranchFor(runId))]);
+  const [stopped, first] = await Promise.allSettled([stop(), removeBranch()]);
+  // A push whose answer nobody waited for can arrive after the first try.
+  const [gone] = first.status === 'rejected' ? await Promise.allSettled([removeBranch()]) : [first];
   const fault = [stopped, gone].find((r) => r.status === 'rejected');
   if (fault) throw (fault as PromiseRejectedResult).reason;
 };

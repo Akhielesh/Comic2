@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const rows = vi.hoisted(() => new Map<string, any>());
 vi.mock('../store.js', () => ({
   getConnection: vi.fn(async (id: string) => structuredClone(rows.get(id) ?? null)),
-  updateConnectionMetadata: vi.fn(async (id: string, metadata: unknown) => {
-    rows.get(id).metadata = structuredClone(metadata);
+  changeConnectionMetadata: vi.fn(async (id: string, change: (current: any) => unknown) => {
+    if (rows.has(id)) rows.get(id).metadata = structuredClone(change(structuredClone(rows.get(id).metadata)));
   })
 }));
 
@@ -22,6 +22,19 @@ let repo: FakeRepo;
 let engine: GithubEngine;
 let clock: number;
 let stop: AbortController;
+
+const connect = (fetchImpl: typeof fetch): GithubEngine =>
+  createGithubEngine({
+    connection: { id: 'c1', userId: 'u1', connectorId: 'github', accountIdentifier: 'octo', grantedScopes: [], metadata: {} },
+    getAccessToken: async () => TOKEN,
+    fetchImpl,
+    signal: stop.signal,
+    now: () => clock,
+    sleep: async (ms, signal) => {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      clock += ms;
+    }
+  });
 
 beforeEach(() => {
   clock = START;
@@ -40,17 +53,7 @@ beforeEach(() => {
     user_id: 'u1',
     metadata: { github: { workspaces: [{ repoId: repo.id, repo: 'octo/app', createdHere: false, grantedAt: '2026-12-01T00:00:00.000Z' }] } }
   });
-  engine = createGithubEngine({
-    connection: { id: 'c1', userId: 'u1', connectorId: 'github', accountIdentifier: 'octo', grantedScopes: [], metadata: {} },
-    getAccessToken: async () => TOKEN,
-    fetchImpl: github.fetch,
-    signal: stop.signal,
-    now: () => clock,
-    sleep: async (ms, signal) => {
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      clock += ms;
-    }
-  });
+  engine = connect(github.fetch);
 });
 
 const refusalOf = async (promise: Promise<unknown>): Promise<any> => {
@@ -118,6 +121,12 @@ describe('starting a run', () => {
     expect(github.writes()).toEqual([]);
   });
 
+  it('refuses a repository whose own workflows GitHub does not list completely, since they would start with the run', async () => {
+    repo.treesTruncated = true;
+    expect(await refusalOf(start())).toMatchObject({ problem: 'invalid', message: expect.stringContaining('more files under .github/workflows than GitHub lists at once') });
+    expect(github.writes()).toEqual([]);
+  });
+
   it('sweeps old run branches, and nothing else', async () => {
     const main = repo.refs.get('main') as string;
     const old = branchOf(newRunId(START - 7 * 3_600_000));
@@ -125,6 +134,87 @@ describe('starting a run', () => {
     for (const branch of [old, recent, 'dreamstream-run/kept-by-hand', 'dreamstream/work']) repo.refs.set(branch, main);
     const run = await start();
     expect([...repo.refs.keys()].sort()).toEqual([branchOf(run.runId), 'dreamstream-run/kept-by-hand', 'dreamstream/work', 'main', recent].sort());
+  });
+});
+
+describe('a run whose start GitHub did not answer', () => {
+  type Send = () => Promise<Response>;
+  /** GitHub gets the push that starts the run through `answer`, which decides what comes back. */
+  const pushing = (answer: (send: Send) => Promise<Response>): void => {
+    engine = connect(async (url, init) => {
+      const send: Send = () => github.fetch(url, { ...init, signal: undefined });
+      return init?.method === 'POST' && String(url).endsWith('/git/refs') ? answer(send) : github.fetch(url, init);
+    });
+  };
+  const runBranches = () => [...repo.refs.keys()].filter((branch) => branch.startsWith('dreamstream-run/'));
+  const aborted = (): never => {
+    stop.abort();
+    throw new DOMException('Aborted', 'AbortError');
+  };
+
+  it.each([
+    ['an error on the way back', async () => reply(502, {})],
+    ['a lost connection', async () => { throw new TypeError('socket hang up'); }]
+  ])('goes on when it is there: %s', async (_what, end) => {
+    pushing((send) => send().then(end));
+    const run = await start();
+    expect(run).toMatchObject({ status: 'queued', branch: 'main', commands: ['npm test'] });
+    expect(runBranches()).toEqual([branchOf(run.runId)]);
+    expect(repo.runs).toHaveLength(1);
+    expect((await engine.readRun({ repo: 'octo/app', runId: run.runId })).status).toBe('queued');
+  });
+
+  it('is refused when it is not there', async () => {
+    pushing(async () => reply(502, {}));
+    expect(await refusalOf(start())).toMatchObject({ problem: 'unavailable' });
+    expect([repo.runs, runBranches()]).toEqual([[], []]);
+  });
+
+  it('is cancelled when nobody can see whether it is there', async () => {
+    pushing(async (send) => {
+      await send();
+      github.onRequest = (r) => (/\/git\/ref\//.test(r.path) ? reply(503, {}) : undefined);
+      return reply(502, {});
+    });
+    expect(await refusalOf(start())).toMatchObject({ problem: 'unavailable' });
+    expect(repo.runs).toMatchObject([{ conclusion: 'cancelled' }]);
+    expect(runBranches()).toEqual([]);
+  });
+
+  it('is cancelled when the person stops the turn meanwhile', async () => {
+    pushing((send) => send().then(aborted));
+    expect(await refusalOf(start())).toMatchObject({ name: 'AbortError' });
+    expect(repo.runs).toMatchObject([{ conclusion: 'cancelled' }]);
+    expect(runBranches()).toEqual([]);
+  });
+
+  it('is cancelled too when GitHub gets to it only after the person has stopped', async () => {
+    let late: Send | null = null;
+    pushing(async (send) => {
+      late = send;
+      return aborted();
+    });
+    github.onRequest = (r) => {
+      if (!late || !r.path.endsWith('/actions/runs') || clock < START + 2_000) return;
+      const send = late;
+      late = null;
+      void send();
+    };
+    expect(await refusalOf(start())).toMatchObject({ name: 'AbortError' });
+    expect(repo.runs).toMatchObject([{ conclusion: 'cancelled' }]);
+    expect(runBranches()).toEqual([]);
+  });
+
+  it('gives the person’s stop back even when nothing can be cleaned up', async () => {
+    pushing((send) => send().then(aborted));
+    github.onRequest = (r) => (r.method === 'DELETE' || r.path.includes('/actions/runs') ? reply(500, {}) : undefined);
+    expect(await refusalOf(start())).toMatchObject({ name: 'AbortError' });
+  });
+
+  it('is not looked for when GitHub refused it', async () => {
+    pushing(async () => reply(403, { message: 'Resource not accessible by personal access token' }));
+    expect(await refusalOf(start())).toMatchObject({ problem: 'forbidden' });
+    expect(github.seen.filter((r) => r.method === 'DELETE' || r.path.endsWith('/actions/runs'))).toEqual([]);
   });
 });
 

@@ -25,6 +25,9 @@ describe('shownGithubCards', () => {
       work({ pull: { number: 3, title: 'T', draft: true, state: 'open' } })
     ];
     const shown = shownGithubCards(cards);
+    // Where the branch started is said once, by the commit that made it.
+    const [started] = shownGithubCards([work({ baseBranch: 'develop' }), work({ baseBranch: undefined, commit: { sha: 'ccccccc3', message: 'three' } })]).filter(Boolean);
+    expect(data(started)).toMatchObject({ baseBranch: 'develop', commit: { message: 'three' } });
     expect(shown).toHaveLength(cards.length);
     expect(shown.map((a) => !!a)).toEqual([true, false, false, false, true, true]);
     expect(shown[0]).toBe(cards[0]);

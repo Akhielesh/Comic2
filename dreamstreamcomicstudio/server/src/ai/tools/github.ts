@@ -10,6 +10,7 @@
 import type { ChatArtifact } from '../../../../apiTypes.js';
 import {
   GITHUB_CONNECTOR_ID,
+  RUN_BRANCH_PREFIX,
   RUN_LANGUAGES,
   RUN_SERVICES,
   cleanRepoPath,
@@ -89,7 +90,7 @@ const actionCard = (engine: GithubEngine | null, request: GithubActionRequest): 
 
 /** What the model should do about it. The engine's own sentence comes first. */
 const NEXT_STEP: Record<GithubProblem, string> = {
-  not_found: 'Check the name with repo_browse (action "repos"); the connected account may not be able to see it.',
+  not_found: 'Check the name with repo_browse ("repos" lists repositories, "activity" branches); the connected account may not be able to see it.',
   forbidden: 'The connected account may not do this. Say so in one line; do not try another way around it.',
   rate_limited: 'GitHub is limiting requests. Do not retry in this turn; say what is done and what is left.',
   conflict: 'The branch or file changed since you read it. Read it again with repo_read, then send the change once more.',
@@ -588,7 +589,7 @@ const makeRepoWrite = (ctx?: ToolContext): ChatTool => ({
       repo: { type: 'string', description: 'owner/name' },
       message: { type: 'string', description: 'Commit message: what this change does.' },
       branch: { type: 'string', description: 'A few words for a new branch, or the branch you are already working on.' },
-      baseBranch: { type: 'string', description: 'Where a new branch starts. Default: the default branch. Its pull request goes back there: give repo_ship the same baseBranch.' },
+      baseBranch: { type: 'string', description: 'Only for a new branch: where it starts. Default: the default branch. Its pull request goes back there.' },
       files: {
         type: 'array',
         description: SHAPES,
@@ -652,12 +653,12 @@ const makeRepoWrite = (ctx?: ToolContext): ChatTool => ({
         repo: done.repo.repo,
         private: done.repo.private,
         branch: done.branch,
-        baseBranch: done.baseBranch,
+        ...(done.baseBranch ? { baseBranch: done.baseBranch } : {}),
         commit: { sha: done.sha, message: done.message },
         changes: done.changes
       };
       const where = done.branch === done.baseBranch ? done.branch : `${done.branch}${done.branchCreated ? ` (new, from ${done.baseBranch})` : ''}`;
-      const elsewhere = done.branch !== done.baseBranch && done.baseBranch !== done.repo.defaultBranch;
+      const elsewhere = done.baseBranch && done.branch !== done.baseBranch && done.baseBranch !== done.repo.defaultBranch;
       return {
         content:
           `Committed ${many(done.changes.length, 'file')} to ${where} in ${done.repo.repo} (${shortSha(done.sha)}): ${oneLine(done.message, 200)}\n` +
@@ -698,6 +699,8 @@ const runText = (run: GithubRunArtifact): string => {
   return lines.join('\n');
 };
 
+const LOOK_BEFORE_ANOTHER = `Before you start another run, look at the latest workflow runs with repo_browse (action "activity"): if one on a ${RUN_BRANCH_PREFIX} branch is going, look at that one instead; its runId is the last part of the branch.`;
+
 const VERSION_RE = /^[0-9A-Za-z][0-9A-Za-z.*-]{0,19}$/;
 
 /** The machine a run asks for, and what of the request there is no such thing for. */
@@ -727,7 +730,7 @@ const environmentFrom = (value: unknown): { environment?: GithubRunEnvironment; 
 const makeRepoRun = (ctx?: ToolContext, going = new Set<string>()): ChatTool => ({
   name: 'repo_run',
   description:
-    "Run commands (install, build, test, lint, a script) on a branch of the signed-in user's own GitHub repository, on a fresh Ubuntu machine of their GitHub Actions, and read the output. Waits up to about two and a half minutes; for a longer run it returns a runId to look again with. This is the only way to know that repository code works. Uses their GitHub Actions minutes, so put the commands that belong together in one run.",
+    "Run commands (install, build, test, lint, a script) on a branch of the signed-in user's own GitHub repository, on a fresh Ubuntu machine of their GitHub Actions, and read the output. Waits up to about two and a half minutes; for a longer run it returns a runId to look again with. This is the only way to know that repository code works. Never end a command with exit or exec: a run passes only when its script reaches the end. Uses their GitHub Actions minutes, so put the commands that belong together in one run.",
   parameters: obj(
     {
       repo: { type: 'string', description: 'owner/name' },
@@ -778,14 +781,20 @@ const makeRepoRun = (ctx?: ToolContext, going = new Set<string>()): ChatTool => 
       const directory = cleanRepoPath(args.directory);
       const branch = text(args.branch);
       const minutes = Number(args.timeoutMinutes);
-      const started = await engine.startRun({
-        repo,
-        commands,
-        ...(branch ? { branch } : {}),
-        ...(environment ? { environment } : {}),
-        ...(directory ? { directory } : {}),
-        ...(Number.isFinite(minutes) && minutes > 0 ? { timeoutMinutes: Math.min(20, Math.max(1, Math.round(minutes))) } : {})
-      });
+      const started = await engine
+        .startRun({
+          repo,
+          commands,
+          ...(branch ? { branch } : {}),
+          ...(environment ? { environment } : {}),
+          ...(directory ? { directory } : {}),
+          ...(Number.isFinite(minutes) && minutes > 0 ? { timeoutMinutes: Math.min(20, Math.max(1, Math.round(minutes))) } : {})
+        })
+        .catch((err) => {
+          if (!(err instanceof GithubError) || err.problem !== 'unavailable') throw err;
+          // The engine looked for it and cleaned up, but GitHub may not have answered that either.
+          throw new GithubError('unavailable', `${err.message} ${LOOK_BEFORE_ANOTHER}`);
+        });
       const note = unknown.length
         ? `\nNot set up, because runs offer only ${RUN_LANGUAGES.join(', ')} and ${RUN_SERVICES.join(', ')}: ${unknown.join(', ')}. Install anything else as a command.`
         : '';
@@ -823,7 +832,7 @@ const makeRepoShip = (ctx?: ToolContext): ChatTool => ({
       repo: { type: 'string', description: 'owner/name' },
       action: { type: 'string', enum: ['pull_request', 'merge', 'issue'] },
       branch: { type: 'string', description: 'pull_request: the branch repo_write named.' },
-      baseBranch: { type: 'string', description: 'pull_request: the branch it should go into. Default: the default branch. When the work started from another one, name that one.' },
+      baseBranch: { type: 'string', description: 'pull_request: the branch it should go into. Default: the one the work started from when that is known, else the default branch.' },
       title: { type: 'string', description: 'pull_request, issue.' },
       body: { type: 'string', description: 'pull_request, issue: Markdown. What changed and why, what was run and its result, what is left.' },
       number: { type: 'integer', description: 'merge: the pull request number.' }

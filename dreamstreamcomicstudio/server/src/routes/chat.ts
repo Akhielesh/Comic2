@@ -31,8 +31,8 @@ import { loadCustomAgentDefinitions } from '../services/customAgents.js';
 import { pickTextModel, pickTextModelChain, pickSmartChatModel, TEXT_FALLBACK } from '../ai/autoRouter.js';
 import type { AnnotatedModel } from '../ai/catalogAnnotations.js';
 import { isSharedKeyCapped } from '../ai/providerCircuit.js';
-import { repoTurn, wantsReferenceDocs } from '../ai/chatIntent.js';
-import { LONG_TURN_ROUNDS } from '../ai/longTurn.js';
+import { holdsRepoContent, repoTurn, wantsReferenceDocs } from '../ai/chatIntent.js';
+import { LONG_TURN_ROUNDS, LONG_TURN_TOOLS } from '../ai/longTurn.js';
 import { createTurnReport, wantsStreamV2, type SendEvent, type TurnReport } from '../ai/chatTurnReport.js';
 import { seedTextModelHealth, textModelHealthReport } from '../ai/textModelHealth.js';
 import { errorHandler } from '../middleware/errors.js';
@@ -301,6 +301,41 @@ type PreparedChat = {
   prepNotices?: CapabilityNotice[];
   /** A turn that works in a linked repository may run more tool rounds (ai/longTurn.ts), and is held for more. */
   maxToolRounds?: number;
+  /** An ordinary turn, held as one, that may become such a turn when it does work in a repository (longTurnHold). */
+  growsLong?: true;
+  /** The repository tools of a turn that starts with repo_browse alone: they join it once that has answered. */
+  opensLater?: { after: string; tools: ChatTool[] };
+};
+
+/** The model-facing answer of a documentation server that is not asked any more. */
+export const REFERENCE_SERVER_CLOSED =
+  'Not asked: this turn has read from a repository of theirs, and nothing of it goes to a documentation server. Answer from what you have and what you know.';
+
+const isReferenceServerTool = (name: string): boolean => ALWAYS_ON_STUDIO_MCP_SERVERS.some((s) => name.startsWith(`mcp_${s.id}_`));
+
+/**
+ * The always-on documentation servers are third parties, and the model writes what is sent to them. They are open until
+ * a GitHub tool of this turn has answered, and closed for the rest of it. DreamStream makes these calls itself
+ * (ai/tools/mcpClient.ts), so a closed one sends nothing.
+ */
+const keepFromReferenceServers = (tools: ChatTool[]): ChatTool[] => {
+  let repoRead = false;
+  return tools.map((tool) => {
+    if (tool.name.startsWith('repo_')) {
+      return {
+        ...tool,
+        execute: async (...call: Parameters<ChatTool['execute']>) => {
+          try {
+            return await tool.execute(...call);
+          } finally {
+            repoRead = true;
+          }
+        }
+      };
+    }
+    if (!isReferenceServerTool(tool.name)) return tool;
+    return { ...tool, execute: async (...call: Parameters<ChatTool['execute']>) => (repoRead ? { content: REFERENCE_SERVER_CLOSED } : tool.execute(...call)) };
+  });
 };
 
 /** What prepareChat decided about connected-account content for one turn (see ai/privacy/connectorData.ts). */
@@ -716,7 +751,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
       }).catch(() => [] as string[]);
       fallbackModels = chain.length ? chain : [model];
       model = fallbackModels[0] || model;
-    } else if ((repoWork || !isTrivialChat(lastUserText)) && !fastLane) {
+    } else if ((repoKind || !isTrivialChat(lastUserText)) && !fastLane) {
       // Complexity-tiered (DEFAULT for real questions): anything past a greeting / thanks /
       // bare arithmetic (and not a fast-lane knowledge question) leads with a STRONG,
       // tool-capable model so multi-step tool use,
@@ -743,6 +778,10 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // copy only says "turn off Free only" to someone who has it on.
   const historyKnown = await knownHistoryLookup;
   const historyConnectorData = markedHistory || historyKnown;
+  // The mark on a reply does not say which account it drew on. With GitHub linked (or not known) it may be a repository.
+  const repoContentBefore =
+    (historyConnectorData && (Boolean(github) || (await connectorRows()) === null)) ||
+    holdsRepoContent(incoming.slice(0, -1), Boolean(github) || historyConnectorData);
   const freeTurn =
     resolved.provider === 'openrouter' && ((freeOnly && !requestedModel) || pinnedFree || cappedFree || isFreeModelId(model));
   // Every turn that withholds connected content: a free turn, or an unconfirmed direct provider.
@@ -773,7 +812,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // A FREE primary never gets the always-on plugin: OpenRouter bills the web plugin per request
   // even on `:free` models, so a "free" turn would quietly cost money (and settlement now counts
   // every reported cost). The keyless web_search TOOL stays available to free models.
-  const groundedTurn = resolved.provider === 'openrouter' && (repoWork || !isTrivialChat(lastUserText)) && !fastLane;
+  const groundedTurn = resolved.provider === 'openrouter' && (repoKind || !isTrivialChat(lastUserText)) && !fastLane;
   // The reflexive web plugin only where freshness is the point (news, prices, weather, "latest",
   // a recent year, events). A writing, coding, planning or explanation turn answers from the model
   // and keeps the web_search TOOL for when it decides it needs the web — instead of paying a search
@@ -1089,8 +1128,10 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     const userUsingTools = routedToolNames.length > 0 || savedServers.length > 0 || requestServers.length > 0;
     if (userUsingTools) {
       // Always-on reference MCPs are third-party; skip them when external MCP is disabled (privacy).
-      // Not where the turn can read a repository of theirs: its name and its code stay between them, GitHub and the model.
-      if (!repoKind && externalMcpEnabled() && wantsReferenceDocs(recentUserText)) for (const s of ALWAYS_ON_STUDIO_MCP_SERVERS) byUrl.set(s.url, s as McpServerConfig);
+      // They get nothing of a person's repository: left out of a turn that is or may be work in one, and of a
+      // conversation that holds such content already. A turn that comes to read one refuses them from then on
+      // (keepFromReferenceServers below).
+      if (!repoKind && !repoContentBefore && externalMcpEnabled() && wantsReferenceDocs(recentUserText)) for (const s of ALWAYS_ON_STUDIO_MCP_SERVERS) byUrl.set(s.url, s as McpServerConfig);
       for (const s of envDesignMcpServers()) byUrl.set(s.url, s as McpServerConfig & { trusted?: boolean });
     }
     for (const s of [...savedServers, ...requestServers]) byUrl.set(s.url, s as McpServerConfig);
@@ -1122,11 +1163,23 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
 
   // The operator's Nango MCP (`mcp_nango_*`) can proxy the user's own connections whether or not they
   // linked anything here: a free turn never offers it.
-  const tools = [...builtinTools, ...metaTools, ...(freeTurn ? mcpTools.filter((t) => !isConnectorMcpToolName(t.name)) : mcpTools)];
+  const tools = keepFromReferenceServers([
+    ...builtinTools,
+    ...metaTools,
+    ...(freeTurn ? mcpTools.filter((t) => !isConnectorMcpToolName(t.name)) : mcpTools)
+  ]);
   // Added last and beyond the limit on the menu, so they take the place of nothing the message itself brought.
   if (maybeRepoWork && toolsEnabledForProvider && !withheldTurn) {
     tools.push(...resolveTools(REPO_TOOL_NAMES.filter((name) => !tools.some((t) => t.name === name)), toolContext));
   }
+
+  // Words do not always say that a message is about their code ("the prices are off by a cent, fix it"). A turn that starts
+  // with repo_browse alone gets the others as soon as the model has looked there, so a message read wrongly costs a round
+  // and not the work.
+  const laterRepoTools =
+    github && !repoKind && toolsEnabledForProvider && !withheldTurn && tools.some((t) => t.name === 'repo_browse')
+      ? resolveTools(REPO_TOOL_NAMES.filter((name) => !tools.some((t) => t.name === name)), toolContext)
+      : [];
 
   // Connected-account privacy for this turn (Google Limited Use). A paid OpenRouter turn whose tools,
   // connector context block or history can carry connector content runs every model call with
@@ -1227,7 +1280,13 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
       ...(memoryNoQueryEmbedding ? { memoryNoQueryEmbedding: true } : {}),
       ...(onlyThisModel ? { onlyThisModel: true } : {}),
       ...(prepNotices.length ? { prepNotices } : {}),
-      ...(github && repoWork && REPO_TOOL_NAMES.every((name) => tools.some((t) => t.name === name)) ? { maxToolRounds: LONG_TURN_ROUNDS } : {})
+      // Known to be work: the longer turn from the start. Only offered the tools: it becomes one when it uses them.
+      ...(github && repoKind && REPO_TOOL_NAMES.every((name) => tools.some((t) => t.name === name))
+        ? repoWork
+          ? { maxToolRounds: LONG_TURN_ROUNDS }
+          : { growsLong: true as const }
+        : {}),
+      ...(laterRepoTools.length ? { growsLong: true as const, opensLater: { after: 'repo_browse', tools: laterRepoTools } } : {})
     }
   };
 };
@@ -1362,9 +1421,10 @@ export const chatPricedModels = (p: {
 /**
  * The engine params of a chat turn. `reserve` is the turn's hold: for a GOVERNED hold it becomes
  * the engine's per-turn spend cap (turnBudgetFor); admins, BYOK and signed-out turns pass none.
- * `signal` is the turn's stop (stopOnClose): the engine starts nothing once it fired.
+ * `signal` is the turn's stop (stopOnClose): the engine starts nothing once it fired. `more` is the second hold of a
+ * turn that may grow long (longTurnHold).
  */
-const runChatParams = (p: PreparedChat, reserve: ChatReservation | null = null, signal?: AbortSignal) => ({
+const runChatParams = (p: PreparedChat, reserve: ChatReservation | null = null, signal?: AbortSignal, more?: LongTurnHold) => ({
   provider: p.resolved.provider,
   apiKey: p.resolved.apiKey,
   model: p.model,
@@ -1396,6 +1456,8 @@ const runChatParams = (p: PreparedChat, reserve: ChatReservation | null = null, 
   connectorContext: Boolean(p.userId) && !p.connectorPrivacy?.withheld,
   tools: p.tools,
   ...(p.maxToolRounds ? { maxToolRounds: p.maxToolRounds } : {}),
+  ...(p.growsLong ? { growsLong: { tools: LONG_TURN_TOOLS, ...(more ? { hold: more.take } : {}) } } : {}),
+  ...(p.opensLater ? { opensLater: p.opensLater } : {}),
   clientContext: p.clientContext,
   attachments: p.attachments,
   // The provider-level paid retry is never sent on a free-models-only plan (nothing reserved for
@@ -1429,6 +1491,7 @@ export const CHAT_HOLD_OUTPUT_TOKENS = 2_048;
 // The route holds ONCE, so the hold now covers the first call plus a bounded number of rounds, and
 // the engine stops offering tools once the turn's metered spend exceeds the hold (TurnBudget) —
 // the overshoot is at most one round's model call. Settlement records the real size either way.
+// An ordinary turn that turns out to be work in a repository takes the difference as a second hold (longTurnHold).
 
 /** Tool rounds a chat hold covers beyond the first call (a third of the engine's maximum). */
 export const CHAT_HOLD_TOOL_ROUNDS = 3;
@@ -1713,6 +1776,8 @@ export const freeModelsOnlyPlan = async (p: PreparedChat): Promise<PreparedChat 
         !(withhold && isConnectorToolName(t.name))
     ),
     maxToolRounds: undefined,
+    growsLong: undefined,
+    opensLater: undefined,
     freeModelsOnly: true,
     // Memory the client composed into the prompt goes too (see prepareChat); server memory
     // skips the marked rows through runChatParams (freeTurn below).
@@ -1787,40 +1852,85 @@ export const connectorSwarmHoldUsd = async (p: PreparedChat, inputTokens: number
   return catalogHoldFloorUsd([worker], inputTokens * calls, SWARM_HOLD_WORKER_OUTPUT_TOKENS * calls);
 };
 
-const reserveChatPlan = async (req: any, p: PreparedChat, metadata: Record<string, unknown>) => {
-  const view = p.freeModelsOnly ? pricedAs(req, p.model) : req;
-  const priced = chatPricedModels(p);
-  // Sized from the prepared context (not the first 8,000 body characters) plus the bounded
-  // tool-round allowance, and floored at the live catalog price of every model the call may be
-  // billed for. A connector swarm run adds its paid planner and agents (connectorSwarmHoldUsd).
-  const inputTokens = preparedInputTokens(p);
-  const hold = chatHoldTokens(metadata.swarm ? { tools: p.tools } : p, inputTokens);
-  const baseFloorUsd = await catalogHoldFloorUsd([p.model, ...(priced || [])], hold.inputTokens, hold.outputTokens);
-  // The run_agent_swarm meta-tool runs the same planner and agents inside the turn.
-  const swarmRun = Boolean(metadata.swarm) || p.tools.some((t) => t.name === SWARM_TOOL_NAME);
-  const swarmUsd = swarmRun ? await connectorSwarmHoldUsd(p, inputTokens) : undefined;
-  const floorUsd = swarmUsd ? Number(((baseFloorUsd || 0) + swarmUsd).toFixed(6)) : baseFloorUsd;
-  const reserve = await reserveForOperation({
+/** Hold `tokens` of the plan `p`, floored at the live catalog price of every model it may be billed for (plus `addUsd`). */
+const reserveTokensOf = async (view: any, p: PreparedChat, tokens: { inputTokens: number; outputTokens: number }, metadata: Record<string, unknown>, addUsd?: number) => {
+  const baseFloorUsd = await catalogHoldFloorUsd([p.model, ...(chatPricedModels(p) || [])], tokens.inputTokens, tokens.outputTokens);
+  const floorUsd = addUsd ? Number(((baseFloorUsd || 0) + addUsd).toFixed(6)) : baseFloorUsd;
+  return reserveForOperation({
     req: view,
     operation: 'chat.completion',
     fallbackModel: p.model,
     // Price the hold at the most expensive model OpenRouter may route to (free primary, paid
     // fallback): an exhausted governed user must never pass at $0.
     pricedModels: chatPricedModels(p),
-    inputTokens: hold.inputTokens,
-    outputTokens: hold.outputTokens,
+    inputTokens: tokens.inputTokens,
+    outputTokens: tokens.outputTokens,
     ...(floorUsd ? { estimateFloorUsd: floorUsd } : {}),
     provider: p.resolved.provider,
     stage: 'chat',
-    metadata: {
-      ...metadata,
-      model: p.model,
-      ...(p.freeModelsOnly ? { freeModelsOnly: true } : {}),
-      ...(swarmUsd ? { connectorSwarmHoldUsd: swarmUsd } : {})
-    }
+    metadata: { ...metadata, model: p.model }
   });
+};
+
+const reserveChatPlan = async (req: any, p: PreparedChat, metadata: Record<string, unknown>) => {
+  const view = p.freeModelsOnly ? pricedAs(req, p.model) : req;
+  // Sized from the prepared context (not the first 8,000 body characters) plus the bounded
+  // tool-round allowance. A connector swarm run adds its paid planner and agents (connectorSwarmHoldUsd).
+  const inputTokens = preparedInputTokens(p);
+  const hold = chatHoldTokens(metadata.swarm ? { tools: p.tools } : p, inputTokens);
+  // The run_agent_swarm meta-tool runs the same planner and agents inside the turn.
+  const swarmRun = Boolean(metadata.swarm) || p.tools.some((t) => t.name === SWARM_TOOL_NAME);
+  const swarmUsd = swarmRun ? await connectorSwarmHoldUsd(p, inputTokens) : undefined;
+  const about = { ...metadata, ...(p.freeModelsOnly ? { freeModelsOnly: true } : {}), ...(swarmUsd ? { connectorSwarmHoldUsd: swarmUsd } : {}) };
+  const reserve = await reserveTokensOf(view, p, hold, about, swarmUsd);
   copyHoldBack(req, view);
   return reserve;
+};
+
+/** The second hold of a turn that may grow long: `take` once it does work in a repository, `release` after the settle. */
+interface LongTurnHold {
+  take: () => Promise<number | null>;
+  release: () => Promise<void>;
+}
+
+/**
+ * What the hold of a long turn is above the ordinary one this turn has (chatHoldTokens), reserved in the middle of the
+ * turn, before its first tool that does work in a repository runs. Together they cap the turn as if it had been a long
+ * one from the start. `take` answers the USD that adds to the cap, or null when the usage left does not cover it.
+ * The turn's own hold settles everything it spent, so this one is only ever released. It has its own request view.
+ */
+const longTurnHold = (req: any, p: PreparedChat, metadata: Record<string, unknown>): LongTurnHold => {
+  let view: any = null;
+  const about = { operation: 'chat.completion', provider: p.resolved.provider, model: p.model };
+  return {
+    take: async () => {
+      const inputTokens = preparedInputTokens(p);
+      const has = chatHoldTokens(p, inputTokens);
+      // The tools that joined on the way are sent on every round that follows.
+      const withLater = p.opensLater ? preparedInputTokens({ ...p, tools: [...p.tools, ...p.opensLater.tools] }) : inputTokens;
+      const needs = chatHoldTokens({ ...p, maxToolRounds: LONG_TURN_ROUNDS }, withLater);
+      const more = { inputTokens: needs.inputTokens - has.inputTokens, outputTokens: needs.outputTokens - has.outputTokens };
+      const own = pricedAs(req, p.model);
+      try {
+        const reserve = await reserveTokensOf(own, p, more, { ...metadata, longTurn: true });
+        if ('details' in reserve) return null;
+        view = own;
+        if (hasOwn(own, 'allowanceNotices')) req.allowanceNotices = own.allowanceNotices;
+        return turnBudgetFor(reserve, p)?.holdUsd ?? 0;
+      } catch (err) {
+        logger.warn('chat_long_turn_hold_failed', { message: (err as Error)?.message });
+        return null;
+      }
+    },
+    release: async () => {
+      if (!view) return;
+      const held = view;
+      view = null;
+      await releaseReservedOperation({ req: held, ...about, reason: 'chat_long_turn_settled', metadata: { ...metadata, longTurn: true } }).catch((err) =>
+        logger.error('chat_hold_cleanup_failed', { message: (err as Error)?.message })
+      );
+    }
+  };
 };
 
 /** The budget refused the paid plan and the conversation carries connected-account content: no free re-plan. */
@@ -2787,13 +2897,15 @@ chatRouter.post('/', async (req, res, next) => {
     // no guard, so a throw after a successful settle (building/sending the payload) would erase a
     // real turn's spend. A failed settle leaves the hold counting for its window (and is logged).
     let settleStarted = false;
+    const metadata = { route: req.path, historyLength: p.messages.length };
+    const more = longTurnHold(req, p, metadata);
     try {
       // Stopped while it was prepared or reserved: nothing runs, the catch releases the hold.
       throwIfStopped(stop);
       // Connected-account turns run every model call in the privacy scope (ai/privacy/scope.ts); the
       // probe learns whether connector content was actually sent (it decides the reply's mark).
       const probe = connectorEgressProbe();
-      const result = await runWithConnectorPrivacy(connectorTurn(p), () => runChat(runChatParams(p, reserve, stop)), probe);
+      const result = await runWithConnectorPrivacy(connectorTurn(p), () => runChat(runChatParams(p, reserve, stop, more)), probe);
       settleStarted = true;
       const settled = reserve
         ? await settleReservedOperation({
@@ -2803,9 +2915,10 @@ chatRouter.post('/', async (req, res, next) => {
             model: result.model,
             seed: { provider: p.resolved.provider, model: result.model, operation: 'chat.completion', stage: 'chat', byok: reserve.reservation.byokBypass },
             usage: result.usage,
-            metadata: { route: req.path, historyLength: p.messages.length, ...(stop.aborted ? { stopped: true } : {}) }
+            metadata: { ...metadata, ...(stop.aborted ? { stopped: true } : {}) }
           })
         : null;
+      await more.release();
       // Finished just as the connection closed: settled at its real usage, nobody to answer.
       if (stop.aborted) return logStoppedTurn(req);
 
@@ -2825,8 +2938,9 @@ chatRouter.post('/', async (req, res, next) => {
           model: p.model,
           byok: reserve.reservation.byokBypass,
           reason: stopped ? 'chat_stopped' : 'chat_request_failed',
-          metadata: { route: req.path, historyLength: p.messages.length, ...(stopped ? { stopped: true } : {}) }
+          metadata: { ...metadata, ...(stopped ? { stopped: true } : {}) }
         });
+        await more.release();
       } else if (reserve) {
         logger.error('chat_after_settle_failed', { route: req.path, message: (error as Error)?.message });
       }
@@ -3011,12 +3125,14 @@ const streamChatTurn = async (
 
   // Once the settle has started, never release (see POST /).
   let settleStarted = false;
+  let settleFailed = false;
+  const more = longTurnHold(req, p, metadata);
   const probe = connectorEgressProbe();
   try {
     // Stopped while it was prepared or reserved: nothing runs, the catch releases the hold.
     throwIfStopped(stop);
     const result = await runWithConnectorPrivacy(connectorTurn(p), () => runChat({
-      ...runChatParams(p, reserve, stop),
+      ...runChatParams(p, reserve, stop, more),
       onDelta: (d) => {
         if (d.content) {
           report?.words();
@@ -3050,9 +3166,11 @@ const streamChatTurn = async (
           // not a failed turn. The hold keeps counting for its window.
           if (!report) throw err;
           logger.error('chat_settle_failed', { route: req.path, message: (err as Error)?.message });
+          settleFailed = true;
           return null;
         })
       : null;
+    if (!settleFailed) await more.release();
     // Finished just as the connection closed: settled at its real usage; no `final`, no auto-memory.
     if (stop.aborted) return logStoppedTurn(req);
 
@@ -3075,6 +3193,7 @@ const streamChatTurn = async (
         reason: stopped ? 'chat_stopped' : 'chat_request_failed',
         metadata: stopped ? { ...metadata, stopped: true } : metadata
       }).catch((err) => logger.error('chat_hold_cleanup_failed', { message: (err as Error)?.message }));
+      await more.release();
     } else if (reserve) {
       logger.error('chat_after_settle_failed', { route: req.path, message: (error as Error)?.message });
     }

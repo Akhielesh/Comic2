@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { connectorsPublicRouter } from './connectors.js';
 
-// The OAuth popup lands on /oauth/callback, whose self-closing HTML must (a) keep its
+// The OAuth popup lands on /oauth/callback, whose HTML page must (a) keep its
 // window.opener so it can postMessage the result back, and (b) be allowed to run its own
 // inline script. The global API security headers (COOP: same-origin + CSP default-src
 // 'none') break BOTH — the callback response has to override them. These tests guard that
@@ -28,7 +28,7 @@ const mockRes = () => {
   return res;
 };
 
-// Empty query → the handler short-circuits to the self-closing page BEFORE any state/DB
+// Empty query → the handler short-circuits to the page of the window BEFORE any state/DB
 // work, so we can assert the response shape with no mocks.
 const render = async () => {
   const res = mockRes();

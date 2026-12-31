@@ -62,8 +62,8 @@ export const pickGithubLink = (connections: readonly ConnectionSummary[], before
   return mine[0] ? { state: 'expired', connection: mine[0] } : { state: 'off' };
 };
 
-/** The account's name on GitHub, as the person knows it. */
-export const githubLogin = (connection: Pick<ConnectionSummary, 'accountLabel' | 'accountIdentifier'>): string => connection.accountLabel || connection.accountIdentifier;
+/** The account's login on GitHub (`octocat`), which is part of its addresses there. The label is the name the person chose to show. */
+export const githubLogin = (connection: Pick<ConnectionSummary, 'accountLabel' | 'accountIdentifier'>): string => connection.accountIdentifier || connection.accountLabel || '';
 
 interface Options {
   /** False: read nothing and do nothing (a preview, or a card that already has its connection). */
@@ -163,11 +163,11 @@ export const useGithubConnect = ({ enabled = true, known }: Options = {}): Githu
         const mine = openSignIn('github');
         attempt.current = mine;
         try {
-          const started = await connectConnector(GITHUB_CONNECTOR_ID, { browserChallenge: await mine.challenge() });
+          const started = await connectConnector(GITHUB_CONNECTOR_ID, await mine.start());
           if (started.mode === 'completed') return linked(started.connection);
           mine.go(started.authorizationUrl);
           const end = await mine.result;
-          // Without the window's answer nothing was linked.
+          // Without the window's answer nothing is linked. One that still comes is finished by the app, and `refresh` hears of it.
           if (end.kind === 'timed_out') setError('The sign-in window was open for too long. Try again.');
           if (end.kind !== 'answered') return null;
           if (!end.error || end.error === NO_ANSWER) {

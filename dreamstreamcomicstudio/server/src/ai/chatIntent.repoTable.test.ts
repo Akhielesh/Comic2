@@ -434,7 +434,150 @@ const ORDINARY = [
   'test results came back, a1c 5.6',
   'are the tests for adhd reliable',
   'issue with my wifi',
-  'an issue in my marriage'
+  'an issue in my marriage',
+  // Quoted words, a translation, a line for a CV, and people who take cars.
+  "translate 'open a pull request' into German",
+  'translate "push the branch and open a pull request" into french',
+  "what is german for 'merge the pull request'",
+  'add a section on my github projects to my cv',
+  'add my github projects to my resume',
+  'The car repo guy came to my neighbours house, is that legal at night?',
+  'the repo guys took my truck, can I get it back',
+  // Everyday requests that share a word with code.
+  'My sourdough never rises, what am I doing wrong?',
+  'Fix the wording of the second paragraph: our product are great',
+  'what vitamins should I take in winter',
+  'add a dentist appointment on tuesday at 4',
+  'the kitchen tap is dripping, how do I fix it',
+  'check whether this sentence is correct: She have two cats',
+  'make a shopping list for a barbecue for ten',
+  'my landlord refuses to fix the boiler, what can I do',
+  'review this cover letter and make it shorter',
+  'update me on the champions league',
+  'which laptop should I buy for video editing under 1500',
+  'the driving tests are booked out for months, any tips?',
+  'my blood pressure tests are high, should I be worried',
+  'test the water quality at home, how?',
+  'build a raised bed for tomatoes, step by step',
+  'write a short bedtime tale about a dragon who hates fire',
+  'explain the offside rule',
+  'how do vaccines work',
+  'convert 200 fahrenheit to celsius',
+  'write a python script that renames my photos by date',
+  'explain what a race condition is',
+  "why is my for loop skipping the last item?\n```\nfor i in range(len(xs)-1):\n  print(xs[i])\n```",
+  'is typescript worth learning in 2027',
+  'write a regular expression for german phone numbers',
+  'explain docker to me like I am new to it',
+  'what does ci/cd stand for',
+  'write a bash one-liner that counts lines in all txt files',
+  'center a button with flexbox',
+  'give me a sample package.json for an express app',
+  'my excel formula returns #REF, why',
+  'write a todo app in plain javascript',
+  'compare postgres and mysql for a small shop',
+  'make a landing page for a yoga studio',
+  "how do you say 'push to main' in Spanish",
+  "what does 'merge the PR' mean, my colleague keeps saying it",
+  'put my projects and github under experience in my resume',
+  'write the github section of my cv, I have 3 open source projects',
+  'The repo company called my dad about his truck again, what should he say?',
+  'my dad works as a repo driver, is it dangerous',
+  'deploy a tent in the rain, tips',
+  'fix the schedule: monday gym, tuesday gym, monday rest',
+  'the pipeline between school and work is broken, write an op-ed',
+  'I want to branch out into watercolours',
+  'commit to one habit for a month: give me three options',
+  'open the garage door remotely, which gadget',
+  'help me run a 10k without stopping',
+  'will the weather hold for a picnic on saturday',
+  'draw me a family tree',
+  'which shop sells left-handed scissors',
+  'the blog of my favourite chef disappeared, where could it be',
+  'can you check the tone of this message to my boss',
+  'summarise the plot of dune',
+  'schedule a call with anna next week',
+  'read my latest emails',
+  'set a budget for our kitchen remodel',
+  'can you improve the opening line of my speech',
+  'add more examples to the third argument of my essay',
+  'update the itinerary: we land at 9 not at 7',
+  'fix the numbers in this table so they add up to 100',
+  'remove the last verse and make the chorus longer',
+  'what is the best way to clean suede shoes',
+  'run a quick sanity check on this budget: rent 900, food 400',
+  'I need to test my hearing, is there an app for that',
+  'how do database indexes work',
+  'explain rest vs graphql like I am a manager',
+  'show me how to loop over a dictionary in python',
+  'what is a unit test',
+  'write a function that checks if a number is prime',
+  'why do developers hate mondays',
+  'give me ten interview questions for a frontend job',
+  'is it hard to learn to code at 40',
+  'my music teacher says my rhythm is off, how can I practise',
+  'design a portfolio for a beginner investor',
+  'find me three recipes with leeks',
+  'plan the garden for spring, I have two raised beds',
+  'change my name after marriage, what paperwork is needed',
+  'implement a no phones rule at dinner, how',
+  'review the restaurant we went to yesterday, four stars',
+  'my server at work keeps mixing up orders',
+  'clean up this transcript: um so yeah we like started late',
+  'add up 12, 15 and 19',
+  'the tests came back and my iron is low, what should I eat',
+  'the building pipeline for new flats is thin, why',
+  'write a short bio for a github profile',
+  'who invented the bicycle',
+  'help me resolve a fight with my brother',
+  'optimise my commute: bike, train or car',
+  'extract the names from this paragraph: Anna met Ben in Oslo',
+  'how to say "I pushed the wrong button" politely',
+  'debug my relationship with money',
+  'the module on roman history starts monday, make me a reading list',
+  'make the introduction component of my speech shorter',
+  'write the thank you note for my aunt',
+  'I do fitness three times a week, is that enough',
+  'keep a journal for me about today: it rained',
+  'remove the background noise tips for podcasts',
+  'can you fix my sleep schedule',
+  'the train app is down again, how do I get to work',
+  'which api economy companies are worth reading about',
+  'update me on the olympics',
+  'what is a good chess opening for beginners',
+  'add a joke to this toast',
+  'improve the flow of this paragraph: The cat sat. It was fat.',
+  'how do I run faster',
+  'split the bill between four people, 83 euros',
+  'format this address for an envelope',
+  'write a regex for phone numbers',
+  'why is my laptop fan loud',
+  'implement a morning routine I can stick to',
+  'the end point of the hike is a lake, what do I pack',
+  'test me on french verbs',
+  'let us plan the release party',
+  'deploy a tent in the wind, any tricks',
+  'my build in the game is weak, which armour should I wear',
+  'make the sign up sheet for the potluck',
+  'can you check the login page of my bank, is it a scam',
+  'tell me about the history of the web',
+  'rewrite the ending so the dog survives',
+  'show me the difference between async and defer',
+  'generate a password'
+];
+
+/** Ordinary too, in words that are mostly heard about code: right after repository work they may go on with it. */
+const NEAR_CODE = [
+  'what is the difference between npm and yarn',
+  'find the bug in my reasoning: all birds fly, penguins are birds',
+  'refactor my morning routine so I have more time',
+  'the build of this chair is poor, write a complaint to ikea',
+  'notes on the french revolution, one page',
+  'the login for my gas provider does not work, who do I call',
+  'the api documentation at work is boring, how do I make people read docs',
+  'rename these files in a list: a.txt to one.txt',
+  'the css on this newsletter template looks odd in outlook, any tips',
+  'the form at the town hall was confusing, explain field 4'
 ];
 
 /** Counts for anybody: without an account, the tools answer with the card that links one. */
@@ -795,7 +938,27 @@ const WORK = [
   'please have this pushed to github',
   'get it on github',
   'bring it to github',
-  'submit this to github'
+  'submit this to github',
+  'ship this as a github repo under my org acme-labs',
+  'I have a repo with a flask app, add rate limiting to it',
+  'in jdoe/invoice-app the pdf export is cut off on page 2, can you sort it',
+  'translate the readme of my repo to spanish',
+  'publish this as a public github repository called tiny-notes',
+  'I have a private repo with a rails app and want you to add search',
+  'we have a repo for our game, please add a high score table',
+  'in kim-lee/budget_app the totals are off by a cent, look into it',
+  'save the finished code as a new repo in my org',
+  'please put this project in a repository under acme-labs',
+  'release this as an open source repo on github',
+  'on sam/recipe-box the search is slow, make it faster',
+  'upload the whole thing as a new private repo',
+  "I've got a repo for my thesis, please add a makefile",
+  'in lena-k/tide-clock the alarm never rings, please repair it',
+  'keep this project as a github repo',
+  'open a repo named garden and push the first version',
+  'my repo needs a license, add MIT',
+  'send the changes to github and open a pull request',
+  'on tom/ray-tracer, add shadows'
 ];
 
 /** As clear, for somebody whose account is linked. Without one they are answered in words. */
@@ -847,6 +1010,150 @@ const PERHAPS = [
   'add german translations to acme/web'
 ];
 
+/**
+ * A file named by its path, or a change to tests, a build or a part of a program that is there already: at least a
+ * guess for somebody whose account is linked, nothing for anybody else.
+ */
+const THEIR_CODE = [
+  'the checkout tests are red, have a look',
+  'npm audit shows 3 criticals, fix them',
+  'write unit tests for src/utils/date.ts',
+  'fix the typo in README.md line 12',
+  'refactor the auth middleware',
+  'the build is broken after the last merge, can you look',
+  'the signup form does nothing when I press submit, fix it in the app',
+  'bump react to 19 and make sure the tests still pass',
+  'our lint step complains about unused imports, clean them up',
+  'add a loading spinner to src/components/Checkout.tsx',
+  'there is an off-by-one in lib/paginate.py, please fix',
+  'rename getUser to fetchUser everywhere in the code base',
+  'write tests for the payment service',
+  'update the changelog for the next release',
+  'pnpm install fails on a clean checkout, sort it out',
+  'pytest is failing on test_login, can you fix it',
+  'the e2e tests are flaky, make them stable',
+  'add an index to the orders table with a migration',
+  'optimise the database queries in the reports endpoint',
+  'what does app/models/user.rb do',
+  'implement the settings endpoint',
+  'remove the deprecated api routes',
+  'add type hints to utils/helpers.py',
+  'get the ci green again',
+  'debug the websocket server, it drops connections',
+  'fix the flaky checkout test',
+  'upgrade our dependencies',
+  'dockerize the backend',
+  'extract the date logic into its own module',
+  'the typecheck fails with 12 errors, fix them',
+  'users get logged out after five minutes, fix the session handling in the backend',
+  'add pagination to the products endpoint',
+  'packages/ui/src/Button.tsx has the wrong focus ring',
+  'the deploy workflow fails at the docker step, fix it',
+  'convert src/server.js to typescript',
+  'please write integration tests for the login controller',
+  'migrate the database schema to the new format',
+  'can you check why vitest hangs and fix it',
+  'our readme is out of date, update it',
+  'delete the unused components',
+  'fix eslint errors',
+  'improve the error messages in the api client',
+  'handle the empty state in the dashboard component',
+  'make the search endpoint faster',
+  'the nav bar overlaps the page title on small screens, fix it',
+  'set up prettier and format the code base',
+  'cover the parser with tests',
+  'the header component should be sticky',
+  'app/page.tsx crashes when the user is null',
+  'write the missing tests',
+  'the settings page forgets my choice after a reload, fix it in the frontend',
+  'add a health check to the backend',
+  'the ci is red',
+  'bump all dependencies',
+  'src/lib/money.ts rounds the wrong way',
+  'write tests for the reducer',
+  'rename the UserCard component to ProfileCard',
+  'remove the old feature flags from the code base',
+  'the /orders route returns 500, fix the handler',
+  'speed up the build',
+  'add dark mode to the settings page',
+  'make the tests pass',
+  'update the changelog for the next version',
+  'the login endpoint should rate limit',
+  'replace moment with date-fns everywhere in our code',
+  'the e2e tests are flaky, stabilise them',
+  'remove the dead code in lib/legacy',
+  'move src/hooks and the tests next to it into one folder',
+  'add a dependabot config'
+];
+
+/** What was asked, what the answer asked back, the reply, and what the reply is, for a linked account. */
+const REPLIES: [string, string, string, 'work' | 'maybe' | null][] = [
+  ['write tests for the payment service', 'Happy to. Which repo is it in?', 'kim/pay-api', 'work'],
+  ['clean up the css', "Sure! What's the name of the repository, and which branch should I start from?", 'kim/site on develop', 'work'],
+  ['can you make the header sticky', 'Could you tell me which repository this is about?', 'my-portfolio', 'work'],
+  ['make the search faster', 'I can see 12 repositories. Which one do you mean?', 'the habit tracker one', 'work'],
+  ['fix the crash on startup', 'Which repository? You have octo/shop and octo/blog.', 'the first one', 'work'],
+  ['fix the crash on startup', 'Which repository? You have octo/shop and octo/blog.', 'blog', 'work'],
+  ['fix the crash on startup', 'Which repository? You have octo/shop and octo/blog.', 'both', 'work'],
+  ['add dark mode to my app', 'Please share the repository (owner/name).', "it's kim/todo, thanks", 'work'],
+  ['add dark mode to my app', 'Please share the repository (owner/name).', 'https://github.com/kim/todo', 'work'],
+  ['add dark mode to my app', 'Which repository should I use?', 'use kim/todo', 'work'],
+  ['add dark mode to my app', 'Which repository should I use?', 'never mind', null],
+  ['add dark mode to my app', 'Which repository should I use?', 'thanks', null],
+  ['add dark mode to my app', 'Which repository should I use?', "I don't have one yet, create it", 'work'],
+  ['add dark mode to my app', 'Here is how to add dark mode with css variables.', 'thanks, that worked', null],
+  ['add dark mode to my app', 'Here is how to add dark mode with css variables.', 'what is a good pasta recipe?', null],
+  ['who wrote dracula', 'Bram Stoker wrote it. Would you like to know more about him?', 'yes', null],
+  ['suggest a name for my cat', 'Which one do you like: Miso or Pixel?', 'pixel', null],
+  ['which framework is best for a small site', 'It depends. Do you prefer React or Vue?', 'vue', null],
+  ['plan a two week trip to peru', 'Do you prefer the coast or the mountains?', 'mountains/coast', null],
+  ['build me a calculator in react', 'Here it is. Want me to add a history?', 'yes and put it on github', 'work'],
+  ['design a chat app for my class, give me a plan first', 'Here is the plan: messages, rooms, login. Should I start?', 'ok, on github please', 'work'],
+  ['write a flask api for a library', "```python\napp = Flask(__name__)\n```\nAnything else?", 'commit it', 'work'],
+  ['write a flask api for a library', "```python\napp = Flask(__name__)\n```\nAnything else?", 'ok ship it', 'work'],
+  ['my boss wants a raise plan', 'Ask in person, on a calm day. Should I draft the opening line?', 'yes push it', null],
+  ['add pagination to the products endpoint', 'Sure. Which repository holds it?', 'mira/store-api', 'work'],
+  ['the deploy workflow fails at the docker step, fix it', "I need to know the repository first. What's its name?", 'garden planner', 'work'],
+  ['handle the empty state in the dashboard component', 'I can do that. Which repo, and should I open a pull request?', 'mira/portfolio and yes', 'work'],
+  ['make the search faster', 'Is this about mira/recipes or mira/garden-planner?', 'recipes', 'work'],
+  ['make the search faster', 'Is this about mira/recipes or mira/garden-planner?', 'the latter', 'work'],
+  ['clean up my code', 'Happy to help. Paste it here, or tell me the repository.', 'mira/music', 'work'],
+  ['clean up my code', 'Happy to help. Paste it here, or tell me the repository.', "it's a python script, wait a second", 'maybe'],
+  ['what can you do with github?', 'I can read your repositories, write code and run it. Which repository would you like to start with?', 'store-api', 'work'],
+  ['what can you do with github?', 'I can read your repositories, write code and run it. Which repository would you like to start with?', 'none for now, thanks', null],
+  ['find me three recipes with leeks', 'Here are three. Want a shopping list?', 'yes, for four people', null],
+  ['play some music for studying', 'I cannot play music, but I can suggest a playlist. Which genre?', 'jazz', null],
+  ['design a logo for my bakery', 'Which colours do you like?', 'red/white', null],
+  ['who won in 1998', 'France won the World Cup. Do you want the squad?', 'sure', null],
+  ['a small quiz website for my class please, plan it first', 'Plan: questions, scores, a results page. Here or on GitHub?', 'github', 'work'],
+  ['a small quiz website for my class please, plan it first', 'Plan: questions, scores, a results page. Here or on GitHub?', 'here is fine', null],
+  ['fix the crash when the list is empty', 'Which repository is it?', 'tom/ray-tracer, the crash is in the camera file', 'work'],
+  ['fix the crash when the list is empty', 'Which repository is it?', 'I think it was called ray-tracer', 'work'],
+  ['fix the crash when the list is empty', 'Which repository is it?', 'can you list them?', 'maybe'],
+  ['bump all dependencies', 'Which repository should I do that in?', 'chess clock', 'work'],
+  ['bump all dependencies', 'Which repository should I do that in?', 'dotfiles pls', 'work'],
+  ['bump all dependencies', 'Which repository should I do that in?', "it's ivo/journal, use the dev branch", 'work'],
+  ['bump all dependencies', 'Which repository should I do that in?', 'ivo/new-thing', 'work'],
+  ['bump all dependencies', 'Which repository should I do that in?', 'the second one', 'work'],
+  ['bump all dependencies', 'Which repository should I do that in?', 'actually never mind', null],
+  ['bump all dependencies', 'Which repository should I do that in?', 'whats for dinner', null],
+  ['add dark mode to my app', 'I can. Is the code in one of your GitHub repositories? If so, tell me its name.', 'yes, ivo/fitness', 'work'],
+  ['add dark mode to my app', 'I can. Is the code in one of your GitHub repositories? If so, tell me its name.', 'no, it is only on my laptop', 'maybe'],
+  ['make a pomodoro timer', "Here is a page with a timer: ```html <button>Start</button>```", 'nice, commit it', 'work'],
+  ['write a thank you note for my aunt', 'Dear Aunt, thank you.', 'yes send it', null],
+  ['plan a surprise party', 'Step 1: pick a date. Step 2: invite people. Shall I continue?', 'continue please', null],
+  ['suggest a name for my cat', 'Milo, Luna or Pixel. Which one?', 'pixel', null],
+  ['plan a surprise party', 'Step 1: pick a date. Shall I go on?', 'keep going pls', null],
+  ['build me a habit tracker', 'Plan: a small app with tests. Shall I put it on GitHub as a new repository?', 'yes go for it', 'work'],
+  ['make a cli for resizing images', 'I can create a repository for it and push the code. Want that?', 'sounds good, do that', 'work'],
+  ['make a cli for resizing images', 'I can create a repository for it and push the code. Want that?', 'no thanks', null]
+];
+const MINE = ['octo/shop', 'octo/blog', 'octo/habit-tracker', 'mira/garden-planner', 'mira/recipes', 'mira/portfolio', 'mira/music', 'ivo/chess-clock', 'ivo/fitness', 'ivo/dotfiles'];
+const said = (first: string, answer: string) => [
+  { role: 'user', content: first },
+  { role: 'assistant', content: answer }
+];
+
 const turn = (text: string, linked: boolean, over: Partial<Parameters<typeof repoTurn>[0]> = {}) => repoTurn({ text, linked, ...over });
 const AFTER_REPO_WORK = [
   { role: 'user', content: 'Fix the total in my shop repo' },
@@ -855,6 +1162,13 @@ const AFTER_REPO_WORK = [
 
 describe('an ordinary message', () => {
   it.each(ORDINARY)('%s', (text) => {
+    expect(turn(text, false), 'no account').toBeNull();
+    expect(turn(text, true), 'linked').toBeNull();
+    expect(turn(text, true, { known: EVERYDAY }), 'linked, with repositories of everyday names').toBeNull();
+    expect(turn(text, false, { history: AFTER_REPO_WORK }), 'no account, after repository work').toBeNull();
+  });
+
+  it.each(NEAR_CODE)('%s', (text) => {
     expect(turn(text, false), 'no account').toBeNull();
     expect(turn(text, true), 'linked').toBeNull();
     expect(turn(text, true, { known: EVERYDAY }), 'linked, with repositories of everyday names').toBeNull();
@@ -938,5 +1252,137 @@ describe('a repository they allowed', () => {
       expect(turn(text, true, { known: EVERYDAY }), text).toBe('work');
     }
     expect(turn('fix the total in shop', true, { known: EVERYDAY })).toBe('maybe');
+  });
+});
+
+describe('a guess for a linked account', () => {
+  it.each(THEIR_CODE)('%s', (text) => {
+    expect(['work', 'maybe']).toContain(turn(text, true));
+    expect(turn(text, false)).toBeNull();
+  });
+});
+
+describe('the answer to a question', () => {
+  it.each(REPLIES)('%s | %s | %s', (first, answer, reply, wanted) => {
+    expect(turn(reply, true, { history: said(first, answer), known: MINE })).toBe(wanted);
+  });
+
+  const ASKED = 'Which repository should I work in? Give me the owner and the name.';
+  it.each(['add dark mode to my app', 'refactor the auth middleware', 'I have a repo with a flask app, add rate limiting to it', 'fix the typo in README.md line 12'])(
+    'which repository, after: %s',
+    (first) => {
+      for (const reply of ['octo/shop', 'its octo/shop', 'octo/shop please', 'octo/shop, on main', 'shop']) {
+        for (const known of [[], ['octo/shop']]) {
+          expect(turn(reply, true, { history: said(first, ASKED), known }), `${reply} (${known})`).toBe('work');
+        }
+      }
+      expect(turn('octo/shop', true, { history: said(first, 'Sure, where is it?') })).toBe('work');
+    }
+  );
+
+  it('is no repository where none was spoken of', () => {
+    for (const [first, answer, reply] of [
+      ['make a landing page for my bakery', 'What is on it: the menu, recipes, or a contact form?', 'recipes'],
+      ['suggest a hobby', 'Do you like being outside?', 'music'],
+      ['tea or coffee', 'Which do you like more?', 'coffee/tea']
+    ]) {
+      expect(turn(reply, true, { history: said(first, answer), known: MINE }), reply).toBeNull();
+    }
+  });
+
+  it('needs a linked account', () => {
+    expect(turn('octo/shop', false, { history: said('add dark mode to my app', ASKED) })).toBeNull();
+  });
+});
+
+describe('a conversation that went on for a few messages', () => {
+  const u = (content: string) => ({ role: 'user', content });
+  const a = (content: string) => ({ role: 'assistant', content });
+  const NAMED = [u('tests are failing since yesterday, find out why and fix it'), a('Which repository is it?'), u('octo/shop')];
+  const CARD = [u('i want to make something to track my plants'), a('Here, or on GitHub?'), u('github'), a('Press Create.'), u('I created octo/plant-tracker on GitHub. Go ahead.'), a('The first version is on main in octo/plant-tracker.')];
+
+  it.each([
+    ['a yes after the repository was named', [...NAMED, a('The total in src/total.js subtracts instead of adding. Should I fix it?')], 'yes please'],
+    ['a detail that was asked for', [u('move the hardcoded api url into an env variable'), a('Which repository is it?'), u('octo/shop'), a('It is in src/api.js. What should the variable be called?')], 'API_BASE_URL'],
+    ['ok to a plan', [u('set up eslint and prettier'), a('Which repository?'), u('octo/shop'), a('Plan: 1. eslint 2. prettier 3. a lint script. Ready when you are.')], 'ok do it'],
+    ['going on after an answer without a branch name', [u('fix the rounding bug in my shop repo'), a('Done: the rounding is fixed and 11 of 12 tests pass. Left: the snapshot test.')], 'continue'],
+    ['the next change to a program that was just made', CARD, 'make the plants sortable by next watering date']
+  ])('%s', (_, history, text) => {
+    for (const known of [[], ['octo/shop']]) expect(turn(text, true, { history, known }), String(known)).not.toBeNull();
+  });
+
+  it('a list of repositories with a question asks which one', () => {
+    const history = [u('refactor the checkout module'), a('You have octo/shop, octo/blog and octo/api. Should I look in one of these?')];
+    expect(turn('octo/api', true, { history })).toBe('work');
+    expect(turn('the first one', true, { history })).toBe('work');
+  });
+
+  it('another subject is not about it', () => {
+    for (const text of ['what should I eat tonight', 'write me a poem about rain', 'thanks']) expect(turn(text, true, { history: NAMED.concat(a('Fixed.')) }), text).toBeNull();
+  });
+});
+
+describe('going on after repository work that was cut off', () => {
+  const CUT = said('Build the checkout in octo/shop', 'Stopped before finishing. Work so far in octo/shop: branch dreamstream/checkout (from main), commit aaaaaaa.');
+  it.each([
+    'pls continue',
+    'keep going pls',
+    'resume',
+    'finish it',
+    'conitnue',
+    'hello? continue',
+    'keep going with the checkout',
+    'pick up where you left off',
+    'why did it stop? keep going',
+    'what is left?',
+    'and the tests?',
+    'why did the run fail',
+    'sorry, my wifi dropped. continue'
+  ])('%s', (text) => {
+    expect(turn(text, true, { history: CUT })).toBe('work');
+  });
+
+  it.each(['thanks', 'ok thanks', 'thanks, that is all', 'forget it', 'never mind', 'what should I eat tonight', 'write me a poem about rain'])('is over with: %s', (text) => {
+    expect(turn(text, true, { history: CUT })).toBeNull();
+  });
+
+  it.each(['write me a limerick', 'make a playlist for running'])('is not gone on with by something new: %s', (text) => {
+    expect(turn(text, true, { history: CUT })).not.toBe('work');
+  });
+
+  it.each(['pls continue', 'keep going pls', 'resume', 'finish it'])('is nothing after another conversation: %s', (text) => {
+    expect(turn(text, true, { history: said('plan a surprise party', 'Step 1: pick a date. Shall I go on?') })).toBeNull();
+  });
+
+  it.each(['what does the i/o error on my external drive mean', 'my printer says offline, fix it', 'the code for my front door does not work'])('is not a thing in the house: %s', (text) => {
+    expect(turn(text, true, { history: AFTER_REPO_WORK })).toBeNull();
+  });
+});
+
+describe('going on with a plan for a program', () => {
+  const PLAN = said('plan a small expense tracker app', 'Here is the plan: 1. a data model 2. a list view. Shall I build it here or on GitHub?');
+  it.each(['great, github please', 'ok, on github please', 'yes push it', 'ship it'])('%s', (text) => {
+    expect(turn(text, true, { history: PLAN })).toBe('work');
+    expect(turn(text, false, { history: PLAN })).toBeNull();
+  });
+
+  it('"push it" after talk about something else is not about code', () => {
+    expect(turn('yes push it', true, { history: said('my boss wants a raise plan', 'Ask in person. Shall I draft the opening line?') })).toBeNull();
+  });
+});
+
+describe('a repository name written with spaces', () => {
+  const known = ['octo/habit-tracker', 'octo/my_blog'];
+  it('is the one with dashes or underscores, where something of its code is changed', () => {
+    expect(turn('implement dark mode in habit tracker and test it', true, { known })).toBe('work');
+    expect(turn('implement dark mode in habit_tracker and test it', true, { known })).toBe('work');
+    expect(turn('fix the login bug in the habittracker app', true, { known })).toBe('work');
+    expect(turn('add dark mode to my blog', true, { known })).toBe('work');
+  });
+
+  it('is an everyday word anywhere else', () => {
+    for (const text of ['is a habit tracker useful', 'print me a habit tracker for june', 'what should I write on my blog', 'which habit tracker is best']) {
+      expect(turn(text, true, { known }), text).toBeNull();
+    }
   });
 });

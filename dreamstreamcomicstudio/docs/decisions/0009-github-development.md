@@ -28,7 +28,7 @@ spike the bill, it was barely used, and the code in it lived with us instead of 
 ## Decision
 
 **The person's own GitHub account is the development environment.** DreamStream signs in to it. Here we keep only the
-sign-in, the list of allowed repositories and the chat itself.
+sign-in, the list of allowed repositories with the branch some work started from, and the chat itself.
 
 | Need | Where it happens |
 |---|---|

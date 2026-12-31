@@ -474,17 +474,19 @@ export interface OAuthAttempt {
   codeVerifier: string;
   redirectUri: string;
   scopes: string[];
-  /** SHA-256 of a secret that never left the browser which started this. */
+  /** SHA-256 of a secret that never left the browser which started this. It goes back with the answer, as the attempt's name. */
   browserChallenge: string;
   /** The page it was started on: the only one its answer is handed to. */
   origin: string;
+  /** The page went to the provider itself, without a window. */
+  wholePage?: boolean;
 }
 
 const ATTEMPT_COLUMNS = 'user_id, connector_id, connector_ids, encrypted_verifier, verifier_iv, redirect_uri, scopes, expires_at';
 
 const saveAttempt = async (key: string, attempt: OAuthAttempt, expiresAt: string, code?: string): Promise<void> => {
-  const { codeVerifier, browserChallenge, origin } = attempt;
-  const enc = encryptSecret(JSON.stringify({ codeVerifier, browserChallenge, origin, code }));
+  const { codeVerifier, browserChallenge, origin, wholePage } = attempt;
+  const enc = encryptSecret(JSON.stringify({ codeVerifier, browserChallenge, origin, wholePage, code }));
   if (!enc) throw new Error('encryption unavailable for OAuth state');
   const { error } = await getSupabaseAdmin().from('connector_oauth_state').insert({
     state: key,
@@ -521,6 +523,7 @@ const readAttempt = (row: Record<string, unknown> | null): (OAuthAttempt & { cod
     scopes: (row.scopes as string[]) || [],
     browserChallenge: held.browserChallenge,
     origin: held.origin,
+    ...(held.wholePage === true ? { wholePage: true } : {}),
     ...(typeof held.code === 'string' ? { code: held.code } : {})
   };
 };

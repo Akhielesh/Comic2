@@ -263,6 +263,18 @@ export interface RunChatParams {
    * decides before every round either way.
    */
   maxToolRounds?: number;
+  /**
+   * For a turn that may turn out to be long work: from the first round that calls one of `tools` it may run
+   * LONG_TURN_ROUNDS rounds, on the clock that started with the turn. With a `budget`, `hold` is asked once for what
+   * the added rounds need and answers the USD that adds to the spend cap; null (or no `hold`) keeps the turn as long
+   * as it was. A turn that calls none of them asks for nothing.
+   */
+  growsLong?: { tools: readonly string[]; hold?: () => Promise<number | null> };
+  /**
+   * Tools that join the turn once the tool named `after` has answered: from the next round on the model has them, and the
+   * system prompt says how to use them. For a turn whose words do not say what it is about until the model has looked.
+   */
+  opensLater?: { after: string; tools: ChatTool[] };
   /** Runtime situational context (date/timezone/locale/units/location). */
   clientContext?: ChatClientContext;
   /**
@@ -691,7 +703,7 @@ const replyChars = (r: GenerateTextResult): number =>
  * every round and pushed models into reflexive search → read → read chains on questions they could
  * answer directly. Domain lines are added only when their tools are actually on the table.
  */
-export const liveToolsBlock = (toolNames: string[]): string => {
+export const liveToolsBlock = (toolNames: string[], moreAfterBrowse = false): string => {
   const has = (n: string) => toolNames.includes(n);
   const hasPrefix = (p: string) => toolNames.some((n) => n.startsWith(p));
   const lines = [
@@ -708,18 +720,22 @@ export const liveToolsBlock = (toolNames: string[]): string => {
   if (has('compare_stocks')) lines.push('- Comparing assets\' trends → compare_stocks (one overlaid chart); get_stock only for one asset in depth. A failed quote (new IPO, thin listing) → pivot to get_news/web_search in the same turn.');
   if (hasPrefix('calendar_')) lines.push('- Calendar: read with calendar_agenda; for "when am I free / plan my week / fit in X" use calendar_find_free_time and propose concrete slots; writes go through calendar_create_event(s) as a confirmation card. Resolve relative dates with the user\'s local date above.');
   if (has('pin_live_board')) lines.push('- When the user will want to keep watching something (a watchlist, a trip, a market, a commute, a topic), call pin_live_board once so it becomes a live dashboard that keeps refreshing itself. When they ask to add, remove, swap, resize or move something on a board they already have ("my board"), call it with mode "update" and only those changes.');
-  return `\n\n${lines.join('\n')}${repoWorkBlock(toolNames)}`;
+  return `\n\n${lines.join('\n')}${repoWorkBlock(toolNames, moreAfterBrowse)}`;
 };
 
 /**
  * How to work in the person's own repository. The whole text comes with the tools that write (routes/chat.ts turns them
- * on for such a message); with repo_browse alone one line says what it is.
+ * on for such a message); with repo_browse alone one line says what it is, and whether the others come once it has
+ * answered (`moreAfterBrowse`, opensLater).
  */
-export const repoWorkBlock = (toolNames: readonly string[]): string => {
+export const repoWorkBlock = (toolNames: readonly string[], moreAfterBrowse = false): string => {
   if (!toolNames.includes('repo_write')) {
-    return toolNames.includes('repo_browse')
-      ? "\n- repo_browse shows the user's own GitHub, which they connected: repositories, files, code search, open pull requests, issues and runs. Use it when they ask about theirs. To have code read or changed, they name the repository and what to do in it."
-      : '';
+    if (!toolNames.includes('repo_browse')) return '';
+    return `\n- repo_browse shows the user's own GitHub, which they connected: repositories, files, code search, open pull requests, issues and runs. ${
+      moreAfterBrowse
+        ? 'Call it as soon as the message asks about their code, asks for a change to it, or goes on with such work, also when it does not name the repository: the tools that read, change and run code come with its answer. Never say you cannot change their code.'
+        : 'Use it when they ask about theirs. To have code read or changed, they name the repository and what to do in it.'
+    }`;
   }
   return `\n\n${[
     "REPOSITORY WORK: the repo_ tools act on the user's own GitHub, so never say you have no access to it: when an account or a permission is missing, the tool shows the card that adds it.",
@@ -803,7 +819,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   // otherwise weak models default to "I can't browse" even while results are fetched.
   const hasTools = params.provider === 'openrouter' && (params.tools?.length || 0) > 0;
   if (hasTools) {
-    systemContent += liveToolsBlock((params.tools || []).map((t) => t.name));
+    systemContent += liveToolsBlock((params.tools || []).map((t) => t.name), Boolean(params.opensLater?.tools.length));
   }
 
   // JSON tool-protocol fallback (Phase 10): non-OpenRouter providers have no native
@@ -812,7 +828,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   const useJsonTools =
     params.provider !== 'openrouter' && JSON_TOOL_PROTOCOL_ENABLED && (params.tools?.length || 0) > 0;
   if (useJsonTools) {
-    systemContent += `\n\n${buildJsonToolSystemBlock(params.tools as ChatTool[])}${repoWorkBlock((params.tools || []).map((t) => t.name))}`;
+    systemContent += `\n\n${buildJsonToolSystemBlock(params.tools as ChatTool[])}${repoWorkBlock((params.tools || []).map((t) => t.name), Boolean(params.opensLater?.tools.length))}`;
   }
 
   // Exam/study depth guidance — only on real chat turns (utility/sub-agent calls use a
@@ -840,9 +856,10 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   const useWeb = params.provider === 'openrouter' && Boolean(params.webSearch);
   // Native tools are OpenRouter-only (function-calling + tool_calls parsing); other
   // providers reach the same tools through the JSON protocol when it's enabled.
-  const tools = params.provider === 'openrouter' ? params.tools || [] : useJsonTools ? params.tools || [] : [];
-  const toolNames: ReadonlySet<string> = new Set(tools.map((t) => t.name));
-  const toolSpecs = params.provider === 'openrouter' && tools.length ? tools.map(toToolSpec) : undefined;
+  // `opensLater` can add to them between two rounds.
+  let tools = params.provider === 'openrouter' ? params.tools || [] : useJsonTools ? params.tools || [] : [];
+  const toolNames = new Set(tools.map((t) => t.name));
+  let toolSpecs = params.provider === 'openrouter' && tools.length ? tools.map(toToolSpec) : undefined;
 
   const ctx = resolveProviderContext(params.apiKey, params.provider);
   // The engine's own paid retry (after a timeout or an empty answer) uses the fallback the
@@ -900,7 +917,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
     timeoutProne && params.timeoutMs ? Math.min(45_000, params.timeoutMs) : params.timeoutMs;
 
   // Tool specs ride along on every tool-enabled call and count as prompt tokens.
-  const toolSpecChars = toolSpecs ? JSON.stringify(toolSpecs).length : 0;
+  let toolSpecChars = toolSpecs ? JSON.stringify(toolSpecs).length : 0;
   // Every provider result is metered (S9): the first call, each tool round, and every retry.
   const metered = (r: GenerateTextResult, msgs: ChatMessage[], extraSentChars = 0): GenerateTextResult => {
     meter.addCall(r?.usage, messageChars(msgs) + extraSentChars, r ? replyChars(r) : 0);
@@ -1100,6 +1117,8 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   // Governed per-turn cap (TurnBudget): may this turn still run a tool round? Decided on the
   // meter's running total — every provider call so far plus nested meta-tool spend — priced the
   // way the settle prices it when the caller supplied that pricing.
+  /** What a turn that grew long holds on top of `budget.holdUsd` (growIfWorking). */
+  let addedHoldUsd = 0;
   const reportedUsd = (u: MeteredUsage): number => u.providerCostUsd ?? u.partialProviderCostUsd ?? 0;
   const toolRoundAllowed = async (round: number): Promise<boolean> => {
     const budget = params.budget;
@@ -1116,7 +1135,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
     }
     // A hold the engine cannot read (NaN, negative) fails CLOSED: it is a $0 allowance, never
     // "no cap" — a governed turn must not run paid tool rounds on a malformed budget.
-    const holdUsd = Number.isFinite(budget.holdUsd) && budget.holdUsd > 0 ? budget.holdUsd : 0;
+    const holdUsd = (Number.isFinite(budget.holdUsd) && budget.holdUsd > 0 ? budget.holdUsd : 0) + addedHoldUsd;
     const stop = spentUsd > holdUsd;
     budget.onRound?.({ round, spentUsd, holdUsd, stop });
     return !stop;
@@ -1132,7 +1151,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
       const spentUsd = Math.max(reportedUsd(usage), meter.calls && budget.spentUsd ? Number(await budget.spentUsd(usage)) : 0);
       const nextUsd = Number(await budget.callUsd?.(step.model, Math.ceil(sentChars / 4)));
       // The hold is rounded to a millionth of a dollar; the same call must not fail by that much.
-      return spentUsd + nextUsd <= budget.holdUsd + 2e-6;
+      return spentUsd + nextUsd <= budget.holdUsd + addedHoldUsd + 2e-6;
     } catch {
       return false;
     }
@@ -1275,14 +1294,48 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
 
   // How far this turn may go (./longTurn.ts). An ordinary turn has only the round limit it always had, except that one
   // which can wait minutes for a run on GitHub also keeps an eye on the clock.
-  const maxRounds = Math.min(LONG_TURN_ROUNDS, Math.max(1, Math.floor(params.maxToolRounds || MAX_TOOL_ITERATIONS)));
-  const longTurn = maxRounds > MAX_TOOL_ITERATIONS || tools.some((t) => t.name === 'repo_run');
+  let maxRounds = Math.min(LONG_TURN_ROUNDS, Math.max(1, Math.floor(params.maxToolRounds || MAX_TOOL_ITERATIONS)));
+  let longTurn = maxRounds > MAX_TOOL_ITERATIONS || tools.some((t) => t.name === 'repo_run');
   const turnStartedAt = Date.now();
   let outOfTime = false;
   /** Decided before a round runs and again before tools are offered: a run on GitHub can take minutes. */
   const timeIsUp = (): boolean => {
     outOfTime ||= longTurn && Date.now() - turnStartedAt > LONG_TURN_MS;
     return outOfTime;
+  };
+  let mayGrow = maxRounds < LONG_TURN_ROUNDS;
+  /** The round about to run does work in a repository (`growsLong`): from here on this is a long turn, if its hold fits. */
+  const growIfWorking = async (names: string[]): Promise<void> => {
+    const grows = params.growsLong;
+    if (!mayGrow || !grows || !names.some((name) => grows.tools.includes(name) && toolNames.has(name)) || timeIsUp()) return;
+    mayGrow = false;
+    throwIfStopped(signal);
+    if (params.budget) {
+      const added = await Promise.resolve(grows.hold?.() ?? null).catch(() => null);
+      if (typeof added !== 'number' || !Number.isFinite(added) || added < 0) return;
+      addedHoldUsd = added;
+    }
+    maxRounds = LONG_TURN_ROUNDS;
+    longTurn = true;
+  };
+  let opened = false;
+  /** The tools of `opensLater` join the turn once the tool they wait for has answered. */
+  const openMore = (settled: Settled[], msgs: ChatMessage[]): void => {
+    const later = params.opensLater;
+    if (opened || !later || !settled.some((s) => s.ok && s.asked.name === later.after)) return;
+    opened = true;
+    const added = later.tools.filter((t) => !toolNames.has(t.name));
+    if (!added.length) return;
+    tools = [...tools, ...added];
+    for (const t of added) toolNames.add(t.name);
+    if (toolSpecs) {
+      toolSpecs = tools.map(toToolSpec);
+      toolSpecChars = JSON.stringify(toolSpecs).length;
+    }
+    // A run can take minutes: from now on the clock counts as well.
+    longTurn ||= toolNames.has('repo_run');
+    const more = useJsonTools ? buildJsonToolSystemBlock(added) : `MORE TOOLS from now on: ${added.map((t) => t.name).join(', ')}.`;
+    msgs[0] = { ...msgs[0], content: `${msgs[0].content}\n\n${more}${repoWorkBlock([...toolNames])}` };
   };
   /** What the last call of a long turn is sent: the same messages, and the request for an honest ending. */
   const lastWords = (msgs: ChatMessage[]): ChatMessage[] => (longTurn ? [...msgs, { role: 'user', content: LONG_TURN_LAST_WORDS }] : msgs);
@@ -1327,6 +1380,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
           content: JSON.stringify({ tool_calls: calls.map((c) => (c.name === 'repo_write' ? { ...c, arguments: shortenCommit(c.arguments) } : c)) })
         }));
       }
+      await growIfWorking(calls.map((c) => c.name));
       const allowed = await toolRoundAllowed(i + 1);
       if (allowed && timeIsUp()) {
         for (const call of calls) convo.push({ role: 'user', content: formatToolResult(call.name, LONG_TURN_NOT_RUN) });
@@ -1343,6 +1397,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
           convo.push({ role: 'user', content: formatToolResult(s.asked.name, s.content) });
           if (s.ok) log.result(i, s.asked.name, s.text);
         }
+        openMore(settled, convo);
       }
       params.onReset?.();
       if (longTurn) log.makeRoom();
@@ -1396,6 +1451,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
       }));
     }
 
+    await growIfWorking(result.toolCalls.map((c) => c.name));
     const allowed = await toolRoundAllowed(iterations);
     if (allowed && timeIsUp()) {
       for (const call of result.toolCalls) messages.push({ role: 'tool', tool_call_id: call.id, content: LONG_TURN_NOT_RUN });
@@ -1422,6 +1478,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
         messages.push({ role: 'tool', tool_call_id: s.asked.id, content: s.content });
         if (s.ok) log.result(iterations, s.asked.name, s.text);
       }
+      openMore(settled, messages);
     }
 
     // Discard the just-streamed pre-tool narration on the client before the next turn

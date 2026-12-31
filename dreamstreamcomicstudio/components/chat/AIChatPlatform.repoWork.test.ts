@@ -36,9 +36,38 @@ describe('a turn that was cut off in the middle of repository work', () => {
     expect(messagesCarryConnectorData([message])).toBe(true);
   });
 
+  it('one that ended early by itself says it too', () => {
+    for (const over of [{ partial: true }, { finishReason: 'cut' }] as Partial<ChatTurn>[]) {
+      expect(repoWorkSoFar(turn([work(), run()], { durationMs: 900, content: 'The checkout is', ...over })), JSON.stringify(over)).toBe(LINE);
+    }
+    expect(repoWorkSoFar(turn([work(), run()], { durationMs: 900, content: 'The checkout is done.' }))).toBe('');
+  });
+
   it('what it had written so far comes first', () => {
     const cut = toStoppedTurn(turn([work({ baseBranch: 'dreamstream/checkout', pull: { number: 12, title: 'x', draft: true, state: 'open' } })], { content: 'The checkout is' }));
     expect(toRequestMessage(cut).content).toBe('The checkout is\n\nStopped before finishing. Work so far in octo/shop: branch dreamstream/checkout, commit aaaaaaa, pull request #12.');
+  });
+
+  it('a pull request that a later commit card leaves out is still named', () => {
+    const cut = toStoppedTurn(turn([work({ pull: { number: 12, title: 'x', draft: true, state: 'open' } }), work({ commit: { sha: 'c'.repeat(40), message: 'More' } })]));
+    expect(repoWorkSoFar(cut)).toBe('Stopped before finishing. Work so far in octo/shop: branch dreamstream/checkout (from develop), commit ccccccc, pull request #12.');
+  });
+
+  it('a page that closed on it left no word of how it ended: a run that began and has no response time was cut off', () => {
+    const left = turn([work(), run()], { startedAt: 1 });
+    expect(repoWorkSoFar(left)).toBe(LINE);
+    expect(isHistoryTurn(left)).toBe(true);
+    expect(repoWorkSoFar({ ...left, durationMs: 0 })).toBe('');
+  });
+
+  it('an earlier version that was cut off says so when it is shown again', () => {
+    const versions = [
+      { content: 'The form is in.', createdAt: 1, artifacts: [work(), run()] },
+      { content: 'All done.', createdAt: 2, durationMs: 9, artifacts: [work(), run({ status: 'passed' })] }
+    ];
+    const shown = (i: number) => turn(versions[i].artifacts, { content: versions[i].content, durationMs: versions[i].durationMs, startedAt: 1, variants: versions as never, activeVariant: i });
+    expect(toRequestMessage(shown(0)).content).toBe(`The form is in.\n\n${LINE}`);
+    expect(toRequestMessage(shown(1)).content).toBe('All done.');
   });
 
   it('a run that was still going, and one on its own', () => {

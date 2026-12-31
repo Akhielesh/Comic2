@@ -53,6 +53,9 @@ same ones.
 - **Allowed repositories** are kept with the connection (`user_connections.metadata.github.workspaces`, at most 200) and
   matched by GitHub's id for the repository, so a rename keeps the yes. Signing in again with the same account keeps the
   list. Disconnecting removes it.
+- **Where work started** is noted beside that list (`branchStarts`) when it was not the default branch, for the newest 50
+  branches. Later commits and the pull request go by it, and a base that is named comes first. If that branch is gone,
+  the agent is told so and no pull request is opened. The note allows nothing, and goes when the repository is taken back.
 - **A commit or a pull request can start the repository's own workflows**, as anyone's would. They run the code and can
   use the repository's secrets, and other services connected to the repository may start too. The Allow and Create cards
   say so.
@@ -77,15 +80,21 @@ projects.
 | `repo_create` | Proposes a new repository, private unless asked otherwise | `github_action` |
 | `repo_write` | One commit: whole new files, exact replacements, deletions. With only `repo`, it asks to allow the repository | `github_workspace`, or `github_action` when the repository or a workflow file needs a yes, or the repository is empty |
 | `repo_run` | Runs commands on a branch and returns the output | `github_run`, or `github_action` when the repository needs a yes |
-| `repo_ship` | `pull_request` (draft; `baseBranch` says where it goes, else the default branch), `merge`, `issue` | `github_workspace` or `github_action` |
+| `repo_ship` | `pull_request` (draft; `baseBranch` says where it goes, else it goes back to the branch the work started from), `merge`, `issue` | `github_workspace` or `github_action` |
 
 - **When they are offered** (`repoTurn` in `server/src/ai/chatIntent.ts`, `server/src/routes/chat.ts`). A message that
   is about a repository, or carries such work on, is `work`: all six tools and the longer turn below. With a linked
-  account a message that may be about one is `maybe`: an ordinary turn that has the six tools as well, and `repo_browse`
-  is there on every other turn. Without a linked account only a clear request gets them, and they answer with the card
-  that links GitHub.
-- **Reference servers stay out.** The library-documentation servers (Context7, DeepWiki) are not offered on `work` and
-  `maybe` turns, so no question sent to them can carry code from the repository.
+  account that includes naming the repository when the agent asked which one, a yes to its plan, and "continue" after
+  work that was cut off. With a linked account a message that may be about one is `maybe` (a file path to change, or
+  tests, a build or packages to mend): an ordinary turn that has the six tools as well, and becomes longer only when it
+  uses them. Every other turn with a linked account starts with `repo_browse` alone, and once that has answered the other
+  five join the same turn (`opensLater` in `server/src/ai/chat.ts`), so a message whose words do not say that it is about
+  code ("the prices are off by a cent again") costs one more round, not the work. Without a linked account only a clear
+  request gets them, and they answer with the card that links GitHub.
+- **Reference servers get nothing of it.** The library-documentation servers (Context7, DeepWiki) are third parties, and
+  the model writes what they are asked. They are not offered on `work` and `maybe` turns, nor in a conversation that
+  already holds content of a repository. On other turns DreamStream makes the calls to them itself, and refuses them from
+  the moment a GitHub tool has answered in that turn (`keepFromReferenceServers` in `server/src/routes/chat.ts`).
 - **Several GitHub accounts.** A working one is used, and of those the one linked last. The card that asks for a yes names it.
 - **Their content is connected-account content.** The rules of
   [`DATA_CONNECTORS.md`](../DATA_CONNECTORS.md#connected-account-privacy-and-model-routing-google-limited-use) apply:
@@ -105,10 +114,20 @@ gets (`server/src/ai/longTurn.ts`):
 - a larger usage hold. If too little usage is left for it, the turn runs as an ordinary one;
 - a last answer that says what is done, what was run and what is left. "Carry on" picks up from the branch.
 
-**When the person presses Stop**, the runs this turn started and that are not finished are cancelled on GitHub. A turn
-that only runs out of time leaves its run going. Either way the next message brings the agent one line about the work so
-far: the repository, the branch, the last commit, the pull request and the run (`repoWorkSoFar` in
-`components/chat/AIChatPlatform.tsx`).
+A `maybe` turn, and one that got the tools on the way, starts as an ordinary one, with the ordinary hold. The first time it calls `repo_create`, `repo_write`,
+`repo_run` or `repo_ship` it takes the rest of the larger hold and goes on as a longer turn, on the clock that began with
+the turn. If too little usage is left for the rest, it keeps its 9 rounds. A turn that only looks around never grows, and
+never takes the larger hold.
+
+**When the person presses Stop, closes the page or loses the connection**, the runs this turn started and that are not
+finished are cancelled on GitHub. A turn that only runs out of time leaves its run going, and its answer says where the
+work stands. After a turn that was cut off the next message brings the agent one line about the work so far: the
+repository, the branch, the last commit, the pull request and the run (`repoWorkSoFar` in
+`components/chat/AIChatPlatform.tsx`). A page that is closed in the middle of an answer may not have saved its cards; the
+branch and its commits are on GitHub all the same.
+
+**Retry on a turn that was cut off** sends that line too and asks the agent to go on, so the work stays on its branch.
+The cards of the branch and its runs stay on screen. Retry on a finished answer asks the question again.
 
 ## How a run works
 
@@ -121,6 +140,8 @@ far: the repository, the branch, the last commit, the pull request and the run (
    react to a new branch; the Allow card says so.
 2. **The push starts it.** The workflow runs on `ubuntu-latest`, only for that branch, with read access to the
    repository's contents and nothing else. It uses GitHub's own setup actions, each pinned to a commit, with caches off.
+   If GitHub does not answer the push, the engine looks for the branch once: the run goes on when it is there, and is
+   cancelled when it is not seen.
 3. **The commands** are in the script, never in the workflow file. They run in order in one shell, so `cd` and `export`
    carry over, until one fails.
 4. **Languages and databases** on request: Node, Python, Go, Java; PostgreSQL 17, Redis 7, MySQL 8.4. Their addresses
@@ -157,6 +178,7 @@ repositories; private ones draw on the amount the owner's GitHub plan includes
 | Time for one run | 1 to 20 minutes, 10 unless asked otherwise |
 | Output of a run | The last 200 lines, 12,000 characters |
 | Files listed for a repository | 5,000 |
+| Files under `.github/workflows/`, to run code | As many as GitHub lists at once: 100,000, or 7 MB. The rest of the repository can be larger |
 | Files read at once | 20, each up to 1 MB |
 | Pull request diff | 300,000 bytes |
 | Pull request files checked for workflow files | 1,000 |
@@ -190,7 +212,8 @@ A `github_action` card counts as "waiting for you" in the alerts ([`alerts.md`](
 ## What is kept, and for how long
 
 - **The sign-in or token**, encrypted, until the person disconnects or deletes the account.
-- **The GitHub login, the display name, when it was linked and the allowed repositories**, with the connection.
+- **The GitHub login, the display name, when it was linked and the allowed repositories**, with the connection. Also the
+  branch that work started from, when that is not the default branch.
 - **A sign-in under way**, encrypted: 10 minutes to approve it at GitHub, 5 to finish it here.
 - **What the cards and replies show** (names, file paths, commands, the end of a run's output), in the chat.
 - **No copy of the repository.** Files are read when they are needed.

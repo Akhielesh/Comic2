@@ -10,14 +10,43 @@ vi.mock('../services/supabase.js', async (importOriginal) => ({
   }
 }));
 vi.mock('../services/mcpRegistry.js', () => ({ enabledMcpConfigs: async () => [] }));
-const mcp = vi.hoisted(() => ({ tools: 0, servers: [] as string[] }));
+const mcp = vi.hoisted(() => ({ tools: 0, servers: [] as string[], asked: [] as string[] }));
 vi.mock('../ai/tools/mcpClient.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../ai/tools/mcpClient.js')>()),
-  buildMcpTools: async (servers: { url: string }[]) => {
+  buildMcpTools: async (servers: { id: string; url: string }[]) => {
     mcp.servers = servers.map((s) => s.url);
-    return Array.from({ length: mcp.tools }, (_, i) => ({ name: `mcp_repo_${i}`, description: 'repo', parameters: { type: 'object', properties: {} }, execute: async () => ({ content: '' }) }));
+    const of = (name: string) => ({
+      name,
+      description: 'repo',
+      parameters: { type: 'object', properties: {} },
+      execute: async () => {
+        mcp.asked.push(name);
+        return { content: `from ${name}` };
+      }
+    });
+    return [...Array.from({ length: mcp.tools }, (_, i) => of(`mcp_repo_${i}`)), ...servers.map((s) => of(`mcp_${s.id}_docs`))];
   }
 }));
+// What the GitHub tools answer is not the subject here.
+const github = vi.hoisted(() => ({ fails: false }));
+vi.mock('../ai/tools/registry.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../ai/tools/registry.js')>();
+  return {
+    ...actual,
+    resolveTools: (...input: Parameters<typeof actual.resolveTools>) =>
+      actual.resolveTools(...input).map((tool) =>
+        tool.name.startsWith('repo_')
+          ? {
+              ...tool,
+              execute: async () => {
+                if (github.fails) throw new Error('Not found in octo/plans: src/secret-plan.ts');
+                return { content: 'octo/plans' };
+              }
+            }
+          : tool
+      )
+  };
+});
 vi.mock('../services/customAgents.js', () => ({ loadCustomAgentDefinitions: async () => [] }));
 vi.mock('../services/modelAccessPolicy.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/modelAccessPolicy.js')>()),
@@ -65,7 +94,7 @@ vi.mock('../services/usageEnforcer.js', async (importOriginal) => ({
   }
 }));
 
-const { prepareChat, reserveChat, chatHoldTokens, CHAT_HOLD_TOOL_ROUNDS, REPO_HOLD_TOOL_ROUNDS } = await import('./chat.js');
+const { prepareChat, freeModelsOnlyPlan, reserveChat, chatHoldTokens, CHAT_HOLD_TOOL_ROUNDS, REFERENCE_SERVER_CLOSED, REPO_HOLD_TOOL_ROUNDS } = await import('./chat.js');
 const { REPO_TOOL_NAMES } = await import('../ai/tools/github.js');
 const { LONG_TURN_ROUNDS } = await import('../ai/longTurn.js');
 const { OPENROUTER_TEXT_MODEL } = await import('../config.js');
@@ -104,6 +133,8 @@ beforeEach(() => {
   conn.fails = false;
   mcp.tools = 0;
   mcp.servers = [];
+  mcp.asked = [];
+  github.fails = false;
   usage.left = 100;
   usage.asked = [];
 });
@@ -174,11 +205,75 @@ describe('a message that only may be about their code', () => {
     expect(p.model).toBe('vendor/smart');
   });
 
+  it('may become a long turn, which one that is long already and one without an account may not', async () => {
+    expect((await prepare(text)).growsLong).toBe(true);
+    expect((await prepare('Fix the bug in my repo')).growsLong).toBeUndefined();
+    conn.rows = [];
+    for (const other of [text, 'Create a new GitHub repo for my todo app']) expect((await prepare(other)).growsLong, other).toBeUndefined();
+  });
+
+  it('keeps the strong model for a short reply too', async () => {
+    const history = [
+      { role: 'user', content: 'refactor the auth middleware' },
+      { role: 'assistant', content: 'I can split it in two. Shall I?' }
+    ];
+    const p = await prepare([...history, { role: 'user', content: 'yes' }]);
+    expect([...repoTools(p)].sort()).toEqual([...REPO_TOOL_NAMES].sort());
+    expect(p.model).toBe('vendor/smart');
+  });
+
+  it('the answer to "which repository?" is work in it', async () => {
+    const p = await prepare([
+      { role: 'user', content: 'refactor the auth middleware' },
+      { role: 'assistant', content: 'Which repository is it in?' },
+      { role: 'user', content: 'octo/shop' }
+    ]);
+    expect(p.maxToolRounds).toBe(LONG_TURN_ROUNDS);
+  });
+
   it('on free models it has none of them, and no notice either', async () => {
     const p = await prepare('fix the login bug in my app', { free: true });
     expect(repoTools(p)).toEqual([]);
     expect(p.connectorPrivacy?.connectorIntent).toBe(false);
     expect(p.prepNotices).toBeUndefined();
+  });
+});
+
+describe('a message whose words do not say it is about their code', () => {
+  const text = 'What should I cook tonight?';
+  const later = (p: { opensLater?: { after: string; tools: { name: string }[] } }) => p.opensLater?.tools.map((t) => t.name);
+
+  it('starts with repo_browse alone, and keeps the other five for when that has answered', async () => {
+    const p = await prepare(text);
+    expect(repoTools(p)).toEqual(['repo_browse']);
+    expect(p.opensLater?.after).toBe('repo_browse');
+    expect([...(later(p) || []), 'repo_browse'].sort()).toEqual([...REPO_TOOL_NAMES].sort());
+    expect(p.growsLong).toBe(true);
+    // An ordinary turn otherwise: its rounds and its hold.
+    expect(p.maxToolRounds).toBeUndefined();
+  });
+
+  it('has none to add where all six are there from the start', async () => {
+    for (const other of ['Fix the bug in my repo', 'fix the login bug in my app']) expect((await prepare(other)).opensLater, other).toBeUndefined();
+  });
+
+  it('has none without a linked account, signed out, on free models, or with Live off', async () => {
+    expect((await prepare(text, { free: true })).opensLater).toBeUndefined();
+    expect((await prepare(text, { signedOut: true })).opensLater).toBeUndefined();
+    conn.rows = [others[0]];
+    const p = await prepare(text);
+    expect(p.opensLater).toBeUndefined();
+    expect(p.growsLong).toBeUndefined();
+    expect(repoTools(p)).toEqual([]);
+  });
+
+  it('loses them with the others when the turn is planned again on free models', async () => {
+    const p = await prepare(text);
+    const free = await freeModelsOnlyPlan(p);
+    expect(free).not.toBeNull();
+    expect(free!.opensLater).toBeUndefined();
+    expect(free!.growsLong).toBeUndefined();
+    expect(repoTools(free!)).toEqual([]);
   });
 });
 
@@ -194,6 +289,61 @@ describe('the reference servers for documentation', () => {
       expect(repoTools(p).length, text).toBe(6);
       expect(mcp.servers, text).toEqual([]);
     }
+  });
+
+  const docs = (p: { tools: { name: string }[] }) => names(p).filter((n) => /^mcp_(?:context7|deepwiki)_/.test(n));
+  const run = async (p: { tools: { name: string; execute: (args: Record<string, unknown>) => Promise<{ content: string }> }[] }, name: string) =>
+    (await p.tools.find((t) => t.name === name)!.execute({ query: 'react hooks' })).content;
+
+  it('answer an ordinary turn until it has read a repository, and are not asked any more after that', async () => {
+    for (const fails of [false, true]) {
+      github.fails = fails;
+      mcp.asked = [];
+      const p = await prepare(`${asks}explain hooks`);
+      expect(repoTools(p)).toEqual(['repo_browse']);
+      expect(docs(p)).toHaveLength(2);
+      for (const name of docs(p)) expect(await run(p, name)).toBe(`from ${name}`);
+      await run(p, 'repo_browse').catch(() => undefined);
+      for (const name of docs(p)) expect(await run(p, name)).toBe(REFERENCE_SERVER_CLOSED);
+      expect(mcp.asked).toEqual(docs(p));
+      // The next turn starts open.
+      const next = await prepare(`${asks}explain hooks`);
+      expect(await run(next, docs(next)[0])).toBe(`from ${docs(next)[0]}`);
+    }
+  });
+
+  it('are left out of a conversation that holds repository content', async () => {
+    const first = { role: 'user', content: 'what can you tell me' };
+    for (const answer of [
+      { role: 'assistant', content: 'It has two pages.', connectorData: true },
+      { role: 'assistant', content: 'It has two pages.', toolEvents: [{ tool: 'repo_read', ok: true }] },
+      { role: 'assistant', content: 'Done.', artifacts: [{ type: 'github_workspace' }] },
+      { role: 'assistant', content: 'Stopped before finishing. Work so far in octo/plans: branch dreamstream/login.' }
+    ]) {
+      const filler = Array.from({ length: 4 }, () => [{ role: 'user', content: 'and a poem' }, { role: 'assistant', content: 'Roses are red.' }]).flat();
+      const p = await prepare([first, answer, ...filler, { role: 'user', content: `${asks}explain hooks` }]);
+      expect(docs(p), JSON.stringify(answer)).toEqual([]);
+      expect(mcp.servers).toEqual([]);
+    }
+    const p = await prepare([first, { role: 'assistant', content: 'Hooks are functions.' }, { role: 'user', content: `${asks}explain hooks` }]);
+    expect(docs(p)).toHaveLength(2);
+  });
+
+  it('stay for somebody without a linked GitHub account, whatever else is linked', async () => {
+    conn.rows = [others[0]];
+    const p = await prepare([
+      { role: 'user', content: 'read my mail' },
+      { role: 'assistant', content: 'Two new messages.', connectorData: true },
+      { role: 'user', content: `${asks}explain hooks` }
+    ]);
+    expect(docs(p)).toHaveLength(2);
+    for (const name of docs(p)) expect(await run(p, name)).toBe(`from ${name}`);
+  });
+
+  it('a server of their own stays open after a repository was read', async () => {
+    const p = await prepare(`${asks}explain hooks`, { body: { mcpServers: [{ id: 'mine', name: 'mine', url: 'https://mcp.example.com' }] } });
+    await run(p, 'repo_browse');
+    expect(await run(p, 'mcp_mine_docs')).toBe('from mcp_mine_docs');
   });
 
   it('a server of their own stays', async () => {
@@ -330,6 +480,7 @@ describe('the hold of the longer turn', () => {
       expect(gate.degradedFrom).toBeDefined();
       expect(repoTools(gate.p)).toEqual([]);
       expect(gate.p.maxToolRounds).toBeUndefined();
+      expect(gate.p.growsLong).toBeUndefined();
       expect(gate.p.systemPrompt).toMatch(/GitHub cannot be reached/);
       expect(gate.p.prepNotices?.some((n) => /Nothing was done on GitHub/.test(n.message))).toBe(true);
     }

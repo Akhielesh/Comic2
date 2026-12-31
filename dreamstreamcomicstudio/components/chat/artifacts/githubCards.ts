@@ -62,7 +62,7 @@ const mergeWorkspaces = (cards: readonly GithubWorkspaceArtifact[]): GithubWorks
     return undefined;
   };
   const kept: Partial<GithubWorkspaceArtifact> = {};
-  for (const key of ['connectionId', 'account', 'private', 'commit', 'pull'] as const) {
+  for (const key of ['connectionId', 'account', 'private', 'baseBranch', 'commit', 'pull'] as const) {
     const value = newest(key);
     if (value !== undefined) Object.assign(kept, { [key]: value });
   }

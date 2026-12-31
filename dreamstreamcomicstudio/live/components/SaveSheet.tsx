@@ -606,7 +606,8 @@ export function SaveSheet({
           </div>
         )}
 
-        {gdrive.state === 'error' && (
+        {/* A sign-in window that looked closed can still have connected Drive: then this is no longer true. */}
+        {gdrive.state === 'error' && !(gdrive.code === 'consent_closed' && apiConnected) && (
           <div className="banner err save-drive-err" role="alert">
             <Icon name="alert" size={15} />
             <div style={{ flex: 1, minWidth: 0 }}>

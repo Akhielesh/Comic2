@@ -22,7 +22,7 @@ vi.mock('./gateway.js', () => {
 });
 
 const { MAX_TOOL_ITERATIONS, repoWorkBlock, runChat } = await import('./chat.js');
-const { LONG_TURN_LAST_WORDS, LONG_TURN_MS, LONG_TURN_NOT_RUN, LONG_TURN_ROUNDS, LONG_TURN_TIME_NOTICE, SHORTEN_ABOVE_CHARS } = await import('./longTurn.js');
+const { LONG_TURN_LAST_WORDS, LONG_TURN_MS, LONG_TURN_NOT_RUN, LONG_TURN_ROUNDS, LONG_TURN_TIME_NOTICE, LONG_TURN_TOOLS, SHORTEN_ABOVE_CHARS } = await import('./longTurn.js');
 
 const tool = (name: string, execute: (args: Record<string, unknown>) => Promise<{ content: string; artifacts?: any[] }>) => ({
   name,
@@ -166,6 +166,186 @@ describe.each([
   });
 });
 
+describe.each([
+  ['native tool calls', 'openrouter' as const, false],
+  ['the JSON protocol', 'nvidia' as const, true]
+])('a turn that grows long over %s', (_label, provider, json) => {
+  const set = () => LONG_TURN_TOOLS.concat('repo_browse', 'repo_read').map((name) => tool(name, async () => ({ content: 'done' })));
+  const total = (tools: ReturnType<typeof tool>[]) => tools.reduce((sum, t) => sum + calls(t), 0);
+
+  it.each([...LONG_TURN_TOOLS])('from the first %s it may run as many rounds as a long turn', async (name) => {
+    const tools = set();
+    let n = 0;
+    const [look, work] = [keepGoing('repo_browse', () => ({ repo: 'o/r' }), json), keepGoing(name, () => ({ repo: 'o/r' }), json)];
+    // Its last ordinary round is the one that starts working.
+    fake.next = (req) => ((n += 1) < MAX_TOOL_ITERATIONS ? look(req) : work(req));
+    const out = await runChat({ ...base, provider, tools, growsLong: { tools: LONG_TURN_TOOLS } });
+    expect(total(tools)).toBe(LONG_TURN_ROUNDS);
+    expect(lastMessage(fake.requests[LONG_TURN_ROUNDS]).content).toBe(LONG_TURN_LAST_WORDS);
+    expect(out.notices?.filter((notice) => notice.message.includes(`${LONG_TURN_ROUNDS}-step tool limit`))).toHaveLength(1);
+  });
+
+  it('looking around does not make it longer, and asks for no hold', async () => {
+    for (const name of ['repo_browse', 'repo_read']) {
+      const tools = set();
+      const hold = vi.fn(async () => 1);
+      fake.next = keepGoing(name, () => ({ repo: 'o/r' }), json);
+      await runChat({ ...base, provider, tools, budget: { holdUsd: 5 }, growsLong: { tools: LONG_TURN_TOOLS, hold } });
+      expect(total(tools), name).toBe(MAX_TOOL_ITERATIONS);
+      expect(hold, name).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a tool it was not offered does not make it longer', async () => {
+    const browse = tool('repo_browse', async () => ({ content: 'files' }));
+    const hold = vi.fn(async () => 1);
+    let n = 0;
+    const [look, work] = [keepGoing('repo_browse', () => ({ repo: 'o/r' }), json), keepGoing('repo_write', () => ({ repo: 'o/r' }), json)];
+    fake.next = (req) => ((n += 1) === 1 && !json ? work(req) : look(req));
+    await runChat({ ...base, provider, tools: [browse], budget: { holdUsd: 5 }, growsLong: { tools: LONG_TURN_TOOLS, hold } });
+    expect(calls(browse)).toBeLessThanOrEqual(MAX_TOOL_ITERATIONS);
+    expect(hold).not.toHaveBeenCalled();
+  });
+
+  it('under a budget it asks once for what the added rounds need, and that adds to the cap', async () => {
+    const tools = set();
+    const hold = vi.fn(async () => 0.1);
+    const onRound = vi.fn();
+    fake.next = keepGoing('repo_write', () => ({ repo: 'o/r' }), json);
+    const out = await runChat({ ...base, provider, tools, budget: { holdUsd: 0.055, onRound }, growsLong: { tools: LONG_TURN_TOOLS, hold } });
+    expect(hold).toHaveBeenCalledTimes(1);
+    expect(onRound.mock.calls[0][0].holdUsd).toBeCloseTo(0.155, 6);
+    // One cent a call: the round asked for by the sixteenth is past both holds.
+    expect(total(tools)).toBe(15);
+    expect(onRound.mock.calls.at(-1)![0]).toMatchObject({ round: 16, stop: true });
+    expect(out.notices?.some((notice) => notice.tool === 'usage_budget')).toBe(true);
+  });
+
+  it.each([
+    ['refused', async () => null],
+    ['not to be had', async () => Promise.reject(new Error('db down'))],
+    ['unreadable', async () => Number.NaN],
+    ['missing', undefined]
+  ])('stays as long as it was when that hold is %s, under the cap it had', async (_name, hold) => {
+    const tools = set();
+    const onRound = vi.fn();
+    fake.next = keepGoing('repo_write', () => ({ repo: 'o/r' }), json);
+    await runChat({ ...base, provider, tools, budget: { holdUsd: 5, onRound }, growsLong: { tools: LONG_TURN_TOOLS, ...(hold ? { hold } : {}) } });
+    expect(total(tools)).toBe(MAX_TOOL_ITERATIONS);
+    expect(onRound.mock.calls.every(([round]) => round.holdUsd === 5)).toBe(true);
+  });
+
+  it('its clock started with the turn, not when it grew', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const browse = tool('repo_browse', async () => {
+      vi.setSystemTime(Date.now() + 3 * 60_000);
+      return { content: 'files' };
+    });
+    const run = tool('repo_run', async () => {
+      vi.setSystemTime(Date.now() + 3 * 60_000);
+      return { content: 'passed' };
+    });
+    let n = 0;
+    const [look, work] = [keepGoing('repo_browse', () => ({ repo: 'o/r' }), json), keepGoing('repo_run', () => ({ repo: 'o/r' }), json)];
+    fake.next = (req) => ((n += 1) <= 3 ? look(req) : work(req));
+    const out = await runChat({ ...base, provider, tools: [browse, run], growsLong: { tools: LONG_TURN_TOOLS } });
+    expect([calls(browse), calls(run)]).toEqual([3, 1]);
+    expect(out.notices?.map((notice) => notice.message)).toContain(LONG_TURN_TIME_NOTICE);
+  });
+
+  it('past its time it asks for no hold', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const write = tool('repo_write', async () => ({ content: 'Committed' }));
+    const run = tool('repo_run', async () => ({ content: 'passed' }));
+    const hold = vi.fn(async () => 1);
+    const step = keepGoing('repo_write', () => ({ repo: 'o/r', files: [] }), json);
+    fake.next = (req) => {
+      vi.setSystemTime(Date.now() + LONG_TURN_MS + 1);
+      return step(req);
+    };
+    await runChat({ ...base, provider, tools: [write, run], budget: { holdUsd: 5 }, growsLong: { tools: LONG_TURN_TOOLS, hold } });
+    expect(calls(write)).toBe(0);
+    expect(hold).not.toHaveBeenCalled();
+  });
+});
+
+describe.each([
+  ['native tool calls', 'openrouter' as const, false],
+  ['the JSON protocol', 'nvidia' as const, true]
+])('tools that join a turn once another has answered, over %s', (_label, provider, json) => {
+  const systemOf = (req: GenerateTextRequest) => String(req.messages.find((m) => m.role === 'system')?.content || '');
+  /** Is the model told of this tool in the request? */
+  const offers = (req: GenerateTextRequest, name: string) => (json ? systemOf(req).includes(`- ${name}: ${name}\n`) : Boolean(req.tools?.some((t) => t.function.name === name)));
+  const others = () => ['repo_read', 'repo_create', 'repo_write', 'repo_run', 'repo_ship'].map((name) => tool(name, async () => ({ content: `${name} done` })));
+  const by = (tools: ReturnType<typeof tool>[], name: string) => tools.find((t) => t.name === name)!;
+  /** Calls the tools in this order, and answers after the last. */
+  const inTurn = (...names: string[]): Step => {
+    let n = 0;
+    return () => {
+      const name = names[n];
+      n += 1;
+      if (!name) return { text: 'All done.' };
+      return json ? { text: JSON.stringify({ tool_calls: [{ name, arguments: { repo: 'o/r' } }] }) } : { toolCalls: [{ id: `c${n}`, name, arguments: '{"repo":"o/r"}' }] };
+    };
+  };
+
+  it('are there from the next round on, with how to use them, and do the work in the same turn', async () => {
+    const [browse, search, later] = [tool('repo_browse', async () => ({ content: 'files' })), tool('web_search', async () => ({ content: 'pages' })), others()];
+    fake.next = inTurn('web_search', 'repo_browse', 'repo_read', 'repo_write');
+    const out = await runChat({ ...base, provider, tools: [browse, search], opensLater: { after: 'repo_browse', tools: later } });
+    expect(out.text).toBe('All done.');
+    expect([calls(browse), calls(search), calls(by(later, 'repo_read')), calls(by(later, 'repo_write')), calls(by(later, 'repo_ship'))]).toEqual([1, 1, 1, 1, 0]);
+    expect(fake.requests).toHaveLength(5);
+    fake.requests.forEach((req, i) => {
+      for (const t of later) expect(offers(req, t.name), `${t.name} in call ${i + 1}`).toBe(i >= 2);
+      expect(systemOf(req).split('REPOSITORY WORK').length - 1, `call ${i + 1}`).toBe(i >= 2 ? 1 : 0);
+      expect(offers(req, 'repo_browse')).toBe(true);
+    });
+    expect(systemOf(fake.requests[0])).toMatch(/the tools that read, change and run code come with its answer/);
+    expect(out.toolEvents?.map((e) => e.tool)).toEqual(['web_search', 'repo_browse', 'repo_read', 'repo_write']);
+  });
+
+  it('stay out while that tool has not answered', async () => {
+    const [browse, search, later] = [tool('repo_browse', async () => Promise.reject(new Error('down'))), tool('web_search', async () => ({ content: 'pages' })), others()];
+    fake.next = inTurn('web_search', 'repo_browse', 'repo_write');
+    await runChat({ ...base, provider, tools: [browse, search], opensLater: { after: 'repo_browse', tools: later } });
+    expect(fake.requests.some((req) => offers(req, 'repo_write'))).toBe(false);
+    expect(calls(by(later, 'repo_write'))).toBe(0);
+  });
+
+  it('make it a long turn when one of them does work, under its second hold', async () => {
+    const [browse, later, hold] = [tool('repo_browse', async () => ({ content: 'files' })), others(), vi.fn(async () => 1)];
+    let n = 0;
+    const [look, work] = [keepGoing('repo_browse', () => ({ repo: 'o/r' }), json), keepGoing('repo_write', () => ({ repo: 'o/r' }), json)];
+    fake.next = (req) => ((n += 1) === 1 ? look(req) : work(req));
+    await runChat({ ...base, provider, tools: [browse], budget: { holdUsd: 5 }, growsLong: { tools: LONG_TURN_TOOLS, hold }, opensLater: { after: 'repo_browse', tools: later } });
+    expect(hold).toHaveBeenCalledOnce();
+    expect(calls(browse) + calls(by(later, 'repo_write'))).toBe(LONG_TURN_ROUNDS);
+  });
+
+  it('count what they add to every call that follows', async () => {
+    const [browse, later, onRound] = [tool('repo_browse', async () => ({ content: 'files' })), others(), vi.fn()];
+    const run = async (opens: boolean) => {
+      fake.requests = [];
+      onRound.mockClear();
+      fake.next = inTurn('repo_browse', 'repo_browse');
+      return runChat({ ...base, provider, tools: [browse], ...(opens ? { opensLater: { after: 'repo_browse', tools: later } } : {}) });
+    };
+    // The provider reports no usage here, so the turn is counted from what was sent.
+    const [without, withThem] = [await run(false), await run(true)];
+    expect(withThem.usage?.promptTokens || 0).toBeGreaterThan(without.usage?.promptTokens || 0);
+  });
+
+  it('change nothing in a turn that has none of them', async () => {
+    const browse = tool('repo_browse', async () => ({ content: 'files' }));
+    fake.next = inTurn('repo_browse');
+    await runChat({ ...base, provider, tools: [browse] });
+    const [first, second] = fake.requests;
+    expect(systemOf(second)).toBe(systemOf(first));
+    expect(second.tools).toEqual(first.tools);
+  });
+});
+
 describe('repository cards and steps', () => {
   it('a run asked for with a commit waits for it; reading beside them does not wait for the run', async () => {
     const order: string[] = [];
@@ -277,6 +457,8 @@ describe('the guidance', () => {
   it('is one line with repo_browse alone, and absent otherwise', async () => {
     expect(await system('openrouter', ['repo_browse'])).not.toContain('REPOSITORY WORK');
     expect(repoWorkBlock(['repo_browse'])).toMatch(/shows the user's own GitHub/);
+    expect(repoWorkBlock(['repo_browse'])).not.toMatch(/come with its answer/);
+    expect(repoWorkBlock(['web_search'], true)).toBe('');
     expect(repoWorkBlock(['web_search'])).toBe('');
   });
 

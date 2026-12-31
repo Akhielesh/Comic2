@@ -13,8 +13,8 @@ vi.mock('../../config.js', async (original) => {
 const rows = vi.hoisted(() => new Map<string, any>());
 vi.mock('../store.js', () => ({
   getConnection: vi.fn(async (id: string) => structuredClone(rows.get(id) ?? null)),
-  updateConnectionMetadata: vi.fn(async (id: string, metadata: unknown) => {
-    rows.get(id).metadata = structuredClone(metadata);
+  changeConnectionMetadata: vi.fn(async (id: string, change: (current: any) => unknown) => {
+    if (rows.has(id)) rows.get(id).metadata = structuredClone(change(structuredClone(rows.get(id).metadata)));
   })
 }));
 

@@ -358,8 +358,12 @@ user's own key (BYOK, header or account key) is their own account and is not gat
   flagged turn the model writes tool arguments that leave the deny scope, and could quote connected
   content into them: `generate_image` calls the Gemini, Ideogram, Pixazo (Flux), OpenAI and xAI
   image APIs directly (Ideogram and Pixazo terms are not verified); the always-on reference MCPs
-  (Context7, DeepWiki; off when external MCP is disabled, and on every turn that is or may be about a
-  repository of theirs, `repoTurn`); web search and the other keyless tools.
+  (Context7, DeepWiki; off when external MCP is disabled, and kept from what was read in a GitHub
+  repository: they are left out of every turn that is or may be about a repository of theirs
+  (`repoTurn`), and of a conversation whose answers report such work or that, with GitHub linked, holds
+  any connected content; on other turns DreamStream makes the calls itself and refuses them once a
+  `repo_` tool has answered in the turn, `routes/chat.ts` `keepFromReferenceServers`); web search and
+  the other keyless tools.
   None of them is routed by this policy. With a person's own OpenRouter key `generate_image` draws Nano
   Banana through `ai/providers/openrouter.ts` `generateImage`, which carries the turn's deny; GPT Image
   needs OpenRouter's Images API, so it is refused on a flagged turn.

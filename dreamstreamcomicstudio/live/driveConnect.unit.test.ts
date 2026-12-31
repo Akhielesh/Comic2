@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // Connecting Google Drive from Stream Studio: the consent window comes back with a grant, and this page finishes the
-// sign-in with the secret it made for the attempt.
+// sign-in with the secret it made for the attempt, also when the window looked closed or the page was reloaded meanwhile.
+import { cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./account', () => ({
@@ -8,8 +9,8 @@ vi.mock('./account', () => ({
   getAccount: vi.fn(() => ({ status: 'member', userId: 'account-1' })),
 }));
 
-import { signInChallenge } from '@/services/signInSecret';
-import { connectDrive, getDriveStatus, resetDriveStatus } from './driveUpload';
+import { keepSecret, keptSecrets, newSignInSecret, signInChallenge } from '@/services/signInSecret';
+import { connectDrive, getDriveStatus, resetDriveStatus, useDriveStatus } from './driveUpload';
 
 const GRANT = 'g'.repeat(43);
 const CONSENT = 'https://accounts.google.com/o/oauth2/v2/auth';
@@ -32,6 +33,7 @@ const started = async () => {
 };
 
 beforeEach(() => {
+  sessionStorage.clear();
   resetDriveStatus();
   popup = makePopup();
   linked = false;
@@ -51,9 +53,26 @@ beforeEach(() => {
     return Response.json({ configured: true, connected, expired: false });
   }));
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const completions = () => sent.filter(({ path }) => path === '/api/connectors/oauth/complete');
+
+describe('after a reload', () => {
+  it('finishes what this tab had started, once something shows the status', async () => {
+    const secret = newSignInSecret();
+    keepSecret({ secret, provider: 'google', at: Date.now() });
+    vi.resetModules();
+    const fresh = await import('./driveUpload');
+    const { result } = renderHook(() => fresh.useDriveStatus('account-1'));
+    await waitFor(() => expect(result.current?.connected).toBe(false));
+    answer({ type: 'connector-oauth-result', grant: GRANT, attempt: await signInChallenge(secret) }, { close: vi.fn() });
+    await waitFor(() => expect(result.current?.connected).toBe(true));
+    expect(completions().map(({ body }) => body)).toEqual([{ grant: GRANT, secret }]);
+  });
+});
 
 describe('connectDrive', () => {
   it('finishes the sign-in with the secret whose challenge the server was given', async () => {
@@ -106,6 +125,34 @@ describe('connectDrive', () => {
     popup.closed = true;
     window.dispatchEvent(new Event('focus'));
     await expect(closed.done).rejects.toMatchObject({ code: 'consent_closed' });
+    expect(completions()).toEqual([]);
+  });
+
+  it('finishes with an answer that comes after the window looked closed, and the shared status says so', async () => {
+    const { done } = await started();
+    popup.closed = true;
+    window.dispatchEvent(new Event('focus'));
+    await expect(done).rejects.toMatchObject({ code: 'consent_closed' });
+    const { result } = renderHook(() => useDriveStatus('account-1'));
+    await waitFor(() => expect(result.current?.connected).toBe(false));
+    const tabs = new BroadcastChannel('ds.connector-sign-in');
+    tabs.postMessage({ type: 'connector-oauth-result', grant: GRANT, attempt: sent.find(({ path }) => path.endsWith('/connect'))!.body!.browserChallenge });
+    await waitFor(() => expect(result.current?.connected).toBe(true));
+    expect(completions()).toHaveLength(1);
+    expect(keptSecrets()).toEqual([]);
+    tabs.close();
+  });
+
+  it('is over when it is stopped: an answer after that finishes nothing', async () => {
+    const stop = new AbortController();
+    const done = connectDrive({ popup: popup as unknown as Window, signal: stop.signal });
+    done.catch(() => undefined);
+    await vi.waitFor(() => expect(keptSecrets()).toHaveLength(1));
+    stop.abort();
+    await expect(done).rejects.toMatchObject({ code: 'aborted' });
+    expect(keptSecrets()).toEqual([]);
+    answer({ type: 'connector-oauth-result', grant: GRANT });
+    await new Promise((resolve) => setTimeout(resolve, 30));
     expect(completions()).toEqual([]);
   });
 });

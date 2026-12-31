@@ -14,6 +14,8 @@
 //   - Nothing starts from, or goes into, the branch of a run (`dreamstream-run/*`).
 //   - `approve({ kind: 'merge_pull' })` merges the commit, into the branch, with the files GitHub runs by itself that
 //     the card named, or not at all.
+//   - What is noted about a work branch (metadata.github.branchStarts: where it started) says where its pull request goes
+//     and nothing else. No rule here reads it as a permission.
 //   - A repository without a commit gets its first one, a README, only from `approve` with a card that said so (`empty`).
 //   - A token never reaches an error message, a log line, a tool result or a host other than api.github.com.
 
@@ -106,7 +108,8 @@ export interface GithubCommitInput {
 export interface GithubCommitResult {
   repo: GithubRepo;
   branch: string;
-  baseBranch: string;
+  /** Where the branch started, or the base that was named. Left out for a branch that was there before when nothing says where it started. */
+  baseBranch?: string;
   sha: string;
   message: string;
   changes: GithubFileChange[];
@@ -138,8 +141,12 @@ export interface GithubEngine {
   /** Repositories the person allowed, newest first. */
   workspaces(): Promise<GithubWorkspaceGrant[]>;
   commit(input: GithubCommitInput): Promise<GithubCommitResult>;
-  /** A draft pull request, or the open one this branch already has (updated, never a second one). */
+  /**
+   * A draft pull request, or the open one this branch already has (updated, never a second one). Without `baseBranch` a
+   * new one goes where the branch started, as far as that is known, else into the default branch.
+   */
   openPull(input: { repo: string; branch: string; baseBranch?: string; title: string; body: string }): Promise<GithubPull>;
+  /** When GitHub does not answer the start, the run goes on if it can be seen there, and is cancelled if it cannot. */
   startRun(input: GithubRunInput): Promise<GithubRunArtifact>;
   /** Where the run stands now. Reads the end of its output and removes its branch once it has finished. */
   readRun(input: { repo: string; runId: string }): Promise<GithubRunArtifact>;

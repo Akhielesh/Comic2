@@ -25,7 +25,7 @@ import {
   type GithubRunInput
 } from './contract.js';
 import { checkedFiles, checkedMessage, commitFiles, gitRepo, isSha, type CommitDone, type CommitPlan, type GitRepo } from './git.js';
-import { createGrantBook } from './grants.js';
+import { createGrantBook, type AllowedRepo } from './grants.js';
 import { checkedBody, checkedNumber, checkedTitle, mergePull, openDraft, readPullDetail, readPullDiff } from './pulls.js';
 import { listRepos, publicRepo, readActivity, readFiles, readRepo, readTree, repoNameOf, searchCode, toRepo, type RepoDetails } from './reading.js';
 import { cancelRun, readRun, startRun, waitForRun, type RunContext } from './runs.js';
@@ -142,17 +142,17 @@ export const createGithubEngine = (input: {
     if (!repo.canPush) throw new GithubError('forbidden', `This GitHub account can read ${repo.repo} but not push to it.`);
   };
 
-  const allowed = async (value: unknown): Promise<{ repo: RepoDetails; grant: GithubWorkspaceGrant }> => {
+  const allowed = async (value: unknown): Promise<AllowedRepo & { repo: RepoDetails }> => {
     const repo = await details(value);
     changeable(repo);
-    const grant = await grants.find(repo.id);
-    if (!grant) {
+    const found = await grants.find(repo.id);
+    if (!found) {
       throw new GithubNeedsApprovalError(
         await allowRequest(repo),
         `${repo.repo} has not been allowed yet. The person allows it once, with the button on the card.`
       );
     }
-    return { repo, grant };
+    return { repo, ...found };
   };
 
   /** A branch somebody named. A run's own branch holds that run's files and is about to go, so nothing starts from it or goes into it. */
@@ -192,18 +192,34 @@ export const createGithubEngine = (input: {
     }
   };
 
+  /**
+   * Keeps where a new work branch starts, so that its pull request goes back there. Written right before the branch is
+   * made, so a branch whose answer never came has it too. When the note cannot be kept, only the note is missing.
+   */
+  const noteStart = async (repo: RepoDetails, startOf: AllowedRepo['startOf'], plan: Pick<CommitPlan, 'branch' | 'baseBranch'>): Promise<void> => {
+    const from = plan.baseBranch === repo.defaultBranch ? null : plan.baseBranch;
+    if (from === null && startOf(plan.branch) === undefined) return;
+    try {
+      await grants.noteStart(repo.id, plan.branch, from);
+    } catch (err) {
+      logger.warn('github_branch_note_failed', { message: (err as Error)?.message });
+    }
+  };
+
   const commit = async (asked: GithubCommitInput): Promise<GithubCommitResult> => {
     const files = checkedFiles(asked.files);
     const message = checkedMessage(asked.message);
-    const { repo, grant } = await allowed(asked.repo);
+    const { repo, grant, startOf } = await allowed(asked.repo);
     const branch = branchFor(repo, grant, asked.branch);
-    const baseBranch = namedBranch(asked.baseBranch) || repo.defaultBranch;
+    const named = namedBranch(asked.baseBranch);
+    const baseBranch = named || repo.defaultBranch;
     const plan: CommitPlan = {
       branch,
       baseBranch,
       defaultBranch: repo.defaultBranch,
       message,
       files,
+      onNewBranch: () => noteStart(repo, startOf, { branch, baseBranch }),
       onAutomation: (whole: GithubReviewedFile[], { branchExists, brought }) => {
         const instead = brought.length ? ` To leave them as they are, start the branch from ${repo.defaultBranch}.` : '';
         if (whole.reduce((n, f) => n + (f.content?.length ?? 0), 0) > MAX_REVIEW_CHARS) {
@@ -227,10 +243,12 @@ export const createGithubEngine = (input: {
       }
     };
     const done = await withFirstCommit(repo, grant, () => commitFiles(gitOf(repo), plan, sleep, signal));
+    // A work branch that was there before started where the note says. Without one it is not known, and not claimed.
+    const startedFrom = branch === repo.defaultBranch ? branch : done.branchCreated ? baseBranch : named || startOf(branch);
     return {
       repo: publicRepo(repo),
       branch,
-      baseBranch,
+      ...(startedFrom ? { baseBranch: startedFrom } : {}),
       sha: done.sha,
       message,
       changes: await withCounts(repo, done),
@@ -251,6 +269,20 @@ export const createGithubEngine = (input: {
     signal
   });
 
+  const cancel = async (asked: { repo: string; runId: string }): Promise<void> => {
+    // The turn's own signal may have fired by now, so these requests go by a short time limit of their own.
+    const limit = AbortSignal.timeout(CANCEL_MS);
+    try {
+      if (!isRunId(asked.runId)) return;
+      const own = createGithubClient({ ...input, now, sleep, signal: limit });
+      const repo = known.get(repoNameOf(asked.repo).full.toLowerCase())?.repo ?? (await readRepo(own, asked.repo));
+      if (!(await grants.find(repo.id))) return;
+      await cancelRun({ ...runContext(repo), client: own, git: gitRepo(own, repo.owner, repo.name), signal: limit }, asked.runId);
+    } catch (err) {
+      logger.info('github_run_cancel_failed', { message: (err as Error)?.message });
+    }
+  };
+
   /** Runs started by this engine, so that one GitHub cannot show for a moment still says what it runs. */
   const started = new Map<string, GithubRunArtifact>();
 
@@ -265,7 +297,7 @@ export const createGithubEngine = (input: {
       for (const branch of tries) {
         const sha = await git.head(branch);
         if (!sha) continue;
-        const run = await startRun(runContext(repo), plan, { branch, sha });
+        const run = await startRun(runContext(repo), plan, { branch, sha }, (runId) => cancel({ repo: repo.repo, runId }));
         started.set(run.runId, run);
         return run;
       }
@@ -378,10 +410,18 @@ export const createGithubEngine = (input: {
         );
         // What lands is what was read on the card, to the letter.
         if (files.some((f, i) => f.path !== reviewed[i].path) || message !== request.message) return invalid('This card’s files are not written the way GitHub keeps them. Ask for a new card.');
-        const { repo, grant } = await allowed(request.repo);
+        const { repo, grant, startOf } = await allowed(request.repo);
         const branch = branchFor(repo, grant, request.branch);
         if (branch !== request.branch) return invalid(`Commits from here cannot go to ${shortWords(request.branch, 80) || 'that branch'} in ${repo.repo}.`);
-        const plan: CommitPlan = { branch, baseBranch: namedBranch(request.baseBranch) || repo.defaultBranch, defaultBranch: repo.defaultBranch, message, files };
+        const baseBranch = namedBranch(request.baseBranch) || repo.defaultBranch;
+        const plan: CommitPlan = {
+          branch,
+          baseBranch,
+          defaultBranch: repo.defaultBranch,
+          message,
+          files,
+          onNewBranch: () => noteStart(repo, startOf, { branch, baseBranch })
+        };
         const { sha } = await commitFiles(gitOf(repo), plan, sleep, signal);
         return { kind: 'commit_automation', repo: repo.repo, htmlUrl: link(`${repo.repo}/commit/${sha}`), branch, sha };
       }
@@ -414,7 +454,7 @@ export const createGithubEngine = (input: {
     commit,
 
     async openPull(asked) {
-      const { repo, grant } = await allowed(asked.repo);
+      const { repo, grant, startOf } = await allowed(asked.repo);
       const branch = branchFor(repo, grant, asked.branch);
       if (branch === repo.defaultBranch) {
         return invalid(`These changes are already on ${branch}, the default branch. Commit to another branch to propose them in a pull request.`);
@@ -425,7 +465,7 @@ export const createGithubEngine = (input: {
         const git = gitOf(repo);
         if (!(await git.head(branch))) throw new GithubError('not_found', `There is no branch ${branch} in ${repo.repo} yet. Commit to it first.`);
         if (into && !(await git.head(into))) throw new GithubError('not_found', `There is no branch ${shortWords(into, 80)} in ${repo.repo} for this pull request to go into.`);
-        return openDraft(client, repo, { branch, ...(into ? { baseBranch: into } : {}), title: asked.title, body: asked.body });
+        return openDraft(client, git, repo, { branch, baseBranch: into || undefined, startedFrom: startOf(branch), title: asked.title, body: asked.body });
       });
     },
 
@@ -446,20 +486,7 @@ export const createGithubEngine = (input: {
       return waitForRun({ now, sleep, signal }, maxMs, () => read(asked), unread);
     },
 
-    async cancelRun(asked) {
-      // The turn's own signal has fired by now, so these requests go by a short time limit of their own.
-      const limit = AbortSignal.timeout(CANCEL_MS);
-      try {
-        if (!isRunId(asked.runId)) return;
-        const own = createGithubClient({ ...input, now, sleep, signal: limit });
-        const repo = known.get(repoNameOf(asked.repo).full.toLowerCase())?.repo ?? (await readRepo(own, asked.repo));
-        if (!(await grants.find(repo.id))) return;
-        await cancelRun({ ...runContext(repo), client: own, git: gitRepo(own, repo.owner, repo.name), signal: limit }, asked.runId);
-      } catch (err) {
-        logger.info('github_run_cancel_failed', { message: (err as Error)?.message });
-      }
-    },
-
+    cancelRun: cancel,
     approve,
     revokeWorkspace: (repoId) => (Number.isSafeInteger(repoId) ? grants.remove(repoId) : grants.list())
   };

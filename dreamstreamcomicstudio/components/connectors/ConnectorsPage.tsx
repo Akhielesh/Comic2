@@ -87,8 +87,16 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
     void load();
   }, [load]);
 
-  // A sign-in that took the whole page (the window was blocked) is finished by App.tsx, which also says how it went.
-  useEffect(() => onSignInReturned(() => void refreshConnections()), [refreshConnections]);
+  // A sign-in this page no longer waits for (it was reloaded, the window was blocked or looked closed) is finished by App.tsx,
+  // which also says how it went.
+  useEffect(
+    () =>
+      onSignInReturned(() => {
+        setDialogEntry((open) => (open && isGithubEntry(open) ? null : open));
+        void refreshConnections();
+      }),
+    [refreshConnections]
+  );
 
   // The window belongs to this page: leaving it closes the window.
   useEffect(() => () => signIn.current?.cancel(), []);
@@ -131,7 +139,7 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
       const attempt = entry.authType === 'user_oauth' && !apiKey ? openSignIn('google') : null;
       signIn.current = attempt;
       try {
-        const result = await connectConnector(entry.id, attempt ? { browserChallenge: await attempt.challenge() } : { apiKey: apiKey || '' });
+        const result = await connectConnector(entry.id, attempt ? await attempt.start() : { apiKey: apiKey || '' });
         if (result.mode === 'completed') {
           attempt?.cancel();
           setDialogEntry(null);
@@ -171,7 +179,7 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
           for (const c of conns) await disconnectConnection(c.id);
         }
         if (attempt) {
-          const { authorizationUrl } = await connectGoogleServices(selected, await attempt.challenge());
+          const { authorizationUrl } = await connectGoogleServices(selected, await attempt.start());
           attempt.go(authorizationUrl);
           setGoogleDialogOpen(false);
           await awaitSignIn(attempt);

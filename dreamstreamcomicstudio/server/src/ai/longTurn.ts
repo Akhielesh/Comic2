@@ -2,13 +2,20 @@
 // three things that nine rounds keep small would otherwise grow with it: how long the turn's hold must last, how much
 // is sent again on every round, and an ending that reads as finished when it is not.
 //
-// Used by ai/chat.ts for a turn whose `maxToolRounds` is above the ordinary limit, or that can run code (repo_run).
-// Other turns are not touched.
+// Used by ai/chat.ts for a turn whose `maxToolRounds` is above the ordinary limit, for one that becomes long because of
+// what it does (`growsLong`), and for the clock of any turn that can run code (repo_run). Other turns are not touched.
 
 import type { ChatMessage } from './providers/types.js';
 
 /** Tool rounds of a turn that works in a repository (routes/chat.ts asks for it, ai/chat.ts never runs more). */
 export const LONG_TURN_ROUNDS = 24;
+
+/**
+ * The tools that do work in a repository. A turn that was only offered them because the message may be about code, or
+ * because it looked into the person's GitHub, gets the rounds above from the first of these it calls; looking around
+ * (repo_browse, repo_read) does not make it longer.
+ */
+export const LONG_TURN_TOOLS: readonly string[] = ['repo_create', 'repo_write', 'repo_run', 'repo_ship'];
 
 /**
  * No tool round starts after this. The usage budget counts a turn's hold for 20 minutes

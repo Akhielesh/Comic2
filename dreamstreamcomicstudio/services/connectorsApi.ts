@@ -78,17 +78,24 @@ export type ConnectResult =
   | { mode: 'redirect'; authorizationUrl: string }
   | { mode: 'completed'; connection: ConnectionSummary };
 
-/** A sign-in needs the challenge of the attempt that opens it (services/connectorSignIn.ts); a key or token does not. */
-export type ConnectBody = { apiKey: string } | { browserChallenge: string };
+/** What a sign-in is started with (services/connectorSignIn.ts). A key or token needs none of it. */
+export interface SignInStart {
+  /** The SHA-256 of the attempt's secret. */
+  browserChallenge: string;
+  /** The window was blocked, so this whole page goes to the provider and has to come back to the app itself. */
+  wholePage?: boolean;
+}
+
+export type ConnectBody = { apiKey: string } | SignInStart;
 
 export const connectConnector = (connectorId: string, body: ConnectBody): Promise<ConnectResult> =>
   post<ConnectBody, ConnectResult & { ok: boolean }>(`/api/connectors/${encodeURIComponent(connectorId)}/connect`, body);
 
 /** Connect several Google services in ONE consent. Returns the consent URL to open. */
-export const connectGoogleServices = (services: string[], browserChallenge: string): Promise<{ authorizationUrl: string }> =>
-  post<{ services: string[]; browserChallenge: string }, { ok: boolean; mode: 'redirect'; authorizationUrl: string }>(
+export const connectGoogleServices = (services: string[], start: SignInStart): Promise<{ authorizationUrl: string }> =>
+  post<{ services: string[] } & SignInStart, { ok: boolean; mode: 'redirect'; authorizationUrl: string }>(
     '/api/connectors/google/connect',
-    { services, browserChallenge }
+    { services, ...start }
   );
 
 export interface SignInOutcome {

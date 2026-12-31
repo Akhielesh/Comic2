@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-// An account sign-in that comes back to the app itself, because its window was blocked or could not close: the answer
-// leaves the address at once, the sign-in is finished once the person is known, and the app says how it went.
+// An account sign-in whose answer reaches the app itself: its window was blocked, the page was reloaded meanwhile, or this
+// page is the window. The answer leaves the address at once, the sign-in is finished once the person is known, by the tab that
+// started it, and the app says how it went.
 import React from 'react';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -38,6 +39,7 @@ vi.mock('./components/QuickFinder', () => ({ QuickFinder: () => null }));
 
 import App from './App';
 import { openSignIn } from './services/connectorSignIn';
+import { keepSecret, newSignInSecret, signInChallenge } from './services/signInSecret';
 
 const GRANT = 'g'.repeat(43);
 const USER = { id: 'u1', email: 'reader@example.invalid', user_metadata: {} };
@@ -84,20 +86,45 @@ describe('coming back from a sign-in', () => {
     Object.assign(world, { user: USER, loading: false });
     window.history.replaceState(null, '', `/?view=terms#connector_grant=${GRANT}`);
     render(<App />);
-    expect(await screen.findByText('This tab did not start the sign-in. Connect again from where you started.')).toBeTruthy();
+    // The other tabs are asked first.
+    expect(await screen.findByText('This tab did not start the sign-in. Connect again from where you started.', {}, { timeout: 4000 })).toBeTruthy();
     expect(address()).toBe('/?view=terms');
     expect(completeSignIn).not.toHaveBeenCalled();
   });
 
-  it('as the sign-in window, hands the answer to the page that opened it and closes', async () => {
+  it('is finished after the page was reloaded, with the answer its window brings', async () => {
+    const secret = newSignInSecret();
+    keepSecret({ secret, provider: 'github', at: Date.now() });
+    const { rerender } = render(<App />);
+    const source = { close: vi.fn() };
+    const data = { type: 'connector-oauth-result', grant: GRANT, attempt: await signInChallenge(secret) };
+    act(() => void window.dispatchEvent(new MessageEvent('message', { data, source: source as unknown as Window })));
+    await waitFor(() => expect(source.close).toHaveBeenCalledOnce());
+    expect(completeSignIn).not.toHaveBeenCalled();
+    Object.assign(world, { user: USER, loading: false });
+    rerender(<App />);
+    expect(await screen.findByText('GitHub connected')).toBeTruthy();
+    expect(completeSignIn).toHaveBeenCalledExactlyOnceWith(GRANT, secret);
+  });
+
+  it('as the sign-in window, hands the answer to the page that opened it, closes when it was taken, and else says that it is done', async () => {
+    Object.assign(world, { user: USER, loading: false });
     const postMessage = vi.fn();
     const close = vi.spyOn(window, 'close').mockImplementation(() => undefined);
     vi.stubGlobal('opener', { postMessage });
-    window.history.replaceState(null, '', `/?view=terms#connector_grant=${GRANT}`);
+    const attempt = await signInChallenge(newSignInSecret());
+    window.history.replaceState(null, '', `/?view=terms#connector_grant=${GRANT}&connector_attempt=${attempt}`);
     render(<App />);
-    await waitFor(() => expect(close).toHaveBeenCalledOnce());
-    expect(postMessage).toHaveBeenCalledWith({ type: 'connector-oauth-result', grant: GRANT }, window.location.origin);
+    await waitFor(() => expect(postMessage).toHaveBeenCalledWith({ type: 'connector-oauth-result', grant: GRANT, attempt }, window.location.origin));
     for (const [, target] of postMessage.mock.calls) expect(target).not.toBe('*');
     expect(address()).toBe('/?view=terms');
+    const tab = new BroadcastChannel('ds.connector-sign-in');
+    tab.postMessage({ type: 'taken', attempt });
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+    tab.postMessage({ type: 'ended', attempt, words: { connected: true, title: 'GitHub connected' } });
+    expect(await screen.findByText('You can close this window.')).toBeTruthy();
+    expect(screen.getByText('GitHub connected')).toBeTruthy();
+    expect(completeSignIn).not.toHaveBeenCalled();
+    tab.close();
   });
 });

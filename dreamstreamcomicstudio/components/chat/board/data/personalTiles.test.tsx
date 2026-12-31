@@ -178,12 +178,21 @@ describe('tiles that hold the person\u2019s own data', () => {
     };
     show('important_mail', 'list');
     await answer({ ok: true, connected: ['gmail'] });
-    expect(connect).toHaveBeenCalledWith(['gmail'], expect.stringMatching(/^[A-Za-z0-9_-]{43}$/));
+    expect(connect).toHaveBeenCalledWith(['gmail'], { browserChallenge: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) });
     expect(completeSignIn).toHaveBeenCalledWith('g'.repeat(43), expect.any(String));
     expect(screen.queryByText('Gmail was not connected')).toBeNull();
     await answer({ ok: false, connected: [], error: 'missing_permissions' });
     expect(await screen.findByText('Gmail was not connected')).toBeTruthy();
     open.mockRestore();
+  });
+
+  it('reads who is connected again when a sign-in it no longer waited for has linked an account', async () => {
+    fetchConnections.mockResolvedValue([]);
+    show('important_mail', 'list');
+    await screen.findByRole('button', { name: 'Connect Gmail' }, { timeout: 8000 });
+    const reads = fetchConnections.mock.calls.length;
+    act(() => void window.dispatchEvent(new CustomEvent('dreamstream:connector-sign-in-returned')));
+    await waitFor(() => expect(fetchConnections.mock.calls.length).toBe(reads + 1));
   });
 
   it('says why each email is there, and keeps only an id when one is snoozed', async () => {

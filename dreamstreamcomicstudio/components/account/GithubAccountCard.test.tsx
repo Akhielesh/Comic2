@@ -10,7 +10,7 @@ vi.mock('../../services/githubApi', () => github);
 import { GithubAccountCard } from './GithubAccountCard';
 
 const entry = { id: 'github', displayName: 'GitHub', authType: 'user_oauth', configured: true, oauthReady: true } as CatalogEntry;
-const octocat = { id: 'gh-1', connectorId: 'github', status: 'connected', authType: 'user_oauth', accountIdentifier: 'octocat', accountLabel: 'octocat' } as ConnectionSummary;
+const octocat = { id: 'gh-1', connectorId: 'github', status: 'connected', authType: 'user_oauth', accountIdentifier: 'octocat', accountLabel: 'Mona Lisa' } as ConnectionSummary;
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -28,7 +28,7 @@ describe('GitHub on the account page', () => {
     const toggle = screen.getByRole('button', { name: 'Connect' });
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(toggle);
-    fireEvent.click(screen.getByRole('button', { name: 'Use a token instead' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use a token instead' }));
     fireEvent.change(screen.getByLabelText('GitHub token'), { target: { value: 'sample-token' } });
     fireEvent.click(screen.getByRole('button', { name: 'Connect with this token' }));
     expect(await screen.findByText('Connected as octocat')).toBeTruthy();

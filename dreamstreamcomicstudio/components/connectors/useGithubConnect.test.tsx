@@ -8,7 +8,8 @@ const api = vi.hoisted(() => ({ fetchCatalog: vi.fn(), fetchConnections: vi.fn()
 vi.mock('../../services/connectorsApi', () => api);
 
 import { finishSignInReturn, openSignIn } from '../../services/connectorSignIn';
-import { pickGithubLink, useGithubConnect } from './useGithubConnect';
+import { signInChallenge } from '../../services/signInSecret';
+import { githubLogin, pickGithubLink, useGithubConnect } from './useGithubConnect';
 
 const entry = { id: 'github', displayName: 'GitHub', authType: 'user_oauth', configured: true, oauthReady: true } as CatalogEntry;
 const account = (over: Partial<ConnectionSummary> = {}): ConnectionSummary => ({
@@ -22,6 +23,7 @@ const answer = (data: Record<string, unknown>) =>
   act(async () => void window.dispatchEvent(new MessageEvent('message', { data: { type: 'connector-oauth-result', ...data }, source: popup as unknown as Window })));
 
 beforeEach(() => {
+  sessionStorage.clear();
   api.fetchCatalog.mockReset().mockResolvedValue([entry]);
   api.fetchConnections.mockReset().mockResolvedValue([]);
   api.connectConnector.mockReset().mockResolvedValue({ mode: 'redirect', authorizationUrl: AUTHORIZE });
@@ -98,6 +100,37 @@ describe('the sign-in window', () => {
     act(() => void window.dispatchEvent(new Event('focus')));
     await expect(ended).resolves.toBeNull();
     expect(api.completeSignIn).not.toHaveBeenCalled();
+  });
+
+  it('a window that only looked closed: the page is free again, and the answer that still comes links the account', async () => {
+    const { result } = await mount();
+    let ended!: Promise<ConnectionSummary | null>;
+    act(() => {
+      ended = result.current.connect();
+    });
+    await waitFor(() => expect(popup.location.href).toBe(AUTHORIZE));
+    popup.closed = true;
+    act(() => void window.dispatchEvent(new Event('focus')));
+    await expect(ended).resolves.toBeNull();
+    await waitFor(() => expect(result.current.busy).toBeNull());
+    expect(result.current.error).toBeNull();
+    api.fetchConnections.mockResolvedValue([account()]);
+    const attempt = api.connectConnector.mock.calls[0][1].browserChallenge;
+    await answer({ grant: GRANT, attempt });
+    await waitFor(() => expect(result.current.link.state).toBe('linked'));
+    expect(await signInChallenge(api.completeSignIn.mock.calls[0][1])).toBe(attempt);
+    expect(result.current.busy).toBeNull();
+  });
+
+  it('tells the server when the browser refused the window and the whole page goes', async () => {
+    const { result } = await mount();
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.stubGlobal('location', { ...window.location, assign: vi.fn() });
+    await act(async () => void (await result.current.connect()));
+    expect(window.location.assign).toHaveBeenCalledWith(AUTHORIZE);
+    vi.unstubAllGlobals();
+    expect(api.connectConnector).toHaveBeenCalledWith('github', { browserChallenge: expect.any(String), wholePage: true });
+    expect(result.current.error).toBeNull();
   });
 
   it('hears of a sign-in that took the whole page there and back', async () => {
@@ -184,6 +217,11 @@ describe('who is linked', () => {
     const [first, last] = [account({ id: 'first', linkedAt: '2026-03-01T10:00:00.000Z' }), account({ id: 'last', linkedAt: '2026-03-02T10:00:00.000Z' })];
     for (const list of [[first, last], [last, first]]) expect(pickGithubLink(list)).toMatchObject({ connection: { id: 'last' } });
     expect(pickGithubLink([first, { ...last, status: 'expired' }])).toMatchObject({ state: 'linked', connection: { id: 'first' } });
+  });
+
+  it('names an account by its login, not by the name it shows', () => {
+    expect(githubLogin(account({ accountIdentifier: 'octocat', accountLabel: 'Mona Lisa' }))).toBe('octocat');
+    expect(githubLogin(account({ accountIdentifier: '', accountLabel: 'octocat' }))).toBe('octocat');
   });
 
   it('asks for nothing when it is switched off', async () => {

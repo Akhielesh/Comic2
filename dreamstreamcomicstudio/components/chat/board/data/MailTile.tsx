@@ -4,7 +4,7 @@ import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } 
 import { ArrowUpRight, Check, Clock3, Mail, RefreshCw } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
 import { useAuth } from '../../../../contexts/AuthContext';
-import { NO_ANSWER, openSignIn, type SignInAttempt } from '../../../../services/connectorSignIn';
+import { NO_ANSWER, onSignInReturned, openSignIn, type SignInAttempt } from '../../../../services/connectorSignIn';
 import { connectGoogleServices, fetchConnections } from '../../../../services/connectorsApi';
 import { fetchEmails } from '../../../../services/emailApi';
 import type { EmailMessage } from '../../../../apiTypes';
@@ -70,6 +70,8 @@ const Live: React.FC<PersonalTileProps> = (props) => {
     document.addEventListener('visibilitychange', back);
     return () => document.removeEventListener('visibilitychange', back);
   }, [load, who]);
+  // A sign-in the tile no longer waits for (services/connectorSignIn.ts) has linked an account.
+  useEffect(() => onSignInReturned(() => load(true)), [load]);
   const connect = useConnectGmail(() => load(true));
   return <MailView {...props} state={state} busy={busy || connect.busy} onRead={() => load(true)} onConnect={connect.start} />;
 };
@@ -87,7 +89,7 @@ const useConnectGmail = (onDone: () => void) => {
     attempt.current = mine;
     setBusy(true);
     try {
-      mine.go((await connectGoogleServices(['gmail'], await mine.challenge())).authorizationUrl);
+      mine.go((await connectGoogleServices(['gmail'], await mine.start())).authorizationUrl);
       const end = await mine.result;
       if (end.kind === 'answered' && end.error === NO_ANSWER) unreachable();
       else if (end.kind === 'answered' && end.error) toast({ title: 'Gmail was not connected', message: 'Nothing was changed. You can try again.', tone: 'attention' });

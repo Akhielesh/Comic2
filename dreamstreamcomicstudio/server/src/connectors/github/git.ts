@@ -399,6 +399,8 @@ export interface CommitPlan {
    * are what the person has read: they then have to hold every one of those files.
    */
   onAutomation?: (files: GithubReviewedFile[], state: { branchExists: boolean; brought: string[] }) => never;
+  /** Called right before the branch is made, when this commit makes it. */
+  onNewBranch?: () => Promise<void>;
 }
 
 export interface CommitDone {
@@ -449,6 +451,7 @@ export const commitFiles = async (git: GitRepo, plan: CommitPlan, sleep: Sleep, 
     const newTree = await git.writeTree(treeSha, entries);
     if (newTree === treeSha) return invalid(`Nothing would change: ${plan.branch} already has these files as they are.`);
     const sha = await git.writeCommit(plan.message, newTree, parent);
+    if (!head) await plan.onNewBranch?.();
     try {
       await (head ? git.moveBranch(plan.branch, sha) : git.createBranch(plan.branch, sha));
     } catch (err) {

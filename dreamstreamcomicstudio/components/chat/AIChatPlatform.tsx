@@ -10,7 +10,7 @@ import { readAloudSupported } from '../../services/readAloud';
 import { isModelSourceUsable } from '../../services/apiKeys';
 import type { IncomingAttachment } from './ChatComposer';
 import { ChatSidebar } from './ChatSidebar';
-import { ChatConversation } from './ChatConversation';
+import { ChatConversation, CONTINUE_MESSAGE } from './ChatConversation';
 import { DraftOwnerContext, dropComposerDraft, readComposerDraft } from '../../services/composerDrafts';
 import { identityKey } from '../../services/sessionIdentity';
 import { ChatModelPicker } from './ChatModelPicker';
@@ -47,6 +47,7 @@ import { useStableActions } from './useStableActions';
 import { fetchModelSpeed, pickFasterModel } from '../../services/modelSpeed';
 import { ArtifactTurnsContext, withoutSettledCards, type ArtifactTurnRef, type ArtifactTurnsValue } from './artifacts/ChatArtifacts';
 import { namedOutcomes, type OutcomeSource } from './artifacts/cardOutcomes';
+import { shownGithubCards } from './artifacts/githubCards';
 import {
   abortStream,
   beginStream,
@@ -219,17 +220,29 @@ const decodeTextAttachment = (dataUrl: string): string => {
   }
 };
 
+/** A run began on this turn, and this answer of it has no response time: it was cut off. One that finished has it. */
+const neverFinished = (turn: ChatTurn, answer: Pick<ChatTurnVariant, 'durationMs'> = turn): boolean =>
+  typeof turn.startedAt === 'number' && typeof answer.durationMs !== 'number';
+
+/** The model stopped part-way, or no model could write the answer to what the tools did. */
+const brokeOff = (answer: Pick<ChatTurnVariant, 'partial' | 'finishReason'>): boolean => answer.partial === true || answer.finishReason === 'cut';
+
+/** The cards that show where work in a repository stands: the branch with its changes, and the runs. */
+const isRepoWorkCard = (a: ChatArtifact): boolean => a.type === 'github_workspace' || a.type === 'github_run';
+
 /**
  * Where work in a repository stood when its turn was cut off, in one line for the next request: the cards show it to
  * the person, and the model reads only words. Empty for every other turn. The server knows the line by its first words
  * (server/src/ai/chatIntent.ts REPO_ANSWER_RE).
  */
 export const repoWorkSoFar = (turn: ChatTurn): string => {
-  const cut = turn.stopped || turn.interrupted || turn.failure;
+  const cut = turn.stopped || turn.interrupted || turn.failure || brokeOff(turn) || neverFinished(turn);
   // A regenerate that got nowhere shows the finished version it set out from.
-  const finished = turn.variants?.some((v) => !v.error && v.content.trim() && v.content === turn.content);
+  const finished = turn.variants?.some((v) => !v.error && v.content.trim() && v.content === turn.content && !neverFinished(turn, v) && !brokeOff(v));
   if (turn.role !== 'assistant' || !cut || finished) return '';
-  const last = (type: string) => ([...(turn.artifacts || [])].reverse().find((a) => a.type === type)?.data ?? {}) as Record<string, unknown>;
+  // The cards as they are shown: one for each branch, with the newest commit and pull request any of them names.
+  const cards = shownGithubCards(turn.artifacts || []).reverse();
+  const last = (type: string) => (cards.find((a) => a?.type === type)?.data ?? {}) as Record<string, unknown>;
   // A card's data has been through storage, and what it names came from GitHub: short words on one line, or nothing.
   const word = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 200) : '');
   const work = last('github_workspace') as Partial<GithubWorkspaceArtifact>;
@@ -254,8 +267,8 @@ export const repoWorkSoFar = (turn: ChatTurn): string => {
  */
 export const toRequestMessage = (turn: ChatTurn): ChatRequestMessage => {
   const soFar = repoWorkSoFar(turn);
-  // The words of a turn that failed are for the person (TurnNotice.tsx), not the model's own.
-  if (soFar) return { role: turn.role, content: [turn.error ? '' : turn.content.trim(), soFar].filter(Boolean).join('\n\n'), connectorData: true };
+  // The words of a turn that failed or was refused are for the person (TurnNotice.tsx), not the model's own.
+  if (soFar) return { role: turn.role, content: [turn.error || turn.notice ? '' : turn.content.trim(), soFar].filter(Boolean).join('\n\n'), connectorData: true };
   const atts = turn.attachments || [];
   // Pasted long-text chips are folded back into the prompt so the model sees every word.
   let text = turn.content || '';
@@ -308,19 +321,28 @@ export const toCutTurn = (turn: ChatTurn, metaConnectorPrivacy = false): ChatTur
   activity: settledSteps(turn.activity)
 });
 
-/** The answer a regenerate set out from, when it got nowhere: that version shows again, and stays the answer. */
+/**
+ * The answer a regenerate set out from, when it got nowhere: that version shows again, and stays the answer. One that
+ * was itself cut off in the middle of repository work keeps what was reached since: the turn still holds those cards.
+ */
 const keptVersion = (turn: ChatTurn): ChatTurn | null => {
   if (turn.content.trim()) return null;
   const shown = turn.variants?.[shownVariantIndex(turn)];
-  return shown && !shown.error ? applyVariant(turn, shown) : null;
+  if (!shown || shown.error) return null;
+  const kept = applyVariant(turn, shown);
+  if (!repoWorkSoFar(kept)) return kept;
+  return { ...kept, artifacts: settleLiveTrace([...(kept.artifacts || []).filter((a) => !isRepoWorkCard(a)), ...(turn.artifacts || [])]) };
 };
 
 /**
  * The turn the person STOPPED: what had arrived, and the fact that they stopped it. A regenerate stopped before a word
- * leaves the version it set out from, as if it had not been asked for.
+ * leaves the version it set out from, as if it had not been asked for (one that was cut off itself is still cut off).
  */
-export const toStoppedTurn = (turn: ChatTurn, metaConnectorPrivacy = false): ChatTurn =>
-  keptVersion(turn) ?? { ...toCutTurn(turn, metaConnectorPrivacy), stopped: true };
+export const toStoppedTurn = (turn: ChatTurn, metaConnectorPrivacy = false): ChatTurn => {
+  const kept = keptVersion(turn);
+  if (kept) return repoWorkSoFar(kept) ? { ...kept, stopped: true } : kept;
+  return { ...toCutTurn(turn, metaConnectorPrivacy), stopped: true };
+};
 
 /**
  * The turn a failed generation leaves. The cause is data for its card (TurnNotice.tsx FailureNotice), never words in
@@ -476,9 +498,10 @@ type AnswerPayload = {
  * The turn a finished generation leaves: the answer becomes a new version, shown as the active one.
  * The server's `connectorData` mark is kept on that version (and so on the turn), so the answer goes
  * back marked in every later request (toRequestMessage). A generation that finished with nothing at all to show is not
- * an answer: the turn says so instead.
+ * an answer: the turn says so instead. `carried`: the cards of the work this answer went on with, which stand before
+ * its own (cards of one branch are shown as one, artifacts/githubCards.ts).
  */
-export const withAnswer = (t: ChatTurn, res: AnswerPayload, durationMs: number, now = Date.now()): ChatTurn => {
+export const withAnswer = (t: ChatTurn, res: AnswerPayload, durationMs: number, now = Date.now(), carried: ChatArtifact[] = []): ChatTurn => {
   // How an answer ended, and who answered instead, have their own lines here; the notices older clients read would
   // say both twice.
   const ownLine = res.partial === true || res.finishReason === 'length' || res.finishReason === 'cut';
@@ -498,7 +521,7 @@ export const withAnswer = (t: ChatTurn, res: AnswerPayload, durationMs: number, 
     citations: res.citations,
     toolEvents: res.toolEvents,
     images: res.images,
-    artifacts: settleLiveTrace(res.artifacts),
+    artifacts: settleLiveTrace(carried.length ? [...carried, ...(res.artifacts ?? [])] : res.artifacts),
     notices: notices?.length ? notices : undefined,
     durationMs,
     createdAt: now,
@@ -1656,8 +1679,12 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     recipeRun?: { recipeId: string; values: Record<string, unknown> };
     /** This run only: the thinking level (a light Retry of a "No answer came back" notice). */
     reasoningLevel?: ChatReasoningLevel;
+    /** The turn being replaced, when it was cut off in the middle of repository work: this run goes on with that work. */
+    carryOn?: ChatTurn;
   }) => {
-    const { sessionId, baseTurns, reqModel, reqSource, reqTools, regenerateTurnId, recipeRun } = opts;
+    const { sessionId, baseTurns, reqModel, reqSource, reqTools, regenerateTurnId, recipeRun, carryOn } = opts;
+    // Its branch and its runs stay on screen while the work goes on, and after it.
+    const carried = (carryOn?.artifacts ?? []).filter(isRepoWorkCard);
     // Bind to the TARGET session (captured at send time), not whatever chat happens to
     // be active when an async tick resolves — so switching/creating chats mid-stream
     // never crosses settings or output between conversations.
@@ -1768,7 +1795,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
               {
                 ...t, ...CLEARED, artifactState: namedOutcomes(outcomeSourceOf(t), t.artifacts),
                 content: '', reasoning: undefined, error: false, followUps: undefined, startedAt: turnStartedAt, durationMs: undefined,
-                artifacts: undefined, images: undefined, citations: undefined, toolEvents: undefined, notices: undefined, model: undefined,
+                artifacts: carried.length ? carried : undefined, images: undefined, citations: undefined, toolEvents: undefined, notices: undefined, model: undefined,
                 requestedModel: undefined, attempts: undefined, finishReason: undefined, partial: undefined
               }
             : t
@@ -1792,8 +1819,9 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       // message by toRequestMessage, so sending them again would duplicate the payload.
       const currentUserTurn = [...baseTurns].reverse().find((t) => t.role === 'user');
       let imageIndex = 0;
+      // A run that goes on with cut-off work ends in a message of its own: the pictures stay with the one they came with.
       const turnAttachments = (currentUserTurn?.attachments || [])
-        .filter((a) => a.kind !== 'text')
+        .filter((a) => a.kind !== 'text' && !(carryOn && a.kind === 'image'))
         .map((a) => ({
           name: a.name,
           mimeType: a.mimeType,
@@ -1814,6 +1842,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
           });
         }
       }
+      if (carryOn) reqMessages.push(toRequestMessage(carryOn), { role: 'user', content: CONTINUE_MESSAGE });
       const reqBody = {
         messages: reqMessages,
         // The same id on a Retry: the server ends a run of this turn it may still be serving first.
@@ -1882,7 +1911,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         flushText();
         early.set(event.key, event);
         const ready = Array.from(early.values()).sort((x, y) => x.round - y.round || x.index - y.index).map((e) => e.artifact as ChatArtifact);
-        patchTurn((t) => ({ ...t, artifacts: [...(t.artifacts || []).filter((a) => a.type === 'swarm_trace'), ...ready] }));
+        patchTurn((t) => ({ ...t, artifacts: [...(t.artifacts || []).filter((a) => a.type === 'swarm_trace'), ...carried, ...ready] }));
       };
 
       // Three generation paths: a `/`-skill recipe, the agent swarm, or a normal stream.
@@ -1927,7 +1956,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       // Finalize: snapshot this answer as a variant and show it as the active one.
       updateSession(sessionId, (s) => ({
         ...s,
-        turns: s.turns.map((t) => (t.id === aiTurnId ? withAnswer(t, res, Date.now() - turnStartedAt) : t)),
+        turns: s.turns.map((t) => (t.id === aiTurnId ? withAnswer(t, res, Date.now() - turnStartedAt, Date.now(), carried) : t)),
         updatedAt: Date.now()
       }));
       // The answer is saved: a chime and a toast if the person is elsewhere (a question or a confirm says so, unless it
@@ -2219,12 +2248,14 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       }));
     }
 
-    // The conversation up to (but excluding) this assistant turn is the prompt context.
+    // The conversation up to (but excluding) this assistant turn is the prompt context. Work in a repository that was
+    // cut off is not started over: the request says where it stood and asks to go on.
+    const carryOn = repoWorkSoFar(target) ? target : undefined;
     const baseTurns = turns.slice(0, idx);
     const lastUser = [...baseTurns].reverse().find((t) => t.role === 'user');
     const { reqModel, reqSource, reqTools } = resolveRequest(lastUser?.content || '', overrideModel, activeSession);
     const reasoningLevel = target.interrupted?.kind === 'no-answer' && target.interrupted.lightRetry ? ('none' as ChatReasoningLevel) : undefined;
-    await runGeneration({ sessionId: activeSession.id, baseTurns, reqModel, reqSource, reqTools, regenerateTurnId: turnId, reasoningLevel });
+    await runGeneration({ sessionId: activeSession.id, baseTurns, reqModel, reqSource, reqTools, regenerateTurnId: turnId, reasoningLevel, carryOn });
   };
 
   /**

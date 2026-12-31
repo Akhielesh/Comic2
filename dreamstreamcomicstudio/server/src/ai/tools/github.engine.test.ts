@@ -11,8 +11,8 @@ vi.mock('../../connectors/credentials.js', () => ({ getValidAccessToken: async (
 vi.mock('../../connectors/store.js', () => ({
   listConnections: async () => [structuredClone(rows.get('c1'))],
   getConnection: async (id: string) => structuredClone(rows.get(id) ?? null),
-  updateConnectionMetadata: async (id: string, metadata: unknown) => {
-    rows.get(id).metadata = structuredClone(metadata);
+  changeConnectionMetadata: async (id: string, change: (current: any) => unknown) => {
+    rows.get(id).metadata = structuredClone(change(rows.get(id).metadata));
   },
   toConnectionRef: (r: any) => ({ id: r.id, userId: r.user_id, connectorId: r.connector_id, accountIdentifier: r.account_identifier, grantedScopes: [], metadata: r.metadata })
 }));
@@ -138,6 +138,28 @@ describe('from the first look to a draft pull request', () => {
     expect(base).toBe('develop');
     const shipped = await run('repo_ship', { repo: 'octo/shop', action: 'pull_request', branch: 'dreamstream/docs', baseBranch: base, title: 'Say more' });
     expect(shipped.content).toContain('(dreamstream/docs into develop)');
+  });
+
+  it('and still is when no later step names that branch: the card, the words and the pull request agree', async () => {
+    const repo = github.addRepo('shop', { 'README.md': '# shop\n' });
+    repo.refs.set('develop', repo.refs.get('main')!);
+    repo.pushFrom('develop', { 'unreleased.md': 'Not yet\n' });
+    await press(await run('repo_write', { repo: 'octo/shop' }));
+    const write = (content: string, more = {}) => run('repo_write', { repo: 'octo/shop', branch: 'docs', message: 'Say more', files: [{ path: 'README.md', content }], ...more });
+    await write('# The shop\n', { baseBranch: 'develop' });
+    const second = await write('# Our shop\n');
+    expect(second.artifacts?.[0].data).toMatchObject({ branch: 'dreamstream/docs', baseBranch: 'develop' });
+    expect(second.content).toContain('This work belongs to develop');
+    const ship = () => run('repo_ship', { repo: 'octo/shop', action: 'pull_request', branch: 'dreamstream/docs', title: 'Say more' });
+    expect((await ship()).content).toContain('(dreamstream/docs into develop)');
+    expect(repo.pullChanges(repo.pulls[0]).map((f) => f.filename)).toEqual(['README.md']);
+
+    repo.pulls = [];
+    repo.refs.delete('develop');
+    const refused = await ship();
+    expect(refused.content).toMatch(/started from develop, and there is no branch develop/);
+    expect(refused.artifacts).toBeUndefined();
+    expect(repo.pulls).toEqual([]);
   });
 });
 

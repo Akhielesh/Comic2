@@ -154,6 +154,7 @@ is taken back at GitHub.
 2. **Settings → Connectors → GitHub → Connect.** The dialog now has a **Connect GitHub** button beside **Use a token
    instead**. Press it: GitHub's page shows the app's name and asks for repositories, workflows and your profile. Approve.
    The window closes by itself, the page you started from finishes the sign-in, and the connection shows your GitHub name.
+   That page may say meanwhile that nothing is connected yet, and it may be reloaded: approve in the window all the same.
 3. In Chat, with **Free-Only Mode** off, pick the starter **Build an app on GitHub**. A card asks before the repository is
    created. Press it, let the agent finish, and open the repository from its card.
 4. Disconnect in Settings. On GitHub, **Settings → Applications → Authorized OAuth Apps** no longer lists the app.
@@ -168,7 +169,7 @@ is taken back at GitHub.
 | The sign-in stops with a message about `redirect_uri` | The callback differs from the one registered | Make it exactly `https://dreamstreamstudio.ai/api/connectors/oauth/callback`: scheme, host, path, no slash at the end |
 | "Accounts cannot be connected from this address" | The page is not on one of the app's own addresses | [Where a sign-in can start](#where-a-sign-in-can-start) |
 | "This page is from an older version" | The tab was opened before the last release | Reload it and connect again |
-| "The request expired", or "This tab did not start the sign-in" | More than 10 minutes at GitHub, or it came back in another tab, browser or account than it was started in | Connect again and finish it in the same browser |
+| "The request expired", or "This tab did not start the sign-in" | More than 10 minutes at GitHub, or the tab it was started in is closed or waits no longer, or it came back in another browser or account | Connect again, keep that tab open and finish in the same browser |
 | "GitHub did not finish the sign-in", every time | GitHub refused the client ID, the secret or the callback, or the app is suspended. The backend logs the reason as `connector_oauth_complete_failed` | Copy both values again; check that the app is active |
 | Connecting works, but an organisation's repositories are missing | The organisation restricts OAuth apps, and an owner must approve this one | An organisation owner approves the app on GitHub |
 | "GitHub Actions is turned off for this repository" | Actions is off there | Repository → **Settings** → **Actions** → **General** |

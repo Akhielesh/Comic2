@@ -4,15 +4,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const rows = vi.hoisted(() => new Map<string, any>());
 vi.mock('../store.js', () => ({
   getConnection: vi.fn(async (id: string) => (rows.has(id) ? structuredClone(rows.get(id)) : null)),
-  updateConnectionMetadata: vi.fn(async (id: string, metadata: unknown) => {
-    rows.get(id).metadata = structuredClone(metadata);
+  changeConnectionMetadata: vi.fn(async (id: string, change: (current: any) => unknown) => {
+    if (rows.has(id)) rows.get(id).metadata = structuredClone(change(structuredClone(rows.get(id).metadata)));
   })
 }));
 
 import { createGithubEngine } from './engine.js';
 import { GithubError, GithubNeedsApprovalError, type GithubEngine, type GithubFileEdit } from './contract.js';
 import { FakeGithub, reply, type FakeRepo } from './github.fake.js';
-import { updateConnectionMetadata } from '../store.js';
+import { changeConnectionMetadata } from '../store.js';
 import { ConnectorAuthError } from '../types.js';
 
 const TOKEN = 'gho_test0000000000000000000000000000';
@@ -785,6 +785,106 @@ describe('a pull request with files GitHub runs by itself', () => {
   });
 });
 
+describe('where a work branch started', () => {
+  const commit = (over: Partial<Parameters<GithubEngine['commit']>[0]> = {}) =>
+    // A new engine each time, as every step of a chat turn has.
+    connect().commit({ repo: 'octo/app', branch: 'fix', message: 'm', files: [write('x', String(Math.random()))], ...over });
+  const open = (over: Partial<Parameters<GithubEngine['openPull']>[0]> = {}) => connect().openPull({ repo: 'octo/app', branch: 'fix', title: 'Fix', body: '', ...over });
+  const notes = () => rows.get('c1').metadata.github.branchStarts;
+
+  beforeEach(() => {
+    allow(repo);
+    for (const branch of ['develop', 'release']) repo.refs.set(branch, repo.refs.get('main') as string);
+    repo.pushFrom('develop', { 'unreleased.txt': 'not yet' });
+  });
+
+  it('is said again with every later commit, and the pull request goes back there', async () => {
+    expect(await commit({ baseBranch: 'develop' })).toMatchObject({ branchCreated: true, baseBranch: 'develop' });
+    expect(notes()).toEqual([{ repoId: repo.id, branch: 'dreamstream/fix', from: 'develop' }]);
+    expect(await commit()).toMatchObject({ branchCreated: false, baseBranch: 'develop' });
+    expect(await open()).toMatchObject({ base: 'develop' });
+    expect(repo.pullChanges(repo.pulls[0]).map((f) => f.filename)).toEqual(['x']);
+  });
+
+  it('is noted before the branch is made, so a commit whose answer got lost still leads back there', async () => {
+    let atCreation: unknown;
+    const make = repo.refs.set.bind(repo.refs);
+    repo.refs.set = (name: string, sha: string) => {
+      if (name === 'dreamstream/fix') atCreation ??= structuredClone(notes());
+      return make(name, sha);
+    };
+    await commit({ baseBranch: 'develop' });
+    repo.refs.set = make;
+    expect(atCreation).toEqual([{ repoId: repo.id, branch: 'dreamstream/fix', from: 'develop' }]);
+  });
+
+  it('gives way to a base that is named', async () => {
+    await commit({ baseBranch: 'develop' });
+    expect((await commit({ baseBranch: 'release' })).baseBranch).toBe('release');
+    expect((await open({ baseBranch: 'release' })).base).toBe('release');
+    expect(notes()).toEqual([{ repoId: repo.id, branch: 'dreamstream/fix', from: 'develop' }]);
+  });
+
+  it('leaves an open pull request where the person sent it, also when that branch is gone', async () => {
+    await commit({ baseBranch: 'develop' });
+    await open();
+    repo.pulls[0].base = 'release';
+    expect(await open({ title: 'Again' })).toMatchObject({ number: 1, base: 'release', title: 'Again' });
+    repo.refs.delete('develop');
+    expect(await open({ title: 'Once more' })).toMatchObject({ number: 1, base: 'release' });
+  });
+
+  it('is named when that branch is gone, and no pull request goes anywhere else by itself', async () => {
+    await commit({ baseBranch: 'develop' });
+    repo.refs.delete('develop');
+    expect(await refusalOf(open())).toMatchObject({
+      problem: 'not_found',
+      message: expect.stringMatching(/dreamstream\/fix started from develop, and there is no branch develop in octo\/app any more\. Name the branch/)
+    });
+    expect(repo.pulls).toEqual([]);
+    expect((await open({ baseBranch: 'main' })).base).toBe('main');
+  });
+
+  it('is not claimed for a branch that was there before and has no note', async () => {
+    repo.refs.set('dreamstream/fix', repo.refs.get('develop') as string);
+    expect(await commit()).not.toHaveProperty('baseBranch');
+    expect((await commit({ baseBranch: 'develop' })).baseBranch).toBe('develop');
+    expect(notes()).toBeUndefined();
+  });
+
+  it('needs no note for the default branch, and a new branch of an old name starts afresh', async () => {
+    expect((await commit()).baseBranch).toBe('main');
+    expect(changeConnectionMetadata).not.toHaveBeenCalled();
+    await commit({ branch: 'other', baseBranch: 'develop' });
+    repo.refs.delete('dreamstream/other');
+    expect(await commit({ branch: 'other' })).toMatchObject({ branchCreated: true, baseBranch: 'main' });
+    expect(notes()).toBeUndefined();
+    expect((await open({ branch: 'other' })).base).toBe('main');
+  });
+
+  it('is kept as well when the branch comes from a card with workflow files', async () => {
+    const { request } = await refusalOf(commit({ baseBranch: 'develop', files: [write('.github/workflows/x.yml', 'on: push\n')] }));
+    expect(notes()).toBeUndefined();
+    await engine.approve(request);
+    expect((await commit()).baseBranch).toBe('develop');
+  });
+
+  it('is left out when it could not be stored, and the commit is not', async () => {
+    vi.mocked(changeConnectionMetadata).mockRejectedValueOnce(new Error('storage is busy'));
+    const done = await commit({ baseBranch: 'develop' });
+    expect(done).toMatchObject({ branchCreated: true, baseBranch: 'develop', sha: repo.refs.get('dreamstream/fix') });
+    expect(await commit()).not.toHaveProperty('baseBranch');
+  });
+
+  it('is forgotten with the repository, and opens nothing by itself', async () => {
+    await commit({ baseBranch: 'develop' });
+    rows.get('c1').metadata.github.workspaces = [];
+    expect(await refusalOf(commit())).toBeInstanceOf(GithubNeedsApprovalError);
+    await engine.revokeWorkspace(repo.id);
+    expect(rows.get('c1').metadata.github).toEqual({ workspaces: [] });
+  });
+});
+
 describe('what a button does', () => {
   it('creates a repository with a first commit and lets the agent use its default branch', async () => {
     const done = await engine.approve({ kind: 'create_repo', name: 'new-app', description: 'A\nnew app', private: true });
@@ -803,7 +903,7 @@ describe('what a button does', () => {
   });
 
   it('keeps the note about a new repository through a storage fault', async () => {
-    vi.mocked(updateConnectionMetadata).mockRejectedValueOnce(new Error('storage is busy'));
+    vi.mocked(changeConnectionMetadata).mockRejectedValueOnce(new Error('storage is busy'));
     await engine.approve({ kind: 'create_repo', name: 'new-app', private: true });
     expect(await engine.workspaces()).toHaveLength(1);
   });

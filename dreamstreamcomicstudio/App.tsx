@@ -74,7 +74,7 @@ import {
 import { clearOtherComicIdeaDrafts, seedComicIdeaDraft } from './components/comicstudio/comicIdeaDraft';
 import { forgetHeldStudioPath, holdStudioPath, parseStudioPath, takeHeldStudioPath, withoutSeeds, type StudioPath } from './services/studioPaths';
 import { useChatComicRequests } from './services/chatComicLink';
-import { finishSignInReturn, relaySignInReturn, takeSignInReturn, type SignInReturn } from './services/connectorSignIn';
+import { finishSignInReturn, receiveSignIns, type ReceivedSignIn, type SignInWords } from './services/connectorSignIn';
 import { forgetOtherIdentities, identityKey } from './services/sessionIdentity';
 import type { NewComicMode } from './components/ProjectDashboard';
 import type { PreparedImage } from './components/comicstudio/refs/downscale';
@@ -340,6 +340,16 @@ const ViewTitle: React.FC<{ view: string; ctx: ViewTitleContext; tabKey: string 
   return null;
 };
 
+/** How an account sign-in went. The sign-in window itself is done with, so there the words stay and say so. */
+const saySignIn = ({ connected, title, message }: SignInWords, inItsWindow = false): void => {
+  toast({
+    title,
+    message: inItsWindow ? [message, 'You can close this window.'].filter(Boolean).join(' ') : message,
+    tone: connected && !message ? 'healthy' : 'attention',
+    duration: inItsWindow ? 0 : TOAST_DURATION_MS
+  });
+};
+
 const App: React.FC = () => {
   const { user, loading: authLoading } = useAuth();
   // The main site's member hint cookie follows this tab's session (set while signed in, removed when this tab signs
@@ -440,20 +450,19 @@ const App: React.FC = () => {
   const keyboardInsetHost = currentView === 'comicstudio' || currentView === 'reader' || currentView === 'publiccomic' || (comicsHost.active && currentView === 'dashboard');
   useEffect(() => (keyboardInsetHost ? subscribeKeyboardInset(() => undefined) : undefined), [keyboardInsetHost]);
 
-  // An account sign-in (Google, GitHub) that came back to the app instead of closing its window: as that window it hands
-  // the answer to the page that opened it (Stream Studio on its own host does so too); as the page that went to the
-  // provider itself, because the window was blocked, it finishes the sign-in once the person is known. In any view.
-  const signInReturn = useRef<SignInReturn | null>(null);
+  // An answer to an account sign-in (Google, GitHub) that no page waits for any more: this page went to the provider itself,
+  // was reloaded meanwhile, or thought the window closed (services/connectorSignIn.ts). It is finished once the person is
+  // known, in any view. When this page is the sign-in window, the tab that waits for the answer finishes it.
+  const [signInReturns, setSignInReturns] = useState<readonly ReceivedSignIn[]>([]);
   useEffect(() => {
-    signInReturn.current ??= takeSignInReturn();
-    const back = signInReturn.current;
-    if (!back) return;
-    if (!relaySignInReturn(back, STREAM_HOST_ON ? [window.location.origin, STREAM_ORIGIN] : [window.location.origin])) {
-      if (authLoading) return;
-      void finishSignInReturn(back, !!user).then(({ connected, title, message }) => toast({ title, message, tone: connected && !message ? 'healthy' : 'attention' }));
-    }
-    signInReturn.current = null;
-  }, [authLoading, user]);
+    const origins = STREAM_HOST_ON ? [window.location.origin, STREAM_ORIGIN] : [window.location.origin];
+    return receiveSignIns(origins, (back) => setSignInReturns((waiting) => [...waiting, back]), (words) => saySignIn(words, true));
+  }, []);
+  useEffect(() => {
+    if (authLoading || !signInReturns.length) return;
+    setSignInReturns([]);
+    for (const back of signInReturns) void finishSignInReturn(back, !!user).then((words) => saySignIn(words));
+  }, [authLoading, signInReturns, user]);
 
   // Standalone Stream Studio accounts (confined, and stream_studio is the ONLY active
   // product) live in Stream Studio — send them there once (signed in, when it has its own

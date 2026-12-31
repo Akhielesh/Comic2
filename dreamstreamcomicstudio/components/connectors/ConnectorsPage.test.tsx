@@ -16,6 +16,8 @@ vi.mock('../../services/connectorsApi', () => api);
 const github = vi.hoisted(() => ({ fetchGithubWorkspaces: vi.fn(), revokeGithubWorkspace: vi.fn() }));
 vi.mock('../../services/githubApi', () => github);
 
+import { finishSignInReturn } from '../../services/connectorSignIn';
+
 const gmail: CatalogEntry = {
   id: 'gmail',
   displayName: 'Gmail',
@@ -89,7 +91,7 @@ describe('Connector settings', () => {
     expect(open).toHaveBeenCalledOnce();
     expect(popup.document.body.textContent).toBe('Opening Google…');
     expect(popup.location.href).toBe('');
-    await waitFor(() => expect(api.connectGoogleServices).toHaveBeenCalledWith(['gmail'], expect.stringMatching(/^[A-Za-z0-9_-]{43}$/)));
+    await waitFor(() => expect(api.connectGoogleServices).toHaveBeenCalledWith(['gmail'], { browserChallenge: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) }));
 
     await act(async () => { finish({ authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth' }); });
     expect(popup.location.href).toBe('https://accounts.google.com/o/oauth2/v2/auth');
@@ -156,6 +158,15 @@ describe('GitHub in Connector settings', () => {
     fireEvent.click(row[row.length - 1]);
     return screen.getByRole('dialog', { name: 'Connect GitHub' });
   };
+
+  it('closes its dialog and shows the account when a sign-in it no longer waits for ends well', async () => {
+    await openDialog();
+    api.fetchConnections.mockResolvedValue([octocat]);
+    api.completeSignIn.mockResolvedValue({ ok: true, connected: ['github'] });
+    await act(async () => void (await finishSignInReturn({ grant: 'g'.repeat(43), mine: { secret: 's'.repeat(43), provider: 'github', at: Date.now() } }, true)));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await screen.findByText('octocat')).toBeTruthy();
+  });
 
   it('connects through its own dialog: the window only opens from the button in it', async () => {
     const popup = { document: { title: '', body: { textContent: '' } }, location: { href: '' }, close: vi.fn(), closed: false };

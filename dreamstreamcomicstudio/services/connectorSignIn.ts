@@ -6,18 +6,35 @@
 //   - The window opens inside the click. A browser blocks window.open after a request has been awaited, so it is
 //     reserved first and sent to the provider once the server has answered.
 //   - Only this attempt can finish it. The window comes back with a grant, and nothing is linked until the server gets
-//     that grant from the signed-in person together with the secret made here (services/signInSecret.ts). The secret stays
-//     in memory; only when the window was blocked and this whole page goes to the provider does it wait in this tab.
-//   - The provider returns to the registered API callback, which can be on another DreamStream host, so the window's
-//     message is known by the window it comes from, not by its origin.
-//   - `popup.closed` is not polled: reading it while the window shows the provider's page makes Chrome log a warning on
-//     every read. It is read once, when the person comes back to this page.
+//     that grant from the signed-in person together with the secret made here. The secret stays in this tab
+//     (services/signInSecret.ts, which also says how the answer finds it).
+//   - The answer is known by its attempt or by the window it comes from, not by its origin: the provider returns to the
+//     registered API callback, which can be on another DreamStream host.
+//   - `popup.closed` is a hint. It is also true while the window stands at a provider whose page cuts it off from this
+//     one. So the page is told that the window looks closed, and an answer that still arrives is finished (`finishLate`).
+//     It is not polled: reading it while the window shows the provider's page makes Chrome log a warning on every read.
+//     It is read once, when the person comes back to this page.
 
-import { completeSignIn } from './connectorsApi';
-import { isSignInToken, newSignInSecret, signInChallenge } from './signInSecret';
+import { completeSignIn, type SignInStart } from './connectorsApi';
+import {
+  endAttempt,
+  forgetSecret,
+  keepSecret,
+  keptSecrets,
+  newSignInSecret,
+  offerAnswer,
+  openWithoutSecrets,
+  resumeWaiting,
+  signInChallenge,
+  waitForAnswer,
+  type KeptSecret,
+  type SignInReturn,
+  type SignInWords
+} from './signInSecret';
 
-const RESULT_MESSAGE = 'connector-oauth-result';
-/** A late answer from the window gets this long to arrive before a closed window counts as "closed it". */
+export type { SignInReturn, SignInWords } from './signInSecret';
+
+/** A late answer from the window gets this long to arrive before a window that looks closed is reported as closed. */
 export const CLOSED_GRACE_MS = 700;
 
 export type SignInProvider = 'google' | 'github';
@@ -37,11 +54,13 @@ const PROVIDERS: Record<SignInProvider, Provider> = {
 export type SignInResult =
   /** The sign-in came to an end. `error` can come with `connected`: some services were linked, some were not. */
   | { kind: 'answered'; connected?: string; error?: string }
-  /** The person closed the window before it answered. */
+  /** The window looks closed and has not answered. An answer that still comes is finished all the same, see onSignInReturned. */
   | { kind: 'closed' }
   | { kind: 'timed_out' }
   /** `cancel()` was called, or the page is leaving for the provider's own (the window was blocked). */
   | { kind: 'cancelled' };
+
+type Answered = Extract<SignInResult, { kind: 'answered' }>;
 
 /** The server did not say how it ended: the account may be linked, and only the list of connections knows. */
 export const NO_ANSWER = 'no_answer';
@@ -50,7 +69,7 @@ export interface SignInAttempt {
   /** The browser refused the window: `go` will take this whole page to the provider instead. */
   readonly blocked: boolean;
   /** What the server must be told when it is asked for the provider's address. */
-  challenge(): Promise<string>;
+  start(): Promise<SignInStart>;
   /** Send the window to the provider's sign-in. Throws, and ends the attempt, for any address that is not the provider's. */
   go(authorizationUrl: string): void;
   /** Close the window and stop waiting. Safe to call at any time, also after the end; too late once the window answered. */
@@ -59,38 +78,8 @@ export interface SignInAttempt {
   readonly result: Promise<SignInResult>;
 }
 
-// --- The secret of an attempt that takes this whole page with it ---------------------------------------------------
-
-const LEFT_KEY = 'ds.connectorSignIn';
-/** Longer than the server keeps an attempt. */
-const LEFT_FOR_MS = 25 * 60_000;
-
-interface LeftSecret {
-  secret: string;
-  provider: SignInProvider;
-  at: number;
-}
-
-const forgetLeftSecret = (): void => {
-  try {
-    sessionStorage.removeItem(LEFT_KEY);
-  } catch {
-    /* no storage, so nothing in it */
-  }
-};
-
-const readLeftSecret = (): LeftSecret | null => {
-  try {
-    const left = JSON.parse(sessionStorage.getItem(LEFT_KEY) || 'null') as LeftSecret | null;
-    if (isSignInToken(left?.secret) && Object.hasOwn(PROVIDERS, left.provider) && Math.abs(Date.now() - left.at) < LEFT_FOR_MS) return left;
-  } catch {
-    /* none */
-  }
-  return null;
-};
-
 /** The one request that links the account. Its answer is the only word on how the sign-in went. */
-const finishWithServer = async (grant: string, secret: string): Promise<SignInResult> => {
+const finishWithServer = async (grant: string, secret: string): Promise<Answered> => {
   try {
     const { connected, error } = await completeSignIn(grant, secret);
     return { kind: 'answered', ...(connected.length ? { connected: connected.join(',') } : {}), ...(error ? { error } : {}) };
@@ -100,70 +89,89 @@ const finishWithServer = async (grant: string, secret: string): Promise<SignInRe
   }
 };
 
+/** Finish the sign-in with the answer it got, and end the attempt. */
+const finishAttempt = async (back: SignInReturn, { secret, provider }: KeptSecret): Promise<Answered> => {
+  forgetSecret(secret);
+  const end: Answered = 'error' in back ? { kind: 'answered', error: back.error } : await finishWithServer(back.grant, secret);
+  endAttempt(secret, wordsFor(end, provider));
+  return end;
+};
+
+/** An answer for an attempt whose page has stopped waiting: this app finishes it (App.tsx sets this, through receiveSignIns). */
+let finishLate = (back: ReceivedSignIn): void => void finishSignInReturn(back, true);
+
 /** Open the provider's sign-in window. Call it inside the click, before anything is awaited. */
 export const openSignIn = (provider: SignInProvider): SignInAttempt => {
   const { name, origin, patienceMs } = PROVIDERS[provider];
-  // First of all: a new window starts with a copy of what this tab keeps.
-  forgetLeftSecret();
-  const popup = window.open('', '_blank', 'popup=yes,width=520,height=700');
+  const popup = openWithoutSecrets(() => window.open('', '_blank', 'popup=yes,width=520,height=700'));
   if (popup?.document.body) {
     popup.document.title = `Connect to ${name}`;
     popup.document.body.textContent = `Opening ${name}…`;
   }
-  const secret = newSignInSecret();
+  const mine: KeptSecret = { secret: newSignInSecret(), provider, at: Date.now(), ...(popup ? {} : { whole: true }) };
 
   let resolve!: (result: SignInResult) => void;
   const result = new Promise<SignInResult>((r) => {
     resolve = r;
   });
-  const listening = new AbortController();
+  const watching = new AbortController();
+  /** The caller has been told how it ended, or is about to be. */
   let over = false;
   let grace: number | undefined;
 
-  /** The window is done with: nothing more is heard from it. */
-  const stop = (close: boolean) => {
-    over = true;
-    listening.abort();
-    window.clearTimeout(grace);
-    window.clearTimeout(patience);
-    if (!close) return;
+  const closePopup = () => {
     try {
       popup?.close();
     } catch {
       /* already gone */
     }
   };
-  const finish = (end: SignInResult) => {
+  const settle = () => {
+    over = true;
+    watching.abort();
+    window.clearTimeout(grace);
+    window.clearTimeout(patience);
+  };
+  const stopWaiting = waitForAnswer(mine.secret, popup, (back) => {
+    closePopup();
+    if (over) return finishLate({ ...back, mine });
+    settle();
+    void finishAttempt(back, mine).then(resolve);
+  });
+  /** The caller has waited long enough. The secret stays, for an answer that is still on its way. */
+  const letGo = (end: SignInResult) => {
     if (over) return;
-    stop(end.kind !== 'closed');
+    settle();
     resolve(end);
   };
-
-  const onMessage = (e: MessageEvent) => {
-    if (over || !popup || e.source !== popup) return;
-    const data = e.data as { type?: unknown; grant?: unknown; error?: unknown } | null;
-    if (data?.type !== RESULT_MESSAGE) return;
-    if (!isSignInToken(data.grant)) return finish({ kind: 'answered', error: typeof data.error === 'string' && data.error ? data.error : 'callback_failed' });
-    stop(true);
-    void finishWithServer(data.grant, secret).then(resolve);
+  const cancel = () => {
+    if (over) return;
+    settle();
+    stopWaiting();
+    forgetSecret(mine.secret);
+    closePopup();
+    resolve({ kind: 'cancelled' });
   };
+
   const onReturn = () => {
     if (!popup || document.visibilityState !== 'visible') return;
     window.clearTimeout(grace);
     grace = window.setTimeout(() => {
-      if (popup.closed) finish({ kind: 'closed' });
+      if (popup.closed) letGo({ kind: 'closed' });
     }, CLOSED_GRACE_MS);
   };
-  const patience = window.setTimeout(() => finish({ kind: 'timed_out' }), patienceMs);
-  window.addEventListener('message', onMessage, { signal: listening.signal });
-  window.addEventListener('focus', onReturn, { signal: listening.signal });
-  document.addEventListener('visibilitychange', onReturn, { signal: listening.signal });
+  const patience = window.setTimeout(() => {
+    closePopup();
+    letGo({ kind: 'timed_out' });
+  }, patienceMs);
+  window.addEventListener('focus', onReturn, { signal: watching.signal });
+  document.addEventListener('visibilitychange', onReturn, { signal: watching.signal });
 
   return {
     blocked: !popup,
     result,
-    challenge: () => signInChallenge(secret),
-    cancel: () => finish({ kind: 'cancelled' }),
+    start: async () => ({ browserChallenge: await signInChallenge(mine.secret), ...(popup ? {} : { wholePage: true }) }),
+    cancel,
     go: (authorizationUrl) => {
       if (over) return;
       let target: URL | null = null;
@@ -173,81 +181,126 @@ export const openSignIn = (provider: SignInProvider): SignInAttempt => {
         /* not an address at all */
       }
       if (!target || target.origin !== origin) {
-        finish({ kind: 'cancelled' });
+        cancel();
         throw new Error(`Could not open the ${name} sign-in page.`);
       }
+      const kept = keepSecret(mine);
       if (popup) {
         popup.location.href = target.href;
         return;
       }
-      try {
-        sessionStorage.setItem(LEFT_KEY, JSON.stringify({ secret, provider, at: Date.now() } satisfies LeftSecret));
-      } catch {
-        finish({ kind: 'cancelled' });
+      if (!kept) {
+        cancel();
         throw new Error(`Your browser blocked the ${name} window. Allow pop-ups for this site, then connect again.`);
       }
+      stopWaiting();
       window.location.assign(target.href);
-      finish({ kind: 'cancelled' });
+      letGo({ kind: 'cancelled' });
     }
   };
 };
 
-// --- Coming back without a window that could answer -----------------------------------------------------------------
+// --- Answers that reach the app without a page that waits for them ---------------------------------------------------------
 
-/** What the provider's return left in the address of this page. */
-export type SignInReturn = { grant: string } | { error: string };
+/** An answer this tab can finish: `mine` is the attempt it belongs to, when that is known already. */
+export type ReceivedSignIn = SignInReturn & { mine?: KeptSecret };
 
 /** Read what a sign-in left in the address, once: it leaves the address bar at once, before anything is done with it. */
 export const takeSignInReturn = (): SignInReturn | null => {
   const { hash, pathname, search } = window.location;
   const params = new URLSearchParams(hash.slice(1));
-  const grant = params.get('connector_grant');
-  const error = params.get('connector_error');
+  const [grant, error, attempt] = ['connector_grant', 'connector_error', 'connector_attempt'].map((name) => params.get(name));
   if (!grant && !error) return null;
   window.history.replaceState(window.history.state, '', pathname + search);
-  return grant ? { grant } : { error: error! };
+  return { ...(grant ? { grant } : { error: error! }), ...(attempt ? { attempt } : {}) };
 };
 
+/** The attempt of this tab that an answer in its address belongs to. Without a name it can only be one that took the page along. */
+const attemptOf = async ({ attempt }: SignInReturn): Promise<KeptSecret | undefined> => {
+  const kept = keptSecrets();
+  if (!attempt) return kept.find((one) => one.whole);
+  for (const one of kept) if ((await signInChallenge(one.secret)) === attempt) return one;
+  return undefined;
+};
+
+/** How long another tab has to take the answer this window brings. */
+export const ANSWER_MS = 2000;
+/** Longer than the tab that took it waits for the server. */
+const END_MS = 50_000;
+
+/** What this window came back with, until it is known whose it is. Outside the call: the app may be set up twice. */
+let brought: SignInReturn | null = null;
+
 /**
- * When this page is the sign-in window and could not close: hand the answer to the page that waits for it, at our own
- * addresses only, and close. False when this tab has to finish the sign-in itself.
+ * Receive every sign-in answer that no page waits for. Call it once, when the app starts. `finish` gets the ones this tab has to
+ * finish (finishSignInReturn): it went to the provider itself, it was reloaded while its window was there, or the window
+ * looked closed. When this page is the sign-in window, the answer goes to the tab that waits for it and the window closes;
+ * `say` gets the words for a window that the browser does not let close. An answer that nobody takes is for `finish` too.
+ * `origins`: our own addresses, where a page that opened this window may be. Returns what stops it.
  */
-export const relaySignInReturn = (back: SignInReturn, origins: readonly string[]): boolean => {
-  const opener = window.opener as Window | null;
-  if (!opener || opener === window || readLeftSecret()) return false;
-  for (const origin of origins) {
-    try {
-      opener.postMessage({ type: RESULT_MESSAGE, ...back }, origin);
-    } catch {
-      /* the opener is gone */
-    }
+export const receiveSignIns = (origins: readonly string[], finish: (back: ReceivedSignIn) => void, say: (words: SignInWords) => void): (() => void) => {
+  const before = finishLate;
+  finishLate = finish;
+  const stops = [resumeWaiting(() => true, (back, mine) => finish({ ...back, mine }))];
+
+  let on = true;
+  let timer: number | undefined;
+  brought ??= takeSignInReturn();
+  const back = brought;
+  if (back) {
+    void attemptOf(back).then((mine) => {
+      if (!on) return;
+      brought = null;
+      if (mine) return finish({ ...back, mine });
+      // Once this window has said how it went it is an ordinary page of the app, and the person may be working in it.
+      let said = false;
+      timer = window.setTimeout(() => {
+        said = true;
+        finish(back);
+      }, ANSWER_MS);
+      stops.push(
+        offerAnswer(back, origins, {
+          taken: () => {
+            window.clearTimeout(timer);
+            timer = window.setTimeout(() => say(wordsFor({ kind: 'answered', error: NO_ANSWER })), END_MS);
+            if (!said) window.close();
+          },
+          ended: (words) => {
+            window.clearTimeout(timer);
+            say(words);
+          }
+        })
+      );
+    });
   }
-  window.close();
-  return true;
+  return () => {
+    on = false;
+    finishLate = before;
+    window.clearTimeout(timer);
+    for (const stop of stops) stop();
+  };
 };
 
 const RETURNED = 'dreamstream:connector-sign-in-returned';
-/** Hear that a sign-in which took the whole page there and back has linked an account. Returns the unsubscribe. */
+/** Hear that a sign-in no page waited for has linked an account. Returns the unsubscribe. */
 export const onSignInReturned = (listener: () => void): (() => void) => {
   window.addEventListener(RETURNED, listener);
   return () => window.removeEventListener(RETURNED, listener);
 };
 
-/** Finish a sign-in that took this whole page to the provider and back, and say in plain words how it went. */
-export const finishSignInReturn = async (back: SignInReturn, signedIn: boolean): Promise<{ connected: boolean; title: string; message?: string }> => {
-  const left = readLeftSecret();
-  forgetLeftSecret();
-  if ('error' in back) return { connected: false, title: 'Nothing was connected', message: sentence(signInProblem(back.error, left?.provider)) };
-  if (!left || !signedIn) {
-    const why = left ? 'You are signed out here. Sign in, then connect again.' : 'This tab did not start the sign-in. Connect again from where you started.';
-    return { connected: false, title: 'Nothing was connected', message: why };
+/** Finish a sign-in that no page waited for, and say in plain words how it went. */
+export const finishSignInReturn = async (back: ReceivedSignIn, signedIn: boolean): Promise<SignInWords> => {
+  const mine = back.mine ?? (await attemptOf(back));
+  if ('grant' in back && !(mine && signedIn)) {
+    const message = mine ? 'You are signed out here. Sign in, then connect again.' : 'This tab did not start the sign-in. Connect again from where you started.';
+    const words = { connected: false, title: NOTHING_CONNECTED, message };
+    if (mine) endAttempt(mine.secret, words);
+    return words;
   }
-  const end = await finishWithServer(back.grant, left.secret);
-  if (end.kind !== 'answered') return { connected: false, title: 'Nothing was connected' };
+  if (!mine) return wordsFor({ kind: 'answered', error: 'error' in back ? back.error : undefined });
+  const end = await finishAttempt(back, mine);
   if (end.connected || end.error === NO_ANSWER) window.dispatchEvent(new CustomEvent(RETURNED));
-  const message = end.error ? sentence(signInProblem(end.error, left.provider)) : undefined;
-  if (end.connected) return { connected: true, title: `${connectedName(end.connected)} connected`, message };
-  return { connected: false, title: end.error === NO_ANSWER ? 'The sign-in may not have finished' : 'Nothing was connected', message };
+  return wordsFor(end, mine.provider);
 };
 
 // --- Words ----------------------------------------------------------------------------------------------------------
@@ -256,6 +309,15 @@ const sentence = (words: string): string => `${words.charAt(0).toUpperCase()}${w
 
 /** "google_drive" from the server, as words. */
 export const connectedName = (ids: string): string => ids.replace(/_/g, ' ').replace(/,/g, ', ').replace(/\bgithub\b/g, 'GitHub');
+
+const NOTHING_CONNECTED = 'Nothing was connected';
+
+/** How a sign-in ended, for a notice. */
+const wordsFor = ({ connected, error }: Answered, provider?: SignInProvider): SignInWords => {
+  const message = error ? sentence(signInProblem(error, provider)) : undefined;
+  if (connected) return { connected: true, title: `${connectedName(connected)} connected`, message };
+  return { connected: false, title: error === NO_ANSWER ? 'The sign-in may not have finished' : NOTHING_CONNECTED, message };
+};
 
 /** What an error code means, to follow "Couldn't connect: ". No provider: a page that came back without saying which. */
 export const signInProblem = (code: string, provider?: SignInProvider): string => {

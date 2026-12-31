@@ -3,6 +3,7 @@
 import { isAutomationPath } from '../../../../shared/github.js';
 import { GithubHttpError, route, shortWords, type GithubClient, type Sleep } from './client.js';
 import { GithubError, type GithubPull, type GithubPullDetail } from './contract.js';
+import type { GitRepo } from './git.js';
 import type { RepoDetails } from './reading.js';
 
 const MAX_DIFF_BYTES = 300_000;
@@ -108,11 +109,13 @@ const openPullOf = async (client: GithubClient, repo: RepoDetails, branch: strin
 
 export const openDraft = async (
   client: GithubClient,
+  git: GitRepo,
   repo: RepoDetails,
-  input: { branch: string; baseBranch?: string; title: string; body: string }
+  /** `baseBranch`: where it was asked to go. `startedFrom`: where its branch started, when that is known. */
+  input: { branch: string; baseBranch?: string; startedFrom?: string; title: string; body: string }
 ): Promise<GithubPull> => {
-  const { branch, baseBranch } = input;
-  const base = baseBranch ?? repo.defaultBranch;
+  const { branch, baseBranch, startedFrom } = input;
+  const base = baseBranch ?? startedFrom ?? repo.defaultBranch;
   const title = checkedTitle(input.title, 'pull request');
   const body = checkedBody(input.body, 'description');
   const what = `the repository ${repo.repo}`;
@@ -126,14 +129,21 @@ export const openDraft = async (
     );
   const create = (draft: boolean): Promise<any> => client.json('POST', pullsPath(repo), { body: { title, body, head: branch, base, draft }, what });
 
-  const existing = await openPullOf(client, repo, branch, baseBranch);
+  const existing = await openPullOf(client, repo, branch, baseBranch ?? startedFrom);
   if (existing) return update(existing);
+  if (!baseBranch && startedFrom && !(await git.head(startedFrom))) {
+    const from = shortWords(startedFrom, 80);
+    throw new GithubError(
+      'not_found',
+      `${branch} started from ${from}, and there is no branch ${from} in ${repo.repo} any more. Name the branch this pull request should go into. Into ${repo.defaultBranch} it also brings the commits of ${from} that ${repo.defaultBranch} does not have.`
+    );
+  }
   try {
     return toPull(await create(true));
   } catch (err) {
     if (!(err instanceof GithubHttpError) || err.status !== 422) throw err;
     if (/already exists/i.test(err.detail)) {
-      const made = await openPullOf(client, repo, branch, baseBranch);
+      const made = await openPullOf(client, repo, branch, base);
       if (made) return update(made);
     }
     if (/no commits between/i.test(err.detail)) {
