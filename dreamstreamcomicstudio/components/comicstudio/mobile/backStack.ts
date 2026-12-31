@@ -231,7 +231,7 @@ const finishClose = (id: string) => {
       }
     }
   }
-  if (!stack.length && !closing.size && typeof window !== 'undefined') window.setTimeout(() => !stack.length && !closing.size && stopListening(), 500);
+  if (!stack.length && !closing.size && typeof window !== 'undefined') window.setTimeout(() => !stack.length && !closing.size && !popping.size && stopListening(), 500); // a pop still on its way stops it (onPopState)
 };
 
 /** A layer closed from the UI: drop it now, and its history entry on the next tick (when on top). */

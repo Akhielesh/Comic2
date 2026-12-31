@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import type { AssetRef, ComicDoc } from '../../../shared/comic/doc';
 import { DEFAULT_CAPS, proEditorV2On } from '../../../shared/comic/capabilities';
-import { HISTORY_LAYERS_KEY, LEAVE_SETTLE_MS, historyLayers, layerKey, leaveLayer, openLayers, popLayer, pushLayer, resetBackStack, useBackLayer } from './backStack';
+import { HISTORY_LAYERS_KEY, LEAVE_SETTLE_MS, backStackSettling, historyLayers, layerKey, leaveLayer, openLayers, popLayer, pushLayer, resetBackStack, useBackLayer } from './backStack';
 import { VARIANT_SCREEN_W, VARIANT_THUMB_W, heavyImageAttr, pickVariant, srcSetFor, variantWidthFor } from './media/imageVariants';
 import { BUDGET_DEFAULT, BUDGET_LOW, releasePlan, resetImageBudget, trackedImageCount, useImageBudget } from './media/imageBudget';
 import { useThemeColor } from './useThemeColor';
@@ -62,6 +62,18 @@ describe('backStack (the back gesture closes the top layer first)', () => {
     expect((window.history.state as Record<string, unknown>)[HISTORY_LAYERS_KEY]).toEqual(historyLayers());
     push.mockRestore();
     replace.mockRestore();
+  });
+
+  it('a close is settling until its step back lands, however long that takes', async () => {
+    const back = window.history.back.bind(window.history);
+    const slow = vi.spyOn(window.history, 'back').mockImplementation(() => void setTimeout(back, 700));
+    popLayer(pushLayer('sheet:menu', vi.fn()));
+    await vi.waitFor(() => expect(slow).toHaveBeenCalledOnce());
+    expect(backStackSettling()).toBe(true);
+    await act(async () => {
+      await new Promise((r) => window.addEventListener('popstate', r, { once: true }));
+    });
+    expect(backStackSettling()).toBe(false);
   });
 
   // Leaving from the UI and THEN acting (the readers' Close / Library / legal links, mobile-reading hotfix): the
