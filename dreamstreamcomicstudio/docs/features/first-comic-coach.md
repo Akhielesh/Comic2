@@ -1,7 +1,7 @@
 # The first-comic coach
 
-fn-coach (studio-reach, release 8). A first-time creator gets a quiet guide through their first comic: one plain
-sentence for where the comic stands, a few one-time tips at the moments they matter, and the Studio guide inside the
+fn-coach (studio-reach, release 8). A first-time creator gets a quiet guide through their first comic: one slim line of
+help while the board has the screen to itself, two one-time tips in the page editor, and the Studio guide inside the
 comic. Everyone else sees nothing new except the guide, which now opens inside the comic too.
 
 ## Who gets it
@@ -18,32 +18,37 @@ already returns (the comic's load, New comic's create, `/caps` and every turn), 
 failed or unavailable read never sets it. The kill switch is `COMIC_COACH` (off | admins | all, unset = all;
 docs/infrastructure/ENV_MATRIX.md): off skips the read entirely.
 
-## The trail line
+## One line, and only beside the board
 
-Under the stage strip from 768 px; right under the header on a phone's board (where the strip sits at its top).
-One sentence from SH-A's stage facts (`shared/comic/stage.ts`; it never draws a strip of its own), then **Skip**.
-Ink only, hidden while the on-screen keyboard is up (`html.kb-open`), 44 px targets on touch.
+Under the stage strip from 768 px; right under the header on a phone's board (where the strip sits at its top). It is
+one row at every size: a tip while one is due, else one sentence from the stage facts (`shared/comic/stage.ts`; it never
+draws a strip of its own), then its one button at the end of the row: **Got it** on a tip, **Skip** on a sentence. Ink
+only, hidden while the on-screen keyboard is up (`html.kb-open`), 44 px targets on touch. Its words wrap, so nothing is
+cut at 320 px or with larger text. There is no card, no arrow, no close mark and nothing that floats over the page.
+
+**Nothing while the chat is on the screen** (`chatShown`), on a phone or beside the board: the conversation already says
+what happened and what comes next. The line shows when the board is alone: a phone's board, a tablet's, or a desktop with
+the chat hidden.
 
 | where the comic stands | the sentence |
 |---|---|
 | Story | Tell the Director your idea. A sentence or two is plenty. |
-| Style | Pick a look for your pictures. Nothing is drawn yet. |
-| Plan, nothing planned yet | The Director plans your pages next. Nothing is drawn yet. |
-| Plan, pages planned | Read your plan. Nothing is drawn yet. |
-| Plan behind again on a drawn book (a new, unplanned page) | Tap a panel to fix just that part. |
+| Look | Pick a look for your pictures. Nothing is drawn yet. |
+| Pages, nothing planned yet | The Director plans your pages next. Nothing is drawn yet. |
+| Pages, planned | Read your plan. Nothing is drawn yet. |
+| Pages behind again on a drawn book (a new, unplanned page) | Tap a panel to fix just that part. |
 | Draw, nothing drawn yet | Approve once and your pages draw. |
 | Draw, pages drawing | Your pages are drawing. Keep talking while they do. |
 | Draw with a page drawn, nothing drawing | Tap a panel to fix just that part. |
-| Publish (all drawn, not live) | Read it through, then share it when you’re ready. |
+| Publish (all drawn, none changed, the cover made or not wanted, not live) | Read it through, then share it when you’re ready. |
 
 **Nothing while something waits for the person in the chat** (`coachWaits`): an open question, a live Picked card, the Book
 card, an open approval, a plan of work to approve or resume, a stopped draft, looks to pick, a top-up. The card there says
 what to do, and on a phone the next step under the comic's name points at it; a third voice saying the same is one too
 many. The line comes back when nothing waits.
 
-**Nothing beside a phone's chat** (`phoneChat`): there the conversation is the whole screen, and it already says what
-happened and what comes next. The line shows with the board. In the same way the tip about a page waits until pages are
-on the screen and none is being drawn (`pagesHidden`).
+**Nothing while a page is changed**, and nothing when only the cover is left: the strip's next step is "redraw the changed
+pages" or "make the cover", and "Read it through, then share it" beside it would be a second answer to the same question.
 
 Nothing once the comic is published, and nothing on a handmade book (the Book bench walks its own steps). A young
 creator (an under-13 account, or a young age said in the comic: `youngPersonIn`, the stage strip's own `young`) reads the
@@ -54,45 +59,35 @@ every other one. **Skip** turns the line and the tips off for the account; the S
 
 ## One-time tips
 
-Each comes once per account, one at a time, in this order, when its moment comes:
+Each comes once per account, one at a time, when its moment comes. Two have their place in the line, two in the page
+editor:
 
-| tip | its moment | the words | where it sits from 768 px |
+| tip | its moment | the words | where |
 |---|---|---|---|
-| Your first page | a page is drawn | Fixing a panel draws only that panel again. The rest of the page stays as it is. | in the coach's row |
-| Balloons | the page editor is open on a lettered page | Tap a balloon to change its words, or drag it to move it. | inside the page editor, in its hint slot |
-| Reading | a page is drawn and nothing is drawing | Read shows your comic the way readers will see it. | below the header's Read |
-| Sharing | every page drawn, not live yet | Share puts it out when you’re ready. Readers can read it, never change it. | below the header's Share |
+| Reading | a page is drawn and nothing is drawing | Read shows your comic the way readers will see it. | the line |
+| Sharing | every page drawn, not live yet | Share puts it out when you’re ready. Readers can read it, never change it. | the line, after Reading |
+| Balloons | the page editor is open on a lettered page | Tap a balloon to change its words, or drag it to move it. | the page editor |
+| One panel at a time | the page editor is open on a drawn page | Fixing a panel draws only that panel again, not the page. | the page editor, after Balloons |
 
-- A tip is an Atlas popover (`OVERLAY`, `FOCUS_RING`) with **Got it** and a close mark; **Esc** closes it too, unless a
-  sheet, dialog or menu has the keyboard or the Esc only cancels an input method's composition (`isComposing`, keyCode
-  229: Japanese, Chinese, Korean). Closed is seen, on every device. Using the control a tip points at (Read, Share) is
-  the tip done too: it is seen, and the reader or sheet that control opens never has it over it.
-- The first page's tip says what happens (only that panel is drawn again), not what the row above it already says.
-- The balloon tip's moment is inside the page editor, a full-screen dialog over the studio (it covers the coach row), so
-  it shows in the editor's own one-time hint slot (`guide/editorTip.ts`, the shell's `EditorCoachTipContext`): inside
-  the canvas, or at the top of the side sheet on a landscape phone, at the editor's layer, said as it comes (a status).
-  On touch the editor's own hint ("Tap a balloon to select, drag to move, pinch to zoom, long-press for more.") already
-  says how balloons move, so that one shows and its **Got it** settles both. The coach row never shows or says it.
-- Beside its control a tip is chrome (`Z.chrome`, the header's layer), never a popover above the rest: every sheet, the
-  Share sheet, a dialog and the page editor open over it. It hides with the on-screen keyboard (`html.kb-open`), like
-  the row.
-- On a phone every tip docks in the coach's own row, in flow, so it covers nothing: never the composer and never the
-  board's Draw or Redraw. From 768 px a tip with a control points at it (`placeTip`: below it, above when there is no
-  room, its end edge on the control's, kept 8 px inside the window, recomputed on resize and scroll, never on a timer);
-  one whose control is hidden, or that has none (the page and balloon tips: their neighbours on the board include
-  Draw and Redraw), docks in the row as on a phone.
-- On a short screen (`heightClass` compact: a phone on its side, 568 × 320) the tip takes the row's own line (its words,
-  **Got it** and Skip side by side; the sentence comes back once it goes), so the conversation and the board keep their
-  height.
-- It never takes focus and never blocks input: a polite status, so a screen reader hears it when it comes. If focus was
-  in it when it closes, focus goes to Skip. Skip takes the row (and itself) away: focus goes on to the studio's main
-  region (made focusable for that moment only), never the top of the page.
+- **Got it** or **Esc** closes a tip in the line, unless a sheet, dialog or menu has the keyboard or the Esc only cancels an
+  input method's composition (`isComposing`, keyCode 229: Japanese, Chinese, Korean). Closed is seen, on every device.
+- **Doing the thing is the tip done.** Opening the reader with a page drawn, or pressing Share (`SHARE_CONTROL` in
+  `guide/useCoach.ts`), marks that tip seen, whether or not it was on the screen. So nobody is told about a control they
+  have already used.
+- The tip ids did not change with their places: a tip someone closed before is still seen, and never comes back.
+- The page editor is a full-screen dialog over the studio, so its tips show in its own one-time hint slot
+  (`guide/editorTip.ts`, the shell's `EditorCoachTipContext`): inside the canvas, or at the top of the side sheet on a
+  landscape phone, at the editor's layer, said as it comes (a status). They come with the chat on the screen too, because
+  the editor covers it. On touch the editor's own hint ("Tap a balloon to select, drag to move, pinch to zoom, long-press
+  for more.") already says how balloons move, so that one shows and its **Got it** settles both. The line never shows or
+  says an editor's tip.
+- A tip never takes focus and never blocks input: a polite status, so a screen reader hears it when it comes. If focus was
+  on its button when it closes, focus stays in the line. Skip takes the line (and itself) away: focus goes on to the
+  studio's main region (made focusable for that moment only), never the top of the page.
 - Never while something waits for the person in the chat (the line's own rule above: chipPolicy's `isBlockingCard`, plus a
-  live Picked card and the waiting next steps), never with the reader open, and never in a young or simple voice or for a
-  young creator in any voice: a young or simple first comic starts from KID-4's Simple start, where the sentence is
-  enough.
-- Reduced motion removes its rise. Touches give feedback through `feel()` only (fn-feel's one path, the iPhone app's
-  haptics included).
+  live Picked card and the waiting next steps), never while a page is changed, never with the reader open, and never in a
+  young or simple voice or for a young creator in any voice: a young or simple first comic starts from KID-4's Simple
+  start, where the sentence is enough.
 
 Seen tips and Skip live in the account's Comic Studio preferences (`services/comicVoicePrefs.ts`, `coach: { seen,
 off, resetAt }`): this browser's copy in `try/catch`, synced to the account settings row by `services/cloudSync.ts`. At
@@ -126,27 +121,27 @@ from 768 px) instead of leaving for the landing page's tour (which every other p
 
 ## Files
 
-- `components/comicstudio/guide/guideModel.ts`: steps, sentences, tips, the blocking rule, `coachView`, `placeTip`.
+- `components/comicstudio/guide/guideModel.ts`: steps, sentences, tips, the blocking rule, `coachView`.
 - `components/comicstudio/guide/useCoach.ts`, `CoachLine.tsx`, `StudioGuideSheet.tsx`, `editorTip.ts` (the page
   editor's tip, read by `board/PageEditor.tsx`); mounted by `ComicStudio.tsx`; `GuideGallery.tsx` (Settings → Gallery →
   Comic Studio).
 - `services/comicVoicePrefs.ts` (`coach`, `setComicCoachPrefs`, `mergeComicVoicePrefs`), `services/cloudSync.ts`.
 - `shared/comic/capabilities.ts`, `server/src/comic/access.ts`, `server/src/comic/voice.ts`,
   `server/src/comic/tools/library.ts`.
-- QA scene `first-comic-coach` (`qa/app/scenes/first-comic-coach.tsx`): every step's line, a docked tip on a phone
-  (the row's tips; the balloon tip is the editor's), a tip at its control (`?tip=first_publish` picks Share), and the
+- QA scene `first-comic-coach` (`qa/app/scenes/first-comic-coach.tsx`): every step's line, the tips in the
+  line on a phone and at 320 px (`?tip=first_publish` picks Share; the balloon and panel tips are the editor's), and the
   guide.
 
 ## Tests
 
-`guideModel.test.ts` (stage to sentence, a new page on a drawn book, tips in order, quiet while something waits, seen and Skip,
-a young creator in any voice, the editor's tip, placement at 360 and 1024), `CoachLine.test.tsx` (Skip, docked at 360,
-anchored at 1024 on the chrome layer, hidden with the keyboard, Got it, the close mark and Esc, an IME's Esc, using the
-control, the one-line tip on a short screen), `StudioGuideSheet.test.tsx`, `GuideGallery.test.tsx`,
-`ComicStudio.coach.test.tsx` (the line in the shell at 1280 and on a phone's board, Skip's focus, the balloon tip sent to the
-editor and marked seen), `PageEditor.presentation.test.tsx` (the balloon tip in the editor's hint slot, inside its
-dialog, on desktop and touch), `ComicSidePanel.test.tsx` (the guide opens inside a comic), `cloudSync.comicVoice.test.ts`
-(seen tips join; a reset on one device wins on another), `access.test.ts` (no comic but this one, the cache and its
+`guideModel.test.ts` (stage to sentence, a new page on a drawn book, tips in order, quiet beside the chat, while something
+waits, while a page is changed and while the cover is left, seen and Skip, a young creator in any voice, the editor's
+tips), `CoachLine.test.tsx` (one row, the sentence with Skip, a tip with Got it, Esc, an IME's Esc, where focus goes,
+reduced motion), `StudioGuideSheet.test.tsx`, `GuideGallery.test.tsx`, `ComicStudio.coach.test.tsx` (silent with the
+chat, the line with the board alone, reading and sharing settle their tips, a tip seen before never returns, Skip's focus,
+the balloon and panel tips sent to the editor and marked seen), `PageEditor.presentation.test.tsx` (the balloon tip in the
+editor's hint slot, inside its dialog, on desktop and touch), `ComicSidePanel.test.tsx` (the guide opens inside a comic),
+`cloudSync.comicVoice.test.ts` (seen tips join; a reset on one device wins on another), `access.test.ts` (no comic but this one, the cache and its
 forgetting, a failed read, the kill switch), `comic.firstComic.test.ts` (the route: a first comic's create and load
 carry it, a second comic made right after carries it on neither), `voice.test.ts` (VOICE ≤ 450 with the first comic's
 lines; prompt growth ≤ 15 %; each offer only when it fits), `library.test.ts` (sample art for a first comic),

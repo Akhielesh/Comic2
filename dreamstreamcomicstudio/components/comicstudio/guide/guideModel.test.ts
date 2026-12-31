@@ -96,7 +96,7 @@ describe('stage to sentence', () => {
     const left = facts({ stage: 'publish', done: ['story', 'style', 'plan', 'draw'], pages: 4, planned: 4, drawn: 4, current: 4, cover: 'todo', next: 'publish' });
     expect(stageView(left).next.label).toBe('Make the cover');
     expect(coachStepOf(left)).toBeNull();
-    expect(coachStepOf({ ...left, cover: 'ready' })).toBe('publish');
+    expect(coachStepOf({ ...left, cover: undefined })).toBe('publish');
   });
 
   it('keeps the editor’s tips short enough for its slot: one line, two on a phone', () => {
