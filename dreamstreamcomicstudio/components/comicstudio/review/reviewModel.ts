@@ -7,7 +7,7 @@
 
 import type { ClientAction, ComicDoc } from '../../../shared/comic/doc';
 import type { DocOp, StudioAction } from '../../../shared/comic/ops';
-import { bookReview, type ReviewLine, type ReviewPlace } from '../../../shared/comic/bookReview';
+import { bookReview, nothingNoted, type ReviewLine, type ReviewPlace } from '../../../shared/comic/bookReview';
 import type { DeviceId } from '../../../shared/comic/deviceProof';
 import { directorNotes, type DirectorNote, type DirectorNotePanelFix } from '../../../shared/comic/directorNotes';
 import { withDismissed } from '../../../shared/comic/noteQuiet';
@@ -40,8 +40,8 @@ export interface ReviewList {
   /** Notes about the plan that change nothing a reader sees: a closed group, never in the number. */
   plan: ReviewRow[];
   aside: ReviewRow[];
-  /** None of the drawn pages has a check of its own: "every check passed" would be a claim. */
-  unchecked?: boolean;
+  /** What it says when nothing was noted: the chat's own words, which never call a page without a check fine. */
+  empty: string;
 }
 
 const pagesWords = (ns: readonly number[]): string => (ns.length > 1 && ns[ns.length - 1] - ns[0] === ns.length - 1 ? `Pages ${ns[0]} to ${ns[ns.length - 1]}` : `${ns.length} pages`);
@@ -112,7 +112,7 @@ export const reviewList = (doc: ComicDoc, say: (text: string) => string = (t) =>
     // A check that could not read the picture is no check, and nothing about the plan: the chat says so too.
     plan: all.filter((n) => !n.dismissed && n.source !== 'page_check' && !listed.has(n.key)).map((n) => rowOfNote(n)),
     aside: all.filter((n) => n.dismissed).map((n) => ({ ...rowOfNote(n), ...(asideWords.has(n.key) ? { text: asideWords.get(n.key)! } : {}) })),
-    ...(review.drawn > 0 && review.unchecked.length === review.drawn ? { unchecked: true } : {})
+    empty: say(nothingNoted(doc, review))
   };
 };
 
@@ -155,7 +155,7 @@ export const REVIEW_FAILED = 'That could not be done just now. Nothing changed; 
 export const notesSummary = (list: ReviewList): string => {
   const live = list.rows.length;
   const aside = list.aside.length;
-  if (!live && !aside) return list.unchecked ? 'Nothing noted: these pages have no check of their own.' : 'Nothing to look at: every check passed.';
+  if (!live && !aside) return list.empty;
   const head = live === 0 ? 'Nothing left to look at' : `${live} ${live === 1 ? 'thing' : 'things'} to look at`;
   return aside ? `${head} · ${aside} set aside` : head;
 };

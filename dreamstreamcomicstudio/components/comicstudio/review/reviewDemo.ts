@@ -57,6 +57,7 @@ export const listOfNotes = (notes: readonly DirectorNote[], more: Partial<Review
   rows: notes.filter((n) => !n.dismissed).map((n) => rowOfNote(n)),
   plan: [],
   aside: notes.filter((n) => n.dismissed).map((n) => rowOfNote(n)),
+  empty: 'Nothing noted.',
   ...more
 });
 

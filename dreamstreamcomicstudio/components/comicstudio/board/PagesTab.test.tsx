@@ -1018,6 +1018,27 @@ describe('PagesTab', () => {
       expect(within(screen.getByTestId('cover-card')).queryByRole('button', { name: /^Make/ })).toBeNull();
     });
 
+    it('while the changed pages are being drawn the cover still waits, and its button comes when the last page is there', () => {
+      const outdated: Edit = (d) => void (d.cover.render = { status: 'stale', history: [], asset: asset('u/proj/cover.png', { w: 1000, h: 1500 }) });
+      const drawing = twelve(true, (d) => {
+        outdated(d);
+        d.pages.slice(3).forEach((p, i) => void (p.render = { ...p.render, status: i ? 'queued' : 'rendering' }));
+      });
+      const view = render(<PagesTab studio={dollarStudio(drawing)} doc={drawing} />);
+      expect(within(screen.getByTestId('cover-card')).queryByRole('button', { name: /^Make/ })).toBeNull();
+      expect(words()).not.toMatch(MONEY);
+      const done = twelve(true, outdated);
+      view.rerender(<PagesTab studio={dollarStudio(done)} doc={done} />);
+      expect(within(screen.getByTestId('cover-card')).getByRole('button', { name: /^Make another cover/ })).toBeInTheDocument();
+    });
+
+    it('an older cover the safety check holds back has one price: Redraw safer', () => {
+      const doc = twelve(true, (d) => void (d.cover.render = { status: 'stale', history: [], asset: asset('u/proj/cover.png', { safety: { assessed: 'X', at: 1 } }) }));
+      render(<PagesTab studio={dollarStudio(doc)} doc={doc} />);
+      expect(selling().map((b) => b.textContent)).toEqual([expect.stringMatching(/^Redraw safer · /)]);
+      expect(cardPrices()).toEqual([]);
+    });
+
     it('while the look is being picked, the one line is about the look, on the header and on an empty tab', () => {
       const looks: Edit = (d) => {
         d.workPlan = plan('proposed');

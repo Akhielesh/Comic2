@@ -44,7 +44,7 @@ import { compactOps } from '../undo.js';
 import { compileChangeInstruction, redrawPicks } from './instruction.js';
 import { pageStaysStale, pageWideStale } from './redrawMeta.js';
 import { lightLayersOn } from './light.js';
-import { everyPageHasPicture, pageChanged, pageToTryAgain } from './pictured.js';
+import { everyPageHasPicture, pageChanged } from './pictured.js';
 import { pinsRegion, sayingPins, spotInstruction, spotLines } from './pins.js';
 
 const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
@@ -368,7 +368,7 @@ export interface ChangedPagesOffer {
   pageIds: string[];
   /** The pages that changed (page.n), ascending: with the ones left out because their words do not fit. */
   changedNs: number[];
-  /** Pages it draws because their last drawing failed (page.n), ascending. Each still has its earlier picture. */
+  /** The other pages it draws (page.n), ascending: their last drawing failed, or the safety check holds it back. */
   againNs: number[];
   /** Character pictures it draws first (they are in the price). */
   sheets: number;
@@ -378,8 +378,8 @@ export interface ChangedPagesOffer {
  * The changed pages as one job, or null while something else is the way: a page has no picture yet, one page alone is
  * left to draw, or a panel can be drawn again on its own (cheaper than its page). The price is the chat's
  * (quoteRenderPages, as "Draw all pages" is quoted): pages whose words do not fit are left out, a page whose last drawing
- * failed comes along, and a picture the pages share is counted once. The cover is never in it. `tray`: the board's own
- * reading, when the caller has it.
+ * failed or is held back by the safety check comes along, and a picture the pages share is counted once. The cover is
+ * never in it. `tray`: the board's own reading, when the caller has it.
  */
 export function changedPagesOffer(doc: ComicDoc, o: Pick<TrayOptions, 'byok' | 'prices'>, tray: RedrawTray = boardTray(doc, o)): ChangedPagesOffer | null {
   if (!everyPageHasPicture(doc)) return null;
@@ -397,13 +397,15 @@ export function changedPagesOffer(doc: ComicDoc, o: Pick<TrayOptions, 'byok' | '
   const covered = new Set([...quote.pageIds, ...(quote.heldBackIds ?? [])]);
   if (covered.size < 2 || jobs.some((i) => !covered.has(i.pageId))) return null;
   const drawn = doc.pages.filter((p) => quote.pageIds.includes(p.id)).sort((a, b) => a.n - b.n);
+  const pageNs = drawn.map((p) => p.n);
+  const changedNs = [...new Set(jobs.map((i) => i.pageN))].sort((a, b) => a - b);
   return {
     action: { type: 'render_pages', quotedUsd: quote.usd },
     usd: quote.usd,
-    pageNs: drawn.map((p) => p.n),
+    pageNs,
     pageIds: drawn.map((p) => p.id),
-    changedNs: [...new Set(jobs.map((i) => i.pageN))].sort((a, b) => a - b),
-    againNs: drawn.filter(pageToTryAgain).map((p) => p.n),
+    changedNs,
+    againNs: pageNs.filter((n) => !changedNs.includes(n)),
     sheets: quote.sheetIds.length
   };
 }

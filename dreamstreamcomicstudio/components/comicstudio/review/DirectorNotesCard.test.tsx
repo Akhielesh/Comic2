@@ -9,7 +9,7 @@ import { makeQaDoc } from '../testing/qaFixtures';
 import { DirectorNotesCard } from './DirectorNotesCard';
 import { DEMO_CHANGED, DEMO_NOTES, DEMO_PLAN, listOfNotes } from './reviewDemo';
 import { dismissAllOps, dismissOps, fixRunOf, lookCloserText, notesSummary, reviewList, rowOfNote, type ReviewRow } from './reviewModel';
-import { bookReview } from '../../../shared/comic/bookReview';
+import { bookReview, nothingNoted } from '../../../shared/comic/bookReview';
 import { directorNotes } from '../../../shared/comic/directorNotes';
 import { applyOps } from '../../../shared/comic/ops';
 import { pageSpecHash, type ComicDoc, type Page } from '../../../shared/comic/doc';
@@ -90,7 +90,7 @@ describe('one row for many pages, and the plan’s small things', () => {
   it('a row for many pages opens to its pages, each with its own buttons', () => {
     const onOpen = vi.fn();
     const onShow = vi.fn();
-    render(<DirectorNotesCard list={{ rows: [DEMO_CHANGED], plan: [], aside: [] }} onOpen={onOpen} onShow={onShow} />);
+    render(<DirectorNotesCard list={listOfNotes([], { rows: [DEMO_CHANGED] })} onOpen={onOpen} onShow={onShow} />);
     expect(screen.getByRole('status')).toHaveTextContent('1 thing to look at');
     const row = document.querySelector('[data-note="changed:book"]') as HTMLElement;
     expect(row).toHaveTextContent('Pages 1 to 5');
@@ -220,12 +220,27 @@ describe('reviewModel', () => {
     expect(isLookTurn(lookCloserText(3))).toBe(true);
   });
   it('the summary line', () => {
-    expect(notesSummary(listOfNotes([]))).toBe('Nothing to look at: every check passed.');
     expect(notesSummary(listOfNotes([DEMO_NOTES[4]]))).toBe('Nothing left to look at · 1 set aside');
     expect(notesSummary(listOfNotes([DEMO_NOTES[0]]))).toBe('1 thing to look at');
     // The plan's small things are never in the number.
-    expect(notesSummary(listOfNotes([], { plan: [rowOfNote(DEMO_PLAN)] }))).toBe('Nothing to look at: every check passed.');
-    // Pages without a check of their own passed none.
-    expect(notesSummary(listOfNotes([], { unchecked: true }))).toBe('Nothing noted: these pages have no check of their own.');
+    expect(notesSummary(listOfNotes([], { plan: [rowOfNote(DEMO_PLAN)] }))).toBe('Nothing noted.');
+  });
+  it('with nothing noted it says what the chat says, and never that a page without a check is fine', () => {
+    // Drawn pages with nothing on them: checked, partly checked, not checked.
+    const quiet = (checked: number): ComicDoc => {
+      const book = reviewDemoDoc(4, {});
+      return { ...book, pages: book.pages.map((p, i) => (i < checked ? p : { ...p, render: { ...p.render, qc: undefined } })) };
+    };
+    for (const [checked, words] of [
+      [4, 'Nothing noted. These are the checks made when each page was drawn, not a new look at the pictures.'],
+      [1, 'Nothing noted. These are the checks made when each page was drawn, not a new look at the pictures.'],
+      [0, 'None of the drawn pages has a check of its own, so nothing is noted.']
+    ] as const) {
+      const made = quiet(checked);
+      const list = reviewList(made);
+      expect(list.rows).toEqual([]);
+      expect(notesSummary(list)).toBe(words);
+      expect(notesSummary(list)).toBe(nothingNoted(made, bookReview(made)));
+    }
   });
 });

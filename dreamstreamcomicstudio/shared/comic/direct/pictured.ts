@@ -18,6 +18,3 @@ export const everyPageHasPicture = (doc: Pick<ComicDoc, 'pages'>): boolean =>
  */
 export const pageChanged = (doc: ComicDoc, page: Page): boolean =>
   page.panels.length > 0 && !!page.render.asset?.path && canServeToOwner(page.render.asset) && (page.render.status === 'stale' || isPageStale(doc, page));
-
-/** The page still has its earlier picture, and the last try to draw it again did not work. */
-export const pageToTryAgain = (page: Page): boolean => page.panels.length > 0 && !!page.render.asset?.path && page.render.status === 'failed';
