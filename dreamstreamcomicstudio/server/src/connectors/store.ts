@@ -243,7 +243,7 @@ export const saveCredentials = async (
   tokens: TokenSet
 ): Promise<void> => {
   const access = encryptSecret(tokens.accessToken);
-  if (!access) throw new Error('encryption unavailable (SUPABASE_SERVICE_ROLE_KEY not set)');
+  if (!access) throw new Error('encryption unavailable (neither SECURE_STORE_KEY nor SUPABASE_SERVICE_ROLE_KEY is set)');
   const refresh = tokens.refreshToken ? encryptSecret(tokens.refreshToken) : null;
 
   const { error } = await getSupabaseAdmin().from('connection_credentials').upsert(

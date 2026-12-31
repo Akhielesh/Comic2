@@ -231,7 +231,9 @@ the Comic2 service (it auto-deploys from `Dreamstrream-v1`); (2) set `"BACKEND_T
 in `api-proxy/wrangler.jsonc` (`BACKEND_ORIGIN` already points at
 `comic2-production.up.railway.app`) and push. Also restore `EMAIL_PUBLIC_BASE_URL` /
 `GOOGLE_OAUTH_REDIRECT_URL` on Railway if you want them on the Railway domain (both work
-through `dreamstreamstudio.ai` either way). Switching back to Cloudflare is the reverse var.
+through `dreamstreamstudio.ai` either way). Its variables are from 2026-10: before any traffic reaches it, copy
+`SECURE_STORE_KEY` and the current `SUPABASE_SERVICE_ROLE_KEY` there, or it cannot open what is stored encrypted
+(`live-security-runbook.md` §1). Switching back to Cloudflare is the reverse var.
 
 **Before you lift Railway's usage limit for any reason** (for example to download the old Adminak
 database from its volume), know that Railway then restarts everything it was running, and the old

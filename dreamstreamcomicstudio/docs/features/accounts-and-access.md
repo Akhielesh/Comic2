@@ -133,6 +133,12 @@ Comic Studio handle (profiles, comments, the gallery) and is never changed by a 
   before the welcome code, the code step's **Your name** (filled with the account's name). Settings → Scenes has an
   optional **On-stream name** that overrides it for streams only; left empty (the new
   default) the studio uses the account name, so renames flow through.
+- **Typed and not saved.** DreamStream's Profile form (`components/account/profileDraft.ts`) keeps the fields a person
+  changed (username, name, phone, date of birth, photo) while they visit another studio view and come back, says "Not
+  saved yet" beside Save, and offers **Discard changes**. These are personal, so the draft is in the page's memory only,
+  keyed by account: a reload, or a page of its own such as Stream Studio, ends it. A saved field leaves it, also when
+  the save lands after the person left; a sign-out or another account drops it all (`forgetOtherIdentities`). A photo
+  still uploading at a Discard or a sign-out is dropped with it.
 - **Privacy.** For Stream Studio members the name is visible to their nursery members
   and searchable by other members (as Stream Studio names always were); the field's help
   text says so. People without a membership expose nothing new.

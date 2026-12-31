@@ -11,6 +11,8 @@ const FAKE = {
   xai: `xai-${'0'.repeat(80)}`,
   nvidia: `nvapi-${'test-0000'.repeat(7)}`,
   google: `AIza${'Test_0000-'.repeat(4)}`,
+  supabaseSecret: `sb_secret_${'test0000'.repeat(3)}_test0000`,
+  supabasePublic: `sb_publishable_${'test0000'.repeat(3)}_test0000`,
   jwt: `eyJ${'a'.repeat(20)}.eyJ${'b'.repeat(30)}.${'c'.repeat(40)}`
 };
 
