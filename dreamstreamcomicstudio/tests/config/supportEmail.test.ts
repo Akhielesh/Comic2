@@ -7,21 +7,16 @@
 //   - SUPPORT_EMAIL itself (server code spells it by hand: it does not import components/; this pins those spellings);
 //   - PRIVACY_EMAIL, in components/legal/contacts.ts only: the routed privacy mailbox's one declaration (production
 //     added it with the Comics home release; it is for the legal pages' privacy requests, never a support contact).
-//     Any other file that spells it by hand still fails here;
-//   - components/ComicReader.tsx's footer (Atlas #263 owns that line; D9's exception);
-//   - live/** (Stream Studio, left as it is until its owner confirms; D9's exception — not under these roots).
+//     Any other file that spells it by hand still fails here.
+// Stream Studio (live/) is scanned like the rest: its help and its Support link write to the same mailbox.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PRIVACY_EMAIL, SUPPORT_EMAIL } from '../../components/legal/contacts';
 
 const ROOT = join(__dirname, '..', '..');
-const SOURCE_ROOTS = ['App.tsx', 'index.tsx', 'components', 'contexts', 'hooks', 'services', 'shared', 'server/src'];
-const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', '.git', 'coverage', 'live']);
-/** Files that may carry another address, each with its reason. */
-const EXCEPTIONS: Record<string, string> = {
-  'components/ComicReader.tsx': 'the reader footer contact line is Atlas #263’s (D9 exception)'
-};
+const SOURCE_ROOTS = ['App.tsx', 'index.tsx', 'components', 'contexts', 'hooks', 'live', 'services', 'shared', 'server/src'];
+const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', '.git', 'coverage']);
 /** One more address a single file may carry: exactly this address, in exactly this file (its declaration). */
 const DECLARED: Record<string, string> = {
   'components/legal/contacts.ts': PRIVACY_EMAIL
@@ -53,7 +48,6 @@ describe('one support mailbox on every surface (D9)', () => {
     const offenders: string[] = [];
     for (const file of files) {
       const rel = relative(ROOT, file).split('\\').join('/');
-      if (EXCEPTIONS[rel]) continue;
       const src = readFileSync(file, 'utf8');
       for (const m of src.matchAll(ADDRESS)) {
         const address = m[0].toLowerCase();
@@ -64,8 +58,7 @@ describe('one support mailbox on every surface (D9)', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('the exceptions still exist (a stale entry would hide a regression elsewhere)', () => {
-    for (const rel of Object.keys(EXCEPTIONS)) expect(statSync(join(ROOT, rel)).isFile(), rel).toBe(true);
+  it('the declaring file still exists (a stale entry would hide a regression elsewhere)', () => {
     for (const rel of Object.keys(DECLARED)) expect(statSync(join(ROOT, rel)).isFile(), rel).toBe(true);
   });
 

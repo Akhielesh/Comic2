@@ -69,8 +69,18 @@ Last updated: 2026-12-31, with the comic chat's second round (the web app comes 
 | #380 | The comic chat knows what a book is, and says one thing at a time (below). |
 | #383 | The Library as a film service that a person can arrange (below). |
 | #386 | The comic chat answers what is asked, and every finished page says its next step (below). |
+| #387 | Privacy: a photo keeps only its picture, one support address, and a Privacy page that says what the product does (below). |
 
-## In this release (#386, the comic chat again)
+## In this release (#387, privacy)
+
+- **A photo keeps only its picture.** Where and when it was taken, the camera and anything a phone keeps behind the
+  picture are left out before it leaves the device: in the older comic editors, the cover designer, the page studio and
+  for a profile picture (`services/photoPrivacy.ts`). A JPEG, PNG or WebP is not compressed again. An iPhone's own format
+  (HEIC), AVIF and TIFF are drawn again; where the browser cannot open one, the person is asked for a JPEG.
+- **The Privacy page** names what an account keeps and which companies receive words and pictures for which feature.
+- **One support address** everywhere, held by a test.
+
+## Shipped in #386 (the comic chat again)
 
 - **"Review my comic"** answers in the chat at once and free, from the checks made when each page was drawn: one card, page
   by page, with a small picture, the fault in plain words and one button. A complaint ("page 3 looks wrong") brings the
@@ -239,8 +249,8 @@ given step, and can never send, spend or share. No SQL.
 
 ## Building now
 
-- **Privacy** (built; in checks): photos leave the device without their hidden data in the older editors and as a profile
-  picture too, one support address everywhere, and a privacy page that says who receives what.
+- **One answer to "what now?"** (built; in checks): the chat, the stages above it and the board name the same next step
+  at one price, a drawn page is a page with a picture, and a look is chosen by looking at it.
 - **Later in the chat:** panel motion, and a chat that knows the whole book.
 
 **Waiting:** the native iPhone and iPad app (#373 and the wave after it) is paused while the web app comes first. What it
