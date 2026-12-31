@@ -18,6 +18,9 @@ if (!supabaseUrl || !supabaseAnonKey) {
 }
 if (!supabaseServiceRoleKey) {
     console.warn('SERVER: Missing SUPABASE_SERVICE_ROLE_KEY. Server-side storage writes are disabled.');
+} else {
+    // Which of the two kinds this process uses, never the key: the old pair may only be switched off after this says "new".
+    console.log(`[supabase] service key: ${supabaseServiceRoleKey.startsWith('sb_secret_') ? 'new' : 'old'} format`);
 }
 
 export const supabase = createClient(safeSupabaseUrl, safeSupabaseAnonKey, {

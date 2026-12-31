@@ -263,8 +263,10 @@ the pages. Every part but the drawn cover is made by software and free, and ever
     language, across a restart and when a page is drawn again later, with nothing stored.
   - `set_book` (free): page numbers, the maker's name (refused unless the person wrote that name in this conversation),
     The End, what it says, credits, back cover and blurb, title page, Meet the cast, no cover. `set_cover_words` (free):
-    title, tagline, the line above the title, the badge, the name and date. Neither ever draws. On a cover with its
-    title painted in, the reply says that a new title shows the next time it is drawn.
+    title, tagline, the line above the title, the badge, the name and date. Neither ever draws. A name nobody
+    gave is never printed: the maker's name, a credit line's name ("Art by …") and the cover's name and date are refused
+    unless the person wrote them here or the name is already on the book (`madeUp`); today's date is the one date the
+    studio may fill in. On a cover with its title painted in, the reply says that a new title shows the next time it is drawn.
 - **Tests:** `shared/comic/bookParts.test.ts`, `lettering/coverByline.test.ts`, `composition/pageNumbers.test.ts`,
   `server/src/comic/tools/bookWords.test.ts`, `publication/snapshot.book.test.ts`, `sanitize/timeline.test.ts`,
   `simple/BookParts.test.tsx`, `board/PagesTab.test.tsx`, `board/CoverTab.test.tsx`.
