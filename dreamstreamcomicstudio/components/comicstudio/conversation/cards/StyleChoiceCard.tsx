@@ -54,7 +54,8 @@ export const StyleChoiceCard: React.FC<{ card: StyleChoiceData; studio: ComicStu
   const { run, isPending } = useAction(studio.act, { guard });
   const cost = useCostFormat(studio);
   const prices = useStudioPrices(studio);
-  const [open, setOpen] = useState<number | null>(null);
+  // The look open large, by its id: one that gets ready meanwhile never takes its place.
+  const [open, setOpen] = useState<string | null>(null);
   const [asking, setAsking] = useState<StyleOption | null>(null);
   const question = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -72,6 +73,7 @@ export const StyleChoiceCard: React.FC<{ card: StyleChoiceData; studio: ComicStu
   const drawing = looks.filter(isBusy).length;
   const { rating } = effectiveRating(doc, studio.caps?.ratingCeiling);
   const shown = looks.filter((o) => lookPictureOf(o, rating) === 'open');
+  const openAt = shown.findIndex((o) => o.id === open);
   const failed = looks.filter((o) => o.render.status === 'failed');
   const picking = looks.some((o) => isPending(`pick:${o.id}`));
   const isUnsignable = unsignableOf(studio);
@@ -143,7 +145,7 @@ export const StyleChoiceCard: React.FC<{ card: StyleChoiceData; studio: ComicStu
                       <button
                         type="button"
                         data-look-picture={o.id}
-                        onClick={() => setOpen(shown.indexOf(o))}
+                        onClick={() => setOpen(o.id)}
                         onPointerEnter={warmViewer}
                         onFocus={warmViewer}
                         aria-busy={isPending(`pick:${o.id}`) || undefined}
@@ -241,7 +243,7 @@ export const StyleChoiceCard: React.FC<{ card: StyleChoiceData; studio: ComicStu
           </GhostButton>
         )}
       </div>
-      {open !== null && shown.length > 0 && (
+      {openAt >= 0 && (
         <Suspense fallback={null}>
           <LookViewer
             label={title}
@@ -250,8 +252,8 @@ export const StyleChoiceCard: React.FC<{ card: StyleChoiceData; studio: ComicStu
               src: frameSources(studio.urlFor, option.render.asset, { maxW: VIEW_MAX_W, sizes: '100vw' }).url,
               thumb: tileSources(studio.urlFor, option.render.asset, undefined, isUnsignable).url
             }))}
-            index={open}
-            onIndex={setOpen}
+            index={openAt}
+            onIndex={(i) => setOpen(shown[i]?.id ?? null)}
             onClose={() => setOpen(null)}
             chosenId={chosenId}
             busy={picking}

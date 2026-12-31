@@ -101,10 +101,13 @@ export const gateReasonCopy = (gate: Gate, doc: ComicDoc, cost: CostFormat = DOL
   }
 };
 
-/** The looks a page is about to be drawn in, when they are known by name ("Page 1 in 4 looks"), or null. */
+/**
+ * The looks a page is about to be drawn in, when every one of them is a ready look ("Page 1 in 4 looks"), or null. With one
+ * in the person's own words among them the card's summary names them all: the tiles would show, and a swap send, only some.
+ */
 export const gatePageLooks = (gate: Gate, doc: ComicDoc): { pageId: string; n: number; presetIds: string[] } | null => {
   const action = gate.action;
-  if (action.type !== 'render_style_options' || typeof action.pageId !== 'string' || !Array.isArray(action.presetIds)) return null;
+  if (action.type !== 'render_style_options' || typeof action.pageId !== 'string' || !Array.isArray(action.presetIds) || action.directions?.length) return null;
   const page = findPage(doc, action.pageId);
   const presetIds = [...new Set(action.presetIds)].filter((id): id is string => typeof id === 'string' && !!getStylePreset(id));
   return page && presetIds.length > 1 && presetIds.length === action.presetIds.length ? { pageId: page.id, n: page.n, presetIds } : null;

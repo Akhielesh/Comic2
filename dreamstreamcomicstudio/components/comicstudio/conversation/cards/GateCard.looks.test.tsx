@@ -81,16 +81,20 @@ describe('GateCard reason line under a governed stored "never"', () => {
   });
 });
 
-/** How many columns a `grid-template-columns` of looksColumns makes in a box this wide (as the browser counts auto-fit). */
-const columnsAt = (rule: string, width: number, rootPx = 16, gap = 6): number => {
+/**
+ * How many columns a `grid-template-columns` of looksColumns makes in a box this wide (as the browser counts auto-fit).
+ * The space between two tiles (gap-1.5) grows with the text, so the rule has to as well: its lengths are read in rem.
+ */
+const columnsAt = (rule: string, width: number, rootPx = 16): number => {
   const plain = /^repeat\((\d+), minmax\(0(?:px)?, 1fr\)\)$/.exec(rule);
   if (plain) return Number(plain[1]);
   const m = /^repeat\(auto-fit, minmax\(calc\(clamp\((.+), \(([\d.]+)rem - 100%\) \* (\d+), (.+)\)\), 1fr\)\)$/.exec(rule);
   if (!m) throw new Error(`not the looks' rule: ${rule}`);
   const len = (part: string): number => {
-    const [, pct, px] = /^([\d.]+)% - ([\d.]+)px$/.exec(part)!;
-    return (Number(pct) / 100) * width - Number(px);
+    const [, pct, size, unit] = /^([\d.]+)% - ([\d.]+)(px|rem)$/.exec(part)!;
+    return (Number(pct) / 100) * width - Number(size) * (unit === 'rem' ? rootPx : 1);
   };
+  const gap = 0.375 * rootPx;
   const least = Math.max(len(m[1]), Math.min((Number(m[2]) * rootPx - width) * Number(m[3]), len(m[4])));
   return Math.floor((width + gap) / (least + gap));
 };
@@ -213,9 +217,30 @@ describe('the approval of page 1 in four looks', () => {
     // The desktop split, and a card opened wide.
     expect(columnsAt(rule, 317)).toBe(4);
     expect(columnsAt(rule, 640)).toBe(4);
-    // Much larger text asks for more room: the names stay whole.
+    // Larger text asks for more room: two by two sooner, and at every size the row is whole or halved, never three and one.
+    expect(columnsAt(rule, 324, 20)).toBe(2);
     expect(columnsAt(rule, 324, 24)).toBe(2);
+    for (const root of [14, 16, 18, 20, 24, 32])
+      for (let width = 230; width <= 900; width += 10) expect(columnsAt(rule, width, root), `${width} px, text ${root} px`).toBe(width < 17.5 * root ? 2 : 4);
     expect([2, 3, 5, 6].map((n) => columnsAt(looksColumns(n), 254))).toEqual([2, 3, 3, 3]);
+  });
+
+  it('with looks in the person’s own words beside the ready ones, the card names all of them instead of showing half', () => {
+    const { doc, looks } = pageDoc();
+    const summary = 'Page 1 in 4 looks: Noir ink, Webtoon, Ink dots and Soft wash · ≈ $0.36.';
+    const directions = [
+      { name: 'Ink dots', spec: 'Fine ink dots.' },
+      { name: 'Soft wash', spec: 'Pale washes.' }
+    ];
+    const gate: Gate = { ...doc.gate!, summary, action: { type: 'render_style_options', pageId: looks.pageId, presetIds: ['noir-ink', 'webtoon-cel'], directions } };
+    const studio = makeFakeStudio({ doc: { ...doc, gate } });
+    render(<CardRenderer card={card} studio={studio} />);
+    expect(screen.getByText(summary)).toBeInTheDocument();
+    expect(screen.queryByText(/drawn 2 times/)).toBeNull();
+    // A swap sends ready looks only, so it would drop the two in their words.
+    expect(screen.queryByRole('list', { name: 'The looks' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Approve/ }));
+    expect(studio.act).toHaveBeenCalledWith({ type: 'approve_gate', gateId: 'gate_1' });
   });
 
   it('looks thought of for the story (no names yet), or a page that is gone, keep the plain card', () => {

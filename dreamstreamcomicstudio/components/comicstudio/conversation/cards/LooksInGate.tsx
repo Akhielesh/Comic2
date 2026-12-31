@@ -23,20 +23,18 @@ export interface LooksInGateProps {
   presentation?: 'sheet' | 'popover';
 }
 
-/** The space between two tiles (gap-1.5). */
-const GAP = 6;
 /** Four looks fit in one row from this width of the card's inside: a 360 px phone has room for them, a 320 px one has not. */
 const ROW_FROM = '17.5rem';
 
 /**
  * The columns of the looks. Two, three, five or six of them need no switch. Four measure the card itself: the least a tile
  * may be is a quarter of a wide card and half of a narrow one, so the row is whole or two by two, never three and one.
+ * What is taken off each is a little over its part of the space between the tiles (gap-1.5), in rem because that space
+ * grows with the reader's text.
  */
 export const looksColumns = (count: number): string => {
   if (count !== 4) return `repeat(${count === 2 ? 2 : 3}, minmax(0, 1fr))`;
-  const quarter = `25% - ${GAP - 1}px`;
-  const half = `50% - ${GAP / 2 + 1}px`;
-  return `repeat(auto-fit, minmax(calc(clamp(${quarter}, (${ROW_FROM} - 100%) * 999, ${half})), 1fr))`;
+  return `repeat(auto-fit, minmax(calc(clamp(25% - 0.3125rem, (${ROW_FROM} - 100%) * 999, 50% - 0.25rem)), 1fr))`;
 };
 
 export const LooksInGate: React.FC<LooksInGateProps> = ({ doc, presetIds, disabled, onChange, presentation }) => {

@@ -81,6 +81,19 @@ describe('page 1 in four looks', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('a look that gets ready while another is open large never takes its place', async () => {
+    const drawing = pageDoc((d) => (d.style.options[0].render = { status: 'rendering', history: [], updatedAt: Date.now() }));
+    const studio = show(drawing);
+    expect(within(await openLook('Webtoon')).getByText('Webtoon')).toBeInTheDocument();
+    // The look before it arrives: the picture on the screen stays the one that was opened, and so does the choice.
+    studio.rerender(<CardRenderer card={card} studio={{ ...studio, doc: pageDoc() }} />);
+    const viewer = screen.getByRole('dialog');
+    expect(within(viewer).getAllByRole('button', { name: /^Picture \d/, hidden: true })).toHaveLength(4);
+    expect(within(viewer).getByText('Webtoon')).toBeInTheDocument();
+    fireEvent.click(within(viewer).getByRole('button', { name: 'Use this look' }));
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'lk_1' }));
+  });
+
   it('a choice says so in one line with Undo, and the next one rewrites that line', () => {
     const doc = pageDoc();
     let entries = [pickEntry('Noir ink')];
@@ -236,6 +249,14 @@ describe('a picture over the comic’s rating', () => {
     expect(studio.act).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Use the Noir ink look' }));
     await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'lk_0' }));
+  });
+
+  it('held back while it is open large, it closes: neither it nor the picture beside it stays up', async () => {
+    const studio = show(pageDoc((d) => (d.brief.audience = 'kids 6-9')));
+    await openLook('Noir ink');
+    studio.rerender(<CardRenderer card={card} studio={{ ...studio, doc: veiled() }} />);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(studio.act).not.toHaveBeenCalled();
   });
 
   it('is asked about like the others when pages are drawn, and reads as your look once it is', async () => {
