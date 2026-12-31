@@ -10,10 +10,10 @@
 
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { emptyRender, findPage, pageSpecHash, type AssetRef, type ComicDoc, type PanelCuts } from '../../../../shared/comic/doc.js';
+import { emptyRender, findPage, pageSpecHash, sheetSpecHash, type AssetRef, type ComicDoc, type PanelCuts } from '../../../../shared/comic/doc.js';
 import { applyOps, type DocOp } from '../../../../shared/comic/ops.js';
 import type { OpsUndo, StudioEvent } from '../../../../shared/comic/events.js';
-import { PAID_TAKE_UNDO_NOTE } from '../../../../shared/comic/undo.js';
+import { inverseOps, PAID_TAKE_UNDO_NOTE } from '../../../../shared/comic/undo.js';
 import { aspectRatioOf } from '../../../../shared/comic/models.js';
 import { JOB_TIMINGS, startAction } from '../jobs.js';
 import { newSession, plannedDoc, testContext } from '../orchestrator.fakes.js';
@@ -172,6 +172,22 @@ describe('free server actions the person started carry their Undo (VIS-2)', () =
     const dctx = testContext(director);
     await runUsePreset(dctx, { type: 'use_preset', presetId: 'noir-ink' }, { confirmed: true, origin: 'director' });
     expect(undoEvents(dctx.events)).toEqual([]);
+  });
+
+  it('use_preset: characters and places drawn in the look before need new pictures, and the same Undo makes them current again', async () => {
+    const doc = plannedDoc();
+    doc.cast = doc.cast.map((c) => ({ ...c, sheet: { status: 'ready', asset: drawn(`sheet-${c.id}`), history: [], specHash: sheetSpecHash(doc, c) } }));
+    const session = newSession(doc);
+    const ctx = testContext(session);
+    const before = session.doc;
+    await runUsePreset(ctx, { type: 'use_preset', presetId: 'noir-ink' }, { confirmed: true });
+    expect(session.doc.cast.map((c) => c.sheet.status)).toEqual(['stale', 'stale']);
+    const [picked] = undoEvents(ctx.events);
+    expect(picked.undo).toEqual({ label: 'Style: Noir ink' });
+    await startAction(ctx, { type: 'patch', ops: inverseOps(before, picked.ops) } as never, { confirmed: true, origin: 'user' });
+    expect(session.doc.style.name).toBe('Ligne claire');
+    expect(session.doc.cast.map((c) => c.sheet.status)).toEqual(['ready', 'ready']);
+    expect(ctx.imagesFake.calls).toHaveLength(0);
   });
 
   it('relayout_balloons: the person’s relayout undoes, the Director’s does not', async () => {

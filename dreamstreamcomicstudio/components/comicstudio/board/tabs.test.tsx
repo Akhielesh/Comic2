@@ -230,7 +230,7 @@ describe('CastTab', () => {
     expect(screen.queryAllByTestId('character-card')).toHaveLength(0);
     const page = screen.getByTestId('character-page');
     expect(page).toHaveAttribute('aria-label', 'Maya');
-    expect(within(page).getByRole('img', { name: 'Maya model sheet' })).toBeInTheDocument();
+    expect(within(page).getByRole('img', { name: 'Picture of Maya' })).toBeInTheDocument();
     fireEvent.click(within(page).getByRole('button', { name: 'Next character' }));
     expect(screen.getByTestId('character-page')).toHaveAttribute('aria-label', 'Arjun');
     fireEvent.click(screen.getByRole('button', { name: 'Cast' }));
@@ -353,11 +353,11 @@ describe('CastTab', () => {
     expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['ch_arjun', 'ch_vendor'], quotedUsd: estimateOne(doc, 'sheet', byokFromDoc(doc), 2).usd });
   });
 
-  it('opens the sheet versions (v1 = oldest) in the shared version stack', () => {
+  it('opens a character’s earlier pictures (v1 = oldest) in the shared version stack', () => {
     const studio = makeStudio();
     render(<CastTab studio={studio} doc={studio.doc!} />);
-    fireEvent.click(within(openCharacter('Maya')).getByRole('button', { name: /Maya sheet: 2 versions/ }));
-    const dialog = screen.getByRole('dialog', { name: 'Maya sheet · versions' });
+    fireEvent.click(within(openCharacter('Maya')).getByRole('button', { name: /Picture of Maya: 2 versions/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Picture of Maya · versions' });
     expect(within(dialog).getByRole('radio', { name: /^v2, current/ })).toBeInTheDocument();
     expect(within(dialog).getByRole('radio', { name: /^v1/ })).toBeInTheDocument();
   });

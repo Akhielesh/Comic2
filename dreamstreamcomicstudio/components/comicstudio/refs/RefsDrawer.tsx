@@ -3,8 +3,8 @@
 // Add many photos from the device (picker with `multiple`, a "Take photo" camera button, drop, or
 // paste), watch each upload (real progress, cancel, retry), then manage them: drag or Alt+←/→ to
 // reorder, ★ = the main photo, label the view, add a note, tighten the crop for free, move a photo
-// to someone else, remove with a 5-second Undo. Characters also choose what pages see ("Sheet +
-// main photo" / "Sheet only") and get the model-sheet offer with its real price — never drawn
+// to someone else, remove with a 5-second Undo. Characters also choose what pages see ("Picture +
+// main photo" / "Picture only") and get the model-sheet offer with its real price — never drawn
 // unasked. Full-height panel (full width on phones), 44 px targets, no horizontal overflow.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -118,7 +118,7 @@ export const RefsDrawerBody: React.FC<RefsDrawerInternalProps> = ({ studio, owne
   const usage = useMemo(() => refUsage(doc, owner), [doc, owner]);
   const targets = useMemo(() => moveTargets(doc, owner), [doc, owner]);
   const byok = doc ? studioByok(studio, doc) : false;
-  // The person's PriceBook: "Make the sheet" / "Redraw sheet" name what the sheet's run charges.
+  // The person's PriceBook: "Draw the picture" / "Draw it again" name what the sheet's run charges.
   const prices = useStudioPrices(studio);
   const hint = sheetHint(doc, owner, byok, cost.approx, prices);
   const character = owner.kind === 'character' ? doc?.cast.find((c) => c.id === owner.id) : undefined;
@@ -358,8 +358,8 @@ export const RefsDrawerBody: React.FC<RefsDrawerInternalProps> = ({ studio, owne
               squeezing it into a sliver — the CI smoke caught the text spilling at 768–1440 px. */}
           <p className="min-w-0 grow basis-56 text-[13px] text-[var(--ds-ink)]">
             {hint.changed
-              ? `New photos since ${name}'s sheet was drawn. It stays as it is until you redraw it.`
-              : `One drawn model sheet keeps ${name} the same on every page.`}
+              ? `New photos since the picture of ${name} was drawn. It stays as it is until you draw it again.`
+              : `One drawn picture keeps ${name} the same on every page.`}
           </p>
           <button
             type="button"
@@ -368,7 +368,7 @@ export const RefsDrawerBody: React.FC<RefsDrawerInternalProps> = ({ studio, owne
             onClick={() => void studio.act({ type: 'render_sheets', characterIds: [character.id], ...(hint.changed ? { force: true } : {}), quotedUsd: hint.usd })}
           >
             <Sparkles className="h-4 w-4" aria-hidden />
-            {hint.changed ? 'Redraw sheet' : 'Make the sheet'}
+            {hint.changed ? 'Draw it again' : 'Draw the picture'}
             {hint.price && <span className="font-normal opacity-90"> {hint.price}</span>}
           </button>
         </div>

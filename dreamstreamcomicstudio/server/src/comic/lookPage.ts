@@ -1,6 +1,7 @@
 // "Page 1 in 4 looks" on the server (docs/features/comic-studio-v4.md § Choosing a look): the ops a chosen look commits,
 // the comic as it would be in a look (each picture is compiled and hashed against it), whether a look's picture becomes
-// its page, and the re-stamp that keeps that page current when the characters' pictures land. Pure: jobs.ts commits.
+// its page, the re-stamp that keeps that page current when the characters' pictures land, and the marks a changed look
+// leaves on the pictures drawn in the old one (markPictures commits them; the rest is pure, and jobs.ts commits).
 
 import {
   findPage,
@@ -19,11 +20,23 @@ import { isKeptLook, pageSigOf } from '../../../shared/comic/keptLook.js';
 import { deriveLock, lockedSpecId } from '../../../shared/comic/modelLock.js';
 import { applyOps, type DocOp } from '../../../shared/comic/ops.js';
 import { partsOf } from '../../../shared/comic/parts.js';
+import { pictureMarks } from '../../../shared/comic/pictureFreshness.js';
 import { canServeToOwner } from '../../../shared/comic/safety.js';
 import { getStylePreset } from '../../../shared/comic/stylePresets.js';
 import { inverseOps, sendableOps } from '../../../shared/comic/undo.js';
+import type { StudioSessionApi } from './types.js';
 
 type StylePatch = Partial<Omit<StyleBible, 'options'>>;
+
+/**
+ * After a look changed: the characters' and places' pictures in the old one need new ones, and those that match again are
+ * current (shared/comic/pictureFreshness.ts). A commit of its own, so the look keeps its exact Undo, whose patch clears
+ * the marks again (jobs.ts applyPatch). Free; nothing is drawn.
+ */
+export const markPictures = (session: Pick<StudioSessionApi, 'doc' | 'commit'>, before: ComicDoc): void => {
+  const marks = pictureMarks(before, session.doc);
+  if (marks.length) session.commit(marks, { origin: 'job' });
+};
 
 /** What the person said the art must avoid: the list without the words the old ready-made look brought with it. */
 export const ownAvoid = (doc: Pick<ComicDoc, 'style'>): string[] => {
@@ -127,9 +140,10 @@ export const lookUndo = (doc: ComicDoc, ops: readonly DocOp[], keptPageId?: stri
 /**
  * The kept page when character pictures land: it was chosen before they were drawn, and they are drawn to match it, so
  * it stays current. Only then: nothing else about the page may have moved, and each character on it either kept their
- * picture or got their first. A character whose picture is replaced makes it out of date, like any page.
+ * picture, got their first, or got the new one their old picture was marked for (`renewed`: it showed the look or the
+ * clothes from before). A picture replaced for any other reason makes the page out of date, like any page.
  */
-export const restampKeptPage = (before: ComicDoc, after: ComicDoc, pageId: string): DocOp[] => {
+export const restampKeptPage = (before: ComicDoc, after: ComicDoc, pageId: string, renewed: readonly string[] = []): DocOp[] => {
   const was = findPage(before, pageId);
   const now = findPage(after, pageId);
   if (!was || !now || was.render.status !== 'ready' || was.render.asset?.path !== now.render.asset?.path) return [];
@@ -139,7 +153,7 @@ export const restampKeptPage = (before: ComicDoc, after: ComicDoc, pageId: strin
   if (stableStringify(old.rest) !== stableStringify(fresh.rest)) return [];
   const ids = Object.keys(fresh.sheets);
   const landed = ids.filter((id) => old.sheets[id] !== fresh.sheets[id]);
-  if (!landed.length || ids.length !== Object.keys(old.sheets).length || landed.some((id) => old.sheets[id] !== '' || !fresh.sheets[id])) return [];
+  if (!landed.length || ids.length !== Object.keys(old.sheets).length || landed.some((id) => (old.sheets[id] !== '' && !renewed.includes(id)) || !fresh.sheets[id])) return [];
   // The people and the panels, with the pictures that landed taken out again: exactly what the page was drawn from.
   const without: ComicDoc = { ...after, cast: after.cast.map((c) => (landed.includes(c.id) ? { ...c, sheet: before.cast.find((b) => b.id === c.id)?.sheet ?? c.sheet } : c)) };
   if (pageSpecHash(without, now) !== was.render.specHash) return [];

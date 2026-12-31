@@ -134,7 +134,7 @@ describe('model lock (models.md §3.4)', () => {
     expect(ctx.billingFake.reserves).toHaveLength(1);
     const page2 = getRender(session.doc, { kind: 'page', id: 'pg_2' })!;
     expect(page2.status).toBe('failed');
-    expect(page2.error).toMatch(/locked to Nano Banana Pro/);
+    expect(page2.error).toMatch(/drawn with Nano Banana Pro/);
     expect(error).toHaveBeenCalledWith('comic_model_lock_violation', expect.objectContaining({ model: 'nano-banana-2.1', locked: 'nano-banana-pro' }));
     expect(MODEL_LOCKED).toBe('MODEL_LOCKED');
     // Every "Drawing…" activity that started also ended — page 2's with ok:false (the live line stops drawing).

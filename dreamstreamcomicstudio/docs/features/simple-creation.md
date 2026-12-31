@@ -225,6 +225,9 @@ steps, then suggestions, then the fallback):
   - an unanswered draft offer;
   - an unresolved conflict;
   - looks drawn, or drawing, with none used yet.
+- **Beside an Approve one quiet chip may stay**, and it only opens or asks for something else: "See page 1 in 4 looks" with
+  its price while no look was chosen, else "Read the pages". A tap on the first opens its own Approve; the book's offer
+  stays.
 - **An answered question blocks nothing.** A typed reply takes the chips away at once, as before.
 - **A Picked card blocks nothing either** (KID-2): it reports a choice already made.
 
@@ -238,19 +241,24 @@ steps, then suggestions, then the fallback):
   - "Pick a look" (free; it opens the Style tab's Look picker) while the pages are not written. Once page 1 is, the
     same chip as every voice: "See page 1 in 4 looks", with its price (comic-studio-v4.md § Choosing a look). The
     young voice reads that a picture is not drawn again, never that it is not paid again.
-  - No character-sheet chips before there is a plan.
+  - No chips for drawing the characters before there is a plan.
   - Once the comic is done: **Read to me · Read it · Make another** for a young creator, **Read it · Read to me · Make
     another** for a simple one (fn-readaloud). "Read to me" (`READ_TO_ME`, `open_reader {immersive: true, readAloud:
     true}`) opens the full-screen reader reading the book aloud in this device's own voices, free
     (`comic-reader.md` § Read to me); the conversation drops it where the device has no voice for the comic's
     language (`useHasVoice`), leaving Read it · Make another. "Make another" is the `new_comic` client action: the studio
     asks its shell (`components/comicstudio/newComic.ts`), and the shell's own New comic link starts one.
-    - Done means every page drawn and up to date, and the cover drawn (`comicDone`). A page changed since it was drawn,
-      or a cover still to draw, is work left, so its chips (Redraw, Draw the cover) stay.
+    - Done means every page drawn and up to date, and the cover drawn and up to date (`comicDone`); a book without a cover
+      needs none. A page changed since it was drawn, a cover still to draw, or one that still shows the old clothes, look
+      or title is work left, so its chips (Redraw, Make the cover, Draw the cover again), each with its price, stay. A
+      cover the person went back to on purpose counts as done.
+    - Where a page's check noted something, the reply that finishes the book brings **Review my comic** (free) in the seat
+      of Fix a page. A simple reader gets Read it · Review my comic · Make another; a young creator keeps the three above.
     - A step this turn added on a done comic (a retry, a fix, words a tap says) stays first, with Read it after it.
       Read it and Make another stand in only for the comic's sharing chips.
     - An older reply that sent "Read it" (or "Read to me") as words still opens the reader.
 - **Balanced and detailed** keep their steps.
+- **Every voice:** "Share it" opens Share (`SHARE_IT`, `open_share`), also under an older reply that kept only its words.
 
 ## 7. The recap
 
@@ -773,7 +781,7 @@ What happens to the card (`server/src/comic/workPlan.ts`):
 | A reply changed none of it | No card. The free chip "See your book" brings the card into view (`show_book`) |
 | The reply asks something | No card; the open one is priced again where it is |
 | A free change on the card or the board, an Undo | The same card, priced again in place (`refreshOfferedBook`): no message, the ticks stay on their rows |
-| Pages were written in a reply | The card, with **Read the pages** beside it (free, `READ_THE_PAGES`), unless the pages are on screen already |
+| Pages were written in a reply | The card, with **See page 1 in 4 looks** and its price beside it while no look was chosen, else **Read the pages** (free, `READ_THE_PAGES`), unless the pages are on screen already |
 | Pages were written outside one (a button, a background draft) | The card comes with the message that shows the pages (`offerAfterPages`) |
 | "approve", "draw everything" or "how much will it cost?" typed | The card comes under the message at once, for free (`answerWithBook`). Typed words never spend; the button is the Approve. A yes right after a question (in any language's question marks, or a card that asks) answers that question instead, and a bare yes is the card's only under the reply that carries it |
 | Looks, layouts or findings the person asked for, in a reply beside the card | Both stay (`shapeCards`); while looks are out the Book card is its one waiting line |

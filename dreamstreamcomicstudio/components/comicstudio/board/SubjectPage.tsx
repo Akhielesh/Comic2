@@ -57,9 +57,9 @@ export const KIND_TEXT: Record<CastKind, string> = {
 export const CAST_GROUP_MAX = 12;
 
 const LIKENESS: { value: NonNullable<Character['likeness']>; label: string }[] = [
-  { value: 'auto', label: 'The sheet, and the main photo if there is room' },
-  { value: 'sheet_only', label: 'The sheet only' },
-  { value: 'sheet_and_photo', label: 'The sheet and the main photo, always' }
+  { value: 'auto', label: 'Their drawn picture, and the main photo if there is room' },
+  { value: 'sheet_only', label: 'Their drawn picture only' },
+  { value: 'sheet_and_photo', label: 'Their drawn picture and the main photo, always' }
 ];
 
 /**
@@ -68,8 +68,18 @@ const LIKENESS: { value: NonNullable<Character['likeness']>; label: string }[] =
  */
 export const extraNote = (kind: CastKind): string =>
   kind === 'object'
-    ? 'Extra objects are described in words on pages, and a sheet is not attached. Make it Support to use one.'
-    : 'Extras are described in words until they have a sheet. A ready sheet is attached on every page they are on.';
+    ? 'Extra objects are described in words on pages, never with a picture. Make it Support to use one.'
+    : 'Extras are described in words until they have a picture. Once drawn, it is used on every page they are on.';
+
+/**
+ * What a change to their looks does (jobs.ts applyPatch, shared/comic/pictureFreshness.ts): the next redraw of their pages
+ * draws a lead's or support's picture first. An extra's picture waits for its own button, and the artist's own drawing is
+ * never drawn over.
+ */
+export const changeNote = (c: Pick<Character, 'tier' | 'artSource'>): string =>
+  c.tier === 'extra' || c.artSource === 'artwork'
+    ? 'Change how they look, and their pages need drawing again. Nothing is drawn until you ask.'
+    : 'Change how they look, and the next redraw draws their picture first, then their pages. You see one price before anything is drawn.';
 
 /**
  * The cast details a person can change (kind, group size, photo likeness) as `character` patches. Choosing the default
@@ -247,8 +257,8 @@ const ratioOf = (asset: AssetRef | undefined): number => (asset?.w && asset?.h ?
 // ── A character ──────────────────────────────────────────────────────────────
 
 const TIERS = [
-  { value: 'lead' as const, label: 'Lead', title: 'Gets a sheet, and comes first when a page has room for few references' },
-  { value: 'support' as const, label: 'Support', title: 'Gets a sheet' },
+  { value: 'lead' as const, label: 'Lead', title: 'Gets a picture of their own, and comes first when a page has room for few' },
+  { value: 'support' as const, label: 'Support', title: 'Gets a picture of their own' },
   { value: 'extra' as const, label: 'Extra', title: 'Described in words' }
 ];
 
@@ -284,7 +294,7 @@ export const CharacterPage: React.FC<{ studio: StudioController; doc: ComicDoc; 
   const group = typeof c.count === 'number' && c.count > 1 ? Math.min(CAST_GROUP_MAX, Math.floor(c.count)) : 1;
 
   const choices = useMemo(() => {
-    const all = [...(c.sheet.asset ? [{ label: 'Model sheet', asset: c.sheet.asset as AssetRef }] : []), ...c.refs.map((asset, i) => ({ label: `Photo ${i + 1}`, asset: asset as AssetRef }))];
+    const all = [...(c.sheet.asset ? [{ label: 'Drawn picture', asset: c.sheet.asset as AssetRef }] : []), ...c.refs.map((asset, i) => ({ label: `Photo ${i + 1}`, asset: asset as AssetRef }))];
     return all.filter((choice, i) => all.findIndex((other) => other.asset.path === choice.asset.path) === i);
   }, [c.sheet.asset, c.refs]);
   const sheetShown = !shown || shown === c.sheet.asset?.path || !choices.some((x) => x.asset.path === shown);
@@ -398,7 +408,7 @@ export const CharacterPage: React.FC<{ studio: StudioController; doc: ComicDoc; 
                 ))}
               </div>
             )}
-            <p className="px-0.5 text-[12px] leading-snug text-[var(--ds-muted)]">A new look marks the sheet and their pages out of date. Nothing is redrawn until you ask.</p>
+            <p className="px-0.5 text-[12px] leading-snug text-[var(--ds-muted)]">{changeNote(c)}</p>
             {confirmRemove ? (
               <ConfirmStrip
                 message={`Remove ${c.name}? They’ll be taken out of every panel they appear in${c.refs.length ? `, and ${c.refs.length === 1 ? 'their reference photo goes' : `their ${c.refs.length} reference photos go`} with them` : ''}.`}
@@ -428,14 +438,14 @@ export const CharacterPage: React.FC<{ studio: StudioController; doc: ComicDoc; 
                 asset={sheetShown ? undefined : large}
                 render={sheetShown ? c.sheet : undefined}
                 aspect={ratioOf(large)}
-                alt={sheetShown ? `${c.name} model sheet` : `${c.name}, ${choices.find((x) => x.asset.path === shown)?.label.toLowerCase()}`}
+                alt={sheetShown ? `Picture of ${c.name}` : `${c.name}, ${choices.find((x) => x.asset.path === shown)?.label.toLowerCase()}`}
                 tone="paper"
                 safety={{ rating, onCheckAgain: sheetShown ? () => void studio.act({ type: 'safety_recheck', target: { kind: 'sheet', id: c.id } }) : undefined, onChangeRating: () => studio.setTab('story') }}
                 badges={olderPhotos && sheetShown ? <FrameBadge title="Drawn before your newest photos. It still works.">From older photos</FrameBadge> : undefined}
                 placeholder={
                   <div className="grid h-full place-items-center p-6 text-center">
                     <p className="max-w-[34ch] text-[13px] leading-relaxed text-[var(--ds-muted)]">
-                      {c.tier === 'extra' ? extraNote(kind) : `No sheet yet. It shows ${c.name} from every side, and keeps them the same on every page.`}
+                      {c.tier === 'extra' ? extraNote(kind) : `No picture yet. It shows ${c.name} from every side, and keeps them the same on every page.`}
                     </p>
                   </div>
                 }
@@ -445,7 +455,7 @@ export const CharacterPage: React.FC<{ studio: StudioController; doc: ComicDoc; 
                       status={status}
                       since={c.sheet.updatedAt}
                       render={c.sheet}
-                      label={`${c.name} sheet`}
+                      label={`Picture of ${c.name}`}
                       model={renderModelNickname(doc, busy ? undefined : c.sheet, 'sheet')}
                       typicalSec={jobModel(doc, 'sheet').latencySec}
                       error={c.sheet.error}
@@ -471,14 +481,14 @@ export const CharacterPage: React.FC<{ studio: StudioController; doc: ComicDoc; 
             ) : (
               <>
                 <DrawSheet size="sm" busy={busyKey === 'sheet'} disabled={busy} onClick={renderSheet} aria-describedby={priceId}>
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden /> {drawn ? 'Draw again' : 'Draw sheet'}
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden /> {drawn ? 'Draw again' : 'Draw the picture'}
                 </DrawSheet>
                 <span id={priceId} className="text-[12px] tabular-nums text-[var(--ds-muted)]">
                   {cost.quote(price)}
                 </span>
               </>
             )}
-            <VersionsButton studio={studio} target={{ kind: 'sheet', id: c.id }} label={`${c.name} sheet`} className="ml-auto" />
+            <VersionsButton studio={studio} target={{ kind: 'sheet', id: c.id }} label={`Picture of ${c.name}`} className="ml-auto" />
           </div>
         </div>
       </BoardSplit>
@@ -560,7 +570,7 @@ export const PlacePage: React.FC<{ studio: StudioController; doc: ComicDoc; plac
                 heavy={src.heavy}
                 render={p.sheet}
                 aspect={ratioOf(p.sheet.asset)}
-                alt={`${p.name} location sheet`}
+                alt={`Picture of ${p.name}`}
                 safety={{ rating, onCheckAgain: () => void studio.act({ type: 'safety_recheck', target: { kind: 'place', id: p.id } }), onChangeRating: () => studio.setTab('story') }}
                 placeholder={
                   <div className="grid h-full place-items-center p-6 text-center">
@@ -572,7 +582,7 @@ export const PlacePage: React.FC<{ studio: StudioController; doc: ComicDoc; plac
                     status={status}
                     since={p.sheet.updatedAt}
                     render={p.sheet}
-                    label={`${p.name} sheet`}
+                    label={`Picture of ${p.name}`}
                     model={jobModel(doc, 'place').nickname}
                     error={p.sheet.error}
                     onRetry={renderSheet}
@@ -590,7 +600,7 @@ export const PlacePage: React.FC<{ studio: StudioController; doc: ComicDoc; plac
             <span id={priceId} className="text-[12px] tabular-nums text-[var(--ds-muted)]">
               {cost.quote(price)}
             </span>
-            <VersionsButton studio={studio} target={{ kind: 'place', id: p.id }} label={`${p.name} sheet`} className="ml-auto" />
+            <VersionsButton studio={studio} target={{ kind: 'place', id: p.id }} label={`Picture of ${p.name}`} className="ml-auto" />
           </div>
         </div>
       </BoardSplit>

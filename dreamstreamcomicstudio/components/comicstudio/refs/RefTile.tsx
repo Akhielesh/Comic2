@@ -1,7 +1,7 @@
 // One reference photo tile + the actions panel for the selected photo (refs.md §7.1). Owner: P1-REFS.
 //
 // Tile: the photo (veiled when blocked — never an <img> then), ★ on the main photo (index 0), the
-// view label, honest "Sheet" / "Pages" / "Style" badges from the compiler's own ranking, gentle
+// view label, honest "Picture" / "Pages" / "Style" badges from the compiler's own ranking, gentle
 // quality chips ("Blurry — we'll prefer your other photos") and a grey dot while the content check
 // is still pending. Keyboard: Alt+←/→ moves it, Home makes it the main photo, Delete removes it.
 // The drag handle reorders with pointer events (mouse, pen and touch alike).
@@ -70,7 +70,7 @@ export const RefTile: React.FC<RefTileProps> = ({ refAsset: ref, index, count, o
   const chips = [
     kind ?? '',
     ref.label ? labelText(ref.label) : '',
-    usage?.sheet ? 'Sheet' : '',
+    usage?.sheet ? 'Picture' : '',
     usage?.pages ? 'Pages' : '',
     usage?.style ? 'Style' : '',
     ...quality
@@ -150,7 +150,7 @@ export const RefTile: React.FC<RefTileProps> = ({ refAsset: ref, index, count, o
           </span>
         )}{' '}
         {ref.label && <span className="max-w-full truncate rounded-full bg-white/85 px-1.5 py-0.5 text-[10px] font-medium text-zinc-900">{labelText(ref.label)}</span>}{' '}
-        {usage?.sheet && <span className={`max-w-full truncate rounded-full px-1.5 py-0.5 text-[10px] font-medium ${ACCENT_FILL} ${ON_ACCENT_TEXT}`}>Sheet</span>}{' '}
+        {usage?.sheet && <span className={`max-w-full truncate rounded-full px-1.5 py-0.5 text-[10px] font-medium ${ACCENT_FILL} ${ON_ACCENT_TEXT}`}>Picture</span>}{' '}
         {usage?.pages && <span className={`max-w-full truncate rounded-full px-1.5 py-0.5 text-[10px] font-medium ${ACCENT_FILL} ${ON_ACCENT_TEXT}`}>Pages</span>}{' '}
         {usage?.style && <span className={`max-w-full truncate rounded-full px-1.5 py-0.5 text-[10px] font-medium ${ACCENT_FILL} ${ON_ACCENT_TEXT}`}>Style</span>}{' '}
         {quality.map((q) => (

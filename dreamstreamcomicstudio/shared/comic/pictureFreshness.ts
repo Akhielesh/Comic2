@@ -1,0 +1,86 @@
+// Which pictures stop or start matching the comic (docs/features/comic-studio-v4.md § A change reaches its picture). Pure.
+//
+// A character's or a place's picture is marked at the moment of the change that makes it wrong: new clothes, a new look,
+// another colour mode. The mark is what the next redraw reads (plan.ts missingSheetsFor), so it draws that picture first
+// and every price on the way already has it in. Undo takes the mark off again. Never derived later from the hash alone:
+// an older picture the person went back to does not match either, and it is never redrawn at their cost.
+//
+// The cover carries no mark. It is read against the comic (coverOutOfDate), and an earlier cover the person went back to
+// stays theirs.
+
+import { archiveOf, getRender, specHashFor, type Character, type ComicDoc, type Place, type RenderState, type RenderTarget } from './doc.js';
+import type { DocOp } from './ops.js';
+import { canServeToOwner } from './safety.js';
+
+type PictureTarget = Extract<RenderTarget, { kind: 'sheet' } | { kind: 'place' }>;
+
+/** A picture the studio drew and knows what from. Never the person's own drawing or upload, nor one from before the stamp. */
+const isOurs = (subject: Character | Place, r: RenderState): boolean =>
+  !!r.asset?.path && !!r.specHash && r.asset.source !== 'upload' && (subject as Partial<Character>).artSource !== 'artwork';
+
+const markOf = (before: ComicDoc, after: ComicDoc, target: PictureTarget, subject: Character | Place): DocOp[] => {
+  const r = subject.sheet;
+  // Only a picture that was there before the change: one that lands with it is what its own ops say it is.
+  if (!isOurs(subject, r) || getRender(before, target)?.asset?.path !== r.asset!.path) return [];
+  const matched = specHashFor(before, target) === r.specHash;
+  const matches = specHashFor(after, target) === r.specHash;
+  if (r.status === 'ready' && matched && !matches) return [{ op: 'render', target, patch: { status: 'stale' } }];
+  if (r.status === 'stale' && !matched && matches) return [{ op: 'render', target, patch: { status: 'ready' } }];
+  // Its new drawing did not work out, and now the old one is right again.
+  if (r.status === 'failed' && !matched && matches) return [{ op: 'render', target, patch: { status: 'ready', error: undefined } }];
+  return [];
+};
+
+/**
+ * The marks a change needs, in the same save: a picture that matched the comic before it and does not any more needs a
+ * new one, and one that matches again (Undo, or the old words typed back) is current. Nothing for a picture that did
+ * not match before either (the person chose it, or the comic is older than the stamp).
+ */
+export const pictureMarks = (before: ComicDoc, after: ComicDoc): DocOp[] =>
+  before === after
+    ? []
+    : [
+        ...after.cast.flatMap((c) => markOf(before, after, { kind: 'sheet', id: c.id }, c)),
+        ...after.places.flatMap((p) => markOf(before, after, { kind: 'place', id: p.id }, p))
+      ];
+
+/** Pictures drawn since `since` that no longer match: the comic changed while they were being drawn. */
+export const changedWhileDrawing = (doc: ComicDoc, targets: readonly RenderTarget[], since: number): DocOp[] =>
+  targets.flatMap((target): DocOp[] => {
+    if (target.kind !== 'sheet' && target.kind !== 'place') return [];
+    const subject = (target.kind === 'sheet' ? doc.cast : doc.places).find((s) => s.id === target.id);
+    const r = subject?.sheet;
+    if (!subject || !r || r.status !== 'ready' || !isOurs(subject, r) || !(r.asset!.at >= since)) return [];
+    return specHashFor(doc, target) === r.specHash ? [] : [{ op: 'render', target, patch: { status: 'stale' } }];
+  });
+
+/** When the drawing under a version was made: an edit or a fit is as old as the picture it was made from. */
+const drawnAt = (at: number, parentPath: string | undefined, versions: readonly { path: string; at: number; parentPath?: string }[]): number => {
+  let when = at;
+  let parent = parentPath;
+  for (let i = 0; parent && i < 40; i += 1) {
+    const from = versions.find((v) => v.path === parent);
+    if (!from) break;
+    when = from.at;
+    parent = from.parentPath;
+  }
+  return when;
+};
+
+/** The person went back to this cover: a later one, drawn from other words or another look, is kept behind it. */
+export const wentBackToCover = (doc: ComicDoc): boolean => {
+  const { render } = doc.cover;
+  if (!render.asset?.path || !render.specHash) return false;
+  const versions = [...(render.history ?? []), ...archiveOf(doc).filter((v) => v.targetKey === 'cover')];
+  const mine = drawnAt(render.asset.at, render.parentPath, versions);
+  return versions.some((v) => v.at > mine && !!v.specHash && v.specHash !== render.specHash && canServeToOwner(v));
+};
+
+/** The cover was drawn from an older title, look or character, and the person did not choose it that way. */
+export const coverOutOfDate = (doc: ComicDoc): boolean => {
+  const render = doc.cover?.render;
+  if (doc.handmade || doc.book?.cover === 'none' || !render?.asset?.path) return false;
+  if (render.status !== 'ready' && render.status !== 'stale') return false;
+  if (!render.specHash || render.specHash === specHashFor(doc, { kind: 'cover' })) return render.status === 'stale';
+  return !wentBackToCover(doc);
+};
