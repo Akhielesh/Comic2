@@ -11,8 +11,9 @@ import { cn } from '../../lib/utils';
 import { inAppWebView } from '../../services/appHost';
 import { tellMenuDidNotOpen } from '../../services/newVersion';
 import { DENSITY, FOCUS_RING, INK, MUTED, RADIUS_CONTROL } from '../chat/studioDesign';
-import { BRAND_MARK_SRC, BrandLockup } from '../layout/BrandLockup';
-import { placeName, type PlaceId } from './places';
+import { MARK_NAME, type MarkId } from '../../shared/brand/marks';
+import { BrandLockup, HeaderMark } from '../layout/BrandLockup';
+import { placeMark, placeName, type PlaceId } from './places';
 import { useStudioNav } from './StudioNav';
 import { useMenuCode } from './useMenuCode';
 
@@ -33,7 +34,7 @@ export interface StudioSwitcherProps {
   onOpenChange?: (open: boolean) => void;
 }
 
-const TRIGGER = cn('flex min-w-0 items-center gap-1 px-2 py-1 text-left hover:bg-[var(--ds-hover)] aria-expanded:bg-[var(--ds-hover)]', RADIUS_CONTROL, DENSITY.coarse, FOCUS_RING);
+const TRIGGER = cn('flex min-w-0 items-center gap-1 px-2 py-1 text-left hover:bg-[var(--ds-hover)] aria-expanded:bg-[var(--ds-hover)]', INK, RADIUS_CONTROL, DENSITY.coarse, FOCUS_RING);
 
 export function StudioSwitcher({ own, place, icon, className, onOpenChange }: StudioSwitcherProps): React.ReactElement | null {
   const nav = useStudioNav();
@@ -89,13 +90,14 @@ export function StudioSwitcher({ own, place, icon, className, onOpenChange }: St
 
 /** Where a row has no room for the name (Chat on a phone): the mark with the arrow beside it is the button. */
 export function StudioMarkSwitcher({ className, ...rest }: Omit<StudioSwitcherProps, 'icon'>): React.ReactElement {
+  const nav = useStudioNav();
   return (
     <StudioSwitcher
       {...rest}
       className={cn(TRIGGER, 'shrink-0 justify-center gap-0.5 px-1 coarse:min-w-11', className)}
       icon={
         <>
-          <img src={BRAND_MARK_SRC} alt="" width={28} height={28} draggable={false} className="size-7 shrink-0 select-none" />
+          <HeaderMark mark={placeMark(rest.place ?? nav.current)} />
           {/* The narrowest phones need the room for the chat's title. */}
           <ChevronDown aria-hidden="true" className={cn('size-4 shrink-0 [@media(max-width:359px)]:hidden', MUTED)} />
         </>
@@ -105,10 +107,12 @@ export function StudioMarkSwitcher({ className, ...rest }: Omit<StudioSwitcherPr
 }
 
 export interface StudioBrandProps {
-  /** The mark's press; App's home by default. */
+  /** The mark's press: the home of what the mark names. DreamStream's own by default; a studio passes its own. */
   onHome?: () => void;
-  /** The mark's accessible name. */
+  /** The mark's accessible name; what the mark names, by default. */
   homeLabel?: string;
+  /** Whose mark; the open place's by default. */
+  mark?: MarkId;
   own?: OwnPlaces;
   place?: PlaceId;
   className?: string;
@@ -118,12 +122,17 @@ export interface StudioBrandProps {
 }
 
 /** The top left of every studio: the mark (home), then the studio menu. */
-export function StudioBrand({ onHome, homeLabel = 'DreamStream Studio, home', own, place, className, onOpenChange, inApp }: StudioBrandProps): React.ReactElement {
-  const { goHome } = useStudioNav();
-  if (inAppWebView()) return <>{inApp ?? <BrandLockup onClick={onHome ?? goHome} label={homeLabel} className={className} />}</>;
+export function StudioBrand({ onHome, homeLabel, mark, own, place, className, onOpenChange, inApp }: StudioBrandProps): React.ReactElement {
+  const { goHome, current } = useStudioNav();
+  const wears = mark ?? placeMark(place ?? current);
+  const studio = wears === 'main' ? null : MARK_NAME[wears];
+  const label = homeLabel ?? `DreamStream ${studio ?? 'Studio'}, home`;
+  // A studio's mark never stands beside the suite's name.
+  const named = studio ? { suffix: studio, suffixAlways: true } : {};
+  if (inAppWebView()) return <>{inApp ?? <BrandLockup mark={wears} {...named} onClick={onHome ?? goHome} label={label} className={className} />}</>;
   return (
     <div data-slot="studio-brand" className={cn('flex min-w-0 items-center', className)}>
-      <BrandLockup markOnly onClick={onHome ?? goHome} label={homeLabel} />
+      <BrandLockup markOnly mark={wears} onClick={onHome ?? goHome} label={label} />
       <StudioSwitcher own={own} place={place} onOpenChange={onOpenChange} />
     </div>
   );

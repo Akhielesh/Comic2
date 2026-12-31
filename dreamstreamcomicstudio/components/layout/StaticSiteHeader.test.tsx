@@ -1,10 +1,10 @@
 /**
- * The site header on Atlas chrome (DS-2): the shared AppHeader (sticky, plain then frosted), the brand mark from its
- * checked-in SVG with the one studio menu beside it (components/nav), the account on the right, and no legacy kit class
+ * The site header on Atlas chrome (DS-2): the shared AppHeader (sticky, plain then frosted), DreamStream's mark
+ * with the one studio menu beside it (components/nav), the account on the right, and no legacy kit class
  * anywhere it renders.
  */
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const auth = vi.hoisted(() => ({ user: null as null | { id: string; email: string } }));
@@ -16,11 +16,13 @@ vi.mock('../../services/db', () => ({
   markNotificationRead: vi.fn(async () => undefined),
   getUserProfile: vi.fn(async () => null)
 }));
+const site = vi.hoisted(() => ({ comics: false }));
+vi.mock('../../services/productHost', async (orig) => ({ ...(await orig<object>()), isComicsHost: () => site.comics }));
 vi.mock('../TokenAvailabilityPill', () => ({ TokenAvailabilityPill: () => <span data-testid="token-pill" /> }));
 
 import { DENSITY, HEADER_GLASS, STICKY_HEADER } from '../chat/studioDesign';
 import { expectClasses } from '../ds/ds.testkit';
-import { BRAND_MARK_SRC } from './BrandLockup';
+import { StudioNavProvider, type StudioNavValue } from '../nav/StudioNav';
 import { CONTACT_HREF, LEGAL_LINK, LegalMicroLinks } from './LegalMicroLinks';
 import { StaticSiteHeader } from './StaticSiteHeader';
 
@@ -55,12 +57,12 @@ describe('StaticSiteHeader on Atlas chrome', () => {
     expect(header.firstElementChild!.className).toBe(HEADER_GLASS);
   });
 
-  it('the top left is the checked-in mark (home), then the studio menu, at every width', () => {
+  it('the top left is DreamStream’s mark (home), then the studio menu, at every width', () => {
     const p = props();
     render(<StaticSiteHeader {...p} />);
     const home = screen.getByRole('button', { name: 'DreamStream Studio, home' });
-    expect(home.querySelector('img')).toHaveAttribute('src', BRAND_MARK_SRC);
-    expect(home.querySelector('img')).toHaveAttribute('alt', '');
+    expect(home.querySelector('svg')).toHaveAttribute('data-mark', 'main');
+    expect(home.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
     fireEvent.click(home);
     expect(p.onGoHome).toHaveBeenCalledTimes(1);
     const menu = screen.getByRole('button', { name: 'DreamStream Studios, switch studio' });
@@ -68,6 +70,46 @@ describe('StaticSiteHeader on Atlas chrome', () => {
     // Nothing else in the header leads to a studio: one menu, not a second one for phones.
     expect(screen.queryByRole('navigation')).toBeNull();
     expect(screen.queryByRole('button', { name: /open menu/i })).toBeNull();
+  });
+});
+
+describe('over My comics', () => {
+  const over = (p: React.ComponentProps<typeof StaticSiteHeader>, current: StudioNavValue['current'] = 'comics') => {
+    const open = vi.fn();
+    render(<StudioNavProvider value={{ current, signedIn: true, staff: false, open, goHome: vi.fn(), signIn: vi.fn() }}><StaticSiteHeader {...p} /></StudioNavProvider>);
+    return open;
+  };
+  beforeEach(() => {
+    site.comics = false;
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+  });
+
+  it('the mark is Comic Studio’s and opens My comics, not DreamStream’s front page', () => {
+    const p = props({ currentView: 'dashboard' });
+    const open = over(p);
+    const mark = screen.getByRole('button', { name: 'DreamStream Comic Studio, home' });
+    expect(mark.querySelector('svg')).toHaveAttribute('data-mark', 'comic');
+    fireEvent.click(mark);
+    expect(open).toHaveBeenCalledWith('dashboard');
+    expect(p.onGoHome).not.toHaveBeenCalled();
+  });
+
+  it('on the comics address it opens that address’s front page', () => {
+    site.comics = true;
+    const p = props({ currentView: 'dashboard' });
+    const open = over(p);
+    fireEvent.click(screen.getByRole('button', { name: 'DreamStream Comic Studio, home' }));
+    expect(p.onGoHome).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('above the card that says the account has no Comic Studio, and over any other page, it is DreamStream’s own', () => {
+    for (const [p, current] of [[props({ currentView: 'dashboard', gated: true }), 'comics'], [props(), 'library']] as const) {
+      over(p, current);
+      fireEvent.click(screen.getByRole('button', { name: 'DreamStream Studio, home' }));
+      expect(p.onGoHome).toHaveBeenCalledTimes(1);
+      cleanup();
+    }
   });
 });
 

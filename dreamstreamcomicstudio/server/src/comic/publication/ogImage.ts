@@ -25,6 +25,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp, { type OverlayOptions, type Sharp } from 'sharp';
+import { paintedMarkSvg } from '../../../../shared/brand/marks.js';
 import { OG_TEMPLATE_VERSION } from '../../../../shared/comic/publication.js';
 import { isContentRating, type ContentRating } from '../../../../shared/comic/safety.js';
 import { logger } from '../../lib/logger.js';
@@ -33,8 +34,8 @@ import { SHARP_INPUT, withSharpSlot } from '../imageMeasure.js';
 export const OG_W = 1200;
 export const OG_H = 630;
 export const OG_MAX_BYTES = 300 * 1024;
-/** Bumped when the drawn card changes without an OG_TEMPLATE_VERSION bump (2: the ink mark; 3: plain title face, "Comic Studio"). */
-export const OG_RENDER_REV = 'r3-plain-title';
+/** Bumped when the drawn card changes without an OG_TEMPLATE_VERSION bump (2: the ink mark; 3: plain title face, "Comic Studio"; 4: the comic mark of the new family). */
+export const OG_RENDER_REV = 'r4-comic-mark';
 const DEFAULT_THEME = '#3B5B8C';
 
 export interface OgRenderInput {
@@ -264,22 +265,13 @@ const roundedMask = (w: number, h: number, r: number) =>
   Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" rx="${r}" ry="${r}" fill="#fff"/></svg>`);
 
 /**
- * The Comic Studio mark (components/comicshost/ComicsMark.tsx, viewBox 48) drawn in ink, as the
- * product shows it on dark paper: a light ink tile with the turning page cut out in the dark
- * paper. The card's backdrop is always dark (blurred, darkened art or a dark gradient), so the
- * light tile reads on every cover. No hue: the old orange bubble tile is gone (Atlas ink look).
+ * The Comic Studio mark (shared/brand/marks.ts) as the product shows it on a dark page: a light tile with the dark paper
+ * showing through the glyph. The card's backdrop is always dark (blurred, darkened art or a dark gradient), so the light
+ * tile reads on every cover. No hue.
  */
 export const OG_MARK_INK = '#FAFAFA';
 export const OG_MARK_PAPER = '#0A0A0A';
-export const markSvg = (size = 36): Buffer =>
-  Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 48 48">` +
-      `<rect x="2" y="2" width="44" height="44" rx="12" fill="${OG_MARK_INK}"/>` +
-      `<path d="M15 13h18l4 4v20H15z" fill="none" stroke="${OG_MARK_PAPER}" stroke-width="2" stroke-linejoin="round" opacity=".55"/>` +
-      `<path d="M11 10h17l6 6v19H11z" fill="${OG_MARK_PAPER}"/>` +
-      `<path d="M27 10v7h7M15 20h15v11H15zM15 25h15M22 25v6" fill="none" stroke="${OG_MARK_INK}" stroke-width="1.8" stroke-linejoin="round"/>` +
-      `</svg>`
-  );
+export const markSvg = (size = 36): Buffer => Buffer.from(paintedMarkSvg('comic', { size, tile: OG_MARK_INK, glyph: OG_MARK_PAPER }));
 
 const clampText = (s: string, max: number) => {
   const chars = Array.from(String(s || '').replace(/\s+/g, ' ').trim());

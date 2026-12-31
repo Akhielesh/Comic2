@@ -15,13 +15,15 @@ import { ChatSidebar } from './ChatSidebar';
 
 const noop = () => {};
 const navigate = vi.fn();
-const nav: StudioNavValue = { current: 'chat', signedIn: true, staff: false, open: noop, goHome: noop, signIn: noop, navigate };
+const nav: StudioNavValue = { current: 'chat', signedIn: true, staff: false, open: noop, goHome: () => goHome(), signIn: noop, navigate };
+const newChat = vi.fn();
+const goHome = vi.fn();
 const show = () =>
   render(
     <StudioNavProvider value={nav}>
       <ChatSidebar
         sessions={[]} projects={[]} activeId={null} hasMemory={false} userName="Ada Example"
-        onSelect={noop} onNew={noop} onDelete={noop} onRename={noop} onMoveToProject={noop} onNewProject={noop} onEditProject={noop}
+        onSelect={noop} onNew={newChat} onDelete={noop} onRename={noop} onMoveToProject={noop} onNewProject={noop} onEditProject={noop}
         onDeleteProject={noop} onEditMemory={noop} onBack={noop} onOpenSearch={noop} onOpenLibrary={noop} onOpenDashboards={noop}
         onOpenGallery={noop} onOpenTools={noop}
       />
@@ -48,6 +50,15 @@ describe('Chat’s sidebar: the places around the chats', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Notifications' }));
     expect(navigate).toHaveBeenCalledWith('dashboard');
     expect(rows('Account, theme and settings')).toEqual(['Chat settings', 'Account and settings']);
+  });
+
+  it('the mark is Chat Studio’s and opens Chat’s own first page, an empty chat, not DreamStream’s', () => {
+    show();
+    const mark = screen.getByRole('button', { name: 'DreamStream Chat Studio, home' });
+    expect(mark.querySelector('svg')).toHaveAttribute('data-mark', 'chat');
+    fireEvent.click(mark);
+    expect(newChat).toHaveBeenCalledTimes(1);
+    expect(goHome).not.toHaveBeenCalled();
   });
 
   it('folded to the rail, both are still there', () => {

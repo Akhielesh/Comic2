@@ -1,7 +1,7 @@
 // The one list of places every studio menu is drawn from: its names, its order, and where each row leads from each address.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { isPlainClick, placeLink, placeName, placeOfView, PLACES, visiblePlaces, type PlaceId } from './places';
+import { isPlainClick, isStudioPlace, placeLink, placeMark, placeName, placeOfView, PLACES, STUDIO_MARK, visiblePlaces, type PlaceId } from './places';
 import { PLACE_ICON } from './placeIcons';
 
 const MAIN = 'dreamstreamstudio.ai';
@@ -9,9 +9,10 @@ const COMICS = 'comics.dreamstreamstudio.ai';
 const link = (id: PlaceId, hostname: string, signedIn = true) => placeLink(id, { signedIn, hostname });
 
 describe('the places', () => {
-  it('one name, one order, one icon and one short line each', () => {
+  it('one name, one order, one short line each, and a studio’s own mark or one line icon', () => {
     expect(PLACES.map((p) => p.name)).toEqual(['Comic Studio', 'Images', 'Chat Studio', 'Stream Studio', 'Library', 'Models']);
-    expect(Object.keys(PLACE_ICON).sort()).toEqual(PLACES.map((p) => p.id).sort());
+    expect([...Object.keys(STUDIO_MARK), ...Object.keys(PLACE_ICON)].sort()).toEqual(PLACES.map((p) => p.id).sort());
+    for (const { id, name } of PLACES) expect(isStudioPlace(id), name).toBe(/Studio$/.test(name));
     for (const place of PLACES) expect(place.about.length, place.name).toBeLessThanOrEqual(40);
   });
 
@@ -29,6 +30,18 @@ describe('the places', () => {
     expect(placeName(placeOfView('home', false))).toBe('Studios');
     expect(placeName(placeOfView('settings', false))).toBe('Studios');
     expect(placeName(placeOfView('settings', true))).toBe('Comic Studio');
+  });
+
+  it('every screen wears its studio’s mark; a screen of no studio wears its address’s', () => {
+    const mark = (view: string, onComicsHost: boolean) => placeMark(placeOfView(view, onComicsHost), onComicsHost);
+    // Images is drawn inside Comic Studio's own frame on every address.
+    for (const view of ['dashboard', 'comicstudio', 'editor', 'reader', 'images']) expect(mark(view, false), view).toBe('comic');
+    for (const onComicsHost of [false, true]) expect(mark('chat', onComicsHost)).toBe('chat');
+    expect(placeMark('stream', false)).toBe('stream');
+    for (const view of ['home', 'settings', 'models', 'gallery', 'auth']) {
+      expect(mark(view, false), view).toBe('main');
+      expect(mark(view, true), view).toBe('comic');
+    }
   });
 });
 

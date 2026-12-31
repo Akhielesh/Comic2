@@ -9,6 +9,7 @@ import { JSDOM } from 'jsdom';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { MARK_ICON, MARK_REV } from '../shared/brand/icons';
 import { StreamStudioMark } from './ui/logo';
 
 const path = (rel: string) => fileURLToPath(new URL(rel, import.meta.url));
@@ -57,7 +58,9 @@ describe('live.html — the page before any script', () => {
 
   it('wears the current mark on the tab and the Home Screen', () => {
     const links = [...doc.head.querySelectorAll('link')].map((l) => [l.getAttribute('rel'), l.getAttribute('href')]);
-    expect(links.filter(([rel]) => rel === 'icon' || rel === 'apple-touch-icon')).toEqual([['icon', '/stream-studio.svg'], ['apple-touch-icon', '/stream-studio.svg']]);
+    expect(links.filter(([rel]) => rel === 'icon')).toEqual([['icon', MARK_ICON.stream.png], ['icon', MARK_ICON.stream.svg]]);
+    // iOS takes no SVG on the Home Screen.
+    expect(links.filter(([rel]) => rel === 'apple-touch-icon')).toEqual([['apple-touch-icon', `/icons/stream-apple-touch-180.png?v=${MARK_REV}`]]);
     // The main app's own manifest; main.tsx swaps in /stream.webmanifest on Stream Studio's host.
     expect(links.filter(([rel]) => rel === 'manifest').map(([, href]) => href)).toEqual(['/live.webmanifest']);
   });

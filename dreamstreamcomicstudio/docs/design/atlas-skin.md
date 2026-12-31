@@ -30,7 +30,7 @@ press feedback (scale .98 / .97), tooltips after 300 ms — all off under reduce
 ink focus outline offset 2 px on every control; fields with an edge that clears 3:1; inverted-ink
 selection; thin ink-tinted scrollbars; 44 px touch targets; the OS increase-contrast setting
 strengthens hairlines, secondary text, field edges and the colour marks. Dark theme = the same system inverted
-(#0a0a0a paper, #fafafa ink). Generic icons are lucide; brand marks only from checked-in SVGs.
+(#0a0a0a paper, #fafafa ink). Generic icons are lucide; brand marks only from `shared/brand/marks.ts` ([brand.md](brand.md)).
 
 ## Scope and mechanism
 
@@ -235,7 +235,7 @@ running text (the longhand on purpose — the shorthand would break `whitespace-
 inverted-ink selection with the inverted-surface exception, a `:focus-visible` 2 px ink outline
 offset 2 px (3 px under `prefers-contrast: more`, `Highlight` under forced colours) in the base layer
 so components that draw their own ring still win, and the press helper **`.ds-press`** (`PRESS` in
-`studioDesign.ts`): scale .97 while pressed (`.ds-press-soft`: .98), springs back, motion-safe only.
+`studioDesign.ts`): scale .97 while pressed, springs back, motion-safe only.
 
 Wave 5 adds, all skin-scoped: under reduced motion `transition-transform` hover nudges land without
 travelling and `animate-spin` / `-ping` / `-bounce` hold still (a spinner's icon and label still say
@@ -400,10 +400,9 @@ token layer this way is what makes "unify" and the fun theme two values of one a
   exported comic page) is pinned line by line in its `ALLOWLIST`, and `tailwind.config.cjs` keeps only the comic
   shadow and the Comic Neue face that this content reads (the brand colours, Bangers and the hover shadow are gone).
 - `tests/config/terracottaGuard.test.ts` (DS-0) — the `#D97757` / `#c2643f` literals, against
-  `terracotta.json`; the third-party Anthropic logo fill is its one allowlisted use. It also pins the Comic
-  Studio app icons: `public/icons/comics-mark.svg` paints only ink and paper (no terracotta, the old `#c2603f`
-  tile included), keeps the `ComicsMark.tsx` geometry and its dark-scheme swap, and the PNGs match a fresh
-  render by `comics-edge/scripts/gen-comics-icons.mjs` with no hued pixel.
+  `terracotta.json`; the third-party Anthropic logo fill is its one allowlisted use.
+- `tests/config/brandMarks.test.ts` — the four marks and every icon drawn from them: ink and paper only, one source
+  (`shared/brand/marks.ts`), both themes. See [brand.md](brand.md).
 - `tests/config/localCxGuard.test.ts` (DS-0) — no local `cx` class joiner (it joins, it does not merge:
   the wave 8 ink bug); compose with `cn`.
 - `tests/config/zLadderGuard.test.ts` (DS-0) — no raw `z-NN` / `z-[…]` outside the `Z` recipe

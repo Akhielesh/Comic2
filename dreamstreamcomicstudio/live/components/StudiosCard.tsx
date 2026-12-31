@@ -3,18 +3,14 @@
 // (GET /api/account/studios), so the two can never disagree.
 import React, { useEffect, useState } from 'react';
 import { fetchAccountAccess, onAccountAccessChange, type AccountAccess, type StudioAccess } from '@/services/studioAccessApi';
+import { BrandMark } from '@/components/brand/BrandMark';
+import { PRODUCT_MARK } from '@/components/nav/places';
 import { openLiveApp, openMainApp } from '@/services/liveLink';
 import { isStreamUrl } from '@/shared/streamHost';
 import { useAccount } from '../account';
 import { Icon } from '../ui/icons';
 import { cx } from '../ui/primitives';
 
-const ICON: Record<StudioAccess['id'], string> = {
-  comic_studio: 'book',
-  chat_studio: 'chat',
-  stream_studio: 'broadcast',
-  baby_monitor: 'baby',
-};
 const BADGE: Record<StudioAccess['status'], { text: string; icon: string }> = {
   open: { text: 'Yours', icon: 'check' },
   needs_code: { text: 'One step', icon: 'lock' },
@@ -78,7 +74,8 @@ export function StudiosCard() {
       <div className="studios-list">
         {data.studios.map((s) => (
           <div key={s.id} className={cx('studio-row', `st-${s.status}`)}>
-            <span className="studio-ic"><Icon name={ICON[s.id]} size={18} /></span>
+            {/* A studio's mark is a tile of its own; the baby monitor is no studio and has a line icon in one. */}
+            {s.id === 'baby_monitor' ? <span className="studio-ic"><Icon name="baby" size={18} /></span> : <BrandMark mark={PRODUCT_MARK[s.id]} size={38} />}
             <span className="studio-txt">
               <b>{s.label}</b>
               <small>{s.status === 'open' ? s.tagline : s.detail}</small>

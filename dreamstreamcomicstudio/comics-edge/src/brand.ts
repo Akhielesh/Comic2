@@ -5,8 +5,11 @@
  * preview. Every value is a constant (nothing from the request is reflected into the HTML).
  *
  * Two pages have a head of their own: the Library (`/?view=gallery`, where `/library` redirects)
- * and everything else (the home head). Each names its own canonical URL and preview image.
+ * and everything else (the home head). Each names its own canonical URL and preview image. A shared
+ * comic's page keeps the head its share Function wrote and takes only the marks (registerMarks).
  */
+import { COMICS_APPLE_TOUCH_ICON, MARK_ICON } from '../../shared/brand/icons';
+import { MARK_NAME, markPath } from '../../shared/brand/marks';
 import { isLibraryView, type EdgeConfig } from './policy';
 
 /** The slice of the Workers HTMLRewriter API the branding uses (typed locally so this file
@@ -35,8 +38,9 @@ export const BRAND = {
   appName: 'DreamStream Comics',
   shortName: 'Comics',
   manifest: '/comics.webmanifest',
-  favicon: '/icons/comics-mark.svg',
-  appleTouchIcon: '/icons/comics-apple-touch-180.png',
+  favicon: MARK_ICON.comic.svg,
+  faviconPng: MARK_ICON.comic.png,
+  appleTouchIcon: COMICS_APPLE_TOUCH_ICON,
   ogImage: '/icons/comics-og.png',
   ogImageWidth: '1200',
   ogImageHeight: '630',
@@ -53,7 +57,7 @@ export const BRAND = {
  * scraped again. The test in index.test.ts recomputes the hash from public/icons, so a
  * regenerated image without a new value here fails the build (scripts/og-cards.mjs prints it).
  */
-export const OG_IMAGE_REV = { home: '008c4b96d3', library: 'a03df95e3e' } as const;
+export const OG_IMAGE_REV = { home: '69f97cca1b', library: 'e0f58e8d49' } as const;
 
 /** What one page's link preview says. Paths are on the public host; values are constants. */
 export interface PageHead {
@@ -102,7 +106,6 @@ export const brandHeadTags = (cfg: EdgeConfig, head: PageHead = HOME_HEAD): stri
     meta('name', 'application-name', BRAND.appName),
     meta('name', 'apple-mobile-web-app-title', BRAND.shortName),
     `<link rel="canonical" href="${escAttr(url)}">`,
-    `<link rel="icon" type="image/svg+xml" href="${BRAND.favicon}">`,
     meta('property', 'og:site_name', BRAND.siteName),
     meta('property', 'og:type', 'website'),
     meta('property', 'og:title', head.title),
@@ -125,23 +128,33 @@ const REPLACED_SELECTORS = [
   'meta[property^="og:"]',
   'meta[name^="twitter:"]',
   'link[rel="canonical"]',
-  'link[rel="icon"]',
   'meta[name="ds-product"]',
   'meta[name="application-name"]',
   'meta[name="apple-mobile-web-app-title"]'
 ];
 
-/** Registers the Comic Studio branding (one page's head) on a rewriter and returns it. */
+/** Registers Comic Studio's marks: the tab, the home screen (icon and manifest) and the splash. None of the head's words. */
+export const registerMarks = (rewriter: Rewriter): Rewriter =>
+  rewriter
+    .on('link[rel="manifest"]', { element: (el) => void el.setAttribute('href', BRAND.manifest) })
+    .on('link[rel="apple-touch-icon"]', { element: (el) => void el.setAttribute('href', BRAND.appleTouchIcon) })
+    .on('link[rel="icon"]', {
+      element: (el) => void el.setAttribute('href', el.getAttribute('type') === 'image/svg+xml' ? BRAND.favicon : BRAND.faviconPng)
+    })
+    // The splash (index.html), drawn before any script: the mark, then the name of what it is the mark of.
+    .on('#app-splash .mark', { element: (el) => void el.setAttribute('data-mark', 'comic') })
+    .on('#app-splash .mark path', { element: (el) => void el.setAttribute('d', markPath('comic', 44)) })
+    .on('#app-splash .brand', { element: (el) => void el.setInnerContent(MARK_NAME.comic) });
+
+/** Registers the Comic Studio branding (the marks and one page's head) on a rewriter and returns it. */
 export const registerBranding = (rewriter: Rewriter, cfg: EdgeConfig, head: PageHead = HOME_HEAD): Rewriter => {
   const remove = { element: (el: RewriterElement) => void el.remove() };
-  let r = rewriter
+  let r = registerMarks(rewriter)
     .on('title', { element: (el) => void el.setInnerContent(head.title) })
     .on('meta[name="description"]', { element: (el) => void el.setAttribute('content', head.description) })
     .on('meta[name="theme-color"]', {
       element: (el) => void el.setAttribute('content', /dark/i.test(el.getAttribute('media') || '') ? BRAND.themeDark : BRAND.themeLight)
-    })
-    .on('link[rel="manifest"]', { element: (el) => void el.setAttribute('href', BRAND.manifest) })
-    .on('link[rel="apple-touch-icon"]', { element: (el) => void el.setAttribute('href', BRAND.appleTouchIcon) });
+    });
   for (const selector of REPLACED_SELECTORS) r = r.on(selector, remove);
   return r.on('head', { element: (el) => void el.append(brandHeadTags(cfg, head), { html: true }) });
 };
@@ -149,3 +162,6 @@ export const registerBranding = (rewriter: Rewriter, cfg: EdgeConfig, head: Page
 /** Brands an HTML response with one page's head (the caller decides whether it should be branded). */
 export const brandHtml = (response: Response, cfg: EdgeConfig, Ctor: RewriterCtor, head: PageHead = HOME_HEAD): Response =>
   registerBranding(new Ctor(), cfg, head).transform(response);
+
+/** Puts Comic Studio's marks on an HTML response that keeps its own head (a shared comic). */
+export const markHtml = (response: Response, Ctor: RewriterCtor): Response => registerMarks(new Ctor()).transform(response);

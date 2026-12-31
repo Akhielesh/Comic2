@@ -4,10 +4,13 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { COMICS_ALIAS_HOSTS, COMICS_HOST, MAIN_ORIGIN } from '../../services/productHost';
 import { createHash } from 'node:crypto';
-import { BRAND, HOME_HEAD, LIBRARY_HEAD, OG_IMAGE_REV, headFor } from './brand';
+import { COMICS_APPLE_TOUCH_ICON, MARK_ICON } from '../../shared/brand/icons';
+import { markPath } from '../../shared/brand/marks';
+import { BRAND, HOME_HEAD, LIBRARY_HEAD, OG_IMAGE_REV, headFor, registerBranding } from './brand';
 import { createEdge, type Env } from './index';
-import { ALIAS_HOSTS, DEFAULT_CONFIG, HSTS_VALUE, SHARE_HEAD_HEADER, isEmbedPath, isLibraryShortLink, isLibraryView, libraryLocation, resolveConfig, rewriteLocation, shouldBrandHtml } from './policy';
+import { ALIAS_HOSTS, DEFAULT_CONFIG, HSTS_VALUE, SHARE_HEAD_HEADER, htmlBranding, isEmbedPath, isLibraryShortLink, isLibraryView, libraryLocation, resolveConfig, rewriteLocation } from './policy';
 import { SHARE_HEAD_HEADER as MIDDLEWARE_SHARE_HEAD_HEADER } from '../../functions/_middleware';
+import { injectHead } from '../../functions/_shared/shareHead';
 import { FakeHtmlRewriter } from './testing/fakeHtmlRewriter';
 
 const PUBLIC = 'https://comics.dreamstreamstudio.ai';
@@ -20,7 +23,8 @@ const INDEX_HTML = `<!DOCTYPE html><html lang="en"><head>
 <meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)" />
 <link rel="manifest" href="/app.webmanifest" />
 <link rel="apple-touch-icon" href="/icons/apple-touch-180.png" />
-<link rel="icon" href="/suite-icon.svg" />
+<link rel="icon" type="image/png" sizes="192x192" href="/suite-icon.png" />
+<link rel="icon" type="image/svg+xml" sizes="any" href="/suite-icon.svg" />
 <meta property="og:title" content="Old suite title" />
 <title>DreamStream Studio — Comics, AI Chat &amp; Code</title>
 </head><body><div id="root"></div></body></html>`;
@@ -193,9 +197,11 @@ describe('Pages proxy', () => {
     expect(body).not.toContain('Comics, AI Chat');
     expect(body).toContain(`<meta name="description" content="${BRAND.description}">`);
     expect(body).toContain('<link rel="manifest" href="/comics.webmanifest">');
-    expect(body).toContain('<link rel="apple-touch-icon" href="/icons/comics-apple-touch-180.png">');
-    expect(body).toContain('<link rel="icon" type="image/svg+xml" href="/icons/comics-mark.svg">');
-    expect(body).not.toContain('/suite-icon.svg');
+    expect(body).toContain(`<link rel="apple-touch-icon" href="${COMICS_APPLE_TOUCH_ICON}">`);
+    expect(body).toContain(`<link rel="icon" type="image/png" sizes="192x192" href="${MARK_ICON.comic.png}">`);
+    expect(body).toContain(`<link rel="icon" type="image/svg+xml" sizes="any" href="${MARK_ICON.comic.svg}">`);
+    expect(body.match(/rel="icon"/g)).toHaveLength(2);
+    expect(body).not.toContain('/suite-icon');
     expect(body).toContain('<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">');
     expect(body).toContain('<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">');
     expect(body).toContain('<meta name="ds-product" content="comics">');
@@ -302,9 +308,9 @@ describe('Pages proxy', () => {
 
   it('the edge reads the same header name the middleware writes', () => {
     expect(SHARE_HEAD_HEADER).toBe(MIDDLEWARE_SHARE_HEAD_HEADER);
-    expect(shouldBrandHtml(new URL(`${PUBLIC}/?view=read&id=x`), new Headers({ 'x-ds-share-head': '1' }))).toBe(false);
-    expect(shouldBrandHtml(new URL(`${PUBLIC}/?view=read&id=x`), new Headers())).toBe(true);
-    expect(shouldBrandHtml(new URL(`${PUBLIC}/c/Ab3dEf6hIj9kLm2nP`), new Headers())).toBe(false);
+    expect(htmlBranding(new URL(`${PUBLIC}/?view=read&id=x`), new Headers({ 'x-ds-share-head': '1' }))).toBe('marks');
+    expect(htmlBranding(new URL(`${PUBLIC}/?view=read&id=x`), new Headers())).toBe('full');
+    expect(htmlBranding(new URL(`${PUBLIC}/c/Ab3dEf6hIj9kLm2nP`), new Headers())).toBe('marks');
   });
 
   it('adds frame-ancestors to an existing CSP instead of replacing it', async () => {
@@ -441,6 +447,51 @@ describe('the Library: its own link preview', () => {
     }
     expect(headFor(new URL(`${PUBLIC}/?view=gallery`))).toBe(LIBRARY_HEAD);
     expect(isLibraryView(new URL(`${PUBLIC}/library`))).toBe(false);
+  });
+
+  const PAGE = readFileSync(fileURLToPath(new URL('../../index.html', import.meta.url)), 'utf8');
+
+  /** Comic Studio's marks on the tab, the home screen and the splash, with its name there, and no other mark. */
+  const expectMarks = (body: string, label?: string): void => {
+    expect(body.split(`d="${markPath('comic', 44)}"`), label).toHaveLength(2);
+    expect(body, label).not.toContain(markPath('main', 44));
+    expect(body, label).not.toContain('data-mark="main"');
+    const icons = [...body.matchAll(/<link rel="(?:icon|apple-touch-icon)"[^>]*href="([^"]+)"/g)].map((m) => m[1]);
+    expect(icons.sort(), label).toEqual([COMICS_APPLE_TOUCH_ICON, MARK_ICON.comic.png, MARK_ICON.comic.svg].sort());
+    expect(body, label).toContain(`<link rel="manifest" href="${BRAND.manifest}">`);
+    expect(tag(body, /<div class="brand">([^<]*)<\/div>/), label).toBe('Comic Studio');
+  };
+
+  it('puts Comic Studio’s mark on the real page: the tab, the home screen and the splash, and leaves no other', () => {
+    expect(PAGE).toContain(`d="${markPath('main', 44)}"`);
+    expectMarks((registerBranding(new FakeHtmlRewriter(), DEFAULT_CONFIG) as FakeHtmlRewriter).rewrite(PAGE));
+  });
+
+  it('gives a shared comic’s page the marks and keeps every word of its own head', async () => {
+    const head =
+      '<title>Spice Run</title><meta name="description" content="A courier in the monsoon."><meta property="og:title" content="Spice Run">' +
+      `<link rel="canonical" href="${PUBLIC}/c/x"><script type="application/json" id="ds-share-boot">{"slug":"x"}</script>`;
+    const page = injectHead(PAGE, head);
+    const shared: [string, Record<string, string>, number][] = [
+      ['/c/Ab3dEf6hIj9kLm2nP', {}, 200],
+      ['/c/Ab3dEf6hIj9kLm2nP/spice-run', {}, 200],
+      ['/c/Ab3dEf6hIj9kLm2nP/embed', {}, 200],
+      ['/c/gone', {}, 404],
+      ['/?view=read&id=11111111-2222-3333-4444-555555555555', { 'x-ds-share-head': '1' }, 200]
+    ];
+    for (const [path, headers, status] of shared) {
+      const { call } = setup(() => html(page, { status, headers: { 'content-type': 'text/html', etag: '"pages"', ...headers } }));
+      const res = await call(`${PUBLIC}${path}`);
+      expect(res.status, path).toBe(status);
+      const body = await res.text();
+      expectMarks(body, path);
+      expect(body, path).toContain(head);
+      expect(body.match(/<title>/g), path).toHaveLength(1);
+      expect(body, path).not.toContain('ds-product');
+      expect(body, path).not.toContain(BRAND.description);
+      // The bytes are no longer the Pages origin's, so its validator goes.
+      expect(res.headers.has('etag'), path).toBe(false);
+    }
   });
 
   it('names each preview image by its content hash (a new picture is a new URL for preview caches)', () => {

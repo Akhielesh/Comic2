@@ -20,9 +20,10 @@
  *   everything else (GET, HEAD, OPTIONS)
  *                             → the Pages origin, same path + query, X-Forwarded-Host set (the
  *                               Pages middleware serves instead of redirecting to the apex),
- *                               Location mapped back here, Comic Studio <head> on HTML except /c/*
- *                               and a legacy /?view=read&id= page the middleware marked x-ds-share-head
- *                               (that mark never leaves the edge)
+ *                               Location mapped back here, Comic Studio <head> on HTML; /c/* and a
+ *                               legacy /?view=read&id= page the middleware marked x-ds-share-head keep
+ *                               their own and take only the icons and the splash (that mark never leaves
+ *                               the edge)
  *   any other method          → 405, body never read (Pages has no write endpoints here; a future
  *                               Pages Function that needs POST on this host must be added here)
  * Every response gets HSTS (no includeSubDomains), nosniff, Referrer-Policy, a minimal
@@ -30,13 +31,14 @@
  * framing — /c/<slug>/embed may be framed when the author allows embedding).
  */
 import { detectAgent } from '../../api-proxy/src/agent-gate';
-import { brandHtml, headFor, type RewriterCtor } from './brand';
+import { brandHtml, headFor, markHtml, type RewriterCtor } from './brand';
 import {
   ALIAS_HOSTS,
   HEALTH_PATH,
   SHARE_HEAD_HEADER,
   applyCacheHeaders,
   applySecurityHeaders,
+  htmlBranding,
   isApiPath,
   isHtmlResponse,
   isLibraryShortLink,
@@ -45,7 +47,6 @@ import {
   pathAndQuery,
   resolveConfig,
   rewriteLocation,
-  shouldBrandHtml,
   shouldGatePage,
   type EdgeConfig
 } from './policy';
@@ -204,20 +205,17 @@ const proxyToPages = async (request: Request, url: URL, cfg: EdgeConfig, deps: E
   if (location) response.headers.set('location', rewriteLocation(location, cfg));
   applyCacheHeaders(response.headers, url.pathname, response.status);
 
-  const brand =
-    deps.HTMLRewriter &&
-    method === 'GET' &&
-    response.status === 200 &&
-    response.body &&
-    isHtmlResponse(response.headers) &&
-    shouldBrandHtml(url, response.headers);
+  const isPage = method === 'GET' && response.body && isHtmlResponse(response.headers);
+  const branding = isPage ? htmlBranding(url, response.headers) : 'none';
+  // A dead share link is the app too, with a 404.
+  const brand = branding === 'full' ? response.status === 200 : branding === 'marks' && [200, 404].includes(response.status);
   // The middleware's share-head mark is for this edge only.
   response.headers.delete(SHARE_HEAD_HEADER);
   if (brand && deps.HTMLRewriter) {
     // The branded bytes differ from the Pages origin's, so its validators no longer describe them.
     response.headers.delete('etag');
     response.headers.delete('last-modified');
-    response = brandHtml(response, cfg, deps.HTMLRewriter, headFor(url));
+    response = branding === 'full' ? brandHtml(response, cfg, deps.HTMLRewriter, headFor(url)) : markHtml(response, deps.HTMLRewriter);
   }
   return finish(response, url.pathname);
 };

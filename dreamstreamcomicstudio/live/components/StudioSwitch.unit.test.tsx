@@ -13,6 +13,7 @@ vi.mock('../calls/callCenter', () => ({ callCenter: { snapshot: () => ({ active:
 vi.mock('./StudiosCard', () => ({ go: h.go }));
 vi.mock('@/services/allowedProducts', () => ({ getAllowedProducts: async () => h.allowed }));
 
+import { PlaceIcon } from '@/components/nav/PlaceIcon';
 import { PLACES } from '@/components/nav/places';
 import { StudioSwitch } from './StudioSwitch';
 
@@ -40,9 +41,19 @@ describe('the studio menu in Stream Studio', () => {
     expect(home).toHaveBeenCalledTimes(1);
     expect(trigger()).toHaveTextContent('DreamStream Stream Studio');
     const rows = within(await openList()).getAllByRole('link');
+    expect(rows.map((r) => r.querySelector('svg')?.getAttribute('data-mark') ?? null)).toEqual(['comic', null, 'chat', 'stream', null, null]);
     expect(rows.map((r) => r.querySelector('b')?.textContent)).toEqual(PLACES.map((p) => p.name));
     expect(rows.filter((r) => r.getAttribute('aria-current') === 'true').map((r) => r.querySelector('b')?.textContent)).toEqual(['Stream Studio']);
     for (const row of rows) expect(row).toHaveAttribute('href');
+    // Library and Models have the other studios' icons, line for line (Images has Stream's own picture icon).
+    for (const id of ['library', 'models'] as const) {
+      const drawn = [...rows[PLACES.findIndex((p) => p.id === id)].querySelectorAll('svg path')].map((p) => p.getAttribute('d')).join('');
+      const { container, unmount } = render(<PlaceIcon place={id} />);
+      const lines = [...container.querySelectorAll('path')].map((p) => p.getAttribute('d')!);
+      expect(lines.length, id).toBeGreaterThan(1);
+      for (const line of lines) expect(drawn, id).toContain(line);
+      unmount();
+    }
   });
 
   it('a plain click goes there with the sign-in kept; Stream Studio itself is its dashboard', async () => {

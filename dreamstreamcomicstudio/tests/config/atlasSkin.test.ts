@@ -744,8 +744,6 @@ describe('Atlas skin — base rules and the cross-fade', () => {
     const press = skinRule((r) => r.selector === '[data-ds-skin="atlas"] .ds-press:active:not(:disabled):not([aria-disabled="true"])');
     expect(press?.parents).toEqual(['@media (prefers-reduced-motion: no-preference)']);
     expect(press?.body).toContain('transform: scale(0.97)');
-    const soft = skinRule((r) => r.selector === '[data-ds-skin="atlas"] .ds-press-soft:active:not(:disabled):not([aria-disabled="true"])');
-    expect(soft?.body).toContain('transform: scale(0.98)');
     expect(rules.some((r) => r.selector === '.ds-press')).toBe(false);
   });
 

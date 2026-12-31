@@ -5,6 +5,7 @@
 // Pure data and links: no React, no network. The list never waits for the server; what an account may use only takes
 // rows away (visiblePlaces). docs/features/studio-switcher.md.
 import type { ProductId } from '../../services/allowedProducts';
+import type { MarkId } from '../../shared/brand/marks';
 import { COMICS_HOST, MAIN_ORIGIN, comicsEntryUrl, isComicsHost, mainAppUrl } from '../../services/productHost';
 import { streamAppHref } from '../../shared/streamHost';
 
@@ -32,6 +33,17 @@ export const PLACES: readonly Place[] = [
 
 /** The places after the studios start here (a hairline above it). */
 export const FIRST_BROWSE_PLACE: PlaceId = 'library';
+
+/** The studios with a mark of their own (shared/brand/marks.ts). Images, Library and Models are places, not studios. */
+export const STUDIO_MARK = { comics: 'comic', chat: 'chat', stream: 'stream' } as const satisfies Partial<Record<PlaceId, MarkId>>;
+export type StudioPlace = keyof typeof STUDIO_MARK;
+/** The same marks by product, for the lists of what an account may open ("Your studios"). */
+export const PRODUCT_MARK: Readonly<Record<ProductId, MarkId>> = { comic_studio: 'comic', chat_studio: 'chat', stream_studio: 'stream' };
+export const isStudioPlace = (id: PlaceId | null): id is StudioPlace => !!id && id in STUDIO_MARK;
+
+/** The mark a screen wears: its studio's (Images stands inside Comic Studio), or else that of the address it is on. */
+export const placeMark = (id: PlaceId | null, onComicsHost = isComicsHost()): MarkId =>
+  isStudioPlace(id) ? STUDIO_MARK[id] : onComicsHost || id === 'images' ? 'comic' : 'main';
 
 /** The menu's word where no studio is open (the home page, Settings, the legal pages). */
 export const NO_PLACE_NAME = 'Studios';

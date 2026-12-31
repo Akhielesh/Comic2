@@ -16,6 +16,7 @@ import { turnstileEnabled } from '../services/clientConfig';
 import { EMAIL_SERVICE_DOWN, requestAuthEmail } from '../services/authEmail';
 import { clearSignInIntents } from '../services/pendingSignIn';
 import { isComicsHost, mainFrontPageUrl } from '../services/productHost';
+import { BrandMark } from './brand/BrandMark';
 import { Button } from './ds/Button';
 import { Checkbox } from './ds/Checkbox';
 import { ErrorState } from './ds/ErrorState';
@@ -25,12 +26,10 @@ import { IconButton } from './ds/IconButton';
 import { Input } from './ds/Input';
 import { Segmented } from './ds/Segmented';
 import {
-    ACCENT_FILL,
     DENSITY,
     FOCUS_RING,
-    FONT_DISPLAY,
     HEADING,
-    ON_ACCENT_TEXT,
+    INK,
     OVERLINE,
     RADIUS_CONTROL,
     RADIUS_PANEL,
@@ -811,13 +810,8 @@ const quietAction = `inline-flex items-center ${RADIUS_CONTROL} text-[length:var
  * Comic Studio's lockup right above the page, so the card draws none.) Ink and paper only: no comic chrome.
  */
 const AuthBrand: React.FC = () => (
-    <div className="mb-8 flex min-w-0 items-center gap-3" data-testid="auth-brand">
-        <span
-            aria-hidden
-            className={`flex size-11 shrink-0 items-center justify-center ${RADIUS_CONTROL} ${ACCENT_FILL} ${ON_ACCENT_TEXT} text-xl font-semibold ${FONT_DISPLAY}`}
-        >
-            D
-        </span>
+    <div className={`mb-8 flex min-w-0 items-center gap-3 ${INK}`} data-testid="auth-brand">
+        <BrandMark mark="main" size={44} className="size-11 shrink-0" />
         <span className="flex min-w-0 flex-col gap-0.5">
             <span className={`truncate text-[length:var(--ds-text-xl)] leading-7 ${HEADING}`}>DreamStream</span>
             <span className={OVERLINE}>Studio access</span>

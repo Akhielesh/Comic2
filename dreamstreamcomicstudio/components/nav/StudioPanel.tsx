@@ -10,7 +10,7 @@ import { useProductAccess } from '../../services/allowedProducts';
 import { MUTED } from '../chat/studioDesign';
 import { isOpenDismissable, topDismissable } from '../ds/dismissStack';
 import { afterSheetHistory, HeaderPanel, PANEL_ROW, PANEL_ROW_ICON } from './HeaderPanel';
-import { PLACE_ICON } from './placeIcons';
+import { PlaceIcon } from './PlaceIcon';
 import { FIRST_BROWSE_PLACE, isPlainClick, placeLink, visiblePlaces, type PlaceId } from './places';
 import { useStudioNav } from './StudioNav';
 import type { OwnPlaces } from './StudioSwitcher';
@@ -57,7 +57,6 @@ export function StudioPanel({ id, anchorRef, onClose, current, own }: StudioPane
         <nav aria-label="DreamStream studios" onKeyDown={moveFocus}>
           <ul className="flex flex-col">
             {rows.map(({ id: place, name, about, link }, i) => {
-              const Icon = PLACE_ICON[place];
               const here = place === current;
               const mine = own?.[place];
               return (
@@ -75,7 +74,7 @@ export function StudioPanel({ id, anchorRef, onClose, current, own }: StudioPane
                       leave(go);
                     }}
                   >
-                    <Icon aria-hidden="true" className={PANEL_ROW_ICON} />
+                    <PlaceIcon place={place} />
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span>{name}</span>
                       <span className={cn('text-[length:var(--ds-text-xs)] font-normal', MUTED)}>{about}</span>

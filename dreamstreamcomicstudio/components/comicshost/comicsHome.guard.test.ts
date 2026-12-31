@@ -25,11 +25,11 @@ const OWNED = [
   'components/comicshost/ComicsLanding.tsx',
   'components/comicshost/ComicsHeader.tsx',
   'components/comicshost/ComicSampleReader.tsx',
-  'components/comicshost/ComicsMark.tsx',
   ...['FeaturesSection.tsx', 'HowItWorks.tsx', 'LandingClip.tsx', 'LandingShot.tsx', 'ModelsPricing.tsx', 'ReadSection.tsx', 'RegisterFaq.tsx', 'parts.tsx', 'landingCopy.ts', 'landingMedia.ts', 'landingModels.ts', 'flagship.ts', 'useDarkClass.ts'].map(
     (f) => `components/comicshost/landing/${f}`
   ),
   'components/ds/AppHeader.tsx',
+  'components/brand/BrandMark.tsx',
   'components/layout/BrandLockup.tsx',
   'components/layout/LegalMicroLinks.tsx'
 ];

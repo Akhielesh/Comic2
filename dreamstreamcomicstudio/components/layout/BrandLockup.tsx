@@ -1,13 +1,15 @@
 import React from 'react';
 import { cn } from '../../lib/utils';
+import type { MarkId } from '../../shared/brand/marks';
+import { BrandMark } from '../brand/BrandMark';
 import { DENSITY, FOCUS_RING, INK, MUTED, RADIUS_CONTROL } from '../chat/studioDesign';
 
 interface BrandLockupProps {
   onClick?: () => void;
   clickable?: boolean;
   className?: string;
-  /** The mark before the name (default: the DreamStream app icon, BRAND_MARK_SRC). */
-  mark?: React.ReactNode;
+  /** Whose mark is before the name (default: DreamStream's own). */
+  mark?: MarkId;
   /** The name, semibold ink (default "DreamStream"). */
   name?: string;
   /** The muted word after it (default "Studio"). */
@@ -20,19 +22,18 @@ interface BrandLockupProps {
   markOnly?: boolean;
 }
 
-/** The DreamStream mark: the checked-in app icon (public/stream-studio.svg, the source of every app icon). */
-export const BRAND_MARK_SRC = '/stream-studio.svg';
+/** A header's mark: 28 px, in the ink of the button or row around it (docs/design/brand.md). */
+export const HeaderMark = ({ mark }: { mark: MarkId }) => <BrandMark mark={mark} className="size-7 shrink-0" />;
 
 /**
- * The brand lockup in the Atlas header (Atlas AtlasLogo): the mark — the one place the brand colour stays,
- * drawn from its checked-in SVG, never re-spelled — then the name in the body face, semibold, and "Studio"
- * in the muted ink. As a button it is the home link: 44 px tall under a coarse pointer, the ink focus ring.
+ * The brand lockup in the Atlas header (Atlas AtlasLogo): the mark, then the name in the body face, semibold, and
+ * "Studio" in the muted ink. As a button it is the home link: 44 px tall under a coarse pointer, the ink focus ring.
  */
 export const BrandLockup: React.FC<BrandLockupProps> = ({
   onClick,
   clickable = true,
   className = '',
-  mark,
+  mark = 'main',
   name = 'DreamStream',
   suffix = 'Studio',
   label = 'DreamStream Studio, home',
@@ -41,7 +42,7 @@ export const BrandLockup: React.FC<BrandLockupProps> = ({
 }) => {
   const content = (
     <>
-      {mark ?? <img src={BRAND_MARK_SRC} alt="" width={28} height={28} draggable={false} className="size-7 shrink-0 select-none" />}
+      <HeaderMark mark={mark} />
       {!markOnly && <span className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap leading-none">
         <span className={cn('text-[length:var(--ds-text-md)] font-semibold tracking-[-0.01em]', INK)}>{name}</span>
         {/* A real space between the two words: the flex gap draws it, but the text a screen reader and axe compare
@@ -63,6 +64,7 @@ export const BrandLockup: React.FC<BrandLockupProps> = ({
         data-slot="brand-lockup"
         className={`${cn(
           '-ml-1 flex min-w-0 items-center gap-2 px-1 py-1 transition-opacity duration-[var(--ds-motion-fast)] hover:opacity-80',
+          INK,
           RADIUS_CONTROL,
           markOnly ? cn('shrink-0 justify-center', DENSITY.coarseSquare) : DENSITY.coarse,
           className
@@ -74,7 +76,7 @@ export const BrandLockup: React.FC<BrandLockupProps> = ({
   }
 
   return (
-    <div data-slot="brand-lockup" className={cn('flex min-w-0 items-center gap-2', className)}>
+    <div data-slot="brand-lockup" className={cn('flex min-w-0 items-center gap-2', INK, className)}>
       {content}
     </div>
   );

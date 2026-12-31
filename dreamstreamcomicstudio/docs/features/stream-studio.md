@@ -210,9 +210,9 @@ Suggested rollout: ship inside DreamStream → its own subdomain (done:
 
 ## 9.2 v4 additions (shipped — brand, accounts, onboarding, guardrails)
 
-- **Brand:** new `StreamStudioMark`/`StreamStudioLogo` component (on-air tile:
-  rounded square, broadcast arcs, live dot) used across the rail/topbars, with
-  `public/stream-studio.svg` as the favicon/asset.
+- **Brand:** the `StreamStudioMark`/`StreamStudioLogo` component used across the
+  rail/topbars, with `public/stream-studio.svg` as the favicon. Redrawn since as
+  part of one family ([brand.md](../design/brand.md)).
 - **Camera honesty:** the burned-in digital zoom is gone — zoom appears only
   when the device exposes NATIVE camera zoom on the track (Chrome Android /
   Safari 17+). Front/rear flip uses `facingMode: { exact }`; the host's
@@ -575,7 +575,8 @@ own bar takes the page colour.
 bars are 56 px, and 48 px on a phone, like the other studios. Under 360 px the event and viewer bars show the mark alone
 (under 400 px when the bar also says "Ended"); screen readers still hear the name.
 
-**The mark** is the one Stream Studio already had (`live/ui/logo.tsx`), on the boot splash too.
+**The mark** is Stream Studio's own from the DreamStream family (`live/ui/logo.tsx`, [brand.md](../design/brand.md)), on the
+boot splash, the tab, the installed app and its notifications too.
 
 **Colours** live in `live/styles/tokens.css`: `:root` is light, `.dark` is dark, and the values are the `--ds-*` ones of the
 Atlas block in `index.css`. No sheet asks for the system's scheme or a `data-*` theme. `--green`, `--amber`, `--blue` and
@@ -591,7 +592,8 @@ light. The box that is dark sets them (`.cam-panel`, `.bedside`, `.viewer-slate`
 drawn once they are in. Fetch such a screen with `lazyScreen` (`live/ui/lazyScreen.ts`), never `React.lazy`: the build waits
 for a sheet only the first time somebody asks for it, so a second screen could open bare. `lazyScreen` also asks once more for
 a sheet that failed; if that fails too, the screen offers a reload, and the Invite sheet closes with a message. The studio
-menu, which is no screen, uses `withStyles` beside it:
+menu's list, which is no screen, is fetched with `useMenuCode` (`components/nav/useMenuCode.ts`) and carries
+`components/studioList.css` as text inside its own file, so it cannot open without it:
 
 | Sheet | Arrives with |
 | --- | --- |
@@ -600,7 +602,6 @@ menu, which is no screen, uses `withStyles` beside it:
 | `callsPage` | the Calls page (`calls` holds the call itself, which can ring anywhere) |
 | `settings`, `usage` | Settings, the Usage card |
 | `views/account/account` | sign-in, security and two-step |
-| `components/studioList` | the studio menu, when it opens |
 
 **Fonts** are our own files in `public/fonts`, with `font-display: swap`. Hanken Grotesk still comes from Google Fonts because
 the compositor draws it into broadcasts and recordings: that is content and looks as it did. The compositor asks for its

@@ -61,8 +61,7 @@
    same, but an invisible, centred pseudo-element grows the tappable region to a true
    44×44 minimum (var(--tap-min); HIG 44pt, WCAG 2.5.5 AAA) so tiny text/icon buttons
    stop being miss-tap roulette on phones. Buttons need their own stacking position
-   for the pseudo-element to anchor to (hence position:relative). `.tap-min` is for
-   controls that should also LOOK 44px. */
+   for the pseudo-element to anchor to (hence position:relative). */
 @media (pointer: coarse) {
   .tap-target { position: relative; }
   .tap-target::after {
@@ -74,7 +73,6 @@
     height: max(100%, var(--tap-min, 44px));
     transform: translate(-50%, -50%);
   }
-  .tap-min { min-height: var(--tap-min, 44px); min-width: var(--tap-min, 44px); }
 }
 
 /* Mobile drawer entrance (e.g. the chat session sidebar on phones). End state is fully
@@ -1215,8 +1213,7 @@ html[data-ds-skin="atlas"].ds-theme-transition::view-transition-new(root) {
 /* Press feedback (studioDesign PRESS): dips while pressed, springs back. Motion-safe only, and
    nothing happens outside the skin (today's `.press` keeps the coarse-pointer dip). */
 @media (prefers-reduced-motion: no-preference) {
-  [data-ds-skin="atlas"] .ds-press,
-  [data-ds-skin="atlas"] .ds-press-soft {
+  [data-ds-skin="atlas"] .ds-press {
     transition:
       transform var(--ds-motion-panel) var(--ds-ease-spring),
       color var(--ds-motion-medium) var(--ds-ease),
@@ -1227,11 +1224,6 @@ html[data-ds-skin="atlas"].ds-theme-transition::view-transition-new(root) {
   }
   [data-ds-skin="atlas"] .ds-press:active:not(:disabled):not([aria-disabled="true"]) {
     transform: scale(0.97);
-    transition-duration: var(--ds-motion-fast);
-    transition-timing-function: var(--ds-ease);
-  }
-  [data-ds-skin="atlas"] .ds-press-soft:active:not(:disabled):not([aria-disabled="true"]) {
-    transform: scale(0.98);
     transition-duration: var(--ds-motion-fast);
     transition-timing-function: var(--ds-ease);
   }

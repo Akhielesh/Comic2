@@ -14,6 +14,7 @@
  * Rooms that don't know the fields ignore them (they keep only endpoint and keys).
  */
 
+import { MARK_ICON, STREAM_BADGE } from '@/shared/brand/icons';
 import { MAIN_ORIGIN, STREAM_ORIGIN } from '@/shared/streamHost';
 import { LIVE_SW_SCOPE, ON_STREAM_HOST } from '../host';
 
@@ -438,7 +439,7 @@ export async function localNotify(title: string, body: string, tag: string, url:
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   try {
     const reg = await navigator.serviceWorker?.getRegistration(SW_SCOPE);
-    if (reg) await reg.showNotification(title, { body, tag, data: { url }, icon: '/stream-studio.svg', badge: '/stream-studio.svg' } as NotificationOptions);
+    if (reg) await reg.showNotification(title, { body, tag, data: { url }, icon: MARK_ICON.stream.png, badge: STREAM_BADGE } as NotificationOptions);
     else new Notification(title, { body, tag });
   } catch { /* ignore */ }
 }

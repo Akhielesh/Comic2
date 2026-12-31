@@ -28,7 +28,11 @@
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
     <link rel="manifest" href="/app.webmanifest" />
-    <link rel="apple-touch-icon" href="/icons/apple-touch-180.png" />
+    <!-- The mark on the tab (docs/design/brand.md): the SVG follows the device's light or dark, the PNG is for a browser
+         that takes no SVG there. Drawn, with their ?v=, by npm run gen:icons. App.tsx puts the open studio's own on. -->
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/app-192.png?v=ed6df90c" />
+    <link rel="icon" type="image/svg+xml" sizes="any" href="/icons/dreamstream-mark.svg?v=ed6df90c" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-180.png?v=ed6df90c" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -67,7 +71,7 @@
      depends on the bundled Tailwind sheet). Guarantees a styled first paint — so the app
      can never show raw/unstyled content while JS/CSS are still loading. React replaces
      #root's contents on mount, removing it automatically. Paper and ink like the page under
-     it (each var() falls back to the skin's value), a quiet ink spinner, the name, and
+     it (each var() falls back to the skin's value), the mark and its name, a quiet ink spinner, and
      after 12 s (the script below) a calm Reload on the ink primary. */
   #app-splash {
     position: fixed; inset: 0; z-index: 9999;
@@ -84,6 +88,7 @@
   html[data-comic-theme="paper"] body,
   html[data-comic-theme="paper"] #app-splash { background-color: var(--ds-canvas, var(--boot-canvas)); }
   html[data-comic-theme="paper"] #app-splash { color: var(--ds-ink, var(--boot-ink)); }
+  #app-splash .mark { flex: none; width: 44px; height: 44px; }
   #app-splash .spinner {
     width: 28px; height: 28px; border-radius: 9999px;
     border: 3px solid rgba(128,128,128,0.25);
@@ -116,8 +121,10 @@
     <div id="root">
       <!-- Styled (inline-CSS) loading splash. React clears #root on mount and this vanishes. -->
       <div id="app-splash" role="status">
-        <div class="spinner" aria-hidden="true"></div>
+        <!-- A copy of shared/brand/marks.ts, written by npm run gen:icons; the comics host's edge puts its own in. -->
+        <svg class="mark" width="44" height="44" viewBox="0 0 64 64" aria-hidden="true" data-mark="main"><path fill="currentColor" fill-rule="evenodd" d="M16 0H48A16 16 0 0 1 64 16V48A16 16 0 0 1 48 64H16A16 16 0 0 1 0 48V16A16 16 0 0 1 16 0ZM28.691 12H18A6 6 0 0 0 12 18V46A6 6 0 0 0 18 52H32A20 20 0 0 0 33.733 12.075L32.578 20.014A12 12 0 0 1 32 44H28L21.6 48.2A1 1 0 0 1 20 47.4V22A2 2 0 0 1 22 20H27.527ZM28 32A4 4 0 1 0 36 32A4 4 0 1 0 28 32Z"></path></svg>
         <div class="brand">DreamStream Studio</div>
+        <div class="spinner" aria-hidden="true"></div>
         <div class="slow">
           This is taking longer than usual.
           <br />

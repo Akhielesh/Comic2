@@ -44,6 +44,19 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 
 ## Log
 
+### 2026-12-31 · Web · The web has new marks
+
+- **The web's marks changed** ([brand.md](../design/brand.md)): one family of four, for DreamStream, Chat Studio, Comic Studio
+  and Stream Studio, in light and dark.
+- **Inside the app the pages show the new marks at the same size and place.** The comics pages wear Comic Studio's mark, and
+  Chat Studio wears its own.
+- **The native app icon is untouched** and still has the old drawing. The launch screen has no logo.
+- **One header reads differently in the app.** My comics on the main address said "DreamStream Studio" beside the mark; it
+  now says "DreamStream Comic Studio", as it does on the comics address, and its mark opens My comics.
+- **The drawings are in the repository** if you want them: plain SVGs in one ink in [`docs/design/brand/`](../design/brand).
+- **Nothing for the app to do.** When and whether the app's icon follows is an iOS decision, next to the icon options in
+  [EXPERIENCE.md](EXPERIENCE.md).
+
 ### 2026-12-30 · Web · One studio menu, and it is not in the app
 
 - **Every web studio now has the same menu at the top left** ([how it works](../features/studio-switcher.md)): Comic Studio,

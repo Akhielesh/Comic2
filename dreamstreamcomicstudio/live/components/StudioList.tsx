@@ -3,7 +3,8 @@
 // where the two apps can hand it over (services/liveLink.ts).
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { PLACES, isPlainClick, placeLink, visiblePlaces, type PlaceId } from '@/components/nav/places';
+import { BrandMark } from '@/components/brand/BrandMark';
+import { PLACES, STUDIO_MARK, isPlainClick, isStudioPlace, placeLink, visiblePlaces, type PlaceId, type StudioPlace } from '@/components/nav/places';
 import { mainAppUrl } from '@/services/liveLink';
 import { useAccount } from '../account';
 import { callCenter } from '../calls/callCenter';
@@ -13,7 +14,8 @@ import { go } from './StudiosCard';
 // would then open unstyled at the foot of the page.
 import css from './studioList.css?inline';
 
-const ICON: Record<PlaceId, string> = { comics: 'book', images: 'image', chat: 'chat', stream: 'broadcast', library: 'layers', models: 'sparkles' };
+/** The line icons of the places that are no studio; a studio shows its own mark, in the same 20 px column. */
+const ICON: Record<Exclude<PlaceId, StudioPlace>, string> = { images: 'image', library: 'books', models: 'chip' };
 const WIDTH = 288;
 const GAP = 8;
 
@@ -157,7 +159,7 @@ export default function StudioList({ id, anchor, onClose }: { id: string; anchor
                 else if (mayLeave()) go(link.href);
               }}
             >
-              <Icon name={ICON[place]} size={16} />
+              {isStudioPlace(place) ? <BrandMark mark={STUDIO_MARK[place]} size={20} /> : <Icon name={ICON[place]} size={18} />}
               <span><b>{name}</b><small>{about}</small></span>
               {here ? <Icon name="check" size={16} /> : link.away ? <Icon name="arrowRight" size={16} /> : null}
             </a>

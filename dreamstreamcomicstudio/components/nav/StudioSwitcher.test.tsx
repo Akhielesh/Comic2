@@ -37,11 +37,13 @@ afterEach(() => {
 });
 
 describe('the top left of a studio', () => {
-  it('the mark goes home; the button beside it says where you are and opens the menu', () => {
+  it('the mark goes to the home it names; the button beside it says where you are and opens the menu', () => {
     const value = nav();
-    show(<StudioBrand />, value);
-    fireEvent.click(screen.getByRole('button', { name: 'DreamStream Studio, home' }));
-    expect(value.goHome).toHaveBeenCalledTimes(1);
+    const own = vi.fn();
+    show(<StudioBrand onHome={own} />, value);
+    fireEvent.click(screen.getByRole('button', { name: 'DreamStream Chat Studio, home' }));
+    expect(own).toHaveBeenCalledTimes(1);
+    expect(value.goHome).not.toHaveBeenCalled();
     expect(trigger()).toHaveTextContent('DreamStream Chat Studio');
     expect(trigger().className).toContain(DENSITY.coarse);
     expect(trigger()).toHaveAttribute('aria-expanded', 'false');
@@ -49,9 +51,35 @@ describe('the top left of a studio', () => {
 
   it('is not there inside the iPhone and iPad app, which has its own places; the brand stands alone', () => {
     state.inApp = true;
-    show(<><StudioBrand /><StudioSwitcher /></>);
+    const value = nav({ current: null });
+    show(<><StudioBrand /><StudioSwitcher /></>, value);
     expect(screen.queryByRole('button', { name: /switch studio/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'DreamStream Studio, home' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'DreamStream Studio, home' }));
+    expect(value.goHome).toHaveBeenCalledTimes(1);
+  });
+
+  it('in the app too, a studio’s mark stands beside its own name, never beside the suite’s', () => {
+    state.inApp = true;
+    show(<StudioBrand onHome={vi.fn()} />, nav({ current: 'comics' }));
+    const brand = screen.getByRole('button', { name: 'DreamStream Comic Studio, home' });
+    expect(brand.querySelector('svg')).toHaveAttribute('data-mark', 'comic');
+    expect(brand).toHaveTextContent(/^DreamStreamComic Studio$|^DreamStream Comic Studio$/);
+  });
+
+  it('wears the open studio’s own mark, in the app too, and DreamStream’s where no studio is open', () => {
+    const worn = (current: StudioNavValue['current']) => {
+      const { container, unmount } = show(<StudioBrand />, nav({ current }));
+      const marks = [...container.querySelectorAll('svg[data-mark]')].map((m) => m.getAttribute('data-mark'));
+      unmount();
+      return marks;
+    };
+    for (const inApp of [false, true]) {
+      state.inApp = inApp;
+      expect(worn('chat')).toEqual(['chat']);
+      expect(worn('comics')).toEqual(['comic']);
+      expect(worn('library')).toEqual(['main']);
+      expect(worn(null)).toEqual(['main']);
+    }
   });
 
   it('works with no provider: every row is a plain link', async () => {
@@ -68,6 +96,8 @@ describe('the list', () => {
     const rows = within(panel).getAllByRole('link');
     expect(rows.map((r) => r.querySelector('span span')?.textContent)).toEqual(PLACES.map((p) => p.name));
     for (const row of rows) expect(row.getAttribute('href')).toMatch(/^\//);
+    // The three studios show their marks; the other places a line icon, all in one ink.
+    expect(rows.map((r) => r.querySelector('svg')?.getAttribute('data-mark') ?? null)).toEqual(['comic', null, 'chat', 'stream', null, null]);
     expect(rows.filter((r) => r.getAttribute('aria-current') === 'true').map((r) => r.textContent)).toEqual([expect.stringMatching(/^Chat Studio/)]);
     expect(within(panel).queryByRole('button', { name: 'Sign in' })).toBeNull();
   });

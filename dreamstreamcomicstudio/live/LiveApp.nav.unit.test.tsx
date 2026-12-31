@@ -10,6 +10,7 @@ import type { LiveAccount } from './account';
 const h = vi.hoisted(() => ({
   account: { status: 'member', userId: 'u1', email: 'ada@example.com', name: 'Ada Lovelace' } as LiveAccount,
   openHelp: vi.fn(),
+  calls: { log: [] as object[], uid: null as string | null },
   stub: (id: string) => () => <div data-testid={id} />,
 }));
 
@@ -27,7 +28,7 @@ vi.mock('./components/Guide', async (importOriginal) => ({
 }));
 vi.mock('./sync', () => ({ pullPrefsFromCloud: vi.fn(async () => undefined) }));
 vi.mock('./components/SaveSheet', () => ({ sweepDiscardedRecordings: vi.fn(async () => undefined) }));
-vi.mock('./calls/callCenter', () => ({ useCalls: () => ({ log: [], uid: null }) }));
+vi.mock('./calls/callCenter', () => ({ useCalls: () => h.calls }));
 vi.mock('./views/calls/CallHost', () => ({ CallHost: () => null }));
 vi.mock('./views/monitor/InviteHost', () => ({ InviteHost: () => null }));
 vi.mock('./components/AuthSheet', () => ({ AuthSheetHost: () => null }));
@@ -50,6 +51,7 @@ const topbar = () => document.querySelector<HTMLElement>('header.mtop')!;
 beforeEach(() => {
   localStorage.clear();
   h.openHelp.mockReset();
+  h.calls = { log: [], uid: null };
   history.replaceState(null, '', '/live');
   html.removeAttribute('style');
   html.removeAttribute('data-theme');
@@ -141,5 +143,46 @@ describe('the top left', () => {
       // Its name never depends on the words, which the slim rail hides.
       expect(within(bar).getByRole('button', { name: 'DreamStream Stream Studio, switch studio' })).toHaveAttribute('aria-expanded', 'false');
     }
+  });
+});
+
+describe('the rail', () => {
+  it('names every button, folded or not: a folded row is its icon alone', async () => {
+    h.calls = { log: [1, 2].map((id) => ({ id: `c${id}`, from: { uid: 'u2' }, joined: [], why: 'missed', at: 2_000_000_000 + id })), uid: 'u1' };
+    render(<LiveApp />);
+    await settle();
+    fireEvent.click(within(rail()).getByRole('button', { name: 'Collapse navigation' }));
+    const rows = [...rail().querySelectorAll('.nav-item')];
+    const names = rows.map((b) => b.getAttribute('aria-label'));
+    expect(names).toEqual(['Dashboard', 'New event', 'Baby monitor', 'Calls, 2 missed', 'Customize', 'Help & tours', 'Dark mode']);
+    for (const row of rows) expect(row.getAttribute('title'), row.textContent ?? '').toBeTruthy();
+  });
+
+  it('keeps the current row in view when the window is too short for them all', async () => {
+    const shown: (string | null)[] = [];
+    const real = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element, how) {
+      if (this.closest('.rail')) shown.push(`${this.getAttribute('aria-label')} ${(how as ScrollIntoViewOptions).block}`);
+    };
+    render(<LiveApp />);
+    await settle();
+    fireEvent.click(within(rail()).getByRole('button', { name: 'Customize' }));
+    await settle();
+    expect(shown.at(-1)).toBe('Customize nearest');
+    const before = shown.length;
+    act(() => void window.dispatchEvent(new Event('resize')));
+    expect(shown.length).toBe(before + 1);
+    Element.prototype.scrollIntoView = real;
+  });
+});
+
+describe('the account menu', () => {
+  it('has Privacy, Terms and Support, for the widths where the rail has no room for them', async () => {
+    render(<LiveApp />);
+    await settle();
+    fireEvent.click(within(topbar()).getByRole('button', { name: 'Account menu' }));
+    const links = within(within(topbar()).getByRole('group', { name: 'Legal and support links' })).getAllByRole('menuitem');
+    expect(links.map((a) => a.textContent)).toEqual(['Privacy', 'Terms', 'Support']);
+    for (const a of links) expect(a.getAttribute('href')).toMatch(/^(https:|mailto:|\/)/);
   });
 });

@@ -1,10 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
-  <rect x="2" y="2" width="44" height="44" rx="12" fill="#c2603f"/>
-  <g stroke="#fdfbf7" stroke-width="3.4" stroke-linecap="round" fill="none">
-    <path d="M14.5 31.5a9.5 9.5 0 0 1 0-13.4" opacity=".55"/>
-    <path d="M33.5 18.1a9.5 9.5 0 0 1 0 13.4" opacity=".55"/>
-    <path d="M19.4 27.4a4.8 4.8 0 0 1 0-6.8"/>
-    <path d="M28.6 20.6a4.8 4.8 0 0 1 0 6.8"/>
-  </g>
-  <circle cx="24" cy="24" r="3.6" fill="#fdfbf7"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><style>.tile{fill:#0a0a0a}.glyph{fill:#fafafa}@media (prefers-color-scheme:dark){.tile{fill:#fafafa}.glyph{fill:#0a0a0a}}</style><path class="tile" d="M16 0H48A16 16 0 0 1 64 16V48A16 16 0 0 1 48 64H16A16 16 0 0 1 0 48V16A16 16 0 0 1 16 0Z"/><path class="glyph" fill-rule="evenodd" d="M43.29 15.49A20 20 0 0 1 43.29 48.51A2 2 0 0 1 40.4 47.79L38.51 44.23A2 2 0 0 1 39.09 41.68A12 12 0 0 0 39.09 22.32A2 2 0 0 1 38.51 19.77L40.4 16.21A2 2 0 0 1 43.29 15.49ZM20.71 15.49A20 20 0 0 0 20.71 48.51A2 2 0 0 0 23.6 47.79L25.49 44.23A2 2 0 0 0 24.91 41.68A12 12 0 0 1 24.91 22.32A2 2 0 0 0 25.49 19.77L23.6 16.21A2 2 0 0 0 20.71 15.49ZM28 32A4 4 0 1 0 36 32A4 4 0 1 0 28 32Z"/></svg>

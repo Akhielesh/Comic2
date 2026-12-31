@@ -129,8 +129,8 @@ async function onIt(n) {
     // Signed out here since this alert arrived: never act for whoever signed out.
     return self.registration.showNotification('Baby monitor', {
       tag: n.tag || d.tag,
-      icon: '/stream-studio.svg',
-      badge: '/stream-studio.svg',
+      icon: '/icons/stream-192.png?v=ed6df90c',
+      badge: '/icons/stream-badge-96.png?v=ed6df90c',
       timestamp: Date.now(),
       renotify: false,
       silent: true,
@@ -153,7 +153,7 @@ async function onIt(n) {
     }
   }
   const ok = status >= 200 && status < 300 && !!body && body.ok !== false;
-  const base = { tag: n.tag || d.tag, icon: '/stream-studio.svg', badge: '/stream-studio.svg', timestamp: Date.now(), renotify: false, silent: true };
+  const base = { tag: n.tag || d.tag, icon: '/icons/stream-192.png?v=ed6df90c', badge: '/icons/stream-badge-96.png?v=ed6df90c', timestamp: Date.now(), renotify: false, silent: true };
   if (ok) {
     return self.registration.showNotification('✅ You’re on it', {
       ...base,
@@ -233,8 +233,8 @@ self.addEventListener('push', (event) => {
         tag,
         renotify: !quiet,
         requireInteraction: urgent,
-        icon: '/stream-studio.svg',
-        badge: '/stream-studio.svg',
+        icon: '/icons/stream-192.png?v=ed6df90c',
+        badge: '/icons/stream-badge-96.png?v=ed6df90c',
         timestamp: data.at || Date.now(),
         // What "I'm on it" needs to acknowledge — and to put the alert back if it can't.
         // `aid`: this alert's one acknowledgement id (every retry reuses it); `got`: when it

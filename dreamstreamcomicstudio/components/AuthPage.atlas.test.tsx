@@ -210,6 +210,7 @@ describe('AuthPage on Atlas', () => {
     cleanup();
     render(<AuthPage onLoginSuccess={vi.fn()} onOpenPrivacy={vi.fn()} onOpenTerms={vi.fn()} />);
     expect(screen.getByTestId('auth-brand')).toHaveTextContent('DreamStream');
+    expect(screen.getByTestId('auth-brand').querySelector('svg')).toHaveAttribute('data-mark', 'main');
     expect(screen.getByRole('main').className.split(/\s+/)).toContain('min-h-[100dvh]');
   });
 

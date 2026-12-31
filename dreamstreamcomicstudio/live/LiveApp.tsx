@@ -47,7 +47,7 @@ import { StudioView } from './views/StudioView';
 import { SummaryView } from './views/SummaryView';
 import { ViewerView } from './views/ViewerView';
 import { Icon } from './ui/icons';
-import { LiveLegalLinks } from './ui/legalLinks';
+import { LIVE_LEGAL_LINKS, LiveLegalLinks } from './ui/legalLinks';
 import { lazyScreen } from './ui/lazyScreen';
 import { ScreenBoundary } from './ui/ScreenBoundary';
 import { useDismiss } from './ui/useDismiss';
@@ -255,6 +255,10 @@ function AccountButton({ push, compact }: { push: PushToast; compact?: boolean }
             setMenu(false);
             void confirmAndSignOutEverywhere(push);
           }}><Icon name="shield" size={15} />Sign out everywhere…</button>
+          {/* A phone and a narrow window have no rail wide enough for these. */}
+          <div className="legal-links" role="group" aria-label="Legal and support links">
+            {LIVE_LEGAL_LINKS.map((link) => <a key={link.label} role="menuitem" href={link.href}>{link.label}</a>)}
+          </div>
         </div>
       )}
     </div>
@@ -503,6 +507,14 @@ export function LiveApp() {
     : route.view === 'calls' ? 'calls'
     : 'dashboard';
   const screenTour = TOUR_FOR[route.view] ?? null;
+  // A short window (a phone on its side) scrolls the rail's rows: keep the current one in view.
+  const railNav = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const show = () => railNav.current?.querySelector('[aria-current=page]')?.scrollIntoView?.({ block: 'nearest' });
+    show();
+    window.addEventListener('resize', show);
+    return () => window.removeEventListener('resize', show);
+  }, [activeNav, fullBleed]);
 
   return (
     <div className="app">
@@ -514,27 +526,30 @@ export function LiveApp() {
               <Icon name={railOpen ? 'chevronLeft' : 'chevronRight'} size={16} />
             </button>
           </div>
-          <div className="rail-nav">
+          {/* Folded, or on a narrow window, a row is its icon alone: the name is on the button too. */}
+          <div className="rail-nav" ref={railNav}>
             {NAV_ITEMS.map((n) => (
               <button
                 key={n.id}
                 className={cx('nav-item', activeNav === n.id && 'active')}
                 aria-current={activeNav === n.id ? 'page' : undefined}
+                aria-label={n.id === 'calls' && missed > 0 ? `${n.label}, ${missed} missed` : n.label}
+                title={n.label}
                 onClick={() => nav[n.id]()}
                 data-tour={`nav-${n.id}`}
               >
                 <Icon name={n.icon} size={18} />
                 <span className="nav-label">{n.label}</span>
-                {n.id === 'calls' && missed > 0 && <span className="nav-badge" aria-label={`${missed} missed`}>{missed}</span>}
+                {n.id === 'calls' && missed > 0 && <span className="nav-badge">{missed}</span>}
               </button>
             ))}
-            <button className="nav-item" onClick={openHelp} data-tour="help">
+            <button className="nav-item" onClick={openHelp} aria-label="Help &amp; tours" title="Help &amp; tours" data-tour="help">
               <Icon name="help" size={18} />
               <span className="nav-label">Help &amp; tours</span>
             </button>
           </div>
           <div className="rail-foot">
-            <button className="nav-item" onClick={flipLook}>
+            <button className="nav-item" onClick={flipLook} aria-label={lookLabel} title={lookLabel}>
               <Icon name={lookIcon} size={18} />
               <span className="nav-label">{lookLabel}</span>
             </button>

@@ -146,12 +146,15 @@ export const libraryLocation = (url: URL, cfg: EdgeConfig): string => {
 export const isNativeVerifyPath = (pathname: string): boolean => isTurnstileNativePath(pathname);
 
 /**
- * HTML the edge rebrands as Comic Studio: everything but share pages, the app's sign-in check, and a legacy reader link
- * whose page the middleware gave a comic's share head. A legacy link it left alone (a classic, unlisted or unpublished
- * comic) still carries the suite's title and manifest, so it is branded like every other page.
+ * How much of an HTML page the edge makes Comic Studio's (brand.ts). `full`: the head, the marks and the splash. `marks`:
+ * a page about one comic keeps every word of its own head and takes only the marks: a share page, and a legacy reader
+ * link the middleware gave a comic's share head. (A legacy link it left alone, for a classic, unlisted or unpublished
+ * comic, still carries the suite's title, so it is `full` like every other page.) `none`: the app's sign-in check.
  */
-export const shouldBrandHtml = (url: URL, upstream: Headers): boolean =>
-  !isSharePath(url.pathname) && !isNativeVerifyPath(url.pathname) && !(isLegacyReaderLink(url) && hasShareHead(upstream));
+export const htmlBranding = (url: URL, upstream: Headers): 'full' | 'marks' | 'none' => {
+  if (isNativeVerifyPath(url.pathname)) return 'none';
+  return isSharePath(url.pathname) || (isLegacyReaderLink(url) && hasShareHead(upstream)) ? 'marks' : 'full';
+};
 
 // ── Redirect targets ───────────────────────────────────────────────────────────────────
 

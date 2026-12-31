@@ -4,16 +4,22 @@ import { cn } from '../../lib/utils';
 import { DENSITY, FOCUS_RING } from '../chat/studioDesign';
 import { AppHeader } from '../ds/AppHeader';
 import { Button } from '../ds/Button';
+import { ComicStudioBrand } from '../comicshost/ComicStudioBrand';
+import { placeMark } from '../nav/places';
+import { useStudioNav } from '../nav/StudioNav';
 import { StudioBrand } from '../nav/StudioSwitcher';
 import { NotificationBell } from '../NotificationBell';
 import { UserAvatar } from '../UserAvatar';
 import { TokenAvailabilityPill } from '../TokenAvailabilityPill';
+import { isComicsHost } from '../../services/productHost';
 import { prefetchProps } from '../../services/viewPrefetch';
 import { usePendingView } from '../app/PendingView';
 
 interface StaticSiteHeaderProps {
   isAuthenticated: boolean;
   currentView?: string;
+  /** The page below only says that this account has no such studio: the header stays DreamStream's own. */
+  gated?: boolean;
   onGoHome: () => void;
   onSignIn: () => void;
   onRequestAccess?: () => void;
@@ -34,6 +40,7 @@ export const ANNOUNCEMENT_LINK = `inline-flex items-center rounded-[var(--ds-rad
 export const StaticSiteHeader: React.FC<StaticSiteHeaderProps> = ({
   isAuthenticated,
   currentView,
+  gated = false,
   onGoHome,
   onSignIn,
   onRequestAccess,
@@ -93,5 +100,14 @@ export const StaticSiteHeader: React.FC<StaticSiteHeaderProps> = ({
     </>
   );
 
-  return <AppHeader brand={<StudioBrand onHome={onGoHome} />} actions={actions} banner={banner} />;
+  // Over My comics the mark is Comic Studio's and opens My comics; on every other page it is this address's own.
+  const { current, open } = useStudioNav();
+  const toMyComics = () => {
+    open?.('dashboard');
+    window.scrollTo(0, 0);
+  };
+  const brand = current === 'comics' && !gated
+    ? <ComicStudioBrand onHome={isComicsHost() ? onGoHome : toMyComics} />
+    : <StudioBrand mark={placeMark(null)} onHome={onGoHome} />;
+  return <AppHeader brand={brand} actions={actions} banner={banner} />;
 };

@@ -11,19 +11,20 @@
 // The art is the product's own sample comic (public/assets/comic-sample: "The Paper Boat" cover and
 // "The Last Tram" pages, the same files the landing's sample reader shows), never a user's comic.
 // Type is the Atlas chrome pair (IBM Plex Sans, Space Grotesk, public/fonts, OFL) and the mark is
-// components/comicshost/ComicsMark.tsx drawn in ink. Fonts and pictures are inlined as data URLs,
+// Comic Studio's (shared/brand/marks.ts) in ink. Fonts and pictures are inlined as data URLs,
 // so the page needs no server and no network; everything else is blocked.
 //
 // Each PNG is palette-quantised to stay under MAX_BYTES (link-preview services fetch it on a cold
 // cache). The script prints each file's short content hash: put it in comics-edge/src/brand.ts
 // OG_IMAGE_REV (the edge test fails until it matches), so the preview URL changes with the picture.
 //
-// Chromium: QA_CHROMIUM_PATH, else Playwright's own (never downloads). Node >= 20.
+// Chromium: QA_CHROMIUM_PATH, else Playwright's own (never downloads). Node 22.18+ (it reads the TypeScript source).
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { paintedMarkSvg } from '../shared/brand/marks.ts';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const W = 1200;
@@ -77,14 +78,8 @@ const FONTS = [
 
 const dataUrl = (rel, type) => `data:${type};base64,${fs.readFileSync(path.join(APP, rel)).toString('base64')}`;
 
-/** ComicsMark (viewBox 48) in ink on paper: the ink tile, the turning page cut out in paper. */
-export const markSvg = (size) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true">` +
-  `<rect x="2" y="2" width="44" height="44" rx="12" fill="${INK.ink}"/>` +
-  `<path d="M15 13h18l4 4v20H15z" fill="none" stroke="${INK.paper}" stroke-width="2" stroke-linejoin="round" opacity=".55"/>` +
-  `<path d="M11 10h17l6 6v19H11z" fill="${INK.paper}"/>` +
-  `<path d="M27 10v7h7M15 20h15v11H15zM15 25h15M22 25v6" fill="none" stroke="${INK.ink}" stroke-width="1.8" stroke-linejoin="round"/>` +
-  `</svg>`;
+/** The Comic Studio mark, ink on paper. */
+export const markSvg = (size) => paintedMarkSvg('comic', { size, tile: INK.ink, glyph: INK.paper });
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 

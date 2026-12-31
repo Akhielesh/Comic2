@@ -524,7 +524,8 @@ const ChatSidebarView: React.FC<ChatSidebarProps> = ({
     <div className={`w-64 ${inAppWebView() ? '' : 'coarse:w-72'} max-w-[85vw] shrink-0 h-full flex flex-col border-r border-[var(--ds-hairline)] ${SIDEBAR_BG} transition-all duration-200`}>
       {/* Brand row */}
       <div className={`flex items-center justify-between pl-3 ${inAppWebView() ? 'pr-3' : 'pr-1'} pt-3 pb-1`}>
-        <StudioBrand place="chat" inApp={<span className={`text-[13px] font-semibold tracking-tight ${INK}`}>Chat Studio</span>} />
+        {/* The mark is Chat Studio's, so it opens Chat's first page: an empty chat. */}
+        <StudioBrand place="chat" onHome={onNew} inApp={<span className={`text-[13px] font-semibold tracking-tight ${INK}`}>Chat Studio</span>} />
         <div className="flex shrink-0 items-center">
           <ChatBell />
           <IconButton label="Collapse sidebar" size="sm" onClick={() => setSlimPersist(true)} className={MUTED}>

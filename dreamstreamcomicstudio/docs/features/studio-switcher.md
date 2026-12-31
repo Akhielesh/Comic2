@@ -1,9 +1,9 @@
 # The studio menu: one way around DreamStream
 
-Every studio has the same two things in the same place, the top left: the mark, which goes home, and a button that says
-where you are ("DreamStream" over "Chat Studio") and opens one list of every place. Before this each studio had its own
-answer: a drop-down on the main site, a header that slid in over Chat, links to some studios in the comics panel, and no
-way out of Stream Studio at all.
+Every studio has the same two things in the same place, the top left: its own mark, which goes to that studio's first
+page, and a button that says where you are ("DreamStream" over "Chat Studio") and opens one list of every place. Before
+this each studio had its own answer: a drop-down on the main site, a header that slid in over Chat, links to some studios
+in the comics panel, and no way out of Stream Studio at all.
 
 ## What the person sees
 
@@ -26,6 +26,8 @@ way out of Stream Studio at all.
   an icon. In Chat on a phone, where the row has the chat's own title, it is the mark with the arrow; so is every header
   on a phone at twice the text size. Under 360 px that arrow gives its room to the title.
 - Only one panel is open at a time, by mouse or keyboard. Escape closes the panel and leaves the drawer it is in.
+- In the list the three studios show their own marks ([brand.md](../design/brand.md)); Images, Library and Models have line
+  icons in the same ink.
 - Every header runs from edge to edge, so the mark and the button are in the same corner in every studio, at every width.
 - If the list's file cannot be fetched (no connection, or a new version replaced it), the page stays as it is and says the
   menu didn't open. The next press tries again.
@@ -69,8 +71,8 @@ site's Settings card on the comics address (it has Back), a live broadcast, a ca
 
 ## Rules for new code
 
-- A new studio or public place goes into `PLACES`, with an icon in `placeIcons.ts` and in `StudioList.tsx`. Nothing else
-  names the studios.
+- A new public place goes into `PLACES`, with an icon in `placeIcons.ts` and in `StudioList.tsx`. A new studio needs a mark
+  of its own in `shared/brand/marks.ts` and in `STUDIO_MARK` instead of an icon. Nothing else names the studios.
 - Do not build a second list of studios in a header, a panel or a footer.
 - Use the names here. "My comics" is a page of Comic Studio; the public shelf is "Library".
 - The menu is navigation: ink only, no hue, no spark, no price.

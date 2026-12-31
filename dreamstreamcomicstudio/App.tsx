@@ -316,12 +316,12 @@ const loadAppHistory = (): Promise<void> =>
     }
   ));
 
-// The tab's names (services/pageTitle.ts) load after the first paint, which keeps the page's own head (the edge's on
-// the comics host); every request is applied in the order it was made.
+// The tab's names and icons (services/pageTitle.ts) load after the first paint, which keeps the page's own head (the
+// edge's on the comics host); every request is applied in the order it was made.
 let pageTitles: Promise<typeof import('./services/pageTitle')> | null = null;
 const nameTab = (view: string, ctx: ViewTitleContext): void => {
   pageTitles ??= import('./services/pageTitle');
-  pageTitles.then((titles) => titles.applyViewTitle(titles.viewTitle(view, ctx))).catch(() => {
+  pageTitles.then((titles) => titles.nameTab(view, ctx)).catch(() => {
     pageTitles = null;
   });
 };
@@ -1656,6 +1656,7 @@ const App: React.FC = () => {
           <StaticSiteHeader
             isAuthenticated={!!user}
             currentView={effectiveView}
+            gated={Boolean(gatedProductLabel)}
             onGoHome={handleBackToHome}
             onSignIn={() => goToAuth('signin')}
             onRequestAccess={() => goToAuth('signup')}

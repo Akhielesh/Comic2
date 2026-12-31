@@ -2,7 +2,8 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { LIVE_DIR, RULES, SHEETS, read } from './streamTokens';
+import { HEADER_INNER } from '../../components/ds/AppHeader';
+import { LIVE_DIR, RULES, SHEETS, declaration, read } from './streamTokens';
 
 /**
  * Which stylesheet arrives when. live/main.tsx imports what the first screens need; the baby monitor, the Calls page,
@@ -100,6 +101,24 @@ describe('Stream Studio’s stylesheets arrive with the screens that need them',
 });
 
 describe('one design', () => {
+  // The other studios' headers have a 12 px gutter, 8 px on a phone (HEADER_INNER), and the mark's button is pulled 4 px into
+  // it (BrandLockup), so the menu stays under the same spot from one studio to the next.
+  it('the mark and the studio menu stand where they do in every other studio', () => {
+    const px = (sheet: string, selector: string, prop: string, media: string | null = null) => {
+      const rule = RULES.find((r) => r.file === sheet)!.rules.find((r) => r.selector === selector && (r.parents[0] ?? null) === media && declaration(r.body, prop) !== null);
+      return parseFloat(declaration(rule?.body ?? '', prop)!.split(/\s+(?![^(]*\))/).at(-1)!);
+    };
+    const PHONE = '@media (max-width: 640px)';
+    expect(px('styles/app.css', '.rail', 'padding') + px('styles/app.css', '.rail-top', 'margin-left')).toBe(8);
+    expect(px('views/account/account.css', '.gate-top', 'padding')).toBe(8);
+    expect(px('views/account/account.css', '.gate-top', 'padding-left', PHONE)).toBe(4);
+    expect(px('styles/features.css', '.mtop', 'padding', PHONE)).toBe(4);
+    expect(px('styles/app.css', '.rail-logo', 'padding')).toBe(4);
+    expect(HEADER_INNER).toContain('pl-[calc(0.5rem+');
+    expect(HEADER_INNER).toContain('sm:pl-[calc(0.75rem+');
+    expect(read('../components/layout/BrandLockup.tsx')).toMatch(/'-ml-1 [^']*\bpx-1\b/);
+  });
+
   it('nothing of the cream studio is left: no serif title, no cream, clay or warm grey', () => {
     const css = SHEETS.map((s) => `${s}\n${read(s).replace(/\/\*[\s\S]*?\*\//g, '')}`).join('\n');
     expect(css).not.toMatch(/Newsreader|Georgia|\bserif\b(?<!sans-serif)/);

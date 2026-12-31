@@ -117,7 +117,7 @@ function renderPreviews() {
       return 'href="preview-link.html#' + key + '"';
     });
     // Keep the email artwork as separate files, as delivered, so its bytes do not inflate
-    // the HTML body. Only these sample images and the two public identity marks are allowed.
+    // the HTML body. Only these sample images and the studios' own marks are allowed.
     const localHtml = previewLinks.replace(/<img\b[^>]*\bsrc="([^"]+)"[^>]*>/gi, (tag, source: string) => {
       const location = new URL(source);
       const art = location.pathname.match(/^\/assets\/email\/(last-tram-strip\.(?:jpg|gif))$/)?.[1];
@@ -127,7 +127,7 @@ function renderPreviews() {
         return tag.replace('src="' + source + '"', 'src="media/' + art + '"');
       }
       if (location.hostname !== 'dreamstreamstudio.ai' && !location.hostname.endsWith('.invalid')) throw new Error('Unexpected image host in ' + id);
-      const icon = location.pathname.match(/^\/icons\/(app-192|comics-192)\.png$/)?.[1];
+      const icon = location.pathname.match(/^\/icons\/((?:app|chat|comics|stream)-192)\.png$/)?.[1];
       if (!icon) throw new Error('Unexpected email preview image in ' + id + ': ' + source);
       const png = readFileSync(new URL('../public/icons/' + icon + '.png', import.meta.url));
       return tag.replace('src="' + source + '"', 'src="data:image/png;base64,' + png.toString('base64') + '"');
@@ -142,7 +142,7 @@ function renderPreviews() {
   const options = groups.map(group => '<optgroup label="' + group + '">' + messages.filter(m => m.group === group)
     .map(m => '<option value="' + m.id + '">' + escapeCell(m.label) + '</option>').join('') + '</optgroup>').join('\n');
   const shell = readFileSync(new URL('./email-preview-gallery.html', import.meta.url), 'utf8');
-  const mark = readFileSync(new URL('../public/stream-studio.svg', import.meta.url)).toString('base64');
+  const mark = readFileSync(new URL('../public/icons/dreamstream-mark.svg', import.meta.url)).toString('base64');
   const index = shell.replace('<!--BRAND_MARK-->', 'data:image/svg+xml;base64,' + mark).replace('<!--COUNT-->', String(messages.length)).replace('<!--LINKS-->', links)
     .replace('<!--OPTIONS-->', options).replace('<!--MESSAGES-->', () => JSON.stringify(messages).replace(/</g, '\\u003c'));
   const destinationPage = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

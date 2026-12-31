@@ -87,9 +87,13 @@
 .acct-wrap { position: relative; }
 .acct-menu {
   position: absolute; left: 0; bottom: calc(100% + 6px); min-width: 230px; z-index: 30; border-radius: var(--r-lg); padding: 4px;
+  /* On a phone held sideways it scrolls instead of leaving the screen. */
+  max-height: calc(100vh - 66px); max-height: calc(100dvh - 66px); overflow-y: auto;
 }
 .acct-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: none; background: none; border-radius: var(--r-sm); font: inherit; font-size: 14px; color: var(--text); cursor: pointer; text-align: left; }
 .acct-menu button:hover { background: var(--row-hover); }
+/* Room for the links' 45 px touch areas (app.css), so none reaches the row above. */
+.acct-menu .legal-links { margin-top: 4px; padding: 15px 10px; border-top: 1px solid var(--line); }
 .acct-id { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; font-size: 13px; overflow: hidden; }
 .acct-id span { font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 .rail.slim .acct-menu, .rail .acct-menu { left: 0; }
@@ -115,7 +119,7 @@
   .tab-item.active .tab-ic { background: var(--text); color: var(--bg); }
   .content.has-tabbar { padding-bottom: calc(68px + env(safe-area-inset-bottom)); padding-top: calc(48px + env(safe-area-inset-top)); }
   .content.has-tabbar .page { padding-top: calc(22px * var(--pad)); }
-  .mtop { top: 0; align-items: center; gap: 2px; min-height: calc(48px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 10px 0 12px; border-bottom: 1px solid var(--line); }
+  .mtop { top: 0; align-items: center; gap: 2px; min-height: calc(48px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 10px 0 4px; border-bottom: 1px solid var(--line); }
   .mtop .iconbtn { width: 44px; height: 44px; flex: none; }
   .acct-wrap.compact .rail-user { min-width: 44px; min-height: 44px; justify-content: center; }
   .acct-wrap.compact .acct-menu { right: 2px; max-width: calc(100vw - 24px); }

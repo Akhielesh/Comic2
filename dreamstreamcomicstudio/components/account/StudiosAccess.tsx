@@ -2,11 +2,13 @@
 // Stream Studio shows (GET /api/account/studios): what's yours now, and the one
 // step to unlock the rest.
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, BookOpen, Check, Lock, MessageSquare, Radio, Baby } from 'lucide-react';
+import { ArrowRight, Baby, Check, Lock } from 'lucide-react';
 import { fetchAccountAccess, onAccountAccessChange, type AccountAccess, type StudioAccess } from '../../services/studioAccessApi';
 import { followLiveLink } from '../../services/liveLink';
 import { isStreamUrl } from '../../shared/streamHost';
 import { cn } from '../../lib/utils';
+import { BrandMark } from '../brand/BrandMark';
+import { PRODUCT_MARK } from '../nav/places';
 import {
   DENSITY,
   FOCUS_RING,
@@ -18,13 +20,6 @@ import {
   STATUS_CHIP_TONE,
   type StatusState
 } from '../chat/studioDesign';
-
-const ICON: Record<StudioAccess['id'], React.ComponentType<{ size?: number }>> = {
-  comic_studio: BookOpen,
-  chat_studio: MessageSquare,
-  stream_studio: Radio,
-  baby_monitor: Baby,
-};
 
 // The one status vocabulary (studioDesign STATUS_*): the word and the icon always say it, the hue only repeats it.
 const BADGE: Record<StudioAccess['status'], { text: string; state: StatusState; Icon: React.ComponentType<{ size?: number }> }> = {
@@ -60,14 +55,14 @@ export const StudiosAccess: React.FC = () => {
       ) : (
         <ul className="divide-y divide-[var(--ds-hairline)]">
           {data.studios.map((s) => {
-            const I = ICON[s.id];
             const b = BADGE[s.status];
             const href = s.status === 'open' ? s.href : s.action?.href;
             return (
               <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
-                <span className={cn(SECTION_ICON_TILE, 'size-10')} aria-hidden="true">
-                  <I size={18} />
-                </span>
+                {/* A studio's mark is a tile of its own; the baby monitor is no studio and has a line icon in one. */}
+                {s.id === 'baby_monitor'
+                  ? <span className={cn(SECTION_ICON_TILE, 'size-10')} aria-hidden="true"><Baby size={18} /></span>
+                  : <BrandMark mark={PRODUCT_MARK[s.id]} size={40} className="size-10 shrink-0" />}
                 <span className="min-w-0 flex-1 basis-40">
                   <span className="block font-semibold text-[var(--ds-ink)]">{s.label}</span>
                   <span className={cn('block text-[length:var(--ds-text-sm)] [overflow-wrap:anywhere]', MUTED)}>{s.status === 'open' ? `${s.tagline} · ${s.detail}` : s.detail}</span>

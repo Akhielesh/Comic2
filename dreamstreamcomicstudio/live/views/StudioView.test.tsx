@@ -196,6 +196,23 @@ describe('StudioView hotkeys · ending a stream', () => {
     expect(confirmSpy).not.toHaveBeenCalled();
   });
 
+  it('Escape cancels the ready check before it reaches air, from the chat box too, but not a word being composed', async () => {
+    await openStudio('idle');
+    press('g');
+    expect(await screen.findByText('Ready check')).toBeInTheDocument();
+    press('Escape', { isComposing: true });
+    expect(screen.getByText('Ready check')).toBeInTheDocument();
+    press('Escape');
+    expect(screen.queryByText('Ready check')).toBeNull();
+    press('g');
+    expect(await screen.findByText('Ready check')).toBeInTheDocument();
+    const field = document.body.appendChild(document.createElement('textarea'));
+    press('Escape', {}, field);
+    expect(screen.queryByText('Ready check')).toBeNull();
+    await settle();
+    expect(sent.some((m) => m.t === 'state' && m.status === 'live')).toBe(false);
+  });
+
   it('⌘G / Ctrl+G (Find next), a held-down G and an IME keystroke never reach the end-stream confirm', async () => {
     await openStudio('live');
     press('g', { metaKey: true });

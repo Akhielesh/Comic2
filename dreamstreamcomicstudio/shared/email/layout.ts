@@ -1,5 +1,7 @@
 // Shared transactional email components. Each element has a usable inline light palette.
 // Fluid tables work without media queries. Classic Outlook receives a fixed outer frame.
+import { MARK_ICON } from '../brand/icons.js';
+import type { MarkId } from '../brand/marks.js';
 import { BrandConfig, COLORS, DEFAULT_BRAND, FONT_BODY, FONT_DISPLAY } from './theme.js';
 
 export const escapeHtml = (value: string): string =>
@@ -102,8 +104,8 @@ export const wrapHtml = ({ brand, studio, preheader, content, unsubscribeUrl, es
   const name = escapeHtml(brand.productName);
   const appUrl = hrefAttr(brand.appUrl);
   const helpUrl = hrefAttr(`mailto:${brand.supportEmail}`);
-  // Same mark and two-tone wordmark as BrandLockup.tsx and ComicsHeader.tsx.
-  // Use the checked-in manifest PNGs because Outlook cannot reliably display those headers' SVGs.
+  // The studio's own mark (docs/design/brand.md) and the two-tone wordmark of BrandLockup.tsx. A PNG, because Outlook
+  // cannot show the header's SVG; its tile is dark with a thin edge, so it reads on a light and on a dark message.
   const suiteBrand = brand.productName === DEFAULT_BRAND.productName;
   const standardBrand = suiteBrand || ['Comic Studio', 'Stream Studio', 'Chat Studio'].includes(brand.productName);
   const studioNames = { comic_studio: 'Comic', stream_studio: 'Stream', chat_studio: 'Chat' };
@@ -114,8 +116,8 @@ export const wrapHtml = ({ brand, studio, preheader, content, unsubscribeUrl, es
   const wordmark = standardBrand
     ? `<strong class="ds-ink" style="color:${COLORS.ink};font-weight:600;">${studioName}</strong> <span class="ds-muted" style="color:${COLORS.muted};font-weight:500;">Studio</span>`
     : name;
-  const icon = comicPaper ? 'comics-192.png' : 'app-192.png';
-  const assetUrl = hrefAttr(`${DEFAULT_BRAND.appUrl}/icons/${icon}`);
+  const studioMarks: Record<string, MarkId> = { Comic: 'comic', Stream: 'stream', Chat: 'chat' };
+  const assetUrl = hrefAttr(DEFAULT_BRAND.appUrl + MARK_ICON[studioMarks[studioName] ?? 'main'].png);
   const brandText = `<span class="ds-ink" style="font:600 22px/1.3 ${FONT_DISPLAY};color:${COLORS.ink};letter-spacing:-0.4px;">${wordmark}</span>`;
   const mark = brand.logoUrl
     ? `<img src="${hrefAttr(brand.logoUrl)}" alt="${name}" width="180" style="display:block;max-width:100%;height:auto;border:0;color:${COLORS.ink};">`

@@ -22,6 +22,8 @@ on:
       # that every bundled file is listed here.
       - 'dreamstreamcomicstudio/shared/streamHost.ts'
       - 'dreamstreamcomicstudio/services/productHost.ts'
+      # The marks in the messages' heads (docs/design/brand.md).
+      - 'dreamstreamcomicstudio/shared/brand/**'
       - '.github/workflows/deploy-email-worker.yml'
   workflow_dispatch:
 
@@ -49,6 +51,14 @@ jobs:
       - name: Install worker dependencies
         working-directory: dreamstreamcomicstudio/email-worker
         run: npm ci --ignore-scripts
+
+      # The web app first: what ships here names its icons (docs/design/brand.md). Icons never hold a release
+      # back: when the time is up this warns and the deploy goes on. A run started by hand does not wait.
+      - name: Wait for the web app to serve the same marks
+        if: github.event_name == 'push'
+        continue-on-error: true
+        timeout-minutes: 12
+        run: node dreamstreamcomicstudio/scripts/ci/waitForMarks.mjs
 
       # Pinned, never @latest (same version as the other workers).
       - name: Deploy with wrangler

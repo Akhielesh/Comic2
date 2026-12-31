@@ -91,8 +91,8 @@
   padding: 24px 16px calc(24px + env(safe-area-inset-bottom)); background: var(--bg);
 }
 /* The top bar every studio has: 56 px (48 px on a phone), a hairline under it, the page's gutter. */
-.gate-top { align-self: stretch; display: flex; align-items: center; justify-content: space-between; min-height: 56px; margin: calc(-24px + env(safe-area-inset-top)) -16px auto; padding: 0 12px; border-bottom: 1px solid var(--line); }
-@media (max-width: 640px) { .gate-top { min-height: 48px; } }
+.gate-top { align-self: stretch; display: flex; align-items: center; justify-content: space-between; min-height: 56px; margin: calc(-24px + env(safe-area-inset-top)) -16px auto; padding: 0 12px 0 8px; border-bottom: 1px solid var(--line); }
+@media (max-width: 640px) { .gate-top { min-height: 48px; padding-left: 4px; } }
 @media (pointer: coarse) { .gate-top .iconbtn { width: 44px; height: 44px; } }
 .gate-card { width: 100%; max-width: 460px; }
 .gate-card h1 { font-size: 26px; margin: 0 0 8px; line-height: 1.2; }

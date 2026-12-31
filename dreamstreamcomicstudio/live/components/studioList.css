@@ -10,8 +10,8 @@
 .studio-list a:focus-visible { outline-offset: -2px; border-radius: var(--r-sm); }
 .studio-list a.browse { margin-top: 9px; position: relative; }
 .studio-list a.browse::before { content: ''; position: absolute; left: 0; right: 0; top: -5px; border-top: 1px solid var(--line); }
-.studio-list a > svg { flex: none; color: var(--muted); }
-.studio-list a > svg:last-child { color: var(--text); }
+.studio-list a > svg { flex: none; }
+.studio-list a > svg:first-child:not([data-mark]) { margin: 0 1px; } /* an 18 px line icon in the marks' 20 px column */
 .studio-list span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .studio-list b { font-size: 14px; font-weight: 500; line-height: 20px; }
 .studio-list small, .studio-list p { font-size: 11px; line-height: 16px; color: var(--muted); }

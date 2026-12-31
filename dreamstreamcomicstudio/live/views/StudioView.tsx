@@ -1174,7 +1174,10 @@ export function StudioView({ eventId, hostKey, nav, push }: { eventId: string; h
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === ' ' && e.repeat && micSpaceRef.current) e.preventDefault();
-      if (!shouldHandleStudioHotkey(e) || inviteOpen || pendingSave || isModalOpen()) return;
+      if (inviteOpen || pendingSave || isModalOpen()) return;
+      // The ready check's Cancel. It counts down to being on air, so Escape works from the chat box too.
+      if (e.key === 'Escape' && ready && !e.defaultPrevented && !isImeComposing(e)) return setReady(null);
+      if (!shouldHandleStudioHotkey(e)) return;
       const k = e.key.toLowerCase();
       if (k === 'g') {
         // Ending is for everyone and can't be undone, so no key does it: a stray G and the Enter
