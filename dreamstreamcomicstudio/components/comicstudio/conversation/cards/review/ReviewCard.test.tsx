@@ -199,6 +199,23 @@ describe('ReviewCard', () => {
     expect(Array.from(view.container.querySelectorAll('[aria-label]')).map((n) => n.getAttribute('aria-label')).join(' ')).not.toMatch(/[$¢]|\d\s?%/);
   });
 
+  // The big-picture Panel sheet (young and simple creators, and every comic for children) has no Fix tab.
+  it.each<[string, StudioCaps, (doc: ComicDoc) => ComicDoc]>([
+    ['a young creator', { ...GOVERNED, simple: true, youngCreator: true }, (d) => d],
+    ['the simple voice', { ...GOVERNED, simple: true }, (d) => ({ ...d, settings: { ...d.settings, voice: 'simple' } })],
+    ['an adult making a comic for children', GOVERNED, (d) => ({ ...d, brief: { ...d.brief, audience: 'ages 5 to 8' } })]
+  ])('%s: a fault in a panel opens its page, whose own fixes are there, once per page', async (_who, caps, made) => {
+    const lost: Finding = { id: 'f3', panel: 1, severity: 'major', note: 'the kite is missing' };
+    const doc = made(noted(finished(), 2, [LANTERN, lost]));
+    const { log } = setup(doc, cardOf(doc), { caps });
+    expect(lineTexts()).toHaveLength(2);
+    const group = screen.getByTestId('review-group');
+    expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['Open page 2']);
+    await act(async () => void fireEvent.click(within(group).getByRole('button', { name: 'Open page 2' })));
+    expect(log.client).toEqual([{ type: 'open_page', pageId: doc.pages[1].id }]);
+    expect(screen.queryByTestId('panel-sheet')).toBeNull();
+  });
+
   it('the panel’s fixes show an allowance as a share, never a dollar sign', async () => {
     const doc = noted(finished(), 2, [LANTERN]);
     setup(doc, cardOf(doc));

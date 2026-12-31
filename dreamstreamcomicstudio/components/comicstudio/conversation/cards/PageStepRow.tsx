@@ -5,6 +5,7 @@
 //   [Fix something]  2 versions        Next page
 //
 // The words and the order come from shared/comic/pageStep.ts, read from the saved comic: no model, no request, no timer.
+// A young creator reads them in everyday words (voice.ts plainCopy), as on the review card.
 // Everything here is free. It opens the panel's fixes, the page, the reader or the page's versions, and names no price:
 // a fix or a redraw is paid only inside what it opened, on a button that shows its price. The Panel sheet loads on the
 // first tap (nothing of it is in the studio's first load); if it cannot load, the page opens instead.
@@ -13,12 +14,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import { kidsControlsOf } from '../../../../shared/comic/direct/profile';
 import type { ComicDoc } from '../../../../shared/comic/doc';
 import type { PageStep } from '../../../../shared/comic/pageStep';
+import { plainCopy } from '../../../../shared/comic/voice';
 import { cn } from '../../../../lib/utils';
 import { INK } from '../../../chat/studioDesign';
 import { VersionsButton } from '../../board/ImageFrame';
 import { GhostButton } from '../../board/ui';
 import type { PanelSheet } from '../../layout/direct/PanelSheet';
 import type { ComicStudioController } from '../../useStudio';
+import { useVoice } from '../../voice/useVoice';
 
 /** "2 versions" and "Next page" stand back from the step the line leads with. */
 const QUIET = 'border-transparent bg-transparent text-[var(--ds-muted)] hover:text-[var(--ds-ink)]';
@@ -48,6 +51,8 @@ export interface PageStepRowProps {
 }
 
 export const PageStepRow: React.FC<PageStepRowProps> = ({ studio, doc, step, onNext, nextN, twoLines, onAct }) => {
+  const { voice } = useVoice(studio);
+  const words = plainCopy(step.line, voice);
   const [fix, setFix] = useState<{ Sheet: typeof PanelSheet; pageId: string; panelId: string; card: Element | null } | null>(null);
   const openFix = useRef(fix);
   openFix.current = fix;
@@ -111,11 +116,11 @@ export const PageStepRow: React.FC<PageStepRowProps> = ({ studio, doc, step, onN
       <p
         aria-live="polite"
         aria-atomic="true"
-        title={step.line}
+        title={words}
         style={twoLines ? { minHeight: TWO_LINES } : undefined}
         className={cn('m-0 line-clamp-2 text-[13px] leading-snug [overflow-wrap:anywhere]', INK)}
       >
-        {step.line}
+        {words}
       </p>
       <div role="group" aria-label={`Page ${n}`} className="flex min-w-0 flex-wrap items-center gap-1">
         {step.step && (

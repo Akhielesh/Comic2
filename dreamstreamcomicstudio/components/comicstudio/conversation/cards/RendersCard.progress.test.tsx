@@ -650,6 +650,16 @@ describe('one page is always picked, with its own next step', () => {
     expect(screen.queryByTestId('panel-sheet')).toBeNull();
   });
 
+  it('a young creator reads the line in everyday words, aloud and in its title; everyone else reads it as written', () => {
+    const found = edit(withFault(runDoc(all(2)), 2), 2, (p) => ({ ...p, render: { ...p.render, qc: { ...p.render.qc!, findings: p.render.qc!.findings!.map((f) => ({ ...f, note: 'The map is missing in this panel.' })) } } }));
+    const grown = finished(found);
+    expect(said()).toBe('Page 2: the map is missing in this panel.');
+    grown.unmount();
+    finished(found, { id: 'card_b' }, { caps: { ...DEFAULT_CAPS, simple: true, youngCreator: true } });
+    expect(said()).toBe('Page 2: the map is missing in this picture.');
+    expect(line().querySelector('p')).toHaveAttribute('title', 'Page 2: the map is missing in this picture.');
+  });
+
   it('"2 versions" shows when there are others to pick from, and opens them', () => {
     const doc = edit(runDoc(all(2)), 1, (p) => ({ ...p, render: { ...p.render, history: [{ ...stored('pg_1_before'), at: T0 - 5000 }] } }));
     finished(doc);
