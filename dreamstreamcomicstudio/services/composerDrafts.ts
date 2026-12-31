@@ -22,7 +22,7 @@
 //    storage, and a late write for an owner who left is ignored.
 //  - No timer here calls the network: the only timer is the local save.
 
-import { createContext, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useSyncExternalStore } from 'react';
 import { IDENTITY_RECORDS, onForgetOtherIdentities } from './sessionIdentity';
 
 export const COMPOSER_DRAFTS_PREFIX = IDENTITY_RECORDS.composerDrafts;
@@ -483,6 +483,10 @@ export function useComposerDraft<A = never>(
   );
   const getSnapshot = useCallback(() => readEntry(key), [key]);
   const draft = useSyncExternalStore(subscribe, getSnapshot, getSnapshot) as ComposerDraft<A>;
+  // React starts that subscription a moment after the box is on screen. A letter typed in between would be stored but
+  // not shown, so the next one would replace it and Enter would send nothing: the box listens from its first frame.
+  const [, wake] = useReducer((n: number) => n + 1, 0);
+  useLayoutEffect(() => subscribe(wake), [subscribe]);
 
   // A box of its own goes with the box (a microtask later, so a remount in the same commit keeps it). Writes to it after
   // that are dropped; a scoped draft takes writes at any time (a send that answers after the box closed).
