@@ -303,9 +303,9 @@ export const formatSpend = (usd: number): string => {
 };
 
 /**
- * Pages drawn and current (not stale) / total — the Pages tab badge, the phone Board badge and the reader's count. A
- * picture the content check withheld is stored as ready but is never shown, so it is not counted (progressState): the
- * same count the stage strip shows (shared/comic/stage.ts `current`).
+ * Pages with nothing left to do (drawn, and as the comic is now) / total: shared/comic/stage.ts `current`. Never shown as
+ * the count of drawn pages, which has the changed ones too (stage.ts `drawn`, the badges' pagesDrawnBadge). A picture the
+ * content check withheld is stored as ready but is never shown, so it is not counted (progressState).
  */
 export const pageProgress = (doc: ComicDoc): { ready: number; total: number } => ({
   ready: doc.pages.filter((p) => pageVisualStatus(doc, p) === 'ready' && progressState(p.render) === 'drawn').length,

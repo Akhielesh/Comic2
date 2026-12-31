@@ -7,7 +7,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
-import { ClipMenu, type ClipMenuItem } from './ClipMenu';
+import { ClipMenu, clipMenuItems, type ClipMenuItem } from './ClipMenu';
 import type { ClipVM } from './bookModel';
 
 const VIEW = { width: 1280, height: 800 };
@@ -125,5 +125,24 @@ describe('ClipMenu: the menu opens inside the screen', () => {
     expect(anchor.contains(screen.getByRole('menu', { name: 'Page 1 actions' }))).toBe(false);
     fireEvent.pointerDown(screen.getByRole('button', { name: 'The card behind' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the cover in its own menu', () => {
+  const rows = (drawn: boolean) =>
+    clipMenuItems({ ...clip, key: 'cover', kind: 'cover', label: 'Cover', drawn, versions: drawn ? 1 : 0 } as ClipVM, {
+      redrawUsd: 0.07,
+      coverUsd: 0.08,
+      canMoveLeft: false,
+      canMoveRight: false,
+      canAddPage: true,
+      pageCount: 4,
+      price: (usd) => `≈ $${usd.toFixed(2)}`
+    });
+
+  it('has one name for making it, the same as on its card, with the price beside it', () => {
+    expect(rows(false).find((i) => i.action === 'cover_redesign')).toMatchObject({ label: 'Make the cover', meta: '≈ $0.08' });
+    expect(rows(true).find((i) => i.action === 'cover_redesign')).toMatchObject({ label: 'Make another cover', meta: '≈ $0.08' });
+    expect([...rows(false), ...rows(true)].some((i) => /design|paint/i.test(i.label))).toBe(false);
   });
 });

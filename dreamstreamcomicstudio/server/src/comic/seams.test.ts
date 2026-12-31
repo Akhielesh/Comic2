@@ -6,9 +6,10 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ComicDoc, RefAsset } from '../../../shared/comic/doc.js';
+import type { Card, ComicDoc, RefAsset } from '../../../shared/comic/doc.js';
 import { ASSET_KEY_RE, SLUG_RE } from '../../../shared/comic/publication.js';
 import { castOpsForUncast, findUncastBeings } from './castScan.js';
+import { closingSteps } from './closingSteps.js';
 import { fitToAspect } from './derive.js';
 import { estimateTranslation, runTranslation } from './i18n/index.js';
 import { measureImage } from './imageMeasure.js';
@@ -221,8 +222,11 @@ describe('director, i18n, derive, measure and library seams (real)', () => {
     const routed = routeIntent(doc, 'show me the pages');
     expect(routed).toMatchObject({ kind: 'show_pages', reply: expect.stringMatching(/^Here are the pages: 3 pages/) });
     expect(routed!.cards).toEqual([expect.objectContaining({ type: 'breakdown', view: 'plan' })]);
-    // The "draw" chip carries its quote so the server re-gates instead of billing blind.
-    expect(routed!.nextSteps?.[0]).toMatchObject({ action: { type: 'render_pages', pageIds: ['pg_1', 'pg_2', 'pg_3'], quotedUsd: expect.any(Number) } });
+    // The pages card has the draw button, so no chip sells the same beside it. Without the card, the "draw" chip carries
+    // its quote, so the server re-gates instead of billing blind.
+    const steps = (cards: readonly Card[]) => closingSteps({ after: doc, shown: doc, cards, voice: 'balanced', byok: false });
+    expect(steps(routed!.cards!).some((s) => s.action?.type === 'render_pages')).toBe(false);
+    expect(steps([])[0]).toMatchObject({ label: 'Draw all pages', action: { type: 'render_pages', quotedUsd: expect.any(Number) } });
     expect(routeIntent(doc, 'draw a dragon on page 2')).toBeNull();
   });
 

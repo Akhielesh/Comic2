@@ -155,6 +155,46 @@ describe('a studio comic with a saved stage', () => {
     expect(model.next).toMatchObject({ label: 'Next: pick a look', destination: 'style' });
   });
 
+  it('looks to compare while the book is on offer: the card says Look, as the strip does, over a look already set', () => {
+    // Pages planned and a look set, then page 1 drawn in two looks: the book waits for the pick.
+    const row = saved(drawing(12, 0, (doc) => {
+      doc.style = {
+        ...doc.style,
+        chosen: false,
+        options: [
+          { id: 'so_1', name: 'Ink wash', spec: 'a', render: render('ready', picture({ path: 'u/p/style/1.webp' })) },
+          { id: 'so_2', name: 'Bold pop', spec: 'b', render: render('ready', picture({ path: 'u/p/style/2.webp' })) }
+        ]
+      };
+      doc.workPlan = { id: 'wp_b', kind: 'book', status: 'proposed', createdAt: AT, steps: [{ id: 'w1', kind: 'pages', label: 'Draw 12 pages', count: 12, usd: 0.9, status: 'todo' }] };
+      doc.conversation = [
+        { id: 'u1', role: 'user', text: 'Show me some looks', at: AT },
+        { id: 'a1', role: 'assistant', text: 'Here are 2 looks.', at: AT, cards: [{ type: 'style_choice', id: 'sc' }] }
+      ];
+    }));
+    // The saved facts are what they always were: the look is done, and the step is the pick.
+    expect(row.stage).toMatchObject({ next: 'pick_look', looks: 2 });
+    // So it is found there too.
+    expect([matchesStageFilter(row.stage, 'style'), matchesStageFilter(row.stage, 'draw')]).toEqual([true, false]);
+    expect(row.stage?.done).toContain('style');
+    const model = card(studio('s'), row);
+    expect(model).toMatchObject({ stageWord: 'Look', status: '2 looks to compare · edited 2 hours ago', next: { label: 'Next: pick a look', destination: 'style' } });
+    expect(model.stage?.steps.find((s) => s.stage === 'style')).toMatchObject({ done: false, current: true });
+  });
+
+  it('changed after it was drawn: the pages come first, then the cover, then publishing; each step opens its tab', () => {
+    const stale = (doc: ComicDoc) => {
+      for (const p of doc.pages) p.render = render('stale', picture());
+    };
+    const changed = card(studio('s', { studioRendered: 12 }), saved(drawing(12, 12, stale)));
+    expect(changed).toMatchObject({ stageWord: 'Pages changed', status: '12 pages drawn · 12 changed · edited 2 hours ago', needsYou: false, canRead: true });
+    expect(changed.next).toEqual({ label: 'Next: redraw the changed pages', destination: 'pages', hint: 'Opens the comic’s Pages tab' });
+    // The same book redrawn, without its cover; then with it.
+    expect(card(studio('s'), saved(drawing(12, 12)))).toMatchObject({ stageWord: 'Cover left', next: { label: 'Next: make the cover', destination: 'pages' } });
+    const whole = saved(drawing(12, 12, (doc) => (doc.cover.render = render('ready', picture()))));
+    expect(card(studio('s'), whole)).toMatchObject({ stageWord: 'Ready to publish', next: { label: 'Next: read and publish', destination: 'read' } });
+  });
+
   it('a question from the Director in the saved summary: the stage names it, so the card does too', () => {
     const asked = saved(drawing(12, 6, (doc) => {
       doc.conversation = [

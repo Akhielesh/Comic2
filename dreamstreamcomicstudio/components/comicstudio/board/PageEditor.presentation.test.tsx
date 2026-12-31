@@ -648,7 +648,7 @@ describe('the hint inside the canvas, remembered per account', () => {
 
 describe('the first-comic coach’s balloon tip, inside the editor (fn-coach)', () => {
   /** The studio's side of it: the tip goes once it is seen (useCoach's editorTip turns null). */
-  const WithTip: React.FC<{ ff: FF; tip: EditorCoachTip }> = ({ ff, tip }) => {
+  const WithTip: React.FC<{ ff: FF; tip: EditorCoachTip; area?: 'words' | 'pictures' }> = ({ ff, tip, area = 'words' }) => {
     const [shown, setShown] = React.useState(true);
     const doc = React.useMemo(() => makeSampleDoc(), []);
     const studio = React.useMemo(() => makeStudio(doc, { focusedPageId: 'pg_1' }), [doc]);
@@ -656,12 +656,12 @@ describe('the first-comic coach’s balloon tip, inside the editor (fn-coach)', 
     return (
       <EditorCoachTipContext.Provider value={value}>
         <FormFactorProvider value={ff}>
-          <PageEditor studio={studio} doc={doc} pageId="pg_1" initialArea="words" />
+          <PageEditor studio={studio} doc={doc} pageId="pg_1" initialArea={area} />
         </FormFactorProvider>
       </EditorCoachTipContext.Provider>
     );
   };
-  const openWithTip = (ff: FF, tip: EditorCoachTip) => render(<WithTip ff={ff} tip={tip} />);
+  const openWithTip = (ff: FF, tip: EditorCoachTip, area?: 'words' | 'pictures') => render(<WithTip ff={ff} tip={tip} area={area} />);
   const tip = (dismiss = vi.fn()): EditorCoachTip => ({ id: 'first_balloon', text: 'Tap a balloon to change its words, or drag it to move it.', dismiss });
 
   it('shows in the editor’s own hint slot on a desktop, inside the editor dialog, said as it comes; Got it marks it seen', () => {
@@ -686,6 +686,28 @@ describe('the first-comic coach’s balloon tip, inside the editor (fn-coach)', 
     fireEvent.click(within(pill).getByRole('button', { name: 'Got it' }));
     expect(dismiss).toHaveBeenCalledTimes(1);
     expect(window.localStorage.getItem(`${COACH_KEY}:acc-c`)).toBe('1');
+    expect(screen.queryByTestId('editor-coach')).toBeNull();
+  });
+
+  const onePanel = (dismiss = vi.fn()): EditorCoachTip => ({ id: 'first_page', text: 'Fixing a panel draws only that panel again, not the page.', dismiss });
+
+  it('on touch, the tip about one panel comes after the editor’s own hint: that Got it never settles a tip nobody read', () => {
+    const dismiss = vi.fn();
+    openWithTip(formFactorFor({ w: 768, h: 1024, coarse: true }), onePanel(dismiss));
+    fireEvent.click(within(screen.getByTestId('editor-coach')).getByRole('button', { name: 'Got it' }));
+    expect(dismiss).not.toHaveBeenCalled();
+    const pill = screen.getByTestId('editor-coach');
+    expect(within(pill).getByRole('status')).toHaveTextContent('Fixing a panel draws only that panel again, not the page.');
+    fireEvent.click(within(pill).getByRole('button', { name: 'Got it' }));
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('editor-coach')).toBeNull();
+  });
+
+  it('over the pictures, only the tip about one panel shows, never the one about balloons', () => {
+    openWithTip(formFactorFor({ w: 1440, h: 900 }), onePanel(), 'pictures');
+    expect(screen.getByTestId('editor-coach')).toHaveTextContent('Fixing a panel draws only that panel again, not the page.');
+    cleanup();
+    openWithTip(formFactorFor({ w: 1440, h: 900 }), tip(), 'pictures');
     expect(screen.queryByTestId('editor-coach')).toBeNull();
   });
 });

@@ -30,6 +30,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Loader2 } from 'lucide-react';
 import { isPageStale, isValidNextStep, type ComicDoc, type Msg, type NextStep, type StudioTab } from '../../../../shared/comic/doc';
+import { anyRenderBusy } from '../../../../shared/comic/attention';
 import { DOC_LIMITS } from '../../../../shared/comic/limits';
 import { SPEND_ACTION_TYPES, type DocOp } from '../../../../shared/comic/ops';
 import type { ComicStudioController } from '../../useStudio';
@@ -39,7 +40,6 @@ import { MUTED } from '../../../chat/studioDesign';
 import { ChipBadge, ChipButton, cx } from '../ui';
 import { isKeepStep, isOwnNoteStep, isQuietStep } from '../../../../shared/comic/chipPolicy';
 import { revealApproval } from '../revealApproval';
-import { hasRecap } from './recap';
 import { patchStateOf, type PatchState } from './patchState';
 import { planButtonPassed } from '../../../../shared/comic/planAsk';
 
@@ -69,12 +69,13 @@ const upgradeLegacyObject = (s: unknown): NextStep | null => {
   return { label: o.label, ...(typeof o.say === 'string' && o.say.trim() ? { say: o.say } : {}), ...usd };
 };
 
-/** Free, client-only next steps for a reply that carries none (never leave the user without a move). */
+/**
+ * Free, client-only next steps for a reply that carries none. Nothing before there are pages (the reply says what comes
+ * next, and planning them costs), and nothing while something draws (the line above the message box is the answer).
+ */
 export const fallbackNextSteps = (doc: ComicDoc | null): NextStep[] => {
-  if (!doc || (doc.gate && doc.gate.status === 'open')) return [];
-  const pages = doc.pages;
-  if (!pages.length) return hasRecap(doc) ? [{ label: 'Plan the pages', say: 'Plan the pages' }] : [];
-  const drawable = pages.filter((p) => p.panels.length > 0);
+  if (!doc?.pages.length || doc.gate?.status === 'open' || doc.workPlan?.status === 'running' || anyRenderBusy(doc)) return [];
+  const drawable = doc.pages.filter((p) => p.panels.length > 0);
   const allDrawn = drawable.length > 0 && drawable.every((p) => p.render.status === 'ready' && !isPageStale(doc, p));
   if (allDrawn) return [{ label: 'Read it', client: { type: 'open_reader' }, usd: 0 }];
   return [{ label: 'See the pages', client: { type: 'open_tab', tab: 'pages' }, usd: 0 }];
@@ -226,6 +227,12 @@ export interface NextStepChipsProps {
   quiet?: boolean;
 }
 
+/**
+ * A redraw of a page whose drawing does not show the comic as it is now. A free edit beside it ("Make the words fit on page
+ * 2") was only the first half, so taking that one leaves the redraw standing.
+ */
+const redrawsOldPicture = ({ step: { action } }: ChipModel, doc: ComicDoc | null | undefined): boolean =>
+  !!doc && action?.type === 'render_pages' && doc.pages.some((p) => !!action.pageIds?.includes(p.id) && !!p.render.asset?.path && isPageStale(doc, p));
 /** A chip that is never the main step: the person's own note and "Make another". */
 const alwaysQuiet = (step: NextStep): boolean => isOwnNoteStep(step) || isQuietStep(step);
 /** The way back to the Book card is the main step where it leads (the book waits for its yes), quiet after another. */
@@ -261,8 +268,8 @@ export const NextStepChips: React.FC<NextStepChipsProps> = ({ chips: offered, st
   const keyed = offered.map((chip, i) => ({ chip, key: `${chip.step.label}:${i}` }));
   // A free edit already in the comic is the creator's choice: the whole row reads it (from the live doc, so a reload and a
   // second tab agree). One whose page is gone is simply not offered.
-  const doneInDoc = keyed.find((k) => chipChosenInDoc(k.chip, studio.doc));
   const live = keyed.filter((k) => !chipAlreadyDone(k.chip, studio.doc));
+  const doneInDoc = live.some((k) => redrawsOldPicture(k.chip, studio.doc)) ? undefined : keyed.find((k) => chipChosenInDoc(k.chip, studio.doc));
   if (!doneInDoc && !live.length && !note) return null;
   // A text chip already waiting in Up next answered this reply too (the queue is the controller's, kept per project).
   const queuedTexts = queueMode ? (studio.queue || []).map((n) => (typeof n?.text === 'string' ? n.text : '')).filter(Boolean) : [];

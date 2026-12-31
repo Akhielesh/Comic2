@@ -227,7 +227,8 @@ dr-dock removed the header's Ask). At 320 to 430 px the controls cannot all sit 
 `mobile/shell/headerFit.ts` `phoneHeaderFit` (pure, from the controls' real widths on touch, so nothing moves after the
 first paint) keeps the name at least 96 px (`HEADER_TITLE_MIN_PX`) and lets the rest give way in one order:
 
-1. Below 360 px the wallet is in ⋯ (its Spending row is there on every phone).
+1. For a person on the allowance the wallet is in ⋯ on every phone (its Spending row says the share of usage). With an own
+   key it is there below 360 px.
 2. The wallet moves into ⋯.
 3. Share moves into ⋯: a "Share" row, first among the rows that moved, with the comic's sharing state as its detail
    ("Private", "Library + link", "Link only" or "Paused") and, when there is something to do, a note on its own line under

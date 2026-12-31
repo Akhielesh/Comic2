@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import type { StudioController } from '../types';
 import { reviewSceneDoc } from '../../../qa/app/scenes/review';
 import { ReviewScreen } from './ReviewScreen';
-import { DEMO_NOTES } from './reviewDemo';
+import { DEMO_NOTES, listOfNotes } from './reviewDemo';
 import { REVIEW_FAILED } from './reviewModel';
 
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'owner-review-load' } }) }));
@@ -25,7 +25,7 @@ it('the review stays, and says under the note that the fixes did not open', asyn
   const doc = reviewSceneDoc();
   const studio = { doc, caps: {}, urlFor: () => undefined } as unknown as StudioController;
   const note = { ...DEMO_NOTES[0], panelFix: { pageId: 'pg_2', panelId: 'pn_3', panel: 3 } };
-  render(<ReviewScreen studio={studio} doc={doc} notes={[note]} onClose={() => undefined} />);
+  render(<ReviewScreen studio={studio} doc={doc} list={listOfNotes([note])} onClose={() => undefined} />);
   const button = screen.getByRole('button', { name: 'Fix panel 3' });
   button.focus();
   fireEvent.click(button);

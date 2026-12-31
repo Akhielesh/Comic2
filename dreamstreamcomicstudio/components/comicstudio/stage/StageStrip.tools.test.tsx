@@ -74,14 +74,19 @@ describe('the strip with the Pages tools in its row', () => {
     expect(onGo).toHaveBeenCalledWith(place);
   });
 
-  it('a running plan of work draws the pages itself: the row says watch, with no draw button', () => {
+  it('a running plan of work draws the pages itself: the row says it is drawing, with no draw button and no next step', () => {
     show((d) => void (d.workPlan = plan('running')));
-    expect(next()).toHaveAttribute('data-stage-next', 'watch_drawing');
+    expect(strip().querySelector('[data-stage-status]')).toHaveTextContent(/^Drawing · 2 of 6 pages drawn · 1 changed$/);
+    expect(strip().querySelector('[data-stage-next]')).toBeNull();
     expect(draw()).toBeNull();
   });
 
   it('with nothing in the way the draw button is the next step, said once', () => {
-    show();
+    // Nothing drawing and nothing failed: two pages have a picture, the rest are planned.
+    show((d) => {
+      for (const p of d.pages) if (p.render.status !== 'ready') p.render = { status: 'none', history: [] };
+    });
+    expect(next()).toHaveAttribute('data-stage-next', 'draw_rest');
     expect(isPrimary(draw()!)).toBe(true);
     expect(saysNext()).toBe(false);
   });

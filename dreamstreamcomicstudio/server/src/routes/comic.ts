@@ -74,6 +74,7 @@ import { logger } from '../lib/logger.js';
 import { simpleDelegationOf } from '../comic/simpleStart.js';
 import { offerOpen } from '../../../shared/comic/workPlan.js';
 import { answerWithBook, refreshOfferedBook } from '../comic/workPlan.js';
+import { asksForReview } from '../../../shared/comic/reviewAsk.js';
 import { answerWithReview } from '../comic/review.js';
 import { bookChangeAbout, logPickedChange, pickedWhileBookOffered } from '../comic/counters.js';
 import { getAllowanceStatus } from '../services/platformAllowance.js';
@@ -95,7 +96,7 @@ import { settledCardsOn } from '../../../shared/comic/settle.js';
 import { actionMovesOn } from '../../../shared/comic/questions.js';
 import { askedNow, closeAsked } from '../comic/actions/questions.js';
 import { canFastPath, dialogueFastIntent, parseIntent, routeIntent } from '../comic/intents.js';
-import { ASPECT_RATIOS, budgetOf, directAskWaits, neverAskOffFor, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, refreshPlanCard, runAction, spendIsByok, startAction, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
+import { ASPECT_RATIOS, budgetOf, directAskWaits, neverAskOffFor, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, priceBookWithin, refreshPlanCard, runAction, spendIsByok, startAction, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
 import { PLAN_WRITER_PASSES } from '../comic/writer.js';
 import { resolveTextRoute } from '../comic/textModels.js';
 import { studioKeysFromRequest } from '../comic/keys.js';
@@ -111,6 +112,7 @@ import {
 import { HIDDEN_MESSAGE_TEXT, crisisLineIn } from '../comic/safety/contentPolicy.js';
 import { turnReceipt, watchTurnCommits } from '../comic/receipts.js';
 import { composeTurnReply } from '../comic/replies.js';
+import { closingSteps } from '../comic/closingSteps.js';
 import { sayLine, turnRating, turnVoiceOf } from '../comic/voice.js';
 import { hasWaitingOutage, tryOutageWaits, waitingCards } from '../comic/outageWait.js';
 import { answersLastOffer } from '../../../shared/comic/voiceDoc.js';
@@ -2256,9 +2258,10 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     }
 
     // "Review my comic", "any problems with my comic?": the studio's own checks are the answer, free and at once, also with
-    // a page open beside the chat, a drawing running or an approval waiting (nothing but the two messages is added).
-    if (!resuming && !simpleAsk && !prepared.answer && !attachments.length && screened.decision === 'allow' && !screened.note && text) {
-      if (answerWithReview(ctx, text)) {
+    // a page open beside the chat, a drawing running or an approval waiting (nothing but the two messages is added). Its fix
+    // says its price; only the tap on it spends.
+    if (!resuming && !simpleAsk && !prepared.answer && !attachments.length && screened.decision === 'allow' && !screened.note && text && asksForReview(text)) {
+      if (answerWithReview(ctx, text, { byok: spendIsByok(ctx.keys), prices: await priceBookWithin(ctx) })) {
         logger.info('comic_intent_routed', { requestId: req.requestId, projectId: ctx.projectId, kind: 'review' });
         return;
       }
@@ -2281,8 +2284,9 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       try {
         // "talk simpler" and friends (voiceIntent) only with the voices on; a young creator stays young.
         const voiceNow = turnVoiceOf(ctx, session.doc, { text });
-        routed = intentFor(session.doc, text, {
-          byok: spendIsByok(ctx.keys),
+        const byok = spendIsByok(ctx.keys);
+        const asked: Parameters<typeof routeIntent>[2] = {
+          byok,
           cost,
           voice: {
             on: simpleOn(ctx.caps),
@@ -2291,7 +2295,15 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
             // A tapped option or chip ("Keep it simple", "More detail") answers its question: never a voice change.
             answering: !!prepared.answer || answersLastOffer(session.doc, text)
           }
-        });
+        };
+        routed = intentFor(session.doc, text, asked);
+        if (routed?.kind === 'show_pages' || routed?.kind === 'nothing_to_draw') {
+          // About the pages: once more at this person's own prices, and it ends with the comic's own next step, as every
+          // other reply does. Never a price beside the Book card, its run, or an approval that already asks.
+          const prices = await priceBookWithin(ctx);
+          routed = intentFor(session.doc, text, prices ? { ...asked, prices } : asked);
+          if (routed) routed = { ...routed, nextSteps: closingSteps({ after: session.doc, shown: session.doc, cards: routed.cards, voice: voiceNow.voice, byok, ...(prices ? { prices } : {}) }) };
+        }
       } catch (err) {
         logger.warn('comic_intent_failed', { requestId: req.requestId, projectId: ctx.projectId, message: (err as Error)?.message });
       }

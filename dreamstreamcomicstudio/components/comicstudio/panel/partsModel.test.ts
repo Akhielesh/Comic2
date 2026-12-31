@@ -5,7 +5,6 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, type AssetRef, type Character, type ComicDoc, type Page, type RenderState } from '../../../shared/comic/doc';
 import { stageFacts } from '../../../shared/comic/stage';
-import { pageProgress } from '../board/boardModel';
 import { BOARD_TABS } from '../board/boardNavigation';
 import {
   PAGE_BLOCK,
@@ -69,7 +68,7 @@ describe('the parts, in board order', () => {
     expect(withAssets.find((n) => n.key === 'tab:media')).toMatchObject({ label: 'Assets', target: { kind: 'area', tab: 'media' } });
   });
 
-  it('marks pages drawn exactly as the strip and the Pages badge count them', () => {
+  it('counts the pages with a picture exactly as the strip and the Pages badge do', () => {
     const doc = comic(6, (d) => {
       d.pages[0].render = render('ready', picture());
       d.pages[1].render = render('ready', picture());
@@ -80,9 +79,9 @@ describe('the parts, in board order', () => {
     });
     const pages = tree(doc).find((n) => n.key === 'tab:pages')!;
     expect(pages.children!.map((p) => p.name)).toEqual(['Page 1, Drawn', 'Page 2, Drawn', 'Page 3, Out of date', 'Page 4, Drawing', 'Page 5, Withheld', 'Page 6, Failed']);
-    const drawn = pages.children!.filter((p) => p.standing === 'current').length;
-    expect(drawn).toBe(stageFacts(doc).current);
-    expect(pages.count).toBe(`${pageProgress(doc).ready}/${pageProgress(doc).total}`);
+    // Page 3 changed since: it says so by its name, and it still has its picture.
+    expect(stageFacts(doc)).toMatchObject({ drawn: 3, current: 2 });
+    expect(pages.count).toBe('3/6');
   });
 
   it('an empty comic has its areas and nothing under Cast or Pages, and no Cover until a page; an empty page says so', () => {

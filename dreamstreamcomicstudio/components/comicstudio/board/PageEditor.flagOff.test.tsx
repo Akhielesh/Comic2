@@ -65,6 +65,10 @@
 //
 // A book with all its parts (deliberate, flag-independent, refreshed): the Pages tab's Book section gains Page numbers, No
 // cover, the maker's name and what the last page says. Pinned by PagesTab.test.tsx and simple/BookParts.test.tsx.
+//
+// One offer on the board (deliberate, flag-independent, refreshed): the Pages tab's draw-all has no "Include the cover", the
+// cover's button is "Make the cover", a page that changed has its price in the Redraw tray only, and the cards are small
+// until every page has a picture. Pinned by PagesTab.test.tsx ("one thing for sale at a time", "card size").
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

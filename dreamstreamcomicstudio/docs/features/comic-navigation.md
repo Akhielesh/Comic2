@@ -156,7 +156,7 @@ each visible row is one `treeitem` with its level, position and set size, so a c
 | --- | --- | --- |
 | Story, Look, Read, the registry tabs (Assets, Languages, History) | the tab's icon and name | that tab |
 | Cast | the cast size; each character under it, leads first, then support, then extras (the Cast tab's order) | the Cast tab; a character: its card, brought into view with focus on it |
-| Pages | drawn/total (the Pages badge); the pages under it | the Pages tab; a page: the page editor (`openPage`, the board's own page focus) |
+| Pages | drawn/total (a page that changed since still counts: it has its picture); the pages under it | the Pages tab; a page: the page editor (`openPage`, the board's own page focus) |
 | Cover (after Pages: it leads the Pages grid; only once there is a page, as the grid and its cover card) | its picture's state | the Pages tab, with focus on the cover's card |
 | A chapter or a block of pages | its name and drawn/total | nothing: it opens and closes |
 
@@ -170,8 +170,8 @@ each visible row is one `treeitem` with its level, position and set size, so a c
   settles the Cover's dot. It is this visit's: a reload starts without dots.
 - **A page's state** is the stage's own reading (`pageStanding`, `shared/comic/stage.ts`, which `stageFacts` counts
   with): a check when drawn and current, else one word: Out of date, Redrawing, Redraw failed, Drawing, Withheld,
-  Failed, Planned, Empty (the page card's words). So the pages with a check are exactly the strip's "6 of 12 pages
-  drawn" and the Pages badge. The tooltip adds the page's gist (StoryMap's: its summary, else its first action).
+  Failed, Planned, Empty (the page card's words). The strip and the Pages badge count every page with a picture ("12 pages
+  drawn · 1 changed"); the check here is for the current ones only. The tooltip adds the page's gist (StoryMap's: its summary, else its first action).
 - **Long books.** Up to 24 pages list flat. Chapters (`page.chapterTitle`, StoryMap's rule; the pages before the first
   one are a group named by their numbers, never an invented title) group the pages; without chapters a longer book goes
   in blocks of 20 ("Pages 21–40"), and a chapter over 24 pages splits into blocks inside it. A 200-page book is about ten

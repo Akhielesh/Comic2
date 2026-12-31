@@ -107,7 +107,7 @@ Each card has the cover, the title, the stage, one status line, the next step, R
   never squeezes a card): Read sits on the cover's corner and the next step fills the row under the words. At 360 px a
   card is 328 px inside 16 px gutters; titles clamp to two lines, and the next step's words wrap inside their button rather
   than end in an ellipsis (they say what happens next; the layout smoke's truncated-label check holds that at 0). **The
-  status is never cut** (`CardStatus`): its parts ("6 of 12 pages drawn", "1 out of date", "2h ago") are inline blocks,
+  status is never cut** (`CardStatus`): its parts ("6 of 12 pages drawn", "1 changed", "2h ago") are inline blocks,
   so they share a line while they fit and otherwise a part moves down whole. No tooltip stands in for it (touch has none);
   the Continue card uses the same line. Every control is a 44 px target on a coarse pointer. Nothing is hover-only.
 - **One tools row above the comics.** How many there are and how many wait ("6 comics · 2 need you"), a search icon that

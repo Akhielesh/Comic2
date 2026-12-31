@@ -305,7 +305,7 @@ describe('ActivityLine: a run of pictures says how far it is', () => {
     expect(screen.getByRole('button', { name: /Stop/ })).toBeInTheDocument();
   });
 
-  it('while an approved book draws its pages, the count alone is the line and the steps stay under it', () => {
+  it('while an approved book draws its pages, the count alone is the line: no second bar or steps under it', () => {
     const plan: WorkPlan = {
       id: 'wp',
       kind: 'book',
@@ -316,9 +316,13 @@ describe('ActivityLine: a run of pictures says how far it is', () => {
         { id: 's2', kind: 'pages', label: 'I draw the pages', usd: 0.4, status: 'running' }
       ]
     };
-    const { container } = render(<ActivityLine studio={makeFakeStudio({ doc: run(['drawn', 'drawing', 'drawing', 'queued'], plan), busy: true, activity: drawing })} />);
+    const { container, rerender } = render(<ActivityLine studio={makeFakeStudio({ doc: run(['drawn', 'drawing', 'drawing', 'queued'], plan), busy: true, activity: drawing })} />);
     expect(container.querySelector('[data-run-count]')).toHaveTextContent('1 of 4 pages drawn');
     expect(container.querySelector('[data-run-count]')?.textContent).not.toMatch(/Step \d/);
+    expect(container.querySelector('[data-plan-run]')).toBeNull();
+    // Nothing to count (one picture is left): the steps say how far the book is.
+    rerender(<ActivityLine studio={makeFakeStudio({ doc: { ...run(['drawing'], plan) }, busy: true, activity: [item('p1', 'Drawing page 1', 'image')] })} />);
+    expect(container.querySelector('[data-run-count]')).toBeNull();
     expect(container.querySelector('[data-plan-run]')).not.toBeNull();
   });
 

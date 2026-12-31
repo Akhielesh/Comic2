@@ -2,7 +2,7 @@
 // (docs/features/simple-creation.md § The Book card), so each can be checked at every width without a tap. The young
 // creator's Book card from the `book-card` scene, with one picker already open:
 //
-//   ?surface=app&scene=picture-picker                  Pick a look: picture tiles of looks, Different ones
+//   ?surface=app&scene=picture-picker                  Pick a look: picture tiles of looks, All looks
 //                                   &picker=length     How long: page counts with their reading minutes
 //                                   &picker=characters Characters: each name to change, Remove, Add a character
 //                                   &picker=parts      In your book: its parts, who it is for, what each step costs

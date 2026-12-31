@@ -7,7 +7,8 @@ import { chipPolicy, READ_THE_PAGES } from '../../../shared/comic/chipPolicy.js'
 import { isKeptLook, looksWaiting } from '../../../shared/comic/keptLook.js';
 import { applyOps, type SpendAction } from '../../../shared/comic/ops.js';
 import { pageTargets } from '../../../shared/comic/plan.js';
-import { getStylePreset } from '../../../shared/comic/stylePresets.js';
+import { isSampleLook } from '../../../shared/comic/sampleLooks.js';
+import { STYLE_PRESETS, getStylePreset } from '../../../shared/comic/stylePresets.js';
 import { JOB_TIMINGS, estimateSpendAction, lookStepFor, nextStepsFor, runAction, startAction } from './jobs.js';
 import { fakeImages, newSession, opsOf, plannedDoc, testContext, type TestContext } from './orchestrator.fakes.js';
 import { retryNextSteps } from './replies.js';
@@ -487,12 +488,46 @@ describe('the chip and the approval', () => {
     expect(ctx.session.doc.gate?.status).toBe('approved');
   });
 
+  it('the four looks have a picture each, and the approval names, offers and draws the same four', async () => {
+    const ctx = open(asks);
+    await startAction(ctx, lookStepFor(ctx.session.doc)!.action as SpendAction, { confirmed: true });
+    const gate = ctx.session.doc.gate!;
+    const offered = (gate.action as typeof LOOKS_ACTION).presetIds!;
+    const names = offered.map((id) => getStylePreset(id)!.name);
+    expect(offered).toHaveLength(4);
+    // The comic's own look first; the other three are looks the app has a picture of.
+    expect(offered.slice(1).every(isSampleLook), offered.join(', ')).toBe(true);
+    for (const name of names) expect(gate.summary).toContain(name);
+    await runAction(ctx, { type: 'approve_gate', gateId: gate.id }, { confirmed: true });
+    await ctx.settled();
+    expect(ctx.session.doc.style.options.map((o) => o.name)).toEqual(names);
+    expect(ctx.imagesFake.calls).toHaveLength(4);
+  });
+
+  it('an approval that was open before the order of the looks changed draws the four it named, not today’s four', async () => {
+    // The order before: the comic's own look, then the best fits, also those without a picture.
+    const before = ['noir-ink', 'chalk-pastel', 'modern-heroic', 'webtoon-cel'];
+    const ctx = open(asks);
+    expect((lookStepFor(ctx.session.doc)!.action as typeof LOOKS_ACTION).presetIds).not.toEqual(before);
+    await startAction(ctx, { type: 'render_style_options', pageId: 'pg_1', presetIds: before, quotedUsd: 0 }, { confirmed: true });
+    const gate = ctx.session.doc.gate!;
+    expect((gate.action as typeof LOOKS_ACTION).presetIds).toEqual(before);
+    await runAction(ctx, { type: 'approve_gate', gateId: gate.id }, { confirmed: true });
+    await ctx.settled();
+    const names = before.map((id) => getStylePreset(id)!.name);
+    expect(ctx.session.doc.style.options.map((o) => o.name)).toEqual(names);
+    for (const name of names) expect(gate.summary).toContain(name);
+    expect(ctx.session.doc.gate).toMatchObject({ id: gate.id, status: 'approved' });
+    expect(ctx.imagesFake.calls).toHaveLength(4);
+  });
+
   it('a look swapped on the card is approved with it: the same price, drawn once, and the card reads approved', async () => {
     const ctx = open(asks);
     await startAction(ctx, lookStepFor(ctx.session.doc)!.action as SpendAction, { confirmed: true });
     const gate = ctx.session.doc.gate!;
     const asked = gate.action as typeof LOOKS_ACTION;
-    const swapped = [...asked.presetIds!.slice(0, 3), 'indie-risograph'];
+    const other = STYLE_PRESETS.find((p) => !asked.presetIds!.includes(p.id))!.id;
+    const swapped = [...asked.presetIds!.slice(0, 3), other];
     await runAction(ctx, { ...asked, presetIds: swapped, quotedUsd: gate.estimateUsd }, { confirmed: true });
     await ctx.settled();
     expect(ctx.session.doc.style.options.map((o) => o.name)).toEqual(swapped.map((id) => getStylePreset(id)!.name));

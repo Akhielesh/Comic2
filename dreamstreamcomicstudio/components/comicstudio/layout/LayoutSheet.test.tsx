@@ -16,7 +16,7 @@ import { familyChangeOps, layoutChangeCardFor, pickComposition, undoLayoutChange
 import { resetUsageStatus, showUsagePrices } from '../conversation/testing/fixtures';
 import { makeStudio } from '../board/__fixtures__/sampleDoc';
 import type { StudioController } from '../types';
-import { LayoutPicker } from './LayoutSheet';
+import { LayoutPicker, layoutCopy } from './LayoutSheet';
 import { FamilyPicker } from './FamilySheet';
 import { LayoutChangeChatCard } from './LayoutChangeCard';
 import { framesFor, KIDS_CARDS, layoutSheetView } from './layoutModel';
@@ -180,6 +180,22 @@ describe('LayoutPicker: an undrawn page', () => {
     const text = screen.getByTestId('layout-picker').textContent ?? '';
     expect(text).not.toMatch(/Tight|Too full|More layouts|\bFits\b/);
     expect(text).not.toMatch(/\bchild|\bages?\b|\bkids?\b|\byoung/i);
+  });
+
+  it('kids: the words are about where the panels go, never a "look" (that is the style of the art)', () => {
+    const young = { ...DEFAULT_CAPS, youngCreator: true as const };
+    const planned = bookOf();
+    const { unmount } = render(<LayoutPicker studio={studioFor(planned, young)} pageId="pg_2" byok={false} />);
+    expect(screen.getByRole('heading', { name: 'Panels on page 2' })).toBeTruthy();
+    expect(screen.getByTestId('layout-picker').textContent).not.toMatch(/\blooks?\b/i);
+    unmount();
+    const done = drawn(bookOf(), 'pg_2');
+    render(<LayoutPicker studio={studioFor(done, young)} pageId="pg_2" byok={false} />);
+    expect(screen.getByTestId('layout-picker')).toHaveTextContent('Page 2 is drawn. Pick another way to place the panels, then draw it again.');
+    expect(layoutCopy(true, 2).recrop).toBe('Page 2 is drawn. Pick another way to place the panels and the picture is cut to fit, free.');
+    expect(layoutCopy(true, 2).nothing).toBe('Nothing else fits this page.');
+    // Every line of the plain sheet keeps its own words.
+    expect(layoutCopy(false, 2)).toMatchObject({ heading: 'Layout · page 2', nothing: 'No other layout fits this page.' });
   });
 });
 

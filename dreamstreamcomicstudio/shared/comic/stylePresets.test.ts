@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, type ComicDoc } from './doc';
 import { LIBRARY_IP_BLOCKLIST } from './library';
-import { SAMPLE_LOOKS } from './sampleLooks';
+import { SAMPLE_LOOKS, isSampleLook } from './sampleLooks';
 import {
   DEFAULT_SPOT_ACCENT,
   INK_ONE_COLOUR_PRESET_ID,
@@ -17,7 +17,9 @@ import {
   briefWantsSpotColour,
   fitReasons,
   getStylePreset,
+  isGrimForKids,
   isNeutralHex,
+  pageLookPresets,
   presetFitScore,
   rankPresets,
   spotAccentOf,
@@ -344,6 +346,54 @@ describe('rankPresets: kid ideas get kid looks (KID-3)', () => {
     expect(rankPresets(docWith({ genre: 'heist thriller' }))[0]).toBe('noir-ink');
     // With nothing to go on, catalogue order: Modern heroic first (only a grown-up brief ever gets here).
     expect(rankPresets(docWith({}))[0]).toBe('modern-heroic');
+  });
+});
+
+describe('pageLookPresets: the looks a page is shown in when nobody named any', () => {
+  const styled = (brief: Partial<ComicDoc['brief']>, format: Partial<ComicDoc['format']> = {}, own?: string): Pick<ComicDoc, 'brief' | 'format' | 'style'> => ({
+    ...docWith(brief, format),
+    style: { ...createEmptyDoc('rank-test').style, ...(own ? { presetId: own, status: 'drafted' as const } : {}) }
+  });
+  const books: [string, Pick<ComicDoc, 'brief' | 'format' | 'style'>][] = [
+    ['a picture book for young children', styled({ genre: 'bedtime', audience: 'toddlers' }, { kind: 'storybook' })],
+    ['a grown-up space story', styled({ genre: 'space opera' })],
+    ['a black and white crime story', styled({ genre: 'crime noir' }, { colorMode: 'bw' })]
+  ];
+
+  it('the first four all have a picture, for books of three kinds, and the best fits lead them', () => {
+    for (const [name, doc] of books) {
+      const four = pageLookPresets(doc, 4);
+      expect(four, name).toHaveLength(4);
+      expect(four.every(isSampleLook), `${name}: ${four.join(', ')}`).toBe(true);
+      expect(four, name).toEqual(rankPresets(doc, { withSampleArt: true }).filter((id) => !(name.includes('young') && isGrimForKids(id))).slice(0, 4));
+    }
+  });
+
+  it('the comic’s own look stays first, with a picture or without one', () => {
+    for (const own of ['dieselpunk', 'manga-screentone']) {
+      const four = pageLookPresets(styled({ genre: 'space opera' }, {}, own), 4);
+      expect(four[0]).toBe(own);
+      expect(four.slice(1).every(isSampleLook)).toBe(true);
+      expect(new Set(four).size).toBe(4);
+    }
+  });
+
+  it('every other look still follows, once each, in the order of the fit', () => {
+    for (const [name, doc] of books) {
+      const all = pageLookPresets(doc, Number.MAX_SAFE_INTEGER);
+      expect([...all].sort(), name).toEqual(STYLE_PRESETS.map((p) => p.id).sort());
+      const rest = all.slice(4).filter((id) => !isSampleLook(id));
+      expect(rest, name).toEqual(rankPresets(doc).filter((id) => !isSampleLook(id)));
+    }
+  });
+
+  it('a picture never moves a grim look up in a book for young readers', () => {
+    const doc = styled({ genre: 'a noir mystery', audience: 'kids 8-12' });
+    const all = pageLookPresets(doc, Number.MAX_SAFE_INTEGER);
+    expect(isGrimForKids('noir-ink')).toBe(true);
+    expect(all.indexOf('noir-ink')).toBeGreaterThan(3);
+    // Chosen by name it is their look, and stays first.
+    expect(pageLookPresets({ ...doc, style: { ...doc.style, presetId: 'noir-ink', status: 'drafted' } }, 4)[0]).toBe('noir-ink');
   });
 });
 

@@ -23,9 +23,11 @@ import type { StudioFocus } from '../../../shared/comic/events.js';
 import { DOC_LIMITS } from '../../../shared/comic/limits.js';
 import type { DocOp } from '../../../shared/comic/ops.js';
 import { formatUsd } from '../../../shared/comic/models.js';
-import { coverNeedsDraw, pageTargets, quoteRenderPages, unitPrice } from '../../../shared/comic/plan.js';
+import { coverNeedsDraw, pageTargets, quoteRenderPages } from '../../../shared/comic/plan.js';
+import type { PriceBook } from '../../../shared/comic/modelLock.js';
+import { pagePicture } from '../../../shared/comic/stage.js';
 import { costFormatter, type CostFormatter } from './costText.js';
-import { drawnBookLine, joinList, nothingNextSteps } from './replies.js';
+import { drawnBookLine, joinList } from './replies.js';
 import { drawnPages } from './publication/snapshot.js';
 import { breakdownCardFor } from './tools/breakdown.js';
 import { sanitizeLetteringOps } from './tools/lettering.js';
@@ -172,7 +174,8 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /** "1 page · 3 panels · page 1 drawn · cover not drawn yet." */
 export function bookStatusLine(doc: ComicDoc): string {
   const pages = [...doc.pages].sort((a, b) => a.n - b.n);
-  const drawn = pages.filter((p) => p.render.status === 'ready' && !isPageStale(doc, p));
+  // Drawn: a page with a picture, as the board and the strip count it. One that changed since is drawn, and changed.
+  const drawn = pages.filter((p) => pagePicture(p.render) === 'drawn');
   const stale = pages.filter((p) => isPageStale(doc, p));
   const busy = pages.filter((p) => p.render.status === 'queued' || p.render.status === 'rendering');
   const failed = pages.filter((p) => p.render.status === 'failed');
@@ -180,7 +183,7 @@ export function bookStatusLine(doc: ComicDoc): string {
   if (drawn.length === pages.length && pages.length) parts.push(pages.length === 1 ? 'page 1 drawn' : 'every page drawn');
   else if (drawn.length) parts.push(`${drawn.length} drawn`);
   else parts.push('nothing drawn yet');
-  if (stale.length) parts.push(`${stale.length} out of date`);
+  if (stale.length) parts.push(`${stale.length} changed`);
   if (busy.length) parts.push(`${busy.length} drawing`);
   if (failed.length) parts.push(`${failed.length} failed`);
   const cover = doc.cover.render;
@@ -203,26 +206,6 @@ export function bookStatusLine(doc: ComicDoc): string {
 
 /** The breakdown card the show_pages tool would show (one builder: cover tile only when it leads). */
 const breakdownCard = (doc: ComicDoc, view: 'plan' | 'status' | 'cost'): Card => breakdownCardFor(doc, { view });
-
-/** Chips for a breakdown answer: draw what is missing (quoted), the cover, read it. */
-function breakdownNextSteps(doc: ComicDoc, byok: boolean): NextStep[] {
-  const steps: NextStep[] = [];
-  const quote = quoteRenderPages(doc, { byok, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride });
-  if (quote.pageIds.length) {
-    steps.push({
-      label: quote.pageIds.length === 1 ? `Draw page ${doc.pages.find((p) => p.id === quote.pageIds[0])?.n ?? ''}`.trim() : `Draw ${plural(quote.pageIds.length, 'page')}`,
-      action: { type: 'render_pages', pageIds: quote.pageIds, quotedUsd: quote.usd },
-      usd: quote.usd
-    });
-  }
-  if (!quote.pageIds.length) return nothingNextSteps(doc, byok);
-  if (coverNeedsDraw(doc) && doc.pages.some((p) => p.render.status === 'ready')) {
-    const usd = unitPrice(doc, 'cover', { byok }).usd;
-    steps.push({ label: 'Make the cover', action: { type: 'render_cover', quotedUsd: usd }, usd });
-  }
-  if (doc.pages.some((p) => p.render.status === 'ready')) steps.push({ label: 'Read it', client: { type: 'open_reader' } });
-  return steps.slice(0, 6);
-}
 
 const PUBLISH_CARD_REPLY = "Here's your Publish card. Nothing is published until you tap Publish. Readers can read and download, never edit.";
 /** "publish it" on a live link: the Share card carries no Update, so say where edits since publishing go live. */
@@ -261,9 +244,10 @@ function publishCardIntent(doc: ComicDoc, asked: 'publish' | 'share'): RoutedInt
 
 /**
  * Answer a read-only request for $0 (no model call), or null to let the director handle it.
- * Callers skip this when the message has attachments.
+ * Callers skip this when the message has attachments. An answer about the pages names no next steps itself: the route adds
+ * the comic's own (closingSteps.ts), the same as under every other reply.
  */
-export function routeIntent(doc: ComicDoc, text: string, opts: { byok?: boolean; cost?: CostFormatter; voice?: VoiceIntentOpts } = {}): RoutedIntent | null {
+export function routeIntent(doc: ComicDoc, text: string, opts: { byok?: boolean; cost?: CostFormatter; prices?: PriceBook; voice?: VoiceIntentOpts } = {}): RoutedIntent | null {
   const t = normalizeIntentText(text);
   if (!t || t.length > 90) return null;
   // Before the no-pages return: "talk simpler" works from the first message on.
@@ -287,25 +271,25 @@ export function routeIntent(doc: ComicDoc, text: string, opts: { byok?: boolean;
     const busy = doc.pages.some((p) => p.render.status === 'queued' || p.render.status === 'rendering');
     // Never "Everything is drawn" while the cover is missing or out of date (drawnBookLine says which).
     const reply = (!busy && drawnBookLine(doc)) || 'It is all drawn, or being drawn right now.';
-    return { kind: 'nothing_to_draw', reply, cards: [breakdownCard(doc, 'status')], nextSteps: nothingNextSteps(doc, byok) };
+    return { kind: 'nothing_to_draw', reply, cards: [breakdownCard(doc, 'status')], nextSteps: [] };
   }
 
   if (anyMatch(COST_RE, t)) {
-    const quote = quoteRenderPages(doc, { byok, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride, includeCover: true });
+    const quote = quoteRenderPages(doc, { byok, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride, includeCover: true, ...(opts.prices ? { prices: opts.prices } : {}) });
     const what = joinList([quote.pageIds.length ? plural(quote.pageIds.length, 'page') : '', quote.sheetIds.length ? `${plural(quote.sheetIds.length, 'picture')} of your characters` : '', quote.cover ? 'the cover' : '']);
     const spent = cost.governed ? '' : ` Spent so far: ${formatUsd(doc.spend.totalUsd)}.`;
     const reply = quote.nothing
       ? `Nothing is left to draw. It's all done, so it costs ${cost.governed ? 'nothing' : '$0'}.${spent}`
       : `Drawing what's left (${what}) is about ${cost.governed ? cost(quote.usd).replace(/^≈/, '') : formatUsd(quote.usd)}.${spent} Text edits, balloons and page order are free.`;
-    return { kind: 'show_pages', reply, cards: [breakdownCard(doc, 'cost')], nextSteps: breakdownNextSteps(doc, byok) };
+    return { kind: 'show_pages', reply, cards: [breakdownCard(doc, 'cost')], nextSteps: [] };
   }
 
   if (anyMatch(STATUS_RE, t)) {
-    return { kind: 'show_pages', reply: bookStatusLine(doc), cards: [breakdownCard(doc, 'status')], nextSteps: breakdownNextSteps(doc, byok) };
+    return { kind: 'show_pages', reply: bookStatusLine(doc), cards: [breakdownCard(doc, 'status')], nextSteps: [] };
   }
 
   if (anyMatch(SHOW_RE, t)) {
-    return { kind: 'show_pages', reply: `Here are the pages: ${bookStatusLine(doc)}`, cards: [breakdownCard(doc, 'plan')], nextSteps: breakdownNextSteps(doc, byok) };
+    return { kind: 'show_pages', reply: `Here are the pages: ${bookStatusLine(doc)}`, cards: [breakdownCard(doc, 'plan')], nextSteps: [] };
   }
   return null;
 }

@@ -647,10 +647,18 @@ export const rankPresets = (doc: Pick<ComicDoc, 'brief' | 'format'>, opts: RankO
   return opts.withSampleArt ? ranked.filter(isSampleLook) : ranked;
 };
 
-/** The looks a page is shown in when nobody named any: the one the comic has now (so it can be compared), then the best
- *  fits. Named before anything is drawn, so the approval says which they are and each can be swapped. */
+/**
+ * The looks a page is shown in when nobody named any, in the order they are offered: the one the comic has now (so it can
+ * be compared), the ones the app has a drawing of (a picture says more than a name and three colours), then the rest.
+ * Each group keeps the best fit first, and a book for young readers never has a grim look moved up for its picture.
+ * The approval, its tiles and the drawing all read the names chosen here from the approval itself (gate.action.presetIds),
+ * so an approval that is already open keeps the looks it asked about when this order changes.
+ */
 export const pageLookPresets = (doc: Pick<ComicDoc, 'brief' | 'format' | 'style'>, count: number): string[] => {
   const ranked = rankPresets(doc);
   const now = doc.style.presetId && ranked.includes(doc.style.presetId) ? [doc.style.presetId] : [];
-  return [...new Set([...now, ...ranked])].slice(0, count);
+  const brief = doc.brief || ({} as ComicDoc['brief']);
+  const young = youngReaders(doc, lowerText(brief.genre, brief.tone), lowerText(brief.audience));
+  const pictured = ranked.filter((id) => isSampleLook(id) && !(young && isGrimForKids(id)));
+  return [...new Set([...now, ...pictured, ...ranked])].slice(0, count);
 };

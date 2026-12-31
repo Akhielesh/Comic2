@@ -25,7 +25,8 @@ import { resolveCharacter, type ComicDoc, type DirectionLens, type Page, type Pa
 import { applyOps, type DocOp, type SpendAction } from '../../../../shared/comic/ops.js';
 import { directEdit, type DirectChange } from '../../../../shared/comic/direct/ops.js';
 import { DIRECT_HINT_RE, asksAbout, asksRedrawNow, asksToStage } from '../../../../shared/comic/direct/hint.js';
-import { redrawTray, trayLine, type TrayItem } from '../../../../shared/comic/direct/tray.js';
+import { SEE_WHAT_CHANGED } from '../../../../shared/comic/chipPolicy.js';
+import { changedPagesLabel, changedPagesOffer, redrawTray, trayLine, type TrayItem } from '../../../../shared/comic/direct/tray.js';
 import { ANGLES, FACES, GAZES, LENS_ENTRIES, MOODS, POSES, SHOTS, STAGE_COLS, STAGE_ROWS, type AngleId, type FaceId, type GazeId, type MoodId, type PoseId } from '../../../../shared/comic/direct/vocab.js';
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
 import { directorSpend, pushNextSteps, type DirectorTurn } from '../tools.js';
@@ -299,14 +300,20 @@ export function redrawChangesTool(ctx: StudioContext, turn: DirectorTurn): Direc
         // Asked about it ("how much would it cost to redraw my changes?", "should I redraw them?") or ruled a spend out:
         // the quote only. Nothing starts and no approval card opens; the tray redraws it with one tap.
         if (asksAbout(turn.userText) || asksToStage(turn.userText)) {
-          pushNextSteps(turn, [{ label: 'Open the Redraw tray', client: { type: 'open_tab', tab: 'pages' } }]);
+          pushNextSteps(turn, [SEE_WHAT_CHANGED]);
           return `1 change waiting: ${what(item)}. Nothing started: they asked about it. The Redraw tray (above the pages) redraws it with one tap, or they can say "redraw it".${busyNote}`;
         }
         return `${await directorSpend(ctx, turn, item.action, 'policy')} (${what(item)})${busyNote}`;
       }
+      // Whole pages only: the board sells them as one job, and this names that job's price.
+      const together = ns.length ? null : changedPagesOffer(doc, { byok, prices });
+      if (together) {
+        pushNextSteps(turn, [SEE_WHAT_CHANGED]);
+        return `${trayLine(tray, doc.pages.length)}: ${tray.items.map(what).join('; ')}. Together ${cost.approx(together.usd)}. Nothing started: "${changedPagesLabel(together)}" above the pages draws them all, or they can tap one page there.${busyNote}`;
+      }
       // Two or more: the tray's Redraw all asks for ONE Approve and runs them one after another (never two gates here).
-      pushNextSteps(turn, [{ label: 'Open the Redraw tray', client: { type: 'open_tab', tab: 'pages' } }]);
-      return `${trayLine(tray)}: ${tray.items.map(what).join('; ')}. Together ${cost.approx(tray.usd)}. Nothing started: Redraw all in the Redraw tray (above the pages) asks for one Approve, or they can tap one item to redraw just that.${busyNote}`;
+      pushNextSteps(turn, [SEE_WHAT_CHANGED]);
+      return `${trayLine(tray, doc.pages.length)}: ${tray.items.map(what).join('; ')}. Together ${cost.approx(tray.usd)}. Nothing started: Redraw all in the Redraw tray (above the pages) asks for one Approve, or they can tap one item to redraw just that.${busyNote}`;
     }
   );
 }
@@ -315,7 +322,7 @@ export function redrawChangesTool(ctx: StudioContext, turn: DirectorTurn): Direc
 export const directSummaryLines = (doc: ComicDoc): string[] => {
   if (!doc.pages.some(drawn)) return [];
   const tray = redrawTray(doc, { byok: false });
-  return tray.items.length ? [`Redraw tray: ${trayLine(tray)}`] : [];
+  return tray.items.length ? [`Redraw tray: ${trayLine(tray, doc.pages.length)}`] : [];
 };
 
 /** A turn about directing a panel (or redrawing what changed), or one with a panel in focus; never a handmade book. */

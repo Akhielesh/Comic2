@@ -62,7 +62,7 @@ describe('the empty conversation’s starters size to the column', () => {
 
 // The line under a finished drawing (PageStepRow). A 320 px phone leaves the chat 288 px: the words take at most two
 // lines and the buttons one row, so the card grows by two finger-high rows (88 px) at the most. In IBM Plex Sans the
-// fullest row measures 279 px: "See what changed" 130, "2 versions" 94, "Next" 47, and two gaps of 4.
+// fullest row measures 228 px: "See what changed" 130, "2 versions" 94, and a gap of 4.
 describe('the line under a finished drawing fits a 320 px phone', () => {
   const card = (words: { line?: RegExp } = {}) => {
     const base = makeSampleDoc();
@@ -77,24 +77,21 @@ describe('the line under a finished drawing fits a 320 px phone', () => {
     return line as HTMLElement;
   };
 
-  it('two rows: words of at most two lines, then one row of three buttons that wraps only for larger text', () => {
+  it('two rows: words of at most two lines, then one row of two buttons that wraps only for larger text', () => {
     const line = card({ line: /^Page 1 changed since it was drawn\./ });
     expect(line.children).toHaveLength(2);
     expect(classes(line.children[0])).toEqual(expect.arrayContaining(['line-clamp-2', '[overflow-wrap:anywhere]']));
     expect(classes(line.children[1])).toEqual(expect.arrayContaining(['flex', 'flex-wrap', 'min-w-0', 'gap-1']));
     const buttons = within(line).getAllByRole('button');
-    expect(buttons.map((b) => b.textContent?.trim())).toEqual(['See what changed', '2 versions', 'Next page']);
-    // "page" gives way on a phone; the button keeps its whole name.
-    expect(classes(within(buttons[2]).getByText('page'))).toEqual(['hidden', 'sm:inline']);
-    expect(buttons[2]).toHaveAccessibleName('Next page: page 2');
+    expect(buttons.map((b) => b.textContent?.trim())).toEqual(['See what changed', '2 versions']);
   });
 
   it('every button is a full finger target on touch, and the column can shrink around it all', () => {
     const line = card();
     expect(classes(line)).toContain('min-w-0');
-    const [lead, versions, next] = within(line).getAllByRole('button');
+    const [lead, versions] = within(line).getAllByRole('button');
     expect(classes(lead)).toContain('coarse:h-11');
-    for (const quiet of [versions, next]) expect(classes(quiet)).toEqual(expect.arrayContaining(['coarse:h-10', 'tap-target']));
+    expect(classes(versions)).toEqual(expect.arrayContaining(['coarse:h-10', 'tap-target']));
   });
 
   it('the pictures stay one row that scrolls sideways inside the column', () => {

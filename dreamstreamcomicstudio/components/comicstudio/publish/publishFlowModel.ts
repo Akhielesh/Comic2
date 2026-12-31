@@ -39,7 +39,7 @@ const pageAspectOf = (doc: Pick<ComicDoc, 'format'>): number => {
 
 /** Six (or `count`) parts of the book's own drawn pages for the link card's picture. */
 export const cardCropChoices = (doc: Pick<ComicDoc, 'pages' | 'format'>, count = 6): CropPick[] => cropPick(doc, { aspect: CARD_CROP_ASPECT, count });
-/** Parts of the book's pages shaped like its cover (the book's page shape), for "From a picture in the book". */
+/** Parts of the book's pages shaped like its cover (the book's page shape), for "Use a page's picture". */
 export const coverCropChoices = (doc: Pick<ComicDoc, 'pages' | 'format'>, count = 6): CropPick[] => cropPick(doc, { aspect: pageAspectOf(doc), count });
 export const coverAspectOf = pageAspectOf;
 

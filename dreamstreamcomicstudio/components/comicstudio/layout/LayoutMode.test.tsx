@@ -571,11 +571,12 @@ describe('in the page editor', () => {
     );
     const sheet = () => screen.queryByRole('region', { name: 'Page tools sheet' });
 
-    it('Pick a look brings up the layouts, in Layout, with one set of tools at the foot', async () => {
+    it('Move the panels brings up the layouts, in Layout, with one set of tools at the foot', async () => {
       render(phone(framedDoc(), KIDS));
-      const look = await screen.findByTestId('layout-pick-look');
+      const move = await screen.findByTestId('layout-pick-look');
+      expect(move).toHaveTextContent(/^Move the panels$/);
       expect(sheet()).toBeNull();
-      fireEvent.click(look);
+      fireEvent.click(move);
       expect(sheet()).toHaveAttribute('data-detent', 'half');
       expect(within(sheet()!).getByTestId('pe-layout')).toBeInTheDocument();
       expect(screen.getByTestId('layout-bar-host')).not.toBeVisible();

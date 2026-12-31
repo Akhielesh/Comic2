@@ -2,7 +2,9 @@
 // story until every page is drawn (WorkPlanCard renders this for a 'book' plan while it is offered; running, paused and
 // closed the book keeps WorkPlanCard's stepper). About 300 px on a phone, six controls and nothing to scroll:
 //   - the look's picture beside three short rows, each a free picker (PicturePicker: a sheet on phones, a popover else):
-//       Look        the sample look, the person's drawing, a Studio Original's look, or the look the chat wrote;
+//       Look        the looks drawn for this book, the person's drawing or a Studio Original's look, then the six sample
+//                   looks ("All looks" opens the Look tab). A tap chooses; with pages drawn it asks once first
+//                   (style/SwitchLook.tsx), the same question as in the chat and on the Look tab;
 //       Length      "12 pages"; once the pages are written it is their real number and opens the list of them (the count
 //                   then changes in the chat, where the story changes with it);
 //       Characters  "Bo + 2": rename, remove, add;
@@ -20,6 +22,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { BookOpen, ChevronDown, Palette, Plus, Trash2 } from 'lucide-react';
 import { BOOK_LENGTHS, lengthCounts, minutesWords, pagesWords } from '../../../shared/comic/bookShape';
 import { newId, type Character, type ComicDoc, type WorkPlan } from '../../../shared/comic/doc';
+import { chosenLookId } from '../../../shared/comic/keptLook';
 import type { DocOp } from '../../../shared/comic/ops';
 import { pageTargets } from '../../../shared/comic/plan';
 import { splitHeldBack } from '../../../shared/comic/pagePlanCheck';
@@ -37,6 +40,8 @@ import { cn } from '../../../lib/utils';
 import { DictationButton } from '../../chat/DictationButton';
 import { FOCUS_RING, FOCUS_RING_FLUSH, INK, MUTED, OVERLINE, WRAP_TEXT } from '../../chat/studioDesign';
 import { Segmented } from '../../ds/Segmented';
+import { isPhoneLayout } from '../mobile/formFactor';
+import { useFormFactor } from '../mobile/useFormFactor';
 import type { ComicStudioController } from '../useStudio';
 import { useVoice } from '../voice/useVoice';
 import { useCostFormat } from '../conversation/cost';
@@ -49,11 +54,15 @@ import { useAction } from '../conversation/cards/useAction';
 import { leftText, spendButtonName, stepPriceText } from '../conversation/cards/workPlanWords';
 import { LookArt } from '../library/LookArt';
 import { KitArt } from '../library/KitArt';
+import { askForLooks } from '../style/openLooks';
+import { SwitchLook, switchWords } from '../style/SwitchLook';
 import { BookPartsPanel, BookPartsRow } from './BookParts';
-import { chosenLookUrl, drawnLookTiles } from './drawnLookTiles';
+import { chosenLookUrl, drawnLookTiles, type LookChoice } from './drawnLookTiles';
 import { PicturePicker, PickerTiles, type PickerTile } from './PicturePicker';
 
-type Studio = Pick<ComicStudioController, 'act' | 'doc' | 'byok' | 'caps' | 'patch' | 'undo' | 'canUndo' | 'urlFor' | 'openPage' | 'writingPages'>;
+type Studio = Pick<ComicStudioController, 'act' | 'doc' | 'byok' | 'caps' | 'patch' | 'undo' | 'canUndo' | 'urlFor' | 'openPage' | 'writingPages'> &
+  // "All looks" opens the Look tab: shown where there is a board to open it on.
+  Partial<Pick<ComicStudioController, 'setTab'>>;
 
 /** "Bo", "Bo + 1", "Bo + 2"; "None yet" before the story names any. */
 export const charactersWords = (cast: readonly Pick<Character, 'name' | 'tier'>[]): string => {
@@ -66,29 +75,22 @@ export const charactersWords = (cast: readonly Pick<Character, 'name' | 'tier'>[
 /** The characters in the order the card names them: the lead first. */
 const leadFirst = (cast: readonly Character[]): Character[] => [...cast].sort((a, b) => Number(b.tier === 'lead') - Number(a.tier === 'lead'));
 
-/** The sample looks the Look picker offers, best fit first, a page of three at a time. */
-export const lookChoicesFor = (doc: Parameters<typeof rankPresets>[0], page = 0): string[] => {
-  const ranked = rankPresets(doc, { withSampleArt: true });
-  if (!ranked.length) return [];
-  const start = (page * 3) % ranked.length;
-  return [...ranked.slice(start), ...ranked.slice(0, start)].slice(0, 3);
-};
-
 /** Was a sample look? (Only these have pictures to show; a handmade or a hand-made style has none.) */
 const sampleLook = (id: string | undefined): boolean => !!id && isSampleLook(id);
 
 /**
- * "Your drawing": the sample look's written style taken away again, so the drawings (style.refs, kept) guide the look
- * as they did after the Simple start. One patch with its own Undo; nothing when it would change nothing.
+ * "Your drawing": the written style of the sample look or the drawn look taken away again, so the drawings (style.refs,
+ * kept) guide the look as they did after the Simple start. One patch with its own Undo; nothing when it would change nothing.
  *
  * `samplesOn` (COMIC_STYLE_SAMPLES for this person; style-from-drawings.md): the drawings in Style LEAD the look again,
  * exactly as the Simple start set it (a picked look handed the lead back to the words), and the look counts as chosen.
  */
 export const drawingLookOps = (doc: Pick<ComicDoc, 'style'>, samplesOn = false): DocOp[] => {
   const lead = samplesOn && styleSamplesOf(doc).length > 0 && doc.style.lead !== 'samples';
-  if (!doc.style.presetId && !lead) return [];
+  const look = !!doc.style.presetId || !!chosenLookId(doc);
+  if (!look && !lead) return [];
   const ops: DocOp[] = [];
-  if (doc.style.presetId) {
+  if (look) {
     ops.push({
       op: 'style',
       patch: {
@@ -292,8 +294,10 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
   const say = (text: string) => plainCopy(text, voice);
   const { run, isPending } = useAction(studio.act);
   const lineId = useId();
+  const phone = isPhoneLayout(useFormFactor().layout);
   const [picker, setPicker] = useState<'look' | 'length' | 'characters' | 'parts' | null>(initialPicker ?? null);
-  const [lookPage, setLookPage] = useState(0);
+  // The look the picker is asking about ("Switch to Noir ink?"), while it is open.
+  const [askLook, setAskLook] = useState<string | null>(null);
   const [changed, setChanged] = useState<string | null>(null);
   // How many picks are still on their way. Only Approve and its neighbours wait for them: a switch or a field that went
   // dead while the one before it saves would swallow the next tap and drop the keyboard's place.
@@ -327,8 +331,8 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
   // The Studio Original's look "Start a comic like this" brought (STY-5), when no drawing of their own is in Style.
   const kit = samplesOn && !drawing ? kitOf(kitKeyOfRefs(kitRefsOf(doc))) : undefined;
   // Your drawings lead (flag on): "Your drawing" is the look exactly while they lead what is drawn; flag off, while no
-  // sample look is set (today's card). The Original's look is the look while its crops lead.
-  const led = samplesOn ? samplesLed(doc, true) : !presetId && !!drawing;
+  // sample look and no drawn look is set (today's card). The Original's look is the look while its crops lead.
+  const led = samplesOn ? samplesLed(doc, true) : !presetId && !!drawing && !chosenLookId(doc);
   const kitLook = led && !!kit;
   const drawingLook = led && !kitLook;
   // Flag on, the pages are drawn like the drawing (its words studied first); flag off, today's.
@@ -373,63 +377,76 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
       )
       .finally(() => mounted.current && setSaves((n) => Math.max(0, n - 1)));
   };
+  const openLooks = (o: boolean) => {
+    setAskLook(null);
+    setPicker(o ? 'look' : null);
+  };
   const setPages = (n: number) => {
     if (n === pages || written) return setPicker(null);
     pick(`Changed to ${pagesWords(n)}`, () => studio.patch([{ op: 'format', patch: { pageCount: n } }], { label: `${pagesWords(n)}` }));
   };
+  // The Style tab's own patch for a sample look (and its colour mode), with its own Undo.
   const setLook = (id: string) => {
     const next = getStylePreset(id);
-    if (id === presetId || !next) return setPicker(null);
-    // The Style tab's own patch for a sample look (and its colour mode), with its own Undo.
-    pick(`Changed the look to ${next.name}`, () => studio.patch(presetOps(doc, next), { label: `look: ${next.name}` }));
+    if (next) pick(`Changed the look to ${next.name}`, () => studio.patch(presetOps(doc, next), { label: `look: ${next.name}` }));
   };
-  const pickDrawingLook = () => {
-    const ops = drawingLookOps(doc, samplesOn);
-    if (drawingLook || !ops.length) return setPicker(null);
-    pick('Changed the look to your drawing', () => studio.patch(ops, { label: 'look: your drawing' }));
-  };
+  const drawingOps = drawingLookOps(doc, samplesOn);
+  const setDrawingLook = () => pick('Changed the look to your drawing', () => studio.patch(drawingOps, { label: 'look: your drawing' }));
   // Back to the Original's look after a sample look was picked: its crops (kept in Style) lead again, as inspiration.
-  const pickKitLook = () => {
-    const ops = drawingLookOps(doc, samplesOn).map((op) => (op.op === 'style_lead' ? { ...op, strength: doc.style.strength ?? 'inspired' } : op));
-    if (!kit || kitLook || !ops.length) return setPicker(null);
-    pick(`Changed the look to ${kit.title}`, () => studio.patch(ops, { label: `look: ${kit.title}` }));
-  };
+  const setKitLook = (title: string) =>
+    pick(`Changed the look to ${title}`, () =>
+      studio.patch(
+        drawingOps.map((op) => (op.op === 'style_lead' ? { ...op, strength: doc.style.strength ?? 'inspired' } : op)),
+        { label: `look: ${title}` }
+      )
+    );
 
-  const lookUrl = drawingLook || kitLook ? undefined : chosenLookUrl(doc, studio.urlFor);
-  const lookTiles: PickerTile[] = [
-    ...drawnLookTiles(doc, studio, pick, () => setPicker(null)),
+  const lookUrl = drawingLook || kitLook ? undefined : chosenLookUrl(doc, studio);
+  // What a new look does to the pages that are drawn: asked about once, here as everywhere else. Nothing drawn, nothing to ask.
+  const words = switchWords(doc);
+  const drawnLooks = drawnLookTiles(doc, studio, pick);
+  const inUse = drawnLooks.find((l) => l.on)?.name;
+  const looks: LookChoice[] = [
+    ...drawnLooks,
     ...(kit
       ? [
           {
             id: 'original',
             label: kit.title,
+            name: kit.title,
             line: "A Studio Original's look",
             art: <KitArt kitKey={kit.key} alt="" />,
             on: kitLook,
-            onPick: pickKitLook
+            words,
+            use: () => setKitLook(kit.title)
           }
         ]
       : []),
-    ...(drawing
+    ...(drawing && (drawingLook || drawingOps.length)
       ? [
           {
             id: 'drawing',
             label: drawingName,
+            name: 'your drawing',
             line: 'Your drawing guides the look',
             art: drawingUrl ? <img src={drawingUrl} alt="" className="h-full w-full object-cover" draggable={false} /> : null,
             on: drawingLook,
-            onPick: pickDrawingLook
+            words,
+            use: setDrawingLook
           }
         ]
       : []),
-    ...lookChoicesFor(doc, lookPage).map((id) => ({
-      id,
-      label: getStylePreset(id)?.name ?? id,
-      art: <LookArt presetId={id} size="tile" alt="" />,
-      on: id === presetId,
-      onPick: () => setLook(id)
-    }))
+    ...rankPresets(doc, { withSampleArt: true })
+      .map((id) => ({ id, name: getStylePreset(id)?.name ?? id }))
+      // The look the book is drawn in stands above, as its own page: never offered again as if it were another.
+      .filter(({ name }) => name !== inUse)
+      .map(({ id, name }) => ({ id, label: name, name, art: <LookArt presetId={id} size="tile" alt="" />, on: id === presetId, words, use: () => setLook(id) }))
   ];
+  const lookTiles: PickerTile[] = looks.map(({ name: _name, words: asks, use, ...tile }) => ({
+    ...tile,
+    onPick: () => (tile.on ? openLooks(false) : asks ? setAskLook(tile.id) : use())
+  }));
+  const asked = picker === 'look' ? looks.find((l) => l.id === askLook && !l.on && !!l.words) : undefined;
 
   // The book lengths from bookShape.ts (owner decision 5), the comic's own count joining when it is none of them.
   const lengthTiles: PickerTile[] = lengthCounts(BOOK_LENGTHS, pages).map((n) => ({
@@ -490,15 +507,39 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
           <div className="min-w-0 flex-1 divide-y divide-[var(--ds-hairline)] border-s border-[var(--ds-hairline)]">
             <PicturePicker
               title="Pick a look"
+              wide
               open={picker === 'look'}
-              onOpenChange={(o) => setPicker(o ? 'look' : null)}
+              onOpenChange={openLooks}
               presentation={pickerPresentation}
               trigger={(t) => <BookRow {...t} name="look" label="Look" value={lookName ?? 'Picked for you'} disabled={deciding} />}
             >
-              <PickerTiles label="Looks" tiles={lookTiles} columns={2} disabled={busy} />
-              <GhostButton className="tap-target min-h-11 self-start" disabled={busy} onClick={() => setLookPage((p) => p + 1)}>
-                Different ones
-              </GhostButton>
+              <PickerTiles label="Looks" tiles={lookTiles} columns={(pickerPresentation ?? (phone ? 'sheet' : 'popover')) === 'sheet' ? 2 : 3} disabled={busy} />
+              {studio.setTab && (
+                <button
+                  type="button"
+                  className={cn('tap-target min-h-11 self-start text-[13px] font-medium underline underline-offset-2', INK, FOCUS_RING)}
+                  onClick={() => {
+                    openLooks(false);
+                    askForLooks();
+                    studio.setTab?.('style');
+                  }}
+                >
+                  All looks
+                </button>
+              )}
+              {asked && (
+                <SwitchLook
+                  doc={doc}
+                  to={asked}
+                  words={asked.words}
+                  className="sticky bottom-3"
+                  onKeep={() => setAskLook(null)}
+                  onSwitch={() => {
+                    setAskLook(null);
+                    asked.use();
+                  }}
+                />
+              )}
             </PicturePicker>
 
             <PicturePicker

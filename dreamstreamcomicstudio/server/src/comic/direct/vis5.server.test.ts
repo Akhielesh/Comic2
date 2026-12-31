@@ -12,10 +12,12 @@ import { normalizeDoc, normalizeChangeCard, pageSpecHash, type AssetRef, type Ca
 import { aspectRatioOf } from '../../../../shared/comic/models.js';
 import { partsOf } from '../../../../shared/comic/parts.js';
 import { directEdit } from '../../../../shared/comic/direct/ops.js';
+import { changedPagesOffer } from '../../../../shared/comic/direct/tray.js';
 import { asksAbout, asksRedrawNow, asksToStage, DIRECT_HINT_RE } from '../../../../shared/comic/direct/hint.js';
 import { changeCardOf, pictureVisualOf } from '../../../../shared/comic/direct/pictures.js';
 import { cardSettle } from '../../../../shared/comic/settle.js';
-import { JOB_TIMINGS } from '../jobs.js';
+import { JOB_TIMINGS, priceBookFor } from '../jobs.js';
+import { costFormatterFor } from '../costText.js';
 import { newSession, plannedDoc, testContext } from '../orchestrator.fakes.js';
 import { buildTurnToolset, createDirectorTurn, optionVisualOf } from '../tools.js';
 import { toolGroups } from '../tools/index.js';
@@ -336,9 +338,23 @@ describe('redraw_changes', () => {
     const { session, ctx } = await twoChanges();
     const turn = createDirectorTurn({ userText: 'redraw everything I changed' });
     const out = String(await redrawChangesTool(ctx, turn).execute({}));
-    expect(out).toMatch(/^2 changes waiting · page 1: panel 1 on page 1 .* · ≈ \$.*; panel 2 on page 1 .* Nothing started/);
-    expect(turn.nextSteps).toEqual([{ label: 'Open the Redraw tray', client: { type: 'open_tab', tab: 'pages' } }]);
+    expect(out).toMatch(/^Page 1 changed: panel 1 on page 1 .* · ≈ \$.*; panel 2 on page 1 .* Nothing started/);
+    expect(turn.nextSteps).toEqual([{ label: 'See what changed', client: { type: 'open_tab', tab: 'pages' } }]);
     expect(session.doc.gate).toBeNull();
+    await ctx.settled();
+    expect(ctx.imagesFake.calls).toHaveLength(0);
+  });
+
+  it('whole pages changed: the price is the one job the board sells, and a page is never called a panel', async () => {
+    const { session, ctx } = await setup(bookDoc(3));
+    session.commit([{ op: 'character', id: 'c_maya', patch: { look: { summary: 'Young courier in a long green coat' } } }], { origin: 'user' });
+    const offer = changedPagesOffer(session.doc, { byok: false, prices: await priceBookFor(ctx) });
+    const turn = createDirectorTurn({ userText: 'redraw everything I changed' });
+    const out = String(await redrawChangesTool(ctx, turn).execute({}));
+    expect(offer, 'the board sells one job').not.toBeNull();
+    expect(out).toContain(`Together ${costFormatterFor(ctx).approx(offer!.usd)}`);
+    expect(out).toContain('"Redraw the changed pages" above the pages');
+    expect(turn.nextSteps).toEqual([{ label: 'See what changed', client: { type: 'open_tab', tab: 'pages' } }]);
     await ctx.settled();
     expect(ctx.imagesFake.calls).toHaveLength(0);
   });
@@ -366,7 +382,7 @@ describe('redraw_changes', () => {
       const out = String(await redrawChangesTool(ctx, turn).execute({}));
       expect(out, userText).toMatch(/^1 change waiting: panel 3 on page 1 .* · ≈ \$.*Nothing started/);
       expect(session.doc.gate, userText).toBeNull();
-      expect(turn.nextSteps).toEqual([{ label: 'Open the Redraw tray', client: { type: 'open_tab', tab: 'pages' } }]);
+      expect(turn.nextSteps).toEqual([{ label: 'See what changed', client: { type: 'open_tab', tab: 'pages' } }]);
       await ctx.settled();
       expect(ctx.imagesFake.calls, userText).toHaveLength(0);
       expect(session.doc.spend.totalUsd).toBe(0);

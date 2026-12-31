@@ -4,12 +4,14 @@
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import { sheetSpecHash } from '../../../shared/comic/doc';
+import { chosenLookId } from '../../../shared/comic/keptLook';
+import type { DocOp } from '../../../shared/comic/ops';
 import { getStylePreset } from '../../../shared/comic/stylePresets';
 import { formatUsd } from '../../../shared/comic/models';
-import type { ReaderRequest } from '../types';
+import type { ReaderRequest, StudioController } from '../types';
 import { CastTab } from './CastTab';
 import { castDetailPatch, changeNote } from './SubjectPage';
 import { openSubject } from './openSubject';
@@ -552,7 +554,7 @@ describe('StyleTab', () => {
     expect(studio.openPage).toHaveBeenCalledWith('pg_1');
   });
 
-  it('shows each drawn look’s state and uses a ready one; a failed one is calm with a priced Try again', () => {
+  it('shows each drawn look’s state: a finished one opens large and is used there, a failed one is calm with a priced Try again', async () => {
     const doc = makeSampleDoc((d) => {
       d.style.board = { path: 'u/other.png', source: 'generated', at: 0 };
       d.style.status = 'drafted';
@@ -563,8 +565,18 @@ describe('StyleTab', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
     const options = screen.getAllByTestId('style-option');
     expect(options.map((o) => o.getAttribute('data-status'))).toEqual(['ready', 'rendering', 'failed']);
-    fireEvent.click(within(options[0]).getByRole('button', { name: 'Use the Heroic look' }));
+    // One way to choose it: no button under the card, and a tap on the picture only shows it.
+    expect(within(options[0]).queryByRole('button', { name: /^Use/ })).toBeNull();
+    fireEvent.click(within(options[0]).getByRole('button', { name: 'See Heroic large' }));
+    const viewer = await screen.findByRole('dialog', { name: 'Looks drawn for your story' });
+    expect(studio.act).not.toHaveBeenCalled();
+    fireEvent.click(within(viewer).getByRole('button', { name: 'Use this look' }));
+    // Nothing is drawn, so there is nothing to ask: it is used at once.
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'so_a' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // One still drawing and one that failed have nothing to open and nothing to choose.
+    for (const o of options.slice(1)) expect(within(o).queryByRole('button', { name: /^(See|Use)/ })).toBeNull();
     expect(within(options[2]).getByRole('group', { name: /Riso: failed · the model declined/ })).toBeInTheDocument();
     fireEvent.click(within(options[2]).getByRole('button', { name: /Try again · ≈ \$/ }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'render_style_options', directions: [{ name: 'Riso', spec: 'Two-color' }], quotedUsd: quoteStyleOptions(doc, 1, byokFromDoc(doc), true) });
@@ -574,7 +586,69 @@ describe('StyleTab', () => {
     const studio = makeStudio();
     render(<StyleTab studio={studio} doc={studio.doc!} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
-    expect(screen.getByRole('button', { name: 'Heroic is your look' })).toBeDisabled();
+    const heroic = screen.getAllByTestId('style-option')[0];
+    expect(within(heroic).getByText('Your look')).toBeInTheDocument();
+    expect(within(heroic).getByRole('button', { name: 'Heroic, the look your book uses. See it large' })).toBeInTheDocument();
+    expect(screen.getAllByTestId('style-option').filter((o) => within(o).queryByText('Your look'))).toHaveLength(1);
+  });
+
+  it('says "Your look" of the same picture the chat and the Book card mark, also when only its name and words say so', () => {
+    const doc = makeSampleDoc((d) => {
+      const [heroic] = d.style.options;
+      d.style = { ...d.style, status: 'locked', board: undefined, name: heroic.name, spec: heroic.spec };
+    });
+    expect(chosenLookId(doc)).toBe('so_a');
+    const { unmount } = render(<StyleTab studio={makeStudio(doc)} doc={doc} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
+    expect(within(screen.getAllByTestId('style-option')[0]).getByText('Your look')).toBeInTheDocument();
+    unmount();
+    // A look the comic only drafted is nobody's choice yet, whatever its picture is.
+    const drafted = makeSampleDoc((d) => ((d.style.status = 'drafted'), (d.style.board = d.style.options[0].render.asset)));
+    render(<StyleTab studio={makeStudio(drafted)} doc={drafted} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
+    expect(within(screen.getAllByTestId('style-option')[0]).queryByText('Your look')).toBeNull();
+  });
+
+  it('while the person’s drawings lead, a drawn look used before is not "Your look": it opens large and can be used again', async () => {
+    const doc = makeSampleDoc((d) => {
+      const [heroic] = d.style.options;
+      d.style = { ...d.style, status: 'locked', name: heroic.name, spec: heroic.spec, board: heroic.render.asset, lead: 'samples', strength: 'exact', refs: [asset('u/style/d1.png')] };
+    });
+    const studio = makeStudio(doc, { caps: { ...DEFAULT_CAPS, styleSamples: true } });
+    render(<StyleTab studio={studio} doc={doc} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
+    expect(within(screen.getAllByTestId('style-option')[0]).queryByText('Your look')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'See Heroic large' }));
+    expect(within(await screen.findByRole('dialog', { name: 'Looks drawn for your story' })).getByRole('button', { name: 'Use this look' })).toBeEnabled();
+  });
+
+  it('with pages drawn, using a look from its large picture asks once; Keep gives the picture the focus back, Switch uses it with Undo', async () => {
+    const doc = makeSampleDoc((d) => {
+      d.style.status = 'drafted';
+      d.style.board = undefined;
+      d.style.name = 'Ligne claire';
+    });
+    const entry = { forward: [{ op: 'style', patch: { status: 'locked', name: 'Heroic' } } as DocOp], inverse: [], label: 'look: Heroic' };
+    const send = vi.fn(async () => ({ ok: true, gated: false }));
+    const studio = makeStudio(doc, { act: send as unknown as StudioController['act'], undoEntries: () => [entry] });
+    render(<StyleTab studio={studio} doc={doc} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
+    const use = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'See Heroic large' }));
+      fireEvent.click(within(await screen.findByRole('dialog', { name: 'Looks drawn for your story' })).getByRole('button', { name: 'Use this look' }));
+      return screen.findByRole('alertdialog', { name: 'Switch to Heroic?' });
+    };
+    const ask = await use();
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(within(ask).getByRole('button', { name: 'Keep Ligne claire' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'See Heroic large' })).toHaveFocus());
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(within(await use()).getByRole('button', { name: 'Switch look' }));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'so_a' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(studio.undo).toHaveBeenCalledTimes(1);
   });
 
   it('a comic with no look yet is offered the drawn looks, and one tap starts from one', () => {
@@ -716,7 +790,7 @@ describe('StyleTab', () => {
     expect(within(strip).getByRole('button', { name: /Add photos to/ })).toBeInTheDocument();
   });
 
-  it('a ready option above the comic rating is veiled, never wrapped in the pick button (no button in a button)', () => {
+  it('a finished look above the comic rating stays behind the veil: never opened large, used only from its own small button', () => {
     const doc = makeSampleDoc((d) => {
       d.brief.audience = 'kids 6-9';
       d.style.board = { path: 'u/other.png', source: 'generated', at: 0 };
@@ -728,8 +802,10 @@ describe('StyleTab', () => {
     const option = screen.getAllByTestId('style-option')[0];
     const show = within(option).getByRole('button', { name: 'Show' });
     expect(show.parentElement?.closest('button')).toBeNull();
-    expect(within(option).queryByRole('button', { name: 'Choose Heroic' })).toBeNull();
-    // Still pickable from its own button.
+    fireEvent.click(show);
+    expect(within(option).queryByRole('button', { name: /^See .* large/ })).toBeNull();
+    expect(studio.act).not.toHaveBeenCalled();
+    // Still pickable from its own button, asked about like any other.
     fireEvent.click(within(option).getByRole('button', { name: 'Use the Heroic look' }));
     fireEvent.click(screen.getByRole('button', { name: 'Switch look' }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'so_a' });
