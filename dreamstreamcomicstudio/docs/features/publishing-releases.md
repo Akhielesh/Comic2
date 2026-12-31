@@ -53,7 +53,7 @@ price on its own button and starts at once when tapped (the balance check still 
 - **Cover picture**: "From a picture in the book · Free" (six suggested parts of drawn pages, then nudge: arrow keys
   move, Shift moves further, plus and minus zoom, a drag on the big view moves and is saved once when it ends) →
   `cover_from_page`; "Back to the cover you had" after a cut (`cover_from_page_undo`); "Draw a cover · price" (no cover)
-  or "Paint another cover · price", which waits while the people on it are being drawn (the server refuses it too).
+  or "Paint another cover · price". While a character on it is being drawn, it waits for that picture and then starts.
 - **A cover's picture remembers how it was shown** (`shared/comic/coverPicture.ts`, `RenderVersion.shown`): whether its
   title is painted in or laid over it, and its reader description. Picked again in the versions, or brought back by an
   Undo, it brings both along: never two titles, never none. "Back to the cover you had" is there only while the cover

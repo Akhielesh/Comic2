@@ -73,6 +73,7 @@ import {
   offerFaceOf,
   offerOpen,
   offerWaits,
+  picturesInWork,
   pagesFirstRow,
   planMaxUsd,
   planTotalUsd,
@@ -552,14 +553,18 @@ export interface BookRefresh {
 /**
  * Price the offered book (or the rest of one that stopped, kind 'run') again IN PLACE, under the same plan id and card,
  * after a free change (a Look, Length or Characters pick, a page moved, an Undo): no message, no new card, and what was
- * ticked stays ticked. An offer with nothing paid left closes. Nothing when no plan is offered or nothing changed. Never
- * throws: a failed re-quote leaves the offer as it was, and Approve re-checks it anyway.
+ * ticked stays ticked. An offer with nothing paid left closes. Nothing when no plan is offered or nothing changed. The rest
+ * of a stopped book keeps its rows while a picture is being drawn (its card waits, offerWaits) and follows when that draw
+ * has ended, with what really came of it: a page that failed is still to draw. Never throws: a failed re-quote leaves the
+ * offer as it was, and Approve re-checks it anyway.
  */
 export async function refreshOfferedBook(ctx: StudioContext): Promise<BookRefresh> {
   const same: BookRefresh = { changed: false, closed: false };
   try {
     const plan = ctx.session.doc.workPlan;
     if (!plan || plan.status !== 'proposed') return same;
+    const drawing = () => plan.kind === 'run' && picturesInWork(ctx.session.doc);
+    if (drawing()) return same;
     const wasUsd = planTotalUsd(plan.steps);
     // Every page of a book is drawn: only a cover may be left, and it has its own button. The rest of a run is offered for it.
     if (plan.kind === 'book' && bookComplete(ctx.session.doc)) {
@@ -567,6 +572,7 @@ export async function refreshOfferedBook(ctx: StudioContext): Promise<BookRefres
       return { changed: true, closed: true, wasUsd };
     }
     const offer = await prepareOffer(ctx, plan.kind, { prior: plan.steps, minSteps: 1 });
+    if (drawing()) return same;
     if (offer.ok === false) {
       if (!offer.over || !offeredPlan(ctx, plan.id)) return same;
       closeOfferedBook(ctx, 'nothing_left');
@@ -597,8 +603,8 @@ export function closeOfferedBook(ctx: StudioContext, why: 'drawing_started' | 'n
 }
 
 /**
- * Pages or the cover started drawing outside the plan (a button on the board, an older card's Approve): the offer covers
- * only what is left, in place, and closes when that is nothing but a cover. Never throws.
+ * Pages or the cover started drawing outside the plan (a button on the board, an older card's Approve): an offered book
+ * covers only what is left, in place, and closes when that is nothing but a cover. Never throws.
  */
 export async function bookDrawingStarted(ctx: StudioContext): Promise<void> {
   const doc = ctx.session.doc;

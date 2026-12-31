@@ -190,15 +190,6 @@ describe('designers', () => {
     expect(screen.queryByRole('button', { name: 'Back to the cover you had' })).toBeNull();
   });
 
-  it('waits to paint a cover while its people are being drawn, and says why', () => {
-    const doc = releaseDoc();
-    const drawing = { ...doc, cast: doc.cast.map((c) => ({ ...c, sheet: { ...c.sheet, status: 'rendering' as const } })) };
-    render(<CoverDesigner studio={localStudio(drawing).studio} doc={drawing} />);
-    expect(screen.getByRole('button', { name: /Paint another cover/ })).toBeDisabled();
-    expect(screen.getByText(/New character pictures are being drawn/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /From a picture in the book · Free/ })).toBeEnabled();
-  });
-
   it('on the allowance the painted cover reads as a share of the usage, never dollars', () => {
     const doc = releaseDoc();
     const { studio } = localStudio(doc, { ...DEFAULT_CAPS, usage: { governed: true, pctLeft: 60, exhausted: false, pctPerStandardPage: 2 } });

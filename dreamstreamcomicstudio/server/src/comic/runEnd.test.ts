@@ -104,6 +104,8 @@ describe('the words', () => {
     expect(lookSentence([7], why({ 7: { text: 'the boat has nobody steering it', major: true } }))).toBe('Have a look at page 7: the boat has nobody steering it.');
     expect(lookSentence([7, 12], why({ 7: { text: 'the map is missing', major: false }, 12: { text: 'who is speaking?', major: true } }))).toBe('Have a look at pages 7 and 12. Page 12: who is speaking?');
     expect(lookSentence([1, 2, 3, 4, 5, 6, 7], why({ 3: { text: 'the map is missing', major: false } }))).toBe('Have a look at the 7 marked pages. Page 3: the map is missing.');
+    // The pictures open on the first marked page, with its reason under it: the words above do not say it too.
+    expect(lookSentence([2, 4, 7], why({ 2: { text: 'the watch is missing', major: true }, 4: { text: 'the ladder has no rungs', major: false } }))).toBe('Have a look at pages 2, 4 and 7.');
     expect(lookSentence([7], why({ 7: { text: 'x'.repeat(200), major: true } }))).toBe('Have a look at page 7: it came out differently from the plan.');
     expect(lookSentence([7], why({}))).toBe('Have a look at page 7: it came out differently from the plan.');
     // The sentence is kept when a finished book tells its story once.
@@ -276,7 +278,7 @@ describe('the pages to look at', () => {
     const { session, ctx } = setup();
     await tap(ctx, { type: 'render_pages' });
     const [m] = conv(session);
-    expect(m.text).toMatch(/ Have a look at pages 1 and 3\. Page 1: looks off\.$/);
+    expect(m.text).toMatch(/ Have a look at pages 1 and 3\.$/);
     expect(m.cards!.map((c) => c.type)).toEqual(['renders']);
     expect(rendersOf(m)[0].attention).toEqual([
       { pageId: 'pg_1', why: 'layout' },

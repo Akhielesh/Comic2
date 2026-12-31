@@ -11,6 +11,7 @@ import { coverNeedsDraw } from '../../../shared/comic/plan.js';
 import { inverseOps } from '../../../shared/comic/undo.js';
 import { startAction } from './jobs.js';
 import { fakeAssetStore, newSession, plannedDoc, testContext } from './orchestrator.fakes.js';
+import { contentFingerprint, fingerprintMatches } from './publication/snapshot.js';
 import { onRenderVerdict } from './safety/index.js';
 
 beforeEach(() => {
@@ -73,7 +74,37 @@ describe('a painted cover picked again after a cut from a page', () => {
   });
 });
 
+describe('a published comic whose cover is as it was', () => {
+  /** Most comics never say where the title is: it is painted in. */
+  const silent = () => cover(base(), { lettering: undefined });
+  it('has no unpublished change after another cover was looked at, or a cut was taken back', async () => {
+    let d = cover(draw(silent(), 'v1', T + 1), { title: 'Title B' });
+    d = draw(d, 'v2', T + 1_000);
+    expect(d.cover.lettering).toBeUndefined();
+    const published = contentFingerprint(d, ['en']);
+    const undone = applyOps(applyOps(d, [use('v1')]), inverseOps(d, [use('v1')])!);
+    expect(shows(undone)).toBe('v2');
+    expect(fingerprintMatches(undone, ['en'], published)).toBe(true);
+    const cut = (await act(d, CUT)).doc;
+    expect(fingerprintMatches(cut, ['en'], published)).toBe(false);
+    const again = (await act(cut, back(cut))).doc;
+    expect(shows(again)).toBe('v2');
+    expect(fingerprintMatches(again, ['en'], published)).toBe(true);
+  });
+});
+
 describe('"Back to the cover you had"', () => {
+  it('goes back to the page’s own picture when that was the cover before the cut', async () => {
+    const d = applyOps(draw(base(), 'v1', T + 1), [use('p1')]);
+    expect(d.cover.render.origin).toBe('adopted');
+    const cut = (await act(d, CUT)).doc;
+    expect(isCoverCut(cut)).toBe(true);
+    const undo = await act(cut, back(cut));
+    expect(undo.outcome).toMatchObject({ status: 'done', message: 'Your earlier cover is back.' });
+    expect(shows(undo.doc)).toBe('p1');
+    expect(isCoverCut(undo.doc)).toBe(false);
+  });
+
   it('is over once a paid cover took the cut’s place', async () => {
     for (const first of [false, true]) {
       const assets = fakeAssetStore();
@@ -117,6 +148,17 @@ describe('a cover the studio or an Undo puts back is no choice of the person', (
     expect(shows(session.doc)).toBe('v1');
     expect(session.doc.cover.render.kept).toBeUndefined();
     expect(coverOutOfDate(session.doc)).toBe(true);
+  });
+
+  it('and one they had kept before that is still theirs', async () => {
+    let d = cover(draw(base(), 'v1', T + 1), { title: 'Title B' });
+    d = applyOps(draw(d, 'v2', T + 1_000), [use('v1')]);
+    expect(d.cover.render.kept).toBe(true);
+    const session = newSession(draw(d, 'v3', T + 5_000, { safety: undefined }));
+    await onRenderVerdict(testContext(session), { kind: 'cover' }, session.doc.cover.render.asset!, { assessed: 'X', categories: ['graphic_gore'], at: 1, by: 'qc' });
+    expect(shows(session.doc)).toBe('v1');
+    expect(session.doc.cover.render.kept).toBe(true);
+    expect(coverNeedsDraw(session.doc)).toBe(false);
   });
 
   it('looking at another cover and undoing it leaves the first as it stood', () => {

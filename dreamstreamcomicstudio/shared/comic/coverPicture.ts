@@ -8,17 +8,18 @@ import { archiveOf, type ArchivedVersion, type ComicDoc, type Cover, type CoverS
 import { normalizeCoverSource } from './release/card.js';
 import { canServeToOwner } from './safety.js';
 
-type Version = Pick<RenderVersion, 'path' | 'origin' | 'parentPath'>;
+type Version = Pick<RenderVersion, 'path' | 'origin' | 'parentPath' | 'aspect'>;
 
 /** Every picture the cover has: the one it shows, its versions and the archived ones. */
 const coverPictures = (doc: ComicDoc): Version[] => {
   const r = doc.cover.render;
-  return [...(r.asset ? [{ path: r.asset.path, origin: r.origin, parentPath: r.parentPath }] : []), ...(r.history ?? []), ...archiveOf(doc).filter((v) => v.targetKey === 'cover')];
+  return [...(r.asset ? [{ path: r.asset.path, origin: r.origin, parentPath: r.parentPath, aspect: r.aspect }] : []), ...(r.history ?? []), ...archiveOf(doc).filter((v) => v.targetKey === 'cover')];
 };
 
 /**
  * Whether this picture of the cover (default: the one it shows) was cut from a page, or edited or fitted from such a cut.
- * A cut starts from a page's drawing, which is no version of the cover; a fit starts from a cover.
+ * A cut starts from a page's drawing, which is no version of the cover, except where that very page picture was the cover
+ * before (origin 'adopted'); a fit starts from a cover, and says its shape.
  */
 export const isCoverCut = (doc: ComicDoc, path = doc.cover?.render?.asset?.path): boolean => {
   const pictures = path ? coverPictures(doc) : [];
@@ -26,15 +27,17 @@ export const isCoverCut = (doc: ComicDoc, path = doc.cover?.render?.asset?.path)
   for (let i = 0; at && i < 40; i += 1) {
     const from: Version | undefined = at.parentPath ? pictures.find((v) => v.path === at!.parentPath) : undefined;
     if (!from) return at.origin === 'derived' && !!at.parentPath;
+    if (at.origin === 'derived' && from.origin === 'adopted' && !at.aspect) return true;
     at = from;
   }
   return false;
 };
 
 /** How the comic shows the cover's picture now: what the picture keeps when another takes its place. */
-export const coverShownNow = (doc: ComicDoc): CoverShown => ({
-  lettering: doc.cover.lettering ?? 'in_art',
-  ...(doc.cover.readerAlt ? { alt: doc.cover.readerAlt } : {})
+export const coverShownNow = ({ cover }: Pick<ComicDoc, 'cover'>): CoverShown => ({
+  ...(cover.lettering ? { lettering: cover.lettering } : {}),
+  ...(cover.readerAlt ? { alt: cover.readerAlt } : {}),
+  ...(cover.render.kept ? { kept: true as const } : {})
 });
 
 /** How a picture that comes back was shown: its own record, else what the cut that replaced it recorded, else a cut's. */
@@ -42,7 +45,7 @@ const shownOf = (before: ComicDoc, version: RenderVersion | ArchivedVersion): Co
   if (version.shown) return version.shown;
   if (isCoverCut(before, version.path)) return { lettering: 'overlay' };
   const prev = before.cover.source?.prev;
-  return prev?.path === version.path ? { lettering: prev.lettering ?? 'in_art', ...(prev.readerAlt ? { alt: prev.readerAlt } : {}) } : undefined;
+  return prev?.path === version.path ? { ...(prev.lettering ? { lettering: prev.lettering } : {}), ...(prev.readerAlt ? { alt: prev.readerAlt } : {}) } : undefined;
 };
 
 /**
@@ -52,7 +55,10 @@ const shownOf = (before: ComicDoc, version: RenderVersion | ArchivedVersion): Co
 export const withCoverShown = (before: ComicDoc, cover: Cover, version: RenderVersion | ArchivedVersion, fits: boolean): Cover => {
   const shown = fits ? version.shown : shownOf(before, version);
   if (!shown || before.handmade) return cover;
-  const next: Cover = { ...cover, ...(fits ? {} : { lettering: shown.lettering }) };
+  const next: Cover = { ...cover };
+  // As it was, also when the comic never said: a published comic put back as it was has not changed.
+  if (!fits && shown.lettering) next.lettering = shown.lettering;
+  else if (!fits) delete next.lettering;
   if (shown.alt) next.readerAlt = shown.alt;
   else delete next.readerAlt;
   return next;

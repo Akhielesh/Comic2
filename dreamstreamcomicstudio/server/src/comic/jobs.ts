@@ -133,7 +133,7 @@ import { lookFitOptions, measurePageFit, pilotDecision, qcStyleFrom, styleCheckO
 import { driftWords, pilotFor, qcStyleOf, redrawFlagsOf, styleKeepAction, styleNoteOf } from '../../../shared/comic/style/check.js';
 import { STYLE_PASS, stylePasses } from '../../../shared/comic/style/thresholds.js';
 import { coverStillToDraw, isPlanLive, OFFER_WAIT_WORDS, offerOpen, startsBookWork, stopHeadline } from '../../../shared/comic/workPlan.js';
-import { bookDrawingStarted, offerAfterPages, offerKindOf, proposeWorkPlan } from './workPlan.js';
+import { bookDrawingStarted, offerAfterPages, offerKindOf, proposeWorkPlan, refreshOfferedBook } from './workPlan.js';
 import { UNASKED_MAX, statedPageCount, statedPageRange, youngAsk } from '../../../shared/comic/draftLength.js';
 import { STORY_SHAPE_IDS, pageRangeAround, shapeFor, type PageRange, type StoryShapeId } from '../../../shared/comic/storyShape.js';
 import { applyResize, planResize, type Resize } from '../../../shared/comic/reshape.js';
@@ -2989,20 +2989,13 @@ const beingRewritten = (ctx: StudioContext, action: GatedSpend, opts: RunActionO
   return planning.pageIds === 'all' || drawTargets(ctx.session.doc, action).some((p) => (planning.pageIds as string[]).includes(p.id));
 };
 
-/** A cover whose people are being drawn right now: started, it would show their old pictures and be paid for again. */
-const coverTooEarly = (ctx: StudioContext, action: GatedSpend, opts: RunActionOptions): boolean =>
-  action.type === 'render_cover' && !opts.planStep && coverCastOf(ctx.session.doc).some((c) => isBusy(c.sheet));
-const COVER_TOO_EARLY = 'New character pictures are being drawn, and the cover is drawn from them. Draw it when they are done. Nothing was started.';
-
 async function startSpend(ctx: StudioContext, action: GatedSpend, opts: RunActionOptions): Promise<StartedAction> {
   // The page re-check is TEXT-priced (one vision call, no image): its own runner, same gate.
   if (action.type === 'recheck_page') return startRecheck(ctx, action, opts);
   const rewriting = () =>
     beingRewritten(ctx, action, opts)
       ? blocked(ctx, opts, `${OFFER_WAIT_WORDS.writing} Nothing was started.`, 'info')
-      : coverTooEarly(ctx, action, opts)
-        ? blocked(ctx, opts, COVER_TOO_EARLY, 'info')
-        : null;
+      : null;
   const early = rewriting();
   if (early) return early;
   const prices = await priceBookFor(ctx);
@@ -3186,10 +3179,12 @@ async function startRecheck(ctx: StudioContext, action: Extract<SpendAction, { t
           `I checked page ${page.n} again ${paid} and couldn't read the drawing. Have a look at it yourself.`
         : [`I checked page ${page.n} again ${paid}${overlay ? ` and placed its balloons around the drawing${faces ? ', clear of the faces' : ''}` : ''}.`, said].filter(Boolean).join(' ');
   const cards = out.unread || held ? notices : [...notices, ...checks];
+  // Priced as the tap will be, from this person's own prices.
+  const prices = safety.steps.length ? await priceBookFor(ctx) : undefined;
   const steps = safety.steps.map((s) => {
     const { action } = s;
     if (!action || !isSpendAction(action) || typeof action.quotedUsd === 'number') return s;
-    const { usd } = estimateSpendAction(ctx.session.doc, action, spendActionIsByok(ctx.session.doc, action, ctx.keys));
+    const { usd } = estimateSpendAction(ctx.session.doc, action, spendActionIsByok(ctx.session.doc, action, ctx.keys), prices);
     return { ...s, action: { ...action, quotedUsd: usd }, usd };
   });
   deliver(ctx, opts, message, cards.length ? cards : [noticeCard(!out.visionRan ? 'warn' : out.unread || found ? 'info' : 'success', message)], steps);
@@ -3311,6 +3306,10 @@ export async function runAfter<T extends AfterItem>(items: readonly T[], run: (i
   const bad = settled.find((s): s is PromiseRejectedResult => s.status === 'rejected');
   if (bad) throw bad.reason;
 }
+
+/** How often a page looks whether its characters' pictures have landed, and when it stops waiting for one that hangs. */
+const SHEET_POLL_MS = 200;
+const SHEET_WAIT_MS = 10 * 60_000;
 
 interface ImageJob {
   target: RenderTarget;
@@ -4611,6 +4610,8 @@ class RenderRun {
     // The pages of this run drawn after that change had no right picture to follow: they go with it, at the one price.
     const without = landed.flatMap((r) => (r.job.kind === 'page' && r.job.target.kind === 'page' && !r.reuse ? drawnWithoutPicture(this.session.doc, r.job.target.id) : []));
     if (without.length) this.commit(without);
+    // An offer that stands beside this draw covers what is left now, also when some of it failed or was stopped.
+    if (!this.opts.planStep) await refreshOfferedBook(this.ctx);
     if (!this.progressCard) return;
     const ok = this.results.filter((r) => r.ok);
     const failed = this.results.filter((r) => !r.ok && !r.skipped);
@@ -4954,7 +4955,24 @@ class RenderRun {
     this.results.push(result);
   }
 
+  /**
+   * A page or the cover waits for the pictures of its own people and places while another run draws them (a character
+   * redrawn from the board, in the middle of a book): started beside them it would be painted from the old ones, or from
+   * none, and paid for again. Two runs never wait for each other: a character's picture waits for nothing.
+   */
+  private async sheetsLanded(target: RenderTarget): Promise<void> {
+    const busy = (): boolean => {
+      const doc = this.session.doc;
+      if (target.kind === 'cover') return coverCastOf(doc).some((c) => isBusy(c.sheet));
+      const panels = target.kind === 'page' ? (findPage(doc, target.id)?.panels ?? []) : [];
+      return panels.some((x) => x.castIds.some((id) => isBusy(findCharacter(doc, id)?.sheet)) || (!!x.placeId && isBusy(findPlace(doc, x.placeId)?.sheet)));
+    };
+    const until = Date.now() + SHEET_WAIT_MS;
+    while (busy() && !this.stopReason && !this.signal.aborted && Date.now() < until) await new Promise((r) => setTimeout(r, SHEET_POLL_MS));
+  }
+
   private async runJob(job: ImageJob): Promise<void> {
+    await this.sheetsLanded(job.target);
     if (this.stopReason || this.signal.aborted) return this.restore(job);
     // R2: a version made from exactly today's spec comes back for free (no slot, no money).
     if (job.implicit && (await this.reuseSpecVersion(job))) return;

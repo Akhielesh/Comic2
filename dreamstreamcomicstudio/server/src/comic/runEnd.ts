@@ -51,7 +51,8 @@ const REASON_MAX = 160;
 
 /**
  * Which pages of a run are worth a look, and why ('' for none): "Have a look at page 7: the boat has nobody steering it."
- * The reason is the page's own stored note (chipPolicy.ts pageFault); of several pages the most serious one says its own.
+ * The reason is the page's own stored note (chipPolicy.ts pageFault); of several pages the most serious one says its own,
+ * except the first of them: the pictures below open on that one, with its reason right under it.
  * Without one the plain sentence stays.
  */
 export function lookSentence(ns: readonly number[], reasonOf: (n: number) => Pick<PageReason, 'text' | 'major'> | null = () => null): string {
@@ -63,7 +64,7 @@ export function lookSentence(ns: readonly number[], reasonOf: (n: number) => Pic
   });
   const first = why.find((r) => r.major) ?? why[0];
   if (first && pages.length === 1) return `Have a look at page ${first.n}: ${ended(first.text)}`;
-  if (first) return `Have a look at ${pages.length > 6 ? `the ${pages.length} marked pages` : `pages ${listed(pages)}`}. Page ${first.n}: ${ended(first.text)}`;
+  if (first) return `Have a look at ${pages.length > 6 ? `the ${pages.length} marked pages` : `pages ${listed(pages)}`}.${first.n === pages[0] ? '' : ` Page ${first.n}: ${ended(first.text)}`}`;
   if (pages.length > 6) return `Have a look at the ${pages.length} marked pages: they came out differently from the plan.`;
   return pages.length === 1
     ? `Have a look at page ${pages[0]}: it came out differently from the plan.`

@@ -3,7 +3,7 @@
 // it waits while new character pictures are drawn, and a "draw the cover" in the chat brings that card, never a second
 // Approve beside it (docs/features/simple-creation.md § One offer). Fakes and synthetic comics only: no paid call.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Card, ComicDoc, WorkPlan } from '../../../shared/comic/doc.js';
+import { isPageStale, type Card, type ComicDoc, type WorkPlan } from '../../../shared/comic/doc.js';
 import { premiereDue } from '../../../shared/comic/finish.js';
 import type { DocOp, StudioAction } from '../../../shared/comic/ops.js';
 import { coverOutOfDate } from '../../../shared/comic/pictureFreshness.js';
@@ -119,21 +119,86 @@ describe('Approve waits for new character pictures', () => {
   });
 });
 
-describe('a cover started from the board', () => {
-  it('waits for the pictures of its people, so it is painted and paid for once', async () => {
+describe('a picture waits for the pictures of its own people', () => {
+  it('a cover started from the board while they are drawn again: it starts at once, and is painted and paid for once', async () => {
     const { session, ctx } = await grewWhileDrawing();
     await go(ctx, { type: 'decline_work_plan', planId: session.doc.workPlan!.id });
+    await go(ctx, { type: 'render_pages', quotedUsd: 5 });
+    session.commit(withPictureMarks(session.doc, [{ op: 'character', id: 'c_maya', patch: { look: { ...session.doc.cast[0].look, outfit: 'a red coat' } } }]), { origin: 'user' });
     const from = paid(session.doc).length;
-    ctx.imagesFake.behave = (async () => void (await new Promise((r) => setTimeout(r, 30)))) as never;
-    const redraw = await startAction(ctx, { type: 'render_pages', quotedUsd: 5 }, USER);
-    const early = await startAction(ctx, { type: 'render_cover', quotedUsd: 5 }, USER);
-    expect(early.outcome).toMatchObject({ status: 'blocked', message: expect.stringMatching(/Draw it when they are done\. Nothing was started\./) });
-    await redraw.done;
+    ctx.imagesFake.behave = (async () => void (await new Promise((r) => setTimeout(r, 40)))) as never;
+    const sheet = await startAction(ctx, { type: 'render_sheets', castIds: ['c_maya'], quotedUsd: 5 } as StudioAction, USER);
+    const at = ctx.imagesFake.calls.length;
+    const cover = await startAction(ctx, { type: 'render_cover', quotedUsd: 5 }, USER);
+    expect(cover.outcome.status).toBe('started');
+    await sheet.done;
+    // Nothing of the cover was asked for before her picture was there.
+    expect(paid(session.doc, from)).toEqual([paid(session.doc, from)[0]]);
+    await cover.done;
+    await ctx.settled();
+    expect(ctx.imagesFake.calls.length - at).toBeLessThanOrEqual(2);
+    expect(paid(session.doc, from).filter((t) => t === 'cover')).toHaveLength(1);
+    expect(coverOutOfDate(session.doc)).toBe(false);
+  });
+
+  it('pages drawn while "Draw the characters" is still at work carry those pictures, and are not offered again', async () => {
+    const session = newSession(plannedDoc());
+    const ctx = testContext(session);
+    ctx.imagesFake.behave = (async () => void (await new Promise((r) => setTimeout(r, 40)))) as never;
+    const sheets = await startAction(ctx, { type: 'render_sheets', quotedUsd: 5 } as StudioAction, USER);
+    const people = session.doc.cast.filter((c) => c.sheet.status === 'queued' || c.sheet.status === 'rendering').length;
+    expect(people).toBeGreaterThan(0);
+    const pages = await startAction(ctx, { type: 'render_pages', includeCover: true, quotedUsd: 9 } as StudioAction, USER);
+    expect(pages.outcome.status).toBe('started');
+    await Promise.all([sheets.done, pages.done]);
+    await ctx.settled();
+    expect(session.doc.pages.map((p) => p.render.status)).toEqual(session.doc.pages.map(() => 'ready'));
+    expect(session.doc.pages.some((p) => isPageStale(session.doc, p))).toBe(false);
+    expect(coverOutOfDate(session.doc)).toBe(false);
+    const all = paid(session.doc);
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  it('Stop ends the wait: nothing more is drawn', async () => {
+    const { session, ctx } = await stoppedAtCover();
+    ctx.imagesFake.behave = (async () => void (await new Promise((r) => setTimeout(r, 80)))) as never;
+    const sheet = await startAction(ctx, { type: 'render_sheets', castIds: ['c_maya'], force: true, quotedUsd: 5 } as StudioAction, USER);
+    const cover = await startAction(ctx, { type: 'render_cover', quotedUsd: 5 }, USER);
+    const from = paid(session.doc).length;
+    session.abort.abort();
+    await Promise.all([sheet.done, cover.done]);
     await ctx.settled();
     expect(paid(session.doc, from)).not.toContain('cover');
+    expect(session.doc.cover.render.status).not.toMatch(/queued|rendering/);
+  });
+});
+
+describe('a draw from the board that fails', () => {
+  it('leaves the card with everything that is still to draw, and Approve finishes the book', async () => {
+    const { session, ctx } = await grewWhileDrawing();
+    const from = paid(session.doc).length;
+    ctx.imagesFake.behave = ((_req: unknown, i: number) => (failPages(i) ? new Error('no') : undefined)) as never;
+    const first = ctx.imagesFake.calls.length;
+    const failPages = (i: number) => i > first;
+    await go(ctx, { type: 'render_pages', quotedUsd: 5 });
+    ctx.imagesFake.behave = undefined;
+    expect(session.doc.pages.filter((p) => p.render.status !== 'ready').length).toBeGreaterThan(0);
+    expect(session.doc.workPlan).toMatchObject({ kind: 'run', status: 'proposed' });
+    expect(kinds(session.doc)).toEqual(['pages', 'cover', 'ready']);
+    await go(ctx, approve(session.doc.workPlan!));
+    expect(session.doc.pages.map((p) => p.render.status)).toEqual(session.doc.pages.map(() => 'ready'));
+    expect(session.doc.workPlan?.status).toBe('done');
+    expect(paid(session.doc, from).filter((t) => t === 'cover')).toHaveLength(1);
+  });
+
+  it('a cover that failed is still on the card, and the book is not called finished', async () => {
+    const { session, ctx } = await stoppedAtCover();
+    ctx.imagesFake.behave = (() => new Error('no')) as never;
     await go(ctx, { type: 'render_cover', quotedUsd: 5 });
-    expect(session.doc.cover.render.status).toBe('ready');
-    expect(coverOutOfDate(session.doc)).toBe(false);
+    ctx.imagesFake.behave = undefined;
+    expect(session.doc.workPlan).toMatchObject({ kind: 'run', status: 'proposed' });
+    expect(kinds(session.doc)).toEqual(['cover', 'ready']);
+    expect(premiereDue(session.doc)).toBe(false);
   });
 });
 

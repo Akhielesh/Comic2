@@ -488,10 +488,14 @@ export interface RenderVersion extends AssetRef, VersionMeta {
   shown?: CoverShown;
 }
 
-/** What goes with a cover's picture: whether its title is painted in, and its reader description. */
+/**
+ * What goes with a cover's picture, exactly as the comic had it: whether its title is painted in or laid over it (absent:
+ * the comic never said, which reads as painted in), its reader description, and that the person had kept it on purpose.
+ */
 export interface CoverShown {
-  lettering: 'in_art' | 'overlay';
+  lettering?: 'in_art' | 'overlay';
   alt?: string;
+  kept?: true;
 }
 
 /**

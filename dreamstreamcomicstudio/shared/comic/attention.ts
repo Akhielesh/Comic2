@@ -24,6 +24,7 @@ import { bookOfferStands } from './finish.js';
 import { buildSettleIndex, settleKey, type SettleIndex } from './settle.js';
 import { comicFinished, comicPublished } from './questions.js';
 import { storyboardBlock } from './handmade/planBlock.js';
+import { offerWaits } from './workPlan.js';
 
 export type NeedsWhy = 'approval' | 'question' | 'credit' | 'plan' | 'style';
 
@@ -127,7 +128,8 @@ export function needsYouOf(doc: ComicDoc | null | undefined): NeedsYou | null {
     // A plan of work waiting for its one Approve is an approval like a gate (its card carries the Approve).
     // A book whose pages are all drawn no longer waits on it (finish.ts bookOfferStands).
     const plan = doc.workPlan;
-    if (plan && bookOfferStands(doc) && typeof plan.id === 'string') return { why: 'approval', key: `work_plan:${plan.id}` };
+    // While pictures are drawn beside it its card is one waiting line without an Approve: nothing to answer yet.
+    if (plan && bookOfferStands(doc) && !['sheets', 'drawing'].includes(offerWaits(doc) ?? '') && typeof plan.id === 'string') return { why: 'approval', key: `work_plan:${plan.id}` };
     const conv = list(doc.conversation);
     if (!conv.length) return null;
     const index = buildSettleIndex(doc);

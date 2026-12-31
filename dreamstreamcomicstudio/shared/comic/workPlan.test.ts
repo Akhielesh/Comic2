@@ -567,6 +567,16 @@ describe('the one offer (Book card)', () => {
     }
   });
 
+  it('the rest of a stopped book waits while a page or the cover is drawn beside it; a first book does not', () => {
+    const doc = plannedDoc();
+    const page = { pages: doc.pages.map((p, i) => (i ? p : { ...p, render: { ...emptyRender(), status: 'queued' as const } })) };
+    const cover = { cover: { ...doc.cover, render: { ...emptyRender(), status: 'rendering' as const } } };
+    for (const busy of [page, cover]) {
+      expect(offerWaits({ ...offered(undefined, busy), workPlan: offer({ kind: 'run' }) })).toBe('drawing');
+      expect(offerWaits({ ...offered(undefined, busy), workPlan: offer({ kind: 'book' }) })).toBeNull();
+    }
+  });
+
   it('waits for the look: its price, its drawing, then the pick; a pick or a message brings the card back', () => {
     expect(offerWaits(offered(undefined, { gate: gate({ type: 'render_style_options', count: 2 }) }))).toBe('looks');
     const base = plannedDoc().style;

@@ -822,8 +822,8 @@ export async function onRenderVerdict(ctx: StudioContext, target: RenderTarget, 
     if (render?.asset?.path === asset.path) {
       const history = render.history || [];
       const previous = history.find((v) => safetyStatusOf(v.safety, rating) === 'pass') || history.find((v) => canServeToOwner(v));
-      // The studio's own way back: never the person's choice of an older cover.
-      if (previous) ctx.session.commit([{ op: 'render_use', target, path: previous.path, at: deps.now(), ...(target.kind === 'cover' ? { kept: false } : {}) }], { origin: 'job', label: 'Restore previous version' });
+      // The studio's own way back: the person's choice of that cover only when they had made it before.
+      if (previous) ctx.session.commit([{ op: 'render_use', target, path: previous.path, at: deps.now(), ...(target.kind === 'cover' ? { kept: previous.shown?.kept === true } : {}) }], { origin: 'job', label: 'Restore previous version' });
     }
     await recordDecision({
       userId: ctx.userId,

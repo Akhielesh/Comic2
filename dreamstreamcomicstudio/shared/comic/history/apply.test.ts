@@ -647,6 +647,16 @@ describe('per-scope restores on the fixtures', () => {
     expect(styled.source.script).toBe('Rewritten');
   });
 
+  it('the cover a restore takes away keeps how it was shown, so picking it again brings that back', () => {
+    const cover = (doc: ComicDoc, path: string, patch: Partial<ComicDoc['cover']>): ComicDoc =>
+      normalizeDoc({ ...doc, cover: { ...doc.cover, ...patch, render: { ...doc.cover.render, status: 'ready', asset: { path, source: 'generated', at: AT, w: 800, h: 1200 } } } });
+    const version = asVersion(cover(v5(), 'u/user-1/p/proj-1/img/old.webp', { lettering: 'in_art', readerAlt: undefined }));
+    const current = cover(v5(), 'u/user-1/p/proj-1/img/new.webp', { lettering: 'overlay', readerAlt: 'The market at night' });
+    const back = restore(current, version, { kind: 'cover', part: 'art' });
+    expect(back.cover.render.asset?.path).toMatch(/old\.webp$/);
+    expect(back.cover.render.history.find((v) => v.path.endsWith('new.webp'))?.shown).toEqual({ lettering: 'overlay', alt: 'The market at night' });
+  });
+
   it('a details-only restore keeps the planned page count in step with the pages', () => {
     const version = asVersion(v5());
     const current = applyOps(v5(), [{ op: 'page_insert', id: 'pg_extra', after: 6 }, { op: 'brief', patch: { tone: 'grim' } }], AT - 1);

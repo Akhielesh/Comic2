@@ -92,6 +92,26 @@ describe('bookReview', () => {
     expect(lines[0]).toMatchObject({ place: { kind: 'pages', ns: [1, 2, 3, 4, 5, 6] }, act: { label: 'Open the pages', client: { type: 'open_tab', tab: 'pages' } } });
   });
 
+  it('new clothes on many pages are one line; a page with a change of its own keeps its own', () => {
+    const doc = finished();
+    const who = doc.cast[0].id;
+    // The same person in one picture of every page, drawn so; then a new coat.
+    doc.pages = doc.pages.map((p) => ({ ...p, panels: p.panels.map((x, i) => (i ? x : { ...x, castIds: [...new Set([who, ...x.castIds])] })) }));
+    doc.pages = doc.pages.map((p) => ({ ...p, render: { ...p.render, specHash: pageSpecHash(doc, p), parts: partsOf(doc, p) } }));
+    expect(bookReview(doc, NO_DEVICE).lines).toEqual([]);
+    const dressed = { ...doc, cast: doc.cast.map((c) => (c.id === who ? { ...c, look: { ...c.look, outfit: 'a long green coat' } } : c)) } as ComicDoc;
+    const pages = (d: ComicDoc) => bookReview(d, NO_DEVICE).lines.filter((l) => l.key !== 'changed:cover');
+    expect(pages(dressed)).toMatchObject([{ key: 'changed:book', place: { kind: 'pages', ns: [1, 2, 3, 4, 5, 6] }, text: 'The people in them, or how they look, changed since they were drawn.', act: { label: 'Open the pages' } }]);
+    // One page's story changed as well: its own words stay beside the line for the others.
+    at(dressed, 4).panels[1] = { ...at(dressed, 4).panels[1], action: 'The runner stops at the edge of a wet roof and looks back' };
+    expect(pages(dressed).map((l) => [l.key, l.place.kind === 'pages' ? l.place.ns : l.text])).toEqual([
+      ['changed:book', [1, 2, 3, 5, 6]],
+      [`changed:${at(dressed, 4).id}`, expect.stringContaining('what happens')]
+    ]);
+    // Asked about one page, that page still says what changed on it.
+    expect(linesAbout(bookReview(dressed, { device: false, each: true }).lines, [at(dressed, 2).id])[0].text).toContain('who is in it, or how they look');
+  });
+
   it('a cover that is out of date is a line; a cover never drawn, or a book without one, is not', () => {
     const doc = finished();
     doc.cover = { ...doc.cover, title: 'Another title' };

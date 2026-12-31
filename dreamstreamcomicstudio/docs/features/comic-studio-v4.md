@@ -486,7 +486,8 @@ person can always tell what happened, what to do next and what it costs without 
   restarts in the middle.
 - **Pages to look at** are marked on their picture and named in one sentence, with the reason their own check gave:
   "Have a look at page 7: the boat has nobody steering it.", or "Have a look at pages 7 and 12. Page 12: who is
-  speaking?" (the most serious one). The reason comes from `pageReason` (`shared/comic/pageStep.ts`) through `pageFault`
+  speaking?" (the most serious one; when that is the first of them, the pictures below open on it with its reason right
+  under it, and the words name the pages only). The reason comes from `pageReason` (`shared/comic/pageStep.ts`) through `pageFault`
   (`shared/comic/chipPolicy.ts`): a note the person set aside, a safety note, a check that read nothing and a very long
   note give none, and then the sentence says the page came out differently from the plan. Never on cards of their own. A
   run with one such page keeps that page's own card with its fixes, and the sentence leaves that fault to the card.
@@ -1421,8 +1422,8 @@ at." and one card under it.
   note's free fix where there is one, else "Fix panel 2" (that panel's Panel sheet on its Fix tab, where each fix shows
   its price and starts only on a tap; a young creator, a simple reader and a comic for children get "Open page 2", whose
   page has the fixes), else "Open page 4". Pages that changed since they were drawn and a cover that is
-  out of date are lines too. One and the same small fault on more than three pages (the look changed, letters that are
-  small on a phone) is one line for all of them. Notes about the plan that no reader can see, and the note about a
+  out of date are lines too. One and the same small fault on more than three pages (the look or the clothes changed,
+  letters that are small on a phone) is one line for all of them. Notes about the plan that no reader can see, and the note about a
   landscape book, stay in the whole review. **See the whole review** opens the full screen above, over the studio.
 - **A line leaves by itself** once its fault is gone or was set aside. The card stores the notes' keys, never their words:
   what it says, its page numbers and its buttons are read from the comic as it is now. A page drawn again brings its new

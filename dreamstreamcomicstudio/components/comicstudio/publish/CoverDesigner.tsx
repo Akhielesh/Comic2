@@ -8,7 +8,7 @@
 // Every design tap is a free client patch (the studio's toast has Undo).
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { coverCastOf, type ComicDoc } from '../../../shared/comic/doc';
+import type { ComicDoc } from '../../../shared/comic/doc';
 import { bookHasCover } from '../../../shared/comic/book';
 import { MASTHEAD_PRESET_IDS, MASTHEAD_PRESETS, mastheadPreset, type CoverThird, type MastheadPresetId } from '../../../shared/comic/lettering/masthead';
 import { RELEASE_LIMITS } from '../../../shared/comic/release/card';
@@ -118,8 +118,6 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
   const colour = doc.cover?.titleStyle?.title?.textColor?.toLowerCase();
   const noCover = !bookHasCover(doc);
   const drawing = doc.cover?.render?.status === 'queued' || doc.cover?.render?.status === 'rendering';
-  // Its people are being drawn: a cover painted now would show their old pictures (the server refuses it too).
-  const peopleDrawing = coverCastOf(doc).some((c) => c.sheet?.status === 'queued' || c.sheet?.status === 'rendering');
   const coverUsd = estimateOne(doc, 'cover', byok, 1, prices).usd;
   const patch = (ops: ReturnType<typeof kickerOps>, label: string) => ops.length && void studio.patch(ops, { label });
   // Enter saves the line (blur), except the Enter an IME composition uses to pick a candidate.
@@ -160,12 +158,11 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
               From a picture in the book · Free
             </Button>
             {/* A direct tap: it starts at once and says what it costs (no colour beside the price). */}
-            {!waiting && <Button variant="outline" size="sm" disabled={disabled || !!busy || drawing || peopleDrawing} onClick={() => act('draw', () => studio.act({ type: 'render_cover', quotedUsd: coverUsd }))}>
+            {!waiting && <Button variant="outline" size="sm" disabled={disabled || !!busy || drawing} onClick={() => act('draw', () => studio.act({ type: 'render_cover', quotedUsd: coverUsd }))}>
               {asset ? 'Paint another cover' : 'Draw a cover'} · {cost.quote(coverUsd)}
             </Button>}
           </div>}
           {waiting && !noCover && <p className="m-0 text-[12px] text-[var(--ds-muted)]">Drawing the cover is waiting for your OK above.</p>}
-          {peopleDrawing && !drawing && !waiting && !noCover && <p className="m-0 text-[12px] text-[var(--ds-muted)]">New character pictures are being drawn, and the cover is drawn from them. You can paint it when they’re done.</p>}
           {drawing && <p className="m-0 text-[12px] text-[var(--ds-muted)]">The cover is being drawn. The choices come back when it’s done.</p>}
           {picking && !noCover && (
             <div className="min-w-0 space-y-2">
@@ -235,7 +232,7 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
         asset && (
           <div className="min-w-0 space-y-2">
             <p className="m-0 text-[13px] text-[var(--ds-muted)]">The title is painted into this cover. The line above it and the badge sit on top.</p>
-            {!waiting && !noCover && <Button variant="outline" size="sm" disabled={disabled || !!busy || drawing || peopleDrawing} onClick={() => act('textless', () => studio.act({ type: 'render_cover', textless: true, quotedUsd: coverUsd }))}>
+            {!waiting && !noCover && <Button variant="outline" size="sm" disabled={disabled || !!busy || drawing} onClick={() => act('textless', () => studio.act({ type: 'render_cover', textless: true, quotedUsd: coverUsd }))}>
               Make the title editable · {cost.quote(coverUsd)}
             </Button>}
           </div>

@@ -6,7 +6,7 @@
 // A line says where, what in plain words, and has exactly one button: the free fix where there is one, else "Fix panel 2"
 // (that panel's own fixes, each with its price), else the place to look at ("Open page 4").
 
-import { staleReasons } from './anchors.js';
+import { staleReasons, type StaleReason } from './anchors.js';
 import { directorNotes, type DirectorNote, type DirectorNoteSource, type DirectorNotesOptions } from './directorNotes.js';
 import { isPageStale, type ClientAction, type ComicDoc, type Page, type RenderState } from './doc.js';
 import { panelEditBounds } from './panelEdit.js';
@@ -130,8 +130,7 @@ const lineOf = (doc: ComicDoc, note: DirectorNote): ReviewLine | null => {
 };
 
 /** What changed on a page since it was drawn, in a few words, or '' when it is only known that something did. */
-export const changedWords = (doc: ComicDoc, page: Page): string => {
-  const reasons = staleReasons(doc, page);
+export const changedWords = (doc: ComicDoc, page: Page, reasons: readonly StaleReason[] = staleReasons(doc, page)): string => {
   const panels = new Map<number, string[]>();
   const rest: string[] = [];
   for (const r of reasons) {
@@ -150,13 +149,19 @@ export const changedWords = (doc: ComicDoc, page: Page): string => {
 
 /** A page that changed for a reason that is the book's, not its own (a new look). */
 const NO_WORDS = 'The plan or the look changed since it was drawn.';
+/** A page that changed only because its people did (new clothes, somebody new): on many pages that is one change. */
+const onlyPeople = (reasons: readonly StaleReason[]): boolean => reasons.some((r) => r.part === 'cast') && reasons.every((r) => r.part === 'cast' || r.part === 'continuity');
 const isChanged = (doc: ComicDoc, page: Page): boolean => page.render.status === 'stale' || isPageStale(doc, page);
 
-const changedLines = (doc: ComicDoc, pages: readonly Page[]): ReviewLine[] => {
+/** One line for each page that changed, and the pages where only the people did. */
+const changedLines = (doc: ComicDoc, pages: readonly Page[]): { lines: ReviewLine[]; people: ReadonlySet<string> } => {
   const out: ReviewLine[] = [];
+  const people = new Set<string>();
   for (const page of pages) {
     if (!isChanged(doc, page)) continue;
-    const words = changedWords(doc, page);
+    const reasons = staleReasons(doc, page);
+    if (onlyPeople(reasons)) people.add(page.id);
+    const words = changedWords(doc, page, reasons);
     out.push({
       key: `${MANY.changed}${page.id}`,
       source: 'changed',
@@ -179,7 +184,7 @@ const changedLines = (doc: ComicDoc, pages: readonly Page[]): ReviewLine[] => {
       act: { kind: 'open', label: 'Open the cover', client: { type: 'open_tab', tab: 'cover' } }
     });
   }
-  return out;
+  return { lines: out, people };
 };
 
 /** One line for a fault that is the same on many pages, where the first of them stood. */
@@ -210,13 +215,17 @@ export function bookReview(doc: ComicDoc, opts: BookReviewOptions = {}): BookRev
   const noted = all.filter((l) => !l.note?.dismissed);
   const major = noted.filter((l) => l.severity === 'major');
   const minor = noted.filter((l) => l.severity === 'minor');
-  const changed = changedLines(doc, drawn);
+  const { lines: changed, people } = changedLines(doc, drawn);
+  const byPeople = (l: ReviewLine): boolean => l.place.kind === 'page' && people.has(l.place.pageId);
+  const byBook = (l: ReviewLine): boolean => l.text === NO_WORDS;
+  // Never two such lines: a new coat and a new look at once are one sentence too.
+  const what = !changed.some(byPeople) ? 'The plan or the look' : changed.some(byBook) ? 'The look or the characters' : 'The people in them, or how they look,';
   return {
     lines: opts.each
       ? [...major, ...changed, ...minor]
       : [
           ...major,
-          ...saidOnce(changed, MANY.changed, (l) => l.text === NO_WORDS, 'The plan or the look changed since they were drawn.'),
+          ...saidOnce(changed, MANY.changed, (l) => byBook(l) || byPeople(l), `${what} changed since they were drawn.`),
           ...saidOnce(minor, MANY.small, () => true, 'On a phone, the words are small to read.')
         ],
     aside: all.filter((l) => l.note?.dismissed),

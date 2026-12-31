@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bookReview } from '../../../shared/comic/bookReview.js';
 import { pageFault } from '../../../shared/comic/chipPolicy.js';
 import { emptyRender, type AssetRef, type Card, type ComicDoc, type QcReport } from '../../../shared/comic/doc.js';
+import type { PriceBook } from '../../../shared/comic/modelLock.js';
 import { aspectRatioOf } from '../../../shared/comic/models.js';
 import type { SpendAction, StudioAction } from '../../../shared/comic/ops.js';
 import { panelCheckMissedLine, panelCheckPendingLine } from '../../../shared/comic/panelFix.js';
@@ -14,6 +15,7 @@ import { pageStepOf } from '../../../shared/comic/pageStep.js';
 import { UNREAD_CHECK } from '../../../shared/comic/reviewNotes.js';
 import type { ContentRating, SafetyVerdict } from '../../../shared/comic/safety.js';
 import { estimateSpendAction, JOB_TIMINGS, startAction } from './jobs.js';
+import { registryPriceBook } from './models/index.js';
 import { newSession, plannedDoc, testContext } from './orchestrator.fakes.js';
 import { checkRenderSafety } from './safety/index.js';
 import type { StudioSession } from './session.js';
@@ -61,11 +63,11 @@ const reads = (qc: Partial<QcReport>, extra: { safety?: SafetyVerdict; handmade?
     await llm.complete({ role: 'vision', messages: [{ role: 'user', content: 'check' }] });
     return { qc: { score: 0.95, issues: [], checkedAt: 9, ...qc }, balloons: [], model: 'v', ...extra } as Awaited<ReturnType<typeof analyzePageRender>>;
   });
-const recheck = async (doc: ComicDoc) => {
+const recheck = async (doc: ComicDoc, prices?: PriceBook) => {
   const session = newSession(doc);
-  const ctx = testContext(session);
+  const ctx = testContext(session, prices ? { prices } : {});
   const action: SpendAction = { type: 'recheck_page', pageId: doc.pages[0].id };
-  const started = await startAction(ctx, { ...action, quotedUsd: estimateSpendAction(session.doc, action, false).usd }, { confirmed: true, origin: 'user' });
+  const started = await startAction(ctx, { ...action, quotedUsd: estimateSpendAction(session.doc, action, false, prices).usd }, { confirmed: true, origin: 'user' });
   await started.done;
   return { session, ctx, message: started.outcome.message ?? '' };
 };
@@ -145,6 +147,20 @@ describe('a picture that breaks the rules', () => {
     expect(safer?.action).toMatchObject({ quotedUsd: safer!.usd });
     // An open page can show it at once.
     expect(ctx.events.some((e) => e.type === 'urls' && own('p0') in e.urls)).toBe(true);
+  });
+
+  it('the way on carries the price the tap will charge, also where pictures cost more than the list says', async () => {
+    const list = registryPriceBook();
+    const dear: PriceBook = { ...list, unit: (id, res, kind) => { const u = list.unit(id, res, kind); return { ...u, usd: u.usd === null ? null : u.usd * 1.6 }; } };
+    const run = async (prices?: PriceBook) => {
+      reads({}, { safety: judged('X', ['graphic_gore']) });
+      const { session } = await recheck(drawn({}, { safety: { assessed: 'G', by: 'check', at: 1 } as SafetyVerdict }, [art('p0', { safety: { assessed: 'G', at: 1 } })]), prices);
+      const safer = (last(session).nextSteps ?? []).find((s) => s.label === 'Redraw it safer')!;
+      const { quotedUsd, ...action } = safer.action as SpendAction & { quotedUsd: number };
+      expect(quotedUsd).toBe(estimateSpendAction(session.doc, action as SpendAction, false, prices ?? list).usd);
+      return safer.usd!;
+    };
+    expect(await run(dear)).toBeGreaterThan(await run());
   });
 
   it('with no earlier drawing it is hidden, and says so', async () => {
