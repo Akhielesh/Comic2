@@ -4,7 +4,7 @@ This is the living plan for Comic Studio's current programme of work. It is upda
 production (`Dreamstrream-v1`), so a new session can pick the work up from here. The repository is public: this page
 holds no keys, no security details and no one's personal data.
 
-Last updated: 2026-12-31, with the clearer comic chat (the web app comes first now; the iPhone app waits).
+Last updated: 2026-12-31, with the Library as a film service (the web app comes first now; the iPhone app waits).
 
 ## How work ships
 
@@ -66,9 +66,21 @@ Last updated: 2026-12-31, with the clearer comic chat (the web app comes first n
 | #371 | Report this picture on a page or the cover of one's own comic, and a studio at home inside the iPhone app: headers clear of the app's Close, the device's look from the first paint, Privacy and Terms with a Back. |
 | #372 | The app's eighth and ninth waves (below): a person's own comics open in the app's reader, every page is drawn by the app itself, series and comics to come have pages, and a creator can be blocked. |
 | #374 | Delete my account: a request, thirty days to change one's mind, then the account and its comics are gone (`server/sql/account_deletion.sql`, applied on 2026-12-30). |
-| Comic chat | The chat knows what a book is, and says one thing at a time (below). |
+| #380 | The comic chat knows what a book is, and says one thing at a time (below). |
+| Library | The Library as a film service that a person can arrange (below). |
 
-## In this release (the comic chat)
+## In this release (the Library)
+
+- **A page of sections.** A featured comic of the day, Continue reading, For you, Coming soon, Series and collections, New
+  comics, Studio Originals, Kids-friendly, Browse by style, All comics and Studio samples. A section shows only when it has
+  something of its own to say; a small Library stays one page of covers ([public library](../features/public-library.md)).
+- **Arrange.** Sections shown, hidden and put in order (drag, or the arrows), the size of covers, what is featured, the
+  styles a person likes, finished comics hidden, kids-friendly first, and one way to put everything back. It is kept on
+  the device, for each account.
+- **Search** finds comics by title and by art style, and shows its results in place of the shelves.
+- **Nothing jumps.** Load more, Back, a reload and a search keep the cards, the place and the focus.
+
+## Shipped in #380 (the comic chat)
 
 The chat thinks like a book maker, and one card holds the whole decision.
 
@@ -212,9 +224,7 @@ given step, and can never send, spend or share. No SQL.
 
 ## Building now
 
-- **The Library as a film service** that a person can arrange: a featured comic of the day, rows to go on reading, series,
-  styles, and rows shown, hidden and put in order.
-- **After it, in the chat:** each page card's own next step, "Review my comic" from the chat, and panel motion.
+- **In the chat:** each page card's own next step, "Review my comic" from the chat, and panel motion.
 
 **Waiting:** the native iPhone and iPad app (#373 and the wave after it) is paused while the web app comes first. What it
 reads from the server keeps working: no summary key, card type or endpoint it uses changes meanwhile.
