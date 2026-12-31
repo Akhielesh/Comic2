@@ -6,6 +6,17 @@ All notable user-facing changes. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **Design a physical thing in 3D, by talking.** Ask the chat for an object (a drone, a bracket, a boat hull, or a
+  picture of one) and the answer is a 3D design made of named parts with real sizes and materials. Turn it, pull it
+  apart, cut it open, measure it, and pick any part to read about it, ask about it or change it. Keep talking and the
+  same design changes part by part, with what changed marked.
+  - **It is checked as it is built.** Engines work out how it stands, whether its battery lasts, whether it flies or
+    floats, how strong its wing is and how hot it runs, and say what they assumed. The AI reads the same reports and
+    fixes its design before it answers.
+  - **Four ways to look at it:** a hologram, a lit solid, an x-ray and a blueprint with its overall sizes.
+  - **Take it with you:** download it for a 3D printer (.stl), as a 3D model (.glb), as a picture, or as its data.
+  - Sizes, mass and checks are estimates from simple shapes: check a design before you build from it. It costs
+    nothing beyond the chat message.
 - **Report this picture, in your own comics.** If a picture the studio drew for you isn't right to have, the ⋯ menu of
   that page or the cover can report it: pick a reason, add a note if you like, and send it. It goes to the people who
   review reports. Your comic stays as it is, and reporting costs nothing.
