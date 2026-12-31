@@ -4,8 +4,9 @@
 // dock all read the same.
 //
 // Which pages it counts: a run that gives the last pages of a book their first pictures counts the whole book ("3 of 12
-// pages drawn" while it draws pages 2 to 12), so the number is the one the person has in mind and it never starts over
-// after a Stop or a page that failed. A redraw counts its own pages. The start always says what was started.
+// pages drawn" while it draws pages 2 to 12, or draws page 1 again with them), so the number is the one the person has in
+// mind and it never starts over after a Stop or a page that failed. A redraw counts its own pages. The start always says
+// what was started.
 
 import { findPage, getRender, type Card, type ComicDoc, type Msg, type Page, type RenderTarget } from '../../../shared/comic/doc';
 import { progressState } from '../../../shared/comic/renderOutcome';
@@ -35,19 +36,17 @@ const NOUN: Partial<Record<RenderTarget['kind'], string>> = { page: 'page', shee
 /** The page has a picture its owner can see. */
 const hasPicture = (page: Page): boolean => !!page.render?.asset?.path && canServeToOwner(page.render.asset);
 
-/** The page had a picture before `since`: this run draws it again. */
+/** The page had a picture before `since`: this run draws it again. One saved without a time is older than any run. */
 const drawnBefore = (page: Page, since: number): boolean =>
-  [page.render?.asset, ...(Array.isArray(page.render?.history) ? page.render.history : [])].some((v) => !!v && v.at < since && canServeToOwner(v));
+  [page.render?.asset, ...(Array.isArray(page.render?.history) ? page.render.history : [])].some((v) => !!v && !(v.at >= since) && canServeToOwner(v));
 
 /**
  * The whole book's count for a run over `ids`: some of them had no picture before it (`since`), and every other page of
  * the book has one already. A page with a picture is drawn, also while a new one is made (shared/comic/stage.ts counts
- * the same way, so the strip and this line agree). Null for a redraw, for a book with other pages still to draw, and when
- * the run is the book.
+ * the same way, so the strip and this line agree). Null for a redraw, and for a book with other pages still to draw.
  */
 const bookCount = (doc: ComicDoc, ids: ReadonlySet<string>, since: number | undefined): RunState['book'] | null => {
-  const others = doc.pages.filter((p) => !ids.has(p.id));
-  if (typeof since !== 'number' || !others.length || !others.every(hasPicture)) return null;
+  if (typeof since !== 'number' || !doc.pages.every((p) => ids.has(p.id) || hasPicture(p))) return null;
   if (doc.pages.every((p) => !ids.has(p.id) || drawnBefore(p, since))) return null;
   return { total: doc.pages.length, drawn: doc.pages.filter(hasPicture).length };
 };

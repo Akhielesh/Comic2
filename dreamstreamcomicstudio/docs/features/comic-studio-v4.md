@@ -537,7 +537,7 @@ person can always tell what happened, what to do next and what it costs without 
   - a page held back because it has too many words: **Make the words fit on page 4**, free, first. A page held back by the
     safety check is not offered as a redraw;
   - no price while the Book card waits, while its book is drawn, while that page is being drawn, or beside an open approval
-    that asks for that same page.
+    that asks for that same page. An old cover nobody named is not offered in that page's place.
 - **A chip that spends says its price**, under any reply: the closing chips are full steps (`closingSteps.ts` over
   `nextStepsFor`), never words alone. Their price is the server's own quote, so a price that changed since stops at
   Approve. Messages saved before this keep what they said.
@@ -552,10 +552,10 @@ person can always tell what happened, what to do next and what it costs without 
 - **The live line** above the message box says how far a run is ("5 of 12 pages drawn") with Stop beside it, and it is the
   one number while a run is drawn: the card says which pages are being drawn and has the bar, and a reply without steps
   of its own adds no chip. A run that gives the last pages of a book their first pictures counts the whole book: with page
-  1 there already, pages 2 to 12 read "3 of 12 pages drawn", and so they do after a reload, a Stop or a page that failed.
-  A redraw counts its own pages ("1 of 3 pages drawn"). The start and the end of a run are each read out once
-  (`RunAnnouncer.tsx`): the start says what was started, the end "All 12 pages are drawn."; the count in between is not
-  read out.
+  1 there already, pages 2 to 12 read "3 of 12 pages drawn", and so they do after a reload, a Stop or a page that failed,
+  or when page 1 is drawn again with them. A redraw counts its own pages ("1 of 3 pages drawn"). The start and the end of
+  a run are each read out once (`RunAnnouncer.tsx`): the start says what was started, the end "All 12 pages are drawn.";
+  the count in between is not read out.
 - **Listen and the thumbs** are on the newest answer. On a computer an older one brings them on hover. On touch an older
   one has them only while it is being read aloud, or once it was rated on this visit. For the young and simple voices
   every reply keeps its Listen, first under the words.
@@ -1470,8 +1470,9 @@ at." and one card under it.
   too. A message with an attachment, or one that asks for more than the review, goes to the Director. The words it knows
   are English; any other wording goes to the Director as before.
 - **A complaint** in the person's own words ("the dog changes colour from page to page", "page 3 looks wrong") goes to the Director, and the
-  same card comes with the reply, about the pages they named or the page they have open. The page doctor's ideas, the
-  one-line NOTICED remark and a Book card offered on the side stay out of that reply.
+  same card comes with the reply, about the pages they named or the page they have open (with none open, the only picture
+  there is). The page doctor's ideas, the one-line NOTICED remark and a Book card offered on the side stay out of that
+  reply.
   - **Held by code:** a complaint without a clear order to draw gives the turn no right to draw, so any paid step the
     Director tries waits for Approve. `drawIntentOf` (`server/src/comic/replies.ts`) reads `bookComplaint` itself, so what
     brings the card never spends ("page 1 is too dark again", "this page is a mess, make it nice"). The card is there whatever the model writes, also when the model fails, and its

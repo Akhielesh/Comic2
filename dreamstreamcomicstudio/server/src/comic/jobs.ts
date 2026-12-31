@@ -8829,7 +8829,7 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
     // Drawn before the changed pages, a cover that is out of date would be out of date again, and paid for twice.
     const pagesFirst = !about.length || (!page && coverNamed && coverOld);
     const coverFix = (): NextStep | null => {
-      if (doc.handmade || doc.book?.cover === 'none' || !canServeToOwner(cover.asset) || isBusy(cover)) return null;
+      if ((about.length && !coverNamed) || doc.handmade || doc.book?.cover === 'none' || !canServeToOwner(cover.asset) || isBusy(cover)) return null;
       if (coverOld) return castBusy || stale.length ? null : spend(DRAW_COVER_AGAIN, { type: 'render_cover' });
       return coverNamed ? spend('Make another cover', { type: 'render_cover' }) : null;
     };

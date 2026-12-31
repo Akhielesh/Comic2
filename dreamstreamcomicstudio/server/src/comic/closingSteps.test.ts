@@ -235,6 +235,20 @@ describe('the step that mends what a reply is about', () => {
     expect(about(doc, ['pg_1'])).toEqual([]);
   });
 
+  it('a page that cannot be offered now, and an old cover nobody named: no price for the cover in its place', () => {
+    const doc = finished();
+    doc.cover.title = 'Another title';
+    const busy = structuredClone(doc);
+    pageOf(busy, 2).render = { ...pageOf(busy, 2).render, status: 'rendering' };
+    expect(about(busy, ['pg_2'])).toEqual([]);
+    const held = structuredClone(doc);
+    pageOf(held, 2).render.asset!.safety = { assessed: 'X', at: 1 };
+    expect(names(about(held, ['pg_2']))).toEqual(['Read it']);
+    // Named beside that page, or under the whole comic, the cover is still the way on.
+    expect(names(about(busy, ['pg_2', 'cover']))).toEqual(['Draw the cover again']);
+    expect(names(about(held))).toEqual(['Draw the cover again', 'Read it']);
+  });
+
   it('a changed page whose words do not fit: the free way first, then the page as it is with its price', () => {
     const doc = finished();
     const words = Array.from({ length: 52 }, (_, i) => ['Listen', 'carefully', 'because', 'the', 'spice', 'map', 'leads', 'past', 'the', 'old', 'gate'][i % 11]).join(' ');

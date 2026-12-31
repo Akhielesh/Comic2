@@ -141,6 +141,25 @@ describe('a run that finishes the book counts the whole book', () => {
     expect(end(mixed)).toBe('Drawing has stopped. 2 of 3 pages are drawn. The chat says what happened.');
   });
 
+  it('a run over every page: one that had a picture counts from the start, as on the strip', () => {
+    const d = book(['drawing', 'queued', 'queued', 'queued'], 1);
+    expect(line(d)).toBe('Drawing 4 pages');
+    d.pages[0].render = { ...d.pages[0].render, asset: old(2) };
+    expect(line(d)).toBe('1 of 4 pages drawn');
+    expect(stageFacts(d).drawn).toBe(1);
+    expect(runStarted(drawingRunOf(d)!)).toBe('Drawing 4 pages.');
+    d.pages[1].render = render('drawn', 'p2.png');
+    expect(line(d)).toBe('2 of 4 pages drawn');
+    for (const p of d.pages) p.render = { ...render('drawn', 'new.png'), history: [old(2)] };
+    expect(end(d)).toBe('All 4 pages are drawn.');
+  });
+
+  it('a redraw of the whole of an old comic, whose pictures were saved without a time, counts from the start', () => {
+    const d = book(['drawing', 'queued', 'queued'], 1);
+    for (const p of d.pages) p.render = { ...p.render, asset: old(undefined as unknown as number) };
+    expect(line(d)).toBe('Drawing 3 pages');
+  });
+
   it('other pages are still to be drawn, or held back: the run counts its own', () => {
     const d = book(['failed', 'drawn', 'drawing', 'queued'], 2);
     expect(line(d)).toBe('1 of 3 pages drawn');

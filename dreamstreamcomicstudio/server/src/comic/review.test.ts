@@ -264,6 +264,9 @@ describe('a complaint', () => {
     doc.cover.render = { ...doc.cover.render, status: 'pending', asset: undefined } as unknown as Page['render'];
     for (const p of doc.pages.slice(1)) p.render = { ...p.render, status: 'pending', asset: undefined } as unknown as Page['render'];
     expect(complaintOf(doc, 'this looks wrong')).toEqual({ about: [doc.pages[0].id] });
+    // With a page open that has no picture yet, "this" is not the other one: nobody is offered a redraw of it.
+    expect(complaintOf(doc, 'this looks wrong', doc.pages[3].id)).toEqual({ about: [] });
+    expect(complaintOf(doc, 'this looks wrong', doc.pages[0].id)).toEqual({ about: [doc.pages[0].id] });
     expect(complaintOf(finished(), 'this looks wrong')).toEqual({ about: [] });
   });
 

@@ -115,8 +115,8 @@ export function complaintOf(doc: ComicDoc, text: string, focusPageId?: string): 
   const about = drawn.filter((p) => ns.includes(p.n)).map((p) => p.id);
   if (cover && coverDrawn(doc)) about.push(COVER_REF);
   if ((ns.length || cover) && !about.length) return null;
-  // Nothing named: "this is wrong" is about the page open beside the chat, or the only picture there is.
-  const inSight = drawn.find((p) => p.id === focusPageId) ?? (drawn.length === 1 && !coverDrawn(doc) ? drawn[0] : undefined);
+  // Nothing named: "this is wrong" is about the page open beside the chat, or with none open the only picture there is.
+  const inSight = focusPageId ? drawn.find((p) => p.id === focusPageId) : drawn.length === 1 && !coverDrawn(doc) ? drawn[0] : undefined;
   if (!about.length && inSight && !asksForReview(text)) about.push(inSight.id);
   return { about: about.slice(0, REVIEW_CARD_LIMITS.about) };
 }
