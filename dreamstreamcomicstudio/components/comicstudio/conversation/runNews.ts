@@ -2,9 +2,14 @@
 // out when it starts and ends, and the words on the arrow when its pictures arrive while the person reads further up
 // (docs/features/comic-studio-v4.md § One calm reply). Pure, from the stored doc: a reload, a second tab and the phone's
 // dock all read the same.
+//
+// Which pages it counts: a run that gives the last pages of a book their first pictures counts the whole book ("3 of 12
+// pages drawn" while it draws pages 2 to 12), so the number is the one the person has in mind and it never starts over
+// after a Stop or a page that failed. A redraw counts its own pages. The start always says what was started.
 
-import { findPage, getRender, type Card, type ComicDoc, type Msg, type RenderTarget } from '../../../shared/comic/doc';
+import { findPage, getRender, type AssetRef, type Card, type ComicDoc, type Msg, type Page, type RenderTarget } from '../../../shared/comic/doc';
 import { progressState } from '../../../shared/comic/renderOutcome';
+import { canServeToOwner } from '../../../shared/comic/safety';
 
 type RendersCard = Extract<Card, { type: 'renders' }>;
 
@@ -21,9 +26,27 @@ export interface RunState {
   noun: string;
   /** The page number, when it draws one page. */
   page?: number;
+  /** The whole book, when this run gives its last pages their first pictures: its pages, and how many have one. */
+  book?: { total: number; drawn: number };
 }
 
 const NOUN: Partial<Record<RenderTarget['kind'], string>> = { page: 'page', sheet: 'character', place: 'place', style_option: 'look', cover: 'cover' };
+
+const pictures = (page: Page) => [page.render?.asset, ...(Array.isArray(page.render?.history) ? page.render.history : [])].filter((v): v is AssetRef => !!v && canServeToOwner(v));
+
+/**
+ * The whole book's count for a run over `ids`: some of them had no picture before it (`since`), and every other page of
+ * the book has one already. Null for a redraw, for a book with other pages still to draw, and when the run is the book.
+ */
+const bookCount = (doc: ComicDoc, ids: ReadonlySet<string>, since: number | undefined): RunState['book'] | null => {
+  const others = doc.pages.filter((p) => !ids.has(p.id));
+  if (typeof since !== 'number' || !others.length || !others.every((p) => pictures(p).length)) return null;
+  const mine = doc.pages.filter((p) => ids.has(p.id));
+  if (mine.every((p) => pictures(p).some((v) => v.at < since))) return null;
+  // A picture that was put back (a Stop, a new take that failed) is still the page's picture.
+  const there = mine.filter((p) => ['drawn', 'kept'].includes(progressState(p.render, since)));
+  return { total: doc.pages.length, drawn: others.length + there.length };
+};
 
 const runOf = (doc: ComicDoc, card: RendersCard): RunState | null => {
   const targets = (Array.isArray(card.targets) ? card.targets : []).filter((t) => !!t && typeof t === 'object' && !!getRender(doc, t));
@@ -34,13 +57,15 @@ const runOf = (doc: ComicDoc, card: RendersCard): RunState | null => {
   const kinds = new Set(counted.map((t) => t.kind));
   const states = new Map(targets.map((t) => [t, progressState(getRender(doc, t), card.since)] as const));
   const only = counted.length === 1 && counted[0].kind === 'page' ? findPage(doc, counted[0].id)?.n : undefined;
+  const book = counted === pages && pages.length > 1 ? bookCount(doc, new Set(pages.map((t) => (t as { id: string }).id)), card.since) : null;
   return {
     id: card.id,
     busy: targets.some((t) => states.get(t) === 'queued' || states.get(t) === 'drawing'),
     total: counted.length,
     drawn: counted.filter((t) => states.get(t) === 'drawn').length,
     noun: kinds.size === 1 ? (NOUN[counted[0].kind] ?? 'picture') : 'picture',
-    ...(only !== undefined ? { page: only } : {})
+    ...(only !== undefined ? { page: only } : {}),
+    ...(book ? { book } : {})
   };
 };
 
@@ -79,10 +104,14 @@ export const drawingRunOf = (doc: ComicDoc | null | undefined): RunState | null 
 
 const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
+/** What the line counts: the whole book, else the run's own pictures. */
+const countOf = (run: RunState): { total: number; drawn: number } => run.book ?? run;
+
 /** The live line of a run of several: "Drawing 12 pages", then "5 of 12 pages drawn". null for one picture. */
 export const runLine = (run: RunState | null): string | null => {
   if (!run || run.total < 2) return null;
-  return run.drawn ? `${run.drawn} of ${count(run.total, run.noun)} drawn` : `Drawing ${count(run.total, run.noun)}`;
+  const { total, drawn } = countOf(run);
+  return drawn ? `${drawn} of ${count(total, run.noun)} drawn` : `Drawing ${count(total, run.noun)}`;
 };
 
 const one = (run: RunState): string => (run.page !== undefined ? `page ${run.page}` : `the ${run.noun}`);
@@ -93,8 +122,9 @@ export const runStarted = (run: RunState): string => (run.total === 1 ? `Drawing
 /** Said once when it ends: what is there, and that the chat says the rest. */
 export const runEnded = (run: RunState): string => {
   if (run.total === 1) return run.drawn ? `${one(run).replace(/^./, (c) => c.toUpperCase())} is drawn.` : 'Drawing has stopped. The chat says what happened.';
-  if (run.drawn === run.total) return `All ${count(run.total, run.noun)} are drawn.`;
-  return `Drawing has stopped. ${run.drawn} of ${count(run.total, run.noun)} ${run.drawn === 1 ? 'is' : 'are'} drawn. The chat says what happened.`;
+  const { total, drawn } = countOf(run);
+  if (run.drawn === run.total) return `All ${count(total, run.noun)} are drawn.`;
+  return `Drawing has stopped. ${drawn} of ${count(total, run.noun)} ${drawn === 1 ? 'is' : 'are'} drawn. The chat says what happened.`;
 };
 
 /** The words on the arrow back to the newest message, when it arrived while the person was reading above. */

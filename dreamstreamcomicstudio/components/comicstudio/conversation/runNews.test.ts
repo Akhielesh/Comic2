@@ -80,6 +80,96 @@ describe('the live line of a run', () => {
   });
 });
 
+describe('a run that finishes the book counts the whole book', () => {
+  /** A book of `states`, where the run draws the pages from `from` on ("was": a page with a picture from before it). */
+  const book = (states: State[], from: number, over: { cover?: State } = {}): ComicDoc => {
+    const d = runDoc(states, over);
+    const card = d.conversation[1].cards![0] as Extract<Card, { type: 'renders' }>;
+    card.targets = [...d.pages.slice(from - 1).map((p) => ({ kind: 'page' as const, id: p.id })), ...(over.cover ? [{ kind: 'cover' as const }] : [])];
+    return d;
+  };
+  const line = (d: ComicDoc) => runLine(drawingRunOf(d));
+  const end = (d: ComicDoc) => runEnded(latestRunOf(d)!);
+  const old = (at: number) => ({ bucket: 'comic', path: 'before.png', source: 'generated', at }) as never;
+
+  it('page 1 is there already: the count goes on from it, and the start says what was started', () => {
+    const d = book(['kept', 'drawing', 'queued', 'queued'], 2);
+    expect(line(d)).toBe('1 of 4 pages drawn');
+    expect(runStarted(drawingRunOf(d)!)).toBe('Drawing 3 pages.');
+    expect(line(book(['kept', 'drawn', 'drawn', 'drawing'], 2))).toBe('3 of 4 pages drawn');
+    expect(end(book(['kept', 'drawn', 'drawn', 'drawn'], 2))).toBe('All 4 pages are drawn.');
+  });
+
+  it('the same after a reload: it reads the comic alone', () => {
+    const d = book(['kept', 'drawn', 'drawing', 'queued'], 2);
+    expect(line(JSON.parse(JSON.stringify(d)) as ComicDoc)).toBe(line(d));
+    expect(line(d)).toBe('2 of 4 pages drawn');
+  });
+
+  it('a page that fails, and a Stop: how many pages there are, and that the chat says the rest', () => {
+    expect(line(book(['kept', 'drawn', 'failed', 'drawing'], 2))).toBe('2 of 4 pages drawn');
+    expect(end(book(['kept', 'drawn', 'drawn', 'failed'], 2))).toBe('Drawing has stopped. 3 of 4 pages are drawn. The chat says what happened.');
+    const stopped = book(['kept', 'drawn', 'drawn', 'drawing', 'queued'], 2);
+    for (const p of stopped.pages.slice(3)) p.render = { status: 'pending', history: [] } as never;
+    expect(end(stopped)).toBe('Drawing has stopped. 3 of 5 pages are drawn. The chat says what happened.');
+    // The rest is drawn after the Stop: the number carries on.
+    const rest = book(['kept', 'kept', 'kept', 'drawing', 'queued'], 4);
+    expect(line(rest)).toBe('3 of 5 pages drawn');
+  });
+
+  it('a redraw counts its own pages; so does one that also has a new page, once every page has a picture', () => {
+    const d = book(['kept', 'drawing', 'queued', 'queued'], 2);
+    for (const p of d.pages.slice(1)) p.render = { ...p.render, asset: old(2) };
+    expect(line(d)).toBe('Drawing 3 pages');
+    expect(runStarted(drawingRunOf(d)!)).toBe('Drawing 3 pages.');
+    d.pages[1].render = { ...render('drawn', 'new.png'), history: [old(2)] };
+    expect(line(d)).toBe('1 of 3 pages drawn');
+    // "Draw the rest" of a book where one page changed: two of its three pages have never been drawn.
+    const mixed = book(['kept', 'drawing', 'queued', 'queued'], 2);
+    mixed.pages[1].render = { ...mixed.pages[1].render, asset: old(2) };
+    expect(line(mixed)).toBe('1 of 4 pages drawn');
+    // Its Stop puts the old picture back: that page still has one.
+    mixed.pages[1].render = { ...render('kept', 'before.png') };
+    mixed.pages[2].render = render('drawn', 'p3.png');
+    mixed.pages[3].render = { status: 'pending', history: [] } as never;
+    expect(end(mixed)).toBe('Drawing has stopped. 3 of 4 pages are drawn. The chat says what happened.');
+  });
+
+  it('other pages are still to be drawn, or held back: the run counts its own', () => {
+    const d = book(['failed', 'drawn', 'drawing', 'queued'], 2);
+    expect(line(d)).toBe('1 of 3 pages drawn');
+    const held = book(['kept', 'drawn', 'drawing', 'queued'], 2);
+    held.pages[0].render.asset = { ...held.pages[0].render.asset!, safety: { assessed: 'X', at: 1 } } as never;
+    expect(line(held)).toBe('1 of 3 pages drawn');
+  });
+
+  it('with a cover the pages are counted; a cover alone and one page have no count', () => {
+    expect(line(book(['kept', 'drawn', 'drawing'], 2, { cover: 'queued' }))).toBe('2 of 3 pages drawn');
+    const cover = book(['kept', 'kept'], 3, { cover: 'drawing' });
+    expect(line(cover)).toBeNull();
+    expect(runStarted(drawingRunOf(cover)!)).toBe('Drawing the cover.');
+    cover.cover.render = render('drawn', 'c.png');
+    expect(end(cover)).toBe('The cover is drawn.');
+    const one = book(['kept', 'kept', 'drawing'], 3);
+    expect(line(one)).toBeNull();
+    expect(runStarted(drawingRunOf(one)!)).toBe('Drawing page 3.');
+  });
+
+  it('in a second language the pages are the same pictures, counted once', () => {
+    const d = book(['kept', 'drawn', 'drawing', 'queued'], 2);
+    d.format = { ...d.format, language: 'es' };
+    d.i18n = { ...(d.i18n ?? {}), languages: [{ code: 'fr' }], strings: {} } as never;
+    expect(line(d)).toBe('2 of 4 pages drawn');
+  });
+
+  it('the arrow speaks of what this run drew, not of the pages that were there', () => {
+    const none = book(['kept', 'failed', 'failed'], 2);
+    expect(newsWords(none, last(none))).toBe('See what happened');
+    const one = book(['kept', 'drawn', 'failed'], 2);
+    expect(newsWords(one, last(one))).toBe('Your page is ready');
+  });
+});
+
 describe('said once at the start and once at the end', () => {
   it('several pages, all or some of them', () => {
     const at = (s: State[]) => latestRunOf(runDoc(s))!;
