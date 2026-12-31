@@ -426,9 +426,11 @@ describe('Library discovery and recovery', { timeout: 15000 }, () => {
     await findTitle('Story 000');
     submitSearch('Does not exist');
     expect(await screen.findByRole('heading', { name: 'No matching comics.' })).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]);
+    const empty = document.querySelector<HTMLElement>('.library-empty')!;
+    fireEvent.click(within(empty).getByRole('button', { name: 'Clear search' }));
     expect(await findTitle('Story 000')).toBeInTheDocument();
     expect(screen.getByRole('searchbox')).toHaveValue('');
+    expect(screen.getByRole('searchbox')).toHaveFocus();
   });
 });
 
@@ -734,7 +736,7 @@ describe('Library fixes (fx-library)', { timeout: 20000 }, () => {
     render(<PublicGallery onReadComic={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Like Story 003, 1 likes' }, WAIT));
     expect(screen.getByRole('button', { name: 'Unlike Story 003, 2 likes' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('radio', { name: 'Trending' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Recent' }));
     // The listing reloads for the new sort; the comic's one like record (and its busy heart) carries over.
     await waitFor(() => expect(fakeSupabase.queriesOn('projects').filter((q) => q.filters.includes('range=0-47'))).toHaveLength(2), WAIT);
     expect(await screen.findByRole('button', { name: 'Unlike Story 003, 2 likes' }, WAIT)).toBeDisabled();

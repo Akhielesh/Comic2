@@ -9,7 +9,7 @@ import { rememberLibraryPage } from '../services/libraryDiscovery';
 import { layoutKey, readLayout } from '../services/libraryLayout';
 import { dayNumber } from '../services/libraryShelves';
 import { fakeSupabase } from '../services/projectRows.testkit';
-import { ORIGINAL_SLUGS } from '../shared/comic/originals';
+import { comic, headings, listingRequests, openArrange, originals, setRows, shelf, slugOf, titlesIn, WAIT } from './publicGallery.testkit';
 
 const originalsRpc = vi.hoisted(() => vi.fn());
 vi.mock('../services/supabase', async () => ({ supabase: { ...(await import('../services/projectRows.testkit')).fakeSupabase.client, rpc: originalsRpc } }));
@@ -26,34 +26,7 @@ vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: viewer.id ? 
 
 const { PublicGallery } = await import('./PublicGallery');
 
-const WAIT = { timeout: 5000 };
-const KEY = 'A'.repeat(22);
-const slugOf = (n: number) => `Slug${String(n).padStart(13, '0')}`;
-/** A published member comic, newest last. */
-const comic = (n: number, state: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => ({
-  id: `comic-${String(n).padStart(3, '0')}`, name: `Story ${String(n).padStart(3, '0')}`, user_id: 'u1',
-  created_at: new Date(Date.UTC(2026, 9, 1) + n * 3_600_000).toISOString(), updated_at: '2026-10-02T00:00:00Z', is_public: true,
-  content_rating: 'PG', likes_count: 100 - n,
-  state: { panels: [], styleVariants: [], studioVersion: 4, shareSlug: slugOf(n), publicCover: `pub/${KEY}/cover-${n}.webp`, studioPages: 12, ...state }, ...extra
-});
-const TITLES: Partial<Record<keyof typeof ORIGINAL_SLUGS, [string, number]>> = {
-  orchard: ['The Last Orchard on Six', 15], fox: ['The Fox Who Borrowed Tomorrow', 15], harbor: ['The Harbor That Listened', 15], parrots: ['The Weaver and the Seventh Parrot', 20]
-};
-const originals = Object.entries(TITLES).map(([key, [title, pageCount]], i) => ({
-  slug: ORIGINAL_SLUGS[key as keyof typeof ORIGINAL_SLUGS], title, description: `The first words of ${title} say what happens. The rest waits.`, creator: 'DreamStream Studio Originals',
-  rating: 'PG', pageCount, publishedAt: 1780000000000 - i, updatedAt: 1780000000000, coverPath: `pub/${KEY}/cover-${key}.webp`
-}));
-const setRows = (rows: Record<string, unknown>[]) => { fakeSupabase.state.tables.projects = rows; };
 const show = (props: Partial<React.ComponentProps<typeof PublicGallery>> = {}) => render(<PublicGallery onReadComic={vi.fn()} onUseOriginalLook={vi.fn()} {...props} />);
-const shelf = (name: string) => screen.findByRole('region', { name }, WAIT);
-const titlesIn = (region: HTMLElement) => within(region).getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
-const headings = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-const openArrange = async () => {
-  const button = screen.getByRole('button', { name: 'Arrange' });
-  button.focus();
-  fireEvent.click(button);
-  return within(await screen.findByRole('dialog', { name: 'Arrange this page' }, WAIT));
-};
 
 beforeEach(() => {
   viewer.id = null;
@@ -64,7 +37,7 @@ beforeEach(() => {
   fakeSupabase.reset();
   originalsRpc.mockReset().mockResolvedValue({ data: originals, error: null });
   settings.mockReset().mockResolvedValue({ enabled: false, epoch: null, reads: [] });
-  setRows(Array.from({ length: 14 }, (_, n) => comic(n, n < 4 ? { styleCategory: 'manga' } : n < 7 ? { styleCategory: 'Noir  Ink' } : {}, n > 9 ? { content_rating: 'PG-13' } : {})));
+  setRows(Array.from({ length: 14 }, (_, n) => comic(n, n < 4 ? { styleCategory: 'manga' } : n < 7 ? { styleCategory: 'Noir  Ink' } : n < 9 ? { styleCategory: 'Webtoon' } : {}, n > 9 ? { content_rating: 'PG-13' } : {})));
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -77,11 +50,11 @@ describe('the sections', { timeout: 20000 }, () => {
     await shelf('New comics');
     const [featured, ...rest] = headings();
     expect(originals.map((o) => o.title)).toContain(featured);
-    expect(rest).toEqual(['For you', 'New comics', 'Studio Originals', 'Kids-friendly', 'Browse by style', 'All comics', 'Studio samples'].filter((name) => rest.includes(name)));
+    expect(rest).toEqual(['For you', 'New comics', 'Studio Originals', 'Kids-friendly', 'Browse by style', 'Manga', 'All comics', 'Studio samples'].filter((name) => rest.includes(name)));
     expect(rest).toEqual(expect.arrayContaining(['For you', 'New comics', 'Studio Originals', 'Browse by style', 'All comics', 'Studio samples']));
     expect(screen.getAllByTestId('gallery-card')).toHaveLength(18);
     // One request for the listing, whatever the shelves show.
-    expect(fakeSupabase.queriesOn('projects').filter((q) => q.filters.some((f) => f.startsWith('range=')))).toHaveLength(1);
+    expect(listingRequests()).toHaveLength(1);
   });
 
   it('three picks for the day, each with its reason or its facts, and never the featured comic again', async () => {
@@ -201,11 +174,11 @@ describe('See all, and a style', { timeout: 20000 }, () => {
   it('the browser’s Back leaves a topic too', async () => {
     show();
     const browse = await shelf('Browse by style');
-    fireEvent.click(within(browse).getByRole('button', { name: /^Manga/ }));
-    expect(await screen.findByRole('heading', { level: 2, name: 'Manga' })).toHaveFocus();
+    fireEvent.click(within(browse).getByRole('button', { name: /^Webtoon/ }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Webtoon' })).toHaveFocus();
     act(() => { window.history.back(); });
     await shelf('Browse by style');
-    expect(screen.queryByRole('heading', { level: 2, name: 'Manga' })).toBeNull();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Webtoon' })).toBeNull();
   });
 
   it('a style’s tile shows that style’s comics', async () => {
@@ -232,7 +205,7 @@ describe('a row’s style and page count', { timeout: 20000 }, () => {
   });
 
   it('a known name is the app’s own spelling everywhere; a typed one is that card’s plain text and never a shelf, a tile or a chip', async () => {
-    setRows([...Array.from({ length: 9 }, (_, n) => comic(n, { styleCategory: ' MANGA ' })), ...[20, 21, 22, 23].map((n) => comic(n, { styleCategory: 'My cousin’s crayons' }))]);
+    setRows([...Array.from({ length: 9 }, (_, n) => comic(n, { styleCategory: ' MANGA ' })), ...[10, 11, 12, 13].map((n) => comic(n, { styleCategory: n < 12 ? 'Webtoon' : 'Noir ink' })), ...[20, 21, 22, 23].map((n) => comic(n, { styleCategory: 'My cousin’s crayons' }))]);
     show();
     const browse = await shelf('Browse by style');
     expect(within(browse).getByRole('button', { name: /^Manga/ })).toHaveTextContent('9 comics');
