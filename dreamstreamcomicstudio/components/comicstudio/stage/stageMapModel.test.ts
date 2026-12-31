@@ -33,32 +33,32 @@ describe('the stage map', () => {
     expect(table(f)[3]).toEqual(['Draw', 'Done', '3 redrawing · 1 redraw failed', 'Open Pages', 'pages']);
     expect(rows[3].sentence).toBe('Draw, done. 3 redrawing, 1 redraw failed.');
     // The Publish row, current, goes to the run.
-    expect(table(f)[4]).toEqual(['Publish', 'Now', 'Ready to publish', 'Watch the pages draw', 'pages']);
+    expect(table(f)[4]).toEqual(['Publish', 'Now', 'Publish once the pages are drawn', 'Watch the pages draw', 'pages']);
     // Drawing too: the redraws join what is left.
     const drawingNow = facts({ stage: 'draw', done: ['story', 'style', 'plan'], pages: 4, planned: 4, drawn: 3, current: 1, outOfDate: 1, redrawing: 1, drawing: 1, next: 'watch_drawing' });
-    expect(table(drawingNow)[3][2]).toBe('1 page to draw · 1 drawing now · 1 out of date · 1 redrawing');
+    expect(table(drawingNow)[3][2]).toBe('1 page to draw · 1 drawing now · 1 changed · 1 redrawing');
   });
 
   it('a new comic: Story now (its next step), Style next, the rest later, each opening its tab', () => {
     expect(table(stageFacts(createEmptyDoc('c0', 'Untitled comic', 1)))).toEqual([
       ['Story', 'Now', 'No story yet', 'Tell the Director your idea', 'composer'],
-      ['Look', 'Next', 'No look chosen yet', 'Open Style', 'style'],
+      ['Look', 'Next', 'No look chosen yet', 'Open Look', 'style'],
       ['Pages', 'Later', 'No pages planned yet', 'Open Pages', 'pages'],
       ['Draw', 'Later', 'Nothing to draw yet', 'Open Pages', 'pages'],
       ['Publish', 'Later', 'Publish once the pages are drawn', 'Open Read', 'read']
     ]);
   });
 
-  it('drawing: what is left counts pages to draw, drawing now, withheld, failed and out of date', () => {
+  it('drawing: what is left counts pages to draw, drawing now, withheld, failed and changed', () => {
     const f = facts({ stage: 'draw', done: ['story', 'style', 'plan'], pages: 12, planned: 12, drawn: 7, current: 6, outOfDate: 1, drawing: 2, withheld: 1, failed: 1, next: 'watch_drawing' });
     expect(table(f)).toEqual([
       ['Story', 'Done', 'Nothing left', 'Open Story', 'story'],
-      ['Look', 'Done', 'Nothing left', 'Open Style', 'style'],
+      ['Look', 'Done', 'Nothing left', 'Open Look', 'style'],
       ['Pages', 'Done', 'Nothing left', 'Open Pages', 'pages'],
-      ['Draw', 'Now', '5 pages to draw · 2 drawing now · 1 withheld · 1 failed · 1 out of date', 'Watch the pages draw', 'pages'],
+      ['Draw', 'Now', '5 pages to draw · 2 drawing now · 1 withheld · 1 failed · 1 changed', 'Watch the pages draw', 'pages'],
       ['Publish', 'Next', 'Publish once the pages are drawn', 'Open Read', 'read']
     ]);
-    expect(stageMapRows(f)[3].sentence).toBe('Draw, now. 5 pages to draw, 2 drawing now, 1 withheld, 1 failed, 1 out of date.');
+    expect(stageMapRows(f)[3].sentence).toBe('Draw, now. 5 pages to draw, 2 drawing now, 1 withheld, 1 failed, 1 changed.');
   });
 
   it('a hands-on comic that planned first: Style now with Plan already done, looks to compare', () => {
@@ -71,6 +71,30 @@ describe('the stage map', () => {
       ['Publish', 'later', 'Publish once the pages are drawn']
     ]);
     expect(rows[1].target).toEqual({ label: 'Pick a look', place: 'style' });
+  });
+
+  it('looks waiting over a set look: the map ticks what the strip ticks, so Look is now and never done', () => {
+    // The facts keep Look done (a spec is set); the person is asked to pick, so the map does not call it finished.
+    const f = facts({ stage: 'plan', done: ['story', 'style'], pages: 12, planned: 12, looks: 4, next: 'pick_look' });
+    expect(table(f)).toEqual([
+      ['Story', 'Done', 'Nothing left', 'Open Story', 'story'],
+      ['Look', 'Now', '4 looks to compare', 'Pick a look', 'style'],
+      ['Pages', 'Next', 'The plan is ready to review', 'Open Pages', 'pages'],
+      ['Draw', 'Later', '12 pages to draw', 'Open Pages', 'pages'],
+      ['Publish', 'Later', 'Publish once the pages are drawn', 'Open Read', 'read']
+    ]);
+    // Every page drawn already, and looks drawn again to compare: the look is what publishing waits for.
+    const drawn = facts({ stage: 'publish', done: ['story', 'style', 'plan', 'draw'], pages: 12, planned: 12, drawn: 12, current: 12, looks: 4, next: 'pick_look' });
+    expect(table(drawn)[4]).toEqual(['Publish', 'Next', 'Publish once the look is picked', 'Open Read', 'read']);
+  });
+
+  it('a changed book: the pages changed, Publish waits for them and leads to them, cover left or not', () => {
+    const f = facts({ stage: 'publish', done: ['story', 'style', 'plan', 'draw'], pages: 12, planned: 12, drawn: 12, current: 0, outOfDate: 12, next: 'publish', cover: 'todo' });
+    expect(table(f).slice(3)).toEqual([
+      ['Draw', 'Done', '12 pages changed', 'Open Pages', 'pages'],
+      ['Publish', 'Now', 'Publish once the changed pages are redrawn', 'Redraw the changed pages', 'pages']
+    ]);
+    expect(table({ ...f, current: 12, outOfDate: 0 })[4]).toEqual(['Publish', 'Now', 'The cover is left to make', 'Make the cover', 'pages']);
   });
 
   it('planning part of the book, and a plan waiting for review', () => {
@@ -97,7 +121,7 @@ describe('the stage map', () => {
     const done = facts({ stage: 'publish', done: ['story', 'style', 'plan', 'draw', 'publish'], pages: 3, planned: 3, drawn: 3, current: 2, outOfDate: 1, next: 'read' });
     expect(stageMapRows(done).map((r) => r.state)).toEqual(['done', 'done', 'done', 'done', 'done']);
     expect(table(done).slice(3)).toEqual([
-      ['Draw', 'Done', '1 page out of date', 'Open Pages', 'pages'],
+      ['Draw', 'Done', '1 page changed', 'Open Pages', 'pages'],
       ['Publish', 'Published', 'Nothing left', 'Read your comic', 'read']
     ]);
     expect(table({ ...done, next: 'update_published' })[4]).toEqual(['Publish', 'Published', 'Changes not published yet', 'Publish your changes', 'share']);

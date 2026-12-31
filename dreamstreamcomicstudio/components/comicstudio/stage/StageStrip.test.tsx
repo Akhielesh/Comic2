@@ -147,6 +147,82 @@ describe('StageStrip', () => {
     }
   });
 
+  it('while pages draw: beside the chat the run’s name alone; with the board alone its count too; never a next step to press', () => {
+    const run = drawing(3);
+    run.pages[3].render = render_('rendering');
+    const ui = (doc: ComicDoc, ff: FormFactor, chatShown: boolean) => (
+      <FormFactorProvider value={ff}>
+        <StageStrip doc={doc} onGo={vi.fn()} chatShown={chatShown} />
+      </FormFactorProvider>
+    );
+    const status = () => strip().querySelector<HTMLElement>('[data-stage-status]')!;
+    const view = render(ui(run, DESK, true));
+    expect(status().textContent).toBe('Drawing');
+    expect(within(strip()).queryByRole('button', { name: /^Next:/ })).toBeNull();
+    // The pages are still one tap away: the bold stage is where they are.
+    expect(within(strip()).getByRole('button', { name: 'Draw' })).toHaveAttribute('aria-current', 'step');
+    view.rerender(ui(run, DESK, false));
+    expect(status().textContent).toBe('Drawing · 3 of 12 pages drawn');
+    expect(within(strip()).queryByRole('button', { name: /^Next:/ })).toBeNull();
+    // The compact row is one button to the pages, named by what it shows.
+    view.rerender(ui(run, PHONE, false));
+    expect(within(strip()).getByRole('button', { name: 'Drawing · 3 of 12 pages drawn' }).textContent).toBe('Drawing · 3 of 12 pages drawn');
+    view.rerender(ui(run, PHONE, true));
+    expect(within(strip()).getByRole('button', { name: 'Drawing' })).toHaveAccessibleDescription('Opens the Pages tab');
+    // Every page drawn once and drawn again: the same words, and no "Ready to publish" while they are on their way.
+    const again = drawing(12);
+    for (const p of again.pages) p.render = render_('queued', picture());
+    view.rerender(ui(again, DESK, true));
+    expect(status().textContent).toBe('Drawing');
+    view.rerender(ui(again, DESK, false));
+    expect(status().textContent).toBe('Drawing · 12 pages drawn · 12 redrawing');
+  });
+
+  it('pages changed after they were drawn: drawn and changed, and the step is to redraw them, with the chat or without', () => {
+    const doc = drawing(12);
+    for (const p of doc.pages) p.render = render_('stale', picture());
+    for (const chatShown of [true, false]) {
+      const onGo = vi.fn();
+      render(
+        <FormFactorProvider value={DESK}>
+          <StageStrip doc={doc} onGo={onGo} chatShown={chatShown} />
+        </FormFactorProvider>
+      );
+      expect(within(strip()).getByTitle('Pages changed · 12 pages drawn · 12 changed')).toHaveTextContent('Pages changed · 12 pages drawn · 12 changed');
+      const next = within(strip()).getByRole('button', { name: 'Next: redraw the changed pages' });
+      expect(next).toHaveAccessibleDescription('Opens the Pages tab');
+      fireEvent.click(next);
+      expect(onGo).toHaveBeenLastCalledWith('pages');
+      expect(strip().textContent).not.toMatch(/0 of 12|Ready to publish/);
+      cleanup();
+    }
+  });
+
+  it('never says the bold stage’s own name again: beside "Look" only the looks to compare, and Look is not ticked', () => {
+    const doc = drawing(1);
+    doc.style.options = [1, 2, 3, 4].map((n) => ({ id: `so_${n}`, name: `Look ${n}`, spec: 'x', render: render_('ready', picture()) }));
+    doc.conversation = [
+      { id: 'u1', role: 'user', text: 'Show me some looks', at: NOW },
+      { id: 'a1', role: 'assistant', text: 'Here are 4 looks.', at: NOW + 1, cards: [{ type: 'style_choice', id: 'sc' }] }
+    ];
+    mount(doc);
+    expect(steps().map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Story, done', 'Look', 'Pages, done', 'Draw', 'Publish']);
+    expect(steps()[1]).toHaveAttribute('aria-current', 'step');
+    const status = strip().querySelector<HTMLElement>('[data-stage-status]')!;
+    expect(within(status).getByTitle('4 looks to compare').textContent).toBe('4 looks to compare');
+    expect(within(status).getByRole('button', { name: 'Next: pick a look' })).toBeInTheDocument();
+    cleanup();
+    // The compact row has no named stages, so the word is needed there.
+    mount(doc, PHONE);
+    expect(within(strip()).getByRole('button', { name: 'Look · 4 looks to compare · Next: pick a look' })).toBeInTheDocument();
+    cleanup();
+    // "Pages" beside the bold "Pages": only the plan's own count.
+    const plan = drawing(0);
+    plan.planStatus = 'draft';
+    mount(plan);
+    expect(within(strip()).getByTitle('12 pages planned').textContent).toBe('12 pages planned');
+  });
+
   it('any other next step reads the same beside the chat', () => {
     render(
       <FormFactorProvider value={DESK}>
@@ -184,13 +260,13 @@ describe('StageStrip', () => {
     expect(within(strip()).queryByRole('list')).toBeNull();
   });
 
-  it('counts pages the way the Board badge and the reader do: a withheld picture is never drawn, an out-of-date one is named', () => {
+  it('counts pages the way the Board tab and the reader do: a withheld picture is never drawn, a changed page is drawn and named', () => {
     const doc = drawing(12);
     doc.pages[2].render = render_('ready', { ...picture(), safety: { quarantined: true, at: NOW } });
     doc.pages[4].render = render_('stale', picture());
     for (const d of [doc, makeSampleDoc()]) expect(stageFacts(d).current).toBe(pageProgress(d).ready);
     mount(doc);
-    expect(within(strip()).getByTitle('Drawing · 10 of 12 pages drawn · 1 out of date')).toBeTruthy();
+    expect(within(strip()).getByTitle('Drawing · 11 of 12 pages drawn · 1 changed')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Next: review 1 withheld page' })).toBeTruthy();
   });
 
@@ -297,7 +373,7 @@ describe('StageStrip', () => {
     ]);
     await waitFor(() => expect(within(sheet).getByRole('button', { name: 'Draw the rest' })).toHaveFocus());
     for (const b of within(sheet).getAllByRole('button', { name: /^(Open|Draw)/ })) expect(b.className).toContain('coarse:h-11');
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Open Style' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Open Look' }));
     expect(onGo).toHaveBeenLastCalledWith('style');
     expect(screen.queryByRole('dialog', { name: 'Stage map' })).toBeNull();
     expect(toggle).toHaveFocus();

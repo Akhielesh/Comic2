@@ -20,6 +20,9 @@
 // (`chatShown`) the card there is the one place to say yes: the next step reads "Waiting for your yes in the chat" and a
 // tap brings that card into view. The board puts its own tools in the row (`toolsRef`) instead of a heading above the
 // pages.
+// Nothing is said twice in the row: the word goes when it is the bold stage's own name ("Look", then only "4 looks to
+// compare"). While pages draw there is nothing to do next, so the row names the run alone; its count stands beside it only
+// where the chat, whose line above the message box counts the pages, is out of sight.
 // A finished book has no stages left to show: at rest (published, nothing to do) there is no strip at all, and the word is
 // under the comic's name (ComicStudio.tsx); with something to do (changes to publish, a page drawing again) it is one
 // line with that step, no ticks and no map.
@@ -35,7 +38,7 @@ import { CLIP_TEXT, FOCUS_RING, MUTED } from '../../chat/studioDesign';
 import type { FormFactor } from '../mobile/formFactor';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { StageMapButton } from './StageMap';
-import { bookAtRest, bookFinished, PLACE_HINT, StageMarks, PAGES_BEING_WRITTEN, waitsForYes, YES_WAITS_IN_CHAT } from './stageMarks';
+import { bookAtRest, bookFinished, isRunning, PLACE_HINT, StageMarks, PAGES_BEING_WRITTEN, waitsForYes, YES_WAITS_IN_CHAT } from './stageMarks';
 
 /** From this width the named stages and the status share one row. */
 export const STAGE_STRIP_ONE_ROW_MIN = 768;
@@ -74,10 +77,18 @@ export function StageStrip({ doc, behind, young, planning, onGo, gate, chatShown
   const oneRow = stageStripOneRow(ff);
   const finished = bookFinished(facts);
   const marksOnly = !!gate && !finished && ff.width < GATE_NAMED_STAGES_MIN;
-  // "All pages drawn" is what published means, so beside "publish your changes" the word is enough.
-  const wordOnly = finished && view.next.key === 'update_published';
-  // The next step in words, one sentence for the button, its name and the spoken line.
-  const nextText = planning && view.next.key === 'follow_planning' ? PAGES_BEING_WRITTEN : chatShown && waitsForYes(view.next.key) ? YES_WAITS_IN_CHAT : `Next: ${lowerFirst(view.next.label)}`;
+  const current = view.steps.find((s) => s.current) ?? view.steps[view.steps.length - 1];
+  const running = isRunning(view.next.key);
+  // "All pages drawn" is what published means, so beside "publish your changes" the word is enough. A run beside the chat
+  // is counted in the chat.
+  const wordOnly = (finished && view.next.key === 'update_published') || (running && chatShown);
+  const word = running ? 'Drawing' : view.word;
+  // The named stages are in the row and the bold one already says the word.
+  const wordSaid = oneRow && !marksOnly && !finished && word === current.label;
+  /** Where the comic stands, as it shows here. */
+  const status = [wordSaid ? '' : word, wordOnly ? '' : view.progress].filter(Boolean).join(' · ');
+  // The next step in words, one sentence for the button, its name and the spoken line. None while a run draws.
+  const nextText = running ? '' : planning && view.next.key === 'follow_planning' ? PAGES_BEING_WRITTEN : chatShown && waitsForYes(view.next.key) ? YES_WAITS_IN_CHAT : `Next: ${lowerFirst(view.next.label)}`;
 
   // A polite word when the stage itself changes (never on each page drawn: the run's own card speaks for those).
   const stageKey = `${view.stage}:${view.complete}`;
@@ -86,8 +97,8 @@ export function StageStrip({ doc, behind, young, planning, onGo, gate, chatShown
   useEffect(() => {
     if (lastStage.current === stageKey) return;
     lastStage.current = stageKey;
-    setSaid(`${view.word}. ${nextText}.`);
-  }, [stageKey, view.word, nextText]);
+    setSaid(nextText ? `${word}. ${nextText}.` : `${word}.`);
+  }, [stageKey, word, nextText]);
 
   if (!gate && bookAtRest(facts)) return null;
 
@@ -140,9 +151,14 @@ export function StageStrip({ doc, behind, young, planning, onGo, gate, chatShown
   // In one row the status may shorten with an ellipsis (it is not a control's label; its title has every word). In the
   // compact row it is the button's label, so it wraps rather than cut a word.
   const summary = (
-    <span className={cn('max-w-full tabular-nums', oneRow && CLIP_TEXT)} title={oneRow ? (wordOnly ? view.word : view.summary) : undefined}>
-      <span className="font-medium text-[var(--ds-ink)]">{view.word}</span>
-      {!wordOnly && <span className={MUTED}> · {view.progress}</span>}
+    <span className={cn('max-w-full tabular-nums', oneRow && CLIP_TEXT)} title={oneRow ? status : undefined}>
+      {!wordSaid && <span className="font-medium text-[var(--ds-ink)]">{word}</span>}
+      {!wordOnly && (
+        <span className={MUTED}>
+          {!wordSaid && ' · '}
+          {view.progress}
+        </span>
+      )}
     </span>
   );
   const nextWords = (
@@ -157,7 +173,6 @@ export function StageStrip({ doc, behind, young, planning, onGo, gate, chatShown
     </span>
   );
   const doneCount = view.steps.filter((s) => s.done).length;
-  const current = view.steps.find((s) => s.current) ?? view.steps[view.steps.length - 1];
 
   const marks = (className?: string) => (
     <StageMapButton facts={facts} onGo={onGo} label={`Stages: ${current.label}, ${doneCount} of ${view.steps.length} done`} align="start" className={className}>
@@ -184,23 +199,27 @@ export function StageStrip({ doc, behind, young, planning, onGo, gate, chatShown
           ) : (
           <p className="m-0 flex min-w-0 flex-1 items-center gap-2 text-[12px]" data-stage-status>
             {summary}
-            <button
-              type="button"
-              onClick={() => onGo(view.next.place)}
-              aria-describedby={hintId}
-              data-stage-next={view.next.key}
-              className={cn(
-                'inline-flex max-w-full shrink-0 items-center gap-1 rounded-[var(--ds-radius-control)] px-1.5 font-medium text-[var(--ds-ink)] underline-offset-2 hover:underline',
-                // The Pages tab's draw button is in the row: a step worked on that tab is said once, there. Any other step
-                // (a plan of work, a question, a top-up) is somewhere else, so its way there always shows.
-                view.next.place === 'pages' && 'group-has-[[data-draws-next]]/strip:hidden',
-                target,
-                FOCUS_RING
-              )}
-            >
-              {nextWords}
-            </button>
-            {hint}
+            {nextText && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onGo(view.next.place)}
+                  aria-describedby={hintId}
+                  data-stage-next={view.next.key}
+                  className={cn(
+                    'inline-flex max-w-full shrink-0 items-center gap-1 rounded-[var(--ds-radius-control)] px-1.5 font-medium text-[var(--ds-ink)] underline-offset-2 hover:underline',
+                    // The Pages tab's draw button is in the row: a step worked on that tab is said once, there. Any other
+                    // step (a plan of work, a question, a top-up) is somewhere else, so its way there always shows.
+                    view.next.place === 'pages' && 'group-has-[[data-draws-next]]/strip:hidden',
+                    target,
+                    FOCUS_RING
+                  )}
+                >
+                  {nextWords}
+                </button>
+                {hint}
+              </>
+            )}
           </p>
           )}
           <div ref={toolsRef} className="flex shrink-0 items-center gap-2 empty:hidden" data-stage-tools />
@@ -214,7 +233,7 @@ export function StageStrip({ doc, behind, young, planning, onGo, gate, chatShown
             type="button"
             onClick={() => onGo(view.next.place)}
             // The two lines it shows, as one sentence (the visible words, in order).
-            aria-label={`${wordOnly ? view.word : view.summary} · ${nextText}`}
+            aria-label={nextText ? `${status} · ${nextText}` : status}
             aria-describedby={hintId}
             data-stage-next={view.next.key}
             className={cn('flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center rounded-[var(--ds-radius-control)] px-1.5 text-left text-[12px] leading-4 hover:bg-[var(--ds-hover)]', FOCUS_RING)}
@@ -222,8 +241,8 @@ export function StageStrip({ doc, behind, young, planning, onGo, gate, chatShown
             {summary}
             {/* A space between the two lines (a flex column draws none), so their words stay apart and the visible
                 label stays inside the name (label in name). */}
-            {' '}
-            <span className="inline-flex max-w-full items-center gap-1 font-medium text-[var(--ds-ink)]">{nextWords}</span>
+            {nextText && ' '}
+            {nextText && <span className="inline-flex max-w-full items-center gap-1 font-medium text-[var(--ds-ink)]">{nextWords}</span>}
           </button>
           {hint}
         </div>

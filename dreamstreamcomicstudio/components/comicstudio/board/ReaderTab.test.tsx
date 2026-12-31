@@ -43,7 +43,7 @@ import { teluguEdition } from '../export/__fixtures__/books';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import { computeAccessibleName } from 'dom-accessibility-api';
 import { QA_NOW, makeQaDoc } from '../testing/qaFixtures';
-import { pageProgress } from './boardModel';
+import { comicStage, stageFacts } from '../../../shared/comic/stage';
 
 beforeEach(() => {
   vi.spyOn(Date, 'now').mockReturnValue(SAMPLE_NOW);
@@ -393,19 +393,19 @@ describe('ReaderTab: the End card line of a comic made with all its parts', () =
   });
 });
 
-// PROGRAM3 B25 / collisions C-15 (RD-A built the one "drawn" definition; DC-1 verifies it on the loop's fixture): the
-// Read tab and the Pages tab badge say the same number on heist-12p (the reader used to say 7 against the badge's 6).
-describe('ReaderTab: the reader and the Pages badge agree on heist-12p', () => {
-  it('"6 of 12 pages drawn · 1 out of date" beside a Pages badge of 6/12', () => {
+// PROGRAM3 B25 / collisions C-15 (one "drawn" definition; DC-1 verifies it on the loop's fixture): a page with a picture is
+// drawn, changed since or not, so the Read tab, the stage strip and the Board tab say the same number on heist-12p.
+describe('ReaderTab: the reader and the stage strip agree on heist-12p', () => {
+  it('"7 of 12 pages drawn · 1 changed", the strip’s own words', () => {
     vi.spyOn(Date, 'now').mockReturnValue(QA_NOW);
     const doc = makeQaDoc('heist-12p');
-    const { ready, total } = pageProgress(doc);
-    expect(`${ready}/${total}`).toBe('6/12');
+    expect(stageFacts(doc)).toMatchObject({ drawn: 7, current: 6, outOfDate: 1, pages: 12 });
     render(
       <FormFactorProvider value={formFactorFor({ w: 1280, h: 800 })}>
         <ReaderTab studio={makeStudio(doc)} doc={doc} />
       </FormFactorProvider>
     );
-    expect(screen.getByTestId('reader-drawn')).toHaveTextContent(`${ready} of ${total} pages drawn · 1 out of date`);
+    expect(screen.getByTestId('reader-drawn').textContent).toBe('7 of 12 pages drawn · 1 changed');
+    expect(comicStage(doc).progress).toBe('7 of 12 pages drawn · 1 changed');
   });
 });

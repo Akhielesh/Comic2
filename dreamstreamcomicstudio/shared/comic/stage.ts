@@ -7,6 +7,10 @@
 // comes before the plan. Each stage has its own done flag and the current stage is the first one not done, so a
 // hands-on comic that planned first reads "Style" with Plan already ticked, and nothing ever claims a stage early.
 //
+// "Drawn" means there is a picture. A page changed after it was drawn is drawn and changed, so a book with twelve
+// pictures reads "12 pages drawn · 12 changed", never "0 of 12", and what is left of it goes in this order: redraw the
+// changed pages, make the cover, read and publish.
+//
 // The next step only navigates (a board tab, the approval or the draft in the conversation, the composer, or the Share
 // sheet). It never carries an action, so it can never start anything that spends.
 //
@@ -102,11 +106,11 @@ export interface StageFacts {
   /** Pages with a picture the owner can be served (the Draw boundary). */
   drawn: number;
   /**
-   * Drawn pages whose picture is ready and matches its script: the board's own count (the Pages badge and the reader's
-   * "6 of 12 pages drawn", boardModel pageProgress), so every count on a screen agrees. A redraw in flight is not current.
+   * Drawn pages whose picture is ready and matches its script (boardModel pageProgress): the ones with nothing left to
+   * redraw. Never the count of drawn pages (that is `drawn`): a changed page still has its picture.
    */
   current: number;
-  /** Drawn pages whose picture no longer matches its script (the reader's "· 1 out of date"). */
+  /** Drawn pages whose picture no longer matches its script (the words' "· 1 changed"). */
   outOfDate: number;
   /** Pages queued or drawing without a picture yet. */
   drawing: number;
@@ -127,8 +131,8 @@ export interface StageFacts {
   paused: boolean;
   next: StageNextKey;
   /**
-   * Every page is drawn and only the cover is missing: the step reads "Make the cover" instead of "Read and publish". Set
-   * while the comic is not published and the person has not said it has no cover. Words only: the done stages, the counts
+   * Every page is drawn and the cover is missing: once no page is left to redraw, the step reads "Make the cover" instead
+   * of "Read and publish". Set while the comic is not published and the person has not said it has no cover. Words only: the done stages, the counts
    * and the step's key stay what they are (an older app rejects a summary whose key it does not know). Absent before it.
    */
   cover?: 'todo';
@@ -154,11 +158,12 @@ export interface StageStep {
 }
 
 export interface StageView {
+  /** The stage the person is at: the facts' own, or Look while drawn looks wait to be picked. */
   stage: ComicStage;
   /** Every stage is done: the comic is drawn and published. */
   complete: boolean;
   steps: StageStep[];
-  /** "Drawing", "Cover left", "Ready to publish", "Publishing paused", "Published". */
+  /** "Drawing", "Pages changed", "Cover left", "Ready to publish", "Publishing paused", "Published". */
   word: string;
   /** "6 of 12 pages drawn". */
   progress: string;
@@ -201,10 +206,10 @@ const coverLeft = (doc: ComicDoc): boolean => {
 const plannedPage = (page: Page | undefined): boolean => list(page?.panels).length > 0 || !!page?.render?.asset;
 
 /**
- * Where one picture stands, as the stage counts it: `current` is the board's "ready" (the "6" of "6 of 12 pages drawn");
+ * Where one picture stands, as the stage counts it: `current` is the board's "ready", with nothing left to redraw;
  * `out_of_date`, `redrawing` (a redraw in flight) and `redraw_failed` keep an earlier picture the owner can be served, so
  * they count as drawn but not current; `drawing`, `withheld` and `failed` have no picture to show; `planned` and `empty`
- * were never drawn. The side panel's parts tree reads it per page, so its drawn pages are exactly the strip's count.
+ * were never drawn.
  */
 export type PictureStanding = 'current' | 'out_of_date' | 'redrawing' | 'redraw_failed' | 'drawing' | 'withheld' | 'failed' | 'planned' | 'empty';
 
@@ -568,12 +573,20 @@ export const creditStepLabel = (payer: CreditPayer | undefined, young = false): 
   return 'See how to keep drawing';
 };
 
-/** The step before publishing is the cover: every page is drawn, and the cover is not. */
-const coverNext = (facts: StageFacts): boolean => facts.next === 'publish' && facts.cover === 'todo';
+/**
+ * The step before publishing is redrawing: every page has a picture, and some changed after it was drawn. It comes before
+ * the cover, so the book is whole before anything is made on top of it. Words and place only: the step's key stays
+ * `publish` (an older app, or a stored summary, knows no other).
+ */
+export const pagesChanged = (facts: StageFacts): boolean => facts.next === 'publish' && facts.outOfDate > 0;
 
-const nextPlace = (facts: StageFacts): StagePlace => (coverNext(facts) ? 'pages' : NEXT_PLACE[facts.next]);
+/** The step before publishing is the cover: every page is drawn and none is left to redraw, and the cover is not drawn. */
+export const coverNext = (facts: StageFacts): boolean => facts.next === 'publish' && facts.cover === 'todo' && !pagesChanged(facts);
+
+const nextPlace = (facts: StageFacts): StagePlace => (pagesChanged(facts) || coverNext(facts) ? 'pages' : NEXT_PLACE[facts.next]);
 
 const nextLabel = (facts: StageFacts): string => {
+  if (pagesChanged(facts)) return 'Redraw the changed pages';
   if (coverNext(facts)) return 'Make the cover';
   switch (facts.next) {
     case 'review_estimate':
@@ -641,20 +654,24 @@ const nextLabel = (facts: StageFacts): string => {
 };
 
 /**
- * "6 of 12 pages drawn", "All 12 pages drawn", "11 of 12 pages drawn · 1 out of date", "8 of 12 pages drawn · 3 redrawing
- * · 1 redraw failed": the board's count of current pages, then why a drawn page is not current (the reader's out-of-date
- * words, ComicReaderView drawnLabel), so the strip, the Board badge, the reader and the parts tree agree.
+ * "6 of 12 pages drawn", "All 12 pages drawn", "12 pages drawn · 12 changed", "7 of 12 pages drawn · 1 changed · 3
+ * redrawing": the pages with a picture, then what is left to do to them. "All" only when there is nothing left. The
+ * reader counts the same way (ComicReaderView drawnLabel), and so does the Board tab.
  */
 const drawnWords = (facts: StageFacts): string => {
-  const all = facts.current === facts.pages;
-  const base = !all ? `${facts.current} of ${plural(facts.pages, 'page')} drawn` : facts.pages === 1 ? '1 page drawn' : `All ${facts.pages} pages drawn`;
+  const base =
+    facts.drawn < facts.pages
+      ? `${facts.drawn} of ${plural(facts.pages, 'page')} drawn`
+      : facts.current === facts.pages && facts.pages > 1
+        ? `All ${facts.pages} pages drawn`
+        : `${plural(facts.pages, 'page')} drawn`;
   return [base, ...notCurrentWords(facts)].join(' · ');
 };
 
-/** Why drawn pages are not current: "1 out of date", "3 redrawing", "1 redraw failed" (none when every drawn page is). */
+/** What is left to do to drawn pages: "1 changed", "3 redrawing", "1 redraw failed" (none when every picture is current). */
 export const notCurrentWords = (facts: StageFacts): string[] =>
   [
-    facts.outOfDate ? `${facts.outOfDate} out of date` : '',
+    facts.outOfDate ? `${facts.outOfDate} changed` : '',
     facts.redrawing ? `${facts.redrawing} redrawing` : '',
     facts.redrawFailed ? `${facts.redrawFailed} ${facts.redrawFailed === 1 ? 'redraw' : 'redraws'} failed` : ''
   ].filter(Boolean);
@@ -667,11 +684,11 @@ const BENCH_PROGRESS: Readonly<Partial<Record<StageNextKey, string>>> = {
   see_cast: 'Words checked'
 };
 
-const progressWords = (facts: StageFacts): string => {
+const progressWords = (facts: StageFacts, stage: ComicStage): string => {
   if (facts.next === 'follow_planning') return 'The Director is planning';
   const bench = BENCH_PROGRESS[facts.next];
-  if (bench && (facts.stage === 'story' || facts.stage === 'style')) return bench;
-  switch (facts.stage) {
+  if (bench && (stage === 'story' || stage === 'style')) return bench;
+  switch (stage) {
     case 'story':
       // True whatever else is done (a look picked first, a cast): only the story is missing.
       return 'No story yet';
@@ -687,12 +704,25 @@ const progressWords = (facts: StageFacts): string => {
 
 const WORD: Readonly<Record<ComicStage, string>> = { story: 'Story', style: 'Look', plan: 'Pages', draw: 'Drawing', publish: 'Ready to publish' };
 
-const wordOf = (facts: StageFacts, complete: boolean): string => {
+/**
+ * The one word for where the comic stands. In Publish it is what is left, in the order it is done: a run that is drawing,
+ * the pages that changed, the cover, and only then "Ready to publish" (whatever else waits on the person meanwhile).
+ */
+const wordOf = (facts: StageFacts, stage: ComicStage, complete: boolean): string => {
   if (complete) return 'Published';
-  if (facts.stage === 'publish' && facts.paused) return 'Publishing paused';
-  if (facts.stage === 'publish' && facts.cover === 'todo') return 'Cover left';
-  return WORD[facts.stage];
+  if (stage !== 'publish') return WORD[stage];
+  if (facts.paused) return 'Publishing paused';
+  if (facts.next === 'watch_drawing') return WORD.draw;
+  if (facts.outOfDate > 0) return 'Pages changed';
+  return facts.cover === 'todo' ? 'Cover left' : WORD.publish;
 };
+
+/**
+ * The stage the person is at. Drawn looks waiting to be picked put them at Look, even over a set look or a drawn page: the
+ * step asks for the pick, so nothing on the screen says the look is done. Read here, never stored: the facts stay as they
+ * are.
+ */
+const stageAt = (facts: StageFacts, complete: boolean): ComicStage => (facts.next === 'pick_look' && facts.looks > 0 && !complete ? 'style' : facts.stage);
 
 /** "Plan the pages" → "plan the pages", after "Next: " (the strip, the panel, My comics' cards). */
 export const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
@@ -701,13 +731,15 @@ export const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.s
 export function stageView(facts: StageFacts): StageView {
   const done = new Set(facts.done);
   const complete = COMIC_STAGES.every((s) => done.has(s));
-  const steps = COMIC_STAGES.map((stage) => ({ stage, label: STAGE_LABEL[stage], done: done.has(stage), current: stage === facts.stage, place: STAGE_PLACE[stage] }));
-  const word = wordOf(facts, complete);
-  const progress = progressWords(facts);
+  const at = stageAt(facts, complete);
+  if (at !== facts.stage) done.delete(at);
+  const steps = COMIC_STAGES.map((stage) => ({ stage, label: STAGE_LABEL[stage], done: done.has(stage), current: stage === at, place: STAGE_PLACE[stage] }));
+  const word = wordOf(facts, at, complete);
+  const progress = progressWords(facts, at);
   const label = nextLabel(facts);
   const summary = `${word} · ${progress}`;
   return {
-    stage: facts.stage,
+    stage: at,
     complete,
     steps,
     word,
