@@ -42,6 +42,13 @@ export const RunStrip: React.FC<{ steps: readonly RunStep[]; className?: string 
 
 const PIECE = 'block h-[3px] rounded-[var(--ds-radius-chip)] bg-current';
 
+/** Dots that fade out. One place in the app draws them, so they are not in the stylesheet every page loads first. */
+const STILL_TO_COME: React.CSSProperties = {
+  background: 'radial-gradient(circle, currentColor 1.2px, transparent 1.7px) 0 0 / 9px 3px repeat-x',
+  WebkitMaskImage: 'linear-gradient(to right, currentColor, transparent)',
+  maskImage: 'linear-gradient(to right, currentColor, transparent)'
+};
+
 export const RunLine: React.FC<{ steps: readonly RunStep[]; className?: string }> = ({ steps, className }) => (
   <span aria-hidden="true" data-slot="run-line" className={cn('ds-stagger flex h-[3px] w-full items-center gap-1.5', className)}>
     {shown(steps).slice(0, MOST).map((step, i) =>
@@ -56,7 +63,8 @@ export const RunLine: React.FC<{ steps: readonly RunStep[]; className?: string }
     )}
     <span
       data-step="left"
-      className="h-[3px] w-[38%] shrink-0 bg-[radial-gradient(circle,currentColor_1.2px,transparent_1.7px)] bg-[length:9px_3px] bg-repeat-x [mask-image:linear-gradient(to_right,currentColor,transparent)]"
+      className="h-[3px] w-[38%] shrink-0"
+      style={STILL_TO_COME}
     />
   </span>
 );

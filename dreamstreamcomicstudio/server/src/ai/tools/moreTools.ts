@@ -45,6 +45,11 @@ const FILLER = new Set('the and for with from this that these those any some all
 /** What a tool is for, in one sentence. */
 const firstSentence = (text: string): string => (/^[\s\S]{20,220}?[.!?](?=\s|$)/.exec(text.trim())?.[0] ?? text.trim().slice(0, 200)).replace(/\s+/g, ' ');
 
+/** A description says what the tool is for at its start; a long guide after it holds the words of every need. */
+const ABOUT_CHARS = 400;
+/** What the answer may hold, under the engine's limit for one result (CHAT_TOOL_OUTPUT_MAX), where a cut would fall on the parameters. */
+const MAX_WRITTEN = 20_000;
+
 /** The tools closest to a need in words: the catalogue's keywords first, then the words of names and descriptions. */
 export const toolsFor = (need: string, tools: ChatTool[], max = MAX_BROUGHT): ChatTool[] => {
   // "photos" finds "photo"; "a page with" finds nothing by itself.
@@ -53,7 +58,7 @@ export const toolsFor = (need: string, tools: ChatTool[], max = MAX_BROUGHT): Ch
   return tools
     .map((tool) => {
       const name = tool.name.toLowerCase();
-      const about = tool.description.toLowerCase();
+      const about = tool.description.slice(0, ABOUT_CHARS).toLowerCase();
       const score = words.reduce((n, w) => n + (name.includes(w) ? 3 : about.includes(w) ? 1 : 0), (byKeyword.get(tool.name) ?? 0) * 2);
       return { tool, score };
     })
@@ -107,7 +112,15 @@ export const makeMoreTools = (
     const ready = there.length ? `On the table already, call ${there.length > 1 ? 'them' : 'it'} now: ${there.join(', ')}.` : '';
     if (!found.length) return { content: ready || 'No tool here does that. Go on with the tools you have, or without one.' };
     seat(found);
-    const lines = found.map((t) => `- ${t.name}: ${firstSentence(t.description)}${withParameters ? `\n  parameters: ${JSON.stringify(t.parameters)}` : ''}`);
+    // A model that is told its tools in words sees nothing else of them, so it gets each guide whole while there is room.
+    const how = (t: ChatTool): string => (withParameters ? `\n  parameters: ${JSON.stringify(t.parameters)}` : '');
+    let room = MAX_WRITTEN - found.reduce((n, t) => n + how(t).length, 0);
+    const lines = found.map((t) => {
+      const whole = withParameters && t.description.length <= room;
+      const about = whole ? t.description : firstSentence(t.description);
+      room -= about.length;
+      return `- ${t.name}: ${about}${how(t)}`;
+    });
     return { content: `${ready ? `${ready}\n` : ''}On the table from your next step:\n${lines.join('\n')}` };
   }
 });

@@ -270,7 +270,7 @@ const ElementBox: React.FC<{ el: DeckElement; theme: DeckPreviewTheme; flagged: 
     if (line) style.borderTop = `1px solid ${el.stroke || theme.text}`;
     else if (el.stroke) style.border = `1px solid ${el.stroke}`;
   } else if (el.kind === 'image' && el.ref?.kind === 'data' && el.ref.dataUri.startsWith('data:image/')) {
-    body = <img src={el.ref.dataUri} alt={el.alt || 'Picture'} draggable={false} className={`!m-0 !h-full !w-full !max-w-none !rounded-none ${el.fit === 'cover' ? 'object-cover' : 'object-contain'}`} />;
+    body = <img src={el.ref.dataUri} alt={el.alt || 'Picture'} draggable={false} className={`!m-0 !rounded-none ${el.fit === 'cover' ? 'object-cover' : 'object-contain'}`} style={{ width: '100%', height: '100%', maxWidth: 'none' }} />;
   } else if (el.kind === 'image') {
     body = (
       <div className="flex h-full w-full items-center justify-center overflow-hidden text-center" style={{ fontSize: ptToCqw(10), color: theme.text, background: `${theme.text}14` }}>
@@ -456,7 +456,7 @@ export const DeckDraftCard: React.FC<{ data: DeckDraftArtifact }> = ({ data }) =
                 <ChevronRight />
               </IconButton>
             </div>
-            <ol ref={strip} className="!m-0 flex min-w-0 snap-x !list-none gap-2 overflow-x-auto !px-0 pb-1">
+            <ol ref={strip} className="!m-0 flex min-w-0 snap-x gap-2 overflow-x-auto pb-1" style={{ listStyle: 'none', paddingInline: 0 }}>
               {slides.map((slide, i) => (
                 <li key={slide.id} className="!m-0 w-[120px] shrink-0 snap-start">
                   <button

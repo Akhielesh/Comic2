@@ -84,7 +84,8 @@ describe('every tool is within reach', () => {
     const all = [...names(p.tools), ...names(p.spareTools)];
     expect(names(p.tools).length).toBeLessThanOrEqual(14);
     expect(new Set(all).size).toBe(all.length);
-    // Paused for everyone (tools/registry.ts resolveTools): take it off this list when Python is back.
+    // Paused for everyone (tools/registry.ts resolveTools). When Python is back, take it off this list and made_files out
+    // of DEVELOPER_ONLY (components/chat/gallery/widgetCopy.ts).
     const paused = ['run_python'];
     expect(ROUTABLE_TOOL_NAMES.filter((n) => !isConnectorToolName(n) && !all.includes(n))).toEqual(paused);
     expect(all).toContain('deep_research');
@@ -147,6 +148,12 @@ describe('pictures drawn for a page or slides', () => {
 
   it("never from the platform's key for someone on a usage budget", async () => {
     __setMeteringEnabledForTests(true);
+    const p = await prepared(SITE, { keys: { geminiKey: 'platform', geminiByok: false } });
+    expect([...names(p.tools), ...names(p.spareTools)]).not.toContain('generate_image');
+  });
+
+  it('nor for anyone else: nobody asked for these pictures', async () => {
+    __setMeteringEnabledForTests(false);
     const p = await prepared(SITE, { keys: { geminiKey: 'platform', geminiByok: false } });
     expect([...names(p.tools), ...names(p.spareTools)]).not.toContain('generate_image');
   });

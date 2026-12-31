@@ -246,8 +246,19 @@ describe('chat route: build_3d_design on a design turn', () => {
     }
   });
 
+  it('beside a design, words about the object stay with the object', async () => {
+    for (const text of ['Make it so I can rotate the seat', 'Make a knob you can spin', 'Create a hinge so you can click it shut', 'Design the lower deck', 'Make a flight deck on top']) {
+      const p = await prepared('user-1', text, { design3d: STOOL });
+      expect(designTool(p)?.description, text).toContain('Three-leg stool');
+      expect([p.website ?? null, p.slides ?? null], text).toEqual([null, null]);
+    }
+    // A page or slides by name are still what they are.
+    expect((await prepared('user-1', 'Make a landing page for it', { design3d: STOOL })).website).toMatchObject({ mode: 'new' });
+    expect((await prepared('user-1', 'Make a deck about how it is made', { design3d: STOOL })).slides).toMatchObject({ mode: 'new' });
+  });
+
   it('a model of a thing is a design, not a page', async () => {
-    for (const text of ['Make a 3D model of a chess piece', 'Make an interactive 3D model of an engine', 'Design a phone case in 3D']) {
+    for (const text of ['Make a 3D model of a chess piece', 'Make an interactive 3D model of an engine', 'Design a phone case in 3D', 'Make a 3D model of a drone I can rotate', 'Design a drone I can fly indoors']) {
       const p = await prepared('user-1', text);
       expect(designTool(p), text).toBeDefined();
       expect(p.website ?? null, text).toBeNull();

@@ -5,7 +5,7 @@ import { cn } from '../../lib/utils';
 import { SLIDES_LANG } from '../../shared/slideDeck';
 import { isWebPage, PAGE_EDIT_LANG } from '../../shared/websitePage';
 import { LiveDot } from '../ds/LiveDot';
-import { StillArriving } from './answerContext';
+import { AnswerArriving, StillArriving } from './answerContext';
 import { SlidesCard } from './SlidesCard';
 import { WebsiteCard } from './WebsiteCard';
 import { DENSITY, FOCUS_RING, HAIRLINE, MAKING_DOT, MAKING_TEXT, RADIUS_CONTROL } from './studioDesign';
@@ -59,7 +59,9 @@ const PageChange: React.FC<{ arriving: boolean }> = ({ arriving }) => (
 /** A fenced block of an answer: a web page is shown as the page, slides as slides, anything else as code. */
 export const CodeBlock: React.FC<CodeBlockProps> = ({ code, lang }) => {
   const arriving = useContext(StillArriving);
-  if (lang === PAGE_EDIT_LANG) return <PageChange arriving={arriving} />;
+  const answerArriving = useContext(AnswerArriving);
+  // The change goes in when the answer ends, some sentences after its block.
+  if (lang === PAGE_EDIT_LANG) return <PageChange arriving={arriving || answerArriving} />;
   if (lang === SLIDES_LANG) return <SlidesCard code={code} streaming={arriving} />;
   if (isWebPage(code) || (arriving && mayBePage(code, lang))) return <WebsiteCard code={code} streaming={arriving} />;
   return <Snippet code={code} lang={lang} />;

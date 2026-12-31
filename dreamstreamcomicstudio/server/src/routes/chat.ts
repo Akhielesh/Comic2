@@ -91,11 +91,12 @@ import { spokenModelName } from '../../../shared/modelIdentity.js';
 import { hasFreeSuffix } from '../../../shared/pricing.js';
 import type { LimitExceededDetails } from '../../../shared/types/billing.js';
 import { withoutPages } from '../../../shared/websitePage.js';
+import { isOnlyHandled } from '../ai/studio/buildIntent.js';
 import { messageCharLimit, websiteTurnOf, withinHistory, withNewestPageOnly, type WebsiteTurn } from '../ai/studio/websiteBuilder.js';
 import { buildRule, buildTools, websiteGuidance, websiteHoldTokens } from '../ai/studio/websiteGuidance.js';
 import { chatPictures, type ChatPicture } from '../ai/studio/chatPictures.js';
 import { isPictureIntent } from '../ai/studio/pictureIntent.js';
-import { SLIDES_HOLD_TOKENS, slidesGuidance, slidesTurnOf, withNewestSlidesOnly, type SlidesTurn } from '../ai/studio/slideBuilder.js';
+import { isOnlyADeck, SLIDES_HOLD_TOKENS, slidesGuidance, slidesTurnOf, withNewestSlidesOnly, type SlidesTurn } from '../ai/studio/slideBuilder.js';
 import { logger } from '../lib/logger.js';
 import {
   CLIENT_MEMORY_HEADING,
@@ -553,12 +554,6 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
         ? lastUserMessage!.content.map((p) => ('text' in p ? p.text : '')).join(' ')
         : '';
 
-  // A web page to build, or one this chat already has (ai/studio/websiteBuilder.ts).
-  const website = websiteTurnOf(messages);
-  const newPage = website?.mode === 'new';
-  // Slides to make, or some this chat already has (ai/studio/slideBuilder.ts). "A website for my slides" is a website.
-  let slides = newPage ? null : slidesTurnOf(messages);
-
   // The question may be in the message before ("yes, look it up").
   const recentUserText = messages
     .filter((m) => m.role === 'user')
@@ -579,9 +574,20 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // The 3D design this chat already shows (ChatRequest.design3d), read as data: a safe scene, or nothing when it
   // is not a design or is too long to carry. With one, or with a message that asks for one, the turn is a design turn.
   const design3d = design3dOn ? readRequestDesign(body.design3d) : null;
-  // A new page or deck is neither, however 3D it is ("a 3D racing game", "a website for this drone"): the tool waits
-  // in the spare list, one step away.
-  const design3dTurn = design3dOn && !newPage && slides?.mode !== 'new' && (design3d !== null || is3DDesignIntent(lastUserText));
+  const wantsObject = design3dOn && (design3d !== null || is3DDesignIntent(lastUserText));
+
+  // A web page to build, or one this chat already has (ai/studio/websiteBuilder.ts). "A drone I can rotate" and, in a
+  // chat with a design, "a flight deck on top" are the object, not a page or slides.
+  let website = websiteTurnOf(messages);
+  if (wantsObject && website?.mode === 'new' && isOnlyHandled(lastUserText)) website = website.page ? { mode: 'edit', page: website.page } : null;
+  const newPage = website?.mode === 'new';
+  // Slides to make, or some this chat already has (ai/studio/slideBuilder.ts). "A website for my slides" is a website.
+  let slides = newPage ? null : slidesTurnOf(messages);
+  if (design3d !== null && slides?.mode === 'new' && isOnlyADeck(lastUserText)) slides = null;
+
+  // A new page or deck is no design turn, however 3D it is ("a 3D racing game", "a website for this drone"): the tool
+  // waits in the spare list, one step away.
+  const design3dTurn = wantsObject && !newPage && slides?.mode !== 'new';
 
   // Connected-account privacy: does the history already carry connector content (provenance markers,
   // connector tool calls/results, the connector context block, or — for the plain text today's client
@@ -960,6 +966,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   }
   // A new page is fed by tools (facts, pictures, computed data); tools that only show a card wait in the spare list.
   if (toolsEnabledForProvider && newPage) routedToolNames = buildTools(routedToolNames, MAX_MODEL_TOOLS);
+  if (slides?.mode === 'new') routedToolNames = routedToolNames.filter((n) => n !== DESIGN3D_TOOL_NAME);
   // One way to make slides per turn: where the deck tool is switched on (PLATFORM_DOCS), it makes them.
   if (routedToolNames.includes('deck_create')) slides = null;
   // When the user attached files, force run_python onto the table so the model can
@@ -1081,7 +1088,8 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     // (admins, metering off). Everyone else gets their own keys only, and with none the tool
     // answers honestly how to add one ($0).
     const platformImageKeysOk = !meteringEnabled() || (await isUsageExemptAdmin(req));
-    const keys: ImageKeys = platformImageKeysOk
+    // Pictures nobody asked for are drawn on the person's own key alone, whoever they are.
+    const keys: ImageKeys = platformImageKeysOk && !forBuild
       ? imageKeys
       : {
           ...imageKeys,

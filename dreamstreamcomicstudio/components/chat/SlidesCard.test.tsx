@@ -107,6 +107,22 @@ describe('SlidesCard: with a picture of the chat', () => {
     expect(slide.getByRole('img', { name: 'A bee on a leaf' }).getAttribute('src')).toBe(DOT);
   });
 
+  it('waits for one that comes with the end of the answer, instead of calling it lost', () => {
+    const Answer: React.FC<{ turns: ChatTurn[]; streaming: boolean }> = ({ turns, streaming }) => (
+      <ChatPictures.Provider value={useChatPictures(turns)}>
+        <ChatMarkdown text={`Here.\n\n\`\`\`slides\n${code}\n\`\`\`\n\nWant a slide`} streaming={streaming} />
+      </ChatPictures.Provider>
+    );
+    const { rerender } = render(<Answer turns={[]} streaming />);
+    expect(screen.getByText('Making your slides')).toBeTruthy();
+    expect(screen.getByText('Five eyes')).toBeTruthy();
+    expect(screen.queryByText(/could not be put in/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /download \.pptx/i })).toBeNull();
+    rerender(<Answer turns={made} streaming={false} />);
+    expect(screen.queryByText(/could not be put in/)).toBeNull();
+    expect(screen.getByRole('button', { name: /download \.pptx/i })).toBeTruthy();
+  });
+
   it('draws it while the slides are still being written', () => {
     const { container } = render(<Chat turns={made} streaming />);
     expect(container.querySelector('img')?.getAttribute('src')).toBe(DOT);

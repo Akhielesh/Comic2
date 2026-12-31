@@ -109,6 +109,10 @@ export const isSlidesIntent = (text: string): boolean =>
   !CODE.test(text) &&
   (SLIDES.wants(text) || ((NAMED.test(fixTypos(text)) || asSlides(text)) && !/^\s*(?:how|what|why|which|when|where|who|should|is|are|does)\b/i.test(text)) || asksInAnother(text));
 
+const BARE_DECK = /(?<!\b(?:slide|pitch|sales|investor|board|keynote|presentation) )\bdecks?\b(?!\s+(?:about|covering|explaining|presenting|for)\b)/gi;
+/** Nothing says slides but the word deck: beside a 3D design of a boat (tools/design3d.ts) it is the boat's. */
+export const isOnlyADeck = (text: string): boolean => isSlidesIntent(text) && !isSlidesIntent(text.replace(BARE_DECK, 'part'));
+
 /** "Make slides about tides" beside a deck about bees: a subject of its own, not "the slides" or "more slides". */
 const OWN_SUBJECT = /\bslides\s+(?:about|on|covering)\b/i;
 const THOSE_SLIDES = /\b(?:the|these|those|my|our|more|extra|additional)\s+(?:\w+\s+)?slides\b/i;
@@ -210,7 +214,7 @@ const DECK_RULES = `DIRECT IT like an art director with a point of view.
 - Note: on most slides, two or three sentences to say, never the slide read out.
 
 MAKE IT TRUE AND RICH
-- First use any tool you have that makes the deck better: search the web, read pages, fetch real data, compute in Python. What you find goes in with a Source: line.
+- First use any tool you have that makes the deck better: search the web, read pages, fetch real data, do the calculations. What you find goes in with a Source: line.
 - With a tool that draws pictures, draw the cover: 16:9, one strong subject, the mood of the theme, no words in it. One more where words fail.
 - Figures, quotes and anything recent come from the user or a tool. Without a tool, use only figures any textbook gives, and say after the deck that they come from memory and need checking. For a missing one write a placeholder such as [revenue 2025], and never chart it.
 - Write in the user's language, but leave theme, Note, Source, stat, when, chart and statement before their colon in English.`;

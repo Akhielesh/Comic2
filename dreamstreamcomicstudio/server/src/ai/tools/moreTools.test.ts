@@ -90,4 +90,19 @@ describe('more_tools', () => {
     const tool = makeMoreTools(rest, () => undefined, { withParameters: true });
     expect((await tool.execute({ names: ['get_weather'] })).content).toContain('"location"');
   });
+
+  it('and the whole guide of each, as far as there is room', async () => {
+    const guide = (name: string, chars: number) => mcp(name, `Builds things for a garden. ${'How to do it well. '.repeat(chars / 19)}The last rule of ${name}.`);
+    const tool = makeMoreTools([guide('short', 9_000), guide('second', 9_000), guide('third', 9_000)], () => undefined, { withParameters: true });
+    const { content } = await tool.execute({ names: ['short', 'second', 'third'] });
+    expect(content).toContain('The last rule of second.');
+    expect(content).toContain('- third: Builds things for a garden.\n  parameters:');
+    expect(content.length).toBeLessThan(24_000);
+  });
+
+  it('a long guide does not make a tool fit every need', () => {
+    expect(rest.map((t) => t.name)).toContain('build_3d_design');
+    for (const need of ['draw a picture', 'compute statistics from a list of numbers']) expect(toolsFor(need, rest).map((t) => t.name), need).not.toContain('build_3d_design');
+    expect(toolsFor('a 3D model of a drone', rest)[0].name).toBe('build_3d_design');
+  });
 });

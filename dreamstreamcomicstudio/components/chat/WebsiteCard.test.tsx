@@ -364,9 +364,13 @@ describe('what a page brings in', () => {
     expect(screen.getByText(/Replace the hours/)).toBeTruthy();
     expect(screen.getByText('Getting the page ready')).toBeTruthy();
     expect(frame()).toBeNull();
+    // A file saved now would have a grey box in the picture's place.
+    const download = () => screen.getByRole('button', { name: 'Download' }) as HTMLButtonElement;
+    expect(download().disabled).toBe(true);
     chat.hold([{ id: 't', images: [{ url: picture, prompt: 'a loaf' }] } as unknown as ChatTurn]);
     rerender(answer(text.length, false));
     expect(frame().srcdoc).toContain(picture);
+    expect(download().disabled).toBe(false);
   });
 
   it('copying the short code says what is only in the file', async () => {
@@ -450,6 +454,11 @@ describe('a block of an answer', () => {
     const { rerender } = render(<ChatMarkdown text={text.slice(0, 900)} streaming />);
     rerender(<ChatMarkdown text={text} streaming={false} />);
     expect(screen.getByText('Trying it out')).toBeTruthy();
+  });
+  it('a change is on its way until the whole answer is there', () => {
+    render(<ChatMarkdown text={'```html-edit\n<<<<<<< SEARCH\na\n=======\nb\n>>>>>>> REPLACE\n```\n\nThe header is now'} streaming />);
+    expect(screen.getByRole('status').textContent).toBe('Updating the page');
+    expect(screen.queryByText(/was not finished/)).toBeNull();
   });
   it('a change that never reached the page says so', () => {
     render(<ChatMarkdown text={'```html-edit\n<<<<<<< SEARCH\na\n=======\nb\n>>>>>>> REPLACE\n```'} />);

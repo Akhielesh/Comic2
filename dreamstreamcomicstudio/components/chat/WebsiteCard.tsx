@@ -44,6 +44,8 @@ interface PageToRun {
   /** The code it uses did not arrive. */
   failed: boolean;
   retry: () => void;
+  /** One of its pictures comes with the end of the answer. */
+  waiting: boolean;
   /** The same page as a file that works alone. */
   file: () => Promise<string>;
 }
@@ -65,9 +67,10 @@ const usePageToRun = (html: string, { near, arriving }: { near: boolean; arrivin
   const ready = needsCode ? mine?.page : html;
   // A picture made for this answer comes with the answer's end, some sentences after the page: the page waits for it
   // instead of opening twice.
-  const page = useMemo(() => (ready === undefined || (missing && arriving) ? null : fill(ready)), [ready, missing, arriving, fill]);
+  const waiting = missing && arriving;
+  const page = useMemo(() => (ready === undefined || waiting ? null : fill(ready)), [ready, waiting, fill]);
   const file = useCallback(async () => fill(needsCode ? await withPageLibraries(html) : html), [fill, needsCode, html]);
-  return { page, failed: Boolean(mine) && ready === undefined, retry: () => setTries((n) => n + 1), file };
+  return { page, failed: Boolean(mine) && ready === undefined, retry: () => setTries((n) => n + 1), waiting, file };
 };
 
 /** How long a page that went away has to be back by itself, as after a reload, before it counts as gone to another site. */
@@ -215,7 +218,7 @@ const useCopyCode = (html: string): { copied: string; copy: () => Promise<void> 
   return { copied, copy };
 };
 
-const PageActions: React.FC<{ html: string; file: PageToRun['file']; code: ReturnType<typeof useCopyCode>; children?: React.ReactNode }> = ({ html, file, code: { copied, copy }, children }) => {
+const PageActions: React.FC<{ html: string; run: PageToRun; code: ReturnType<typeof useCopyCode>; children?: React.ReactNode }> = ({ html, run: { file, waiting }, code: { copied, copy }, children }) => {
   const [saving, setSaving] = useState<'busy' | 'failed' | null>(null);
   const save = async () => {
     setSaving('busy');
@@ -234,7 +237,7 @@ const PageActions: React.FC<{ html: string; file: PageToRun['file']; code: Retur
         {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
       </IconButton>
       {children}
-      <Button type="button" variant="outline" size="sm" disabled={saving === 'busy'} onClick={save}>
+      <Button type="button" variant="outline" size="sm" disabled={saving === 'busy' || waiting} onClick={save}>
         <Download className="size-3.5" /> {saving === 'failed' ? 'Try again' : 'Download'}
       </Button>
     </div>
@@ -288,7 +291,7 @@ const PageVerdict: React.FC<{ html: string; whole: boolean; trying: boolean; tri
   if (!trial) return <span className={cn(text, MUTED)}>Say what to change and it is rebuilt here.</span>;
   const problem = pageProblem(trial);
   return (
-    <div role="status" className="flex min-w-0 flex-1 basis-64 flex-wrap items-center gap-x-3 gap-y-2 sm:justify-end">
+    <div role="status" className="flex min-w-0 flex-1 basis-60 flex-wrap items-center gap-x-3 gap-y-2 sm:justify-end">
       <span className={cn('flex min-w-0 items-start gap-2.5', problem ? INK : MUTED)}>
         <RunStrip steps={trialSteps(trial)} className="mt-[3px]" />
         <span className={text}>{problem ?? trialWords(trial)}</span>
@@ -395,7 +398,7 @@ const FinishedPage: React.FC<{ html: string; whole: boolean; arriving: boolean }
     <div ref={card} data-surface="" className={cn('my-2 overflow-hidden animate-fade-in', SECTION_CARD)}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
         <PageName note={said}><div className={PAGE_TITLE}>{title}</div></PageName>
-        <PageActions html={html} file={run.file} code={code}>
+        <PageActions html={html} run={run} code={code}>
           {game ? (
             <Button ref={opener} type="button" size="sm" onClick={open}>
               <Play className="size-3.5" /> Play
@@ -409,7 +412,7 @@ const FinishedPage: React.FC<{ html: string; whole: boolean; arriving: boolean }
       </div>
       <div className="border-y border-[var(--ds-hairline-soft)]">
         {/* One live copy at a time: the card rests while the page is open at full size. */}
-        {near && !full ? body('h-[min(26rem,70vh)]') : <div className="h-[min(26rem,70vh)] bg-[var(--ds-well)]" />}
+        <div className="h-[78vh] max-h-[420px] overflow-hidden bg-[var(--ds-well)]">{near && !full ? body('h-full') : null}</div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2">
         {views('How to show the page')}
@@ -422,13 +425,13 @@ const FinishedPage: React.FC<{ html: string; whole: boolean; arriving: boolean }
           aria-describedby={undefined}
           onCloseAutoFocus={() => opener.current?.focus()}
           scrimClassName="p-2 sm:p-4"
-          className="flex h-[calc(var(--app-h,100dvh)-1rem)] max-h-none max-w-none flex-col gap-0 overflow-hidden p-0 sm:h-[calc(var(--app-h,100dvh)-2rem)]"
+          className="flex h-[var(--app-h,100dvh)] max-h-[calc(var(--app-h,100dvh)-2rem)] max-w-none flex-col gap-0 overflow-hidden p-0"
         >
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[var(--ds-hairline)] px-3 py-2">
             <PageName note={said}><DialogTitle className={PAGE_TITLE}>{title}</DialogTitle></PageName>
             {/* A phone keeps the room for the page: closing it stands by the name, and the card has the rest. */}
             <div className="order-1 sm:order-none">{views('How to show the page at full size')}</div>
-            <div className="hidden sm:block"><PageActions html={html} file={run.file} code={code} /></div>
+            <div className="hidden sm:block"><PageActions html={html} run={run} code={code} /></div>
             <DialogClose asChild>
               <IconButton label="Close" size="sm">
                 <X className="size-4" />

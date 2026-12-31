@@ -35,10 +35,11 @@ const APP = makeIntent(
     // A model of a thing ("a 3D model of a chess piece", "a 3D car") is no page: tools/design3d.ts builds those.
     `3-?d\\s+(?:[\\p{L}\\p{N}-]+\\s+){0,3}?(?:${LOOKED_THROUGH}|viewers?|ocean|forest)`,
     '(?:html5?|css|canvas|svg|web ?gl|three\\.?js) (?:animations?|demos?|effects?|art|scenes?|pages?|version|file|code)',
-    // "a visualisation of the solar system I can fly through"
-    '\\p{L}+(?=\\s[^.!?\\n]{0,80}\\b(?:i|we|you|people|users|kids|they|she|he) can (?:fly|click|drag|rotate|spin|zoom|steer|interact|poke|play (?:online|here|in (?:the|my|a) browser|with (?:the|my) (?:keyboard|mouse)))\\b)'
+    '\\p{L}+(?=\\s[^.!?\\n]{0,80}\\b(?:i|we|you|people|users|kids|they|she|he) can play (?:online|here|in (?:the|my|a) browser|with (?:the|my) (?:keyboard|mouse))\\b)'
   ].join('|')
 );
+/** "A visualisation of the solar system I can fly through". Also "a chair I can rotate": see isOnlyHandled. */
+const HANDLED = makeIntent('\\p{L}+(?=\\s[^.!?\\n]{0,80}\\b(?:i|we|you|people|users|kids|they|she|he) can (?:fly|click|drag|rotate|spin|zoom|steer|interact|poke)\\b)');
 
 /** "Make me a small web …": a verb that builds, and nothing but plain words up to the thing. */
 const plainly = (verbs: string): string =>
@@ -147,14 +148,20 @@ export const isWebsiteIntent = (text: string): boolean => {
   return PAGE.wants(text) || isPlainPage(said) || askedInAny(text, THEIR_PAGES) || /^(?:web|site|page)/.test(hindiThing(text));
 };
 
-/** The message asks for something to play or use that runs in a browser. */
-export const isAppIntent = (text: string): boolean => {
+const readsAsApp = (text: string, handled: boolean): boolean => {
   const said = instructionIn(text);
   if (ELSEWHERE.test(said) || LOOKING.test(said) || NO_SCREEN.test(said)) return false;
+  if (handled && HANDLED.wants(text)) return true;
   if (APP.wants(text) || isPlainApp(said) || (PLAYED.test(said) && PAGE.wants(text))) return true;
   if (askedInAny(text, THEIR_APPS) || /^(?:game|khel|app|calc)/.test(hindiThing(text))) return true;
   return (CODE_FOR.test(said) || HTML_FILE.test(said) || MOCKUP.test(said)) && !ASKS_ABOUT.test(said);
 };
+
+/** The message asks for something to play or use that runs in a browser. */
+export const isAppIntent = (text: string): boolean => readsAsApp(text, true);
+
+/** Nothing says page or app but that they can turn, fly or click it: in a design turn (tools/design3d.ts) it is the object. */
+export const isOnlyHandled = (text: string): boolean => isAppIntent(text) && !readsAsApp(text, false) && !isWebsiteIntent(text);
 
 // ── In a chat that has a page ────────────────────────────────────────────────
 
@@ -185,7 +192,7 @@ export const asksForAnother = (text: string): boolean => {
   const said = instructionIn(text);
   if ((ABOUT_IT.test(said) || isPartOfIt(said)) && !MATERIAL.test(text)) return false;
   if (TROUBLE.test(said) && !ONE_MORE.test(said)) return false;
-  return PAGE.another(text) || APP.another(text) || isPlainPage(said) || isPlainApp(said) || THEIR_ANOTHER.test(text) || Boolean(hindiThing(text));
+  return PAGE.another(text) || APP.another(text) || HANDLED.another(text) || isPlainPage(said) || isPlainApp(said) || THEIR_ANOTHER.test(text) || Boolean(hindiThing(text));
 };
 
 /** An earlier version by its name: "the old design", "my first version". Not "my old high score". */

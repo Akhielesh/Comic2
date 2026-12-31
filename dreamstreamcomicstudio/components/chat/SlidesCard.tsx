@@ -5,6 +5,7 @@ import { pictureIdsIn } from '../../shared/pagePictures';
 import { deckFromSlides, slidesDeck, type PictureOf, type SlidesDeck } from '../../shared/slideDeck';
 import { LiveDot } from '../ds/LiveDot';
 import { DeckDraftCard, SlidePreview } from './artifacts/DeckDraftCard';
+import { AnswerArriving } from './answerContext';
 import { ChatPictures } from './chatPictures';
 import { MAKING_DOT, MAKING_TEXT, SECTION_CARD } from './studioDesign';
 
@@ -59,9 +60,12 @@ const missingFrom = ({ leftOut, lost }: SlidesDeck): string[] => [
 ];
 
 const FinishedSlides: React.FC<{ code: string }> = ({ code }) => {
+  const answerArriving = useContext(AnswerArriving);
   const pictureOf = usePictureOf(code);
   const made = useMemo(() => slidesDeck(code, pictureOf), [code, pictureOf]);
   if (!made) return <p className="my-2 text-[13px] text-[var(--ds-muted)]">These slides did not arrive. Ask for them again.</p>;
+  // A picture made for this answer comes with the answer's end: no word of a lost one, and no file without it, before that.
+  if (answerArriving && made.lost) return <MakingSlides code={`${code}\n`} />;
   return (
     <div className="my-2">
       <DeckDraftCard data={{ draftId: 'slides', deck: made.deck, overlaps: [], governed: true }} />

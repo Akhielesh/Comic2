@@ -87,7 +87,7 @@ export const ReadFirst: React.FC<{ notes: readonly AnswerNote[]; onOpenKeys?: ()
         ))}
       </ul>
       {more > 0 || needsKey ? (
-        <div className="mt-2.5 flex flex-wrap items-center gap-2 pl-[15px]">
+        <div className="mt-2.5 flex flex-wrap items-center gap-2 pl-4">
           {needsKey ? <Button type="button" variant="outline" size="sm" onClick={onOpenKeys}>Open API settings</Button> : null}
           {more > 0 ? (
             <Button type="button" variant="ghost" size="sm" aria-expanded={open} className={needsKey ? undefined : '-ml-2.5'} onClick={() => setOpen((v) => !v)}>
