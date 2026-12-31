@@ -34,6 +34,14 @@ const resetComposerDrafts = (): void => {
 beforeEach(resetComposerDrafts);
 afterEach(resetComposerDrafts);
 
+// Settings › Profile keeps what was typed for the visit (components/account/profileDraft.ts), in module memory only:
+// every test starts with nothing typed.
+const resetProfileDrafts = (): void => {
+  (globalThis as { __resetProfileDraftsForTests?: () => void }).__resetProfileDraftsForTests?.();
+};
+beforeEach(resetProfileDrafts);
+afterEach(resetProfileDrafts);
+
 // Coming back (RES-1) is page-scope too: the resume coordinator's listeners and lanes (services/resume.ts) and the comic
 // a studio last showed (components/comicstudio/live/studioSnapshot.ts, which a studio mounting for the same comic shows
 // at once). Every test starts with neither.
