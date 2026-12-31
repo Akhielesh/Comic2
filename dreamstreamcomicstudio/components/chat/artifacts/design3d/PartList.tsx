@@ -71,6 +71,9 @@ const Marks: React.FC<{ changed: boolean; level?: CheckLevel }> = ({ changed, le
 
 const ShareBar: React.FC<{ share: number }> = ({ share }) => <span aria-hidden className="absolute bottom-0 left-2 h-0.5 rounded-full d3-bar" style={{ width: `calc((100% - 1rem) * ${share.toFixed(4)})` }} />;
 
+/** A row that is hidden or filtered out goes quiet and stays readable: it can still be picked, so its words are never faded. */
+const nameInk = (quiet: boolean): string => (quiet ? 'text-[var(--ds-muted)]' : 'text-[var(--ds-ink)]');
+
 export const PartList: React.FC<PartListProps> = ({ solved, order, selected, hidden, ghost, levels, changed, onSelect, onToggleHidden, finding }) => {
   const whole = useMemo(() => assembliesOf(solved), [solved]);
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
@@ -119,10 +122,9 @@ export const PartList: React.FC<PartListProps> = ({ solved, order, selected, hid
           title={`${shareWords(share)} of the design's mass`}
           className={cn(ROW, HOVER_ROW, FOCUS_RING, id === selected && 'bg-[var(--ds-well-strong)]')}
         >
-          {/* The row dims, not the button: a control must stay plain to see and to press. */}
-          <span aria-hidden className={cn('flex min-w-0 flex-1 items-center gap-2', out ? 'opacity-40' : off && 'opacity-60')}>
-            <span className="size-2.5 shrink-0 rounded-full border border-[var(--ds-hairline)]" style={{ background: partColor(sp.part) }} />
-            <span className="min-w-0 flex-1 truncate text-[var(--ds-ink)]">{name}</span>
+          <span aria-hidden className="flex min-w-0 flex-1 items-center gap-2">
+            <span className={cn('size-2.5 shrink-0 rounded-full border border-[var(--ds-hairline)]', (out || off) && 'opacity-30')} style={{ background: partColor(sp.part) }} />
+            <span className={cn('min-w-0 flex-1 truncate', nameInk(out || off))}>{name}</span>
             <Marks changed={changed.has(id)} level={level} />
             {count > 1 && <span className="shrink-0 tabular-nums text-[var(--ds-muted)]">× {count}</span>}
             <span className="w-14 shrink-0 text-right tabular-nums text-[var(--ds-muted)]">{massWords(massOfAll(sp))}</span>
@@ -161,9 +163,9 @@ export const PartList: React.FC<PartListProps> = ({ solved, order, selected, hid
       <li key={`whole:${a.id}`} data-component={a.id} data-ghost={out || undefined}>
         <div className="flex min-w-0 items-center gap-1">
           <button type="button" onClick={() => flip(a.id)} aria-expanded={open} title={`${shareWords(share)} of the design's mass`} className={cn(ROW, HOVER_ROW, FOCUS_RING)}>
-            <span aria-hidden className={cn('flex min-w-0 flex-1 items-center gap-2', out ? 'opacity-40' : off && 'opacity-60')}>
+            <span aria-hidden className="flex min-w-0 flex-1 items-center gap-2">
               <ChevronRight className={cn('-mx-0.5 size-3.5 shrink-0 text-[var(--ds-muted)] transition-transform motion-reduce:transition-none', open && 'rotate-90')} />
-              <span className="min-w-0 flex-1 truncate font-medium text-[var(--ds-ink)]">{a.name}</span>
+              <span className={cn('min-w-0 flex-1 truncate', out || off ? nameInk(true) : cn('font-medium', nameInk(false)))}>{a.name}</span>
               <Marks changed={isNew} level={level} />
               <span className="shrink-0 tabular-nums text-[var(--ds-muted)]">{parts.length} parts</span>
               <span className="w-14 shrink-0 text-right tabular-nums text-[var(--ds-muted)]">{massWords(mass)}</span>

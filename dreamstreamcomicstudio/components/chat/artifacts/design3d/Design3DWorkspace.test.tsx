@@ -115,6 +115,18 @@ describe('over the flat drawing (no 3D in this browser)', () => {
     expect(document.querySelectorAll('[data-part][data-ghost]').length).toBe(0);
   });
 
+  it('keeps the words of a filtered-out or hidden row, and the counts in the filters, at full strength', async () => {
+    await mount(<Design3DCard data={DRONE_DESIGN_DEMO} />);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Hide / })[0]);
+    fireEvent.click(screen.getByRole('button', { name: /^Named by a check/ }));
+    expect(document.querySelectorAll('[data-part][data-ghost]').length).toBeGreaterThan(0);
+    // Muted text faded again falls under the contrast a label needs. Only wordless things, such as a swatch, may fade.
+    const card = document.querySelector('[data-part-count]')!.closest('div.min-w-0.space-y-2')!.parentElement!;
+    const faded = [...card.querySelectorAll('[class*="opacity-"]')].filter((el) => /(^|\s)opacity-\d/.test(el.getAttribute('class') ?? ''));
+    expect(faded.length).toBeGreaterThan(0);
+    expect(faded.filter((el) => el.textContent?.trim()).map((el) => el.textContent)).toEqual([]);
+  });
+
   it('searches the parts by name', async () => {
     await mount(<Design3DCard data={DRONE_DESIGN_DEMO} />);
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search the parts by name' }), { target: { value: 'standoff' } });

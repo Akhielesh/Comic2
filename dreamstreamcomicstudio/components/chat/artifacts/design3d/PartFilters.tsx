@@ -18,6 +18,9 @@ const ORDERS: { value: PartOrder; label: string }[] = [
 
 const chip = (on: boolean): string => `${cn(FILTER_CHIP, on ? FILTER_CHIP_ON : cn(CHIP_VARIANT.outline, 'hover:border-[var(--ds-control-border-hover)] hover:text-[var(--ds-ink)]'))} ${FOCUS_RING}`;
 
+/** The figure in a chip is set apart by its weight. Never by fading it: the chip's words are muted already. */
+const COUNT = 'font-normal tabular-nums';
+
 /** One kind of filter with several choices: a chip that opens a list to tick. */
 const FacetMenu: React.FC<{ label: string; noun: string; facets: Facet[]; chosen: readonly string[]; onChange: (next: string[]) => void }> = ({ label, noun, facets, chosen, onChange }) => {
   const count = chosen.length;
@@ -29,7 +32,7 @@ const FacetMenu: React.FC<{ label: string; noun: string; facets: Facet[]; chosen
           <span className="sr-only">{count ? `${label}: ${count} chosen` : `${label}: every ${noun}`}</span>
           <span aria-hidden>{label}</span>
           {count > 0 && (
-            <span aria-hidden className="tabular-nums opacity-80">
+            <span aria-hidden className={COUNT}>
               {count}
             </span>
           )}
@@ -55,7 +58,7 @@ const Toggle: React.FC<{ on: boolean; label: string; spoken: string; count: numb
       {icon}
     </span>
     <span aria-hidden>{label}</span>
-    <span aria-hidden className="tabular-nums opacity-80">
+    <span aria-hidden className={COUNT}>
       {count}
     </span>
     <span className="sr-only">{`${spoken}, ${count} ${count === 1 ? 'part' : 'parts'}`}</span>
