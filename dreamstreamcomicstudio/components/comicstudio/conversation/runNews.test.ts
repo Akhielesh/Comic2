@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { Card, ComicDoc, Msg, RenderState } from '../../../shared/comic/doc';
+import { stageFacts } from '../../../shared/comic/stage';
 import { makeSampleDoc } from './testing/fixtures';
 import { drawingRunOf, latestRunOf, newsWords, runEnded, runLine, runOfMessage, runStarted } from './runNews';
 
@@ -124,15 +125,20 @@ describe('a run that finishes the book counts the whole book', () => {
     expect(runStarted(drawingRunOf(d)!)).toBe('Drawing 3 pages.');
     d.pages[1].render = { ...render('drawn', 'new.png'), history: [old(2)] };
     expect(line(d)).toBe('1 of 3 pages drawn');
-    // "Draw the rest" of a book where one page changed: two of its three pages have never been drawn.
+    // "Draw the rest" of a book where one page changed: it has a picture already, the other two have none.
     const mixed = book(['kept', 'drawing', 'queued', 'queued'], 2);
     mixed.pages[1].render = { ...mixed.pages[1].render, asset: old(2) };
-    expect(line(mixed)).toBe('1 of 4 pages drawn');
+    expect(line(mixed)).toBe('2 of 4 pages drawn');
+    // The strip and the board count the same way.
+    expect(stageFacts(mixed).drawn).toBe(2);
     // Its Stop puts the old picture back: that page still has one.
     mixed.pages[1].render = { ...render('kept', 'before.png') };
     mixed.pages[2].render = render('drawn', 'p3.png');
     mixed.pages[3].render = { status: 'pending', history: [] } as never;
     expect(end(mixed)).toBe('Drawing has stopped. 3 of 4 pages are drawn. The chat says what happened.');
+    // Only the new take of the changed page is missing: every page has a picture, and the run did not finish.
+    mixed.pages[3].render = render('drawn', 'p4.png');
+    expect(end(mixed)).toBe('Drawing has stopped. 2 of 3 pages are drawn. The chat says what happened.');
   });
 
   it('other pages are still to be drawn, or held back: the run counts its own', () => {

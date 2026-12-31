@@ -41,16 +41,15 @@ const drawnBefore = (page: Page, since: number): boolean =>
 
 /**
  * The whole book's count for a run over `ids`: some of them had no picture before it (`since`), and every other page of
- * the book has one already. Null for a redraw, for a book with other pages still to draw, and when the run is the book.
+ * the book has one already. A page with a picture is drawn, also while a new one is made (shared/comic/stage.ts counts
+ * the same way, so the strip and this line agree). Null for a redraw, for a book with other pages still to draw, and when
+ * the run is the book.
  */
 const bookCount = (doc: ComicDoc, ids: ReadonlySet<string>, since: number | undefined): RunState['book'] | null => {
   const others = doc.pages.filter((p) => !ids.has(p.id));
   if (typeof since !== 'number' || !others.length || !others.every(hasPicture)) return null;
-  const mine = doc.pages.filter((p) => ids.has(p.id));
-  if (mine.every((p) => drawnBefore(p, since))) return null;
-  // A picture that was put back (a Stop, a new take that failed) is still the page's picture.
-  const there = mine.filter((p) => ['drawn', 'kept'].includes(progressState(p.render, since)));
-  return { total: doc.pages.length, drawn: others.length + there.length };
+  if (doc.pages.every((p) => !ids.has(p.id) || drawnBefore(p, since))) return null;
+  return { total: doc.pages.length, drawn: doc.pages.filter(hasPicture).length };
 };
 
 const runOf = (doc: ComicDoc, card: RendersCard): RunState | null => {
@@ -133,8 +132,9 @@ export const runStarted = (run: RunState): string => (run.total === 1 ? `Drawing
 /** Said once when it ends: what is there, and that the chat says the rest. */
 export const runEnded = (run: RunState): string => {
   if (run.total === 1) return run.drawn ? `${one(run).replace(/^./, (c) => c.toUpperCase())} is drawn.` : 'Drawing has stopped. The chat says what happened.';
-  const { total, drawn } = countOf(run);
-  if (run.drawn === run.total) return `All ${count(total, run.noun)} are drawn.`;
+  if (run.drawn === run.total) return `All ${count(countOf(run).total, run.noun)} are drawn.`;
+  // Every page has a picture and only a new take is missing: the run's own count says so, never "4 of 4 pages".
+  const { total, drawn } = run.book && run.book.drawn < run.book.total ? run.book : run;
   return `Drawing has stopped. ${drawn} of ${count(total, run.noun)} ${drawn === 1 ? 'is' : 'are'} drawn. The chat says what happened.`;
 };
 

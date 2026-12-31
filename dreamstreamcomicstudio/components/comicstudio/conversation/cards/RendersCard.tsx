@@ -18,9 +18,9 @@
 // next. A page to look at carries a mark on its picture (RendersCard.attention) and is picked first; a tap on a small
 // picture picks its page, and a tap on the picked one opens it. With every page there, the row is the result and no line
 // of the card's own says it again. Otherwise the card's own line ("6 of 8 pages drawn · 2 not drawn", with View) shows
-// under words that don't say it, and its Try again line only when the reply has no Try again chip. Only a picture this run drew and the owner can see counts as drawn: "7 of 8 pages
-// drawn · 1 withheld", "5 of 8 pages drawn · 3 show earlier pictures" (a stopped redraw), "3 pages not drawn" (stopped
-// before anything landed; no View).
+// under words that don't say it, and its Try again line only when the reply has no Try again chip. Only a picture this
+// run drew and the owner can see counts as drawn: "7 of 8 pages drawn · 1 withheld", "5 of 8 pages drawn · 3 show earlier
+// pictures" (a stopped redraw), "3 pages not drawn" (stopped before anything landed; no View).
 //
 // Everything is read from the stored doc (renderProgress.ts), so a remount — the studio reloading the doc — shows the
 // same card; the Details choice and the picked page are kept per card for the session. No shimmer anywhere (reduced motion or not): the
