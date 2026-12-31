@@ -235,6 +235,7 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
             busy={isPending('approve')}
             disabled={deciding}
             aria-label={spendButtonName(approveShown, 'every step')}
+            data-book-approve
             onClick={approve}
           >
             {approveShown}

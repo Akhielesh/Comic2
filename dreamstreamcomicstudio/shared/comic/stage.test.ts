@@ -240,7 +240,7 @@ describe('stage boundaries', () => {
     doc.cover.render = render('ready', picture());
     expect(comicStage(doc).stage).toBe('publish');
     // Both pages have a picture and one changed: never "All 2", never "1 of 2", never "Ready to publish".
-    expect(comicStage(doc).line).toBe('Pages changed · 2 pages drawn · 1 changed · Next: redraw the changed pages');
+    expect(comicStage(doc).line).toBe('Page changed · 2 pages drawn · 1 changed · Next: redraw the changed page');
     expect(stageFacts(doc)).toMatchObject({ drawn: 2, current: 1, outOfDate: 1 });
     // A ready picture whose script changed since it was drawn is out of date too (boardModel pageVisualStatus).
     doc.pages[1].render = { ...render('ready', picture()), specHash: 'an-older-script' };
@@ -274,7 +274,7 @@ describe('stage boundaries', () => {
     const facts = stageFacts(doc);
     expect(facts).toMatchObject({ next: 'publish', cover: 'todo', outOfDate: 1 });
     expect([pagesChanged(facts), coverNext(facts)]).toEqual([true, false]);
-    expect(comicStage(doc)).toMatchObject({ word: 'Pages changed', next: { key: 'publish', label: 'Redraw the changed pages', place: 'pages' } });
+    expect(comicStage(doc)).toMatchObject({ word: 'Page changed', next: { key: 'publish', label: 'Redraw the changed page', place: 'pages' } });
     expect(roundTrip(facts)).toEqual(facts);
     // Redrawn: the cover is what is left.
     doc.pages[1].render = render('ready', picture());
@@ -289,7 +289,7 @@ describe('stage boundaries', () => {
     drawnPages(doc, 3);
     doc.pages[0].render = render('stale', picture());
     doc.gate = { id: 'g1', action: { type: 'render_pages' }, title: 'Draw', summary: '', estimateUsd: 0.4, imageCount: 1, model: 'm', createdAt: NOW, status: 'open', reason: 'policy' };
-    expect(comicStage(doc).line).toBe('Pages changed · 3 pages drawn · 1 changed · Next: check the price');
+    expect(comicStage(doc).line).toBe('Page changed · 3 pages drawn · 1 changed · Next: check the price');
   });
 
   it('a published comic with changed pages stays published, and its step is its own', () => {

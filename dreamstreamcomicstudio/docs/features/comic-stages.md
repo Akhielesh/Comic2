@@ -62,7 +62,7 @@ picture the content check withheld.
 | Plan | Pages | No pages planned yet · P of N pages planned · N pages planned | Plan the pages · Plan the rest · Review the plan (Pages tab) |
 | Draw | Drawing | D of N pages drawn (· K changed · R redrawing · F redraw failed) | Watch the pages draw · Review N withheld pages · Review N failed pages · Review N failed redraws · Draw the pages · Draw the rest (Pages tab) |
 | Publish, a redraw running | Drawing | N pages drawn · R redrawing (· K changed · F redraw failed) | Watch the pages draw (Pages tab) |
-| Publish, pages changed | Pages changed | N pages drawn · K changed | Redraw the changed pages (Pages tab) |
+| Publish, pages changed | Pages changed | N pages drawn · K changed | Redraw the changed pages, or the changed page when it is one (Pages tab) |
 | Publish, only the cover left | Cover left | All N pages drawn | Make the cover (Pages tab) |
 | Publish | Ready to publish | All N pages drawn (or N pages drawn · F redraw failed) | Read and publish (Read tab), or Review N failed redraws after one failed (Pages tab) |
 | Publish, paused | Publishing paused | N pages drawn, with what is left to do to them | See why it is paused (Share sheet, which shows the reason; sharing is off while paused) |

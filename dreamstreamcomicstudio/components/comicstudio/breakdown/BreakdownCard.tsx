@@ -908,7 +908,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
       const usd = book.cover.quoteUsd;
       primary = (
         <PrimaryButton size="sm" className="tap-target" busy={isPending('cover')} disabled={anyPending} onClick={() => void run('cover', { type: 'render_cover', quotedUsd: usd })}>
-          <Sparkles className="h-3.5 w-3.5" aria-hidden /> {book.cover.status === 'stale' ? 'Redraw the cover' : book.cover.status === 'failed' ? 'Try the cover again' : 'Make the cover'} · {cost.badge(usd)}
+          <Sparkles className="h-3.5 w-3.5" aria-hidden /> {book.cover.status === 'stale' ? 'Make another cover' : 'Make the cover'} · {cost.badge(usd)}
         </PrimaryButton>
       );
     } else if (allDrawn) {
@@ -1467,7 +1467,7 @@ const CoverDetail: React.FC<{
             </GhostButton>
           ) : (
             <GhostButton size="sm" className="tap-target" busy={pending} disabled={disabled} onClick={() => onDraw(usd)}>
-              <Sparkles className="h-3.5 w-3.5" aria-hidden /> {drawn ? 'New cover' : c.status === 'stale' ? 'Redraw the cover' : c.status === 'failed' ? 'Try the cover again' : 'Make the cover'} · {cost.badge(usd)}
+              <Sparkles className="h-3.5 w-3.5" aria-hidden /> {drawn || c.status === 'stale' ? 'Make another cover' : 'Make the cover'} · {cost.badge(usd)}
             </GhostButton>
           )}
         </div>

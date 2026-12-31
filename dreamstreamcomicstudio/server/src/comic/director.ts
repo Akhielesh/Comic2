@@ -27,7 +27,7 @@ import { unitPrice } from '../../../shared/comic/plan.js';
 import { deriveLock, type PriceBook } from '../../../shared/comic/modelLock.js';
 import { costFormatter, costFormatterFor, governCard, governDollars, type CostFormatter } from './costText.js';
 import { effectiveRating, type ContentRating } from '../../../shared/comic/safety.js';
-import { isBlockingCard, READ_THE_PAGES } from '../../../shared/comic/chipPolicy.js';
+import { isBlockingCard, READ_THE_PAGES, SEE_WHAT_CHANGED } from '../../../shared/comic/chipPolicy.js';
 import { askedIdeasNote, asksForIdeas, ideasNow, ideasTurnCard, planIdeasNote, takeIdeaByName } from './ideas.js';
 import { hasNoticedMark, noticedMarkTail, noticedOf, stripNoticedMark, type Noticed } from '../../../shared/comic/noticed.js';
 import { directorNotes } from '../../../shared/comic/directorNotes.js';
@@ -1662,10 +1662,13 @@ async function directorTurnBody(
     noteAt = replySteps.findIndex((s) => outageLabels.has(s.label) || s.client?.type === 'open_model_picker') + 1;
   }
   const nextSteps = [...replySteps.slice(0, noteAt), ...unreadReply.steps, ...replySteps.slice(noteAt)].slice(0, DOC_LIMITS.nextSteps);
-  // The comic's own next steps, when the turn brought none of its own (closingSteps.ts).
-  // Under a complaint about a page, never one that pays for something else.
+  // The comic's own next steps, when the turn brought none of its own (closingSteps.ts). Under a complaint they are the
+  // way to mend what it names, at its price, and never one that pays for something else.
   const about = complaint?.about.length ? complaint.about : undefined;
   const comicSteps = cancelled || failure ? [] : closingSteps({ after, shown: withOffer, cards, voice: tv.voice, byok, prices, ...(about ? { about } : {}) });
+  // A complaint always ends with that way, also when the reply brought chips of its own and none of them has a price.
+  const mend = complaint && !outages.length && nextSteps.length && !nextSteps.some((s) => s.action) ? comicSteps.filter((s) => s.action || s.label === SEE_WHAT_CHANGED.label) : [];
+  const chips = nextSteps.length ? [...mend, ...nextSteps.filter((s) => !mend.some((m) => m.label === s.label))].slice(0, DOC_LIMITS.nextSteps) : comicSteps;
   const final: Msg = {
     id: msgId,
     role: 'assistant',
@@ -1675,7 +1678,7 @@ async function directorTurnBody(
     ...(more ? { more } : {}),
     // The same chips as words, for an app that knows no other kind.
     ...(!cancelled && !failure ? { suggestions: comicSteps.map((s) => s.label) } : {}),
-    ...(nextSteps.length || comicSteps.length ? { nextSteps: nextSteps.length ? nextSteps : comicSteps } : {}),
+    ...(chips.length ? { nextSteps: chips } : {}),
     ...(receipt ? { receipt } : {}),
     // The note this reply brought up, chips or not: it waits a few messages before it can come up again.
     ...(noticed && noticedSaid && !cancelled ? { noticed: noticed.key } : {})

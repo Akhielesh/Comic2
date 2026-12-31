@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { asset, makeSampleDoc } from '../../components/comicstudio/board/__fixtures__/sampleDoc';
-import { CHIP_CAPS, chipPolicy, comicDone, DRAW_COVER_AGAIN, FIX_A_PAGE, fixStepOf, isBlockingCard, isOwnNoteStep, opensPages, pageFault, READ_THE_PAGES, REDRAW_CHANGED, REVIEW_MY_COMIC, SHARE_IT, UNREAD_CHECK, voiceSteps, WHAT_WOULD_YOU_CHANGE } from './chipPolicy.js';
+import { CHIP_CAPS, chipPolicy, comicDone, DRAW_COVER_AGAIN, FIX_A_PAGE, fixStepOf, isBlockingCard, isOwnNoteStep, opensPages, pageFault, READ_THE_PAGES, REDRAW_CHANGED, SEE_WHAT_CHANGED, REVIEW_MY_COMIC, SHARE_IT, UNREAD_CHECK, voiceSteps, WHAT_WOULD_YOU_CHANGE } from './chipPolicy.js';
 import { coverSpecHash, pageSpecHash, type Card, type ComicDoc, type Gate, type NextStep, type WorkPlan } from './doc.js';
 
 const chips = ['a', 'b', 'c', 'd', 'e', 'f'];
@@ -191,15 +191,17 @@ describe('a finished book', () => {
     const cover: NextStep = { label: DRAW_COVER_AGAIN, action: { type: 'render_cover', quotedUsd: 0.06 }, usd: 0.06 };
     const pages: NextStep = { label: REDRAW_CHANGED, action: { type: 'render_pages', quotedUsd: 0.2 }, usd: 0.2 };
     const some: NextStep = { ...pages, label: 'Redraw 2 pages (page 3 held back)' };
+    const one: NextStep = { ...pages, label: 'Redraw page 1' };
     const read: NextStep = { label: 'Read it', client: { type: 'open_reader' } };
     const shown = (steps: NextStep[], d: ComicDoc) => chipPolicy(steps, { voice: 'balanced', doc: d }).map((s) => s.label);
     expect(shown([cover, read, SHARE_IT], doc)).toEqual(['Read it', 'Share it']);
-    expect(shown([pages, some, read], doc)).toEqual(['Read it']);
+    expect(shown([pages, some, one, SEE_WHAT_CHANGED, read], doc)).toEqual(['Read it']);
     // Still out of date: offered.
     const renamed: ComicDoc = { ...doc, cover: { ...doc.cover, title: 'Another title' } };
     expect(shown([cover, read], renamed)).toEqual([DRAW_COVER_AGAIN, 'Read it']);
     const changed: ComicDoc = { ...doc, pages: doc.pages.map((p, i) => (i ? p : { ...p, panels: p.panels.map((x) => ({ ...x, action: 'They run for the roof' })) })) };
     expect(shown([pages, read], changed)).toEqual([REDRAW_CHANGED, 'Read it']);
+    expect(shown([one, SEE_WHAT_CHANGED], changed)).toEqual(['Redraw page 1', 'See what changed']);
     // The young and the simple voice get the finished comic's own chips back.
     const voiced = (voice: 'young' | 'simple', d: ComicDoc) => chipPolicy(voiceSteps([cover, read], voice, d), { voice, doc: d }).map((s) => s.label);
     expect(voiced('young', doc)).toEqual(['Read to me', 'Read it', 'Make another']);

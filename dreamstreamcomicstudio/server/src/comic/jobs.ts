@@ -134,7 +134,7 @@ import { measureAfter, measureSettled } from './style/measure.js';
 import { lookFitOptions, measurePageFit, pilotDecision, qcStyleFrom, styleCheckOn, styleSampleForCheck } from './style/pageCheck.js';
 import { driftWords, pilotFor, qcStyleOf, redrawFlagsOf, styleKeepAction, styleNoteOf } from '../../../shared/comic/style/check.js';
 import { STYLE_PASS, stylePasses } from '../../../shared/comic/style/thresholds.js';
-import { coverStillToDraw, isPlanLive, OFFER_WAIT_WORDS, offerOpen, startsBookWork, stopHeadline } from '../../../shared/comic/workPlan.js';
+import { coverStillToDraw, isPlanLive, OFFER_WAIT_WORDS, offerOpen, offerWaits, startsBookWork, stopHeadline } from '../../../shared/comic/workPlan.js';
 import { bookDrawingStarted, offerAfterPages, offerKindOf, proposeWorkPlan, refreshOfferedBook } from './workPlan.js';
 import { UNASKED_MAX, statedPageCount, statedPageRange, youngAsk } from '../../../shared/comic/draftLength.js';
 import { STORY_SHAPE_IDS, pageRangeAround, shapeFor, type PageRange, type StoryShapeId } from '../../../shared/comic/storyShape.js';
@@ -237,6 +237,7 @@ import { compileFixPanel, coversPlan, finishFixPanel, fixPanelJobs, fixPanelMeta
 import { lightLandedOps } from '../../../shared/comic/direct/light.js';
 import { guidesForPins, pinIdsOn, pinsLandedOps, pinsOf, spotsOf, type Spot } from '../../../shared/comic/direct/pins.js';
 import { panelRedrawMeta } from '../../../shared/comic/direct/redrawMeta.js';
+import { redrawTray } from '../../../shared/comic/direct/tray.js';
 import { inverseOps as inverseOpsOf, PAID_TAKE_UNDO_NOTE } from '../../../shared/comic/undo.js';
 import { sanitizePicks } from '../../../shared/comic/direct/vocab.js';
 import { targetedPanelIds } from './direct/userSet.js';
@@ -286,7 +287,7 @@ import { plainCopy, VOICE_CHOICES, type Voice } from '../../../shared/comic/voic
 import { normalizeNoteQuiet } from '../../../shared/comic/noteQuiet.js';
 import { checkReadNothing } from '../../../shared/comic/reviewNotes.js';
 import { pageReason } from '../../../shared/comic/pageStep.js';
-import { comicDone, DRAW_COVER_AGAIN, pageFault, PICK_A_LOOK, READ_IT, REDRAW_CHANGED, SHARE_IT, UNREAD_CHECK, voiceSteps } from '../../../shared/comic/chipPolicy.js';
+import { comicDone, DRAW_COVER_AGAIN, pageFault, PICK_A_LOOK, READ_IT, REDRAW_CHANGED, SEE_WHAT_CHANGED, SHARE_IT, UNREAD_CHECK, voiceSteps } from '../../../shared/comic/chipPolicy.js';
 import { SEE_YOUR_BOOK } from '../../../shared/comic/replyShape.js';
 import type { LineKey } from './voice/lines/index.js';
 import { mergeRevisedPages, PLAN_WRITER_PASSES, proposeStyleDirections, REVISION_WRITER_PASSES, WRITER_SOURCE_LIMIT, SINGLE_CALL_PAGES, MAX_PAGES, writePagePlan } from './writer.js';
@@ -8795,8 +8796,9 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
   const hasIdea = !!(clean(doc.brief.premise) || clean(doc.brief.logline) || clean(doc.source.script) || doc.cast.length);
   if (!hasIdea) return [say('A heist comic set in Mumbai'), say('Paste a script'), say('A cozy fantasy for kids')];
 
-  // The book waits for one yes further up the chat: that is the next step, ahead of any idea about it.
-  if (offered && offerOpen(doc)) add(SEE_YOUR_BOOK);
+  // The book waits for one yes further up the chat: that is the next step, ahead of any idea about it. While its card
+  // waits itself (for a look, an answer, a picture), what it waits for comes first.
+  if (offered && offerOpen(doc) && !offerWaits(doc)) add(SEE_YOUR_BOOK);
 
   const pagesBusy = doc.pages.some((p) => isBusy(p.render));
   const castBusy = doc.cast.some((c) => isBusy(c.sheet));
@@ -8810,8 +8812,15 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
   const heldBack = held?.heldBack ?? [];
   const drawing = held?.pageIds.length ?? 0;
   const label = (verb: string, plain: string) => (heldBack.length ? `${verb} ${plural(drawing, 'page')} (${pagesPhrase(heldBack)} held back)` : plain);
-  // Every page is drawn, and some changed since: the one step that brings them up to date.
-  const redrawChanged = (): NextStep | null => (doc.planStatus === 'approved' && !undrawn.length && stale.length ? spend(label('Redraw', REDRAW_CHANGED), { type: 'render_pages' }) : null);
+  // Every page is drawn, and some changed since: the one step that brings them up to date. Where a panel can be drawn on
+  // its own the board sells that, for less: the chat opens it, and never names the dearer price beside it.
+  const redrawChanged = (): NextStep | null => {
+    if (doc.planStatus !== 'approved' || undrawn.length || !stale.length) return null;
+    if (redrawTray(doc, { byok, ...(prices ? { prices } : {}) }).items.some((i) => i.kind === 'panel' && !i.pinsOnly)) return SEE_WHAT_CHANGED;
+    const [only, ...more] = held?.pageIds ?? [];
+    const one = more.length ? undefined : doc.pages.find((p) => p.id === only);
+    return spend(label('Redraw', one ? `Redraw page ${one.n}` : REDRAW_CHANGED), { type: 'render_pages' });
+  };
   const fitWords = (h: HeldBackPage): NextStep => {
     const ops = heldBackLayoutFixOps(doc, h.pageId, h.layoutFix);
     return ops ? { label: `Make the words fit on page ${h.n}`, action: { type: 'patch', ops }, usd: 0 } : say(`Make the words fit on page ${h.n}`);
@@ -8838,7 +8847,7 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
     // Its words do not fit: the free way comes before paying for the page as it is.
     const tight = fix && !changed && page ? heldBack.find((h) => h.pageId === page.id) : undefined;
     if (tight) add(fitWords(tight));
-    if (fix && !askedAlready(doc, fix.action as SpendAction)) add(fix);
+    if (fix && !(fix.action && askedAlready(doc, fix.action as SpendAction))) add(fix);
     if (allDrawn) add(READ_IT);
     return out.slice(0, DOC_NEXT_STEPS);
   }

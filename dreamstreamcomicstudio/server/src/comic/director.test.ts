@@ -83,6 +83,23 @@ describe('runDirectorTurn', () => {
     expect(reply.cards?.[1]).toMatchObject({ about: [session.doc.pages[0].id] });
   });
 
+  it('a complaint ends with the way to mend it also when the reply brought a chip of its own, and one priced step stays one', async () => {
+    const session = newSession(lakeDrawnDoc());
+    // The model claims a switch it cannot make: the reply gets the way to the model picker, a chip with no price.
+    const ctx = testContext(session, { llm: scriptedLlm({ director: [{ text: "The duck has two heads there. I've switched your comic to GPT Image 2.5." }] }) });
+    await runDirectorTurn(ctx, { text: 'page 1 looks wrong', attachments: [] });
+    await ctx.settled();
+    expect(ctx.imagesFake.calls).toHaveLength(0);
+    const reply = session.doc.conversation.at(-1)!;
+    expect(reply.cards?.map((c) => c.type)).toContain('review');
+    const [mend, ...own] = reply.nextSteps!;
+    expect(mend).toMatchObject({ label: 'Redraw page 1', action: { type: 'render_pages' } });
+    expect(mend.usd).toBeGreaterThan(0);
+    // The reply's own free chip stays beside it, once.
+    expect(own.map((s) => s.client?.type)).toContain('open_model_picker');
+    expect(reply.nextSteps!.filter((s) => s.action)).toHaveLength(1);
+  });
+
   it.each(['page 1 is too dark again', 'the way you draw the faces is horrible', 'the characters are not matching, make them the same', 'page 1 is cut off again'])('nor does "%s": the words the card hears as a complaint never spend', async (text) => {
     const session = newSession(lakeDrawnDoc());
     const ctx = testContext(session, { llm: scriptedLlm({ director: [{ text: 'On it.', toolCalls: [toolCall('c1', 'edit_page', { page: 1, instruction: 'more light' })] }, { text: 'I would draw it with more light.' }] }) });

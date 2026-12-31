@@ -59,6 +59,7 @@ const SHORT_STEP: Readonly<Partial<Record<StageNextKey, string>>> = {
 /** Steps whose key has more than one label: the shorter words go by the label. */
 const SHORT_LABEL: Readonly<Record<string, string>> = {
   'Redraw the changed pages': 'Next: redraw pages',
+  'Redraw the changed page': 'Next: redraw a page',
   'Read and publish': 'Next: read it',
   'Draw page 1 first': 'Next: draw page 1'
 };

@@ -52,7 +52,7 @@ never missed for ten minutes. Nothing reads on a timer. Until a sheet arrives a 
 before.
 
 `components/comicstudio/usage/useStudioPrices.ts` hands the book to every surface that quotes: the Pages tab (Render
-all, Render selected, page and cover cards, the clip menu's Redraw / Redesign / Write, the empty plan line), the Cast
+all, Render selected, page and cover cards, the clip menu's Redraw / Make another cover / Write, the empty plan line), the Cast
 and Style tabs, the page editor (draw, edit, re-check), the breakdown card, the progress card's Retry, the style
 choice card, notice chips, the plan card, the chat's Cast card ("Draw N sheets"), the photo strip, drawer and card
 ("Make the sheet" / "Redraw sheet", `refs/refsModel.ts` `sheetHint`), the Format panel's redraw and per-page lines, the

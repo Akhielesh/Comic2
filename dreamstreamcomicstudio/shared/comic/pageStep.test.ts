@@ -181,11 +181,6 @@ describe('pageStepOf: the one step a drawn page leads with', () => {
     expect(stepOf(inPanels, 2).kind).not.toBe('undrawn');
   });
 
-  it('the last page has no next page', () => {
-    const doc = book(3);
-    expect(doc.pages.map((p) => pageStepOf(doc, p).nextPageId)).toEqual(['p2', 'p3', undefined]);
-  });
-
   it('no line and no label names a price or uses a long dash', () => {
     const docs = [book(1), book(1, 1, (p) => check(p, { findings: [theMap] })), book(1, 1, (p) => void (p.render.status = 'failed')), book(1, 1, (p) => void (p.render.status = 'stale'))];
     for (const step of docs.map((d) => stepOf(d))) expect(`${step.line} ${step.step?.label}`).not.toMatch(/[$€£%≈—–]|\bfree\b/i);

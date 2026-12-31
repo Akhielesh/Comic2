@@ -84,18 +84,24 @@ const isReviewStep = (s: NextStep): boolean => (s.say ?? s.label) === REVIEW_MY_
 const isPageLooksStep = (s: NextStep | null | undefined): boolean => s?.action?.type === 'render_style_options' && !!s.action.pageId && (s.action.presetIds?.length ?? 0) > 1;
 /** "Draw the cover again": the cover shows the old title, look or clothes (jobs.ts nextStepsFor). */
 export const DRAW_COVER_AGAIN = 'Draw the cover again';
-/** "Redraw the changed pages": pages changed since they were drawn; some held back, it says how many it draws. */
+/** "Redraw the changed pages": pages changed since they were drawn. One alone goes by its number ("Redraw page 2"), and with
+ *  some held back it says how many it draws. */
 export const REDRAW_CHANGED = 'Redraw the changed pages';
+/** The same, where part of it can be drawn again on its own: the pages open, and each change has its own price there. */
+export const SEE_WHAT_CHANGED: NextStep = { label: 'See what changed', client: { type: 'open_tab', tab: 'pages' } };
+const isSeeChangedStep = (s: NextStep): boolean => s.label === SEE_WHAT_CHANGED.label && opensPages(s);
 /**
- * One of those two whose reason is gone (an Undo, or drawn another way since): an older reply offers it no more, and a
+ * One of those whose reason is gone (an Undo, or drawn another way since): an older reply offers it no more, and a
  * tap never pays for a picture that is right. "Try again" after a drawing asks for another take, and stays.
  */
 const isDrawnSince = (s: NextStep | null | undefined, doc: ChipDocView): boolean => {
   const { pages, cover } = doc ?? {};
-  if (!s?.action || !pages || !cover) return false;
+  if (!s || !pages || !cover) return false;
   try {
+    if (isSeeChangedStep(s)) return pages.length > 0 && !pages.some((p) => isPageStale(doc as ComicDoc, p));
+    if (!s.action) return false;
     if (s.label === DRAW_COVER_AGAIN) return s.action.type === 'render_cover' && cover.render.status === 'ready' && !coverOutOfDate(doc as ComicDoc);
-    if (s.action.type !== 'render_pages' || s.action.pageIds || s.action.force || !(s.label === REDRAW_CHANGED || /^Redraw \d+ pages? \(/.test(s.label))) return false;
+    if (s.action.type !== 'render_pages' || s.action.pageIds || s.action.force || !(s.label === REDRAW_CHANGED || /^Redraw (?:page \d+$|\d+ pages? \()/.test(s.label))) return false;
     return pages.length > 0 && pages.every((p) => p.render.status === 'ready' && !isPageStale(doc as ComicDoc, p));
   } catch {
     return false;

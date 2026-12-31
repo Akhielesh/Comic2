@@ -586,7 +586,7 @@ export const coverNext = (facts: StageFacts): boolean => facts.next === 'publish
 const nextPlace = (facts: StageFacts): StagePlace => (pagesChanged(facts) || coverNext(facts) ? 'pages' : NEXT_PLACE[facts.next]);
 
 const nextLabel = (facts: StageFacts): string => {
-  if (pagesChanged(facts)) return 'Redraw the changed pages';
+  if (pagesChanged(facts)) return facts.outOfDate === 1 ? 'Redraw the changed page' : 'Redraw the changed pages';
   if (coverNext(facts)) return 'Make the cover';
   switch (facts.next) {
     case 'review_estimate':
@@ -713,7 +713,7 @@ const wordOf = (facts: StageFacts, stage: ComicStage, complete: boolean): string
   if (stage !== 'publish') return WORD[stage];
   if (facts.paused) return 'Publishing paused';
   if ((facts.redrawing ?? 0) > 0) return WORD.draw;
-  if (facts.outOfDate > 0) return 'Pages changed';
+  if (facts.outOfDate > 0) return facts.outOfDate === 1 ? 'Page changed' : 'Pages changed';
   return facts.cover === 'todo' ? 'Cover left' : WORD.publish;
 };
 

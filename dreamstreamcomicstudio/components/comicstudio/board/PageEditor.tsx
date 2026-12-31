@@ -1329,7 +1329,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     setLayoutPreview(null);
     if (proRef.current.pro && railed) settleTool('select');
   };
-  // "Pick a look" in the bar on the page: the layouts come into view, in the tools sheet on a phone.
+  // "Move the panels" in the bar on the page: the layouts come into view, in the tools sheet on a phone.
   const layoutsRef = useRef<HTMLDivElement | null>(null);
   const showLayouts = () => {
     if (layout.tools === 'sheet') {

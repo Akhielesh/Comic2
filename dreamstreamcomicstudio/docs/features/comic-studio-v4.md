@@ -530,8 +530,9 @@ person can always tell what happened, what to do next and what it costs without 
   check noted anything; the words themselves spend nothing. One fix is offered, with **Read it** as the quiet other, never
   "Share it":
   - several pages named: the weakest of them (a low check, then a serious note, then a change since it was drawn);
-  - the whole comic, or the review the person asked for: **Redraw the changed pages** when pages changed, else the page
-    with the most serious note, else only Read it;
+  - the whole comic, or the review the person asked for: **Redraw the changed pages** when pages changed (one alone by its
+    number, "Redraw page 2"; where a panel can be drawn on its own, the free **See what changed** opens the pages, which sell
+    it for less), else the page with the most serious note, else only Read it;
   - the cover: **Draw the cover again** when it is out of date, else **Make another cover**. While pages have changed they
     come first, because the cover would be paid for twice;
   - a page held back because it has too many words: **Make the words fit on page 4**, free, first. A page held back by the
@@ -1410,12 +1411,15 @@ and a "Review my comic first (free)" link in the Library confirm open a full-scr
 - The real reader (`ComicReaderView`, read-only: no share, report, download or full screen, and `rememberReading`
   off, so paging or a layout pick in a frame never moves the owner's own place or layout) in a **phone** (375 × 667),
   **tablet** (820 × 1180) and **desktop** (1440 × 900) frame, each laid out at the device's size and scaled to its
-  column. Side by side from 1200 px wide with the notes beside them; below that the notes follow, and on a phone the
+  column. Side by side from 600 px wide, with the notes beside them from 1200 px and under them below that; on a phone the
   frames sit in one swipeable row with a 44 px dot per frame (the row is a labelled region that takes the keyboard
   focus itself, so arrow keys scroll it). One page stepper under the frames ("Cover", "Page 3 of
   12", Previous and Next page on all three screens) turns all three screens together. A frame drawn smaller than its
   device (all of them, but on a very wide screen) is a still picture (`inert`): its reader's own buttons shrink with it,
   below a finger's size on a touch screen and below 24 px on a desktop, so the stepper and Show me move it.
+- **The list is the chat's** (`shared/comic/bookReview.ts`): the same rows in the same order and words, and the same number
+  as "Review my comic" in the chat. A row about many pages opens to its pages and can be set aside in one step. Notes
+  about the plan alone wait in a closed group, "Small things in the plan (N)", and are not in the number.
 - **The Director's notes** (`DirectorNotesCard`, from `shared/comic/directorNotes.ts`), ranked majors first: the page
   checks (QC), the phone proof, the continuity ledger (`lintContinuity`; each issue its own note, keyed by its words
   too, so two slips of one person on one page are two notes), the cast cards (`lintLook`) and each edition's lines

@@ -88,6 +88,23 @@ describe('CoverTab', () => {
     expect(screen.queryByRole('button', { name: /^Make (the|another) cover/ })).toBeNull();
   });
 
+  it('while the book waits for its yes, or is being drawn, nothing over the picture sells it either', () => {
+    const plan = (status: 'proposed' | 'running') => ({ id: 'wp_1', kind: 'book' as const, status, createdAt: SAMPLE_NOW, steps: [{ id: 's1', kind: 'pages' as const, label: 'Draw 2 pages', count: 2, usd: 0.2, status: 'todo' as const }] });
+    const held = (d: ComicDoc) => void (d.cover.render.asset!.safety = { assessed: 'X', at: 1 });
+    const failed = (d: ComicDoc) => void (d.cover.render = { status: 'failed', updatedAt: SAMPLE_NOW, error: 'The model was busy.', history: [] });
+    const sells = () => screen.queryAllByRole('button', { name: /^(Redraw|Try again|Retry|Make)/ }).map((b) => b.textContent);
+    for (const state of [held, failed]) {
+      const free = render(<CoverTab studio={makeStudio(withCover(state))} />);
+      expect(sells().length).toBeGreaterThan(0);
+      free.unmount();
+      for (const status of ['proposed', 'running'] as const) {
+        const view = render(<CoverTab studio={makeStudio(withCover((d) => (state(d), void (d.workPlan = plan(status)))))} />);
+        expect(sells()).toEqual([]);
+        view.unmount();
+      }
+    }
+  });
+
   it('a name and a date go on the cover, free, and come off again', () => {
     const studio = makeStudio(withCover());
     const view = render(<CoverTab studio={studio} />);
