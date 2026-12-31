@@ -8,13 +8,18 @@
 // at page 1" sends the person's message to the Director, whose reply says what the look cost. "See the whole review"
 // opens the full review (devices, set aside) over the studio, through a portal: it is a full-screen layer.
 //
+// Both screens load on their first tap. If one cannot load, "Fix panel 2" opens the page instead and "See the whole
+// review" says so; the card itself always stays. The big-picture Panel sheet (kidsControlsOf) has no fixes of its own:
+// there the button is "Open page 2" from the start.
+//
 // A long book shows its few most serious lines and "Show all 40".
 
-import React, { Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen, Languages, UserRound } from 'lucide-react';
 import type { AssetRef, ComicDoc } from '../../../../../shared/comic/doc';
-import { bookReview, inBookOrder, linesOnCard, nothingNoted, reviewablePages, type ReviewLine, type ReviewPlace } from '../../../../../shared/comic/bookReview';
+import { bookReview, inBookOrder, linesOnCard, nothingNoted, reviewablePages, type ReviewAct, type ReviewLine, type ReviewPlace } from '../../../../../shared/comic/bookReview';
+import { kidsControlsOf } from '../../../../../shared/comic/direct/profile';
 import { COVER_REF, type ReviewCard as ReviewData } from '../../../../../shared/comic/review/card';
 import { LOOK_AT_COVER, lookCloserText } from '../../../../../shared/comic/reviewAsk';
 import { plainCopy } from '../../../../../shared/comic/voice';
@@ -22,16 +27,14 @@ import { cn } from '../../../../../lib/utils';
 import { ART_PLACEHOLDER, FOCUS_RING, INK, MUTED, WRAP_TEXT } from '../../../../chat/studioDesign';
 import { actOutcomeOf } from '../../../actOutcome';
 import type { CardProps } from '../../../extensions';
+import type { PanelSheet } from '../../../layout/direct/PanelSheet';
 import { fixRunOf, REVIEW_FAILED } from '../../../review/reviewModel';
+import type { ReviewScreen } from '../../../review/ReviewScreen';
 import type { StudioController } from '../../../types';
 import { useVoice } from '../../../voice/useVoice';
 import { keepRefusedInComposer } from '../../composerBus';
 import { CardShell, GhostButton } from '../../ui';
 import { tileSources, unsignableOf } from '../renderTile';
-
-// Both load on their first use: a review with nothing opened brings neither.
-const PanelSheet = React.lazy(() => import('../../../layout/direct/PanelSheet'));
-const ReviewScreen = React.lazy(() => import('../../../review/ReviewScreen'));
 
 /** The lines a long review opens with. One more than this shows them all: "Show all 6" would hide a single line. */
 export const REVIEW_LINES_SHOWN = 5;
@@ -60,10 +63,13 @@ const pictureOf = (doc: ComicDoc, p: ReviewPlace): AssetRef | undefined => {
   return render?.withheld ? undefined : render?.asset;
 };
 
+/** What a line's button does for this person: with the big-picture controls a panel's fault opens its page. */
+const actOf = (line: ReviewLine, kid: boolean): ReviewAct => (kid && line.act.kind === 'panel' && line.open ? { kind: 'open', ...line.open } : line.act);
+
 /** Several notes that all end in "Open page 4": the button stands once, under the last of them. */
-const sameButtonLater = (lines: readonly ReviewLine[], i: number): boolean => {
-  const act = lines[i].act;
-  return act.kind === 'open' && lines.slice(i + 1).some((l) => l.act.kind === 'open' && l.act.label === act.label);
+const sameButtonLater = (acts: readonly ReviewAct[], i: number): boolean => {
+  const act = acts[i];
+  return act.kind === 'open' && acts.slice(i + 1).some((a) => a.kind === 'open' && a.label === act.label);
 };
 
 /** The page's own small picture; the heading beside it says which page, so it has no words of its own. */
@@ -97,6 +103,7 @@ export const ReviewCard: React.FC<Pick<CardProps<ReviewData>, 'card' | 'studio'>
 const Review: React.FC<{ card: ReviewData; studio: StudioController; doc: ComicDoc }> = ({ card, studio, doc }) => {
   const { voice } = useVoice(studio);
   const say = (text: string) => plainCopy(text, voice);
+  const kid = kidsControlsOf(doc, studio.caps);
   const about = card.about;
   // The phone's proof lays out every drawn page: only a card that listed one of its notes needs it.
   const device = card.lines.some((k) => k.startsWith('proof:'));
@@ -107,9 +114,18 @@ const Review: React.FC<{ card: ReviewData; studio: StudioController; doc: ComicD
   const [busy, setBusy] = useState<string | null>(null);
   const [tried, setTried] = useState<ReadonlySet<string>>(new Set());
   const [note, setNote] = useState('');
-  const [reviewing, setReviewing] = useState(false);
+  const [reviewing, setReviewing] = useState<{ Screen: typeof ReviewScreen } | null>(null);
   // The panel whose fixes are open. Its line stays while they are, also when the page is drawn again meanwhile.
-  const [fixing, setFixing] = useState<ReviewLine | null>(null);
+  const [fix, setFix] = useState<{ Sheet: typeof PanelSheet; line: ReviewLine; pageId: string; panelId: string } | null>(null);
+  const fixing = fix?.line;
+  // The screen being loaded: the last tap wins, and none opens once the card is gone.
+  const opening = useRef<object | null>(null);
+  useEffect(
+    () => () => {
+      opening.current = null;
+    },
+    []
+  );
   const anchor = useRef<HTMLElement | null>(null);
   const list = useRef<HTMLUListElement>(null);
   const title = useRef<HTMLParagraphElement>(null);
@@ -161,6 +177,29 @@ const Review: React.FC<{ card: ReviewData; studio: StudioController; doc: ComicD
     if (!failed) setTried((was) => new Set(was).add(line.key));
   };
 
+  const openFixes = async (line: ReviewLine, { pageId, panelId }: { pageId: string; panelId: string }, from: HTMLElement) => {
+    press(line);
+    const mine = (opening.current = {});
+    try {
+      const { PanelSheet: Sheet } = await import('../../../layout/direct/PanelSheet');
+      if (opening.current !== mine) return;
+      anchor.current = from;
+      setFix({ Sheet, line, pageId, panelId });
+    } catch {
+      if (opening.current === mine && line.open) studio.runClientAction(line.open.client);
+    }
+  };
+  const openReview = async () => {
+    setNote('');
+    const mine = (opening.current = {});
+    try {
+      const { ReviewScreen: Screen } = await import('../../../review/ReviewScreen');
+      if (opening.current === mine) setReviewing({ Screen });
+    } catch {
+      if (opening.current === mine) setNote(REVIEW_FAILED);
+    }
+  };
+
   const button = (line: ReviewLine) => {
     // Which page, for a screen reader's list of buttons; what is on the button comes first, as it is written there.
     const where = line.place.kind === 'page' ? `, page ${line.place.n}` : '';
@@ -173,7 +212,7 @@ const Review: React.FC<{ card: ReviewData; studio: StudioController; doc: ComicD
         </GhostButton>
       );
     }
-    const act = line.act;
+    const act = actOf(line, kid);
     if (act.kind === 'free') {
       const free = line.note?.fix?.kind === 'relayout' || line.note?.fix?.kind === 'ops';
       return (
@@ -190,11 +229,7 @@ const Review: React.FC<{ card: ReviewData; studio: StudioController; doc: ComicD
           className={WRAPS}
           aria-haspopup="dialog"
           aria-label={say(`${act.label}${where}`)}
-          onClick={(e) => {
-            press(line);
-            anchor.current = e.currentTarget;
-            setFixing(line);
-          }}
+          onClick={(e) => void openFixes(line, act, e.currentTarget)}
         >
           {say(act.label)}
         </GhostButton>
@@ -223,7 +258,6 @@ const Review: React.FC<{ card: ReviewData; studio: StudioController; doc: ComicD
   const look = card.lines.length || card.looked || away ? null : lookPage ? { label: `Look closer at page ${lookPage}`, text: lookCloserText(lookPage) } : about?.includes(COVER_REF) ? { label: 'Look closer at the cover', text: LOOK_AT_COVER } : null;
   const gone = card.lines.length > 0 && live.length < card.lines.length;
 
-  const fix = fixing?.act.kind === 'panel' ? fixing.act : null;
   return (
     <CardShell aria-label="What my checks noted" className="flex min-w-0 max-w-full flex-col gap-3">
       <p ref={title} tabIndex={-1} className={cn('m-0 text-[14px] font-semibold leading-snug outline-none', INK, WRAP_TEXT, FOCUS_RING)}>
@@ -240,7 +274,7 @@ const Review: React.FC<{ card: ReviewData; studio: StudioController; doc: ComicD
                 {g.lines.map((line, i) => (
                   <div key={line.key} className="flex min-w-0 flex-col items-start gap-1.5" data-testid="review-line" data-line={line.key}>
                     <p className={cn('m-0 text-[13px] leading-snug', MUTED, WRAP_TEXT)}>{say(line.text)}</p>
-                    {!sameButtonLater(g.lines, i) && button(line)}
+                    {!sameButtonLater(g.lines.map((l) => actOf(l, kid)), i) && button(line)}
                   </div>
                 ))}
               </div>
@@ -265,36 +299,32 @@ const Review: React.FC<{ card: ReviewData; studio: StudioController; doc: ComicD
             {look.label}
           </GhostButton>
         )}
-        <GhostButton size="sm" className={WRAPS} aria-haspopup="dialog" onClick={() => setReviewing(true)}>
+        <GhostButton size="sm" className={WRAPS} aria-haspopup="dialog" onClick={() => void openReview()}>
           See the whole review
         </GhostButton>
       </div>
       {fix && (
-        <Suspense fallback={null}>
-          <PanelSheet
-            open
-            // Focus goes back to "Fix panel 2"; when its line has left meanwhile, the effect above takes it on.
-            onClose={() => {
-              setFixing(null);
-              anchor.current?.focus({ preventScroll: true });
-            }}
-            studio={studio}
-            pageId={fix.pageId}
-            panelId={fix.panelId}
-            anchorRef={anchor}
-            onOpenPage={() => {
-              setFixing(null);
-              studio.runClientAction({ type: 'open_page', pageId: fix.pageId });
-            }}
-            initialTab="fix"
-          />
-        </Suspense>
+        <fix.Sheet
+          open
+          // Focus goes back to "Fix panel 2"; when its line has left meanwhile, the effect above takes it on.
+          onClose={() => {
+            setFix(null);
+            anchor.current?.focus({ preventScroll: true });
+          }}
+          studio={studio}
+          pageId={fix.pageId}
+          panelId={fix.panelId}
+          anchorRef={anchor}
+          onOpenPage={() => {
+            setFix(null);
+            studio.runClientAction({ type: 'open_page', pageId: fix.pageId });
+          }}
+          initialTab="fix"
+        />
       )}
       {reviewing &&
         createPortal(
-          <Suspense fallback={null}>
-            <ReviewScreen studio={studio} doc={studio.doc ?? doc} onClose={() => setReviewing(false)} {...(about?.length && lookPage ? { initialPage: lookPage } : {})} />
-          </Suspense>,
+          <reviewing.Screen studio={studio} doc={studio.doc ?? doc} onClose={() => setReviewing(null)} {...(about?.length && lookPage ? { initialPage: lookPage } : {})} />,
           document.body
         )}
     </CardShell>

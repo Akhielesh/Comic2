@@ -1,5 +1,6 @@
-// The Gallery's review demos: the card in the chat in each of its states, on an invented comic, with every button safe to
-// press (the panel's fixes and the whole review open on the demo's copy; nothing reaches a server).
+// The Gallery's review demos: the card in the chat in each of its states, and the line under a finished drawing, on an
+// invented comic, with every button safe to press (the panel's fixes and the whole review open on the demo's copy;
+// nothing reaches a server).
 import React from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -40,5 +41,27 @@ describe('ReviewGallery', () => {
     render(<ReviewGallery />);
     await act(async () => void fireEvent.click(within(demo(/in the chat: each fault/)).getByRole('button', { name: 'See the whole review' })));
     expect(await screen.findByRole('dialog', { name: 'Review my comic' })).toBeInTheDocument();
+  });
+
+  it.each([/^A finished drawing in the chat/, /^The same drawing on a 320 px phone/])('%s: one line for the picked page, its fault first, then what changed and what is ready to read', async (title) => {
+    render(<ReviewGallery />);
+    const root = demo(title);
+    const line = () => root.querySelector('[data-page-step] p')!.textContent;
+    const step = () => within(root.querySelector<HTMLElement>('[data-page-step]')!).getAllByRole('button')[0];
+    // The page that wants a look is the picked one; nobody has to go looking for it.
+    expect(line()).toBe('Page 1: Mara’s coat is blue here; on her sheet it is yellow.');
+    expect(step()).toHaveTextContent('Fix something');
+    fireEvent.click(within(root).getByRole('radio', { name: /^Page 2\b/ }));
+    expect(line()).toBe('Page 2 changed since it was drawn.');
+    expect(step()).toHaveTextContent('See what changed');
+    fireEvent.click(within(root).getByRole('radio', { name: /^Page 3\b/ }));
+    expect(line()).toBe('Page 3 is ready to read.');
+    expect(step()).toHaveTextContent('Read from here');
+    // The pictures are the demo's own, and it names no price.
+    expect(root.querySelectorAll('img').length).toBeGreaterThanOrEqual(3);
+    expect(root.textContent).not.toMatch(/\$|%/);
+    fireEvent.click(within(root).getByRole('radio', { name: /^Page 1\b/ }));
+    await act(async () => void fireEvent.click(step()));
+    expect(await screen.findByTestId('panel-sheet')).toBeInTheDocument();
   });
 });

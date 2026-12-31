@@ -3,7 +3,8 @@
 // note; here a line stands in for them), "Look closer" and the Set aside fold. Synthetic notes only; the buttons change
 // this demo and nothing else (the QA scene `review` shows the whole screen with the device frames). Below them the same
 // review in the chat (§ 6.11 In the chat): one card on a copy of an invented comic, short, long, at 320 px and with
-// nothing noted.
+// nothing noted. Last, the line under a finished drawing in the chat (§ One calm reply), wide and at 320 px: pick a page
+// and it says what that page asks for (a fault, a change, nothing).
 
 import React, { useState } from 'react';
 import type { ComicDoc } from '../../../shared/comic/doc';
@@ -11,12 +12,14 @@ import type { DirectorNote } from '../../../shared/comic/directorNotes';
 import type { ReviewCard as ReviewData } from '../../../shared/comic/review/card';
 import { cn } from '../../../lib/utils';
 import { MUTED, RADIUS_PANEL } from '../../chat/studioDesign';
+import { RendersCard } from '../conversation/cards/RendersCard';
 import { ReviewCard } from '../conversation/cards/review/ReviewCard';
 import { STRUCTURE_DEMO_IMAGES } from '../conversation/cards/structure/demoArt';
 import { Demo, useGalleryStudio } from '../style/StyleSamplesGallery';
+import type { ComicStudioController } from '../useStudio';
 import { DirectorNotesCard } from './DirectorNotesCard';
 import { DEMO_NOTES } from './reviewDemo';
-import { reviewDemoCard, reviewDemoDoc, reviewDemoLongDoc } from './reviewCardDemo';
+import { drawnRunDemoCard, drawnRunDemoDoc, reviewDemoCard, reviewDemoDoc, reviewDemoLongDoc } from './reviewCardDemo';
 
 const useDemoNotes = () => {
   const [notes, setNotes] = useState<DirectorNote[]>(DEMO_NOTES);
@@ -56,6 +59,7 @@ const Panel: React.FC<{ width?: number }> = ({ width }) => {
 const SHORT = reviewDemoDoc();
 const LONG = reviewDemoLongDoc();
 const CLEAN = reviewDemoDoc(2, {});
+const DRAWN = drawnRunDemoDoc();
 const NOTHING: ReviewData = { type: 'review', id: 'gl_review_none', lines: [], about: ['pg_1'] };
 
 const InChat: React.FC<{ doc: ComicDoc; card?: ReviewData; width?: number }> = ({ doc, card, width }) => {
@@ -65,6 +69,17 @@ const InChat: React.FC<{ doc: ComicDoc; card?: ReviewData; width?: number }> = (
   return (
     <div className="min-w-0" style={width ? { width, maxWidth: '100%' } : undefined}>
       <ReviewCard card={made} studio={studio} />
+    </div>
+  );
+};
+
+/** A run that just finished, as the chat shows it. */
+const Drawn: React.FC<{ width?: number }> = ({ width }) => {
+  const studio = useGalleryStudio(DRAWN, 'allowance', undefined, STRUCTURE_DEMO_IMAGES);
+  const [card] = useState(() => drawnRunDemoCard(DRAWN, `gl_drawn_${width ?? 'wide'}`));
+  return (
+    <div className="min-w-0" style={width ? { width, maxWidth: '100%' } : undefined}>
+      <RendersCard card={card} studio={studio as ComicStudioController} />
     </div>
   );
 };
@@ -88,6 +103,12 @@ const ReviewGallery: React.FC = () => (
     </Demo>
     <Demo title="Nothing noted on the page they named: what that means, and a closer look">
       <InChat doc={CLEAN} card={NOTHING} />
+    </Demo>
+    <Demo title="A finished drawing in the chat: one page picked, what it asks for (here a fault, a change, nothing) and one free step">
+      <Drawn />
+    </Demo>
+    <Demo title="The same drawing on a 320 px phone">
+      <Drawn width={320} />
     </Demo>
   </div>
 );

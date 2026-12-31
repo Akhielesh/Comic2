@@ -1383,7 +1383,8 @@ and a "Review my comic first (free)" link in the Library confirm open a full-scr
   action; Renumber the panels is Layout mode's free ops; an edition opens its Languages review; a cast note's "Open
   the Cast tab"), **Fix panel N** for a page check about one panel whose edges the drawing check measured (that
   panel's Panel sheet opens under the note on its Fix tab — VIS-1's one way into a panel, with its "Changed since
-  drawn" bar and Redraw panel N — each fix shows its price in ink and starts only on a tap, as on the Pages board), **Look closer at page N** (sends that message
+  drawn" bar and Redraw panel N — each fix shows its price in ink and starts only on a tap, as on the Pages board; for a
+  young creator, a simple reader and a comic for children it is **Open page N**: their Panel sheet has no fixes), **Look closer at page N** (sends that message
   to the Director: a direct ask, whose reply states its small cost) and **Set aside** / **Bring back**. A page check
   sets aside through the #311 `finding` op, tied to the drawing it checked; anything else through
   `settings.notes.dismissed` at the note's hash, so it comes back when what it is about changes. A free change the
@@ -1412,7 +1413,8 @@ at." and one card under it.
 
 - **The card** (`review`) goes page by page: a small picture, the fault in plain words, one button. The button is the
   note's free fix where there is one, else "Fix panel 2" (that panel's Panel sheet on its Fix tab, where each fix shows
-  its price and starts only on a tap), else "Open page 4". Pages that changed since they were drawn and a cover that is
+  its price and starts only on a tap; a young creator, a simple reader and a comic for children get "Open page 2", whose
+  page has the fixes), else "Open page 4". Pages that changed since they were drawn and a cover that is
   out of date are lines too. One and the same small fault on more than three pages (the look changed, letters that are
   small on a phone) is one line for all of them. Notes about the plan that no reader can see, and the note about a
   landscape book, stay in the whole review. **See the whole review** opens the full screen above, over the studio.
@@ -1449,8 +1451,9 @@ at." and one card under it.
 
 `Settings.notes` (`shared/comic/noteQuiet.ts`: `dismissed` and `snoozed` key → hash, `muted` keys; at most 120 each)
 is absent on every older comic, normalized on read, sanitized in the settings patch (null clears it) and undone with
-the settings op. In the gallery: "Review my comic" (the notes card, wide and at 320 px, and the chat's card: short, long and
-with nothing noted). QA scene: `review`.
+the settings op. In the gallery: "Review my comic" (the notes card, wide and at 320 px; the chat's card: short, long and
+with nothing noted; and the line under a finished drawing, on a page with a fault, one that changed and one that is fine).
+QA scene: `review`.
 
 ## 7. Client modules (`components/comicstudio/`)
 `ComicStudio.tsx` (shell), `useStudio.ts` (state + stream), `studioApi.ts`,

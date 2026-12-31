@@ -112,7 +112,7 @@ import { EditorCoachTipContext } from './guide/editorTip';
 import { useVoice } from './voice/useVoice';
 import { ComicSection } from './panel/ComicSection';
 import { studioPanelDocksOpen, usePanelOpen } from './panel/panelPreference';
-import { revealBoardTop, revealPart, useBoardPartTracker } from './board/boardPart';
+import { BOARD_PANEL_ID, revealBoardTop, revealPart, useBoardPartTracker } from './board/boardPart';
 import { storyboardOffered } from './confidence/storyboardModel';
 import { tableReadAvailable } from './tableRead/tableReadModel';
 import { partInTab, partLabelOf, partTab, type BoardPart } from './panel/partsModel';
@@ -1359,6 +1359,29 @@ export const ComicStudioShell: React.FC<
     () => ({ ...studio, runClientAction: (action: ClientAction) => (action?.type === 'show_book' ? revealInChat('approval') : runClientAction(action)) }),
     [studio, runClientAction, revealInChat]
   );
+  // What the cards in the ask sheet can do: the studio's own, and where a link leads to the board behind it (the reader,
+  // a page, a tab) the sheet stands down first. The focus goes to the board, never to the empty page, and the reader or
+  // the page editor takes it from there. What a card opens itself (a panel's fixes, the versions, the whole review)
+  // stays over the sheet.
+  const askStudio = useMemo<ComicStudioController>(() => {
+    const standDown = () => {
+      flushSync(() => setAskOpen(false));
+      document.getElementById(BOARD_PANEL_ID)?.focus({ preventScroll: true });
+    };
+    const go = (action: ClientAction) => {
+      if (action?.type === 'open_reader' || action?.type === 'open_page' || action?.type === 'open_tab') standDown();
+      runClientAction(action);
+    };
+    return {
+      ...studio,
+      openPage: (pageId: string | null) => {
+        if (pageId) standDown();
+        openPage(pageId);
+      },
+      runClientAction: go,
+      runNextStep: async (step: NextStep) => (step?.client && !step.action ? go(step.client) : studio.runNextStep(step))
+    };
+  }, [studio, openPage, runClientAction]);
   // A page image that fails (an expired signed URL) asks for fresh URLs — at most once per
   // READER_REFRESH_MS. A genuinely broken image must never become an error → refresh → reload →
   // error loop that hammers /api and keeps the sleeping backend awake.
@@ -1788,7 +1811,7 @@ export const ComicStudioShell: React.FC<
 
       {phone && (
         <DirectorSheet
-          studio={studio}
+          studio={askStudio}
           open={askOpen}
           onClose={() => setAskOpen(false)}
           detent={askDetent}

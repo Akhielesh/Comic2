@@ -1,12 +1,14 @@
-// The comic behind the Gallery's "Review my comic in the chat" demos: three drawn pages of an invented harbour story with
-// a stored page check, a page that changed since it was drawn, and nothing else. The drawing is made here
+// The comic behind the Gallery's "Review my comic in the chat" and "A finished drawing in the chat" demos: three drawn
+// pages of an invented harbour story with a stored page check, a page that changed since it was drawn, and nothing else. The drawing is made here
 // (cards/structure/demoArt.ts), so the demo asks no server for anything.
 
 import { bookReview, cardLines } from '../../../shared/comic/bookReview';
-import { createEmptyDoc, emptyRender, pageSpecHash, type ComicDoc, type Page, type Panel } from '../../../shared/comic/doc';
+import { createEmptyDoc, emptyRender, pageSpecHash, type Card, type ComicDoc, type Page, type Panel } from '../../../shared/comic/doc';
 import { partsOf } from '../../../shared/comic/parts';
 import type { ReviewCard } from '../../../shared/comic/review/card';
 import { STRUCTURE_DEMO_ART } from '../conversation/cards/structure/demoArt';
+
+type RendersCard = Extract<Card, { type: 'renders' }>;
 
 const BEATS = ['Mara reads the map on the pier.', 'The boat leans into the wind.', 'A light on the far shore.'];
 
@@ -26,6 +28,12 @@ const FAULTS: Readonly<Record<number, readonly Fault[]>> = {
   1: [{ panel: 2, severity: 'major', note: 'Mara’s coat is blue here; on her sheet it is yellow' }],
   2: [{ panel: 0, severity: 'minor', note: 'The harbour wall is on the other side' }]
 };
+
+/** Page `n` as the plan now has it: its first picture shows something else than what was drawn. */
+const changeInPlan = (doc: ComicDoc, n: number): ComicDoc => ({
+  ...doc,
+  pages: doc.pages.map((p) => (p.n === n ? { ...p, panels: p.panels.map((x, i) => (i === 0 ? { ...x, action: 'Mara runs along the pier in the rain.' } : x)) } : p))
+});
 
 /** Every page drawn from the plan as it is, with its check; then page 3's first picture is changed in the plan. */
 export const reviewDemoDoc = (pages = 3, faults: Readonly<Record<number, readonly Fault[]>> = FAULTS): ComicDoc => {
@@ -48,9 +56,13 @@ export const reviewDemoDoc = (pages = 3, faults: Readonly<Record<number, readonl
     };
     return { ...p, render: { ...emptyRender(), status: 'ready', asset: { path: STRUCTURE_DEMO_ART, w: 480, h: 720, model: 'demo', at: 1 }, specHash: pageSpecHash(doc, p), parts: partsOf(doc, p), qc } } as unknown as Page;
   });
-  if (faults === FAULTS) doc.pages = doc.pages.map((p) => (p.n === 3 ? { ...p, panels: p.panels.map((x, i) => (i === 0 ? { ...x, action: 'Mara runs along the pier in the rain.' } : x)) } : p));
-  return doc;
+  return faults === FAULTS ? changeInPlan(doc, 3) : doc;
 };
+
+/** A run of three pages that just finished: page 1 has a fault, page 2 changed since it was drawn, page 3 is fine. */
+export const drawnRunDemoDoc = (): ComicDoc => changeInPlan(reviewDemoDoc(3, { 1: FAULTS[1] }), 2);
+
+export const drawnRunDemoCard = (doc: ComicDoc, id: string): RendersCard => ({ type: 'renders', id, label: 'Drawing pages 1–3', targets: doc.pages.map((p) => ({ kind: 'page', id: p.id })) });
 
 /** A long book: eight pages with a note each and one serious one, so the card opens with a few and "Show all". */
 export const reviewDemoLongDoc = (): ComicDoc =>
