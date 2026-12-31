@@ -4,8 +4,9 @@
 // cover stays in the versions and Undo brings it back with its lettering. Fakes only: no paid call, no network,
 // synthetic docs.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { emptyRender, normalizeDoc, type AssetRef, type ComicDoc } from '../../../../shared/comic/doc.js';
+import { coverSpecHash, emptyRender, normalizeDoc, type AssetRef, type ComicDoc } from '../../../../shared/comic/doc.js';
 import type { StudioAction } from '../../../../shared/comic/ops.js';
+import { coverOutOfDate } from '../../../../shared/comic/pictureFreshness.js';
 import { startAction } from '../jobs.js';
 import { fakeAssetStore, newSession, plannedDoc, testContext } from '../orchestrator.fakes.js';
 import { isServerArt } from '../publication/snapshot.js';
@@ -83,6 +84,21 @@ describe('cover_from_page: a cover from a picture in the book (free)', () => {
     const stale = await act(undo.session.doc, { type: 'cover_from_page_undo', path: cutPath });
     expect(stale.started.outcome).toMatchObject({ status: 'blocked', code: 'CONFLICT' });
     expect(stale.session.doc.cover.render.asset?.path).toBe(own('cover'));
+  });
+
+  it('Undo leaves the cover as current or as out of date as it was: nobody chose it against the comic', async () => {
+    for (const title of [undefined, 'A title from later']) {
+      const doc = drawnDoc();
+      doc.cover.lettering = 'in_art';
+      doc.cover.render.specHash = coverSpecHash(doc);
+      if (title) doc.cover.title = title;
+      const cut = await act(doc, { type: 'cover_from_page', pageId: 'pg_1', box: { x: 0, y: 0, w: 1, h: 1 } });
+      const undo = await act(cut.session.doc, { type: 'cover_from_page_undo', path: cut.session.doc.cover.render.asset!.path });
+      const after = undo.session.doc;
+      expect(after.cover.render.kept).toBeUndefined();
+      expect(coverOutOfDate(after)).toBe(!!title);
+      expect(coverOutOfDate({ ...after, cover: { ...after.cover, title: 'Another one' } })).toBe(true);
+    }
   });
 
   it('a comic with no cover yet: Undo empties the cover and keeps the cut in its versions', async () => {

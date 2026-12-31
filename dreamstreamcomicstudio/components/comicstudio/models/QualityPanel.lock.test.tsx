@@ -68,7 +68,7 @@ describe('QualityPanel with a locked comic', () => {
     window.addEventListener(OPEN_MODEL_PICKER_EVENT, onOpen);
     try {
       render(<QualityPanel doc={lakeDoc()} patch={vi.fn()} onDone={onDone} />);
-      expect(screen.getByText('Drawn with Nano Banana 2.1 · locked for this comic')).toBeInTheDocument();
+      expect(screen.getByText('Drawn with Nano Banana 2.1 · used for every picture in this comic')).toBeInTheDocument();
       expect(screen.getByRole('img', { name: 'Model locked so every page matches' })).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Change…' }));
       expect(seen).toEqual([{}]);

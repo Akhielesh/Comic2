@@ -8,10 +8,11 @@ import { describe, expect, it } from 'vitest';
 import { estimateJobs, getImageModel, resolveImageJob } from '../../../shared/comic/models.js';
 import { estimateDocJobs, quoteRenderPages, unitPrice } from '../../../shared/comic/plan.js';
 import { priceBookFromSources, priceSheetOf, sanitizePriceSheet, type PriceBookSources } from '../../../shared/comic/priceBook.js';
-import type { ComicDoc } from '../../../shared/comic/doc.js';
-import { estimateSpendAction, nextStepsFor, priceImageJobs } from './jobs.js';
+import { emptyRender, pageSpecHash, sheetSpecHash, type ComicDoc } from '../../../shared/comic/doc.js';
+import { estimateSpendAction, nextStepsFor, priceImageJobs, withPictureMarks } from './jobs.js';
 import { overlayFix, textlessCoverQuote } from './i18n/index.js';
 import { plannedDoc } from './orchestrator.fakes.js';
+import { applyOps } from '../../../shared/comic/ops.js';
 
 const doc = plannedDoc();
 const tier = doc.settings.quality;
@@ -81,6 +82,29 @@ describe('the studio and the server name one price', () => {
       expect(quoteRenderPages(d, { ...opts, prices: clientBook }).usd).toBeGreaterThan(client.usd);
       const chip = nextStepsFor(d, { byok, prices: serverBook }).find((s) => s.action?.type === 'render_pages');
       expect(chip?.usd).toBe(client.usd);
+    });
+  }
+
+  for (const byok of [true, false]) {
+    it(`after new clothes the chip, the page menu, the board and the server name one price, the character's picture in it (${byok ? 'own key' : 'platform'})`, () => {
+      const d = plannedDoc();
+      d.planStatus = 'approved';
+      d.cast.forEach((c) => (c.sheet = { ...emptyRender(), status: 'ready', asset: { path: `${c.id}.webp`, source: 'generated', at: 1 }, specHash: sheetSpecHash(d, c) }));
+      d.pages.forEach((p) => (p.render = { ...emptyRender(), status: 'ready', asset: { path: `${p.id}.webp`, source: 'generated', at: 1 }, specHash: pageSpecHash(d, p) }));
+      const force = { type: 'render_pages' as const, pageIds: ['pg_1'], force: true };
+      // The page menu's quote (board/boardModel.ts pageDrawUsd is held to it in components/comicstudio/usage/onePrice.test.tsx).
+      const menu = (x: ComicDoc) => quoteRenderPages(x, { byok, tier, modelOverride: x.settings.imageModelOverride, pageIds: ['pg_1'], force: true, prices: clientBook }).usd;
+      const before = estimateSpendAction(d, force, byok, serverBook).usd;
+      expect(menu(d)).toBe(before);
+      const after = applyOps(d, withPictureMarks(d, [{ op: 'character', id: 'c_maya', patch: { look: { summary: 'Young courier in a long green coat' } } }]));
+      // One page from the page menu, and every changed page from the chip and the board.
+      const one = estimateSpendAction(after, force, byok, serverBook);
+      expect(one.lines.map((l) => [l.label, l.count])).toEqual([['pages', 1], ['character sheets', 1]]);
+      expect(one.usd).toBeGreaterThan(before);
+      expect(menu(after)).toBe(one.usd);
+      const all = estimateSpendAction(after, { type: 'render_pages' }, byok, serverBook).usd;
+      expect(quoteRenderPages(after, { byok, tier, modelOverride: after.settings.imageModelOverride, holdBack: {}, prices: clientBook }).usd).toBe(all);
+      expect(nextStepsFor(after, { byok, prices: serverBook }).find((s) => s.label === 'Redraw the changed pages')).toMatchObject({ usd: all, action: { type: 'render_pages', quotedUsd: all } });
     });
   }
 

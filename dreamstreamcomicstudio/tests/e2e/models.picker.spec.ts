@@ -53,7 +53,7 @@ for (const theme of ['light', 'dark'] as const) {
       // A governed user never sees dollars.
       expect(await page.locator('[data-testid="kit-model-free"]').innerText()).not.toMatch(/\$/);
       await expect(page.locator('[data-testid="kit-model-offline"]')).toContainText(`from our price list, ${pickable.map((m) => m.factsAsOf).sort().at(-1)}`);
-      await expect(page.locator('[data-testid="kit-model-quality"]')).toContainText('Drawn with Nano Banana 2.1 · locked for this comic');
+      await expect(page.locator('[data-testid="kit-model-quality"]')).toContainText('Drawn with Nano Banana 2.1 · used for every picture in this comic');
       const m = await measure(page, '#qa-main');
       expect(m.overflow, 'no sideways scroll').toBeLessThanOrEqual(1);
       expect(m.small, '44 px targets').toEqual([]);

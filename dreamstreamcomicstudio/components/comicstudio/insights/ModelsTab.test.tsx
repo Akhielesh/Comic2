@@ -135,7 +135,7 @@ describe('Models tab — this comic (acceptance)', () => {
   it('Pro has the Model row (§3.7) with the lock line; Change… and Compare models open the picker (client action)', async () => {
     serve([lakeRow()]);
     const { openPicker } = await mount(makeLakeComic(), { pro: true });
-    expect(screen.getByText('Drawn with Nano Banana 2.1 · locked for this comic', { exact: false })).toBeInTheDocument();
+    expect(screen.getByText('Drawn with Nano Banana 2.1 · used for every picture in this comic', { exact: false })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Model locked so every page matches' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Change…' }));
     fireEvent.click(screen.getByRole('button', { name: 'Compare models' }));

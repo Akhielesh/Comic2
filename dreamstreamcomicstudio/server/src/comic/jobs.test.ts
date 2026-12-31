@@ -13,7 +13,10 @@ import {
   type NextStep,
   type Page
 } from '../../../shared/comic/doc.js';
-import type { SpendAction } from '../../../shared/comic/ops.js';
+import { comicDone } from '../../../shared/comic/chipPolicy.js';
+import { UNREAD_CHECK } from '../../../shared/comic/reviewNotes.js';
+import type { DocOp, SpendAction } from '../../../shared/comic/ops.js';
+import { inverseOps } from '../../../shared/comic/undo.js';
 import { canServeToOwner } from '../../../shared/comic/safety.js';
 import { cardSettle, isOpenQuestion } from '../../../shared/comic/settle.js';
 import { PLATFORM_MARKUP, QC_USD_PER_PAGE, TIER_PRESETS, estimateJobs, imageJobUsd, imagePriceUsd, referencesUsd, resolveImageJob, type SpendEstimate } from '../../../shared/comic/models.js';
@@ -1385,7 +1388,7 @@ describe('aspect (bug: a 4:5 page came back 1:1)', () => {
     expect(isPageStale(after, after.pages[0])).toBe(true);
     const msg = after.conversation.at(-1)!;
     expect(msg.text).toContain("note it's 1:1, your pages are 4:5");
-    expect(msg.text).toContain('out of date');
+    expect(msg.text).toContain('it no longer matches');
     expect(labelsOf(msg.nextSteps)).toEqual(expect.arrayContaining(['Fit to 4:5 (Free)', 'Switch book to 1:1 (Free)', 'Redraw at 4:5']));
   });
 
@@ -1629,7 +1632,7 @@ describe('QC once and free relayout', () => {
     expect(ctx.llmFake.calls.filter((c) => c.role === 'vision')).toHaveLength(1);
     expect(session.doc.pages[0].render.qc?.score).toBe(0.7);
     expect(session.doc.spend.entries.filter((e) => e.kind === 'qc')).toHaveLength(1);
-    expect(session.doc.conversation.at(-1)!.text).toMatch(/^Re-checked page 1 \(\$0\.\d+|^Re-checked page 1 \(<\$0\.01\)/);
+    expect(session.doc.conversation.at(-1)!.text).toMatch(/^I checked page 1 again \([^)]*\$0\.\d+\)/);
   });
 
   it('recheck_page: a click runs one priced vision call; never on an undrawn, busy or blocked page or without a key', async () => {
@@ -1659,7 +1662,7 @@ describe('QC once and free relayout', () => {
     const blockedDoc = drawn();
     blockedDoc.pages[0].render.asset = { ...blockedDoc.pages[0].render.asset!, safety: { assessed: 'X', at: 1 } };
     const b = await startAction(testContext(newSession(blockedDoc)), { type: 'recheck_page', pageId: 'pg_1' }, { confirmed: true });
-    expect(b.outcome.message).toMatch(/didn't pass the content check/);
+    expect(b.outcome.message).toMatch(/safety check holds page 1's drawing back/);
     expect(vi.mocked(analyzePageRender)).not.toHaveBeenCalled();
     // The click (with its quote) is the confirmation: one call, the faces keep-out is stored, the message is honest.
     const session = newSession(drawn());
@@ -1669,8 +1672,19 @@ describe('QC once and free relayout', () => {
     expect(ran.outcome.status).toBe('done');
     expect(vi.mocked(analyzePageRender)).toHaveBeenCalledTimes(1);
     expect(session.doc.pages[0].render.qc?.keepOut?.[0].kind).toBe('face');
-    expect(ran.outcome.message).toMatch(/Re-checked page 1 .*keeping faces clear/);
+    expect(ran.outcome.message).toMatch(/^I checked page 1 again .* clear of the faces\./);
     expect(session.doc.conversation.at(-1)!.cards?.[0]).toMatchObject({ type: 'notice', tone: 'success' });
+    expect(ran.outcome.message).toMatch(/My check noted nothing to fix\.$/);
+    expect(ran.outcome.message).not.toMatch(/score|0\.80|—/);
+    // Again, and it reads nothing: said once, with what it cost, and the same check is not offered under it.
+    vi.mocked(analyzePageRender).mockImplementation(async ({ llm }) => {
+      await llm.complete({ role: 'vision', messages: [{ role: 'user', content: 'check' }] });
+      return { qc: { score: 0.5, issues: [`${UNREAD_CHECK} — balloons were placed from the layout; review them.`], checkedAt: 4 }, balloons: [], model: 'v' };
+    });
+    const again = await startAction(ctx, { type: 'recheck_page', pageId: 'pg_1', quotedUsd }, { confirmed: true });
+    expect(again.outcome.message).toMatch(/^I checked page 1 again \([^)]+\) and couldn't read the drawing\. Have a look at it yourself\.$/);
+    expect(session.doc.conversation.at(-1)!.cards).toHaveLength(1);
+    expect(JSON.stringify(session.doc.conversation.at(-1)!.cards)).not.toMatch(/recheck_page/);
   });
 });
 
@@ -2290,5 +2304,186 @@ describe('own Gemini key beside the platform OpenRouter key', () => {
     expect(images.calls).toHaveLength(1);
     expect(reserves).toEqual([{ provider: 'gemini', model: pro.routes.gemini, operation: 'comic.image.cover' }]);
     expect(session.doc.cover.render.status).toBe('ready');
+  });
+});
+
+// ── A change reaches its picture (comic-studio-v4.md) ────────────────────────
+
+describe('a change reaches its picture', () => {
+  const COAT: DocOp[] = [{ op: 'character', id: 'c_maya', patch: { look: { summary: 'Young courier in a long green coat', outfit: 'a long green coat' } } }];
+  /** A whole book drawn for real (fakes): the characters, three pages and the cover, each picture its own bytes. */
+  const drawnBook = async (patch: (d: ComicDoc) => void = () => undefined) => {
+    const doc = plannedDoc();
+    doc.planStatus = 'approved';
+    doc.style.chosen = true;
+    patch(doc);
+    const session = newSession(doc);
+    const images = fakeImages((_req, i) => ({ dataUrl: `data:image/png;base64,${Buffer.from(`picture ${i}`).toString('base64')}` }));
+    const ctx = testContext(session, { images });
+    ctx.assetsFake.generatedSize = () => ({ w: 1000, h: 1500 });
+    await runAction(ctx, { type: 'render_pages', includeCover: true }, { confirmed: true });
+    await ctx.settled();
+    return { session, ctx, calls: images.calls };
+  };
+  const save = (ctx: TestContext, ops: DocOp[]) => runAction(ctx, { type: 'patch', ops }, { confirmed: true, origin: 'user' });
+  const maya = (doc: ComicDoc) => doc.cast.find((c) => c.id === 'c_maya')!.sheet;
+  const chip = (doc: ComicDoc, label: string) => nextStepsFor(doc, { byok: false }).find((s) => s.label === label);
+  const tap = async (ctx: TestContext, step: NextStep) => {
+    const started = await startAction(ctx, step.action as SpendAction, { confirmed: true, origin: 'user' });
+    await started.done;
+    await ctx.settled();
+    return started.outcome;
+  };
+  const drew = (ctx: TestContext, from: number) => ctx.events.flatMap((e) => (e.type === 'ops' ? e.ops : [])).flatMap((o) => (o.op === 'spend' && o.entry.usd > 0 ? [o.entry.label] : [])).slice(from);
+
+  it('a new coat: one price before the tap, her picture first, and the pages get the new one', async () => {
+    const { session, ctx, calls } = await drawnBook();
+    expect(calls).toHaveLength(6);
+    expect(comicDone(session.doc)).toBe(true);
+    await save(ctx, COAT);
+    // Marking is free and draws nothing.
+    expect(calls).toHaveLength(6);
+    expect(maya(session.doc).status).toBe('stale');
+    expect(session.doc.cast.find((c) => c.id === 'c_arjun')!.sheet.status).toBe('ready');
+    const step = chip(session.doc, 'Redraw the changed pages')!;
+    const quote = estimateSpendAction(session.doc, { type: 'render_pages' }, false);
+    expect(step.usd).toBe(quote.usd);
+    expect(quote.lines.map((l) => [l.label, l.count])).toEqual([['pages', 2], ['character sheets', 1]]);
+    // The cover waits for the pages: drawn now it would be paid for twice.
+    expect(chip(session.doc, 'Draw the cover again')).toBeUndefined();
+
+    const before = drew(ctx, 0).length;
+    expect((await tap(ctx, step)).status).toBe('started');
+    expect(session.doc.gate?.status === 'open').toBe(false);
+    expect(drew(ctx, before)).toEqual(['Sheet: Maya', 'Page 1', 'Page 2']);
+    expect(calls).toHaveLength(6 + quote.imageCount); // what was billed is what was quoted
+    expect(calls[6].prompt).toContain('long green coat');
+    const fresh = `data:image/png;base64,${Buffer.from('picture 6').toString('base64')}`;
+    for (const page of calls.slice(7)) expect(page.references.find((r) => r.label.includes('MAYA'))?.dataUrl).toBe(fresh);
+    expect(maya(session.doc).status).toBe('ready');
+    expect(session.doc.pages.some((p) => isPageStale(session.doc, p))).toBe(false);
+
+    // The cover still shows the old coat: the book is not finished until it is drawn again, at the price on the chip.
+    expect(comicDone(session.doc)).toBe(false);
+    const cover = chip(session.doc, 'Draw the cover again')!;
+    expect(cover.usd).toBe(estimateSpendAction(session.doc, { type: 'render_cover' }, false).usd);
+    expect((await tap(ctx, cover)).status).toBe('started');
+    expect(calls).toHaveLength(6 + quote.imageCount + 1);
+    expect(comicDone(session.doc)).toBe(true);
+    expect(chip(session.doc, 'Draw the cover again')).toBeUndefined();
+  });
+
+  it('Undo puts everything back: her picture is current again and there is nothing to pay', async () => {
+    const { session, ctx, calls } = await drawnBook();
+    const undo = inverseOps(session.doc, COAT);
+    await save(ctx, COAT);
+    expect(maya(session.doc).status).toBe('stale');
+    await save(ctx, undo);
+    expect(maya(session.doc).status).toBe('ready');
+    expect(comicDone(session.doc)).toBe(true);
+    expect(chip(session.doc, 'Redraw the changed pages')).toBeUndefined();
+    expect(calls).toHaveLength(6);
+  });
+
+  it('an older picture chosen on purpose is never marked and never drawn over', async () => {
+    const { session, ctx, calls } = await drawnBook();
+    const first = maya(session.doc).asset!.path;
+    await save(ctx, COAT);
+    await tap(ctx, chip(session.doc, 'Redraw the changed pages')!);
+    // Back to the picture in the old clothes, then another change: it stays theirs.
+    await runAction(ctx, { type: 'patch', ops: [{ op: 'render_use', target: { kind: 'sheet', id: 'c_maya' }, path: first, at: Date.now() }] }, { confirmed: true, origin: 'user' });
+    expect(maya(session.doc)).toMatchObject({ status: 'ready', asset: { path: first } });
+    await save(ctx, [{ op: 'character', id: 'c_maya', patch: { look: { summary: 'Young courier in a yellow raincoat', outfit: 'a yellow raincoat' } } }]);
+    expect(maya(session.doc).status).toBe('ready');
+    expect(estimateSpendAction(session.doc, { type: 'render_pages' }, false).lines.some((l) => l.label === 'character sheets')).toBe(false);
+    const n = calls.length;
+    await tap(ctx, chip(session.doc, 'Redraw the changed pages')!);
+    expect(maya(session.doc).asset!.path).toBe(first);
+    expect(calls.length).toBe(n + 2);
+  });
+
+  it('a coat changed while her picture is being drawn: it lands in the old one, so it still needs a new one', async () => {
+    const doc = plannedDoc();
+    doc.planStatus = 'approved';
+    const session = newSession(doc);
+    const ctx = testContext(session, {
+      images: fakeImages(async (_req, i) => {
+        if (i === 0) await runAction(ctx, { type: 'patch', ops: COAT }, { confirmed: true, origin: 'user' });
+        return undefined;
+      })
+    });
+    await runAction(ctx, { type: 'render_sheets' }, { confirmed: true });
+    await ctx.settled();
+    expect(maya(session.doc).asset?.path).toBeTruthy();
+    expect(maya(session.doc).status).toBe('stale');
+    expect(session.doc.cast.find((c) => c.id === 'c_arjun')!.sheet.status).toBe('ready');
+  });
+
+  it('a coat changed while the pages are being drawn: one price names her picture and every page she is on, and nothing is asked twice', async () => {
+    let change: (() => Promise<unknown>) | null = null;
+    const doc = plannedDoc();
+    doc.planStatus = 'approved';
+    doc.style.chosen = true;
+    const session = newSession(doc);
+    const ctx: TestContext = testContext(session, {
+      images: fakeImages(async (req, i) => {
+        // Page 1 is with the image model when the coat changes: page 2 is drawn after it.
+        if (change && req.prompt.includes('Action 1.1')) {
+          const go = change;
+          change = null;
+          await go();
+        }
+        return { dataUrl: `data:image/png;base64,${Buffer.from(`picture ${i}`).toString('base64')}` };
+      })
+    });
+    ctx.assetsFake.generatedSize = () => ({ w: 1000, h: 1500 });
+    const calls = ctx.imagesFake.calls;
+    change = () => save(ctx, COAT);
+    await runAction(ctx, { type: 'render_pages' }, { confirmed: true });
+    await ctx.settled();
+    const page2 = calls.find((c) => c.prompt.includes('Action 2.1'))!;
+    expect(page2.prompt).toContain('long green coat');
+    expect(page2.references.some((r) => r.label.includes('MAYA'))).toBe(false); // her old picture is never sent beside the new coat
+    expect(maya(session.doc).status).toBe('stale');
+    expect(session.doc.pages.map((p) => isPageStale(session.doc, p))).toEqual([true, true, false]);
+
+    const step = chip(session.doc, 'Redraw the changed pages')!;
+    const quote = estimateSpendAction(session.doc, { type: 'render_pages' }, false);
+    expect(step.usd).toBe(quote.usd);
+    expect(quote.lines.map((l) => [l.label, l.count])).toEqual([['pages', 2], ['character sheets', 1]]);
+    const n = calls.length;
+    await tap(ctx, step);
+    expect(calls).toHaveLength(n + quote.imageCount);
+    expect(maya(session.doc).status).toBe('ready');
+    expect(session.doc.pages.some((p) => isPageStale(session.doc, p))).toBe(false);
+    expect(chip(session.doc, 'Redraw the changed pages')).toBeUndefined();
+  });
+
+  it('a coat changed while a new take of her picture waits, then Stop: the old picture is back, and it is marked', async () => {
+    const { session } = await drawnBook();
+    const first = maya(session.doc).asset!.path;
+    const ctx = testContext(session, { images: fakeImages(() => rateLimited(60_000)) });
+    const started = await startAction(ctx, { type: 'render_sheets', characterIds: ['c_maya'], force: true }, { confirmed: true, origin: 'user' });
+    await vi.waitFor(() => expect(maya(session.doc).status).toBe('queued'));
+    await save(ctx, COAT);
+    await runAction(ctx, { type: 'cancel' }, { confirmed: false });
+    await started.done;
+    await ctx.settled();
+    expect(maya(session.doc)).toMatchObject({ status: 'stale', asset: { path: first } });
+    expect(estimateSpendAction(session.doc, { type: 'render_pages' }, false).lines.map((l) => [l.label, l.count])).toEqual([['pages', 2], ['character sheets', 1]]);
+  });
+
+  it('a page whose check found something serious gets its own priced chip, and a set-aside note gets none', async () => {
+    const { session } = await drawnBook();
+    const doc = structuredClone(session.doc);
+    const page = doc.pages[1];
+    page.render.qc = { score: 0.9, checkedAt: 5, issues: ['Panel 2: The boat has nobody steering it.'], findings: [{ id: 'fd_1', kind: 'staging', panel: 2, severity: 'major', note: 'The boat has nobody steering it.', fix: { kind: 'redraw' } }] } as never;
+    const step = chip(doc, 'Redraw page 2')!;
+    expect(step).toMatchObject({ action: { type: 'render_pages', pageIds: ['pg_2'], force: true } });
+    expect(step.usd).toBe(estimateSpendAction(doc, { type: 'render_pages', pageIds: ['pg_2'], force: true }, false).usd);
+    page.render.qc!.findings![0].dismissed = true;
+    expect(chip(doc, 'Redraw page 2')).toBeUndefined();
+    page.render.qc!.findings![0] = { ...page.render.qc!.findings![0], dismissed: false, severity: 'minor' } as never;
+    expect(chip(doc, 'Redraw page 2')).toBeUndefined();
   });
 });

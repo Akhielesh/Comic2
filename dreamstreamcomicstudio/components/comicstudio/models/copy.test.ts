@@ -13,7 +13,7 @@ const ALL = { pages: 5, sheets: 4, places: 0, cover: true };
 
 describe('A. lock line', () => {
   it('locked / unlocked lines, links and the lock icon label', () => {
-    expect(copy.lockedLine('Nano Banana 2.1')).toBe('Drawn with Nano Banana 2.1 · locked for this comic');
+    expect(copy.lockedLine('Nano Banana 2.1')).toBe('Drawn with Nano Banana 2.1 · used for every picture in this comic');
     expect(copy.unlockedLine('Nano Banana 2.1')).toBe('Will draw with Nano Banana 2.1 · locks when the first image is drawn');
     expect(copy.CHANGE_LINK).toBe('Change…');
     expect(copy.CHOOSE_LINK).toBe('Choose model…');
@@ -133,7 +133,7 @@ describe('D. confirm before the lock', () => {
   it('title, body (with the required words) and buttons', () => {
     expect(copy.confirmTitleUnlocked('Nano Banana Pro')).toBe('Draw this comic with Nano Banana Pro?');
     expect(copy.confirmBodyUnlocked('Nano Banana Pro')).toBe(
-      'Every image in a comic uses one model so characters stay consistent. Nano Banana Pro will be locked for this comic when the first image is drawn. If you change it later, character consistency can be affected.'
+      'Every image in a comic uses one model so characters stay consistent. Nano Banana Pro will be used for all of them once the first image is drawn. If you change it later, character consistency can be affected.'
     );
     expect(copy.useButton('Nano Banana Pro')).toBe('Use Nano Banana Pro');
   });

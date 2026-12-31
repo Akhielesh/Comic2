@@ -3,11 +3,12 @@
 // one-tap free fix where there is one, "Fix panel N" for a page check about one panel (it opens that panel's quick
 // fixes under the note, the host's renderPanelFix: each shows its price and starts only on a tap), "Look closer at page
 // N" (a direct ask to the Director, who states its small cost) and Set aside / Bring back (the #311 pattern: a note
-// comes back when what it is about changes). The card itself spends nothing. Keyboard: every action is a button; after
+// comes back when what it is about changes). Where the Panel sheet has no fixes (kidsControlsOf), the host gives
+// onOpenPage instead and the button is "Open page N". The card itself spends nothing. Keyboard: every action is a button; after
 // Set aside, focus moves to the next note (or the heading), and stays put when the save failed.
 
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { AlertTriangle, Eye, MapPin, Paintbrush, Sparkles } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Eye, MapPin, Paintbrush, Sparkles } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { FOCUS_RING, HEADING, INK, MUTED, OVERLINE, TONE_TEXT, WRAP_TEXT } from '../../chat/studioDesign';
 import { GhostButton } from '../board/ui';
@@ -26,6 +27,8 @@ export interface DirectorNotesCardProps {
   onLook?(page: number): void;
   /** A note's panel (note.panelFix): its Panel sheet on the Fix tab, shown under it while its "Fix panel N" is open. */
   renderPanelFix?(note: DirectorNote, close: () => void): React.ReactNode;
+  /** Instead of renderPanelFix: the note's page, where this person's panel fixes are ("Open page N"). */
+  onOpenPage?(pageId: string): void;
   /** A note whose action is running (its buttons wait). */
   busyKey?: string | null;
   /** The heading's level inside the host (default 2). */
@@ -35,7 +38,7 @@ export interface DirectorNotesCardProps {
 
 const DEVICE_WORDS: Record<string, string> = { phone: 'phone', tablet: 'tablet', desktop: 'desktop' };
 
-export const DirectorNotesCard: React.FC<DirectorNotesCardProps> = ({ notes, onDismiss, onShow, onFix, onLook, renderPanelFix, busyKey, headingLevel = 2, className }) => {
+export const DirectorNotesCard: React.FC<DirectorNotesCardProps> = ({ notes, onDismiss, onShow, onFix, onLook, renderPanelFix, onOpenPage, busyKey, headingLevel = 2, className }) => {
   const id = useId();
   const live = notes.filter((n) => !n.dismissed);
   const aside = notes.filter((n) => n.dismissed);
@@ -112,6 +115,11 @@ export const DirectorNotesCard: React.FC<DirectorNotesCardProps> = ({ notes, onD
               data-note-panel-fix={panelFix.panel}
             >
               <Paintbrush className="h-3 w-3" aria-hidden /> Fix panel {panelFix.panel}
+            </GhostButton>
+          ) : null}
+          {onOpenPage && note.panelFix && page && !note.dismissed ? (
+            <GhostButton size="xs" aria-describedby={textId} disabled={busy} onClick={() => onOpenPage(note.panelFix!.pageId)}>
+              <ExternalLink className="h-3 w-3" aria-hidden /> Open page {page}
             </GhostButton>
           ) : null}
           {onLook && note.lookPage && !note.dismissed ? (

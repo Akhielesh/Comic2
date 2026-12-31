@@ -150,6 +150,18 @@ describe('WorkPlanCard', () => {
     for (const price of screen.getAllByTestId('work-step-price')) expect(price.className).not.toMatch(/accent|spark|hue|success|warning|danger/);
   });
 
+  it('offered while new character pictures are drawn: the rows and the price stay, one line says what it waits for', () => {
+    showDollarPrices();
+    const doc = docWith(planOf());
+    const drawing = { ...doc, cast: doc.cast.map((c, i) => (i ? c : { ...c, sheet: { ...c.sheet, status: 'rendering' as const } })) };
+    const view = render(<WorkPlanCard card={cardOf()} studio={makeFakeStudio({ doc: drawing, byok: true })} />);
+    expect(screen.getByText(/New character pictures are being drawn.*as soon as they are done/)).toBeInTheDocument();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByTestId('work-plan-total')).toBeInTheDocument();
+    view.rerender(<WorkPlanCard card={cardOf()} studio={makeFakeStudio({ doc, byok: true })} />);
+    expect(screen.getByRole('button', { name: /^Approve/ })).toBeEnabled();
+  });
+
   it('while running: no Approve, the rows tick off, and the card says Stop pauses it', () => {
     showDollarPrices();
     const running = STEPS.map((s, i) => ({ ...s, status: (i < 2 ? 'done' : i === 2 ? 'running' : 'todo') as WorkStep['status'] }));

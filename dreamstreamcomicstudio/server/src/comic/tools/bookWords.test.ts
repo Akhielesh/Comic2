@@ -202,6 +202,9 @@ describe('set_book', () => {
     expect(session.doc.book?.credits).toBeUndefined();
     await run('set_book', { credits: ['Art by Ana', 'For the harbour cats', 'Made with love'] });
     expect(session.doc.book?.credits).toEqual(['Art by Ana', 'For the harbour cats', 'Made with love']);
+    // Its own cast, today's date and the plain small words name nobody new.
+    const year = new Date().getUTCFullYear();
+    expect(await run('set_book', { credits: [`Starring: ${session.doc.cast[0].name}`, `Made: ${year}`, 'Lettering by software'] })).toMatch(/^In the book now/);
   });
 
   it('a child: a first name or a pen name, and what a shared link does with it', async () => {
@@ -253,6 +256,10 @@ describe('set_cover_words', () => {
     expect(await named.run('set_cover_words', { name_and_date: 'A comic by Mina Vale' })).toContain('name and date “A comic by Mina Vale”');
     const finnish = setup(newBook((d) => (d.format = { ...d.format, language: 'fi' })), 'laita kanteen Minan nimi');
     expect(await finnish.run('set_cover_words', { name_and_date: 'Mina' })).toContain('name and date “Mina”');
+    const hebrew = setup(newBook((d) => (d.format = { ...d.format, language: 'he' })), 'הספר לדנה');
+    expect(await hebrew.run('set_cover_words', { name_and_date: 'דנה' })).toContain('name and date “דנה”');
+    const hyphen = setup(newBook(), 'sign it jean luc');
+    expect(await hyphen.run('set_cover_words', { name_and_date: 'Jean-Luc' })).toContain('name and date “Jean-Luc”');
     const japanese = setup(newBook((d) => (d.format = { ...d.format, language: 'ja' })), '表紙に美奈と書いて');
     expect(await japanese.run('set_cover_words', { name_and_date: '美奈' })).toContain('name and date “美奈”');
   });

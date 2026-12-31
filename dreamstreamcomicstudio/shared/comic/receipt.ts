@@ -379,7 +379,7 @@ const entityEditLabel = (was: Character | Place, now: Character | Place, words: 
   const photos = refsChange(was, now);
   if (!parts.length && photos > 0) return `Added ${plural(photos, 'photo')} of ${keep(now.name)}`;
   if (!parts.length && photos < 0) return `Removed ${plural(-photos, 'photo')} of ${keep(now.name)}`;
-  if (!parts.length && !same(was.sheet?.asset?.path, now.sheet?.asset?.path)) return `Switched ${possessive(now.name)} sheet to another version`;
+  if (!parts.length && !same(was.sheet?.asset?.path, now.sheet?.asset?.path)) return `Switched the picture of ${keep(now.name)} to another version`;
   if (!parts.length && !same(was.refs, now.refs)) return `Updated the photos of ${keep(now.name)}`;
   return parts.length ? `Updated ${possessive(now.name)} ${andList([...new Set(parts)])}` : `Updated ${keep(now.name)}`;
 };
@@ -662,7 +662,7 @@ const ranges = (nums: number[]): string => {
   return out.join(', ');
 };
 
-/** "page 3", "the cover", "Maya’s character sheet", "the Docks place sheet". */
+/** "page 3", "the cover", "the picture of Maya", "the picture of the Docks". */
 const oneTargetWords = (doc: ComicDoc, t: RenderTarget): string => {
   switch (t.kind) {
     case 'page': {
@@ -673,18 +673,18 @@ const oneTargetWords = (doc: ComicDoc, t: RenderTarget): string => {
       return 'the cover';
     case 'sheet': {
       const name = doc.cast.find((c) => c.id === t.id)?.name;
-      return name ? `${possessive(name)} character sheet` : 'a character sheet';
+      return name ? `the picture of ${keep(name)}` : 'a character picture';
     }
     case 'place': {
       const name = doc.places.find((p) => p.id === t.id)?.name;
-      return name ? `the ${keep(name)} place sheet` : 'a place sheet';
+      return name ? `the picture of ${keep(name)}` : 'a place picture';
     }
     default:
       return 'a look';
   }
 };
 
-/** "Pages 1–4 and the cover", "Maya’s character sheet", "Page 2, the cover and 3 character sheets" (names marked). */
+/** "Pages 1–4 and the cover", "The picture of Maya", "Page 2, the cover and 3 character pictures" (names marked). */
 const drawLabel = (doc: ComicDoc, targets: readonly RenderTarget[]): string => {
   const pages = targets.flatMap((t) => (t.kind === 'page' ? [findPage(doc, t.id)?.n ?? 0] : [])).filter((n) => n > 0);
   const sheets = targets.filter((t) => t.kind === 'sheet');
@@ -693,9 +693,9 @@ const drawLabel = (doc: ComicDoc, targets: readonly RenderTarget[]): string => {
   if (pages.length) parts.push(`${pages.length === 1 ? 'page' : 'pages'} ${ranges(pages)}`);
   if (targets.some((t) => t.kind === 'cover')) parts.push('the cover');
   if (sheets.length === 1) parts.push(oneTargetWords(doc, sheets[0]));
-  else if (sheets.length > 1) parts.push(plural(sheets.length, 'character sheet'));
+  else if (sheets.length > 1) parts.push(plural(sheets.length, 'character picture'));
   if (places.length === 1) parts.push(oneTargetWords(doc, places[0]));
-  else if (places.length > 1) parts.push(plural(places.length, 'place sheet'));
+  else if (places.length > 1) parts.push(plural(places.length, 'place picture'));
   return cap(andList(parts)) || 'Pictures';
 };
 

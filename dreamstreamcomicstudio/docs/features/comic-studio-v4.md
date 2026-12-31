@@ -79,7 +79,8 @@ Mobile: one column with a `Chat | Board` segmented switch; the composer stays do
    captured + the single most useful next question, as tappable option chips.
 3. **Look**: use one of the ready looks for free, or, once page 1 is written, see "Page 1 in 4 looks" and use the one
    you like: its picture becomes page 1 ("Choosing a look" below).
-4. **Cast sheets** render for leads/supports (model sheet: turnaround + expressions).
+4. **Character pictures** are drawn for leads and supports (one picture each: turnaround and expressions). They keep a
+   person the same on every page.
 5. **Plan**: the director writes page scripts (layout, panels, shots, cast, dialogue)
    → `plan` card + the Pages board show them. User edits by talking ("make page 2 a
    splash", "Maya should be angrier") or by editing lines directly. **No image spend.**
@@ -364,7 +365,9 @@ The whole rule, the stops and the tests: `docs/features/live-agent.md` § 13.
   completion (no polling). Every paid step still passes the ordinary spend checks, with the plan as its approval, and
   never beyond the approved ceiling.
 - **Fresh card:** the run stops and offers the rest, priced now, when:
-  - the plan grew;
+  - the plan grew: more to do than approved, or a character changed after their picture was drawn ("Mira looks different
+    now, so a new picture of them comes first."), so the pages and the cover are never drawn from the old one and paid for
+    twice;
   - a price moved by more than 15 % + $0.01;
   - the balance check fails;
   - a ticked checkpoint is reached.
@@ -474,15 +477,55 @@ person can always tell what happened, what to do next and what it costs without 
   started the run becomes the result too while it is the newest message and asks nothing; otherwise the result is a new
   message and the one further up says "Drawn. The pictures are below." The steps of one approved book go on in one message.
   When the last step is done, that message starts with "Your comic is finished. It cost … in all." (`finishedStory`): what
-  each step drew and cost gives way to it, and only a page worth a second look is named after it.
+  each step drew and cost gives way to it, and only a page worth a second look is named after it. When the person changed
+  the comic while it was being drawn, it starts with "That is everything you approved. It cost … in all." instead: every
+  drawing they approved is told as drawn, and none is drawn a second time under the same approval. The chips under it offer
+  what is out of date now, with its price. A page or a cover held back by the safety check is never called finished.
   A run that had already failed when the reply was written is told once, in the reply.
   The line a run opens with ("I started drawing pages 1 to 6 (≈ $0.98). You can keep talking.") stays true if the studio
   restarts in the middle.
-- **Pages to look at** are marked on their picture and named in one sentence ("Have a look at pages 7 and 12: they came
-  out differently from the plan."), never on cards of their own. A run with one such page keeps that page's own card with
-  its fixes.
+- **Pages to look at** are marked on their picture and named in one sentence, with the reason their own check gave:
+  "Have a look at page 7: the boat has nobody steering it.", or "Have a look at pages 7 and 12. Page 12: who is
+  speaking?" (the most serious one; when that is the first of them, the pictures below open on it with its reason right
+  under it, and the words name the pages only). The reason comes from `pageReason` (`shared/comic/pageStep.ts`) through `pageFault`
+  (`shared/comic/chipPolicy.ts`): a note the person set aside, a safety note, a check that read nothing and a very long
+  note give none, and then the sentence says the page came out differently from the plan. Never on cards of their own. A
+  run with one such page keeps that page's own card with its fixes, and the sentence leaves that fault to the card.
+- **A page its check could not read** is never told as a fault (`checkReadNothing`, `shared/comic/reviewNotes.ts`): "I
+  couldn't check page 2, so have a look at it yourself.", with the check again as the one paid offer. The same goes for one
+  panel drawn again whose own check could not run or was cut short; what is known about the other panels is still said.
+- **What a page check says** (`recheck_page`; `startRecheck` in `jobs.ts`). A paid look answers in one message: a note it
+  found is said in the reply ("Have a look at page 1: the boat has nobody steering it."), unless a card of its own says it;
+  "My check noted nothing to fix." only when no note of any kind stands. A look that read nothing keeps what the check
+  before it noted. A picture that breaks the rules is held back, or marked as above the comic's rating, exactly as after a
+  drawing, with the same priced ways on; a verdict a person or a second look gave stands.
+- **Every drawn page shows its own next step** (`shared/comic/pageStep.ts`; `cards/PageStepRow.tsx`). Under a finished
+  drawing one page is always picked, with one line of its own ("Page 7: the map is missing.") and one step:
+  - something its check found: **Fix something** opens the fixes for that very panel. When the panel's edges are not
+    measured, when the fault is about the whole page, or in a young creator's studio, it opens the page;
+  - changed since it was drawn: **See what changed** opens the page;
+  - could not be drawn, or held back by the safety check: **See why** opens the page. A page held back offers nothing else;
+  - not drawn yet: **Open the page**;
+  - nothing to look at: **Read from here** opens the reader at that page ([comic-reader.md](comic-reader.md) § Reading
+    from a page).
+
+  Beside it, quietly: **2 versions** when there are others to pick from, and **Next page**. The first page picked is the
+  first one the run marked, else the first one worth a look, else the first. On a card with several pages a tap on a small
+  picture picks it and a second tap opens it; the pictures are one group for the keyboard (one Tab stop, then the arrow
+  keys, Home and End) and the line is read out politely. Characters, places and the cover drawn in the same run open on
+  the first tap, as before. "Next page" goes along the card and, after its last picture, opens the comic's next page.
+- **The line is code, and free.** It is read from the saved comic: no model, no request, no timer, nothing stored on the
+  card. A note the person set aside is not a reason, and the run's mark goes once every note is set aside, unless
+  the drawing still misses its layout or its shape. No button on it spends and no price stands on it: a fix or a redraw is paid inside what
+  it opened, on a button with its price. The words take two lines at most and the buttons one row, and
+  picking a page moves nothing around it. While a run draws the line is not there. The Panel sheet loads on the first tap;
+  a fix that starts drawing goes on in its own card, so the sheet closes and the focus stays with the card it was on.
 - **After the last page** the reply shows one next step (the cover, then reading it) and **Fix a page** as the quiet other.
-  No recap, ideas or "While it draws" card is posted by itself.
+  On a finished book where a check noted something, that seat holds **Review my comic** (free: a tap says the words). No
+  recap, ideas or "While it draws" card is posted by itself.
+- **A chip that spends says its price**, under any reply: the closing chips are full steps (`closingSteps.ts` over
+  `nextStepsFor`), never words alone. Their price is the server's own quote, so a price that changed since stops at
+  Approve. Messages saved before this keep what they said.
 - **One picture drawn again** asks one thing: **Keep it**, or **Try again** with its price (an edit offers **Go back**,
   free). Keep it is answered on this device: nothing is sent, the chat says "Kept." and the comic's own next step comes up.
   The Change card (Before / After) asks by itself, so no chips stand beside it until it is answered.
@@ -496,7 +539,46 @@ person can always tell what happened, what to do next and what it costs without 
 - **Held by a test**: `server/src/comic/oneReply.guard.test.ts` takes invented comics through whole turns and runs, in
   every voice, for people who see dollars and people who see a share of their usage. It fails on more than four blocks,
   two things to answer, a sentence said twice, a price in the words beside a card that shows it, a long dash, or one of
-  the studio's workshop words.
+  the studio's workshop words. `tests/config/chatWords.test.ts` reads the files behind the chat for words people should
+  not meet there (sheet, breakdown, locked, out of date): they read "picture", "your book", "your choice", "changed".
+
+### A change reaches its picture
+
+New clothes are only on the page when the character's own picture shows them: every page is drawn from it.
+
+- **The change marks the picture** (`shared/comic/pictureFreshness.ts pictureMarks`): `jobs.ts withPictureMarks` for an
+  edit on the board and for a chosen look, in the same save, and `lookPage.ts markPictures` right after a ready look or
+  one from the Library. A character or a place whose picture matched the comic before the change, and does not after it, needs a new one. Marking is free and
+  draws nothing. The character's page says so before the change: "the next redraw draws their picture first, then their
+  pages. You see one price before anything is drawn." It says that only where it is so (`changeReachesPicture`); for a
+  picture that is never marked (below) it speaks of the pages alone. Until the new one is drawn, the old picture is still
+  the face beside their name in the chat.
+- **The next redraw draws that picture first, then the pages, at one price.** The chip "Redraw the changed pages", the
+  board and Approve all read the one quote (`plan.ts quoteRenderPages`), with the character's picture in it, and the run
+  draws exactly what it named. A place's picture is not part of a page run: until it is drawn again, its pages describe the
+  place in words.
+- **Undo takes the mark off** in the same step, and so does typing the old words back. Nothing is owed.
+- **A change made while something is being drawn** counts too. A picture that lands in the old clothes, or is put back by
+  Stop, is marked when the run ends. A page drawn after the change had no right picture to follow, so it reads as changed
+  with the pages from before it (`lookPage.ts drawnWithoutPicture`): the next redraw names the picture and every such page
+  in one price, never a second price once the picture lands.
+- **A new picture that fails once** is still the same renewal when it is tried again: a page kept from "Page 1 in 4 looks"
+  stays current and is not paid for a second time.
+- **An older picture the person chose on purpose is theirs.** The mark is set at the moment of a change and only on a
+  picture that matched until then. A version they went back to, an upload, their own artwork and a picture from before
+  the studio kept a hash are never marked, so none is ever redrawn at their cost.
+- **The cover** carries no mark. It is read against the comic (`coverOutOfDate`): when it still shows the old clothes, look
+  or title, the chip **Draw the cover again** offers it with its price, and the book is not called done until then. The chip
+  waits until every page is drawn and current; drawn earlier, it would be paid for twice (the review lists the cover after
+  the changed pages for the same reason). An earlier cover the person went back to is theirs as well: it is remembered at
+  that moment (`RenderState.kept`, set by `render_use` when the cover does not show the comic as it is and a later one,
+  drawn from something else, waits behind it), so a look at an older cover and Undo changes nothing, and a change made
+  afterwards counts for every other cover. A new drawing clears it. Moving people between panels changes no cover: the same people in another order are
+  the same cover. The board, the breakdown and the prices read the same answer (`coverMoved`).
+- **A chip whose reason is gone** (Undo, or drawn another way since) leaves the reply that offered it: "Draw the cover
+  again" and "Redraw the changed pages" never pay for a picture that is right (`chipPolicy.ts isDrawnSince`).
+- **A page whose check noted something serious** has its own chip, **Redraw page N** with its price (or **Compare versions**
+  when it has two).
 
 ### What the Director would change
 
@@ -511,6 +593,9 @@ is deterministic and free, and each idea it can show carries edits the planner a
 - **When**: when the person asks ("what would you change?"). A plan that just landed leaves one chip with those words, when
   there is something to say. Never by itself, never on a timer, never with a question open.
 - Typing an idea's name makes the change before the Director says a word.
+- The ideas are about the **plan**: the Director read the pages' plan and words, not the drawings, and is told never to say
+  it looked at them (an instruction to the model; the card's own reasons come from code). What is wrong with the drawn
+  pages is the review's answer (§ 6.11, In the chat).
 - The Director's prompt asks for a point of view: after a plan or a big change, one sentence on what works and one
   specific alternative.
 
@@ -541,7 +626,8 @@ One word for it, "look", and one verb, "use". Two ways, depending on whether the
   Book card's Look tile). A tap uses a ready look; nothing is drawn. The quiet chip is "Pick a look".
 - **Once page 1 is written and no page is drawn: "See page 1 in 4 looks"**, one quiet chip with its price
   (`jobs.ts lookStepFor`), the same offer in the Style panel and the Style tab, and the Director's `propose_styles` when
-  someone asks for it in words. `shared/comic/pageLooks.ts` names the page and the four looks by one rule for all of
+  someone asks for it in words. The reply that wrote the pages carries it beside the Book card, in the seat of **Read the
+  pages** (`chipPolicy.ts`); once a look is chosen, Read the pages has its seat back, under older replies too. `shared/comic/pageLooks.ts` names the page and the four looks by one rule for all of
   them: the comic's own look first, then the best fits. Never in a handmade book, or while the person's drawings lead.
 - **Before Approve** the card names the four looks with their sample pictures (`LooksInGate.tsx`). Any of them can be
   swapped, which is free and keeps the price; Approve sends the looks the card shows. An offer always opens this card:
@@ -557,7 +643,9 @@ One word for it, "look", and one verb, "use". Two ways, depending on whether the
 - **The picture becomes page 1** in the same commit, so it is not drawn or paid again, while the page is still what the
   picture shows (`keptLook.ts pageSigOf`: its panels, who is on it, where it happens and its shape; never the look, its
   colours or the characters' pictures). When the characters' first pictures land later, the page stays current
-  (`restampKeptPage`); the card says beforehand that faces may change a little once they are drawn. If the page changed
+  (`restampKeptPage`); the card says beforehand that faces may change a little once they are drawn. Characters already
+  drawn in the look before get new pictures with the rest of the book, at the price shown ("A change reaches its
+  picture"), and the page stays current then as well. If the page changed
   since, or the comic would draw it at another size or on another model, only the look is used and the page is drawn with
   the book.
 - **With other pages drawn it asks once**: how many keep the look they were drawn in, and that nothing is drawn again
@@ -747,10 +835,9 @@ Reference budget per page job (from `refs` caps):
   prop) with a ready sheet or photo is attached within the character slots on every page it appears on. The cast
   card says "Described in text" / "Picture ready" ("Waiting to draw" / "Drawing…" while a picture the person asked for is
   being drawn), and the
-  director's summary "text only" / "sheet ready". The Cast tab's extra note and its optional "Draw a sheet anyway"
-  button say "a ready sheet is attached on every page they appear on"; an extra the tab calls an Object (a prop)
-  says instead that it is described in words on pages and its sheet isn't attached to pages ("set it to Support for
-  that"), and its optional button is "Draw a reference sheet".
+  director's summary "text only" / "sheet ready". An extra's own page says "Extras are described in words until they
+  have a picture. Once drawn, it is used on every page they are on."; an extra it calls an Object (a prop) says "Extra
+  objects are described in words on pages, never with a picture. Make it Support to use one."
 - style: Pro → board + up to 2 user style refs as style refs; others → board as an object ref.
 - objects/places ≤ remaining `refs.objects`: place sheets used on the page, then the
   previous page (continuity) last.
@@ -1303,7 +1390,8 @@ and a "Review my comic first (free)" link in the Library confirm open a full-scr
   action; Renumber the panels is Layout mode's free ops; an edition opens its Languages review; a cast note's "Open
   the Cast tab"), **Fix panel N** for a page check about one panel whose edges the drawing check measured (that
   panel's Panel sheet opens under the note on its Fix tab — VIS-1's one way into a panel, with its "Changed since
-  drawn" bar and Redraw panel N — each fix shows its price in ink and starts only on a tap, as on the Pages board), **Look closer at page N** (sends that message
+  drawn" bar and Redraw panel N — each fix shows its price in ink and starts only on a tap, as on the Pages board; for a
+  young creator, a simple reader and a comic for children it is **Open page N**: their Panel sheet has no fixes), **Look closer at page N** (sends that message
   to the Director: a direct ask, whose reply states its small cost) and **Set aside** / **Bring back**. A page check
   sets aside through the #311 `finding` op, tied to the drawing it checked; anything else through
   `settings.notes.dismissed` at the note's hash, so it comes back when what it is about changes. A free change the
@@ -1325,9 +1413,54 @@ and a "Review my comic first (free)" link in the Library confirm open a full-scr
   it really fills). A book whose own pages are landscape gets one book note instead ("This book's pages are landscape…",
   `bookShapeProof`), never one per page. A page lettered in the art gets only the layout checks.
 
+**In the chat** (`shared/comic/bookReview.ts`, `shared/comic/reviewAsk.ts`, `server/src/comic/review.ts`,
+`components/comicstudio/conversation/cards/review/`). "Review my comic", "any problems with my comic?" or "what's wrong
+with my comic?" gets its answer at once and free, with no model call: "I went through your 12 pages. 3 things to look
+at." and one card under it.
+
+- **The card** (`review`) goes page by page: a small picture, the fault in plain words, one button. The button is the
+  note's free fix where there is one, else "Fix panel 2" (that panel's Panel sheet on its Fix tab, where each fix shows
+  its price and starts only on a tap; a young creator, a simple reader and a comic for children get "Open page 2", whose
+  page has the fixes), else "Open page 4". Pages that changed since they were drawn and a cover that is
+  out of date are lines too. One and the same small fault on more than three pages (the look or the clothes changed,
+  letters that are small on a phone) is one line for all of them. Notes about the plan that no reader can see, and the note about a
+  landscape book, stay in the whole review. **See the whole review** opens the full screen above, over the studio.
+- **A line leaves by itself** once its fault is gone or was set aside. The card stores the notes' keys, never their words:
+  what it says, its page numbers and its buttons are read from the comic as it is now. A page drawn again brings its new
+  check's notes. A page that is being drawn, or whose new drawing failed, is said as that, never taken for fixed. When a
+  free fix ran and the check still notes it, the line's button becomes "Open page 4".
+- **A long book stays short:** more than six lines open as the five most serious, with "Show all 40". A card holds at most
+  60; the sentence says so when there are more.
+- **Nothing found** is said as what it is: "My checks found nothing to fix. They are the notes made when each page was
+  drawn; I did not look at the pictures again.", with one chip, "Look closer at page 1". Drawn pages without a check of
+  their own are named, and are looked at first; when no page has one, a list says so too. Notes the person set aside are
+  said as set aside ("My checks noted 2 things, now set aside, and nothing else."), never as nothing found.
+- **Where it sits:** in the route, right before the Book card's own free answer and behind the same safety screen. It adds
+  two messages and changes nothing else, so an open approval stays open and a drawing goes on. It answers with a page open
+  too. A message with an attachment, or one that asks for more than the review, goes to the Director. The words it knows
+  are English; any other wording goes to the Director as before.
+- **A complaint** in the person's own words ("the dog changes colour from page to page", "page 3 looks wrong") goes to the Director, and the
+  same card comes with the reply, about the pages they named or the page they have open. The page doctor's ideas, the
+  one-line NOTICED remark and a Book card offered on the side stay out of that reply.
+  - **Held by code:** a complaint without a clear order to draw gives the turn no right to draw, so any paid step the
+    Director tries waits for Approve. `drawIntentOf` (`server/src/comic/replies.ts`) reads `bookComplaint` itself, so what
+    brings the card never spends ("page 1 is too dark again", "this page is a mess, make it nice"). The card is there whatever the model writes, also when the model fails, and its
+    lines, page numbers and buttons come only from the stored checks. When the model writes nothing, the studio says the
+    fault back itself.
+  - **Instruction only:** that the Director's own sentence says the fault back, offers one fix and asks no menu question
+    (rule 6 and a note on the turn). Nothing in code checks that sentence. The words of a story can read as a complaint
+    ("her dog is missing"): the note tells the Director to go on with the story then; the card still comes.
+- **Beside it:** the review is the main view of its reply. An open Approve comes first and pictures being drawn may join;
+  every other card folds. It settles on the person's next message or a newer review ("Review · found 3 things"), not on
+  what the studio posts. It shows no price, on an allowance or on an own key; the panel's fixes show theirs in the
+  viewer's own terms.
+- A comic saved before this card opens unchanged, and an older tab or the app leaves the card out and shows the words.
+
 `Settings.notes` (`shared/comic/noteQuiet.ts`: `dismissed` and `snoozed` key → hash, `muted` keys; at most 120 each)
 is absent on every older comic, normalized on read, sanitized in the settings patch (null clears it) and undone with
-the settings op. In the gallery: "Review my comic" (the notes card, wide and at 320 px). QA scene: `review`.
+the settings op. In the gallery: "Review my comic" (the notes card, wide and at 320 px; the chat's card: short, long and
+with nothing noted; and the line under a finished drawing, on a page with a fault, one that changed and one that is fine).
+QA scene: `review`.
 
 ## 7. Client modules (`components/comicstudio/`)
 `ComicStudio.tsx` (shell), `useStudio.ts` (state + stream), `studioApi.ts`,

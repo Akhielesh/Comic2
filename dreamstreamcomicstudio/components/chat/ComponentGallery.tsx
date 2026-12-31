@@ -1920,7 +1920,7 @@ const RedrawShowcase = React.lazy(() => import('../comicstudio/layout/direct/Red
 const PinsShowcase = React.lazy(() => import('../comicstudio/layout/direct/PinGallery'));
 /** Show it with a drawing (VIS-4): the pose figure and its big-picture variant, the People tab's three pose ways, and Draw it in Layout mode (synthetic comic only). */
 const PoseShowcase = React.lazy(() => import('../comicstudio/layout/direct/PoseGallery'));
-/** Review my comic (dr-eye): the Director's notes card, wide and at 320 px (synthetic notes only). */
+/** Review my comic (dr-eye): the Director's notes card, the chat's card, and the line under a finished drawing (synthetic comic only). */
 const ReviewShowcase = React.lazy(() => import('../comicstudio/review/ReviewGallery'));
 // fn-coach: the first-comic coach (trail line, one-time tips) and the Studio guide inside the comic.
 const GuideShowcase = React.lazy(() => import('../comicstudio/guide/GuideGallery'));

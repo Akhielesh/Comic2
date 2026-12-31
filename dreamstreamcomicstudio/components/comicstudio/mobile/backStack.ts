@@ -152,7 +152,7 @@ const onPopState = () => {
     }
     return;
   }
-  if (!stack.length && !closing.size && !leaving) stopListening();
+  stopWhenIdle();
 };
 
 const startListening = () => {
@@ -165,6 +165,11 @@ const stopListening = () => {
   if (!listening || typeof window === 'undefined') return;
   window.removeEventListener('popstate', onPopState);
   listening = false;
+};
+
+/** Nothing is open and no step back of ours is still landing: popstate can go unheard until the next layer opens. */
+const stopWhenIdle = () => {
+  if (!stack.length && !backStackSettling()) stopListening();
 };
 
 /** Register an open layer; returns its id. */
@@ -231,7 +236,7 @@ const finishClose = (id: string) => {
       }
     }
   }
-  if (!stack.length && !closing.size && typeof window !== 'undefined') window.setTimeout(() => !stack.length && !closing.size && stopListening(), 500);
+  if (typeof window !== 'undefined') window.setTimeout(stopWhenIdle, 500);
 };
 
 /** A layer closed from the UI: drop it now, and its history entry on the next tick (when on top). */

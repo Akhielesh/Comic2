@@ -145,7 +145,7 @@ export interface SheetHint {
 }
 
 /**
- * "New photos since this sheet — redraw ≈ $0.07" / "Make the model sheet from these photos ≈ $0.07".
+ * "New photos since this picture — redraw ≈ $0.07" / "Draw the picture ≈ $0.07".
  * `price` formats the quote for the viewer — pass conversation/cost useCostFormat(studio).approx. `prices` is the
  * person's PriceBook (usage/useStudioPrices), so the figure is the one the sheet's run charges; absent = the registry.
  */
@@ -171,7 +171,7 @@ export function sheetHint(
 }
 
 export const LIKENESS_OPTIONS: { value: NonNullable<Character['likeness']>; label: string; hint: string }[] = [
-  { value: 'auto', label: 'Auto', hint: 'Sheet, plus the main photo for photo-based leads when there is room' },
-  { value: 'sheet_and_photo', label: 'Sheet + main photo', hint: 'Every page also sees the main photo for likeness' },
-  { value: 'sheet_only', label: 'Sheet only', hint: 'Pages see only the drawn model sheet' }
+  { value: 'auto', label: 'Auto', hint: 'Their drawn picture, plus the main photo for photo-based leads when there is room' },
+  { value: 'sheet_and_photo', label: 'Picture + main photo', hint: 'Every page also sees the main photo for likeness' },
+  { value: 'sheet_only', label: 'Picture only', hint: 'Pages see only their drawn picture' }
 ];

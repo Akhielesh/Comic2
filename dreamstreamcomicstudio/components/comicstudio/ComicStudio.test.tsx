@@ -1027,7 +1027,7 @@ describe('declutter: one home per action in the studio header', () => {
     const row = within(screen.getByRole('menu', { name: 'More' })).getByRole('menuitem', { name: /Quality/ });
     expect(row).toHaveTextContent(line);
     expect(row).toHaveAttribute('data-action', 'quality'); // DC-1 wave note 9: the ⋯ row is one home too
-    expect(row).toHaveAccessibleName(new RegExp(`${escaped}, locked for this comic`));
+    expect(row).toHaveAccessibleName(new RegExp(`${escaped}, used for every picture in this comic`));
     expect(row.querySelectorAll('svg').length).toBeGreaterThanOrEqual(3); // icon, lock, chevron
     wide.unmount();
     // 1023: the medium header's icon chip, named in full, with the lock glyph next to the chevron; ⋯ does not repeat it.
@@ -1035,7 +1035,7 @@ describe('declutter: one home per action in the studio header', () => {
     const narrow = screen.getByRole('banner');
     const chip = within(narrow).getByRole('button', { name: /^Quality:/ });
     expect(chip).toHaveAttribute('data-action', 'quality');
-    expect(chip).toHaveAccessibleName(`Quality: ${line}, locked for this comic`);
+    expect(chip).toHaveAccessibleName(`Quality: ${line}, used for every picture in this comic`);
     expect(chip.querySelectorAll('svg').length).toBeGreaterThanOrEqual(2);
     fireEvent.click(within(narrow).getByRole('button', { name: 'More' }));
     expect(within(screen.getByRole('menu', { name: 'More' })).queryByRole('menuitem', { name: /Quality/ })).toBeNull();

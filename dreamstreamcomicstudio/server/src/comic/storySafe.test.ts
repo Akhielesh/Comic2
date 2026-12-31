@@ -93,7 +93,9 @@ describe('a change is told', () => {
 
   it('a place that became another place is asked for its new name', async () => {
     const t = scene('It should all happen in a lighthouse');
-    expect(await t.call('upsert_place', { name: 'Spice Market', look: 'A lighthouse on a cliff, spiral stairs' })).toContain('It is still called SPICE MARKET.');
+    expect(await t.call('upsert_place', { name: 'Spice Market', look: 'A lighthouse on a cliff, spiral stairs' })).toContain('call again with newName (the name of the new place)');
+    // Nothing is saved until the name follows.
+    expect(t.ctx.session.doc.places[0]).toMatchObject({ name: 'Spice Market', look: expect.not.stringContaining('lighthouse') });
     const out = await t.call('upsert_place', { name: 'Spice Market', newName: 'Cliff Lighthouse', look: 'A lighthouse on a cliff' });
     expect(out).toBe('Saved place CLIFF LIGHTHOUSE. Places: CLIFF LIGHTHOUSE.');
     expect(t.ctx.session.doc.pages[0].panels[0].placeId).toBe('pl_market');

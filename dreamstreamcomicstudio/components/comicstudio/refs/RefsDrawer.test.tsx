@@ -1,6 +1,6 @@
 // refs.md §9 client: the drawer (keyboard reorder → ref_move, Home → main, remove with an Undo window,
 // labels, uploads through the queue with progress, inline over-cap, the quoted sheet offer, likeness),
-// the strip (Add tile, "+N", the "new photos since this sheet" hint) and the live refs card.
+// the strip (Add tile, "+N", the "new photos since this picture" hint) and the live refs card.
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -139,15 +139,15 @@ describe('RefsDrawer', () => {
     expect(screen.getByRole('button', { name: /Add photos/ })).toBeDisabled();
   });
 
-  it('offers the model sheet with its real price (never drawn unasked) and sets what pages use', () => {
+  it('offers the character’s picture with its real price (never drawn unasked) and sets what pages use', () => {
     const studio = makeStudio(docWith([ref(1), ref(2)], (d) => (d.cast[0].sheet = { status: 'none', history: [] })));
     render(<RefsDrawer studio={studio} owner={MAYA} open onClose={vi.fn()} />);
     expect(studio.act).not.toHaveBeenCalled();
-    const cta = screen.getByRole('button', { name: /Make the sheet/ });
-    expect(cta.textContent).toMatch(/Make the sheet ≈ \$0\.\d\d$/);
+    const cta = screen.getByRole('button', { name: /Draw the picture/ });
+    expect(cta.textContent).toMatch(/Draw the picture ≈ \$0\.\d\d$/);
     // The sentence beside the button has a real flex basis, so a long button wraps below it
     // instead of squeezing the text into a sliver (the CI layout smoke caught a 42 px column).
-    const sentence = screen.getByText(/One drawn model sheet keeps/);
+    const sentence = screen.getByText(/One drawn picture keeps/);
     expect(sentence.className).toMatch(/\bbasis-56\b/);
     expect(sentence.className).not.toMatch(/\bflex-1\b/);
     fireEvent.click(cta);
@@ -155,7 +155,7 @@ describe('RefsDrawer', () => {
     expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['ch_maya'], quotedUsd: expect.any(Number) });
     const bound = (vi.mocked(studio.act).mock.calls[0][0] as { quotedUsd: number }).quotedUsd;
     expect(cta.textContent).toContain(`$${bound.toFixed(2)}`);
-    fireEvent.click(screen.getByRole('radio', { name: 'Sheet only' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Picture only' }));
     expect(studio.patch).toHaveBeenLastCalledWith([{ op: 'character', id: 'ch_maya', patch: { likeness: 'sheet_only' } }], { label: 'Likeness' });
   });
 
@@ -168,13 +168,13 @@ describe('RefsDrawer', () => {
 });
 
 describe('RefStrip', () => {
-  it('always offers Add; shows +N and the "new photos since this sheet" hint', () => {
+  it('always offers Add; shows +N and the "new photos since this picture" hint', () => {
     const sheet = { status: 'ready' as const, history: [], asset: { path: 'u/x/sheet.webp', source: 'generated' as const, at: 1 }, refPaths: [ref(1).path] };
     const studio = makeStudio(docWith(Array.from({ length: 7 }, (_, i) => ref(i + 1)), (d) => (d.cast[0].sheet = sheet)));
     render(<RefStrip studio={studio} owner={MAYA} />);
     expect(screen.getByRole('button', { name: 'Add photos to MAYA' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '2 more photos — manage photos' })).toBeInTheDocument();
-    expect(screen.getByText(/New photos since this sheet — redraw ≈ \$0\.\d\d/)).toBeInTheDocument();
+    expect(screen.getByText(/New photos since this picture — redraw ≈ \$0\.\d\d/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '7/12' }));
     expect(screen.getByRole('dialog', { name: 'Maya — photos' })).toBeInTheDocument();
   });
@@ -206,7 +206,7 @@ describe('RefStrip', () => {
 
 describe('RefTile names (P1-QA ref-tile-names)', () => {
   it('start with the visible chip words, then the position', () => {
-    expect(refTileName(0, ['Front', 'Sheet'])).toBe('Front Sheet, Photo 1 (main)');
+    expect(refTileName(0, ['Front', 'Picture'])).toBe('Front Picture, Photo 1 (main)');
     expect(refTileName(2, [])).toBe('Photo 3');
     expect(refTileName(1, ['Blurry'])).toBe('Blurry, Photo 2');
   });
@@ -217,8 +217,8 @@ describe('governed users never see dollars (P2-STUDIO-CORE)', () => {
     showUsagePrices(1);
     const studio = makeStudio(docWith([ref(1), ref(2)], (d) => (d.cast[0].sheet = { status: 'none', history: [] })));
     render(<RefsDrawer studio={studio} owner={MAYA} open onClose={vi.fn()} />);
-    const cta = screen.getByRole('button', { name: /Make the sheet/ });
-    expect(cta.textContent).toMatch(/Make the sheet (≈[\d.]+%|<0\.1%) of your usage$/);
+    const cta = screen.getByRole('button', { name: /Draw the picture/ });
+    expect(cta.textContent).toMatch(/Draw the picture (≈[\d.]+%|<0\.1%) of your usage$/);
     expect(document.body.textContent).not.toMatch(/\$\d/);
   });
 
@@ -226,7 +226,7 @@ describe('governed users never see dollars (P2-STUDIO-CORE)', () => {
     resetUsageStatus();
     const studio = makeStudio(docWith([ref(1), ref(2)], (d) => (d.cast[0].sheet = { status: 'none', history: [] })));
     render(<RefsDrawer studio={studio} owner={MAYA} open onClose={vi.fn()} />);
-    expect(screen.getByRole('button', { name: /Make the sheet/ }).textContent).not.toMatch(/\$/);
+    expect(screen.getByRole('button', { name: /Draw the picture/ }).textContent).not.toMatch(/\$/);
   });
 });
 

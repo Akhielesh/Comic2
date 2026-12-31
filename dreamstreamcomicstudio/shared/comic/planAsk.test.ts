@@ -19,7 +19,14 @@ describe('onlyAsks: a question about the story is answered, never saved over it'
     'who should the villain be?',
     '¿De qué trata la historia?',
     'कहानी क्या है?',
-    '話はどうなるの？'
+    '話はどうなるの？',
+    'I want to know the story',
+    "I'd like to hear how it ends",
+    "what's it about",
+    'whats it about',
+    'how does it end',
+    'when is the storm',
+    'do we have a villain'
   ])('%s', (text) => expect(onlyAsks(text)).toBe(true));
 
   it.each([
@@ -34,6 +41,20 @@ describe('onlyAsks: a question about the story is answered, never saved over it'
     'I want a sadder ending, is that ok?',
     'the hero is a girl called Wren',
     'What is the story? And rename Tam to Wren.',
+    // A name that starts like a question word is a name.
+    'Isla is a brave girl who lives in Goa',
+    'Dora has red hair',
+    'Dogs chase the robot',
+    'Howard is the villain',
+    'However they lose the map',
+    "Who-Man's cape is green",
+    'Double it',
+    // It opens like a question and tells something.
+    'When the bell rings, Tam runs',
+    'Do not make it scary',
+    'Have Tam find the map',
+    'Where the river ends there is a cave',
+    'I want to see more robots',
     'yes',
     ''
   ])('%s is not only a question', (text) => expect(onlyAsks(text)).toBe(false));

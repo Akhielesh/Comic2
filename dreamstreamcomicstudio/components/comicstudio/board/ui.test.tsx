@@ -5,7 +5,7 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, STUCK_FACTOR, Segmented, SwitchRow, isStuck, registerStudioRefresh, tabReachable, useFocusTrap } from './ui';
+import { GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, STUCK_FACTOR, Segmented, SwitchRow, isStuck, laidOutSize, registerStudioRefresh, tabReachable, useFocusTrap } from './ui';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -317,5 +317,22 @@ describe('the focus trap wraps only at controls Tab can reach (fx-editor)', () =
     const first = screen.getByRole('button', { name: 'First' });
     vi.spyOn(first, 'getClientRects').mockReturnValue([] as unknown as DOMRectList);
     expect(tabReachable(first, root, true)).toBe(false);
+  });
+});
+
+describe('laidOutSize', () => {
+  const box = (laid: [number, number], onScreen: [number, number]) => {
+    const el = document.createElement('div');
+    Object.defineProperty(el, 'offsetWidth', { value: laid[0] });
+    Object.defineProperty(el, 'offsetHeight', { value: laid[1] });
+    el.getBoundingClientRect = () => ({ width: onScreen[0], height: onScreen[1] }) as DOMRect;
+    return laidOutSize(el);
+  };
+  it('a box inside a device frame drawn smaller keeps the device’s size, so its page is not shrunk twice', () => {
+    expect(box([1440, 900], [423, 264.4])).toEqual({ width: 1440, height: 900 });
+  });
+  it('without a scale the finer numbers stay; a box with no layout keeps what it has', () => {
+    expect(box([375, 667], [375.4, 666.6])).toEqual({ width: 375.4, height: 666.6 });
+    expect(box([0, 0], [320, 480])).toEqual({ width: 320, height: 480 });
   });
 });

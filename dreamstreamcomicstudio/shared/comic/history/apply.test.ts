@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   collectAssetPaths,
+  coverSpecHash,
   normalizeDoc,
   pageSpecHash,
   trashOf,
@@ -645,6 +646,29 @@ describe('per-scope restores on the fixtures', () => {
     const styled = restore(current, version, { kind: 'style' });
     expect(styled.style.spec).toBe(version.style.spec);
     expect(styled.source.script).toBe('Rewritten');
+  });
+
+  it('the cover a restore takes away keeps how it was shown, so picking it again brings that back', () => {
+    const cover = (doc: ComicDoc, path: string, patch: Partial<ComicDoc['cover']>): ComicDoc =>
+      normalizeDoc({ ...doc, cover: { ...doc.cover, ...patch, render: { ...doc.cover.render, status: 'ready', asset: { path, source: 'generated', at: AT, w: 800, h: 1200 } } } });
+    const version = asVersion(cover(v5(), 'u/user-1/p/proj-1/img/old.webp', { lettering: 'in_art', readerAlt: undefined }));
+    const current = cover(v5(), 'u/user-1/p/proj-1/img/new.webp', { lettering: 'overlay', readerAlt: 'The market at night' });
+    const back = restore(current, version, { kind: 'cover', part: 'art' });
+    expect(back.cover.render.asset?.path).toMatch(/old\.webp$/);
+    expect(back.cover.render.history.find((v) => v.path.endsWith('new.webp'))?.shown).toEqual({ lettering: 'overlay', alt: 'The market at night' });
+  });
+
+  it('an older cover brought back by itself is theirs, one that comes back with the book or in an Undo is not made so', () => {
+    const paint = (doc: ComicDoc, path: string, at: number): ComicDoc =>
+      applyOps(doc, [{ op: 'render', target: { kind: 'cover' }, patch: { status: 'ready', asset: { path, source: 'generated', at, w: 800, h: 1200 }, specHash: coverSpecHash(doc), updatedAt: at } }], at);
+    const old = paint(applyOps(v5(), [{ op: 'cover', patch: { lettering: 'in_art' } }], AT + 5), 'u/user-1/p/proj-1/img/c-old.webp', AT + 10);
+    const now = paint(applyOps(old, [{ op: 'cover', patch: { title: 'Another title' } }], AT + 20), 'u/user-1/p/proj-1/img/c-new.webp', AT + 30);
+    const later = applyOps(now, [{ op: 'cover', patch: { title: 'A third title' } }], AT + 40);
+    const kept = (scope: RestoreScope) => restore(later, asVersion(old), scope).cover.render;
+    expect(kept({ kind: 'cover', part: 'art' })).toMatchObject({ asset: { path: expect.stringMatching(/c-old/) }, kept: true });
+    expect(kept({ kind: 'cover', part: 'all' }).kept).toBeUndefined(); // its words come back too: it shows the comic as it is
+    expect(kept({ kind: 'keys', keys: ['cover'] }).kept).toBeUndefined();
+    expect(kept({ kind: 'book' }).kept).toBeUndefined();
   });
 
   it('a details-only restore keeps the planned page count in step with the pages', () => {
