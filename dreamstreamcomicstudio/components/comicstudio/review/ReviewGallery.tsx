@@ -28,9 +28,9 @@ const useDemoNotes = () => {
   const [said, setSaid] = useState('');
   const list = React.useMemo(() => {
     const plan = notes.filter((n) => n.key === DEMO_PLAN.key && !n.dismissed).map((n) => rowOfNote(n));
-    const { rows, aside } = listOfNotes(notes);
-    const live = rows.filter((r) => r.key !== DEMO_PLAN.key);
-    return { rows: [...live.filter((r) => r.severity === 'major'), DEMO_CHANGED, ...live.filter((r) => r.severity === 'minor')], plan, aside };
+    const all = listOfNotes(notes);
+    const live = all.rows.filter((r) => r.key !== DEMO_PLAN.key);
+    return { ...all, rows: [...live.filter((r) => r.severity === 'major'), DEMO_CHANGED, ...live.filter((r) => r.severity === 'minor')], plan };
   }, [notes]);
   return {
     list,

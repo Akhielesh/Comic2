@@ -237,8 +237,9 @@ as they do for "Redraw all".
 
 - A character picture the pages share is drawn once and counted once. Added up page by page it would cost more, so the
   bar never shows the sum of whole pages.
-- A page whose words do not fit its panels is left out. A page whose last drawing failed comes along. Whenever the
-  button draws other pages than the ones that changed, it says how many it draws: "Redraw 11 pages".
+- A page whose words do not fit its panels is left out. A page whose last drawing failed, or whose picture the
+  safety check holds back, comes along, and the line names it: "page 2 to try again". Whenever the button draws other
+  pages than the ones that changed, it says how many it draws: "Redraw 11 pages".
 - The cover is never in it.
 - **One at a time** opens the pages, each with its own price and **Keep the old drawing**.
 - When a panel can be drawn again on its own, the bar stays as it was: just those panels, which cost less.
@@ -270,7 +271,9 @@ same way; its free choices stay.
 
 After that, one button sells the whole step, in this order: pages without a picture, then the changed pages, then the
 cover. A changed page's card has no price of its own, because the bar lists it; its ⋯ menu still draws that one page and
-says its price. The cover asks for nothing while pages changed: drawn first, it would be paid for twice.
+says its price. The cover asks for nothing while pages changed or are being drawn again: that run may draw a character's
+picture first, and a cover drawn before it would be out of date at once and paid for twice. While a page has no picture
+yet, the cover can already be made on its own card.
 
 **The board's cards.** Until somebody picks a size, cards are small while a page has no picture yet, and large once
 every page has one; on a phone they are always small. A size somebody picked always wins. The cover's button says "Make

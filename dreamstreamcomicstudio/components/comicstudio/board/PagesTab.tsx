@@ -666,8 +666,9 @@ export const CoverCard: React.FC<{
   const design = (safe = false) => fire('cover', () => studio.act({ type: 'render_cover', ...(safe ? { safe: true } : {}), quotedUsd: safe ? saferUsd : price }));
   const drawn = hasImage(render);
   // No cover yet, or one that shows an older title, look or character (never an earlier one the person went back to).
-  // Any other drawn cover is drawn again from its menu, which names the price.
-  const needsDraw = !waiting && !held && !isBusy(render) && (!drawn || coverNeedsDraw(doc));
+  // Any other drawn cover is drawn again from its menu, which names the price. One the safety check holds back has its
+  // own "Redraw safer" with a price on it, as a page has.
+  const needsDraw = !waiting && !held && (!a || canServeToOwner(a)) && !isBusy(render) && (!drawn || coverNeedsDraw(doc));
   const title = doc.cover.title || doc.brief.title;
   const mismatch = drawn && a && canServeToOwner(a) ? aspectMismatch(doc, a) : null;
   const priceId = 'price-cover';
@@ -1106,10 +1107,11 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
   const takeLanded = studio.takeLanded;
   const changed = useMemo(() => new Set(doc.pages.filter((p) => pageChanged(doc, p)).map((p) => p.id)), [doc]);
   const trayWork = useMemo(() => changed.size > 0 || doc.pages.some((p) => trayMayShow(doc, p, takeLanded)), [doc, takeLanded, changed]);
-  // One thing for sale at a time: the Book card or its run, then an open approval, then the pages, then the cover (drawn
-  // before the pages that changed, it would be out of date again and paid for twice).
+  // One thing for sale at a time: the Book card or its run, then an open approval, then the pages, then the cover. It
+  // also waits while the pages are being drawn again: that run may draw a character's picture first, and a cover drawn
+  // before it would be out of date at once and paid for twice.
   const hold = useMemo(() => bookHold(doc), [doc]);
-  const coverLater = useMemo(() => changed.size > 0 && everyPageHasPicture(doc), [doc, changed]);
+  const coverLater = useMemo(() => everyPageHasPicture(doc) && (changed.size > 0 || doc.pages.some((p) => isBusy(p.render))), [doc, changed]);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [chosenDensity, setChosenDensity] = useState<PagesDensity | null>(storedDensity);
   const density = chosenDensity ?? defaultDensity(doc, ff.widthClass === 'compact');

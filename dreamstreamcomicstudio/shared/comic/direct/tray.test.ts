@@ -254,6 +254,16 @@ describe('the board: one job for the changed pages', () => {
     expect(changedPagesOffer(pair, o)).toMatchObject({ pageNs: [1, 2], changedNs: [1], againNs: [2], usd: quoteOf(pair, true).usd });
   });
 
+  it('a picture the safety check holds back is drawn again with the rest, and the line names its page', () => {
+    const doc = newLook(drawnDoc(4));
+    const second = doc.pages.find((p) => p.n === 2)!;
+    const blocked = withRender(doc, 2, { asset: { ...second.render.asset!, safety: { assessed: 'X', at: 1 } } });
+    const offer = changedPagesOffer(blocked, o)!;
+    expect(offer).toMatchObject({ pageNs: [1, 2, 3, 4], changedNs: [1, 3, 4], againNs: [2], usd: quoteOf(blocked, true).usd });
+    expect(changedPagesLabel(offer)).toBe('Redraw 4 pages');
+    expect(trayLine(boardTray(blocked, o), 4, offer.againNs)).toBe('Pages 1, 3 and 4 changed · page 2 to try again');
+  });
+
   it('a page whose words do not fit is held back, and the button says how many it draws', () => {
     const doc = onPage(newClothes(drawnDoc(4)), 4, overfull);
     const quote = quoteOf(doc, true);
