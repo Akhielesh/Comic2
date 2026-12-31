@@ -145,6 +145,20 @@ describe('set_page_design', () => {
     expect(await run(s, {})).toMatch(/Name an Original/);
   });
 
+  it('page numbers in a comic with its own switch: none is the switch, and the design keeps their place', async () => {
+    const doc = bookDoc();
+    doc.book = { titlePage: false, endPage: true, backCover: 'auto', firstPageRight: true, uniformTrim: true, pageNumbers: true, auto: [] };
+    const s = setup(doc, 'take the page numbers off the pages');
+    await run(s, { design: 'studio' });
+    expect(await run(s, { folio: 'none' })).toMatch(/^Page numbers are off\./);
+    expect(s.session.doc.book?.pageNumbers).toBe(false);
+    expect(s.session.doc.pageDesign).toEqual({ id: 'studio' });
+    expect(await run(s, { folio: 'none' })).toMatch(/off already/);
+    expect(await run(s, { folio: 'center' })).toMatch(/Page numbers are on\./);
+    expect(s.session.doc.book?.pageNumbers).toBe(true);
+    expect(s.session.doc.pageDesign).toMatchObject({ id: 'studio', folio: 'center' });
+  });
+
   it('a held title says it is not out yet, with the closest published one; nothing changes', async () => {
     const s = setup(bookDoc(), 'laid out like When the Tide Clock Stopped');
     const said = await run(s, { original: 'When the Tide Clock Stopped' });

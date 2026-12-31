@@ -115,6 +115,7 @@ describe('clips and the dock summary', () => {
   it('the closed strip says only what the book still lacks: no counts, no versions, no money', () => {
     expect(dockSummary(richDoc())).toBe('');
     expect(dockSummary(makeSampleDoc())).toBe('No cover yet');
+    expect(dockSummary(makeSampleDoc({ book: { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true, cover: 'none' } }))).toBe('');
     expect(dockSummary(makeSampleDoc({ pages: [], spend: { totalUsd: 0, byKind: {}, entries: [] } }))).toBe('No pages yet');
   });
 });

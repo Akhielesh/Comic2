@@ -18,8 +18,8 @@ import { cn } from '../../lib/utils';
 import { HEADER_GLASS, STICKY_HEADER } from './recipes';
 import { Skeleton } from './Skeleton';
 
-/** The header row's grid: brand, a flexible middle for the nav, actions. */
-export const HEADER_GRID = 'grid min-h-[var(--header-h,56px)] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 sm:gap-x-3';
+/** The header row's grid: brand, a flexible middle for the nav, actions. It keeps clear of a notch at either side. */
+export const HEADER_GRID = 'grid min-h-[var(--header-h,56px)] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 pl-[var(--sa-left,0px)] pr-[var(--sa-right,0px)] sm:gap-x-3';
 
 /** Where each part sits in HEADER_GRID (the skeleton puts its placeholders in the same cells). */
 export const HEADER_REGION = {
@@ -36,8 +36,8 @@ export type HeaderRegion = keyof typeof HEADER_REGION;
  */
 export const HEADER_INK = 'text-[var(--ds-ink)]';
 
-/** The header's row: from edge to edge, with the workspace header's gutters (comicCreationWorkspace.css) past a notch. */
-export const HEADER_INNER = 'w-full pl-[calc(0.5rem+var(--sa-left,0px))] pr-[calc(0.5rem+var(--sa-right,0px))] sm:pl-[calc(0.75rem+var(--sa-left,0px))] sm:pr-[calc(0.75rem+var(--sa-right,0px))]';
+/** The header's row: from edge to edge, with the workspace header's gutters (comicCreationWorkspace.css). */
+export const HEADER_INNER = 'w-full px-2 sm:px-3';
 
 /** Whether the window has scrolled more than `threshold` px (Atlas useScrolledPast). Off when `enabled` is false. */
 export function useScrolledPast(threshold = 4, enabled = true): boolean {

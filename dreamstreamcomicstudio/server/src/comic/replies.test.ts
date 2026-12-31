@@ -37,7 +37,7 @@ const turnOf = (init: Partial<DirectorTurn> = {}) => createDirectorTurn({ starte
 describe('recapLine', () => {
   it('says what was understood in one line, with groups and companions', () => {
     const line = recapLine(lakeBriefDoc());
-    expect(line).toBe('“Splash Day”, a 1-page storybook for kids 2–6, set at a sunny lake shore — The Baby with three Ducklings, a Frog and a Bunny');
+    expect(line).toBe('“Splash Day”, a 1-page storybook for kids 2–6, set at a sunny lake shore, with The Baby, three Ducklings, a Frog and a Bunny');
   });
 
   it('never states the untouched default page count, and is empty when nothing is known', () => {
@@ -47,6 +47,24 @@ describe('recapLine', () => {
     doc.brief.genre = 'heist';
     expect(recapLine(doc)).toBe('a heist comic');
     expect(recapLine(lakePlannedDoc())).toContain(', in Watercolor storybook');
+  });
+
+  it('a name of its own never gets "a": only a name that is the word for the creature does', () => {
+    const doc = createEmptyDoc('d', 'Untitled comic', 1);
+    const who = (name: string, kind: 'animal' | 'person') => ({ id: `c_${name}`, name, kind, tier: 'support' as const, look: { summary: '' }, refs: [], sheet: emptyRender() });
+    doc.brief.premise = 'Two friends open a bakery';
+    doc.cast = [{ ...who('Nilo', 'person'), tier: 'lead' }, who('Pepper', 'animal'), who('Owl', 'animal'), who('The Old Dog', 'animal')] as ComicDoc['cast'];
+    expect(recapLine(doc)).toBe('a comic, with Nilo, Pepper, an Owl and The Old Dog');
+  });
+
+  it('leaves out a part that is too long to say whole: it never stops in the middle of a word', () => {
+    const doc = createEmptyDoc('d', 'Untitled comic', 1);
+    doc.brief.premise = 'A lost kite';
+    doc.brief.setting = 'a seaside town where every roof is painted in a different shade of blue and the wind never quite stops blowing';
+    expect(recapLine(doc)).toBe('a comic');
+    doc.brief.setting = 'a windy seaside town. Every roof is painted in a different shade of blue, and the wind never stops.';
+    expect(recapLine(doc)).toBe('a comic, set at a windy seaside town');
+    expect(recapLine(doc)).not.toContain('…');
   });
 });
 
@@ -333,12 +351,12 @@ describe('contradiction gaps (agent-editor plan §3 A3.2: ask once, never overri
 });
 
 describe('composeTurnReply (never silent)', () => {
-  it('ask_user only on turn 1: "Got it — recap." then the question', () => {
+  it('ask_user only on turn 1: what was understood, then the question', () => {
     const before = withUserTurns(createEmptyDoc('d', 'Untitled comic', 1), 1);
     const after = withUserTurns(lakeBriefDoc(), 1);
     const turn = turnOf({ question: 'Which art style?', askedUser: true, log: [{ tool: 'ask_user', ok: true, cost: 'free', result: 'Asked' }] });
     const text = composeTurnReply({ before, after, turn, userText: 'baby playing near a lake with other animals' });
-    expect(text.startsWith('Got it — ')).toBe(true);
+    expect(text.startsWith('Here is what I understood: ')).toBe(true);
     expect(text).toContain('three Ducklings');
     expect(text).toContain('I picked those companions');
     expect(text.endsWith('Which art style?')).toBe(true);
@@ -350,25 +368,25 @@ describe('composeTurnReply (never silent)', () => {
     const after = withUserTurns(lakePlannedDoc(), 5);
     const turn = turnOf({ plannedThisTurn: true, question: 'Ready to draw?' });
     const text = composeTurnReply({ before, after, turn, userText: 'use watercolor' });
-    expect(text).toContain("Here's the plan — 1 page, 3 panels");
+    expect(text).toMatch(/The plan is 1 page: [^.…]+\./);
     expect(text.endsWith('Ready to draw?')).toBe(true);
   });
 
-  it('a gate: the price and "tap Approve"', () => {
+  it('a gate: what it draws and Approve; the price stays on the card', () => {
     const before = withUserTurns(plannedDoc(), 6);
     const after = { ...before, gate: { id: 'g1', action: { type: 'render_cover' }, title: 'Draw the cover?', summary: '', estimateUsd: 0.07, imageCount: 1, model: 'NB', createdAt: 1, status: 'open' } } as ComicDoc;
     const text = composeTurnReply({ before, after, turn: turnOf(), userText: 'cover please' });
-    expect(text).toBe("That's ≈ $0.07 for the cover — tap Approve when you're ready.");
+    expect(text).toBe('I can draw the cover. Approve it when you’re ready.');
   });
 
-  it('nothing to draw: $0 said plainly', () => {
+  it('nothing to draw: said in one plain line', () => {
     const doc = withUserTurns(lakeDrawnDoc(), 6);
     const text = composeTurnReply({ before: doc, after: doc, turn: turnOf({ outcome: 'nothing' }), userText: 'generate all pages' });
-    expect(text).toBe('The page is already drawn and up to date — nothing was spent. The cover isn’t drawn yet.');
+    expect(text).toBe('The page is drawn already. The cover is not drawn yet.');
     const all = withUserTurns(lakeDrawnDoc(), 6);
     all.cover.render = { ...emptyRender(), status: 'ready', asset: { path: 'c.webp', source: 'generated', at: 1 } };
     expect(composeTurnReply({ before: all, after: all, turn: turnOf({ outcome: 'nothing' }), userText: 'draw everything' })).toBe(
-      'Everything is already drawn and up to date — 1 page and the cover. Nothing was spent.'
+      'It is all drawn already: 1 page and the cover.'
     );
   });
 
@@ -376,30 +394,45 @@ describe('composeTurnReply (never silent)', () => {
     const doc = withUserTurns(lakePlannedDoc(), 6);
     doc.cover.render = { ...emptyRender(), status: 'ready', asset: { path: 'c.webp', source: 'generated', at: 1 } };
     const coverTurn = turnOf({ outcome: 'nothing', log: [{ tool: 'render_cover', ok: true, cost: 'paid', result: 'Nothing to draw: the cover is already drawn' }] });
-    expect(nothingLine(doc, coverTurn)).toBe('The cover is already drawn and up to date — nothing was spent.');
+    expect(nothingLine(doc, coverTurn)).toBe('The cover is drawn already.');
     expect(composeTurnReply({ before: doc, after: doc, turn: coverTurn, userText: 'make the cover' })).not.toMatch(/Everything|0 pages/);
     doc.pages[0].render = { ...emptyRender(), status: 'rendering' };
-    expect(nothingLine(doc, turnOf({ outcome: 'nothing' }))).toBe("It's already drawing — nothing new to start, and nothing was spent.");
+    expect(nothingLine(doc, turnOf({ outcome: 'nothing' }))).toBe('It is being drawn right now.');
   });
 
   it('started drawing, free edits, errors only, and nothing at all', () => {
     const doc = withUserTurns(plannedDoc(), 6);
     const started = turnOf({ log: [{ tool: 'render_pages', ok: true, cost: 'paid', result: 'Started drawing pages 1–3 (≈ $0.21 on Nano Banana). They appear…' }] });
-    expect(composeTurnReply({ before: doc, after: doc, turn: started, userText: 'draw' })).toBe('Drawing pages 1–3 now (≈ $0.21) — it appears on the board as it finishes.');
-    const edited = turnOf({ captured: ["page 2 panel 1's text"], log: [{ tool: 'edit_panel_text', ok: true, cost: 'free', result: 'Page 2 panel 1 now has 1 line.' }] });
-    expect(composeTurnReply({ before: doc, after: doc, turn: edited, userText: 'change it' })).toBe("Done — page 2 panel 1's text.");
+    expect(composeTurnReply({ before: doc, after: doc, turn: started, userText: 'draw' })).toBe('Drawing pages 1–3 now for ≈ $0.21. You can keep talking.');
     const failed = turnOf({ log: [{ tool: 'revise_pages', ok: false, cost: 'text', result: 'Error: No page 9 — the plan has 3 pages.' }] });
-    expect(composeTurnReply({ before: doc, after: doc, turn: failed, userText: 'fix page 9' })).toBe("I couldn't do that: No page 9 — the plan has 3 pages.");
+    expect(composeTurnReply({ before: doc, after: doc, turn: failed, userText: 'fix page 9' })).toBe('I couldn’t do that: No page 9 — the plan has 3 pages.');
     const modelFacing = turnOf({ log: [{ tool: 'update_brief', ok: false, cost: 'free', result: 'Error: Pass at least one brief field.' }] });
-    expect(composeTurnReply({ before: doc, after: doc, turn: modelFacing, userText: '?' })).toBe("I couldn't do that one — could you say it another way?");
-    expect(composeTurnReply({ before: doc, after: doc, turn: turnOf(), userText: 'hmm' })).toBe('Next: draw the pages?');
+    expect(composeTurnReply({ before: doc, after: doc, turn: modelFacing, userText: '?' })).toBe('I couldn’t do that one. Could you say it another way?');
+    expect(composeTurnReply({ before: doc, after: doc, turn: turnOf(), userText: 'hmm' })).toBe('Shall I draw the pages next?');
+  });
+
+  it('a silent turn says what changed from its receipt: up to two changes whole, more as a number', () => {
+    const doc = withUserTurns(plannedDoc(), 6);
+    const item = (label: string) => ({ id: label, kind: 'other' as const, target: 'Comic', label, undoable: false });
+    const say = (labels: string[], voice?: 'young') =>
+      composeTurnReply({ before: doc, after: doc, turn: turnOf({ captured: ['x'] }), userText: 'change it', receipt: { items: labels.map(item) }, ...(voice ? { voice } : {}) });
+    expect(say(['Now 8 pages'])).toBe('Now 8 pages.');
+    expect(say(['Now 8 pages', 'Added Nilo with 1 photo.'])).toBe('Now 8 pages. Added Nilo with 1 photo.');
+    // A label that ends with the person's own words keeps their stop.
+    expect(say(['The title is now “Ready?”'])).toBe('The title is now “Ready?”');
+    expect(say(['a', 'b', 'c', 'd', 'e'])).toBe('I made 5 changes. They are listed below.');
+    expect(say(['a', 'b', 'c'], 'young')).toBe('I made 3 changes! They are listed below.');
+    // Changes past the receipt's own cap count too.
+    expect(composeTurnReply({ before: doc, after: doc, turn: turnOf(), userText: 'x', receipt: { items: [item('a'), item('b')], more: 4 } })).toBe('I made 6 changes. They are listed below.');
+    // Nothing on the receipt but something was written down: a yes, then the next step.
+    expect(composeTurnReply({ before: doc, after: doc, turn: turnOf({ captured: ['your note'] }), userText: 'x' })).toBe('Done. Shall I draw the pages next?');
   });
 
   it('IP homage is said once, naming the original character', () => {
     const before = withUserTurns(createEmptyDoc('d', 'Untitled comic', 1), 4);
     const after = { ...before, cast: [{ id: 'c1', name: 'Chintu', tier: 'lead' as const, look: { summary: 'cheeky 5-year-old in a red tee' }, refs: [], sheet: emptyRender() }] };
     const text = composeTurnReply({ before, after, turn: turnOf({ ipNames: ['Shin-chan'] }), userText: 'a Shin-chan comic' });
-    expect(text).toContain("Shin-chan is trademarked, so I'm making an original homage — Chintu with the same spirit.");
+    expect(text).toContain("Shin-chan is trademarked, so I'm making an original homage with the same spirit: Chintu.");
   });
 });
 
@@ -422,7 +455,7 @@ describe('honest run outcomes (production bug 2026-10-22: "kicked off" after the
     expect(runOutcome(after, turn)).toMatchObject({ failed: runs, busy: [], ready: [] });
     const text = reconcileReply("Love the vibe! I've kicked off 3 style tests — tap one when they land. Want a cast next?", { after, turn });
     expect(text).toBe(
-      "3 style tests didn't come through — the image service is busy right now (rate limited). Nothing new was drawn — tap Try again or ask me to retry. Love the vibe! Want a cast next?"
+      '3 looks could not be drawn. The image service is busy right now (rate limited). Tap Try again. Love the vibe! Want a cast next?'
     );
     expect(text).not.toMatch(/kicked off/);
     // A reply that already says so honestly is kept as written (no double failure line).
@@ -448,7 +481,7 @@ describe('honest run outcomes (production bug 2026-10-22: "kicked off" after the
     const out = runOutcome(after, turn);
     expect(out.ready).toEqual([runs[0]]);
     expect(out.failed).toEqual([runs[1], runs[2]]);
-    expect(reconcileReply('On their way!', { after, turn })).toMatch(/^The style test is ready, but 2 style tests didn't come through/);
+    expect(reconcileReply('On their way!', { after, turn })).toMatch(/^One look is drawn\. 2 looks could not be drawn\./);
   });
 
   it('a long early-turn recap never pushes the failure line out of the word budget', () => {
@@ -456,8 +489,8 @@ describe('honest run outcomes (production bug 2026-10-22: "kicked off" after the
     const after = withUserTurns(lakeBriefDoc(), 1);
     after.style.options = failedStyles().style.options;
     const text = composeTurnReply({ before, after, turn: turnOf({ runs, outcome: 'started', question: 'Which style should we try next?' }), userText: 'baby by a lake with other animals' });
-    expect(text).toContain("3 style tests didn't come through");
-    expect(text).toContain('tap Try again');
+    expect(text).toContain('3 looks could not be drawn');
+    expect(text).toContain('Tap Try again');
     expect(text.endsWith('Which style should we try next?')).toBe(true);
     expect(text).not.toContain('I picked those companions'); // the least important clause went first
   });
@@ -465,14 +498,14 @@ describe('honest run outcomes (production bug 2026-10-22: "kicked off" after the
   it('a silent model after failed runs still gets the honest line', () => {
     const after = failedStyles();
     const text = composeTurnReply({ before: after, after, turn: turnOf({ runs, outcome: 'started' }), userText: 'show me styles' });
-    expect(text).toMatch(/^3 style tests didn't come through/);
+    expect(text).toMatch(/^3 looks could not be drawn/);
   });
 
   it('background failure with no queued target (style directions) is reported too', () => {
     const doc = withUserTurns(createEmptyDoc('d', 'Untitled comic', 1), 2);
     const turn = turnOf({ outcome: 'started', bgErrors: ['The writer is busy right now (rate limited).'] });
     expect(reconcileReply('Style tests are on their way!', { after: doc, turn })).toBe(
-      "That didn't go through — The writer is busy right now (rate limited). Nothing new was drawn."
+      "That did not work. The writer is busy right now (rate limited). Nothing new was drawn."
     );
   });
 });
@@ -486,12 +519,11 @@ describe('next steps and helpers', () => {
     expect(drawIntentOf(steps[3].say!)).toBe('redraw');
   });
 
-  it('wantsRecap: early turns that learned something, or any turn with 2+ changes', () => {
-    const empty = withUserTurns(createEmptyDoc('d', 'Untitled comic', 1), 1);
-    expect(wantsRecap(empty, withUserTurns(lakeBriefDoc(), 1))).toBe(true);
-    const late = withUserTurns(lakeBriefDoc(), 5);
-    const noteOnly = { ...late, brief: { ...late.brief, notes: ['no gore'] } };
-    expect(wantsRecap(late, noteOnly)).toBe(false);
+  it('wantsRecap: only when the person asks what is set so far', () => {
+    for (const ask of ['recap please', 'what do we have so far?', 'What have you got', 'what is decided?', 'where were we', 'remind me what we picked', 'Give me a summary', 'what’s settled so far']) expect(wantsRecap(ask), ask).toBe(true);
+    for (const other of ['a comic about a fox who wants to fly', 'make it 8 pages', 'yes', 'what happens on page 2?', 'write a summary for the back cover', '']) expect(wantsRecap(other), other).toBe(false);
+    // A pasted script that has the word in it never opens the card.
+    expect(wantsRecap(`Panel 1: a recap of the match.\n${'She runs. '.repeat(40)}`)).toBe(false);
   });
 
   it('limitWords keeps whole sentences', () => {

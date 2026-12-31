@@ -1,10 +1,10 @@
 // "Your look": what this comic looks like, shown with its own cover and pages, and everything that sets it (name, colours,
-// art direction, linework, the never list), edited in place. The pictures take the room; the words are one column
+// how it is drawn, linework, the never list), edited in place. The pictures take the room; the words are one column
 // beside them. Before anything is drawn the look's real sample stands in and says so, and a look with no sample shows
 // its colours large instead. Free throughout: nothing here draws.
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Images, Lock, PencilLine } from 'lucide-react';
+import { Images, PencilLine } from 'lucide-react';
 import type { ComicDoc, StyleBible } from '../../../shared/comic/doc';
 import { isPageStale } from '../../../shared/comic/doc';
 import { getStylePreset } from '../../../shared/comic/stylePresets';
@@ -147,7 +147,7 @@ export const LookView: React.FC<LookViewProps> = ({ studio, doc, edit, onChoose,
       {/* The tab already says "Your look"; the name is the heading people see. */}
       <h3 className="sr-only">Your look</h3>
       <InlineField
-        label="Style name"
+        label="Look name"
         value={style.name || ''}
         placeholder="Name this look"
         multiline
@@ -186,14 +186,13 @@ export const LookView: React.FC<LookViewProps> = ({ studio, doc, edit, onChoose,
           heavy={board.heavy}
           asset={style.board}
           aspect={style.board.w && style.board.h ? style.board.w / style.board.h : '4 / 5'}
-          alt={locked ? 'Locked style board' : 'Style board'}
+          alt={locked ? 'The look you chose' : 'The look’s picture'}
           tone="paper"
           safety={{ rating }}
         />
       </div>
       <p className={cn('m-0 min-w-0 text-[12.5px] leading-snug', MUTED)}>
-        {locked && <Lock className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />}
-        {locked ? 'Locked to this board. Every character and page is matched to it.' : 'The style board this look came from.'}
+        {locked ? 'The look you chose. Every character and page is matched to this picture.' : 'The picture this look came from.'}
       </p>
     </div>
   );
@@ -207,9 +206,9 @@ export const LookView: React.FC<LookViewProps> = ({ studio, doc, edit, onChoose,
     </div>
   );
   const direction = (
-    <Labelled label="Art direction">
+    <Labelled label="How it is drawn">
       <InlineField
-        label="Art direction"
+        label="How it is drawn"
         multiline
         rows={2}
         value={style.spec || ''}

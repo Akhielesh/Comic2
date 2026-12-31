@@ -204,10 +204,10 @@ describe('the Look row (style-from-drawings.md § The Look card)', () => {
     d.style.lead = 'samples';
   });
 
-  it('sits under Style while the drawings lead, counting the drawings of the hand, and opens the Style tab', () => {
+  it('sits under Look while the drawings lead, counting the drawings of the hand, and opens the Look tab', () => {
     const style = partsTree({ doc: led, tabs: TABS, samplesOn: true }).find((n) => n.key === 'tab:style')!;
     expect(style.children).toEqual([
-      { key: 'look', kind: 'look', label: 'Look · Your drawings (2)', name: 'Look · Your drawings (2)', target: { kind: 'area', tab: 'style' }, hint: 'Look · Your drawings (2)' }
+      { key: 'look', kind: 'look', label: 'Your drawings (2)', name: 'Your drawings (2)', target: { kind: 'area', tab: 'style' }, hint: 'Your drawings (2)' }
     ]);
   });
 

@@ -181,7 +181,7 @@ export async function runAdoptFigure(ctx: StudioContext, action: AdoptFigureActi
   const figure = figureOf(doc, action?.sample, action?.box);
   if (!figure) throw new StudioError('BAD_REQUEST', 'That figure isn’t in your drawings any more.', { status: 400 });
   const sample = doc.style.refs.find((r) => r.path === figure.sample);
-  if (!sample) throw new StudioError('BAD_REQUEST', 'That drawing isn’t in Style any more.', { status: 400 });
+  if (!sample) throw new StudioError('BAD_REQUEST', 'That drawing isn’t in Look any more.', { status: 400 });
   // A drawing that only inspires (or is set aside) lends its medium, never its characters.
   if (sample.role === 'inspiration' || sample.hidden) return finished({ status: 'blocked', message: 'That drawing only inspires the look now, so its characters aren’t used exactly as drawn. Nothing was changed.', code: 'CONFLICT' });
   const wanted = action.characterId;

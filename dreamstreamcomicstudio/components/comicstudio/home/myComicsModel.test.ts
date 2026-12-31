@@ -127,7 +127,7 @@ describe('a studio comic with a saved stage', () => {
   it('an open approval needs the person: Needs you, and the next step is the estimate in the conversation', () => {
     const model = card(studio('s'), saved(drawing(12, 6, openGate)));
     expect(model.needsYou).toBe(true);
-    expect(model.next).toMatchObject({ label: 'Next: review the estimate', destination: 'conversation' });
+    expect(model.next).toMatchObject({ label: 'Next: check the price', destination: 'conversation' });
     // Still only a place to go: the card never carries an action, a price or the gate's model.
     expect(JSON.stringify(model)).not.toMatch(/\$|estimateUsd|test-model|render_pages/);
   });
@@ -150,7 +150,7 @@ describe('a studio comic with a saved stage', () => {
     expect(row.attention).toBe('style');
     const model = card(studio('s', { studioPages: 0, studioRendered: 0 }), row);
     expect(model.needsYou).toBe(true);
-    expect(model.stageWord).toBe('Style');
+    expect(model.stageWord).toBe('Look');
     expect(model.status).toBe('2 looks to compare · edited 2 hours ago');
     expect(model.next).toMatchObject({ label: 'Next: pick a look', destination: 'style' });
   });
@@ -170,7 +170,7 @@ describe('a studio comic with a saved stage', () => {
     const asked = saved(drawing(12, 6));
     expect(card(studio('s'), { ...asked, attention: 'question' }).next).toMatchObject({ label: 'Next: answer the Director', destination: 'conversation' });
     const gate = saved(drawing(12, 6, openGate));
-    expect(card(studio('s'), { ...gate, attention: 'question' }).next).toMatchObject({ label: 'Next: review the estimate' });
+    expect(card(studio('s'), { ...gate, attention: 'question' }).next).toMatchObject({ label: 'Next: check the price' });
   });
 
   it('a plan of work waiting for Approve: Needs you, and the next step opens its card (never Draw on the Pages tab)', () => {
@@ -190,9 +190,9 @@ describe('a studio comic with a saved stage', () => {
     expect(offered).toMatchObject({ attention: 'approval', stage: { next: 'review_work_plan' } });
     const model = card(studio('s'), offered);
     expect(model.needsYou).toBe(true);
-    expect(model.next).toMatchObject({ label: 'Next: review the plan of work', destination: 'conversation' });
+    expect(model.next).toMatchObject({ label: 'Next: see your book', destination: 'conversation' });
     // A question meanwhile never replaces the approval the stage already names.
-    expect(card(studio('s'), { ...offered, attention: 'question' }).next).toMatchObject({ label: 'Next: review the plan of work' });
+    expect(card(studio('s'), { ...offered, attention: 'question' }).next).toMatchObject({ label: 'Next: see your book' });
   });
 
   it('a redraw that failed over a standing picture leads with the problem; failed pages the stage already names keep its words', () => {
@@ -233,12 +233,12 @@ describe('a studio comic with a saved stage', () => {
     expect(story.attention).toBe('render_failed');
     expect(story.stage?.stage).toBe('story');
     expect(card(studio('s', { studioPages: 0, studioRendered: 0 }), story).next).toMatchObject({ label: 'Next: tell the Director your idea', destination: 'conversation' });
-    // Every look asked for failed: choosing a look (the Style tab) is still the step.
+    // Every look asked for failed: choosing a look (the Look tab) is still the step.
     const style = saved(comic((doc) => {
       doc.brief.premise = 'A ferry that only runs after midnight.';
       failedLook(doc);
     }));
-    expect(card(studio('s', { studioPages: 0, studioRendered: 0 }), style).next).toMatchObject({ label: 'Next: choose a look', destination: 'style' });
+    expect(card(studio('s', { studioPages: 0, studioRendered: 0 }), style).next).toMatchObject({ label: 'Next: choose a look', destination: 'style', hint: 'Opens the comic’s Look tab' });
     // A failed cover or cast sheet while drawing: the pages' own step.
     const cover = saved(drawing(12, 6, (doc) => {
       doc.cover.render = { ...render('failed'), error: 'timeout' } as RenderState;
@@ -282,7 +282,8 @@ describe('a studio comic with a saved stage', () => {
   });
 
   it('ready to publish opens the Read tab; a paused publication and changes since publishing open the Share sheet', () => {
-    expect(card(studio('s'), saved(drawing(4, 4))).next).toMatchObject({ label: 'Next: read and publish', destination: 'read' });
+    // Every page drawn: the cover is what is left, on the Pages tab.
+    expect(card(studio('s'), saved(drawing(4, 4))).next).toMatchObject({ label: 'Next: make the cover', destination: 'pages' });
     const paused = saved(drawing(4, 4, (doc) => {
       live(doc);
       doc.publication!.status = 'suspended';
@@ -370,7 +371,7 @@ describe('older comics and an unanswered stage read', () => {
     const model = card(studio('s'), { attention: pre.attention });
     expect(model.stageWord).toBe(STAGE_UNKNOWN);
     expect(model.needsYou).toBe(true);
-    expect(model.next).toMatchObject({ label: 'Next: review the estimate', destination: 'conversation' });
+    expect(model.next).toMatchObject({ label: 'Next: check the price', destination: 'conversation' });
   });
 
   it('an unreadable stored stage reads unknown, never a guess', () => {

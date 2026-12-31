@@ -351,7 +351,7 @@ describe('a turn that crashes after its loop still answers for the notes it neve
     expect(thrown).toBe(true);
     const reply = lastReply(session);
     expect(reply.text).toBe(
-      "Sorry — I couldn't finish that just now. Try again in a moment.\n\nYour added note came in as I was finishing, so I haven't done it yet. Tap “Send my note” to send it now."
+      "Sorry, I couldn't finish that just now. Try again in a moment.\n\nYour added note came in as I was finishing, so I haven't done it yet. Tap “Send my note” to send it now."
     );
     expect(reply.nextSteps).toEqual([
       { label: 'Send my note', say: 'make it rain' },
@@ -393,7 +393,7 @@ describe('pure helpers', () => {
     expect(out.steps.map((s) => s.say)).toEqual(['a'.repeat(3500), 'b'.repeat(3500)]);
     for (const step of out.steps) expect(step.say!.length).toBeLessThanOrEqual(LONG_MESSAGE_CHARS);
     expect(out.line).toBe(
-      "Your 2 added notes came in as I was finishing, so I haven't done them yet. They're too long for one message, so each has its own chip — tap “Send note 1” and the others to send them now."
+      "Your 2 added notes came in as I was finishing, so I haven't done them yet. They are too long for one message, so each has its own button. Tap “Send note 1” and the others to send them now."
     );
     // Three notes at the steer cap: three chips, each within the threshold.
     const full = unreadSteerReply(['x', 'y', 'z'].map((t, i) => ({ msgId: t, text: t.repeat(LONG_MESSAGE_CHARS), at: i })), 'stopped');

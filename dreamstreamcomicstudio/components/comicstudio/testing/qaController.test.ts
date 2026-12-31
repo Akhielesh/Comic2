@@ -386,7 +386,7 @@ describe('useQaController', () => {
     expect(qaSceneFromParams(parseQaParams('')).doc!.conversation.some((m) => m.cards?.some((x) => x.type === 'conflict'))).toBe(false);
   });
 
-  it('state=looks: the last reply carries an open "Styles that fit" card and an open question with preset pictures (SC-1)', () => {
+  it('state=looks: the last reply carries an open "Looks that fit" card and an open question with preset pictures (SC-1)', () => {
     expect(parseQaParams('?state=looks').state).toBe('looks');
     const scene = qaSceneFromParams(parseQaParams('?surface=studio&state=looks'));
     expect(scene).not.toHaveProperty('caps');

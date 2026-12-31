@@ -1,4 +1,4 @@
-// "cast" card: the characters the director just captured, with their model-sheet status.
+// "cast" card: the characters the Director just captured, and whether each has its picture yet.
 // Tapping a character opens its portrait, references and details; leads/supports without a sheet can be
 // drawn from here (sheets are the identity anchors for every page).
 //
@@ -23,32 +23,31 @@ import { CharacterDetail } from '../../board/CharacterDetail';
 type CastCardData = Extract<Card, { type: 'cast' }>;
 
 export const sheetStatus = (c: Character): { text: string; tone: 'ok' | 'busy' | 'bad' | 'none' } => {
-  // An extra is described in words until it has a ready sheet; a ready sheet is attached on every page it is on —
-  // except a prop's (prompts.ts castReferences never spends a character slot on an extra prop), so a prop's card
-  // only says its sheet is ready. A sheet the user asked for that is still queued or drawing shows its progress.
+  // An extra is described in words until it has a picture of its own. A picture the person asked for that is still
+  // waiting or drawing shows its progress.
   if (c.tier === 'extra') {
-    if (c.sheet.status === 'ready') return kindOf(c) === 'object' ? { text: 'Sheet ready', tone: 'ok' } : { text: 'Sheet ready · used on pages', tone: 'ok' };
+    if (c.sheet.status === 'ready') return { text: 'Picture ready', tone: 'ok' };
     if (c.sheet.status !== 'queued' && c.sheet.status !== 'rendering') return { text: 'Described in text', tone: 'none' };
   }
   switch (c.sheet.status) {
     case 'ready':
-      return { text: 'Sheet ready', tone: 'ok' };
+      return { text: 'Picture ready', tone: 'ok' };
     case 'queued':
-      return { text: 'Queued', tone: 'busy' };
+      return { text: 'Waiting to draw', tone: 'busy' };
     case 'rendering':
-      return { text: 'Drawing sheet…', tone: 'busy' };
+      return { text: 'Drawing…', tone: 'busy' };
     case 'failed':
-      return { text: 'Sheet didn’t finish', tone: 'bad' };
+      return { text: 'Picture didn’t finish', tone: 'bad' };
     case 'stale':
-      return { text: 'Sheet out of date', tone: 'none' };
+      return { text: 'Picture needs a redraw', tone: 'none' };
     default:
-      return { text: 'No sheet yet', tone: 'none' };
+      return { text: 'No picture yet', tone: 'none' };
   }
 };
 
 const needsSheet = (c: Character) => c.tier !== 'extra' && c.sheet.status !== 'ready' && c.sheet.status !== 'queued' && c.sheet.status !== 'rendering';
 
-/** "Lead · cat burglar · Sheet ready" / "Companion · ×3 · No sheet yet". */
+/** "Lead · cat burglar · Picture ready" / "Companion · ×3 · No picture yet". */
 export const castStatusLine = (c: Character): string => {
   const n = groupCount(c);
   const kind = kindOf(c);
@@ -83,7 +82,7 @@ export const CastCard: React.FC<{ card: CastCardData; studio: ComicStudioControl
     <CardShell
       title="Cast"
       icon={<Users className="h-4 w-4" />}
-      right={sheeted ? `${ready} of ${sheeted} sheets ready` : undefined}
+      right={sheeted ? `${ready} of ${sheeted} pictures ready` : undefined}
       aria-label="Cast"
       className="min-w-0 max-w-full"
     >
@@ -131,7 +130,7 @@ export const CastCard: React.FC<{ card: CastCardData; studio: ComicStudioControl
       )}
       {companions > 0 && (
         <p className="mt-2 text-[11.5px] leading-snug text-[var(--ds-muted)]">
-          {companions === 1 ? 'The companion gets' : 'Companions get'} a reference sheet too, so {companions === 1 ? 'it looks' : 'they look'} the same on every page.
+          {companions === 1 ? 'The companion gets' : 'Companions get'} a picture too, so {companions === 1 ? 'it looks' : 'they look'} the same on every page.
         </p>
       )}
       {missing.length > 0 && (
@@ -149,9 +148,9 @@ export const CastCard: React.FC<{ card: CastCardData; studio: ComicStudioControl
               })
             }
           >
-            Draw {plural(missing.length, 'sheet')} <span className="text-[var(--ds-muted)]">{cost.approx(estimate.usd)}</span>
+            Draw {plural(missing.length, 'character')} <span className="text-[var(--ds-muted)]">{cost.approx(estimate.usd)}</span>
           </GhostButton>
-          <span className="min-w-0 text-[11.5px] text-[var(--ds-muted)]">Sheets keep faces, outfits and markings consistent on every page.</span>
+          <span className="min-w-0 text-[11.5px] text-[var(--ds-muted)]">One picture of each keeps faces, clothes and markings the same on every page.</span>
         </div>
       )}
     </CardShell>

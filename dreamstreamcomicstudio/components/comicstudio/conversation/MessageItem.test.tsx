@@ -75,24 +75,24 @@ describe('AssistantMessage — next-step chips', () => {
     { label: 'Make the hero braver', say: 'Give the hero a braver line' }
   ];
 
-  it('an action chip runs the action (no director call), priced; a client chip navigates, "Free"', async () => {
+  it('an action chip runs the action (no director call), priced; a client chip only shows something, so it has no price and no "Free"', async () => {
     const studio = dispatchingStudio();
     render(<AssistantMessage msg={msg('Page 1 is ready.', { nextSteps: steps })} showSuggestions studio={studio} />);
     const group = screen.getByRole('group', { name: 'Next steps' });
     expect(group).toHaveTextContent('≈$0.07');
-    expect(group).toHaveTextContent('Free');
+    expect(group).not.toHaveTextContent('Free');
     fireEvent.click(screen.getByRole('button', { name: 'Make the cover, ≈$0.07' }));
     await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'render_cover', quotedUsd: 0.07 }));
     expect(studio.runNextStep).toHaveBeenCalledWith(steps[0]);
     expect(studio.send).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Read it, Free' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Read it' }));
     await waitFor(() => expect(studio.setTab).toHaveBeenCalledWith('read'));
   });
 
   it('every next-step chip is named by exactly what it shows (nextstep-chip-names, WCAG 2.5.3)', () => {
     render(<AssistantMessage msg={msg('Page 1 is ready.', { nextSteps: steps })} showSuggestions studio={dispatchingStudio()} />);
     const chips = within(screen.getByRole('group', { name: 'Next steps' })).getAllByRole('button');
-    expect(chips.length).toBe(3);
+    expect(chips.length).toBe(2); // one main step and one quiet other
     for (const c of chips) {
       const r = labelInName(c);
       expect(r.ok, `"${r.visible}" ⊄ "${r.name}"`).toBe(true);
@@ -101,29 +101,34 @@ describe('AssistantMessage — next-step chips', () => {
 
   it('a say chip sends its text to the director', async () => {
     const studio = dispatchingStudio();
-    render(<AssistantMessage msg={msg('Done.', { nextSteps: steps })} showSuggestions studio={studio} />);
+    render(<AssistantMessage msg={msg('Done.', { nextSteps: [steps[0], steps[2]] })} showSuggestions studio={studio} />);
     fireEvent.click(screen.getByRole('button', { name: 'Make the hero braver' }));
     await waitFor(() => expect(studio.send).toHaveBeenCalledWith('Give the hero a braver line'));
   });
 
   it('legacy string suggestions still send; v4 object chips upgrade (tab → client, action → act)', async () => {
     const studio = dispatchingStudio();
-    const legacy = ['Add a twist', { label: 'Open the cast', tab: 'cast' }, { label: 'Show the pages', action: { type: 'show_breakdown' } }] as unknown as string[];
-    render(<AssistantMessage msg={msg('Here you go.', { suggestions: legacy })} showSuggestions studio={studio} />);
+    // Older chats carry up to four; two show, as under a new reply.
+    const legacy = ['Add a twist', { label: 'Open the cast', tab: 'cast' }, 'Add a dog', 'Add a cat'] as unknown as string[];
+    const { unmount } = render(<AssistantMessage msg={msg('Here you go.', { suggestions: legacy })} showSuggestions studio={studio} />);
+    expect(within(screen.getByRole('group', { name: 'Next steps' })).getAllByRole('button')).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'Add a twist' }));
     await waitFor(() => expect(studio.send).toHaveBeenCalledWith('Add a twist'));
     expect(studio.runNextStep).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /Open the cast/ }));
     await waitFor(() => expect(studio.setTab).toHaveBeenCalledWith('cast'));
+    unmount();
+    const acts = [{ label: 'Show the pages', action: { type: 'show_breakdown' } }] as unknown as string[];
+    render(<AssistantMessage msg={msg('Here you go.', { suggestions: acts })} showSuggestions studio={studio} />);
     fireEvent.click(screen.getByRole('button', { name: /Show the pages/ }));
     await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'show_breakdown' }));
   });
 
   it('text chips wait while a director turn streams; action and client chips stay usable', () => {
     const studio = dispatchingStudio({ messageBusy: true });
-    render(<AssistantMessage msg={msg('Ok.', { nextSteps: steps })} showSuggestions studio={studio} />);
+    render(<AssistantMessage msg={msg('Ok.', { nextSteps: [steps[2], steps[1]] })} showSuggestions studio={studio} />);
     expect(screen.getByRole('button', { name: 'Make the hero braver' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Read it, Free' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Read it' })).toBeEnabled();
   });
 
   it('no voice gets the filler chips (they spend a turn without moving the comic on)', () => {
@@ -182,18 +187,18 @@ describe('AssistantMessage — next-step chips', () => {
   it('a reply with no chips still offers a free next move', () => {
     const doc = makeSampleDoc(); // pages 2 and 3 not drawn
     render(<AssistantMessage msg={msg('Planned.')} showSuggestions studio={makeFakeStudio({ doc })} />);
-    expect(screen.getByRole('button', { name: 'See the pages, Free' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'See the pages' })).toBeInTheDocument();
   });
 
   it('never silent: an empty committed reply still says something', () => {
     render(<AssistantMessage msg={msg('')} studio={makeFakeStudio()} />);
-    expect(screen.getByText(/Done — the board shows the latest/)).toBeInTheDocument();
+    expect(screen.getByText(/Done\. The board shows the latest/)).toBeInTheDocument();
   });
 
   it('never silent: a reply whose only card this client cannot show still says something', () => {
     const unknown = { type: 'hologram_card', id: 'x1' } as unknown as NonNullable<Msg['cards']>[number];
     render(<AssistantMessage msg={msg('', { cards: [unknown] })} studio={makeFakeStudio()} />);
-    expect(screen.getByText(/Done — the board shows the latest/)).toBeInTheDocument();
+    expect(screen.getByText(/Done\. The board shows the latest/)).toBeInTheDocument();
   });
 
   it('helpers: price badge, chip precedence and fallbacks', () => {
@@ -239,25 +244,24 @@ describe('AssistantMessage — next-step chips', () => {
     await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'render_cover', quotedUsd: 0 }));
   });
 
-  it('client chips are free by construction; a label that spells out its price reads it once', () => {
+  it('client chips cost nothing and say nothing about money; a label that spells out its price reads it once', () => {
     expect(chipUsd({ label: 'Read it', client: { type: 'open_reader' } })).toBe(0);
     expect(chipLabel('Fit to 4:5 (Free)', 'Free')).toBe('Fit to 4:5');
     expect(chipLabel('Draw 2 pages · ≈$0.14', '≈$0.14')).toBe('Draw 2 pages');
     expect(chipLabel('Sugar-free version', 'Free')).toBe('Sugar-free version');
     expect(chipLabel('Fit to 4:5 (Free)', undefined)).toBe('Fit to 4:5 (Free)');
     expect(chipLabel('(Free)', 'Free')).toBe('(Free)');
-    // "no AI cost" is only claimed for pure software work
-    expect(freeTitle({ label: 'Read it', client: { type: 'open_reader' } })).toMatch(/no AI cost/);
-    expect(freeTitle({ label: 'Fit', action: { type: 'fit_render', target: { kind: 'cover' } }, usd: 0 })).toMatch(/no AI cost/);
-    expect(freeTitle({ label: 'Check again', action: { type: 'safety_recheck', target: { kind: 'cover' } }, usd: 0 })).toBe('Free — no charge to you');
-    expect(freeTitle({ label: 'Add a page', say: 'Add a page', usd: 0 })).toBe('Free — no charge to you');
+    // "without AI" is only said of pure software work
+    expect(freeTitle({ label: 'Fit', action: { type: 'fit_render', target: { kind: 'cover' } }, usd: 0 })).toMatch(/without AI/);
+    expect(freeTitle({ label: 'Check again', action: { type: 'safety_recheck', target: { kind: 'cover' } }, usd: 0 })).toBe('Free for you.');
+    expect(freeTitle({ label: 'Add a page', say: 'Add a page', usd: 0 })).toBe('Free for you.');
     const studio = dispatchingStudio();
     const server: NextStep[] = [
-      { label: 'Read it', client: { type: 'open_reader' } },
+      { label: 'Read it (Free)', client: { type: 'open_reader' } },
       { label: 'Fit to 4:5 (Free)', action: { type: 'fit_render', target: { kind: 'cover' }, mode: 'auto' }, usd: 0 }
     ];
     render(<AssistantMessage msg={msg('Ok.', { nextSteps: server })} showSuggestions studio={studio} />);
-    expect(screen.getByRole('button', { name: 'Read it, Free' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Read it' })).toBeInTheDocument();
     const fit = screen.getByRole('button', { name: 'Fit to 4:5, Free' });
     expect(fit.textContent?.match(/Free/g)).toHaveLength(1);
   });
@@ -275,6 +279,6 @@ describe('AssistantMessage — next-step chips', () => {
     finish();
     // Here nothing posted a message (the real run posts its progress, which takes this row away): the chips return.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Make the cover, ≈$0.07' })).toBeEnabled());
-    expect(screen.getByRole('button', { name: 'Read it, Free' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Read it' })).toBeEnabled();
   });
 });

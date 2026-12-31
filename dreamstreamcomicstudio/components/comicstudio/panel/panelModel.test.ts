@@ -52,7 +52,7 @@ describe('panelComics: grouping', () => {
     expect([needs.status, needs.task]).toEqual(['Review drawing estimate', 'conversation']);
     expect([working.status, working.task]).toEqual(['Drawing · 6 of 12 pages drawn', 'conversation']);
     expect([finished.status, finished.task]).toEqual(['Cover drawn', 'read']);
-    expect([recent.status, recent.task]).toEqual(['Planning · 4 of 6 pages planned', undefined]);
+    expect([recent.status, recent.task]).toEqual(['Pages · 4 of 6 pages planned', undefined]);
   });
 
   it('a comic whose key ran out needs the person and says what to do (top up or switch key), not "Answer the Director"', () => {
@@ -176,7 +176,7 @@ describe('panelComics: freshly finished, and older comics', () => {
     const result = panelComics({ projects: [], rows, now: NOW });
     expect(groupsOf(result)).toEqual({ finished: ['both'], recent: ['chat'] });
     expect(result.groups[0].comics[0]).toMatchObject({ status: 'Cover drawn', fresh: [{ kind: 'cover', at: NOW - HOUR }] });
-    expect(result.groups[1].comics[0].status).toBe('Planning · 4 of 6 pages planned');
+    expect(result.groups[1].comics[0].status).toBe('Pages · 4 of 6 pages planned');
   });
 
   it('finished work older than a week, or cleared by this viewer, is history: the comic is Recent', () => {
@@ -219,6 +219,6 @@ describe('panelComics: freshly finished, and older comics', () => {
     const [needs] = panelComics({ projects: [], rows: [row('a', { title: 'Salt Road', attention: 'approval', stage: drawing })], now: NOW }).groups[0].comics;
     expect(comicRowName(needs)).toBe('Salt Road · Review drawing estimate · Drawing · 6 of 12 pages drawn');
     const [recent] = panelComics({ projects: [], rows: [row('b', { title: 'Glass', stage: planning })], now: NOW }).groups[0].comics;
-    expect(comicRowName(recent)).toBe('Glass · Planning · 4 of 6 pages planned');
+    expect(comicRowName(recent)).toBe('Glass · Pages · 4 of 6 pages planned');
   });
 });

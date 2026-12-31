@@ -204,6 +204,9 @@ export const publishableText = (doc: ComicDoc, langs?: string[]): string => {
   parts.push(str(doc.cover.kicker), doc.cover.badge?.kind === 'text' ? str(doc.cover.badge.text) : '', str(doc.release?.card?.line));
   // PUB-2: a series issue's "Previously…" plate. Pushed only when there is one, so every other doc keeps its exact text.
   if (doc.book?.previously?.on && doc.book.previously.text) parts.push(str(doc.book.previously.text));
+  // The maker's name in the credits and the name line on the cover, only when the person gave them. The lines the
+  // software writes around the name hold nothing else of theirs (the cast's names are read above).
+  for (const w of [doc.book?.author, doc.cover.byline]) if (w) parts.push(str(w));
   // PUB-3: a collection's own words (its masthead, issue line and editor's note), only when it has them.
   if (doc.set?.kind === 'collection') for (const w of [doc.set.masthead, doc.set.issueLine, doc.set.note]) if (w) parts.push(str(w));
   // PUB-4: the creator's notes under the pages, only while the Extras notes are on (they are published only then), and a

@@ -321,3 +321,65 @@ describe('ReceiptRow on a phone (320 px)', () => {
     expect(within(sheet).getByText('Cast')).toBeInTheDocument();
   });
 });
+
+describe('one or two changes are the line itself', () => {
+  /** A turn that only changed the words of the comic: `n` changes, no drawing, every step done. */
+  const small = (n: 1 | 2, over: Partial<Receipt> = {}) => {
+    const start = normalizeDoc(makeSampleDoc());
+    const castOps = [outfit(start, 'red jacket')];
+    const afterCast = applyOps(start, castOps, 1);
+    const briefOps: DocOp[] = [{ op: 'brief', patch: { title: 'Rooftop Run' } }];
+    const after = n === 2 ? applyOps(afterCast, briefOps, 1) : afterCast;
+    const receipt = buildReceipt({
+      commits: [{ before: start, ops: castOps }, ...(n === 2 ? [{ before: afterCast, ops: briefOps }] : [])],
+      draws: [],
+      doc: after,
+      steps: [{ label: 'Updating the cast', ok: true }]
+    })!;
+    return { after, receipt: { ...receipt, ...over } };
+  };
+
+  it.each([['a phone', PHONE_320], ['a tablet', TABLET_1024]] as const)('on %s: the change and its Undo, nothing to open', (_name, ff) => {
+    const { after, receipt } = small(1);
+    const msg = reply(receipt);
+    const studio = makeFakeStudio({ doc: withDoc(after, msg) });
+    at(ff, studio, msg);
+    expect(screen.queryByRole('button', { name: /Changed|Details/ })).toBeNull();
+    const line = document.querySelector('[data-receipt-line]') as HTMLElement;
+    expect(within(line).getByRole('list', { name: 'What changed' })).toHaveTextContent('Maya’s outfit is now “red jacket”');
+    // The rating shares the line, as it does beside a longer receipt.
+    expect(line.querySelector(':scope > [data-reply-rating]')).not.toBeNull();
+    fireEvent.click(within(line).getByRole('button', { name: 'Undo: Cast · Maya’s outfit is now “red jacket”' }));
+    expect(studio.patch).toHaveBeenCalledWith(receipt.items[0].undo, expect.objectContaining({ label: 'take back the cast change' }));
+  });
+
+  it('two changes keep an Undo each, and an undone one says so with a Redo', () => {
+    const { after, receipt } = small(2);
+    const msg = reply(receipt);
+    const { rerender } = at(TABLET_1024, makeFakeStudio({ doc: withDoc(after, msg) }), msg);
+    fireEvent.click(screen.getByRole('button', { name: /^Undo: Story/ }));
+    const undone = applyOps(after, receipt.items[1].undo!, 3);
+    rerender(
+      <FormFactorProvider value={TABLET_1024}>
+        <AssistantMessage msg={msg} studio={makeFakeStudio({ doc: withDoc(undone, msg) })} rating="latest" />
+      </FormFactorProvider>
+    );
+    const story = document.querySelector('[data-receipt-item="brief"]') as HTMLElement;
+    expect(within(story).getByText('Undone.')).toBeInTheDocument();
+    expect(within(story).getByRole('button', { name: /^Redo: Story/ })).toBeInTheDocument();
+    expect(document.querySelector('[data-receipt-line] [role="status"]')).toHaveTextContent('Undone.');
+    expect(screen.getByRole('button', { name: /^Undo: Cast/ })).toBeInTheDocument();
+  });
+
+  it('a step that couldn’t finish, or changes left out of the list, keep the row and its Details', () => {
+    const failed = small(1, { steps: [{ label: 'Lettering page 2', ok: false }] });
+    const a1 = reply(failed.receipt);
+    at(TABLET_1024, makeFakeStudio({ doc: withDoc(failed.after, a1) }), a1);
+    expect(screen.getByRole('button', { name: /Changed 1 thing\s*·\s*1 step couldn’t finish\s*·\s*Details/ })).toBeInTheDocument();
+    cleanup();
+    const long = small(1, { more: 3 });
+    const a2 = reply(long.receipt);
+    at(TABLET_1024, makeFakeStudio({ doc: withDoc(long.after, a2) }), a2);
+    expect(screen.getByRole('button', { name: /Details/ })).toBeInTheDocument();
+  });
+});

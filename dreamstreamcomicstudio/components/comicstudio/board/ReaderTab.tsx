@@ -32,7 +32,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AudioLines, Clapperboard, Copy, Expand, Eye, FileArchive, FileDown, Flag, Images, Languages, LayoutTemplate, ListChecks, PartyPopper, Presentation, Printer, Share2, SlidersHorizontal, X } from 'lucide-react';
 import { youngCreatorOf } from '../../../shared/comic/capabilities';
 import { kidsFinishFor } from '../../../shared/comic/voiceDoc';
-import { creatorTurnOf, readAloudOf, readerOf, type ComicDoc, type PageTurnStyle, type ReaderSettings } from '../../../shared/comic/doc';
+import { creatorTurnOf, readAloudOf, readerOf, readerShowsParts, type ComicDoc, type PageTurnStyle, type ReaderSettings } from '../../../shared/comic/doc';
+import { creditLinesOf } from '../../../shared/comic/book';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
 import { SHARE_PATH } from '../../../shared/comic/publication';
 import { sameLanguage } from '../../../shared/comic/languages';
@@ -173,6 +174,10 @@ const PitchDeckRow: React.FC<{ onClick: () => void; disabled?: boolean }> = ({ o
  */
 export const ReaderLookPanel: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, doc }) => {
   const r = readerOf(doc);
+  // A comic made with all its parts: the End card says the credits of its last page (shared/comic/book.ts creditLinesOf).
+  const whole = readerShowsParts(doc);
+  const ownCredits = whole && Array.isArray(doc.book?.credits);
+  const endCardLine = (whole && !r.credits && creditLinesOf(doc).map((l) => l.text).join(' · ')) || 'Story and pictures by the Rao family';
   const castTableReadOn = studio.caps?.tableRead === true;
   const castAudioOn = r.castAudio === true;
   const hasRecordings = Object.values(doc.tableRead?.editions ?? {}).some((e) => Object.keys(e.clips).length > 0);
@@ -241,17 +246,22 @@ export const ReaderLookPanel: React.FC<{ studio: StudioController; doc: ComicDoc
           placeholder="For Amma, who read me every comic twice"
           onCommit={(v) => set({ dedication: text(v) })}
         />
-        <InlineField
-          label="End card line"
-          showLabel
-          multiline
-          rows={1}
-          submitOnEnter
-          maxLength={DOC_LIMITS.readerTextChars}
-          value={r.credits || ''}
-          placeholder="Story and pictures by the Rao family"
-          onCommit={(v) => set({ credits: text(v) })}
-        />
+        {ownCredits ? (
+          // The person wrote the credits of the book: the End card shows those, so a line here would show nowhere.
+          <p className="m-0 self-end px-2 pb-2 text-[11.5px] leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]">The End card shows your credits. Change them in Pages, under Book.</p>
+        ) : (
+          <InlineField
+            label="End card line"
+            showLabel
+            multiline
+            rows={1}
+            submitOnEnter
+            maxLength={DOC_LIMITS.readerTextChars}
+            value={r.credits || ''}
+            placeholder={endCardLine}
+            onCommit={(v) => set({ credits: text(v) })}
+          />
+        )}
       </div>
     </Surface>
   );

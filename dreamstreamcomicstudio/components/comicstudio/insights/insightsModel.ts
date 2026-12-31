@@ -422,7 +422,7 @@ export const qualityText = (quality: readonly QualityEntry[]): string[] =>
       })
     : [NOT_RANKED_COPY];
 
-const OBSERVED_KIND_LABEL: Record<string, string> = { page: 'pages', sheet: 'character sheets', cover: 'covers', edit: 'page edits', style_option: 'style tests', place: 'places', qc: 'quality checks' };
+const OBSERVED_KIND_LABEL: Record<string, string> = { page: 'pages', sheet: 'character sheets', cover: 'covers', edit: 'page edits', style_option: 'quick looks', place: 'places', qc: 'quality checks' };
 
 /** The days observed calls span: " · Oct 20, 2026–Oct 22, 2026", one date when they share a day, '' when unknown. */
 const observedWindow = (o: Pick<ObservedEntry, 'from' | 'to'>): string => {

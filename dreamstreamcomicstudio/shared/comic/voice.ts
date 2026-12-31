@@ -25,13 +25,16 @@ export interface VoiceProfile {
   actWords: number;
   /** Word budget when the person asked to talk something through. */
   discussWords: number;
-  /** Next-step chips under a reply (chipPolicy). */
+  /** The first answer of a comic retells the story it heard: how many sentences and words it may take (firstAnswerOf). */
+  storySentences: number;
+  storyWords: number;
+  /** Next-step chips under a reply (chipPolicy): one main step and one quiet other, for every voice. */
   chips: number;
   /** Options a question may offer. */
   options: number;
   /** Questions before an Approve: 0 = the Director chooses and says so. */
   questions: 0 | 1;
-  /** "Got it — …" recap line and the recap card. */
+  /** The recap line that opens an early reply. */
   recap: boolean;
   /** The words the Director may use. */
   words: 'kid' | 'plain' | 'craft';
@@ -40,13 +43,14 @@ export interface VoiceProfile {
 /** Lengths by voice and screen (ag-ask's surface lengths are the balanced row). */
 export const voiceProfile = (voice: Voice, surface: Surface = 'desktop'): VoiceProfile => {
   const phone = surface === 'phone';
+  const chips = 2;
   switch (voice) {
     case 'young':
-      return { voice, surface, shown: 2, actWords: 25, discussWords: 40, chips: 2, options: 3, questions: 0, recap: false, words: 'kid' };
+      return { voice, surface, shown: 2, actWords: 25, discussWords: 40, storySentences: 2, storyWords: 40, chips, options: 3, questions: 0, recap: false, words: 'kid' };
     case 'simple':
-      return { voice, surface, shown: 2, actWords: 35, discussWords: 60, chips: 2, options: 3, questions: 0, recap: false, words: 'plain' };
+      return { voice, surface, shown: 2, actWords: 35, discussWords: 60, storySentences: 2, storyWords: 40, chips, options: 3, questions: 0, recap: false, words: 'plain' };
     case 'detailed':
-      return { voice, surface, shown: phone ? 2 : 3, actWords: 100, discussWords: phone ? 120 : 220, chips: 4, options: phone ? 4 : 5, questions: 1, recap: true, words: 'craft' };
+      return { voice, surface, shown: phone ? 2 : 3, actWords: 100, discussWords: phone ? 120 : 220, storySentences: 3, storyWords: 100, chips, options: phone ? 4 : 5, questions: 1, recap: true, words: 'craft' };
     default:
       return {
         voice: 'balanced',
@@ -54,7 +58,9 @@ export const voiceProfile = (voice: Voice, surface: Surface = 'desktop'): VoiceP
         shown: phone ? 2 : 3,
         actWords: 80,
         discussWords: phone ? 80 : surface === 'tablet' ? 150 : 220,
-        chips: 3,
+        storySentences: 3,
+        storyWords: 80,
+        chips,
         options: phone ? 4 : 5,
         questions: 1,
         recap: true,
@@ -64,14 +70,22 @@ export const voiceProfile = (voice: Voice, surface: Surface = 'desktop'): VoiceP
 };
 
 /**
+ * The limits a comic's first answer takes: it says back the story it heard, so those sentences are never folded behind
+ * More (docs/features/simple-creation.md § The first answer). `userTurns` counts the person's messages, this one
+ * included, so the reply still streaming folds exactly as the committed one will.
+ */
+export const shownFor = (profile: VoiceProfile, userTurns: number): number => (userTurns <= 1 ? Math.max(profile.shown, profile.storySentences + 1) : profile.shown);
+export const firstAnswerOf = (profile: VoiceProfile): VoiceProfile => ({ ...profile, shown: profile.storySentences, actWords: Math.max(profile.actWords, profile.storyWords) });
+
+/**
  * Three sample replies per voice: how it sounds, never a price (a governed person never reads dollars). The VOICE block
  * shows the model all three; Preferences shows the first beside each choice.
  */
 export const VOICE_SAMPLES: Readonly<Record<Voice, readonly [string, string, string]>> = {
   young: ['Done! Mia has a red cape now.', 'I made the dragon green. You can change it!', 'Your 2 pages are planned. Say draw when you are ready.'],
-  simple: ['Done — Mia’s cape is red now.', 'I picked a bright cartoon look; say if you want another.', 'Two pages are planned. Say draw when ready.'],
-  balanced: ['Got it — Mia’s cape is red now.', 'Page 2 is planned: the chase, then the rescue.', 'Want a softer palette for the night scenes?'],
-  detailed: ['Locked ink-wash; sheets follow its line weight.', 'Page 2 opens wide, then cuts close on Mia.', 'Put the reveal on a page turn? It lands harder.']
+  simple: ['Mia’s cape is red now.', 'I picked a bright cartoon look. Say if you want another.', 'Two pages are planned. Say draw when ready.'],
+  balanced: ['Mia’s cape is red now, so she stands out at night.', 'Page 2 is planned: the chase, then the rescue.', 'Want softer colors for the night scenes?'],
+  detailed: ['Ink wash it is, heavier on the leads.', 'Page 2 opens wide, then cuts close on Mia.', 'Put the reveal on a page turn? It lands harder.']
 };
 
 // ── Precedence ──────────────────────────────────────────────────────────────
@@ -299,6 +313,11 @@ const sentenceEnds = (text: string): number[] => {
       while (j < n && /[.!?…"”’')\]]/.test(text[j])) j += 1;
       if (j >= n || /\s/.test(text[j])) {
         while (j < n && /[ \t]/.test(text[j])) j += 1;
+        // "Tap Make it! when you are ready.": a mark inside a name is not the end of the sentence.
+        if ((c === '!' || c === '?') && j < n && /\p{Ll}/u.test(text[j])) {
+          i = j;
+          continue;
+        }
         if (j < n && text[j] === '\n') {
           while (j < n && /\s/.test(text[j])) j += 1;
         }
@@ -341,9 +360,22 @@ const SAFETY_RE =
 /** A question put to the person: they cannot answer what they cannot see. */
 const ASK_RE = /\?[\s"”’')\]]*$/;
 
-/** A sentence that must stay in the shown part: a price, a failure, a safety change or a question to the person. */
+/** What the person can do next ("Tap Make it!", "Say draw when you are ready."): useless behind More. */
+const TELL_RE = /^["“'‘*_(\s]*(?:tap|press|say|approve|pick)\b/i;
+
+/** A sentence that must stay in the shown part: a price, a failure, a safety change, a question or what to do next. */
 export const mustShow = (sentence: string): boolean =>
-  MONEY_RE.test(sentence) || FAILURE_RE.test(sentence) || SAFETY_RE.test(sentence) || ASK_RE.test(sentence.trim());
+  MONEY_RE.test(sentence) || FAILURE_RE.test(sentence) || SAFETY_RE.test(sentence) || ASK_RE.test(sentence.trim()) || TELL_RE.test(sentence);
+
+/** More hides at least this many words: a shorter rest is shown (a tap for one more sentence is not worth it). */
+export const MORE_MIN_WORDS = 20;
+/** Scripts written without spaces: two characters count as a word. */
+const UNSPACED_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/gu;
+export const wordCount = (text: string): number => {
+  const unspaced = text.match(UNSPACED_RE)?.length ?? 0;
+  const spaced = text.replace(UNSPACED_RE, ' ').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  return spaced + Math.ceil(unspaced / 2);
+};
 
 export interface ShapedReply {
   /** What the reply shows. */
@@ -353,9 +385,9 @@ export interface ShapedReply {
 }
 
 /**
- * Fold a reply after its first `shown` sentences. Every sentence that holds a price, a failure, a safety change or a
- * question to the person stays shown (the shown part runs through the last of them), so `text + ' ' + more` is the
- * reply, in order. Short replies (and a fold that would hide less than one sentence) are left whole.
+ * Fold a reply after its first `shown` sentences. Every sentence that holds a price, a failure, a safety change, a
+ * question to the person or what to do next stays shown (the shown part runs through the last of them), so
+ * `text + ' ' + more` is the reply, in order. Short replies, and a rest of fewer than MORE_MIN_WORDS words, are whole.
  */
 export const shapeReply = (reply: string, shown: number): ShapedReply => {
   const text = typeof reply === 'string' ? reply : '';
@@ -375,7 +407,7 @@ export const shapeReply = (reply: string, shown: number): ShapedReply => {
   const cut = spans[last][1];
   const head = text.slice(0, cut).trim();
   const tail = text.slice(cut).trim();
-  return tail ? { text: head, more: tail } : { text: head };
+  return tail && wordCount(tail) >= MORE_MIN_WORDS ? { text: head, more: tail } : { text: text.trim() };
 };
 
 /**

@@ -8,6 +8,7 @@ import { inverseOps } from '../../../shared/comic/undo';
 import { DESIGNS, designOf, KIDS_DESIGN_IDS, paperTone, PAPER_TONES } from '../../../shared/comic/composition/designs';
 import { ORIGINAL_DESIGNS } from '../../../shared/comic/composition/originalDesigns';
 import { designGalleryDoc } from './designGalleryDoc';
+import { folioShown } from '../../../shared/comic/composition/designPick';
 import { currentDesignId, designChoices, designPickOps, designTweakOps, libraryLayoutsOffer, OWN_PAPER, previewPageOf, spokenDesign, tweaksOf, withDesign } from './designModel';
 
 const roundTrip = (doc: ComicDoc, ops: DocOp[]) => {
@@ -251,5 +252,23 @@ describe('the comic the cards draw', () => {
     const doc = designGalleryDoc();
     expect(previewPageOf(doc).id).toBe('pg_1');
     expect(previewPageOf({ ...doc, pages: [] }).id).toBe('pg_preview');
+  });
+});
+
+describe('the Page numbers row and the book’s own switch say the same thing', () => {
+  const doc = (pageNumbers?: boolean, folio?: 'none' | 'outer' | 'center') => {
+    const d = designGalleryDoc({ design: { id: 'studio', ...(folio ? { folio } : {}) } });
+    return { ...d, book: { titlePage: false, endPage: true, backCover: 'auto' as const, firstPageRight: true, uniformTrim: true, ...(pageNumbers === undefined ? {} : { pageNumbers, auto: [] }) } };
+  };
+  it('None switches the numbers off and keeps their place; a place switches them on there', () => {
+    expect(designTweakOps(doc(true), 'folio', 'none')).toEqual([{ op: 'book', patch: { pageNumbers: false } }]);
+    expect(folioShown(doc(false))).toBe('none');
+    expect(designTweakOps(doc(false), 'folio', 'none')).toEqual([]);
+    const back = designTweakOps(doc(false), 'folio', 'center');
+    expect(back).toEqual([{ op: 'page_design', design: { id: 'studio', folio: 'center' } }, { op: 'book', patch: { pageNumbers: true } }]);
+    expect(folioShown(applyOps(doc(false), back))).toBe('center');
+  });
+  it('an older comic changes its design only, as before', () => {
+    expect(designTweakOps(doc(undefined), 'folio', 'none')).toEqual([{ op: 'page_design', design: { id: 'studio', folio: 'none' } }]);
   });
 });

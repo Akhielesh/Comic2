@@ -257,7 +257,11 @@ const refusals = () => infoLines().filter((l) => l.event === 'comic_stream_refus
 const BLOCKED: SafetyVerdict = { assessed: 'X', categories: ['graphic_gore'], by: 'qc', at: 1 };
 const ref = (path: string, extra: Partial<RefAsset> = {}): RefAsset => ({ path, source: 'upload', at: Date.now(), ...extra });
 
+// "You decide" on a new comic is the Book card with the voices on (comic.simpleStart.test.ts). The draft offer below is what
+// it brings with them off, and what a comic that already has one keeps.
 describe('owner-selected private director drafts', () => {
+  beforeEach(() => vi.stubEnv('COMIC_SIMPLE', 'off'));
+  afterEach(() => vi.unstubAllEnvs());
   const create = (body: unknown, user = 'user-1') => api('/api/comic/projects', { user, body });
   const start = (id: string, idea: string, expectedRev: number) =>
     stream(id, { kind: 'action', action: { type: 'start_director_draft', idea, expectedRev } });
@@ -1540,6 +1544,18 @@ describe('caps (GET/POST projects)', () => {
     const plain = await (await api('/api/comic/projects', { user: 'user-1', body: { title: 'Plain', kind: 'hologram' } })).json();
     expect(plain.doc.format.kind).not.toBe('hologram');
     expect(plain.doc.book?.titlePage ?? false).toBe(false);
+  });
+
+  it('a new comic starts as a whole book, and only a new comic: The End, a back cover and page numbers, still automatic', async () => {
+    const made = await (await api('/api/comic/projects', { user: 'user-1', body: { title: 'The Tin Lantern' } })).json();
+    expect(made.doc.book).toEqual({ titlePage: false, endPage: true, backCover: 'auto', firstPageRight: true, uniformTrim: true, pageNumbers: true, auto: ['titlePage', 'endPage', 'backCover'] });
+    vi.stubEnv('COMIC_COMPOSED_LAYOUTS', 'off');
+    const plainLayouts = await (await api('/api/comic/projects', { user: 'user-1', body: { title: 'Rows', kind: 'strip' } })).json();
+    vi.unstubAllEnvs();
+    expect(plainLayouts.doc.book.auto).toEqual(['titlePage', 'endPage', 'backCover']);
+    const handmade = await (await api('/api/comic/projects', { user: 'user-1', body: { start: 'handmade' } })).json();
+    expect(handmade.doc.book?.auto).toBeUndefined();
+    expect(handmade.doc.book?.pageNumbers).toBeUndefined();
   });
 
   it('a new comic gets a page family for everyone; with page layouts switched off, it stays Classic as before', async () => {

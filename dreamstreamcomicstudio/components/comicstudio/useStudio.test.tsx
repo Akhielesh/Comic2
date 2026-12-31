@@ -539,25 +539,24 @@ describe('useStudio — staying in sync', () => {
     expect(LOST_ACTION_COPY).not.toMatch(/didn.t go through|nothing (was|in your comic) changed/i);
   });
 
-  it('follows the work on the board unless the user just picked a tab', async () => {
+  it('follows pages being drawn on the board unless the user just picked a tab; anything else keeps the tab (its dot: useStudio.follow.test)', async () => {
     const now = vi.spyOn(Date, 'now');
     now.mockReturnValue(1_000_000);
     const { result } = await setup();
     act(() => void result.current.act({ type: 'render_sheets' }));
     const s = lastStream();
-    emit(s, { type: 'ops', rev: 6, ops: [{ op: 'render', target: { kind: 'sheet', id: 'c_arjun' }, patch: { status: 'queued' } }] });
-    expect(result.current.tab).toBe('cast');
-
     act(() => result.current.setTab('story'));
-    emit(s, { type: 'ops', rev: 7, ops: [{ op: 'style', patch: { name: 'X' } }] });
+    emit(s, { type: 'ops', rev: 6, ops: [{ op: 'render', target: { kind: 'page', id: 'pg_2' }, patch: { status: 'queued' } }] });
     expect(result.current.tab).toBe('story');
 
     now.mockReturnValue(1_000_000 + 21_000);
-    emit(s, { type: 'ops', rev: 8, ops: [{ op: 'style', patch: { name: 'Y' } }] });
-    expect(result.current.tab).toBe('style');
+    emit(s, { type: 'ops', rev: 7, ops: [{ op: 'style', patch: { name: 'Y' } }] });
+    expect(result.current.tab).toBe('story');
+    expect([...result.current.changedTabs!].sort()).toEqual(['pages', 'style']);
+    emit(s, { type: 'ops', rev: 8, ops: [{ op: 'render', target: { kind: 'page', id: 'pg_2' }, patch: { status: 'rendering' } }] });
+    expect(result.current.tab).toBe('pages');
 
     act(() => result.current.openPage('pg_1'));
-    expect(result.current.tab).toBe('pages');
     expect(result.current.focusedPageId).toBe('pg_1');
     now.mockReturnValue(1_000_000 + 60_000);
     emit(s, { type: 'ops', rev: 9, ops: [{ op: 'character', id: 'c_new', patch: { name: 'New' } }] });

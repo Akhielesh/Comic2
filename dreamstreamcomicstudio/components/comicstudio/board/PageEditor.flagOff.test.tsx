@@ -62,6 +62,9 @@
 //
 // Pictures that load (deliberate, flag-independent, refreshed): the saved versions of a page show through board/Picture.tsx
 // (the comic's colour until the file is decoded, then the picture). Pinned by board/Picture.test.tsx.
+//
+// A book with all its parts (deliberate, flag-independent, refreshed): the Pages tab's Book section gains Page numbers, No
+// cover, the maker's name and what the last page says. Pinned by PagesTab.test.tsx and simple/BookParts.test.tsx.
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

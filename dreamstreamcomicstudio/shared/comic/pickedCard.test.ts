@@ -203,6 +203,8 @@ describe('the chip table per voice', () => {
     expect(comicDone(stale)).toBe(false);
     expect(comicDone({ ...done, cover: { ...fresh.cover } })).toBe(false);
     expect(comicDone(done)).toBe(true);
+    // "No cover": the comic waits for none.
+    expect(comicDone({ ...done, cover: { ...fresh.cover }, book: { ...fresh.book!, cover: 'none' } })).toBe(true);
     for (const voice of ['young', 'simple'] as const) {
       const out = voiceSteps([redraw, cover, read, share], voice, stale);
       expect(out.slice(0, 2), voice).toEqual([redraw, cover]);

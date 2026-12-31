@@ -58,7 +58,7 @@ describe('registration and phase gates', () => {
     const { ctx, turn, tools } = setup();
     expect(timelineToolGroup.when?.(ctx, turn)).toBe(true);
     const names = Object.keys(tools());
-    expect(names).toEqual(['move_page', 'insert_page', 'duplicate_page', 'delete_page', 'list_versions', 'use_version', 'set_book', 'fit_render']);
+    expect(names).toEqual(['move_page', 'insert_page', 'duplicate_page', 'delete_page', 'list_versions', 'use_version', 'fit_render']);
     for (const t of Object.values(tools())) {
       expect(t.cost).toBe('free');
       expect(t.spec.function.description.startsWith('FREE — ')).toBe(true);
@@ -68,7 +68,7 @@ describe('registration and phase gates', () => {
 
   it('offers only what the doc can use (no versions, no shape problem, no trash → 5 tools)', () => {
     const { ctx, turn, tools } = setup(plannedDoc());
-    expect(Object.keys(tools())).toEqual(['move_page', 'insert_page', 'duplicate_page', 'delete_page', 'set_book']);
+    expect(Object.keys(tools())).toEqual(['move_page', 'insert_page', 'duplicate_page', 'delete_page']);
     const empty = plannedDoc();
     empty.pages = [];
     const s = setup(empty);
@@ -227,17 +227,6 @@ describe('page structure', () => {
     expect(await tools().delete_page.execute({ page: 2 })).toMatch(/^Error: Page 2 is still drawing/);
     expect(await tools().duplicate_page.execute({ page: 2 })).toMatch(/^Error: Page 2 is still drawing/);
     expect(session.doc.pages).toHaveLength(3);
-  });
-
-  it('set_book toggles the free software pages', async () => {
-    const { tools, session } = setup();
-    const text = await tools().set_book.execute({ titlePage: true, endPage: true, credits: ['Story: Maya'] });
-    expect(text).toBe('Book extras: title page on, “The End” on, back cover off — all free, made by software.');
-    expect(session.doc.book).toMatchObject({ titlePage: true, endPage: true, credits: ['Story: Maya'] });
-    expect(await tools().set_book.execute({})).toMatch(/^Error: Pass at least one/);
-    // fn-premiere: Meet the cast is one more free software page, said only when on.
-    expect(await tools().set_book.execute({ castPage: true })).toBe('Book extras: title page on, Meet the cast on, “The End” on, back cover off — all free, made by software.');
-    expect(session.doc.book).toMatchObject({ castPage: true });
   });
 });
 

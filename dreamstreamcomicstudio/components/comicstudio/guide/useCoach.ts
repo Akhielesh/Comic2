@@ -43,6 +43,9 @@ export interface CoachSource {
   young?: boolean;
   editorPageId?: string | null;
   readerOpen?: boolean;
+  /** CoachInput.pagesHidden and CoachInput.phoneChat: what is on screen now. */
+  pagesHidden?: boolean;
+  phoneChat?: boolean;
 }
 
 export function useCoach(source: CoachSource): Coach {
@@ -61,9 +64,11 @@ export function useCoach(source: CoachSource): Coach {
         facts: source.facts,
         doc: source.doc,
         editorPageId: source.editorPageId,
-        readerOpen: source.readerOpen
+        readerOpen: source.readerOpen,
+        pagesHidden: source.pagesHidden,
+        phoneChat: source.phoneChat
       }),
-    [firstComic, coach, source.voice, source.young, source.facts, source.doc, source.editorPageId, source.readerOpen]
+    [firstComic, coach, source.voice, source.young, source.facts, source.doc, source.editorPageId, source.readerOpen, source.pagesHidden, source.phoneChat]
   );
   const voice = coachVoiceOf(source.voice, source.young);
   const skip = useCallback(() => setComicCoachPrefs(userId, { ...coach, off: true }), [coach, userId]);

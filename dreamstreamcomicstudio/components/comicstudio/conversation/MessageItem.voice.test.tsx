@@ -27,11 +27,11 @@ const DESKTOP = formFactorFor({ w: 1440, h: 900, coarse: false });
 const SIMPLE_ON = { simple: true } as Partial<StudioCaps> as StudioCaps;
 
 const LONG =
-  'Got it — Mia’s cape is red now. Page 2 is planned: the chase, then the rescue. I kept the night palette soft. The cat gets a panel of its own. Say draw when it looks right.';
+  'Got it — Mia’s cape is red now. Page 2 is planned: the chase, then the rescue. I kept the night palette soft, with one warm lamp on the pier. The cat gets a panel of its own. The last panel is quiet, so the ending has room.';
 const STEPS: NextStep[] = ['Draw page 2', 'Darker red', 'Add a sidekick', 'Change the look', 'Read it'].map((label) => ({ label, say: label }));
 
 const reply = (extra: Partial<Msg> = {}): Msg => {
-  const shaped = shapeReply(LONG, 3);
+  const shaped = shapeReply(LONG, 2);
   return { id: 'a1', role: 'assistant', text: shaped.text, more: shaped.more, at: 1, ...extra };
 };
 
@@ -62,10 +62,10 @@ describe('foldReply', () => {
   });
 
   it('a side answer’s "Source:" line stays shown under the folded words, never behind More', () => {
-    const answer = 'Giraffes are the tallest land animals. They can be over five metres tall. Their necks have seven bones. They eat leaves.';
+    const answer = 'Giraffes are the tallest land animals. They can be over five metres tall. Their necks have seven bones, just like ours. They eat leaves from the tops of trees that no other animal can reach, and they sleep standing up.';
     const folded = foldReply(`${answer}\n\nSource: https://example.org/giraffe`, undefined, { streaming: true, shown: 2 });
     expect(folded.text).toBe('Giraffes are the tallest land animals. They can be over five metres tall.\n\nSource: https://example.org/giraffe');
-    expect(folded.more).toBe('Their necks have seven bones. They eat leaves.');
+    expect(folded.more).toBe('Their necks have seven bones, just like ours. They eat leaves from the tops of trees that no other animal can reach, and they sleep standing up.');
   });
 
   it('a question to the person, a price or a failure never waits behind More', () => {
@@ -115,9 +115,12 @@ describe('More', () => {
 describe('next-step chips', () => {
   const chips = () => within(screen.getByRole('group', { name: 'Next steps' })).getAllByRole('button');
 
-  it('capped by the voice: balanced shows three', () => {
+  it('one main step and one quiet other: balanced shows two', () => {
     at(DESKTOP, <AssistantMessage msg={reply({ nextSteps: STEPS })} studio={makeFakeStudio({ caps: SIMPLE_ON })} showSuggestions />);
-    expect(chips()).toHaveLength(3);
+    expect(chips()).toHaveLength(2);
+    // The first is the main one, the other is quiet; neither has a colour of its own.
+    expect(chips().map((c) => c.dataset.step)).toEqual(['main', 'quiet']);
+    for (const c of chips()) expect(c.className).not.toMatch(/accent|success|warning/);
   });
 
   it('capped by the voice: a comic set to Simple shows two', () => {
@@ -126,10 +129,10 @@ describe('next-step chips', () => {
     expect(chips()).toHaveLength(2);
   });
 
-  it('capped by the voice: Detailed shows four', () => {
+  it('capped by the voice: Detailed shows two as well', () => {
     const doc = makeSampleDoc({ settings: { ...makeSampleDoc().settings, voice: 'detailed' } });
     at(DESKTOP, <AssistantMessage msg={reply({ nextSteps: STEPS })} studio={makeFakeStudio({ doc, caps: SIMPLE_ON })} showSuggestions />);
-    expect(chips()).toHaveLength(4);
+    expect(chips()).toHaveLength(2);
   });
 
   it('none under an open question: its options are the next step', () => {

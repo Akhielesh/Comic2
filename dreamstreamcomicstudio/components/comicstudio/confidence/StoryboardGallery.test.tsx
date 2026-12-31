@@ -57,7 +57,7 @@ describe('Read the plan gallery demo', () => {
     expect(within(allowance).getByTestId('storyboard-estimate').textContent).toMatch(/of your usage/);
     expect(allowance.textContent).not.toMatch(/\$\s?\d/);
     for (const end of ends) {
-      const approve = within(end).getByRole('button', { name: 'Approve & render all' });
+      const approve = within(end).getByRole('button', { name: 'Approve and draw all' });
       expect(approve.className).not.toMatch(/--ds-(hue|accent|spark)/);
       fireEvent.click(approve);
     }

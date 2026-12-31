@@ -47,7 +47,7 @@ describe('WorkPlanCard', () => {
     const rows = within(screen.getByRole('list', { name: 'Steps' })).getAllByRole('listitem');
     expect(rows.map((r) => r.textContent)).toEqual([
       expect.stringContaining('Plan 6 pages'),
-      expect.stringContaining('Cast sheets (3)'),
+      expect.stringContaining('Character pictures (3)'),
       expect.stringContaining('Draw 6 pages'),
       expect.stringContaining('Cover')
     ]);
@@ -67,7 +67,7 @@ describe('WorkPlanCard', () => {
     const boxes = screen.getAllByRole('checkbox');
     expect(boxes).toHaveLength(3);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show me the cast before drawing' }));
-    fireEvent.click(screen.getByRole('button', { name: /^Approve · .*, the whole plan of work$/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Approve · .*, every step$/ }));
     await waitFor(() =>
       expect(studio.act).toHaveBeenCalledWith({ type: 'approve_work_plan', planId: 'wp_1', quotedUsd: 0.68, checkpoints: ['s_pages'] })
     );
@@ -78,7 +78,7 @@ describe('WorkPlanCard', () => {
     showDollarPrices();
     const studio = makeFakeStudio({ doc: docWith(planOf()), byok: true });
     const { unmount } = render(<WorkPlanCard card={cardOf()} studio={studio} />);
-    fireEvent.click(screen.getByRole('button', { name: /^Approve · .*, the whole plan of work$/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Approve · .*, every step$/ }));
     await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'approve_work_plan', planId: 'wp_1', quotedUsd: 0.68 }));
     unmount();
 
@@ -86,7 +86,7 @@ describe('WorkPlanCard', () => {
     const again = makeFakeStudio({ doc: docWith(planOf({ steps: kept })), byok: true });
     render(<WorkPlanCard card={cardOf({ steps: kept })} studio={again} />);
     expect(screen.getByRole('checkbox', { name: 'Show me the pages first' })).toBeChecked();
-    fireEvent.click(screen.getByRole('button', { name: /^Approve · .*, the whole plan of work$/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Approve · .*, every step$/ }));
     await waitFor(() => expect(again.act).toHaveBeenCalledWith(expect.objectContaining({ checkpoints: ['s_cover'] })));
   });
 
@@ -105,7 +105,7 @@ describe('WorkPlanCard', () => {
     const { container } = render(<WorkPlanCard card={cardOf()} studio={studio} />);
     expect(container.textContent).not.toMatch(NO_DOLLARS);
     expect(screen.getByTestId('work-plan-left').textContent).toBe('63% of your usage left');
-    const approve = screen.getByRole('button', { name: /^Approve · .*, the whole plan of work$/ });
+    const approve = screen.getByRole('button', { name: /^Approve · .*, every step$/ });
     expect(approve.textContent).not.toMatch(NO_DOLLARS);
     expect(approve.getAttribute('aria-label')).not.toMatch(NO_DOLLARS);
   });
@@ -144,7 +144,7 @@ describe('WorkPlanCard', () => {
     showDollarPrices();
     const studio = makeFakeStudio({ doc: docWith(planOf()), byok: true });
     render(<WorkPlanCard card={cardOf()} studio={studio} />);
-    const approve = screen.getByRole('button', { name: /^Approve · .*, the whole plan of work$/ });
+    const approve = screen.getByRole('button', { name: /^Approve · .*, every step$/ });
     // The primary fill is the ink under the Atlas skin (--ds-accent is ink there); never a hue, the spark or a status.
     expect(approve.className).not.toMatch(/hue|spark|success|warning|danger|STUDIO_|wash/i);
     for (const price of screen.getAllByTestId('work-step-price')) expect(price.className).not.toMatch(/accent|spark|hue|success|warning|danger/);
@@ -163,12 +163,12 @@ describe('WorkPlanCard', () => {
     expect(current.textContent).toContain('running now');
   });
 
-  it('paused: says why, and that Resume carries on under the same approval', () => {
+  it('paused: says why, and what Resume and End plan do', () => {
     showDollarPrices();
     const studio = makeFakeStudio({ doc: docWith(planOf({ status: 'paused', stop: { reason: 'stopped', at: 2 } })), byok: true });
     render(<WorkPlanCard card={cardOf()} studio={studio} />);
     expect(screen.getByText('Paused')).toBeInTheDocument();
-    expect(screen.getByText(/Resume carries on under the same approval/)).toBeInTheDocument();
+    expect(screen.getByText('Resume carries on from here. End plan stops and keeps what is drawn.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull();
   });
 
@@ -178,7 +178,7 @@ describe('WorkPlanCard', () => {
       cleanup();
       const plan = planOf({ status, ...(status === 'paused' ? { stop: { reason: 'budget' as const, at: 2 } } : {}) });
       render(<WorkPlanCard card={cardOf()} studio={makeFakeStudio({ doc: docWith(plan), byok: true })} />);
-      return screen.getByRole('region', { name: 'Plan of work' });
+      return screen.getByRole('region', { name: 'What happens next' });
     };
     for (const status of ['proposed', 'paused'] as const) {
       const shell = card(status);
@@ -193,7 +193,7 @@ describe('WorkPlanCard', () => {
     const half = STEPS.map((s, i) => ({ ...s, status: (i < 2 ? 'done' : 'todo') as WorkStep['status'] }));
     const studio = makeFakeStudio({ doc: docWith(planOf({ status: 'paused', steps: half, approvedUsd: 0.68, stop: { reason: 'stopped', at: 2 } })), byok: true });
     render(<WorkPlanCard card={cardOf()} studio={studio} />);
-    const resume = screen.getByRole('button', { name: /^Resume\b.*, what is left of the plan of work$/ });
+    const resume = screen.getByRole('button', { name: /^Resume\b.*, what is left$/ });
     // What Resume carries on with: the pages and the cover, at their approved quotes.
     expect(resume.textContent).toMatch(/^Resume · ≈ ?\$0\.56$/);
     fireEvent.click(resume);
@@ -209,7 +209,7 @@ describe('WorkPlanCard', () => {
     showUsagePrices(2);
     const studio = makeFakeStudio({ doc: docWith(planOf({ status: 'paused', stop: { reason: 'budget', at: 2 } })) });
     const { container } = render(<WorkPlanCard card={cardOf()} studio={studio} />);
-    const resume = screen.getByRole('button', { name: /^Resume\b.*, what is left of the plan of work$/ });
+    const resume = screen.getByRole('button', { name: /^Resume\b.*, what is left$/ });
     expect(container.textContent).not.toMatch(NO_DOLLARS);
     expect(resume.getAttribute('aria-label')).not.toMatch(NO_DOLLARS);
     // Ink like Approve: no colour on a control that spends.
@@ -228,15 +228,15 @@ describe('WorkPlanCard', () => {
     showDollarPrices();
     const studio = makeFakeStudio({ doc: docWith(planOf({ stop: { reason: 'checkpoint', at: 2 } })), byok: true });
     render(<WorkPlanCard card={cardOf()} studio={studio} />);
-    expect(screen.getByText('Your checkpoint')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Approve · .*, the whole plan of work$/ })).toBeInTheDocument();
+    expect(screen.getByText('You asked to look first')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Approve · .*, every step$/ })).toBeInTheDocument();
   });
 
   it('closed or no longer the comic’s plan: one line, no buttons', () => {
     showDollarPrices();
     const other = makeFakeStudio({ doc: docWith(planOf({ id: 'wp_2' })), byok: true });
     const { unmount } = render(<WorkPlanCard card={cardOf({ closed: 'replaced' })} studio={other} />);
-    expect(screen.getByText('Replaced by a fresh plan with the rest, priced now.')).toBeInTheDocument();
+    expect(screen.getByText('A newer price replaced this one.')).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
     unmount();
     render(<WorkPlanCard card={cardOf()} studio={other} />);

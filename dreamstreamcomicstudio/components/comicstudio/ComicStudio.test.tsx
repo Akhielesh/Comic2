@@ -840,18 +840,19 @@ describe('ComicStudio on phones (single)', () => {
       expect(within(openMenu()).queryByRole('menuitem', { name: /^Share/ })).toBeNull();
     });
 
-    it('the comic’s stage sits under its name (the strip scrolls away with the board on a phone)', () => {
+    it('the next step sits under the comic’s name, a button of its own (the strip scrolls away with the board on a phone)', () => {
       mountAt(PHONE, makeFakeStudio());
       const title = within(header()).getByRole('textbox', { name: 'Comic title' });
-      const stage = header().querySelector('[data-title-stage]') as HTMLElement;
-      expect(stage).not.toBeNull();
-      expect(stage.textContent).toMatch(/^(Story|Style|Planning|Drawing|Ready to publish|Published|Publishing paused)$/);
-      expect(title).toHaveAttribute('aria-describedby', stage.id);
-      expect(title).toHaveAccessibleDescription(stage.textContent!);
+      const next = header().querySelector('[data-title-next]') as HTMLButtonElement;
+      expect(next).not.toBeNull();
+      expect(next.tagName).toBe('BUTTON');
+      expect(next.textContent).toMatch(/^(Next: [a-z].+|Waiting for your yes)$/);
+      // The name is still the name: renamed by its own tap, never described by the button beside it.
+      expect(title).not.toHaveAttribute('aria-describedby');
       cleanup();
       // Tablets and desktops keep the stage strip under the header: no second line under the name.
       mountAt(DESK, makeFakeStudio());
-      expect(screen.getByRole('banner').querySelector('[data-title-stage]')).toBeNull();
+      expect(screen.getByRole('banner').querySelector('[data-title-stage], [data-title-next]')).toBeNull();
     });
   });
 

@@ -6,11 +6,13 @@
 
 import {
   archiveOf,
+  bookName,
   bookOf,
   coverSpecHash,
   currentVersion,
   getRender,
   isPageStale,
+  readerShowsParts,
   renderTargetKey,
   type ArchivedVersion,
   type AspectRatio,
@@ -21,8 +23,10 @@ import {
   type RenderTarget,
   type RenderVersion
 } from './doc.js';
+import { DOC_LIMITS } from './limits.js';
 import { aspectFromSize, aspectMatches } from './models.js';
 import { isPanelSourceArchive } from './history/apply.js';
+import { closingWords } from './closing.js';
 import { castPageShown } from './finish.js';
 import { previouslyText, readPublicSeries, SET_WRAPPERS, type SetWrapper } from './release/set.js';
 import { extrasOf, notePlateCount } from './release/extras.js';
@@ -79,6 +83,11 @@ export function coverStatus(doc: ComicDoc): BookSlot['status'] {
   }
 }
 
+/** The person wants a cover in this book (absent = yes). "No cover" keeps a drawn one in the comic, out of the book. */
+export const bookHasCover = (doc: Pick<ComicDoc, 'book'>): boolean => doc.book?.cover !== 'none';
+
+export { closingWords };
+
 /** The art came back at a different shape than the book's page aspect (unknown sizes never flag). */
 export function aspectMismatch(doc: ComicDoc, asset?: AssetRef): { want: AspectRatio; got: AspectRatio } | null {
   if (!asset || !asset.w || !asset.h) return null;
@@ -98,7 +107,7 @@ export function bookSequence(doc: ComicDoc, opts: { audience?: 'studio' | 'publi
   const slots: BookSlot[] = [];
   const cover = doc.cover.render;
   const coverDrawn = cover.status === 'ready' && !!cover.asset;
-  if (!pub || coverDrawn) {
+  if (bookHasCover(doc) && (!pub || coverDrawn)) {
     slots.push({ key: 'cover', kind: 'cover', label: 'Cover', asset: cover.asset, drawn: coverDrawn, status: coverStatus(doc) });
   }
   if (book.titlePage) slots.push({ key: 'title', kind: 'title', label: 'Title page', plate: true, drawn: true, status: 'ready' });
@@ -109,7 +118,7 @@ export function bookSequence(doc: ComicDoc, opts: { audience?: 'studio' | 'publi
     if (pub && !drawn) continue;
     slots.push({ key: page.id, kind: 'page', label: `Page ${page.n}`, page, asset: page.render.asset, drawn, status: clipStatus(doc, page) });
   }
-  if (book.endPage) slots.push({ key: 'end', kind: 'end', label: 'The End', plate: true, drawn: true, status: 'ready' });
+  if (book.endPage) slots.push({ key: 'end', kind: 'end', label: closingWords(doc), plate: true, drawn: true, status: 'ready' });
   // PUB-4: the Extras section, after The End and before the back cover (only what it holds).
   const extras = extrasOf(doc);
   if (extras?.covers.length) slots.push({ key: 'extras_covers', kind: 'extras_covers', label: 'Alternate covers', plate: true, drawn: true, status: 'ready' });
@@ -121,6 +130,9 @@ export function bookSequence(doc: ComicDoc, opts: { audience?: 'studio' | 'publi
   if (book.backCover === 'auto') slots.push({ key: 'back_cover', kind: 'back_cover', label: 'Back cover', plate: true, drawn: true, status: 'ready' });
   return slots;
 }
+
+/** The parts of the owner's book in reading order, drawn or not (the "In your book" row, the parts panel, the Director). */
+export const bookPartsOf = (doc: ComicDoc): BookSlot[] => bookSequence(doc, { audience: 'studio' });
 
 /** Spread grouping (slot indexes). The cover and back cover sit alone; firstPageRight puts the first interior slot alone. */
 export function bookSpreads(slots: BookSlot[], firstPageRight: boolean): number[][] {
@@ -147,17 +159,109 @@ export function bookSpreads(slots: BookSlot[], firstPageRight: boolean): number[
  * firstPageRight on, the next item sits alone on the right facing the inside cover; then items pair left, right. Meet
  * the cast is an item. Every page counts, drawn or not, so a page keeps its side as the book fills in. A right-to-left
  * book mirrors it (its earlier page of a pair is on the right). The page design's folio sits on this side's outer edge.
+ *
+ * A comic made since books start with all their parts (readerShowsParts) counts every software page its readers put
+ * before page 1: the title page and Previously… too. An older comic counts Meet the cast only, as it always did, so a
+ * published one keeps its numbers where they are.
  */
 export function pageSideOf(doc: ComicDoc, page: Pick<Page, 'id' | 'n'>): 'left' | 'right' {
   const cover = doc.cover?.render;
-  const hasCover = !!cover && (!!cover.asset?.path || cover.withheld === 'safety');
+  const hasCover = bookHasCover(doc) && !!cover && (!!cover.asset?.path || cover.withheld === 'safety');
   const before = (doc.pages ?? []).filter((p) => p.id !== page.id && (p.n < page.n || (p.n === page.n && p.id < page.id))).length;
-  const k = (castPageShown(doc) ? 1 : 0) + before; // the page's place among the items after the cover
+  const opening = readerShowsParts(doc) ? (bookOf(doc).titlePage ? 1 : 0) + (previouslyText(doc) ? 1 : 0) : 0;
+  const k = opening + (castPageShown(doc) ? 1 : 0) + before; // the page's place among the items after the cover
   const firstAlone = hasCover && bookOf(doc).firstPageRight !== false;
   const readingFirst = firstAlone ? k % 2 === 1 : k % 2 === 0; // the earlier page of a pair (or a lone right page: false)
   const ltrSide = readingFirst ? 'left' : 'right';
   if (doc.format?.readingDirection !== 'rtl') return ltrSide;
   return ltrSide === 'left' ? 'right' : 'left';
+}
+
+// ── Credits ──────────────────────────────────────────────────────────────────
+
+/** One line of the credits: the person's own words, or one the software writes from the comic. */
+export interface CreditLine {
+  key: 'own' | 'story' | 'starring' | 'date';
+  text: string;
+  /** The language the words are in: the comic's for the person's own, English for the software's (like "The End"). */
+  lang: string;
+}
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const storyLine = (author: string): string => `Story by ${author}`;
+const STARRING_MAX = 6;
+/** Names after "Starring" until six of them, or the line's room, is used up. */
+const starringLine = (doc: Pick<ComicDoc, 'cast'>): string => {
+  let line = '';
+  for (const c of (doc.cast ?? []).filter((m) => m.tier === 'lead' || m.tier === 'support').slice(0, STARRING_MAX)) {
+    const name = String(c.name ?? '').replace(/\s+/g, ' ').trim();
+    if (!name) continue;
+    const next = line ? `${line}, ${name}` : `Starring ${name}`;
+    if (next.length > DOC_LIMITS.bookCreditChars) break;
+    line = next;
+  }
+  return line;
+};
+const dateLine = (doc: Pick<ComicDoc, 'createdAt'>): string => {
+  const at = new Date(doc.createdAt);
+  return doc.createdAt > 0 && Number.isFinite(at.getTime()) ? `${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}` : '';
+};
+
+/**
+ * The credits of the book, one line each. The person's own lines when they wrote any (an empty list = they took them
+ * out). Else, for a comic made since books start with all their parts, the line on the reader's End card, or the
+ * lines the software writes: who made it (only the name the person gave), who is in it and the month it was started.
+ * An older comic keeps what it had, plus the name once its maker gives one. Pure, with no clock, so a published copy
+ * never changes with the calendar. "Made with …" is not a credit line: the pages print it themselves.
+ */
+export function creditLinesOf(doc: Pick<ComicDoc, 'book' | 'reader' | 'cast' | 'createdAt' | 'format'>): CreditLine[] {
+  const own = (lines: readonly unknown[]): CreditLine[] =>
+    lines.flatMap((l) => {
+      const text = typeof l === 'string' ? l.replace(/\s+/g, ' ').trim() : '';
+      return text ? [{ key: 'own' as const, text, lang: doc.format?.language || 'en' }] : [];
+    });
+  if (Array.isArray(doc.book?.credits)) return own(doc.book!.credits!);
+  const marked = readerShowsParts(doc);
+  if (marked && doc.reader?.credits?.trim()) return own([doc.reader.credits]);
+  const author = bookName(doc.book?.author);
+  const lines: CreditLine[] = [{ key: 'story', text: author ? storyLine(author) : '', lang: 'en' }];
+  if (marked) lines.push({ key: 'starring', text: starringLine(doc), lang: 'en' }, { key: 'date', text: dateLine(doc), lang: 'en' });
+  return lines.filter((l) => l.text);
+}
+
+/**
+ * What the reader's End card says of the book. Its credits are the book's last page, so a comic made with all its parts
+ * whose last page is switched off says only the line its maker wrote for the card itself.
+ */
+export function endCardLinesOf(doc: ComicDoc): CreditLine[] {
+  if (!readerShowsParts(doc) || bookOf(doc).endPage) return creditLinesOf(doc);
+  const own = doc.reader?.credits?.replace(/\s+/g, ' ').trim();
+  return own ? [{ key: 'own', text: own, lang: doc.format?.language || 'en' }] : [];
+}
+
+/** The maker's line in finished credits, when there is one ("Story by Mina Vale"). */
+export const makerLineOf = (lines: readonly CreditLine[]): CreditLine | undefined => lines.find((l) => l.key === 'story' || /^Story by \S/.test(l.text));
+
+const AUTOMATIC_LINE = new RegExp(`^(?:Story by .+|Starring .+|(?:${MONTHS.join('|')}) \\d{4})$`);
+/** A credit line that signs the book ("Story by Mina"), whoever it names. */
+export const signsBook = (line: string | undefined): boolean => /^\s*story by \S/i.test(line ?? '');
+/** Whether these are the software's lines. A published copy keeps them as finished words, so their shape tells. */
+export const automaticCredits = (lines: readonly CreditLine[]): boolean => lines.every((l) => l.key !== 'own' || AUTOMATIC_LINE.test(l.text));
+
+/**
+ * The book patch that gives the comic its maker's name (null takes it out). The name is on the automatic credits by
+ * itself; when the person wrote their own credits it also becomes their first line, or it would show nowhere.
+ */
+export function authorPatch(doc: Pick<ComicDoc, 'book' | 'reader'>, raw: string | null): { author: string | null; credits?: string[] } {
+  const author = bookName(raw) ?? null;
+  const before = bookName(doc.book?.author);
+  const written = doc.book?.credits ?? (readerShowsParts(doc) && doc.reader?.credits?.trim() ? [doc.reader.credits.trim()] : undefined);
+  if (!written?.length) return { author };
+  const old = before ? written.indexOf(storyLine(before)) : -1;
+  const rest = old >= 0 ? written.filter((_l, i) => i !== old) : [...written];
+  const named = !!author && rest.some((l) => l.toLowerCase().includes(author.toLowerCase()));
+  const credits = author && !named && rest.length < DOC_LIMITS.bookCredits ? [storyLine(author), ...rest] : rest;
+  return credits.length === written.length && credits.every((l, i) => l === written[i]) ? { author } : { author, credits };
 }
 
 // ── A collection, printed whole (PUB-3) ──────────────────────────────────────
