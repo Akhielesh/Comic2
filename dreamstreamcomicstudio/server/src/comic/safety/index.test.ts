@@ -338,6 +338,18 @@ describe('client patches', () => {
     expect(refused([tr({ status: 'edited', sourceHash: 'ffffffff' })])).toBeUndefined();
   });
 
+  it('the page and panel ids of an Undo are not words: only what a page says is screened', () => {
+    const doc = plannedDoc();
+    // A made-up id can spell anything; here it does.
+    const id = expand('<SLUR>');
+    const flow = (over: Record<string, unknown> = {}): DocOp => ({ op: 'pages_flow', pages: [{ id: 'pg_1', panels: [id, { id, size: 'wide' }], ...over }], gone: [id] }) as DocOp;
+    expect(() => safetyPatchScreen(doc, [linePatch(id)], sctx('PG-13'))).toThrow(StudioError);
+    expect(safetyPatchScreen(doc, [flow()], sctx('PG-13'))).toHaveLength(1);
+    for (const said of [{ summary: `You ${id}!` }, { readerNote: id }, { chapterTitle: id }, { drawing: { status: 'failed', error: id } }]) {
+      expect(() => safetyPatchScreen(doc, [flow(said)], sctx('PG-13')), Object.keys(said)[0]).toThrow(StudioError);
+    }
+  });
+
   it('screenPatch (async seam) applies the same rules', async () => {
     const ctx = ctxFor(plannedDoc(), 'PG-13');
     await expect(screenPatch(ctx, [linePatch('hello')], 'PG-13')).resolves.toBeUndefined();

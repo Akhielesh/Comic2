@@ -241,6 +241,9 @@ All notable user-facing changes. Format loosely follows
   battery and data on your phone, less load on ours.
 
 ### Fixed
+- **Undo after changing a comic's shape is never refused for words nobody wrote.** Once in a while the names the studio
+  gives its own pages and panels were read as hurtful language, and the Undo was turned down.
+- **Back answers at once when two sheets close half a second apart.** In the phone's studio it could seem busy for a moment.
 - **Calls connect faster and say why when they can't (2026-10-22):** answering is about twice
   as fast (median Accept → connected ≈0.6 s, was ≈1.4 s) — the camera opens while the call
   connects. After 8 s a call says "Still connecting…", and if it fails it says why (your
