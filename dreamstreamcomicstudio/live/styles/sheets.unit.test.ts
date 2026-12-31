@@ -116,6 +116,8 @@ describe('one design', () => {
     expect(px('styles/app.css', '.rail-logo', 'padding')).toBe(4);
     expect(HEADER_INNER.split(' ')).toEqual(['w-full', 'px-2', 'sm:px-3']);
     expect(read('../components/layout/BrandLockup.tsx')).toMatch(/'-ml-1 [^']*\bpx-1\b/);
+    // The comics header's 44 px buttons leave the mark out: in a wider box it would sit 4 px off this corner.
+    expect(read('../components/comicshost/comicsShell.css')).toContain(".comics-header button:not([data-slot='brand-lockup']) {");
   });
 
   // From two columns up to where the left one holds the title and the tabs in one line: 422 px, "Live 1" badge included, beside the

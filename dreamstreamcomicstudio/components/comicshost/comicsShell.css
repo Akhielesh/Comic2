@@ -67,7 +67,8 @@
   justify-content: flex-start;
 }
 
-.comics-header button {
+/* Not the mark: under a mouse it would sit in the middle of a wider box, 4 px off the corner it has in every studio. */
+.comics-header button:not([data-slot='brand-lockup']) {
   min-height: 44px;
   min-width: 44px;
 }
@@ -83,17 +84,7 @@
   overscroll-behavior: contain;
 }
 
-.comics-header-theme,
-.comics-header-my-comics {
-  display: none;
-}
-
 @media (min-width: 600px) {
-  .comics-header-theme,
-  .comics-header-my-comics {
-    display: inline-flex;
-  }
-
   .comics-header-menu-theme {
     display: none;
   }
@@ -104,7 +95,9 @@
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .comics-header [data-region='nav'] {
+  .comics-header [data-region='nav'],
+  .comics-header-theme,
+  .comics-header-my-comics {
     display: none;
   }
 
