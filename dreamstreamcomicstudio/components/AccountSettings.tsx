@@ -445,12 +445,14 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
         const file = e.target.files[0];
         // Picking the same file again must fire onChange again (a retry after a failed upload).
         e.target.value = '';
+        // A Discard or a sign-out while it uploads drops the photo too.
+        const keepPhoto = profileForm.editLater();
         const reader = new FileReader();
         reader.onloadend = async () => {
             try {
                 const path = await saveAvatarImage(reader.result as string);
                 const { data } = supabase.storage.from('comic-assets').getPublicUrl(path);
-                profileForm.edit({ avatarUrl: normalizeText(data.publicUrl) });
+                keepPhoto({ avatarUrl: normalizeText(data.publicUrl) });
             } catch (err) {
                 const reason = err instanceof Error && err.message ? ` ${err.message}` : '';
                 alert(`Upload failed.${reason}`);

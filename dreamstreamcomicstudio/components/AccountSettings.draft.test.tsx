@@ -76,6 +76,16 @@ const pickPhoto = () => {
   fireEvent.change(input);
 };
 
+/** Choose a photo whose upload is still under way; the result lets it finish. */
+const startUpload = async () => {
+  let finish: (path: string) => void = () => undefined;
+  h.saveAvatarImage.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+  pickPhoto();
+  await waitFor(() => expect(h.saveAvatarImage).toHaveBeenCalled());
+  return () => act(async () => finish('avatars/late.png'));
+};
+const latePhoto = () => document.querySelector('img[src="https://cdn.example.invalid/avatars/late.png"]');
+
 beforeEach(() => {
   h.rows = {
     ada: { username: 'ada_saved', avatar_url: '', first_name: 'Ada', last_name: 'Saved', phone_number: '111', dob: '1990-01-01' },
@@ -159,15 +169,12 @@ describe('type, leave, return', () => {
   });
 
   it('a photo still uploading when the person left is there, not saved, when they return', async () => {
-    let finish: (path: string) => void = () => undefined;
-    h.saveAvatarImage.mockReturnValue(new Promise((resolve) => (finish = resolve)));
     const view = await open();
-    pickPhoto();
-    await waitFor(() => expect(h.saveAvatarImage).toHaveBeenCalled());
+    const finishUpload = await startUpload();
     view.leave();
-    await act(async () => finish('avatars/late.png'));
+    await finishUpload();
     await open();
-    expect(document.querySelector('img[src="https://cdn.example.invalid/avatars/late.png"]')).not.toBeNull();
+    expect(latePhoto()).not.toBeNull();
     expect(unsavedNote()).toBeInTheDocument();
   });
 });
@@ -258,6 +265,38 @@ describe('discard', () => {
     await open();
     expect(field('Name *')).toHaveValue('Ada Saved');
   });
+
+  it('covers a photo still uploading: it does not come back when it finishes', async () => {
+    await open();
+    type('Name *', 'Ada Typed');
+    const finishUpload = await startUpload();
+    fireEvent.click(discard() as HTMLElement);
+    await finishUpload();
+    expect(latePhoto()).toBeNull();
+    expect(unsavedNote()).toBeNull();
+  });
+
+  it('covers one whose upload started before the person left and came back', async () => {
+    const view = await open();
+    const finishUpload = await startUpload();
+    view.leave();
+    await open();
+    type('Name *', 'Ada Typed');
+    fireEvent.click(discard() as HTMLElement);
+    await finishUpload();
+    expect(latePhoto()).toBeNull();
+    expect(unsavedNote()).toBeNull();
+  });
+
+  it('does not stop a photo chosen after it', async () => {
+    await open();
+    type('Name *', 'Ada Typed');
+    fireEvent.click(discard() as HTMLElement);
+    const finishUpload = await startUpload();
+    await finishUpload();
+    expect(latePhoto()).not.toBeNull();
+    expect(unsavedNote()).toBeInTheDocument();
+  });
 });
 
 describe('the account', () => {
@@ -302,17 +341,27 @@ describe('the account', () => {
   });
 
   it('a photo that finishes uploading after the sign-out is not kept', async () => {
-    let finish: (path: string) => void = () => undefined;
-    h.saveAvatarImage.mockReturnValue(new Promise((resolve) => (finish = resolve)));
     const view = await open();
-    pickPhoto();
-    await waitFor(() => expect(h.saveAvatarImage).toHaveBeenCalled());
+    const finishUpload = await startUpload();
     view.leave();
     accountIsNow(null);
-    await act(async () => finish('avatars/late.png'));
+    await finishUpload();
     accountIsNow('ada');
     await open();
-    expect(document.querySelector('img[src*="late.png"]')).toBeNull();
+    expect(latePhoto()).toBeNull();
+    expect(unsavedNote()).toBeNull();
+  });
+
+  it('nor is one that finishes once the same account has signed in again', async () => {
+    const view = await open();
+    const finishUpload = await startUpload();
+    view.leave();
+    accountIsNow('ada');
+    accountIsNow(null);
+    accountIsNow('ada');
+    await open();
+    await finishUpload();
+    expect(latePhoto()).toBeNull();
     expect(unsavedNote()).toBeNull();
   });
 });

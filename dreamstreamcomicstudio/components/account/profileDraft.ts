@@ -7,8 +7,8 @@
 // Per account, only the fields the person changed. Every other field shows what the account has now, so a value that
 // was saved elsewhere meanwhile is never covered by an old copy. A field leaves the draft when its save lands (also when
 // the form has closed meanwhile), when it is typed back to the saved value, and on Discard. A sign-out or another
-// account drops everything (sessionIdentity.forgetOtherIdentities, which App calls when the identity settles), and a
-// late write for an account that left, such as a photo still uploading, is ignored.
+// account drops everything (sessionIdentity.forgetOtherIdentities, which App calls when the identity settles). A photo
+// still uploading at a Discard, a sign-out or an account switch goes with the rest: it is not kept when it finishes.
 
 import { useCallback, useEffect, useState } from 'react';
 import { onForgetOtherIdentities } from '../../services/sessionIdentity';
@@ -33,6 +33,8 @@ const drafts = new Map<string, ProfileEdits>();
 const listeners = new Set<(owner: string, saved?: ProfileEdits) => void>();
 /** Set by the identity sweep: nothing is kept for anyone else. */
 let activeOwner: string | undefined;
+/** Counts the times drafts were dropped (a Discard, a sign-out, another account), so a late answer can tell. */
+let dropped = 0;
 
 const readDraft = (owner: string): ProfileEdits => drafts.get(owner) ?? NO_EDITS;
 
@@ -44,6 +46,7 @@ const writeDraft = (owner: string, next: ProfileEdits, saved?: ProfileEdits): vo
 };
 
 onForgetOtherIdentities((keep) => {
+  if (keep !== activeOwner) dropped += 1;
   activeOwner = keep;
   for (const owner of [...drafts.keys()]) {
     if (owner === keep) continue;
@@ -72,6 +75,8 @@ export interface ProfileForm {
   load: (fields: ProfileEdits) => void;
   /** The person changed these fields. */
   edit: (fields: ProfileEdits) => void;
+  /** `edit` for something that finishes later (an upload): call this as it starts. The result does nothing once the draft was dropped meanwhile. */
+  editLater: () => (fields: ProfileEdits) => void;
   /** `saved` is stored now. A field changed again since it was `sent` stays in the draft. */
   settle: (sent: ProfileFields, saved: ProfileEdits) => void;
   /** Back to the saved values. */
@@ -110,21 +115,31 @@ export function useProfileForm(owner: string): ProfileForm {
   );
 
   const { saved, edits } = current;
+  const edit = (fields: ProfileEdits) => {
+    const next = { ...readDraft(owner), ...fields };
+    for (const key of keysOf(fields)) if (next[key] === saved[key]) delete next[key];
+    writeDraft(owner, next);
+  };
   return {
     values: { ...saved, ...edits },
     saved,
     unsaved: keysOf(edits).some((key) => edits[key] !== saved[key]),
     load,
-    edit: (fields) => {
-      const next = { ...readDraft(owner), ...fields };
-      for (const key of keysOf(fields)) if (next[key] === saved[key]) delete next[key];
-      writeDraft(owner, next);
+    edit,
+    editLater: () => {
+      const started = dropped;
+      return (fields) => {
+        if (dropped === started) edit(fields);
+      };
     },
     settle: (sent, stored) => {
       const next = { ...readDraft(owner) };
       for (const key of keysOf(stored)) if (next[key] === sent[key]) delete next[key];
       writeDraft(owner, next, stored);
     },
-    discard: () => writeDraft(owner, NO_EDITS)
+    discard: () => {
+      dropped += 1;
+      writeDraft(owner, NO_EDITS);
+    }
   };
 }
