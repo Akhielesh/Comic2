@@ -91,6 +91,7 @@
   padding: 24px 16px calc(24px + env(safe-area-inset-bottom)); background: var(--bg);
 }
 .gate-top { align-self: stretch; display: flex; align-items: center; justify-content: space-between; margin: calc(-14px + env(safe-area-inset-top)) 0 auto; }
+@media (pointer: coarse) { .gate-top .iconbtn { width: 44px; height: 44px; } }
 .gate-card { width: 100%; max-width: 460px; }
 .gate-card h1 { font-size: 26px; margin: 0 0 8px; line-height: 1.2; }
 /* Focus is moved here for screen readers; the heading isn't a control, so no ring. */

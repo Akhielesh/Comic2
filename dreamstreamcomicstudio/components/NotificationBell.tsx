@@ -6,7 +6,7 @@ import { onReturn } from '../services/resume';
 import { AppNotification } from '../types';
 import { cn } from '../lib/utils';
 import { FOCUS_ITEM, OVERLAY, SCALE_IN, STATUS_INK, Z } from './chat/studioDesign';
-import { IconButton } from './ds/IconButton';
+import { IconButton, type IconButtonSize } from './ds/IconButton';
 
 // Friendly text for usage-alert system notifications (entity_id: usage:<kind>:<pct>:<period>).
 const usageAlertText = (entityId?: string | null): string | null => {
@@ -51,6 +51,9 @@ export const BELL_ROW = `flex w-full items-start gap-3 px-4 py-3 text-left trans
 
 export interface NotificationBellProps {
     onNavigate: (view: string, id?: string) => void;
+    /** The edge the panel lines up with from 640 px: the bell's right in a header, its left in a sidebar. */
+    align?: 'start' | 'end';
+    size?: IconButtonSize;
 }
 
 /**
@@ -60,7 +63,7 @@ export interface NotificationBellProps {
  * the panel. The trigger is a disclosure (aria-expanded + aria-controls), not a menu: the panel is a region of
  * plain buttons, so it announces no menu semantics it does not have.
  */
-export const NotificationBell: React.FC<NotificationBellProps> = ({ onNavigate }) => {
+export const NotificationBell: React.FC<NotificationBellProps> = ({ onNavigate, align = 'end', size = 'lg' }) => {
     const { user } = useAuth();
     const [notifications, setNotifications] = useState<AppNotification[]>([]);
     const [isOpen, setIsOpen] = useState(false);
@@ -180,7 +183,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ onNavigate }
                 onClick={() => setIsOpen((o) => !o)}
                 aria-expanded={isOpen}
                 aria-controls={isOpen ? panelId : undefined}
-                size="lg"
+                size={size}
                 className="relative"
             >
                 <Bell className="size-[18px]" />
@@ -197,7 +200,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ onNavigate }
                     role="region"
                     aria-label="Notifications"
                     data-slot="bell-panel"
-                    className={cn(BELL_PANEL, Z.popover, BELL_PANEL_ENTER)}
+                    className={cn(BELL_PANEL, align === 'start' && 'sm:left-0 sm:right-auto', Z.popover, BELL_PANEL_ENTER)}
                     style={panelTop === null ? undefined : ({ '--bell-top': `${panelTop}px` } as React.CSSProperties)}
                 >
                     <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--ds-hairline)] px-4 py-3">

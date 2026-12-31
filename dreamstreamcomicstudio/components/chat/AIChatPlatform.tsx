@@ -108,6 +108,7 @@ export const StudioViewHeader: React.FC<{
   compactMeter: boolean;
 }> = ({ title, sidebarOpen, onToggleSidebar, sidebarFoldsItself = false, compactMeter }) => (
   <div className={`relative z-20 flex min-w-0 items-center gap-2 sm:gap-3 px-3 sm:px-4 py-3 border-b border-[var(--ds-hairline)] ${GLASS}`}>
+    <StudioMarkSwitcher place="chat" className="md:hidden" />
     {sidebarFoldsItself ? null : (
       <button
         onClick={onToggleSidebar}
@@ -140,6 +141,7 @@ import type { CommandPaletteProps } from './CommandPalette';
 import type { CommandContext } from './commandActions';
 import { exportChat } from './exportChat';
 import { requestComicFromChat } from '../../services/chatComicLink';
+import { StudioMarkSwitcher } from '../nav/StudioSwitcher';
 import { loadThemePreference, setThemePreference } from '../../services/theme';
 import { voiceInputSupported } from '../../hooks/useDictation';
 import { useFormFactor } from '../comicstudio/mobile/useFormFactor';
@@ -826,13 +828,13 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   // Open beside the page, the sidebar has its own button to fold it; the page's header then needs no second one.
   const sidebarFoldsItself = sidebarOpen && isDesktop;
   const sidebarControl = sidebarFoldsItself ? undefined : (
-    <button
+    <><StudioMarkSwitcher place="chat" className="md:hidden" /><button
       onClick={() => setSidebarOpen((v) => !v)}
       className={`${CONTROL_BTN} p-2 sm:p-1.5 tap-target shrink-0`}
       title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
     >
       {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
-    </button>
+    </button></>
   );
   const panelOverAll = Boolean(panel && (!isDesktop || panelFullscreen));
   const dialogOpen = showModelPicker || Boolean(projectModal) || Boolean(settingsTab) || paletteOpen || panelOverAll;

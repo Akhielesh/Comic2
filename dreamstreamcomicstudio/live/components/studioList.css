@@ -13,3 +13,4 @@
 .studio-list b { font-size: 14px; font-weight: 600; }
 .studio-list small, .studio-list p { font-size: 12px; line-height: 1.4; color: var(--muted); }
 .studio-list p { margin: 4px 10px 6px; }
+.studio-list a[aria-disabled] { opacity: .45; pointer-events: none; }

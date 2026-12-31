@@ -45,6 +45,7 @@ import { ViewerView } from './views/ViewerView';
 import { Icon } from './ui/icons';
 import { LiveLegalLinks } from './ui/legalLinks';
 import { ScreenBoundary } from './ui/ScreenBoundary';
+import { useDismiss } from './ui/useDismiss';
 import { Avatar, Btn, cx, useToasts, type PushToast } from './ui/primitives';
 import { askForCode, StepUpHost } from './views/account/StepUp';
 import { confirmAndSignOutEverywhere } from './views/account/SecurityPanel';
@@ -176,6 +177,8 @@ function AccountButton({ onSettings, push, compact }: { onSettings: () => void; 
   const account = useAccount();
   const theme = useLiveTheme();
   const [menu, setMenu] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  useDismiss(menu, () => setMenu(false), wrap);
   if (account.status === 'needs_mfa') {
     // Password given, two-step code still owed: finishing is the one thing to do.
     if (compact) {
@@ -211,7 +214,7 @@ function AccountButton({ onSettings, push, compact }: { onSettings: () => void; 
   // there's no Stream Studio profile yet: live_me's suggestion reads the same account name.
   const name = account.name || account.suggestedName || account.email?.split('@')[0] || 'You';
   return (
-    <div className={cx('acct-wrap', compact && 'compact')}>
+    <div ref={wrap} className={cx('acct-wrap', compact && 'compact')}>
       <button className="rail-user" data-tour="account" onClick={() => setMenu((m) => !m)} aria-expanded={menu} aria-label="Account menu">
         <Avatar name={name} size={32} />
         <div className="ru-txt">
@@ -234,7 +237,7 @@ function AccountButton({ onSettings, push, compact }: { onSettings: () => void; 
             <button role="menuitem" onClick={() => { setMenu(false); flipLook(); }}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={15} />{theme === 'dark' ? 'Light mode' : 'Dark mode'}</button>
           )}
           <button role="menuitem" onClick={() => { setMenu(false); openHelp(); }}><Icon name="help" size={15} />Help &amp; tours</button>
-          <button role="menuitem" onClick={() => { setMenu(false); location.hash = '#/settings?s=security'; }}><Icon name="shield" size={15} />Security</button>
+          <button role="menuitem" onClick={() => { setMenu(false); openSecurity(); }}><Icon name="shield" size={15} />Security</button>
           <button role="menuitem" onClick={() => {
             setMenu(false);
             void signOutThisDevice().then(() => push('Signed out on this device', { icon: 'check' }));
@@ -247,6 +250,13 @@ function AccountButton({ onSettings, push, compact }: { onSettings: () => void; 
       )}
     </div>
   );
+}
+
+/** Settings, at Security, whatever the address holds (a recap keeps its event in the query). */
+function openSecurity(): void {
+  if (!location.search) return void (location.hash = '#/settings?s=security');
+  history.pushState(null, '', `${location.pathname}#/settings?s=security`);
+  window.dispatchEvent(new PopStateEvent('popstate'));
 }
 
 /** Some account's Stream Studio data is on this device (its session may have ended with its tab). */

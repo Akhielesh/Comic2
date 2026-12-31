@@ -473,13 +473,17 @@ const App: React.FC = () => {
     if (publicComicRoute) return; // a share link is read by anyone, whatever their account can do
     if (authLoading || !user || isAdmin) return;
     if (!allowedProducts) return; // unrestricted or still unknown
-    if (allowedProducts.size === 1 && allowedProducts.has('stream_studio')) {
+    if (allowedProducts.size !== 1 || !allowedProducts.has('stream_studio')) return;
+    // A pending ?next= hand-back takes them where they asked to go (two at once would race).
+    if (hasPendingNext()) {
       streamOnlyRedirectedRef.current = true;
-      // A pending ?next= hand-back takes them where they asked to go (two at once would race).
-      if (hasPendingNext()) return;
-      void openLiveApp('/live', { replace: true });
+      return;
     }
-  }, [authLoading, user, isAdmin, allowedProducts]);
+    // Its studio menu, its footer and links lead to the Library, Models, Settings and the legal pages: open to everyone.
+    if (currentView !== 'home' && currentView !== 'auth' && !(currentView in VIEW_PRODUCT)) return;
+    streamOnlyRedirectedRef.current = true;
+    void openLiveApp('/live', { replace: true });
+  }, [authLoading, user, isAdmin, allowedProducts, currentView]);
 
   // Post-login hand-back: sub-apps link here with ?next=<same-origin path> — or, with
   // Stream Studio on its own host, ?next=https://stream.dreamstreamstudio.ai/#/<screen>
@@ -645,6 +649,7 @@ const App: React.FC = () => {
   const hasWarnedDobProfileCheckRef = useRef(false);
 
   const handleBackToHome = () => {
+    if (currentView === 'home' && !pendingView) return window.scrollTo(0, 0); // already there: no second entry
     setLibraryPicks({});
     rememberOriginalLook();
     setNewComicRequested(false);
@@ -1043,6 +1048,11 @@ const App: React.FC = () => {
       view === 'privacy' ||
       view === 'terms'
     ) {
+      // Already there: no duplicate entry. My comics asked for from its own New comic form is the list again.
+      if (view === currentView && !pendingView && (view !== 'models' || window.location.pathname === '/models')) {
+        if (view === 'dashboard' && newComicForm) setMyComicsVisit((n) => n + 1);
+        return;
+      }
       if (view === 'models') {
         // The public catalog has a real, shareable URL of its own (its view manages it): one entry, reader params cleared.
         setCurrentView('models');
@@ -1055,8 +1065,6 @@ const App: React.FC = () => {
         } catch { /* history unavailable; navigation still works via state */ }
         return;
       }
-      // Already there: no duplicate entry.
-      if (view === currentView && !pendingView) return;
       // One new entry for the view, written by the URL sync once it shows (with a reader's ?view=read&id= gone, and the
       // entries of sheets that closed on the way popped first). It used to push twice (clearReaderUrlParams + pushState).
       navRef.current.pushFor = view;
@@ -1444,6 +1452,8 @@ const App: React.FC = () => {
   const titleView: string = !user && PROTECTED_VIEWS.has(currentView) ? 'auth' : currentView;
   // My comics on the comics workspace shows its New comic form (ProjectDashboard reports it).
   const [newComicForm, setNewComicForm] = useState(false);
+  const [myComicsVisit, setMyComicsVisit] = useState(0);
+  const [imagesHeld, setImagesHeld] = useState(false);
   const titleProject = activeProjectId
     ? projects.find((project) => project.id === activeProjectId) ?? (publicProject?.id === activeProjectId ? publicProject : undefined)
     : undefined;
@@ -1568,7 +1578,9 @@ const App: React.FC = () => {
   // My comics inside the comic workspace (always on the comics host; on the main site for a Library pick or a chat idea):
   // the frame draws its own header, so the site's steps aside. One header, never two.
   const comicWorkspace = comicsHost.active || !!libraryPick || chatIdeaPick;
-  const showSharedHeader = chrome.suiteHeader && !(effectiveView === 'dashboard' && comicWorkspace) && !['reader', 'shared', 'editor', 'pagestudio', 'comicstudio', 'images', 'publiccomic', 'chat'].includes(effectiveView);
+  // An account without this studio sees a card in its place, which has no header of its own: the site's stays above it.
+  const gateHeader = Boolean(gatedProductLabel) && !chrome.header && !inAppWebView();
+  const showSharedHeader = gateHeader || chrome.suiteHeader && !(effectiveView === 'dashboard' && comicWorkspace) && !['reader', 'shared', 'editor', 'pagestudio', 'comicstudio', 'images', 'publiccomic', 'chat'].includes(effectiveView);
   const showSharedLegalLinks = !comicsDashboard && effectiveView !== 'home' && effectiveView !== 'reader' && effectiveView !== 'shared' && effectiveView !== 'pagestudio' && effectiveView !== 'comicstudio' && effectiveView !== 'images' && effectiveView !== 'chat' && effectiveView !== 'publiccomic';
   // Where the floating Universal Assistant appears (services/assistantChrome.ts).
   const assistant = assistantChrome(effectiveView);
@@ -1609,7 +1621,8 @@ const App: React.FC = () => {
     staff: isAdmin,
     open: (view) => (view === 'gallery' ? handleBrowseComicsLibrary() : handleNavigate(view)),
     goHome: handleBackToHome,
-    signIn: () => goToAuth('signin')
+    signIn: () => goToAuth('signin'),
+    navigate: handleNavigate
   };
 
   return (
@@ -1810,7 +1823,7 @@ const App: React.FC = () => {
 
           {effectiveView === 'dashboard' && (
             <ProjectDashboard
-              key={user?.id ?? 'signed-out'}
+              key={`${user?.id ?? 'signed-out'}:${myComicsVisit}`}
               accountId={user?.id}
               comicWorkspace={comicWorkspace}
               initialLookBrief={libraryPick && newComicRequested ? lookBriefOf(libraryPick.slug, libraryPick.kind) : undefined}
@@ -1838,11 +1851,12 @@ const App: React.FC = () => {
             />
           )}
 
-          {(effectiveView === 'images' || (effectiveView === 'settings' && settingsReturnView === 'images')) && user && (
-            // Keep private reference images and the generation retry key in memory during a trip to API settings.
+          {(effectiveView === 'images' || (effectiveView === 'settings' && settingsReturnView === 'images') || (imagesHeld && !inAppWebView())) && user && (
+            // Keep private reference images and the generation retry key in memory during a trip to API settings, and a
+            // picture being drawn (or its references) while the person looks at another studio.
             <KeptView active={effectiveView === 'images'}>
               {/* Images sits in the same frame and side panel as New comic, on either address. */}
-              <ImageWorkspace key={user.id} userId={user.id} onBack={() => handleNavigate('dashboard')} panel={comicPanelLinks} />
+              <ImageWorkspace key={user.id} userId={user.id} onBack={() => handleNavigate('dashboard')} panel={comicPanelLinks} onHold={setImagesHeld} />
             </KeptView>
           )}
 

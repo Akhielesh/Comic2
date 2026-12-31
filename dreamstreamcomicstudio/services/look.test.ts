@@ -168,6 +168,38 @@ describe('one look, wherever the person goes', () => {
     }
   });
 
+  /** The browser telling this tab what another tab at the same address wrote. */
+  const heard = (key: string) => window.dispatchEvent(new StorageEvent('storage', { key }));
+
+  it('a choice in a tab still on an older copy counts from when it was made: a later one elsewhere is not undone by it', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    (await open('main')).setAppearance('light');
+    vi.advanceTimersByTime(5000);
+    olderAppChooses('dark');
+    heard(MODE_KEY);
+    expect(html.classList.contains('dark')).toBe(true);
+    vi.advanceTimersByTime(100);
+    expect(readSharedLook()?.look).toBe('dark');
+    vi.advanceTimersByTime(5000);
+    (await open('comics')).setAppearance('paper');
+    expect((await open('main')).loadAppearance()).toBe('paper');
+  });
+
+  it('a second tab that hears a choice while it is still being written leaves it whole', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const page = await open('main');
+    page.setAppearance('dark');
+    // Another tab chooses Paper: its mode has arrived here, its stamp and its material have not.
+    localStorage.setItem(MODE_KEY, 'light');
+    heard(MODE_KEY);
+    localStorage.setItem(LOOK_AT_KEY, lookStamp({ look: 'paper', at: Date.now() + 1 }));
+    localStorage.setItem(MATERIAL_KEY, 'paper');
+    writeSharedLook({ look: 'paper', at: Date.now() + 1 });
+    vi.advanceTimersByTime(100);
+    expect(page.loadAppearance()).toBe('paper');
+    expect(readSharedLook()?.look).toBe('paper');
+  });
+
   it('writes nothing for someone who never chose', async () => {
     await open('main');
     await open('comics');

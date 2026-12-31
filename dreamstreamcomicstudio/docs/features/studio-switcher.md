@@ -23,7 +23,12 @@ way out of Stream Studio at all.
 - Signed out, the list ends with Sign in. A signed-in account sees only the studios it may use; Library and Models are
   open to everyone. While access is loading, or could not be read, every row shows and the studio itself decides.
 - On a phone the list is a sheet from the bottom (Stream Studio: a panel under the button). On a slim rail the button is
-  an icon.
+  an icon. In Chat on a phone, where the row has the chat's own title, it is the mark with the arrow.
+- Every header runs from edge to edge, so the mark and the button are in the same corner in every studio, at every width.
+- If the list's file cannot be fetched (no connection, or a new version replaced it), the page stays as it is and says the
+  menu didn't open. The next press tries again.
+- Leaving Stream Studio during a call asks first. A picture being drawn in Images, and its references, wait there.
+- An account without a studio still sees the header and this menu above the card that says so.
 - Inside the iPhone and iPad app there is no menu. The app has its own places, and the comics panel keeps its Chat there.
 
 ## Where it is
@@ -32,6 +37,7 @@ way out of Stream Studio at all.
 |---|---|
 | Main site: home, My comics, Library, Models, Settings, sign-in | `components/layout/StaticSiteHeader.tsx` |
 | Chat Studio: the sidebar's top row, and its slim rail | `components/chat/ChatSidebar.tsx` |
+| Chat Studio on a phone: the row above the chat, and above Chat's other pages | `StudioMarkSwitcher` in `ChatConversation.tsx` and `AIChatPlatform.tsx` |
 | Comic Studio: public pages, and signed-in pages | `components/comicshost/ComicsHeader.tsx`, `components/comicstudio/ComicWorkspaceFrame.tsx` |
 | Inside a comic: the side panel's top row, and its slim rail | `components/comicstudio/panel/ComicSidePanel.tsx` |
 | Images, on every address | `ComicWorkspaceFrame` |
@@ -47,10 +53,13 @@ site's Settings card on the comics address (it has Back), a live broadcast, a ca
 - `StudioNav.tsx` gives every header the current place, whether the person is signed in, and App's own way to a view.
   App fills it once. Without a provider the rows are plain links.
 - `StudioSwitcher.tsx` draws the button (and `StudioBrand`, the mark with the button). The list is `StudioPanel.tsx`, its
-  own chunk, fetched on the first hover, focus or press, so a first load carries only the button.
+  own chunk, fetched on the first hover, focus or press (`useMenuCode.ts`, never `React.lazy`: a file that is gone would
+  take the page down with it), so a first load carries only the button.
 - `HeaderPanel.tsx` is the floating panel or sheet under a header button. The account menu uses the same one.
 - A screen that must finish something first (a drawer to close, a form to leave) passes `own`: what it does itself for a
   place.
+- What an account may open is `services/allowedProducts.ts`, apart from the admin calls, so Stream Studio can read it
+  without the whole API client.
 - Stream Studio is a separate page with its own small icon set and stylesheet, so it draws the same list itself
   (`live/components/StudioList.tsx`, loaded on demand).
 

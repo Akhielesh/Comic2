@@ -11,6 +11,7 @@ import { ComicStudioBrand } from '../comicshost/ComicStudioBrand';
 import type { OwnPlaces } from '../nav/StudioSwitcher';
 import { ComicSidePanel, PANEL_LABEL, type ComicPanelLinks, type PanelPlace } from './panel/ComicSidePanel';
 import { usePanelOpen } from './panel/panelPreference';
+import { inAppWebView } from '../../services/appHost';
 import { openFeedbackReport } from '../../services/openFeedbackReport';
 import '../comicshost/comicsShell.css';
 import './comicCreationWorkspace.css';
@@ -58,6 +59,9 @@ export function ComicWorkspaceFrame({ children, title, navigation, onHome }: {
   // The studio menu: My comics, Images and the Library open the frame's own way (it leaves an open New comic form).
   const own: OwnPlaces = { comics: links.onAllComics, images: links.onImages, library: links.onLibrary };
   const brand = <ComicStudioBrand className="comic-workspace-brand" onHome={route(onHome)} own={own} plain={narrow} />;
+  // The studio menu stands in the same corner in every studio; inside the app there is none and the row stays as it was.
+  const brandFirst = !inAppWebView();
+  const headerBrand = (narrow || !wideOpen) && <ComicStudioBrand className="comic-workspace-header-brand" onHome={route(onHome)} own={own} />;
   const toggle = () => {
     if (narrow) setDrawerOpen((open) => !open);
     else setWideOpen(!wideOpen);
@@ -66,8 +70,9 @@ export function ComicWorkspaceFrame({ children, title, navigation, onHome }: {
     {!narrow && wideOpen && <aside className="comic-workspace-sidebar">{brand}<ComicSidePanel id={navId} place={place} links={links} className="h-auto flex-1" /></aside>}
     <div className="comic-workspace-body" inert={modalOpen || undefined}>
       <header className="comic-workspace-header">
+        {brandFirst && headerBrand}
         <IconButton className="comic-workspace-icon" title={null} onClick={toggle} aria-expanded={narrow ? drawerOpen : wideOpen} aria-controls={!narrow || drawerOpen ? navId : undefined} aria-haspopup={narrow ? 'dialog' : undefined} label={narrow ? 'Open project navigation' : wideOpen ? 'Collapse project navigation' : 'Expand project navigation'}><Menu /></IconButton>
-        {(narrow || !wideOpen) && <ComicStudioBrand className="comic-workspace-header-brand" onHome={route(onHome)} own={own} />}
+        {!brandFirst && headerBrand}
         <span className="comic-workspace-title">{title}</span>
         {/* The account menu at the right end, the same as the comics header's; Back from Settings returns to New comic. */}
         <AccountMenu paper resume={navigation.activeView === 'new' ? 'new-comic' : undefined} />

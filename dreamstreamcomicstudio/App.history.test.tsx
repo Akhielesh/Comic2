@@ -572,6 +572,28 @@ describe('App: system Back from a comic', { timeout: 40_000 }, () => {
     expect(`${window.location.pathname}${search()}`).toBe('/?view=gallery');
   });
 
+  it('choosing the studio that is already open adds no entry, and leaves its New comic form for My comics', async () => {
+    hostState.comics = false;
+    window.history.pushState({}, '', '/models');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Models' }, SLOW)).toBeInTheDocument();
+    const length = window.history.length;
+    const choose = async (from: string, to: RegExp) => {
+      fireEvent.click(screen.getByRole('button', { name: `DreamStream ${from}, switch studio` }));
+      fireEvent.click(await screen.findByRole('link', { name: to }, SLOW));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Switch studio' })).toBeNull());
+    };
+    await choose('Models', /^Models/);
+    expect(window.history.length).toBe(length);
+    await choose('Models', /^Comic Studio/);
+    await waitFor(() => expect(search()).toBe('?view=dashboard'), SLOW);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'New comic' }, SLOW))[0]);
+    await waitFor(() => expect(document.title).toBe('New comic · DreamStream'));
+    await choose('Comic Studio', /^Comic Studio/);
+    await waitFor(() => expect(document.title).toBe('My comics · DreamStream'));
+    expect(window.history.length).toBe(length + 1);
+  });
+
   it('a second Back from My comics follows the entry before it, and every view names the tab', async () => {
     goTo('?view=privacy');
     render(<App />);

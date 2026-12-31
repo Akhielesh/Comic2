@@ -173,6 +173,19 @@ export function CallHost({ push, suspended }: { push: PushToast; suspended: bool
   const inCall = !!a && a.state !== 'ended';
   const ring = calls.ringing[0] ?? null;
 
+  // Closing the page, or going to another studio, ends the call for both people: the browser asks first.
+  useEffect(() => {
+    if (!inCall) return undefined;
+    const ask = (e: BeforeUnloadEvent) => {
+      const call = callCenter.snapshot().active;
+      if (!call || call.state === 'ended') return; // hung up on the way out
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [inCall]);
+
   // Sounds: ring for an incoming call, ringback while yours rings, a chime on connect / end.
   const ringing = !!ring && !inCall;
   const ringingBack = a?.state === 'calling';

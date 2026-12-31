@@ -77,8 +77,8 @@ describe('naming: Library, My comics, Link only / Library + link, Assets', () =>
     expect(landing).toContain('Read a sample');
     expect(uiText('components/PublicGallery.tsx')).toContain('Library');
     expect(uiText('components/nav/places.ts')).toContain('Library'); // the studio menu, in every header
-    // Its menu describes the shelf without the old word (DS-R0 note 6).
-    expect(uiText('components/layout/StaticSiteHeader.tsx').filter((s) => /\bgallery\b/i.test(s) && !isAddress(s))).toEqual([]);
+    // The studio menu describes the shelf without the old word (DS-R0 note 6).
+    expect(uiText('components/nav/places.ts').filter((s) => /\bgallery\b/i.test(s) && !isAddress(s))).toEqual([]);
     // A classic comic is never in the Library: Project info says what an older public one really is.
     const projectInfo = uiText('components/modals/ProjectInfoModal.tsx');
     expect(projectInfo).toContain('Anyone with the link can read this. It is not checked or listed.');

@@ -4,7 +4,7 @@
 //
 // Pure data and links: no React, no network. The list never waits for the server; what an account may use only takes
 // rows away (visiblePlaces). docs/features/studio-switcher.md.
-import type { ProductId } from '../../services/productAccess';
+import type { ProductId } from '../../services/allowedProducts';
 import { COMICS_HOST, MAIN_ORIGIN, comicsEntryUrl, isComicsHost, mainAppUrl } from '../../services/productHost';
 import { streamAppHref } from '../../shared/streamHost';
 

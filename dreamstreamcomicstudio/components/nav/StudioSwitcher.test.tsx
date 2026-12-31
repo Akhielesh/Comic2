@@ -1,19 +1,21 @@
 // @vitest-environment jsdom
 // The studio menu: the same button beside the mark in every studio, and the one list it opens.
-import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import React, { useState } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProductId } from '../../services/productAccess';
 
 const state = vi.hoisted(() => ({ allowed: null as ReadonlySet<string> | null, inApp: false }));
-vi.mock('../../services/productAccess', () => ({ useProductAccess: () => state.allowed as ReadonlySet<ProductId> | null }));
+vi.mock('../../services/allowedProducts', () => ({ useProductAccess: () => state.allowed as ReadonlySet<ProductId> | null }));
 vi.mock('../../services/appHost', async (orig) => ({ ...(await orig<object>()), inAppWebView: () => state.inApp }));
 
 import { DENSITY } from '../chat/studioDesign';
+import { trackDismissable } from '../ds/dismissStack';
 import { FormFactorProvider, formFactorFor } from '../comicstudio/mobile/useFormFactor';
 import { StudioNavProvider, type StudioNavValue } from './StudioNav';
 import { StudioBrand, StudioSwitcher } from './StudioSwitcher';
 import { PLACES } from './places';
+import { useMenuCode } from './useMenuCode';
 
 const nav = (over: Partial<StudioNavValue> = {}): StudioNavValue => ({ current: 'chat', signedIn: true, staff: false, open: vi.fn(), goHome: vi.fn(), signIn: vi.fn(), ...over });
 const DESK = formFactorFor({ w: 1280, h: 800 });
@@ -131,5 +133,75 @@ describe('the list', () => {
     fireEvent.click(rows[0]);
     await waitFor(() => expect(value.open).toHaveBeenCalledWith('dashboard'));
     expect(value.open).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the keys it uses to itself: a comic being read behind it does not turn its page', async () => {
+    const page = vi.fn();
+    window.addEventListener('keydown', page);
+    show(<StudioSwitcher />);
+    const rows = within(await openMenu()).getAllByRole('link');
+    for (const key of ['ArrowDown', 'ArrowUp', 'End', 'Home']) fireEvent.keyDown(rows[0], { key });
+    expect(page).not.toHaveBeenCalled();
+    window.removeEventListener('keydown', page);
+  });
+
+  it('opened over a comic on the full screen, it leaves the full screen: it is drawn outside it', async () => {
+    const exitFullscreen = vi.fn(async () => undefined);
+    Object.assign(document, { exitFullscreen });
+    show(<div data-testid="reader"><StudioSwitcher /></div>);
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => screen.getByTestId('reader') });
+    await openMenu();
+    expect(exitFullscreen).toHaveBeenCalledTimes(1);
+    delete (document as { fullscreenElement?: unknown }).fullscreenElement;
+    delete (document as { exitFullscreen?: unknown }).exitFullscreen;
+  });
+
+  it('steps aside when something else takes the focus (a shortcut that opens the search over it)', async () => {
+    show(<><StudioSwitcher /><input aria-label="Search" /></>);
+    const rows = within(await openMenu()).getAllByRole('link');
+    await waitFor(() => expect(rows[0]).toHaveFocus());
+    act(() => screen.getByLabelText('Search').focus());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByLabelText('Search')).toHaveFocus();
+  });
+
+  it('from inside a drawer, the drawer closes before the place opens', async () => {
+    const value = nav();
+    const order: string[] = [];
+    (value.open as ReturnType<typeof vi.fn>).mockImplementation((view: string) => order.push(view));
+    show(<div role="dialog" aria-label="Project navigation"><StudioSwitcher /></div>, value);
+    const untrack = trackDismissable({ kind: 'overlay', close: () => { order.push('drawer closed'); untrack(); } });
+    fireEvent.click(trigger());
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Switch studio' })).getByRole('link', { name: /^Models/ }));
+    await waitFor(() => expect(order).toEqual(['drawer closed', 'models']));
+  });
+});
+
+describe('a list whose file cannot be fetched', () => {
+  const Host = ({ load, onFail }: { load: () => Promise<{ word: string }>; onFail: () => void }) => {
+    const [open, setOpen] = useState(false);
+    const { code, preload } = useMenuCode(load, open, () => { setOpen(false); onFail(); });
+    return (
+      <>
+        <p>The page</p>
+        <button onFocus={preload} onClick={() => setOpen(true)}>Menu</button>
+        {open && code && <p>{code.word}</p>}
+      </>
+    );
+  };
+
+  it('leaves the page alone, says so, and the next press asks again', async () => {
+    const load = vi.fn<() => Promise<{ word: string }>>().mockRejectedValue(new TypeError('Failed to fetch dynamically imported module'));
+    const onFail = vi.fn();
+    render(<Host load={load} onFail={onFail} />);
+    fireEvent.focus(screen.getByRole('button')); // ahead of the press: silent
+    await act(async () => undefined);
+    expect(onFail).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button'));
+    await waitFor(() => expect(onFail).toHaveBeenCalledTimes(1));
+    expect(screen.getByText('The page')).toBeInTheDocument();
+    load.mockResolvedValue({ word: 'The list' });
+    fireEvent.click(screen.getByRole('button'));
+    expect(await screen.findByText('The list')).toBeInTheDocument();
   });
 });

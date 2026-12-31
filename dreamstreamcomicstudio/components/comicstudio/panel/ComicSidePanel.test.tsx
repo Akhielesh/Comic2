@@ -16,6 +16,8 @@ import { makeSampleDoc } from '../conversation/testing/fixtures';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import { stageFacts } from '../../../shared/comic/stage';
 
+const host = vi.hoisted(() => ({ main: false }));
+vi.mock('../../../services/productHost', async (orig) => ({ ...(await orig<object>()), isMainSiteHost: () => host.main }));
 vi.mock('../../account/AccountMenu', () => ({ AccountMenu: () => <button type="button">Account</button> }));
 
 const NOW = Date.now();
@@ -232,6 +234,14 @@ describe('keyboard, focus order and the phone drawer', () => {
     expect(buttons).toEqual(['DreamStream Comic Studio, switch studio', 'Ask the Director', 'New comic', 'More']);
     fireEvent.pointerDown(within(panel()).getByRole('button', { name: 'More' }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
     expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Images', 'Library', 'Studio guide', 'Report a problem']);
+  });
+
+  it('on the main site the Studio guide is on Comic Studio’s own address: the tour lives there, not on this home page', () => {
+    host.main = true;
+    frame(WIDE, links({ activeView: 'images' }));
+    host.main = false;
+    fireEvent.pointerDown(within(panel()).getByRole('button', { name: 'More' }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    expect(screen.getByRole('menuitem', { name: 'Studio guide' })).toHaveAttribute('href', 'https://comics.dreamstreamstudio.ai/?tour=1');
   });
 
   it('inside a comic the Studio guide opens there instead of leaving for the tour (fn-coach)', () => {

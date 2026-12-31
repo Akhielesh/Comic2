@@ -102,7 +102,9 @@ describe('comicCreationWorkspace.css: tokens only', () => {
 describe('comicCreationWorkspace.css: the studio’s frame', () => {
   it('the header is the studio header: --header-h tall, on the canvas, the soft hairline, never resized in a media block', () => {
     const header = baseDecls('.comic-workspace-header');
-    expect(header.get('height')).toBe('var(--header-h, 56px)');
+    // At least that tall: at 200% text it grows with its words instead of cutting them.
+    expect(header.get('min-height')).toBe('var(--header-h, 56px)');
+    expect(header.has('height')).toBe(false);
     expect(header.get('border-bottom')).toBe('1px solid var(--ds-hairline-soft)');
     expect(header.has('background')).toBe(false);
     expect(header.has('background-color')).toBe(false);

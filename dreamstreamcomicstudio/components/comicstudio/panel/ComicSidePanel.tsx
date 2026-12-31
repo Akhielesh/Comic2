@@ -13,7 +13,7 @@
 // a plain row anywhere else, so every view keeps one fill.
 
 import React from 'react';
-import { ArrowLeft, Bug, CircleHelp, Grip, Layers, MoreHorizontal, Plus } from 'lucide-react';
+import { ArrowLeft, BookOpen, Bug, CircleHelp, Grip, Layers, MessageCircle, MoreHorizontal, Plus } from 'lucide-react';
 import type { Project } from '../../../types';
 import type { ComicStageRow } from '../../../services/comicWorkspaceActivity';
 import { cn } from '../../../lib/utils';
@@ -23,6 +23,7 @@ import { COMIC_HOME_LABEL } from '../../comicshost/ComicStudioBrand';
 import { PLACE_ICON } from '../../nav/placeIcons';
 import { StudioBrand, StudioSwitcher, type OwnPlaces } from '../../nav/StudioSwitcher';
 import { inAppWebView } from '../../../services/appHost';
+import { comicsUrl, isMainSiteHost } from '../../../services/productHost';
 import { openFeedbackReport } from '../../../services/openFeedbackReport';
 import { PanelComics } from './PanelComics';
 import type { PanelCurrentComic } from './panelModel';
@@ -146,9 +147,9 @@ export function ComicSidePanel({ place, links, onMyComics, comic, comicSection, 
     ? ([
         inComic && { key: 'new', label: 'New comic', short: 'New', icon: <Plus aria-hidden />, onClick: links.onNewComic },
         links.onImages && { key: 'images', label: 'Images', icon: <PLACE_ICON.images aria-hidden />, onClick: links.onImages, current: place === 'images' },
-        // On the web, Chat is in the studio menu. The iPhone and iPad app has no such menu, so there it stays here.
-        inAppWebView() && links.onChat && { key: 'chat', label: 'Chat', icon: <PLACE_ICON.chat aria-hidden />, onClick: links.onChat },
-        { key: 'library', label: 'Library', icon: <PLACE_ICON.library aria-hidden />, onClick: links.onLibrary }
+        // On the web, Chat is in the studio menu. The iPhone and iPad app has no such menu: its foot stays as it was.
+        inAppWebView() && links.onChat && { key: 'chat', label: 'Chat', icon: <MessageCircle aria-hidden />, onClick: links.onChat },
+        { key: 'library', label: 'Library', icon: inAppWebView() ? <BookOpen aria-hidden /> : <PLACE_ICON.library aria-hidden />, onClick: links.onLibrary }
       ].filter(Boolean) as Destination[])
     : [];
   // Inside a comic, the studio menu opens these places the comic's own way (it closes its drawer first).
@@ -156,7 +157,7 @@ export function ComicSidePanel({ place, links, onMyComics, comic, comicSection, 
   const help: Destination[] = [
     inComic && onGuide
       ? { key: 'guide', label: 'Studio guide', icon: <CircleHelp aria-hidden />, onClick: onGuide }
-      : { key: 'guide', label: 'Studio guide', icon: <CircleHelp aria-hidden />, href: '/?tour=1' },
+      : { key: 'guide', label: 'Studio guide', icon: <CircleHelp aria-hidden />, href: isMainSiteHost() ? comicsUrl('/?tour=1') : '/?tour=1' },
     { key: 'report', label: 'Report a problem', icon: <Bug aria-hidden />, onClick: report }
   ];
   const menuRow = (d: Destination) =>

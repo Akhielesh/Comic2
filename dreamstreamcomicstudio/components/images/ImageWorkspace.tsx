@@ -32,6 +32,8 @@ export interface ImageWorkspaceProps {
    * the main landmark and the way back (its side panel), so the page drops its own Back.
    */
   panel?: Omit<ComicPanelLinks, 'activeView' | 'onAllComics'>;
+  /** True while the page holds what leaving would lose: a picture being drawn, or attached references. */
+  onHold?: (held: boolean) => void;
 }
 type Reference = Awaited<ReturnType<typeof loadReference>>;
 const ratioLabels = ['Square · 1:1', 'Landscape · 4:3', 'Portrait · 3:4', 'Wide · 16:9', 'Tall · 9:16'];
@@ -71,7 +73,7 @@ export const ImageWorkspace = (props: ImageWorkspaceProps) => {
   );
 };
 
-function Workspace({ userId, onBack, framed }: Omit<ImageWorkspaceProps, 'panel'> & { framed: boolean }) {
+function Workspace({ userId, onBack, framed, onHold }: Omit<ImageWorkspaceProps, 'panel'> & { framed: boolean }) {
   const draftKey = 'dreamstream.image-draft.' + userId;
   const [draft, setDraft] = useState(() => readDraft(draftKey));
   const [refs, setRefs] = useState<Reference[]>([]);
@@ -192,6 +194,12 @@ function Workspace({ userId, onBack, framed }: Omit<ImageWorkspaceProps, 'panel'
   const [page, setPage] = useState({ offset: 0, version: 0 });
   // What one image costs, said under Generate (and read with it) only once there is a price to say.
   const price = useImagePrice({ userId, route, size, refs: refs.length });
+  // A drawing that ends while the person is elsewhere is still theirs to see (or its error): held until they are back.
+  const holds = working || refs.length > 0;
+  useEffect(() => {
+    if (active || holds) onHold?.(holds);
+  }, [active, holds, onHold]);
+  useEffect(() => () => onHold?.(false), [onHold]);
   const workingSince = useRef(0);
   useEffect(() => {
     if (!working) workingSince.current = 0;

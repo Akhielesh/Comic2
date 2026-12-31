@@ -211,7 +211,7 @@ export const ComicsHeader: React.FC<ComicsHeaderProps> = ({
   );
 
   return (
-    <AppHeader ref={headerRef} brand={brand} nav={nav} actions={actions} className="comics-header" innerClassName="comics-shell-width">
+    <AppHeader ref={headerRef} brand={brand} nav={nav} actions={actions} className="comics-header">
       <div className="comics-shell-width pointer-events-none absolute inset-x-0 top-full flex justify-end expanded:hidden">
         <div id={menuId} hidden={!open} data-slot="comics-menu" className={cn(OVERLAY, 'comics-header-menu ds-scale-in pointer-events-auto mt-2 w-72 origin-top-right p-1')}>
           <ul className="flex flex-col">

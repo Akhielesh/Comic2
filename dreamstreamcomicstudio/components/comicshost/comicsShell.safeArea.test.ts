@@ -1,5 +1,5 @@
 // @vitest-environment node
-// The comics host's one column (.comics-shell-width: the header, the landing's main and footer) keeps clear of a
+// The comics host's one column (.comics-shell-width: the landing's main and footer) keeps clear of a
 // landscape phone's side safe areas (index.html sets viewport-fit=cover, so the page draws under the notch and the
 // rounded corners). Each side's gutter is the fluid page gutter or that side's inset, whichever is wider; the column
 // stays centred inside the safe region and capped at 1460 px; with no insets it is exactly the column it always was.
@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { HEADER_INNER } from '../ds/AppHeader';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const strip = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -26,7 +27,6 @@ const decls = (body: string): Record<string, string> =>
   );
 
 const shell = decls(ruleBody(readFileSync(path.join(HERE, 'comicsShell.css'), 'utf8'), '.comics-shell-width'));
-const lockup = decls(ruleBody(readFileSync(path.join(HERE, 'comicsShell.css'), 'utf8'), ".comics-shell-width [data-slot='brand-lockup']"));
 const landing = decls(ruleBody(readFileSync(path.join(HERE, 'comicsLanding.css'), 'utf8'), '.comics-landing-column'));
 
 /** The column the rule lays out in a container `w` px wide (the CSS, in numbers). */
@@ -84,18 +84,14 @@ describe('.comics-shell-width: the comics column and the side safe areas', () =>
     }
   });
 
-  it('the brand’s home button hangs into the gutter (its 4 px optical shift), never into a side inset', () => {
-    expect(lockup['margin-left']).toBe('max(-0.25rem, calc(var(--sa-left, 0px) - var(--comics-gutter-left)))');
-    const shift = (w: number, inset: number) => {
-      const gl = Math.max(Math.min(64, Math.max(20, 0.04 * w)), inset);
-      return Math.max(-4, inset - gl);
-    };
-    expect(shift(1280, 0)).toBe(-4); // no inset: the mark lines up with the column, as before
-    expect(shift(852, 59)).toBe(0); // the inset fills the gutter: the button starts on the column edge
-    for (const [w, inset] of [[852, 59], [740, 28], [568, 21], [390, 0]] as const) {
-      const gl = Math.max(Math.min(64, Math.max(20, 0.04 * w)), inset);
-      expect(gl + shift(w, inset), `${w}/${inset}`).toBeGreaterThanOrEqual(inset);
-    }
+  it('the header row, from edge to edge, starts and ends past the insets', () => {
+    expect(HEADER_INNER.split(' ')).toEqual([
+      'w-full',
+      'pl-[calc(0.5rem+var(--sa-left,0px))]',
+      'pr-[calc(0.5rem+var(--sa-right,0px))]',
+      'sm:pl-[calc(0.75rem+var(--sa-left,0px))]',
+      'sm:pr-[calc(0.75rem+var(--sa-right,0px))]'
+    ]);
   });
 
   it('the landing column restates no width or margin, so it never undoes the insets', () => {

@@ -5,17 +5,18 @@
  * This module draws the button only. The panel is its own chunk, fetched on the first open, pointer-enter or focus, so
  * a first load carries just the button. Inside the iPhone and iPad app there is no menu: the app has its own places.
  */
-import React, { Suspense, useCallback, useId, useRef, useState } from 'react';
+import React, { useCallback, useId, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { inAppWebView } from '../../services/appHost';
+import { tellMenuDidNotOpen } from '../../services/newVersion';
 import { DENSITY, FOCUS_RING, INK, MUTED, RADIUS_CONTROL } from '../chat/studioDesign';
-import { BrandLockup } from '../layout/BrandLockup';
+import { BRAND_MARK_SRC, BrandLockup } from '../layout/BrandLockup';
 import { placeName, type PlaceId } from './places';
 import { useStudioNav } from './StudioNav';
+import { useMenuCode } from './useMenuCode';
 
 const loadPanel = () => import('./StudioPanel');
-const StudioPanel = React.lazy(() => loadPanel().then((m) => ({ default: m.StudioPanel })));
 
 /** What a screen does itself for a place (close its form, end its drawer) in place of App's plain navigation. */
 export type OwnPlaces = Partial<Record<PlaceId, () => void>>;
@@ -47,12 +48,13 @@ export function StudioSwitcher({ own, place, icon, className, onOpenChange }: St
     onOpenChangeRef.current?.(next);
   }, []);
   const close = useCallback(() => setOpen(false), [setOpen]);
+  const { code, preload } = useMenuCode(loadPanel, open, () => {
+    close();
+    void tellMenuDidNotOpen();
+  });
   if (inAppWebView()) return null;
 
   const name = placeName(current);
-  const preload = () => {
-    void loadPanel().catch(() => undefined);
-  };
   return (
     <>
       <button
@@ -79,12 +81,24 @@ export function StudioSwitcher({ own, place, icon, className, onOpenChange }: St
           </>
         )}
       </button>
-      {open && (
-        <Suspense fallback={null}>
-          <StudioPanel id={panelId} anchorRef={triggerRef} onClose={close} current={current} own={own} />
-        </Suspense>
-      )}
+      {open && code && <code.StudioPanel id={panelId} anchorRef={triggerRef} onClose={close} current={current} own={own} />}
     </>
+  );
+}
+
+/** Where a row has no room for the name (Chat on a phone): the mark with the arrow beside it is the button. */
+export function StudioMarkSwitcher({ className, ...rest }: Omit<StudioSwitcherProps, 'icon'>): React.ReactElement {
+  return (
+    <StudioSwitcher
+      {...rest}
+      className={cn(TRIGGER, 'shrink-0 gap-0.5 px-1', className)}
+      icon={
+        <>
+          <img src={BRAND_MARK_SRC} alt="" width={28} height={28} draggable={false} className="size-7 shrink-0 select-none" />
+          <ChevronDown aria-hidden="true" className={cn('size-4 shrink-0', MUTED)} />
+        </>
+      }
+    />
   );
 }
 

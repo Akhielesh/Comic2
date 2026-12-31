@@ -194,8 +194,15 @@ const watchLook = (): void => {
     applyTheme(loadThemePreference(), { alongside: announceComicMaterial });
     window.dispatchEvent(new CustomEvent(THEME_CHANGED_EVENT));
   };
+  let settled: ReturnType<typeof setTimeout> | undefined;
   window.addEventListener('storage', (event) => {
-    if (event.key === KEY || event.key === null) applyTheme(loadThemePreference());
+    if (event.key !== KEY && event.key !== null) return;
+    applyTheme(loadThemePreference());
+    // A copy of the app from before looks were shared writes no time with its choice: it gets one here, now and not at
+    // the next return, or a later choice at another address would lose to it. Only once the other tab has written all
+    // of its choice: the mode arrives first, and sharing it half written would drop the Paper that follows.
+    clearTimeout(settled);
+    settled = setTimeout(shareLook, 100);
   });
   document.addEventListener('visibilitychange', onReturn);
   window.addEventListener('focus', onReturn); // a second window that was in view all along

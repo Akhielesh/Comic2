@@ -6,10 +6,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LiveAccount } from '../account';
 
-const h = vi.hoisted(() => ({ account: { status: 'member', userId: 'u1' } as unknown, allowed: null as ReadonlySet<string> | null, go: vi.fn() }));
+const h = vi.hoisted(() => ({ call: null as { state: string } | null, hangup: vi.fn(), account: { status: 'member', userId: 'u1' } as unknown, allowed: null as ReadonlySet<string> | null, go: vi.fn() }));
 vi.mock('../account', () => ({ useAccount: () => h.account as LiveAccount }));
+vi.mock('../calls/callCenter', () => ({ callCenter: { snapshot: () => ({ active: h.call }), hangup: h.hangup } }));
 vi.mock('./StudiosCard', () => ({ go: h.go }));
-vi.mock('@/services/productAccess', () => ({ getAllowedProducts: async () => h.allowed }));
+vi.mock('@/services/allowedProducts', () => ({ getAllowedProducts: async () => h.allowed }));
 
 import { PLACES } from '@/components/nav/places';
 import { StudioSwitch } from './StudioSwitch';
@@ -24,6 +25,8 @@ beforeEach(() => {
   h.account = { status: 'member', userId: 'u1' };
   h.allowed = null;
   h.go.mockReset();
+  h.hangup.mockReset();
+  h.call = null;
   history.replaceState(null, '', '/live#/settings');
 });
 afterEach(cleanup);
@@ -48,14 +51,50 @@ describe('the studio menu in Stream Studio', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(within(await openList()).getByRole('link', { name: /^Stream Studio/ }));
     expect(h.go).toHaveBeenCalledTimes(1);
-    expect(location.hash).toBe('#/');
+    expect(location.pathname + location.search + location.hash).toBe('/live');
   });
 
-  it('leaves out the studios the account may not use', async () => {
+  it('from a recap, Stream Studio is the dashboard and not that event’s public page', async () => {
+    history.replaceState(null, '', '/live?e=abc123#/summary?k=KEY');
+    const heard = vi.fn();
+    window.addEventListener('popstate', heard, { once: true });
+    render(<StudioSwitch />);
+    fireEvent.click(within(await openList()).getByRole('link', { name: /^Stream Studio/ }));
+    expect(location.pathname + location.search + location.hash).toBe('/live');
+    expect(heard).toHaveBeenCalledTimes(1);
+  });
+
+  it('during a call it asks before leaving, and hangs up only on yes', async () => {
+    h.call = { state: 'connected' };
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<StudioSwitch />);
+    fireEvent.click(within(await openList()).getByRole('link', { name: /^Chat Studio/ }));
+    expect(h.go).not.toHaveBeenCalled();
+    expect(h.hangup).not.toHaveBeenCalled();
+    ask.mockReturnValue(true);
+    fireEvent.click(within(await openList()).getByRole('link', { name: /^Chat Studio/ }));
+    expect(h.hangup).toHaveBeenCalledTimes(1);
+    expect(h.go).toHaveBeenCalledWith('/?view=chat');
+    ask.mockRestore();
+  });
+
+  it.each(['offline', 'needs_mfa', 'needs_code', 'member'])('signed in here (%s), Comic Studio opens here', async (status) => {
+    h.account = { status, userId: 'u1' };
+    render(<StudioSwitch />);
+    expect(within(await openList()).getByRole('link', { name: /^Comic Studio/ })).toHaveAttribute('href', expect.stringContaining('view=dashboard'));
+  });
+
+  it('leaves out the studios the account may not use; one learned while the list is open goes quiet where it stands', async () => {
+    h.account = { status: 'member', userId: 'u2' };
     h.allowed = new Set(['stream_studio']);
     render(<StudioSwitch />);
+    const names = (list: HTMLElement) => within(list).getAllByRole('link').map((r) => r.querySelector('b')?.textContent);
     const list = await openList();
-    await waitFor(() => expect(within(list).getAllByRole('link').map((r) => r.querySelector('b')?.textContent)).toEqual(['Stream Studio', 'Library', 'Models']));
+    await waitFor(() => expect(names(list)).toEqual(['Stream Studio', 'Library', 'Models']));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const again = await openList();
+    expect(again.querySelectorAll('nav > a')).toHaveLength(3);
   });
 
   it('Escape and a press elsewhere close it, and the button gets the focus back', async () => {

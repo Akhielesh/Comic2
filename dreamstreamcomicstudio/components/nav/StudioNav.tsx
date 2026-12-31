@@ -16,6 +16,8 @@ export interface StudioNavValue {
   open: ((view: string) => void) | null;
   goHome: () => void;
   signIn: () => void;
+  /** Any App view by name, with what it is about (a comic, a person): where a notification leads. */
+  navigate?: (view: string, id?: string) => void;
 }
 
 const FALLBACK: StudioNavValue = {

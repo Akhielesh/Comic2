@@ -68,6 +68,24 @@ const useReturnFocus = (anchorRef: React.RefObject<HTMLElement | null>): void =>
   );
 };
 
+/**
+ * Act once the entry of a sheet that has just closed is out of the history (mobile/backStack.ts), so the view that opens
+ * writes its own address on its own entry. A browser that never reports back still gets there after the back stack's own
+ * settle time.
+ */
+export const afterSheetHistory = (action: () => void): void => {
+  let done = false;
+  const go = () => {
+    if (done) return;
+    done = true;
+    window.removeEventListener('popstate', go);
+    clearTimeout(timer);
+    action();
+  };
+  const timer = setTimeout(go, LEAVE_SETTLE_MS);
+  window.addEventListener('popstate', go);
+};
+
 function AnchoredPanel({ id, anchorRef, onClose, label, slot, align, children }: Pick<HeaderPanelProps, 'id' | 'anchorRef' | 'onClose' | 'label' | 'slot'> & { align: 'start' | 'end'; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ left: number; top: number; maxHeight: number } | null>(null);
@@ -84,6 +102,15 @@ function AnchoredPanel({ id, anchorRef, onClose, label, slot, align, children }:
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
   }, [anchorRef, align]);
+  // Something else took the focus (a shortcut opened the search over it): the panel steps aside. Tab never leaves it.
+  useEffect(() => {
+    const onFocus = (e: FocusEvent) => {
+      const at = e.target as Node;
+      if (!ref.current?.contains(at) && !anchorRef.current?.contains(at)) onClose();
+    };
+    document.addEventListener('focusin', onFocus);
+    return () => document.removeEventListener('focusin', onFocus);
+  }, [anchorRef, onClose]);
   if (typeof document === 'undefined') return null;
   return createPortal(
     <div
@@ -108,27 +135,17 @@ export function HeaderPanel({ id, anchorRef, onClose, label, title, slot, align 
   const firstRowRef = useRef<HTMLElement>(null);
   useFocusFirstRow(firstRowRef);
   useReturnFocus(anchorRef);
+  // Part of the page is on the full screen (a comic being read) and the panel is drawn outside it: it would open unseen.
+  useEffect(() => {
+    const full = document.fullscreenElement;
+    if (full && !full.contains(document.body)) void document.exitFullscreen().catch(() => undefined);
+  }, []);
 
   const leave = useCallback(
     (action: () => void) => {
       onClose();
-      if (!sheet || typeof window === 'undefined') {
-        action();
-        return;
-      }
-      // The sheet's history entry goes once it has closed (mobile/backStack.ts); act when that traversal lands, so
-      // the view the row opens writes its own address on its own entry. A browser that never reports back still
-      // gets there after the back stack's own settle time.
-      let done = false;
-      const go = () => {
-        if (done) return;
-        done = true;
-        window.removeEventListener('popstate', go);
-        clearTimeout(timer);
-        action();
-      };
-      const timer = setTimeout(go, LEAVE_SETTLE_MS);
-      window.addEventListener('popstate', go);
+      if (!sheet || typeof window === 'undefined') action();
+      else afterSheetHistory(action);
     },
     [onClose, sheet]
   );

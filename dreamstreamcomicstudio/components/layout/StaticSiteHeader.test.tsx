@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const auth = vi.hoisted(() => ({ user: null as null | { id: string; email: string } }));
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => auth }));
-vi.mock('../../services/productAccess', () => ({ useProductAccess: () => null }));
+vi.mock('../../services/allowedProducts', () => ({ useProductAccess: () => null }));
 vi.mock('../../services/db', () => ({
   getNotifications: vi.fn(async () => []),
   markAllNotificationsRead: vi.fn(async () => undefined),

@@ -11,7 +11,9 @@ import { useTheme, type ThemePreference } from '../../services/theme';
 import { inAppWebView } from '../../services/appHost';
 import { useAccount } from '../account/AccountContext';
 import { requestAccountSettings } from '../account/accountNav';
+import { useStudioNav } from '../nav/StudioNav';
 import { StudioBrand, StudioSwitcher } from '../nav/StudioSwitcher';
+import { NotificationBell } from '../NotificationBell';
 import { IconButton } from '../ds/IconButton';
 import { isImeComposing } from '../ds/enterKey';
 import {
@@ -347,9 +349,9 @@ const FooterAccount: React.FC<{
           ))}
           <div className="border-t border-[var(--ds-hairline)] my-1" />
           <button onClick={() => { setOpen(false); onEditMemory(); }} className={SIDE_MENU_ITEM}>
-            <Settings className="w-3.5 h-3.5" /> Chat settings
+            <Settings className="w-3.5 h-3.5" /> {inAppWebView() ? 'Settings' : 'Chat settings'}
           </button>
-          {person && (
+          {person && !inAppWebView() && (
             <button onClick={() => { setOpen(false); requestAccountSettings('profile'); }} className={SIDE_MENU_ITEM}>
               <UserIcon className="w-3.5 h-3.5" /> Account and settings
             </button>
@@ -366,7 +368,7 @@ const FooterAccount: React.FC<{
         ref={triggerRef}
         onClick={() => setOpen((v) => !v)}
         className={`w-full flex items-center gap-2.5 rounded-lg px-2 py-1.5 ${DENSITY.coarse} hover:bg-[var(--ds-hover)] ${TRANSITION} ${FOCUS_RING} text-left`}
-        title="Account, theme and settings"
+        title={inAppWebView() ? 'Account, theme & exit' : 'Account, theme and settings'}
         aria-expanded={open}
       >
         <span className={`w-7 h-7 rounded-full ${ACCENT_BG} text-white flex items-center justify-center text-[11px] font-semibold shrink-0`} aria-hidden>
@@ -385,6 +387,12 @@ const FooterAccount: React.FC<{
 // ---------------------------------------------------------------------------
 // Sidebar
 // ---------------------------------------------------------------------------
+
+/** Notifications, as every studio with the site's header has them. The iPhone and iPad app shows its own. */
+const ChatBell: React.FC = () => {
+  const { navigate } = useStudioNav();
+  return navigate && !inAppWebView() ? <NotificationBell onNavigate={navigate} align="start" size="default" /> : null;
+};
 
 // Memoized: an answer streaming in changes the open chat many times a second, and none of it shows here.
 // AIChatPlatform passes the same list until something this list shows has changed.
@@ -482,6 +490,7 @@ const ChatSidebarView: React.FC<ChatSidebarProps> = ({
         <button onClick={() => setSlimPersist(false)} title="Expand sidebar" aria-label="Expand sidebar" className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN}`}>
           <PanelLeftOpen className="w-4 h-4" />
         </button>
+        <ChatBell />
         <button onClick={onNew} title="New chat" aria-label="New chat" className={`rounded-xl p-1.5 ${RAIL_BTN} ${PRIMARY_BTN}`}>
           <Plus className="w-4 h-4" />
         </button>
@@ -508,13 +517,17 @@ const ChatSidebarView: React.FC<ChatSidebarProps> = ({
   }
 
   return (
-    <div className={`w-64 max-w-[85vw] shrink-0 h-full flex flex-col border-r border-[var(--ds-hairline)] ${SIDEBAR_BG} transition-all duration-200`}>
+    // With 44 px buttons beside it, the studio's name needs the extra width.
+    <div className={`w-64 ${inAppWebView() ? '' : 'coarse:w-72'} max-w-[85vw] shrink-0 h-full flex flex-col border-r border-[var(--ds-hairline)] ${SIDEBAR_BG} transition-all duration-200`}>
       {/* Brand row */}
-      <div className="flex items-center justify-between px-3 pt-3 pb-1">
+      <div className="flex items-center justify-between pl-3 pr-1 pt-3 pb-1">
         <StudioBrand place="chat" inApp={<span className={`text-[13px] font-semibold tracking-tight ${INK}`}>Chat Studio</span>} />
-        <IconButton label="Collapse sidebar" size="sm" onClick={() => setSlimPersist(true)} className={MUTED}>
-          <PanelLeftClose className="size-4" />
-        </IconButton>
+        <div className="flex shrink-0 items-center">
+          <ChatBell />
+          <IconButton label="Collapse sidebar" size="sm" onClick={() => setSlimPersist(true)} className={MUTED}>
+            <PanelLeftClose className="size-4" />
+          </IconButton>
+        </div>
       </div>
 
       {/* Top action rows — quiet icon + label rows, Claude-style. */}

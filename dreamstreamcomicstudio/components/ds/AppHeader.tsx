@@ -7,8 +7,8 @@
  * One grid, shared with AppHeaderSkeleton (Atlas components/shell/header-layout.ts): brand · nav · actions.
  * The skeleton paints the same grid with placeholders, so the real header replaces it without anything
  * moving. The row is the chrome height token (`--header-h`: 56 px, 48 px under 600 px wide, 44 px on a
- * phone in landscape or the studio's phone chrome) and the gutter follows the redesign plan's §5.1 steps
- * (16 / 24 / 32 px).
+ * phone in landscape or the studio's phone chrome). The row runs to the window's edges, so the mark and the studio menu
+ * stand in the same corner as in the other studios; the page under it keeps its own column.
  *
  * `useScrolledPast` is Atlas's reading of the window scroll: at most once per animation frame, re-rendering
  * only when the answer flips, never read while mounting.
@@ -36,8 +36,8 @@ export type HeaderRegion = keyof typeof HEADER_REGION;
  */
 export const HEADER_INK = 'text-[var(--ds-ink)]';
 
-/** The header's centred column: the page width and the §5.1 gutters. */
-export const HEADER_INNER = 'mx-auto w-full max-w-7xl px-4 medium:px-6 xl:px-8';
+/** The header's row: from edge to edge, with the workspace header's gutters (comicCreationWorkspace.css) past a notch. */
+export const HEADER_INNER = 'w-full pl-[calc(0.5rem+var(--sa-left,0px))] pr-[calc(0.5rem+var(--sa-right,0px))] sm:pl-[calc(0.75rem+var(--sa-left,0px))] sm:pr-[calc(0.75rem+var(--sa-right,0px))]';
 
 /** Whether the window has scrolled more than `threshold` px (Atlas useScrolledPast). Off when `enabled` is false. */
 export function useScrolledPast(threshold = 4, enabled = true): boolean {
@@ -78,7 +78,7 @@ export interface AppHeaderProps extends Omit<React.HTMLAttributes<HTMLElement>, 
    * scrolls another element.
    */
   scrolled?: boolean;
-  /** Extra classes for the centred column (a wider or narrower page). */
+  /** Extra classes for the row (safe areas, a host's own gutters). */
   innerClassName?: string;
 }
 

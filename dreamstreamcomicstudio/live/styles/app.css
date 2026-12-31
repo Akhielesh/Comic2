@@ -30,13 +30,22 @@
 .rail-logo .orb { width: 26px; height: 26px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; flex: none; }
 .rail-logo .orb::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--on-accent); }
 .rail-logo .sub { color: var(--muted); font-weight: 500; }
-.studio-sw { display: flex; align-items: center; min-width: 0; }
+.studio-sw { position: relative; display: flex; align-items: center; min-width: 0; }
 .studio-sw .rail-logo { padding: 6px 4px; }
 .sw-btn { display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 4px 6px; border: none; border-radius: var(--r-xs); background: none; color: inherit; font-family: inherit; font-size: 14px; font-weight: 600; line-height: 1.25; text-align: left; cursor: pointer; }
 .sw-btn:hover, .sw-btn[aria-expanded=true] { background: var(--hover); }
 .sw-btn small { display: block; font-size: 11.5px; font-weight: 500; color: var(--muted); }
 .sw-btn svg:last-child { display: none; }
-.rail-nav { display: flex; flex-direction: column; gap: 2px; margin-top: 22px; }
+.sw-missing { position: absolute; top: calc(100% + 6px); left: 0; z-index: 70; width: 250px; padding: 12px 14px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-lg); font-size: 13px; }
+.sw-missing p { margin: 4px 0 8px; color: var(--muted); }
+.sw-missing button, .sw-missing a { min-height: 44px; margin-right: 16px; padding: 0; border: none; background: none; font: inherit; font-weight: 600; color: var(--text); text-decoration: underline; cursor: pointer; }
+@media (pointer: coarse) {
+  .studio-sw .rail-logo { min-width: 44px; min-height: 44px; justify-content: center; }
+  .sw-btn { min-width: 44px; justify-content: center; }
+}
+/* The rows scroll when the window is short (a phone on its side): the menu above and the account below stay in reach. */
+.rail-nav { display: flex; flex-direction: column; gap: 2px; margin: 20px -2px 0; padding: 2px; flex: 0 1 auto; min-height: 0; overflow: hidden auto; }
+.rail-nav > *, .rail-top { flex: none; }
 .rail.slim .rail-nav { margin-top: 18px; align-items: center; width: 100%; }
 .nav-item {
   display: flex; align-items: center; gap: 11px; padding: 9px 11px; border-radius: var(--r-sm);
@@ -50,7 +59,7 @@
 .rail.slim .nav-label { display: none; }
 .nav-sect { font-size: 10.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); padding: 18px 11px 8px; }
 .rail.slim .nav-sect { display: none; }
-.rail-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding-top: 12px; width: 100%; }
+.rail-foot { flex: none; margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding-top: 12px; width: 100%; }
 .rail-user { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: var(--r-sm); border: none; background: none; width: 100%; text-align: left; cursor: pointer; font-family: inherit; color: inherit; }
 .rail-user:hover { background: var(--hover); }
 .legal-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 2px 10px; font-size: 11.5px; font-weight: 600; color: var(--faint); }
@@ -59,6 +68,7 @@
 .legal-links.compact { padding: 0; font-size: 12px; gap: 6px 9px; }
 .vj-legal { justify-content: center; margin-top: 10px; }
 .rail.slim .legal-links { display: none; }
+.acct-wrap, .rail-user .ru-txt { min-width: 0; }
 .rail-user .ru-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rail-user .ru-meta { font-size: 11.5px; color: var(--faint); }
 .rail.slim .rail-user .ru-txt { display: none; }

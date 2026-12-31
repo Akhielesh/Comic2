@@ -11,7 +11,7 @@
    left edge: the docked column (then the body starts beside it), the rail (then the content does), else the body. */
 .comic-workspace-sidebar + .comic-workspace-body { --workspace-inset-left:0px; }
 /* StudioHeader: var(--header-h) above the safe area, the soft hairline, no fill. */
-.comic-workspace-header { box-sizing:content-box; height:var(--header-h, 56px); flex:none; display:flex; align-items:center; gap:6px; padding:var(--sa-top, 0px) calc(8px + var(--sa-right, 0px)) 0 calc(8px + var(--workspace-inset-left)); border-bottom:1px solid var(--ds-hairline-soft); }
+.comic-workspace-header { box-sizing:content-box; min-height:var(--header-h, 56px); flex:none; display:flex; align-items:center; gap:6px; padding:var(--sa-top, 0px) calc(8px + var(--sa-right, 0px)) 0 calc(8px + var(--workspace-inset-left)); border-bottom:1px solid var(--ds-hairline-soft); }
 @media (min-width:640px) { .comic-workspace-header { padding-left:calc(12px + var(--workspace-inset-left)); padding-right:calc(12px + var(--sa-right, 0px)); } }
 .comic-workspace-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--ds-text-md); font-weight:600; letter-spacing:-0.025em; }
 .comic-workspace-icon { width:44px; height:44px; display:grid; place-items:center; flex:none; border-radius:var(--ds-radius-control); }
@@ -29,10 +29,14 @@ aside.comic-workspace-sidebar, .comic-workspace-rail { margin-left:var(--sa-left
 .comic-workspace-rail { width:3.5rem; flex:none; min-height:0; border-right:1px solid var(--ds-hairline); background:var(--ds-surface-soft); color:var(--ds-ink); }
 .comic-workspace-header-brand { margin-inline-end: 4px; }
 .comic-workspace-header-brand + .comic-workspace-title { padding-inline-start: 8px; border-inline-start: 1px solid var(--ds-hairline); }
+/* On a phone every pixel goes to the title. */
+@media (max-width: 399px) { .comic-workspace-header { gap: 0; } .comic-workspace-header-brand { margin-inline-end: 0; } }
 @media (max-width: 359px) {
   .comic-workspace-header { padding-left: calc(4px + var(--workspace-inset-left)); padding-right: calc(4px + var(--sa-right, 0px)); gap: 2px; }
   .comic-workspace-header .comic-workspace-header-brand { margin-inline: 0; }
   .comic-workspace-header-brand + .comic-workspace-title { padding-inline-start: 4px; font-size: var(--ds-text-sm); }
+  /* The page's own name in full: the studio menu's arrow gives it the room (its button still says and shows it opens). */
+  .comic-workspace-header [data-slot='studio-switcher'] > svg { display: none; }
 }
 /* Inside the iPhone app its own Close floats in the top corner (services/appChrome.ts): the header's controls start past
    it, and on a phone the lockup gives them its room. A docked column is at that corner instead, and starts below it. */

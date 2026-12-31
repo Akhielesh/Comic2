@@ -23,6 +23,7 @@ import type { TurnFailureAction } from './TurnNotice';
 import { cn } from '../../lib/utils';
 import { announce } from '../ds/announce';
 import { IconButton } from '../ds/IconButton';
+import { StudioMarkSwitcher } from '../nav/StudioSwitcher';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '../ds/Menu';
 import { LiveDot } from '../ds/LiveDot';
 import { isImeComposing } from '../ds/enterKey';
@@ -350,6 +351,8 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
     <div className={`flex-1 flex flex-col min-w-0 min-h-0 h-full ${CANVAS_BG}`}>
       {/* `relative z-20`: the thread below is positioned, and would paint over the usage popover without it. */}
       <div className={`relative z-20 flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-2 border-b border-[var(--ds-hairline)] ${GLASS}`}>
+        {/* On a phone the studio menu's other home, the sidebar, is out of sight. */}
+        <StudioMarkSwitcher place="chat" className="md:hidden" />
         {sidebarFoldsItself ? null : (
           <IconButton label={sidebarOpen ? 'Hide chats' : 'Show chats'} aria-expanded={sidebarOpen} onClick={onToggleSidebar} className={MUTED}>
             {sidebarOpen ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
