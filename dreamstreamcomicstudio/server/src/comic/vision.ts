@@ -18,6 +18,7 @@
 
 import type { AspectRatio, Balloon, Box, ComicDoc, ComicKind, GlossaryTerm, KeepOut, Line, LineKind, Page, Panel, QcMissingSpeaker, QcReport, SpeakerMark, TraitAxis } from '../../../shared/comic/doc.js';
 import { castKindOf } from '../../../shared/comic/doc.js';
+import { UNREAD_CHECK } from '../../../shared/comic/chipPolicy.js';
 import { estimateMeasure, letteringAspect, letteringSizer, placementCoverOptions } from '../../../shared/comic/lettering/layout.js';
 import { placeBalloonsWholeWords } from '../../../shared/comic/lettering/place.js';
 import { letterBoxesOn } from '../../../shared/comic/composition/letterBox.js';
@@ -1710,7 +1711,7 @@ export async function analyzePageRender(args: {
     return {
       qc: {
         score: 0.5,
-        issues: ['Automatic page check returned no usable result — balloons were placed from the layout; review them.'],
+        issues: [`${UNREAD_CHECK} — balloons were placed from the layout; review them.`],
         panelBoxes: estimated,
         boxesFrom: 'estimate',
         checkedAt,

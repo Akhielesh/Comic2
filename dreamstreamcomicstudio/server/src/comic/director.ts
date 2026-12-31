@@ -27,10 +27,12 @@ import { unitPrice } from '../../../shared/comic/plan.js';
 import { deriveLock, type PriceBook } from '../../../shared/comic/modelLock.js';
 import { costFormatter, costFormatterFor, governCard, governDollars, type CostFormatter } from './costText.js';
 import { effectiveRating, type ContentRating } from '../../../shared/comic/safety.js';
-import { chipPolicy, isBlockingCard, READ_THE_PAGES } from '../../../shared/comic/chipPolicy.js';
+import { isBlockingCard, READ_THE_PAGES } from '../../../shared/comic/chipPolicy.js';
 import { askedIdeasNote, asksForIdeas, ideasNow, ideasTurnCard, planIdeasNote, takeIdeaByName } from './ideas.js';
 import { hasNoticedMark, noticedMarkTail, noticedOf, stripNoticedMark, type Noticed } from '../../../shared/comic/noticed.js';
 import { directorNotes } from '../../../shared/comic/directorNotes.js';
+import { bookReview, linesOnCard } from '../../../shared/comic/bookReview.js';
+import { complaintCard, complaintLine, complaintNote, complaintOf, reviewFacts, type Complaint } from './review.js';
 import { lookCallSent, lookCostLine, takeLookImages, turnLookOf } from './tools/look.js';
 import { firstAnswerOf, fullReplyText, plainCopy, shapeReply, shownFor, sourceTailOf } from '../../../shared/comic/voice.js';
 import { creatorPrefsCanApply } from '../../../shared/comic/creatorPrefs.js';
@@ -40,7 +42,8 @@ import { hasRead, profileLine, profileStatus } from '../../../shared/comic/style
 import { lookProfileOf, presetArtLed } from '../../../shared/comic/style/mix.js';
 import type { ChatMessage, MessagePart } from '../ai/providers/types.js';
 import { logger } from '../lib/logger.js';
-import { billedLlm, newTextSpendTracker, noticeCard, planPagesQuoteText, priceBookWithin, recordTextSpend, spendIsByok, suggestNextSteps, writingCostLine, type TextSpendTracker } from './jobs.js';
+import { billedLlm, newTextSpendTracker, noticeCard, planPagesQuoteText, priceBookWithin, recordTextSpend, spendIsByok, writingCostLine, type TextSpendTracker } from './jobs.js';
+import { closingSteps } from './closingSteps.js';
 import { isProviderRefusal, looksLikeRefusal } from './llm.js';
 import { carriedImages, drawingsAsk, drawingsPicked, refIntentHint, unassignedImages, whoIsInTheseCard } from './refs/index.js';
 import { measureAfter } from './style/measure.js';
@@ -73,7 +76,7 @@ import { firstComicVoice, turnIntentFor, turnRating, turnVoiceOf, viewingLine, v
 import type { Voice } from '../../../shared/comic/voice.js';
 import { studioLine } from './voice/lines/index.js';
 import { setUpBook, turnBookShape, type BookSetUp } from './bookShapeTurn.js';
-import { applySimpleDefaults, pickedLine, simpleStartOf, simpleStartRule, startPagesAsked } from './simpleStart.js';
+import { applySimpleDefaults, pickedLine, simpleStartOf, simpleStartRule, startAsked } from './simpleStart.js';
 import { asksForBook, offerForReply } from './workPlan.js';
 import { approvalPrices, shapeTurn, withoutApprovalPrice, withQuietSteps } from './replyEnd.js';
 import { saysAlready, SEE_YOUR_BOOK, WHAT_WOULD_YOU_CHANGE, withoutRepeats } from '../../../shared/comic/replyShape.js';
@@ -238,7 +241,7 @@ RULES
 3. Questions as VOICE says: one (ask_user, default first), only for a material gap (OPEN QUESTIONS); free and undoable → do it. Price options that spend.
 4. Plan before pixels: idea → style → plan_pages → pages → cover; 2+ steps → propose_work_plan, never beyond the approved plan. plan_pages shows one card with the price and Approve: never draw that turn (unless told to skip review). A look: WHICH look → a FREE preset (set_style presetId, or suggest_presets/use_preset when offered); SEE or draw looks → propose_styles.
 5. FREE first. FREE tools cost nothing: use them for every edit they can do (text, line kinds, fonts, colors, balloons, page order, versions). When FREE or PAID could do it, do the FREE one and offer the PAID one with its price. Lettering is never fixed with a redraw — except in_art comics, where the words are painted in: say a text change there needs a PAID redraw.
-6. Money. Never call a PAID tool on a question, complaint or feedback — ask which fix, with prices. render_pages without pages (+ include_cover) draws only what is missing. redraw:true only when the user asked for another take. A spend may answer "Waiting for the user to approve ~$X": say so in one line and stop — you cannot approve for them. Never claim something was drawn, saved, published or shared unless a tool result says so; drawing runs in the background ("on its way").
+6. Money. Never call a PAID tool on a question, complaint or feedback: name the fault, offer one fix, priced. render_pages without pages (+ include_cover) draws only what is missing. redraw:true only when they asked for another take. A spend may answer "Waiting for the user to approve ~$X": say so in one line and stop; you cannot approve it. Never claim something was drawn, saved, published or shared unless a tool result says so; drawing runs in the background ("on its way").
 7. Named characters and brands (Shin-chan, Baahubali, LEGO, Disney, Marvel…): warmly make an original homage — new name, distinct design, same spirit — say so once; never refuse silently.
 8. Have a point of view. After a plan say in one sentence what works; the studio offers a change itself. After a big change offer one specific alternative. Length: follow VOICE; plain sentences, no headings, lists or long dashes. Always at least one sentence, in the SAME message as your tool calls.
 9. The image model is locked per comic: never say you switched it (no tool can); only the user can, in the model picker, and consistency can be affected. A drawing tool that says it paused or did not start means nothing started and nothing was charged: say so and offer its options in words.
@@ -541,6 +544,12 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
       return `[showed ${card.takes.length} layouts of page ${card.n}: ${card.takes.map((t) => clip(t.name, 40)).join(' / ')}]`;
     case 'ideas':
       return `[offered: ${card.ideas.map((i) => clip(i.title, 100)).join(' / ')}]`;
+    case 'review': {
+      // What the studio's checks noted, as the comic is now, so "fix the second one" has something to mean.
+      const n = Array.isArray(card.lines) ? card.lines.length : 0;
+      const facts = cardDoc && n ? reviewFacts(linesOnCard(card, bookReview(cardDoc, { device: false, each: !!card.about }))) : [];
+      return `[showed the studio's checks of the drawn comic: ${n || 'nothing'} noted${facts.length ? `; still there: ${facts.join(' | ')}` : ''}${tail}]`;
+    }
     case 'layout_change': {
       // A free layout change (LAY-1): which pages took which composition, by catalog name; the book's family when it moved.
       const pages = (Array.isArray(card.changes) ? card.changes : [])
@@ -1071,8 +1080,17 @@ async function directorTurnBody(
   const creatorPrefs = await prefsSoon;
   const viewing = viewingLine(doc, ctx.hint, input.focus);
   // What the studio noticed in its own stored checks (dr-eye): one line at the summary tail, never on a side question.
+  // Someone says the drawn comic is wrong: the reply carries the review's card (review.ts), so this remark stays out.
+  let complaint: Complaint | null = null;
+  if (!side && turn.drawIntent === 'none') {
+    try {
+      complaint = complaintOf(doc, userText, input.focus?.pageId);
+    } catch (err) {
+      logger.warn('comic_director_complaint_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    }
+  }
   let noticed: Noticed | null = null;
-  if (!side) {
+  if (!side && !complaint) {
     try {
       // The cheap sources only (page checks, the ledger, the cast cards, the editions): the phone proof lays out every
       // drawn page's lettering, which is the Review screen's job, never every turn's.
@@ -1111,7 +1129,7 @@ async function directorTurnBody(
   if (wantsIdeas) {
     try {
       ideaNote = await receiptWatch.during(() => takeIdeaByName(ctx, turn, userText));
-      asksIdeas = !ideaNote && asksForIdeas(userText) && before.pages.some((p) => p.panels.length > 0);
+      asksIdeas = !ideaNote && !complaint && asksForIdeas(userText) && before.pages.some((p) => p.panels.length > 0);
       if (asksIdeas) ideaNote = askedIdeasNote(ideasNow(ctx, tv.voice));
     } catch (err) {
       logger.warn('comic_director_ideas_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
@@ -1119,6 +1137,7 @@ async function directorTurnBody(
   }
   const notes = [
     ideaNote ?? '',
+    complaint ? complaintNote(doc, complaint) : '',
     input.safetyNote ? input.safetyNote.trim() : '',
     ipNames.length ? ipNoteFor(ipNames) : '',
     hint ? `REF HINT: ${hint}` : ''
@@ -1476,15 +1495,24 @@ async function directorTurnBody(
     cards,
     asks: turn.askedUser,
     planned: turn.plannedThisTurn,
-    aside: turn.outcome === 'started' || asked.size > 0,
+    aside: turn.outcome === 'started' || asked.size > 0 || !!complaint,
     wanted: !cut && (!!turn.bookAsked || ((turn.outcome ?? 'nothing') === 'nothing' && !side && (asksForBook(before, userText) || (turn.drawIntent === 'explicit' && !input.focus && offerOpen(ctx.session.doc))))),
     cut
   });
   cards.push(...offered.cards);
   // The comic with this reply's offer in it: what the cards, the chips and the words of the reply are shaped by.
   const withOffer = offered.ops.length ? applyOps(ctx.session.doc, offered.ops) : ctx.session.doc;
+  // A complaint is answered with what the studio's checks noted, whatever the model wrote and also when it could not
+  // answer: read from the comic as this turn left it, never from the reply.
+  if (complaint && !cancelled && !refused) {
+    try {
+      cards.push(complaintCard(withOffer, complaint, !!turnLookOf(turn)));
+    } catch (err) {
+      logger.warn('comic_director_review_card_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+    }
+  }
   // What the studio picked for a new comic, always shown beside its first Book card (never folded, never a price).
-  if (turn.simpleStart && offered.state === 'offered' && !cut) always.push(pickedLine(ctx.session.doc, { look: ownLook, pages: startPagesAsked(ctx, ctx.session.doc, tv, userText) }));
+  if (turn.simpleStart && offered.state === 'offered' && !cut) always.push(pickedLine(ctx.session.doc, { look: ownLook, ...startAsked(ctx, ctx.session.doc, tv, userText) }));
   // The card is further up and nothing about it changed: one quiet, free way back to it.
   if (offered.state === 'same' && !cut && offerOpen(withOffer) && !offerWaits(withOffer) && !cards.some((c) => c.type === 'style_presets')) quiet.push(SEE_YOUR_BOOK);
   // What the turn changed, each change with its own Undo (also on a Stopped or failed turn: what changed before the stop
@@ -1524,6 +1552,10 @@ async function directorTurnBody(
           : turn.outcome === 'started' && !(outages.length && !turn.runs?.length)
             ? "Sorry, I couldn't finish my reply. What I started is still being drawn."
             : "Sorry, I couldn't finish that just now. Try again in a moment.";
+    } else if (complaint && !outages.length && !turn.log.length) {
+      // The model wrote and did nothing: the studio says the fault back, above the card.
+      text = complaintLine(withOffer, complaint);
+      templated = true;
     } else if (!outages.length) {
       const calm = tv.voice === 'young' || tv.voice === 'simple';
       text = composeTurnReply({ before, after, turn, userText, ...(receipt ? { receipt } : {}), voice: tv.voice, seed: tv.seed, words: calm ? (firstAnswer ? firstAnswerOf(tv.profile) : tv.profile).actWords : undefined });
@@ -1598,6 +1630,8 @@ async function directorTurnBody(
   // Writing again).
   const wroteLine = writingCostLine(ctx, turn.wroteUsd ?? 0);
   if (wroteLine) text = beforeLastQuestion(text, wroteLine);
+  // The Book card stays further up while this reply asks something: its new price is said here, before the question.
+  if (offered.note && !cut) text = beforeLastQuestion(text, offered.note);
   // NOTICED's two free chips, under a reply that brought it up and asks nothing open.
   if (noticed && !cancelled && !failure && !refused && !turn.askedUser && !cards.some((c) => isBlockingCard(c, withOffer)) && noticedSaid) {
     pushNextSteps(turn, noticed.steps);
@@ -1628,6 +1662,10 @@ async function directorTurnBody(
     noteAt = replySteps.findIndex((s) => outageLabels.has(s.label) || s.client?.type === 'open_model_picker') + 1;
   }
   const nextSteps = [...replySteps.slice(0, noteAt), ...unreadReply.steps, ...replySteps.slice(noteAt)].slice(0, DOC_LIMITS.nextSteps);
+  // The comic's own next steps, when the turn brought none of its own (closingSteps.ts).
+  // Under a complaint about a page, never one that pays for something else.
+  const about = complaint?.about.length ? complaint.about : undefined;
+  const comicSteps = cancelled || failure ? [] : closingSteps({ after, shown: withOffer, cards, voice: tv.voice, byok, prices, ...(about ? { about } : {}) });
   const final: Msg = {
     id: msgId,
     role: 'assistant',
@@ -1635,10 +1673,9 @@ async function directorTurnBody(
     at: Date.now(),
     ...(cards.length ? { cards } : {}),
     ...(more ? { more } : {}),
-    // No chips while the reply asks something open (an unanswered question, an open approval…), and never more than
-    // this voice shows (shared/comic/chipPolicy.ts).
-    ...(!cancelled && !failure ? { suggestions: chipPolicy(suggestNextSteps(after, tv.voice), { voice: tv.voice, cards, doc: withOffer }) } : {}),
-    ...(nextSteps.length ? { nextSteps } : {}),
+    // The same chips as words, for an app that knows no other kind.
+    ...(!cancelled && !failure ? { suggestions: comicSteps.map((s) => s.label) } : {}),
+    ...(nextSteps.length || comicSteps.length ? { nextSteps: nextSteps.length ? nextSteps : comicSteps } : {}),
     ...(receipt ? { receipt } : {}),
     // The note this reply brought up, chips or not: it waits a few messages before it can come up again.
     ...(noticed && noticedSaid && !cancelled ? { noticed: noticed.key } : {})

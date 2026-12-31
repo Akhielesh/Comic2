@@ -21,9 +21,26 @@ export const asksForPages = (text: string): boolean => PAGES_RE.test(flat(text))
 // ── A question changes nothing ───────────────────────────────────────────────
 
 const LEAD_IN = "(?:(?:and|so|ok|okay|but|well|hey|hi|hello|um|wait|hmm|wow|nice|cool|great|thanks|please|director)[ ,]+)*";
-/** The ways a message asks to be told something. */
+// A word that opens a question, whole: "Isla is brave", "Dora has red hair" and "However" are not "is", "do" and "how".
+const END = "(?![\\p{L}\\p{N}'-])";
+const HELPER = '(?:is|are|was|were|do|does|did|will|would|can|could|should|has|have|had)';
+/**
+ * The ways a message asks to be told something. "When the bell rings, Tam runs", "Do not make it scary" and "Have Tam find
+ * the map" open like a question and are none: those words count only with what makes them ask.
+ */
 const ASKS_RE = new RegExp(
-  `^${LEAD_IN}(?:(?:can|could|would|will) you (?:please )?(?:tell|explain|describe|remind|read|say|sum|show me what)\\b|what|who|whose|whom|where|when|why|how|which|is|are|was|were|does|do|did|has|have|had|tell me|explain|describe|summari[sz]e|sum (?:it |this )?up|recap|remind me|read (?:me|it)|say more|go on\\b)`
+  `^${LEAD_IN}(?:${[
+    '(?:can|could|would|will) you (?:please )?(?:tell|explain|describe|remind|read|say|sum|show me what)',
+    "(?:what|who|where|when|how)'?s",
+    'what|who|whose|whom|why|which',
+    `(?:when|where|how) ${HELPER}`,
+    'how (?:about|come|many|much|long|old|big|far)',
+    'is|are|was|were|does|did|has|had',
+    '(?:do|have) (?:you|we|they|i)',
+    "(?:i|we)(?:'d| would)? (?:want|like|love|need|wish) (?:you )?to (?:know|hear|understand|read|be told|tell|explain|describe)",
+    'tell me|explain|describe|summari[sz]e|sum (?:it |this )?up|recap|remind me|read (?:me|it)|say more|go on'
+  ].join('|')})${END}`,
+  'u'
 );
 const DO = '(?:make|change|set|call|rename|turn|switch|move|add|put|give|remove|delete|take|drop|replace|swap|update|fix|rewrite|write|let|keep|use)';
 /** Something in the message asks for a change, politely or not. */
@@ -35,7 +52,8 @@ const CHANGE_RE = new RegExp(
     '^(?:can|could|may|shall) (?:it|he|she|they|i|this|that|the|his|her|their|our|my)\\b',
     "\\bwhy (?:don't|not|doesn't|can't)\\b",
     "\\b(?:what if|how about|what about|let's|let us|instead|rather than|should be|must be|has to be|have to be|needs to|need to)\\b",
-    "\\b(?:i|we)(?:'d| would)? (?:want|like|wish|prefer|need|think)\\b"
+    // "I want to know the story" asks; "I want a dragon" and "I want to see more robots" do not.
+    "\\b(?:i|we)(?:'d| would)? (?:want|like|love|wish|prefer|need|think)\\b(?! (?:you )?to (?:know|hear|understand|read|be told|tell|explain|describe)\\b)"
   ].join('|')
 );
 const FILLER_RE = /^(?:(?:i|we) (?:really )?(?:love|like) (?:it|this|that)|(?:thank you|thanks|good|great|nice|cool|wow|ok|okay|yes|yeah|sure|hi|hello|hey)(?: [a-z']+){0,2})$/;

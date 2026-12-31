@@ -505,11 +505,11 @@ export const RenderThumb: React.FC<RenderThumbProps> = ({
           </span>
         )}
         {progress?.bar && pulsing && <DrawingBar />}
-        {/* One top-left row, so "Out of date" and a quality warning never sit on top of each other. */}
+        {/* One top-left row, so "Changed since drawn" and a quality warning never sit on top of each other. */}
         {!busy && ((stale && hasImage) || (status === 'ready' && render?.error)) && (
           <span className="absolute left-1.5 top-1.5 flex max-w-[calc(100%-0.75rem)] flex-wrap items-center gap-1">
             {stale && hasImage && (
-              <span className={`min-w-0 truncate rounded-full border px-1.5 py-0.5 text-[9.5px] font-semibold ${TONE_CHIP_ON_ART.warning}`}>Out of date</span>
+              <span className={`min-w-0 truncate rounded-full border px-1.5 py-0.5 text-[9.5px] font-semibold ${TONE_CHIP_ON_ART.warning}`}>Changed since drawn</span>
             )}
             {status === 'ready' && render?.error && (
               <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border ${TONE_CHIP_ON_ART.warning}`} title={render.error} role="img" aria-label={render.error}>
@@ -585,7 +585,7 @@ export const RenderThumb: React.FC<RenderThumbProps> = ({
     </>
   );
 
-  // A tile that shows "Out of date" names itself from what it shows, after a hidden "Open ": an aria-label of
+  // A tile that shows "Changed since drawn" names itself from what it shows, after a hidden "Open ": an aria-label of
   // "Open <label>" would leave the visible badge words out of the button's name (axe label-content-name-mismatch).
   const namedByContent = !busy && !!stale && hasImage;
   // The whole tile opens the image — except while it holds its own control (Check again): no button in a button.

@@ -15,7 +15,7 @@ import { simpleOn, styleSamplesOn } from '../../../shared/comic/capabilities.js'
 import type { Card, ComicDoc, RefAsset } from '../../../shared/comic/doc.js';
 import { DOC_LIMITS } from '../../../shared/comic/limits.js';
 import { applyOps, type DocOp } from '../../../shared/comic/ops.js';
-import { readStart } from '../../../shared/comic/startLines.js';
+import { kindAsked, readStart } from '../../../shared/comic/startLines.js';
 import { getStylePreset, rankPresets } from '../../../shared/comic/stylePresets.js';
 import { isPlanLive } from '../../../shared/comic/workPlan.js';
 import { pendingDraftOffer } from './actions/draftOffer.js';
@@ -50,20 +50,38 @@ export const simpleStartRule = (voice: TurnVoice['voice']): string =>
       : 'Three sentences: who it is about, what goes wrong, and what is at stake.'
   } Never a price, never "tap", never how many pages, never the name of the look: the studio says what it picked in a line of its own.`;
 
+/** What a new comic's own words and picks asked for, as far as the studio's sentence about its picks needs it (startAsked). */
+export interface StartAsked {
+  /** The length they chose, on New comic or in words, as the book can have it. */
+  pages?: number;
+  /** The words ask for more pages than this comic can have ("15 pages"). */
+  over?: { text: string; limit: number };
+  /** A page number stands in the words that nothing could read: no length is claimed as the studio's own pick. */
+  unread?: true;
+  /** They named the kind of book themselves. */
+  kind?: true;
+}
+
 /**
  * The studio's own sentence under the first story: "I picked 12 pages and Noir ink for you." Only what the studio really
- * chose: a length (`pages`, startPagesAsked) or a look the person named (or their own drawings) is theirs, and is not
- * claimed. With nothing picked it says what the book is, as they asked.
+ * chose: a length or a look the person named (or their own drawings) is theirs, and is not claimed. A length this comic
+ * cannot have is said first, with why. With nothing picked it says what the book is, as they asked.
  */
-export const pickedLine = (doc: ComicDoc, picked: { look?: string; pages?: number } = {}): string => {
+export const pickedLine = (doc: ComicDoc, picked: StartAsked & { look?: string } = {}): string => {
   const n = doc.pages.length || Math.max(1, Math.round(doc.format.pageCount || 1));
   const pages = `${n} page${n === 1 ? '' : 's'}`;
   const look = doc.style.name?.trim();
-  const asked = doc.format.pageCountBy === 'person' ? n : picked.pages;
-  const ours = [...(asked === undefined ? [pages] : []), ...(look && picked.look && doc.style.presetId === picked.look ? [look] : [])];
-  if (ours.length) return `I picked ${ours.join(' and ')} for you.`;
-  const book = look && doc.style.lead !== 'samples' ? `${pages} in ${look}` : pages;
-  return asked === n ? `${book}, as you asked.` : `${book}.`;
+  const byPerson = doc.format.pageCountBy === 'person';
+  const asked = byPerson ? n : picked.pages;
+  const over = picked.over && picked.over.limit === n && !byPerson ? `You asked for ${picked.over.text}. Your comic can have up to ${n}, so it has ${n}. ` : '';
+  const ourPages = asked === undefined && !picked.unread;
+  // A picture book nobody asked for by name is the studio's reading of who it is for: it is said with the rest.
+  const book = doc.format.kind === 'storybook' && !picked.kind ? (ourPages ? `a ${n}-page picture book` : 'a picture book') : '';
+  const ours = [...(book ? [book] : ourPages ? [pages] : []), ...(look && picked.look && doc.style.presetId === picked.look ? [look] : [])];
+  if (ours.length) return `${over}I picked ${ours.join(' and ')} for you.`;
+  if (over) return over.trim();
+  const it = look && doc.style.lead !== 'samples' ? `${pages} in ${look}` : pages;
+  return asked === n ? `${it}, as you asked.` : `${it}.`;
 };
 
 /**
@@ -139,10 +157,18 @@ const heroOnly = (drawn: { ops: DocOp[]; card: Card }, voice: TurnVoice['voice']
 /** What the start is read with: whose book it is, and the most pages it can have. */
 const startReadOpts = (ctx: Pick<StudioContext, 'caps'>, tv: Pick<TurnVoice, 'voice' | 'young'>) => ({ young: tv.young || tv.voice === 'young', maxPages: ctx.caps?.maxPages ?? DOC_LIMITS.pages });
 
-/** The length the person chose for a new comic, on New comic or in their own words, as the book can have it; else undefined. */
-export const startPagesAsked = (ctx: Pick<StudioContext, 'caps'>, doc: ComicDoc, tv: Pick<TurnVoice, 'voice' | 'young'>, text: string): number | undefined => {
+const PAGE_NUMBER_RE = /\b\d{1,3}[ -]?(?:pages|pgs)\b/i;
+/** What the person asked for on a new comic, on New comic or in their own words (pickedLine). */
+export const startAsked = (ctx: Pick<StudioContext, 'caps'>, doc: ComicDoc, tv: Pick<TurnVoice, 'voice' | 'young'>, text: string): StartAsked => {
   const read = readStart(wholeStart(doc, text), startReadOpts(ctx, tv));
-  return read.picked.pages ?? read.wrote?.pages;
+  const pages = read.picked.pages ?? read.wrote?.pages;
+  const over = read.picked.pages === undefined ? read.wrote?.limit : undefined;
+  return {
+    ...(pages !== undefined ? { pages } : {}),
+    ...(over !== undefined ? { over: { text: read.wrote!.text, limit: over } } : {}),
+    ...(pages === undefined && PAGE_NUMBER_RE.test(read.words) ? { unread: true as const } : {}),
+    ...(read.picked.kind || kindAsked(read.words) ? { kind: true as const } : {})
+  };
 };
 
 /**

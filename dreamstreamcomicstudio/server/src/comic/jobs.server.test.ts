@@ -626,7 +626,7 @@ describe('recheck_page honesty (P2-SERVER review)', () => {
     const ctx = testContext(session, { billing: fakeBilling(0) });
     const quotedUsd = estimateSpendAction(session.doc, { type: 'recheck_page', pageId: 'pg_1' }, false).usd;
     const out = await startAction(ctx, { type: 'recheck_page', pageId: 'pg_1', quotedUsd }, { confirmed: true, origin: 'user' });
-    expect(out.outcome.message).toMatch(/^You've used this month's included generation allowance\. Page 1's balloons were re-laid from the stored layout instead — nothing was spent\.$/);
+    expect(out.outcome.message).toMatch(/^You've used this month's included generation allowance\. Page 1's balloons are in their planned places instead\. Nothing was spent\.$/);
     expect(session.doc.spend.entries).toHaveLength(0);
     expect(ctx.llmFake.calls).toHaveLength(0);
   });
@@ -643,7 +643,7 @@ describe('recheck_page honesty (P2-SERVER review)', () => {
     const qcEntries = session.doc.spend.entries.filter((e) => e.kind === 'qc');
     expect(qcEntries).toHaveLength(1);
     const last = [...session.doc.conversation].reverse().find((m) => m.role === 'assistant')!;
-    expect(last.text).toMatch(/^Re-checked page 1 \(/);
+    expect(last.text).toMatch(/^I checked page 1 again \(/);
     expect(last.text).not.toMatch(/balloon/);
   });
 });

@@ -65,6 +65,34 @@ describe('runDirectorTurn', () => {
     expect(ctx.billingFake.reserves[0]).toMatchObject({ operation: 'comic.text.director', stage: 'chat' });
   });
 
+  it('a complaint never starts a picture: the paid fix the model tries waits for Approve, beside what the checks noted', async () => {
+    const session = newSession(lakeDrawnDoc());
+    const llm = scriptedLlm({
+      director: [{ text: 'The face changed on page 1.', toolCalls: [toolCall('c1', 'edit_page', { page: 1, instruction: 'give her the same face as on her sheet' })] }, { text: 'I would draw that page again with her own face.' }]
+    });
+    const ctx = testContext(session, { llm });
+    const drawing = session.doc.pages[0].render.asset?.path;
+    await runDirectorTurn(ctx, { text: 'the faces look weird on page 1', attachments: [] });
+    await ctx.settled();
+
+    expect(session.doc.gate).toMatchObject({ status: 'open' });
+    expect(ctx.imagesFake.calls).toHaveLength(0);
+    expect(session.doc.pages[0].render).toMatchObject({ status: 'ready', asset: { path: drawing } });
+    const reply = session.doc.conversation.at(-1)!;
+    expect(reply.cards?.map((c) => c.type)).toEqual(['gate', 'review']);
+    expect(reply.cards?.[1]).toMatchObject({ about: [session.doc.pages[0].id] });
+  });
+
+  it.each(['page 1 is too dark again', 'the way you draw the faces is horrible', 'the characters are not matching, make them the same', 'page 1 is cut off again'])('nor does "%s": the words the card hears as a complaint never spend', async (text) => {
+    const session = newSession(lakeDrawnDoc());
+    const ctx = testContext(session, { llm: scriptedLlm({ director: [{ text: 'On it.', toolCalls: [toolCall('c1', 'edit_page', { page: 1, instruction: 'more light' })] }, { text: 'I would draw it with more light.' }] }) });
+    await runDirectorTurn(ctx, { text, attachments: [] });
+    await ctx.settled();
+    expect(ctx.imagesFake.calls).toHaveLength(0);
+    expect(session.doc.gate).toMatchObject({ status: 'open' });
+    expect(session.doc.conversation.at(-1)!.cards?.map((c) => c.type)).toEqual(['gate', 'review']);
+  });
+
   it('a tapped option is recorded on its card (reload-safe) and the model history reads "answered: …"', async () => {
     const session = newSession(createEmptyDoc('q-1'));
     const llm = scriptedLlm({

@@ -75,6 +75,7 @@ import { storyboardOffered } from '../confidence/storyboardModel';
 import { OwnerPremiereSteps } from '../premiere/OwnerPremiereSteps';
 import { useVoice } from '../voice/useVoice';
 import { CLEAR } from './boardModel';
+import { readerStartOf } from './readerStart';
 import { GhostButton, InlineField, PrimaryButton, Segmented, Surface, SwitchRow, cx } from './ui';
 
 // "Read the plan" (dr-storyboard): the owner's Storyboard reader loads on first use (its wireframes, panel sheet and
@@ -276,8 +277,10 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
   const [lookOpen, setLookOpen] = useState(false);
   // `readAloud`: open reading aloud (a Read to me chip, Table read). `tableRead`: the owner's Table read ("Flag this line").
   // `premiere` (fn-premiere): the cover intro once more, ending on the owner's next steps.
-  const [immersive, setImmersive] = useState<{ intro: boolean; readAloud?: boolean; tableRead?: boolean; premiere?: boolean } | null>(null);
-  // A reader that starts over in place (the premiere's Read to me) gets a fresh instance: it reads its opening props once.
+  // `page`: the page number it opens at ("Read from here"); without it the book opens as it always has.
+  const [immersive, setImmersive] = useState<{ intro: boolean; readAloud?: boolean; tableRead?: boolean; premiere?: boolean; page?: number } | null>(null);
+  // A reader that starts over in place (the premiere's Read to me, Read from here) gets a fresh instance: it reads its
+  // opening props once.
   const [readerRun, setReaderRun] = useState(0);
   // "Replay premiere": the layer again (nothing is written).
   const [replay, setReplay] = useState(false);
@@ -393,7 +396,16 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
       if (request.readAloud && !editionHasVoice && sourceHasVoice && !sameLanguage(L.lang, source)) L.setLang(source);
       // Read to me stays the web's (the device's voice); a plain read may open in the app's reader.
       if (request.readAloud) setImmersive({ intro: false, readAloud: true });
-      else readInApp({ mode: 'read', ...(request.intro ? { page: 0 } : {}) }, () => setImmersive({ intro: !!request.intro }));
+      else if (request.pageId) {
+        // "Read from here": straight to that page, in whichever reader opens. A page that is gone or not drawn opens the
+        // book where the person left off (the app keeps its own place, so it is told no page then).
+        const start = readerStartOf(doc, request.pageId);
+        const page = start.page === undefined ? {} : { page: start.page };
+        readInApp({ mode: 'read', ...(start.asked ? page : {}) }, () => {
+          setImmersive({ intro: false, ...page });
+          setReaderRun((n) => n + 1);
+        });
+      } else readInApp({ mode: 'read', ...(request.intro ? { page: 0 } : {}) }, () => setImmersive({ intro: !!request.intro }));
     }
     else if (request.share) setShareOpen(true);
     // The doc is read once, for this request.
@@ -989,6 +1001,7 @@ export const ReaderTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = 
           urlFor={studio.urlFor}
           {...(theirPages ? { theirPages } : {})}
           intro={immersive.intro}
+          {...(immersive.page === undefined ? {} : { initialPage: immersive.page })}
           language={L.slot}
           endCard={shareUrl ? { shareUrl } : undefined}
           readAloudOnOpen={!!immersive.readAloud}

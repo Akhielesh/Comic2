@@ -186,6 +186,8 @@ const KINDS: KindCase[] = [
     fresh: 'live',
     tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
   },
+  // The review stays open to work through until the person's next message or a newer review.
+  { type: 'review', card: { type: 'review', id: 'k_rev', lines: [`qc:${p1.id}:f1`, 'changed:cover'] }, fresh: 'live', moves: reply('a_rev2', [{ type: 'review', id: 'k_rev2', lines: [] }], 40), tap: { after: [user('u_tap', 'Look closer at page 1')], expect: { state: 'settled', outcome: 'passed' } } },
   {
     type: 'ideas',
     card: { type: 'ideas', id: 'k_idea', ideas: [{ id: `open_ending:${p1.id}`, title: 'Give the story one last beat', why: 'It stops mid-scene.', stamps: { [p1.id]: pageStamp(p1) }, say: 'Give the story a last beat.' }] },
@@ -277,6 +279,18 @@ describe('every card kind, from stored message sequences (Q-SETTLE)', () => {
 });
 
 describe('what stays live on purpose', () => {
+  it('a review stays open while its buttons are used; the next message or a newer review settles it to one line', () => {
+    const card: Card = { type: 'review', id: 'k_rev', lines: ['changed:cover', 'changed:book', `qc:${p1.id}:f1`] };
+    const asked = [user('u0', 'Review my comic'), reply('a1', [card])];
+    const drawn = reply('a2', [{ type: 'renders', id: 'k_r9', targets: [{ kind: 'page', id: p1.id }], label: 'Panel 2 drawn again' }], 30);
+    expect(settleIn({ ...base, conversation: [...asked, drawn, laterTurn()] }, 'k_rev')).toEqual({ state: 'live' });
+    const over = { ...base, conversation: [...asked, drawn, user('u2', 'thanks')] };
+    expect(settleIn(over, 'k_rev')).toEqual({ state: 'settled', outcome: 'passed' });
+    expect(summaryOf(card, over, settleIn(over, 'k_rev'), DOLLARS)).toMatchObject({ text: 'Review · found 3 things', tone: 'quiet' });
+    expect(summaryOf({ ...card, lines: [] }, over, settleIn(over, 'k_rev'), DOLLARS)).toMatchObject({ text: 'Review · nothing noted' });
+    expect(settleIn({ ...base, conversation: [...asked, reply('a3', [{ type: 'review', id: 'k_rev3', lines: [] }], 40)] }, 'k_rev')).toEqual({ state: 'settled', outcome: 'newer' });
+  });
+
   it('drawn looks stay open after later studio turns and a pick; the next message, the one being sent, new looks or drawing settle them', () => {
     const card: Card = { type: 'style_choice', id: 'k_sc' };
     const asked = [user('u0', 'show me page 1 in 4 looks'), reply('a1', [card])];

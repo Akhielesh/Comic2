@@ -531,6 +531,8 @@ const SKIP_KEYS: ReadonlySet<string> = new Set([
   // PUB-4: the Extras' picked pictures (paths the sanitizer checks) and the print choices (enums).
   'altCovers', 'sketches', 'trim', 'paper'
 ]);
+/** Lists of ids (pages_flow: a page's panels and the pages it takes away). A panel written out is an object, and is read. */
+const ID_LISTS: ReadonlySet<string> = new Set(['panels', 'gone']);
 const isSkipKey = (k: string) => SKIP_KEYS.has(k) || /(?:Id|Ids|path|Path)$/.test(k);
 /** Categories that make a dialogue line wait for a rewrite (409) when they go past the rating. */
 const DIALOGUE_STRICT: ReadonlySet<SafetyCategory> = new Set(['language', 'hate', 'harassment', 'sexual', 'nudity', 'graphic_gore', 'self_harm', 'minor_sexual']);
@@ -550,7 +552,7 @@ const opTextParts = (op: DocOp): Array<{ text: string; note: boolean }> => {
     if (out.length >= 400 || depth > 6 || value === null || value === undefined || isSkipKey(key)) return;
     const isNote = note || isNoteKey(key, parent);
     if (typeof value === 'string') {
-      if (value.trim().length >= 2) out.push({ text: value, note: isNote });
+      if (value.trim().length >= 2 && !ID_LISTS.has(key)) out.push({ text: value, note: isNote });
       return;
     }
     if (Array.isArray(value)) {
@@ -820,7 +822,8 @@ export async function onRenderVerdict(ctx: StudioContext, target: RenderTarget, 
     if (render?.asset?.path === asset.path) {
       const history = render.history || [];
       const previous = history.find((v) => safetyStatusOf(v.safety, rating) === 'pass') || history.find((v) => canServeToOwner(v));
-      if (previous) ctx.session.commit([{ op: 'render_use', target, path: previous.path, at: deps.now() }], { origin: 'job', label: 'Restore previous version' });
+      // The studio's own way back: the person's choice of that cover only when they had made it before.
+      if (previous) ctx.session.commit([{ op: 'render_use', target, path: previous.path, at: deps.now(), ...(target.kind === 'cover' ? { kept: previous.shown?.kept === true } : {}) }], { origin: 'job', label: 'Restore previous version' });
     }
     await recordDecision({
       userId: ctx.userId,

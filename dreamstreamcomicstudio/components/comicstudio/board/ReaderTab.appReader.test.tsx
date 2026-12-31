@@ -9,6 +9,7 @@ import type { ComicDoc } from '../../../shared/comic/doc';
 import { tableReadStatus } from '../../../shared/comic/tableRead';
 import { resetAppBridgeForTests, startAppBridge } from '../../../services/appBridge';
 import { resetSpeechForTests } from '../../../services/speech';
+import type { ReaderRequest } from '../types';
 import { ReaderTab } from './ReaderTab';
 import { SAMPLE_NOW, makeSampleDoc, makeStudio } from './__fixtures__/sampleDoc';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
@@ -49,10 +50,10 @@ const book = (recorded = false): ComicDoc => {
   }
   return doc;
 };
-const renderTab = (doc: ComicDoc, caps: StudioCaps = DEFAULT_CAPS) =>
+const renderTab = (doc: ComicDoc, caps: StudioCaps = DEFAULT_CAPS, readerRequest?: ReaderRequest) =>
   render(
     <FormFactorProvider value={formFactorFor({ w: 1280, h: 800 })}>
-      <ReaderTab studio={makeStudio(doc, { caps })} doc={doc} />
+      <ReaderTab studio={makeStudio(doc, { caps, ...(readerRequest ? { readerRequest } : {}) })} doc={doc} />
     </FormFactorProvider>
   );
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -120,6 +121,36 @@ describe('ReaderTab: the owner’s reader in the iPhone app', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Read full screen' })[0]);
     expect(screen.getByTestId('immersive-reader')).toBeInTheDocument();
     expect(of('reader.open')).toHaveLength(0);
+  });
+
+  it('"Read from here" opens the app’s reader at that page; a page that is gone names none, so the app opens where it left off', async () => {
+    const { of } = app(2, ['app.context', 'reader.open']);
+    await startAppBridge();
+    const doc = book();
+    renderTab(doc, DEFAULT_CAPS, { seq: 1, immersive: true, guided: false, pageId: doc.pages[1].id }).unmount();
+    await flush();
+    renderTab(doc, DEFAULT_CAPS, { seq: 1, immersive: true, guided: false, pageId: 'gone' });
+    await flush();
+    expect(of('reader.open')).toEqual([expect.objectContaining({ comicId: COMIC, mode: 'read', page: doc.pages[1].n }), expect.objectContaining({ comicId: COMIC, mode: 'read' })]);
+    expect(of('reader.open')[1]).not.toHaveProperty('page');
+    expect(screen.queryByTestId('immersive-reader')).toBeNull();
+  });
+
+  it('the app could not open at that page: the web reader does, at the same page', async () => {
+    app(2, ['app.context', 'reader.open'], 'unavailable');
+    await startAppBridge();
+    const doc = book();
+    renderTab(doc, DEFAULT_CAPS, { seq: 1, immersive: true, guided: false, pageId: doc.pages[1].id });
+    expect(await screen.findByTestId('immersive-reader')).toBeInTheDocument();
+    expect(screen.getAllByAltText(new RegExp(`Page ${doc.pages[1].n}\\b`)).length).toBeGreaterThan(0);
+  });
+
+  it('in a browser, a page that is not drawn opens the book without a word about it', () => {
+    const doc = book();
+    doc.pages[1].render = { status: 'none', history: [] };
+    renderTab(doc, DEFAULT_CAPS, { seq: 1, immersive: true, guided: false, pageId: doc.pages[1].id });
+    expect(screen.getByTestId('immersive-reader')).toBeInTheDocument();
+    expect(screen.queryByText(/drawn yet/i)).toBeNull();
   });
 
   it('the cast Table read’s Listen on a drawn, recorded book plays in the app’s reader (mode tableRead)', async () => {

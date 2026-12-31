@@ -122,9 +122,9 @@ describe('a render run its drawings lead (flag on)', () => {
 
 describe('the lines name the job in words', () => {
   it('a sheet, a place, the cover, a page, an edit and a panel each read as part of a sentence', () => {
-    expect(jobWords('Sheet: Maya')).toBe("Maya's sheet");
-    expect(jobWords('Location: The Harbour')).toBe('the Harbour sheet');
-    expect(jobWords('Location: Night Market')).toBe('the Night Market sheet');
+    expect(jobWords('Sheet: Maya')).toBe("Maya's picture");
+    expect(jobWords('Location: The Harbour')).toBe('the picture of the Harbour');
+    expect(jobWords('Location: Night Market')).toBe('the picture of the Night Market');
     expect(jobWords('Cover')).toBe('the cover');
     expect(jobWords('Page 4')).toBe('page 4');
     expect(jobWords('Edit page 3')).toBe('the edit to page 3');
@@ -132,12 +132,12 @@ describe('the lines name the job in words', () => {
   });
 
   it('what a lost drawing says, and what all of them lost says (an edit is made, not drawn)', () => {
-    expect(drawingsLostLine('Sheet: Maya', 1, 2)).toBe("Couldn't send 1 of your drawings: Maya's sheet was drawn from the other 2.");
+    expect(drawingsLostLine('Sheet: Maya', 1, 2)).toBe("Couldn't send 1 of your drawings: Maya's picture was drawn from the other 2.");
     expect(drawingsLostLine('Edit page 3', 2, 1)).toBe("Couldn't send 2 of your drawings: the edit to page 3 was made from the other 1.");
     const cover = drawingsUnloaded('Cover');
     expect(cover.userMessage).toBe("Your drawings couldn't be loaded, so the cover wasn't drawn. Nothing was charged.");
     expect([cover.code, cover.status, cover.retryable]).toEqual(['NOT_FOUND', 404, true]);
-    expect(drawingsUnloaded('Location: The Harbour').userMessage).toBe("Your drawings couldn't be loaded, so the Harbour sheet wasn't drawn. Nothing was charged.");
+    expect(drawingsUnloaded('Location: The Harbour').userMessage).toBe("Your drawings couldn't be loaded, so the picture of the Harbour wasn't drawn. Nothing was charged.");
     expect(drawingsUnloaded('Edit page 2').userMessage).toBe("Your drawings couldn't be loaded, so the edit to page 2 wasn't made. Nothing was charged.");
   });
 });

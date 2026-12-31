@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import { UNREAD_CHECK } from '../../../shared/comic/reviewNotes.js';
 import { createEmptyDoc, emptyRender, type ComicDoc, type Line, type Page, type Panel, type QcReport } from '../../../shared/comic/doc.js';
 import type { SpendAction } from '../../../shared/comic/ops.js';
 import { MAX_NOTICE_FIXES, QC_NOTICE_SCORE, identityNoticesEnabled, qcNoticeFor } from './qcNotice.js';
@@ -112,6 +113,13 @@ describe('qcNoticeFor: when the chat speaks up (plan §3 C14)', () => {
     const bad = qcNoticeFor({ score: 0.3, issues: ['Garbled art.'], checkedAt: 1 }, marketPage(), { doc: doc(), quote });
     expect(bad).toMatchObject({ tone: 'warn' });
     expect(bad!.text.startsWith('Page 2 may need another pass: Garbled art.')).toBe(true);
+  });
+
+  it('a check that could not read the drawing says so in plain words, blames nothing and offers only the check again', () => {
+    const unread = { score: 0.5, issues: [`${UNREAD_CHECK} — balloons were placed from the layout; review them.`], checkedAt: 1 };
+    const notice = qcNoticeFor(unread, marketPage(), { doc: doc(), quote });
+    expect(notice).toMatchObject({ tone: 'info', text: "I couldn't check page 2, so have a look at it yourself." });
+    expect(notice!.fixes.map((f) => f.label)).toEqual(['Re-check page 2']);
   });
 
   it('a beat permutation is reported, never re-assigned: no script edit is offered, only a quoted redraw', () => {

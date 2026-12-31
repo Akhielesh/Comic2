@@ -84,11 +84,11 @@ export const recapRows = (doc: ComicDoc, opts: { drawingsLead?: boolean } = {}):
 
   const styleName = clean(doc.style.name);
   if (opts.drawingsLead) {
-    rows.push({ key: 'style', label: 'Look', value: `Your drawings${doc.style.status === 'locked' ? ' · locked' : ''}` });
+    rows.push({ key: 'style', label: 'Look', value: `Your drawings${doc.style.status === 'locked' ? ' · your choice' : ''}` });
   } else if (doc.style.status === 'empty' || !styleName) {
     rows.push({ key: 'style', label: 'Look', value: 'Not chosen yet — pick a preset (free), or I can draw a few options to compare.', open: true });
   } else {
-    rows.push({ key: 'style', label: 'Look', value: `${clip(styleName, 60)}${doc.style.status === 'locked' ? ' · locked' : ''}` });
+    rows.push({ key: 'style', label: 'Look', value: `${clip(styleName, 60)}${doc.style.status === 'locked' ? ' · your choice' : ''}` });
   }
   return rows;
 };

@@ -140,6 +140,21 @@ describe('draftPageCount', () => {
   });
 });
 
+describe('statedPageCount reads the ways people really type a length', () => {
+  it.each([
+    'a comic with about 14 pages about a robot', 'roughly 14 pages', '14pages', '14 pgs', 'I need 14 pages', 'make me 14 pages', 'it should be 14 pages', 'I want it to be 14 pages',
+    '14 pages including the cover', '14 pages with a cover', 'at least 14 pages', 'no more than 14 pages', 'it has to be 14 pages', 'can you make it into 14 pages', 'make the comic 14 pages',
+    '14 pages of a robot learning to dance', 'total 14 pages', 'total pages: 14', 'page count 14', 'Pages: 14, in colour', 'let’s do 14 pages', 'go for 14 pages', '14-pager', 'a 14 pages long comic', 'comic 14 pages',
+    'fourteen pages please', 'around fourteen pages with a front cover and a back cover', 'I would like to have 14 pages', 'I want 14 pages for this', 'a comic about a dog. 14 pages. funny'
+  ])('%s', (text) => expect(statedPageCount(text)).toBe(14));
+  it('a dozen is 12', () => expect(statedPageCount('a dozen pages')).toBe(12));
+  it.each([
+    'she read 40 pages of her diary', 'he tears out 3 pages of the book', 'redraw 2 pages', 'the first 3 pages are great', 'the book in the story has 300 pages', 'a wizard with a 500 page spellbook', 'make 2 pages darker',
+    'the last 2 pages need more action', 'write 3 more pages', 'add 4 pages', 'remove 2 pages', 'on pages 3 and 4', 'He finds 12 pages with strange drawings', 'I need 2 pages redrawn', 'make it 2 pages longer', 'make it 4 pages shorter please',
+    'redraw pages: 3', 'pages: 3, 4 are dark', 'only 2 pages are done', 'make me 2 pages darker', 'I need 2 pages with more action', 'we need 2 pages that show the chase', 'give me 2 pages in another style', '2 pages of a fight'
+  ])('%s asks for no length', (text) => expect(statedPageCount(text)).toBeUndefined());
+});
+
 describe('formatUntouched', () => {
   it('the default format (any language) is untouched; any other choice is the person’s', () => {
     expect(formatUntouched(DEFAULT_FORMAT)).toBe(true);

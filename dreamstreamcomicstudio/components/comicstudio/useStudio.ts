@@ -2294,14 +2294,16 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     (action: ClientAction) => {
       if (!action || typeof action !== 'object') return;
       switch (action.type) {
-        case 'open_reader':
+        case 'open_reader': {
+          // "Read from here": a page of this comic, by id (the Read tab finds its place in the book).
+          const fromPage = typeof action.pageId === 'string' && action.pageId ? action.pageId : undefined;
           setTab('read');
           // "Read to me": unlock speech inside this tap (iOS Safari only lets a gesture start it), then read aloud.
           if (action.readAloud) unlockSpeech();
           // The Read tab host opens the immersive reader (or Guided View) on a new request.
           setReaderRequest((prev) => ({
             seq: (prev?.seq ?? 0) + 1,
-            immersive: !!action.immersive || !!action.readAloud,
+            immersive: !!action.immersive || !!action.readAloud || !!fromPage,
             guided: !!action.guided,
             ...(action.intro ? { intro: true } : {}),
             ...(action.readAloud ? { readAloud: true } : {}),
@@ -2312,9 +2314,11 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
             // A Studio path's premiere on a comic that premiered before: "Your comic is ready" again (no write).
             ...(action.premiereAgain ? { premiereAgain: true } : {}),
             // The cast Table read (TR-1): the Read tab opens its sheet (cost and Approve live there).
-            ...(action.tableRead ? { tableRead: true } : {})
+            ...(action.tableRead ? { tableRead: true } : {}),
+            ...(fromPage ? { pageId: fromPage } : {})
           }));
           return;
+        }
         case 'open_page':
           if (typeof action.pageId === 'string' && action.pageId) openPage(action.pageId);
           return;

@@ -5,7 +5,7 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
-import type { Card, ComicDoc, Gate, Msg } from '../../../shared/comic/doc';
+import type { Card, ComicDoc, Gate, Msg, NextStep } from '../../../shared/comic/doc';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import { DOLLAR_CONTEXT, standardPageProviderUsd } from '../../../services/costDisplay';
 import { normalizeAllowanceStatus } from '../../../services/usageAllowance';
@@ -131,6 +131,22 @@ describe('conversation surfaces for a governed user', () => {
     expect(within(group).getByRole('button', { name: 'Read it' })).toBeInTheDocument();
     // A server label already in usage terms reads its price once.
     expect(chipLabel('Draw 2 pages · ≈4% of your usage', priceBadge(0.1, costFormat({ governed: true, pctPerUsd: 40 })))).toBe('Draw 2 pages');
+  });
+
+  it('every chip that spends says its price in usage words: the changed pages, the cover again, page 1 in 4 looks', () => {
+    const doc = makeSampleDoc({ gate: null, workPlan: null } as Partial<ComicDoc>);
+    const priced: [string, NextStep][] = [
+      ['Redraw the changed pages', { label: 'Redraw the changed pages', action: { type: 'render_pages', quotedUsd: 0.21 } as NextStep['action'], usd: 0.21 }],
+      ['Draw the cover again', { label: 'Draw the cover again', action: { type: 'render_cover', quotedUsd: 0.09 } as NextStep['action'], usd: 0.09 }],
+      ['See page 1 in 4 looks', { label: 'See page 1 in 4 looks', action: { type: 'render_style_options', pageId: 'pg_1', presetIds: ['a', 'b', 'c', 'd'], quotedUsd: 0 } as NextStep['action'], usd: 0.28 }]
+    ];
+    for (const [label, step] of priced) {
+      const { unmount } = render(<AssistantMessage msg={{ id: 'a1', role: 'assistant', text: 'Ready.', at: 1, nextSteps: [step] }} showSuggestions studio={makeFakeStudio({ doc: { ...doc, style: { ...doc.style, status: 'drafted', chosen: undefined } } })} />);
+      const group = screen.getByRole('group', { name: 'Next steps' });
+      expect(within(group).getByRole('button', { name: new RegExp(`^${label}, ≈[\\d.]+% of your usage$`) }), label).toBeInTheDocument();
+      expect(group.textContent, label).not.toMatch(/\$/);
+      unmount();
+    }
   });
 
   it('the plan list, panels and the savings badge never show dollars', () => {

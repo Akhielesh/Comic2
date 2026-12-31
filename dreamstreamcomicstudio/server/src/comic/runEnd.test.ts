@@ -4,14 +4,14 @@
 // Fakes only: no paid call, invented comics.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyRender, newId, type Card, type ComicDoc, type Msg, type NextStep, type RenderTarget } from '../../../shared/comic/doc.js';
-import { chipPolicy, FIX_A_PAGE, isKeepStep, KEEP_IT } from '../../../shared/comic/chipPolicy.js';
+import { chipPolicy, comicDone, FIX_A_PAGE, isKeepStep, KEEP_IT, REVIEW_MY_COMIC, SHARE_IT, UNREAD_CHECK } from '../../../shared/comic/chipPolicy.js';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import type { SpendAction } from '../../../shared/comic/ops.js';
 import { VOICE_CHOICES, type Voice } from '../../../shared/comic/voice.js';
 import { costFormatter, DOLLAR_VIEW } from './costText.js';
 import { commitWithMessage, JOB_TIMINGS, nextStepsFor, startAction, type RunActionOptions } from './jobs.js';
 import { fakeImages, newSession, plannedDoc, testContext, type TestContext } from './orchestrator.fakes.js';
-import { afterDrawingSteps, carriedRun, costSentence, finishedStory, lookSentence, resultInReply, runMessage, saidRanges, startedLine } from './runEnd.js';
+import { afterDrawingSteps, carriedRun, costSentence, finishedStory, lookSentence, resultInReply, runMessage, saidRanges, startedLine, uncheckedSentence } from './runEnd.js';
 import type { StudioSession } from './session.js';
 import { StudioError } from './types.js';
 import { studioLine, withoutStudioLine } from './voice/lines/index.js';
@@ -91,6 +91,29 @@ describe('the words', () => {
     expect(lookSentence([1, 2, 3, 4, 5, 6, 7])).toBe('Have a look at the 7 marked pages: they came out differently from the plan.');
   });
 
+  it('name the pages whose check could not read the drawing, and claim nothing about them', () => {
+    expect(uncheckedSentence([])).toBe('');
+    expect(uncheckedSentence([2])).toBe("I couldn't check page 2, so have a look at it yourself.");
+    expect(uncheckedSentence([5, 2, 2])).toBe("I couldn't check pages 2 and 5, so have a look at them yourself.");
+    expect(uncheckedSentence([1, 2, 3, 4, 5, 8, 11])).toBe("I couldn't check pages 1 to 5, 8 and 11, so have a look at them yourself.");
+    expect(uncheckedSentence([1, 2, 9])).toBe("I couldn't check pages 1, 2 and 9, so have a look at them yourself.");
+  });
+
+  it('say why, in the page’s own words: the most serious one leads, and without a note today’s sentence stays', () => {
+    const why = (notes: Record<number, { text: string; major: boolean }>) => (n: number) => notes[n] ?? null;
+    expect(lookSentence([7], why({ 7: { text: 'the boat has nobody steering it', major: true } }))).toBe('Have a look at page 7: the boat has nobody steering it.');
+    expect(lookSentence([7, 12], why({ 7: { text: 'the map is missing', major: false }, 12: { text: 'who is speaking?', major: true } }))).toBe('Have a look at pages 7 and 12. Page 12: who is speaking?');
+    expect(lookSentence([1, 2, 3, 4, 5, 6, 7], why({ 3: { text: 'the map is missing', major: false } }))).toBe('Have a look at the 7 marked pages. Page 3: the map is missing.');
+    // The pictures open on the first marked page, with its reason under it: the words above do not say it too.
+    expect(lookSentence([2, 4, 7], why({ 2: { text: 'the watch is missing', major: true }, 4: { text: 'the ladder has no rungs', major: false } }))).toBe('Have a look at pages 2, 4 and 7.');
+    expect(lookSentence([7], why({ 7: { text: 'x'.repeat(200), major: true } }))).toBe('Have a look at page 7: it came out differently from the plan.');
+    expect(lookSentence([7], why({}))).toBe('Have a look at page 7: it came out differently from the plan.');
+    // The sentence is kept when a finished book tells its story once.
+    expect(finishedStory('All 12 pages are drawn. That cost about $1.10. Have a look at page 7: the boat has nobody steering it.', 'Your comic is finished.')).toBe(
+      'Your comic is finished.\n\nHave a look at page 7: the boat has nobody steering it.'
+    );
+  });
+
   it('drop the studio’s own “drawing now” line once it is over, in every voice, and nothing the Director wrote', () => {
     for (const voice of VOICE_CHOICES as readonly Voice[]) {
       for (const seed of ['a', 'b', 'c', 'd', 'e']) {
@@ -117,6 +140,37 @@ describe('one story per run', () => {
     expect(m.text).not.toMatch(/—|–|sheet|render/i);
     // After the last page: one next step, and "Fix a page" as the quiet other.
     expect(labels(m.nextSteps).slice(0, 2)).toEqual(['Make the cover', FIX_A_PAGE.label]);
+  });
+
+  it('one page with a check card of its own: the card says the fault, the sentence does not say it again', async () => {
+    vi.mocked(analyzePageRender).mockResolvedValue({ qc: { score: 0.6, issues: ['The map is missing.'], checkedAt: 1 }, balloons: [], model: 'vision-x' });
+    const { session, ctx } = setup();
+    await tap(ctx, { type: 'render_pages', pageIds: ['pg_1'] });
+    const last = at(conv(session), -1);
+    expect(JSON.stringify(last.cards)).toContain('The map is missing');
+    expect(last.text).toMatch(/^Page 1 is drawn\. That cost \$0\.\d\d\.$/);
+  });
+
+  it('a check that read nothing is told as that, on a card for one page and in a sentence for several', async () => {
+    vi.mocked(analyzePageRender).mockResolvedValue({ qc: { score: 0.5, issues: [`${UNREAD_CHECK} — balloons were placed from the layout; review them.`], checkedAt: 1 }, balloons: [], model: 'vision-x' });
+    const one = setup();
+    await tap(one.ctx, { type: 'render_pages', pageIds: ['pg_1'] });
+    const told = at(conv(one.session), -1);
+    expect(told.cards!.find((c) => c.type === 'notice')).toMatchObject({ text: "I couldn't check page 1, so have a look at it yourself." });
+    expect(told.text).not.toContain('differently');
+    const all = setup();
+    await tap(all.ctx, { type: 'render_pages' });
+    const { text, cards } = at(conv(all.session), -1);
+    expect(text).toMatch(/^All 3 pages are drawn\. .*I couldn't check pages 1 to 3, so have a look at them yourself\.$/s);
+    expect(JSON.stringify([text, cards])).not.toMatch(/Automatic page check|differently/);
+  });
+
+  it('the cover that finishes the book closes with the finished book’s own steps', async () => {
+    const { session, ctx } = setup();
+    await tap(ctx, { type: 'render_pages' });
+    await tap(ctx, { type: 'render_cover' });
+    expect(comicDone(session.doc)).toBe(true);
+    expect(labels(at(conv(session), -1).nextSteps)).toEqual(expect.arrayContaining(['Read it', FIX_A_PAGE.label]));
   });
 
   it('a person who sees a share of usage never reads dollars', async () => {
@@ -224,7 +278,7 @@ describe('the pages to look at', () => {
     const { session, ctx } = setup();
     await tap(ctx, { type: 'render_pages' });
     const [m] = conv(session);
-    expect(m.text).toMatch(/ Have a look at pages 1 and 3: they came out differently from the plan\.$/);
+    expect(m.text).toMatch(/ Have a look at pages 1 and 3\.$/);
     expect(m.cards!.map((c) => c.type)).toEqual(['renders']);
     expect(rendersOf(m)[0].attention).toEqual([
       { pageId: 'pg_1', why: 'layout' },
@@ -324,6 +378,11 @@ describe('one approval, one message', () => {
     expect(carriedRun(ran(), 101, targets('pg_2'))).toBeNull(); // another approval
     expect(carriedRun(ran({ runAt: undefined }), undefined, targets('pg_2'))).toBeNull();
     expect(carriedRun(ran({ nextSteps: [KEEP_IT] }), 100, [])).toBeNull();
+    // Chips that only open something never stop the next step; one that spends or says something does.
+    const carried = (nextSteps: NextStep[]) => !!carriedRun(ran({ nextSteps }), 100, targets('pg_2'));
+    expect(carried([{ label: 'Read it', client: { type: 'open_reader' } }, FIX_A_PAGE, SHARE_IT])).toBe(true);
+    expect(carried([{ label: 'Redraw page 1', action: { type: 'render_pages', pageIds: ['pg_1'], force: true }, usd: 0.07 }])).toBe(false);
+    expect(carried([FIX_A_PAGE, REVIEW_MY_COMIC])).toBe(false);
     expect(carriedRun(ran({}, { attention: [{ pageId: 'pg_1', why: 'failed' }] }), 100, [])).toBeNull();
     // A page to look at is carried along with its mark.
     expect(carriedRun(ran({}, { attention: [{ pageId: 'pg_1', why: 'layout' }] }), 100, [{ kind: 'cover' }])).toMatchObject({ attention: [{ pageId: 'pg_1', why: 'layout' }] });

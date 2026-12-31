@@ -22,7 +22,7 @@ describe('LockLine', () => {
     const listen = (e: Event) => asked.push((e as CustomEvent).detail);
     window.addEventListener(OPEN_MODEL_PICKER_EVENT, listen);
     render(<LockLine doc={doc} />);
-    expect(screen.getByText('Drawn with Nano Banana 2.1 · locked for this comic')).toBeInTheDocument();
+    expect(screen.getByText('Drawn with Nano Banana 2.1 · used for every picture in this comic')).toBeInTheDocument();
     expect(screen.getByText('Nano Banana 3 is out, at the same price. This comic stays on Nano Banana 2.1 unless you change it.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button'));
     window.removeEventListener(OPEN_MODEL_PICKER_EVENT, listen);
