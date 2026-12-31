@@ -1374,6 +1374,10 @@ export const ComicStudioShell: React.FC<
     };
     return {
       ...studio,
+      setTab: (tab: BoardTab) => {
+        standDown();
+        setTab(tab);
+      },
       openPage: (pageId: string | null) => {
         if (pageId) standDown();
         openPage(pageId);
@@ -1381,7 +1385,7 @@ export const ComicStudioShell: React.FC<
       runClientAction: go,
       runNextStep: async (step: NextStep) => (step?.client && !step.action ? go(step.client) : studio.runNextStep(step))
     };
-  }, [studio, openPage, runClientAction]);
+  }, [studio, setTab, openPage, runClientAction]);
   // A page image that fails (an expired signed URL) asks for fresh URLs — at most once per
   // READER_REFRESH_MS. A genuinely broken image must never become an error → refresh → reload →
   // error loop that hammers /api and keeps the sleeping backend awake.

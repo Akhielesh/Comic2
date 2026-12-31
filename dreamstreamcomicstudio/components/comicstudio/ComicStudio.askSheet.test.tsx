@@ -154,6 +154,18 @@ describe('a place on the board, opened from the Ask sheet', () => {
     await waitFor(() => expect(askSheet()).toBeNull());
     await holdsTheScreen(place);
   }, 60_000);
+
+  it('"View" on a run’s card: the sheet stands down, and the tab with its pictures has the screen', async () => {
+    const doc = comic();
+    const who = doc.cast[0];
+    who.sheet = { ...who.sheet, status: 'ready', history: [], asset: picture('sheet_1', AT), updatedAt: AT };
+    doc.conversation = [...doc.conversation, { id: 'm_cast', role: 'assistant', text: 'Drawn.', at: AT + 20, cards: [{ type: 'renders', id: 'card_cast', label: 'Drawing a character', targets: [{ kind: 'sheet', id: who.id }] }] }];
+    const sheet = await openSheet(doc);
+    await tap(within(sheet).getByRole('button', { name: new RegExp(`^View .*${who.name}`, 'i') }));
+    await waitFor(() => expect(askSheet()).toBeNull());
+    await holdsTheScreen(() => document.getElementById('board-panel'));
+    expect(screen.getByRole('tabpanel', { name: 'Cast workspace' })).toBe(document.getElementById('board-panel'));
+  }, 60_000);
 });
 
 /** The ladder's steps (index.css), as a class spells them: `z-[86]` or `z-[var(--ds-z-sheet)]`. */
