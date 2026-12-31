@@ -1776,7 +1776,7 @@ export const ComicStudioShell: React.FC<
         </div>
       </main>
 
-      {navigationOverlay && <SideSheet open={navigationOpen} onClose={() => setNavigationOpen(false)} label={PANEL_LABEL} title="Comic Studio" side="left" width={288} modal anchorRef={navigationButton}>
+      {navigationOverlay && <SideSheet open={navigationOpen} onClose={() => setNavigationOpen(false)} label={PANEL_LABEL} title={inAppWebView() ? 'Comic Studio' : doc.brief.title || 'This comic'} side="left" width={288} modal anchorRef={navigationButton}>
         {sidePanel(false, true)}
       </SideSheet>}
 
