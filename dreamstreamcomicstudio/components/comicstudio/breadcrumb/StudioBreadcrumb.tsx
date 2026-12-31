@@ -153,9 +153,10 @@ export const TitleField: React.FC<{ title: string; onCommit: (title: string) => 
           aria-describedby={next.hint ? lineId : undefined}
           data-title-next
           className={cn(
-            'relative inline-flex min-w-0 max-w-full items-center gap-1 rounded-[var(--ds-radius-control)] px-2 pb-1 text-left text-[11px] font-medium leading-[13px] text-[var(--ds-ink)] group-has-[input:focus]/title:invisible',
-            // The finger's area: this line and 10 px under it, past the header's edge.
-            "after:absolute after:inset-x-0 after:-bottom-2.5 after:top-0 after:content-['']",
+            // 24 px tall, the smallest a target may be: 17 px of it is the header's second line, the rest hangs under it.
+            'relative -mb-[7px] inline-flex min-h-6 min-w-0 max-w-full items-start gap-1 rounded-[var(--ds-radius-control)] px-2 text-left text-[11px] font-medium leading-[13px] text-[var(--ds-ink)] group-has-[input:focus]/title:invisible',
+            // The finger's area reaches a little further, past the header's edge.
+            "after:absolute after:inset-x-0 after:-bottom-[3px] after:top-0 after:content-['']",
             FOCUS_RING
           )}
         >
