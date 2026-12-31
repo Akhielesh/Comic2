@@ -63,7 +63,10 @@ export const StyleChoiceCard: React.FC<{ card: StyleChoiceData; studio: ComicStu
   const looks = newestLooks(doc);
   const page = looks[0]?.pageId ? findPage(doc, looks[0].pageId) : undefined;
   const kind = page ? 'page' : 'style_option';
-  const chosenId = chosenLookId(doc);
+  // While the person's drawings lead, no drawn look is the look; using one is the person asking to replace that
+  // (style-from-drawings.md): the drawings stay in Style.
+  const led = samplesLed(doc, styleSamplesOn(studio.caps));
+  const chosenId = led ? null : chosenLookId(doc);
   const chosen = looks.find((o) => o.id === chosenId);
   const waiting = looksWaiting(doc);
   const drawing = looks.filter(isBusy).length;
@@ -75,8 +78,7 @@ export const StyleChoiceCard: React.FC<{ card: StyleChoiceData; studio: ComicStu
   const { typicalSec } = tileModel(doc, kind);
   const aspect = page ? doc.format.pageAspect.replace(':', ' / ') : '4 / 5';
 
-  // A tap is the person asking to replace the look their drawings lead (style-from-drawings.md): they stay in Style.
-  const switchFrom = samplesLed(doc, styleSamplesOn(studio.caps)) ? { switchFrom: 'samples' as const } : {};
+  const switchFrom = led ? { switchFrom: 'samples' as const } : {};
   const pick = async (option: StyleOption) => {
     setAsking(null);
     await run(`pick:${option.id}`, { type: 'pick_style', optionId: option.id, ...switchFrom });

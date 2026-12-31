@@ -609,6 +609,19 @@ describe('StyleTab', () => {
     expect(within(screen.getAllByTestId('style-option')[0]).queryByText('Your look')).toBeNull();
   });
 
+  it('while the person’s drawings lead, a drawn look used before is not "Your look": it opens large and can be used again', async () => {
+    const doc = makeSampleDoc((d) => {
+      const [heroic] = d.style.options;
+      d.style = { ...d.style, status: 'locked', name: heroic.name, spec: heroic.spec, board: heroic.render.asset, lead: 'samples', strength: 'exact', refs: [asset('u/style/d1.png')] };
+    });
+    const studio = makeStudio(doc, { caps: { ...DEFAULT_CAPS, styleSamples: true } });
+    render(<StyleTab studio={studio} doc={doc} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
+    expect(within(screen.getAllByTestId('style-option')[0]).queryByText('Your look')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'See Heroic large' }));
+    expect(within(await screen.findByRole('dialog', { name: 'Looks drawn for your story' })).getByRole('button', { name: 'Use this look' })).toBeEnabled();
+  });
+
   it('with pages drawn, using a look from its large picture asks once; Keep gives the picture the focus back, Switch uses it with Undo', async () => {
     const doc = makeSampleDoc((d) => {
       d.style.status = 'drafted';

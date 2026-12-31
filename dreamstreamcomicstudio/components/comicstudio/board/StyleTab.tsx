@@ -180,8 +180,8 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
   // The samples and the writer call that thinks of them: the server's estimate for this action.
   const drawPrice = pageLooks ? pageLooks.usd : quoteStyleOptions(doc, STYLE_DIRECTIONS, byok, false, prices);
   const refs = style.refs?.length ?? 0;
-  // The same answer the chat's card and the Book card give.
-  const chosenId = chosenLookId(doc);
+  // The same answer the chat's card and the Book card give. While the person's drawings lead, no drawn look is the look.
+  const chosenId = sw.led ? null : chosenLookId(doc);
   const large = style.options.filter((o) => lookPictureOf(o, rating) === 'open');
   const openAt = large.findIndex((o) => o.id === open);
 

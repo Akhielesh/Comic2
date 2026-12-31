@@ -313,6 +313,17 @@ describe('older sets: small samples of one moment', () => {
     await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'opt_a', switchFrom: 'samples' }));
   });
 
+  it('while the drawings lead, a look used before them is not the look: it is offered again', async () => {
+    const doc = choose(pageDoc(), 1);
+    doc.style = { ...doc.style, lead: 'samples', refs: [{ path: 'u/s/d1.png', source: 'upload', at: 1, w: 800, h: 800, photo: false }] };
+    const studio = show(doc, { caps: { ...DEFAULT_CAPS, styleSamples: true } });
+    expect(screen.queryByText(/Your book now uses/)).toBeNull();
+    fireEvent.click(within(await openLook('Webtoon')).getByRole('button', { name: 'Use this look' }));
+    const ask = screen.queryByRole('alertdialog');
+    if (ask) fireEvent.click(within(ask).getByRole('button', { name: 'Switch look' }));
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'lk_1', switchFrom: 'samples' }));
+  });
+
   it('a file whose small copy is broken still opens (no dead picture)', () => {
     const doc = samplesDoc();
     show(doc, { isUnsignable: vi.fn(() => false) });

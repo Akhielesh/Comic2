@@ -3,7 +3,7 @@
 // drawn there is nothing to ask, also when a look was chosen before: the new one applies at once, with Undo. `words`: a
 // drawn look says its own (style/lookPick.ts: the page its picture becomes isn't one that stays).
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { cn } from '../../../lib/utils';
 import { INK, MUTED, OVERLAY, RADIUS_PANEL } from '../../chat/studioDesign';
@@ -35,6 +35,7 @@ export const SwitchLook: React.FC<SwitchLookProps> = ({ doc, to, words, onSwitch
   const primary = useRef<HTMLButtonElement>(null);
   const back = useRef(returnFocus);
   back.current = returnFocus;
+  const wordsId = useId();
   const from = doc.style.name?.trim();
   // The question takes the focus, and it goes back to the look that was pressed when the answer is no.
   useEffect(() => {
@@ -52,7 +53,7 @@ export const SwitchLook: React.FC<SwitchLookProps> = ({ doc, to, words, onSwitch
       ref={root}
       role="alertdialog"
       aria-label={`Switch to ${to.name}?`}
-      aria-describedby="switch-look-words"
+      aria-describedby={wordsId}
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return;
         e.preventDefault();
@@ -63,7 +64,7 @@ export const SwitchLook: React.FC<SwitchLookProps> = ({ doc, to, words, onSwitch
     >
       <div className="min-w-0 flex-1 basis-[18rem]">
         <p className={cn('m-0 text-[15px] font-semibold leading-snug', INK)}>Switch to {to.name}?</p>
-        <p id="switch-look-words" className={cn('m-0 mt-1 text-[13px] leading-snug', MUTED)}>
+        <p id={wordsId} className={cn('m-0 mt-1 text-[13px] leading-snug', MUTED)}>
           {words ?? switchWords(doc)}
         </p>
       </div>
