@@ -48,6 +48,7 @@ vi.mock('../services/invites', () => ({ getReferral: vi.fn(async () => null), se
 vi.mock('./admin/AdminConsole', () => ({ AdminConsole: () => null }));
 vi.mock('./ApiConfiguration', () => ({ ApiConfiguration: () => null }));
 vi.mock('./account/StudiosAccess', () => ({ StudiosAccess: () => null }));
+vi.mock('./account/GithubAccountCard', () => ({ GithubAccountCard: () => null }));
 vi.mock('./RedeemInvite', () => ({ RedeemInvite: () => null }));
 
 const { AccountSettings } = await import('./AccountSettings');

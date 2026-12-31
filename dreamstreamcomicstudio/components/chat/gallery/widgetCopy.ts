@@ -93,6 +93,9 @@ export const WIDGET_COPY: Record<string, WidgetCopy> = {
   metric_board: { label: 'Key numbers', line: 'The few figures that matter and which way they moved.', needs: ['work'] },
   goal_tracker: { label: 'Goal tracker', line: 'A goal split into dated steps you can tick off.', needs: ['work', 'study'] },
   code_review: { label: 'Code review', line: 'What to fix in your code, with the change to make.', needs: ['work'] },
+  github_action: { label: 'New GitHub repository', line: 'What it wants to do on GitHub. Nothing happens until you press the button.', needs: ['work'] },
+  github_workspace: { label: 'Code on GitHub', line: 'The files it changed, the branch and the pull request, ready to open.', needs: ['work'] },
+  github_run: { label: 'Run on GitHub', line: 'Whether your code works: each step, the output and a link.', needs: ['work'] },
   clarify: { label: 'Quick questions', line: 'A few taps to tell the assistant what you mean.', needs: ['work'] },
 
   // Cook. The recipe demo is a `document` above, so it leads.

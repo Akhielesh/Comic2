@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createDataset, listDatasets, loadDatasets, removeDataset, resetDatasetsForTests } from '../../../../services/board/datasets';
 import { clearLocalOwner, setLocalOwner } from '../../../../services/localOwner';
+import { tellSignInReturned } from '../../../../services/signInReturns';
 import { blankData } from '../../../../shared/board/data/shapes';
 import { addDays, dayOf } from '../../../../shared/board/data/dates';
 import { newCard } from '../../../../shared/board/data/study';
@@ -16,7 +17,8 @@ import { sampleMails } from '../boardSamples';
 vi.mock('../../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 const fetchConnections = vi.hoisted(() => vi.fn());
 const connect = vi.hoisted(() => vi.fn());
-vi.mock('../../../../services/connectorsApi', () => ({ fetchConnections, connectGoogleServices: connect }));
+const completeSignIn = vi.hoisted(() => vi.fn());
+vi.mock('../../../../services/connectorsApi', () => ({ fetchConnections, connectGoogleServices: connect, completeSignIn }));
 
 const today = dayOf(new Date());
 const show = (tool: string, view: string, size: TileSize = 'l', onImport = vi.fn()) => {
@@ -158,6 +160,70 @@ describe('tiles that hold the person\u2019s own data', () => {
     show('important_mail', 'list');
     expect(await screen.findByRole('button', { name: 'Connect Gmail' }, { timeout: 8000 })).toBeTruthy();
     expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+  });
+
+  it('connects Gmail in its own window, finishes the sign-in and looks again', async () => {
+    fetchConnections.mockResolvedValue([]);
+    connect.mockResolvedValue({ authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth' });
+    const popup = { document: { title: '', body: { textContent: '' } }, location: { href: '' }, close: vi.fn(), closed: false };
+    const open = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+    const answer = async (reply: object) => {
+      popup.location.href = '';
+      completeSignIn.mockResolvedValue(reply);
+      fireEvent.click(await screen.findByRole('button', { name: 'Connect Gmail' }, { timeout: 8000 }));
+      await waitFor(() => expect(popup.location.href).toBe('https://accounts.google.com/o/oauth2/v2/auth'));
+      expect(screen.getByRole('button', { name: 'Waiting for Google' })).toBeDisabled();
+      const reads = fetchConnections.mock.calls.length;
+      await act(async () => void window.dispatchEvent(new MessageEvent('message', { data: { type: 'connector-oauth-result', grant: 'g'.repeat(43) }, source: popup as unknown as Window })));
+      await waitFor(() => expect(fetchConnections).toHaveBeenCalledTimes(reads + 1));
+    };
+    show('important_mail', 'list');
+    await answer({ ok: true, connected: ['gmail'] });
+    expect(connect).toHaveBeenCalledWith(['gmail'], { browserChallenge: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) });
+    expect(completeSignIn).toHaveBeenCalledWith('g'.repeat(43), expect.any(String));
+    expect(screen.queryByText('Gmail was not connected')).toBeNull();
+    await answer({ ok: false, connected: [], error: 'missing_permissions' });
+    expect(await screen.findByText('Gmail was not connected')).toBeTruthy();
+    open.mockRestore();
+  });
+
+  it('stops waiting for Google after three minutes, says that the window can still be finished and leaves it open', async () => {
+    fetchConnections.mockResolvedValue([]);
+    connect.mockResolvedValue({ authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth' });
+    const popup = { document: { title: '', body: { textContent: '' } }, location: { href: '' }, close: vi.fn(), closed: false };
+    const open = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+    show('important_mail', 'list');
+    const button = await screen.findByRole('button', { name: 'Connect Gmail' }, { timeout: 8000 });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      fireEvent.click(button);
+      await waitFor(() => expect(popup.location.href).toContain('accounts.google.com'));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(3 * 60_000)));
+      expect(await screen.findByText(/You can still finish in the window that opened/)).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Connect Gmail' })).toBeEnabled();
+      // The words go once the account is there. A GitHub sign-in that ends meanwhile says nothing about Google's window.
+      act(() => tellSignInReturned({ provider: 'github', linked: true }));
+      expect(screen.getByText(/You can still finish in the window that opened/)).toBeTruthy();
+      act(() => tellSignInReturned({ provider: 'google', linked: true }));
+      await waitFor(() => expect(screen.queryByText(/You can still finish in the window that opened/)).toBeNull());
+      popup.location.href = '';
+      fireEvent.click(await screen.findByRole('button', { name: 'Connect Gmail' }));
+      await waitFor(() => expect(popup.location.href).toContain('accounts.google.com'));
+      cleanup();
+      expect(popup.close).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      open.mockRestore();
+    }
+  });
+
+  it('reads who is connected again when a sign-in it no longer waited for has linked an account', async () => {
+    fetchConnections.mockResolvedValue([]);
+    show('important_mail', 'list');
+    await screen.findByRole('button', { name: 'Connect Gmail' }, { timeout: 8000 });
+    const reads = fetchConnections.mock.calls.length;
+    act(() => tellSignInReturned({ provider: 'google', linked: true }));
+    await waitFor(() => expect(fetchConnections.mock.calls.length).toBe(reads + 1));
   });
 
   it('says why each email is there, and keeps only an id when one is snoozed', async () => {

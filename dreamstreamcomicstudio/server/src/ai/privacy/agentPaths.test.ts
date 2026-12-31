@@ -45,7 +45,7 @@ const MARKED = [
   { role: 'user' as const, content: 'And the weather on Friday?' }
 ];
 const planOf = (...agents: string[]) => JSON.stringify(agents.map((agent) => ({ agent, task: `do ${agent}` })));
-const CONNECTOR = /^(gmail_|drive_|calendar_|sheets_|connected_data_|maps_lookup|nango_call_api)/;
+const CONNECTOR = /^(gmail_|drive_|calendar_|sheets_|repo_|connected_data_|maps_lookup|nango_call_api)/;
 
 beforeEach(() => {
   calls.list = [];

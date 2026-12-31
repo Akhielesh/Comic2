@@ -1,17 +1,24 @@
 // Connect dialog — the 2–3 click connect flow. OAuth connectors show a least-privilege
 // scope preview + a single "Connect" button that launches the consent popup; API-key
-// connectors show a key field (optional when a platform key is configured).
+// connectors show a key field (optional when a platform key is configured). GitHub has its
+// own body: the sign-in window or a token, the same panel its cards in chat show.
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { X, ShieldCheck, KeyRound, ExternalLink, Loader2 } from 'lucide-react';
 import { ModalPortal } from '../modals/ModalPortal';
 import { ConnectorIcon } from './connectorIcons';
-import type { CatalogEntry } from '../../services/connectorsApi';
+import type { CatalogEntry, ConnectionSummary } from '../../services/connectorsApi';
+import { GithubConnectPanel } from './GithubConnectPanel';
+import { isGithubEntry, signInReady, useGithubConnect } from './useGithubConnect';
 
 interface ConnectDialogProps {
   entry: CatalogEntry;
   submitting: boolean;
+  /** Who is linked already (GitHub: to tell a newly linked account from one that was there). */
+  connections?: readonly ConnectionSummary[];
   onSubmit: (apiKey?: string) => void;
+  /** GitHub links itself in here; the others go through `onSubmit`. */
+  onConnected?: (connection: ConnectionSummary) => void;
   onClose: () => void;
 }
 
@@ -20,20 +27,40 @@ const prettyScope = (scope: string): string => {
   return tail.replace(/\.(readonly|read)$/i, ' (read-only)').replace(/\./g, ' ');
 };
 
-export const ConnectDialog: React.FC<ConnectDialogProps> = ({ entry, submitting, onSubmit, onClose }) => {
+interface GithubBodyProps {
+  entry: CatalogEntry;
+  connections: readonly ConnectionSummary[];
+  onConnected?: (connection: ConnectionSummary) => void;
+  onBusy: (busy: boolean) => void;
+}
+const GithubBody: React.FC<GithubBodyProps> = ({ entry, connections, onConnected, onBusy }) => {
+  const github = useGithubConnect({ known: { oauthReady: signInReady(entry), connections } });
+  const busy = github.busy !== null;
+  // Before the paint: the dialog is free as soon as its words say that the sign-in is over.
+  useLayoutEffect(() => onBusy(busy), [busy, onBusy]);
+  return <GithubConnectPanel github={github} onConnected={onConnected} />;
+};
+
+export const ConnectDialog: React.FC<ConnectDialogProps> = ({ entry, submitting, connections = [], onSubmit, onConnected, onClose }) => {
   const [apiKey, setApiKey] = useState('');
   const isApiKey = entry.authType === 'api_key';
+  const isGithub = isGithubEntry(entry);
   const dialogRef = useRef<HTMLDivElement>(null);
+  // While GitHub's window is open the person is at work in it: "Stop waiting" ends that, a click beside the dialog does not.
+  const [githubBusy, setGithubBusy] = useState(false);
+  const locked = submitting || githubBusy;
 
-  // Focus trap entry + Escape to close.
+  useEffect(() => dialogRef.current?.querySelector<HTMLElement>('button, input')?.focus(), []);
+  // Escape is for this dialog alone: one that it stands on would close with it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submitting) onClose();
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      if (!locked) onClose();
     };
-    window.addEventListener('keydown', onKey);
-    dialogRef.current?.querySelector<HTMLElement>('button, input')?.focus();
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, submitting]);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose, locked]);
 
   return (
     <ModalPortal>
@@ -43,12 +70,12 @@ export const ConnectDialog: React.FC<ConnectDialogProps> = ({ entry, submitting,
         aria-modal="true"
         aria-labelledby="connect-dialog-title"
         onMouseDown={(e) => {
-          if (e.target === e.currentTarget && !submitting) onClose();
+          if (e.target === e.currentTarget && !locked) onClose();
         }}
       >
         <div
           ref={dialogRef}
-          className="w-full max-w-md rounded-2xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] shadow-xl backdrop-blur-xl"
+          className="max-h-full w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] shadow-xl backdrop-blur-xl"
         >
           <div className="flex items-start gap-3 p-5 border-b border-[var(--ds-hairline-soft)]">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--ds-accent-soft)] text-[var(--ds-accent)]">
@@ -63,7 +90,7 @@ export const ConnectDialog: React.FC<ConnectDialogProps> = ({ entry, submitting,
             <button
               type="button"
               onClick={onClose}
-              disabled={submitting}
+              disabled={locked}
               aria-label="Close"
               className="rounded-lg p-1 text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] disabled:opacity-50"
             >
@@ -72,7 +99,9 @@ export const ConnectDialog: React.FC<ConnectDialogProps> = ({ entry, submitting,
           </div>
 
           <div className="p-5 space-y-4">
-            {isApiKey ? (
+            {isGithub ? (
+              <GithubBody entry={entry} connections={connections} onConnected={onConnected} onBusy={setGithubBusy} />
+            ) : isApiKey ? (
               <div className="space-y-2">
                 <label htmlFor="connector-api-key" className="flex items-center gap-2 text-sm font-medium text-[var(--ds-ink)]">
                   <KeyRound className="h-4 w-4 text-[var(--ds-muted)]" /> API key
@@ -123,20 +152,22 @@ export const ConnectDialog: React.FC<ConnectDialogProps> = ({ entry, submitting,
             <button
               type="button"
               onClick={onClose}
-              disabled={submitting}
+              disabled={locked}
               className="rounded-xl px-4 py-2 text-sm font-medium text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] disabled:opacity-50"
             >
               Cancel
             </button>
-            <button
-              type="button"
-              onClick={() => onSubmit(isApiKey ? apiKey.trim() || undefined : undefined)}
-              disabled={submitting}
-              className="inline-flex items-center gap-2 rounded-xl bg-[var(--ds-accent)] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-[var(--ds-accent-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--ds-focus)] disabled:opacity-60"
-            >
-              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ExternalLink className="h-4 w-4" />}
-              {isApiKey ? 'Save & connect' : `Connect ${entry.displayName}`}
-            </button>
+            {!isGithub && (
+              <button
+                type="button"
+                onClick={() => onSubmit(isApiKey ? apiKey.trim() || undefined : undefined)}
+                disabled={submitting}
+                className="inline-flex items-center gap-2 rounded-xl bg-[var(--ds-accent)] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-[var(--ds-accent-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--ds-focus)] disabled:opacity-60"
+              >
+                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ExternalLink className="h-4 w-4" />}
+                {isApiKey ? 'Save & connect' : `Connect ${entry.displayName}`}
+              </button>
+            )}
           </div>
         </div>
       </div>

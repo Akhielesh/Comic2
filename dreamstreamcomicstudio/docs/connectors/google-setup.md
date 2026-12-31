@@ -267,6 +267,9 @@ GOOGLE_OAUTH_CLIENT_SECRET=<the Client secret from Part 5>
 
 - `GOOGLE_OAUTH_REDIRECT_URL` **must equal** the redirect URI you registered in Part 5.
 - `CONNECTORS_ENABLED` defaults to `true`; leave it unless you want to hide the feature.
+- A sign-in starts only on the app's own addresses
+  ([which ones](./github-setup.md#where-a-sign-in-can-start)). Production needs nothing here; a
+  local page's address goes in `CORS_ORIGIN`.
 - The container reads its env when it starts: let it sleep (15 min idle) or redeploy
   `dreamstream-api` so new values load.
 - *(Dormant Railway fallback only:)* the same names go in Railway → service → Variables.
@@ -349,7 +352,8 @@ resumes after drops. Recording bytes never touch our backend (10 MB body limit).
    `https://dreamstreamstudio.ai` **and `https://stream.dreamstreamstudio.ai`** (Stream Studio's
    own address) (on the dev client also `http://localhost:7000`) → **Save**.
    (`https://comic2.pages.dev` is optional — that host only redirects now.) The redirect URI
-   stays on the main domain: the consent popup finishes there and tells Stream Studio's window.
+   stays on the main domain: the consent popup returns there and hands a one-time answer to
+   Stream Studio's window, which finishes the sign-in.
 4. Same client → **Authorized redirect URIs:** confirm
    `https://dreamstreamstudio.ai/api/connectors/oauth/callback` is there, byte-for-byte.
 5. **Audience → Test users:** while Publishing status = Testing, add every Google account

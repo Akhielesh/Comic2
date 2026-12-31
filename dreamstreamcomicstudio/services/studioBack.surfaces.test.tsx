@@ -301,7 +301,8 @@ describe('the mic’s settings menu closes before the sheet it sits in', () => {
       // The next Back closes the sheet.
       expect(await back()).toBe('consumed');
       expect(screen.getByText('Board')).toBeTruthy();
-      expect(studioNavState()).toEqual({ canGoBack: false, modalOpen: false });
+      // Once the sheet's own history step has landed.
+      await waitFor(() => expect(studioNavState()).toEqual({ canGoBack: false, modalOpen: false }));
     } finally {
       if (hadMediaDevices) Object.defineProperty(navigator, 'mediaDevices', hadMediaDevices);
       else delete (navigator as unknown as { mediaDevices?: unknown }).mediaDevices;

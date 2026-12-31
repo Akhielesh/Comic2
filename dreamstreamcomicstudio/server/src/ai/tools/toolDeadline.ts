@@ -2,13 +2,17 @@
 // requests in a row (or a service that answers slowly forever) could still hold the whole round, so
 // the turn stops waiting, cancels the tool and tells the model there is no result.
 
-import type { ChatTool, ToolExecResult } from './types.js';
+import type { ChatTool, ToolExecResult, ToolTurn } from './types.js';
 
 export const TOOL_DEADLINE_MS = 12_000;
 const BUILD_DEADLINE_MS = 20_000;
 const REMOTE_DEADLINE_MS = 30_000;
 /** A whole script job. The runner limits its wait, start, downloads and run one by one (pyodideRunner.ts). */
 const SCRIPT_DEADLINE_MS = 90_000;
+/** Several GitHub calls in a row: a commit is a tree, a commit and a branch, and each may be retried once. */
+const REPO_DEADLINE_MS = 45_000;
+/** repo_run waits for the machine itself (tools/github.ts REPO_RUN_WAIT_MS); the rest is starting it and reading its output. */
+const REPO_RUN_DEADLINE_MS = 200_000;
 
 /**
  * Tools that set their own, longer limit: they run models or render, and cutting an agent run loses
@@ -25,6 +29,8 @@ const REMOTE = /^(?:mcp_|nango_)/;
 export const toolDeadlineMs = (name: string): number | undefined => {
   if (OWN_LIMIT.has(name)) return undefined;
   if (name === 'run_python') return SCRIPT_DEADLINE_MS;
+  if (name === 'repo_run') return REPO_RUN_DEADLINE_MS;
+  if (name.startsWith('repo_')) return REPO_DEADLINE_MS;
   if (REMOTE.test(name)) return REMOTE_DEADLINE_MS;
   return SEVERAL_LOOKUPS.test(name) ? BUILD_DEADLINE_MS : TOOL_DEADLINE_MS;
 };
@@ -45,13 +51,15 @@ export const runToolWithDeadline = async (
   tool: ChatTool,
   args: Record<string, unknown>,
   stop?: AbortSignal,
-  deadlineMs = toolDeadlineMs(tool.name)
+  deadlineMs = toolDeadlineMs(tool.name),
+  announce?: ToolTurn['announce']
 ): Promise<ToolExecResult> => {
-  if (!deadlineMs) return tool.execute(args, stop);
+  const turn: ToolTurn = { announce, stop };
+  if (!deadlineMs) return tool.execute(args, stop, turn);
   const cut = new AbortController();
   const signal = stop ? AbortSignal.any([stop, cut.signal]) : cut.signal;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const work = tool.execute(args, signal);
+  const work = tool.execute(args, signal, turn);
   // A tool that fails after it was cut off has nobody waiting for it.
   work.catch(() => undefined);
   try {

@@ -57,6 +57,7 @@ vi.mock('./admin/AdminConsole', () => ({ AdminConsole: () => null }));
 vi.mock('../services/productHost', async (orig) => ({ ...(await orig<object>()), isComicsHost: () => h.comicsHost }));
 vi.mock('./ApiConfiguration', () => ({ ApiConfiguration: () => 'Your own keys' }));
 vi.mock('./account/StudiosAccess', () => ({ StudiosAccess: () => null }));
+vi.mock('./account/GithubAccountCard', () => ({ GithubAccountCard: () => null }));
 vi.mock('./RedeemInvite', () => ({ RedeemInvite: () => 'Tester access' }));
 // The server can delete accounts, so Delete my account shows wherever Profile is allowed to hold it.
 vi.mock('../services/accountDeletion', () => ({ fetchDeletionStatus: vi.fn(async () => ({ available: true, status: 'active' })) }));

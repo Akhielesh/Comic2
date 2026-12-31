@@ -42,6 +42,7 @@ import { InviteHost } from './views/monitor/InviteHost';
 import { openInvite } from './monitor/invite';
 import { StudiosCard } from './components/StudiosCard';
 import { isMissed, CALLS_SEEN_KEY } from './views/callsBadge';
+import { driveErrorMessage, resumeConsents } from './driveUpload';
 import { SettingsView } from './views/SettingsView';
 import { StudioView } from './views/StudioView';
 import { SummaryView } from './views/SummaryView';
@@ -348,6 +349,8 @@ export function LiveApp() {
   useEffect(() => {
     void pullPrefsFromCloud();
     void sweepDiscardedRecordings();
+    // A Google window opened before a reload may still answer, as may one that nothing waits for any more.
+    resumeConsents((e) => push(driveErrorMessage(e), { icon: 'alert', duration: 5000 }));
   }, []);
 
   useEffect(() => {

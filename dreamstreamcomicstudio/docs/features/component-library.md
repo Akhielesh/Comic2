@@ -209,6 +209,9 @@ From `ARTIFACT_RENDERERS` (`ChatArtifacts.tsx:42-69`). Density-aware =
 | `trip_countdown` | `TripCountdown.tsx` | Live D/H/M/S countdown hero with destination weather strip + prep list. | yes | no |
 | `goal_tracker` | `GoalTracker.tsx` | /goal tracker: milestone timeline with persisted check-offs (`ds.goal.v1`), metric, next actions. | yes | yes |
 | `code_review` | `CodeReviewCard.tsx` | /code-review verdict card: severity-grouped findings, file:line chips, suggested fixes. | yes | yes |
+| `github_action` | `GithubActionCard.tsx` | Something on GitHub that waits for the person's button: link, create, allow, merge, open an issue, change a workflow file (see `github.md`). | yes | no |
+| `github_workspace` | `GithubWorkspaceCard.tsx` | Repository, branch, last commit, changed files and pull request, with links to GitHub, github.dev and Codespaces. | yes | no |
+| `github_run` | `GithubRunCard.tsx` | One run on the person's GitHub Actions: status, commands, steps, output, Check again (never on a timer). | yes | no |
 | `live_monitor` | `LiveMonitorCard.tsx` | /loop wrapper: reads one refreshable tool again on Refresh or when you come back after its cadence (never on a timer); embedded card inherits density. | yes | yes |
 
 ## Python runtime (the `code_exercise` playground)
@@ -265,6 +268,8 @@ action twice.
   board change by its id. So a card that moves while the answer is arriving, a Retry, another answer version and a list
   that repeats an added event all show it as added. Outcomes saved before this name only their place and are read
   through the card that stands there. A new card that acts gets its identity in `cardIdentity`.
+- `github_action` does the same (`pending` before the write, the outcome after it), so a repository, a merge or an issue
+  is never offered twice. Its identity is what it would change on GitHub, never how it is worded.
 - Add all holds every event of its run from the first write to that event's own (`beginArtifactWrite`), so another card
   of the answer never offers one that is still waiting its turn.
 - Calendar writes `pending` before each write and the outcome after it, so an N-row batch makes N+1 saves.

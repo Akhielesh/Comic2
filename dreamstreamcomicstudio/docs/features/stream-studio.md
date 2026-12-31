@@ -405,7 +405,8 @@ no-sign-in routes stay as fallbacks.)
 **only the files it created** — never the rest of the Drive — and is a *non-sensitive*
 scope (no restricted-scope review, no CASA). The read-only `google_drive` connector the
 chat uses is unchanged. Connecting reuses the app's existing Google OAuth + PKCE popup
-(`POST /api/connectors/google_drive_save/connect` → `/api/connectors/oauth/callback`).
+(`POST /api/connectors/google_drive_save/connect` → `/api/connectors/oauth/callback` →
+`POST /api/connectors/oauth/complete` from the page that opened it).
 
 **Upload path — bytes never touch our backend.**
 

@@ -76,6 +76,8 @@ import {
 import { clearOtherComicIdeaDrafts, seedComicIdeaDraft } from './components/comicstudio/comicIdeaDraft';
 import { forgetHeldStudioPath, holdStudioPath, parseStudioPath, takeHeldStudioPath, withoutSeeds, type StudioPath } from './services/studioPaths';
 import { useChatComicRequests } from './services/chatComicLink';
+import { finishReturn, watchSignIns } from './services/signInReturns';
+import type { ReceivedSignIn, SignInWords } from './services/connectorSignIn';
 import { forgetOtherIdentities, identityKey } from './services/sessionIdentity';
 import type { NewComicMode } from './components/ProjectDashboard';
 import type { PreparedImage } from './components/comicstudio/refs/downscale';
@@ -341,6 +343,16 @@ const ViewTitle: React.FC<{ view: string; ctx: ViewTitleContext; tabKey: string 
   return null;
 };
 
+/** How an account sign-in went. The sign-in window itself is done with, so there the words stay and say so. */
+const saySignIn = ({ connected, title, message }: SignInWords, inItsWindow = false): void => {
+  toast({
+    title,
+    message: inItsWindow ? [message, 'You can close this window.'].filter(Boolean).join(' ') : message,
+    tone: connected && !message ? 'healthy' : 'attention',
+    duration: inItsWindow ? 0 : TOAST_DURATION_MS
+  });
+};
+
 const App: React.FC = () => {
   const { user, loading: authLoading } = useAuth();
   // The main site's member hint cookie follows this tab's session (set while signed in, removed when this tab signs
@@ -441,27 +453,20 @@ const App: React.FC = () => {
   const keyboardInsetHost = currentView === 'comicstudio' || currentView === 'reader' || currentView === 'publiccomic' || (comicsHost.active && currentView === 'dashboard');
   useEffect(() => (keyboardInsetHost ? subscribeKeyboardInset(() => undefined) : undefined), [keyboardInsetHost]);
 
-  // Connector OAuth popup relay: when THIS page was opened as the Google consent popup
-  // (window.opener is set) and the callback bounced back with a result, post it to the
-  // opener (the Connectors UI in Chat settings) and close — independent of the active
-  // view, so it works now that Connectors lives in a settings tab rather than its own page.
+  // An answer to an account sign-in (Google, GitHub) that no page waits for any more: this page went to the provider itself,
+  // was reloaded meanwhile, or stopped waiting for the window (services/connectorSignIn.ts, loaded when there is an answer to
+  // wait for). It is finished once the person is known, in any view. When this page is the sign-in window, the tab that waits
+  // for the answer finishes it.
+  const [signInReturns, setSignInReturns] = useState<readonly ReceivedSignIn[]>([]);
   useEffect(() => {
-    if (typeof window === 'undefined' || !window.opener || window.opener === window) return;
-    const params = new URLSearchParams(window.location.search);
-    const connected = params.get('connected');
-    const error = params.get('connector_error');
-    if (!connected && !error) return;
-    // Stream Studio on its own host opens this popup too (Drive saving): tell it as well.
-    // The payload is only a nudge — the opener re-reads its status from the server.
-    for (const target of STREAM_HOST_ON ? [window.location.origin, STREAM_ORIGIN] : [window.location.origin]) {
-      try {
-        window.opener.postMessage({ type: 'connector-oauth-result', connected, error }, target);
-      } catch {
-        /* cross-origin opener; the opener's own polling will reconcile on close */
-      }
-    }
-    window.close();
+    const origins = STREAM_HOST_ON ? [window.location.origin, STREAM_ORIGIN] : [window.location.origin];
+    return watchSignIns(origins, (back) => setSignInReturns((waiting) => [...waiting, back]), (words) => saySignIn(words, true));
   }, []);
+  useEffect(() => {
+    if (authLoading || !signInReturns.length) return;
+    setSignInReturns([]);
+    for (const back of signInReturns) void finishReturn(back, !!user).then((words) => words && saySignIn(words));
+  }, [authLoading, signInReturns, user]);
 
   // Standalone Stream Studio accounts (confined, and stream_studio is the ONLY active
   // product) live in Stream Studio — send them there once (signed in, when it has its own

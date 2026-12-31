@@ -20,7 +20,10 @@ vi.mock('../contexts/AuthContext', () => ({
   useAuth: () => ({ user: h.user, signOut: vi.fn(), signOutAll: vi.fn(), signOutOthers: vi.fn(), resendVerificationEmail: vi.fn(), changePassword: vi.fn() })
 }));
 vi.mock('../services/supabase', () => ({
-  supabase: { storage: { from: () => ({ getPublicUrl: (p: string) => ({ data: { publicUrl: `https://cdn.example.invalid/${p}` } }) }) } }
+  supabase: {
+    auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => undefined } } }) },
+    storage: { from: () => ({ getPublicUrl: (p: string) => ({ data: { publicUrl: `https://cdn.example.invalid/${p}` } }) }) }
+  }
 }));
 vi.mock('../services/db', () => ({
   getUserProfile: vi.fn(async (id: string) => ({ id, ...h.rows[id] })),

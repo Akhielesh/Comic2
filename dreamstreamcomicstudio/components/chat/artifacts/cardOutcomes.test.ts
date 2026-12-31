@@ -1,7 +1,7 @@
 // A card that acts for the person keeps its outcome by what it would do, not by where it stands: outcomes saved by
 // older versions of the app (no identity, only a place) are still found, and one card never takes another one's.
 import { describe, expect, it } from 'vitest';
-import type { CalendarEventDraftArtifact, ChatArtifact } from '../../../apiTypes';
+import type { CalendarEventDraftArtifact, ChatArtifact, GithubActionArtifact } from '../../../apiTypes';
 import type { ChatArtifactState } from '../../../services/chatStorage';
 import { cardIdentity, namedOutcomes, outcomeOfCard } from './cardOutcomes';
 
@@ -50,6 +50,41 @@ describe('what identifies a card', () => {
     expect(cardIdentity({ type: 'live_board', data: { key: 'k', name: 'Home', tiles: [] } })).toBeUndefined();
     expect(cardIdentity({ type: 'weather', data: {} })).toBeUndefined();
     expect(cardIdentity({ type: 'clarify', data: null } as unknown as ChatArtifact)).toBeUndefined();
+  });
+});
+
+describe('what identifies a GitHub request', () => {
+  const ask = (request: GithubActionArtifact['request'], more: Partial<GithubActionArtifact> = {}): string | undefined =>
+    cardIdentity({ type: 'github_action', data: { connectionId: 'conn-1', account: 'octocat', request, ...more } });
+  const create = { kind: 'create_repo', name: 'Habit Tracker', private: true } as const;
+  const merge = { kind: 'merge_pull', repo: 'octocat/app', number: 3, title: 'T', headSha: 'abc', baseBranch: 'main' } as const;
+  const change = { kind: 'commit_automation', repo: 'octocat/app', branch: 'dreamstream/ci', message: 'CI', files: [{ path: '.github/workflows/a.yml', content: 'a' }] } as const;
+
+  it('a new repository by owner and name: not by its description, who can see it, or how the owner was written', () => {
+    const id = ask(create);
+    expect(id).toBeTruthy();
+    expect(ask({ ...create, name: 'habit-tracker', description: 'Another wording', private: false })).toBe(id);
+    expect(ask({ ...create, owner: 'octocat' })).toBe(id);
+    expect(ask(create, { connectionId: undefined, account: undefined })).toBe(id);
+    expect(ask({ ...create, owner: 'a-team' })).not.toBe(id);
+    expect(ask({ ...create, name: 'habit-tracker-2' })).not.toBe(id);
+  });
+
+  it('a merge by the commit that was read and where it goes, a workflow change by its exact files and where it starts', () => {
+    expect(ask({ ...merge, title: 'Reworded', draft: true })).toBe(ask(merge));
+    expect(ask({ ...merge, headSha: 'def' })).not.toBe(ask(merge));
+    expect(ask({ ...merge, baseBranch: 'release' })).not.toBe(ask(merge));
+    expect(ask({ ...change, baseBranch: 'develop', files: [...change.files] })).not.toBe(ask({ ...change, files: [...change.files] }));
+    expect(ask({ ...change, message: 'Reworded', files: [...change.files] })).toBe(ask({ ...change, files: [...change.files] }));
+    expect(ask({ ...change, files: [{ path: '.github/workflows/a.yml', content: 'b' }] })).not.toBe(ask({ ...change, files: [...change.files] }));
+  });
+
+  it('every kind apart, and nothing for what it cannot read', () => {
+    const ids = [ask({ kind: 'connect' }), ask(create), ask({ kind: 'allow_repo', repo: 'octocat/app' }), ask(merge), ask({ kind: 'create_issue', repo: 'octocat/app', title: 'T', body: '' }), ask({ ...change, files: [...change.files] })];
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ask({ kind: 'allow_repo', repo: 'OctoCat/App' })).toBe(ask({ kind: 'allow_repo', repo: 'octocat/app' }));
+    expect(cardIdentity({ type: 'github_action', data: {} } as unknown as ChatArtifact)).toBeUndefined();
+    expect(cardIdentity({ type: 'github_action', data: null } as unknown as ChatArtifact)).toBeUndefined();
   });
 });
 

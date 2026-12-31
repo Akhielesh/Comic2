@@ -16,6 +16,8 @@ export const SLOW_WITHOUT_USUAL_MS = MODEL_HEALTH_RULES.slowMs;
 const SLOW_FLOOR_MS = 4_000;
 const SLOW_THINKING_MS = 30_000;
 const SLOW_TOOL_MS = 20_000;
+/** A run waits for a fresh machine, installs and tests: minutes are usual, not slow. */
+const SLOW_RUN_MS = 180_000;
 
 export interface ToolWords {
   /** While it runs: "Checking the weather". */
@@ -81,6 +83,12 @@ const TOOLS: Record<string, ToolWords> = {
   sheets_read: T('Reading your sheet', 'Sheet', 'file'),
   connected_data_search: T('Searching your connected accounts', 'Connected accounts', 'connected'),
   nango_call_api: T('Reading a connected account', 'Connected account', 'connected'),
+  repo_browse: T('Looking through your repository', 'Repository', 'code'),
+  repo_read: T('Reading the code', 'Code read', 'code'),
+  repo_create: T('Preparing a new repository', 'New repository', 'code'),
+  repo_write: T('Writing the code', 'Commit', 'code'),
+  repo_run: T('Running the code on GitHub', 'Run', 'code'),
+  repo_ship: T('Preparing the change', 'Change', 'code'),
   pin_live_board: T('Building your board', 'Live board', 'board'),
   create_dashboard: T('Building a dashboard', 'Dashboard', 'board'),
   create_monitor: T('Setting up a watch', 'Watch', 'board'),
@@ -182,7 +190,8 @@ export const deriveTurnStage = (
       const text = steps.length
         ? toolsLine(steps)
         : toolsLine((live.tools ?? []).map((tool) => ({ tool, status: 'running' as const })));
-      return stage(`tools:${text}`, text, inPhase > SLOW_TOOL_MS ? {} : null);
+      const running = steps.length ? steps.some((s) => s.tool === 'repo_run' && s.status === 'running') : (live.tools ?? []).includes('repo_run');
+      return stage(`tools:${text}`, text, inPhase > (running ? SLOW_RUN_MS : SLOW_TOOL_MS) ? {} : null);
     }
     default:
       return stage('writing', who ? `${who} is writing` : 'Writing the answer');

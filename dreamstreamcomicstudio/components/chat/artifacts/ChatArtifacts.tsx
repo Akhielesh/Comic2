@@ -3,6 +3,7 @@ import { REFRESHABLE_TOOLS } from '../../../apiTypes';
 import { LiveDataContext, type LiveDataApi } from './kit';
 import type { ChatArtifact, ImageResultsArtifact, WeatherArtifact, VideoResultsArtifact, MapArtifact, NewsResultsArtifact, StockQuoteArtifact, SwarmTraceArtifact, PlacesResultsArtifact, ChartArtifact, MetricBoardArtifact, DataTableArtifact, HeatmapArtifact, FinanceTerminalArtifact, RecipeCardArtifact, RecipeRunArtifact, ResearchReportArtifact, QuizArtifact, DocumentArtifact, FlashcardsArtifact, SqlExerciseArtifact, ResourceBundleArtifact, CodeExerciseArtifact, GenerativeUIArtifact, LearningPathArtifact, ItineraryArtifact, StockComparisonArtifact, ReactComponentArtifact, LegacyCodeStudioArtifact } from '../../../apiTypes';
 import type { DashboardArtifact, LiveBoardArtifact, TickerTapeArtifact, MarketSentimentArtifact, YieldCurveArtifact, PortfolioArtifact, WhatsChangedArtifact, BoardingPassArtifact, CurrencyConverterArtifact, WorldClocksArtifact, PackingListArtifact, TripCountdownArtifact, GoalTrackerArtifact, CodeReviewArtifact, LiveMonitorArtifact } from '../../../apiTypes';
+import type { GithubActionArtifact, GithubRunArtifact, GithubWorkspaceArtifact } from '../../../apiTypes';
 import type { MacroTilesArtifact, EconCalendarArtifact, EarningsCalendarArtifact, CentralBankWatchArtifact, PnlCalendarArtifact, DebtClockArtifact, FlightStatusArtifact, TripBudgetArtifact, LocalCheatsheetArtifact, LoyaltyWalletArtifact, WidgetStackArtifact, DirectionsArtifact } from '../../../apiTypes';
 import { ArtifactBoundary } from './ArtifactBoundary';
 import { WidgetFrame } from './WidgetFrame';
@@ -74,6 +75,10 @@ import { CalendarAgenda } from './CalendarAgenda';
 import { CalendarEventDraft, calendarDraftSettled } from './CalendarEventDraft';
 import { EmailDraftCard } from './EmailDraftCard';
 import { DeckDraftCard } from './DeckDraftCard';
+import { GithubActionCard, githubActionSettled } from './GithubActionCard';
+import { GithubRunCard } from './GithubRunCard';
+import { GithubWorkspaceCard } from './GithubWorkspaceCard';
+import { GITHUB_ACTION, shownGithubCards } from './githubCards';
 import { ComicIdeaCard } from './ComicIdeaCard';
 import { ComicStatusCard } from './ComicStatusCard';
 import { Design3DCard } from './Design3DCard';
@@ -134,7 +139,8 @@ export const ArtifactTurnsContext = createContext<ArtifactTurnsValue | null>(nul
 /** Artifact types that act for the user, with when each one has settled. */
 const ACTING_TYPES: Record<string, (data: unknown, turn: ArtifactTurn) => boolean> = {
   calendar_event_draft: (d, turn) => calendarDraftSettled(d as CalendarEventDraftArtifact, turn),
-  clarify: (d, turn) => clarifySettled(d as ClarifyArtifact, turn)
+  clarify: (d, turn) => clarifySettled(d as ClarifyArtifact, turn),
+  github_action: (d, turn) => githubActionSettled(d as GithubActionArtifact, turn)
 };
 
 /** The artifact types that wait on the person (the alert core's chat_question / chat_confirm, services/alerts/chatAlerts.ts). */
@@ -241,6 +247,10 @@ const ARTIFACT_RENDERERS: Record<string, (data: unknown, key: number, turn?: Art
   email_compose: (d, k) => <EmailCompose key={k} data={d as EmailComposeArtifact} />,
   calendar_agenda: (d, k) => <CalendarAgenda key={k} data={d as CalendarAgendaArtifact} />,
   calendar_event_draft: (d, k, turn) => <CalendarEventDraft key={k} data={d as CalendarEventDraftArtifact} turn={turn} />,
+  // The person's own GitHub (server: ai/tools/github.ts): what waits for their button, where the agent works, a run.
+  github_action: (d, k, turn) => <GithubActionCard key={k} data={d as GithubActionArtifact} turn={turn} />,
+  github_workspace: (d, k) => <GithubWorkspaceCard key={k} data={d as GithubWorkspaceArtifact} />,
+  github_run: (d, k) => <GithubRunCard key={k} data={d as GithubRunArtifact} />,
   // Shared-platform drafts (server: ai/tools/platformTools.ts): agents draft, people send or download.
   email_draft: (d, k) => <EmailDraftCard key={k} data={d as EmailDraftArtifact} />,
   deck_draft: (d, k) => <DeckDraftCard key={k} data={d as DeckDraftArtifact} />,
@@ -318,6 +328,9 @@ export const DENSITY_AWARE_TYPES = new Set([
   'email_compose',
   'calendar_agenda',
   'calendar_event_draft',
+  'github_action',
+  'github_workspace',
+  'github_run',
   'email_draft',
   'deck_draft',
   'comic_idea',
@@ -492,7 +505,7 @@ const renderArtifact = (artifact: ChatArtifact, index: number, key: string, turn
 // KPI boards, news) ride a narrower column so several pack into view at once — e.g.
 // "compare gold, oil and the S&P" → three quote cards you swipe through instead of a
 // tall stack you scroll past.
-const WIDE_IN_GALLERY = new Set(['weather', 'map', 'directions', 'places_results', 'video_results', 'image_results', 'swarm_trace', 'agent_activity', 'recipe_card', 'recipe_run', 'research_report', 'quiz', 'document', 'flashcards', 'sql_exercise', 'resource_bundle', 'code_exercise', 'generative_ui', 'dashboard', 'learning_path', 'itinerary', 'ticker_tape', 'portfolio', 'goal_tracker', 'code_review', 'live_monitor', 'macro_tiles', 'econ_calendar', 'earnings_calendar', 'central_bank_watch', 'pnl_calendar', 'flight_status', 'flight_results', 'local_cheatsheet', 'widget_stack', 'stock_comparison', 'react_component', 'code_studio', 'game', 'email_inbox', 'email_unread', 'email_compose', 'calendar_agenda', 'calendar_event_draft', 'email_draft', 'deck_draft', 'design_3d']);
+const WIDE_IN_GALLERY = new Set(['weather', 'map', 'directions', 'places_results', 'video_results', 'image_results', 'swarm_trace', 'agent_activity', 'recipe_card', 'recipe_run', 'research_report', 'quiz', 'document', 'flashcards', 'sql_exercise', 'resource_bundle', 'code_exercise', 'generative_ui', 'dashboard', 'learning_path', 'itinerary', 'ticker_tape', 'portfolio', 'goal_tracker', 'code_review', 'live_monitor', 'macro_tiles', 'econ_calendar', 'earnings_calendar', 'central_bank_watch', 'pnl_calendar', 'flight_status', 'flight_results', 'local_cheatsheet', 'widget_stack', 'stock_comparison', 'react_component', 'code_studio', 'game', 'email_inbox', 'email_unread', 'email_compose', 'calendar_agenda', 'calendar_event_draft', 'github_action', 'github_workspace', 'github_run', 'email_draft', 'deck_draft', 'design_3d']);
 
 // When an assistant turn produces several cards, present them as a horizontal
 // scrolling gallery (snap + edge fades + arrows + dots) rather than a tall vertical
@@ -508,8 +521,11 @@ export const ChatArtifacts: React.FC<{ artifacts?: ChatArtifact[] }> = ({ artifa
     () => writeKeys.filter(isArtifactWriteInFlight).join('|'),
     () => ''
   );
-  if (!artifacts || artifacts.length === 0) return null;
   const inFlight = new Set(writing ? writing.split('|') : []);
+  const signingIn = ref && artifacts && inFlight.size ? artifacts.findIndex((a, i) => a.type === GITHUB_ACTION && inFlight.has(artifactTurnOf(ref, artifacts, i, false).writeKey)) : -1;
+  // What is drawn at each index: several commits to one branch are one card, and so is a request made twice (githubCards.ts).
+  const shown = useMemo(() => shownGithubCards(artifacts ?? [], signingIn), [artifacts, signingIn]);
+  if (!artifacts || artifacts.length === 0) return null;
   const turnOf = (i: number): ArtifactTurn | undefined => {
     if (!ref || !(ACTING_TYPES[artifacts[i].type] || TOLD_TYPES.has(artifacts[i].type))) return undefined;
     const t = artifactTurnOf(ref, artifacts, i, false);
@@ -519,9 +535,11 @@ export const ChatArtifacts: React.FC<{ artifacts?: ChatArtifact[] }> = ({ artifa
   if (artifacts.length === 1) return <>{renderArtifact(artifacts[0], 0, keys[0], turnOf(0))}</>;
   // Keys and turn state follow each artifact's index in the TURN (not in the filtered list). A 3D design the model
   // built and then fixed in the same answer is one card, the last (services/chatDesign3d.ts): the turn keeps them all.
-  const items = drawnCards(artifacts)
-    .filter(({ artifact: a }) => ARTIFACT_RENDERERS[a.type])
-    .map(({ artifact: a, index: i }) => ({ key: keys[i], node: renderArtifact(a, i, keys[i], turnOf(i)), wide: WIDE_IN_GALLERY.has(a.type) }));
+  const drawn = new Set(drawnCards(artifacts).map(({ index }) => index));
+  const items = shown
+    .map((a, i) => ({ a, i }))
+    .filter((item): item is { a: ChatArtifact; i: number } => !!item.a && drawn.has(item.i) && !!ARTIFACT_RENDERERS[item.a.type])
+    .map(({ a, i }) => ({ key: keys[i], node: renderArtifact(a, i, keys[i], turnOf(i)), wide: WIDE_IN_GALLERY.has(a.type) }));
   if (items.length === 0) return null;
   if (items.length === 1) return <>{items[0].node}</>;
   return <WidgetGallery items={items} />;

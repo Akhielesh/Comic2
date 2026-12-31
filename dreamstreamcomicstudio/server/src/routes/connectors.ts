@@ -4,9 +4,11 @@
 //
 // Two routers:
 //   * connectorsPublicRouter  — the OAuth callback only. A browser redirect from
-//     Google carries no app session, so it mounts BEFORE the global requireAuth and
-//     authenticates via the one-time, server-stored PKCE `state` row instead.
-//   * connectorsRouter        — everything else, behind requireAuth (per-user).
+//     Google or GitHub carries no app session, so it mounts BEFORE the global requireAuth and
+//     only knows the one-time, server-stored PKCE `state` row. It links nothing: it parks the
+//     provider's code and hands the page that started the sign-in a grant for it.
+//   * connectorsRouter        — everything else, behind requireAuth (per-user). A sign-in is
+//     finished here (POST /oauth/complete), by the person and the browser that started it.
 //
 // The Chat Studio retrieval/query + dashboard endpoints live here too, always scoped
 // to req.user.id so a user can only read connections they own + authorized.
@@ -14,14 +16,16 @@
 
 import { finishGoogleAuthorization } from './googleLogin.js';
 import { randomBytes } from 'node:crypto';
-import { Router, type Response } from 'express';
+import { Router, type Request, type Response } from 'express';
 import {
   CONNECTORS_APP_RETURN_URL,
   CONNECTORS_ENABLED,
-  CONNECTORS_OAUTH_STATE_TTL_MS
+  CONNECTORS_OAUTH_STATE_TTL_MS,
+  CORS_ORIGINS
 } from '../config.js';
+import { STREAM_ORIGIN } from '../../../shared/streamHost.js';
 import { connectorRegistry } from '../connectors/index.js';
-import { disconnectAccountConnector } from '../connectors/disconnect.js';
+import { disconnectAccountConnector, revokeSignIn } from '../connectors/disconnect.js';
 import { GoogleCalendarConnector } from '../connectors/connectors/googleCalendar.js';
 import { buildClientCatalog } from '../connectors/catalog.js';
 import {
@@ -31,26 +35,38 @@ import {
   googleRedirectUri,
   isGoogleOAuthConfigured
 } from '../connectors/oauth.js';
-import { getValidAccessToken } from '../connectors/credentials.js';
+import { getValidAccessToken, replaceCredentials } from '../connectors/credentials.js';
+import { githubHttpAnswer } from '../connectors/github/httpErrors.js';
 import { triggerSync } from '../connectors/sync/trigger.js';
 import { connectorDashboardData, retrieveItems } from '../connectors/retrieval.js';
-import { ConnectorAuthError, type NormalizedKind } from '../connectors/types.js';
+import { ConnectorAuthError, type AccountConnector, type NormalizedKind } from '../connectors/types.js';
 import {
+  changeConnectionMetadata,
+  consumeOAuthGrant,
   consumeOAuthState,
   getOwnedConnection,
   getSyncState,
+  isHandshakeToken,
   listConnections,
-  saveCredentials,
+  saveOAuthGrant,
   saveOAuthState,
   setConnectionStatus,
   upsertConnection,
   type ConnectionRow,
+  type OAuthAttempt,
   type SyncStateRow
 } from '../connectors/store.js';
+import { LINK_ORIGIN_ALLOWLIST } from '../services/authEmailLinks.js';
 import { logger } from '../lib/logger.js';
 import { driveSaveRouter } from './connectorsDrive.js';
 
 // ---- response shaping --------------------------------------------------------
+
+/** When the account was last linked, for a connector that notes it (GitHub, `linkedMetadata`). */
+const linkedAtOf = (metadata: Record<string, unknown> | null): string | null => {
+  const at = (metadata?.github as { linkedAt?: unknown } | undefined)?.linkedAt;
+  return typeof at === 'string' ? at : null;
+};
 
 const summarize = (row: ConnectionRow, sync?: SyncStateRow | null) => ({
   id: row.id,
@@ -62,72 +78,105 @@ const summarize = (row: ConnectionRow, sync?: SyncStateRow | null) => ({
   grantedScopes: row.granted_scopes,
   lastError: row.last_error,
   lastSyncAt: row.last_sync_at,
+  linkedAt: linkedAtOf(row.metadata),
   sync: sync
     ? { status: sync.status, itemsSynced: sync.items_synced, lastError: sync.last_error, lastSyncAt: sync.last_sync_at }
     : null
 });
 
-const appReturnUrl = (params: Record<string, string>): string => {
+/** The addresses a sign-in may start on and be answered at: the app's own, each by name. A Studio preview is not one. */
+const SIGN_IN_ORIGINS: ReadonlySet<string> = new Set([...LINK_ORIGIN_ALLOWLIST, ...CORS_ORIGINS, STREAM_ORIGIN]);
+
+/** What the page that opens a sign-in must send with it, or null after the refusal has been answered. */
+const readSignInStart = (req: Request, res: Response): Pick<OAuthAttempt, 'browserChallenge' | 'origin' | 'wholePage'> | null => {
+  const browserChallenge: unknown = req.body?.browserChallenge;
+  if (!isHandshakeToken(browserChallenge)) {
+    res.status(400).json({ error: { message: 'This page is from an older version. Reload it, then connect again.', code: 'reload_page' } });
+    return null;
+  }
+  const origin = req.get('origin') || '';
+  if (!SIGN_IN_ORIGINS.has(origin)) {
+    res.status(400).json({ error: { message: 'Accounts cannot be connected from this address. Open DreamStream at its usual address and connect there.', code: 'wrong_address' } });
+    return null;
+  }
+  return { browserChallenge, origin, wholePage: req.body.wholePage === true };
+};
+
+type CallbackAnswer = { connector_grant: string } | { connector_error: string };
+
+/**
+ * Where the window goes when no page took its answer: the site the sign-in was started on, whose tab holds the secret (Stream
+ * Studio's own host is the exception, and goes to the app). The answer is in the fragment, which no server and no Referer
+ * sees. `connector_attempt` names the attempt, so that a tab knows its own.
+ */
+const appReturnUrl = (answer: CallbackAnswer, attempt: OAuthAttempt | null): string => {
+  const [address] = CONNECTORS_APP_RETURN_URL.split('#');
+  const fragment = new URLSearchParams({ ...answer, ...(attempt ? { connector_attempt: attempt.browserChallenge } : {}) }).toString();
   try {
-    const u = new URL(CONNECTORS_APP_RETURN_URL);
-    for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
-    return u.toString();
+    const home = new URL(address);
+    const page = attempt && attempt.origin !== STREAM_ORIGIN ? new URL(home.pathname + home.search, attempt.origin) : home;
+    return `${page.href}#${fragment}`;
   } catch {
-    const q = new URLSearchParams(params).toString();
-    return `${CONNECTORS_APP_RETURN_URL}${CONNECTORS_APP_RETURN_URL.includes('?') ? '&' : '?'}${q}`;
+    return `${address}#${fragment}`;
   }
 };
 
-// The OAuth popup lands here after Google. Rather than redirect into the full SPA
-// (which flashes the raw hosting URL in the popup), render a tiny page that messages
-// the opener and closes itself. The opener also detects the close and refreshes, so the
-// result lands even if the message is cross-origin. Falls back to the app if it can't
-// close (e.g. a full-page flow with no opener).
-const renderCallbackClose = (res: Response, params: { connected?: string; connector_error?: string }) => {
-  const ok = !params.connector_error;
-  const returnUrl = appReturnUrl(params as Record<string, string>);
-  // `error` can originate from an attacker-supplied ?error= on the callback URL. JSON.stringify
-  // escapes quotes but NOT "</script>", so escape `<` to prevent breaking out of the <script>
-  // block (the nonce CSP already blocks execution, but this closes the hole at the source).
-  const payload = JSON.stringify({
+/** JSON for the inside of a <script>: the provider's `?error=` is anybody's text, and JSON alone leaves "</script>" whole. */
+const scriptJson = (value: unknown): string => JSON.stringify(value).replace(/</g, '\\u003c');
+
+/** How long the page that opened the window has to take the answer. It closes the window when it does. */
+const OPENER_MS = 1000;
+
+// The OAuth popup lands here after Google or GitHub. Rather than redirect into the full SPA
+// (which flashes the raw hosting URL in the popup), render a tiny page that hands the answer to
+// the opener, which closes it and finishes the sign-in. A window nobody closes goes to the app, which
+// finds the tab that waits for the answer (services/signInSecret.ts): the opener was reloaded, or the
+// provider's page cut the link to it. A page that came here itself goes back to the app at once: whoever
+// opened that tab has nothing to do with the sign-in.
+const renderCallbackClose = (res: Response, answer: CallbackAnswer, attempt: OAuthAttempt | null) => {
+  const ok = 'connector_grant' in answer;
+  const payload = scriptJson({
     type: 'connector-oauth-result',
-    connected: params.connected || '',
-    error: params.connector_error || ''
-  }).replace(/</g, '\\u003c');
-  const safeReturn = JSON.stringify(returnUrl).replace(/</g, '\\u003c');
-  // Per-request nonce so the self-closing inline script runs under a strict CSP. The
+    ...(ok ? { grant: answer.connector_grant } : { error: answer.connector_error }),
+    ...(attempt ? { attempt: attempt.browserChallenge } : {})
+  });
+  // An answer to a sign-in is handed to the page that started it and to no other opener. Without a sign-in there is
+  // only a refusal, which says nothing about anyone.
+  const target = scriptJson(attempt ? attempt.origin : '*');
+  const safeReturn = scriptJson(appReturnUrl(answer, attempt));
+  const script = attempt?.wholePage
+    ? `location.replace(${safeReturn});`
+    : `(function(){
+  if(!window.opener) return location.replace(${safeReturn});
+  try{ window.opener.postMessage(${payload}, ${target}); }catch(e){}
+  setTimeout(function(){ location.replace(${safeReturn}); }, ${OPENER_MS});
+})();`;
+  const next = attempt?.wholePage ? 'Taking you back to DreamStream…' : `${ok ? 'DreamStream finishes connecting. ' : ''}This window will close automatically…`;
+  // Per-request nonce so the inline script runs under a strict CSP. The
   // global API CSP is `default-src 'none'` (right for JSON endpoints) — but this is the
   // ONE HTML page the API serves, and that policy would otherwise BLOCK this script,
   // leaving the popup stuck open (which in turn makes the opener's close-detection spin).
   const nonce = randomBytes(16).toString('hex');
   res
     .set('Content-Type', 'text/html; charset=utf-8')
-    // Keep window.opener alive so postMessage reaches the opener. The global COOP is
-    // `same-origin`, which severs the opener (killing this relay) AND makes the opener's
-    // popup handle log a "Cross-Origin-Opener-Policy would block the window.closed call"
-    // warning on every poll tick. `same-origin-allow-popups` is the correct value for an
-    // OAuth popup page: it preserves the opener relationship without de-isolating the API.
-    .set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups')
+    .set('Cache-Control', 'no-store')
+    // Keep window.opener, or the opener never hears the answer. The browser cuts the link when this
+    // page and the provider's do not have the same opener policy, so it has none, like most providers'
+    // pages (`same-origin-allow-popups` keeps the windows a page opens, not the one that opened it).
+    .set('Cross-Origin-Opener-Policy', 'unsafe-none')
     .set(
       'Content-Security-Policy',
       `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`
     )
     .send(`<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>${ok ? 'Connected' : 'Connection failed'}</title></head>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${ok ? 'Almost there' : 'Connection failed'}</title></head>
 <body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;color:#1a1915;background:#FAF9F5">
 <div style="text-align:center;max-width:22rem;padding:1.5rem">
-<div style="font-size:30px;margin-bottom:.4rem">${ok ? '✅' : '⚠️'}</div>
-<p style="font-weight:600;margin:.2rem 0">${ok ? 'Connected' : 'Could not connect'}</p>
-<p style="color:#6e6a60;margin:.2rem 0">This window will close automatically…</p>
+<p style="font-weight:600;margin:.2rem 0">${ok ? 'Almost there' : 'Could not connect'}</p>
+<p style="color:#6e6a60;margin:.2rem 0">${next}</p>
 <p style="margin-top:1rem"><a href=${safeReturn} style="color:#c2643f;text-decoration:none">Return to the app</a></p>
 </div>
-<script nonce="${nonce}">(function(){
-  try{ if(window.opener) window.opener.postMessage(${payload}, '*'); }catch(e){}
-  setTimeout(function(){
-    try{ window.close(); }catch(e){}
-    setTimeout(function(){ if(!window.closed){ location.replace(${safeReturn}); } }, 500);
-  }, 80);
-})();</script>
+<script nonce="${nonce}">${script}</script>
 </body></html>`);
 };
 
@@ -143,71 +192,23 @@ connectorsPublicRouter.get('/oauth/callback', async (req, res) => {
   const code = String(req.query.code || '');
   const oauthError = String(req.query.error || '');
 
-  // Resolve to a self-closing popup page rather than a bare JSON error.
-  const fail = (reason: string) => renderCallbackClose(res, { connector_error: reason });
+  let attempt: OAuthAttempt | null = null;
+  // Answer with the page of the sign-in window rather than a bare JSON error.
+  const fail = (reason: string) => renderCallbackClose(res, { connector_error: reason }, attempt);
 
-  if (oauthError) return fail(oauthError);
-  if (!stateParam || !code) return fail('missing_code_or_state');
-
-  let state: Awaited<ReturnType<typeof consumeOAuthState>>;
   try {
-    state = await consumeOAuthState(stateParam);
+    // A refusal ends the attempt too.
+    if (stateParam) attempt = await consumeOAuthState(stateParam);
+    if (oauthError) return fail(oauthError);
+    if (!stateParam || !code) return fail('missing_code_or_state');
+    // Unknown/expired/replayed state → CSRF guard trips here.
+    if (!attempt) return fail('invalid_or_expired_state');
+    if (code.length > 4096) return fail('callback_failed');
+    // Only the person who started the sign-in finishes it (POST /oauth/complete), so nothing is exchanged or linked here.
+    return renderCallbackClose(res, { connector_grant: await saveOAuthGrant(attempt, code) }, attempt);
   } catch (err) {
     logger.warn('connector_oauth_state_error', { message: (err as Error)?.message });
     return fail('storage_unavailable');
-  }
-  // Unknown/expired/replayed state → CSRF guard trips here.
-  if (!state) return fail('invalid_or_expired_state');
-
-  // The auth code is single-use, so we exchange it ONCE (via the primary connector) and
-  // apply the resulting Google token to every service in this consent.
-  const primary = connectorRegistry.get(state.connectorIds[0]);
-  if (!primary) return fail('unknown_connector');
-
-  try {
-    const result = await primary.handleCallback({
-      code,
-      codeVerifier: state.codeVerifier,
-      redirectUri: state.redirectUri,
-      userId: state.userId,
-      scopes: state.scopes
-    });
-
-    const connected: string[] = [];
-    for (const id of state.connectorIds) {
-      const connector = connectorRegistry.get(id);
-      if (!connector) continue;
-      if (!googleServiceScopeGranted(connector.metadata.id, connector.metadata.requiredScopes, result.grantedScopes)) continue;
-      const connection = await upsertConnection({
-        userId: state.userId,
-        connectorId: id,
-        authType: 'user_oauth',
-        accountIdentifier: result.accountIdentifier,
-        accountLabel: result.accountLabel ?? null,
-        grantedScopes: result.grantedScopes,
-        status: 'connected'
-      });
-      await saveCredentials(connection.id, state.userId, 'oauth2', result.tokens);
-      if (connector.metadata.capabilities.syncable) {
-        await triggerSync(state.userId, connection.id, 'full').catch((err) => {
-          logger.warn('connector_initial_sync_failed', { connector: id, message: (err as Error)?.message });
-        });
-      }
-      connected.push(id);
-    }
-
-    if (!connected.length) return fail('missing_permissions');
-    return renderCallbackClose(res, {
-      connected: connected.join(','),
-      ...(connected.length < state.connectorIds.length ? { connector_error: 'missing_permissions' } : {})
-    });
-  } catch (err) {
-    logger.warn('connector_oauth_callback_failed', {
-      connector: state.connectorIds.join(','),
-      message: (err as Error)?.message
-    });
-    const reason = err instanceof ConnectorAuthError ? err.code : 'callback_failed';
-    return fail(reason);
   }
 });
 
@@ -233,6 +234,15 @@ connectorsRouter.use((_req, res, next) => {
 // Stream Studio "save recordings to Google Drive" (status / upload-session / disconnect).
 // Static '/drive/*' paths — mounted before the param routes below so nothing shadows them.
 connectorsRouter.use('/drive', driveSaveRouter);
+
+/** Answers a refusal from the GitHub engine in its own words. False for any other error. */
+const answerGithubRefusal = (res: Response, err: unknown): boolean => {
+  const answer = githubHttpAnswer(err);
+  if (!answer) return false;
+  if (answer.retryAfterSeconds) res.set('Retry-After', String(answer.retryAfterSeconds));
+  res.status(answer.status).json({ error: answer.error });
+  return true;
+};
 
 const requireUser = (req: any, res: any): string | null => {
   const id = req.user?.id;
@@ -269,9 +279,88 @@ connectorsRouter.get('/connections', async (req, res, next) => {
   }
 });
 
+/** A connect that went through is noted by the connector that asks for it. The connection works without the note. */
+const noteLinked = async (connector: AccountConnector, connectionId: string): Promise<void> => {
+  if (!connector.linkedMetadata) return;
+  await changeConnectionMetadata(connectionId, (current) => connector.linkedMetadata!(current)).catch((err) => {
+    logger.warn('connector_linked_note_failed', { connector: connector.metadata.id, message: (err as Error)?.message });
+  });
+};
+
+interface SignInOutcome {
+  ok: boolean;
+  connected: string[];
+  error?: string;
+}
+
+/**
+ * Exchange the parked code and link every service of its consent. The code is single-use, so it is exchanged ONCE (via
+ * the primary connector) and the token serves each service (GitHub is always just itself).
+ */
+const finishSignIn = async (attempt: OAuthAttempt & { code: string }): Promise<SignInOutcome> => {
+  const { userId, connectorIds, code, codeVerifier, redirectUri, scopes } = attempt;
+  const connected: string[] = [];
+  const outcome = (error?: string): SignInOutcome => ({ ok: connected.length > 0, connected, ...(error ? { error } : {}) });
+  const primary = connectorRegistry.get(connectorIds[0]);
+  if (!primary) return outcome('unknown_connector');
+
+  try {
+    const result = await primary.handleCallback({ code, codeVerifier, redirectUri, userId, scopes });
+    for (const id of connectorIds) {
+      const connector = connectorRegistry.get(id);
+      if (!connector) continue;
+      const enough = connector.scopesSuffice
+        ? connector.scopesSuffice(result.grantedScopes)
+        : googleServiceScopeGranted(connector.metadata.id, connector.metadata.requiredScopes, result.grantedScopes);
+      if (!enough) continue;
+      const connection = await upsertConnection({
+        userId,
+        connectorId: id,
+        authType: 'user_oauth',
+        accountIdentifier: result.accountIdentifier,
+        accountLabel: result.accountLabel ?? null,
+        grantedScopes: result.grantedScopes,
+        status: 'connected',
+        keepMetadata: connector.keepsMetadata
+      });
+      await replaceCredentials(connection, userId, 'oauth2', result.tokens);
+      await noteLinked(connector, connection.id);
+      if (connector.metadata.capabilities.syncable) {
+        await triggerSync(userId, connection.id, 'full').catch((err) => {
+          logger.warn('connector_initial_sync_failed', { connector: id, message: (err as Error)?.message });
+        });
+      }
+      connected.push(id);
+    }
+    return outcome(connected.length < connectorIds.length ? 'missing_permissions' : undefined);
+  } catch (err) {
+    logger.warn('connector_oauth_complete_failed', { connector: connectorIds.join(','), message: (err as Error)?.message });
+    return outcome(err instanceof ConnectorAuthError ? err.code : 'callback_failed');
+  }
+};
+
+// POST /oauth/complete — finish a sign-in the callback parked. Body: { grant, secret }.
+// The grant comes back through the browser; the secret never left the page that started the
+// sign-in. One answer for expired, used, unknown, somebody else's and the wrong browser.
+connectorsRouter.post('/oauth/complete', async (req, res, next) => {
+  try {
+    const userId = requireUser(req, res);
+    if (!userId) return;
+    const attempt = await consumeOAuthGrant({ grant: req.body?.grant, secret: req.body?.secret, userId });
+    if (!attempt) {
+      return res.status(410).json({
+        error: { message: 'This sign-in has expired. Connect again from where you started.', code: 'invalid_or_expired_state' }
+      });
+    }
+    res.json(await finishSignIn(attempt));
+  } catch (err) {
+    next(err);
+  }
+});
+
 // POST /google/connect — connect MULTIPLE Google services in ONE consent.
-// Body: { services: string[] }. Builds a single grant for the union of the selected
-// services' scopes; the callback materializes a connection per service from that one
+// Body: { services: string[], browserChallenge, wholePage? }. Builds a single grant for the union of the
+// selected services' scopes; /oauth/complete materializes a connection per service from that one
 // token. This is the seamless "pick your Google services" flow.
 // IMPORTANT: this MUST be registered BEFORE '/:connectorId/connect' — otherwise Express
 // matches '/google/connect' as connectorId="google" (an unknown connector) and 404s.
@@ -292,6 +381,8 @@ connectorsRouter.post('/google/connect', async (req, res, next) => {
     if (!isGoogleOAuthConfigured()) {
       return res.status(400).json({ error: { message: 'Google OAuth is not configured on the server', code: 'no_credentials' } });
     }
+    const started = readSignInStart(req, res);
+    if (!started) return;
 
     // Union of least-privilege scopes across the selected services (deduped).
     const scopes = [...new Set(chosen.flatMap((c) => c.metadata.requiredScopes))];
@@ -301,6 +392,7 @@ connectorsRouter.post('/google/connect', async (req, res, next) => {
     const authorizationUrl = buildGoogleAuthUrl({ scopes, state, codeChallenge, redirectUri });
 
     await saveOAuthState({
+      ...started,
       state,
       userId,
       connectorIds: chosen.map((c) => c.metadata.id),
@@ -317,8 +409,10 @@ connectorsRouter.post('/google/connect', async (req, res, next) => {
 });
 
 // POST /:connectorId/connect — begin connecting.
-//   OAuth   → { mode:'redirect', authorizationUrl }
+//   OAuth   → { mode:'redirect', authorizationUrl }  (body: { browserChallenge, wholePage? })
 //   api_key → { mode:'completed', connection }  (body: { apiKey })
+// A connector may take either (GitHub: sign in, or paste a token). What was used last is what the
+// connection says it uses: auth_type and the stored token's type are always written together.
 connectorsRouter.post('/:connectorId/connect', async (req, res, next) => {
   try {
     const userId = requireUser(req, res);
@@ -337,7 +431,10 @@ connectorsRouter.post('/:connectorId/connect', async (req, res, next) => {
       if (!result.authorizationUrl || !result.state || !result.codeVerifier) {
         return res.status(500).json({ error: { message: 'Connector did not return an authorization URL' } });
       }
+      const started = readSignInStart(req, res);
+      if (!started) return;
       await saveOAuthState({
+        ...started,
         state: result.state,
         userId,
         connectorIds: [connector.metadata.id],
@@ -356,17 +453,22 @@ connectorsRouter.post('/:connectorId/connect', async (req, res, next) => {
       authType: 'api_key',
       accountIdentifier: result.accountIdentifier || connector.metadata.id,
       accountLabel: result.accountLabel ?? null,
-      grantedScopes: [],
-      status: 'connected'
+      grantedScopes: result.grantedScopes ?? [],
+      status: 'connected',
+      keepMetadata: connector.keepsMetadata
     });
     if (result.tokens) {
-      await saveCredentials(connection.id, userId, 'api_key', result.tokens);
+      const replaced = await replaceCredentials(connection, userId, 'api_key', result.tokens);
+      // A sign-in that nothing here uses any more is taken back, as a disconnect would do. Nobody waits for it.
+      if (replaced && replaced.accessToken !== result.tokens.accessToken) void revokeSignIn(connector, replaced);
     }
+    await noteLinked(connector, connection.id);
     res.json({ ok: true, mode: 'completed', connection: summarize(connection) });
   } catch (err) {
     if (err instanceof ConnectorAuthError) {
       return res.status(400).json({ error: { message: err.message, code: err.code } });
     }
+    if (answerGithubRefusal(res, err)) return;
     next(err);
   }
 });
@@ -486,6 +588,7 @@ connectorsRouter.post('/connections/:connectionId/fetch', async (req, res, next)
         await setConnectionStatus(conn.id, 'expired', 'Authorization is no longer valid — please reconnect.').catch(() => {});
         return res.status(401).json({ error: { message: err.message, code: err.code } });
       }
+      if (answerGithubRefusal(res, err)) return;
       throw err;
     }
   } catch (err) {
@@ -545,6 +648,7 @@ connectorsRouter.post('/connections/:connectionId/mutate', async (req, res, next
         await setConnectionStatus(conn.id, 'expired', 'Authorization is no longer valid — please reconnect.').catch(() => {});
         return res.status(401).json({ error: { message: err.message, code: err.code } });
       }
+      if (answerGithubRefusal(res, err)) return;
       throw err;
     }
   } catch (err) {

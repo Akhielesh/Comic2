@@ -66,6 +66,33 @@ describe('privacy policy: research and live data services', () => {
   });
 });
 
+describe('privacy policy: a linked GitHub account', () => {
+  it('says what goes to GitHub, what the model reads, and where the code runs', () => {
+    render(<PrivacyPolicy />);
+    const list = screen.getByText('Supabase:').closest('ul') as HTMLElement;
+    const li = within(list).getByText('GitHub, if you connect it:').closest('li') as HTMLElement;
+    // connectors/github/contract.ts: linking opens reading, and a yes for one repository opens commits and runs there.
+    expect(li).toHaveTextContent(/once connected, Chat can read every repository that account can see; it changes or runs nothing in one until you allow it/i);
+    expect(li).toHaveTextContent(/commits, commands to run, pull requests and issues, is sent to GitHub and stays in your GitHub account/i);
+    // The repo_ tools are connector tools (server/src/ai/privacy/connectorData.ts): a free turn is not offered them.
+    expect(li).toHaveTextContent(/what Chat reads in your repositories goes to the AI model that answers you; Chat uses GitHub only with standard models, not with free ones/i);
+    // connectors/github/runs.ts starts the run in the person's repository; its output comes back in the run card.
+    expect(li).toHaveTextContent(/code runs on your own GitHub Actions, not on our servers, and the end of its output is kept with your chat/i);
+  });
+
+  it('says what is stored, and what disconnecting does for a sign-in and for a pasted token', () => {
+    render(<PrivacyPolicy />);
+    const keys = screen.getByText('Keys saved to your account:').closest('ul') as HTMLElement;
+    const li = within(keys).getByText('Your GitHub connection:').closest('li') as HTMLElement;
+    // connectors/store.ts encrypts the tokens; the login, the name, the date, the allowed repositories and where work
+    // branches started (connectors/github/grants.ts) sit with the connection.
+    expect(li).toHaveTextContent(/your GitHub sign-in, or the token you paste, encrypted on our servers, with your GitHub name, when you connected it, the list of repositories you allowed and, for work that did not start from the default branch, the names of its branch and the one it started from/i);
+    expect(li).toHaveTextContent(/disconnecting GitHub deletes it from our servers/i);
+    // connectors/disconnect.ts takes a sign-in back and leaves a token the person made. GitHub can be down, so "ask".
+    expect(li).toHaveTextContent(/if you signed in at GitHub, we also ask GitHub to end our access; a token you made yourself is yours to delete there/i);
+  });
+});
+
 describe('privacy policy: the artwork backup', () => {
   it('names the backup and its processor among the third parties', () => {
     render(<PrivacyPolicy />);

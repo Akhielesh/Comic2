@@ -46,15 +46,30 @@ export interface GuardrailResult {
 // match is worth flagging even though the model is told never to emit one. ---------
 const SECRET_PATTERNS: { label: string; re: RegExp }[] = [
   { label: 'OpenAI/OpenRouter key', re: /\bsk-(?:or-v1-)?[A-Za-z0-9]{20,}\b/g },
+  // These hold dashes. The digit tells one from a long class name that starts the same way.
+  { label: 'Anthropic/OpenAI key', re: /\bsk-(?:ant|proj|svcacct|admin)-(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{20,}/g },
   { label: 'AWS access key id', re: /\bAKIA[0-9A-Z]{16}\b/g },
   { label: 'Google API key', re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
-  { label: 'GitHub token', re: /\bgh[pousr]_[A-Za-z0-9]{36,}\b/g },
+  { label: 'GitHub token', re: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}\b|github_pat_[A-Za-z0-9_]{50,})/g },
   { label: 'Slack token', re: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g },
   { label: 'Stripe secret key', re: /\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}\b/g },
   { label: 'JWT', re: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g },
   { label: 'Private key block', re: /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----/g },
   { label: 'Bearer token', re: /\bBearer\s+[A-Za-z0-9._-]{20,}\b/g }
 ];
+
+/** Shapes that also turn up in ordinary code and examples: worth a note on an answer, not worth refusing a file for. */
+const OFTEN_AN_EXAMPLE = new Set(['JWT', 'Bearer token']);
+const PLACEHOLDER_RE = /example|xxxx|0{8}|12345678|abcdefgh/i;
+
+/**
+ * The kinds of real credential a file seems to hold (ai/tools/github.ts asks before every commit: what reaches a
+ * repository's history stays there). Placeholders and documentation examples do not count.
+ */
+export const credentialKindsIn = (text: string): string[] =>
+  SECRET_PATTERNS.filter(
+    ({ label, re }) => !OFTEN_AN_EXAMPLE.has(label) && (text.match(re) || []).some((found) => !PLACEHOLDER_RE.test(found))
+  ).map(({ label }) => label);
 
 const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
 

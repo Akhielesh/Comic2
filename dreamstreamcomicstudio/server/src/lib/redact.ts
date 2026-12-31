@@ -38,6 +38,9 @@ const WHOLE: RegExp[] = [
   re('xai-[A-Za-z0-9]{16,}'),
   re('nvapi-[A-Za-z0-9_-]{16,}'),
   re('AIza[0-9A-Za-z_-]{30,}'),
+  // GitHub: a sign-in's tokens, a classic token, a fine-grained one.
+  re('gh[pousr]_[A-Za-z0-9]{16,}'),
+  re('github_pat_[A-Za-z0-9_]{16,}'),
   // Z.AI keys: 32 hex characters, a dot, 16 more.
   re('[0-9a-f]{32}\\.[A-Za-z0-9]{16,}\\b'),
   // A masked key on its own ("sk-proj-ab12****wxyz", "sk-ab12…9xyz").
@@ -64,7 +67,7 @@ const isKeyChar = (code: number): boolean =>
   (code >= 97 && code <= 122) || // a-z
   code === 45 || code === 46 || code === 95 || code === 42 || code === 8230; // - . _ * …
 
-const KEY_PREFIX_RE = /sk-|xai-|nvapi-|AIza|eyJ/g;
+const KEY_PREFIX_RE = /sk-|xai-|nvapi-|AIza|eyJ|gh[pousr]_|github_pat_/g;
 /** A run this short at the cut is dropped whole; a longer one with no key prefix is cut hard. */
 const SHORT_RUN = 64;
 

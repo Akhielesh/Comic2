@@ -1,7 +1,7 @@
 // Connected-account privacy (Google Limited Use): which model calls carry content from the user's
-// connected accounts (Gmail, Drive, Calendar, Sheets, Maps, the unified connected-data search, and
-// the Nango proxy to any other connected API), so those calls never reach a model endpoint that
-// may log or train on what it receives.
+// connected accounts (Gmail, Drive, Calendar, Sheets, Maps, GitHub, the unified connected-data
+// search, and the Nango proxy to any other connected API), so those calls never reach a model
+// endpoint that may log or train on what it receives.
 //
 // Pure: no I/O, no clock, no globals. Every agent path asks the same question here:
 //   - routes/chat.ts prepareChat (POST /, /stream, /swarm, and /api/recipes via prepareChat),
@@ -62,7 +62,14 @@ export const CONNECTOR_DATA_TOOL_NAMES: readonly string[] = Object.freeze([
   'sheets_read',
   'maps_lookup',
   'connected_data_search',
-  'nango_call_api'
+  'nango_call_api',
+  // GitHub. A private repository's code is the person's own; `github_repo` (ai/tools/dev.ts) searches public ones.
+  'repo_browse',
+  'repo_read',
+  'repo_create',
+  'repo_write',
+  'repo_run',
+  'repo_ship'
 ]);
 
 const CONNECTOR_TOOL_SET = new Set(CONNECTOR_DATA_TOOL_NAMES);
@@ -73,7 +80,7 @@ const CONNECTOR_TOOL_SET = new Set(CONNECTOR_DATA_TOOL_NAMES);
  */
 export const CONNECTOR_MCP_TOOL_PREFIXES: readonly string[] = Object.freeze(['mcp_nango_']);
 /** A future tool in one of the connector families counts even before this list is updated. */
-const CONNECTOR_TOOL_PREFIXES = ['gmail_', 'drive_', 'calendar_', 'sheets_', 'connected_data_', ...CONNECTOR_MCP_TOOL_PREFIXES];
+const CONNECTOR_TOOL_PREFIXES = ['gmail_', 'drive_', 'calendar_', 'sheets_', 'connected_data_', 'repo_', ...CONNECTOR_MCP_TOOL_PREFIXES];
 
 export const isConnectorToolName = (name: unknown): boolean =>
   typeof name === 'string' && (CONNECTOR_TOOL_SET.has(name) || CONNECTOR_TOOL_PREFIXES.some((p) => name.startsWith(p)));

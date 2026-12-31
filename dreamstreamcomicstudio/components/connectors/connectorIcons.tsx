@@ -11,6 +11,7 @@ import {
   Table,
   Youtube,
   HardDrive,
+  Github,
   Plug,
   CheckCircle2,
   AlertTriangle,
@@ -29,6 +30,7 @@ const ICONS: Record<string, LucideIcon> = {
   Table,
   Youtube,
   HardDrive,
+  Github,
   Plug
 };
 

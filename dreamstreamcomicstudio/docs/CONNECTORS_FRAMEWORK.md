@@ -1,9 +1,11 @@
 # Account Connectors Framework
 
 A production-grade, **extensible** platform that lets end users connect **their own
-accounts** — Gmail, Drive, Calendar, Sheets, YouTube (OAuth) and Google Maps / YouTube
-public data (API key) — so connected data feeds three consumers: **chat context/RAG**,
-**analysis** (structured queries), and **dashboard generation**.
+accounts** — Gmail, Drive, Calendar, Sheets, YouTube (OAuth), Google Maps / YouTube
+public data (API key) and GitHub (OAuth, or a token the person pastes) — so connected data
+feeds three consumers: **chat context/RAG**, **analysis** (structured queries), and
+**dashboard generation**. GitHub is the exception: nothing of it is synced, and Chat works in
+it through tools ([`features/github.md`](./features/github.md)).
 
 > **Not to be confused with the _data_ connectors** in
 > [`DATA_CONNECTORS.md`](./DATA_CONNECTORS.md). Those are operator-keyed data-source APIs
@@ -52,9 +54,10 @@ server/src/connectors/
   base.ts           # GoogleOAuthConnector + ApiKeyConnector base classes
   oauth.ts          # Google OAuth 2.0 + PKCE (auth URL, exchange, refresh, revoke, userinfo)
   googleClient.ts   # centralized authed Google fetch: rate limit, backoff, 401/429 handling
-  credentials.ts    # getValidAccessToken (auto-refresh + reconnect marking)
-  store.ts          # Supabase persistence + token encryption (all tables)
-  catalog.ts        # client-facing catalog (merges code + DB enablement + configured?)
+  credentials.ts    # getValidAccessToken (auto-refresh, one at a time + reconnect marking), replaceCredentials
+  store.ts          # Supabase persistence + token encryption (all tables), and the two halves of a sign-in under way
+  catalog.ts        # client-facing catalog (merges code + DB enablement + configured? + oauthReady?)
+  disconnect.ts     # delete a connection, and take a sign-in back at the provider
   retrieval.ts      # unified query interface (RAG block, structured rows, dashboard aggregates)
   index.ts          # >>> register connectors here (the ONE place) + seed catalog <<<
   connectors/
@@ -65,6 +68,10 @@ server/src/connectors/
     googleSheets.ts   # Sheets (OAuth, on-demand)│   the whole suite
     youtube.ts        # YouTube own channel(OAuth)┘
     googleMaps.ts     # Google Maps (API key)
+    github.ts         # GitHub (OAuth App or a pasted token): signs in, hands reads and writes to github/
+  github/             # the GitHub engine: contract.ts states its rules; client, oauth, grants, reading,
+                      # git (commits), pulls, runs + workflowFile + log (GitHub Actions), httpErrors.
+                      # github.fake.ts is the in-memory GitHub the tests run against
   sync/
     queue.ts        # BullMQ queue (REDIS_URL)
     runner.ts       # one idempotent, resumable page per call
@@ -72,15 +79,23 @@ server/src/connectors/
     trigger.ts      # enqueue (Redis) or run inline (no Redis)
     webhooks.ts     # Gmail/Drive/Calendar push seam (v1 polls)
 
-server/src/routes/connectors.ts   # public OAuth callback router + authed control plane
+server/src/routes/connectors.ts   # public OAuth callback router + authed control plane (which finishes a sign-in)
 server/src/routes/connectorsDrive.ts # /drive/status, /drive/upload-session, /drive/disconnect (Stream Studio)
 server/src/connectors/driveSave.ts   # Drive folder bootstrap + resumable-session init (bytes never hit the backend)
 server/sql/account_connectors.sql        # schema (UP)
 server/sql/account_connectors_down.sql   # schema (DOWN, reversible)
 
 services/connectorsApi.ts                # client API
+services/connectorSignIn.ts              # the sign-in window: open it, take its answer, finish with the server, say what went wrong
+services/signInSecret.ts                 # the secret of one sign-in, the tab that keeps it, and how the answer finds that tab
+services/signInReturns.ts                # what the app always carries: takes an answer out of the address, loads the two above when there is something to do
+services/signInKept.ts                   # what every page always carries: whether this tab keeps a secret, and a window that gets no copy of it
+live/driveUpload.ts, live/driveConnect.ts # Stream Studio's Drive window: opened by the first, waited for by the second
+services/githubApi.ts                    # GitHub: approve a card, take a repository back, look at a run
 components/connectors/ConnectorsPage.tsx # Connectors UI (Chat Studio settings tab; supports embedded mode)
-components/connectors/ConnectDialog.tsx  # connect flow (OAuth popup / API-key form)
+components/connectors/ConnectDialog.tsx  # connect flow (OAuth popup / API-key form; GitHub has a body of its own)
+components/connectors/useGithubConnect.ts, GithubConnectPanel.tsx, GithubRepositories.tsx
+                                         # linking GitHub and the allowed repositories (page, account page and chat cards)
 components/connectors/connectorIcons.tsx # icon + status visuals
 ```
 
@@ -104,12 +119,26 @@ interface AccountConnector {
   fetch(input): Promise<unknown>;              // on-demand READ (Maps geocode, Gmail search, Calendar agenda)
   mutate?(input): Promise<unknown>;            // optional on-demand WRITE (Calendar create/update/delete/RSVP)
   normalize(raw): NormalizedItem[];            // raw → unified model
+
+  // Optional. Leave them out and the connector behaves like the Google ones.
+  oauthReady?(): boolean;                      // the provider's sign-in window can open on this server
+  tokensMayNotExpire?: boolean;                // a token without an expiry is good until it is refused
+  keepsMetadata?: boolean;                     // connecting the same account again keeps user_connections.metadata
+  linkedMetadata?(current): Record<string, unknown>; // what to note in it after every connect (GitHub: when)
+  scopesSuffice?(granted): boolean;            // when "every required scope by name" is not the right question
 }
 ```
 
 **Dual auth is first-class.** `GoogleOAuthConnector` implements the OAuth lifecycle;
 `ApiKeyConnector` implements the no-op auth path + key validation. A connector extends
 one base and supplies only its data logic.
+
+**A connector may take both.** With `userProvidesKey: true` on a `user_oauth` connector the
+person can sign in or paste a token of their own. GitHub does this. `POST /:id/connect` with
+`{ apiKey }` answers `completed`; without it, `redirect`. The connection's `auth_type` and the
+stored token's type say which way was used last. In the catalog, `configured` means "a person
+can connect", and `oauthReady` means "the sign-in window can open", so such a connector is
+configured before the operator has registered anything.
 
 **Unified models.** Every connector maps raw payloads to `document | record | event`
 (`NormalizedItem`). Downstream consumers never see connector-specific shapes.
@@ -130,7 +159,7 @@ All tables are idempotent (`CREATE … IF NOT EXISTS`), RLS-enabled, and reversi
         │                             │                                         │
 ┌───────▼────────┐         ┌──────────▼──────────────┐              ┌──────────▼─────────┐
 │ connectors      │◄──────│ user_connections          │              │ connector_oauth_   │
-│ (catalog)       │ id    │  id (PK)                  │              │ state (PKCE+CSRF)  │
+│ (catalog)       │ id    │  id (PK)                  │              │ state (a sign-in)  │
 │  id (PK,text)   │       │  connector_id             │              │  state (PK nonce)  │
 │  auth_type      │       │  status (enum)            │              │  encrypted_verifier│
 │  enabled,config │       │  account_identifier       │              │  expires_at        │
@@ -177,35 +206,111 @@ by sync status, per-connection, and a GIN FTS index over title/snippet/content_t
 > [`connectors/`](./connectors/README.md) — start with
 > [`connectors/google-setup.md`](./connectors/google-setup.md).
 
-1. `POST /api/connectors/:id/connect` → connector `initiate()` builds the Google consent
-   URL with **PKCE (S256)**, `access_type=offline`, least-privilege scopes. The PKCE
-   `code_verifier` is stored **encrypted**, keyed by a random one-time `state` nonce
-   (`connector_oauth_state`). Only the exact configured `redirect_uri` is allowed.
-2. Browser consents → Google redirects to `GET /api/connectors/oauth/callback` (mounted
-   **before** `requireAuth`; a redirect carries no app session). The handler
-   **consumes** the `state` row (one-time delete = CSRF + replay guard), recovers the
-   originating `user_id`, exchanges the code (PKCE), resolves the account email, stores
-   **encrypted** tokens (`connection_credentials`), and triggers the initial sync. It
-   redirects the browser back to the SPA.
-3. `getValidAccessToken` refreshes a near-expiry token automatically and persists it. On
+1. **Start.** The page opens the window, makes a random secret for this one attempt and sends its
+   SHA-256 (`browserChallenge`) with `POST /api/connectors/:id/connect`; `wholePage: true` says that
+   the browser blocked the window and the page itself goes. The secret stays in that tab, in its
+   `sessionStorage` too until the attempt ends; the new window gets no copy. The connector's
+   `initiate()` builds the consent URL with **PKCE (S256)**, `access_type=offline` and
+   least-privilege scopes. A `connector_oauth_state` row, keyed by a random one-time `state`,
+   keeps the PKCE verifier, the challenge, the page's address and `wholePage` **encrypted** for 10 minutes
+   (`CONNECTORS_OAUTH_STATE_TTL_MS`). Only the exact configured `redirect_uri` is allowed, and a
+   sign-in starts only on one of the app's own addresses, each by its full name: `APP_PUBLIC_URL`
+   (and the comics host beside it), `CORS_ORIGIN`, `AUTH_LINK_ORIGINS` and Stream Studio's host.
+   A preview address is not one (`400 wrong_address`). A pasted token or key needs none of this.
+2. **Callback.** The provider returns to `GET /api/connectors/oauth/callback` (mounted **before**
+   `requireAuth`; a redirect carries no app session). It uses the `state` row up and links
+   nothing: it keeps the provider's code encrypted for 5 minutes and answers with a page that
+   hands a one-time grant to the page that opened the window, at the address the sign-in started
+   from only. That page closes the window. A window nobody closed within a second goes to
+   `CONNECTORS_APP_RETURN_URL` on that same address, with the grant in the fragment of the link; a
+   page that went to the provider itself (`wholePage`) goes there at once and says nothing to
+   whoever opened its tab. [How the answer finds its tab](#how-the-answer-finds-its-tab) has the rest.
+3. **Complete.** The tab with the secret sends both to `POST /api/connectors/oauth/complete`,
+   which needs a signed-in user. Only the person **and** the browser that started the sign-in can
+   finish it, once. The code is exchanged (PKCE), the account resolved, the tokens stored
+   **encrypted** (`connection_credentials`) and the first sync triggered. The answer is
+   `{ ok, connected, error? }`. Anything else, expired and used grants included, gets one and the
+   same `410 invalid_or_expired_state`.
+4. `getValidAccessToken` refreshes a near-expiry token automatically and persists it. On
    a revoked/expired refresh token it marks the connection `expired` so the UI shows a
-   **Reconnect** prompt — never a silent failure.
-4. All Google calls go through `googleApiFetch`: per-host throttle, **exponential backoff
+   **Reconnect** prompt — never a silent failure. A refresh token can be single-use
+   (GitHub's is), so a connection is refreshed by one request at a time and the others wait
+   for its token. A refused refresh reads the stored tokens once more, in case another
+   process was first, and saving new tokens is tried up to three times. Connecting again
+   (`replaceCredentials`) waits for a refresh that is under way.
+5. All Google calls go through `googleApiFetch`: per-host throttle, **exponential backoff
    with `Retry-After`** on 429 / 403-quota / 5xx, and a typed 401 → reconnect.
+6. Disconnecting (`disconnect.ts`) deletes the connection and its tokens here first, then
+   takes a sign-in back at the provider. A sign-in that a pasted token replaces is taken back
+   too. A key or token the person made themselves is not revoked: it is theirs, and may be in
+   use elsewhere.
 
 Tokens are never logged; the credentials table is deny-all to clients.
+
+**GitHub** ([`connectors/github-setup.md`](./connectors/github-setup.md)) uses the same
+steps and the same callback route as Google: `GOOGLE_OAUTH_REDIRECT_URL` is the one registered
+address for both. It asks for `repo`, `workflow` and `read:user`, and never for
+`delete_repo`. Its access tokens last eight hours and are renewed with the refresh token; an
+app whose tokens do not expire works too. A pasted token is checked against GitHub before it
+is stored, and a classic one that lacks a scope is refused with the name of that scope. A
+person can link several GitHub accounts; Chat uses a working one, the one linked last
+(`metadata.github.linkedAt`).
+
+### How the answer finds its tab
+
+The challenge is also the attempt's name: the callback sends it back with the grant or the refusal
+(`attempt`, `connector_attempt` in the fragment), so a tab takes the answer to its own attempt and
+leaves every other one alone. Two tabs can each have a sign-in open. An answer without a name counts
+only when it comes from the window that the attempt itself opened.
+
+- **The link between window and page is cut.** The provider's page may have an opener policy
+  (`Cross-Origin-Opener-Policy`). The window then ends up in the app, which offers the answer to the
+  other tabs of the same address over a `BroadcastChannel`. The tab that waits for it takes it, finishes
+  with the server and says how it went; the window closes, or says that it can be closed. When no tab
+  takes it within two seconds the window says that it did not start the sign-in, and offers the answer
+  again to a tab that loads later.
+- **`popup.closed` is a hint.** A window that is cut off reads as closed while the person is still in it.
+  So the page hears `closed` and is free again, but the tab goes on waiting: an answer that still comes is
+  finished, with a notice, and the pages hear whose it was and whether it may have linked something
+  (`onSignInReturned`): the lists read themselves again, "you can still finish" goes from that provider's
+  place whichever way it ended, and only GitHub's own answer closes GitHub's dialog.
+- **No timer and no click beside it closes a window**: the person may be typing a password in it. A page waits three
+  minutes for Google and five for GitHub (the server keeps an attempt for ten), then is free again and
+  says that the window can still be finished. GitHub's connect dialog stays while its window is open: "Stop
+  waiting" is what cancels, and it says so (`cancel()`). Leaving the settings, the board, the account page or a
+  card in the chat leaves the window open and its answer to the app (`leave()`), for Google and GitHub alike.
+- **The page was reloaded**, or a phone dropped the tab. It finds the secret in `sessionStorage`, listens
+  again and asks for an answer that came meanwhile (`watchSignIns` in `App.tsx`; Stream Studio's
+  `resumeConsents` does the same for its Drive window, and says why when a late answer did not connect
+  Drive; a sign-in for other Google services that comes back there is finished too, and is no failure of Drive).
+- **The page that has the answer is reloaded**, by the person or because a part of it did not load. The answer
+  is out of the address by then and waits in this tab's `sessionStorage`, for five minutes at most, until it is
+  finished or turns out to be another tab's. It goes together with the secret as the request that finishes the
+  sign-in leaves, so it is never sent twice.
+- **The tab was copied**, and its secret with it. Both tabs hear the answer, and one of them finishes
+  (`inOneTab`, a Web Lock named after the challenge). The other one waits for that and reads the lists
+  again: it takes the account that works now, or says that another tab has finished it (`elsewhere`), which
+  is not the same as a server that did not answer. In a browser without locks, a page that hears "expired"
+  looks at the connections before it says that nothing was connected.
+
+The sign-in code is not part of the first load of either page. A page loads it when its address has an
+answer, when its tab keeps a secret, or with the button that opens a window; the window itself always opens
+inside the click. An answer that comes while the code is on its way is held for it (`holdAnswers`).
+
+The channel stays within one address, so a window that is cut off cannot reach Stream Studio on a host
+of its own. The person then connects from the app, or tries again.
 
 ### Seamless multi-service Google connect
 
 Connectors with `providerGroup: 'google'` (Gmail, Drive, Calendar, Sheets, YouTube)
 render as **one "Google" card**. The user ticks the services they want and
-`POST /api/connectors/google/connect { services }` builds **one consent** for the
-**union** of those services' least-privilege scopes. `connector_oauth_state.connector_ids`
-records the selection; the callback exchanges the single-use code **once** and
-materializes a connection per service from that one token (incremental consent via
-`include_granted_scopes=true`). Re-opening the dialog lets the user **add** services
-(re-consents incrementally) or **remove** them (disconnects) — settings are changeable
-anytime. Target: one click in the dialog + one Google screen.
+`POST /api/connectors/google/connect { services, browserChallenge, wholePage? }` builds **one consent**
+for the **union** of those services' least-privilege scopes.
+`connector_oauth_state.connector_ids` records the selection; `/oauth/complete` exchanges the
+single-use code **once** and materializes a connection per service from that one token
+(incremental consent via `include_granted_scopes=true`). Re-opening the dialog lets the user
+**add** services (re-consents incrementally) or **remove** them (disconnects) — settings are
+changeable anytime. Target: one click in the dialog + one Google screen.
 
 ---
 
@@ -247,7 +352,21 @@ reconnect to consent before writes are allowed; read-only ones get an actionable
 `insufficient_scope`). A dedicated `scheduling` agent bundles these tools. The same write
 path backs the inline create/edit/RSVP/delete in the calendar widget (`services/calendarApi.ts`).
 
-These are deliberately **not** added to the outbound MCP allowlist
+**GitHub read, write and run.** `server/src/ai/tools/github.ts` registers six `repo_` tools
+over the engine in `connectors/github/`. Linking alone lets them read every repository the
+account can see. They commit, run and open pull requests only in repositories the person has
+allowed. What needs a yes (creating or allowing a repository, merging, opening an issue,
+changing a workflow file) comes back as a `github_action` card, and only its button calls
+`POST /connections/:id/mutate` with `action: 'approve'`. The allowed repositories are in
+`user_connections.metadata.github.workspaces`, so there is no new table. The rules, the limits
+and how a run works: [`features/github.md`](./features/github.md).
+
+Refusals of the engine are answered in its own words with a fitting status
+(`connectors/github/httpErrors.ts`): 403, 404, 409, 422, 429 with `Retry-After`, 502. A token
+the provider no longer accepts is 401 on `/fetch` and `/mutate`, and marks the connection
+`expired`.
+
+These tools are deliberately **not** added to the outbound MCP allowlist
 (`OUTBOUND_TOOL_NAMES` in `routes/mcp.ts`): that endpoint authenticates with a shared
 bearer token, not a user session, so per-user connector tools can't be safely exposed
 there without a user-binding step (a follow-up if external agents need them).
@@ -276,12 +395,16 @@ there without a user-binding step (a follow-up if external agents need them).
      `fetch`, `normalize`.
    - Map every raw payload to `document | record | event` in `normalize()`.
    - Pick least-privilege `requiredScopes` and accurate `capabilities`.
+   - Another provider's OAuth, or a sign-in beside a pasted token → implement
+     `AccountConnector` yourself; `connectors/github.ts` is the example.
 2. **Register it** — add one line to `registerAll([...])` in
    `server/src/connectors/index.ts`. That's the only wiring.
 3. **(Icon)** if you used a new lucide icon name, add it to the map in
    `components/connectors/connectorIcons.tsx`.
 4. **Tests** — add `<id>.test.ts` next to the connector (normalize + sync via mocked
    endpoints + error paths), mirroring `gmail.test.ts` / `googleMaps.test.ts`.
+   Tools that return the person's data also go in `CONNECTOR_DATA_TOOL_NAMES`
+   ([`DATA_CONNECTORS.md`](./DATA_CONNECTORS.md#adding-a-connector-checklist-for-agents), step 6).
 5. **Apply migrations?** — **No.** The schema already supports any connector. Catalog rows
    are upserted from code at boot.
 
@@ -293,7 +416,7 @@ connector up automatically.
 
 ## 9. Testing
 
-- **Run:** `npx vitest run server/src/connectors` (unit + integration) — 59 tests.
+- **Run:** `npx vitest run server/src/connectors` (unit + integration).
 - **Full suite:** `npx vitest run`. **Typecheck:** `npm run typecheck` (client) +
   `npx tsc -p server/tsconfig.json --noEmit` (server).
 - **Coverage targets:** ≥ 90% of the framework core (registry, oauth, googleClient,
@@ -304,16 +427,22 @@ connector up automatically.
   429-backoff-retry / 5xx-retry / quota; Gmail full+incremental sync, search, normalize,
   401→reconnect, empty/malformed; Maps validate/normalize/fetch/quota; runner
   idempotent/resumable, auth-terminal-no-retry, rate-limit-rethrow, skip-non-syncable,
-  ownership.
+  ownership; GitHub's sign-in, both kinds of token, the engine's rules, commits, pull
+  requests and runs against an in-memory GitHub (`github/*.test.ts`,
+  `connectors/github.test.ts`), its routes (`routes/connectorsGithub.test.ts`), a sign-in from
+  start to finish (`routes/connectorsSignIn.test.ts`, `routes/connectors.callback.test.ts`,
+  `services/connectorSignIn.test.ts`, `services/signInReturns.test.ts`, `App.signInReturn.test.tsx`,
+  `live/driveConnect.unit.test.ts`), one refresh at a time
+  (`credentials.test.ts`), and disconnecting (`disconnect.test.ts`).
 - **E2E (follow-up):** Playwright isn't installed (repo standardizes on Vitest). The
   connect→consent→connected→disconnect browser flow is the planned Playwright follow-up.
 
 ### Self-verification checklist
 
 Per connector, confirm:
-- [ ] Appears in the catalog (`GET /api/connectors/catalog`) with correct `configured`.
-- [ ] **Connects** (OAuth: consent → callback → `connected`; API-key: key validates → `completed`) in ≤ 3 clicks.
-- [ ] **Syncs**: items materialize in `connector_items`; `connector_sync_state.cursor` advances; re-running is idempotent.
+- [ ] Appears in the catalog (`GET /api/connectors/catalog`) with correct `configured` and `oauthReady`.
+- [ ] **Connects** (OAuth: consent → callback → complete → `connected`; API-key: key validates → `completed`) in ≤ 3 clicks.
+- [ ] **Syncs** (if it syncs): items materialize in `connector_items`; `connector_sync_state.cursor` advances; re-running is idempotent.
 - [ ] **Refreshes**: an expired access token is refreshed transparently mid-use.
 - [ ] **Reconnect**: a revoked token flips the connection to `expired` and the UI shows Reconnect.
 - [ ] **Disconnects**: revoke + cascade delete of credentials/sync/items.

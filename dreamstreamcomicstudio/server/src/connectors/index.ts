@@ -16,8 +16,9 @@ import { GoogleCalendarConnector } from './connectors/googleCalendar.js';
 import { GoogleSheetsConnector } from './connectors/googleSheets.js';
 import { YouTubeConnector } from './connectors/youtube.js';
 import { GoogleMapsConnector } from './connectors/googleMaps.js';
+import { GithubConnector } from './connectors/github.js';
 
-// Google Suite (per-user OAuth, one consent for the whole group) + Google Maps (API key).
+// Google Suite (per-user OAuth, one consent for the whole group) + Google Maps (API key) + GitHub (sign-in or token).
 // Adding a connector = one line here.
 connectorRegistry.registerAll([
   new GmailConnector(),
@@ -28,7 +29,8 @@ connectorRegistry.registerAll([
   new GoogleCalendarConnector(),
   new GoogleSheetsConnector(),
   new YouTubeConnector(),
-  new GoogleMapsConnector()
+  new GoogleMapsConnector(),
+  new GithubConnector()
 ]);
 
 export { connectorRegistry };

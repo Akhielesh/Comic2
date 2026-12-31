@@ -49,6 +49,7 @@ vi.mock('../services/studioAccessApi', () => ({ fetchAccountAccess: vi.fn(async 
 vi.mock('./admin/AdminConsole', () => ({ AdminConsole: () => <div>ADMIN CONSOLE MOUNTED</div> }));
 vi.mock('./ApiConfiguration', () => ({ ApiConfiguration: () => null }));
 vi.mock('./account/StudiosAccess', () => ({ StudiosAccess: () => null }));
+vi.mock('./account/GithubAccountCard', () => ({ GithubAccountCard: () => null }));
 vi.mock('./InviteFriends', () => ({ InviteFriends: () => null }));
 vi.mock('./RedeemInvite', () => ({ RedeemInvite: () => null }));
 

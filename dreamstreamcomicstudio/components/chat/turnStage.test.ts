@@ -37,6 +37,13 @@ describe('deriveTurnStage: what the line says', () => {
     expect(at({ phase: 'asking' }, 8_500).slow).toEqual({});
   });
 
+  it('minutes are usual for a run on GitHub, and slow for anything else', () => {
+    const running = (tool: string) => ({ phase: 'tools' as const, tools: [tool] });
+    expect(at(running('repo_run'), 60_000)).toMatchObject({ text: 'Running the code on GitHub', slow: null });
+    expect(at(running('repo_run'), 181_000).slow).toEqual({});
+    expect(at(running('repo_write'), 21_000).slow).toEqual({});
+  });
+
   it('carries the newest thought beside the words', () => {
     expect(at({ phase: 'thinking' }, 500, { reasoning: 'First idea.\n\n**Compare the two**\n' }).thought).toBe('Compare the two');
   });
@@ -52,6 +59,7 @@ describe('toolsLine', () => {
     expect(toolsLine([step('web_search', 'done', 1), step('read_url', 'running', 2)])).toBe('Reading a page');
   });
   it('never shows a tool’s id', () => {
+    for (const tool of ['repo_browse', 'repo_read', 'repo_create', 'repo_write', 'repo_run', 'repo_ship']) expect(toolWords(tool).doing, tool).not.toMatch(/^Using/);
     expect(toolWords('get_tide_table').doing).toBe('Using tide table');
   });
   it('says a 3D design is being built, and counts the calls that fix it', () => {

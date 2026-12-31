@@ -440,6 +440,11 @@ export const GOOGLE_OAUTH_REDIRECT_URL = (
   process.env.GOOGLE_OAUTH_REDIRECT_URL
   || `${EMAIL_PUBLIC_BASE_URL || `http://localhost:${PORT}`}/api/connectors/oauth/callback`
 ).trim();
+// GitHub sign-in for the GitHub connector (docs/features/github.md): an OAuth App whose callback is the same
+// /api/connectors/oauth/callback above. Without them the connector still works with a token the person pastes. The
+// client secret is a SECRET: a D1 backend_env row or a Worker secret, never api-proxy/wrangler.jsonc.
+export const GITHUB_OAUTH_CLIENT_ID = (process.env.GITHUB_OAUTH_CLIENT_ID || '').trim();
+export const GITHUB_OAUTH_CLIENT_SECRET = (process.env.GITHUB_OAUTH_CLIENT_SECRET || '').trim();
 // --- Sign in with Apple (docs/features/sign-in-with-apple.md) ---------------------------------------------------
 // Hidden until the owner sets them: /api/auth/apple/status reports the web button only with the Team ID, the
 // Services ID, the Key ID and the private key, and the iOS app's exchange only with the bundle ID in place of the

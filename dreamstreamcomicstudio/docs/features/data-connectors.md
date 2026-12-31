@@ -197,6 +197,11 @@ is covered by Finnhub in §3).
 | `FINNHUB_API_KEY` | **added this session** | `get_earnings_calendar`, `get_econ_calendar` |
 | `AVIATIONSTACK_API_KEY` | **added this session** | `get_flight_status` |
 
+> **`GITHUB_TOKEN` is not the GitHub connector.** It is one read-only key of ours that raises the limit for looking at
+> public projects and pull requests. People working in **their own** repositories link **their own** account: that uses
+> `GITHUB_OAUTH_CLIENT_ID` / `GITHUB_OAUTH_CLIENT_SECRET` and is set up in
+> [`connectors/github-setup.md`](../connectors/github-setup.md). Neither one replaces the other.
+
 ## 6. Infrastructure decisions (not data, but blocking deeper features)
 
 1. **`REDIS_URL`** (already in your env checklist): required before `/loop`

@@ -19,6 +19,7 @@ import type {
 } from './shared/types/billing.js';
 import type { EmailDoc, EmailReview } from './packages/platform-core/src/contract/email.js';
 import type { DeckSpec, OverlapPair } from './packages/platform-core/src/contract/deck.js';
+import type { GithubActionArtifact, GithubRunArtifact, GithubWorkspaceArtifact } from './shared/github.js';
 import type { Design3DData } from './shared/design3d/spec.js';
 
 export type ApiBillingInfo = {
@@ -1954,6 +1955,11 @@ export const emailComposeLinks = (input: { to: readonly string[]; cc?: readonly 
   const bodyInMailto = mailFull.length <= EMAIL_MAILTO_URL_MAX;
   return { gmailUrl: bodyInGmail ? gmailFull : gmailBase, mailto: bodyInMailto ? mailFull : mailBase, bodyInGmail, bodyInMailto };
 };
+
+// --- GitHub (your connected GitHub account) ----------------------------------
+// The agent works in a repository the person allowed (shared/github.ts, docs/features/github.md). Anything it may
+// not do alone arrives as a GithubActionArtifact, whose button calls /connections/:id/mutate.
+export type { GithubActionArtifact, GithubRunArtifact, GithubWorkspaceArtifact };
 
 // --- Calendar (your connected Google Calendar) -------------------------------
 // READ surfaces an interactive agenda widget (agenda/week/month views, click an

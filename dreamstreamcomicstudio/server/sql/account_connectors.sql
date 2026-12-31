@@ -237,20 +237,23 @@ before update on public.connector_items
 for each row execute function public.touch_updated_at();
 
 -- ----------------------------------------------------------------------------
--- 6. connector_oauth_state — transient PKCE + CSRF state for the OAuth handshake.
---    The random `state` nonce is the CSRF token (unguessable, one-time, expiring);
---    the PKCE code_verifier is stored ENCRYPTED and never leaves the server. The
---    callback (a public route — a browser redirect carries no bearer token) looks
---    the row up to recover the originating user_id. Deny-all to clients.
+-- 6. connector_oauth_state — a sign-in under way, for a few minutes. Two kinds of row:
+--    the handshake state, keyed by the random `state` nonce (the CSRF token:
+--    unguessable, one-time, expiring), and the parked code, keyed `grant:` + the hash
+--    of a one-time grant. The callback (a public route — a browser redirect carries no
+--    bearer token) turns the first into the second and links nothing. /oauth/complete,
+--    called by the signed-in person from the browser that started it, uses up the
+--    second and creates the connections. What is private is stored ENCRYPTED and never
+--    leaves the server. Deny-all to clients.
 -- ----------------------------------------------------------------------------
 create table if not exists public.connector_oauth_state (
-  state               text primary key,                 -- random base64url nonce
+  state               text primary key,                 -- random base64url nonce, or grant:<hash of the grant>
   user_id             uuid not null references auth.users(id) on delete cascade,
   connector_id        text not null,                    -- primary/initiating connector
-  -- All services included in this single consent (a multi-service Google grant). The
-  -- callback creates one connection per id, sharing the granted token.
+  -- All services included in this single consent (a multi-service Google grant).
+  -- /oauth/complete creates one connection per id, sharing the granted token.
   connector_ids       text[] not null default '{}',
-  encrypted_verifier  text not null,                    -- PKCE code_verifier (ciphertext)
+  encrypted_verifier  text not null,                    -- PKCE code_verifier and what else belongs to the attempt; the parked code (ciphertext)
   verifier_iv         text not null,
   redirect_uri        text not null,
   scopes              text[] not null default '{}',

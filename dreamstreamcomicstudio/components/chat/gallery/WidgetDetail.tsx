@@ -71,7 +71,7 @@ export const WidgetDetail: React.FC<WidgetDetailProps> = ({ item, previous, next
   const blocked = useSampleOnly(onTry);
   const body = useRef<HTMLDivElement>(null);
   const twoSizes = !!item.type && DENSITY_AWARE_TYPES.has(item.type);
-  // A card whose buttons write to a calendar or answer for the person is only shown here.
+  // A card whose buttons write to a calendar or to GitHub is only shown here.
   const showOnly = !!item.type && ACTING_ARTIFACT_TYPES.includes(item.type) && item.type !== 'clarify';
   const def = boardWidgetFor(item.type);
 
@@ -128,7 +128,7 @@ export const WidgetDetail: React.FC<WidgetDetailProps> = ({ item, previous, next
             </ArtifactBoundary>
             <p role="status" className={cn('m-0 mt-2 text-[12px] leading-4', MUTED)}>
               {showOnly
-                ? 'The buttons on this sample are switched off, so nothing reaches your calendar.'
+                ? `The buttons on this sample are switched off, so nothing reaches ${item.type === 'github_action' ? 'GitHub' : 'your calendar'}.`
                 : blocked
                   ? 'This is a sample, so nothing was sent. Use Try it to ask for a real one.'
                   : ''}

@@ -27,7 +27,7 @@ A `302` to `https://comics.dreamstreamstudio.ai/` only when **all** hold:
 
 Served as before: any other path (`/index.html`, `/auth/callback`, `/settings`, `/c/<slug>`, `/live`,
 …), any other query key (auth round trips `?code=` `?token=` `?token_hash=` `?type=` `?error=`, `?view=`,
-`?invite=`, `?next=`, `?connected=`, …), other methods, preview and branch deploys (`*.comic2.pages.dev`),
+`?invite=`, `?next=`, …), other methods, preview and branch deploys (`*.comic2.pages.dev`),
 `localhost`, the Stream Studio host, and requests the comics front door proxies to Pages
 (`X-Forwarded-Host: comics.…`), so there is no loop. The fragment is never written; browsers keep it.
 

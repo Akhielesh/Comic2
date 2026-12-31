@@ -62,6 +62,10 @@ import { EmailTerminal } from './artifacts/EmailTerminal';
 import { EmailCompose } from './artifacts/EmailCompose';
 import { CalendarAgenda } from './artifacts/CalendarAgenda';
 import { CalendarEventDraft } from './artifacts/CalendarEventDraft';
+import { GithubActionCard } from './artifacts/GithubActionCard';
+import { GithubRunCard } from './artifacts/GithubRunCard';
+import { GithubWorkspaceCard } from './artifacts/GithubWorkspaceCard';
+import { githubAllowDemo, githubAutomationDemo, githubConnectDemo, githubCreateDemo, githubIssueDemo, githubMergeDemo, githubRunDemo, githubRunningDemo, githubWorkspaceDemo } from './gallery/githubDemos';
 import { EmailDraftCard } from './artifacts/EmailDraftCard';
 import { DeckDraftCard } from './artifacts/DeckDraftCard';
 import { ComicIdeaCard } from './artifacts/ComicIdeaCard';
@@ -1678,6 +1682,18 @@ export const GALLERY_DEMOS: GalleryDemo[] = [
   { title: 'Clarifying questions · settled: the chat moved on', type: 'clarify', category: 'Travel & life', state: true, node: <ClarifyCard data={clarifyDemo} turn={demoTurn({})} /> },
   { title: 'Goal tracker (/goal · milestones · saved progress)', type: 'goal_tracker', category: 'Travel & life', node: <GoalTracker data={goalDemo} /> },
   { title: 'Code review (/code-review · verdict · findings · fixes)', type: 'code_review', category: 'Agents & code', node: <CodeReviewCard data={codeReviewDemo} /> },
+  { title: 'GitHub request · create a repository (name · private or public · what the agent may then do)', type: 'github_action', category: 'Agents & code', node: <GithubActionCard data={githubCreateDemo} /> },
+  { title: 'GitHub request · allow work in a repository (exactly what the yes covers)', type: 'github_action', category: 'Agents & code', label: 'Let it work in a repository', line: 'Say yes once, and it can write code there on its own branches.', prompt: 'Fix the failing test in my habit tracker on GitHub', needs: ['work'], node: <GithubActionCard data={githubAllowDemo} /> },
+  { title: 'GitHub request · merge a pull request (marks a draft ready first)', type: 'github_action', category: 'Agents & code', label: 'Merge a pull request', line: 'Into which branch, with the changes one tap away.', prompt: 'Merge the open pull request in my habit tracker', needs: ['work'], node: <GithubActionCard data={githubMergeDemo} /> },
+  { title: 'GitHub request · open an issue (title and whole text)', type: 'github_action', category: 'Agents & code', label: 'Open an issue', line: 'A bug or an idea written up for you. It is posted when you say so.', prompt: 'Open an issue in my habit tracker about late reminders', needs: ['work'], node: <GithubActionCard data={githubIssueDemo} /> },
+  { title: 'GitHub request · change a workflow file (every file whole, with what running it means)', type: 'github_action', category: 'Agents & code', label: 'Approve a workflow file', line: 'GitHub runs these by itself, so you read them first.', prompt: 'Run the tests of my habit tracker on every push', needs: ['work'], node: <GithubActionCard data={githubAutomationDemo} /> },
+  { title: 'GitHub request · connect the account (sign-in window or a token)', type: 'github_action', category: 'Agents & code', label: 'Connect GitHub', line: 'Link your account and carry on in the same chat.', prompt: 'What are my GitHub repositories?', needs: ['work'], node: <GithubActionCard data={githubConnectDemo} /> },
+  { title: 'GitHub request · settled: created (recorded on the turn · never offered again)', type: 'github_action', category: 'Agents & code', state: true, node: <GithubActionCard data={githubCreateDemo} turn={demoTurn({ passed: false, state: { status: 'done', at: 0, result: { htmlLink: 'https://github.com/octocat/habit-tracker' } } })} /> },
+  { title: 'GitHub request · settled: the answer never came back (may already be done)', type: 'github_action', category: 'Agents & code', state: true, node: <GithubActionCard data={githubIssueDemo} turn={demoTurn({ passed: false, state: { status: 'pending', at: 0 } })} /> },
+  { title: 'GitHub request · settled: the chat moved on (one line, no controls)', type: 'github_action', category: 'Agents & code', state: true, node: <GithubActionCard data={githubMergeDemo} turn={demoTurn({})} /> },
+  { title: 'GitHub workspace (branch · files changed · commit · pull request · three ways to open it)', type: 'github_workspace', category: 'Agents & code', node: <GithubWorkspaceCard data={githubWorkspaceDemo} /> },
+  { title: 'GitHub run (status · commands · steps · output · link)', type: 'github_run', category: 'Agents & code', node: <GithubRunCard data={githubRunDemo} /> },
+  { title: 'GitHub run · still going (Check again is a press, never a timer)', type: 'github_run', category: 'Agents & code', state: true, node: <GithubRunCard data={githubRunningDemo} /> },
   { title: 'Live monitor (/loop · reads again when you come back after its cadence, or on Refresh)', type: 'live_monitor', category: 'Agents & code', node: <LiveMonitorCard data={liveMonitorDemo} renderEmbedded={renderArtifactNode} refreshOnReturn={false} /> },
   { title: 'Macro tiles (FRED-live indicators · release countdowns)', type: 'macro_tiles', category: 'Finance', node: <MacroTiles data={macroTilesDemo} /> },
   { title: 'Economic calendar (timeline · importance · beat/miss)', type: 'econ_calendar', category: 'Finance', node: <EconCalendar data={econCalendarDemo} /> },

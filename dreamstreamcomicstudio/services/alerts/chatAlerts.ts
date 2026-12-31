@@ -16,7 +16,8 @@ export { CHAT_OPEN_EVENT, requestChatOpen } from './chatOpen';
  */
 export const CHAT_WAITING_KINDS: Readonly<Record<string, AlertKind>> = Object.freeze({
   clarify: 'chat_question',
-  calendar_event_draft: 'chat_confirm'
+  calendar_event_draft: 'chat_confirm',
+  github_action: 'chat_confirm'
 });
 
 export interface ChatAnswer {
@@ -34,9 +35,9 @@ export interface ChatAnswer {
 export function chatAlertKind(answer: Pick<ChatAnswer, 'artifacts' | 'failed'>): AlertKind {
   if (answer.failed) return 'chat_failed';
   const types = (answer.artifacts ?? []).map((a) => (a && typeof a.type === 'string' ? a.type : ''));
-  if (types.includes('clarify')) return CHAT_WAITING_KINDS.clarify;
-  if (types.includes('calendar_event_draft')) return CHAT_WAITING_KINDS.calendar_event_draft;
-  return 'chat_reply';
+  // A question first: the list is in that order.
+  const waiting = Object.keys(CHAT_WAITING_KINDS).find((type) => types.includes(type));
+  return waiting ? CHAT_WAITING_KINDS[waiting] : 'chat_reply';
 }
 
 let seq = 0;
