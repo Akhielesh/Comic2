@@ -91,7 +91,41 @@ afterEach(() => {
   resetUsageStatus();
 });
 
+/** The run's message is in the chat, so the line above the message box counts it (runNews.ts). */
+const inChat = (doc: ComicDoc, card: Card = runCard(doc)): ComicDoc => ({ ...doc, conversation: [...doc.conversation, { id: 'm_run', role: 'assistant', text: 'Drawing your pages.', at: T0, cards: [card] }] });
+
 describe('several pages drawing at once', () => {
+  it('counted above the message box: the headline names the pages and has no number of its own, and the bar says it aloud', () => {
+    const doc = inChat(runDoc(MID));
+    const { container } = show(doc);
+    const headline = container.querySelector('[data-progress-headline]')!;
+    expect(headline).toHaveTextContent(/^Drawing pages 4 and 5 · 12s$/);
+    expect(headline).toHaveAttribute('title', 'Drawing pages 4 and 5 · 12s');
+    expect(container.querySelectorAll('[role=progressbar]')).toHaveLength(1);
+    const bar = screen.getByRole('progressbar');
+    expect(bar).toHaveAttribute('aria-valuetext', '3 of 8 drawn');
+    // Its name stays while the pages change.
+    expect(bar).toHaveAccessibleName('Drawing pages');
+  });
+
+  it('counted, before the first page starts; with a look; and an older run beside a newer one', () => {
+    const waiting = show(inChat(runDoc(['queued', 'queued', 'queued'])));
+    expect(waiting.container.querySelector('[data-progress-headline]')).toHaveTextContent(/^Drawing pages · waiting to start$/);
+    waiting.unmount();
+
+    const looks = makeSampleDoc(); // opt_a drawn, opt_b drawing, opt_c failed
+    const card: Card = { type: 'renders', id: 'card_styles', label: 'Drawing 3 looks', targets: looks.style.options.map((o) => ({ kind: 'style_option' as const, id: o.id })) };
+    const styles = show(inChat(looks, card), card);
+    expect(styles.container.querySelector('[data-progress-headline]')).toHaveTextContent(/^Drawing looks · Pastel/);
+    styles.unmount();
+
+    // The line counts the newest run alone: the older card still says its own.
+    const both = runDoc(MID);
+    const old: Card = { ...(runCard(both) as Extract<Card, { type: 'renders' }>), id: 'card_old', targets: both.pages.slice(0, 5).map((p) => ({ kind: 'page' as const, id: p.id })) };
+    const older = show(inChat(inChat(both, old)), old);
+    expect(older.container.querySelector('[data-progress-headline]')).toHaveTextContent(/^Drawing pages · 3 of 5 · pages 4 and 5/);
+  });
+
   it('eight pages in flight render ONE compact card, not eight loading tiles', () => {
     const doc = runDoc(MID);
     const { container } = show(doc);
@@ -244,7 +278,7 @@ describe('several pages drawing at once', () => {
 });
 
 describe('when the run finishes', () => {
-  it('the card settles to its pictures and one line ("8 pages drawn · View"), with no spinner left', () => {
+  it('the card settles to its row of pages, with no line, no View and no spinner left', () => {
     const doc = runDoc(MID);
     const { container, rerender, studio } = show(doc);
     expect(container.querySelector('[data-renders-progress]')).not.toBeNull();
@@ -252,17 +286,16 @@ describe('when the run finishes', () => {
     const doneStudio = { ...studio, doc: done } as ComicStudioController;
     rerender(<CardRenderer card={runCard(done)} studio={doneStudio} />);
     expect(container.querySelector('[data-renders-progress]')).toBeNull();
-    const line = container.querySelector('[data-renders-done]') as HTMLElement;
-    expect(line).not.toBeNull();
-    expect(line).toHaveTextContent(/^8 pages drawn\s*View/);
+    expect(container.querySelector('[data-renders-done]')).toBeNull();
+    expect(screen.queryByRole('button', { name: /View/ })).toBeNull();
     expect(container.querySelector('[role=progressbar]')).toBeNull();
     expect(container.querySelector('.ds-live-dot')).toBeNull();
     expect(container.querySelector('.animate-spin')).toBeNull();
     expect(container.querySelector('.studio-shimmer')).toBeNull();
     // Each page once, a tap away from the board.
     expect(container.querySelectorAll('img')).toHaveLength(8);
-    fireEvent.click(within(line).getByRole('button', { name: /View/ }));
-    expect(studio.setTab).toHaveBeenCalledWith('pages');
+    fireEvent.click(screen.getByRole('radio', { name: 'Page 1' }));
+    expect(studio.openPage).toHaveBeenCalledWith('pg_1');
   });
 
   it('a run that was stopped says how many were drawn', () => {
@@ -335,7 +368,9 @@ describe('when the run finishes', () => {
     // The run's take moved into history; the current picture is an older one.
     doc.pages[1] = { ...pg, render: { ...pg.render, asset: { ...pg.render.asset!, path: 'u/x/p/old.png', at: since - 1 }, history: [{ ...pg.render.asset! }] } };
     const { container } = show(doc, { ...runCard(doc), since } as Card);
-    expect(container.querySelector('[data-renders-done]')).toHaveTextContent(/^2 pages drawn\s*View/);
+    // Both count as drawn, so the row stands alone (a page that did not would bring the line).
+    expect(screen.getAllByRole('radio')).toHaveLength(2);
+    expect(container.querySelector('[data-renders-done]')).toBeNull();
   });
 });
 
@@ -351,17 +386,38 @@ describe('the result of a run, in the message that says it', () => {
   const all = (n: number): Phase[] => Array.from({ length: n }, () => 'drawn' as const);
   const two = [{ pageId: 'pg_2', why: 'layout' as const }];
 
-  it('the words say how many were drawn, so the card shows the pictures and does not say it again', () => {
-    const { container, studio } = result(runDoc(all(3)), 'All 3 pages are drawn. That cost $0.21.');
-    expect(container.querySelector('[data-renders-done]')).toBeNull();
-    expect(container.querySelectorAll('img')).toHaveLength(3);
-    fireEvent.click(screen.getByRole('button', { name: 'View the pages' }));
-    expect(studio.setTab).toHaveBeenCalledWith('pages');
+  it('every page is there: the row of pages is the result, whatever the words say, with no line and no View', () => {
+    for (const words of ['All 3 pages are drawn. That cost $0.21.', 'Your comic is finished. It cost $0.21.', 'Your harbour pages, with the fog.']) {
+      const { container, unmount } = result(runDoc(all(3)), words);
+      expect(container.querySelector('[data-renders-done]')).toBeNull();
+      expect(container.querySelectorAll('img')).toHaveLength(3);
+      expect(screen.queryByRole('button', { name: /View/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Details/ })).toBeNull();
+      unmount();
+    }
   });
 
-  it('an older message, whose words do not say it, keeps the line', () => {
-    const { container } = result(runDoc(all(3)), 'Your harbour pages, with the fog.');
-    expect(container.querySelector('[data-renders-done]')).toHaveTextContent(/^3 pages drawn/);
+  it('a finished book with its cover: the row, and nothing under it but the picked page', () => {
+    const doc = runDoc(all(2));
+    doc.cover = { ...doc.cover, render: { status: 'ready', history: [], asset: stored('cover'), updatedAt: T0 } };
+    const { container } = result(doc, 'Your comic is finished. It cost $0.21.', { card: { targets: [{ kind: 'page', id: 'pg_1' }, { kind: 'page', id: 'pg_2' }, { kind: 'cover' }] } });
+    expect(container).not.toHaveTextContent(/pages and the cover drawn|View/);
+    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Open the cover', 'Read from here: page 1']);
+  });
+
+  it('a page is missing or held back: the card says how many there are, and View stays', () => {
+    const missing = result(runDoc(['drawn', 'drawn', 'none']), 'I drew everything I could.');
+    expect(missing.container.querySelector('[data-renders-done]')).toHaveTextContent(/^2 of 3 pages drawn · 1 not drawn\s*View/);
+    missing.unmount();
+    const doc = runDoc(all(3));
+    doc.pages[1].render.asset = { ...doc.pages[1].render.asset!, safety: { assessed: 'X', quarantined: true, at: T0 } };
+    const held = result(doc, 'I drew everything I could.');
+    expect(held.container.querySelector('[data-renders-done]')).toHaveTextContent(/^2 of 3 pages drawn · 1 withheld\s*View/);
+    held.unmount();
+    // The words say what failed: View and Details stay under the row.
+    const { studio } = result(runDoc(['drawn', 'drawn', 'failed']), 'Pages 1 and 2 are drawn. Page 3 could not be drawn.');
+    fireEvent.click(screen.getByRole('button', { name: 'View the pages' }));
+    expect(studio.setTab).toHaveBeenCalledWith('pages');
   });
 
   it('a page to look at carries a mark on its picture, said in its name, is picked first, and a tap opens that page', () => {
@@ -468,7 +524,7 @@ describe('one page is always picked, with its own next step', () => {
     expect(within(group()).getAllByRole('radio')).toHaveLength(12);
     expect(within(group()).getAllByRole('radio').filter((r) => r.getAttribute('aria-checked') === 'true')).toEqual([page(1)]);
     expect(within(group()).queryByRole('button')).toBeNull();
-    expect(offers()).toEqual(['Read from here: page 1', 'Next page: page 2']);
+    expect(offers()).toEqual(['Read from here: page 1']);
     for (const img of container.querySelectorAll('img')) expect(img.getAttribute('src')).toMatch(/_w480\.webp$/);
   });
 
@@ -555,22 +611,13 @@ describe('one page is always picked, with its own next step', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('"Next page" picks the next picture, keeps the focus with the person, and is gone on the last page', () => {
-    const { studio } = finished(runDoc(all(3)));
-    fireEvent.click(screen.getByRole('button', { name: 'Next page: page 2' }));
-    expect(page(2)).toBeChecked();
-    fireEvent.click(screen.getByRole('button', { name: 'Next page: page 3' }));
-    expect(said()).toBe('Page 3 is ready to read.');
-    expect(offers()).toEqual(['Read from here: page 3']);
-    expect(page(3)).toHaveFocus();
-    expect(studio.openPage).not.toHaveBeenCalled();
-  });
-
-  it('after the card’s last picture "Next page" opens the comic’s next page', () => {
-    const doc = runDoc(['drawn', 'drawn', 'none']);
-    const { studio } = finished(doc, { targets: [{ kind: 'page', id: 'pg_2' }] });
-    fireEvent.click(screen.getByRole('button', { name: 'Next page: open it' }));
-    expect(studio.openPage).toHaveBeenCalledWith('pg_3');
+  it('the pages are chosen in the row: no line has a "Next page"', () => {
+    finished(runDoc(all(3)));
+    for (const n of [1, 2, 3]) {
+      fireEvent.click(page(n));
+      expect(offers()).toEqual([`Read from here: page ${n}`]);
+    }
+    expect(screen.queryByRole('button', { name: /^Next/ })).toBeNull();
   });
 
   it('"Read from here" opens the reader at that page', () => {
@@ -716,7 +763,7 @@ describe('one page is always picked, with its own next step', () => {
       for (let n = 1; n <= 5; n += 1) {
         fireEvent.click(page(n));
         expect(line().textContent).not.toMatch(/[$¢€£%≈]|usage/);
-        for (const button of within(line()).getAllByRole('button')) if (!/^Next page/.test(button.getAttribute('aria-label')!)) fireEvent.click(button);
+        for (const button of within(line()).queryAllByRole('button')) fireEvent.click(button);
       }
       expect(studio.act).not.toHaveBeenCalled();
       expect(studio.patch).not.toHaveBeenCalled();
@@ -830,7 +877,7 @@ describe('remount mid-batch (the studio reloads the doc)', () => {
 });
 
 describe('one page', () => {
-  it('no "1 of 1" and no bar: just the page, then one line', () => {
+  it('no "1 of 1" and no bar: just the page, then its picture and its one line', () => {
     const doc = runDoc(['drawn', 'drawing', 'drawn']);
     const card: Card = { type: 'renders', id: 'card_one', label: 'Drawing page 2', targets: [{ kind: 'page', id: 'pg_2' }] };
     const { container, rerender, studio } = show(doc, card);
@@ -844,9 +891,9 @@ describe('one page', () => {
 
     const done = runDoc(['drawn', 'drawn', 'drawn']);
     rerender(<CardRenderer card={card} studio={{ ...studio, doc: done } as ComicStudioController} />);
-    const line = container.querySelector('[data-renders-done]') as HTMLElement;
-    expect(line).toHaveTextContent(/^Page 2 drawn\s*View/);
-    fireEvent.click(within(line).getByRole('button', { name: /View/ }));
+    expect(container.querySelector('[data-renders-done]')).toBeNull();
+    expect(container.querySelector('[data-page-step]')).toHaveTextContent(/^Page 2 is ready to read\./);
+    fireEvent.click(screen.getByRole('button', { name: 'Open page 2' }));
     expect(studio.openPage).toHaveBeenCalledWith('pg_2');
   });
 

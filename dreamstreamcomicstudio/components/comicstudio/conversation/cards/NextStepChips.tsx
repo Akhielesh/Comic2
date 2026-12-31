@@ -30,6 +30,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Loader2 } from 'lucide-react';
 import { isPageStale, isValidNextStep, type ComicDoc, type Msg, type NextStep, type StudioTab } from '../../../../shared/comic/doc';
+import { anyRenderBusy } from '../../../../shared/comic/attention';
 import { DOC_LIMITS } from '../../../../shared/comic/limits';
 import { SPEND_ACTION_TYPES, type DocOp } from '../../../../shared/comic/ops';
 import type { ComicStudioController } from '../../useStudio';
@@ -39,7 +40,6 @@ import { MUTED } from '../../../chat/studioDesign';
 import { ChipBadge, ChipButton, cx } from '../ui';
 import { isKeepStep, isOwnNoteStep, isQuietStep } from '../../../../shared/comic/chipPolicy';
 import { revealApproval } from '../revealApproval';
-import { hasRecap } from './recap';
 import { patchStateOf, type PatchState } from './patchState';
 import { planButtonPassed } from '../../../../shared/comic/planAsk';
 
@@ -69,12 +69,13 @@ const upgradeLegacyObject = (s: unknown): NextStep | null => {
   return { label: o.label, ...(typeof o.say === 'string' && o.say.trim() ? { say: o.say } : {}), ...usd };
 };
 
-/** Free, client-only next steps for a reply that carries none (never leave the user without a move). */
+/**
+ * Free, client-only next steps for a reply that carries none. Nothing before there are pages (the reply says what comes
+ * next, and planning them costs), and nothing while something draws (the line above the message box is the answer).
+ */
 export const fallbackNextSteps = (doc: ComicDoc | null): NextStep[] => {
-  if (!doc || (doc.gate && doc.gate.status === 'open')) return [];
-  const pages = doc.pages;
-  if (!pages.length) return hasRecap(doc) ? [{ label: 'Plan the pages', say: 'Plan the pages' }] : [];
-  const drawable = pages.filter((p) => p.panels.length > 0);
+  if (!doc?.pages.length || doc.gate?.status === 'open' || doc.workPlan?.status === 'running' || anyRenderBusy(doc)) return [];
+  const drawable = doc.pages.filter((p) => p.panels.length > 0);
   const allDrawn = drawable.length > 0 && drawable.every((p) => p.render.status === 'ready' && !isPageStale(doc, p));
   if (allDrawn) return [{ label: 'Read it', client: { type: 'open_reader' }, usd: 0 }];
   return [{ label: 'See the pages', client: { type: 'open_tab', tab: 'pages' }, usd: 0 }];

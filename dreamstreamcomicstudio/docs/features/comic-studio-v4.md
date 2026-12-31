@@ -373,9 +373,9 @@ The whole rule, the stops and the tests: `docs/features/live-agent.md` § 13.
   - a ticked checkpoint is reached.
 - **Pause:** Stop, the budget cap, or a failed step pause it. The paused card stays live and carries Resume (what is
   left) and End plan (stops for good, keeps what it made); a restart pauses a running plan and says so.
-- **Live status:** the ActivityLine reads "5 of 12 pages drawn" while pages draw and "Step 1 of 4 · Planning the pages…" on
-  the other steps, with a slim bar on phones and a stepper on
-  tablets and desktops. While the plan is offered, the stage strip's next step opens its card.
+- **Live status:** the ActivityLine reads "5 of 12 pages drawn" while pages draw, with nothing under it (the card in the
+  chat has the one bar), and "Step 1 of 4 · Planning the pages…" on the other steps, with a slim bar on phones and a
+  stepper on tablets and desktops. While the plan is offered, the stage strip's next step opens its card.
 - **A small direct ask** ("redraw page 3") still starts at once and states its cost.
 - **"Never ask":** on the allowance, Settings does not offer it (young creators included), and a stored one reads as
   "Ask for big spends only". A young creator can never turn it on, on any plan: the server refuses `confirm: 'never'`
@@ -509,11 +509,13 @@ person can always tell what happened, what to do next and what it costs without 
   - nothing to look at: **Read from here** opens the reader at that page ([comic-reader.md](comic-reader.md) § Reading
     from a page).
 
-  Beside it, quietly: **2 versions** when there are others to pick from, and **Next page**. The first page picked is the
-  first one the run marked, else the first one worth a look, else the first. On a card with several pages a tap on a small
+  Beside it, quietly: **2 versions** when there are others to pick from. The pages are chosen in the row itself. The first
+  page picked is the first one the run marked, else the first one worth a look, else the first. On a card with several pages a tap on a small
   picture picks it and a second tap opens it; the pictures are one group for the keyboard (one Tab stop, then the arrow
   keys, Home and End) and the line is read out politely. Characters, places and the cover drawn in the same run open on
-  the first tap, as before. "Next page" goes along the card and, after its last picture, opens the comic's next page.
+  the first tap, as before.
+- **The row of pages is the result.** When every picture of the run is there, the card has no line of its own ("8 pages
+  drawn") and no View button. When something failed, was held back or was stopped, its line, its Details and View stay.
 - **The line is code, and free.** It is read from the saved comic: no model, no request, no timer, nothing stored on the
   card. A note the person set aside is not a reason, and the run's mark goes once every note is set aside, unless
   the drawing still misses its layout or its shape. No button on it spends and no price stands on it: a fix or a redraw is paid inside what
@@ -523,6 +525,19 @@ person can always tell what happened, what to do next and what it costs without 
 - **After the last page** the reply shows one next step (the cover, then reading it) and **Fix a page** as the quiet other.
   On a finished book where a check noted something, that seat holds **Review my comic** (free: a tap says the words). No
   recap, ideas or "While it draws" card is posted by itself.
+- **A reply about a fault ends with the way to mend it** (`nextStepsFor(doc, { about })` in `jobs.ts`; `closingSteps` reads
+  what a reply is about from its review card). "Page 4 looks wrong" ends with **Redraw page 4** and its price, also when no
+  check noted anything; the words themselves spend nothing. One fix is offered, with **Read it** as the quiet other, never
+  "Share it":
+  - several pages named: the weakest of them (a low check, then a serious note, then a change since it was drawn);
+  - the whole comic, or the review the person asked for: **Redraw the changed pages** when pages changed, else the page
+    with the most serious note, else only Read it;
+  - the cover: **Draw the cover again** when it is out of date, else **Make another cover**. While pages have changed they
+    come first, because the cover would be paid for twice;
+  - a page held back because it has too many words: **Make the words fit on page 4**, free, first. A page held back by the
+    safety check is not offered as a redraw;
+  - no price while the Book card waits, while its book is drawn, while that page is being drawn, or beside an open approval
+    that asks for that same page. An old cover nobody named is not offered in that page's place.
 - **A chip that spends says its price**, under any reply: the closing chips are full steps (`closingSteps.ts` over
   `nextStepsFor`), never words alone. Their price is the server's own quote, so a price that changed since stops at
   Approve. Messages saved before this keep what they said.
@@ -531,9 +546,21 @@ person can always tell what happened, what to do next and what it costs without 
   The Change card (Before / After) asks by itself, so no chips stand beside it until it is answered.
 - **The person lands on the first line** of a new answer that is taller than the view, and on the end of a shorter one. A
   tap that starts paid work brings the chat along. Someone reading further up is never moved: the round arrow says what is
-  new ("Your pages are ready", "See what happened", "New answer").
-- **The live line** above the message box says how far a run is ("5 of 12 pages drawn") with Stop beside it. The start and
-  the end of a run are each read out once (`RunAnnouncer.tsx`); the count in between is not.
+  new ("Your pages are ready", "See what happened", "New answer"). With nothing new and an open Approve under the view it
+  says **See the price**: the tap stops with the button in view and moves the focus to the card, never to the button
+  (`revealApproval.ts`).
+- **The live line** above the message box says how far a run is ("5 of 12 pages drawn") with Stop beside it, and it is the
+  one number while a run is drawn: the card says which pages are being drawn and has the bar, and a reply without steps
+  of its own adds no chip. A run that gives the last pages of a book their first pictures counts the whole book: with page
+  1 there already, pages 2 to 12 read "3 of 12 pages drawn", and so they do after a reload, a Stop or a page that failed,
+  or when page 1 is drawn again with them. A redraw counts its own pages ("1 of 3 pages drawn"). The start and the end of
+  a run are each read out once (`RunAnnouncer.tsx`): the start says what was started, the end "All 12 pages are drawn.";
+  the count in between is not read out.
+- **Listen and the thumbs** are on the newest answer. On a computer an older one brings them on hover. On touch an older
+  one has them only while it is being read aloud, or once it was rated on this visit. For the young and simple voices
+  every reply keeps its Listen, first under the words.
+- **A price that a newer one replaced leaves the chat.** Its Book card shows nothing more; "Your book · not now", stopped
+  and done keep their line.
 - **Free and priced.** A free change to the comic says Free. A step that only shows something (read, share, open a tab)
   says nothing about money. A price is plain ink.
 - **Held by a test**: `server/src/comic/oneReply.guard.test.ts` takes invented comics through whole turns and runs, in
@@ -1442,13 +1469,17 @@ at." and one card under it.
   drawn; I did not look at the pictures again.", with one chip, "Look closer at page 1". Drawn pages without a check of
   their own are named, and are looked at first; when no page has one, a list says so too. Notes the person set aside are
   said as set aside ("My checks noted 2 things, now set aside, and nothing else."), never as nothing found.
+- **Under the card** one fix with its price, and Read it as the quiet other: "Redraw the changed pages" when pages
+  changed, else "Redraw page 2" for the page with the most serious note (§ One calm reply, A reply about a fault). None
+  while an offer waits or something is being drawn. Asking stays free, and so does the card.
 - **Where it sits:** in the route, right before the Book card's own free answer and behind the same safety screen. It adds
   two messages and changes nothing else, so an open approval stays open and a drawing goes on. It answers with a page open
   too. A message with an attachment, or one that asks for more than the review, goes to the Director. The words it knows
   are English; any other wording goes to the Director as before.
 - **A complaint** in the person's own words ("the dog changes colour from page to page", "page 3 looks wrong") goes to the Director, and the
-  same card comes with the reply, about the pages they named or the page they have open. The page doctor's ideas, the
-  one-line NOTICED remark and a Book card offered on the side stay out of that reply.
+  same card comes with the reply, about the pages they named or the page they have open (with none open, the only picture
+  there is). The page doctor's ideas, the one-line NOTICED remark and a Book card offered on the side stay out of that
+  reply.
   - **Held by code:** a complaint without a clear order to draw gives the turn no right to draw, so any paid step the
     Director tries waits for Approve. `drawIntentOf` (`server/src/comic/replies.ts`) reads `bookComplaint` itself, so what
     brings the card never spends ("page 1 is too dark again", "this page is a mess, make it nice"). The card is there whatever the model writes, also when the model fails, and its
@@ -1519,7 +1550,7 @@ is taken only after AV-0.
 
 Chat tiles (conversation/cards/renderTile.tsx tileSources) load the ≤ 480w variant through board/ImageFrame frameSources, lazily, and never show the full original while that variant is being signed. Art stored before variants loads its original (data-heavy-img). A variant the signer gave up on reads 'Preview unavailable' (via the controller's isUnsignable). Drawing tiles show elapsed time against the model's usual time on one shared 1 s clock: no fetch, paused in hidden tabs, stopped when idle or stuck. The model name is printed once per view, under the live tile. 'Taking longer than usual' starts at the board's threshold (2.5x the usual time). Past 10x a tile reads 'Still drawing' in its pill, holds still and offers a free 'Check again' (the studio refresh), with no lines under it. A queued tile adds no lines either, and a compact style tile keeps only the dot in its pill (the word is spoken). Only the page's first drawing tile pings and sweeps (one live pulse per view).
 
-A run of images in the chat (the `renders` card, conversation/cards/RendersCard.tsx over renderProgress.ts) is ONE compact progress card, never a tile per page. While it draws: one line ("Drawing pages · 3 of 8 · pages 4 and 5 · 12s"), a thin determinate bar, and one strip of small thumbnails (56 px tall, a single row that scrolls sideways, never wrapping) that fill in with the 480w variant as pages land; a drawn thumbnail opens its page. Placeholders are still (no shimmer, with or without reduced motion): the drawing ones carry an ink edge, the waiting ones a dashed one. The card's dot rides the shared tile clock, so it pings only when it leads (one live pulse per view, across cards and style boards); the clock keeps ticking while any target still draws normally and stops when none does. Each render reads the time once for the headline, the stuck line and Details, so a doc update between two ticks never freezes the card. Past 10x the usual time one line says "Page 4 is taking much longer than usual" with a free Check again. A failure is one quiet line in the same card ("Page 5 didn't draw · rate limited"), whose one Try again covers every failed kind with its quote beside it and works mid-run (the server queues it behind the comic's three image slots). "Details" (collapsed; the choice is kept per card for the session) lists every target with its state, its time and model while drawing, and a failure's time, reason and provider words. A run of one target has no bar and no "1 of 1": just the page and "Drawing page 3 · 12s". Once nothing is queued or drawing the card is the result: the same strip, still, or the one picture alone and larger; a tap opens the page, and a page to look at carries a mark on its picture (`attention`) until it is drawn again or changed. The reply's words say how many were drawn, so the card's own line ("8 pages drawn · View", "6 of 8 pages drawn · 2 not drawn", "3 pages not drawn" with no View when a run stopped before anything drew) shows only under words that don't say it (an older message). The failure line stays when something didn't draw; its Try again shows once, on the card or as the reply's chip. Only a picture this run drew and the owner can see counts as drawn: a take the content check blocked reads "1 withheld" (Details says why), and a ready page whose picture is older than the run (the card's `since`, the time the server queued the run: a stopped redraw put the earlier picture back, an earlier take was reused, a failed redraw kept the old one) reads "3 show earlier pictures"; the success check shows only when every target was drawn. Details on the finished card lists every target that wasn't drawn as asked. Everything is read from the stored doc, so a remount (the studio reloading the doc) shows the same card. QA scene: `?surface=app&scene=drawing-pages`.
+A run of images in the chat (the `renders` card, conversation/cards/RendersCard.tsx over renderProgress.ts) is ONE compact progress card, never a tile per page. While it draws: one line ("Drawing pages 4 and 5 · 12s"; how many are done stands in the live line above the message box, and only a run that line does not count says it here, "Drawing pages · 3 of 8 · pages 4 and 5 · 12s"), a thin determinate bar whose spoken value is "3 of 8 drawn", and one strip of small thumbnails (56 px tall, a single row that scrolls sideways, never wrapping) that fill in with the 480w variant as pages land; a drawn thumbnail opens its page. Placeholders are still (no shimmer, with or without reduced motion): the drawing ones carry an ink edge, the waiting ones a dashed one. The card's dot rides the shared tile clock, so it pings only when it leads (one live pulse per view, across cards and style boards); the clock keeps ticking while any target still draws normally and stops when none does. Each render reads the time once for the headline, the stuck line and Details, so a doc update between two ticks never freezes the card. Past 10x the usual time one line says "Page 4 is taking much longer than usual" with a free Check again. A failure is one quiet line in the same card ("Page 5 didn't draw · rate limited"), whose one Try again covers every failed kind with its quote beside it and works mid-run (the server queues it behind the comic's three image slots). "Details" (collapsed; the choice is kept per card for the session) lists every target with its state, its time and model while drawing, and a failure's time, reason and provider words. A run of one target has no bar and no "1 of 1": just the page and "Drawing page 3 · 12s". Once nothing is queued or drawing the card is the result: the same strip, still, or the one picture alone and larger; a tap opens the page, and a page to look at carries a mark on its picture (`attention`) until it is drawn again or changed. With every page there, the row is the result and the card says nothing more. Otherwise its own line ("6 of 8 pages drawn · 2 not drawn" with View, "3 pages not drawn" with no View when a run stopped before anything drew; "4 character pictures drawn · View" for other pictures) shows under words that don't say it. The failure line stays when something didn't draw; its Try again shows once, on the card or as the reply's chip. Only a picture this run drew and the owner can see counts as drawn: a take the content check blocked reads "1 withheld" (Details says why), and a ready page whose picture is older than the run (the card's `since`, the time the server queued the run: a stopped redraw put the earlier picture back, an earlier take was reused, a failed redraw kept the old one) reads "3 show earlier pictures"; the success check shows only when every target was drawn. Details on the finished card lists every target that wasn't drawn as asked. Everything is read from the stored doc, so a remount (the studio reloading the doc) shows the same card. QA scene: `?surface=app&scene=drawing-pages`.
 
 ## 8. Legacy & rollout
 - Dashboard "New comic" creates a v4 project. Existing projects open the classic

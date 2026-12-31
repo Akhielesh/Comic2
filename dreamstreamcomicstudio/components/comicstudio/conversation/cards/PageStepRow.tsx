@@ -2,7 +2,7 @@
 // page asks for, and the one thing to do next.
 //
 //   Page 7: the map is missing.
-//   [Fix something]  2 versions        Next page
+//   [Fix something]  2 versions
 //
 // The words and the order come from shared/comic/pageStep.ts, read from the saved comic: no model, no request, no timer.
 // A young creator reads them in everyday words (voice.ts plainCopy), as on the review card.
@@ -23,7 +23,7 @@ import type { PanelSheet } from '../../layout/direct/PanelSheet';
 import type { ComicStudioController } from '../../useStudio';
 import { useVoice } from '../../voice/useVoice';
 
-/** "2 versions" and "Next page" stand back from the step the line leads with. */
+/** "2 versions" stands back from the step the line leads with. */
 const QUIET = 'border-transparent bg-transparent text-[var(--ds-muted)] hover:text-[var(--ds-ink)]';
 /** Two lines of this line's text, kept while pages are picked so nothing below it moves. */
 const TWO_LINES = '2.75em';
@@ -33,24 +33,17 @@ const ONE_LINE_CHARS = 40;
 /** Whether one of these pages says more than a line: then every page's line keeps room for two. */
 export const needsTwoLines = (steps: readonly Pick<PageStep, 'line'>[]): boolean => steps.length > 1 && steps.some((s) => s.line.length > ONE_LINE_CHARS);
 
-/** Whether the line offers the page after this one. A page held back offers only its reason. */
-export const offersNext = (step: PageStep, onCard: boolean): boolean => step.kind !== 'withheld' && (onCard || !!step.nextPageId);
-
 export interface PageStepRowProps {
   studio: ComicStudioController;
   doc: ComicDoc;
   step: PageStep;
-  /** Picks the next page on the card; without it "Next page" opens the comic's next page. */
-  onNext?: () => void;
-  /** The page `onNext` picks, for its name. */
-  nextN?: number;
   /** Keep room for two lines (needsTwoLines). */
   twoLines?: boolean;
   /** The person acted on this page: the card stays on it. */
   onAct?: () => void;
 }
 
-export const PageStepRow: React.FC<PageStepRowProps> = ({ studio, doc, step, onNext, nextN, twoLines, onAct }) => {
+export const PageStepRow: React.FC<PageStepRowProps> = ({ studio, doc, step, twoLines, onAct }) => {
   const { voice } = useVoice(studio);
   const words = plainCopy(step.line, voice);
   const [fix, setFix] = useState<{ Sheet: typeof PanelSheet; pageId: string; panelId: string; card: Element | null } | null>(null);
@@ -101,10 +94,6 @@ export const PageStepRow: React.FC<PageStepRowProps> = ({ studio, doc, step, onN
     else if (does.type === 'fix_panel' && !kidsControlsOf(doc, studio.caps)) void openFixes(does.panelId);
     else openPage();
   };
-  const next = () => {
-    if (onNext) onNext();
-    else if (step.nextPageId) studio.openPage(step.nextPageId);
-  };
   const closeFixes = () => {
     setFix(null);
     mainRef.current?.querySelector('button')?.focus({ preventScroll: true });
@@ -131,15 +120,6 @@ export const PageStepRow: React.FC<PageStepRowProps> = ({ studio, doc, step, onN
           </span>
         )}
         {step.kind !== 'withheld' && <VersionsButton key={pageId} studio={studio} target={{ kind: 'page', id: pageId }} label={`Page ${n}`} className={QUIET} />}
-        {offersNext(step, !!onNext) && (
-          // At the end of the row, so it stays under the finger from one page to the next.
-          <GhostButton size="xs" onClick={next} aria-label={onNext && nextN ? `Next page: page ${nextN}` : 'Next page: open it'} className={cn('ms-auto', QUIET)}>
-            {/* A 320 px phone has no room for both words beside "See what changed" and "2 versions". */}
-            <span>
-              Next<span className="hidden sm:inline"> page</span>
-            </span>
-          </GhostButton>
-        )}
       </div>
       {fix && Sheet && (
         <Sheet

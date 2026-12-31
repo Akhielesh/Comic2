@@ -23,7 +23,7 @@
 //     controller kept by identity while only the streaming drafts change (useRowStudio), so a token delta re-renders
 //     only the row it streams into.
 
-import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AlertCircle, Feather, FileText, ImageOff, Pencil, RotateCcw, UserRound, X } from 'lucide-react';
 import { newId, refInboxOf, getRender, resolveCharacter, type AssetRef, type Card, type ComicDoc, type Msg, type NextStep, type RefAsset, type RefOwner } from '../../../shared/comic/doc';
 import { isHiddenSettle, settleOf, type CardSettle, type SettleIndex } from '../../../shared/comic/settle';
@@ -41,6 +41,7 @@ import { registeredCard } from '../features';
 import { NextStepChips, chipsFor } from './cards/NextStepChips';
 import { MEASURE, isPictureCard } from './measure';
 import { ReplyRating } from './ReplyRating';
+import { getRating, ratingKey, subscribeRatings } from './replyRatingMemory';
 import { ReadReplyAloud, replyReadingOf } from '../../chat/ReadReplyAloud';
 import { ReceiptRow } from './ReceiptRow';
 import { receiptShows } from '../../../shared/comic/receipt';
@@ -467,6 +468,11 @@ export interface AssistantMessageProps {
    * always shows them, 'older' shows them on hover or focus where a pointer can hover. Absent: no rating.
    */
   rating?: 'latest' | 'older';
+  /**
+   * A newer answer is in the chat: Listen and the thumbs step back. A pointer that can hover brings them up; a finger
+   * finds them on the newest answer, and on this one while it is read aloud or once it is rated.
+   */
+  older?: boolean;
 }
 
 export const StreamingCaret: React.FC = () => (
@@ -596,6 +602,35 @@ const LISTEN_FIRST_BUTTON = cx(
 /** An older reply's actions wait for hover or focus where a pointer can hover (ReplyRating's quiet state). */
 const REPLY_QUIET =
   'transition-opacity duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] motion-reduce:transition-none can-hover:opacity-0 can-hover:group-hover/reply:opacity-100 can-hover:group-focus-within/reply:opacity-100';
+/** No finger can hover: there an older reply's actions are gone. */
+const NOT_ON_TOUCH = 'coarse:hidden';
+
+/** The reply was being read aloud when it grew older, and still is (ReadReplyAloud marks its button while it speaks). */
+const useStillRead = (row: React.RefObject<HTMLElement | null>, older: boolean): boolean => {
+  const [read, setRead] = useState(false);
+  useLayoutEffect(() => {
+    const el = row.current;
+    const speaks = () => !!el?.querySelector('[data-reading]');
+    if (!older || !el || !speaks()) return;
+    setRead(true);
+    const seen = new MutationObserver(() => {
+      if (speaks()) return;
+      seen.disconnect();
+      setRead(false);
+    });
+    seen.observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-reading'] });
+    return () => seen.disconnect();
+  }, [row, older]);
+  return older && read;
+};
+
+/** The person rated this reply on this visit, also once they took it back: the thumbs never go from under the finger. */
+const useRated = (key: string): boolean => {
+  const rated = useSyncExternalStore(subscribeRatings, () => getRating(key).status !== 'idle', () => false);
+  const ever = useRef(rated);
+  if (rated) ever.current = true;
+  return ever.current;
+};
 
 /**
  * What "Your book" already does: it shows the pages, and once everything is drawn its one button is Read it. The reply
@@ -637,8 +672,15 @@ const userTurns = (doc: ComicDoc | null | undefined): number => (doc?.conversati
 /** The next steps a translation card already carries as its own buttons (Review, Publish): never said twice. */
 const onTranslationCard = (step: NextStep): boolean => step.client?.type === 'open_share' || (step.client?.type === 'open_tab' && step.client.tab === 'languages');
 
-export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, streaming, showSuggestions, studio, settles, fresh, rating }) => {
+export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, streaming, showSuggestions, studio, settles, fresh, rating, older: outdated }) => {
   const sv = useVoice(studio);
+  const row = useRef<HTMLDivElement>(null);
+  const older = !!outdated || rating === 'older';
+  const stillRead = useStillRead(row, older);
+  const rated = useRated(ratingKey(studio.doc?.id, msg.id));
+  /** Listen and the thumbs stand back on this reply; `gone`: a finger does not find them here at all. */
+  const quiet = older && !stillRead;
+  const gone = quiet && !rated;
   const idScope = useContext(MessageIdScope);
   const full = stripMarkdownImages(draft ?? msg.text ?? '');
   // The first answer of a comic retells the story: it folds later, exactly as the server will (voice.ts shownFor).
@@ -690,13 +732,14 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
   // Never silent: a committed reply with no words and nothing this client can show (no cards, or
   // only card types it doesn't know yet) still says something.
   const silent = !text && !streaming && shown.length === 0;
-  const ratingRow = rating && !streaming && !!text ? <ReplyRating msg={msg} comicId={studio.doc?.id} always={rating === 'latest'} voice={sv.voice} /> : null;
+  const ratingRow = rating && !streaming && !!text ? <ReplyRating msg={msg} comicId={studio.doc?.id} always={!quiet} className={gone ? NOT_ON_TOUCH : undefined} voice={sv.voice} /> : null;
   // Listen (fn-readaloud; code-chat-director-no-listen): a finished reply with words is read aloud by this device's own
   // voice in the reply's language, its More included. Never while it streams (it would read half a reply); hidden where
   // the browser cannot speak, and a device with no voice for the reply's language says so (ReadReplyAloud). An older
-  // reply keeps it quiet on a pointer that can hover, as its thumbs do.
+  // reply keeps it quiet on a pointer that can hover, as its thumbs do, and has neither on touch.
   // The young and simple voices (KID-5): Listen comes first, right under the reply's words (many of them listen before
-  // they read), and only where this device has a voice for the reply's language (no "install a voice" there).
+  // they read), and only where this device has a voice for the reply's language (no "install a voice" there). Every
+  // reply keeps it, also on touch: without it an older answer is lost to someone who does not read yet.
   const calm = !!studio.doc && (sv.voice === 'young' || sv.voice === 'simple');
   const listenText = !streaming && draft === undefined && text && (!calm || canListen) ? replyWords : '';
   // A block of its own, never an inline box: alone in the reply's column an inline row sits in a line box that starts
@@ -704,7 +747,7 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
   // button where it reaches past the card (a finished drawing's Details and View the pages).
   const listenNode = listenText ? (
     <div
-      className={cx('flex min-w-0 flex-wrap items-center gap-1 text-[12px] text-[var(--ds-muted)]', rating === 'older' && REPLY_QUIET)}
+      className={cx('flex min-w-0 flex-wrap items-center gap-1 text-[12px] text-[var(--ds-muted)]', quiet && REPLY_QUIET, gone && !calm && NOT_ON_TOUCH)}
       {...(calm ? { 'data-listen-first': '' } : {})}
     >
       <ReadReplyAloud text={listenText} resetKey={msg.id} className={calm ? LISTEN_FIRST_BUTTON : LISTEN_BUTTON} />
@@ -723,7 +766,7 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
           {ratingRow}
         </>
       ) : (
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 [&>[data-reply-rating=noting]]:basis-full">
+        <div className={cx('flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 [&>[data-reply-rating=noting]]:basis-full', gone && NOT_ON_TOUCH)}>
           {listen}
           {ratingRow}
         </div>
@@ -732,7 +775,7 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
       listen || ratingRow
     );
   return (
-    <div className="group/reply relative min-w-0" data-role="assistant" data-reply={msg.id}>
+    <div ref={row} className="group/reply relative min-w-0" data-role="assistant" data-reply={msg.id}>
       <GutterMark />
       {/* Every block sits on the words' measure; a card of pictures may grow past it (measure.ts). Consecutive settled
           rows sit 4 px apart (a compact log); everything else keeps the reply's 12 px. */}

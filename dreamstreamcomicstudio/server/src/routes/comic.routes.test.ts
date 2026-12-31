@@ -5,7 +5,7 @@ import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_CONFIRMED_AGO_MS, type StudioEvent } from '../../../shared/comic/events.js';
 import { needsYouOf } from '../../../shared/comic/attention.js';
-import { createEmptyDoc, DIRECTOR_DRAFT_IDEA_LIMIT, emptyRender, normalizeDoc, type Card, type ComicDoc, type OutageWait, type RefAsset } from '../../../shared/comic/doc.js';
+import { createEmptyDoc, DIRECTOR_DRAFT_IDEA_LIMIT, emptyRender, normalizeDoc, pageSpecHash, type Card, type ComicDoc, type OutageWait, type RefAsset } from '../../../shared/comic/doc.js';
 import { goldenBook } from '../../../shared/comic/handmade/__fixtures__/synthStory.js';
 import { quoteHandmadePlan } from '../../../shared/comic/handmade/planQuote.js';
 import { HANDMADE_DRAFT_WAIT } from '../../../shared/comic/handmade/step.js';
@@ -1847,6 +1847,27 @@ describe('refusals before anything is persisted', () => {
 });
 
 describe('message pipeline: screen → intent router → director', () => {
+  it('"Review my comic" ends on one fix with its price: the words cost nothing, the tap draws that page and no other', async () => {
+    const doc = plannedDoc();
+    doc.planStatus = 'approved';
+    doc.cast.forEach((c) => (c.sheet = { ...emptyRender(), status: 'ready', asset: { path: `${c.id}.webp`, source: 'generated', at: 1 } }));
+    for (const p of doc.pages) p.render = { ...emptyRender(), status: 'ready', asset: { path: `${p.id}.webp`, source: 'generated', at: 1 }, specHash: pageSpecHash(doc, p) };
+    doc.pages[1].render.qc = { score: 0.6, issues: [], checkedAt: 2, findings: [{ id: 'f1', kind: 'identity', panel: 1, severity: 'major', note: 'the parcel is in the wrong hand' }] };
+    seed(doc);
+    await stream('proj-1', { kind: 'message', text: 'Review my comic' });
+    const session = peekStudioSession('proj-1')!;
+    const step = session.doc.conversation.at(-1)!.nextSteps![0];
+    const action = { type: 'render_pages' as const, pageIds: ['pg_2'], force: true };
+    const { usd } = estimateSpendAction(session.doc, action, spendIsByok(keys), registryPriceBook());
+    expect(step).toEqual({ label: 'Redraw page 2', action: { ...action, quotedUsd: usd }, usd });
+    expect(images.calls).toHaveLength(0);
+    await stream('proj-1', { kind: 'action', action: step.action });
+    await drainStudioSessions(5_000);
+    expect(session.doc.gate?.status).not.toBe('open');
+    expect(images.calls).toHaveLength(1);
+    expect(session.doc.pages.map((p) => p.render.asset?.path)).toEqual(['pg_1.webp', expect.not.stringMatching(/^pg_2\.webp$/), 'pg_3.webp']);
+  });
+
   it('a blocked message gets the deterministic reply: hidden text, no model call, nothing of it kept', async () => {
     seed();
     screen = async () => ({ decision: 'block', categories: ['graphic_gore'], strike: 1, blockedAttachmentPaths: [] });

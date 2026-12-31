@@ -1,5 +1,5 @@
 // Where one run of images stands, read from the stored doc (quick2 Q-PROG). The renders card shows a run of several
-// pages as ONE compact progress card ("Drawing pages · 3 of 8 · page 4 · 12s", a thin bar, one strip of thumbnails),
+// pages as ONE compact progress card ("Drawing pages 4 and 5 · 12s", a thin bar, one strip of thumbnails),
 // a failure as one quiet line ("Page 5 didn't draw · rate limited"), and a finished run as one line ("8 pages drawn").
 // Every word comes from here, pure, so the card, its tests and a remount (the studio reloading the doc) agree.
 //
@@ -183,9 +183,9 @@ const countOf = (n: number, kind: RunKind): string => {
 };
 
 export interface Headline {
-  /** "Drawing pages" / "Drawing page 2". */
+  /** "Drawing pages" / "Drawing pages 4 and 5" / "Drawing page 2". */
   what: string;
-  /** "3 of 8" (several targets only). */
+  /** "3 of 8" (several targets the line above the message box does not count). */
   count?: string;
   /** "pages 4 and 5" / "waiting to start". */
   now?: string;
@@ -195,8 +195,11 @@ export interface Headline {
   stuck?: ProgressItem;
 }
 
-/** The in-flight headline at `now` (ms): what, how far, what is drawing now and for how long. */
-export const runHeadline = (p: RunProgress, now: number): Headline => {
+/**
+ * The in-flight headline at `now` (ms): what is drawing now and for how long. `counted`: the line above the message box
+ * says how far this run is (runNews.ts lineCounts), and the number stands once; without it the headline says it.
+ */
+export const runHeadline = (p: RunProgress, now: number, counted = false): Headline => {
   const lead = p.drawing[0];
   const t = lead ? tileProgress('rendering', lead.render?.updatedAt, now, lead.meta.typicalSec) : null;
   const time = t?.stuck ? undefined : t?.hint === 'taking longer than usual' ? t.hint : t?.elapsed;
@@ -205,9 +208,13 @@ export const runHeadline = (p: RunProgress, now: number): Headline => {
     const only = p.items[0];
     return { what: `Drawing ${itemName(only)}`, ...(only.state === 'queued' ? { now: 'waiting to start' } : {}), ...(time ? { time } : {}), ...(stuck ? { stuck } : {}) };
   }
+  // "Drawing pages 4 and 5 · 12s". A look or a character keeps its kind in front: "Drawing looks · Pastel".
+  if (counted && p.drawing.length && p.drawing.every((i) => i.target.kind === 'page' || i.target.kind === 'cover')) {
+    return { what: `Drawing ${shortNames(p.drawing)}`, ...(time ? { time } : {}), ...(stuck ? { stuck } : {}) };
+  }
   return {
     what: `Drawing ${runNoun(p.kind)}`,
-    count: `${p.drawn} of ${p.total}`,
+    ...(counted ? {} : { count: `${p.drawn} of ${p.total}` }),
     now: p.drawing.length ? shortNames(p.drawing) : p.queued ? 'waiting to start' : undefined,
     ...(time ? { time } : {}),
     ...(stuck ? { stuck } : {})
@@ -344,8 +351,8 @@ export const pagePicks = (doc: ComicDoc, p: Pick<RunProgress, 'items'>, attentio
 /** The page picked before anyone taps: the first one the run marked, else the first one worth a look, else the first page. */
 export const firstPick = (picks: readonly PagePick[]): PagePick | undefined => picks.find((x) => x.mark) ?? picks.find((x) => wantsALook(x.step)) ?? picks[0];
 
-/** The run's message says how many were drawn itself ("All 8 pages are drawn.", "Page 2 is drawn again."). */
-export const saysTheResult = (text: string | undefined): boolean => /\b(?:is|are) drawn\b|\bcould not be drawn\b/.test(text ?? '');
+/** The run's message says what was drawn itself ("All 8 pages are drawn.", "Page 2 is drawn again.", "Your comic is finished."). */
+export const saysTheResult = (text: string | undefined): boolean => /\b(?:is|are) drawn\b|\bis finished\b|\bcould not be drawn\b/.test(text ?? '');
 
 /** What the Details row says about one target. */
 export const stateWord = (state: ProgressState): string =>
