@@ -1,132 +1,196 @@
 import React from 'react';
-import { Plane, ArrowRight, ExternalLink, Clock, Zap } from 'lucide-react';
-import type { FlightResultsArtifact, FlightOffer } from '../../../apiTypes';
-import { Surface, SurfaceTitle, SurfaceSubtitle, useCompact } from './kit';
+import type { FlightLegTimes, FlightOffer, FlightResultsArtifact } from '../../../apiTypes';
+import { cn } from '../../../lib/utils';
+import { Segmented } from '../../ds/Segmented';
+import { TRANSITION, WIDGET_BODY, WIDGET_CAPTION, WIDGET_LABEL, WIDGET_LEAD, WIDGET_MEASURE, WIDGET_VALUE } from '../studioDesign';
+import { formatClock, formatDay, formatMinutes, formatMoney, formatSpan } from '../trip/format';
+import { GlanceMeta, relativeTime, Surface, SurfaceBody, SurfaceTitle, useCompact, useWidgetView } from './kit';
+import { QuietLink } from './MarketParts';
 
-const fmtDuration = (mins: number): string => `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m`;
-const fmtTime = (iso?: string): string => {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+// Fares somebody can really look up (search_flights), side by side. What a price covers, who gave it and when stand with
+// it. What nobody states (the bags, the times of the way back) is said to be missing, never filled in.
+//  - compact: the three cheapest in a line each.
+//  - detailed: both ways of every journey on one scale of time, the bags, and the way to the fare itself.
+
+const FEW = 3;
+/** Minutes: less than this nobody pays more for. */
+const WORTH_SAYING = 30;
+
+/** The time on the clock at the airport, as it is written. A date object would move it to the reader's own zone. */
+const wall = (iso?: string): { day: string; minutes: number } | null => {
+  const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})/.exec(iso ?? '');
+  return m ? { day: m[1], minutes: Number(m[2]) * 60 + Number(m[3]) } : null;
 };
-const stopsLabel = (n: number): string => (n === 0 ? 'Non-stop' : `${n} stop${n > 1 ? 's' : ''}`);
+/** "10:55 PM to 12:55 PM", or as much of it as is known. */
+const timesText = (leg: FlightLegTimes): string | null => {
+  const from = wall(leg.departTime);
+  const to = wall(leg.arriveTime);
+  if (from && to) return `${formatClock(from.minutes)} to ${formatClock(to.minutes)}`;
+  return from ? `Leaves at ${formatClock(from.minutes)}` : to ? `Lands at ${formatClock(to.minutes)}` : null;
+};
+/** The day it lands on, when it is not the day it leaves. Both are the airports' own days. */
+const landsText = (leg: FlightLegTimes): string | null => {
+  const from = wall(leg.departTime);
+  const to = wall(leg.arriveTime);
+  const n = from && to ? Math.round((Date.parse(to.day) - Date.parse(from.day)) / 86_400_000) : 0;
+  return n === 0 ? null : n === 1 ? 'lands the next day' : n > 1 ? `lands ${n} days later` : 'lands the day before';
+};
+const stopsText = (n: number): string => (n === 0 ? 'no stops' : n === 1 ? '1 stop' : `${n} stops`);
+const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
-// Real flight-deals card (search_flights → Amadeus). Cheapest first; the cheapest and the
-// fastest options are badged so the trade-off Gemini surfaces in prose is visible at a glance.
-//
-// TWO VERSIONS: compact (top 3 rows: airline · price · duration · stops) and detailed (all
-// rows with layovers + departure/arrival times), via the WidgetFrame density context.
-export const FlightResults: React.FC<{ data: FlightResultsArtifact }> = ({ data }) => {
-  const compact = useCompact();
-  const offers = data?.offers || [];
+const bagsText = (bags: FlightOffer['bags']): string | null => {
+  if (!bags) return null;
+  const word = (n: number | undefined, kind: string) => (n === undefined ? null : `${n === 0 ? 'no' : n} ${kind} bag${n === 1 || n === 0 ? '' : 's'}`);
+  const said = [word(bags.cabin, 'cabin'), word(bags.checked, 'checked')].filter((w): w is string => !!w);
+  return said.length ? `Each person: ${said.join(', ')}` : null;
+};
 
-  const header = (
-    <div className="flex items-start gap-2">
-      <span className="mt-0.5 shrink-0 rounded-lg bg-[var(--ds-well-strong)] p-1.5 text-[var(--ds-accent-text)]">
-        <Plane className="h-4 w-4" />
-      </span>
-      <div className="min-w-0">
-        <SurfaceTitle>
-          <span className="inline-flex items-center gap-1.5">
-            {data.origin} <ArrowRight className="h-3.5 w-3.5 text-[var(--ds-muted)]" /> {data.destination}
-          </span>
-        </SurfaceTitle>
-        <SurfaceSubtitle>
-          {data.departureDate}
-          {data.returnDate ? ` · returning ${data.returnDate}` : ' · one-way'}
-          {data.adults && data.adults > 1 ? ` · ${data.adults} travelers` : ''}
-        </SurfaceSubtitle>
-      </div>
+const oneMoney = (offers: readonly FlightOffer[]): boolean => new Set(offers.map((o) => o.currency)).size === 1;
+/** Both ways count when both are known for every offer. Otherwise only the way there is compared. */
+const lengthOf = (offers: readonly FlightOffer[]) => (offers.every((o) => o.returnLeg?.durationMinutes) ? (o: FlightOffer) => o.durationMinutes + o.returnLeg!.durationMinutes! : (o: FlightOffer) => o.durationMinutes);
+
+/** What the choice is about, in one sentence. */
+const sayOf = (offers: readonly FlightOffer[], cheapest: FlightOffer, quickest: FlightOffer, length: (o: FlightOffer) => number): string | null => {
+  if (offers.length < 2 || !oneMoney(offers)) return null;
+  const price = formatMoney(cheapest.price, cheapest.currency);
+  if (cheapest === quickest) return `${cheapest.airline} is both the cheapest, ${price}, and the quickest.`;
+  if (length(cheapest) - length(quickest) < WORTH_SAYING) return `${cheapest.airline} is the cheapest at ${price}, and none of the others is much quicker.`;
+  return `${cheapest.airline} is the cheapest at ${price}. ${quickest.airline === cheapest.airline ? 'Its quickest flight' : quickest.airline} saves ${formatMinutes(length(cheapest) - length(quickest))} for ${formatMoney(quickest.price - cheapest.price, cheapest.currency)} more.`;
+};
+
+/** One direction: its times, how long it is beside the longest of the list, and where it stops. */
+const Way: React.FC<{ leg: FlightLegTimes; longest: number; name?: string }> = ({ leg, longest, name }) => {
+  const times = timesText(leg);
+  const long = leg.durationMinutes ? formatMinutes(leg.durationMinutes) : null;
+  const under = [times ? long : null, landsText(leg)].filter(Boolean).join(', ');
+  const stops = leg.stops === undefined ? null : `${stopsText(leg.stops)}${leg.layovers?.length ? `: ${leg.layovers.join(', ')}` : ''}`;
+  if (!times && !long && !stops) return null;
+  return (
+    <div className="min-w-0">
+      {name ? <span className={cn('block', WIDGET_CAPTION)}>{name}</span> : null}
+      {times ?? long ? <span className={cn('block tabular-nums', WIDGET_BODY)}>{times ?? long}</span> : null}
+      {leg.durationMinutes ? (
+        <span aria-hidden="true" className="my-1.5 block h-1 rounded-full bg-[var(--ds-well-strong)]">
+          <span className={cn('block h-full rounded-full bg-[var(--ds-ink)]', TRANSITION)} style={{ width: `${Math.round((leg.durationMinutes / longest) * 100)}%` }} />
+        </span>
+      ) : null}
+      {/* Two ways stand beside each other: the stops have their own line there. */}
+      {(name ? [under, stops] : [[under, stops].filter(Boolean).join(', ')]).map((line) => (line ? <span key={line} className={cn('block tabular-nums', WIDGET_LABEL)}>{sentence(line)}</span> : null))}
     </div>
   );
+};
 
-  // No live fares (e.g. no provider key) — still give an accurate, useful result: a card
-  // with a direct Google Flights link for the EXACT route + date, never fabricated prices.
+export const FlightResults: React.FC<{ data: FlightResultsArtifact }> = ({ data }) => {
+  const compact = useCompact();
+  const [sort, setSort] = useWidgetView<'price' | 'time'>('flight-sort', 'price');
+  const offers = data?.offers ?? [];
+  if (!offers.length && !data?.searchUrl) return null;
+
+  const people = data.adults && data.adults > 1 ? `${data.adults} people` : null;
+  const when = data.returnDate ? formatSpan(data.departureDate, data.returnDate) : `${formatDay(data.departureDate)}, one way`;
+  const head = (
+    <>
+      <SurfaceTitle>{`Flights from ${data.origin} to ${data.destination}`}</SurfaceTitle>
+      <p className={cn('m-0', WIDGET_LABEL)}>{[when, people].filter(Boolean).join(', ')}</p>
+    </>
+  );
+  const search = data.searchUrl ? <QuietLink key="search" href={data.searchUrl}>{offers.length ? 'All flights on Google Flights' : 'Look on Google Flights'}</QuietLink> : null;
+
+  // Nobody gave a fare: the search for these exact days is still useful, and nothing is made up.
   if (!offers.length) {
-    if (!data?.searchUrl) return null;
     return (
-      <Surface header={header}>
-        <div className="px-3 pb-3 pt-1">
-          <a
-            href={data.searchUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ds-hairline)] px-3 py-2 text-[13px] font-semibold text-[var(--ds-ink)] transition-colors hover:bg-[var(--ds-hover)]"
-          >
-            <Plane className="h-4 w-4 text-[var(--ds-accent-text)]" /> See live fares on Google Flights
-            <ExternalLink className="h-3.5 w-3.5 text-[var(--ds-muted)]" />
-          </a>
-          <p className="mt-2 text-[11px] text-[var(--ds-faint)]">
-            Real-time {data.returnDate ? 'round-trip' : 'one-way'} fares for this exact route and date.
-          </p>
-        </div>
+      <Surface tone="plain">
+        <SurfaceBody className="pt-[var(--widget-pad)]">
+          {head}
+          <p className={cn(WIDGET_LEAD, WIDGET_MEASURE, 'mt-2')}>No fares were found for these days. {search ? <>{search} for the same route and dates.</> : null}</p>
+        </SurfaceBody>
       </Surface>
     );
   }
 
-  const cheapest = offers.reduce((a, b) => (b.price < a.price ? b : a), offers[0]);
-  const fastest = offers.reduce((a, b) => (b.durationMinutes < a.durationMinutes ? b : a), offers[0]);
-  const rows = compact ? offers.slice(0, 3) : offers;
+  const length = lengthOf(offers);
+  const comparable = offers.length > 1 && oneMoney(offers);
+  const cheapest = offers.reduce((a, b) => (b.price < a.price ? b : a));
+  const quickest = offers.reduce((a, b) => (length(b) < length(a) ? b : a));
+  const standing = (o: FlightOffer): string | null => (offers.length < 2 ? null : [comparable && o === cheapest ? 'Cheapest' : null, o === quickest ? 'Quickest' : null].filter(Boolean).join(', ') || null);
 
-  const right = data.searchUrl ? (
-    <a
-      href={data.searchUrl}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex items-center gap-1 rounded-md border border-[var(--ds-hairline)] px-2 py-1 text-[11px] text-[var(--ds-muted)] transition-colors hover:bg-[var(--ds-hover)]"
-    >
-      Google Flights <ExternalLink className="h-3 w-3" />
-    </a>
-  ) : undefined;
+  const covers = [...new Set(offers.map((o) => o.covers).filter((c): c is string => !!c))];
+  // "round trip per person" beside the price; what comes after the comma is said once, under the list.
+  const short = (o: FlightOffer): string | null => o.covers?.split(',')[0] ?? (people ? `for all ${people}` : null);
+  const checked = offers.map((o) => o.checkedAt).filter(Boolean).sort()[0] ?? data.asOf;
+  const who = [...new Set(offers.map((o) => o.provider).filter(Boolean))].join(' and ');
+  const foot = [
+    data.live ? `Live fares${who ? ` from ${who}` : ''}` : `Fares seen lately${who ? ` on ${who}` : ''}`,
+    checked ? `Checked ${relativeTime(checked)}` : null,
+    search
+  ];
 
-  const badge = (o: FlightOffer): React.ReactNode => {
-    const isCheapest = o === cheapest;
-    const isFastest = o === fastest && offers.length > 1 && fastest !== cheapest;
-    if (isCheapest) return <span className="rounded-full bg-[var(--ds-well-strong)] px-1.5 py-px text-[10px] font-semibold text-[var(--ds-ink)]">Cheapest</span>;
-    if (isFastest) return <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--ds-accent-soft)] px-1.5 py-px text-[10px] font-semibold text-[var(--ds-accent-text)]"><Zap className="h-2.5 w-2.5" />Fastest</span>;
-    return null;
-  };
+  if (compact) {
+    return (
+      <Surface tone="plain">
+        <SurfaceBody className="pt-[var(--widget-pad)]">
+          {head}
+          <ul className="m-0 mt-2 list-none divide-y divide-[var(--ds-hairline-soft)] p-0">
+            {[...offers].sort((a, b) => a.price - b.price).slice(0, FEW).map((o, i) => (
+              <li key={i} className="flex items-baseline justify-between gap-4 py-1.5">
+                <span className="min-w-0">
+                  <span className={WIDGET_VALUE}>{o.airline}</span>{' '}
+                  <span className={WIDGET_LABEL}>{[formatMinutes(o.durationMinutes), stopsText(o.stops)].join(', ')}{standing(o) ? `. ${standing(o)}` : ''}</span>
+                </span>
+                <span className={cn('shrink-0 text-end', WIDGET_VALUE)}>{formatMoney(o.price, o.currency || 'USD')}</span>
+              </li>
+            ))}
+          </ul>
+          <GlanceMeta className="mt-1.5" items={[covers.length === 1 ? `Price is ${covers[0].split(',')[0]}` : null, ...foot]} />
+        </SurfaceBody>
+      </Surface>
+    );
+  }
 
+  const longest = Math.max(...offers.flatMap((o) => [o.durationMinutes, o.returnLeg?.durationMinutes ?? 0]));
+  const rows = [...offers].sort((a, b) => (sort === 'time' ? length(a) - length(b) : a.price - b.price));
+  const say = sayOf(offers, cheapest, quickest, length);
+  const bagless = offers.filter((o) => !bagsText(o.bags)).length;
+  const back = offers.some((o) => o.returnLeg);
   return (
-    <Surface header={header} right={right}>
-      <ul className="divide-y divide-[var(--ds-hairline-soft)] border-t border-[var(--ds-hairline-soft)]">
-        {rows.map((o, i) => (
-          <li key={i} className="flex items-center gap-3 px-3 py-2.5">
-            <span className="min-w-0 flex-1">
-              <span className="flex items-center gap-1.5">
-                <span className="truncate text-[13px] font-semibold text-[var(--ds-ink)]">{o.airline}</span>
-                {badge(o)}
-              </span>
-              <span className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--ds-muted)]">
-                <span className="inline-flex items-center gap-1 tabular-nums">
-                  <Clock className="h-3 w-3" />
-                  {fmtDuration(o.durationMinutes)}
-                </span>
-                <span>·</span>
-                <span>{stopsLabel(o.stops)}</span>
-                {!compact && o.departTime && o.arriveTime && (
-                  <span className="tabular-nums text-[var(--ds-faint)]">
-                    {fmtTime(o.departTime)} → {fmtTime(o.arriveTime)}
-                  </span>
-                )}
-              </span>
-              {!compact && o.layovers && o.layovers.length > 0 && (
-                <span className="mt-0.5 block truncate text-[11px] text-[var(--ds-faint)]">
-                  via {o.layovers.join(' · ')}
-                </span>
-              )}
-            </span>
-            <span className="shrink-0 text-right">
-              <span className="text-[15px] font-bold tabular-nums text-[var(--ds-ink)]">${o.price.toLocaleString()}</span>
-              {o.currency && o.currency !== 'USD' && <span className="ml-0.5 text-[10px] text-[var(--ds-muted)]">{o.currency}</span>}
-            </span>
-          </li>
-        ))}
-      </ul>
-      {!data.live && (
-        <div className="px-3 pb-2 pt-1 text-[10px] text-[var(--ds-faint)]">Estimated — not from a live fare feed.</div>
-      )}
+    <Surface>
+      <SurfaceBody className="pt-[var(--widget-pad)] [container-type:inline-size]">
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+          <div className="min-w-0">{head}</div>
+          {offers.length > 2 ? <Segmented<'price' | 'time'> size="sm" label="Order" value={sort} onChange={setSort} options={[{ value: 'price', label: 'Price' }, { value: 'time', label: 'Time' }]} /> : null}
+        </div>
+        {say ? <p className={cn(WIDGET_LEAD, WIDGET_MEASURE, 'mt-2')}>{say}</p> : null}
+        <ul className="m-0 mt-3 list-none divide-y divide-[var(--ds-hairline-soft)] border-t border-[var(--ds-hairline-soft)] p-0">
+          {rows.map((o, i) => {
+            const bags = bagsText(o.bags);
+            return (
+              <li key={`${o.airline}-${o.price}-${o.departTime ?? ''}-${i}`} data-flight-offer="" className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-5 gap-y-2.5 py-3.5 [@container(min-width:38rem)]:grid-cols-[9.5rem_minmax(0,1fr)_8.5rem]">
+                <div className="min-w-0">
+                  <span className={cn('block', WIDGET_VALUE)}>{o.airline}</span>
+                  {o.flightNumbers?.length ? <span className={cn('block', WIDGET_CAPTION)}>{o.flightNumbers.join(', ')}</span> : null}
+                  {standing(o) ? <span className="block text-xs font-medium leading-4 text-[var(--ds-ink)]">{standing(o)}</span> : null}
+                </div>
+                <div className={cn('col-span-2 row-start-2 grid min-w-0 gap-x-5 gap-y-3 [@container(min-width:38rem)]:col-span-1 [@container(min-width:38rem)]:row-start-auto', o.returnLeg && 'grid-cols-2')}>
+                  <Way leg={o} longest={longest} name={back ? 'There' : undefined} />
+                  {o.returnLeg ? <Way leg={o.returnLeg} longest={longest} name="Back" /> : null}
+                  {bags ? <span className={cn('col-span-full', WIDGET_LABEL)}>{bags}</span> : null}
+                </div>
+                <div className="min-w-0 text-end">
+                  <span className="block text-[length:var(--ds-text-md)] font-semibold leading-5 tabular-nums text-[var(--ds-ink)]">{formatMoney(o.price, o.currency || 'USD')}</span>
+                  {short(o) ? <span className={cn('block', WIDGET_CAPTION)}>{short(o)}</span> : null}
+                  {o.url ? <span className={cn('mt-0.5 block', WIDGET_CAPTION)}><QuietLink href={o.url} label={`See the ${o.airline} fare${o.provider ? ` on ${o.provider}` : ''}`}>{o.provider ? `See it on ${o.provider}` : 'See this fare'}</QuietLink></span> : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {bagless || covers.some((c) => c.includes(',')) ? (
+          <p className={cn('m-0', WIDGET_LABEL, WIDGET_MEASURE)}>
+            {[covers.length === 1 && covers[0].includes(',') ? `Prices are ${covers[0]}.` : null, bagless === offers.length ? 'Bags are not stated, so check them before you pay.' : bagless ? 'Where no bags are shown, they are not stated.' : null].filter(Boolean).join(' ')}
+          </p>
+        ) : null}
+        <GlanceMeta className="mt-2" items={foot} />
+      </SurfaceBody>
     </Surface>
   );
 };

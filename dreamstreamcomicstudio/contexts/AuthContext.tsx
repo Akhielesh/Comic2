@@ -6,8 +6,11 @@ import { clearCachedAuthToken } from '../services/apiClient';
 import { clearUserScopedSettings, setSettingsChangeListener } from '../services/appSettings';
 import { clearAllKeys, setKeysChangeListener } from '../services/apiKeys';
 import { setChatDataChangeListener, setChatSessionUser } from '../services/chatStorage';
+import { stopAllStreams, stopsHeard } from '../services/chatStreams';
 import { appStatus } from '../services/appStatus';
 import { setBoardSessionUser } from '../services/board/owner';
+import { wipeTiles } from '../services/board/tileWipe';
+import { forgetLibraryOf, setLibraryOwner } from '../services/library/owner';
 import { clearModelSelection, MODEL_SELECTION_CHANGED } from '../services/modelSelection';
 import { SOURCE_GOVERNANCE_CHANGED, clearGovernanceMap } from '../services/sourceGovernance';
 import { COMIC_VOICE_PREFS_CHANGED } from '../services/comicVoicePrefs';
@@ -15,6 +18,7 @@ import { registerDevice } from '../services/deviceSessions';
 import { cancelScheduledPush, reconcileOnLogin, schedulePush } from '../services/cloudSync';
 import { purgeLiveAccountData, takeOverDevice } from '../live/accountPurge';
 import { clearLocalOwner, getLocalOwner, setLocalOwner } from '../services/localOwner';
+import { eraseOwed, handOver } from '../services/deviceData/personal';
 import { clearSignupReferral, getSignupReferralCode } from '../services/memberReferrals';
 import { clearPendingInviteCode } from '../services/invites';
 import { EMAIL_SERVICE_DOWN, requestAuthEmail } from '../services/authEmail';
@@ -116,10 +120,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }, [loading, user?.id]);
 
     const applyAuthState = (nextSession: Session | null) => {
+        // An answer still being written is the previous account's: it ends with the session.
+        if (userIdRef.current && userIdRef.current !== nextSession?.user?.id) stopAllStreams();
         // Chat rows are tagged by THIS tab's account (not the device-wide owner marker, which
         // another tab can move to a different account while this one keeps running).
         setChatSessionUser(nextSession?.user?.id ?? null);
         setBoardSessionUser(nextSession?.user?.id ?? null);
+        setLibraryOwner(nextSession?.user?.id ?? null);
         setSession((prev) => (isSameSession(prev, nextSession) ? prev : nextSession));
         setUser((prev) => {
             const nextUser = nextSession?.user ?? null;
@@ -201,6 +208,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             // Untagged chat rows (from before ownership tags) are NOT claimed here: only the account
             // whose session was stored at boot claims them (localOwner.adoptStoredSessionOwner).
             // Anyone else gets back what the cloud says is theirs (chatStorage.syncFromCloud).
+            // The decks, lists and scores kept here with no owner on them: the previous person's go away, this one's come back.
+            handOver(incoming);
             setLocalOwner(incoming);
             userIdRef.current = userId;
             void registerDevice(userId);
@@ -229,11 +238,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             applyAuthState(session);
             setLoading(false);
             if (session?.user) onSignedIn(session.user.id);
+            // An account was deleted here and the page closed before everything of it was gone.
+            if (eraseOwed()) void import('../services/deviceData/erase').then((m) => m.eraseAccount()).catch(() => undefined);
         });
 
         // Listen for changes (login, logout, refresh, recovery, profile updates)
         const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
             if (event === 'SIGNED_OUT') {
+                const leaving = userIdRef.current;
                 inactivitySignOutPending = false;
                 applyAuthState(session);
                 setLoading(false);
@@ -244,6 +256,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
                 // inactivity policy), not just our own buttons — a shared
                 // device must never keep the previous user's keys.
                 clearLocalAuthState();
+                // Another tab may have signed out first and taken the device's owner marker with it, while this
+                // tab was still putting the shelf on the device: it clears what it wrote itself.
+                void forgetLibraryOf(leaving);
                 return;
             }
             if (inactivitySignOutPending) return; // this session is being signed out (see above)
@@ -276,6 +291,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
                     cancelScheduledPush();
                     forgetTabSession();
                     applyAuthState(null);
+                    // The books and the board cards this tab still put on the device after the other tab cleared them.
+                    void forgetLibraryOf(current);
+                    void wipeTiles();
                     setLoading(false);
                     appStatus.report('warn', OTHER_TAB_SIGN_IN_NOTICE, { source: 'auth' });
                 } else if (!current && event === 'SIGNED_IN') {
@@ -313,6 +331,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     const clearLocalAuthState = () => {
         clearSignupReferral();
+        // First: an answer about the shelf that is still on its way must find nobody to be kept for.
+        setLibraryOwner(null);
         setUser(null);
         setSession(null);
         purgeLocalAccountData();
@@ -340,6 +360,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         clearModelSelection();
         // The list of comics kept for a quick return visit.
         void clearLibraryCache();
+        // The books and documents opened here: the account keeps them (services/library).
+        void forgetLibraryOf(getLocalOwner());
+        // The cards the boards kept: they are filed under what was asked, a medicine's name for one.
+        void wipeTiles();
         // The provider on/off choices are synced with the account like the rest.
         clearGovernanceMap();
         // Retired Code Studio's model pin (ADR 0005); still cleared so no old copy lingers.
@@ -356,6 +380,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         // Stream Studio (/live) keeps its own copy of the name, events, nursery data and
         // an alert subscription — wipe those too, so it never shows the last person.
         purgeLiveAccountData();
+        // What was made here with no owner on it is put away until its person signs in again.
+        handOver(null);
         clearLocalOwner();
     }
 
@@ -377,8 +403,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         const settled = () => {
             if (signingOutRef.current === mark) signingOutRef.current = null;
         };
+        // The answers just stopped (signOut): the server checks this session to know whose they are, so it goes after them.
+        const stops = stopsHeard();
         const server = (async () => {
             try {
+                if (stops) await stops;
+                // Someone signed in here meanwhile: the session on this device is theirs, and the old one is gone from it.
+                if (stops && userIdRef.current !== leavingUserId) return true;
                 return !(await supabase.auth.signOut({ scope })).error;
             } catch {
                 return false;
@@ -434,11 +465,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     };
 
     const signOut = async () => {
+        stopAllStreams(); // while the session still says whose answers they are
         clearLocalAuthState();
         await signOutSession('local');
     };
 
     const signOutAll = async () => {
+        stopAllStreams();
         clearLocalAuthState();
         await signOutSession('global');
     };

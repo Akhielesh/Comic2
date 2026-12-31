@@ -1,56 +1,8 @@
-import { describe, it, expect } from 'vitest';
-import { recipeToDocument, cocktailToDocument, pokemonToMetrics, tvShowToDocument, animeToDocument } from './culture.js';
-
-describe('recipeToDocument', () => {
-  const meal = {
-    strMeal: 'Spaghetti Carbonara',
-    strArea: 'Italian',
-    strCategory: 'Pasta',
-    strMealThumb: 'https://www.themealdb.com/images/media/meals/carbonara.jpg',
-    strInstructions: 'Boil the pasta.\r\nFry the guanciale.\r\nCombine with eggs and cheese.',
-    strIngredient1: 'Spaghetti',
-    strMeasure1: '400g',
-    strIngredient2: 'Guanciale',
-    strMeasure2: '150g',
-    strIngredient3: '',
-    strMeasure3: ''
-  };
-
-  it('renders photo, ingredients and steps as a markdown document', () => {
-    const doc = recipeToDocument(meal);
-    expect(doc.title).toBe('Spaghetti Carbonara');
-    expect(doc.subtitle).toBe('Italian · Pasta');
-    expect(doc.content).toContain('![Spaghetti Carbonara](https://www.themealdb.com/images/media/meals/carbonara.jpg)');
-    expect(doc.content).toContain('## Ingredients');
-    expect(doc.content).toContain('- 400g Spaghetti');
-    expect(doc.content).toContain('- 150g Guanciale');
-    expect(doc.content).toContain('## Instructions');
-    expect(doc.content).toContain('Fry the guanciale.');
-    expect(doc.content).not.toContain('\r\n'); // CRLF normalized
-    expect(doc.filename).toBe('recipe-spaghetti-carbonara');
-  });
-});
-
-describe('cocktailToDocument', () => {
-  it('renders the drink with glass/alcoholic subtitle and ingredient measures', () => {
-    const doc = cocktailToDocument({
-      strDrink: 'Negroni',
-      strAlcoholic: 'Alcoholic',
-      strGlass: 'Old-fashioned glass',
-      strDrinkThumb: 'https://www.thecocktaildb.com/images/media/drink/negroni.jpg',
-      strInstructions: 'Stir into glass over ice, garnish and serve.',
-      strIngredient1: 'Gin',
-      strMeasure1: '1 oz',
-      strIngredient2: 'Campari',
-      strMeasure2: '1 oz'
-    });
-    expect(doc.title).toBe('Negroni');
-    expect(doc.subtitle).toBe('Alcoholic — served in a Old-fashioned glass');
-    expect(doc.content).toContain('- 1 oz Gin');
-    expect(doc.content).toContain('Stir into glass over ice');
-    expect(doc.filename).toBe('cocktail-negroni');
-  });
-});
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { CULTURE_TOOLS, pokemonToMetrics, animeToDocument } from './culture.js';
+import { DEV_TOOLS } from './dev.js';
+import { KNOWLEDGE_TOOLS } from './knowledge.js';
+import { __resetProviderUsage } from '../../lib/providerUsage.js';
 
 describe('pokemonToMetrics', () => {
   const pikachu = {
@@ -80,31 +32,6 @@ describe('pokemonToMetrics', () => {
   });
 });
 
-describe('tvShowToDocument', () => {
-  it('renders poster, fact list and a stripped-HTML summary', () => {
-    const doc = tvShowToDocument({
-      name: 'Severance',
-      genres: ['Drama', 'Science-Fiction', 'Thriller'],
-      premiered: '2022-02-18',
-      status: 'Running',
-      rating: { average: 8.5 },
-      network: undefined,
-      webChannel: { name: 'Apple TV+' },
-      summary: '<p>Mark leads a team whose memories have been <b>surgically divided</b> between work and personal lives.</p>',
-      officialSite: 'https://tv.apple.com/show/severance',
-      image: { original: 'https://static.tvmaze.com/severance.jpg' }
-    });
-    expect(doc.title).toBe('Severance (2022)');
-    expect(doc.subtitle).toBe('Drama · Science-Fiction · Thriller');
-    expect(doc.content).toContain('![Severance](https://static.tvmaze.com/severance.jpg)');
-    expect(doc.content).toContain('- **Network:** Apple TV+');
-    expect(doc.content).toContain('- **Rating:** 8.5/10');
-    expect(doc.content).toContain('surgically divided');
-    expect(doc.content).not.toContain('<p>');
-    expect(doc.content).toContain('[More on the official site](https://tv.apple.com/show/severance)');
-  });
-});
-
 describe('animeToDocument', () => {
   it('prefers the English title and renders facts + synopsis', () => {
     const doc = animeToDocument({
@@ -126,5 +53,45 @@ describe('animeToDocument', () => {
     expect(doc.content).toContain('- **Episodes:** 25');
     expect(doc.content).toContain('monstrous humanoid creatures');
     expect(doc.content).toContain('[More on MyAnimeList](https://myanimelist.net/anime/16498)');
+  });
+});
+
+describe('anime_info', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const ask = (query: string) => {
+    __resetProviderUsage();
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data: [{ title: 'Kimi no Na wa.', title_english: 'Your Name.', titles: [{ title: 'Your Name.' }, { title: 'Kiminona' }], score: 8.8, year: 2016 }] })));
+    return CULTURE_TOOLS.find((t) => t.name === 'anime_info')!.execute({ query });
+  };
+  it('knows a title by any of its names, and offers another title as a question, without its facts', async () => {
+    for (const q of ['your name', 'Kimi no na wa', 'Kiminona']) expect((await ask(q)).artifacts?.[0].type).toBe('document');
+    const other = await ask('Lantern Keepers of the Moon');
+    expect(other).toMatchObject({ failure: 'empty', nextStep: { routes: [{ kind: 'send', label: 'I meant Your Name. (2016)' }, { kind: 'send' }] } });
+    expect(other.artifacts).toBeUndefined();
+    expect(other.content).not.toContain('8.8');
+  });
+});
+
+describe('every small look-up, when its source is away', () => {
+  beforeEach(() => __resetProviderUsage());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+  const args = { query: 'sample', name: 'sample', word: 'sample' };
+  const asking = [...CULTURE_TOOLS, ...KNOWLEDGE_TOOLS, ...DEV_TOOLS].filter((t) => t.name !== 'qr_code');
+
+  it.each(asking.map((t) => [t.name, t] as const))('%s says so, marked as a failure, without the raw error', async (_name, tool) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('upstream boom at 10.0.0.1', { status: 503 })));
+    const out = await tool.execute(args);
+    expect(out.failure).toBe('provider');
+    expect(out.notice?.message).toMatch(/did not answer just now/);
+    expect(out.notice?.message).not.toMatch(/Set |_KEY|_TOKEN/);
+    expect(out.content).not.toMatch(/boom|10\.0\.0\.1|HTTP 503/);
+  });
+
+  it.each(asking.filter((t) => !/^(random_|useless_|trivia_|predict_)/.test(t.name)).map((t) => [t.name, t] as const))('%s tells "nothing found" from that, with a next step', async (_name, tool) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('not here', { status: 404 })));
+    expect(await tool.execute(args)).toMatchObject({ failure: 'empty', nextStep: { routes: [{ kind: 'send', text: expect.stringContaining('sample') }] } });
   });
 });

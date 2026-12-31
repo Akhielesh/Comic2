@@ -10,7 +10,7 @@ import { Skeleton } from '../ds/Skeleton';
 const HAIR = 'border-[var(--ds-hairline)]';
 /** Views that fill the window and bring their own header. */
 const FULL: ReadonlySet<string> = new Set(['chat', 'comicstudio', 'images', 'reader', 'editor', 'pagestudio']);
-const LABEL: Readonly<Record<string, string>> = { dashboard: 'your comics', chat: 'Chat', comicstudio: 'your comic', settings: 'Settings', images: 'Images', gallery: 'the Library' };
+const LABEL: Readonly<Record<string, string>> = { dashboard: 'your comics', chat: 'Chat', comicstudio: 'your comic', settings: 'Settings', images: 'Images', gallery: 'the Library', auth: 'the sign-in page' };
 
 const rows = (count: number, className: string) => Array.from({ length: count }, (_, n) => <Skeleton key={n} className={className} />);
 

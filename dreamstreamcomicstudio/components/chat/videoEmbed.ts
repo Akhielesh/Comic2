@@ -1,7 +1,8 @@
-// Turn a public video URL into an embeddable player URL so videos play *inside*
-// the chat's side panel instead of bouncing the user out to another tab. Today we
-// support YouTube (incl. youtu.be / shorts / embed, with start offsets) and Vimeo;
-// anything else returns null and the UI falls back to opening the original link.
+// Turn a public video URL into an embeddable player URL so videos play *inside* the chat instead of bouncing the user
+// out to another tab. Today we support YouTube (incl. youtu.be / shorts / embed, with start offsets) and Vimeo;
+// anything else returns null and the UI falls back to opening the original link. Nothing here is loaded before a press.
+
+import { youtubeIdPart } from '../../shared/videoUrl';
 
 export interface VideoEmbed {
   provider: 'youtube' | 'vimeo';
@@ -20,17 +21,6 @@ const parseStart = (u: URL): number => {
   return (Number(m[1] || 0) * 3600) + (Number(m[2] || 0) * 60) + Number(m[3] || 0);
 };
 
-const youtubeId = (u: URL): string | null => {
-  const host = u.hostname.replace(/^www\.|^m\./, '');
-  if (host === 'youtu.be') return u.pathname.slice(1).split('/')[0] || null;
-  if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
-    if (u.pathname === '/watch') return u.searchParams.get('v');
-    const m = u.pathname.match(/^\/(?:embed|shorts|v|live)\/([^/?#]+)/);
-    if (m) return m[1];
-  }
-  return null;
-};
-
 export const toVideoEmbed = (url: string): VideoEmbed | null => {
   let u: URL;
   try {
@@ -38,7 +28,7 @@ export const toVideoEmbed = (url: string): VideoEmbed | null => {
   } catch {
     return null;
   }
-  const yt = youtubeId(u);
+  const yt = youtubeIdPart(u);
   if (yt && /^[\w-]{6,}$/.test(yt)) {
     const start = parseStart(u);
     const qs = new URLSearchParams({ autoplay: '1', rel: '0', modestbranding: '1' });
@@ -59,28 +49,37 @@ export const toVideoEmbed = (url: string): VideoEmbed | null => {
 export const isEmbeddableVideo = (url: string): boolean => toVideoEmbed(url) !== null;
 
 /**
- * A MUTED, looping, chrome-less embed for the hover preview — the silent "peek" a
- * thumbnail expands into when the cursor rests on it. Muted autoplay is the only kind
- * browsers allow without a gesture, so the preview is always silent; the lightbox
- * (toVideoEmbed) plays with sound on an explicit click. Returns null for unembeddable
- * URLs so the caller just keeps showing the still thumbnail.
+ * The address of the one app-wide player (components/chat/video/playerStore.ts): it starts at a point, listens to the page
+ * for play, pause and a jump to a chapter, and sets no cookies until it plays. `origin` is this page, which the player
+ * asks for before it answers.
  */
-export const toVideoPreview = (url: string): VideoEmbed | null => {
-  const embed = toVideoEmbed(url);
-  if (!embed) return null;
+export const playerUrl = (embed: VideoEmbed, at = 0, origin = ''): string => {
+  const start = Math.max(0, Math.floor(at));
   if (embed.provider === 'youtube') {
-    const qs = new URLSearchParams({
-      autoplay: '1',
-      mute: '1',
-      controls: '0',
-      rel: '0',
-      modestbranding: '1',
-      playsinline: '1',
-      loop: '1',
-      playlist: embed.id // required for a single-video loop
-    });
-    return { ...embed, embedUrl: `https://www.youtube-nocookie.com/embed/${embed.id}?${qs.toString()}` };
+    const qs = new URLSearchParams({ autoplay: '1', rel: '0', playsinline: '1', enablejsapi: '1' });
+    if (origin) qs.set('origin', origin);
+    if (start) qs.set('start', String(start));
+    return `https://www.youtube-nocookie.com/embed/${embed.id}?${qs.toString()}`;
   }
-  // Vimeo: muted, looping background-style preview.
-  return { ...embed, embedUrl: `https://player.vimeo.com/video/${embed.id}?autoplay=1&muted=1&loop=1&background=1` };
+  return `https://player.vimeo.com/video/${embed.id}?autoplay=1&playsinline=1&dnt=1${start ? `#t=${start}s` : ''}`;
+};
+
+/** Where a link itself says to start (?t=90, ?t=1m30s). */
+export const startOf = (url: string): number => {
+  try {
+    return parseStart(new URL(url));
+  } catch {
+    return 0;
+  }
+};
+
+/** The site a video lives on, in words. */
+export const videoSite = (url: string): string => {
+  const embed = toVideoEmbed(url);
+  if (embed) return embed.provider === 'youtube' ? 'YouTube' : 'Vimeo';
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return 'its own site';
+  }
 };

@@ -13,6 +13,8 @@ export const IDENTITY_RECORDS = {
   assistantThread: 'ds.assistant.thread.v1.',
   directorNotes: 'ds.assistant.director-notes.v1.',
   composerDrafts: 'ds.composer-draft.v1.',
+  /** Questions from the reader that wait for the answer before them (services/reader/waitingAsks.ts). */
+  readerAsks: 'ds.reader.asks.v1.',
   /** The comic this tab last showed, for coming back to it at once (components/comicstudio/live/studioSnapshot.ts). */
   studioSnapshot: 'ds.studio.lastSeen.v1.'
 } as const;

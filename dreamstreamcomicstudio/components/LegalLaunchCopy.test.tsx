@@ -76,6 +76,19 @@ describe('launch legal copy', () => {
     expect(document.body).not.toHaveTextContent(/client-side after login|decryption occurs client-side|Flux keys/i);
   });
 
+  it('credits the open-source software and the shared data, and leads to the full notices', () => {
+    render(<TermsOfService onBack={vi.fn()} />);
+
+    // Built with the app from what is really in it (scripts/notices.mjs).
+    expect(screen.getByRole('link', { name: 'third-party notices' })).toHaveAttribute('href', '/THIRD-PARTY-NOTICES.txt');
+    const list = screen.getByRole('heading', { name: 'Software and data credits' }).nextElementSibling!.nextElementSibling!;
+    for (const [source, licence] of [['OpenStreetMap contributors', 'ODbL'], ['Wikivoyage', 'CC BY-SA 4.0'], ['date-holidays', 'CC BY-SA 4.0'], ['GeoNames', 'CC BY 4.0'], ['Meteostat', 'CC BY 4.0']]) {
+      const row = [...list.querySelectorAll('li')].find((li) => li.textContent!.includes(source));
+      expect(row, source).toHaveTextContent(licence);
+    }
+    expect(list).toHaveTextContent('This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.');
+  });
+
   it('sets launch-safe Stream Studio terms for private links, beta limits, and billing approval', () => {
     render(<TermsOfService onBack={vi.fn()} />);
 

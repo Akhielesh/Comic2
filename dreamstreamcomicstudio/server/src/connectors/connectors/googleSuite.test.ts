@@ -87,6 +87,31 @@ describe('Google suite — grouping + normalize', () => {
   });
 });
 
+describe('Google Calendar reads', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const answer = (body: unknown) => vi.fn(async (_url: unknown, _init?: RequestInit) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }));
+  const base = { connection: { id: 'c1', userId: 'u1' } as never, getAccessToken: async () => 'token' };
+
+  it('one event brings its call, its files and whether it blocks time', async () => {
+    vi.stubGlobal('fetch', answer({
+      id: 'e1', summary: 'Review', start: { dateTime: '2026-06-16T15:00:00Z' }, transparency: 'transparent',
+      conferenceData: { entryPoints: [{ entryPointType: 'phone', uri: 'tel:+1' }, { entryPointType: 'video', uri: 'https://video.example.org/r' }] },
+      attachments: [{ title: 'Plan', fileUrl: 'https://files.example.org/plan', mimeType: 'application/pdf' }, { title: 'Bad', fileUrl: 'javascript:alert(1)' }]
+    }));
+    const { event } = (await new GoogleCalendarConnector().fetch({ ...base, resource: 'event', params: { eventId: 'e1' } })) as { event: Record<string, unknown> };
+    expect(event).toMatchObject({ free: true, hangoutLink: 'https://video.example.org/r', files: [{ title: 'Plan', url: 'https://files.example.org/plan', mime: 'application/pdf' }] });
+    await expect(new GoogleCalendarConnector().fetch({ ...base, resource: 'event', params: {} })).rejects.toThrow(/eventId/);
+  });
+
+  it('a changed guest list keeps the answers of the people who stay on it', async () => {
+    const fetched = answer({ id: 'e1', attendees: [{ email: 'Dana@example.org', responseStatus: 'accepted', optional: true }, { email: 'lee@example.org', responseStatus: 'declined' }] });
+    vi.stubGlobal('fetch', fetched);
+    await new GoogleCalendarConnector().mutate({ ...base, action: 'update', params: { eventId: 'e1', attendees: ['dana@example.org', 'ines@example.org'] } });
+    const write = fetched.mock.calls.find(([, init]) => init?.method === 'PATCH');
+    expect(JSON.parse(String(write?.[1]?.body)).attendees).toEqual([{ email: 'Dana@example.org', responseStatus: 'accepted', optional: true }, { email: 'ines@example.org' }]);
+  });
+});
+
 describe('Google Calendar writes', () => {
   afterEach(() => vi.unstubAllGlobals());
 

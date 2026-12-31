@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useContext, useMemo, useRef, useState } from 'react';
 import {
   Copy, Check, GitBranch, AlertTriangle,
   Download, FileArchive, ChevronDown, ChevronUp, Cpu, Play,
@@ -7,23 +7,35 @@ import {
   type LucideIcon
 } from 'lucide-react';
 import JSZip from 'jszip';
-import { FileText } from 'lucide-react';
 import { REPLY_ACTION, ReadReplyAloud } from './ReadReplyAloud';
 import { ChatMarkdown } from './ChatMarkdown';
 import { ChatArtifacts } from './artifacts/ChatArtifacts';
 import { TurnImages } from './artifacts/TurnImages';
 import { TurnActivity } from './TurnActivity';
-import { FailureNotice, InterruptedNoticeCard, RetryButton, TurnNote, type TurnFailureAction } from './TurnNotice';
+import { SourcesProvider } from './sourcesContext';
+import { SourcesRow } from './SourcesRow';
+import { ContinueButton, FailureNotice, InterruptedNoticeCard, RetryButton, TurnNote, type TurnFailureAction } from './TurnNotice';
 import { useChatPanel } from './panelContext';
-import type { ChatTurn } from '../../services/chatStorage';
+import type { ChatAttachment, ChatTurn } from '../../services/chatStorage';
 import { extractCodeBlocks, codeBlockFilename, downloadTextFile, triggerDownload, buildPlaygroundFiles } from '../../services/chatUtils';
 import { FeedbackButtons } from '../feedback/FeedbackButtons';
 import {
-  HAIRLINE, INK, MUTED, TRANSITION, ACCENT_TEXT, WRAP_TEXT,
-  CONTROL_BTN, DENSITY, FIELD, FOCUS_RING, PRESS, PRIMARY_BTN, RADIUS_CONTROL, RADIUS_PANEL, STATUS_INK, TONE_SURFACE, TONE_TEXT
+  HAIRLINE, INK, MUTED, TRANSITION, WRAP_TEXT,
+  CONTROL_BTN, DENSITY, FIELD, FOCUS_RING, PRESS, PRIMARY_BTN, RADIUS_CONTROL, RADIUS_PANEL, STATUS_INK, TONE_SURFACE, TONE_TEXT, WIDGET_FLOW
 } from './studioDesign';
 import { cn } from '../../lib/utils';
-import { CONNECTED_DATA_ACTIONS, type ConnectedDataAction, type ConnectedDataNoticeKind } from './connectorPrivacy';
+import { mayStillBeKept } from './answerRun';
+import { openNotices, openTaskWords, writerOf } from './turnStage';
+import { KeepButton, KeepItem, PinnedLine } from './context/ContextThread';
+import { AnswerFinds } from './library/AnswerFinds';
+import { SentFileRef } from './FileRefChip';
+import { PastedChip, SentFileChip } from './files/FileChip';
+import { openChatFile } from './files/openChatFile';
+import { PictureRuleContext, withTurn } from './files/pictureRule';
+import { TurnPlaceContext } from './files/turnFiles';
+import { FileMoreLine, LibraryMoreLine } from './files/MoreLine';
+import { SentReference } from './library/ReferenceChip';
+import { CONNECTED_DATA_ACTIONS, turnCarriesConnectorData, type ConnectedDataAction, type ConnectedDataNoticeKind } from './connectorPrivacy';
 import { Button, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '../ds';
 import { INTERRUPTED_COPY, INTERRUPTED_KEPT_COPY, INTERRUPTED_PARTIAL_COPY, legacyCutOf, legacyFailureOf } from '../../services/chatErrors';
 
@@ -95,6 +107,9 @@ export const ConnectedDataNoticeCard: React.FC<{
 
 /** One row of a reply's More menu: a 44 px target on touch. */
 
+/** Pasted words and older files without a kind are not pictures, whatever they were kept with. */
+const isPicture = (att: ChatAttachment): boolean => (att.mimeType ? /^image\//i.test(att.mimeType) : /^data:image\//i.test(att.dataUrl));
+
 export { InterruptedNoticeCard } from './TurnNotice';
 export { latestThought } from './turnStage';
 
@@ -120,6 +135,8 @@ interface ChatMessageViewProps {
   onNoticeAction?: (action: ConnectedDataAction) => void;
   /** A way forward from this turn's failure other than a plain Retry (TurnNotice.tsx). */
   onFailureAction?: (action: TurnFailureAction) => void;
+  /** The ways forward this place can carry out, when it is not the chat itself (all of them when it is not said). */
+  failureActions?: ReadonlySet<TurnFailureAction>;
   /** Ask for the rest of an answer that ran out of length or stopped part-way. */
   onContinue?: () => void;
   /** Auto is another choice for this chat; `nextModel` is the model a Retry would use. */
@@ -127,14 +144,20 @@ interface ChatMessageViewProps {
   nextModel?: { id?: string | null; name?: string } | null;
   /** Read this answer aloud as soon as it shows (a spoken-replies chat's answer that just finished). */
   autoSpeak?: boolean;
+  /** This message stays word for word when older ones are summed up (./context). */
+  kept?: boolean;
+  onKeep?: (on: boolean) => void;
 }
 
-/** A reply action: an icon with its word beside it, the icon alone on a phone. */
-const ActionLabel: React.FC<{ children: string }> = ({ children }) => <span className="hidden sm:inline">{children}</span>;
+/** A reply action: an icon with its word beside it, the icon alone where the row has no room for the words (a phone, a chat beside an open file):
+ *  a second line of the row would end up beside the next question. */
+const ActionLabel: React.FC<{ children: string }> = ({ children }) => <span className="hidden [@container(min-width:28rem)]:inline">{children}</span>;
+/** Beside the bubble of a message there is a fifth of the row: its words show only where they fit there (a chat beside an open file is narrow). */
+const BesideLabel: React.FC<{ children: string }> = ({ children }) => <span className="hidden [@container(min-width:42rem)]:inline">{children}</span>;
 
 export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
   turn, sessionId, busy, isLast, generating = false, onBranch, onRegenerate, onEdit, onSelectVariant, onNoticeAction,
-  onFailureAction, onContinue, canUseAuto = false, nextModel, autoSpeak = false
+  onFailureAction, failureActions, onContinue, canUseAuto = false, nextModel, autoSpeak = false, kept = false, onKeep
 }) => {
   const [copied, setCopied] = useState(false);
   const [noticesOpen, setNoticesOpen] = useState(false);
@@ -142,6 +165,10 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
   const [editing, setEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(turn.content);
   const openPanel = useChatPanel();
+  // Where a file on a card of this answer is found again (files/turnFiles.ts).
+  const connected = turnCarriesConnectorData(turn);
+  const pictures = withTurn(useContext(PictureRuleContext), turn);
+  const turnPlace = useMemo(() => (sessionId ? { chatId: sessionId, turnId: turn.id, ...(connected ? { connected: true as const } : {}) } : null), [sessionId, turn.id, connected]);
   const rootRef = useRef<HTMLDivElement>(null);
   const isUser = turn.role === 'user';
   // A calm notice in place of an answer (never an error): no answer chrome, no retry, no feedback.
@@ -158,6 +185,8 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
   // when there is none (saved `error: true` for older app versions), and is a note under one that is still there.
   const interrupted = !isUser ? turn.interrupted : undefined;
   const interruptedCard = Boolean(interrupted && turn.error);
+  // The server may still keep the answer of this run: looking costs nothing.
+  const canPickUp = Boolean(interrupted?.runId && mayStillBeKept({ startedAt: turn.startedAt ?? turn.createdAt }));
   const failure = isUser || interruptedCard ? undefined : turn.failure ?? (turn.error ? legacyFailureOf(turn.content) : undefined);
   // Nothing at all arrived and nothing says why (a page closed on it, long ago): never an empty bubble.
   const unfinished = isAnswer && !generating && !busy && !hasWords && !turn.artifacts?.length && !hasCards && !interrupted && !failure && !turn.stopped && !turn.notices?.length;
@@ -207,41 +236,58 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
     triggerDownload('dreamstream-files.zip', blob);
   };
 
+  /** A regenerate failed and the answer it set out from is still the answer. */
+  const keptVersion = variantCount > 0 && typeof turn.durationMs === 'number';
+
+  // A script that failed and then worked is no gap in the answer.
+  const notices = useMemo(() => openNotices(turn.notices, turn.toolEvents), [turn.notices, turn.toolEvents]);
+
   // Copy, Retry and the rest belong to an answer that is there, never to an empty or still-arriving one.
   const showRow = isAnswer && !generating && (hasWords || hasCards || variantCount > 1);
-  const continueButton = onContinue ? (
-    <Button type="button" variant="outline" size="sm" onClick={onContinue} disabled={busy}>Continue</Button>
-  ) : null;
+  const continueButton = onContinue ? <ContinueButton onClick={onContinue} disabled={busy} /> : null;
 
   return (
     <div
       ref={rootRef}
+      data-turn-id={turn.id}
       tabIndex={isUser ? undefined : -1}
-      className={cn('group flex', isUser ? 'flex-row-reverse' : 'flex-row', !isUser && cn(RADIUS_PANEL, FOCUS_RING))}
+      className={cn('group flex', isUser ? 'flex-row-reverse [container-type:inline-size]' : 'flex-row', !isUser && cn(RADIUS_PANEL, FOCUS_RING))}
     >
       {/* Who is speaking is said by the side and the shade, so neither side needs a picture column: a reply has the
           whole reading column (CHAT_COLUMN) for its words, tables and cards. */}
       <div className={`relative min-w-0 ${isUser ? 'max-w-[88%] sm:max-w-[80%]' : 'w-full'} flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
+        {/* A heading for each question, so a screen reader can go from one to the next. */}
+        {isUser && <h2 className="sr-only select-none">You asked</h2>}
+        {kept && <PinnedLine />}
         <div className={cn('w-full', isUser ? cn('bg-[var(--ds-well-strong)] px-4 py-2.5', RADIUS_PANEL) : 'px-0.5')}>
           {turn.attachments && turn.attachments.length > 0 && (
             <div className="flex flex-wrap gap-2 mb-2">
               {turn.attachments.map((att) =>
-                att.kind === 'document' ? (
-                  <button
+                att.library?.part === 'more' ? (
+                  <LibraryMoreLine key={att.id} item={att.library} chatId={sessionId} />
+                ) : att.file?.part === 'more' ? (
+                  <FileMoreLine key={att.id} item={att.file} chatId={sessionId} />
+                ) : att.library ? (
+                  <SentReference key={att.id} item={att.library} chatId={sessionId} />
+                ) : att.file && att.file.part !== 'whole' ? (
+                  <SentFileRef key={att.id} item={att.file} chatId={sessionId} />
+                ) : att.kind === 'text' && !att.file ? (
+                  <PastedChip key={att.id} item={att} chatId={sessionId} turnId={turn.id} />
+                ) : att.kind === 'document' || !isPicture(att) ? (
+                  <SentFileChip
                     key={att.id}
-                    onClick={() => openPanel?.({ type: 'media', data: { kind: 'pdf', url: att.dataUrl, title: att.name } })}
-                    className={`w-28 h-20 rounded-xl ${HAIRLINE} bg-[var(--ds-surface-soft)] flex flex-col items-center justify-center p-1 hover:bg-[var(--ds-raised)] ${TRANSITION}`}
-                    title="Open document"
-                  >
-                    <FileText className={`w-6 h-6 ${ACCENT_TEXT}`} />
-                    <span className={`text-[length:var(--ds-text-xs)] font-medium ${MUTED} truncate w-full text-center mt-1`}>{att.name}</span>
-                  </button>
+                    item={att}
+                    chatId={sessionId}
+                    turnId={turn.id}
+                  />
                 ) : (
                   <button
                     key={att.id}
-                    onClick={() => openPanel?.({ type: 'media', data: { kind: 'image', url: att.dataUrl, title: att.name } })}
-                    className="block"
-                    title="Open image"
+                    type="button"
+                    onClick={() => void openChatFile(att, { chatId: sessionId, turnId: turn.id })}
+                    className={cn('block rounded-xl', FOCUS_RING)}
+                    aria-label={`Open ${att.name}`}
+                    title={`Open ${att.name}`}
                   >
                     <img src={att.dataUrl} alt={att.name} className={`w-20 h-20 object-cover rounded-xl ${HAIRLINE} hover:opacity-90 ${TRANSITION}`} />
                   </button>
@@ -252,7 +298,7 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
 
           {/* One line for the whole turn: what is happening now, then what happened. It keeps its place above the answer. */}
           {!isUser && !notice && (generating || isAnswer) && (
-            <TurnActivity turn={turn} generating={generating} onFaster={generating && onFailureAction ? () => onFailureAction('faster') : undefined} />
+            <TurnActivity turn={turn} generating={generating} onFaster={generating && onFailureAction && (!failureActions || failureActions.has('faster')) ? () => onFailureAction('faster') : undefined} />
           )}
 
           {isUser && editing ? (
@@ -278,20 +324,36 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
           ) : isUser ? (
             <p className="whitespace-pre-wrap break-words text-[length:var(--ds-text-md)] leading-6">{turn.content}</p>
           ) : interrupted && interruptedCard ? (
-            <InterruptedNoticeCard kind={interrupted.kind} message={turn.content || INTERRUPTED_COPY[interrupted.kind]} lightRetry={interrupted.lightRetry} busy={busy} onRetry={retryHere} />
+            <InterruptedNoticeCard kind={interrupted.kind} message={turn.content || INTERRUPTED_COPY[interrupted.kind]} lightRetry={interrupted.lightRetry} canPickUp={canPickUp} busy={busy} onRetry={retryHere} onAction={onFailureAction} can={failureActions} canUseAuto={canUseAuto} />
           ) : notice ? (
             <ConnectedDataNoticeCard kind={notice.kind as ConnectedDataNoticeKind} message={turn.content} busy={busy} onAction={onNoticeAction} />
           ) : turn.error && failure ? (
-            <FailureNotice failure={failure} busy={busy} onRetry={retryHere} onAction={onFailureAction} canUseAuto={canUseAuto} nextModelName={nextModelName} />
+            <FailureNotice failure={failure} busy={busy} onRetry={retryHere} onAction={onFailureAction} can={failureActions} canUseAuto={canUseAuto} nextModelName={nextModelName} />
           ) : unfinished ? (
-            <InterruptedNoticeCard kind="connection-lost" message={INTERRUPTED_COPY['connection-lost']} busy={busy} onRetry={retryHere} />
+            <InterruptedNoticeCard kind="connection-lost" message={INTERRUPTED_COPY['connection-lost']} busy={busy} onRetry={retryHere} onAction={onFailureAction} />
           ) : hasWords ? (
-            <ChatMarkdown text={words} streaming={generating} className="text-[length:var(--ds-text-md)]" />
+            // Its links and numbers show what the sources say. An answer that read connected accounts asks no page
+            // about itself unless told to: a link it wrote could carry private words in its address.
+            <SourcesProvider citations={turn.citations} answer={generating ? undefined : words} preview={turn.connectorData ? 'ask' : 'auto'}>
+              <PictureRuleContext.Provider value={pictures}>
+                <ChatMarkdown text={words} streaming={generating} className="text-[length:var(--ds-text-md)]" />
+              </PictureRuleContext.Provider>
+            </SourcesProvider>
           ) : null}
 
-          {!isUser && <ChatArtifacts artifacts={turn.artifacts} />}
-
-          {!isUser && <TurnImages images={turn.images} artifacts={turn.artifacts} />}
+          {/* The cards, on the answer's left edge and in its rhythm (docs/design/widgets.md). */}
+          {!isUser && (
+            <TurnPlaceContext.Provider value={turnPlace}>
+              <PictureRuleContext.Provider value={pictures}>
+                <div className={WIDGET_FLOW}>
+                  <ChatArtifacts artifacts={turn.artifacts} />
+                  <TurnImages images={turn.images} artifacts={turn.artifacts} />
+                </div>
+              </PictureRuleContext.Provider>
+            </TurnPlaceContext.Provider>
+          )}
+          {!generating && isAnswer ? <SourcesRow citations={turn.citations} answer={words} /> : null}
+          {!generating && isAnswer ? <AnswerFinds turn={turn} chatId={sessionId} /> : null}
         </div>
 
         {/* Copy, and edit and send again: beside the bubble for a mouse (they show on hover, so they take no room of
@@ -300,11 +362,12 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
           <div className="absolute right-full top-2 mr-1 flex items-center gap-1 text-[length:var(--ds-text-xs)] text-[var(--ds-muted)] hover-reveal coarse:static coarse:-mb-4 coarse:mr-0">
             <button onClick={handleCopy} className={REPLY_ACTION} title="Copy message" aria-label="Copy message">
               {copied ? <Check className={`size-3.5 ${STATUS_INK.healthy}`} /> : <Copy className="size-3.5" />}
-              <ActionLabel>{copied ? 'Copied' : 'Copy'}</ActionLabel>
+              <BesideLabel>{copied ? 'Copied' : 'Copy'}</BesideLabel>
             </button>
+            {onKeep && <KeepButton kept={kept} onKeep={onKeep} />}
             {onEdit && (
               <button onClick={startEdit} disabled={busy} className={`${REPLY_ACTION} disabled:opacity-40`} title="Edit & resend" aria-label="Edit and send again">
-                <Pencil className="size-3.5" /> <ActionLabel>Edit</ActionLabel>
+                <Pencil className="size-3.5" /> <BesideLabel>Edit</BesideLabel>
               </button>
             )}
           </div>
@@ -317,36 +380,51 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
               kind={interrupted.kind}
               message={(interrupted.partial ? INTERRUPTED_PARTIAL_COPY : INTERRUPTED_KEPT_COPY)[interrupted.kind]}
               lightRetry={interrupted.lightRetry}
+              canPickUp={canPickUp}
+              busy={busy}
+              onAction={canPickUp ? onFailureAction : undefined}
+              onContinue={interrupted.partial ? onContinue : undefined}
+              underAnswer
             />
           </div>
         )}
         {isAnswer && !generating && failure && (
           <div className="mt-2 w-full px-0.5">
-            <FailureNotice failure={failure} busy={busy} onRetry={retryHere} onAction={onFailureAction} canUseAuto={canUseAuto} nextModelName={nextModelName} kept={variantCount > 0 && typeof turn.durationMs === 'number'} />
+            <FailureNotice failure={failure} busy={busy} onRetry={retryHere} onAction={onFailureAction} can={failureActions} canUseAuto={canUseAuto} nextModelName={nextModelName} kept={keptVersion} onContinue={keptVersion ? undefined : onContinue} />
           </div>
         )}
         {isAnswer && !generating && (legacyCut || turn.stopped || turn.finishReason || turn.partial) && (
           <div className={cn('w-full px-0.5', (hasWords || hasCards) && 'mt-2')}>
             {legacyCut ? <TurnNote>This answer was cut off. {legacyCut.note}</TurnNote>
-              : turn.stopped ? <TurnNote actions={!showRow && retryHere ? <RetryButton onClick={retryHere} disabled={busy} /> : undefined}>You stopped this answer.</TurnNote>
-              : turn.partial ? <TurnNote>The model could not write this up. What it found is above.</TurnNote>
-              : <TurnNote actions={continueButton}>{turn.finishReason === 'length' ? 'This answer reached its length limit.' : 'The model stopped part-way.'}</TurnNote>}
+              : turn.stopped ? <TurnNote actions={hasWords ? continueButton : !showRow && retryHere ? <RetryButton onClick={retryHere} disabled={busy} /> : undefined}>You stopped this answer.</TurnNote>
+              : turn.partial ? <TurnNote actions={continueButton}>The model could not write this up. What it found is above.</TurnNote>
+              // Its own safety stop, part-way: asking the same model to go on gets the same answer.
+              : turn.finishReason === 'cut' && writerOf(turn)?.code === 'REFUSED' ? (
+                <TurnNote actions={onContinue && onFailureAction ? <Button type="button" variant="outline" size="sm" onClick={() => onFailureAction('choose-model')} disabled={busy}>Choose a model</Button> : undefined}>
+                  The model would not write the rest of this. Put it in other words, or ask another model.
+                </TurnNote>
+              )
+              : <TurnNote actions={continueButton}>
+                  {turn.finishReason === 'length' ? 'This answer reached its length limit.'
+                    : turn.finishReason === 'steps' ? `It stopped before everything was looked up.${turn.openTasks?.length ? ` Not looked up yet: ${openTaskWords(turn.openTasks)}.` : ''}`
+                    : 'The model stopped part-way.'}
+                </TurnNote>}
           </div>
         )}
 
         {/* Capability gaps: honest flags about what the AI couldn't fully deliver.
             DEDUPED — a tool that fails 7 times in one turn produced 7 identical rows
             of red noise; now each distinct message renders once with a ×N count. */}
-        {!isUser && turn.notices && turn.notices.length > 0 && (() => {
-          const grouped = new Map<string, { n: (typeof turn.notices)[number]; count: number }>();
-          for (const n of turn.notices) {
+        {!isUser && notices.length > 0 && (() => {
+          const grouped = new Map<string, { n: (typeof notices)[number]; count: number }>();
+          for (const n of notices) {
             const key = `${n.level}:${n.message}:${n.fix ?? ''}`;
             const hit = grouped.get(key);
             if (hit) hit.count += 1;
             else grouped.set(key, { n, count: 1 });
           }
           const entries = [...grouped.values()];
-          const Line: React.FC<{ n: (typeof turn.notices)[number]; count: number }> = ({ n, count }) => (
+          const Line: React.FC<{ n: (typeof notices)[number]; count: number }> = ({ n, count }) => (
             <li className={cn('flex items-start gap-2 text-[length:var(--ds-text-sm)] leading-5', MUTED)}>
               {n.level === 'error' ? <AlertTriangle aria-hidden className={cn('mt-0.5 size-4 shrink-0', STATUS_INK.error)} /> : <Info aria-hidden className="mt-0.5 size-4 shrink-0" />}
               <span className={cn('min-w-0', WRAP_TEXT)}>
@@ -380,8 +458,9 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
 
         {showRow && (
           // One quiet row of the actions people actually use; everything else lives in "More". On desktop it fades in
-          // on hover, in the space between two turns, except under the newest answer where it stays put.
-          <div data-turn-actions="" className={cn('flex flex-wrap items-center gap-x-1 gap-y-1 text-[length:var(--ds-text-xs)] text-[var(--ds-muted)] sm:gap-x-2 coarse:-mb-3', isLast ? 'mt-1' : 'hover-reveal absolute left-0 top-full coarse:static coarse:mt-1')}>
+          // on hover, in the space between two turns, except under the newest answer where it stays put. A field that opened in
+          // it ("What went wrong?") needs more than that space: the row then takes its own place.
+          <div data-turn-actions="" className={cn('flex w-full flex-wrap items-center gap-x-1 [container-type:inline-size] gap-y-1 text-[length:var(--ds-text-xs)] text-[var(--ds-muted)] sm:gap-x-2 coarse:-mb-3', isLast ? 'mt-1' : 'hover-reveal absolute left-0 top-full has-[textarea]:static has-[textarea]:mt-1 coarse:static coarse:mt-1')}>
             {/* Version navigation across regenerated answers. */}
             {variantCount > 1 && (
               <span className="flex items-center gap-0.5 font-bold">
@@ -431,6 +510,7 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
                     <Play /> Open in playground
                   </MenuItem>
                 )}
+                {onKeep && <KeepItem kept={kept} onKeep={onKeep} />}
                 {onBranch && (
                   <>
                     <MenuSeparator />

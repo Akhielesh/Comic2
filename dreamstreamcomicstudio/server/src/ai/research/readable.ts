@@ -9,8 +9,10 @@
 // is simply skipped.
 
 import { isSafeMcpUrl } from '../tools/mcpClient.js';
-import { fetchTextCapped } from '../tools/http.js';
+import { extractPage } from '../tools/articleExtract.js';
+import { fetchTextCapped, hostOf } from '../tools/http.js';
 import { firstElement, removeElements, stripTagsLinear } from '../tools/htmlScan.js';
+import { isPaywalled } from '../tools/news.js';
 
 const UA = 'Mozilla/5.0 (compatible; DreamStreamBot/1.0; +https://dreamstream)';
 const MAX_BYTES = 400_000;
@@ -52,6 +54,16 @@ export const htmlToText = (html: string): string => {
 };
 
 /**
+ * What anyone may read on the page. Some publishers send the whole piece along and cover it for people without a
+ * subscription: such a page ends for us where it ends for them (articleExtract.ts decides, as in the reader).
+ */
+const openText = (html: string, url: string, forSubscribers: boolean): string => {
+  const { access, blocks } = extractPage(html, url, { forSubscribers });
+  if (access === 'refused') return '';
+  return access === 'subscribers' || access === 'account' ? blocks.flatMap((b) => (b.type === 'p' ? [b.text] : [])).join('\n') : htmlToText(html);
+};
+
+/**
  * Fetch a URL and return its main readable text (capped), or null if it can't be read.
  * Never throws.
  */
@@ -62,6 +74,7 @@ export const fetchReadable = async (
 ): Promise<string | null> => {
   if (!isSafeMcpUrl(url).ok) return null;
   try {
+    let reached = url;
     const page = await fetchTextCapped(url, {
       timeoutMs: FETCH_TIMEOUT_MS,
       accept: 'text/html,application/xhtml+xml',
@@ -69,9 +82,10 @@ export const fetchReadable = async (
       signal,
       maxBytes: MAX_BYTES,
       publicOnly: true,
+      onHop: (hop) => (reached = hop),
       contentTypes: /text\/html|application\/xhtml|text\/plain/i // a PDF or image is refused before its body is read
     });
-    const text = htmlToText(page.text);
+    const text = openText(page.text, reached, isPaywalled(hostOf(url)) || isPaywalled(hostOf(reached)));
     // Too short to add value over the snippet → treat as unreadable.
     return text.length > 250 ? text.slice(0, maxChars) : null;
   } catch {

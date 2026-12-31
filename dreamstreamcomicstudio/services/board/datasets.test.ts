@@ -55,6 +55,8 @@ describe('datasets', () => {
     expect((await datasetSpace.list(ANA)).map((d) => d.id)).toEqual([notes.id]);
     expect(new Set(told)).toEqual(new Set([notes.id]));
     expect((['ledger', 'holdings', 'pad', 'trip'] as const).map((k) => datasetSpace.owns(k))).toEqual([false, false, true, true]);
+    // What a person owns can be a medicine or a medical device, so that list stays as well.
+    expect((['medicines', 'belongings'] as const).map((k) => datasetSpace.owns(k))).toEqual([false, false]);
     expect(ledger(money.id).tx).toHaveLength(1);
   });
 

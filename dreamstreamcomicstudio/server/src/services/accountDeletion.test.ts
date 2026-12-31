@@ -9,6 +9,7 @@ import {
   cancelDeletion,
   DeletionConflict,
   DeletionUnavailable,
+  defaultDeps,
   deletionStatus,
   drainFolder,
   NOTICE_RETRY_MS,
@@ -21,6 +22,7 @@ import {
   requestDeletion,
   revokeAccountConnectors,
   runDuePurges,
+  supabaseDeletionStorage,
   wakeAccountPurge,
   type DeletionDeps,
   type DeletionRow,
@@ -669,5 +671,15 @@ describe('no timer', () => {
     const src = readFileSync(new URL('./accountDeletion.ts', import.meta.url), 'utf8');
     expect(src).not.toMatch(/setInterval\s*\(/);
     expect(src).not.toMatch(/setTimeout\s*\(/);
+  });
+
+  it("empties the library's bucket too, and passes one that was never made", async () => {
+    expect(defaultDeps().buckets).toContain('chat-library');
+    const answer = { data: null as unknown, error: null as { message: string } | null };
+    const storage = supabaseDeletionStorage((() => ({ storage: { from: () => ({ list: async () => answer }) } })) as never);
+    answer.error = { message: 'Bucket not found' };
+    expect(await storage.list('chat-library', `u/${ADA}`, 100)).toEqual([]);
+    answer.error = { message: 'upstream timed out' };
+    await expect(storage.list('chat-library', `u/${ADA}`, 100)).rejects.toThrow('Storage list failed');
   });
 });

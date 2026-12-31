@@ -106,3 +106,29 @@ describe('what the picker says of each model', () => {
     expect(document.body.textContent).not.toMatch(/Working|Not used recently|Not answering/);
   });
 });
+
+describe('only the model I chose', () => {
+  const pick = async (props: Partial<React.ComponentProps<typeof ChatModelPicker>>) => {
+    render(<ChatModelPicker selectedModelId={idOf('Fixture Quick')} onSelect={vi.fn()} onSelectAuto={vi.fn()} onClose={vi.fn()} onOnlyThisModel={vi.fn()} {...props} />);
+    await screen.findAllByText('Fixture Quick');
+  };
+
+  it('is off until the person turns it on, and says what each does', async () => {
+    const onOnlyThisModel = vi.fn();
+    await pick({ onOnlyThisModel });
+    const box = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Only the model I chose' });
+    expect(box.checked).toBe(false);
+    expect(screen.getByText(/another model does, and the reply says which/)).toBeTruthy();
+    fireEvent.click(box);
+    expect(onOnlyThisModel).toHaveBeenCalledWith(true);
+    cleanup();
+    await pick({ onlyThisModel: true });
+    expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(true);
+    expect(screen.getByText(/nothing else is asked/)).toBeTruthy();
+  });
+
+  it('is not asked on Auto', async () => {
+    await pick({ selectedModelId: null, autoMode: true });
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+});

@@ -3,21 +3,21 @@
 //
 // What it reads: POST /api/keys/balance for the active OpenRouter key on this device, or the account's saved one (the
 // server only ever reads the caller's own key: an owner bearer, the key in its own header or the owner's saved key).
-// The store keeps one reading per credential FINGERPRINT (never the key itself); switching or removing the key, or
-// turning OpenRouter off, starts over.
+// It is the OpenRouter view of the store every key shares (services/sourceBalances.ts): one reading per credential
+// FINGERPRINT (never the key itself); switching or removing the key, or turning OpenRouter off, starts over.
 //
 // When it reads (never on a timer: the backend sleeps): when a view that shows it opens and the reading is missing or
 // older than 15 minutes, after a drawing run settles, and when the person taps it. Concurrent asks share one request.
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import { hashString } from '../shared/comic/hash';
 import { formatUsd } from '../shared/comic/models';
 import { balanceIsFresh, spendableUsd, type ProviderBalanceReport } from '../shared/providerBalances';
 import { checkPersonalProviderBalance } from './accountProviderUsage';
 import { API_KEYS_CHANGED, getAccountKeyMeta, getProviderKeyValue } from './apiKeys';
 import { SOURCE_GOVERNANCE_CHANGED, isProviderEnabled } from './sourceGovernance';
+import { __resetSourceBalances, credentialId, localScope, NO_READING, readingOf, readSource, seedReading, subscribeReadings, type SourceReadingState } from './sourceBalances';
 
-export type KeyBalanceState = 'idle' | 'checking' | 'ready' | 'unavailable' | 'unsupported' | 'missing';
+export type KeyBalanceState = SourceReadingState;
 
 export interface KeyBalanceSnapshot {
   /** The credential this reading belongs to (a fingerprint; '' when there is no own OpenRouter key). */
@@ -27,17 +27,6 @@ export interface KeyBalanceSnapshot {
   report: ProviderBalanceReport | null;
 }
 
-const EMPTY: KeyBalanceSnapshot = Object.freeze({ scope: '', state: 'idle', report: null }) as KeyBalanceSnapshot;
-
-let snapshot: KeyBalanceSnapshot = EMPTY;
-let inflight: { scope: string; promise: Promise<void> } | null = null;
-const listeners = new Set<() => void>();
-
-const publish = (next: KeyBalanceSnapshot) => {
-  snapshot = next;
-  listeners.forEach((l) => l());
-};
-
 /**
  * Which own OpenRouter credential the balance follows: the active key on this device, else the account's saved key.
  * '' when there is none or OpenRouter is turned off. Never the key: a short fingerprint or the account key's suffix.
@@ -46,7 +35,7 @@ export const ownKeyScope = (): string => {
   try {
     if (!isProviderEnabled('openrouter')) return '';
     const local = getProviderKeyValue('openrouter');
-    if (local) return `local:${hashString(local)}`;
+    if (local) return localScope(local.trim());
     const account = getAccountKeyMeta().find((m) => m.provider === 'openrouter');
     return account?.suffix ? `account:${account.suffix}` : '';
   } catch {
@@ -54,16 +43,12 @@ export const ownKeyScope = (): string => {
   }
 };
 
-/** The reading for a credential (EMPTY for any other one). Stable between changes (useSyncExternalStore). */
-export const keyBalanceFor = (scope: string): KeyBalanceSnapshot => (scope && snapshot.scope === scope ? snapshot : EMPTY);
+const openRouterId = (scope: string): string => credentialId('openrouter', scope);
 
-export const subscribeKeyBalance = (listener: () => void): (() => void) => {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-};
+/** The reading for a credential (an empty one for any other). Stable between changes (useSyncExternalStore). */
+export const keyBalanceFor = (scope: string): KeyBalanceSnapshot => (scope ? readingOf(openRouterId(scope)) : NO_READING);
 
-const newer = (a: ProviderBalanceReport | null, b: ProviderBalanceReport | null): ProviderBalanceReport | null =>
-  !a ? b : !b ? a : b.checkedAt >= a.checkedAt ? b : a;
+export const subscribeKeyBalance = subscribeReadings;
 
 /**
  * Read the provider again for the current own key. Without `force`, only when there is no reading yet or it is older
@@ -72,45 +57,26 @@ const newer = (a: ProviderBalanceReport | null, b: ProviderBalanceReport | null)
 export function refreshKeyBalance(ownerId: string | null | undefined, opts: { force?: boolean } = {}): Promise<void> {
   const scope = ownKeyScope();
   if (!ownerId || !scope) return Promise.resolve();
-  const current = keyBalanceFor(scope);
-  if (!opts.force && current.report && balanceIsFresh(current.report)) return Promise.resolve();
-  if (inflight?.scope === scope) return inflight.promise;
-  publish({ scope, state: 'checking', report: current.report });
-  const controller = new AbortController();
-  // Started inside a promise so a read that throws at once still lands in the catch: this never throws.
-  const promise = Promise.resolve()
-    .then(() => checkPersonalProviderBalance(ownerId, 'openrouter', controller.signal))
-    .then(({ report }) => {
-      if (ownKeyScope() !== scope) return; // the key changed while we read: this reading is not for it
-      const before = keyBalanceFor(scope).report;
-      if (report.status === 'reported') publish({ scope, state: 'ready', report: newer(before, report) });
-      else publish({ scope, state: report.status === 'unsupported' || report.status === 'missing' ? report.status : 'unavailable', report: before });
-    })
-    .catch(() => {
-      if (ownKeyScope() === scope) publish({ scope, state: 'unavailable', report: keyBalanceFor(scope).report });
-    })
-    .finally(() => {
-      if (inflight?.promise === promise) inflight = null;
-    });
-  inflight = { scope, promise };
-  return promise;
+  return readSource({
+    ownerId,
+    id: openRouterId(scope),
+    provider: 'openrouter',
+    read: async (signal) => (await checkPersonalProviderBalance(ownerId, 'openrouter', signal)).report,
+    // The key changed while we read: this reading is not for it.
+    stillHere: () => ownKeyScope() === scope,
+    force: opts.force
+  });
 }
 
 /** A reading another view just took for the own OpenRouter key (Settings' "Check provider"): the header shows it too. */
 export function seedKeyBalance(report: ProviderBalanceReport | null | undefined): void {
-  if (!report || report.provider !== 'openrouter' || report.status !== 'reported') return;
+  if (!report || report.provider !== 'openrouter') return;
   const scope = ownKeyScope();
-  if (!scope) return;
-  const current = keyBalanceFor(scope);
-  if (current.report && current.report.checkedAt >= report.checkedAt) return;
-  publish({ scope, state: current.state === 'checking' ? 'checking' : 'ready', report });
+  if (scope) seedReading(openRouterId(scope), report);
 }
 
 /** Test hook: forget every reading. */
-export const __resetKeyBalanceForTests = (): void => {
-  inflight = null;
-  publish(EMPTY);
-};
+export const __resetKeyBalanceForTests = __resetSourceBalances;
 
 // ── Words ───────────────────────────────────────────────────────────────────
 
@@ -190,7 +156,7 @@ export function useOwnKeyScope(): string {
 export function useKeyBalance(ownerId: string | null | undefined, opts: { enabled?: boolean } = {}) {
   const enabled = opts.enabled !== false;
   const scope = useOwnKeyScope();
-  const snap = useSyncExternalStore(subscribeKeyBalance, () => keyBalanceFor(scope), () => EMPTY);
+  const snap = useSyncExternalStore(subscribeKeyBalance, () => keyBalanceFor(scope), () => NO_READING);
   useEffect(() => {
     if (enabled && ownerId && scope) void refreshKeyBalance(ownerId);
   }, [enabled, ownerId, scope]);

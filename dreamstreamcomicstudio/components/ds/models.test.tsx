@@ -247,6 +247,32 @@ describe('SplitPane', () => {
     expect(startPane.querySelector('textarea')).not.toBeNull();
     expect(screen.queryByRole('separator')).toBeNull();
   });
+
+  it('a pane that floats over the page stays where it is in the tree, so what it holds is never loaded again', () => {
+    const pane = (show: 'both' | 'start', over: boolean) => <SplitPane label="Resize" show={show} endFloats startInert={over} start={<div>Chat</div>} end={<input aria-label="File" />} />;
+    const { container, rerender } = render(pane('both', false));
+    const file = screen.getByLabelText('File');
+    rerender(pane('start', true));
+    expect(screen.getByLabelText('File')).toBe(file);
+    const [chat, end] = ['start', 'end'].map((p) => container.querySelector(`[data-pane="${p}"]`) as HTMLElement);
+    expect(end.hidden).toBe(false);
+    expect(end.hasAttribute('inert')).toBe(false);
+    expect(chat.hasAttribute('inert')).toBe(true);
+    expect(chat.hidden).toBe(false);
+    rerender(pane('both', false));
+    expect(screen.getByLabelText('File')).toBe(file);
+  });
+
+  it('two uses of one pane remember a width each', () => {
+    const pane = (id: string, defaults: [number, number]) => <SplitPane id={id} label="Resize" defaultSizes={defaults} start={<div>Chat</div>} end={<div>Side</div>} />;
+    const { rerender } = render(pane('chat-map', [60, 40]));
+    fireEvent.keyDown(screen.getByRole('separator'), { key: 'ArrowRight' });
+    expect(screen.getByRole('separator')).toHaveAttribute('aria-valuenow', '63');
+    rerender(pane('chat-file', [45, 55]));
+    expect(screen.getByRole('separator')).toHaveAttribute('aria-valuenow', '45');
+    rerender(pane('chat-map', [60, 40]));
+    expect(screen.getByRole('separator')).toHaveAttribute('aria-valuenow', '63');
+  });
 });
 
 describe('Inspector', () => {

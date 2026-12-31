@@ -2,7 +2,7 @@
 // it is on, Send is the row's one filled control, the words get the full width, a message written while an answer is
 // coming waits for it, and every control is 44 px under a coarse pointer.
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../services/chatApi', () => ({ enhancePrompt: vi.fn() }));
@@ -62,6 +62,19 @@ describe('Enter in the chat composer', () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
+  it('the arrow keys keep the marked command in view, and the box says which one it is', () => {
+    const seen = vi.fn();
+    Element.prototype.scrollIntoView = function (this: Element) { seen(this.id); };
+    const { box } = setup({ coarse: false });
+    fireEvent.change(box, { target: { value: '/' } });
+    for (let i = 0; i < 11; i++) fireEvent.keyDown(box, { key: 'ArrowDown' });
+    const marked = screen.getByRole('option', { selected: true });
+    expect(seen).toHaveBeenLastCalledWith(marked.id);
+    expect(box).toHaveAttribute('aria-activedescendant', marked.id);
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(box).not.toHaveAttribute('aria-activedescendant');
+  });
+
   it('fine pointer: Enter sends, Shift+Enter is the textarea’s own newline', () => {
     const { box, onSend } = setup({ coarse: false });
     expect(fireEvent.keyDown(box, { key: 'Enter', shiftKey: true })).toBe(true); // default not prevented
@@ -87,6 +100,13 @@ describe('Enter in the chat composer', () => {
 });
 
 describe('a seeded draft', () => {
+  it('its row of tools breaks into two when the text is large, so Send never leaves the box', () => {
+    setup({ coarse: true });
+    const row = document.querySelector('[data-composer-tools]')!;
+    expect(row.className.split(' ')).toContain('flex-wrap');
+    expect(row.contains(screen.getByRole('button', { name: /^Send/ }))).toBe(true);
+  });
+
   it('renders filled from the first frame: the box holds the seed and Send is on (nothing flips after paint)', () => {
     const onSeedConsumed = vi.fn();
     render(
@@ -164,6 +184,43 @@ describe('what a chat may use', () => {
     rerender(<ChatComposer {...PROPS} features={{ ...FEATURES, reasoning: false }} />);
     openMenu();
     expect(screen.queryByRole('menuitemradio', { name: 'Standard' })).toBeNull();
+  });
+});
+
+describe('where the keyboard goes', () => {
+  const on = (coarse: boolean, over: object) => (
+    <FormFactorProvider value={formFactorFor({ w: coarse ? 390 : 1280, h: 844, coarse })}><ChatComposer {...PROPS} {...over} /></FormFactorProvider>
+  );
+  const box = () => screen.getByRole('textbox', { name: 'Message the model' });
+  const frame = () => act(async () => { await new Promise((done) => requestAnimationFrame(() => done(null))); });
+
+  it('into the box of a new chat, once; not on touch, where the keyboard would spring open', async () => {
+    const done = vi.fn();
+    const { rerender, unmount } = render(on(false, { typeHere: true, onTypeHereDone: done }));
+    await frame();
+    expect(box()).toHaveFocus();
+    expect(done).toHaveBeenCalledTimes(1);
+    // Pressed again on the same empty chat.
+    rerender(on(false, {}));
+    box().blur();
+    rerender(on(false, { typeHere: true, onTypeHereDone: done }));
+    await frame();
+    expect(box()).toHaveFocus();
+    unmount();
+    render(on(true, { typeHere: true, onTypeHereDone: done }));
+    await frame();
+    expect(box()).not.toHaveFocus();
+  });
+
+  it('back to the box after Stop, whose button goes with the answer', () => {
+    const onStop = vi.fn();
+    const { rerender } = render(on(false, { busy: true, onStop }));
+    const button = screen.getByRole('button', { name: 'Stop' });
+    button.focus();
+    fireEvent.click(button);
+    rerender(on(false, { onStop }));
+    expect(onStop).toHaveBeenCalledTimes(1);
+    expect(box()).toHaveFocus();
   });
 });
 

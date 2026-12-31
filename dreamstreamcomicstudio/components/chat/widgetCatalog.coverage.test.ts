@@ -1,11 +1,31 @@
 import { describe, it, expect } from 'vitest';
 import { REFRESHABLE_TOOLS } from '../../apiTypes';
+import { ALL_TOOL_NAMES } from '../../toolCatalog';
 import { AI_CHAT_TILE, WIDGET_BY_TOOL, WIDGET_CATALOG, buildTileFromFields, searchWidgets } from './widgetCatalog';
 
 // The other half of the "everything is addable" contract: every refreshable
 // live-data tool MUST appear in the dashboard's Add-widget catalog. If you
 // whitelist a new tool in REFRESHABLE_TOOLS without a catalog entry, this fails.
+/**
+ * Tools whose card a board cannot make by itself, and why. Each of them still goes on a board: pinned from the chat, as
+ * the card it is (services/customDashboards.ts, pinned_artifact).
+ */
+const ONLY_FROM_A_CHAT: Record<string, string> = {
+  check_claim: 'What each source says is sorted for and against in the chat; a board runs no model.',
+  rent_or_buy: 'Its figures are what somebody pays and owes, said once in a chat. There is nothing to read again later.',
+  cook_along: 'One recipe with its steps said again in the chat. A board has the kitchen tile (my_kitchen) for a plan.',
+  find_recipe: 'It opens as cook_along.',
+  find_cocktail: 'It opens as cook_along.',
+  show_reading_shelf: 'It draws the list of books somebody keeps. That list is their own data, and no tile shows it by itself yet.'
+};
+
 describe('widget catalog coverage', () => {
+  it('has every tool of the newer widgets, or says why a board cannot make it', () => {
+    const newer = ['search_books', 'show_reading_shelf', 'find_products', 'check_recalls', 'check_claim', 'read_medicine_label', 'sky_tonight', 'compare_cars', 'rent_or_buy', 'find_game_deals', 'cook_along', 'find_recipe', 'find_cocktail'];
+    expect(newer.filter((t) => !WIDGET_BY_TOOL[t]).sort()).toEqual(Object.keys(ONLY_FROM_A_CHAT).sort());
+    expect(newer.filter((t) => !ALL_TOOL_NAMES.includes(t))).toEqual([]);
+  });
+
   it('covers every REFRESHABLE_TOOL', () => {
     const missing = REFRESHABLE_TOOLS.filter((t) => !WIDGET_BY_TOOL[t]);
     expect(missing).toEqual([]);

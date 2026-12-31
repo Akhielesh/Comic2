@@ -48,6 +48,12 @@ describe('applyAgentStep', () => {
     expect(a.steps.find((s) => s.tool === 'get_weather')?.status).toBe('running'); // still in flight
   });
 
+  it('keeps when a step began and ended', () => {
+    let a = applyAgentStep(undefined, ev({ phase: 'start', tool: 'web_search' }), 1_000);
+    a = applyAgentStep(a, ev({ phase: 'end', tool: 'web_search', ok: true }), 4_000);
+    expect(a.steps[0]).toMatchObject({ startedAt: 1_000, endedAt: 4_000 });
+  });
+
   it('does NOT collapse the same tool used in different rounds', () => {
     let a: AgentActivityArtifact | undefined;
     a = applyAgentStep(a, ev({ phase: 'start', tool: 'web_search', iteration: 1 }));

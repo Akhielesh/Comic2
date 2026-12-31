@@ -1,17 +1,30 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
-import { CalendarPlus, Pencil, Trash2, Check, Loader2, MapPin, Users, Clock, ExternalLink, AlertTriangle, CalendarCheck, Dot } from 'lucide-react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CalendarEventDraftArtifact } from '../../../apiTypes';
-import { Surface, SurfaceTitle, SurfaceSubtitle } from './kit';
+import { cn } from '../../../lib/utils';
 import { mutateEvent, type CalendarAction } from '../../../services/calendarApi';
 import { beginArtifactWrite, endArtifactWrite, isArtifactWriteInFlight } from '../../../services/chatStreams';
 import type { ChatArtifactState } from '../../../services/chatStorage';
+import { Button, IconButton } from '../../ds';
+import { Icon, type IconName } from '../../icons';
+import { FOCUS_RING, MUTED, STATUS_INK, TONE_TEXT, WIDGET_BODY, WIDGET_CAPTION, WIDGET_LABEL, WIDGET_LABEL_SIZE, WIDGET_LEAD, WIDGET_TITLE, WIDGET_VALUE, WRAP_TEXT } from '../studioDesign';
+import { useAskChat } from '../trip/askChat';
+import { CalendarLine } from './calendar/CalendarLine';
+import { aroundPlan, barsWith, changesOf, draftPlan, fitsAt, type Around } from './calendar/draft';
+import { clock, dayName, guestWords, guestsOf, hoursFor, leavingFor, minuteOn, named, nameList, onDay, placeOf, plansOn, readPlans, span, startOfDay, timesOf, type Plan } from './calendar/model';
+import { Line, Place, TheWay } from './calendar/PlanDetails';
+import { useWays } from './calendar/useWays';
+import { whyNot } from './calendar/why';
 import type { ArtifactTurn } from './ChatArtifacts';
 import { batchEvents, isBatch } from './cardOutcomes';
-import { DANGER_FILL, DANGER_FILL_HOVER, FOCUS_RING, TONE_TEXT } from '../studioDesign';
+import { useMinute } from './clocks/useMinute';
+import { Glance, GlanceMeta, LinkGroup, Surface, SurfaceBody, SurfaceTitle, useCompact } from './kit';
 
 // The confirmation card a calendar WRITE tool emits. The model prepared an action;
 // nothing changes until the user clicks confirm here, which calls the scoped mutate
 // route. Honest states for not-connected / read-only / done so it never silently no-ops.
+//
+// The draft is shown in the day it would stand in, among what is there already, so a clash is seen before the yes. The
+// button says what happens and who hears of it.
 //
 // NEVER TWICE (CHAT-0, bug B5). What the card did is recorded on its chat turn (`turn.settle`,
 // ChatTurn.artifactState), not in component state: before the write a `pending` mark, after it the
@@ -21,25 +34,6 @@ import { DANGER_FILL, DANGER_FILL_HOVER, FOCUS_RING, TONE_TEXT } from '../studio
 // card's place (cardOutcomes.ts): a card that moved, or another answer that proposes the same event,
 // shows it too. Once the conversation moves on, an untouched card settles as well (lead decision D3):
 // one line, no controls.
-
-const ACTION_META: Record<CalendarAction, { label: string; verb: string; Icon: React.FC<{ className?: string }>; danger?: boolean }> = {
-  create: { label: 'Create event', verb: 'Create', Icon: CalendarPlus },
-  update: { label: 'Edit event', verb: 'Save changes', Icon: Pencil },
-  delete: { label: 'Delete event', verb: 'Delete', Icon: Trash2, danger: true },
-  rsvp: { label: 'RSVP', verb: 'Send RSVP', Icon: CalendarCheck }
-};
-
-const fmtWhen = (start?: string, end?: string, allDay?: boolean): string => {
-  if (!start) return '';
-  const s = new Date(start);
-  if (!Number.isFinite(s.getTime())) return start;
-  if (allDay) return s.toLocaleDateString(undefined, { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' });
-  const datePart = s.toLocaleDateString(undefined, { weekday: 'short', month: 'long', day: 'numeric' });
-  const startT = s.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  const e = end ? new Date(end) : null;
-  const endT = e && Number.isFinite(e.getTime()) ? e.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '';
-  return `${datePart} · ${startT}${endT ? ` – ${endT}` : ''}`;
-};
 
 type RowStatus = 'idle' | 'busy' | 'pending' | 'done' | 'error';
 
@@ -87,29 +81,21 @@ export const SettledArtifactLine: React.FC<{
       role="group"
       aria-label={detail ? `${text} · ${detail}` : text}
       aria-live="off"
-      className={`my-1 flex min-h-7 coarse:min-h-11 min-w-0 items-start gap-2 py-1 text-[13px] leading-5 text-[var(--ds-ink)] ${FOCUS_RING}`}
+      className={cn('my-1 flex min-h-7 min-w-0 items-start gap-2 rounded-[2px] py-1 coarse:min-h-11', WIDGET_BODY, FOCUS_RING)}
     >
-      <span className="flex h-5 shrink-0 items-center">
-        {tone === 'success' ? (
-          <Check aria-hidden className={`h-3.5 w-3.5 ${TONE_TEXT.success}`} />
-        ) : tone === 'warning' ? (
-          <AlertTriangle aria-hidden className={`h-3.5 w-3.5 ${TONE_TEXT.warning}`} />
-        ) : (
-          <Dot aria-hidden className="h-3.5 w-3.5 text-[var(--ds-muted)]" />
-        )}
-      </span>
-      <span className={`min-w-0 flex-1 break-words ${tone === 'neutral' ? 'text-[var(--ds-muted)]' : ''}`}>
+      <Icon name={tone === 'success' ? 'check' : tone === 'warning' ? 'warning' : 'info'} size={16} className={cn('mt-0.5', tone === 'success' ? TONE_TEXT.success : tone === 'warning' ? TONE_TEXT.warning : MUTED)} />
+      <span className={cn('min-w-0 flex-1 break-words', tone === 'neutral' && MUTED)}>
         {text}
-        {detail && <span className="text-[var(--ds-muted)]"> · {detail}</span>}
+        {detail && <span className={MUTED}> · {detail}</span>}
       </span>
       {link && (
         <a
           href={link.href}
           target="_blank"
           rel="noopener noreferrer"
-          className={`-my-1 inline-flex min-h-7 shrink-0 items-center gap-1 coarse:min-h-11 coarse:px-2 text-[12px] font-medium text-[var(--ds-muted)] underline-offset-2 hover:text-[var(--ds-ink)] hover:underline ${FOCUS_RING}`}
+          className={cn('-my-1 inline-flex min-h-7 shrink-0 items-center gap-1 rounded-[2px] underline decoration-[var(--ds-hairline)] underline-offset-2 can-hover:hover:decoration-current coarse:min-h-11 coarse:px-2', WIDGET_LABEL_SIZE, MUTED, FOCUS_RING)}
         >
-          <ExternalLink aria-hidden className="h-3.5 w-3.5" /> {link.label}
+          <Icon name="open-out" size={16} /> {link.label}
         </a>
       )}
     </div>
@@ -141,20 +127,20 @@ export const calendarDraftSettled = (data: CalendarEventDraftArtifact, turn?: Ar
 };
 
 const PASSED_TEXT: Record<CalendarAction, string> = {
-  create: 'Not added — you moved on',
-  update: 'Not changed — you moved on',
-  delete: 'Not deleted — you moved on',
-  rsvp: 'No RSVP sent — you moved on'
+  create: 'Not added, you moved on',
+  update: 'Not changed, you moved on',
+  delete: 'Not deleted, you moved on',
+  rsvp: 'No answer sent, you moved on'
 };
 
 const DONE_TEXT = (data: CalendarEventDraftArtifact): string =>
-  data.action === 'delete' ? 'Event deleted' : data.action === 'rsvp' ? `RSVP sent (${data.response || 'accepted'})` : data.action === 'update' ? 'Event updated' : 'Added to your calendar';
+  data.action === 'delete' ? 'Event deleted' : data.action === 'rsvp' ? data.response === 'declined' ? 'You said no' : data.response === 'tentative' ? 'You said maybe' : 'You said yes' : data.action === 'update' ? 'Event updated' : 'Added to your calendar';
 
 const PENDING_TEXT: Record<CalendarAction, string> = {
-  create: 'This may already be in your calendar — check it before asking again',
-  update: 'This change may already be saved — check your calendar',
-  delete: 'This may already be deleted — check your calendar',
-  rsvp: 'Your RSVP may already be sent — check your calendar'
+  create: 'This may already be in your calendar. Look there before you ask again',
+  update: 'This change may already be saved. Look in your calendar',
+  delete: 'This may already be deleted. Look in your calendar',
+  rsvp: 'Your answer may already be sent. Look in your calendar'
 };
 
 const CalendarSettled: React.FC<{ data: CalendarEventDraftArtifact; turn: ArtifactTurn }> = ({ data, turn }) => {
@@ -172,9 +158,9 @@ const CalendarSettled: React.FC<{ data: CalendarEventDraftArtifact; turn: Artifa
     }
     if (added > 0) {
       const rest = rows.some((r) => r === 'idle' || r === 'error');
-      return <SettledArtifactLine focusKey={focusKey} type="calendar_event_draft" tone="success" text={`Added ${added} of ${total} events${rest ? ' — you moved on' : ''}`} detail={unsureText} />;
+      return <SettledArtifactLine focusKey={focusKey} type="calendar_event_draft" tone="success" text={`Added ${added} of ${total} events${rest ? ', you moved on' : ''}`} detail={unsureText} />;
     }
-    if (unsure > 0) return <SettledArtifactLine focusKey={focusKey} type="calendar_event_draft" tone="warning" text={`${unsure === 1 ? 'An event' : `${unsure} events`} may already be in your calendar — check it before asking again`} />;
+    if (unsure > 0) return <SettledArtifactLine focusKey={focusKey} type="calendar_event_draft" tone="warning" text={`${unsure === 1 ? 'An event' : `${unsure} events`} may already be in your calendar. Look there before you ask again`} />;
     return <SettledArtifactLine focusKey={focusKey} type="calendar_event_draft" tone="neutral" text={PASSED_TEXT.create} />;
   }
   const title = data.event?.title || undefined;
@@ -193,6 +179,60 @@ const CalendarSettled: React.FC<{ data: CalendarEventDraftArtifact; turn: Artifa
   }
   if (st?.status === 'pending') return <SettledArtifactLine focusKey={focusKey} type="calendar_event_draft" tone="warning" text={PENDING_TEXT[data.action] || PENDING_TEXT.create} detail={title} />;
   return <SettledArtifactLine focusKey={focusKey} type="calendar_event_draft" tone="neutral" text={PASSED_TEXT[data.action] || PASSED_TEXT.create} detail={title} />;
+};
+
+// --- The day the draft would stand in -------------------------------------------------------------
+
+/** What is in the calendar around the draft; null when it was not read, or not as far as this day. */
+const useOthers = (data: CalendarEventDraftArtifact): { others: Plan[]; reads(day: number): boolean } => {
+  const others = useMemo(() => readPlans(data.day?.events).filter((p) => !data.event?.eventId || p.id !== data.event.eventId), [data.day, data.event?.eventId]);
+  const from = Date.parse(data.day?.from ?? '');
+  const to = Date.parse(data.day?.to ?? '');
+  return { others, reads: useCallback((day: number) => from <= day + 12 * 3_600_000 && to >= day + 12 * 3_600_000, [from, to]) };
+};
+const wordsOfPlan = (plans: readonly Plan[]) => (id: string): string => {
+  const p = plans.find((x) => x.id === id);
+  if (!p) return '';
+  const where = placeOf(p.ev);
+  return `${p.title}, ${timesOf(p)}${where ? `, ${where}` : ''}`;
+};
+
+/** "It overlaps with Dentist by 15 min.", or what is before and after it. */
+const fitWords = (plan: Plan, around: Around): string => {
+  if (around.clashes.length) {
+    const with_ = around.clashes.map((c) => (c.a.id === plan.id ? c.b : c.a));
+    return `It overlaps with ${nameList(with_.map((p) => named(p.title)))}${around.clashes.length === 1 ? ` by ${span(around.clashes[0].minutes)}` : ''}.`;
+  }
+  if (plan.allDay) return '';
+  const { before, after } = around;
+  if (!before && !after) return 'Nothing else is planned that day.';
+  const gap = (from: number, to: number) => (to - from < 60_000 ? 'right ' : `${span((to - from) / 60_000)} `);
+  return `It fits: ${[before ? `${gap(before.end, plan.start)}after ${named(before.title)}` : '', after ? `${gap(plan.end, after.start)}before ${named(after.title)}` : ''].filter(Boolean).join(', ')}.`;
+};
+const Fit: React.FC<{ warn: boolean; children: React.ReactNode; small?: boolean }> = ({ warn, children, small }) => (
+  <p className={cn('m-0 flex min-w-0 items-start gap-1.5', small ? WIDGET_LABEL : WIDGET_BODY, warn && STATUS_INK.attention)}>
+    <Icon name={warn ? 'warning' : 'check'} size={small ? 16 : 20} className={warn ? undefined : MUTED} />
+    <span className="min-w-0">{children}</span>
+  </p>
+);
+
+/** Why the button does nothing, and where to change that. */
+const Blocked: React.FC<{ why: 'not_connected' | 'read_only' | null }> = ({ why }) =>
+  why ? (
+    <p className={cn('m-0 flex min-w-0 items-start gap-1.5', WIDGET_BODY)}>
+      <Icon name="info" size={20} className={MUTED} />
+      <span className="min-w-0">{why === 'not_connected' ? 'Google Calendar is not connected. Connect it in Settings under Connectors, then ask again.' : 'DreamStream can only read this calendar. Connect it again in Settings under Connectors and allow changes.'}</span>
+    </p>
+  ) : null;
+
+const Problem: React.FC<{ children?: string }> = ({ children }) => (children ? <p role="alert" className={cn('m-0', WIDGET_LABEL_SIZE, STATUS_INK.error)}>{children}</p> : null);
+const Source: React.FC<{ data: CalendarEventDraftArtifact; now: number; children: React.ReactNode }> = ({ data, now, children }) => {
+  const read = Date.parse(data.day?.readAt ?? '');
+  return (
+    <p className={cn('m-0', WIDGET_CAPTION)}>
+      {children} {data.account ? `The calendar is ${data.account}` : 'The calendar is your Google Calendar'}{Number.isFinite(read) ? `, read ${startOfDay(read) === startOfDay(now) ? '' : `${onDay(read, now)} `}at ${clock(read)}. Times are in your time zone.` : '. What else is in it that day could not be read, so a clash would not show here.'}
+    </p>
+  );
 };
 
 // BATCH create: one card listing several events with an "Add all" action. Each row gets
@@ -284,7 +324,7 @@ const BatchEventDraft: React.FC<{ data: CalendarEventDraftArtifact; turn?: Artif
           rows[i] = 'done';
         } catch (err) {
           rows[i] = 'error';
-          if (mounted.current) setError((err as Error)?.message || 'Some events couldn’t be added.');
+          if (mounted.current) setError(whyNot(err));
         }
         const next = queue[k + 1];
         if (next) rows[next.i] = 'busy';
@@ -310,90 +350,128 @@ const BatchEventDraft: React.FC<{ data: CalendarEventDraftArtifact; turn?: Artif
     if (started) record(rowsNow, next);
   };
 
-  const header = (
-    <>
-      <SurfaceTitle>Add {shown.length} event{shown.length === 1 ? '' : 's'}</SurfaceTitle>
-      <SurfaceSubtitle>{data.account || 'Google Calendar'}{started && !adding ? ` · ${doneCount} added${failCount ? `, ${failCount} failed` : ''}` : ''}</SurfaceSubtitle>
-    </>
-  );
+  const compact = useCompact();
+  const now = useMinute();
+  const ways = useWays();
+  const { others, reads } = useOthers(data);
+  const rowsShown = useMemo(() => events.map((e, i) => ({ i, title: e.title ?? 'Event', plan: draftPlan(e, `new-${i}`) })), [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const listed = rowsShown.filter(({ i }) => !removed.has(i));
+  const dated = listed.flatMap(({ plan }) => (plan ? [plan] : []));
+  const days = [...new Set(dated.map((p) => startOfDay(p.start)))].sort((a, b) => a - b);
+  const undated = listed.filter(({ plan }) => !plan);
+  const everything = useMemo(() => [...others, ...dated], [others, dated]);
+  const words = useCallback((id: string) => wordsOfPlan(everything)(id), [everything]);
+  const clashOf = (plan: Plan): string | null => {
+    const on = aroundPlan(plan, [...others, ...dated.filter((d) => d.id !== plan.id)]).clashes.map((c) => named((c.a.id === plan.id ? c.b : c.a).title));
+    return on.length ? `Overlaps with ${nameList(on)}` : null;
+  };
+  const clashing = dated.filter((p) => clashOf(p)).length;
+  const reach = days.length ? (days.length === 1 ? dayName(days[0], now, true) : `${onDay(days[0], now).replace(/^on /, '')} to ${onDay(days[days.length - 1], now).replace(/^on /, '')}`) : null;
 
-  // While another view's Add all runs, its in-flight row is recorded as `pending`: show it working.
-  const rowIcon = (s: RowStatus) =>
-    s === 'busy' || (s === 'pending' && elsewhere) ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--ds-accent)]" />
-      : s === 'done' ? <Check className="h-3.5 w-3.5 shrink-0 text-[var(--ds-success-text)]" />
-        : s === 'error' ? <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[var(--ds-danger-text)]" />
-          : s === 'pending' ? <Clock className={`h-3.5 w-3.5 shrink-0 ${TONE_TEXT.warning}`} />
-            : <CalendarPlus className="h-3.5 w-3.5 shrink-0 text-[var(--ds-faint)]" />;
+  const does = adding ? `Adding ${doneCount}/${shown.length}…` : started ? `Add the ${toAdd.length} left` : `Add all ${shown.length}`;
+  const invited = new Set(shown.filter(({ i }) => rowsNow[i] === 'idle' || rowsNow[i] === 'error').flatMap(({ e }) => e.attendees ?? [])).size;
+  const press = toAdd.length > 0 || adding ? (
+    <Button onClick={() => void addAll()} loading={adding} disabled={adding || !!blocked}>{adding ? null : <Icon name="calendar-add" size={16} />}{does}{invited && !adding ? ` and invite ${invited === 1 ? '1 person' : `${invited} people`}` : ''}</Button>
+  ) : null;
+  const unsure = !adding && unsureCount > 0 ? <Fit warn>{unsureCount === 1 ? 'One event' : `${unsureCount} events`} may already be in your calendar and will not be added again.</Fit> : null;
 
   if (!shown.length) {
     return (
-      <Surface header={header}>
-        <div className="px-3.5 py-4 text-[13px] text-[var(--ds-muted)]">{doneCount ? `Added ${doneCount} event${doneCount === 1 ? '' : 's'} to your calendar.` : 'Nothing to add.'}</div>
-      </Surface>
+      <Surface tone="plain"><SurfaceBody><Glance>
+        <p className={cn('m-0', WIDGET_BODY)}>{doneCount ? `Added ${doneCount} event${doneCount === 1 ? '' : 's'} to your calendar.` : 'Nothing is left to add.'}</p>
+      </Glance></SurfaceBody></Surface>
+    );
+  }
+
+  // While another view's Add all runs, its in-flight row is recorded as `pending`: show it working.
+  const stateOf = (s: RowStatus): { icon: IconName; ink: string; said: string } | null =>
+    s === 'busy' || (s === 'pending' && elsewhere) ? { icon: 'loading', ink: MUTED, said: 'Being added' }
+      : s === 'done' ? { icon: 'check', ink: TONE_TEXT.success, said: 'Added' }
+        : s === 'error' ? { icon: 'warning', ink: STATUS_INK.error, said: 'Not added' }
+          : s === 'pending' ? { icon: 'clock', ink: STATUS_INK.attention, said: 'May already be in your calendar' } : null;
+  const row = ({ i, title, plan }: (typeof listed)[number], small?: boolean) => {
+    const s = stateOf(rowsNow[i]);
+    const place = plan ? placeOf(plan.ev) : data.events?.[i]?.location;
+    const clash = plan && rowsNow[i] === 'idle' ? clashOf(plan) : null;
+    return (
+      <li key={i} className="flex min-w-0 items-start gap-2 py-1.5">
+        <div className="min-w-0 flex-1">
+          <p className={cn('m-0', WIDGET_VALUE, WRAP_TEXT)} dir="auto">{title}</p>
+          {/* When · where wraps to two lines (CHAT-0 #8): at 320 px a one-line cut lost the place. */}
+          <p className={cn('m-0 line-clamp-2 break-words tabular-nums', WIDGET_LABEL)} dir="auto">
+            {s && s.said.startsWith('May') ? s.said : `${plan ? timesOf(plan) : 'No date yet'}${place ? ` · ${place}` : ''}${plan && guestWords(plan.ev) ? ` · ${guestWords(plan.ev)}` : ''}`}
+          </p>
+          {clash && !small ? <p className={cn('m-0', WIDGET_LABEL_SIZE, STATUS_INK.attention)}>{clash}</p> : null}
+        </div>
+        {s ? <span className="flex h-5 items-center"><Icon name={s.icon} size={16} motion={s.icon === 'loading' ? 'working' : 'none'} className={s.ink} /><span className="sr-only">{s.said}</span></span> : null}
+        {!adding && !small && rowsNow[i] === 'idle' ? <IconButton size="sm" className="tap-target -my-1" label={`Remove ${title}`} onClick={() => removeRow(i)}><Icon name="close" size={16} /></IconButton> : null}
+      </li>
+    );
+  };
+  const range = hoursFor(days.flatMap((d) => barsWith(others, dated, d, ways)));
+  const line = (d: number, small?: boolean) => {
+    const bars = barsWith(reads(d) ? others : [], dated, d, ways);
+    return bars.length ? <CalendarLine bars={bars} range={range} words={words} label={`${dayName(d, now, true)}, plan by plan`} names={small ? 1 : 0} axis thin={!small} /> : null;
+  };
+
+  if (compact) {
+    return (
+      <Surface tone="plain"><SurfaceBody><Glance>
+        <LinkGroup className="grid min-w-0 gap-1">
+          <h3 className={WIDGET_TITLE}>{shown.length} events for your calendar</h3>
+          <GlanceMeta items={[reach, started ? `${doneCount} added` : null, failCount ? `${failCount} not added` : null]} />
+          {days.length === 1 ? <div className="mb-0.5 mt-1.5">{line(days[0], true)}</div> : (
+            <ul className="cal-list mt-0.5">
+              {[...days.slice(0, GLANCE_DAYS).map((d) => ({ key: d, day: dayName(d, now), of: listed.filter((x) => x.plan && startOfDay(x.plan.start) === d) })), ...(undated.length ? [{ key: -1, day: 'No date', of: undated }] : [])].map(({ key, day, of }) => (
+                <li key={key} className={cn('cal-draft-day', WIDGET_BODY)}>
+                  <span className={MUTED}>{day}</span>
+                  <span className="min-w-0 truncate" dir="auto">{of.map((x) => `${x.title}${x.plan && !x.plan.allDay ? ` ${clock(x.plan.start)}` : ''}`).join(', ')}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {days.length > GLANCE_DAYS ? <p className={cn('m-0', WIDGET_LABEL)}>and {days.length - GLANCE_DAYS} more days</p> : null}
+          {clashing ? <Fit warn small>{clashing === 1 ? 'One of them overlaps' : `${clashing} of them overlap`} with something else</Fit> : null}
+          {unsure}
+          <Blocked why={blocked} />
+          <Problem>{error}</Problem>
+          {press ? <div className="mt-1.5 flex">{press}</div> : null}
+        </LinkGroup>
+      </Glance></SurfaceBody></Surface>
     );
   }
 
   return (
-    <Surface header={header} accent="var(--ds-accent)">
-      <div className="space-y-2.5 px-3.5 py-3">
-        <ul className="max-h-72 space-y-1 overflow-y-auto [scrollbar-width:thin]">
-          {shown.map(({ e, i }) => (
-            <li key={i} className="flex items-start gap-2 rounded-lg border border-[var(--ds-hairline-soft)] px-2.5 py-1.5">
-              <span className="mt-0.5">{rowIcon(rowsNow[i])}</span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-medium text-[var(--ds-ink)]">{e.title}</p>
-                {/* When · where wraps to two lines (CHAT-0 #8): at 320 px a one-line cut lost the place. */}
-                <p className="line-clamp-2 break-words text-[11px] tabular-nums text-[var(--ds-muted)]">
-                  {rowsNow[i] === 'pending' && !elsewhere ? 'May already be in your calendar' : `${fmtWhen(e.start, e.end, e.allDay)}${e.location ? ` · ${e.location}` : ''}`}
-                </p>
-              </div>
-              {!adding && rowsNow[i] === 'idle' && (
-                <button onClick={() => removeRow(i)} aria-label={`Remove ${e.title}`} className="tap-target shrink-0 rounded-md p-1 text-[var(--ds-faint)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-danger-text)]">
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-
-        {blocked === 'not_connected' && (
-          <div className="flex items-start gap-2 rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-well)] px-2.5 py-2 text-[12px] text-[var(--ds-muted)]">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--ds-warning-text)]" /><span>Connect Google Calendar in <span className="font-medium text-[var(--ds-ink)]">Settings → Connectors</span>, then ask again.</span>
-          </div>
-        )}
-        {blocked === 'read_only' && (
-          <div className="flex items-start gap-2 rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-well)] px-2.5 py-2 text-[12px] text-[var(--ds-muted)]">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--ds-warning-text)]" /><span>This calendar is <span className="font-medium text-[var(--ds-ink)]">read-only</span>. Reconnect in Connectors to grant edit access.</span>
-          </div>
-        )}
-        {error && <p className="text-[12px] text-[var(--ds-danger-text)]">{error}</p>}
-        {!adding && unsureCount > 0 && (
-          <p className={`text-[12px] ${TONE_TEXT.warning}`}>
-            {unsureCount === 1 ? 'One event' : `${unsureCount} events`} may already be in your calendar — they won’t be added again.
-          </p>
-        )}
-
-        {(toAdd.length > 0 || adding) && (
-          <div className="flex items-center justify-end gap-2 border-t border-[var(--ds-hairline-soft)] pt-2.5">
-            <button
-              onClick={addAll}
-              disabled={adding || !!blocked}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--ds-accent)] px-3.5 py-1.5 text-[13px] font-semibold text-white transition-colors hover:bg-[var(--ds-accent-hover)] disabled:opacity-50"
-            >
-              {adding ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CalendarPlus className="h-3.5 w-3.5" />}
-              {adding ? `Adding ${doneCount}/${shown.length}…` : started ? `Add the ${toAdd.length} left` : `Add all ${shown.length}`}
-            </button>
-          </div>
-        )}
-      </div>
-    </Surface>
+    <Surface tone="plain"><SurfaceBody><Glance>
+      <LinkGroup className="grid min-w-0 gap-4">
+        <div className="grid min-w-0 gap-1">
+          <SurfaceTitle>{shown.length} events for your calendar</SurfaceTitle>
+          <GlanceMeta items={[reach, started && !adding ? `${doneCount} added` : null, failCount ? `${failCount} not added` : null]} />
+        </div>
+        {clashing ? <Fit warn>{clashing === 1 ? 'One of them overlaps' : `${clashing} of them overlap`} with something else. You can take out what you do not want.</Fit> : null}
+        {days.map((d) => (
+          <section key={d} className="min-w-0">
+            <h3 className={cn(WIDGET_TITLE, 'mb-1')}>{dayName(d, now, true)}</h3>
+            {line(d)}
+            <ul className="cal-list">{listed.filter((x) => x.plan && startOfDay(x.plan.start) === d).map((x) => row(x))}</ul>
+          </section>
+        ))}
+        {undated.length ? <ul className="cal-list" aria-label="Without a date">{undated.map((x) => row(x))}</ul> : null}
+        {unsure}
+        <Blocked why={blocked} />
+        <Problem>{error}</Problem>
+        {press ? <div className="flex flex-wrap items-center gap-2">{press}</div> : null}
+        <Source data={data} now={now}>Nothing is added before you press.</Source>
+      </LinkGroup>
+    </Glance></SurfaceBody></Surface>
   );
 };
 
+/** So many days stand in the answer. */
+const GLANCE_DAYS = 4;
+
 /** The single-event card (create, edit, delete, RSVP). */
 const SingleEventDraft: React.FC<{ data: CalendarEventDraftArtifact; turn?: ArtifactTurn }> = ({ data, turn }) => {
-  const meta = ACTION_META[data.action] || ACTION_META.create;
-  const { Icon } = meta;
   const [status, setStatus] = useState<'idle' | 'busy' | 'error'>('idle');
   const [error, setError] = useState<string | undefined>();
   // Outside a chat (the Gallery) there is no turn to record on: the done line is local.
@@ -448,7 +526,7 @@ const SingleEventDraft: React.FC<{ data: CalendarEventDraftArtifact; turn?: Arti
     } catch (e) {
       // Nothing was written: the card stays live (unless the chat moved on) and Confirm can be tried again.
       if (turn) turn.settle(null);
-      setError((e as Error)?.message || 'That didn’t go through.');
+      setError(whyNot(e));
       setStatus('error');
     } finally {
       if (turn) endArtifactWrite(turn.writeKey);
@@ -468,60 +546,127 @@ const SingleEventDraft: React.FC<{ data: CalendarEventDraftArtifact; turn?: Arti
     );
   }
 
-  const header = (
-    <>
-      <SurfaceTitle>{meta.label}</SurfaceTitle>
-      <SurfaceSubtitle>{data.account ? data.account : 'Google Calendar'}{data.response ? ` · responding "${data.response}"` : ''}</SurfaceSubtitle>
-    </>
+  return <SingleView data={data} busy={busy} blocked={blocked} error={error} onConfirm={() => void confirm()} />;
+};
+
+/** What the button does, and who hears of it. */
+const doesWords = (data: CalendarEventDraftArtifact): string => {
+  const { action, event = {}, before, response } = data;
+  const there = before ? guestsOf(before) : [];
+  const all = new Set([...(event.attendees ?? []), ...there.flatMap((g) => (g.email ? [g.email] : []))].map((a) => a.toLowerCase())).size;
+  const people = (n: number) => (n === 1 ? '1 person' : `${n} people`);
+  if (action === 'rsvp') {
+    const host = before?.organizer?.name || there.find((g) => g.host)?.name;
+    const said = response === 'declined' ? 'no' : response === 'tentative' ? 'maybe' : 'yes';
+    return host ? `Tell ${host.split(/\s+/)[0]} ${said}` : `Answer with ${said}`;
+  }
+  if (action === 'delete') return all ? `Delete it and tell ${people(all)}` : 'Delete it';
+  if (action === 'update') return all ? `Save changes and tell ${people(all)}` : 'Save changes';
+  return event.attendees?.length ? `Create event and invite ${people(event.attendees.length)}` : 'Create event';
+};
+const ICONS: Record<CalendarAction, IconName> = { create: 'calendar-add', update: 'pencil', delete: 'trash', rsvp: 'calendar-check' };
+
+const SingleView: React.FC<{ data: CalendarEventDraftArtifact; busy: boolean; blocked: 'not_connected' | 'read_only' | null; error?: string; onConfirm(): void }> = ({ data, busy, blocked, error, onConfirm }) => {
+  const compact = useCompact();
+  const now = useMinute();
+  const ways = useWays();
+  const { ask, said } = useAskChat();
+  const { others, reads } = useOthers(data);
+  const { action, before } = data;
+  const ev = data.event || {};
+  const plan = useMemo(() => draftPlan(action === 'delete' || action === 'rsvp' ? { title: before?.title || ev.title, start: before ? undefined : ev.start, end: before ? undefined : ev.end } : ev, 'draft', before), [action, before, ev]);
+  const day = plan ? startOfDay(plan.start) : 0;
+  const read = plan ? reads(day) : false;
+  const near = useMemo(() => (read ? others : []), [read, others]);
+  const all = useMemo(() => (plan ? [...near, plan] : near), [near, plan]);
+  const words = useCallback((id: string) => wordsOfPlan(all)(id), [all]);
+  const bars = plan && !plan.allDay ? barsWith(near, [plan], day, ways).map((b) => (b.fresh && action === 'delete' ? { ...b, tone: 'no' as const } : b)) : [];
+  const around = plan && read ? aroundPlan(plan, near) : null;
+  const clash = Boolean(around?.clashes.length) && action !== 'delete' && !(action === 'rsvp' && data.response === 'declined');
+  const fit = plan && around ? (action === 'delete' ? (plan.allDay ? '' : `That frees ${timesOf(plan)}.`) : action === 'rsvp' && data.response === 'declined' ? '' : fitWords(plan, around)) : '';
+  const minute = plan && day === startOfDay(now) ? minuteOn(now, day) : null;
+  const leave = plan ? leavingFor(plan, all, ways) : null;
+  const title = plan?.title ?? (ev.title || before?.title || 'This event');
+  const when = plan ? `${dayName(plan.start, now, true)}, ${plan.allDay ? 'all day' : timesOf(plan)}` : ev.start || (action === 'create' ? 'No date yet' : null);
+  const changes = action === 'update' ? changesOf(ev, before) : [];
+  const guests = action === 'create' ? ev.attendees ?? [] : [];
+  const press = (
+    <Button onClick={onConfirm} loading={busy} disabled={busy || !!blocked} variant={action === 'delete' ? 'destructive' : 'default'}>{busy ? null : <Icon name={ICONS[action] ?? ICONS.create} size={16} />}{doesWords(data)}</Button>
   );
+  const line = bars.length && plan ? <CalendarLine bars={bars} range={hoursFor(bars, minute)} minute={minute} words={words} label={`${dayName(day, now, true)}, plan by plan`} names={compact && !clash ? 1 : 2} /> : null;
+  const past = plan && plan.end < now && (action === 'create' || (action === 'update' && ev.start)) ? 'This time is already over.' : null;
 
+  if (compact) {
+    const change = changes.map((c) => (c.was && c.what === 'Where' ? `${c.was} becomes ${c.now}` : c.what === 'When' ? null : c.what === 'Notes' ? 'New notes' : c.what === 'Name' ? `Now called ${c.now}` : c.now));
+    return (
+      <Surface tone="plain"><SurfaceBody><Glance>
+        <LinkGroup className="grid min-w-0 gap-1">
+          <h3 className={cn(WIDGET_TITLE, action === 'delete' && 'line-through decoration-1')} dir="auto">{title}</h3>
+          <GlanceMeta items={[when ? <span className="text-[var(--ds-ink)]">{when}</span> : null, changes.some((c) => c.what === 'Where') ? null : plan ? placeOf(plan.ev) : ev.location, leave ? `Leave by ${clock(leave.at)}` : null, guests.length ? `${nameList(guests, 1)} ${guests.length === 1 ? 'is' : 'are'} invited` : null, ...change]} />
+          {line ? <div className="mb-0.5 mt-1.5">{line}</div> : null}
+          {past ? <Fit warn small>{past}</Fit> : fit ? <Fit warn={clash} small>{fit}</Fit> : null}
+          <Blocked why={blocked} />
+          <Problem>{error}</Problem>
+          <div className="mt-1.5 flex">{press}</div>
+        </LinkGroup>
+      </Glance></SurfaceBody></Surface>
+    );
+  }
+
+  const others2 = plan && clash && action !== 'rsvp' ? fitsAt(plan, near, now) : [];
+  const dayWords = plan ? new Date(plan.start).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : '';
   return (
-    <Surface header={header}>
-      <div className="space-y-3 px-3.5 py-3">
-        {/* Event summary */}
-        <div className="flex items-start gap-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--ds-accent-soft)] text-[var(--ds-accent)]"><Icon className="h-4 w-4" /></span>
-          <div className="min-w-0 flex-1 space-y-1">
-            {ev.title ? <p className="break-words text-[14px] font-semibold text-[var(--ds-ink)]">{ev.title}</p> : <p className="text-[13px] italic text-[var(--ds-muted)]">(this event)</p>}
-            {ev.start && (
-              <p className="flex items-center gap-1.5 text-[12px] tabular-nums text-[var(--ds-muted)]"><Clock className="h-3.5 w-3.5" />{fmtWhen(ev.start, ev.end, ev.allDay)}</p>
-            )}
-            {ev.location && <p className="flex items-center gap-1.5 text-[12px] text-[var(--ds-muted)]"><MapPin className="h-3.5 w-3.5" />{ev.location}</p>}
-            {!!(ev.attendees && ev.attendees.length) && (
-              <p className="flex items-center gap-1.5 text-[12px] text-[var(--ds-muted)]"><Users className="h-3.5 w-3.5" />{ev.attendees.join(', ')}</p>
-            )}
-            {ev.description && <p className="whitespace-pre-wrap break-words text-[12px] leading-relaxed text-[var(--ds-muted)]">{ev.description.slice(0, 300)}</p>}
-          </div>
+    <Surface tone="plain"><SurfaceBody><Glance>
+      <LinkGroup className="grid min-w-0 gap-4">
+        <div className="grid min-w-0 gap-1">
+          <SurfaceTitle><span className={cn(WRAP_TEXT, action === 'delete' && 'line-through decoration-1')} dir="auto">{title}</span></SurfaceTitle>
+          <p className={cn('m-0', WIDGET_LEAD)}>{when}{plan && !plan.allDay ? <span className={MUTED}>, {span((plan.end - plan.start) / 60_000)}</span> : null}</p>
         </div>
-
-        {/* Honest blocked states */}
-        {blocked === 'not_connected' && (
-          <div className="flex items-start gap-2 rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-well)] px-2.5 py-2 text-[12px] text-[var(--ds-muted)]">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--ds-warning-text)]" />
-            <span>Connect Google Calendar in <span className="font-medium text-[var(--ds-ink)]">Settings → Connectors</span> to use this, then ask again.</span>
+        {changes.length ? (
+          <dl className="cal-changes">
+            {changes.map((c) => (
+              <div key={c.what} className="cal-change">
+                <dt className={WIDGET_LABEL}>{c.what}</dt>
+                <dd className={cn('m-0 min-w-0', WIDGET_BODY, WRAP_TEXT)}>
+                  {c.was ? <><del className={MUTED} dir="auto">{c.was}</del><br /></> : null}<ins className="font-semibold no-underline" dir="auto">{c.now}</ins>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+        {line || fit || past ? (
+          <div className="grid min-w-0 gap-2">
+            {line}
+            {past ? <Fit warn>{past}</Fit> : null}
+            {fit ? <Fit warn={clash}>{fit}</Fit> : null}
+            {others2.length ? (
+              <div role="group" aria-label="Free at another time that day" className="flex min-w-0 flex-wrap items-center gap-2">
+                <span className={WIDGET_LABEL}>Free that day</span>
+                {others2.map((t) => <Button key={t} size="sm" variant="outline" onClick={() => ask(`Put it at ${clock(t)} on ${dayWords} instead.`)}>At {clock(t)} instead</Button>)}
+                <span aria-live="polite" className={WIDGET_LABEL}>{said ?? ''}</span>
+              </div>
+            ) : null}
           </div>
-        )}
-        {blocked === 'read_only' && (
-          <div className="flex items-start gap-2 rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-well)] px-2.5 py-2 text-[12px] text-[var(--ds-muted)]">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--ds-warning-text)]" />
-            <span>This calendar is connected <span className="font-medium text-[var(--ds-ink)]">read-only</span>. Reconnect it in Connectors to grant edit access.</span>
+        ) : null}
+        {plan && action !== 'delete' ? (
+          <div className="grid min-w-0 gap-2 empty:hidden">
+            <Place plan={plan} />
+            <TheWay plan={plan} plans={all} ways={ways} />
+            {guests.length ? <Line icon="people">{nameList(guests, 6)} {guests.length === 1 ? 'gets' : 'get'} an invitation by mail.</Line> : null}
+            {action === 'rsvp' && guestsOf(plan.ev).length ? <Line icon="people">{guestWords(plan.ev)}</Line> : null}
+            {action === 'create' && ev.description ? <p className={cn('m-0 max-w-[70ch] whitespace-pre-wrap', WIDGET_BODY, WRAP_TEXT)} dir="auto">{ev.description}</p> : null}
           </div>
-        )}
-        {error && <p className="text-[12px] text-[var(--ds-danger-text)]">{error}</p>}
-
-        {/* Confirm */}
-        <div className="flex items-center justify-end gap-2 border-t border-[var(--ds-hairline-soft)] pt-2.5">
-          <button
-            onClick={confirm}
-            disabled={busy || !!blocked}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[13px] font-semibold transition-colors disabled:opacity-50 ${meta.danger ? `${DANGER_FILL} ${DANGER_FILL_HOVER}` : 'bg-[var(--ds-accent)] text-white hover:bg-[var(--ds-accent-hover)]'}`}
-          >
-            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Icon className="h-3.5 w-3.5" />}
-            {meta.verb}
-          </button>
+        ) : null}
+        {action === 'delete' && plan?.ev.recurring ? <Fit warn>This plan repeats. Only this one day is deleted.</Fit> : null}
+        <Blocked why={blocked} />
+        <Problem>{error}</Problem>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          {press}
+          {action === 'create' && plan ? <Button variant="ghost" onClick={() => ask(`Find another free time near ${dayWords} for that event.`)}>Find another time</Button> : null}
         </div>
-      </div>
-    </Surface>
+        <Source data={data} now={now}>{action === 'delete' ? 'Nothing is deleted before you press.' : action === 'rsvp' ? 'Nothing is sent before you press.' : action === 'update' ? 'Nothing is changed before you press.' : 'Nothing is added before you press.'}</Source>
+      </LinkGroup>
+    </Glance></SurfaceBody></Surface>
   );
 };
 

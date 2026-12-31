@@ -1,19 +1,19 @@
-// DuckDuckGo search — free, keyless, open. DuckDuckGo aggregates results from many
-// upstream sources, so this is a single dependency-free web/image tool the agent can call.
+// DuckDuckGo search: free, no key. Web pages (its HTML and Lite pages), short facts (its Instant Answer API), pictures
+// and videos. Every request goes through http.ts, so it is metered, has a time limit, and an address that keeps refusing
+// is left alone for a while.
 //
-// NOTE: like the OpenRouter provider, this targets DuckDuckGo's public HTML/JSON
-// endpoints and cannot be runtime-verified inside the build sandbox (no outbound
-// network). Validate end-to-end in a networked environment. All failures degrade to a
-// clear message rather than throwing, so a flaky search never breaks the chat.
+// A server's address is often answered with a "prove you are human" page. That is a refusal, never "nothing found":
+// the functions here throw then, and return an empty list only when the search really ran.
+
+import { fetchJson, fetchText, HttpBodyError, postForText } from './http.js';
+import { decodeText } from './pageTree.js';
+import type { Recency, WebResult } from './searchRank.js';
+import { aboutIn, chaptersIn, secondsOf, type VideoChapterMark, type VideoState } from '../../../../shared/videoFacts.js';
+
+export type { WebResult };
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 const DEFAULT_TIMEOUT_MS = 12_000;
-
-export interface WebResult {
-  title: string;
-  url: string;
-  snippet: string;
-}
 
 export interface ImageResult {
   url: string;
@@ -26,35 +26,13 @@ export interface ImageResult {
   /** The full picture's size in px, when the search says. */
   width?: number;
   height?: number;
+  /** Only when the source itself states them: the licence ("CC BY-SA 4.0"), its text, and who made the picture. */
+  license?: string;
+  licenseUrl?: string;
+  author?: string;
 }
 
-const withTimeout = (signal: AbortSignal | undefined, ms: number): { signal: AbortSignal; done: () => void } => {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ms);
-  const onAbort = () => controller.abort();
-  if (signal) {
-    if (signal.aborted) controller.abort();
-    else signal.addEventListener('abort', onAbort, { once: true });
-  }
-  return {
-    signal: controller.signal,
-    done: () => {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', onAbort);
-    }
-  };
-};
-
-const decodeEntities = (text: string): string =>
-  text
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#x27;|&#39;/g, "'")
-    .replace(/&#x2F;|&#47;/g, '/');
-
-const stripTags = (html: string): string => decodeEntities(html.replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+const stripTags = (html: string): string => decodeText(html.replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
 
 // DDG HTML result links are redirects: //duckduckgo.com/l/?uddg=<encoded real url>&...
 const resolveDdgUrl = (href: string): string => {
@@ -113,32 +91,33 @@ export const parseDdgLite = (html: string, limit = 6): WebResult[] => {
   return results;
 };
 
-const ddgHtmlSearch = async (query: string, signal: AbortSignal, limit: number): Promise<WebResult[]> => {
-  const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
-    method: 'POST',
-    headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'text/html' },
-    body: `q=${encodeURIComponent(query)}`,
-    signal
+/** The page shown to a visitor it takes for a machine. */
+const isCheckPage = (html: string): boolean => /anomaly-modal|anomaly\.js|challenge-form|g-recaptcha|h-captcha/i.test(html);
+
+const askPage = async (
+  url: string,
+  query: string,
+  parse: (html: string, limit: number) => WebResult[],
+  limit: number,
+  opts: { signal?: AbortSignal; timeoutMs: number; recency?: Recency }
+): Promise<WebResult[]> => {
+  const form = new URLSearchParams({ q: query, ...(opts.recency ? { df: opts.recency[0] } : {}) });
+  const html = await postForText(url, form, {
+    headers: { 'User-Agent': UA },
+    accept: 'text/html',
+    signal: opts.signal,
+    timeoutMs: opts.timeoutMs,
+    retry: false,
+    refusal: isCheckPage
   });
-  if (!res.ok) throw new Error(`DuckDuckGo returned ${res.status}`);
-  return parseDdgHtml(await res.text(), limit);
+  // Its own advertisements link back to itself.
+  const results = parse(html, limit + 4).filter((r) => !/^https?:\/\/(?:[\w-]+\.)?duckduckgo\.com\//i.test(r.url)).slice(0, limit);
+  if (!results.length && !/no[\s-]*(?:more[\s-]*)?results/i.test(html)) throw new HttpBodyError('duckduckgo.com answered with a page without results');
+  return results;
 };
 
-const ddgLiteSearch = async (query: string, signal: AbortSignal, limit: number): Promise<WebResult[]> => {
-  const res = await fetch('https://lite.duckduckgo.com/lite/', {
-    method: 'POST',
-    headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'text/html' },
-    body: `q=${encodeURIComponent(query)}`,
-    signal
-  });
-  if (!res.ok) throw new Error(`DuckDuckGo Lite returned ${res.status}`);
-  return parseDdgLite(await res.text(), limit);
-};
-
-// DuckDuckGo's Instant Answer JSON API — a different host that returns structured
-// data (abstract + related topics) even when the scraping endpoints are soft-blocked
-// from datacenter IPs. Not full web results, but reliable grounding when the HTML
-// endpoints yield nothing.
+// DuckDuckGo's Instant Answer JSON API: a short text and related topics on well-known subjects, from another host that
+// also answers servers. Not a web search: its silence says nothing about the web.
 interface DdgIaTopic { Text?: string; FirstURL?: string; Topics?: DdgIaTopic[] }
 const flattenIaTopics = (topics: DdgIaTopic[]): { Text?: string; FirstURL?: string }[] => {
   const out: { Text?: string; FirstURL?: string }[] = [];
@@ -148,71 +127,69 @@ const flattenIaTopics = (topics: DdgIaTopic[]): { Text?: string; FirstURL?: stri
   }
   return out;
 };
-const ddgInstantAnswer = async (query: string, signal: AbortSignal, limit: number): Promise<WebResult[]> => {
-  const res = await fetch(
-    `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1&t=dreamstream`,
-    { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal }
-  );
-  // The IA API can answer with a 202 yet still return a valid JSON body.
-  const data = (await res.json().catch(() => ({}))) as {
+export const ddgFacts = async (query: string, signal?: AbortSignal, limit = 6, timeoutMs = 5_000): Promise<WebResult[]> => {
+  const data = await fetchJson<{
     Heading?: string; AbstractText?: string; AbstractURL?: string;
     RelatedTopics?: DdgIaTopic[]; Results?: DdgIaTopic[];
-  };
+  }>(`https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1&t=dreamstream`, {
+    headers: { 'User-Agent': UA },
+    signal,
+    timeoutMs,
+    retry: false
+  });
   const results: WebResult[] = [];
   if (data.AbstractText && data.AbstractURL) {
     results.push({ title: data.Heading || query, url: data.AbstractURL, snippet: data.AbstractText });
   }
   for (const r of [...(data.Results || []), ...flattenIaTopics(data.RelatedTopics || [])]) {
     if (results.length >= limit) break;
-    if (r.FirstURL && r.Text) results.push({ title: r.Text.split(' - ')[0], url: r.FirstURL, snippet: r.Text });
+    // A topic that only leads to its own category page is no source.
+    if (r.FirstURL && r.Text && !/^https?:\/\/duckduckgo\.com\//i.test(r.FirstURL)) results.push({ title: r.Text.split(' - ')[0], url: r.FirstURL, snippet: r.Text });
   }
   return results.slice(0, limit);
 };
 
-// DuckDuckGo HTML scraping is flaky (frequent empty/blocked responses), so we try
-// the main HTML endpoint first and fall back to the Lite endpoint — and surface the
-// failure to the caller (which converts an empty result into a clear notice) rather
-// than silently returning nothing.
+/** Web pages: its HTML page, then the simpler Lite page when that refuses. Throws when neither ran the search. */
 export const ddgWebSearch = async (
   query: string,
   signal?: AbortSignal,
-  limit = 6
+  limit = 6,
+  opts: { timeoutMs?: number; recency?: Recency } = {}
 ): Promise<WebResult[]> => {
-  const t = withTimeout(signal, DEFAULT_TIMEOUT_MS);
-  let answered = false;
+  const until = Date.now() + (opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   try {
-    // HTML scraper → Lite scraper → Instant Answer API. The scrapers give the richest
-    // results but are often soft-blocked from datacenter IPs; the IA API is the
-    // reliable backstop. First non-empty wins.
-    for (const attempt of [ddgHtmlSearch, ddgLiteSearch, ddgInstantAnswer]) {
-      try {
-        const results = await attempt(query, t.signal, limit);
-        if (results.length) return results;
-        // The Instant Answer API only knows a few subjects, so its silence says nothing about the web.
-        if (attempt !== ddgInstantAnswer) answered = true;
-      } catch {
-        /* try the next source */
-      }
-    }
-    // Nothing answered: a failed search, never "nothing found".
-    if (!answered) throw new Error('DuckDuckGo did not answer');
-    return [];
-  } finally {
-    t.done();
+    // The second page keeps a third of the time.
+    return await askPage('https://html.duckduckgo.com/html/', query, parseDdgHtml, limit, { signal, recency: opts.recency, timeoutMs: Math.round(((until - Date.now()) * 2) / 3) });
+  } catch (err) {
+    if (signal?.aborted || until - Date.now() < 500) throw err;
+    return askPage('https://lite.duckduckgo.com/lite/', query, parseDdgLite, limit, { signal, recency: opts.recency, timeoutMs: until - Date.now() });
   }
 };
 
-const getVqd = async (query: string, signal: AbortSignal): Promise<string | null> => {
-  const res = await fetch(`https://duckduckgo.com/?q=${encodeURIComponent(query)}&iax=images&ia=images`, {
+/** The token its picture and video searches want. */
+const getVqd = async (query: string, signal: AbortSignal | undefined, timeoutMs: number): Promise<string> => {
+  const html = await fetchText(`https://duckduckgo.com/?q=${encodeURIComponent(query)}&iax=images&ia=images`, {
     headers: { 'User-Agent': UA },
-    signal
+    accept: 'text/html',
+    signal,
+    timeoutMs,
+    retry: false,
+    refusal: isCheckPage
   });
-  const html = await res.text();
-  const match =
-    html.match(/vqd=["']([\d-]+)["']/) ||
-    html.match(/vqd=([\d-]+)&/) ||
-    html.match(/"vqd":"([\d-]+)"/);
-  return match ? match[1] : null;
+  const match = html.match(/vqd=["']([\d-]+)["']/) || html.match(/vqd=([\d-]+)&/) || html.match(/"vqd":"([\d-]+)"/);
+  if (!match) throw new HttpBodyError('duckduckgo.com gave no search token');
+  return match[1];
+};
+
+/** The rows of a picture (`i.js`) or video (`v.js`) search. */
+const mediaRows = async (kind: 'i' | 'v', query: string, signal: AbortSignal | undefined, timeoutMs: number, filter = kind === 'i' ? ',,,' : ',,,,,'): Promise<any[]> => {
+  const until = Date.now() + timeoutMs;
+  const vqd = await getVqd(query, signal, timeoutMs);
+  const json = await fetchJson<{ results?: any[] }>(
+    `https://duckduckgo.com/${kind}.js?l=us-en&o=json&q=${encodeURIComponent(query)}&vqd=${vqd}&f=${filter}&p=1`,
+    { headers: { 'User-Agent': UA, Referer: 'https://duckduckgo.com/' }, signal, timeoutMs: Math.max(1, until - Date.now()), retry: false }
+  );
+  return Array.isArray(json?.results) ? json.results : [];
 };
 
 const pixels = (v: unknown): number | undefined => {
@@ -238,55 +215,45 @@ export const toImageResult = (r: any): ImageResult | null => {
   };
 };
 
-export const ddgImageSearch = async (
-  query: string,
-  signal?: AbortSignal,
-  limit = 12
-): Promise<ImageResult[]> => {
-  const t = withTimeout(signal, DEFAULT_TIMEOUT_MS);
-  try {
-    const vqd = await getVqd(query, t.signal);
-    if (!vqd) throw new Error('Could not initialize DuckDuckGo image search (no token).');
-
-    const res = await fetch(
-      `https://duckduckgo.com/i.js?l=us-en&o=json&q=${encodeURIComponent(query)}&vqd=${vqd}&f=,,,&p=1`,
-      {
-        headers: {
-          'User-Agent': UA,
-          Accept: 'application/json',
-          Referer: 'https://duckduckgo.com/'
-        },
-        signal: t.signal
-      }
-    );
-    if (!res.ok) throw new Error(`DuckDuckGo images returned ${res.status}`);
-    const json = (await res.json()) as { results?: any[] };
-    const rows = Array.isArray(json.results) ? json.results : [];
-    const seen = new Set<string>();
-    const out: ImageResult[] = [];
-    for (const row of rows) {
-      const image = toImageResult(row);
-      if (!image || seen.has(image.url)) continue;
-      seen.add(image.url);
-      out.push(image);
-      if (out.length >= limit) break;
-    }
-    return out;
-  } finally {
-    t.done();
+export const ddgImageSearch = async (query: string, signal?: AbortSignal, limit = 12, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<ImageResult[]> => {
+  const seen = new Set<string>();
+  const out: ImageResult[] = [];
+  for (const row of await mediaRows('i', query, signal, timeoutMs)) {
+    const image = toImageResult(row);
+    if (!image || seen.has(image.url)) continue;
+    seen.add(image.url);
+    out.push(image);
+    if (out.length >= limit) break;
   }
+  return out;
 };
 
+/** One video as the card shows it (apiTypes.ts VideoResult): only what its site states. */
 export interface VideoSearchResult {
   title: string;
   url: string;
   thumbnail?: string;
+  poster?: string;
   duration?: string;
   publisher?: string;
   views?: string;
+  seconds?: number;
+  publishedAt?: string;
+  viewCount?: number;
+  about?: string;
+  chapters?: VideoChapterMark[];
+  state?: VideoState;
+  captions?: boolean;
+  live?: 'now' | 'soon';
 }
 
-const formatViews = (n: unknown): string | undefined => {
+/** What a video search may be narrowed to: under 4 minutes, 4 to 20, over 20; and how long ago at most. */
+export interface VideoFilter {
+  length?: 'short' | 'medium' | 'long';
+  recent?: 'day' | 'week' | 'month' | 'year';
+}
+
+export const formatViews = (n: unknown): string | undefined => {
   const v = Number(n);
   if (!Number.isFinite(v) || v <= 0) return undefined;
   if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M views`;
@@ -294,39 +261,42 @@ const formatViews = (n: unknown): string | undefined => {
   return `${v} views`;
 };
 
-export const ddgVideoSearch = async (
-  query: string,
-  signal?: AbortSignal,
-  limit = 6
-): Promise<VideoSearchResult[]> => {
-  const t = withTimeout(signal, DEFAULT_TIMEOUT_MS);
-  try {
-    const vqd = await getVqd(query, t.signal);
-    if (!vqd) throw new Error('Could not initialize DuckDuckGo video search (no token).');
-
-    const res = await fetch(
-      `https://duckduckgo.com/v.js?l=us-en&o=json&q=${encodeURIComponent(query)}&vqd=${vqd}&f=,,,,,&p=1`,
-      {
-        headers: { 'User-Agent': UA, Accept: 'application/json', Referer: 'https://duckduckgo.com/' },
-        signal: t.signal
-      }
-    );
-    if (!res.ok) throw new Error(`DuckDuckGo videos returned ${res.status}`);
-    const json = (await res.json()) as { results?: any[] };
-    const rows = Array.isArray(json.results) ? json.results : [];
-    return rows
-      .slice(0, limit)
-      .map((r) => ({
-        title: String(r?.title || ''),
-        url: String(r?.content || ''),
-        thumbnail:
-          (r?.images && (r.images.medium || r.images.large || r.images.small)) || undefined,
-        duration: typeof r?.duration === 'string' ? r.duration : undefined,
-        publisher: typeof r?.uploader === 'string' ? r.uploader : (typeof r?.publisher === 'string' ? r.publisher : undefined),
-        views: formatViews(r?.statistics?.viewCount)
-      }))
-      .filter((r) => r.url && r.title);
-  } finally {
-    t.done();
-  }
+const isoOf = (v: unknown): string | undefined => {
+  const at = typeof v === 'string' ? Date.parse(/(?:Z|[+-]\d\d:?\d\d)$/.test(v) ? v : `${v.replace(/(\.\d{3})\d+$/, '$1')}Z`) : NaN;
+  return Number.isFinite(at) ? new Date(at).toISOString() : undefined;
 };
+
+/** One row of the video answer; null without a title and an address. Exported for its test. */
+export const toVideoResult = (r: any): VideoSearchResult | null => {
+  const title = typeof r?.title === 'string' ? stripTags(r.title) : '';
+  const url = typeof r?.content === 'string' ? r.content.trim() : '';
+  if (!title || !/^https?:\/\//i.test(url)) return null;
+  const seconds = secondsOf(r.duration);
+  const chapters = chaptersIn(r.description, seconds);
+  const views = Number(r?.statistics?.viewCount);
+  const publishedAt = isoOf(r.published);
+  const about = aboutIn(typeof r.description === 'string' ? decodeText(r.description.replace(/<[^>]+>/g, '')) : undefined);
+  return {
+    title,
+    url,
+    thumbnail: (r.images && (r.images.medium || r.images.large || r.images.small)) || undefined,
+    duration: typeof r.duration === 'string' && r.duration ? r.duration : undefined,
+    publisher: [r.uploader, r.publisher].find((v) => typeof v === 'string' && v) || undefined,
+    views: formatViews(views),
+    ...(seconds ? { seconds } : {}),
+    ...(publishedAt ? { publishedAt } : {}),
+    ...(views > 0 ? { viewCount: views } : {}),
+    ...(about ? { about } : {}),
+    ...(chapters.length ? { chapters } : {})
+  };
+};
+
+/** Its filter knows a day, a week and a month; a year is left to whoever reads the dates. */
+const videoFilter = ({ length, recent }: VideoFilter): string =>
+  `${recent && recent !== 'year' ? `publishedAfter:${recent[0]}` : ''},,${length ? `videoDuration:${length}` : ''},,,`;
+
+export const ddgVideoSearch = async (query: string, signal?: AbortSignal, limit = 8, filter: VideoFilter = {}): Promise<VideoSearchResult[]> =>
+  (await mediaRows('v', query, signal, DEFAULT_TIMEOUT_MS, videoFilter(filter)))
+    .map(toVideoResult)
+    .filter((r): r is VideoSearchResult => r !== null)
+    .slice(0, limit);

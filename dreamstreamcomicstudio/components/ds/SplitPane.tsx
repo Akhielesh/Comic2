@@ -42,6 +42,13 @@ export interface SplitPaneProps {
   show?: 'both' | 'start' | 'end';
   /** A coarse pointer: the 24 px gutter with a 44 × 64 grab handle. */
   coarse?: boolean;
+  /**
+   * What `end` holds places itself (`position: fixed`, over the whole app or out of sight): the pane stays drawn, takes no
+   * width unless both are shown, and is not inert.
+   */
+  endFloats?: boolean;
+  /** The start pane keeps its place and its scroll under something that covers it, and takes no press or focus. */
+  startInert?: boolean;
   className?: string;
 }
 
@@ -68,10 +75,16 @@ export function splitBounds(
   return lo <= hi ? { lo, hi } : { lo: minLo, hi: minHi };
 }
 
-export function SplitPane({ id, start, end, defaultSizes = [40, 60], minPx = 320, startMinPx, startMaxPx, endMinPx, endMaxPx, label, show = 'both', coarse = false, className }: SplitPaneProps) {
+export function SplitPane({ id, start, end, defaultSizes = [40, 60], minPx = 320, startMinPx, startMaxPx, endMinPx, endMaxPx, label, show = 'both', coarse = false, endFloats = false, startInert = false, className }: SplitPaneProps) {
   const container = useRef<HTMLDivElement>(null);
   const key = id ? scopedKey('split', id) : null;
   const [sizes, setSizes] = useState<[number, number]>(() => (key ? readStored(key, defaultSizes, { parse: validSizes }) : defaultSizes));
+  // Another pair in the same two panes (a reader where a map was) brings its own width.
+  const [sizedFor, setSizedFor] = useState(key);
+  if (sizedFor !== key) {
+    setSizedFor(key);
+    setSizes(key ? readStored(key, defaultSizes, { parse: validSizes }) : defaultSizes);
+  }
   const lastTap = useRef<Tap | null>(null);
   const px = { minPx, startMinPx, startMaxPx, endMinPx, endMaxPx };
 
@@ -147,7 +160,7 @@ export function SplitPane({ id, start, end, defaultSizes = [40, 60], minPx = 320
   const share = Math.round((sizes[0] / (sizes[0] + sizes[1])) * 100);
   const both = show === 'both';
   const hideStart = show === 'end';
-  const hideEnd = show === 'start';
+  const hideEnd = show === 'start' && !endFloats;
   const separator = {
     role: 'separator' as const,
     'aria-orientation': 'vertical' as const,
@@ -163,7 +176,7 @@ export function SplitPane({ id, start, end, defaultSizes = [40, 60], minPx = 320
     <div ref={container} data-slot="split-pane" className={cn('flex h-full min-h-0 w-full min-w-0', className)}>
       <div
         hidden={hideStart}
-        inert={hideStart || undefined}
+        inert={hideStart || startInert || undefined}
         data-pane="start"
         className={cn(hideStart ? 'hidden' : 'flex', 'min-h-0 min-w-0')}
         style={both ? { flexGrow: sizes[0], flexShrink: 1, flexBasis: 0, maxWidth: startMaxPx } : { flex: '1 1 0%' }}
@@ -201,7 +214,7 @@ export function SplitPane({ id, start, end, defaultSizes = [40, 60], minPx = 320
         inert={hideEnd || undefined}
         data-pane="end"
         className={cn(hideEnd ? 'hidden' : 'flex', 'min-h-0 min-w-0')}
-        style={both ? { flexGrow: sizes[1], flexShrink: 1, flexBasis: 0, maxWidth: endMaxPx } : { flex: '1 1 0%' }}
+        style={both ? { flexGrow: sizes[1], flexShrink: 1, flexBasis: 0, maxWidth: endMaxPx } : show === 'start' ? { flex: '0 0 0px' } : { flex: '1 1 0%' }}
       >
         {end}
       </div>

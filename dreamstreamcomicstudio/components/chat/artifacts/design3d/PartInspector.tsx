@@ -37,7 +37,7 @@ const specLines = (p: DesignPart): string[] => {
 
 const FACE_WORDS: Record<DesignFace, string> = { top: 'On top of', bottom: 'Under', left: 'On the left of', right: 'On the right of', front: 'On the front of', back: 'On the back of' };
 
-const KEY = 'text-[11px] leading-4 text-[var(--ds-muted)]';
+const KEY = 'text-xs leading-4 text-[var(--ds-muted)]';
 const VALUE = 'text-[12px] leading-5 tabular-nums text-[var(--ds-ink)] [overflow-wrap:anywhere]';
 
 const Fact: React.FC<{ label: string; wide?: boolean; children: React.ReactNode }> = ({ label, wide, children }) => (
@@ -88,7 +88,7 @@ export const PartInspector: React.FC<PartInspectorProps> = ({ solved, solvedPart
             </span>
           )}
           {level && level !== 'ok' && (
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium leading-4 text-[var(--ds-ink)]">
+            <span className="inline-flex items-center gap-1 text-xs font-medium leading-4 text-[var(--ds-ink)]">
               <LevelIcon level={level} className="size-3.5" /> A check says: {LEVEL_WORD[level].toLowerCase()}
             </span>
           )}
@@ -107,7 +107,7 @@ export const PartInspector: React.FC<PartInspectorProps> = ({ solved, solvedPart
           <dd className={cn(VALUE, 'flex flex-wrap gap-x-3')}>
             {(['X', 'Y', 'Z'] as const).map((axis, i) => (
               <span key={axis}>
-                <span aria-hidden className="mr-1 text-[11px] font-medium">
+                <span aria-hidden className="mr-1 text-xs font-medium">
                   {axis}
                 </span>
                 <span className="sr-only">{axis}: </span>
@@ -119,7 +119,7 @@ export const PartInspector: React.FC<PartInspectorProps> = ({ solved, solvedPart
         </div>
         <Fact label={count > 1 ? 'Mass, each' : 'Mass'}>
           {given ? massWords(solvedPart.mass) : `about ${massWords(solvedPart.mass)}`}
-          <span className="block text-[11px] leading-4 text-[var(--ds-muted)]">{given ? 'the figure given for it' : 'an estimate from its shape and material'}</span>
+          <span className="block text-xs leading-4 text-[var(--ds-muted)]">{given ? 'the figure given for it' : 'an estimate from its shape and material'}</span>
         </Fact>
         <Fact label={count > 1 ? `Share of the design, all ${count}` : 'Share of the design'}>
           {count > 1 && <>{massWords(massOfAll(solvedPart))}, </>}

@@ -21,7 +21,8 @@ vi.mock('../artifacts/ChatArtifacts', () => ({
 
 import { ToastHost, dismissToast } from '../../ds';
 import { createDashboard, getDashboard, listDashboards, updateDashboard } from '../../../services/customDashboards';
-import { clearTileCache } from '../../../services/board/tileCache';
+import { clearTileCache, putTile } from '../../../services/board/tileCache';
+import { savedCard } from '../../../shared/products/keep';
 import { DashboardsView } from '../DashboardsView';
 import { tileStore } from './tileStore';
 
@@ -103,6 +104,19 @@ describe('a board', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Keep AAA' }));
     await flush();
     expect(getDashboard(getDashboardId())?.tiles[0].args).toEqual({ symbol: 'AAA' });
+  });
+
+  it('looks places up again when it is opened, if the saved card may only hold their names', async () => {
+    const near = (city: string) => ({ tool: 'find_places', args: { query: 'tapas', near: city }, label: city, density: 'detailed' as const, size: 'l' as const });
+    const card = (source: string) => ({ type: 'places_results', data: { query: 'tapas', near: 'x', results: [{ name: 'Patio', lat: 1, lng: 1, rating: 4, source }] } });
+    const asOf = new Date().toISOString();
+    putTile(near('Lisbon'), { artifact: savedCard(card('Foursquare')), asOf });
+    putTile(near('Porto'), { artifact: savedCard(card('OpenStreetMap')), asOf });
+    api.refreshArtifact.mockResolvedValue({ artifacts: [card('Foursquare')], asOf });
+    createDashboard('Trip', undefined, [near('Lisbon'), near('Porto')]);
+    await show();
+    // Both were read a moment ago: only the one that had to leave something out asks, and it asks once.
+    expect(api.refreshArtifact.mock.calls.map((c) => c[1])).toEqual([{ query: 'tapas', near: 'Lisbon' }]);
   });
 
   it('puts a removed tile back where it was with Undo', async () => {

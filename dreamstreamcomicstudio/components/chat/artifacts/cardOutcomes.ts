@@ -6,7 +6,7 @@
 // Outcomes saved before this was so carry no identity; their key is their place (`version:index`), so they are read
 // through the card that stands there.
 
-import type { CalendarEventDraftArtifact, ChatArtifact, ClarifyArtifact, LiveBoardArtifact } from '../../../apiTypes';
+import type { CalendarEventDraftArtifact, ChatArtifact, ClarifyArtifact, LiveBoardArtifact, NextRoutesArtifact } from '../../../apiTypes';
 import { artifactStateKey, type ChatArtifactState } from '../../../services/chatStorage';
 import { hashString, stableStringify } from '../../../shared/comic/hash';
 import { zonedToUtc } from '../../../shared/freeTime';
@@ -63,6 +63,10 @@ const readIdentity = (artifact: ChatArtifact, list: string[] | undefined): strin
   if (artifact.type === 'clarify') {
     const { questions } = artifact.data as ClarifyArtifact;
     return hashed('clarify', Array.isArray(questions) ? questions.map((q) => words(q?.prompt)) : []);
+  }
+  if (artifact.type === 'next_routes') {
+    const { routes } = artifact.data as NextRoutesArtifact;
+    return hashed('next', Array.isArray(routes) ? routes : []);
   }
   const update = artifact.type === 'live_board' ? (artifact.data as LiveBoardArtifact).update : undefined;
   return update?.id ? `board:${update.id}` : undefined;

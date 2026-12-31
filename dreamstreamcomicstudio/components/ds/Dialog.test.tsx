@@ -146,6 +146,46 @@ describe('Dialog', () => {
     expect(document.activeElement).toBe(trigger);
   });
 
+  it('opened from code, with a field that takes the focus at once: closing gives the keyboard back to where it was', async () => {
+    const One: React.FC<{ onClosed?: (e: Event) => void }> = ({ onClosed }) => {
+      const [open, setOpen] = React.useState(false);
+      return (
+        <>
+          <input aria-label="Message" onKeyDown={(e) => { if (e.key === 'k') setOpen(true); }} />
+          <button>Elsewhere</button>
+          {open ? (
+            <Dialog open onOpenChange={setOpen}>
+              <DialogContent aria-describedby={undefined} onCloseAutoFocus={onClosed}><DialogTitle>Search</DialogTitle><input autoFocus aria-label="Search for" /></DialogContent>
+            </Dialog>
+          ) : null}
+        </>
+      );
+    };
+    const { unmount } = render(<One />);
+    const box = screen.getByRole('textbox', { name: 'Message' });
+    const openAndClose = () => {
+      box.focus();
+      fireEvent.keyDown(box, { key: 'k' });
+      expect(screen.getByRole('textbox', { name: 'Search for' })).toHaveFocus();
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    };
+    openAndClose();
+    await flush();
+    expect(box).toHaveFocus();
+    // Whatever took the keyboard in the meantime keeps it.
+    openAndClose();
+    screen.getByText('Elsewhere').focus();
+    await flush();
+    expect(screen.getByText('Elsewhere')).toHaveFocus();
+    unmount();
+    render(<One onClosed={(e) => e.preventDefault()} />);
+    screen.getByRole('textbox', { name: 'Message' }).focus();
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message' }), { key: 'k' });
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await flush();
+    expect(document.body).toHaveFocus();
+  });
+
   it('44 px under a coarse pointer: the close button is a 44 × 44 target', () => {
     render(<Example />);
     openDialog();

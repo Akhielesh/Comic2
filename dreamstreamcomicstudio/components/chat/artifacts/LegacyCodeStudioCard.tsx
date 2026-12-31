@@ -1,106 +1,50 @@
-import React, { useMemo, useState } from 'react';
-import { Archive, ChevronDown, ChevronUp, Download, FileCode2 } from 'lucide-react';
+// Apps made with Code Studio, which is closed, still live in old chats. They no longer run, but the code is the person's:
+// each file can be read here, and all of them kept with one press.
+import React, { useMemo } from 'react';
 import type { LegacyCodeStudioArtifact } from '../../../apiTypes';
-import { Surface, SurfaceSubtitle, SurfaceTitle, useCompact } from './kit';
+import { cn } from '../../../lib/utils';
+import { WIDGET_BODY, WIDGET_CAPTION, WIDGET_LEAD, WIDGET_MEASURE, WRAP_TEXT } from '../studioDesign';
+import { readBundle, sizeOf } from './data/bundleModel';
+import { FileRows, KeepAll } from './data/FileRows';
+import { GlanceMeta, Surface, SurfaceBody, SurfaceTitle, useCompact } from './kit';
 
-// Apps made with Code Studio (retired 2026-10-22, ADR 0005) still live in old chats. The
-// builder and its live preview are gone, but the code is the user's: show it read-only and
-// let them download it as a .zip so nothing they made disappears.
-
-const safeName = (s: string) => (s || 'app').replace(/[^a-z0-9-_]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'app';
-const cleanPath = (p: string) => p.replace(/^\/+/, '').replace(/\.\.(\/|\\)/g, '');
+const cleanPath = (p: string): string => p.replace(/^\/+/, '').replace(/\.\.(\/|\\)/g, '') || 'file.txt';
 
 export const LegacyCodeStudioCard: React.FC<{ data: LegacyCodeStudioArtifact }> = ({ data }) => {
   const compact = useCompact();
   const files = useMemo(
-    () => (Array.isArray(data?.files) ? data.files.filter((f) => f && typeof f.path === 'string' && typeof f.content === 'string') : []),
+    () => readBundle({ title: data?.title ?? '', files: (Array.isArray(data?.files) ? data.files : []).filter((f) => typeof f?.path === 'string').map((f) => ({ name: cleanPath(f.path), content: f.content })) }),
     [data]
   );
-  const [open, setOpen] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const lines = files.reduce((n, f) => n + f.content.split('\n').length, 0);
-
-  const downloadZip = async () => {
-    if (!files.length || busy) return;
-    setBusy(true);
-    try {
-      const { default: JSZip } = await import('jszip');
-      const zip = new JSZip();
-      for (const f of files) zip.file(cleanPath(f.path) || 'file.txt', f.content);
-      const blob = await zip.generateAsync({ type: 'blob' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${safeName(data.title)}.zip`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const header = (
-    <div className="flex min-w-0 items-center gap-2">
-      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--ds-well-strong)] text-[var(--ds-ink)]">
-        <FileCode2 className="h-4 w-4" />
-      </span>
-      <div className="min-w-0">
-        <SurfaceTitle>{data?.title || 'App'}</SurfaceTitle>
-        <SurfaceSubtitle>Made with Code Studio (retired) · {files.length} {files.length === 1 ? 'file' : 'files'}</SurfaceSubtitle>
-      </div>
-    </div>
-  );
-  const zipButton = (
-    <button
-      onClick={() => void downloadZip()}
-      disabled={!files.length || busy}
-      title="Download the code as a .zip"
-      className="flex items-center gap-1 rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-raised)] px-2 py-1 text-[11px] font-semibold text-[var(--ds-ink)] transition-colors duration-200 hover:bg-[var(--ds-well)] disabled:opacity-50"
-    >
-      {busy ? <Archive className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />} .zip
-    </button>
-  );
+  const title = data?.title || 'An app';
+  const size = sizeOf(files);
+  const said = 'It was made with Code Studio, which is closed, so it no longer runs here.';
+  const keep = files.length ? <KeepAll files={files} title={data?.title} /> : null;
 
   if (compact) {
     return (
-      <Surface header={header} right={zipButton}>
-        <p className="px-3 pb-3 text-[11px] leading-snug text-[var(--ds-muted)] line-clamp-2">
-          {data?.description || `${lines.toLocaleString()} lines of code — download to keep working on it.`}
-        </p>
+      <Surface tone="plain">
+        <SurfaceBody className="pt-[var(--widget-pad)]">
+          <p className={cn(WIDGET_LEAD, WIDGET_MEASURE, WRAP_TEXT)}><span className="font-semibold">{title}</span>{files.length ? '. It no longer runs here, but its code is yours to keep.' : '. It no longer runs here, and its code was not saved with this chat.'}</p>
+          {keep ? <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">{keep}<span className={WIDGET_CAPTION}>{size}</span></div> : null}
+        </SurfaceBody>
       </Surface>
     );
   }
-
   return (
-    <Surface header={header} right={zipButton}>
-      <div className="px-3 pb-3">
-        <p className="mb-2 text-[12px] leading-snug text-[var(--ds-muted)]">
-          {data?.description ? `${data.description} ` : ''}The live preview went with Code Studio — your code is all here.
-        </p>
-        <ul className="divide-y divide-[var(--ds-hairline-soft)] overflow-hidden rounded-xl border border-[var(--ds-hairline)]">
-          {files.map((f) => {
-            const isOpen = open === f.path;
-            return (
-              <li key={f.path}>
-                <button
-                  onClick={() => setOpen(isOpen ? null : f.path)}
-                  aria-expanded={isOpen}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12px] text-[var(--ds-ink)] transition-colors duration-200 hover:bg-[var(--ds-hover)]"
-                >
-                  <span className="min-w-0 flex-1 truncate font-mono">{cleanPath(f.path)}</span>
-                  <span className="tabular-nums text-[10px] text-[var(--ds-muted)]">{f.content.split('\n').length} lines</span>
-                  {isOpen ? <ChevronUp className="h-3.5 w-3.5 text-[var(--ds-muted)]" /> : <ChevronDown className="h-3.5 w-3.5 text-[var(--ds-muted)]" />}
-                </button>
-                {isOpen && (
-                  <pre className="max-h-80 overflow-auto bg-[var(--ds-well)] px-3 py-2 text-[11px] leading-relaxed text-[var(--ds-ink)]">
-                    <code>{f.content}</code>
-                  </pre>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+    <Surface tone="plain">
+      <SurfaceBody className="pt-[var(--widget-pad)]">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1 basis-56">
+            <SurfaceTitle>{title}</SurfaceTitle>
+            {data?.description ? <p className={cn(WIDGET_BODY, WIDGET_MEASURE, WRAP_TEXT, 'mt-0.5')}>{data.description}</p> : null}
+            <GlanceMeta items={[size]} />
+          </div>
+          {keep}
+        </div>
+        <p className={cn(WIDGET_BODY, WIDGET_MEASURE, 'mt-2')}>{said} {files.length ? 'The code is all here, and yours to keep.' : 'Its code was not saved with this chat.'}</p>
+        {files.length ? <FileRows files={files} className="mt-3" /> : null}
+      </SurfaceBody>
     </Surface>
   );
 };

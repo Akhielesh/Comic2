@@ -35,6 +35,20 @@ export interface EmailStyle {
   buttonRadius: number;
 }
 
+/** Which way a piece of the mail reads. `own` when that is not the way of the mail around it, so its tag has to say it. */
+export interface Reading {
+  rtl: boolean;
+  own?: boolean;
+}
+
+export const FROM_LEFT: Reading = { rtl: false };
+
+/** Where its lines begin: a list is set in from there, and a quote has its bar there. */
+const start = (at: Reading): 'left' | 'right' => (at.rtl ? 'right' : 'left');
+
+const dirOf = (at: Reading): string => (at.own ? ` dir="${at.rtl ? 'rtl' : 'ltr'}"` : '');
+const sideOf = (at: Reading): string => (at.own ? `text-align:${start(at)};` : '');
+
 /** The card is 600 px wide with 32 px padding and a 1 px border: the room an image can take. */
 export const CONTENT_WIDTH = 534;
 
@@ -100,29 +114,29 @@ const bodyCss = (st: EmailStyle, size: number, color: string): string =>
 const HEADING_SIZES: { [level: number]: number } = { 1: 26, 2: 21, 3: 18 };
 
 /** `<h1>`–`<h3>` in the heading face. */
-export const heading = (st: EmailStyle, level: 1 | 2 | 3, innerHtml: string): string => {
+export const heading = (st: EmailStyle, level: 1 | 2 | 3, innerHtml: string, at: Reading = FROM_LEFT): string => {
   const lv = level === 2 || level === 3 ? level : 1;
-  return `<h${lv} style="margin:0 0 16px;font-family:${st.headingFont};font-size:${HEADING_SIZES[lv]}px;line-height:1.25;font-weight:700;color:${st.ink};">${innerHtml}</h${lv}>`;
+  return `<h${lv}${dirOf(at)} style="margin:0 0 16px;font-family:${st.headingFont};font-size:${HEADING_SIZES[lv]}px;line-height:1.25;font-weight:700;color:${st.ink};${sideOf(at)}">${innerHtml}</h${lv}>`;
 };
 
 /** A body paragraph. */
-export const paragraph = (st: EmailStyle, innerHtml: string): string => `<p style="margin:0 0 16px;${bodyCss(st, 16, st.ink)}">${innerHtml}</p>`;
+export const paragraph = (st: EmailStyle, innerHtml: string, at: Reading = FROM_LEFT): string => `<p${dirOf(at)} style="margin:0 0 16px;${bodyCss(st, 16, st.ink)}${sideOf(at)}">${innerHtml}</p>`;
 
 /** A quieter paragraph (placeholders, notes). */
-export const muted = (st: EmailStyle, innerHtml: string): string => `<p style="margin:0 0 16px;${bodyCss(st, 14, st.muted)}">${innerHtml}</p>`;
+export const muted = (st: EmailStyle, innerHtml: string, at: Reading = FROM_LEFT): string => `<p${dirOf(at)} style="margin:0 0 16px;${bodyCss(st, 14, st.muted)}${sideOf(at)}">${innerHtml}</p>`;
 
 /** A bulleted or numbered list; each item is `[innerHtml, indent 0–2]`. */
-export const list = (st: EmailStyle, ordered: boolean, items: readonly [string, number][]): string => {
+export const list = (st: EmailStyle, ordered: boolean, items: readonly [string, number][], at: Reading = FROM_LEFT): string => {
   const tag = ordered ? 'ol' : 'ul';
   const lis = items
-    .map(([html, indent]) => `<li style="margin:0 0 6px${indent > 0 ? `;margin-left:${indent * 24}px` : ''};">${html}</li>`)
+    .map(([html, indent]) => `<li style="margin:0 0 6px${indent > 0 ? `;margin-${start(at)}:${indent * 24}px` : ''};">${html}</li>`)
     .join('');
-  return `<${tag} style="margin:0 0 16px;padding:0 0 0 24px;${bodyCss(st, 16, st.ink)}">${lis}</${tag}>`;
+  return `<${tag}${dirOf(at)} style="margin:0 0 16px;padding:${at.rtl ? '0 24px 0 0' : '0 0 0 24px'};${bodyCss(st, 16, st.ink)}${sideOf(at)}">${lis}</${tag}>`;
 };
 
 /** Quoted text with an accent bar; `citeHtml` (who wrote it) under it. */
-export const quote = (st: EmailStyle, innerHtml: string, citeHtml: string): string =>
-  `<blockquote style="margin:0 0 16px;padding:4px 0 4px 16px;border-left:3px solid ${st.accent};${bodyCss(st, 16, st.muted)}">${innerHtml}${
+export const quote = (st: EmailStyle, innerHtml: string, citeHtml: string, at: Reading = FROM_LEFT): string =>
+  `<blockquote${dirOf(at)} style="margin:0 0 16px;padding:${at.rtl ? '4px 16px 4px 0' : '4px 0 4px 16px'};border-${start(at)}:3px solid ${st.accent};${bodyCss(st, 16, st.muted)}${sideOf(at)}">${innerHtml}${
     citeHtml ? `<span style="display:block;margin-top:6px;font-size:14px;">— ${citeHtml}</span>` : ''
   }</blockquote>`;
 
@@ -137,9 +151,9 @@ export const link = (st: EmailStyle, href: string, innerHtml: string): string =>
     : innerHtml;
 
 /** A bulletproof table button: the accent fill with its readable label. An unsafe href leaves the label as plain text. */
-export const button = (st: EmailStyle, label: string, href: string): string => {
+export const button = (st: EmailStyle, label: string, href: string, at: Reading = FROM_LEFT): string => {
   const text = textHtml(label);
-  if (!href) return paragraph(st, `<strong>${text}</strong>`);
+  if (!href) return paragraph(st, `<strong>${text}</strong>`, at);
   return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 24px;"><tr><td align="center" bgcolor="${st.accent}" style="border-radius:${st.buttonRadius}px;background:${st.accent};"><a href="${escapeHtml(
     href
   )}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:12px 24px;font-family:${st.bodyFont};font-size:16px;font-weight:600;line-height:1.2;color:${st.onAccent};text-decoration:none;border-radius:${st.buttonRadius}px;">${text}</a></td></tr></table>`;
@@ -152,12 +166,13 @@ export const image = (src: string, alt: string, width: number): string => {
 };
 
 /** One or two columns side by side, stacked on narrow screens (`.ds-col`). */
-export const columns = (cells: readonly string[]): string => {
+export const columns = (cells: readonly string[], at: Reading = FROM_LEFT): string => {
   if (cells.length === 0) return '';
   const pct = cells.length === 1 ? 100 : 50;
+  // The room between the two stands on the inner side of each: a mail read from the right has its first column there.
   const tds = cells
     .map((html, i) => {
-      const pad = cells.length === 1 ? '0' : i === 0 ? '0 12px 0 0' : '0 0 0 12px';
+      const pad = cells.length === 1 ? '0' : (i === 0) !== at.rtl ? '0 12px 0 0' : '0 0 0 12px';
       return `<td class="ds-col" valign="top" width="${pct}%" style="width:${pct}%;padding:${pad};vertical-align:top;">${html}</td>`;
     })
     .join('');
@@ -165,7 +180,7 @@ export const columns = (cells: readonly string[]): string => {
 };
 
 /** The sign-off under the body, line breaks kept. */
-export const signature = (st: EmailStyle, text: string): string => `<p style="margin:24px 0 0;${bodyCss(st, 15, st.muted)}">${textHtml(text)}</p>`;
+export const signature = (st: EmailStyle, text: string, at: Reading = FROM_LEFT): string => `<p${dirOf(at)} style="margin:24px 0 0;${bodyCss(st, 15, st.muted)}${sideOf(at)}">${textHtml(text)}</p>`;
 
 export interface LayoutInput {
   style: EmailStyle;
@@ -181,24 +196,28 @@ export interface LayoutInput {
   footer: string;
   /** A BCP 47 language tag the caller validated. */
   lang: string;
+  /** The way the whole mail reads. */
+  rtl?: boolean;
 }
 
 /** Wrap the card in the full responsive document: one centred 600 px card on the brand canvas. */
-export const wrapHtml = ({ style: st, title, preheader, headerHtml, content, footer, lang }: LayoutInput): string => {
+export const wrapHtml = ({ style: st, title, preheader, headerHtml, content, footer, lang, rtl = false }: LayoutInput): string => {
   const pre = cleanText(preheader).replace(/\n/g, ' ');
   const preDiv = pre
     ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;font-size:1px;line-height:1px;color:${st.canvas};">${escapeHtml(
         pre
       )}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>\n`
     : '';
-  const head = headerHtml ? `<tr><td style="padding:0 4px 16px;" align="left">${headerHtml}</td></tr>\n` : '';
+  // Said on the tables too: a mail read in a browser keeps only what is inside the body.
+  const dir = rtl ? ' dir="rtl"' : '';
+  const head = headerHtml ? `<tr><td style="padding:0 4px 16px;" align="${rtl ? 'right' : 'left'}">${headerHtml}</td></tr>\n` : '';
   const foot = footer
     ? `\n<tr><td align="center" style="padding:16px 8px 0;font-family:${st.bodyFont};font-size:12px;line-height:1.6;color:${st.muted};">${textHtml(
         cleanText(footer).replace(/\n/g, ' ')
       )}</td></tr>`
     : '';
   return `<!DOCTYPE html>
-<html lang="${escapeHtml(lang)}">
+<html lang="${escapeHtml(lang)}"${dir}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -214,8 +233,8 @@ body { margin:0; padding:0; width:100% !important; -webkit-text-size-adjust:100%
 <body style="margin:0;padding:0;background:${st.canvas};">
 ${preDiv}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${st.canvas};">
 <tr><td align="center" style="padding:24px 12px;">
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;">
-${head}<tr><td class="ds-card" style="background:${st.surface};border:1px solid ${st.border};border-radius:${st.radius}px;padding:32px;">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0"${dir} style="width:100%;max-width:600px;">
+${head}<tr><td class="ds-card" style="background:${st.surface};border:1px solid ${st.border};border-radius:${st.radius}px;padding:32px;${rtl ? 'text-align:right;' : ''}"${dir}>
 ${content}
 </td></tr>${foot}
 </table>

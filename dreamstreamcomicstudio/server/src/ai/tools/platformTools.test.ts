@@ -71,24 +71,14 @@ const emailArgs = () => ({
 
 const deckArgs = () => ({
   title: 'Q3 review',
-  size: '16:9',
-  theme: { preset: 'light' },
+  argues: 'Repeat orders carried the quarter.',
   slides: [
+    { title: 'Repeat orders carried the quarter', say: 'Northwind studio, October.', notes: 'Start with the good news.' },
     {
-      id: 's1',
-      layout: 'title',
-      elements: [
-        { kind: 'text', id: 't1', rect: [0.1, 0.3, 0.8, 0.2], layer: 'content', role: 'title', paragraphs: [{ runs: [{ text: 'Q3 review' }] }] },
-        { kind: 'text', id: 't2', rect: [0.1, 0.55, 0.8, 0.1], layer: 'content', role: 'subtitle', paragraphs: [{ runs: [{ text: 'Northwind studio' }] }] }
-      ]
-    },
-    {
-      id: 's2',
-      layout: 'content',
-      elements: [
-        { kind: 'text', id: 'h', rect: [0.05, 0.05, 0.9, 0.12], layer: 'content', role: 'title', paragraphs: [{ runs: [{ text: 'Revenue by month' }] }] },
-        { kind: 'chart', id: 'c', rect: [0.05, 0.2, 0.9, 0.7], layer: 'content', chart: 'bar', categories: ['Jul', 'Aug', 'Sep'], series: [{ name: 'Revenue', values: [12, 15, 19] }] }
-      ]
+      title: 'Revenue rose every month',
+      chart: { type: 'bar', labels: ['Jul', 'Aug', 'Sep'], series: [{ name: 'Revenue', values: [12, 15, 19] }], before: '$', after: 'k', reading: 'September was the best month of the year.' },
+      sources: [{ name: 'Studio ledger', url: 'https://northwind.example/ledger' }],
+      notes: 'The rise began when the second press opened.'
     }
   ]
 });
@@ -257,38 +247,47 @@ describe('the per-turn cap holds for parallel calls (runChat runs one response\'
 });
 
 describe('deck_create', () => {
-  it('drafts a deck card: v1, checked, overlap-free', async () => {
+  it('drafts a deck card: a story with an id per slide, a look and a size', async () => {
     const [tool] = resolveTools(['deck_create'], await adminCtx());
     const out = await tool.execute(deckArgs());
     expect(out.artifacts![0].type).toBe('deck_draft');
-    const a = out.artifacts![0].data as DeckDraftArtifact;
-    expect(a.deck.v).toBe(1);
-    expect(a.deck.slides).toHaveLength(2);
-    expect(a.overlaps).toEqual([]);
-    expect(out.content).toContain('No content elements overlap');
+    const { story, deck } = out.artifacts![0].data as DeckDraftArtifact;
+    expect(deck).toBeUndefined();
+    expect(story).toMatchObject({ v: 1, title: 'Q3 review', argues: 'Repeat orders carried the quarter.', size: '16:9', look: 'ledger' });
+    expect(story!.slides.map((s) => s.id)).toEqual(['s1', 's2']);
+    expect(out.content).toContain('Made the deck "Q3 review" (2 slides)');
+    expect(out.content).toContain('PowerPoint or PDF');
+    expect(out.content).not.toContain('No source');
   });
 
-  it('reports overlapping content to the model (the download stays refused until fixed)', async () => {
+  it('tells the model which slides give figures without a source, and never refuses the deck for it', async () => {
     const [tool] = resolveTools(['deck_create'], await adminCtx());
     const args = deckArgs();
-    (args.slides[1].elements[1] as { rect: number[] }).rect = [0.05, 0.1, 0.9, 0.7];
+    delete (args.slides[1] as { sources?: unknown }).sources;
     const out = await tool.execute(args);
-    const a = out.artifacts![0].data as DeckDraftArtifact;
-    expect(a.overlaps).toEqual([{ slideId: 's2', pairs: [expect.objectContaining({ a: 'h', b: 'c' })] }]);
-    expect(out.content).toContain('slide s2: h and c');
+    expect(out.artifacts).toHaveLength(1);
+    expect(out.content).toContain('No source is named on slide 2');
   });
 
-  it('a model-placed image element or a bad rect is error text and no artifact', async () => {
+  it('a chart whose values do not match its labels, a position or a picture address is error text and no artifact', async () => {
     const [tool] = resolveTools(['deck_create'], await adminCtx());
-    const withImage = deckArgs();
-    (withImage.slides[0].elements as unknown[]).push({ kind: 'image', id: 'i', rect: [0, 0, 0.1, 0.1], layer: 'background', ref: { kind: 'data', uri: 'data:image/png;base64,AAAA' }, alt: '' });
-    const offSlide = deckArgs();
-    (offSlide.slides[0].elements[0] as { rect: number[] }).rect = [0.5, 0.5, 0.8, 0.8];
-    for (const args of [withImage, offSlide]) {
+    const uneven = deckArgs();
+    uneven.slides[1].chart!.series[0].values = [12, 15];
+    const placed = { ...deckArgs(), theme: { preset: 'light' } };
+    const addressed = { ...deckArgs(), slides: [{ title: 'A picture', picture: { search: 'a lighthouse', alt: 'A lighthouse', url: 'https://elsewhere.example/a.jpg' } }] };
+    for (const args of [uneven, placed, addressed]) {
       const out = await tool.execute(args);
       expect(out.artifacts).toBeUndefined();
       expect(out.content).toMatch(/^deck_create did not run/);
     }
+  });
+
+  it('slides for a deck the person already has say where they go', async () => {
+    const [tool] = resolveTools(['deck_create'], await adminCtx());
+    const out = await tool.execute({ title: 'Q3 review', slides: [{ title: 'What we do next', points: [{ text: 'Hire a second printer' }] }], into: { deck: 'Q3 review', slide: 2, how: 'after' } });
+    expect((out.artifacts![0].data as DeckDraftArtifact).into).toEqual({ deck: 'Q3 review', slide: 2, how: 'after' });
+    expect(out.content).toContain('after slide 2');
+    expect(out.content).toContain('not in the deck yet');
   });
 });
 

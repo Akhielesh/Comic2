@@ -2,7 +2,15 @@
 // any AI-authored component) composes. Import from '@/components/chat/artifacts/kit'
 // to get the house style, charts, and formatters for free.
 
-export { Surface, SurfaceTitle, SurfaceSubtitle, Expandable } from './Surface';
+export { Surface, SurfaceBody, SurfaceTitle, SurfaceSubtitle, Expandable, LongBody } from './Surface';
+export type { SurfaceTone } from './Surface';
+// The glance grammar (docs/design/widgets.md).
+export { Glance, GlanceRow, GlanceMeta, GlanceGrid, GlanceColumns, GlanceStrip, FactList } from './Glance';
+export type { GlanceFact, GlanceStop } from './Glance';
+export { LinkGroup, PeekLine, usePeek, useLinked, useLinkPointer } from './link';
+export type { LinkId, Linked, Peek } from './link';
+export { useCardFrame, useSharedScale } from './flow';
+export { ScrubTrail, PictureLight } from './life';
 export { DensityProvider, useDensity, useCompact } from './density';
 export type { WidgetDensity } from './density';
 export { LiveDataContext, useLiveData } from './liveData';
@@ -14,6 +22,12 @@ export type { SparkReading } from './Sparkline';
 export { MultiLineChart } from './MultiLineChart';
 export type { PlotLine } from './MultiLineChart';
 export { BarPlot } from './BarPlot';
+export { RangeBand, ribbon } from './RangeBand';
+export type { RangeBandProps, RangePoint, RangeSeries } from './RangeBand';
+export { RangeBars } from './RangeBars';
+export type { RangeBarItem, RangeBarsProps } from './RangeBars';
+export { RangeTrack } from './RangeTrack';
+export type { RangeTrackProps, TrackBand } from './RangeTrack';
 export { ScatterPlot } from './ScatterPlot';
 export { PiePlot } from './PiePlot';
 export { SeriesLegend } from './SeriesLegend';

@@ -137,7 +137,7 @@ export const StageMenuItem: React.FC<StageMenuItemProps> = ({ onSelect, checked,
       )}
       <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{children}</span>
       {hint && (
-        <kbd aria-hidden="true" className="hidden shrink-0 font-sans text-[11px] leading-4 text-[var(--ds-muted)] can-hover:inline">
+        <kbd aria-hidden="true" className="hidden shrink-0 font-sans text-xs leading-4 text-[var(--ds-muted)] can-hover:inline">
           {hint}
         </kbd>
       )}

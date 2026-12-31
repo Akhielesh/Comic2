@@ -3,8 +3,12 @@ import {
   markSharedKeyCapped,
   isSharedKeyCapped,
   sharedKeyCappedForMs,
+  markProviderRefused,
+  isProviderRefused,
+  clearProviderRefused,
   __resetSharedKeyCircuit
 } from './providerCircuit.js';
+import { logger } from '../lib/logger.js';
 
 describe('providerCircuit (shared platform-key breaker)', () => {
   beforeEach(() => {
@@ -45,5 +49,36 @@ describe('providerCircuit (shared platform-key breaker)', () => {
       if (prev === undefined) delete process.env.SHARED_KEY_COOLDOWN_MS;
       else process.env.SHARED_KEY_COOLDOWN_MS = prev;
     }
+  });
+});
+
+describe('a provider that turned our own key down', () => {
+  beforeEach(() => {
+    __resetSharedKeyCircuit();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    __resetSharedKeyCircuit();
+  });
+
+  it('is passed over for a while, on its own, and the operator hears it once', () => {
+    vi.useFakeTimers();
+    const said = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    markProviderRefused('openai', 1000);
+    markProviderRefused('openai', 1000);
+    expect(isProviderRefused('openai')).toBe(true);
+    expect(isProviderRefused('gemini')).toBe(false);
+    expect(said).toHaveBeenCalledTimes(1);
+    expect(said).toHaveBeenCalledWith('platform_provider_key_refused', expect.objectContaining({ provider: 'openai' }));
+    vi.advanceTimersByTime(1001);
+    expect(isProviderRefused('openai')).toBe(false);
+  });
+
+  it('is asked again as soon as it has answered', () => {
+    vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    markProviderRefused('openai');
+    clearProviderRefused('openai');
+    expect(isProviderRefused('openai')).toBe(false);
   });
 });

@@ -1,0 +1,74 @@
+/* The two amounts of the currency card. Loaded with the card, not with every page. */
+
+.fx-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+  gap: 0 0.5rem;
+}
+.fx-field {
+  display: block;
+  min-width: 0;
+  cursor: text;
+}
+/* A figure first, a field second: its line is faint until it is pointed at. */
+.fx-input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 2.5rem;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--ds-hairline);
+  border-radius: 0;
+  background: transparent;
+  text-align: start;
+  transition: border-color var(--ds-motion-fast) var(--ds-ease);
+}
+.fx-input[data-long="very"] {
+  font-size: var(--ds-text-lg);
+}
+@container glance (max-width: 30rem) {
+  .fx-input[data-long] {
+    font-size: var(--ds-text-lg);
+  }
+}
+.fx-input:focus {
+  border-color: var(--ds-ink);
+}
+.fx-input[aria-invalid="true"] {
+  border-color: var(--ds-danger-mark);
+}
+@media (hover: hover) {
+  .fx-field:hover .fx-input:not([aria-invalid="true"]) {
+    border-color: var(--ds-ink);
+  }
+}
+.fx-turn {
+  margin-bottom: 0.375rem;
+}
+.fx-turn-mark {
+  display: flex;
+  transition: transform var(--ds-motion-medium) var(--ds-ease);
+}
+
+/* The glance: the pair, then its line, then the words. With room, the line stands beside both. */
+.fx-glance {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.625rem 2rem;
+}
+@container glance (min-width: 36rem) {
+  .fx-glance:not([data-bare]) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 14rem);
+  }
+  .fx-glance:not([data-bare]) > [data-part="words"] {
+    grid-column: 1 / -1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-input,
+  .fx-turn-mark {
+    transition: none;
+  }
+}

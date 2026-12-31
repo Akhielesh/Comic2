@@ -15,7 +15,7 @@ export const boardWidgetFor = (type: string | undefined): WidgetDef | undefined 
 };
 
 /** What each form starts with, matching the example on the tile, so one tap already adds something real. */
-const START: Record<string, Record<string, string>> = {
+export const START: Record<string, Record<string, string>> = {
   weather: { location: 'New York' },
   stock_quote: { symbol: 'AAPL' },
   stock_comparison: { symbols: 'AAPL, TSLA, GC=F' },
@@ -26,6 +26,16 @@ const START: Record<string, Record<string, string>> = {
   places_results: { query: 'restaurants' },
   video_results: { query: 'how neural networks work' },
   flight_status: { flightNumber: 'UA2402' },
+  company_filings: { company: 'MSFT' },
+  book_finder: { subject: 'time travel' },
+  product_finder: { need: 'quiet dishwasher under 700', what: 'dishwasher' },
+  recall_watch: { product: 'peanut butter' },
+  medicine_leaflet: { medicines: 'ibuprofen' },
+  car_chooser: { cars: '2021 Honda CR-V, 2021 Toyota RAV4' },
+  game_deals: { max_price: '15' },
+  sky_tonight: { place: 'New York' },
+  sports_board: { competition: 'Premier League' },
+  departure_board: { station: 'Oxford Circus', place: 'London' },
   email_unread: { box: 'unread' }
 };
 

@@ -1,5 +1,5 @@
-// The boarding pass draws its QR code on this device (live/monitor/qr.ts): an inline SVG of the confirmation, or
-// of the flight number when there is none, with no image fetched from anywhere. Black on a white tile, the standard
+// The boarding pass draws its QR code on this device (live/monitor/qr.ts): an inline SVG of the booking code, and
+// none without one, with no image fetched from anywhere. Black on a white tile, the standard
 // quiet zone, a whole number of pixels per module when it fits, and the same accessible name as before.
 import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -63,9 +63,9 @@ describe('BoardingPass QR code', () => {
     expect(qr.getAttribute('width')).toBe('64');
   });
 
-  it('falls back to the flight number when there is no confirmation', () => {
+  it('draws none without a booking code: a code of the flight number would pass for a boarding pass and open nothing', () => {
     render(<BoardingPass data={{ ...PASS, confirmation: undefined }} />);
-    expect(screen.getByRole('img', { name: 'QR code for EX 120' }).tagName.toLowerCase()).toBe('svg');
+    expect(screen.queryByRole('img', { name: /QR code/ })).toBeNull();
   });
 
   it('draws no QR for text longer than the encoder holds, and the pass still renders', () => {
@@ -73,9 +73,15 @@ describe('BoardingPass QR code', () => {
     const { container } = render(<BoardingPass data={{ ...PASS, confirmation: long }} />);
     expect(screen.queryByRole('img', { name: /QR code/ })).toBeNull();
     expect(container.querySelector('img')).toBeNull();
-    expect(screen.getAllByText('AAA').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/AAA/).length).toBeGreaterThan(0);
   });
 
+  it('keeps the time to be at the gate on one line, beside the other figures', () => {
+    render(<DensityProvider value="compact"><BoardingPass data={{ ...PASS, boardingTime: '08:35' }} /></DensityProvider>);
+    const time = screen.getByText('Boards').nextElementSibling!;
+    expect(time.textContent).toMatch(/8:35/);
+    expect(time.className).toContain('w-max');
+  });
   it('shows no QR in the compact glance', () => {
     render(
       <DensityProvider value="compact">

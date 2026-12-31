@@ -4,7 +4,7 @@
 > [Master Plan §12 owner actions (consolidated)](../00-MASTER-PLAN.md#12-owner-actions) +
 > the per-epic **Owner action** lines (A0–A9) · [Enterprise Foundations](../F-ENTERPRISE-FOUNDATIONS.md)
 > (F0 observability, F6 migrations, F8 supply-chain) · existing studio checklist
-> [`../OWNER-ACTIONS.md`](../OWNER-ACTIONS.md). Sibling sections referenced inline:
+> `OWNER-ACTIONS.md` (removed with Code Studio, ADR 0005). Sibling sections referenced inline:
 > [05 pricing](./05-business-model-pricing.md), [26 schema](./26-data-model-schema.md),
 > [30 integrations](./30-integrations-framework.md), [31 deploy adapters](./31-deploy-adapters.md),
 > [33 sessions/identity](./33-sessions-identity.md), [35 security](./35-security-threat-model.md),
@@ -21,7 +21,7 @@ decisions, and GA approvals.
 
 It supersedes nothing — it **consolidates** what is scattered across the Master Plan §12
 table, the per-epic "Owner action" lines (A0–A9), and the live studio checklist in
-[`../OWNER-ACTIONS.md`](../OWNER-ACTIONS.md) — and adds the items the deep spec sections
+`OWNER-ACTIONS.md` — and adds the items the deep spec sections
 surfaced after the plan was written (Sentry, `audit_log`/`user_devices`/`sessions`
 migrations, the `VENTURES_*` flags, per-venture BYO).
 
@@ -270,7 +270,7 @@ which is exactly why budgets + quotas + the kill switch (A0) ship *before* the e
 |---|---|
 | Per-epic owner-action lines (A0–A9) | [Master Plan §9](../00-MASTER-PLAN.md#9-the-epic--sprint-backlog) |
 | Consolidated plan-level table | [Master Plan §12](../00-MASTER-PLAN.md#12-owner-actions) |
-| Live studio checklist (P0/P1/P2) | [`../OWNER-ACTIONS.md`](../OWNER-ACTIONS.md) |
+| Live studio checklist (P0/P1/P2) | `OWNER-ACTIONS.md` |
 | Pricing, markup, plans, credits | [05](./05-business-model-pricing.md) · [40](./40-cost-finops.md) · [41](./41-billing-metering.md) |
 | Migrations (ordered M1–M6) | [26 §26.13](./26-data-model-schema.md) |
 | Auth/session/device tables | [33](./33-sessions-identity.md) |
@@ -284,5 +284,5 @@ which is exactly why budgets + quotas + the kill switch (A0) ship *before* the e
 
 > **Maintenance rule** (per [44 §44.3](./44-cicd-release.md) + [OPERATING-MODEL.md](../OPERATING-MODEL.md)):
 > whenever a new owner action or deferred validation appears during a build, add it **here**
-> *and* to [`../OWNER-ACTIONS.md`](../OWNER-ACTIONS.md). This table is the source of truth
+> *and* to `OWNER-ACTIONS.md`. This table is the source of truth
 > for "what still needs the human."

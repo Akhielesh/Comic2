@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import type { AssistantLimitInfo } from '../../../apiTypes.js';
 import { getBillingSummary } from '../services/billingLedger.js';
+import { requesterLine } from './rateLimit.js';
 
 const GUEST_LIMIT = 5;
 const GUEST_WINDOW_MS = 60 * 60 * 1000;
@@ -76,7 +77,7 @@ const setLimitHeaders = (res: Response, info: AssistantLimitInfo) => {
 export const assistantLimits = async (req: Request, res: Response, next: NextFunction) => {
   const requester = req.user;
   if (!requester) {
-    const key = `assistant:guest:${req.ip || 'unknown'}`;
+    const key = `assistant:guest:${requesterLine(req.ip)}`;
     const bucket = resolveBucket(key, GUEST_LIMIT, GUEST_WINDOW_MS);
     const info: AssistantLimitInfo = {
       scope: 'guest',

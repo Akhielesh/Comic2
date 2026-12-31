@@ -28,7 +28,7 @@ Browser
                   backend → Supabase  (Postgres + Auth + Storage)          [Pro]
                   backend → LLM providers (OpenRouter / NVIDIA / Gemini / BYOK)
                   backend → data-connector APIs (budget-metered)
-                       ↳ Yahoo / Stooq / FiscalData → dreamstream-data-egress Worker
+                       ↳ Yahoo / FiscalData → dreamstream-data-egress Worker
                   backend → dreamstream-email Worker (HMAC) → Cloudflare Email
   /live-api/* → dreamstream-live Worker → EventRoom DO + R2 (dreamstream-live)
                                        → MonitorRoom DO (baby monitor: signaling, alerts, Web Push)
@@ -91,7 +91,7 @@ removed, which is what prompted the move. Railway stays configured as a dormant 
 | KV namespaces | **0** |
 | Durable Objects | `EventRoom`, `MonitorRoom`, `UserLine`, `CallRoom` (live-worker), `Backend` (api-proxy, container-backed) — all SQLite |
 | Analytics Engine | `stream_usage` (live-worker binding `STREAM_USAGE`: room usage points, daily activity marks, privacy-safe signal counts); `csp_reports` (Pages binding `CSP_REPORTS`, added by the owner — ADR 0006 owner checklist §6c). Read by Admin → Costs with the read-only analytics token |
-| Pages | `dreamstreamstudio.ai` (frontend). `comic2.pages.dev` (the production alias) and `www.` only **301** to it, keeping path + query (2026-10-22: one host, one sign-in — sessions are per host); preview/branch deploys (`<hash>.comic2.pages.dev`) still serve. **Pages Functions:** the middleware (`functions/_middleware.ts`) — those host redirects, the page half of the AI-agent gate, and (ADR 0006 WS-1) the security headers on every page: HSTS, nosniff, Referrer-Policy, Permissions-Policy, and a Content-Security-Policy that is Report-Only everywhere until `ENFORCE_LIVE` enforces it on Stream Studio; `public/_routes.json` keeps it off the other static assets, so it runs on page loads and for the voice engine (static assets get their headers from `public/_headers`). It also serves **`/ort/<onnxruntime-web version>/`**, the private voice model's engine (4 files, 36.6 MB: a 12.9 MB and a 23.6 MB `.wasm`, each under Pages' 25 MiB file limit, plus their `.mjs`; built into `dist/` by `vite.config.ts`, pinned by SHA-256 in `services/dictation/ortRuntime.ts`): only the pinned version's four files are passed to the asset server, checked by their first bytes, and sent with their content type, immutable caching and no CORS grant; anything else under `/ort/` is a 404, never the SPA page. About two streamed Function requests per browser per engine version; `public/_headers` must hold no rule for `/ort` (`docs/features/voice-dictation.md`). The same code serves **`/pyodide/<version>/`**, the Python runtime of the chat's code playground (Pyodide; 5 files, 13.5 MB, about 6 MB over the wire, the largest a 9.6 MB `.wasm`): copied at build time from the `pyodide` npm package (the backend sandbox's dependency, one exact version for both) and pinned by SHA-256 in `services/pyodideRuntime.ts`; five Function requests per browser on its first Python run, cached `immutable` after that; no rule for `/pyodide` in `public/_headers` and no exclude in `_routes.json` (`docs/features/component-library.md` § Python runtime). Nothing is loaded from a CDN for either. Plus `functions/csp-report.ts` (`POST /csp-report`): counts CSP violation reports by app, directive and blocked origin — never a URL — into the optional `CSP_REPORTS` Analytics Engine binding. **Static AI model:** `/models/yamnet/yamnet-v1.onnx` (16 MB, Apache-2.0, cached `immutable`) + ONNX Runtime WASM in `/assets` (13 MB / 24 MB, under Pages' 25 MiB file limit) — the baby monitor's on-device sound model (`docs/features/baby-monitor.md`). |
+| Pages | `dreamstreamstudio.ai` (frontend). `comic2.pages.dev` (the production alias) and `www.` only **301** to it, keeping path + query (2026-10-22: one host, one sign-in — sessions are per host); preview/branch deploys (`<hash>.comic2.pages.dev`) still serve. **Pages Functions:** the middleware (`functions/_middleware.ts`) — those host redirects, the page half of the AI-agent gate, and (ADR 0006 WS-1) the security headers on every page: HSTS, nosniff, Referrer-Policy, Permissions-Policy, and a Content-Security-Policy that is Report-Only everywhere until `ENFORCE_LIVE` enforces it on Stream Studio; `public/_routes.json` keeps it off the other static assets, so it runs on page loads and for the voice engine (static assets get their headers from `public/_headers`). It also serves **`/ort/<onnxruntime-web version>/`**, the private voice model's engine (4 files, 36.6 MB: a 12.9 MB and a 23.6 MB `.wasm`, each under Pages' 25 MiB file limit, plus their `.mjs`; built into `dist/` by `vite.config.ts`, pinned by SHA-256 in `services/dictation/ortRuntime.ts`): only the pinned version's four files are passed to the asset server, checked by their first bytes, and sent with their content type, immutable caching and no CORS grant; anything else under `/ort/` is a 404, never the SPA page. About two streamed Function requests per browser per engine version; `public/_headers` must hold no rule for `/ort` (`docs/features/voice-dictation.md`). The same code serves **`/pyodide/<version>/`**, the Python runtime of the chat's code playground (Pyodide; 5 files, 13.5 MB, about 6 MB over the wire, the largest a 9.6 MB `.wasm`): copied at build time from the `pyodide` npm package (the backend sandbox's dependency, one exact version for both) and pinned by SHA-256 in `services/pyodideRuntime.ts`; five Function requests per browser on its first Python run, cached `immutable` after that; no rule for `/pyodide` in `public/_headers` and no exclude in `_routes.json` (`docs/features/component-library.md` § Python runtime). And **`/pdfjs/<version>/`**, what the PDF reader needs to draw (186 files, 4.0 MB together: character maps, stand-in fonts, picture decoders): copied at build time from the `pdfjs-dist` package, pinned by one SHA-256 over all of them in `services/reader/pdfAssets.ts`, checked by their first bytes and cached `immutable`; a browser asks only for the few a file needs, one Function request each; no rule for `/pdfjs` in `public/_headers`. The parser's own worker (`/assets/pdf.worker-<hash>.mjs`) is sent with a policy that lets it reach nothing. Nothing is loaded from a CDN for any of the three. Plus `functions/csp-report.ts` (`POST /csp-report`): counts CSP violation reports by app, directive and blocked origin — never a URL — into the optional `CSP_REPORTS` Analytics Engine binding. **Static AI model:** `/models/yamnet/yamnet-v1.onnx` (16 MB, Apache-2.0, cached `immutable`) + ONNX Runtime WASM in `/assets` (13 MB / 24 MB, under Pages' 25 MiB file limit) — the baby monitor's on-device sound model (`docs/features/baby-monitor.md`). |
 
 ---
 
@@ -106,7 +106,7 @@ All 4 are `compatibility_date: 2026-01-01`. Routes are carved out of the
 | **dreamstream-api** | `api-proxy/` | `dreamstreamstudio.ai/api/*`, `stream.dreamstreamstudio.ai/api/*` (+ `dreamstream-api.akhieleshsrirangam.workers.dev`) | **Container** `Backend` via DO `BACKEND`; D1 `BACKEND_ENV` → `dreamstream-backend-env` (secrets); D1 `AGENT_DB` → `akhielesh-portfolio-analytics` (agent log only); vars `BACKEND_TARGET` (`container`\|`origin`), `BACKEND_ORIGIN` (Railway, dormant) + the backend's non-secret config | Same-origin front door **and host** of the Express backend: forwards `/api/*` to the single `Backend` container instance (`src/backend.ts`; boots on demand, sleeps after 15 min idle); sets `X-Forwarded-For` from `CF-Connecting-IP`; pass-through (no auth); retryable 503 JSON while the container starts or if it can't. Every string var/secret on the Worker (except `BACKEND_*`) becomes container env, merged over the D1 rows (`src/backendEnv.ts`). Also the **AI-agent gate** (2026-10): answers `/api/agent-gate` (check-in page) and `/api/agent-gate/checkin` (50 questions / answers) itself, and returns 403 to known AI agents on every other `/api/*` — so agents never reach or wake the backend. Visits + answers are logged to `agent_visits` / `agent_checkins` with `site = dreamstreamstudio.ai`. |
 | **dreamstream-live** | `live-worker/` | `dreamstreamstudio.ai/live-api/*`, `stream.dreamstreamstudio.ai/live-api/*` | DO `EVENT_ROOM` (`EventRoom`), DO `MONITOR_ROOM` (`MonitorRoom`), DO `USER_LINE` (`UserLine`), DO `CALL_ROOM` (`CallRoom`), R2 `LIVE_BUCKET` (`dreamstream-live`), Analytics Engine `STREAM_USAGE` (`stream_usage`), vars `ALLOWED_ORIGINS`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`; optional secrets `TURN_KEY_ID` / `TURN_KEY_API_TOKEN` (set since 2026-10-22), `TURN_TAG_SALT`; ADR 0006 Phase 0 (each feature dormant until set): `DEVICE_TOKEN_JWK`, `ACT_TOKEN_KEY`, `SECURITY_HOOK_SECRET`, `OPS_KEY`, later `APNS_*` / `FCM_SA_JSON`; rate-limit bindings `RL_WS` / `RL_GUEST` / `RL_GUEST_NID` / `RL_EVENT` (WS-7). Secrets and rotation: `live-security-runbook.md` §1 | Live-stream API. R2 segment rail (zero egress). EventRoom DO = chat/presence/lobby/moderation/WebRTC signaling; creating an event requires a signed-in Live member (Supabase RPC check). MonitorRoom DO = the **baby monitor** (2026-10): P2P WebRTC signaling between a camera device and viewers (video goes device to device and is never recorded; only when P2P can't connect does a low-rate relay picture pass through the DO's memory, never stored), family calls (2026-10: lines per nursery, plus `UserLine` per member and `CallRoom` per direct call — DO migration v3), sound/vision/offline alerts, incidents with on-duty routing + escalation, sleep tracking, Web Push (VAPID keys generated and kept in the DO), history in the DO's own SQLite (events 90 d, per-minute sound/motion rows 31 d, incidents, sleep sessions) and `GET /api/monitor/:nid/export` (CSV, bearer token); every socket is authorised against `monitor_my_role` in Supabase. DO **alarm** janitor purges segments @24h, recordings @7d (keeps R2 bounded). |
 | **dreamstream-email** | `email-worker/` | none (`*.workers.dev`) | `send_email` binding `EMAIL`, secrets `EMAIL_HMAC_SECRET` + `SUPABASE_AUTH_HOOK_SECRET` + `SECURITY_HOOK_SECRET` (ADR 0006), vars `EMAIL_FROM`/`SUPABASE_VERIFY_URL`/`SECURE_ACCOUNT_PAGE`/brand | Transactional email. `POST /send` (HMAC `x-email-signature`); `POST /auth-hook` = Supabase Send Email Hook (Standard Webhooks sig; also the security notifications — password / email changed, MFA added or removed, identity linked); `POST /security` = new-sign-in alerts from the Supabase access-token hook via `pg_net` (`x-ds-signature`, ±5 min; 503 without the secret). Caps live in backend config (200/day, 2500/mo). |
-| **dreamstream-data-egress** | `data-egress/` | `dreamstreamstudio.ai/egress/*` | optional secret `EGRESS_SHARED_SECRET` | HTTPS GET relay for **exactly 3 allowlisted hosts** (Yahoo Finance, Stooq, Treasury FiscalData) when the backend's datacenter IP is blocked. `x-egress-key` equality gate. Load-bearing for finance widgets. |
+| **dreamstream-data-egress** | `data-egress/` | `dreamstreamstudio.ai/egress/*` | optional secret `EGRESS_SHARED_SECRET` | HTTPS GET relay for **2 allowlisted sources** (Yahoo Finance, Treasury FiscalData) when the backend's datacenter IP is blocked. `x-egress-key` equality gate. Load-bearing for finance widgets. |
 
 > **`dreamstream-studio` is retired** (Code Studio's sandbox Worker: `*.dreamstreamstudio.ai/*`
 > previews, Container `Sandbox` on `standard-3`). Its code (`studio-worker/`) and deploy workflow
@@ -248,15 +248,23 @@ Container in 2026-10 (`adminak/` in `Akhielesh/Akhielesh`); the site Worker fall
 
 ### What holds memory while awake (unchanged from the Railway era)
 - **What holds memory 24/7 (= the dominant cost):**
-  - **Pyodide** (`server/src/services/pyodideRunner.ts`) — CPython-in-WASM, one reused
-    instance, packages loaded **on demand** (`loadPackagesFromImports`). WASM linear memory
-    never shrinks → eager preloading pandas/numpy would permanently pin ~500 MB. **Never
-    re-add eager preload.**
+  - **Pyodide** (`server/src/services/pyodideRunner.ts`) — CPython-in-WASM, one instance at a
+    time, given up when the turn that used it ends. It runs in a process of its own
+    (`services/python/process.ts`) with none of the server's settings, no network, no writing, and
+    448 MB for Python at most (about 700 MB in all): a script that needs more gets a memory error,
+    and when the machine runs short that process ends, not the server. Packages load **on demand**, when a script imports
+    them. WASM linear memory never shrinks → eager preloading pandas/numpy would permanently pin
+    ~500 MB. **Never re-add eager preload.** The package files (about 20 MB) are in the image:
+    `server/assets/python` plus what `download.mjs` fetches and checks by SHA-256 at build time. If
+    that fetch fails the image still builds, and the server fetches a package when a script needs it.
   - `sharp` (image processing), in-process model catalog (~440 KB JSON), Express + routers.
 - **Cost posture:** the container sleeps 15 min after the last *request* (outbound traffic
   doesn't keep it awake, unlike Railway App-Sleeping); **no Redis** on the backend
   (`REDIS_URL` unset — a live Redis is an extra always-on bill); background timers
   (`providerUsage` flush, `modelCatalog` refresh) are `.unref()`'d and idle-silent.
+- **A restart** (SIGTERM on a deploy) has 25 s (`SHUTDOWN_DRAIN_MS`, `server/src/index.ts`): Comic
+  Studio sessions are saved, and chat answers still being written get 17 s to finish, also those
+  nobody is connected to. The rest are stopped then, so what each spent is recorded.
 - **Ephemeral disk:** like Railway (no volume), nothing on local disk survives a sleep — all
   durable state is in Supabase.
 - **Optional separate processes** (`ventures:worker`, `connectors:worker`) — these *do*
@@ -275,7 +283,7 @@ Container in 2026-10 (`adminak/` in `Akhielesh/Akhielesh`); the site Worker fall
   client for Auth + owner-scoped tables only.
 - **Auth:** `requireAuth` validates Bearer JWT; `optionalAuth` fails open. Username login via
   DB triggers (`resolve_email_from_username`).
-- **Schema:** 100 idempotent `server/sql/*.sql` files, applied **manually** (no runner).
+- **Schema:** 101 idempotent `server/sql/*.sql` files, applied **manually** (no runner).
   Several tables predate their SQL files (`user_settings`, `projects`, `profiles`,
   `studio_runs`, `user_api_keys`) — reconcile against live, don't assume a blank slate.
   Order matters where a file patches another's functions. **`comic_release_schedule.sql`** (PUB-5, scheduled
@@ -288,8 +296,14 @@ Container in 2026-10 (`adminak/` in `Akhielesh/Akhielesh`); the site Worker fall
   2026-12-30) goes on after `comic_publications.sql`, `comic_reader_library.sql`, `comic_release_schedule.sql` and
   `social_foundation.sql`, and refuses a database without them. It only adds (a closed table, a private view, three
   functions for signed-in people, one trigger on `notifications`). Harness:
-  `server/sql/tests/comic_creator_blocks.test.sql`.
-- **Storage:** Supabase Storage holds live Comic artwork and private references. The dedicated backup Worker copies both buckets to a private Cloudflare R2 archive every six hours.
+  `server/sql/tests/comic_creator_blocks.test.sql`. **`chat_library_files.sql`** (books and documents in Chat's library;
+  **not applied yet**) stands alone: it needs only `auth.users` and Storage, and may go on at any time. It adds the
+  private bucket `chat-library` (no storage policy, 50 MB a file), the closed tables `chat_library_items`,
+  `chat_library_highlights`, `chat_library_usage` and `chat_library_holds`, and functions for the server alone. It stops
+  and applies nothing when a storage policy would reach that bucket, and names the policy. Until then `/api/library`
+  answers `storage_disabled` and the library lives on the device. Harness:
+  `server/sql/tests/chat_library_files.test.sql`.
+- **Storage:** Supabase Storage holds live Comic artwork and private references. The dedicated backup Worker copies both buckets to a private Cloudflare R2 archive every six hours. Once its SQL is applied, a third bucket, `chat-library`, holds the books and documents people keep: 500 MB for one person unless `LIBRARY_LIMIT_MB` says otherwise. The backup does not copy it.
 - **RLS:** every table has RLS on, in three tiers — owner-scoped (client-direct OK),
   public-read, and service-role-only (`revoke all from anon, authenticated`).
 - **Settings › Contact (CONTACT-1):** the browser never writes `public.contact_messages`
@@ -318,30 +332,39 @@ Hunyuan, xAI — all optional / BYOK. Key-pooling + circuit breaker for OpenRout
 Pixazo/Flux (`PIXAZO_API_KEY`), Ideogram (`IDEOGRAM_API_KEY`), Gemini image, NVIDIA image.
 
 ### Data connectors (all optional; degrade honestly)
-- **Web search chain** (`ai/tools/search.ts`): Tavily → Brave → Serper → Google CSE →
-  **SearXNG** (`SEARXNG_URL`) → DuckDuckGo → Bing → Wikipedia. **Works with zero keys.**
-- **Finance:** US equities Yahoo → Alpaca IEX → Stooq; crypto CoinGecko
+- **Web search** (`ai/tools/search.ts`): own **SearXNG** (`SEARXNG_URL`), then Tavily, Brave or Exa
+  (whichever has most of its month left; settled subjects ask the free sources first) → Serper →
+  DuckDuckGo → Bing → public SearXNG → Wikipedia. **Works with zero keys.**
+- **Pictures** (`ai/tools/imageSearch.ts`): DuckDuckGo → Wikimedia Commons → Openverse (`OPENVERSE_CLIENT_ID`).
+- **Finance:** US equities Yahoo → Alpaca IEX; indices and commodities Yahoo → FRED; crypto CoinGecko
   (`COINGECKO_API_KEY` + `COINGECKO_API_PLAN` — **Basic is $35/mo** for commercial display);
-  FX Frankfurter/ECB (keyless); macro Treasury FiscalData (keyless), FRED (`FRED_API_KEY`),
-  Finnhub (`FINNHUB_API_KEY`).
+  FX Frankfurter → exchange-api CC0 files (keyless); macro Treasury and FiscalData (keyless), BIS policy
+  rates (keyless), FRED (`FRED_API_KEY`), Finnhub (`FINNHUB_API_KEY`); company filings SEC EDGAR (keyless).
 - **Weather/geo/places/travel:** MET Norway → Open-Meteo; Nominatim; Foursquare → OSM
-  Overpass; Amadeus flights; OSRM; IPinfo for `ip_lookup` (no keyless fallback); Wikidata country facts; Jina Reader.
-- **Other keys in code (not yet in the 58-var set):** `NASA_API_KEY`, `GITHUB_TOKEN`,
-  `YOUTUBE_API_KEY`, `NANGO_SECRET_KEY`/`NANGO_HOST`.
+  Overpass; Ignav and Travelpayouts flights; OSRM; IPinfo for `ip_lookup` (no keyless fallback); Wikidata country facts; Jina Reader.
+- **Trip planner** (`ai/trip/`, `lib/travel/`): the sources above, and Ferryhopper, Google Routes (`GOOGLE_MAPS_API_KEY`),
+  LiteAPI and SerpApi for rooms (both keys unset), Wikivoyage, past weather from Meteostat and NASA POWER, the travel
+  advice of the UK and the US. Without a key it reads pages and links the operator.
+- **The other cards:** Shopify's catalog, openFDA, CPSC, NHTSA, RxNorm, DailyMed, fueleconomy.gov, EIA, HUD, Crossref,
+  OpenAlex, Open Library, Internet Archive, CheapShark, NOAA, CelesTrak and more, most of them without a key.
+- **Every source with its licence, limits and key:** `docs/DATA_CONNECTORS.md`. Every key: `ENV_MATRIX.md`.
 
 ### Cost guardrails (well-architected — keep these)
 - **Per-provider budgets** (`lib/providerUsage.ts`): per-minute + per-day caps under each
-  free tier; breach → `ProviderBudgetError` → tool degrades to the next provider, never
-  burning quota. Override via `PROVIDER_BUDGETS` JSON.
-- **Platform USD allowance** (`services/platformAllowance.ts`):
-  `PLATFORM_MONTHLY_ALLOWANCE_USD` (default **$5/user/mo**) caps only platform-funded
-  providers (`openrouter`, `gemini`, `nvidia`); BYOK never counts; fails open.
+  free tier, and a month cap for plans that count by the month (read back from
+  `provider_usage_daily` at start-up); breach → `ProviderBudgetError` → tool degrades to the next
+  provider, never burning quota. Override via `PROVIDER_BUDGETS` JSON.
+- **Usage budgets** (`services/platformAllowance.ts`): a person's budget is their own row in
+  `user_usage_budgets`, else `PLATFORM_ALLOWANCE_DEFAULT_USD` (default **$10**, once and not per month). It counts only
+  what runs on the server's keys; a person's own keys never count.
 - Account-wise usage logged to Supabase `provider_usage_log` (60 s flush);
   `GET /api/usage/providers`.
 
 ### Data-egress relay
-`fetchDirectThenEgress` retries the 3 allowlisted finance hosts through
-`dreamstream-data-egress` (gated by `DATA_EGRESS_URL` + `DATA_EGRESS_SECRET`).
+`fetchDirectThenEgress` retries the two allowlisted sources through
+`dreamstream-data-egress` (gated by `DATA_EGRESS_URL` + `DATA_EGRESS_SECRET`): Yahoo Finance
+(`query1`, `query2` and `fc` under `yahoo.com`) and Treasury FiscalData. The lists in
+`data-egress/src/relay.ts` and `server/src/lib/egressProxy.ts` stay the same.
 Frankfurter/CoinGecko do **not** route through it.
 
 ---
@@ -357,7 +380,7 @@ Frankfurter/CoinGecko do **not** route through it.
 > session come from the **web environment**, not this repo's `.mcp.json`.
 
 **App runtime MCP layer** (different thing — the product's own feature):
-- MCP **client** (`ai/tools/mcpClient.ts`) with ~13 curated servers (`mcpCatalog.ts`:
+- MCP **client** (`ai/tools/mcpClient.ts`) with 12 curated servers (`mcpCatalog.ts`:
   Context7, HuggingFace, Cloudflare, DeepWiki, …).
 - Outbound MCP **endpoint** `/api/connect`, gated by `MCP_OUTBOUND_TOKEN`.
 - Optional self-hosted agent-tool sidecars for chat (`deploy/studio-tools/docker-compose.yml`):
@@ -370,8 +393,21 @@ Frankfurter/CoinGecko do **not** route through it.
 See the diagram in §0. Notable cross-service calls:
 - Pages → `dreamstream-api` Worker → `Backend` container (same-origin `/api/*`).
 - Backend → Supabase (service-role) for tables/auth/storage.
-- Backend → finance APIs, with Yahoo/Stooq/FiscalData failover via `data-egress`.
+- Backend → finance APIs, with Yahoo/FiscalData failover via `data-egress`.
 - Backend → `email-worker` (HMAC) for mail.
+- Backend → any public https host, when a signed-in person opens a file by its link in the reader (`POST /api/files/open`,
+  `server/src/routes/files.ts`): one file of at most 25 MB is passed through as it arrives, with the library fetcher's
+  address rules; nothing is stored, no cookie or referrer goes out, and there is no timer.
+- Chat page → `/api/library`: the books and documents kept with the account (§4). Signed in, bound to the owner, 20 saves
+  a minute and 200 a day, 120 small changes a minute. A save by address fetches that address once.
+- Chat page → `/api/chat/compact` (sums up the older messages of a long chat) and `/api/chat/trip-ways` (travel times a
+  map service only lends, asked for the journeys of a saved trip board as they come into sight: 12 a minute, 40 a day). Both, and the chat's own
+  requests for a title, follow-ups and memory, count against a limit of their own (`chat-helper`), so one question counts
+  as one request.
+- Shopify's catalog → `/ucp-agent.json` on Pages: a small public file that says which requests the product finder makes.
+  It is served as a plain file, outside the Pages middleware.
+- Browsers → Pages `/pdfjs/<version>/…`: fonts and tables the PDF reader fetches while it draws, checked and served by the
+  middleware like the voice and Python runtimes. The workers that read a file get a policy of their own without network.
 - `live-worker` → EventRoom DO + R2 for live segments; → MonitorRoom DO for the baby monitor;
   → Supabase RPCs (`live_me`, `monitor_my_role`) with the caller's JWT.
 - Supabase Auth "Send Email Hook" → `email-worker` `/auth-hook`.
@@ -458,3 +494,5 @@ no Supabase Edge Functions.** Treat the autopilot specs as target design only.
 | 2026-12-18 | **Scheduled releases (PUB-5) applied:** `comic_release_schedule` migration on the Comic project, at the owner's request. The file now also matches the live form of `comic_discover_list` (its slug list re-checks the rating, and unrated comics are listed); a first try against the older anchors aborted and rolled back with nothing changed. The server's column probe turns scheduling on within five minutes. |
 | 2026-12-30 | **Block this creator (IOS-4), SQL written, not applied:** `server/sql/comic_creator_blocks.sql` adds the closed table `public.comic_creator_blocks`, three functions the iOS app asks through PostgREST (`comic_block_creator`, `comic_unblock_creator`, `comic_blocked_creators`) and a trigger that keeps no like notification between two people of whom one has blocked the other. Apply order in §4; the checks to run afterwards are at the end of the file. No env var, no Worker, no backend route, no timer. |
 | 2026-12-30 | **Three waiting steps applied, at the owner's request** (migrations on the Comic project): `comic_private_audio` (the private bucket takes `audio/wav`, so a Table read's recordings can be saved), `comic_creator_blocks` (the line above), and `account_deletion` (Delete my account, with its 30-day grace). Before the last one, a rehearsal on a local copy of production's structure showed that the purge missed older tables whose keys have no `ON DELETE` there; the file names them now, and its last comment has the query that lists them. No env var, no Worker, no timer. Still waiting: `apple_login.sql`, `house_comics.sql`. |
+| 2026-12-31 | **Files from the web open in the app:** `POST /api/files/open` on the backend passes one file through to the reader (§7). Signed in only, with its own limits (20 a minute, 150 an hour and 300 a day by person, three at once). No env var, no Worker, no table, no timer; it uses the container's own egress only while a file is on its way. |
+| 2026-12-31 | **Trip planner, widgets, readers and library, prepared for release:** new backend routes `/api/library`, `/api/chat/compact` and `/api/chat/trip-ways` beside `/api/files/open`; `/api/recipes` now asks for access to Chat Studio, as the chat does; a limit of its own for what the chat asks by itself (§7). Python runs in a process of its own inside the backend container, with its package files in the image (§3). Provider counts are read back once when the server starts, so month limits hold over a restart. Pages serves `/pdfjs/<version>/` and `/ucp-agent.json`. The `dreamstream-data-egress` Worker relays two sources, Yahoo Finance and Treasury FiscalData (§5). **SQL written, not applied:** `server/sql/chat_library_files.sql` (private bucket `chat-library`, four closed tables; §4). New optional env vars, all with a default or unset: `ENV_MATRIX.md`. No new paid service, no new Worker, no timer. |

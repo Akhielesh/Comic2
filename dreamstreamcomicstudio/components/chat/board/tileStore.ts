@@ -9,6 +9,7 @@ import type { BoardTile } from '../../../shared/board/types';
 import { tileIdentityOf } from '../../../shared/board/ops';
 import { refreshArtifact, type RefreshArtifactResult } from '../../../services/chatApi';
 import { isTileLookedUp, loadTiles, peekTile, putTile } from '../../../services/board/tileCache';
+import { onTileWipe, tileEra } from '../../../services/board/tileWipe';
 import { describeEmptyRead, describeReadError, type TileFailure } from '../../../services/board/tileFailure';
 import { changeBetween, type TileChange } from './tileFace';
 
@@ -72,7 +73,9 @@ const fail = (id: string, next: TileLive) => {
 const ask = (key: string, tile: Asks): Promise<RefreshArtifactResult> => {
   const already = running.get(key);
   if (already) return already;
-  const request = refreshArtifact(tile.tool, tile.args).finally(() => running.delete(key));
+  const request = refreshArtifact(tile.tool, tile.args).finally(() => {
+    if (running.get(key) === request) running.delete(key);
+  });
   running.set(key, request);
   return request;
 };
@@ -103,6 +106,7 @@ export const tileStore = {
 
   async read(id: string, tile: Asks): Promise<void> {
     const key = tileIdentityOf(tile);
+    const asked = tileEra();
     const before = states.get(id) ?? { ...EMPTY, key };
     set(id, { ...before, key, phase: 'loading', failure: undefined, since: before.phase === 'loading' && before.key === key && before.since ? before.since : Date.now() });
     try {
@@ -110,7 +114,7 @@ export const tileStore = {
       const artifact = result.artifacts?.find((a) => a.type === EXPECTED[tile.tool]) ?? result.artifacts?.[0];
       const asOf = result.asOf ?? new Date().toISOString();
       // Kept under its own question either way: the answer is right, even when this tile has moved on.
-      if (artifact) putTile(tile, { artifact: { type: artifact.type, data: artifact.data }, asOf });
+      if (artifact) putTile(tile, { artifact: { type: artifact.type, data: artifact.data }, asOf }, asked);
       const now = states.get(id);
       if (!now || now.key !== key) return;
       if (!artifact) return fail(id, { ...now, failure: describeEmptyRead(result.notice?.message || result.summary) });
@@ -162,6 +166,13 @@ export const tileStore = {
     version += 1;
   }
 };
+
+// A sign-out: what no tile on the page shows any more goes with the saved cards, and an answer still on its way to the
+// person who left is not given to the next one who asks the same.
+onTileWipe(() => {
+  running.clear();
+  for (const id of states.keys()) if (!listeners.has(id)) tileStore.forget(id);
+});
 
 export const useTileLive = (id: string): TileLive => {
   const subscribe = useCallback((listener: () => void) => tileStore.subscribe(id, listener), [id]);

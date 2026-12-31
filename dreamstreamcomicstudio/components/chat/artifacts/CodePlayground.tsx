@@ -1,172 +1,136 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Terminal, Play, Loader2, AlertTriangle, RotateCcw, Undo2, Copy, Check } from 'lucide-react';
-import { runJavaScript, type JsRunResult } from '../../../services/jsRunner';
-import { runPython, isPythonRuntimeLoaded } from '../../../services/pyRunner';
+import React, { useMemo, useState } from 'react';
 import type { CodeExerciseArtifact } from '../../../apiTypes';
-import { Button } from '../../ds/Button';
-import { IconButton } from '../../ds/IconButton';
-import { toast, type ToastHandle } from '../../ds/Toast';
-import { TONE_TEXT } from '../studioDesign';
-import { Surface, SurfaceTitle, Badge } from './kit';
+import { cn } from '../../../lib/utils';
+import { runJavaScript, type JsRunResult } from '../../../services/jsRunner';
+import { isPythonRuntimeLoaded, runPython } from '../../../services/pyRunner';
+import { Icon } from '../../icons';
+import { FADE_IN, STATUS_INK, WIDGET_BODY, WIDGET_LABEL, WIDGET_LEAD } from '../studioDesign';
+import { Glance, Surface, SurfaceBody, useCompact, useWidgetView } from './kit';
+import { CodeEditor } from './learn/CodeEditor';
+import { codeLang } from './learn/codeTokens';
+import { exerciseId, judge, readChecks, readError, solvedWords, withChecks, type CheckResult } from './learn/exercise';
+import { Checks, EditorBar, ErrorNote, HintsAndSolution, useExercise } from './learn/ExerciseParts';
+import { AskButton, CardHead, RichLine } from './learn/parts';
 
-// An interactive code playground the AI generates for learning. The user writes code and
-// runs it in a sandboxed Web Worker — real output, real errors — so they actually
-// practise rather than just read. JavaScript and Python execute live (Python via Pyodide,
-// lazy-loaded on first run); other languages render the starter read-only with a note.
+// Code someone writes and runs while learning. JavaScript runs in a worker of the browser, Python in the runtime the
+// app brings along; other languages are shown and not run. The checks read the code's own names after each run and say
+// in words what holds. Nothing is sent to a server.
 
-const JS_LANGS = new Set(['javascript', 'js', 'node', 'nodejs', '']);
-const PY_LANGS = new Set(['python', 'py', 'python3']);
+interface Outcome {
+  run: JsRunResult;
+  results: CheckResult[] | null;
+}
 
 export const CodePlayground: React.FC<{ data: CodeExerciseArtifact }> = ({ data }) => {
-  const lang = (data.language || 'javascript').toLowerCase();
-  const isPython = PY_LANGS.has(lang);
-  const canRun = JS_LANGS.has(lang) || isPython;
-  const defaultStarter = isPython ? '# write Python here\nprint("hello")' : '// write JavaScript here\nconsole.log("hello");';
-  const [code, setCode] = useState(data.starterCode || defaultStarter);
-  const [result, setResult] = useState<JsRunResult | null>(null);
+  const compact = useCompact();
+  const lang = codeLang(data.language);
+  const runs = lang === 'javascript' || lang === 'python';
+  const starter = data.starterCode || (lang === 'python' ? '# write Python here\nprint("hello")' : lang === 'javascript' ? '// write JavaScript here\nconsole.log("hello");' : '');
+  const tests = useMemo(() => (data.tests ?? []).filter((t) => t?.say && (t.expr || t.prints)), [data.tests]);
+  const exercise = useExercise(useMemo(() => exerciseId(['code', data.title, data.task, starter]), [data.title, data.task, starter]), starter);
+  const [last, setLast] = useWidgetView<Outcome | null>('run', null);
   const [running, setRunning] = useState(false);
-  const [copied, setCopied] = useState(false);
-
-  const starter = data.starterCode || defaultStarter;
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* clipboard unavailable */ }
-  };
-
-  // Reset is one tap away from the person's own edits, so it is never silent: the starter comes back with an Undo
-  // that puts their code back, in a toast (the app's one slot) and in the Reset button itself, which turns into "Undo
-  // reset" so a keyboard keeps its focus there and reaches the Undo where it is. Either Undo only lasts while the reset
-  // is the latest change: the next edit ends both, so it can never throw away what was typed after the reset.
-  // Nothing to reset and nothing to undo → the button is off.
-  const [undoCode, setUndoCode] = useState<string | null>(null);
-  const resetToast = useRef<ToastHandle | null>(null);
-  const endUndo = () => {
-    setUndoCode(null);
-    resetToast.current?.dismiss();
-    resetToast.current = null;
-  };
-  // A playground that leaves the page takes its Undo with it.
-  useEffect(() => () => resetToast.current?.dismiss(), []);
-  const edited = code !== starter;
-  const restore = (before: string) => {
-    setCode((cur) => (cur === starter ? before : cur));
-    endUndo();
-  };
-  const reset = () => {
-    if (!edited) return;
-    const before = code;
-    setCode(starter);
-    setUndoCode(before);
-    resetToast.current = toast({
-      title: 'Code reset to the starter',
-      tone: 'active',
-      action: { label: 'Undo', onClick: () => restore(before) }
-    });
-  };
-  const edit = (next: string) => {
-    setCode(next);
-    if (undoCode !== null) endUndo();
-  };
 
   const run = async () => {
-    if (!code.trim() || running || !canRun) return;
+    if (!exercise.code.trim() || running || !runs) return;
     setRunning(true);
-    setResult(null);
+    const mark = `@@checks-${Math.random().toString(36).slice(2)}@@`;
+    const source = withChecks(exercise.code, lang as 'javascript' | 'python', tests, mark);
+    let raw: JsRunResult;
     try {
-      setResult(await (isPython ? runPython(code) : runJavaScript(code)));
+      raw = await (lang === 'python' ? runPython(source) : runJavaScript(source));
     } catch (e) {
-      setResult({ logs: [], error: (e as Error)?.message || 'Could not run the code.' });
-    } finally {
-      setRunning(false);
+      raw = { logs: [], error: (e as Error)?.message || 'Could not run the code.' };
     }
+    const { run: seen, readings } = readChecks(raw, mark);
+    const results = tests.length ? judge(tests, readings, seen.logs.map((l) => l.text).join('\n')) : null;
+    setLast({ run: seen, results });
+    setRunning(false);
+    exercise.tried(exercise.code, !!results?.length && results.every((r) => r.ok));
   };
 
-  const levelColor: Record<string, string> = {
-    log: 'text-slate-100', info: 'text-sky-300', warn: 'text-amber-300', error: 'text-red-400'
-  };
+  const results = last?.results ?? null;
+  const good = results?.filter((r) => r.ok).length ?? 0;
+  const solved = !!results?.length && good === results.length;
+  const error = useMemo(() => (last?.run.error ? readError(last.run.error) : null), [last]);
+  const name = lang === 'python' ? 'Python' : lang === 'javascript' ? 'JavaScript' : (data.language ?? 'Code');
+  const verdict = !last ? (exercise.solvedOn ? solvedWords(exercise.solvedOn) : '') : solved ? (exercise.solvedOn ? solvedWords(exercise.solvedOn) : 'Everything holds.') : error ? '' : results ? (good ? `${good} of ${results.length} checks hold.` : results.length === 1 ? 'Not yet.' : `None of the ${results.length} checks holds yet.`) : '';
+  const said = verdict ? (
+    <p role="status" className={cn('m-0 flex items-start gap-2', FADE_IN, WIDGET_LEAD)}>
+      <Icon name={solved || !last ? 'success' : 'wrong'} size={20} className={cn('mt-0.5 ds-pop', solved || !last ? STATUS_INK.healthy : STATUS_INK.error)} />
+      <span className={solved ? 'font-semibold' : undefined}>{verdict}</span>
+    </p>
+  ) : null;
+  const editor = (
+    <CodeEditor value={exercise.code} onChange={exercise.edit} onRun={() => void run()} onLeave={exercise.keep} lang={lang} label={`Your ${name} code`} placeholder="Write code here…" readOnly={!runs} badLine={error?.line} rows={compact ? 3 : 5} short={compact} />
+  );
+  const bar = (
+    <EditorBar
+      exercise={exercise}
+      onRun={runs ? () => void run() : undefined}
+      running={running}
+      note={!runs ? `${name} cannot run here. The code is shown to read and copy.` : running && lang === 'python' && !isPythonRuntimeLoaded() ? 'The first run fetches Python, about 6 MB' : null}
+    />
+  );
+  const logs = last?.run.logs ?? [];
+  const printed = last && (logs.length || (!error && !tests.length)) ? (
+    <div>
+      <p className={cn('m-0 mb-1', WIDGET_LABEL)}>{logs.length ? 'It printed' : 'It ran and printed nothing.'}</p>
+      {logs.length ? (
+        <div role="log" aria-label="What it printed" dir="ltr" tabIndex={0} className="max-h-72 overflow-y-auto border-s-2 border-[var(--ds-hairline)] ps-3 font-mono text-[length:var(--ds-text-base)] leading-6">
+          {logs.map((l, i) => <div key={i} className={cn('whitespace-pre-wrap break-words', l.level === 'error' ? STATUS_INK.error : l.level === 'warn' ? STATUS_INK.attention : undefined)}>{l.text || ' '}</div>)}
+        </div>
+      ) : null}
+    </div>
+  ) : null;
+
+  if (compact) {
+    const first = results?.find((r) => !r.ok);
+    return (
+      <Surface tone="plain">
+        <SurfaceBody>
+          <Glance>
+            <div className="grid gap-2.5">
+              {data.task ? <p className={cn('m-0', WIDGET_LEAD)}><RichLine>{data.task}</RichLine></p> : null}
+              {editor}
+              {bar}
+              {error ? <ErrorNote error={error} /> : said}
+              {first && !error ? <Checks tests={[first]} results={[first]} /> : null}
+              {!tests.length && !error ? printed : null}
+            </div>
+          </Glance>
+        </SurfaceBody>
+      </Surface>
+    );
+  }
 
   return (
-    <Surface
-      accent="#059669"
-      header={
-        <div className="flex items-start gap-2">
-          <span className="mt-0.5 shrink-0 rounded-lg bg-[var(--ds-well-strong)] p-1.5 text-[var(--ds-muted)]">
-            <Terminal className="w-4 h-4" />
-          </span>
-          <SurfaceTitle>{data.title || 'Code practice'}</SurfaceTitle>
-        </div>
-      }
-      right={<Badge color="#059669">{isPython ? 'Python · Pyodide' : canRun ? 'JavaScript · sandboxed' : `${data.language} · read-only`}</Badge>}
-    >
-      <div className="px-3 pb-3 space-y-3">
-        {data.instructions && <p className="text-sm text-[var(--ds-muted)]">{data.instructions}</p>}
-        {data.task && (
-          <div className="text-sm text-[var(--ds-ink)] rounded-xl bg-[var(--ds-well)] p-2.5">
-            <span className="font-semibold">Task:</span> {data.task}
-          </div>
-        )}
-
-        <textarea
-          value={code}
-          onChange={(e) => edit(e.target.value)}
-          onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void run(); } }}
-          rows={Math.min(16, Math.max(4, code.split('\n').length))}
-          spellCheck={false}
-          readOnly={!canRun}
-          className="w-full font-mono text-[13px] border border-[var(--ds-hairline)] rounded-xl p-2.5 bg-slate-900 text-slate-100 focus:outline-none focus:border-[var(--ds-accent)] resize-y"
-          placeholder="Write code here…"
-        />
-
-        {canRun ? (
-          // Every control is 44 px on touch (the ds Button and IconButton); the keyboard shortcut is only offered
-          // where there is a keyboard to press it.
-          <div className="flex items-center gap-2">
-            <Button size="sm" onClick={() => void run()} disabled={running || !code.trim()}>
-              {running ? <Loader2 className="animate-spin" /> : <Play />} Run
-            </Button>
-            {running && isPython && !isPythonRuntimeLoaded() ? (
-              <span className="min-w-0 text-[11px] text-[var(--ds-muted)]">Downloading Python runtime (first run, ~6MB)…</span>
-            ) : (
-              <span className="text-[11px] text-[var(--ds-muted)] coarse:hidden" data-run-shortcut="">⌘/Ctrl + Enter</span>
-            )}
-            <IconButton label={copied ? 'Copied' : 'Copy code'} variant="outline" size="sm" onClick={copy} className="ml-auto text-[var(--ds-muted)]">
-              {copied ? <Check className={`size-3.5 ${TONE_TEXT.success}`} /> : <Copy className="size-3.5" />}
-            </IconButton>
-            {/* One button, so pressing it never drops focus: Reset, then Undo reset until the next edit. */}
-            <IconButton
-              label={undoCode !== null ? 'Undo reset' : 'Reset to starter code'}
-              variant="outline"
-              size="sm"
-              onClick={undoCode !== null ? () => restore(undoCode) : reset}
-              disabled={undoCode === null && !edited}
-              className="text-[var(--ds-muted)]"
-            >
-              {undoCode !== null ? <Undo2 className="size-3.5" /> : <RotateCcw className="size-3.5" />}
-            </IconButton>
-          </div>
-        ) : (
-          <p className="text-[12px] text-[var(--ds-muted)]">Live run currently supports JavaScript. This {data.language} snippet is shown as a reference.</p>
-        )}
-
-        {/* Console output: captured logs + any thrown error. */}
-        {result && (
-          <div className="border border-[var(--ds-hairline)] rounded-xl overflow-hidden">
-            <div className="bg-[var(--ds-well)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--ds-muted)] border-b border-[var(--ds-hairline-soft)] flex items-center gap-1.5">
-              <Terminal className="w-3.5 h-3.5" /> Console
-            </div>
-            <div role="log" aria-label="Console output" className="bg-slate-900 max-h-72 overflow-y-auto p-2.5 font-mono text-[12px] leading-relaxed">
-              {result.logs.length === 0 && !result.error && <div className="text-slate-500 italic">No output.</div>}
-              {result.logs.map((l, i) => (
-                <div key={i} className={`whitespace-pre-wrap break-words ${levelColor[l.level] || 'text-slate-100'}`}>{l.text}</div>
-              ))}
-              {result.error && (
-                <div className="flex items-start gap-1.5 text-red-400 whitespace-pre-wrap break-words mt-1">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" /> {result.error}
+    <Surface>
+      <CardHead title={data.title || 'Code practice'} sub={[name, tests.length ? `${tests.length} check${tests.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ')} />
+      <SurfaceBody>
+        <Glance>
+          <div className="grid gap-3">
+            {data.instructions ? <p className={cn('m-0', WIDGET_LABEL)}><RichLine>{data.instructions}</RichLine></p> : null}
+            {data.task ? <p className={cn('m-0', WIDGET_LEAD)}><RichLine>{data.task}</RichLine></p> : null}
+            {editor}
+            {bar}
+            {error ? <ErrorNote error={error} /> : said}
+            <div className={cn('grid gap-x-8 gap-y-3', tests.length > 0 && printed && '[@container_glance_(min-width:40rem)]:grid-cols-2')}>
+              {tests.length ? (
+                <div>
+                  <p className={cn('m-0 mb-1.5', WIDGET_LABEL)}>{last ? 'Checks' : 'After a run this should be true'}</p>
+                  <Checks tests={tests} results={error ? null : results} />
                 </div>
-              )}
+              ) : null}
+              {printed}
             </div>
+            <HintsAndSolution hints={data.hints} solution={data.solution} mine={exercise.code} lang={lang} tries={exercise.tries}>
+              {last && !solved && (error || results) ? <AskButton text={`I am working on this exercise: ${data.task ?? data.title ?? ''}\n\nMy code:\n\`\`\`${lang}\n${exercise.code}\n\`\`\`\n${error ? `It stops with: ${error.text}` : `This does not hold yet: ${results!.filter((r) => !r.ok).map((r) => r.say).join('; ')}`}\n\nExplain what goes wrong without writing the solution.`}>Explain what goes wrong</AskButton> : null}
+              {solved ? <AskButton icon="arrow-right" text={`I solved “${data.title ?? data.task ?? 'the exercise'}”. Give me the next exercise, one step harder.`}>One step harder</AskButton> : null}
+            </HintsAndSolution>
           </div>
-        )}
-      </div>
+        </Glance>
+      </SurfaceBody>
     </Surface>
   );
 };

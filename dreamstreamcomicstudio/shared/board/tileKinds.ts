@@ -164,19 +164,28 @@ const PUBLIC_TOOLS = new Set([
   'get_weather', 'get_news', 'get_stock', 'compare_stocks', 'find_places', 'crypto_price', 'exchange_rate', 'show_map',
   'get_directions', 'video_search', 'get_ticker_tape', 'get_market_sentiment', 'get_yield_curve', 'build_portfolio',
   'convert_currency', 'get_national_debt', 'show_macro_tiles', 'get_econ_calendar', 'get_earnings_calendar',
-  'get_flight_status', 'get_predictions', 'get_funding_rates', 'get_stablecoins', 'get_cot_positioning'
+  'get_flight_status', 'get_predictions', 'get_funding_rates', 'get_stablecoins', 'get_cot_positioning', 'get_company_filings',
+  'space_launches', 'sports_matches', 'transit_departures', 'search_books', 'find_products', 'check_recalls', 'compare_cars',
+  'find_game_deals', 'sky_tonight'
+  // read_medicine_label is left out on purpose: what somebody takes never leaves their board. rent_or_buy, check_claim and
+  // cook_along are on a board only as cards pinned from a chat, and a pinned card sends its kind and label.
 ]);
 export const sendsContent = (tool: string): boolean => PUBLIC_TOOLS.has(tool);
 
-/** Whether what the tile says now may be sent. A portfolio's tickers are public; what it is worth is not. */
-export const sendsReading = (tool: string): boolean => sendsContent(tool) && tool !== 'build_portfolio';
+/** Whether what the tile says now may be sent. A portfolio's tickers are public; what it is worth is not. Nor is a recall on something a person owns. */
+export const sendsReading = (tool: string): boolean => sendsContent(tool) && tool !== 'build_portfolio' && tool !== 'check_recalls';
 
-/** The arguments the planner may see: symbols from a portfolio, never share counts or costs. */
+/** The arguments the planner may see: symbols from a portfolio, never share counts or costs; where recalls are looked for, never what the person owns. */
 export const shareableArgs = (tool: string, args: Record<string, unknown>): Record<string, unknown> => {
   if (!sendsContent(tool)) return {};
   if (tool === 'build_portfolio' && Array.isArray(args.holdings)) {
     return { holdings: args.holdings.map((h) => (h && typeof h === 'object' ? { symbol: (h as { symbol?: unknown }).symbol } : { symbol: h })) };
   }
+  if (tool === 'check_recalls') return args.countries ? { countries: args.countries } : {};
+  // Which cars, never how far they drive or what they pay.
+  if (tool === 'compare_cars') return args.cars ? { cars: args.cars } : {};
+  // Which thing, never what they said about why, for whom or for how much.
+  if (tool === 'find_products') return { ...(args.what ? { what: args.what } : {}), ...(args.models ? { models: args.models } : {}) };
   return args;
 };
 
@@ -189,10 +198,12 @@ const DEFAULT_SIZE: Record<string, TileSize> = {
   get_flight_status: 's',
   get_national_debt: 's',
   get_weather: 'm',
+  sky_tonight: 'm',
   get_market_sentiment: 'm',
   get_yield_curve: 'm',
   get_ticker_tape: 'm',
-  email_compose: 'm'
+  email_compose: 'm',
+  trip_board: 'xl'
 };
 
 export const defaultSizeOf = (tile: { tool: string; view?: string; args?: Record<string, unknown> }): TileSize =>

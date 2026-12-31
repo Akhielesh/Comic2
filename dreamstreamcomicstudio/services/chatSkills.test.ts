@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { isTripTurn } from '../server/src/ai/trip/tripTurn';
 import { CHAT_SKILLS, SKILL_CATEGORIES, findSkill, isSlashQuery, slashQuery, filterSkills, parseSkillInput } from './chatSkills';
 
 describe('chat skills', () => {
@@ -57,6 +58,54 @@ describe('chat skills', () => {
     const p = parseSkillInput('/trip Tokyo, 5 days');
     expect(p?.skill.recipeId).toBe('travel-planner');
     expect(p?.skill.buildValues(p!.arg)).toEqual({ destination: 'Tokyo', days: '5' });
+  });
+
+  it('sends a trip as an ordinary message, in the person’s own words', () => {
+    const say = (text: string) => {
+      const p = parseSkillInput(text)!;
+      return p.skill.message?.(p.arg);
+    };
+    expect(say('/trip Tokyo, 5 days')).toBe('Plan a trip: Tokyo, 5 days');
+    expect(say('/travel to Peru in March, vegetarian, from Boston')).toBe('Plan a trip to Peru in March, vegetarian, from Boston');
+    // The server hears either form as a trip, and so it does the command typed as it is.
+    for (const text of [say('/trip Tokyo, 5 days')!, say('/travel to Peru in March')!, '/trip Tokyo, 5 days']) expect(isTripTurn([text]), text).toBe(true);
+    expect(findSkill('research')?.message).toBeUndefined();
+  });
+
+  it('asks about a recall in plain words, and opens the list on its own', () => {
+    const say = (text: string) => {
+      const p = parseSkillInput(text)!;
+      return p.skill.message?.(p.arg);
+    };
+    expect(say('/recall Graco car seat')).toBe('Is this recalled: Graco car seat');
+    expect(say('/recalls')).toBe('Open my recall list');
+  });
+
+  it('asks for a medicine label in plain words, and opens the list on its own', () => {
+    const say = (text: string) => {
+      const p = parseSkillInput(text)!;
+      return p.skill.message?.(p.arg);
+    };
+    expect(say('/medicine Zolprin and Corvanta')).toBe('What does the medicine label say: Zolprin and Corvanta');
+    expect(say('/leaflet')).toBe('Open my medicines');
+  });
+
+  it('asks about a home and a PC game in plain words, with and without figures', () => {
+    const say = (text: string) => {
+      const p = parseSkillInput(text)!;
+      return p.skill.message?.(p.arg);
+    };
+    expect(say('/home 480,000 home, rent 2,600 a month')).toBe('Should I rent or buy: 480,000 home, rent 2,600 a month');
+    expect(say('/mortgage')).toBe('Should I rent or buy a home?');
+    expect(say('/game-deals Emberfall')).toBe('Buy now or wait for this PC game: Emberfall');
+    expect(say('/games')).toBe('Open my list of games');
+  });
+
+  it('sends /shop as an ordinary message, whole', () => {
+    const p = parseSkillInput('/shop quiet dishwasher under 700')!;
+    expect(p.skill.message?.(p.arg)).toBe('Help me choose what to buy: quiet dishwasher under 700');
+    expect(p.skill.buildValues(p.arg)).toEqual({ need: 'quiet dishwasher under 700' });
+    expect(findSkill('buy')?.command).toBe('shop');
   });
 
   it('returns null for unknown commands (so they send as plain text)', () => {

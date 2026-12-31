@@ -348,7 +348,7 @@ describe('a plain turn is unchanged', () => {
     const { TEXT_FALLBACK } = await import('../ai/autoRouter.js');
     expect(bodies[0].model).toBe(OPENROUTER_TEXT_MODEL);
     expect(bodies[0].models).toEqual([OPENROUTER_TEXT_MODEL, TEXT_FALLBACK]);
-    expect(contextText(bodies[0])).not.toContain(CONNECTED_ACCOUNTS_WITHHELD_NOTE);
+    expect(systemText(bodies[0]) + contextText(bodies[0])).not.toContain(CONNECTED_ACCOUNTS_WITHHELD_NOTE);
     expect(r.json && 'connectorData' in r.json).toBe(false);
     // The connector context block is still looked up exactly as before.
     expect(conn.ragBlock).toHaveBeenCalledTimes(1);
@@ -453,7 +453,9 @@ describe('free models never receive connector content', () => {
     expect(/:free$/.test(body.model)).toBe(true);
     expect(toolNames(body).filter((n) => /^(gmail_|drive_|calendar_|sheets_|connected_data_|maps_lookup)/.test(n))).toEqual([]);
     expect(conn.ragBlock).not.toHaveBeenCalled();
-    expect(contextText(body)).toContain(CONNECTED_ACCOUNTS_WITHHELD_NOTE);
+    // A rule of the app's own, so it is said as one and not among the "data only" words.
+    expect(systemText(body)).toContain(CONNECTED_ACCOUNTS_WITHHELD_NOTE);
+    expect(contextText(body)).not.toContain(CONNECTED_ACCOUNTS_WITHHELD_NOTE);
     // It asked about email, so the reply says honestly why the accounts weren't used.
     expect((r.json?.notices || []).map((n: { message: string }) => n.message)).toContain(CONNECTED_ACCOUNTS_WITHHELD_NOTICE);
     expect('provider' in body).toBe(false);
@@ -532,8 +534,8 @@ describe('the free-model fallbacks never take a connector conversation', () => {
     expect(conn.ragBlock).not.toHaveBeenCalled();
     expect('provider' in body).toBe(false);
     // The user did not choose Free only here, so the copy never tells them to turn it off.
-    expect(contextText(body)).toContain('CONNECTED ACCOUNTS ARE OFF FOR THIS REPLY');
-    expect(contextText(body)).not.toContain('turn off Free only');
+    expect(systemText(body)).toContain('CONNECTED ACCOUNTS ARE OFF FOR THIS REPLY');
+    expect(systemText(body) + contextText(body)).not.toContain('turn off Free only');
     expect(JSON.stringify(r.json?.notices || [])).not.toContain('turn off Free only');
   });
 });

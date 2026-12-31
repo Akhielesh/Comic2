@@ -1,84 +1,22 @@
-// Crypto prices (CoinGecko) and fiat exchange rates (Frankfurter / ECB).
-//
-// CoinGecko licensing: the keyless public tier and the free Demo key are for
-// non-commercial use; commercial display rights start at the Basic plan ($35/mo),
-// which also requires visible "Data provided by CoinGecko" attribution (we always
-// attribute via citations). Set COINGECKO_API_KEY (+ COINGECKO_API_PLAN=pro for
-// paid plans) to authenticate; keyless remains the dev fallback.
+// Coin prices (coins.ts) and fiat exchange rates (fx.ts) as tools.
 
+import type { NextRoute } from '../../../../apiTypes.js';
+import { orStopped } from '../../lib/cache.js';
+import { coinQuote, findCoin } from './coins.js';
+import { FX_OPEN_SOURCE, fxCitations, fxNumber, isCurrencyCode, latestRates } from './fx.js';
+import { stampText } from './stamp.js';
 import type { ChatTool } from './types.js';
-import { fetchJson } from './http.js';
-import { TtlCache } from '../../lib/cache.js';
 
-/** Normalize COINGECKO_API_PLAN: anything pro-ish selects the pro host; everything
- *  else (unset, '', 'demo', 'free', stray whitespace/case) means the public host
- *  with the demo-key header. Exported for tests. */
-export const cgPlanIsPro = (raw: string | undefined): boolean => /^(pro|paid|analyst|lite|enterprise)$/i.test((raw || '').trim());
+export { cgPlanIsPro, resolveKnownCoin } from './coins.js';
 
-const cgConfig = (): { base: string; headers?: Record<string, string> } => {
-  const key = (process.env.COINGECKO_API_KEY || '').trim();
-  if (key && cgPlanIsPro(process.env.COINGECKO_API_PLAN)) {
-    return { base: 'https://pro-api.coingecko.com/api/v3', headers: { 'x-cg-pro-api-key': key } };
-  }
-  return { base: 'https://api.coingecko.com/api/v3', headers: key ? { 'x-cg-demo-api-key': key } : undefined };
-};
-
-// A misconfigured key (demo key + plan=pro, expired key…) must NEVER take crypto
-// down entirely — on an auth-ish failure of the keyed config, retry once keyless
-// against the public host (the pre-key behavior, which always worked).
-const cgFetch = async <T>(path: string, signal?: AbortSignal): Promise<T> => {
-  const { base, headers } = cgConfig();
-  try {
-    return await fetchJson<T>(`${base}${path}`, { signal, headers });
-  } catch (err) {
-    const msg = (err as Error)?.message || '';
-    const authish = /\b(400|401|403|10002|10005)\b|unauthorized|api key/i.test(msg);
-    if (headers && authish) {
-      return fetchJson<T>(`https://api.coingecko.com/api/v3${path}`, { signal });
-    }
-    throw err;
-  }
-};
-
-// Majors resolve without a /search round-trip (3 upstream calls per tile refresh
-// against a 30/min demo budget is how a crypto board rate-limits itself).
-const KNOWN_COINS: Record<string, { id: string; name: string; symbol: string; rank?: number }> = {
-  bitcoin: { id: 'bitcoin', name: 'Bitcoin', symbol: 'btc', rank: 1 },
-  btc: { id: 'bitcoin', name: 'Bitcoin', symbol: 'btc', rank: 1 },
-  ethereum: { id: 'ethereum', name: 'Ethereum', symbol: 'eth', rank: 2 },
-  eth: { id: 'ethereum', name: 'Ethereum', symbol: 'eth', rank: 2 },
-  tether: { id: 'tether', name: 'Tether', symbol: 'usdt' },
-  usdt: { id: 'tether', name: 'Tether', symbol: 'usdt' },
-  solana: { id: 'solana', name: 'Solana', symbol: 'sol' },
-  sol: { id: 'solana', name: 'Solana', symbol: 'sol' },
-  xrp: { id: 'ripple', name: 'XRP', symbol: 'xrp' },
-  ripple: { id: 'ripple', name: 'XRP', symbol: 'xrp' },
-  bnb: { id: 'binancecoin', name: 'BNB', symbol: 'bnb' },
-  dogecoin: { id: 'dogecoin', name: 'Dogecoin', symbol: 'doge' },
-  doge: { id: 'dogecoin', name: 'Dogecoin', symbol: 'doge' },
-  cardano: { id: 'cardano', name: 'Cardano', symbol: 'ada' },
-  ada: { id: 'cardano', name: 'Cardano', symbol: 'ada' },
-  litecoin: { id: 'litecoin', name: 'Litecoin', symbol: 'ltc' },
-  ltc: { id: 'litecoin', name: 'Litecoin', symbol: 'ltc' }
-};
-
-/** Resolve a user/model coin string to a CoinGecko id without burning quota on
- *  majors. Exported for tests. */
-export const resolveKnownCoin = (raw: string) => KNOWN_COINS[raw.trim().toLowerCase()] ?? null;
-
-// Searched ids barely change — keep them for a day. Full results stay fresh-ish
-// for a minute so dashboard refresh bursts collapse into one upstream pass.
-const coinIdCache = new TtlCache<{ id: string; name: string; symbol: string; rank?: number }>(24 * 60 * 60_000, 300);
-const cryptoResultCache = new TtlCache<{ content: string; artifacts: unknown[]; citations: unknown[] }>(60_000, 100);
-
-interface CGSearch {
-  coins?: { id: string; name: string; symbol: string; market_cap_rank?: number; thumb?: string }[];
-}
+/** Enough figures to tell a small coin's price: "$0.000011", never "0.00". */
+const money = (n: number, currency: string): string =>
+  `${n.toLocaleString('en-US', Math.abs(n) >= 1 ? { maximumFractionDigits: 2 } : { maximumSignificantDigits: 4 })} ${currency}`;
 
 export const cryptoPriceTool: ChatTool = {
   name: 'crypto_price',
   description:
-    'Get the current price, market cap and 24h change of a cryptocurrency via CoinGecko. Use whenever the user asks about a crypto/coin/token price (Bitcoin, Ethereum, Solana, Dogecoin, etc.) — NOT get_stock, which is for equities/indices.',
+    'Get the current price, market cap and 24h change of a cryptocurrency. Use whenever the user asks about a crypto/coin/token price (Bitcoin, Ethereum, Solana, Dogecoin, etc.) — NOT get_stock, which is for equities/indices.',
   parameters: {
     type: 'object',
     properties: {
@@ -88,97 +26,60 @@ export const cryptoPriceTool: ChatTool = {
     required: ['coin']
   },
   execute: async (args, signal) => {
-    const coin = String(args?.coin || '').trim();
-    const vs = (String(args?.vs || 'usd').trim().toLowerCase() || 'usd');
-    if (!coin) return { content: 'No coin was provided.' };
-    const cacheKey = `${coin.toLowerCase()}:${vs}`;
-    const cached = cryptoResultCache.get(cacheKey);
-    if (cached) return cached as never;
+    const asked = String(args?.coin || '').trim();
+    const vs = String(args?.vs || 'usd').trim().toLowerCase() || 'usd';
+    if (!asked) return { content: 'No coin was provided.', failure: 'input' };
+    if (!/^[a-z]{3,5}$/.test(vs)) return { content: 'Pass the currency as a code, e.g. "usd" or "eur".', failure: 'input' };
     try {
-      let top = resolveKnownCoin(coin) ?? coinIdCache.get(coin.toLowerCase()) ?? null;
-      if (!top) {
-        const search = await cgFetch<CGSearch>(`/search?query=${encodeURIComponent(coin)}`, signal);
-        const hit = search.coins?.[0];
-        if (!hit) return { content: `No cryptocurrency found matching "${coin}".` };
-        top = { id: hit.id, name: hit.name, symbol: hit.symbol, rank: hit.market_cap_rank };
-        coinIdCache.set(coin.toLowerCase(), top);
+      const found = await orStopped(findCoin(asked), signal);
+      if (!found) {
+        return {
+          content: `No coin is listed under "${asked}". No card was shown. Say so in one line and ask for the coin's full name. Do NOT invent a price.`,
+          failure: 'empty',
+          routes: [{ kind: 'compose', label: 'Try another coin', hint: 'Type its full name.', text: 'What is the price of ' }],
+          notice: { level: 'warn', message: `No coin is listed under "${asked}".`, fix: 'Try its full name.' }
+        };
       }
-      const price = await cgFetch<Record<string, Record<string, number>>>(
-        `/simple/price?ids=${encodeURIComponent(top.id)}&vs_currencies=${encodeURIComponent(vs)}&include_market_cap=true&include_24hr_change=true`,
-        signal
-      );
-      const row = price[top.id];
-      const value = row?.[vs];
-      if (typeof value !== 'number') return { content: `No ${vs.toUpperCase()} price available for ${top.name}.` };
-      const change = row[`${vs}_24h_change`];
-      const mcap = row[`${vs}_market_cap`];
-      const dir = typeof change === 'number' ? (change >= 0 ? '▲' : '▼') : '';
-      const changePercent = typeof change === 'number' ? change : 0;
-      const changeAbs = changePercent ? value - value / (1 + changePercent / 100) : 0;
-
-      // Best-effort 1-YEAR daily price series → the interactive MarketCard derives its
-      // range tabs (1M/6M/1Y…) by ~daily point count, so a year of DAILY points makes
-      // those ranges accurate. (The old 7-day hourly series made every range show the
-      // same week, mislabeled as "1M"/"6M".)
-      let series: { date: string; close: number }[] | undefined;
-      try {
-        const chart = await cgFetch<{ prices?: [number, number][] }>(
-          `/coins/${encodeURIComponent(top.id)}/market_chart?vs_currency=${encodeURIComponent(vs)}&days=365`,
-          signal
-        );
-        const pts = chart.prices || [];
-        if (pts.length) {
-          // Keep ~daily resolution (one point ≈ one day) so range-by-point-count is right;
-          // only downsample if CoinGecko returned a finer (e.g. hourly) granularity.
-          const step = Math.max(1, Math.floor(pts.length / 370));
-          series = pts.filter((_, i) => i % step === 0).map(([ms, p]) => ({ date: new Date(ms).toISOString(), close: p }));
-        }
-      } catch {
-        /* sparkline optional */
+      if ('choices' in found) {
+        const names = found.choices.map((c) => `${c.name} (${c.symbol.toUpperCase()}${c.rank ? `, #${c.rank} by size` : ''})`);
+        return {
+          content: `More than one coin goes by "${asked}": ${names.join('; ')}. No card was shown. Ask the user which one, naming these; then call this tool again with its full name. Do NOT pick one and do NOT give a price.`,
+          failure: 'empty',
+          routes: found.choices.map((c): NextRoute => ({
+            kind: 'send',
+            label: `${c.name} (${c.symbol.toUpperCase()})`,
+            ...(c.rank ? { hint: `Number ${c.rank} by size.` } : {}),
+            text: `What is the price of the coin ${c.name} (${c.symbol.toUpperCase()})?`
+          }))
+        };
       }
-
-      const content =
-        `${top.name} (${top.symbol.toUpperCase()}): ${value.toLocaleString(undefined, { maximumFractionDigits: value < 1 ? 6 : 2 })} ${vs.toUpperCase()} ` +
-        `${dir}${typeof change === 'number' ? ` ${change >= 0 ? '+' : ''}${change.toFixed(2)}% (24h)` : ''}` +
-        `${typeof mcap === 'number' ? ` · market cap ${Math.round(mcap).toLocaleString()} ${vs.toUpperCase()}` : ''}` +
-        `${top.rank ? ` · rank #${top.rank}` : ''}. A live price card is shown to the user.`;
-      const result = {
-        content,
-        artifacts: [
-          {
-            type: 'stock_quote',
-            data: {
-              symbol: top.symbol.toUpperCase(),
-              name: top.name,
-              price: value,
-              change: changeAbs,
-              changePercent,
-              currency: vs.toUpperCase(),
-              exchange: 'CoinGecko',
-              marketState: 'open' as const,
-              ...(series ? { series } : {}),
-              ...(typeof mcap === 'number' ? { stats: { marketCap: mcap } } : {})
-            }
-          }
-        ],
-        // Required attribution wording per CoinGecko's API license.
-        citations: [{ url: `https://www.coingecko.com/en/coins/${top.id}`, title: 'Data provided by CoinGecko' }]
-      };
-      cryptoResultCache.set(cacheKey, result);
-      return result;
-    } catch (err) {
-      const message = (err as Error)?.message || 'unknown error';
-      // CoinGecko's keyless tier rate-limits (429) often; tell the UI honestly rather than
-      // letting the model decide it's an unknown coin.
-      const rateLimited = /\b429\b|rate.?limit/i.test(message);
+      const quote = await orStopped(coinQuote(found.coin, vs), signal);
+      const cap = quote.stats?.marketCap;
+      const code = quote.currency ?? vs.toUpperCase();
+      const fromCoinGecko = quote.stamp?.source === 'CoinGecko';
       return {
-        content: `Crypto price lookup failed: ${message}.`,
-        notice: {
-          level: rateLimited ? 'warn' : 'error',
-          message: rateLimited
-            ? 'Live crypto data is rate-limited right now — try again in a moment.'
-            : 'Live crypto price data is unavailable right now.'
-        }
+        content: [
+          `${quote.name} (${quote.symbol}): ${money(quote.price, code)}`,
+          quote.changePercent !== undefined ? ` (${quote.changePercent >= 0 ? '+' : ''}${quote.changePercent.toFixed(2)}% ${fromCoinGecko ? 'in 24 hours' : 'since the last daily price, not over 24 hours'})` : ' (24-hour change not known)',
+          cap ? `, market cap ${Math.round(cap).toLocaleString('en-US')} ${code}` : '',
+          found.coin.rank ? `, number ${found.coin.rank} by size` : '',
+          `. ${stampText(quote.stamp)} A price card is shown to the user: add a short read, not the numbers again.`
+        ].join(''),
+        artifacts: [{ type: 'stock_quote', data: quote }],
+        // CoinGecko's licence asks for these words; another source is cited under its own name.
+        citations: quote.stamp?.url ? [{ url: quote.stamp.url, title: fromCoinGecko ? 'Data provided by CoinGecko' : quote.stamp.source }] : []
+      };
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      console.warn(`[coins] no price for ${asked}: ${(err as Error)?.message || 'failed'}`);
+      return {
+        content: `No source has a price for "${asked}" right now. No card was shown. Say that in one line. Do NOT invent a price and do NOT give one from memory, not even as a rough idea.`,
+        failure: 'provider',
+        routes: [
+          { kind: 'retry_tool', label: 'Try again now', hint: 'Reads the price again, here.', tool: 'crypto_price', args: { coin: asked, vs } },
+          { kind: 'monitor', label: 'Keep a live card here', hint: 'It fills in when a source answers, and reads again when you come back.', tool: 'crypto_price', args: { coin: asked, vs } }
+        ],
+        notice: { level: 'warn', message: `No live price for ${asked} right now.`, fix: 'Try again in a minute.' }
       };
     }
   }
@@ -187,7 +88,7 @@ export const cryptoPriceTool: ChatTool = {
 export const exchangeRateTool: ChatTool = {
   name: 'exchange_rate',
   description:
-    'Convert between fiat currencies / get exchange rates using official ECB reference rates (Frankfurter). Use whenever the user asks to convert money, "how much is X USD in EUR", or wants a currency exchange rate.',
+    'Convert between fiat currencies / get exchange rates using daily central bank reference rates. Use whenever the user asks to convert money, "how much is X USD in EUR", or wants a currency exchange rate.',
   parameters: {
     type: 'object',
     properties: {
@@ -199,21 +100,42 @@ export const exchangeRateTool: ChatTool = {
   },
   execute: async (args, signal) => {
     const from = String(args?.from || '').trim().toUpperCase();
-    const to = String(args?.to || '').trim().toUpperCase();
+    const targets = [...new Set(String(args?.to || '').toUpperCase().split(/[\s,]+/).filter(isCurrencyCode))].filter((c) => c !== from).slice(0, 12);
     const amount = typeof args?.amount === 'number' && Number.isFinite(args.amount) && args.amount > 0 ? args.amount : 1;
-    if (!/^[A-Z]{3}$/.test(from) || !to) return { content: 'Provide valid 3-letter currency codes, e.g. from "USD" to "EUR".' };
+    if (!isCurrencyCode(from) || !targets.length) {
+      return { content: 'Provide two different 3-letter currency codes, e.g. from "USD" to "EUR".', failure: 'input' };
+    }
     try {
-      const data = await fetchJson<{ amount?: number; base?: string; date?: string; rates?: Record<string, number> }>(
-        `https://api.frankfurter.app/latest?amount=${amount}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
-        { signal }
-      );
-      const rates = data.rates || {};
-      const keys = Object.keys(rates);
-      if (!keys.length) return { content: `No exchange rate available for ${from} → ${to}.` };
-      const lines = keys.map((k) => `${amount} ${from} = ${rates[k].toLocaleString(undefined, { maximumFractionDigits: 4 })} ${k}`);
-      return { content: `${lines.join('\n')}${data.date ? `\n(ECB reference rates, ${data.date})` : ''}` };
+      const fx = await latestRates(from, targets, signal);
+      const found = targets.filter((c) => fx.rates[c] !== undefined);
+      if (!found.length) {
+        return {
+          content: `No source publishes a rate between ${from} and ${targets.join(', ')}. Say that, check the codes with the user, and do NOT give a rate from memory.`,
+          failure: 'empty',
+          notice: { level: 'warn', message: `No published rate for ${from} to ${targets.join(', ')}.`, fix: 'Check the currency codes.' }
+        };
+      }
+      const lines = found.map((c) => {
+        const rate = fx.rates[c];
+        const kind = fx.sources[c] === FX_OPEN_SOURCE ? 'indicative rate' : 'central bank reference rate';
+        const old = fx.kept.includes(c) ? ', the last one read: no source answers right now' : '';
+        return `${amount} ${from} = ${fxNumber(amount * rate)} ${c} (${kind} of ${fx.dates[c]}${old})`;
+      });
+      if (fx.missing.length) lines.push(`No published rate for ${fx.missing.join(', ')}: say so, and do not give one from memory.`);
+      lines.push('Name the date with the figure. A bank or card will charge a little more than this rate.');
+      return {
+        content: lines.join('\n'),
+        citations: fxCitations(fx),
+        ...(fx.missing.length ? { notice: { level: 'info' as const, message: `No published rate for ${fx.missing.join(', ')}.` } } : {})
+      };
     } catch (err) {
-      return { content: `Exchange rate lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      if (signal?.aborted) throw err;
+      console.warn(`[currency] ${from}: ${(err as Error)?.message || 'failed'}`);
+      return {
+        content: `No source has an exchange rate for ${from} to ${targets.join(', ')} right now. Say that in one line and do NOT give a rate from memory.`,
+        failure: 'provider',
+        notice: { level: 'warn', message: 'Exchange rates are not available right now.', fix: 'Try again in a minute.' }
+      };
     }
   }
 };

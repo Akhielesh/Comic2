@@ -11,6 +11,8 @@ import { appStatus } from './appStatus';
 import { markReachable } from '../components/ds/useOnline';
 import { isQuiet } from './resume';
 import { routeUsesProviderKeys } from './providerKeyRoutes';
+import { allowsPaidTurn, isChatModelPath, withChatRouting } from './chatRouting';
+import { leavesOwnKeyHome } from './chatPayWith';
 
 let cachedAccessToken: string | undefined;
 /** The account `cachedAccessToken` belongs to. */
@@ -56,7 +58,8 @@ const providerKeyHeaders = (path: string, options?: { apiKey?: string; useSarvam
   const headers: Record<string, string> = {};
   if (!routeUsesProviderKeys(path)) return headers;
   for (const def of PROVIDERS_ORDERED) {
-    if (!isProviderEnabled(def.id)) continue;
+    // Chat set to DreamStream usage: the person's own key stays on this device (services/chatPayWith.ts).
+    if (!isProviderEnabled(def.id) || leavesOwnKeyHome(path, def)) continue;
     const key = getProviderKeyValue(def.id);
     if (key) headers[def.header] = key;
   }
@@ -136,8 +139,69 @@ const safeFetch = async (url: string, init: RequestInit): Promise<Response> => {
   }
 };
 
+/** The server refused the sign-in before it did anything (server/src/middleware/auth.ts). */
+const TOKEN_EXPIRED = 'AUTH_TOKEN_EXPIRED';
+/** A token this close to its end is renewed before it is sent. */
+const RENEW_BEFORE_MS = 30_000;
+
+/** When a token runs out and whose it is, as the token says; empty when it cannot be read. */
+const claimsOf = (token: string): { exp?: number; sub?: string } => {
+  try {
+    const claims = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return { ...(typeof claims.exp === 'number' ? { exp: claims.exp } : {}), ...(typeof claims.sub === 'string' ? { sub: claims.sub } : {}) };
+  } catch {
+    return {};
+  }
+};
+
+/** Turned off once a brand new token looks used up as well: then it is this device's clock that is wrong. */
+let clockIsRight = true;
+const runsOut = (token: string): boolean => {
+  const { exp } = claimsOf(token);
+  return clockIsRight && exp !== undefined && exp * 1000 - Date.now() < RENEW_BEFORE_MS;
+};
+
+let renewal: Promise<void> | null = null;
+/**
+ * A token to use in place of `used`, for the same account only: a request never goes out as someone else because
+ * another account signed in meanwhile. One renewal at a time serves every request that waits for it.
+ */
+const renewToken = async (used: string): Promise<string | undefined> => {
+  const owner = claimsOf(used).sub ?? (used === cachedAccessToken ? cachedUserId : undefined);
+  if (!owner) return undefined;
+  if (used === cachedAccessToken) {
+    renewal ??= supabase.auth.refreshSession()
+      .then(({ data }) => {
+        const { session } = data;
+        // Signed out, or someone else signed in, while it was renewed: the new token is nobody's to use here.
+        if (cachedUserId !== owner || !session?.access_token || session.user?.id !== owner || !isStoredSession(session)) return;
+        cachedAccessToken = session.access_token;
+        cachedUserId = session.user.id;
+        if (runsOut(session.access_token)) clockIsRight = false;
+      })
+      .catch(() => {})
+      .finally(() => { renewal = null; });
+    await renewal;
+  }
+  return cachedAccessToken && cachedAccessToken !== used && cachedUserId === owner ? cachedAccessToken : undefined;
+};
+
+/** Send a request; when its sign-in has run out, renew that and send it once more. */
+const sendSigned = async (url: string, init: RequestInit & { headers: Record<string, string> }): Promise<Response> => {
+  const res = await safeFetch(url, init);
+  const used = init.headers.Authorization?.replace(/^Bearer /, '');
+  if (res.status !== 401 || !used || typeof res.clone !== 'function') return res;
+  const refused = await res.clone().json().catch(() => null);
+  if (refused?.error?.code !== TOKEN_EXPIRED) return res;
+  const token = await renewToken(used);
+  if (!token) return res;
+  return safeFetch(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` } });
+};
+
 const getAuthToken = async (): Promise<string | undefined> => {
-  if (cachedAccessToken) return cachedAccessToken;
+  // Kept before the wait: by the time a renewal ends, the cached token may be nobody's, or the next account's.
+  const mine = cachedAccessToken;
+  if (mine) return runsOut(mine) ? (await renewToken(mine)) ?? mine : mine;
 
   const { data: { session } } = await supabase.auth.getSession();
   if (session?.access_token) {
@@ -160,8 +224,10 @@ const getAccountToken = async (expectedAccountId?: string): Promise<string | und
 const buildRequestHeaders = async (path: string, options?: { apiKey?: string; modelId?: string; stage?: string; expectedAccountId?: string; useSarvamKey?: boolean }): Promise<Record<string, string>> => {
   const providerHeaders = providerKeyHeaders(path, options);
   const token = await getAccountToken(options?.expectedAccountId);
-  const textModel = options?.stage ? getModelForStage(options.stage) : getSelectedTextModel();
-  const textSource = options?.stage ? getSourceForStage(options.stage) : getSelectedTextSource();
+  // A chat has its own model and source (services/chatRouting.ts): the comic tools' text model is no choice for it.
+  const chat = isChatModelPath(path);
+  const textModel = chat ? null : options?.stage ? getModelForStage(options.stage) : getSelectedTextModel();
+  const textSource = chat ? null : options?.stage ? getSourceForStage(options.stage) : getSelectedTextSource();
 
   return {
     'Content-Type': 'application/json',
@@ -179,12 +245,13 @@ const buildRequestHeaders = async (path: string, options?: { apiKey?: string; mo
 export const post = async <TReq, TRes>(path: string, body: TReq, options?: { signal?: AbortSignal; apiKey?: string; modelId?: string; stage?: string; retry?: RetryOptions; expectedAccountId?: string; useSarvamKey?: boolean; idempotencyKey?: string; allowPaidImage?: boolean }): Promise<TRes> => {
   const attempt = async (): Promise<TRes> => {
     const headers = await buildRequestHeaders(path, options);
+    if (allowsPaidTurn(path, body)) delete headers['X-Free-Only'];
     if (options?.allowPaidImage && path.split('?')[0] === '/api/image/standalone') delete headers['X-Free-Only'];
     if (options?.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
-    const res = await safeFetch(buildApiUrl(path), {
+    const res = await sendSigned(buildApiUrl(path), {
       method: 'POST',
       headers,
-      body: JSON.stringify(body),
+      body: JSON.stringify(withChatRouting(path, body)),
       signal: options?.signal
     });
 
@@ -199,11 +266,12 @@ export const post = async <TReq, TRes>(path: string, body: TReq, options?: { sig
 /** POST that returns the raw Response for streaming (SSE) reads. Throws ApiError on non-OK. */
 export const postStream = async <TReq>(path: string, body: TReq, options?: { signal?: AbortSignal; headers?: Record<string, string> }): Promise<Response> => {
   const headers = { ...(await buildRequestHeaders(path)), ...(options?.headers ?? {}) };
+  if (allowsPaidTurn(path, body)) delete headers['X-Free-Only'];
   headers.Accept = 'text/event-stream';
-  const res = await safeFetch(buildApiUrl(path), {
+  const res = await sendSigned(buildApiUrl(path), {
     method: 'POST',
     headers,
-    body: JSON.stringify(body),
+    body: JSON.stringify(withChatRouting(path, body)),
     signal: options?.signal
   });
   if (!res.ok) throw await parseError(res);
@@ -226,7 +294,7 @@ export const postStream = async <TReq>(path: string, body: TReq, options?: { sig
 /** DELETE that returns parsed JSON. Throws ApiError on non-OK. */
 export const del = async <TRes>(path: string, options?: { signal?: AbortSignal; expectedAccountId?: string }): Promise<TRes> => {
   const headers = await buildRequestHeaders(path, options);
-  const res = await safeFetch(buildApiUrl(path), { method: 'DELETE', headers, signal: options?.signal });
+  const res = await sendSigned(buildApiUrl(path), { method: 'DELETE', headers, signal: options?.signal });
   if (!res.ok) throw await parseError(res);
   return res.json() as Promise<TRes>;
 };
@@ -234,15 +302,15 @@ export const del = async <TRes>(path: string, options?: { signal?: AbortSignal; 
 /** PUT with a JSON body. Throws ApiError on non-OK. */
 export const put = async <TReq, TRes>(path: string, body: TReq, options?: { signal?: AbortSignal; expectedAccountId?: string }): Promise<TRes> => {
   const headers = await buildRequestHeaders(path, options);
-  const res = await safeFetch(buildApiUrl(path), { method: 'PUT', headers, body: JSON.stringify(body), signal: options?.signal });
+  const res = await sendSigned(buildApiUrl(path), { method: 'PUT', headers, body: JSON.stringify(body), signal: options?.signal });
   if (!res.ok) throw await parseError(res);
   return res.json() as Promise<TRes>;
 };
 
 /** PATCH with a JSON body. Throws ApiError on non-OK. */
-export const patch = async <TReq, TRes>(path: string, body: TReq, options?: { signal?: AbortSignal }): Promise<TRes> => {
-  const headers = await buildRequestHeaders(path);
-  const res = await safeFetch(buildApiUrl(path), { method: 'PATCH', headers, body: JSON.stringify(body), signal: options?.signal });
+export const patch = async <TReq, TRes>(path: string, body: TReq, options?: { signal?: AbortSignal; expectedAccountId?: string }): Promise<TRes> => {
+  const headers = await buildRequestHeaders(path, options);
+  const res = await sendSigned(buildApiUrl(path), { method: 'PATCH', headers, body: JSON.stringify(body), signal: options?.signal });
   if (!res.ok) throw await parseError(res);
   return res.json() as Promise<TRes>;
 };
@@ -251,20 +319,20 @@ export const get = async <TRes>(path: string, options?: { modelId?: string; sign
   if (path.startsWith('/api/image/standalone/route?')) {
     const headers = await buildRequestHeaders(path, options);
     if (options?.allowPaidImage) delete headers['X-Free-Only'];
-    const response = await safeFetch(buildApiUrl(path), { headers, signal: options?.signal });
+    const response = await sendSigned(buildApiUrl(path), { headers, signal: options?.signal });
     if (!response.ok) throw await parseError(response);
     return response.json() as Promise<TRes>;
   }
   const token = await getAccountToken(options?.expectedAccountId);
   if (options?.authOnly) {
-    const res = await safeFetch(buildApiUrl(path), {
+    const res = await sendSigned(buildApiUrl(path), {
       signal: options.signal,
       headers: token ? { Authorization: `Bearer ${token}` } : {}
     });
     if (!res.ok) throw await parseError(res);
     return res.json() as Promise<TRes>;
   }
-  const res = await safeFetch(buildApiUrl(path), {
+  const res = await sendSigned(buildApiUrl(path), {
     signal: options?.signal,
     headers: {
       ...providerKeyHeaders(path),
@@ -278,4 +346,30 @@ export const get = async <TRes>(path: string, options?: { modelId?: string; sign
   });
   if (!res.ok) throw await parseError(res);
   return res.json() as Promise<TRes>;
+};
+
+/** Send one file as the whole body (Chat's library). It carries the sign-in and nothing else: no model choice, no keys. */
+export const sendFile = async <TRes>(method: 'POST' | 'PUT', path: string, file: Blob, options?: { signal?: AbortSignal; headers?: Record<string, string>; expectedAccountId?: string }): Promise<TRes> => {
+  const token = await getAccountToken(options?.expectedAccountId);
+  const res = await sendSigned(buildApiUrl(path), {
+    method,
+    headers: { 'Content-Type': 'application/octet-stream', ...options?.headers, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: file,
+    signal: options?.signal
+  });
+  if (!res.ok) throw await parseError(res);
+  return res.json() as Promise<TRes>;
+};
+
+/** A small question whose answer is a file (Chat's reader opening a link). It carries the sign-in and nothing else. Throws ApiError on non-OK. */
+export const postForFile = async <TReq>(path: string, body: TReq, options?: { signal?: AbortSignal }): Promise<Response> => {
+  const token = await getAccountToken();
+  const res = await sendSigned(buildApiUrl(path), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(body),
+    signal: options?.signal
+  });
+  if (!res.ok) throw await parseError(res);
+  return res;
 };

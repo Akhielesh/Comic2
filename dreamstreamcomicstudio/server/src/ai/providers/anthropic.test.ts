@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { anthropicProvider, claudeUsesAdaptiveThinking, toAnthropic } from './anthropic.js';
+import { chatFailureCode, partialResultOf } from './errors.js';
 import { reasoningBudget } from '../reasoning.js';
 import type { ChatMessage } from './types.js';
 
@@ -267,6 +268,17 @@ describe('Claude thinking (generateText only)', () => {
     await anthropicProvider.generateTextStream!({ ...base, model: OLDER, maxTokens: 9000, reasoningEffort: 'high', temperature: 0.7 }, own, () => {});
     expect(bodies[0]).not.toHaveProperty('thinking');
     expect(bodies[0].temperature).toBe(0.7);
+  });
+
+  it('a safety stop after some words is told as a refusal that keeps them, not as a whole answer', async () => {
+    const events = [
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'The first half.' } },
+      { type: 'message_delta', delta: { stop_reason: 'refusal' }, usage: { output_tokens: 4 } }
+    ];
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new TextEncoder().encode(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join('')))));
+    const err = await anthropicProvider.generateTextStream!({ ...base, maxTokens: 9000 }, own, () => {}).catch((e) => e);
+    expect(chatFailureCode(err)).toBe('REFUSED');
+    expect(partialResultOf(err)).toMatchObject({ text: 'The first half.', finishReason: 'cut' });
   });
 
   it('a refused key gives a short error with the vendor status, our 502 and no key text', async () => {

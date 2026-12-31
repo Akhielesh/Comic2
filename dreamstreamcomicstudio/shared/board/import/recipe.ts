@@ -1,5 +1,6 @@
 // A recipe pasted from anywhere: with headings, without them, or copied off a page with the story still attached.
 import { ingredientAmount, parseIngredient } from '../data/kitchen.js';
+import { hasFigure } from '../data/numbers.js';
 import type { Ingredient, Recipe } from '../data/types.js';
 import { hashId, type ImportResult, type ReadContext, type Skipped } from './types.js';
 
@@ -18,6 +19,8 @@ const minutesIn = (s: string): number | undefined => {
 const looksIngredient = (l: string): boolean => {
   if (l.length > 110 || /[.!?]$/.test(l) && l.length > 60) return false;
   const i = parseIngredient(l);
+  // "One pot pasta" is a name: a line without a figure needs a unit to be an amount.
+  if (!hasFigure(l) && i.unit === undefined) return false;
   return i.qty !== undefined && !!i.item && (i.unit !== undefined || l.split(' ').length <= 7) && !/^\d+[.)]\s/.test(l);
 };
 const cleanStep = (l: string) => l.replace(/^(?:step\s*)?\d{1,2}\s*[.):-]\s*/i, '').replace(/^step\s*\d{1,2}\s*/i, '').replace(/^[\s\u2022\u25a2*-]+/, '').trim();

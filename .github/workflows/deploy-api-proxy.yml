@@ -24,8 +24,9 @@ on:
       # Everything bundled into the backend image:
       - 'dreamstreamcomicstudio/server/**'
       - 'dreamstreamcomicstudio/shared/**'
-      # The shared platform contract (pure TypeScript), imported by the backend's platform tools.
+      # Pure TypeScript the backend's platform and file tools import.
       - 'dreamstreamcomicstudio/packages/platform-core/**'
+      - 'dreamstreamcomicstudio/packages/platform-read/**'
       - 'dreamstreamcomicstudio/apiTypes.ts'
       - 'dreamstreamcomicstudio/toolCatalog.ts'
       - 'dreamstreamcomicstudio/types.ts'

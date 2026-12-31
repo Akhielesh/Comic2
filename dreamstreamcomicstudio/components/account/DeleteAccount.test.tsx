@@ -190,6 +190,23 @@ describe('the sheet', () => {
     expect(onDeleted).toHaveBeenCalledTimes(1);
   });
 
+  it('takes what this browser holds of the account, and says first that it cannot come back', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    auth.user = { id, email: 'ada@example.test' };
+    window.localStorage.setItem(`dreamstream_chat_memory:${id}`, 'mine');
+    window.localStorage.setItem('ds.theme.v1', 'dark');
+    openSheet();
+    expect((await screen.findByText(/saved only in this browser go now and can’t come back, even if you keep your account/)).closest('[role="dialog"]')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Type DELETE to confirm'), { target: { value: 'delete' } });
+    api.post.mockResolvedValue(SCHEDULED);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete my account' }));
+    });
+    await waitFor(() => expect(window.localStorage.getItem(`dreamstream_chat_memory:${id}`)).toBeNull());
+    await waitFor(() => expect(window.localStorage.getItem('ds.eraseAccount.v1')).toBeNull());
+    expect(window.localStorage.getItem('ds.theme.v1')).toBe('dark');
+  });
+
   it('says plainly when the account was not deleted, and stays open', async () => {
     const { onDeleted } = await openSheet();
     fireEvent.change(await screen.findByLabelText('Type DELETE to confirm'), { target: { value: 'DELETE' } });
@@ -306,13 +323,18 @@ describe('welcome back during the 30 days', () => {
     expect((await screen.findByRole('dialog')).textContent).toMatch(/Your classic comic that anyone with the link could read stays private/);
   });
 
-  it('continues deleting by signing out again', async () => {
+  it('continues deleting by signing out again, and clears this browser again', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    auth.user = { id, email: 'ada@example.test' };
+    window.localStorage.setItem(`dreamstream_chat_memory:${id}`, 'mine');
     render(<AccountDeletionGate initialStatus={SCHEDULED as never} />);
+    expect(screen.getByRole('dialog').textContent).toMatch(/clears what is saved only in this browser/);
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Continue deleting' }));
     });
     expect(auth.signOutAll).toHaveBeenCalledTimes(1);
     expect(api.post).not.toHaveBeenCalled();
+    await waitFor(() => expect(window.localStorage.getItem(`dreamstream_chat_memory:${id}`)).toBeNull());
     // Outside the iOS app nothing else is written.
     expect(signedOutInApp()).toBe(false);
   });

@@ -12,6 +12,7 @@ import type { CustomAgentDef } from '../../apiTypes';
 import { getChatMemory, setChatMemory } from '../../services/chatStorage';
 import { importChatMemory } from '../../services/chatApi';
 import { ServerMemoryList } from './ServerMemoryList';
+import { useMakesRoom } from '../reader/readerStore';
 import {
   MEMORY_IMPORT_SOURCES, MAX_IMPORT_FILE_BYTES, prepareMemoryImportContent, memoryImportNothingFoundNotice,
   type MemoryImportSource
@@ -38,6 +39,8 @@ interface ChatSettingsModalProps {
   /** The Tools and System tabs are for admins: hidden unless true. */
   isAdmin?: boolean;
   initialTab?: Tab;
+  /** The accounts a card in the chat sent the person here to link. */
+  accountsWanted?: readonly string[];
   onMemoryChange: (memory: string) => void;
   onAgentsChange: (agents: CustomAgentDef[]) => void;
   onClose: () => void;
@@ -76,12 +79,23 @@ const Group: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 );
 
 export const ChatSettingsModal: React.FC<ChatSettingsModalProps> = ({
-  userId, isAdmin = false, initialTab = 'memory', onMemoryChange, onAgentsChange, onClose
+  userId, isAdmin = false, initialTab = 'memory', accountsWanted, onMemoryChange, onAgentsChange, onClose
 }) => {
   const visibleTabs = TABS.filter(([id]) => isAdmin || !ADMIN_TABS.has(id));
   const safeInitial: Tab = ADMIN_TABS.has(initialTab) && !isAdmin ? 'memory' : initialTab;
   const [tab, setTab] = useState<Tab>(safeInitial);
   const activeLabel = TABS.find(([id]) => id === tab)?.[1] ?? 'Settings';
+  // This window lies over the reader: a file opened from an example in the Gallery is read without Settings before it.
+  const reading = useMakesRoom();
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (reading) close.current();
+  }, [reading]);
+
+  // A phone does not hold every tab at once: the chosen one is brought into view, also when Settings opens on it.
+  const chosenTab = useRef<HTMLButtonElement>(null);
+  useEffect(() => chosenTab.current?.scrollIntoView?.({ inline: 'center', block: 'nearest' }), [tab]);
 
   const closeBtn = (
     <button
@@ -111,6 +125,7 @@ export const ChatSettingsModal: React.FC<ChatSettingsModalProps> = ({
               {visibleTabs.map(([id, label, Icon]) => (
                 <button
                   key={id}
+                  ref={tab === id ? chosenTab : undefined}
                   onClick={() => setTab(id)}
                   className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                     tab === id
@@ -156,7 +171,7 @@ export const ChatSettingsModal: React.FC<ChatSettingsModalProps> = ({
                 {tab === 'agents' && <AgentsTab userId={userId} onAgentsChange={onAgentsChange} />}
                 {tab === 'recipes' && <RecipeStudio userId={userId} />}
                 {tab === 'tools' && isAdmin && <ToolsDashboard />}
-                {tab === 'connectors' && <ConnectorsPage embedded />}
+                {tab === 'connectors' && <ConnectorsPage embedded wanted={accountsWanted} />}
                 {tab === 'system' && isAdmin && <SystemDashboard />}
                 {tab === 'gallery' && (
                   <React.Suspense fallback={<div className="studio-shimmer h-64 rounded-[var(--ds-radius-panel)]" role="status" aria-label="Loading the gallery" />}>

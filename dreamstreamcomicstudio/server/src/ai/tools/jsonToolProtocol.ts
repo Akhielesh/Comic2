@@ -13,11 +13,16 @@
 // provider.
 
 import type { ChatTool } from './types.js';
+import { readToolArguments, type ReadOptions, type ToolArguments } from './repairToolArgs.js';
 
 export interface ParsedToolCall {
   name: string;
   arguments: Record<string, unknown>;
+  /** The call names a tool of the turn, but its arguments cannot be read: nothing to run, only something to say. */
+  unreadable?: ToolArguments;
 }
+
+type FinishReason = ReadOptions['finishReason'];
 
 /**
  * The system-prompt block that teaches a non-tool-calling model the protocol. Lists every
@@ -78,6 +83,11 @@ const toCall = (obj: unknown): ParsedToolCall | null => {
   const name = typeof candidate.name === 'string' ? candidate.name.trim() : '';
   if (!name) return null;
   const rawArgs = candidate.arguments ?? candidate.args ?? candidate.parameters ?? {};
+  // Some models write the arguments as a string that holds the object, as native calls do.
+  if (typeof rawArgs === 'string') {
+    const read = readToolArguments(rawArgs);
+    return { name, arguments: read.args, ...(read.malformed ? { unreadable: read } : {}) };
+  }
   const args =
     rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs)
       ? (rawArgs as Record<string, unknown>)
@@ -108,6 +118,25 @@ const wrappedCalls = (obj: unknown): ParsedToolCall[] => {
 /** How a wrapper this protocol taught opens, for one that cannot be read. */
 const OPENS_LIKE_A_CALL = /^\{\s*"tool_calls?"\s*:\s*(?:\[\s*)?\{\s*"name"\s*:/;
 
+/** The name at the start of a call, in a wrapper or bare, for one that cannot be read whole. */
+const WRAPPED_NAME = /^\{\s*"tool_calls?"\s*:\s*(?:\[\s*)?\{\s*"name"\s*:\s*"([^"\\]+)"\s*[,}]/;
+const BARE_NAME = /^\{\s*"name"\s*:\s*"([^"\\]+)"\s*,\s*"(?:arguments|args)"\s*:/;
+
+/**
+ * The calls of a wrapper (or a bare call) that is not valid JSON: put right when that changes nothing it says, else
+ * the one it names, marked unreadable. Only for a tool `offered` this turn, so an answer that shows an example of the
+ * format, or a name that was cut in half, starts nothing.
+ */
+const mendedCalls = (json: string, offered: ReadonlySet<string> | undefined, finishReason: FinishReason): ParsedToolCall[] => {
+  if (!offered) return [];
+  const name = (WRAPPED_NAME.exec(json) ?? BARE_NAME.exec(json))?.[1].trim();
+  if (!name || !offered.has(name)) return [];
+  const read = readToolArguments(json, { finishReason });
+  if (read.malformed) return [{ name, arguments: {}, unreadable: read }];
+  const calls = isBareCall(read.args, offered) ? wrappedCalls({ tool_call: read.args }) : wrappedCalls(read.args);
+  return calls.every((c) => offered.has(c.name)) ? calls : [];
+};
+
 interface Wrapper {
   start: number;
   end: number;
@@ -119,7 +148,7 @@ interface Wrapper {
  * The next tool-call wrapper in a text, in either form, whatever is written around it. JSON that only
  * looks similar (another service's message format in an answer) is passed over.
  */
-const wrapperIn = (text: string, from = 0): Wrapper | null => {
+const wrapperIn = (text: string, from = 0, offered?: ReadonlySet<string>, finishReason?: FinishReason): Wrapper | null => {
   const key = /"tool_calls?"\s*:/g;
   key.lastIndex = from;
   for (let hit = key.exec(text); hit; hit = key.exec(text)) {
@@ -128,14 +157,16 @@ const wrapperIn = (text: string, from = 0): Wrapper | null => {
     const slice = extractBalanced(text, start);
     // Cut off part-way: only the wrapper's own opening tells it from an example that was cut.
     if (slice === null) {
-      if (/^\{\s*$/.test(text.slice(start, hit.index))) return { start, end: text.length, calls: [] };
+      if (/^\{\s*$/.test(text.slice(start, hit.index))) {
+        return { start, end: text.length, calls: mendedCalls(text.slice(start), offered, finishReason) };
+      }
       continue;
     }
     let calls: ParsedToolCall[] = [];
     try {
       calls = wrappedCalls(JSON.parse(slice));
     } catch {
-      /* unreadable */
+      calls = mendedCalls(slice, offered, finishReason);
     }
     if (calls.length || OPENS_LIKE_A_CALL.test(slice)) return { start, end: start + slice.length, calls };
   }
@@ -143,10 +174,15 @@ const wrapperIn = (text: string, from = 0): Wrapper | null => {
 };
 
 /** The calls of the first wrapper in a text that has any. */
-const callsIn = (text: string): ParsedToolCall[] => {
-  for (let w = wrapperIn(text); w; w = wrapperIn(text, w.end)) if (w.calls.length) return w.calls;
+const callsIn = (text: string, offered?: ReadonlySet<string>, finishReason?: FinishReason): ParsedToolCall[] => {
+  for (let w = wrapperIn(text, 0, offered, finishReason); w; w = wrapperIn(text, w.end, offered, finishReason)) {
+    if (w.calls.length) return w.calls;
+  }
   return [];
 };
+
+/** A reply that is entirely one ```json block, without its fence. Trimmed outside the pattern: `\s*` in it takes cubic time on blanks. */
+const unfenced = (text: string): string => /^```(?:json)?([\s\S]*?)```$/i.exec(text.trim())?.[1].trim() ?? text.trim();
 
 /**
  * Detect a tool call in a model reply. STRICT by design: a call is recognized only when
@@ -156,32 +192,29 @@ const callsIn = (text: string): ParsedToolCall[] => {
  * promoted — that produced false positives (normal answers that merely contained JSON were
  * mistaken for tool calls, corrupting the reply). Returns null for a normal answer.
  */
-export const extractToolCall = (text: string, offered?: ReadonlySet<string>): ParsedToolCall | null => {
+export const extractToolCall = (text: string, offered?: ReadonlySet<string>, finishReason?: FinishReason): ParsedToolCall | null => {
   if (!text || typeof text !== 'string') return null;
   if (!text.includes('{')) return null;
 
-  // Unwrap a reply that is entirely a single ```json fenced block.
-  let body = text.trim();
-  const fence = body.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  if (fence) body = fence[1].trim();
+  const body = unfenced(text);
 
-  // 1) The whole reply is a JSON object (what the protocol asks the model to emit).
-  if (body.startsWith('{') && body.endsWith('}')) {
+  // 1) The whole reply is a JSON object (what the protocol asks the model to emit), or one that was cut.
+  if (body.startsWith('{') && (body.endsWith('}') || BARE_NAME.test(body))) {
     try {
       const parsed = JSON.parse(body);
       const call = toCall(parsed);
       if (call && (!offered || parsed.tool_call || offered.has(call.name) || isBareCall(parsed))) return call;
     } catch {
-      /* fall through to the explicit-wrapper scan */
+      // A bare call whose script has real line breaks in it, and the like. A wrapper is read below.
+      const [mended] = BARE_NAME.test(body) ? mendedCalls(body, offered, finishReason) : [];
+      if (mended) return mended;
     }
   }
 
   // 2) An explicit {"tool_call": {...}} wrapper anywhere in the reply.
-  return callsIn(body)[0] ?? null;
+  return callsIn(body, offered, finishReason)[0] ?? null;
 };
 
-/** A reply that is entirely one ```json block, without its fence. */
-const unfenced = (text: string): string => /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(text.trim())?.[1].trim() ?? text.trim();
 
 /** The most calls run from one reply (a runaway list is cut, not executed). */
 const MAX_CALLS_PER_REPLY = 6;
@@ -189,9 +222,10 @@ const MAX_CALLS_PER_REPLY = 6;
 /**
  * Every tool call in a reply: a bare array of calls as the whole reply, else the first explicit wrapper
  * anywhere in it, else the single call `extractToolCall` finds. As strict as that one: a list counts only
- * when every entry in it is a call.
+ * when every entry in it is a call. A call that is not valid JSON is put right or marked `unreadable`, when it
+ * names a tool `offered` this turn; `finishReason` says whether the reply was cut.
  */
-export const extractToolCalls = (text: string, offered?: ReadonlySet<string>): ParsedToolCall[] => {
+export const extractToolCalls = (text: string, offered?: ReadonlySet<string>, finishReason?: FinishReason): ParsedToolCall[] => {
   if (!text || typeof text !== 'string') return [];
   const body = unfenced(text);
   if (body.startsWith('[')) {
@@ -204,9 +238,9 @@ export const extractToolCalls = (text: string, offered?: ReadonlySet<string>): P
       /* not a list: look for a wrapper */
     }
   }
-  const wrapped = callsIn(body);
+  const wrapped = callsIn(body, offered, finishReason);
   if (wrapped.length) return wrapped.slice(0, MAX_CALLS_PER_REPLY);
-  const one = extractToolCall(text, offered);
+  const one = extractToolCall(text, offered, finishReason);
   return one ? [one] : [];
 };
 

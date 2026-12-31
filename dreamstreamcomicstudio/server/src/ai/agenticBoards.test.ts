@@ -1,15 +1,15 @@
 // @vitest-environment node
 // Live boards end to end on the server side: the routing helpers (needsFreshData, liveToolsBlock),
-// pin_live_board's coercion + preflight, the trip board plan_trip emits, and the Dashboards
+// pin_live_board's coercion + preflight, and the Dashboards
 // command-bar planner's validation. No network: tools are fakes.
 import { describe, expect, it, vi } from 'vitest';
-import { needsFreshData, liveToolsBlock, tripGuidanceBlock, localWallClock, buildContextBlock } from './chat.js';
+import { needsFreshData, liveToolsBlock, localWallClock, buildContextBlock } from './chat.js';
 import { LIVE_BOARD_INTENT, coerceLiveBoardTiles, liveBoardKey, makeLiveBoardTool } from './tools/liveBoard.js';
-import { tripLiveBoard } from './tools/travel.js';
+import { tripGuidanceBlock } from './trip/tripGuidance.js';
 import { boardBlock, coercePlannerBoard, parseBoardPlan, plannerSystemPrompt, tileToolCheatsheet, toLegacyPlan } from './dashboardPlanner.js';
 import type { PlannerBoard } from '../../../shared/board/plan.js';
 import type { ChatTool } from './tools/types.js';
-import type { ItineraryArtifact, LiveBoardArtifact } from '../../../apiTypes.js';
+import type { LiveBoardArtifact } from '../../../apiTypes.js';
 
 const fakeTool = (name: string, required: string[], execute: ChatTool['execute']): ChatTool => ({
   name,
@@ -64,10 +64,12 @@ describe('when a chat message is about a live board', () => {
 });
 
 describe('trip guidance: one plan_trip, no widget pile', () => {
-  it('asks only when essentials are missing and folds budget/packing into the itinerary', () => {
-    const block = tripGuidanceBlock('plan a trip to Lisbon');
-    expect(block).toContain('ONE plan_trip itinerary');
-    expect(block).toContain('do NOT also call render_packing_list, render_trip_budget');
+  it('asks only when essentials are missing, and pins no second board beside the trip board', () => {
+    const block = tripGuidanceBlock({ tools: ['plan_trip', 'ask_user'] });
+    expect(block).toContain('Otherwise call plan_trip once');
+    expect(block).toContain('do not also call show_map, get_weather, render_packing_list, render_trip_budget or pin_live_board');
+    // …and the live-board line no longer names a trip as something to pin.
+    expect(liveToolsBlock(['pin_live_board'])).not.toMatch(/a trip/);
   });
 });
 
@@ -100,6 +102,22 @@ describe('pin_live_board', () => {
   it('a stable key per board name', () => {
     expect(liveBoardKey('Trip · Lisbon')).toBe('trip-lisbon');
     expect(liveBoardKey('Trip · Lisbon')).toBe(liveBoardKey('trip - lisbon'));
+  });
+
+  it('keeps what each tile first read, and nothing it did not', async () => {
+    const card = (type: string, data: unknown) => async () => ({ content: 'ok', artifacts: [{ type, data }] }) as never;
+    const tools: Record<string, ChatTool> = {
+      get_stock: fakeTool('get_stock', ['symbol'], card('stock_quote', { price: 142.1, currency: 'USD', changePercent: 2.3, name: 'x' })),
+      get_weather: fakeTool('get_weather', ['location'], card('weather', { current: { tempC: 18, description: 'Clear' } })),
+      get_news: fakeTool('get_news', ['query'], card('news_results', { items: [] }))
+    };
+    const out = await makeLiveBoardTool(undefined, (names) => names.map((n) => tools[n]).filter(Boolean)).execute({
+      name: 'Morning',
+      tiles: [{ tool: 'get_stock', args: { symbol: 'NVDA' } }, { tool: 'get_weather', args: { location: 'Lisbon' } }, { tool: 'get_news', args: { query: 'chips' } }]
+    });
+    const board = out.artifacts![0].data as LiveBoardArtifact;
+    expect(board.tiles.map((t) => t.seen)).toEqual([{ price: 142.1, currency: 'USD', changePct: 2.3 }, { tempC: 18, sky: 'Clear' }, undefined]);
+    expect(Number.isFinite(Date.parse(board.seenAt!))).toBe(true);
   });
 
   it('preflights tiles: drops the ones that fail or miss required args, keeps the rest', async () => {
@@ -166,39 +184,6 @@ describe('pin_live_board changing a board the person has', () => {
     const out = await makeLiveBoardTool({}, resolve).execute({ mode: 'update', changes: [{ do: 'remove' }] });
     expect(out.artifacts).toBeUndefined();
     expect(out.content).toContain('remove needs tile');
-  });
-});
-
-describe('plan_trip emits a context-aware live board', () => {
-  const plan: ItineraryArtifact = {
-    title: 'Lisbon long weekend',
-    destination: 'Lisbon, Portugal',
-    startDate: '2026-12-20',
-    currency: 'EUR',
-    days: [
-      {
-        label: 'Day 1',
-        date: '2026-12-20',
-        stops: [
-          { name: 'Fly to Lisbon', kind: 'flight', transport: { mode: 'flight', code: 'TP 202', from: 'JFK', to: 'LIS', depart: '08:15' } },
-          { name: 'Belém Tower', kind: 'sight', lat: 38.69, lng: -9.21 },
-          { name: 'Tram 28', kind: 'transit' },
-          { name: 'Metro to Baixa', kind: 'train' }
-        ]
-      }
-    ]
-  };
-  it('weather, map, flight, FX, transit, news and food — keyed by destination', () => {
-    const board = tripLiveBoard(plan)!;
-    expect(board.key).toBe('trip-lisbon');
-    const tools = board.tiles.map((t) => t.tool);
-    expect(tools).toEqual(['get_weather', 'show_map', 'get_flight_status', 'convert_currency', 'find_places', 'get_news', 'find_places']);
-    expect(board.tiles.find((t) => t.tool === 'get_flight_status')?.args).toEqual({ flightNumber: 'TP202' });
-    expect(board.tiles.find((t) => t.tool === 'convert_currency')?.args).toMatchObject({ from: 'USD', to: 'EUR' });
-  });
-  it('a domestic trip without flights stays lean', () => {
-    const board = tripLiveBoard({ title: 'Austin', destination: 'Austin, TX', currency: 'USD', days: [{ stops: [{ name: 'Zilker Park', kind: 'sight' }] }] })!;
-    expect(board.tiles.map((t) => t.tool)).toEqual(['get_weather', 'get_news', 'find_places']);
   });
 });
 

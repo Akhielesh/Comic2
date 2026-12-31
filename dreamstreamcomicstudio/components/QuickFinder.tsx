@@ -28,8 +28,8 @@ const QF_BUTTON = cn('inline-flex items-center transition-colors duration-[var(-
 // The right-click menu never covers another one: a surface that answered the right-click itself (a timeline clip, a
 // page card, an Android long-press) prevented the default, and comic art (board pages, timeline, reader pages) opts out
 // with [data-no-quickfinder], so the browser's own menu (Save image, Copy image) comes back there. A text selection
-// still gets the slim pill everywhere. In Comic Studio "Ask the Director" writes into the Director's composer, after
-// its draft, instead of leaving the comic.
+// still gets the slim pill everywhere but in the file reader, which has its own menu for marked words. In Comic Studio
+// "Ask the Director" writes into the Director's composer, after its draft, instead of leaving the comic.
 // ============================================================================
 
 interface QFAction {
@@ -74,6 +74,12 @@ const isEditable = (node: EventTarget | null): boolean => {
 // <body>, so a wrapping element can't contain it; the role check is what actually works.
 const inQuickFinder = (node: EventTarget | null): boolean =>
   Boolean((node as HTMLElement | null)?.closest?.('[data-quickfinder], [role="dialog"]'));
+
+/** The file reader has its own menu for marked words: it asks in the open chat and links back to the page. */
+const inReader = (node: Node | EventTarget | null): boolean => {
+  const el = node instanceof Element ? node : ((node as Node | null)?.parentElement ?? null);
+  return Boolean(el?.closest('[data-reader-root]'));
+};
 
 /** Comic art and studio surfaces that keep the browser's own menu (Save image) or their own. */
 const optedOut = (node: EventTarget | null): boolean => Boolean((node as HTMLElement | null)?.closest?.('[data-no-quickfinder]'));
@@ -214,6 +220,8 @@ export const QuickFinder: React.FC<{
         }
         const sel = window.getSelection();
         if (!sel || sel.rangeCount === 0) return;
+        // By where the words are: the press may have ended outside of the reader.
+        if (inReader(sel.anchorNode)) return setPill(null);
         const rect = sel.getRangeAt(0).getBoundingClientRect();
         if (!rect || (rect.width === 0 && rect.height === 0)) return;
         lastText.current = text;
@@ -227,7 +235,7 @@ export const QuickFinder: React.FC<{
     const onContextMenu = (e: MouseEvent) => {
       // Someone else's menu answered it (a timeline clip, a page card, a long-press), or comic art keeps the browser's.
       if (e.defaultPrevented || optedOut(e.target)) return;
-      if (inQuickFinder(e.target)) return;
+      if (inQuickFinder(e.target) || inReader(e.target)) return;
       const text = selectionText();
       if (isEditable(e.target) && !text) return; // let paste/spellcheck work in inputs
       e.preventDefault();

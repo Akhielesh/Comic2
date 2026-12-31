@@ -24,7 +24,8 @@ and tapping it turns it off. The DOM order is the visual order.
 - **A message while an answer is coming** (`useQueuedMessage.ts`). Enter is never refused: the message leaves the box and
   waits as one line, "Sends when this finishes", with an ✕ that puts it back. It goes by itself when the answer lands. If
   the answer fails or is stopped, or the person opens another chat, it returns to the box (or that chat's draft), before
-  anything typed since. A second Enter adds to the same message.
+  anything typed since. A second Enter adds to the same message. A message whose files are still being read waits the
+  same way, with a way to send without them (`chat-files.md`).
 - **Reading column.** The composer and the message column share one centred column of at most 768 px at every width
   (`CHAT_COLUMN`: `mx-auto w-full max-w-3xl`). A reply, its tables, code and cards take the whole column; the person's
   own bubbles keep to 80 % of it. There is no picture beside a message: the side and the shade say who is speaking.
@@ -36,9 +37,10 @@ and tapping it turns it off. The DOM order is the visual order.
   voice" also has the "Tap to talk" sheet at the top of the composer until it is used or closed
   (`chat-models-voice.md`).
 - **The header** holds the sidebar toggle (not beside an open sidebar, which has its own), the chat's title (on phones too; tap to rename), usage left, and one menu:
-  Rename, Save as a file (`exportChat.ts`, Markdown), Copy chat ID, Copy details for support.
-- **A long chat** says so in one line above the box from three quarters of what the model can take in
-  (`ChatContextMeter.tsx`); there is no token count.
+  Rename, Save as a file (`exportChat.ts`, Markdown; cards, pictures and made files are named in it, not held), Copy chat ID, Copy details for support.
+- **How full the chat is** for its model shows as a small ring next to the model (in the header on the narrowest phones);
+  it opens the context view. One line above the box says what will happen when the model is too small for the chat
+  (`chat-context.md`).
 - **Send** is the row's one filled control: the ds `IconButton` in its `default` variant (the ink primary under the
   skin, as in StudioComposer), round. With nothing to send it sinks into the well (`--ds-well-strong`, muted icon), like
   StudioComposer's. Stop is outlined: it ends an answer, it does not delete anything.
@@ -171,6 +173,11 @@ Not yet 44 px, and owned by the package that edits that file this release: the f
   takes hold again, and sending, retrying or editing always does. Content growing never changes it, so a large card or
   picture cannot make the thread stop following. While someone reads further up, a pill says "Answering" or "New reply"
   and goes to the latest.
+- **A long answer is read from its first line.** An answer that starts while the thread is at its end is followed only
+  until its question reaches the top (the answer itself, when the question takes more than 30% of the pane; the numbers
+  to call in danger always stay in view). There the thread stands still, while the answer is written and after it, and
+  the pill says "Answering". Pressing the pill, or scrolling to the end, follows the last words. Retrying an answer goes
+  to its own beginning. An answer that fits the pane is shown whole, as before.
   While following, the browser's own scroll anchoring is off (`overflow-anchor`): it moves the thread when a line above
   the view closes, which looks just like the person scrolling up.
 - On mount and on a chat switch the position is restored in a **layout effect declared before the scroll listener**, so
@@ -190,6 +197,16 @@ Not yet 44 px, and owned by the package that edits that file this release: the f
   follow the same rules: restore in a layout effect before anything listens, save only real scroll events, at most
   once a frame, and flush on close.
 
+## Deleting a chat or a project, and taking it back
+
+- Deleting asks nothing. "Chat deleted" stands with **Undo** for a few seconds (longer while it is pointed at or has the
+  focus): the chat comes back with its messages, its place, and what was being written in it. A project comes back with
+  its chats filed in it again. A chat that was empty is just gone.
+- `restoreChatSession` and `restoreChatProject` (`services/chatStorage.ts`) wait for the running delete, here and in the
+  synced copy (`allowBack` in `services/chatSync.ts`), so an Undo pressed at once is never overtaken by its own delete.
+- A question asked on a board ("ask …", or a link to read) opens the chat. From a trip's board it goes to the chat that
+  planned that trip, after anything half-written there, because only that chat can change it; else to a new chat.
+
 ## While an answer comes, and how it ends
 
 - **One line** (`TurnActivity.tsx`, words in `turnStage.ts`) names the model, says what it is doing (choosing, waiting,
@@ -198,7 +215,11 @@ Not yet 44 px, and owned by the package that edits that file this release: the f
 - **Stopped, cut off, failed** (`TurnNotice.tsx`, causes in `services/chatErrors.ts`). Words that arrived stay, with one
   line saying why they end there and Continue or Retry. With no words there is no empty answer and no Copy: only the
   notice. A failure is a card with its own cause and the action that helps that cause (a model that is busy offers a
-  faster one, a missing key opens the key settings), and it is never written into the answer. Every retry is a tap.
+  faster one, a missing key opens the key settings), and it is never written into the answer. Every retry is a tap. One
+  exception: DreamStream's own limit on requests a minute, when it ends within 10 seconds, is waited out and the message
+  sent once more (nothing had run). A longer one is a card that counts down. A title, the next questions and what to
+  remember have a limit of their own, so a question counts once. When DreamStream's own key is turned down the card says
+  so, and never sends the person to their keys.
 - **Retry that brings nothing** (stopped or failed before a word) puts the earlier answer back.
 - **The stream** (`shared/chatStream.ts`, version 2) carries status, attempts, failures and a receipt. A server that does
   not know the version answers as before, and the client works out the same states from what it sends.

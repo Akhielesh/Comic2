@@ -24,7 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { deviceByName } from './devices';
-import { QaHarness, type QaQuery } from './helpers/harness';
+import { QaHarness, forgetStored, type QaQuery } from './helpers/harness';
 import { markConversationScroller } from './helpers/scenes';
 import {
   BASELINE_PATH,
@@ -357,6 +357,7 @@ for (const view of DECLUTTER_VIEWS) {
           attempted.push(key);
           await test.step(key, async () => {
             try {
+              await forgetStored(page);
               await qa.open({ ...q, ...look });
               if (opts.board && view.phone) await qa.toBoard();
               // Labels are measured in their real face (C6), after the entrances finished (C9 counts what keeps moving).

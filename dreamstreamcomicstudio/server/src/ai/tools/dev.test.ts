@@ -59,7 +59,7 @@ describe('npmToMetrics', () => {
       },
       14_532_991
     );
-    expect(board.title).toBe('npm — zod');
+    expect(board.title).toBe('zod on npm');
     const byLabel = Object.fromEntries(board.tiles.map((t) => [t.label, t]));
     expect(byLabel['Latest version'].value).toBe('3.25.4');
     expect(byLabel['Weekly downloads'].value).toBe(14_532_991);
@@ -80,7 +80,7 @@ describe('npmToMetrics', () => {
 describe('pypiToMetrics', () => {
   it('renders version, license and author tiles', () => {
     const board = pypiToMetrics({ name: 'fastapi', version: '0.115.12', license: 'MIT', author: 'Sebastián Ramírez' });
-    expect(board.title).toBe('PyPI — fastapi');
+    expect(board.title).toBe('fastapi on PyPI');
     const byLabel = Object.fromEntries(board.tiles.map((t) => [t.label, t]));
     expect(byLabel['Latest version'].value).toBe('0.115.12');
     expect(byLabel['License'].value).toBe('MIT');

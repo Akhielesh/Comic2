@@ -1,0 +1,69 @@
+/* The calendar: a line for a day, seven of them for a week, and the plans under it. */
+.cal-plan { transition: opacity var(--ds-motion-fast) var(--ds-ease); }
+.cal-bar, .cal-free { transition: x var(--ds-motion-slow) var(--ds-ease), width var(--ds-motion-slow) var(--ds-ease); }
+.cal-now { transition: transform var(--ds-motion-slow) linear; }
+
+/* A plan: its time, its name, who and where. */
+.cal-list { display: grid; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.cal-row { position: relative; isolation: isolate; display: grid; width: 100%; min-width: 0; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.75rem; padding-block: 0.375rem; text-align: start; }
+.cal-row::before { content: ''; position: absolute; inset-block: 0; inset-inline: -0.5rem; z-index: -1; border-radius: var(--ds-radius-control); background: var(--ds-hover); opacity: 0; transition: opacity var(--ds-motion-fast) var(--ds-ease); }
+.cal-row[data-on]::before, .cal-row[aria-expanded='true']::before { opacity: 1; }
+@media (hover: hover) { button.cal-row:hover::before { opacity: 1; } }
+.cal-time { grid-column: 1; }
+.cal-what { grid-column: 1; min-width: 0; }
+.cal-note { grid-column: 2; grid-row: 1 / span 2; align-self: center; text-align: end; }
+@container glance (min-width: 30rem) {
+  .cal-row { grid-template-columns: 8.5rem minmax(0, 1fr) auto; align-items: baseline; }
+  .cal-what { grid-column: 2; }
+  .cal-note { grid-column: 3; grid-row: 1; align-self: baseline; }
+  .cal-inside { padding-inline-start: 9.25rem; }
+}
+.cal-inside { padding-block: 0.25rem 1rem; }
+
+/* A draft: its days in one line each, and what a change would do. */
+.cal-draft-day { display: grid; min-width: 0; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0 0.75rem; padding-block: 0.125rem; }
+.cal-changes { display: grid; min-width: 0; margin: 0; }
+.cal-change { display: grid; min-width: 0; grid-template-columns: 5rem minmax(0, 1fr); align-items: baseline; gap: 0 0.75rem; padding-block: 0.375rem; }
+.cal-change + .cal-change { border-top: 1px solid var(--ds-hairline-soft); }
+
+/* The days across the top: a name, a date, and how full the day is. */
+.cal-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.25rem; min-width: 0; }
+.cal-day { display: grid; min-width: 0; justify-items: center; gap: 0.125rem; padding: 0.375rem 0.125rem 0.4375rem; transition: background-color var(--ds-motion-fast) var(--ds-ease); }
+.cal-day[aria-pressed='true'] { background: var(--ds-active); }
+@media (hover: hover) { .cal-day:hover:not([aria-pressed='true']) { background: var(--ds-hover); } }
+.cal-full { width: min(100%, 2rem); height: 3px; overflow: hidden; border-radius: 2px; background: var(--ds-hairline); }
+.cal-full > span { display: block; height: 100%; border-radius: 2px; background: var(--ds-ink); transition: width var(--ds-motion-slow) var(--ds-ease); }
+
+/* A week as seven lines on one scale. */
+.cal-week { display: grid; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.cal-week-row { position: relative; isolation: isolate; display: grid; width: 100%; grid-template-columns: 3.75rem minmax(0, 1fr); align-items: start; gap: 0 0.75rem; padding-block: 0.25rem; }
+/* A second row of plans or the hours under them never pull the day's name off its line. */
+.cal-week-row > div { margin-top: 5px; }
+.cal-week-sum { display: none; }
+@container glance (min-width: 30rem) {
+  .cal-week-row { grid-template-columns: 5.5rem minmax(0, 1fr) 5rem; }
+  .cal-week-sum { display: block; margin-top: 5px; text-align: end; }
+}
+@container glance (min-width: 48rem) { .cal-week-row { grid-template-columns: 5.5rem minmax(0, 1fr) 9rem; } }
+
+/* A month: numbers with what stands on them. */
+.cal-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.25rem; min-width: 0; }
+.cal-cell { display: grid; min-width: 0; align-content: start; gap: 0.25rem; min-height: 3.25rem; padding: 0.375rem; text-align: start; transition: background-color var(--ds-motion-fast) var(--ds-ease); }
+@media (hover: hover) { button.cal-cell:hover { background: var(--ds-hover); } }
+.cal-cell[data-today] { box-shadow: inset 0 0 0 1.5px var(--ds-ink); }
+.cal-cell-dots { display: flex; flex-wrap: wrap; gap: 3px; }
+.cal-cell-dots > span { width: 6px; height: 6px; border-radius: 50%; background: var(--ds-ink); }
+.cal-cell-name { display: none; }
+@container glance (min-width: 38rem) {
+  .cal-cell { min-height: 5rem; }
+  .cal-cell-name { display: block; }
+  .cal-cell-dots { display: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cal-free { animation: cal-free var(--ds-motion-medium) var(--ds-ease-enter) both; }
+  @keyframes cal-free { from { opacity: 0; } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cal-plan, .cal-bar, .cal-free, .cal-now, .cal-row::before, .cal-day, .cal-full > span, .cal-cell { transition: none; }
+}

@@ -16,7 +16,8 @@ import { createImageGenerator, isModelRefusal } from '../../comic/imageClient.js
 import { defaultImageModelId, getImageModel, gptImageSize, previousEverydayModel, thinkingLevelFor, type ImageModelSpec } from '../../../../shared/comic/models.js';
 import type { AspectRatio } from '../../../../shared/comic/doc.js';
 import { liveImageModelId } from '../../../../shared/imageModelLifecycle.js';
-import { workspaceModels } from '../../../../shared/standaloneImage.js';
+import { IMAGE_RATIOS, workspaceModels } from '../../../../shared/standaloneImage.js';
+import { nextRoutesCard, pictureKeyStep, pictureStep } from '../capability/nextRoutes.js';
 
 export interface ImageKeys {
   geminiKey?: string | null;
@@ -44,10 +45,10 @@ const XAI_IMAGE_MODEL = process.env.XAI_IMAGE_MODEL || 'grok-2-image';
 
 const ASPECTS = new Set(['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3']);
 
-/** Why a picture could not be made, in the three ways the person can act on. */
-export type ImageFailureKind = 'refused' | 'credit' | 'busy';
+/** Why a picture could not be made, in the ways the person can act on. 'declined': the vendor will not draw what it says. */
+export type ImageFailureKind = 'declined' | 'refused' | 'credit' | 'busy';
 
-const FAILURE_WORDS: Record<ImageFailureKind, string> = {
+const FAILURE_WORDS: Record<Exclude<ImageFailureKind, 'declined'>, string> = {
   refused: 'it was refused',
   credit: 'it is out of credit',
   busy: 'the service is busy'
@@ -56,6 +57,8 @@ const FAILURE_WORDS: Record<ImageFailureKind, string> = {
 const CREDIT_RE = /\b402\b|credit|quota|billing|insufficient|payment|balance|spending limit|key limit/i;
 /** What turns a 429 into an empty balance rather than a wait. */
 const CREDIT_429_RE = /insufficient_quota|billing|credit/i;
+/** The content was turned down, not the key: another try or another button asks for the same thing again. */
+const DECLINED_RE = /content.?(?:policy|filter|moderat)|safety|moderat|flagged|prohibited|blocklist|block.?reason|nsfw|sexual|violen/i;
 const REFUSED_RE =
   /refus|reject|safety|content.?policy|moderation|blocked|prohibited|invalid[^.]{0,20}key|api key not valid|unauthori[sz]ed|forbidden|permission|not allowed/i;
 
@@ -76,13 +79,14 @@ const statusOfFailure = (err: unknown, message: string): number | undefined => {
   return m ? Number(m[1]) : undefined;
 };
 
-/** Sort a provider failure into refused / out of credit / busy. Never reads more than the class. */
+/** Sort a provider failure into declined / refused / out of credit / busy. Never reads more than the class. */
 export const imageFailureKind = (err: unknown): ImageFailureKind => {
   const message = String((err as Error | undefined)?.message ?? err ?? '');
   const status = statusOfFailure(err, message);
   // A 429 is a wait ("Rate limit exceeded", Gemini's "check quota"), unless it names an empty balance.
   if (status === 429) return CREDIT_429_RE.test(message) ? 'credit' : 'busy';
   if (status === 402 || CREDIT_RE.test(message)) return 'credit';
+  if (status !== 401 && (status === undefined || status < 500) && DECLINED_RE.test(message)) return 'declined';
   if (status === 400 || status === 401 || status === 403 || REFUSED_RE.test(message)) return 'refused';
   return 'busy';
 };
@@ -92,7 +96,9 @@ export const imageFailureKind = (err: unknown): ImageFailureKind => {
  * echo of the key or its own wording, and this text goes back to the model and the chat.
  */
 export const imageFailureSentence = (vendor: string, kind: ImageFailureKind): string =>
-  `That picture couldn't be made with your ${vendor} key: ${FAILURE_WORDS[kind]}. Try again, or pick another picture model.`;
+  kind === 'declined'
+    ? `That picture was not made: ${vendor} does not draw what it describes. Describe it differently, or ask for another picture.`
+    : `That picture couldn't be made with your ${vendor} key: ${FAILURE_WORDS[kind]}. Try again, or pick another picture model.`;
 
 /** The models a person can ask for by name here, by registry id. */
 const namedModels = (): ImageModelSpec[] => workspaceModels();
@@ -170,8 +176,10 @@ export const makeImageTool = (keys: ImageKeys): ChatTool => ({
   },
   execute: async (args): Promise<ToolExecResult> => {
     const prompt = String(args?.prompt || '').trim();
-    if (!prompt) return { content: 'Provide a prompt describing the image to generate.' };
+    if (!prompt) return { content: 'Provide a prompt describing the image to generate.', failure: 'input' };
     const aspectRatio = ASPECTS.has(String(args?.aspectRatio)) ? String(args.aspectRatio) : '1:1';
+    // When it cannot be drawn this way, the same picture goes on a button that draws it on their tap, price first.
+    const onTap = pictureStep(prompt, aspectRatio);
     let provider = '';
     // The company whose key the person saved (Settings names them this way).
     let vendor = '';
@@ -183,11 +191,13 @@ export const makeImageTool = (keys: ImageKeys): ChatTool => ({
       const wants = named.vendor === 'openai' ? 'an OpenAI or OpenRouter key' : 'a Gemini or OpenRouter key';
       return {
         content: `${named.nickname} needs ${wants}. Add one in Settings, or ask for a picture without naming a model.`,
+        failure: 'not_configured',
+        nextStep: { ...onTap, routes: [...onTap.routes, ...pictureKeyStep().routes] },
         notice: { level: 'warn', message: `${named.nickname} needs ${wants}`, fix: 'Add the key in Settings → API Configuration.' }
       };
     }
     if (named && !googleKey && !openAiKey && named.api?.openrouter === 'images' && connectorPrivacyActive()) {
-      return { content: `${named.nickname} can't be used while this chat reads your connected accounts. Ask for a picture without naming a model, or start a new chat.` };
+      return { content: `${named.nickname} can't be used while this chat reads your connected accounts. Ask for a picture without naming a model, or start a new chat.`, failure: 'not_configured', nextStep: onTap };
     }
     try {
       let dataUrl: string | undefined;
@@ -234,10 +244,12 @@ export const makeImageTool = (keys: ImageKeys): ChatTool => ({
       } else {
         return {
           content: 'No image-generation key is configured for your account. Add a Gemini, Ideogram, Flux/Pixazo, OpenAI, xAI or OpenRouter key in Settings to generate images.',
+          failure: 'not_configured',
+          nextStep: { ...onTap, routes: [...onTap.routes, ...pictureKeyStep().routes] },
           notice: { level: 'warn', message: 'No image-generation key', fix: 'Add an image key in Settings → API Configuration.' },
         };
       }
-      if (!dataUrl) return { content: 'Image generation returned no image — try a more specific prompt.' };
+      if (!dataUrl) return { content: 'Image generation returned no image — try a more specific prompt.', failure: 'empty', nextStep: onTap };
       return {
         content: `Generated a ${aspectRatio} image with ${provider} for: "${prompt.slice(0, 120)}". It is shown to the user.${note ? ` ${note}` : ''}`,
         images: [{ url: dataUrl, title: prompt.slice(0, 80), source: provider }],
@@ -246,10 +258,63 @@ export const makeImageTool = (keys: ImageKeys): ChatTool => ({
       const kind = imageFailureKind(err);
       // The class and status only: the raw message stays out of the log line and the chat.
       logger.warn('chat_image_tool_failed', { vendor, kind, status: statusOfFailure(err, String((err as Error)?.message ?? '')) ?? null });
-      return { content: imageFailureSentence(vendor || 'image', kind) };
+      const said = imageFailureSentence(vendor || 'image', kind);
+      if (kind === 'declined') {
+        // No draw button: it would send the same words again. Changing them is the person's to do.
+        return { content: `${said}\nTell them so in a line. Do not send this picture again and do not offer a button for it.`, summary: said, failure: 'input' };
+      }
+      return { content: said, failure: 'provider', nextStep: onTap };
     }
   },
 });
 
 /** Tool name, for the client allowlist + catalog. */
 export const IMAGE_TOOL_NAME = 'generate_image';
+
+/** The button that draws on the person's tap (offer_picture). */
+export const OFFER_PICTURE_TOOL_NAME = 'offer_picture';
+
+/**
+ * How a new picture is made on this turn. 'draw' needs the person's own key and a turn that may spend it: not while
+ * they are on free models only, and not on a turn that reads their connected accounts, where the words sent could carry
+ * something from them (there the person sees the words before anything is sent). Otherwise a button draws it on their
+ * tap, with the price said first. A picture the platform would pay for is never drawn from a chat turn: the turn's hold
+ * does not cover it.
+ */
+export const pictureWay = (p: { ownKeys: ImageKeys; freeOnly: boolean; connected: boolean }): 'draw' | 'offer' =>
+  imageGenAvailable(p.ownKeys) && !p.freeOnly && !p.connected ? 'draw' : 'offer';
+
+/**
+ * Puts a draw button in the chat. Runs no model and spends nothing; the drawing starts on the tap. `mayDraw`: whether
+ * this account has the picture studio the button draws in, asked only when a picture is.
+ */
+export const makeOfferPictureTool = (mayDraw: () => Promise<boolean>): ChatTool => ({
+  name: OFFER_PICTURE_TOOL_NAME,
+  description:
+    'Put a "Draw it" button in the chat for the new picture the person asked for. It draws when they tap, with the price shown first. Use it for any request to draw, paint, illustrate or generate a picture, logo, poster or wallpaper. Write a full brief: subject, setting, style, light, mood. Not for finding existing photos (image_search) and not for charts.',
+  parameters: {
+    type: 'object',
+    properties: {
+      prompt: { type: 'string', description: 'The brief for the picture, complete on its own.' },
+      aspectRatio: { type: 'string', enum: [...IMAGE_RATIOS], description: 'Only when the person said or clearly needs a shape.' }
+    },
+    required: ['prompt']
+  },
+  execute: async (args): Promise<ToolExecResult> => {
+    const prompt = String(args?.prompt || '').trim();
+    if (!prompt) return { content: 'Provide a prompt that describes the picture.', failure: 'input' };
+    const aspect = (IMAGE_RATIOS as readonly string[]).includes(String(args?.aspectRatio)) ? String(args.aspectRatio) : undefined;
+    const open = await mayDraw().catch(() => true);
+    const card = nextRoutesCard([open ? pictureStep(prompt, aspect) : pictureKeyStep()]);
+    if (!open) {
+      return {
+        content: 'Drawing here needs the person\'s own image key. A card that opens the right settings page is shown. Say that in one line, and offer image_search if existing pictures would do.',
+        artifacts: card ? [card] : []
+      };
+    }
+    return {
+      content: 'A button that draws this picture is shown, with its price. Nothing is drawn yet. Say in one line that a tap draws it, and offer one change they may want. Do not say the picture is ready.',
+      artifacts: card ? [card] : []
+    };
+  }
+});

@@ -1,31 +1,39 @@
 // Geography & reference tools — countries, IP geolocation, public holidays,
 // sunrise/sunset, world time and postal codes. Free; all keyless except
-// IP geolocation (a free IPinfo token).
+// IP geolocation (a free IPinfo token). Holidays, sun and clocks are worked out on this server:
+// only a place name that is not a known city needs to be asked about (geocode.ts).
 // Structured results also emit rich artifact cards (metric_board / data_table /
 // world_clocks) so they render as widgets and pin to dashboards.
 
 import type { ChatTool } from './types.js';
-import type { DataTableArtifact, MetricBoardArtifact, MetricTile, WorldClocksArtifact } from '../../../../apiTypes.js';
-import { envKey, fetchJson } from './http.js';
+import type { DataTableArtifact, MetricBoardArtifact, MetricTile, WorldClocksArtifact, WorldClockZone } from '../../../../apiTypes.js';
+import { countryCodeOf, countryName } from '../trip/place.js';
+import { citiesOf } from '../../lib/geo/cities.js';
+import { localStamp, sunDay, type SunDay } from '../../lib/geo/sun.js';
+import { publicHolidays, type HolidayList, type PublicHoliday } from '../../lib/travel/holidays.js';
+import { envKey, failureKind, fetchJson } from './http.js';
+import { locate, zoneAt, type Located } from './geocode.js';
+import { notAnswered, notFound } from './sourceAnswers.js';
 import { wikidataCountry, type CountryFacts } from './wikipedia.js';
 import { ProviderBudgetError } from '../../lib/providerUsage.js';
 
-// Shared geocoder (Open-Meteo) — name → coordinates + IANA timezone. Keyless.
-interface GeoHit {
-  latitude: number;
-  longitude: number;
-  name: string;
-  country?: string;
-  admin1?: string;
-  timezone?: string;
-}
-const geocode = async (place: string, signal?: AbortSignal): Promise<GeoHit | null> => {
-  const data = await fetchJson<{ results?: GeoHit[] }>(
-    `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(place)}&count=1&language=en&format=json`,
-    { signal }
-  );
-  return data.results?.[0] || null;
+/** A two-letter code, or a country's name in any usual form. Null when it is neither: "Austria" is AT, never AU. */
+export const countryFrom = (words: string): string | null => {
+  const named = countryCodeOf(words);
+  if (named) return named;
+  const code = words.trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(code) && countryName(code) ? code : null;
 };
+
+/** The answer for a place nobody could look up, or that is not on the map. */
+const noPlace = (at: Exclude<Located, { status: 'found' }>, place: string, want: string) =>
+  at.status === 'none'
+    ? { content: `No place called "${place}" was found. Ask which place they mean, or try again with the country.`, failure: 'empty' as const, notice: { level: 'warn' as const, message: `No place called "${place}" was found.` } }
+    : {
+        content: `The place look-up did not answer (${at.reason}), so ${want} for "${place}" could not be worked out. Say so in one line; it does not mean the place does not exist.`,
+        failure: 'provider' as const,
+        notice: { level: 'warn' as const, message: 'The place search did not answer just now. Try again in a moment.' }
+      };
 
 // --- Country facts (Wikidata, CC0) ----------------------------------------------
 // REST Countries retired its keyless API (v3.1 answers an error object, not a list); its v5 needs a
@@ -60,7 +68,7 @@ export const countryToMetrics = (c: CountryFacts): MetricBoardArtifact => {
     );
   }
   const flag = flagEmoji(c.alpha2);
-  return { title: `${flag ? `${flag} ` : ''}${c.name || 'Country'}`, columns: 3, tiles };
+  return { title: `${flag ? `${flag} ` : ''}${c.name || 'Country'}`, columns: 3, tiles, source: { name: 'Wikidata' } };
 };
 
 const COUNTRY_OFFLINE = 'The country facts source is offline right now. Do not state figures from memory as current; say the facts could not be checked.';
@@ -77,15 +85,16 @@ export const countryInfoTool: ChatTool = {
   },
   execute: async (args, signal) => {
     const country = String(args?.country || '').trim();
-    if (!country) return { content: 'No country was provided.' };
+    if (!country) return { content: 'No country was provided.', failure: 'input' };
     let c: CountryFacts | null;
     try {
       c = await wikidataCountry(country, { signal });
     } catch (err) {
       // Never "not found": the source did not answer (network, API error, a reply in another shape).
-      return { content: err instanceof ProviderBudgetError ? COUNTRY_BUSY : COUNTRY_OFFLINE };
+      const out = notAnswered({ source: 'The country facts source', title: `Look up ${country}`, search: `${country} country facts` }, err, signal);
+      return { ...out, failure: 'provider', content: err instanceof ProviderBudgetError ? COUNTRY_BUSY : COUNTRY_OFFLINE };
     }
-    if (!c) return { content: `No country found matching "${country}".` };
+    if (!c) return notFound({ source: 'The country facts source', title: `Look up ${country}`, search: country }, `No country found matching "${country}".`);
     const content =
       `${c.name}\n` +
       `• Capital: ${c.capitals.join(', ') || '—'}\n` +
@@ -123,12 +132,13 @@ export const ipLookupTool: ChatTool = {
   },
   execute: async (args, signal) => {
     const ip = String(args?.ip || '').trim();
-    if (!ip) return { content: 'No IP address or domain was provided.' };
+    if (!ip) return { content: 'No IP address or domain was provided.', failure: 'input' };
     const token = envKey('IPINFO_TOKEN');
     if (!token) {
       return {
         content: `${IP_UNAVAILABLE} Do not guess where this address is.`,
-        notice: { level: 'info', message: IP_UNAVAILABLE, fix: 'Set IPINFO_TOKEN (a free IPinfo Lite token)' }
+        failure: 'not_configured',
+        notice: { level: 'info', message: 'Looking up an IP address is not available here yet.' }
       };
     }
     try {
@@ -145,12 +155,13 @@ export const ipLookupTool: ChatTool = {
         `(Country/network-level via IPinfo Lite.)`;
       return { content, citations: [{ url: 'https://ipinfo.io', title: 'IP data by IPinfo' }] };
     } catch (err) {
-      return { content: `IP lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+      const out = notAnswered({ source: 'The IP look-up', title: `Look up ${ip}` }, err, signal);
+      return { ...out, content: `IP lookup failed: ${out.content} Do not guess where this address is.` };
     }
   }
 };
 
-// --- Public holidays (Nager.Date) -----------------------------------------------
+// --- Public holidays (lib/travel/holidays.ts: a list on this server) ---------------
 
 /** Weekday name (UTC) for an ISO yyyy-mm-dd date. Pure. */
 export const weekdayUtc = (isoDate: string): string => {
@@ -158,78 +169,100 @@ export const weekdayUtc = (isoDate: string): string => {
   return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
 };
 
-/** Map Nager.Date holidays to a sortable data table (date, holiday, weekday). Pure. */
-export const holidaysToTable = (
-  country: string,
-  year: number,
-  holidays: { date: string; localName: string; name: string }[]
-): DataTableArtifact => ({
-  title: `Public holidays — ${country} ${year}`,
-  columns: [{ label: 'Date' }, { label: 'Holiday' }, { label: 'Weekday' }],
-  rows: holidays.map((h) => [
-    h.date,
-    { value: h.name, sub: h.localName && h.localName !== h.name ? h.localName : undefined },
-    weekdayUtc(h.date)
-  ]),
-  caption: 'Source: Nager.Date'
-});
+const daysOf = (h: PublicHoliday): number => Math.round((Date.parse(h.to) - Date.parse(h.from)) / 86_400_000) + 1;
+
+/** One row a holiday: date, name, weekday. Pure. */
+export const holidaysToTable = (country: string, year: number, holidays: PublicHoliday[], credit: string): DataTableArtifact => {
+  const moon = holidays.some((h) => h.moon);
+  return {
+    title: `Public holidays in ${country}, ${year}`,
+    columns: [{ label: 'Date' }, { label: 'Holiday' }, { label: 'Weekday' }],
+    rows: holidays.map((h) => [
+      h.from,
+      { value: h.name, sub: [daysOf(h) > 1 ? `${daysOf(h)} days, to ${h.to}` : '', h.moon ? 'Set by the moon: can move a day or two' : ''].filter(Boolean).join('. ') || undefined },
+      daysOf(h) > 1 ? `${weekdayUtc(h.from)} to ${weekdayUtc(h.to)}` : weekdayUtc(h.from)
+    ]),
+    caption: `National holidays only; regions can have more.${moon ? ' Dates that follow the moon are worked out.' : ''} Source: ${credit}`
+  };
+};
 
 export const publicHolidaysTool: ChatTool = {
   name: 'public_holidays',
   description:
-    'List the public/national holidays for a country and year (via Nager.Date). Use for "holidays in X", "is Y a holiday", "next holiday in country Z", or trip/leave planning.',
+    'List the national public holidays of a country for a year. Use for "holidays in X", "is Y a holiday", "next holiday in country Z", or trip/leave planning. Holidays of one region or state are not in it.',
   parameters: {
     type: 'object',
     properties: {
-      country: { type: 'string', description: '2-letter ISO country code, e.g. "US", "GB", "DE", "IN".' },
+      country: { type: 'string', description: 'Country name or 2-letter ISO code, e.g. "Austria", "GB", "India".' },
       year: { type: 'number', description: 'Calendar year (default current year).' }
     },
     required: ['country']
   },
-  execute: async (args, signal) => {
-    const country = String(args?.country || '').trim().toUpperCase().slice(0, 2);
-    const year = typeof args?.year === 'number' && args.year > 1900 ? Math.floor(args.year) : new Date().getUTCFullYear();
-    if (!/^[A-Z]{2}$/.test(country)) return { content: 'Provide a 2-letter country code, e.g. "US" or "GB".' };
-    try {
-      const data = await fetchJson<{ date: string; localName: string; name: string }[]>(
-        `https://date.nager.at/api/v3/PublicHolidays/${year}/${country}`,
-        { signal }
-      );
-      if (!Array.isArray(data) || !data.length) return { content: `No public holidays found for ${country} in ${year}.` };
-      const content = `Public holidays in ${country} for ${year}:\n${data
-        .map((h) => `• ${h.date} — ${h.name}${h.localName && h.localName !== h.name ? ` (${h.localName})` : ''}`)
-        .join('\n')}\n(A holiday table is shown to the user — don't repeat the list.)`;
-      return { content, artifacts: [{ type: 'data_table', data: holidaysToTable(country, year, data) }] };
-    } catch (err) {
-      const msg = (err as Error)?.message || 'unknown error';
-      return { content: msg.includes('404') ? `${country} is not a supported country code for holidays.` : `Holiday lookup failed: ${msg}.` };
-    }
+  execute: async (args) => {
+    const asked = String(args?.country || '').trim();
+    const today = new Date().toISOString().slice(0, 10);
+    const wanted = Number(args?.year);
+    const year = Number.isFinite(wanted) && wanted > 1900 ? Math.floor(wanted) : Number(today.slice(0, 4));
+    const code = asked ? countryFrom(asked) : null;
+    if (!code) return { content: asked ? `"${asked}" is not a country this tool knows. Pass the country's name or its 2-letter code, or ask which country they mean.` : 'No country was provided.', failure: 'input' };
+    const name = countryName(code) ?? code;
+    const missing = { source: 'The holiday list', title: `Find the public holidays in ${name}, ${year}`, search: `official public holidays in ${name} ${year}` };
+    const list: HolidayList | null = await publicHolidays(code, [year]);
+    if (!list) return notFound(missing, `The holiday list does not have ${name}. Look it up on the web; do not list holidays from memory as checked.`);
+    if (list.missingYears.includes(year)) return notFound(missing, `The holiday list does not reach ${year}. Look for the official dates on the web; do not work them out from memory.`);
+    if (!list.holidays.length) return notFound(missing, `The holiday list has no national holidays for ${name} in ${year}. Look it up on the web.`);
+    const next = list.holidays.find((h) => h.to >= today);
+    const content =
+      `Public holidays in ${name} for ${year}:\n` +
+      list.holidays.map((h) => `• ${h.from}${daysOf(h) > 1 ? ` to ${h.to}` : ''} (${weekdayUtc(h.from)}) ${h.name}${h.moon ? ' (set by the moon, can move a day or two)' : ''}`).join('\n') +
+      (next && next.from.startsWith(today.slice(0, 4)) ? `\nNext one from today (${today}): ${next.name}, ${next.from}.` : '') +
+      (list.incomplete ? `\nThis country also has holidays that follow the moon and are not in the list. Say that some are missing.` : '') +
+      `\n(National holidays only. A holiday table is shown to the user — don't repeat the list.)`;
+    return {
+      content,
+      citations: [{ url: list.source.url, title: list.source.title }],
+      artifacts: [{ type: 'data_table', data: holidaysToTable(name, year, list.holidays, list.source.credit) }],
+      ...(list.incomplete ? { notice: { level: 'info' as const, message: `Some holidays in ${name} follow the moon and are not in this list.` } } : {})
+    };
   }
 };
 
-// --- Sunrise / sunset (sunrise-sunset.org) --------------------------------------
+// --- Sunrise / sunset (lib/geo/sun.ts: worked out on this server) --------------------
 
-/** "HH:MM" (UTC) for an ISO timestamp, or "—". Pure. */
-const utcClock = (iso?: string): string => {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+/** "05:14" from "2026-06-21T05:14"; the day is added when it is not the one asked about. */
+const clockOn = (ms: number | undefined, tz: string, day: string): string => {
+  const stamp = ms === undefined ? undefined : localStamp(ms, tz);
+  if (!stamp) return '—';
+  return stamp.slice(0, 10) === day ? stamp.slice(11) : `${stamp.slice(11)} (${weekdayUtc(stamp.slice(0, 10)).slice(0, 3)})`;
 };
+const lengthOf = (minutes: number): string => `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 
-/** Map sunrise-sunset.org results to a sun-times metric board. Pure. */
-export const sunTimesToMetrics = (place: string, r: Record<string, string>): MetricBoardArtifact => {
-  const daySec = Number(r.day_length);
-  const dayLen =
-    Number.isFinite(daySec) && daySec > 0 ? `${Math.floor(daySec / 3600)}h ${Math.round((daySec % 3600) / 60)}m` : '—';
+/** The sun over one day as a board, by the clock of the place. Pure. */
+export const sunTimesToMetrics = (place: string, day: string, sun: SunDay, tz: string): MetricBoardArtifact => {
+  const at = (ms: number | undefined) => clockOn(ms, tz, day);
+  const source = { name: 'worked out with the NOAA solar equations', url: 'https://gml.noaa.gov/grad/solcalc/' };
+  const light: MetricTile[] = [
+    { label: 'First light', value: at(sun.dawn) },
+    { label: 'Last light', value: at(sun.dusk) }
+  ];
+  if (sun.all) {
+    return {
+      title: `Sun in ${place}, ${day}`,
+      source,
+      columns: 2,
+      tiles: [{ label: 'Sun', value: sun.all === 'day' ? 'Up all day' : 'Down all day' }, { label: 'Highest at', value: at(sun.noon) }, ...(sun.dawn !== undefined ? light : [])]
+    };
+  }
   return {
-    title: `Sun times — ${place}`,
-    columns: 2,
+    title: `Sun in ${place}, ${day}`,
+    source,
+    columns: 3,
     tiles: [
-      { label: 'Sunrise', value: utcClock(r.sunrise), unit: 'UTC' },
-      { label: 'Sunset', value: utcClock(r.sunset), unit: 'UTC' },
-      { label: 'Solar noon', value: utcClock(r.solar_noon), unit: 'UTC' },
-      { label: 'Day length', value: dayLen }
+      { label: 'Sunrise', value: at(sun.sunrise) },
+      { label: 'Sunset', value: at(sun.sunset) },
+      { label: 'Daylight', value: lengthOf(sun.dayMinutes), progress: { value: sun.dayMinutes, max: 1440 } },
+      { label: 'Warm light from', value: at(sun.goldenFrom) },
+      ...light
     ]
   };
 };
@@ -237,44 +270,38 @@ export const sunTimesToMetrics = (place: string, r: Record<string, string>): Met
 export const sunTimesTool: ChatTool = {
   name: 'sun_times',
   description:
-    'Get sunrise, sunset, solar noon and day length for a place (geocoded, in UTC). Use for "what time is sunset in X", golden hour, daylight planning, or photography timing.',
+    'Get sunrise, sunset, first and last light, golden hour and day length for a place on a day, by the clock of that place. Use for "what time is sunset in X", golden hour, daylight planning, or photography timing.',
   parameters: {
     type: 'object',
-    properties: { location: { type: 'string', description: 'A city or place name, e.g. "Reykjavik" or "Sydney".' } },
+    properties: {
+      location: { type: 'string', description: 'A city or place name, e.g. "Reykjavik" or "Sydney, Australia".' },
+      date: { type: 'string', description: 'The day, YYYY-MM-DD. Default: today there.' }
+    },
     required: ['location']
   },
   execute: async (args, signal) => {
     const location = String(args?.location || '').trim();
-    if (!location) return { content: 'No location was provided.' };
-    try {
-      const hit = await geocode(location, signal);
-      if (!hit) return { content: `Couldn't locate "${location}".` };
-      const data = await fetchJson<{ results?: Record<string, string>; status?: string }>(
-        `https://api.sunrise-sunset.org/json?lat=${hit.latitude}&lng=${hit.longitude}&formatted=0`,
-        { signal }
-      );
-      const r = data.results;
-      if (!r || data.status !== 'OK') return { content: `No sun times available for ${hit.name}.` };
-      const fmt = (iso?: string) => (iso ? new Date(iso).toUTCString().replace(' GMT', ' UTC') : '—');
-      const place = `${hit.name}${hit.country ? `, ${hit.country}` : ''}`;
-      const content =
-        `Sun times for ${place} (UTC):\n` +
-        `• Sunrise: ${fmt(r.sunrise)}\n` +
-        `• Sunset: ${fmt(r.sunset)}\n` +
-        `• Solar noon: ${fmt(r.solar_noon)}\n` +
-        `• Day length: ${r.day_length ? `${Math.round(Number(r.day_length) / 60)} min` : '—'}` +
-        (hit.timezone ? `\n(Local timezone: ${hit.timezone})` : '') +
-        '\n(A sun-times board is shown to the user — don\'t repeat the times.)';
-      return { content, artifacts: [{ type: 'metric_board', data: sunTimesToMetrics(place, r) }] };
-    } catch (err) {
-      return { content: `Sun times lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
-    }
+    if (!location) return { content: 'No location was provided.', failure: 'input' };
+    const at = await locate(location, signal);
+    if (at.status !== 'found') return noPlace(at, location, 'the sun times');
+    const { lat, lng, label } = at.spot;
+    const tz = at.spot.tz ?? 'UTC';
+    const asked = /^\d{4}-\d{2}-\d{2}$/.test(String(args?.date ?? '')) && !Number.isNaN(Date.parse(String(args.date))) ? String(args.date) : null;
+    const day = asked ?? localStamp(Date.now(), tz)!.slice(0, 10);
+    const sun = sunDay(lat, lng, day, tz);
+    const board = sunTimesToMetrics(label, day, sun, tz);
+    return {
+      content:
+        `Sun in ${label} on ${day}, local time (${tz}):\n${board.tiles.map((t) => `• ${t.label}: ${t.value}`).join('\n')}\n` +
+        `Worked out from the position; hills and buildings change what is seen.${at.spot.isCountry ? ' The place is a whole country, so this is for its middle: say so, or ask for a town.' : ''}\n` +
+        "(A sun-times board is shown to the user — don't repeat the times.)",
+      citations: [{ url: 'https://gml.noaa.gov/grad/solcalc/', title: 'Worked out with NOAA solar equations' }, at.source],
+      artifacts: [{ type: 'metric_board', data: board }]
+    };
   }
 };
 
-// --- World time (computed locally via Intl + geocoded IANA timezone) ------------
-// We resolve the place to an IANA timezone with the keyless Open-Meteo geocoder,
-// then format "now" in that zone with Intl — no flaky time API, always current.
+// --- World time (worked out here via Intl) ------------------------------------------
 const offsetForZone = (tz: string, at: Date): string => {
   try {
     const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'shortOffset' }).formatToParts(at);
@@ -285,53 +312,78 @@ const offsetForZone = (tz: string, at: Date): string => {
   }
 };
 
+/** Short names people write for a clock, where one meaning is clearly the usual one. */
+const CLOCK_NAMES: Record<string, WorldClockZone> = {
+  UTC: { label: 'UTC', tz: 'UTC' }, GMT: { label: 'GMT', tz: 'UTC' },
+  ET: { label: 'New York (Eastern time)', tz: 'America/New_York' }, CT: { label: 'Chicago (Central time)', tz: 'America/Chicago' },
+  MT: { label: 'Denver (Mountain time)', tz: 'America/Denver' }, PT: { label: 'Los Angeles (Pacific time)', tz: 'America/Los_Angeles' },
+  CET: { label: 'Central European time', tz: 'Europe/Paris' }, JST: { label: 'Japan', tz: 'Asia/Tokyo' }
+};
+for (const [short, long] of [['ET', ['EST', 'EDT']], ['CT', ['CDT']], ['MT', ['MST', 'MDT']], ['PT', ['PST', 'PDT']], ['CET', ['CEST']]] as const) {
+  for (const name of long) CLOCK_NAMES[name] = CLOCK_NAMES[short];
+}
+
+/** A country's clocks: one zone per different time shown there now, named after its largest city, west to east. */
+export const countryClocks = (code: string, now = new Date()): WorldClockZone[] => {
+  const byOffset = new Map<string, WorldClockZone & { lng: number }>();
+  for (const city of citiesOf(code)) {
+    const tz = zoneAt(city.lat, city.lng);
+    const offset = tz && offsetForZone(tz, now);
+    if (tz && offset && !byOffset.has(offset)) byOffset.set(offset, { label: city.name, tz, lng: city.lng });
+  }
+  return [...byOffset.values()].sort((a, b) => a.lng - b.lng).map(({ label, tz }) => ({ label, tz }));
+};
+
 export const worldTimeTool: ChatTool = {
   name: 'world_time',
   description:
-    'Get the current local date/time and UTC offset for a place or IANA timezone. Use for "what time is it in X", scheduling across timezones, or time-difference questions.',
+    'Get the current local date/time and UTC offset for a place, a country or an IANA timezone. Use for "what time is it in X", scheduling across timezones, or time-difference questions.',
   parameters: {
     type: 'object',
-    properties: { location: { type: 'string', description: 'A city/place ("Tokyo") or IANA timezone ("Europe/Paris").' } },
+    properties: { location: { type: 'string', description: 'A city/place ("Tokyo"), a country ("Brazil") or an IANA timezone ("Europe/Paris").' } },
     required: ['location']
   },
   execute: async (args, signal) => {
     const input = String(args?.location || '').trim();
-    if (!input) return { content: 'No location was provided.' };
-    try {
-      let tz = input.includes('/') ? input : '';
-      let label = input;
-      if (!tz) {
-        const hit = await geocode(input, signal);
-        if (!hit?.timezone) return { content: `Couldn't determine a timezone for "${input}".` };
-        tz = hit.timezone;
-        label = `${hit.name}${hit.country ? `, ${hit.country}` : ''}`;
-      }
-      const now = new Date();
-      let formatted: string;
-      try {
-        formatted = new Intl.DateTimeFormat('en-US', {
-          timeZone: tz,
-          weekday: 'short',
-          year: 'numeric',
-          month: 'short',
-          day: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: true
-        }).format(now);
-      } catch {
-        return { content: `"${input}" is not a recognized place or timezone.` };
-      }
-      const offset = offsetForZone(tz, now);
-      // The world_clocks card ticks live client-side — a clean fit for one resolved zone.
-      const clocks: WorldClocksArtifact = { title: `Time in ${label}`, zones: [{ label, tz }] };
-      return {
-        content: `Current time in ${label} (${tz}): ${formatted}${offset ? ` (${offset})` : ''}\n(A live ticking clock card is shown to the user.)`,
-        artifacts: [{ type: 'world_clocks', data: clocks }]
-      };
-    } catch (err) {
-      return { content: `World time lookup failed: ${(err as Error)?.message || 'unknown error'}.` };
+    if (!input) return { content: 'No location was provided.', failure: 'input' };
+    const now = new Date();
+    let zones: WorldClockZone[] = [];
+    let title = input;
+    let source: { url: string; title: string } | undefined;
+    const country = countryCodeOf(input);
+    if (CLOCK_NAMES[input.toUpperCase()]) {
+      zones = [CLOCK_NAMES[input.toUpperCase()]];
+      title = zones[0].label;
+    } else if (/^[A-Za-z_]+\/[\w/+-]+$/.test(input) && offsetForZone(input, now)) {
+      zones = [{ label: input.split('/').pop()!.replace(/_/g, ' '), tz: input }];
+      title = zones[0].label;
+    } else if (country) {
+      title = countryName(country) ?? input;
+      zones = countryClocks(country, now);
+      if (zones.length === 1) zones = [{ ...zones[0], label: zones[0].label === title ? title : `${zones[0].label}, ${title}` }];
     }
+    if (!zones.length) {
+      const at = await locate(input, signal);
+      if (at.status !== 'found') return noPlace(at, input, 'the time');
+      if (!at.spot.tz) return { content: `The time zone of "${at.spot.label}" is not known.`, failure: 'empty' };
+      zones = [{ label: at.spot.label, tz: at.spot.tz, coords: { lat: at.spot.lat, lng: at.spot.lng } }];
+      title = at.spot.label;
+      source = at.source;
+    }
+    const said = (z: WorldClockZone): string => {
+      const time = new Intl.DateTimeFormat('en-US', { timeZone: z.tz, weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }).format(now);
+      return `${time} (${offsetForZone(z.tz, now)})`;
+    };
+    // The world_clocks card ticks live client-side.
+    const clocks: WorldClocksArtifact = { title: `Time in ${title}`, zones: zones.slice(0, 8) };
+    return {
+      content:
+        zones.length === 1
+          ? `Current time in ${zones[0].label} (${zones[0].tz}): ${said(zones[0])}\n(A live clock card is shown to the user, with who is awake there and the difference to their own time.)`
+          : `${title} has ${zones.length} different times now. By the largest city of each:\n${zones.map((z) => `• ${z.label}: ${said(z)}`).join('\n')}\n(Live clocks are shown to the user. Say in one line that it depends on the place, and give the capital's or the asked city's time.)`,
+      ...(source ? { citations: [source] } : {}),
+      artifacts: [{ type: 'world_clocks', data: clocks }]
+    };
   }
 };
 
@@ -351,7 +403,7 @@ export const zipPlacesToTable = (
   country: string,
   places: Record<string, string>[]
 ): DataTableArtifact => ({
-  title: `${postcode} — ${country}`,
+  title: `${postcode}, ${country}`,
   columns: [
     { label: 'Place' },
     { label: 'State / region' },
@@ -362,6 +414,22 @@ export const zipPlacesToTable = (
   caption: 'Source: Zippopotam'
 });
 
+/** The country a code can only be from, by its shape. Five digits are a US ZIP code unless they said another country. */
+export const countryOfPostcode = (zip: string): string | null => {
+  if (/^\d{5}(-\d{4})?$/.test(zip)) return 'US';
+  if (/^[A-Z]\d[A-Z](\s?\d[A-Z]\d)?$/.test(zip)) return 'CA';
+  if (/^[A-Z]{1,2}\d[A-Z\d]?(\s?\d[A-Z]{2})?$/.test(zip)) return 'GB';
+  return null;
+};
+/** The part of the code the list is kept by: districts for Britain, the first half for Canada, five digits for the US. */
+const listedPart = (zip: string, code: string): string => {
+  if (code === 'GB') return zip.replace(/\s*\d[A-Z]{2}$/, '') || zip;
+  if (code === 'CA') return zip.slice(0, 3);
+  if (code === 'US') return zip.slice(0, 5);
+  if (code === 'NL') return zip.slice(0, 4);
+  return zip;
+};
+
 export const zipLookupTool: ChatTool = {
   name: 'zip_lookup',
   description:
@@ -370,34 +438,48 @@ export const zipLookupTool: ChatTool = {
     type: 'object',
     properties: {
       zip: { type: 'string', description: 'The postal/ZIP code, e.g. "90210" or "SW1A".' },
-      country: { type: 'string', description: '2-letter country code (default "US"), e.g. "US", "GB", "DE".' }
+      country: { type: 'string', description: 'Country name or 2-letter code, e.g. "US", "Germany". Leave it out only when they did not say.' }
     },
     required: ['zip']
   },
   execute: async (args, signal) => {
-    const zip = String(args?.zip || '').trim();
-    const country = (String(args?.country || 'us').trim().toLowerCase() || 'us').slice(0, 2);
-    if (!zip) return { content: 'No postal/ZIP code was provided.' };
+    const zip = String(args?.zip || '').trim().toUpperCase();
+    if (!zip) return { content: 'No postal/ZIP code was provided.', failure: 'input' };
+    const said = String(args?.country || '').trim();
+    const code = said ? countryFrom(said) : countryOfPostcode(zip);
+    if (!code) {
+      return {
+        content: said ? `"${said}" is not a country this tool knows. Pass the country's name or its 2-letter code.` : `The code "${zip}" could belong to several countries. Ask which country it is in.`,
+        failure: 'input'
+      };
+    }
+    const country = countryName(code) ?? code;
+    const none = { source: 'The postal code list', title: `Find postal code ${zip} in ${country}`, search: `postal code ${zip} ${country}` };
     try {
       const d = await fetchJson<{ 'post code'?: string; country?: string; places?: Record<string, string>[] }>(
-        `https://api.zippopotam.us/${country}/${encodeURIComponent(zip)}`,
-        { signal }
+        `https://api.zippopotam.us/${code.toLowerCase()}/${encodeURIComponent(listedPart(zip, code))}`,
+        { signal, timeoutMs: 5_000 }
       );
       const places = d.places || [];
-      if (!places.length) return { content: `No location found for ${zip} (${country.toUpperCase()}).` };
+      if (!places.length) return notFound(none, `No location found for ${zip} (${code}).`);
       const shown = places.slice(0, 5);
-      const content = `${d['post code'] || zip}, ${d.country || country.toUpperCase()}:\n${shown
+      const content = `${zip}, ${country}:\n${shown
         .map((p) => `• ${p['place name']}${p.state ? `, ${p.state}` : ''} (${p.latitude}, ${p.longitude})`)
         .join('\n')}\n(A place table is shown to the user.)`;
-      return {
-        content,
-        artifacts: [
-          { type: 'data_table', data: zipPlacesToTable(d['post code'] || zip, d.country || country.toUpperCase(), shown) }
-        ]
-      };
+      return { content, artifacts: [{ type: 'data_table', data: zipPlacesToTable(zip, country, shown) }] };
     } catch (err) {
-      const msg = (err as Error)?.message || 'unknown error';
-      return { content: msg.includes('404') ? `No location found for ${zip} (${country.toUpperCase()}).` : `ZIP lookup failed: ${msg}.` };
+      if (signal?.aborted) throw err;
+      // Neither "no such code there" nor silence is the last word: the map knows many codes too.
+      const at = await locate(`${zip}, ${country}`, signal, 5_000);
+      if (at.status === 'found' && (!at.spot.countryCode || at.spot.countryCode === code)) {
+        const place = at.spot.full?.split(',').map((s) => s.trim()).filter((s) => s.toUpperCase() !== zip).slice(0, 2).join(', ') || at.spot.label;
+        return {
+          content: `${zip}, ${country}: ${at.spot.full ?? at.spot.label} (${at.spot.lat}, ${at.spot.lng}).\n(A place table is shown to the user.)`,
+          citations: [at.source],
+          artifacts: [{ type: 'data_table', data: { ...zipPlacesToTable(zip, country, [{ 'place name': place, latitude: String(at.spot.lat), longitude: String(at.spot.lng) }]), caption: 'Source: OpenStreetMap contributors' } }]
+        };
+      }
+      return failureKind(err) === 'missing' && at.status === 'none' ? notFound(none, `No location found for ${zip} (${code}).`) : notAnswered(none, failureKind(err) === 'missing' ? new Error('the second source did not answer') : err, signal);
     }
   }
 };

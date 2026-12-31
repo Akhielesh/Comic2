@@ -39,6 +39,9 @@ import {
 import { logger } from '../../lib/logger.js';
 import { redactSecrets } from '../../lib/redact.js';
 import { PROVIDER_REGISTRY } from '../../../../shared/providers.js';
+import { copyWords } from '../../../../shared/citations.js';
+import type { ChatCitation } from '../../../../apiTypes.js';
+import { createToolCallStream, withCallIds } from './toolCallStream.js';
 import type {
   AIProvider,
   CatalogModel,
@@ -173,7 +176,7 @@ const extractToolCalls = (data: any) => {
           : JSON.stringify(c?.function?.arguments || {})
     }))
     .filter((c: { name: string }) => Boolean(c.name));
-  return out.length ? out : undefined;
+  return out.length ? withCallIds(out) : undefined;
 };
 
 /** Extract the reasoning/thinking trace from a chat message, if the model exposed one. */
@@ -195,17 +198,20 @@ const extractReasoning = (data: any): string | undefined => {
 };
 
 /** Pull web-search citations (OpenRouter `web` plugin annotations) from a chat message. */
-const extractCitations = (data: any): { url: string; title?: string }[] | undefined => {
+const extractCitations = (data: any): ChatCitation[] | undefined => {
   const annotations = data?.choices?.[0]?.message?.annotations;
   if (!Array.isArray(annotations)) return undefined;
-  const out: { url: string; title?: string }[] = [];
+  const out: ChatCitation[] = [];
   const seen = new Set<string>();
+  const readAt = new Date().toISOString();
   for (const ann of annotations) {
     const cite = ann?.url_citation || (ann?.type === 'url_citation' ? ann : undefined);
     const url = cite?.url;
     if (typeof url === 'string' && url && !seen.has(url)) {
       seen.add(url);
-      out.push({ url, title: typeof cite?.title === 'string' ? cite.title : undefined });
+      // `content` is the search's own excerpt of the page.
+      const snippet = typeof cite?.content === 'string' ? copyWords(cite.content) : '';
+      out.push({ url, title: typeof cite?.title === 'string' ? cite.title : undefined, ...(snippet ? { snippet, readAt } : {}) });
     }
   }
   return out.length ? out : undefined;
@@ -514,27 +520,25 @@ const streamOnce = async (
   let reasoning = '';
   let model = req.model;
   let usage: ProviderUsage = {};
-  let citations: { url: string; title?: string }[] | undefined;
+  let citations: ChatCitation[] | undefined;
   let raw: any = null;
   // OpenRouter's documented mid-stream failure arrives as HTTP 200 carrying a single event
   // with a top-level `error` (and finish_reason:'error'), after which the stream terminates.
   // Capture it so the turn fails instead of silently returning a truncated reply.
   let streamError: { code?: unknown; message?: string } | null = null;
-  const toolAcc = new Map<number, { id: string; name: string; args: string }>();
+  const toolAcc = createToolCallStream();
   let finishReason: GenerateTextResult['finishReason'];
   let filtered = false;
 
   const buildResult = (): GenerateTextResult => {
-    const toolCalls = Array.from(toolAcc.values())
-      .filter((t) => t.name)
-      .map((t) => ({ id: t.id || `call_${t.name}`, name: t.name, arguments: t.args || '{}' }));
+    const toolCalls = toolAcc.calls();
     return {
       text,
       model: String(model || req.model),
       usage,
       reasoning: reasoning || undefined,
       citations,
-      toolCalls: toolCalls.length ? toolCalls : undefined,
+      toolCalls,
       ...(finishReason ? { finishReason } : {}),
       raw
     };
@@ -587,14 +591,7 @@ const streamOnce = async (
       if (delta?.content) { text += delta.content; onDelta({ content: delta.content }); }
       if (typeof delta?.reasoning === 'string' && delta.reasoning) { reasoning += delta.reasoning; onDelta({ reasoning: delta.reasoning }); }
       if (Array.isArray(delta?.tool_calls)) {
-        for (const tc of delta.tool_calls) {
-          const idx = typeof tc.index === 'number' ? tc.index : 0;
-          const cur = toolAcc.get(idx) || { id: '', name: '', args: '' };
-          if (tc.id) cur.id = tc.id;
-          if (tc.function?.name) cur.name = tc.function.name;
-          if (typeof tc.function?.arguments === 'string') cur.args += tc.function.arguments;
-          toolAcc.set(idx, cur);
-        }
+        for (const tc of delta.tool_calls) toolAcc.piece(tc);
       }
       const ann = delta?.annotations || choice?.message?.annotations;
       if (Array.isArray(ann)) {
@@ -634,8 +631,8 @@ const streamOnce = async (
       finishReason = 'cut';
       throw withPartialResult(err, buildResult());
     }
-    // The model's own safety stop with nothing written: a refusal, not an empty answer.
-    if (filtered && !text.trim() && !toolAcc.size) {
+    // The model's own safety stop: a refusal, not an empty answer, and words before it are not a whole one.
+    if (filtered && !toolAcc.size) {
       throw withPartialResult(openRouterError(400, 'OpenRouter stream failed: 400 content_filter', ctx), buildResult());
     }
     if (watch.expired()) throw watch.error();
@@ -755,13 +752,20 @@ const generateImage = async (
  * usage/limit/is_free_tier — the source of truth for the verification + usage display.
  * Never throws: returns null on failure so the UI degrades gracefully.
  */
-export const fetchOpenRouterKeyStatus = async (apiKey: string, timeoutMs = OPENROUTER_REQUEST_TIMEOUT_MS): Promise<Record<string, unknown> | null> => {
+export const fetchOpenRouterKeyStatus = async (
+  apiKey: string,
+  timeoutMs = OPENROUTER_REQUEST_TIMEOUT_MS,
+  /** Told the HTTP status when OpenRouter answered with an error, so a caller can tell a refused key from an outage. */
+  onRefusal?: (status: number) => void
+): Promise<Record<string, unknown> | null> => {
   if (!apiKey) return null;
   try {
     const data = await openRouterFetch<any>('/key', { method: 'GET' }, timeoutMs, { apiKey, byok: true });
     const record = data?.data ?? data;
     return record && typeof record === 'object' && !Array.isArray(record) && !('data' in record) && !('error' in record) ? record : null;
-  } catch {
+  } catch (err) {
+    const status = (err as { vendorStatus?: unknown } | null)?.vendorStatus;
+    if (typeof status === 'number') onRefusal?.(status);
     return null;
   }
 };

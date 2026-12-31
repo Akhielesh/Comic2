@@ -393,7 +393,7 @@ export function browserModulesReport(ids, opts) {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * @typedef {{ file: string, format: 'regions'|'browserify', libraries: Record<string, string> }} BundledRecord
+ * @typedef {{ file: string, format: 'regions'|'browserify'|'listed', libraries: Record<string, string> }} BundledRecord
  */
 
 /**
@@ -405,6 +405,8 @@ export function browserModulesReport(ids, opts) {
  *   innermost `node_modules/<name>`).
  * - `browserify`: a browserify bundle; each bare name in its module maps (`{lie:37,"./utils":32}`) is one library,
  *   except a name mapped to `void 0` (left out) or one the package's own `browser` field maps to a local file.
+ * - `listed`: a bundle that names nothing it carries; `file` is the notice the package ships instead, where each heading
+ *   `## <name> <version>` is one library.
  * A library that has its own record here (docx carries jszip's dist file) carries that record's libraries too.
  * The bundler's injected helpers (`\0rolldown/runtime.js`, `\0@oxc-project+runtime@…/helpers`) are not listed, just as
  * Vite's own helpers in our bundle are not.
@@ -435,6 +437,12 @@ export const BUNDLED_LIBRARIES = {
     format: 'browserify',
     libraries: { immediate: 'MIT', lie: 'MIT', pako: '(MIT AND Zlib)', setimmediate: 'MIT' },
   },
+  // The reader's slides. jszip, echarts and zrender are imported, not carried: the gate sees them as packages of their own.
+  '@aiden0z/pptx-renderer': {
+    file: 'THIRD_PARTY_NOTICES.md',
+    format: 'listed',
+    libraries: { 'mtx-decompressor': 'MPL-2.0' },
+  },
 };
 
 /**
@@ -449,6 +457,9 @@ export function regionLibraries(source) {
   }
   return [...names].sort();
 }
+
+/** The libraries a package's own notice names: its headings `## <name> <version>`, sorted. @param {string} source @returns {string[]} */
+export const listedLibraries = (source) => [...source.matchAll(/^## ((?:@[a-z0-9._-]+\/)?[a-z0-9][a-z0-9._-]*) \d+\.\d+\.\d+\S*$/gm)].map((m) => m[1]).sort();
 
 /**
  * The libraries a `browserify` bundle carries: the bare names in its module maps (`},{map}]` right before the next
@@ -478,6 +489,7 @@ export function bundledLibrariesOnDisk(record, root, key) {
   let source;
   try { source = readFileSync(path.join(root, key, record.file), 'utf8'); } catch { return null; }
   if (record.format === 'regions') return regionLibraries(source);
+  if (record.format === 'listed') return listedLibraries(source);
   /** @type {string[]} */
   let local = [];
   try {

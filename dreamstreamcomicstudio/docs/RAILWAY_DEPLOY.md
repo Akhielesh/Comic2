@@ -38,9 +38,9 @@ Secrets you must provide (never committed):
 
 ```
 SUPABASE_SERVICE_ROLE_KEY=<Supabase dashboard → Project Settings → API → service_role>
-DREAMSTREAMSTUDIO_ALL=<OpenRouter key #1>       # serves ALL user traffic; per-user spend is
-                                                # hard-capped by the monthly platform allowance
-                                                # (PLATFORM_MONTHLY_ALLOWANCE_USD, default $5/user)
+DREAMSTREAMSTUDIO_ALL=<OpenRouter key #1>       # serves ALL user traffic; each person's use is
+                                                # held to a budget (PLATFORM_ALLOWANCE_DEFAULT_USD,
+                                                # default $10, or one of their own)
 DREAMSTREAMSTUDIO_MODELTEST=<OpenRouter key #2> # model testing only (bench:models, validate:sources,
                                                 # smoketest, verify:run) — never serves users, so test
                                                 # spend stays separate and auditable per key

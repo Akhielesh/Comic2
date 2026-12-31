@@ -8,6 +8,7 @@ import { tripPhase } from '../../shared/board/data/trip';
 import { dayOf } from '../../shared/board/data/dates';
 import { idbStorage, memoryStorage, type DatasetStorage } from './datasetStorage';
 import { BOARD_OWNER_CHANGED, boardOwner } from './owner';
+import { onAccountErased } from '../deviceData/personal';
 import { registerSpaceStore, type SpaceDoc, type SpaceStore } from './spaceStore';
 
 export const DATASETS_CHANGED = 'dreamstream:datasets-changed';
@@ -43,6 +44,11 @@ const announce = (id: string) => {
 
 // Another account's rows, or nobody's, from here on.
 if (typeof window !== 'undefined') window.addEventListener(BOARD_OWNER_CHANGED, () => announce(''));
+onAccountErased((account) => {
+  for (const r of [...records.values()]) if (r.ownerUserId === account) records.delete(r.id);
+  history.length = 0;
+  announce('');
+});
 
 const readRecord = (raw: unknown): Kept | null => {
   const r = raw as Partial<Gone> | null;
@@ -120,8 +126,11 @@ export const settleDatasets = async (): Promise<void> => {
 /** The last write was refused: changes live only in this tab until storage frees up. */
 export const datasetsUnsaved = (): boolean => unsaved;
 
-/** Money and holdings are never sent to the account: they stay on the device they were added on. */
-const STAYS_HERE: ReadonlySet<DatasetKind> = new Set<DatasetKind>(['ledger', 'holdings']);
+/**
+ * Money, holdings and medicines are never sent to the account: they stay on the device they were added on. So does the
+ * list of things a person owns, which can hold a medicine or a medical device.
+ */
+const STAYS_HERE: ReadonlySet<DatasetKind> = new Set<DatasetKind>(['ledger', 'holdings', 'medicines', 'belongings']);
 
 const mine = (r: Kept): boolean => (r.ownerUserId ?? null) === boardOwner();
 const alive = (): Dataset[] => [...records.values()].filter((r): r is Dataset => !isGone(r));

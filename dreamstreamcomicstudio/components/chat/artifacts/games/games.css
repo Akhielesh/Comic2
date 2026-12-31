@@ -1,0 +1,78 @@
+/* The game deals card (GameDealsCard.tsx). The stores only hand out a small picture, so it is shown at its own size, with
+   the same picture large and soft behind it where there is room. */
+
+.game-art { position: relative; display: grid; place-items: center; overflow: hidden; isolation: isolate; background: var(--ds-well); }
+.game-art > img { position: relative; display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+.game-art > img[data-back] { position: absolute; inset: -18%; z-index: -1; width: 136%; height: 136%; max-width: none; max-height: none; object-fit: cover; filter: blur(16px) saturate(1.25); opacity: 0.9; }
+.game-art-row { width: 7.5rem; height: 2.8125rem; }
+.game-art-row > img { width: 100%; height: 100%; object-fit: cover; }
+.game-stage { width: 100%; height: 6.5rem; }
+.game-stage > img:not([data-back]) { width: 9.5rem; border-radius: 3px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.35), 0 0 0 1px rgb(255 255 255 / 0.14); }
+
+/* ---- Rows ---- */
+.game-row {
+  --art: 5.5rem;
+  display: grid;
+  grid-template-columns: var(--art) minmax(0, 1fr) auto;
+  grid-template-areas: "art name price" "art bar bar";
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+}
+.game-row > .game-art-row { grid-area: art; width: 100%; height: auto; aspect-ratio: 8 / 3; }
+.game-row > [data-part="name"] { grid-area: name; min-width: 0; }
+.game-row > [data-part="price"] { grid-area: price; text-align: end; }
+.game-row > [data-part="target"] { grid-area: target; }
+.game-row > [data-part="more"] { grid-area: more; justify-self: end; }
+.game-row > [data-part="bar"] { grid-area: bar; }
+.game-row > [data-part="liked"], .game-low { display: none; }
+.game-row[data-more] { grid-template-columns: var(--art) minmax(0, 1fr) auto 1rem; grid-template-areas: "art name price more" "art bar bar more"; }
+.game-row[data-mine] { grid-template-columns: var(--art) minmax(0, 1fr) auto; grid-template-areas: "art name price" "target target more"; }
+@container glance (min-width: 24rem) { .game-row { --art: 7.5rem; } }
+@container glance (min-width: 34rem) {
+  .game-row { grid-template-columns: var(--art) minmax(0, 1fr) minmax(7rem, 9rem) minmax(6rem, auto); grid-template-areas: "art name bar price"; column-gap: 1rem; }
+  .game-row[data-more] { grid-template-columns: var(--art) minmax(0, 1fr) minmax(7rem, 9rem) minmax(6rem, auto) 1rem; grid-template-areas: "art name bar price more"; }
+  .game-row[data-mine] { grid-template-columns: var(--art) minmax(0, 1fr) auto minmax(6.5rem, auto) 2rem; grid-template-areas: "art name target price more"; }
+  .game-low { display: block; }
+}
+@container glance (min-width: 43rem) {
+  .game-row[data-more] { grid-template-columns: var(--art) minmax(0, 1fr) 4.5rem 9rem minmax(4.75rem, auto) 1rem; grid-template-areas: "art name liked bar price more"; }
+  .game-row[data-more] > [data-part="liked"] { display: block; grid-area: liked; }
+}
+@container glance (min-width: 56rem) {
+  .game-row[data-more] { grid-template-columns: var(--art) minmax(0, 1fr) 5.5rem 12rem minmax(6rem, auto) 1rem; }
+}
+.game-item + .game-item { border-top: 1px solid var(--ds-hairline-soft); }
+.game-item > [data-part="head"] { position: relative; margin-inline: -0.5rem; padding: 0.5rem; border-radius: var(--ds-radius-sm); transition: background-color var(--ds-motion-fast) var(--ds-ease); }
+.game-row > .game-art-row > img { transition: transform var(--ds-motion-medium) var(--ds-ease); }
+@media (hover: hover) {
+  .game-item > [data-press]:hover { background: var(--ds-hover); }
+  .game-item > [data-part="head"]:hover .game-art-row > img { transform: scale(1.06); }
+}
+/* The name opens the row: its press reaches over the whole of it, under the link to the store. */
+.game-open::after { content: ""; position: absolute; inset: 0; }
+.game-row > [data-part="price"] a { position: relative; z-index: 1; }
+
+/* ---- From nothing to the full price: how much of it is asked now, and the lowest it has ever been ---- */
+.price-line { position: relative; display: block; height: 4px; border-radius: 2px; background: var(--ds-well-strong); }
+.price-line > i { position: absolute; inset-block: 0; left: 0; width: calc(var(--now) * 100%); border-radius: 2px; background: var(--ds-ink); transition: width var(--ds-motion-medium) var(--ds-ease); }
+.price-line > b { position: absolute; top: -4px; bottom: -4px; left: calc(var(--low) * 100%); width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ds-ink); box-shadow: 0 0 0 1.5px var(--ds-surface); }
+.price-line[data-size="large"] { height: 6px; }
+
+/* ---- One game ---- */
+.game-one { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.875rem 1.5rem; }
+@container glance (min-width: 34rem) { .game-one { grid-template-columns: 15rem minmax(0, 1fr); align-items: start; } .game-one .game-stage { height: 100%; min-height: 9rem; } .game-one .game-stage > img:not([data-back]) { width: 11rem; } }
+.game-open-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem 2rem; }
+@container glance (min-width: 34rem) { .game-open-body { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.game-limits { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.875rem 1.75rem; }
+@container glance (min-width: 34rem) { .game-limits { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ---- Stores of one game ---- */
+.store-rows { display: grid; grid-template-columns: minmax(0, 1fr) minmax(3rem, 7rem) auto; margin: 0; padding: 0; list-style: none; }
+.store-rows > li { display: contents; }
+.store-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; column-gap: 0.75rem; padding: 0.4375rem 0.5rem; margin-inline: -0.5rem; border-radius: var(--ds-radius-sm); }
+@media (pointer: coarse) { .store-row { min-height: 2.75rem; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .price-line > i, .game-row > .game-art-row > img, .game-item > [data-part="head"] { transition: none; }
+  .game-item > [data-part="head"]:hover .game-art-row > img { transform: none; }
+}

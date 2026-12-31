@@ -5,7 +5,7 @@
 > [Master Plan A0/A7](../00-MASTER-PLAN.md#epic-a0--brakes-first-budgets-kill-switch-checkpoints-audit) ·
 > [F-ENTERPRISE-FOUNDATIONS §F2 distributed correctness/idempotency](../F-ENTERPRISE-FOUNDATIONS.md) ·
 > [05 Business model & pricing](./05-business-model-pricing.md) ·
-> [06 Data model](../06-DATA-MODEL.md). Grounded in audited code:
+> 06 Data model (removed with Code Studio, ADR 0005). Grounded in audited code:
 > `server/src/services/costEstimator.ts`, `billingLedger.ts`, `usageEnforcer.ts`,
 > `stripe.ts`, `stripePriceConfig.ts`, `pricingCatalog.ts`,
 > `server/src/jobs/dailyBillingReconciliation.ts`, `server/src/routes/webhook.ts`,
@@ -109,7 +109,7 @@ with `units = minutes` and a `unitPrice = our managed minute rate`.
 | Unit | Axis | Definition | Mapping | Status |
 |---|---|---|---|---|
 | **Agent tokens** | `input_tokens` / `output_tokens` (+ `image_units`) | LLM in/out tokens per tick (ORIENT/ACT). | `estimateCharge` 4-axis from `pricingCatalog`; reserved/settled by the ledger. | ✅ reused as-is; just tag `venture_id`. |
-| **Container-minutes** | `other_billable` | Sandbox build/runtime time in the Cloudflare Container. | Already lands in `studio_runs.cost_usd` (`awake_seconds` → cost, [06 Data model](../06-DATA-MODEL.md)). Roll the per-tick minutes into the ledger via `otherBillableUnits` + `otherBillableUnitPriceUsd`. | ◐ plumbing exists; add the ledger roll-up. |
+| **Container-minutes** | `other_billable` | Sandbox build/runtime time in the Cloudflare Container. | Already lands in `studio_runs.cost_usd` (`awake_seconds` → cost, 06 Data model (removed with Code Studio, ADR 0005)). Roll the per-tick minutes into the ledger via `otherBillableUnits` + `otherBillableUnitPriceUsd`. | ◐ plumbing exists; add the ledger roll-up. |
 | **Managed hosting** | `other_billable` | Container-minutes + egress for previews/production *we* host. | Same `studio_deployments` / `studio_runs` plumbing, metered as `other_billable`, tagged `venture_id`. **Zero when the venture is BYO.** | ◐ |
 | **Third-party / provider** | n/a (pass-through) | Paid resources the agent buys for the user (a domain, a paid API). | **Always a checkpoint** ([Master Plan §8](../00-MASTER-PLAN.md#8-guardrails--checkpoints)). Recorded as a ledger entry + a `venture_event`. In BYO it is the user's own charge, surfaced for transparency, not billed by us. | 📋 (A5/A7) |
 

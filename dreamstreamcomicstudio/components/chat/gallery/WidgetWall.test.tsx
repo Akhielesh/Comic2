@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDashboard, listDashboards, updateDashboard } from '../../../services/customDashboards';
 import { takeChatSeeds } from '../../../services/chatStorage';
+import { OPENING_FILE_EVENT, type FileOpening } from '../../../services/reader/openFile';
+import { readerStore } from '../../reader/readerStore';
 import type { GalleryDemo } from '../ComponentGallery';
 import { WidgetWall } from './WidgetWall';
 
@@ -161,7 +163,7 @@ describe('the detail view', () => {
     window.addEventListener('dreamstream:send', sent);
     const send = () => act(() => { window.dispatchEvent(new CustomEvent('dreamstream:send', { detail: { text: 'hi' } })); });
     render(<WidgetWall demos={DEMOS} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Open Trip plan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open A day out' }));
     send();
     expect(sent).not.toHaveBeenCalled();
     expect(screen.getByText(/nothing was sent/)).toBeInTheDocument();
@@ -169,6 +171,34 @@ describe('the detail view', () => {
     send();
     expect(sent).toHaveBeenCalledOnce();
     window.removeEventListener('dreamstream:send', sent);
+  });
+
+  it('says that a sample file was not put into the message, instead of doing nothing', () => {
+    render(<WidgetWall demos={DEMOS} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open Quiz' }));
+    act(() => void window.dispatchEvent(new CustomEvent('dreamstream:attach', { detail: { name: 'costs.xlsx', dataUrl: 'data:,' } })));
+    const said = screen.getByRole('status');
+    expect(said).toHaveTextContent('nothing was added to your message');
+    // Beside Try it, which is always in sight, and not at the end of a card taller than the window.
+    expect(said.closest('[data-widget-detail]')).toBeNull();
+  });
+
+  it('makes room for a file opened from the example, and is back when the file is closed', () => {
+    const gone = readerStore.listen();
+    const sent = vi.fn();
+    window.addEventListener('dreamstream:send', sent);
+    const opening: FileOpening = { id: 'o1', request: { name: 'tides.pdf', source: { from: 'bytes' } }, state: () => ({ at: 'fetching', done: null }), subscribe: () => () => undefined, stop: () => undefined, again: () => undefined };
+    render(<WidgetWall demos={DEMOS} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open Quiz' }));
+    act(() => void window.dispatchEvent(new CustomEvent(OPENING_FILE_EVENT, { detail: opening, cancelable: true })));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // What the person asks about the file is meant: the sample no longer holds it back.
+    act(() => void window.dispatchEvent(new CustomEvent('dreamstream:send', { detail: { text: 'hi' } })));
+    expect(sent).toHaveBeenCalledOnce();
+    act(() => readerStore.close());
+    expect(screen.getByRole('dialog', { name: 'Quiz' })).toBeInTheDocument();
+    window.removeEventListener('dreamstream:send', sent);
+    act(() => gone());
   });
 
   it('only shows a card whose buttons would write to a calendar', () => {

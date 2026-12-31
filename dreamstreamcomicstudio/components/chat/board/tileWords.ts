@@ -1,5 +1,5 @@
 // What a tile is called, which icon it carries, and what the board says while it loads.
-import { CalendarDays, LayoutGrid, Pin, type LucideIcon } from 'lucide-react';
+import { CalendarDays, LayoutGrid, Luggage, Pin, type LucideIcon } from 'lucide-react';
 import type { BoardTile } from '../../../shared/board/types';
 import { PINNED_TILE } from '../../../services/customDashboards';
 import { TOOL_LABELS, WIDGET_BY_TOOL } from '../widgetCatalog';
@@ -10,6 +10,7 @@ type T = Pick<BoardTile, 'tool' | 'args' | 'label' | 'view'>;
 /** Tiles that are not in the catalog, and the calendar under a shorter name. */
 const OTHERS: Record<string, { name: string; icon: LucideIcon }> = {
   calendar_agenda: { name: 'Calendar', icon: CalendarDays },
+  trip_board: { name: 'Trip board', icon: Luggage },
   [PINNED_TILE]: { name: 'Pinned card', icon: Pin }
 };
 
@@ -44,6 +45,24 @@ export const loadingWords = (tile: T): string => {
       return text(a.to) || text(a.destination) ? `Finding the way to ${text(a.to) || text(a.destination)}` : 'Finding the way';
     case 'show_map':
       return 'Drawing the map';
+    case 'search_books': {
+      const about = text(a.title) || text(a.subject) || text(a.author) || topic;
+      return about ? `Looking for books: ${about}` : 'Looking for books';
+    }
+    case 'find_products':
+      return text(a.need) ? `Comparing products: ${text(a.need)}` : 'Comparing products';
+    case 'compare_cars':
+      return 'Comparing cars';
+    case 'find_game_deals':
+      return a.mine ? 'Opening your list of games' : 'Checking game prices';
+    case 'read_medicine_label':
+      return 'Reading the official label';
+    case 'check_recalls': {
+      const what = [text(a.brand), text(a.product)].filter(Boolean).join(' ');
+      return what ? `Checking recall lists for ${what}` : 'Checking recall lists';
+    }
+    case 'sky_tonight':
+      return text(a.place) ? `Working out the sky over ${text(a.place)}` : 'Working out the night sky';
     case 'video_search':
       return topic ? `Finding videos on ${topic}` : 'Finding videos';
     default:

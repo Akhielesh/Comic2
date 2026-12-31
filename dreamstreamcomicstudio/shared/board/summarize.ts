@@ -2,14 +2,33 @@
 // it moved, its dates, its forecast. One extractor per card type. Everything here comes from the card; a field the card
 // does not carry is left out, never filled in.
 import type {
-  BoardingPassArtifact, CalendarAgendaArtifact, CentralBankWatchArtifact, CurrencyConverterArtifact, DataTableArtifact, DebtClockArtifact,
+  BoardingPassArtifact, CalendarAgendaArtifact, CentralBankWatchArtifact, CompanyFilingsArtifact, CurrencyConverterArtifact, DataTableArtifact, DebtClockArtifact,
   DirectionsArtifact, EarningsCalendarArtifact, EconCalendarArtifact, EmailInboxArtifact, FlashcardsArtifact, FlightResultsArtifact,
   FlightStatusArtifact, GoalTrackerArtifact, HeatmapArtifact, ItineraryArtifact, LearningPathArtifact, LiveMonitorArtifact, MacroTilesArtifact,
   MapArtifact, MarketSentimentArtifact, MetricBoardArtifact, NewsResultsArtifact, PackingListArtifact, PlacesResultsArtifact, PortfolioArtifact,
   StockComparisonArtifact, StockQuoteArtifact, TickerTapeArtifact, TripBudgetArtifact, TripCountdownArtifact, VideoResultsArtifact,
-  WeatherArtifact, WhatsChangedArtifact, WidgetStackArtifact, WorldClocksArtifact, YieldCurveArtifact
+  WeatherArtifact, WhatsChangedArtifact, WidgetStackArtifact, WorldClocksArtifact, YieldCurveArtifact,
+  BookFinderArtifact, EvidenceBoardArtifact, CarChooserArtifact, DepartureBoardArtifact, GameDealsArtifact, LaunchScheduleArtifact, MedicineLeafletArtifact, ProductFinderArtifact, RecallWatchArtifact, RentOrBuyArtifact, ScreenTitleArtifact, SportsBoardArtifact, SportsMatch
 } from '../../apiTypes';
+import { readTripBoard, tripLine } from './data/tripBoard.js';
 import { cityOf } from './places.js';
+import { carName } from '../cars/names.js';
+import { boardWords, urgentWords } from '../cars/words.js';
+import { leadWords, usd, verdictOf } from '../games/deals.js';
+import { homeLine } from '../homes/words.js';
+import { minutesWords } from '../cook/method.js';
+import { designFacts } from '../design3d/facts.js';
+import type { CookAlongArtifact } from '../cook/types.js';
+import { summarize as weigh, verdictLine } from '../evidence/strength.js';
+import { leafletLine } from '../medicines/words.js';
+import { rankProducts, startChoices } from '../products/rank.js';
+import { bestOf, hoursOf } from '../sky/judge.js';
+import type { SkyTonightData } from '../sky/types.js';
+import { clockFor } from '../sky/when.js';
+import { aheadTitle, leadWords as skyLead } from '../sky/words.js';
+import { thingName } from '../recalls/match.js';
+import { answerSentence, answerState, answersSentence } from '../recalls/words.js';
+import { formatTemp, unitsOf } from '../weather/units.js';
 import type { BoardTile, TileDate, TileForecastDay, TileSummary } from './types.js';
 import { addDays, dayOf, daysBetween, instantOf, onDay, sayDay, sayIn, sayTime } from './when.js';
 
@@ -66,12 +85,10 @@ const clip = (s: string, max: number): string => (s.trim().length <= max ? s.tri
 export const shortCompany = (name: string): string =>
   name.replace(/,?\s+(inc|corp|corporation|co|company|ltd|limited|plc|sa|ag|nv|n\.v|holdings?|group)\.?$/i, '').replace(/,$/, '').trim() || name;
 
-export const usesFahrenheit = (): boolean => {
-  const lang = (globalThis as { navigator?: { language?: string } }).navigator?.language ?? '';
-  return ['US', 'LR', 'MM'].includes(lang.split('-')[1]?.toUpperCase() ?? '');
-};
+/** The reader's units are the weather card's, so a line about the weather and the card itself give the same degrees. */
+export const usesFahrenheit = (): boolean => unitsOf((globalThis as { navigator?: { language?: string } }).navigator?.language).temp === 'F';
 
-export const degrees = (celsius: number, fahrenheit = usesFahrenheit()): string => `${Math.round(fahrenheit ? (celsius * 9) / 5 + 32 : celsius)}°`;
+export const degrees = (celsius: number, fahrenheit = usesFahrenheit()): string => formatTemp(celsius, fahrenheit ? 'F' : 'C');
 
 const isCrypto = (tool: string, symbol: string, exchange?: string): boolean => tool === 'crypto_price' || exchange === 'CoinGecko' || /-USD[TC]?$/i.test(symbol);
 
@@ -308,7 +325,8 @@ const currency = (d: CurrencyConverterArtifact): Said | null => {
 const debt = (d: DebtClockArtifact): Said | null => (isNum(d.amount) ? { headline: `$${big(d.amount)}`, value: d.amount, unit: 'USD', subject: d.label || undefined } : null);
 
 const macro = (d: MacroTilesArtifact, c: Ctx): Said | null => {
-  const tiles = rows(d.tiles).filter((t) => isText(t.label) && (isNum(t.value) || isText(t.value)));
+  // Only readings that came from their source: old cards may hold remembered ones.
+  const tiles = rows(d.tiles).filter((t) => (d.live || t.live) && isText(t.label) && (isNum(t.value) || isText(t.value)));
   if (!tiles.length) return null;
   const say = (t: (typeof tiles)[number]) => `${t.label} ${isNum(t.value) ? number(t.value) : t.value}${t.unit === '%' ? '%' : t.unit ? ` ${t.unit}` : ''}`;
   const dates = upcoming(tiles.filter((t) => isText(t.nextRelease)).map((t) => ({ at: t.nextRelease!, label: `${t.label} is updated`, kind: 'release' as const })), c.today, 4);
@@ -316,9 +334,10 @@ const macro = (d: MacroTilesArtifact, c: Ctx): Said | null => {
 };
 
 const econ = (d: EconCalendarArtifact, c: Ctx): Said | null => {
-  const events = rows(d.events).filter((e) => isText(e.title) && isText(e.time));
+  const events = d.stamp || d.live ? rows(d.events).filter((e) => isText(e.title) && isText(e.time) && !!dayOf(e.time)) : [];
   if (!events.length) return null;
-  const ahead = events.filter((e) => instantOf(e.time) >= c.now.getTime()).sort((a, b) => instantOf(a.time) - instantOf(b.time));
+  // A release known by its day only is ahead until that day is over.
+  const ahead = events.filter((e) => (hasClock(e.time) ? instantOf(e.time) >= c.now.getTime() : dayOf(e.time)! >= c.today)).sort((a, b) => instantOf(a.time) - instantOf(b.time));
   const next = ahead.find((e) => e.importance === 3) ?? ahead[0];
   if (!next) return { headline: `${plural(events.length, 'release')}, all out`, dates: [] };
   const day = dayOf(next.time)!;
@@ -330,7 +349,7 @@ const econ = (d: EconCalendarArtifact, c: Ctx): Said | null => {
 };
 
 const earnings = (d: EarningsCalendarArtifact, c: Ctx): Said | null => {
-  const items = rows(d.items).filter((i) => isText(i.symbol) && !!dayOf(i.date));
+  const items = d.stamp || d.live ? rows(d.items).filter((i) => isText(i.symbol) && !!dayOf(i.date)) : [];
   if (!items.length) return null;
   const ahead = items.filter((i) => dayOf(i.date)! >= c.today && !isNum(i.epsActual)).sort((a, b) => dayOf(a.date)!.localeCompare(dayOf(b.date)!));
   const name = (i: (typeof items)[number]) => shortCompany(i.name || i.symbol);
@@ -356,11 +375,18 @@ const table = (d: DataTableArtifact, c: Ctx): Said | null => {
   switch (c.tile.tool) {
     case 'get_predictions': {
       const yes = num(list[0], 1);
+      const first = list[0][0];
+      // Two names in place of Yes and No: both with their chances stand under the question ("Lakers 62%, Celtics 38%").
+      const named = first && typeof first === 'object' && 'sub' in first && isText((first as { sub?: unknown }).sub) ? (first as { sub: string }).sub : '';
+      if (yes !== undefined && named) return { headline: `${clip(text(list[0], 0), 70)}: ${clip(named, 60)}`, value: yes, unit: '%' };
       return yes === undefined ? null : { headline: `${clip(text(list[0], 0), 70)}: ${number(yes, 0)}% yes`, value: yes, unit: '%' };
     }
     case 'get_funding_rates': {
-      const top = strongest(1);
-      return top ? { headline: `${text(top, 0)} pays most, ${number(num(top, 1)!, 4)}% every 8 hours` } : null;
+      // Contracts pay at their own intervals ("4 h" in the third column): only the yearly figure beside it compares them.
+      const spaced = list.some((r) => /^\d+ h$/.test(text(r, 2)));
+      const top = strongest(spaced ? 3 : 1);
+      const hours = Number(/^(\d+) h$/.exec(top ? text(top, 2) : '')?.[1] ?? 8);
+      return top && num(top, 1) !== undefined ? { headline: `${text(top, 0)} pays most, ${number(num(top, 1)!, 4)}% every ${hours === 1 ? 'hour' : `${hours} hours`}` } : null;
     }
     case 'get_stablecoins': {
       const off = strongest(3);
@@ -449,11 +475,23 @@ const fares = (d: FlightResultsArtifact, c: Ctx): Said | null => {
   return best ? { headline: `From ${money(best.price, best.currency || 'USD')}, ${d.origin} to ${d.destination}${day ? `, ${sayDay(day, c.today)}` : ''}`, value: best.price, unit: best.currency || 'USD' } : null;
 };
 
+/** Rates as their source published them. A card without one (from before 2027) held remembered figures: nothing is said. */
 const banks = (d: CentralBankWatchArtifact, c: Ctx): Said | null => {
-  const list = rows(d.banks).filter((b) => isText(b.name));
+  const list = d.stamp ? rows(d.banks).filter((b) => isText(b.name) && isNum(b.ratePct)) : [];
   if (!list.length) return null;
-  const dates = upcoming(list.filter((b) => dayOf(b.nextMeeting)).map((b) => ({ at: dayOf(b.nextMeeting)!, label: `${b.code || b.name} decides`, kind: 'release' as const })), c.today);
-  return { headline: dates[0] ? `${dates[0].label} ${onDay(dates[0].at, c.today)}` : `${list[0].code || list[0].name} at ${number(list[0].ratePct)}%`, dates, urgency: dates[0] ? soonness(dates[0].at, c.today) : 0 };
+  const moved = list.filter((b) => b.changed && !!dayOf(b.changed.date)).sort((a, b) => b.changed!.date.localeCompare(a.changed!.date))[0];
+  const [first] = list;
+  return {
+    headline: moved?.changed
+      ? `${moved.code || moved.name} went ${moved.changed.by < 0 ? 'down' : 'up'} ${number(Math.abs(moved.changed.by))} points to ${number(moved.ratePct)}% ${onDay(dayOf(moved.changed.date)!, c.today)}`
+      : `${first.code || first.name} at ${number(first.ratePct)}%`
+  };
+};
+
+/** What a company last filed. */
+const filings = (d: CompanyFilingsArtifact, c: Ctx): Said | null => {
+  const [last] = rows(d.filings).filter((f) => isText(f.what) && !!dayOf(f.filed));
+  return last && isText(d.name) ? { headline: `${clip(shortCompany(d.name), 50)}: ${last.what.charAt(0).toLowerCase()}${last.what.slice(1)} filed ${onDay(dayOf(last.filed)!, c.today)}`, subject: d.symbol } : null;
 };
 
 const heatmap = (d: HeatmapArtifact): Said | null => {
@@ -507,6 +545,178 @@ const pack = (d: PackingListArtifact): Said | null => {
   return n ? { headline: `${plural(n, 'thing')} to pack`, subject: isText(d.destination) ? cityOf(d.destination) : undefined } : null;
 };
 
+/** What the pinned recipe makes and how long it takes, or how many there are to choose from. */
+const cookAlong = (d: CookAlongArtifact): Said | null => {
+  const r = d.recipe;
+  if (!r) return rows(d.ideas).length ? { headline: `${plural(rows(d.ideas).length, 'recipe')} to choose from` } : null;
+  const makes = isNum(r.servings) ? (isText(r.makes) ? `makes ${r.servings} ${r.makes}` : `serves ${r.servings}`) : '';
+  return { headline: [r.title, makes, isNum(r.minutes) ? minutesWords(r.minutes) : ''].filter(Boolean).join(', '), subject: r.title };
+};
+
+/** A trip pinned as a card has no choices of its own: it says the dates that were asked for, or that they are open. */
+const tripCard = (d: unknown, c: Ctx): Said | null => {
+  const board = readTripBoard(d);
+  if (!board) return null;
+  const line = tripLine({ tripId: board.tripId, research: [], choices: [], picks: [], hidden: [], notes: [] }, board, c.today);
+  return {
+    headline: line.headline, subject: line.subject, ...(line.also ? { also: line.also } : {}),
+    ...(line.span ? { dates: [{ at: line.span.start, label: `${line.subject} starts`, kind: 'start' }, { at: line.span.end, label: `${line.subject} ends`, kind: 'end' }] } : {})
+  };
+};
+
+const dayAndTime = (at: string, today: string): string => {
+  const day = dayOf(at);
+  return day ? [onDay(day, today), sayTime(at)].filter(Boolean).join(' at ') : '';
+};
+
+/** The launch to wait for, or how the last one went. A time is said only as exactly as it is known. */
+const launches = (d: LaunchScheduleArtifact, c: Ctx): Said | null => {
+  const all = rows(d.launches).filter((l) => isText(l.name) && isText(l.at));
+  if (d.when === 'recent') {
+    const l = all[0];
+    if (!l) return null;
+    const went = l.state === 'failure' ? 'failed' : l.state === 'partial' ? 'went partly well' : l.state === 'success' ? 'went well' : 'flew';
+    return { headline: `${clip(l.name, 60)} ${went} ${onDay(dayOf(l.at) ?? c.today, c.today)}`, subject: d.about };
+  }
+  const l = all.find((x) => x.state === 'flying' || (x.known === 'minute' || x.known === 'hour' ? instantOf(x.at) > c.now.getTime() : x.at.slice(0, 10) >= c.today));
+  if (!l) return null;
+  const at = l.known === 'minute' || l.known === 'hour' ? l.at : l.known === 'day' ? l.at.slice(0, 10) : null;
+  const when = at ? dayAndTime(at, c.today) : 'date not set yet';
+  return {
+    headline: `${clip(l.name, 60)}${l.state === 'flying' ? ' is in flight' : l.state === 'hold' ? ' is on hold' : `, ${when}`}`,
+    ...(at ? { dates: upcoming([{ at, label: `${clip(l.name, 60)} launches` }], c.today) } : {}),
+    subject: d.about,
+    urgency: l.state === 'flying' ? 2 : at ? soonness(at, c.today) : 0
+  };
+};
+
+const pairing = (m: SportsMatch): string => (m.score ? `${m.home} ${m.score[0]} : ${m.score[1]} ${m.away}` : `${m.home} against ${m.away}`);
+
+const matches = (d: SportsBoardArtifact, c: Ctx): Said | null => {
+  const real = (m: SportsMatch) => isText(m.home) && isText(m.away) && isText(m.date);
+  const ahead = rows(d.upcoming).filter(real).filter((m) => (m.at ? instantOf(m.at) > c.now.getTime() : m.date >= c.today));
+  const next = ahead[0];
+  const last = rows(d.results).filter(real)[0];
+  if (next) {
+    const at = next.at ?? next.date;
+    return {
+      headline: `${clip(pairing(next), 80)}, ${dayAndTime(at, c.today)}`,
+      dates: upcoming(ahead.slice(0, 3).map((m) => ({ at: m.at ?? m.date, label: pairing(m) })), c.today),
+      subject: d.team ?? d.league,
+      ...(last ? { also: `Last result: ${pairing(last)}` } : {}),
+      urgency: d.team ? soonness(at, c.today) : 0
+    };
+  }
+  return last ? { headline: `${clip(pairing(last), 80)}, ${dayAndTime(last.date, c.today)}`, subject: d.team ?? d.league } : null;
+};
+
+/** What leaves next, by the station's own clock. */
+const departures = (d: DepartureBoardArtifact, c: Ctx): Said | null => {
+  const at = (x: { planned?: string; expected?: string }) => x.expected ?? x.planned;
+  const next = rows(d.departures).find((x) => !x.cancelled && isText(x.line) && isText(at(x)) && instantOf(at(x)!) >= c.now.getTime());
+  if (!next) return isText(d.station) ? { headline: 'Nothing listed to leave soon', state: 'empty', subject: d.station } : null;
+  let clock: string;
+  try {
+    clock = new Date(instantOf(at(next)!)).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZone: d.tz });
+  } catch {
+    clock = sayTime(at(next)!);
+  }
+  return { headline: `${clip(next.line, 20)}${isText(next.to) ? ` to ${clip(next.to, 50)}` : ''} at ${clock}${next.platform ? `, platform ${next.platform}` : ''}`, subject: d.station };
+};
+
+const screenTitle = (d: ScreenTitleArtifact, c: Ctx): Said | null => {
+  if (!isText(d.title)) return null;
+  const at = d.next?.at;
+  if (at && (dayOf(at) ?? '') >= c.today) {
+    return {
+      headline: `Next episode ${dayAndTime(at, c.today)}`,
+      dates: upcoming([{ at, label: `${d.title}: next episode` }], c.today),
+      subject: d.title
+    };
+  }
+  return { headline: `${clip(d.title, 70)}${isText(d.status) ? `. ${d.status}` : isText(d.years) ? `, ${d.years}` : ''}`, subject: d.title };
+};
+
+const books = (d: BookFinderArtifact): Said | null => {
+  const all = rows(d.books).filter((b) => isText(b?.title));
+  const first = all[0];
+  if (!first) return null;
+  const by = rows(first.by)[0];
+  return { headline: clip(`${first.title}${by ? ` by ${by}` : ''}${all.length > 1 ? `, and ${plural(all.length - 1, 'more book')}` : ''}`, 90), subject: d.ask?.subject || d.ask?.author || first.title };
+};
+
+/** The model that fits best, never what it costs: this line is saved, and a shop's price may not be (products/keep.ts). */
+const products = (d: ProductFinderArtifact): Said | null => {
+  const [first, ...rest] = rankProducts(d, startChoices(d)).list;
+  if (!first) return null;
+  const { name } = first.item;
+  const named = [first, ...rest].filter((p) => p.recalled);
+  if (named.length) return { headline: `A safety recall names the ${clip(named[0].item.name, 60)}`, subject: d.need, urgency: 2 };
+  return { headline: clip(rest.length ? `${name} fits best of the ${rest.length + 1} compared` : name, 90), subject: d.need };
+};
+
+/** What the check said, never "no recalls" for a list that did not answer. The list a person keeps is not in the card's data. */
+const recalls = (d: RecallWatchArtifact): Said | null => {
+  const all = rows(d.answers).filter((a) => isText(a?.thing?.product));
+  if (!all.length) return d.mine ? { headline: 'Your list of things to check for recalls' } : null;
+  const states = all.map((a) => ({ name: thingName(a.thing), state: answerState(a) }));
+  return {
+    headline: clip(all.length === 1 ? answerSentence(all[0], all[0].notices, d.since) : answersSentence(states), 90),
+    subject: all.length === 1 ? states[0].name : undefined,
+    ...(states.some((s) => s.state === 'match') ? { urgency: 2 } : {})
+  };
+};
+
+/** Which costs least to run at the official test's own driving. A recall that says not to drive it comes first. */
+const cars = (d: CarChooserArtifact): Said | null => {
+  const all = rows(d.cars).filter((c) => isText(c?.model));
+  if (!all.length) return Array.isArray(d.cars) ? { headline: 'No car was found', state: 'empty' } : null;
+  const said = boardWords({ ...d, cars: all, driving: {} });
+  if (!said) return null;
+  const urgent = all.find((c) => urgentWords(c));
+  return { headline: clip(urgent ? `Recall of the ${carName(urgent)}: ${urgentWords(urgent)[0].toLowerCase()}${urgentWords(urgent).slice(1)}` : said, 120), subject: all.length === 1 ? carName(all[0]) : undefined, ...(urgent ? { urgency: 2 } : {}) };
+};
+
+/** The sentence the card opens with, from the figures it came with. Private: it can name what a person pays or has saved. */
+const homes = (d: RentOrBuyArtifact): Said | null =>
+  d.figures && typeof d.figures.price === 'number' ? { headline: homeLine(d, { compounding: d.halfYear ? 'half-year' : 'month', ...(d.tax?.on ? { tax: d.tax } : {}) }), subject: d.place, private: true } : null;
+
+const games = (d: GameDealsArtifact): Said | null => {
+  const all = rows(d.games).filter((g) => isText(g?.title) && Array.isArray(g.stores));
+  const [first] = all;
+  if (!first) return d.asks === 'mine' ? { headline: 'Your list of games' } : null;
+  const { now } = verdictOf(first);
+  return { headline: clip(all.length > 1 ? leadWords({ games: all }) : `${first.title}${now === undefined ? '' : `, ${usd(now)}`}. ${leadWords({ games: all })}`, 90), subject: all.length === 1 ? first.title : undefined };
+};
+
+/** What was found, in the words the card itself uses. The claim is named, so that "this" is never read alone. */
+const evidence = (d: EvidenceBoardArtifact): Said | null => (isText(d.claim) ? { headline: verdictLine(weigh(rows(d.findings), d.about)), subject: clip(d.claim, 90) } : null);
+
+/** What kind of card it is, never which medicine: this line is kept with a board and read out in its summary. */
+const medicines = (d: MedicineLeafletArtifact): Said | null => (Array.isArray(d.medicines) ? { headline: leafletLine({ medicines: d.medicines, pairs: rows(d.pairs), mine: d.mine }, false) } : null);
+
+/** The best hour of the night, and the eclipses and showers to come. */
+const sky = (d: SkyTonightData, c: Ctx): Said | null => {
+  const { night, place } = d;
+  if (!night?.lowest || !place?.tz) return null;
+  const hours = hoursOf(night, place, d.cloud);
+  const now = c.now.getTime();
+  const best = bestOf(night, place, hours, now > night.from && now < night.to ? now : undefined);
+  const special = rows(d.ahead).filter((a) => a.kind === 'shower' || a.kind === 'lunar_eclipse' || a.kind === 'solar_eclipse');
+  return {
+    headline: skyLead(night, place, best, hours, clockFor(place.tz)).replace(/\.$/, ''),
+    subject: isText(place.label) ? place.label : undefined,
+    dates: upcoming(special.map((a) => ({ at: new Date(a.at).toISOString(), label: aheadTitle(a) })), c.today, 4),
+    urgency: night.showers.some((s) => s.best) || special.some((a) => a.kind !== 'shower' && a.at >= night.from && a.at < night.to) ? 1 : 0
+  };
+};
+
+/** What was designed, in the figures its card leads with. */
+const design = (d: unknown): Said | null => {
+  const facts = designFacts(d);
+  return facts ? { headline: `${facts.parts}, ${facts.size}, ${facts.mass}`, subject: clip(facts.title, 80) } : null;
+};
+
 const embedded = (a: { type?: string; data?: unknown } | undefined, c: Ctx): Said | null => (a && typeof a.type === 'string' ? extract({ type: a.type, data: a.data }, c) : null);
 
 const EXTRACTORS: Record<string, (data: never, c: Ctx) => Said | null> = {
@@ -531,18 +741,35 @@ const EXTRACTORS: Record<string, (data: never, c: Ctx) => Said | null> = {
   video_results: (d: VideoResultsArtifact) => (rows(d.results).length ? { headline: `${plural(rows(d.results).length, 'video')} on ${clip(d.query || 'this', 50)}`, subject: d.query || undefined } : null),
   // Cards pinned from a chat, and the connected-account tiles.
   itinerary,
+  trip_board: tripCard,
   trip_countdown: countdown,
   trip_budget: budget,
   goal_tracker: goal,
   packing_list: pack,
+  cook_along: cookAlong,
   boarding_pass: boardingPass,
   flight_results: fares,
   central_bank_watch: banks,
+  company_filings: filings,
   market_heatmap: heatmap,
   metric_board: metrics,
   calendar_agenda: agenda,
   email_inbox: inbox,
   email_unread: inbox,
+  launch_schedule: launches,
+  sports_board: matches,
+  departure_board: departures,
+  screen_title: screenTitle,
+  book_finder: books,
+  product_finder: products,
+  recall_watch: recalls,
+  evidence_board: evidence,
+  medicine_leaflet: medicines,
+  sky_tonight: sky,
+  car_chooser: cars,
+  rent_or_buy: homes,
+  game_deals: games,
+  design_3d: design,
   whats_changed: (d: WhatsChangedArtifact) => {
     const top = [...rows(d.changes)].filter((x) => isText(x.title)).sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0))[0];
     return top ? { headline: clip(top.title, 90) } : null;
@@ -550,7 +777,7 @@ const EXTRACTORS: Record<string, (data: never, c: Ctx) => Said | null> = {
   learning_path: (d: LearningPathArtifact) => (rows(d.modules).length ? { headline: plural(rows(d.modules).length, 'module'), subject: d.topic || d.title } : null),
   flashcards: (d: FlashcardsArtifact) => (rows(d.cards).length ? { headline: plural(rows(d.cards).length, 'card'), subject: d.topic || d.title } : null),
   world_clocks: (d: WorldClocksArtifact) => (rows(d.zones).length ? { headline: rows(d.zones).slice(0, 3).map((z) => z.label).join(', ') } : null),
-  live_monitor: (d: LiveMonitorArtifact, c) => embedded(d.artifact, c),
+  live_monitor: (d: LiveMonitorArtifact, c) => (d.artifact ? embedded(d.artifact, c) : { headline: 'No reading yet', state: 'empty' }),
   widget_stack: (d: WidgetStackArtifact, c) => {
     const said = rows(d.items).map((i) => embedded(i, c)).filter((x): x is Said => !!x);
     return said.sort((a, b) => (b.urgency ?? 0) - (a.urgency ?? 0))[0] ?? null;

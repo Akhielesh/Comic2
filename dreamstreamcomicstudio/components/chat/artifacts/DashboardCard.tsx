@@ -1,327 +1,308 @@
-// DashboardCard: the customizable widget board ("build me a dashboard for X").
-//
-// Plain surfaces from the design tokens, so it reads the same in light and dark. Widgets are live (clock, countdown)
-// and can be dragged: drop a card on another to swap them. The order is kept per dashboard on this device.
+// A dashboard (docs/design/widgets.md): parts that belong together, on one page. In a glance it says what matters now out of
+// all of them. In full every part works: lists are ticked, charts are read, the globe turns, and the order is the person's.
+// Ticks and order are kept on this device, per dashboard.
+import React, { useMemo, useState } from 'react';
+import type { DashboardArtifact, DashboardWidget } from '../../../apiTypes';
+import { cn } from '../../../lib/utils';
+import { announce } from '../../ds/announce';
+import { Button } from '../../ds/Button';
+import { Checkbox } from '../../ds/Checkbox';
+import { IconButton } from '../../ds/IconButton';
+import { Progress } from '../../ds/Progress';
+import { Icon, type IconName } from '../../icons';
+import { FOCUS_RING, INK, MUTED, RADIUS_CONTROL, TRANSITION, WIDGET_BODY, WIDGET_CAPTION, WIDGET_FIGURE, WIDGET_LABEL, WIDGET_LABEL_SIZE, WIDGET_LEAD, WIDGET_MEASURE, WIDGET_VALUE, WRAP_TEXT } from '../studioDesign';
+import { useMinute } from './clocks/useMinute';
+import { ChartGlance } from './data/chart/ChartGlance';
+import { readChart } from './data/chart/model';
+import { chartOf, factOf, itemsOf, legsOf, metricOf, nameOf, placesOf, targetOf, tellDashboard, untilWords, type Ticks } from './data/dashboardModel';
+import { percentText } from './data/figures';
+import { Globe } from './data/Globe';
+import { Change } from './data/Change';
+import { OriginLine } from './data/Origin';
+import { GlanceGrid, LinkGroup, resolveTheme, safeHref, Sparkline, Surface, SurfaceBody, SurfaceTitle, useCompact } from './kit';
+import './data/data.css';
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { Check, GripVertical, Clock, Hourglass, ListChecks, Globe2, StickyNote, Link2, RotateCcw } from 'lucide-react';
-import type { DashboardArtifact, DashboardWidget, DashboardGlobePoint } from '../../../apiTypes';
-import { Chart, Sparkline, TrendPill, RadialGauge, safeHref } from './kit';
+const INKS = resolveTheme({ palette: 'brand' }).series;
+const ICON: Partial<Record<DashboardWidget['kind'], IconName>> = { clock: 'clock', countdown: 'hourglass', list: 'checklist', globe: 'globe', note: 'note', links: 'link', chart: 'chart-line', progress: 'target' };
 
-const STORAGE_PREFIX = 'ds_dashboard_layout:';
-
-const layoutKey = (d: DashboardArtifact): string =>
-  STORAGE_PREFIX + `${d.title}:${d.widgets.map((w) => w.id).sort().join(',')}`.slice(0, 180);
-
-const loadOrder = (key: string): string[] | null => {
+const keyOf = (kind: 'layout' | 'ticks', d: DashboardArtifact): string => `ds_dashboard_${kind}:${`${d.title}:${d.widgets.map((w) => w.id).sort().join(',')}`.slice(0, 180)}`;
+const load = <T,>(key: string, good: (v: unknown) => v is T): T | null => {
   try {
-    const raw = window.localStorage.getItem(key);
-    const arr = raw ? (JSON.parse(raw) as unknown) : null;
-    return Array.isArray(arr) && arr.every((x) => typeof x === 'string') ? (arr as string[]) : null;
-  } catch { return null; }
+    const value: unknown = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+    return good(value) ? value : null;
+  } catch {
+    return null;
+  }
 };
-const saveOrder = (key: string, order: string[]): void => {
-  try { window.localStorage.setItem(key, JSON.stringify(order)); } catch { /* private mode */ }
+const save = (key: string, value: unknown): void => {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Private mode: it holds until the page closes.
+  }
 };
+const isOrder = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
+const isTicks = (v: unknown): v is Ticks => typeof v === 'object' && v !== null && !Array.isArray(v) && Object.values(v).every((x) => typeof x === 'boolean');
 
-// ---------- live widgets ----------
+// ── The parts ───────────────────────────────────────────────────────────────
 
-const useNow = (tickMs: number): Date => {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), tickMs);
-    return () => clearInterval(t);
-  }, [tickMs]);
-  return now;
-};
+const Nothing: React.FC<{ children: React.ReactNode }> = ({ children }) => <p className={cn('m-0', WIDGET_LABEL)}>{children}</p>;
 
-const ClockWidget: React.FC<{ w: DashboardWidget }> = ({ w }) => {
-  const now = useNow(1000);
-  const zones = w.timeZones?.length ? w.timeZones : [{ label: 'Local', tz: Intl.DateTimeFormat().resolvedOptions().timeZone }];
+const Clocks: React.FC<{ w: DashboardWidget; now: number }> = ({ w, now }) => {
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zones = w.timeZones?.length ? w.timeZones : [{ label: 'Here', tz: here }];
+  const day = (tz: string) => new Date(now).toLocaleDateString('en-CA', { timeZone: tz });
   return (
-    <div className="flex flex-wrap gap-x-6 gap-y-2">
-      {zones.slice(0, 4).map((z) => {
-        let time = '—'; let date = '';
+    <ul className="m-0 grid list-none gap-2 p-0">
+      {zones.slice(0, 6).map((z) => {
+        let time = '';
+        let note = '';
         try {
-          time = now.toLocaleTimeString('en-US', { timeZone: z.tz, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
-          date = now.toLocaleDateString('en-US', { timeZone: z.tz, weekday: 'short', month: 'short', day: 'numeric' });
-        } catch { /* bad tz from the model — show a dash */ }
+          time = new Date(now).toLocaleTimeString(undefined, { timeZone: z.tz, hour: 'numeric', minute: '2-digit' });
+          const [there, mine] = [day(z.tz), day(here)];
+          note = `${there === mine ? 'today' : there > mine ? 'tomorrow' : 'yesterday'}, ${new Date(now).toLocaleDateString(undefined, { timeZone: z.tz, weekday: 'long' })}`;
+        } catch {
+          // A zone nobody knows: said below instead of guessing a time.
+        }
         return (
-          <div key={z.label}>
-            <div className="text-[28px] font-semibold tabular-nums leading-none tracking-tight">{time}</div>
-            <div className="text-[11px] text-[var(--ds-muted)] mt-1">{z.label} · {date}</div>
-          </div>
+          <li key={`${z.label}:${z.tz}`} className="flex items-baseline justify-between gap-3">
+            <span className="min-w-0">
+              <span className={cn('block', WIDGET_BODY, WRAP_TEXT)}>{z.label}</span>
+              {note ? <span className={cn('block', WIDGET_CAPTION)}>{note}</span> : null}
+            </span>
+            {time ? <span className={cn('shrink-0', WIDGET_FIGURE)}><bdi dir="ltr">{time}</bdi></span> : <span className={cn('shrink-0', WIDGET_LABEL)}>Time zone not known</span>}
+          </li>
         );
       })}
-    </div>
-  );
-};
-
-const pad2 = (n: number) => String(Math.max(0, n)).padStart(2, '0');
-
-const CountdownWidget: React.FC<{ w: DashboardWidget }> = ({ w }) => {
-  const now = useNow(1000);
-  const target = w.target ? new Date(w.target) : null;
-  if (!target || Number.isNaN(target.getTime())) return <div className="text-sm text-[var(--ds-muted)]">No target date.</div>;
-  const ms = target.getTime() - now.getTime();
-  const past = ms <= 0;
-  const s = Math.floor(Math.abs(ms) / 1000);
-  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
-  return (
-    <div>
-      <div className="flex items-baseline gap-2 tabular-nums">
-        {d > 0 && <span className="text-[26px] font-semibold">{d}<span className="text-[12px] text-[var(--ds-muted)] ml-0.5">d</span></span>}
-        <span className="text-[26px] font-semibold">{pad2(h)}<span className="text-[12px] text-[var(--ds-muted)] ml-0.5">h</span></span>
-        <span className="text-[26px] font-semibold">{pad2(m)}<span className="text-[12px] text-[var(--ds-muted)] ml-0.5">m</span></span>
-        <span className="text-[26px] font-semibold">{pad2(sec)}<span className="text-[12px] text-[var(--ds-muted)] ml-0.5">s</span></span>
-      </div>
-      <div className="text-[11px] text-[var(--ds-muted)] mt-1">
-        {past ? 'since ' : 'until '}{target.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-      </div>
-    </div>
-  );
-};
-
-const StatWidget: React.FC<{ w: DashboardWidget }> = ({ w }) => (
-  <div>
-    <div className="flex items-baseline gap-1.5">
-      <span className="text-[30px] font-semibold tabular-nums leading-none tracking-tight">{w.value ?? '—'}</span>
-      {w.unit && <span className="text-[13px] text-[var(--ds-muted)]">{w.unit}</span>}
-      {(w.delta != null || w.deltaPercent != null) && <TrendPill change={w.delta} changePercent={w.deltaPercent} />}
-    </div>
-    {Array.isArray(w.spark) && w.spark.length > 1 && (
-      <div className="mt-2"><Sparkline values={w.spark} width={180} height={36} /></div>
-    )}
-  </div>
-);
-
-const ListWidget: React.FC<{ w: DashboardWidget }> = ({ w }) => {
-  const [done, setDone] = useState<Set<number>>(() => new Set((w.items ?? []).flatMap((it, i) => (it.done ? [i] : []))));
-  const toggle = (i: number) => setDone((p) => { const n = new Set(p); n.has(i) ? n.delete(i) : n.add(i); return n; });
-  return (
-    <ul className="space-y-1.5">
-      {(w.items ?? []).slice(0, 10).map((it, i) => (
-        <li key={i}>
-          {/* The whole row is the target: a finger cannot hit the ring alone. */}
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={done.has(i)}
-            onClick={() => toggle(i)}
-            className="group flex w-full items-start gap-2 rounded-md py-0.5 text-left text-[13px] leading-snug [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center"
-          >
-            <span aria-hidden="true" className={`mt-0.5 grid size-3.5 shrink-0 place-items-center rounded-full border ${done.has(i) ? 'border-[var(--ds-ink)] bg-[var(--ds-ink)] text-[var(--ds-canvas)]' : 'border-[var(--ds-faint)] group-hover:border-[var(--ds-ink)]'}`}>
-              {done.has(i) && <Check className="size-2.5" strokeWidth={3} />}
-            </span>
-            <span className={done.has(i) ? 'line-through text-[var(--ds-muted)]' : ''}>{it.text}</span>
-            {it.meta && <span className="ml-auto text-[11px] text-[var(--ds-muted)] shrink-0 tabular-nums">{it.meta}</span>}
-          </button>
-        </li>
-      ))}
     </ul>
   );
 };
 
-// ---------- minimalist globe (orthographic projection, pure SVG) ----------
-
-const project = (lat: number, lon: number, r: number, cx: number, cy: number): { x: number; y: number; front: boolean } => {
-  const la = (lat * Math.PI) / 180;
-  const lo = (lon * Math.PI) / 180;
-  // Center the view on the mean longitude of the points (set by caller via rotation).
-  return { x: cx + r * Math.cos(la) * Math.sin(lo), y: cy - r * Math.sin(la), front: Math.cos(la) * Math.cos(lo) >= 0 };
-};
-
-const GlobeWidget: React.FC<{ w: DashboardWidget }> = ({ w }) => {
-  const pts = (w.globePoints ?? []).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon)).slice(0, 12);
-  const size = 190, cx = size / 2, cy = size / 2, r = size / 2 - 8;
-  // Rotate so the mean point longitude faces the viewer.
-  const meanLon = pts.length ? pts.reduce((s, p) => s + p.lon, 0) / pts.length : 0;
-  const shifted = pts.map((p) => ({ ...p, lon: p.lon - meanLon }));
-  const byLabel = new Map<string, DashboardGlobePoint>(shifted.map((p) => [p.label, p]));
-  const arcs = (w.globeArcs ?? [])
-    .map(([a, b]) => [byLabel.get(a), byLabel.get(b)] as const)
-    .filter((x): x is readonly [DashboardGlobePoint, DashboardGlobePoint] => Boolean(x[0] && x[1]));
-
+const Countdown: React.FC<{ w: DashboardWidget; now: number }> = ({ w, now }) => {
+  const at = targetOf(w);
+  if (at === null) return <Nothing>No date came with this one.</Nothing>;
+  const past = at <= now;
+  const whole = /^\d{4}-\d\d-\d\d$/.test(w.target ?? '');
+  const when = new Date(at).toLocaleString(undefined, { weekday: 'long', day: 'numeric', month: 'long', ...(whole ? {} : { hour: 'numeric', minute: '2-digit' }) });
   return (
-    <div className="flex items-center gap-4">
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="shrink-0" aria-label="Globe">
-        <defs>
-          <radialGradient id="ds-globe-sheen" cx="35%" cy="30%" r="75%">
-            <stop offset="0%" stopColor="#dbeafe" />
-            <stop offset="100%" stopColor="#93c5fd" />
-          </radialGradient>
-        </defs>
-        <circle cx={cx} cy={cy} r={r} fill="url(#ds-globe-sheen)" stroke="#1e3a5f" strokeOpacity="0.35" />
-        {/* graticule: meridians + parallels for the minimalist wireframe look */}
-        {[-60, -30, 0, 30, 60].map((lat) => {
-          const y = cy - r * Math.sin((lat * Math.PI) / 180);
-          const rx = r * Math.cos((lat * Math.PI) / 180);
-          return <ellipse key={`p${lat}`} cx={cx} cy={y} rx={rx} ry={rx * 0.16} fill="none" stroke="#1e3a5f" strokeOpacity="0.14" />;
-        })}
-        {[-60, -30, 0, 30, 60].map((lon) => (
-          <ellipse key={`m${lon}`} cx={cx} cy={cy} rx={Math.abs(r * Math.sin((lon * Math.PI) / 180)) || 0.5} ry={r} fill="none" stroke="#1e3a5f" strokeOpacity="0.14" />
-        ))}
-        {/* great-circle-ish arcs (quadratic bezier lifted toward the rim) */}
-        {arcs.map(([a, b], i) => {
-          const pa = project(a.lat, a.lon, r, cx, cy);
-          const pb = project(b.lat, b.lon, r, cx, cy);
-          if (!pa.front && !pb.front) return null;
-          const mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2;
-          const dx = mx - cx, dy = my - cy;
-          const d = Math.hypot(dx, dy) || 1;
-          const lift = Math.min(28, Math.hypot(pb.x - pa.x, pb.y - pa.y) * 0.25);
-          const qx = mx + (dx / d) * lift, qy = my + (dy / d) * lift;
-          return <path key={i} d={`M ${pa.x} ${pa.y} Q ${qx} ${qy} ${pb.x} ${pb.y}`} fill="none" stroke="#2563eb" strokeWidth="1.6" strokeDasharray="4 3" strokeLinecap="round" />;
-        })}
-        {shifted.map((p) => {
-          const pt = project(p.lat, p.lon, r, cx, cy);
-          return (
-            <g key={p.label} opacity={pt.front ? 1 : 0.25}>
-              <circle cx={pt.x} cy={pt.y} r="3.4" fill="#1d4ed8" stroke="#fff" strokeWidth="1.2" />
-            </g>
-          );
-        })}
-      </svg>
-      <ul className="min-w-0 space-y-1">
-        {pts.map((p) => (
-          <li key={p.label} className="text-[12px] flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-blue-600 shrink-0" />
-            <span className="truncate">{p.label}</span>
-          </li>
-        ))}
-      </ul>
+    <div>
+      <p className={cn('m-0', WIDGET_FIGURE)}><bdi>{past ? `${untilWords(now - at)} ago` : untilWords(at - now)}</bdi></p>
+      <p className={cn('m-0', WIDGET_LABEL)}>{past ? 'It was ' : ''}{when}</p>
     </div>
   );
 };
 
-const LinksWidget: React.FC<{ w: DashboardWidget }> = ({ w }) => (
-  <ul className="space-y-1.5">
-    {(w.links ?? []).slice(0, 8).map((l, i) => (
-      <li key={i}>
-        <a href={safeHref(l.url) ?? '#'} target="_blank" rel="noopener noreferrer" className="text-[13px] text-[var(--ds-ink)] underline-offset-2 hover:underline inline-flex items-center gap-1.5">
-          <Link2 className="w-3 h-3 shrink-0" />{l.label}
-        </a>
-      </li>
-    ))}
-  </ul>
-);
-
-// ---------- widget shell + board ----------
-
-const KIND_ICON: Partial<Record<string, React.FC<{ className?: string }>>> = {
-  clock: Clock, countdown: Hourglass, list: ListChecks, globe: Globe2, note: StickyNote, links: Link2
+const Stat: React.FC<{ w: DashboardWidget }> = ({ w }) => {
+  const m = metricOf(w);
+  if (m.missing) return <Nothing>No figure came with this one.</Nothing>;
+  return (
+    <div>
+      <p className="m-0 flex flex-wrap items-baseline gap-x-2.5">
+        <span className={cn(WIDGET_FIGURE, WRAP_TEXT)}><bdi>{m.value}</bdi></span>
+        <Change metric={m} />
+      </p>
+      {m.spark.length > 1 ? <div aria-hidden="true" className="mt-2"><Sparkline values={m.spark} color="var(--ds-muted)" height={36} fill={false} endDot /></div> : null}
+    </div>
+  );
 };
 
-const spanClass = (w: DashboardWidget): string =>
-  w.size === 'lg' ? 'sm:col-span-2 lg:col-span-3' : w.size === 'md' ? 'sm:col-span-2' : '';
+const Goal: React.FC<{ w: DashboardWidget }> = ({ w }) => {
+  const p = w.progress;
+  if (!p || !Number.isFinite(p.value) || !(p.max > 0)) return <Nothing>No figure came with this one.</Nothing>;
+  const words = p.label ?? `${p.value.toLocaleString()} of ${p.max.toLocaleString()}`;
+  return (
+    <div>
+      <p className={cn('m-0', WIDGET_FIGURE)}>{percentText((p.value / p.max) * 100)}</p>
+      <Progress className="mt-1.5" value={Math.min(100, (p.value / p.max) * 100)} aria-label={`${nameOf(w)}: ${words}`} />
+      <p className={cn('m-0 mt-1.5', WIDGET_LABEL)}><bdi>{words}</bdi></p>
+    </div>
+  );
+};
 
-const WidgetBody: React.FC<{ w: DashboardWidget }> = ({ w }) => {
+const FIRST = 7;
+const Todo: React.FC<{ w: DashboardWidget; ticks: Ticks; onTick: (id: string, done: boolean) => void }> = ({ w, ticks, onTick }) => {
+  const [all, setAll] = useState(false);
+  const items = itemsOf(w, ticks);
+  // A long list starts with what is still open, as it stood when it was drawn: a tick must not move the rows.
+  const [first] = useState(() => new Set((items.length <= FIRST + 1 ? items : [...items.filter((i) => !i.done), ...items.filter((i) => i.done)].slice(0, FIRST)).map((i) => i.id)));
+  if (!items.length) return <Nothing>Nothing on this list.</Nothing>;
+  const shown = all ? items : items.filter((i) => first.has(i.id));
+  return (
+    <>
+      <ul className="m-0 grid list-none gap-2 p-0">
+        {shown.map((it) => (
+          <li key={it.id} className="flex items-start justify-between gap-3 coarse:items-center">
+            <Checkbox checked={it.done} onCheckedChange={(on) => onTick(it.id, on)} label={<span className={cn(TRANSITION, it.done && cn('line-through', MUTED))}>{it.text}</span>} />
+            {it.meta ? <span className={cn('shrink-0 leading-5', WIDGET_CAPTION)}>{it.meta}</span> : null}
+          </li>
+        ))}
+      </ul>
+      {shown.length < items.length ? <Button size="sm" variant="ghost" className="-ms-2.5 mt-1" onClick={() => setAll(true)}>{`${items.length - shown.length} more`}<Icon name="chevron-down" size={16} /></Button> : null}
+    </>
+  );
+};
+
+const ChartPart: React.FC<{ w: DashboardWidget }> = ({ w }) => {
+  const data = useMemo(() => ({ ...chartOf(w), title: nameOf(w) }), [w]);
+  const chart = useMemo(() => readChart(data, INKS), [data]);
+  if (!chart) return <Nothing>No figures came with this chart.</Nothing>;
+  return <ChartGlance data={data} chart={chart} palette={INKS} bare />;
+};
+
+const Part: React.FC<{ w: DashboardWidget; now: number; ticks: Ticks; onTick: (id: string, done: boolean) => void }> = ({ w, now, ticks, onTick }) => {
   switch (w.kind) {
-    case 'clock': return <ClockWidget w={w} />;
-    case 'countdown': return <CountdownWidget w={w} />;
-    case 'stat': return <StatWidget w={w} />;
-    case 'progress': {
-      const p = w.progress;
-      if (!p || !Number.isFinite(p.value) || !Number.isFinite(p.max) || p.max <= 0) return <div className="text-sm text-[var(--ds-muted)]">No progress data.</div>;
+    case 'clock':
+      return <Clocks w={w} now={now} />;
+    case 'countdown':
+      return <Countdown w={w} now={now} />;
+    case 'stat':
+      return <Stat w={w} />;
+    case 'progress':
+      return <Goal w={w} />;
+    case 'chart':
+      return <ChartPart w={w} />;
+    case 'list':
+      return <Todo w={w} ticks={ticks} onTick={onTick} />;
+    case 'globe': {
+      const places = placesOf(w);
+      return places.length ? <Globe places={places} legs={legsOf(w)} label={nameOf(w)} /> : <Nothing>No places came with this one.</Nothing>;
+    }
+    case 'links':
       return (
-        <div className="flex items-center gap-3">
-          <RadialGauge value={p.value} max={p.max} size={72} />
-          <div className="text-[13px] text-[var(--ds-muted)]">{p.label ?? `${Math.round((p.value / p.max) * 100)}% of ${p.max}`}</div>
-        </div>
+        <ul className="m-0 grid list-none gap-1.5 p-0">
+          {(w.links ?? []).slice(0, 12).map((l, i) => {
+            const href = safeHref(l.url);
+            const text = l.label || l.url;
+            return (
+              <li key={i} className={cn('min-w-0', WIDGET_BODY, WRAP_TEXT)}>
+                {href ? (
+                  <a href={href} target="_blank" rel="noopener noreferrer" className={cn('inline-flex items-baseline gap-1.5 underline decoration-[var(--ds-hairline)] underline-offset-2 can-hover:hover:decoration-current', RADIUS_CONTROL, FOCUS_RING)}>
+                    {text}
+                    <Icon name="open-out" size={14} className="self-center" />
+                  </a>
+                ) : text}
+              </li>
+            );
+          })}
+        </ul>
       );
-    }
-    case 'chart': {
-      const pts = (w.points ?? []).filter((p) => Number.isFinite(p.y));
-      if (pts.length < 2) return <div className="text-sm text-[var(--ds-muted)]">Not enough data to chart.</div>;
-      // A box of its own height: the chart fills its parent, and the card is taller than the room under its name.
-      return <div className="h-36"><Chart points={pts.map((p) => ({ label: String(p.x), value: p.y }))} variant={w.chartVariant === 'line' ? 'line' : 'area'} color="#3B82F6" height={144} /></div>;
-    }
-    case 'list': return <ListWidget w={w} />;
-    case 'globe': return <GlobeWidget w={w} />;
-    case 'links': return <LinksWidget w={w} />;
-    case 'note':
     default:
-      return <p className="text-[13px] leading-relaxed whitespace-pre-wrap">{w.text ?? ''}</p>;
+      return <p className={cn('m-0 whitespace-pre-wrap', WIDGET_BODY, WIDGET_MEASURE, WRAP_TEXT)}>{w.text?.trim() || 'Nothing is written here.'}</p>;
   }
 };
 
+// ── The card ────────────────────────────────────────────────────────────────
+
+const FACTS = 6;
+/** Parts that carry figures somebody measured: their source is named, or its absence is said. */
+const MEASURED = new Set<DashboardWidget['kind']>(['stat', 'chart']);
+
 export const DashboardCard: React.FC<{ data: DashboardArtifact }> = ({ data }) => {
+  const compact = useCompact();
+  const now = useMinute();
   const widgets = useMemo(() => (Array.isArray(data.widgets) ? data.widgets.filter((w) => w && w.id && w.kind) : []), [data.widgets]);
-  const key = useMemo(() => layoutKey(data), [data]);
+  const [layoutKey, ticksKey] = useMemo(() => [keyOf('layout', { ...data, widgets }), keyOf('ticks', { ...data, widgets })], [data, widgets]);
+  const ids = useMemo(() => widgets.map((w) => w.id), [widgets]);
   const [order, setOrder] = useState<string[]>(() => {
-    const saved = loadOrder(key);
-    const ids = widgets.map((w) => w.id);
-    return saved && saved.length === ids.length && saved.every((id) => ids.includes(id)) ? saved : ids;
+    const kept = load(layoutKey, isOrder);
+    return kept && kept.length === ids.length && kept.every((id) => ids.includes(id)) ? kept : ids;
   });
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [overId, setOverId] = useState<string | null>(null);
+  const [ticks, setTicks] = useState<Ticks>(() => load(ticksKey, isTicks) ?? {});
+  const [arranging, setArranging] = useState(false);
+  const [drag, setDrag] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
 
-  const ordered = useMemo(() => {
-    const byId = new Map(widgets.map((w) => [w.id, w]));
-    return order.map((id) => byId.get(id)).filter((w): w is DashboardWidget => Boolean(w));
-  }, [order, widgets]);
-
-  const swap = (a: string, b: string) => {
-    if (a === b) return;
-    setOrder((prev) => {
-      const next = [...prev];
-      const ia = next.indexOf(a), ib = next.indexOf(b);
-      if (ia < 0 || ib < 0) return prev;
-      next.splice(ia, 1);
-      next.splice(ib, 0, a);
-      saveOrder(key, next);
-      return next;
-    });
-  };
-  const customized = order.join() !== widgets.map((w) => w.id).join();
-
+  const ordered = useMemo(() => order.map((id) => widgets.find((w) => w.id === id)).filter((w): w is DashboardWidget => Boolean(w)), [order, widgets]);
+  const glimpse = useMemo(() => tellDashboard(ordered, ticks, now), [ordered, ticks, now]);
   if (!widgets.length) return null;
 
-  return (
-    <div className="relative my-2 animate-fade-in overflow-hidden rounded-2xl border border-[var(--ds-hairline)] bg-[var(--ds-well)]">
-      <div className="relative p-4">
-        <div className="flex items-start justify-between gap-3 mb-3">
-          <div className="min-w-0">
-            <h3 className="text-sm font-semibold tracking-tight text-[var(--ds-ink)] leading-tight">{data.title}</h3>
-            {data.subtitle && <p className="text-[11px] text-[var(--ds-muted)] mt-0.5">{data.subtitle}</p>}
-          </div>
-          {customized && (
-            <button
-              onClick={() => { setOrder(widgets.map((w) => w.id)); saveOrder(key, widgets.map((w) => w.id)); }}
-              className="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--ds-ink)] px-2 py-1 rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] backdrop-blur transition-colors duration-200 hover:bg-[var(--ds-surface-strong)]"
-              title="Reset to the original layout"
-            >
-              <RotateCcw className="w-3 h-3" /> Reset layout
-            </button>
-          )}
-        </div>
+  const put = (next: string[]) => {
+    setOrder(next);
+    save(layoutKey, next);
+  };
+  const move = (id: string, to: number) => {
+    const from = order.indexOf(id);
+    if (from < 0 || to < 0 || to >= order.length || from === to) return;
+    const next = order.filter((x) => x !== id);
+    next.splice(to, 0, id);
+    put(next);
+    announce(`${nameOf(widgets.find((w) => w.id === id)!)} is now ${to + 1} of ${order.length}`);
+  };
+  const onTick = (id: string, done: boolean) => {
+    const next = { ...ticks, [id]: done };
+    setTicks(next);
+    save(ticksKey, next);
+  };
+  const moved = order.join() !== ids.join();
+  const measured = widgets.some((w) => MEASURED.has(w.kind));
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {ordered.map((w) => {
-            const Icon = KIND_ICON[w.kind];
-            return (
+  if (compact) {
+    const shown = glimpse.facts.slice(0, FACTS);
+    const more = glimpse.facts.length - shown.length + widgets.filter((w) => w.kind === 'links' && w.links?.length).length;
+    return (
+      <Surface tone="plain">
+        <SurfaceBody className="pt-[var(--widget-pad)]">
+          <SurfaceTitle>{data.title}</SurfaceTitle>
+          {glimpse.say ? <p className={cn('m-0', WIDGET_BODY, WIDGET_MEASURE)}>{glimpse.say}</p> : null}
+          <GlanceGrid
+            className="mt-2"
+            most={shown.some((f) => f.value.length > 24) ? 2 : 3}
+            facts={shown.map((f) => ({ id: f.id, label: f.label, value: <bdi className="line-clamp-2">{f.value}</bdi>, note: f.metric ? <Change metric={f.metric} text={f.metric.short} /> : f.note, share: f.share }))}
+          />
+          {measured || more > 0 || glimpse.empty ? <OriginLine className="mt-1.5" origin={data.source} bare={!measured} notes={[more > 0 && `${more} more ${more === 1 ? 'part' : 'parts'} in the full view`, glimpse.empty > 0 && `${glimpse.empty} came with nothing in ${glimpse.empty === 1 ? 'it' : 'them'}`]} /> : null}
+        </SurfaceBody>
+      </Surface>
+    );
+  }
+
+  return (
+    <Surface tone="plain">
+      <SurfaceBody className="pt-[var(--widget-pad)]">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <SurfaceTitle>{data.title}</SurfaceTitle>
+            {data.subtitle ? <p className={cn('m-0', WIDGET_LABEL)}>{data.subtitle}</p> : null}
+          </div>
+          {widgets.length > 1 ? (
+            <span className={cn('-my-1 flex shrink-0 items-center gap-1', !arranging && '-me-2.5')}>
+              {arranging && moved ? <Button size="sm" variant="ghost" onClick={() => { put(ids); announce('Back in the first order'); }}>First order</Button> : null}
+              <Button size="sm" variant={arranging ? 'secondary' : 'ghost'} aria-pressed={arranging} onClick={() => setArranging(!arranging)}>{arranging ? 'Done' : 'Arrange'}</Button>
+            </span>
+          ) : null}
+        </div>
+        {glimpse.say ? <p className={cn('mt-1', WIDGET_LEAD, WIDGET_MEASURE)}>{glimpse.say}</p> : null}
+        <div className="data-box mt-4">
+          <div className="dash-parts">
+            {ordered.map((w, i) => (
               <section
                 key={w.id}
-                draggable
-                onDragStart={(e) => { setDragId(w.id); e.dataTransfer.effectAllowed = 'move'; }}
-                onDragOver={(e) => { e.preventDefault(); setOverId(w.id); }}
-                onDragLeave={() => setOverId((o) => (o === w.id ? null : o))}
-                onDrop={(e) => { e.preventDefault(); if (dragId) swap(dragId, w.id); setDragId(null); setOverId(null); }}
-                onDragEnd={() => { setDragId(null); setOverId(null); }}
-                className={`group rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-3 text-[var(--ds-ink)] transition-all duration-200 ${spanClass(w)} ${dragId === w.id ? 'opacity-50 scale-[0.98]' : ''} ${overId === w.id && dragId && dragId !== w.id ? 'ring-2 ring-[color:var(--ds-ring)]' : ''}`}
+                data-size={w.size ?? (w.kind === 'globe' ? 'md' : 'sm')}
+                aria-label={nameOf(w)}
+                draggable={arranging}
+                onDragStart={(e) => { setDrag(w.id); e.dataTransfer.effectAllowed = 'move'; }}
+                onDragOver={(e) => { if (drag) { e.preventDefault(); setOver(w.id); } }}
+                onDrop={(e) => { e.preventDefault(); if (drag) move(drag, i); setDrag(null); setOver(null); }}
+                onDragEnd={() => { setDrag(null); setOver(null); }}
+                className={cn('min-w-0 border-0 border-t border-solid border-[var(--ds-hairline)] pt-2.5', TRANSITION, arranging && 'cursor-grab', drag === w.id && 'opacity-50', over === w.id && drag !== w.id && 'border-[var(--ds-ink)]')}
               >
-                <header className="flex items-center gap-1.5 mb-2 text-[var(--ds-muted)]">
-                  {Icon && <Icon className="w-3.5 h-3.5" />}
-                  <span className="text-[10px] font-semibold uppercase tracking-wider truncate">{w.title ?? w.kind}</span>
-                  <GripVertical className="w-3.5 h-3.5 ml-auto text-[var(--ds-faint)] group-hover:text-[var(--ds-faint)] cursor-grab" aria-label="Drag to rearrange" />
+                <header className="mb-2 flex min-h-7 items-center gap-1.5">
+                  {ICON[w.kind] ? <Icon name={w.kind === 'chart' && w.chartVariant === 'bar' ? 'chart-bar' : ICON[w.kind]!} size={16} className={cn('shrink-0', MUTED)} /> : null}
+                  <h4 className={cn('m-0 min-w-0 flex-1 truncate font-semibold', WIDGET_LABEL_SIZE, INK)}>{nameOf(w)}</h4>
+                  {w.kind === 'list' && !arranging ? <span className={WIDGET_CAPTION}><bdi>{factOf(w, ticks, now)?.value}</bdi></span> : null}
+                  {arranging ? (
+                    <>
+                      <IconButton size="sm" label={`Move ${nameOf(w)} earlier`} disabled={i === 0} onClick={() => move(w.id, i - 1)}><Icon name="arrow-up" size={16} /></IconButton>
+                      <IconButton size="sm" label={`Move ${nameOf(w)} later`} disabled={i === ordered.length - 1} onClick={() => move(w.id, i + 1)}><Icon name="arrow-down" size={16} /></IconButton>
+                    </>
+                  ) : null}
                 </header>
-                <WidgetBody w={w} />
+                <LinkGroup><Part w={w} now={now} ticks={ticks} onTick={onTick} /></LinkGroup>
               </section>
-            );
-          })}
+            ))}
+          </div>
         </div>
-        <p className="mt-2 text-[10px] text-[var(--ds-muted)]">Drag a card to move it. The layout is kept on this device.</p>
-      </div>
-    </div>
+        <OriginLine className="mt-5" origin={data.source} bare={!measured} notes={[arranging ? 'Drag a part or use its arrows' : null, widgets.some((w) => w.kind === 'list') ? 'Ticks and the order are kept on this device' : moved ? 'The order is kept on this device' : null]} />
+      </SurfaceBody>
+    </Surface>
   );
 };

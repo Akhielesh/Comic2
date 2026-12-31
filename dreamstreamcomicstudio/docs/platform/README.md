@@ -43,7 +43,8 @@ Wave 1 is a value slice inside this repository, behind flags, with no new infras
   - **The wire and client,** a fake platform and a conformance kit.
 - **Browser exports** (`packages/platform-render` and `services/platformExport.ts`): Word (.docx) and PowerPoint
   (.pptx), lazy-loaded so the entry bundle does not grow.
-- **Chat tools** `email_draft` and `deck_create`, with their cards, and a Word download for chat documents
+- **Chat tools** `email_draft` and `deck_create`, with their cards (a deck downloads as PowerPoint or PDF), and a Word
+  download for chat documents
   ([Chat tools](#chat-tools)).
 - **A comic pitch deck** (.pptx) from the reader's export menu ([Pitch deck](#pitch-deck-pptx)).
 - **The `convert_image` hardening:** a magic-byte allowlist plus process-wide loader blocks. See
@@ -101,6 +102,13 @@ unsetting `VITE_PLATFORM_DOCS` and rebuilding. Do both, or set the stage to `'of
   `From pasted text — not added`.
 - **The email preview is inert.** It is an iframe with `sandbox=""` and the CSP
   `default-src 'none'; img-src data:; style-src 'unsafe-inline'`.
+- **A deck is written as a story, not as boxes.** `deck_create` takes what each slide says (`StoryInputSchema`,
+  `packages/platform-core/src/models/deck/story.ts`): a title that makes the point, its proof (figures, a chart with a
+  reading, two sides, steps, a table, a quote, a picture) with its sources, and the speaker's notes. `layoutStory` places
+  everything, so nothing overlaps and a download is never refused. Decks saved before that are read into the same form
+  (`storyFromDeck`).
+- **A deck's pictures are found, never drawn.** A slide asks in words; the server looks in the app's picture search for
+  one that may be reused, prints its credit on the slide, and goes on without one when none is found. Nothing is spent.
 
 ## Pitch deck (.pptx)
 

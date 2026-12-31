@@ -478,8 +478,8 @@ The full inventory of cards and chip rows, with where each settled before and af
 - **A reply that renders nothing takes no slot** (`MessageItem` `assistantRowEmpty`): the pane leaves it out entirely,
   so an old one never leaves an empty offscreen wrapper holding room in the log.
 - **The main chat is not this rule.** The Chat studio's clarify card (`components/chat/artifacts/ClarifyCard.tsx`)
-  follows the chat's own settle model (CHAT-0) and still reads "Not answered — you moved on"; changing it is a separate
-  decision for that surface.
+  follows the chat's own settle model (CHAT-0) and reads "Not answered, you moved on"; following this rule there is a
+  separate decision for that surface.
 - **The guard:** `CARD_SETTLE_RULES` (`settle.ts`) names the rule of every card type and is typed by `Card['type']`,
   and `settleWith`'s switch ends in a `never` check, so a new card type does not compile without a rule in both.
   `shared/comic/settle.turns.test.ts` drives every type through a tap, a typed reply, a later turn and a reload, and

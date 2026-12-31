@@ -63,6 +63,19 @@ describe('one person, two devices', () => {
     expect(stored()[0]).toMatchObject({ deleted: true, data: null });
   });
 
+  it('fetches the boards again when this browser was cleared between two visits of one page', async () => {
+    await on('one');
+    createDashboard('Trip');
+    await settled();
+    // Their account was deleted here, and they came straight back to keep it.
+    setBoardSessionUser(null);
+    window.localStorage.clear();
+    setBoardSessionUser(A);
+    await startBoardSync(A);
+    expect(names()).toEqual(['Trip']);
+    expect(stored()).toHaveLength(1);
+  });
+
   it('asks only for the list when nothing changed, and sends nothing', async () => {
     await on('one');
     createDashboard('Markets');

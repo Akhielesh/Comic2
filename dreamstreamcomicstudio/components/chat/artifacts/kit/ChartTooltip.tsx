@@ -26,12 +26,14 @@ interface ChartTooltipProps {
   placement?: 'point' | 'top';
   /** Sit next to the crosshair instead of over it: for several rows, which would hide the lines they are about. */
   beside?: boolean;
+  /** A larger type size on a page whose words are larger (Tailwind classes). */
+  className?: string;
 }
 
 const EDGE = 4;
 const GAP = 12;
 
-export const ChartTooltip: React.FC<ChartTooltipProps> = ({ x, y, bounds, heading, rows, placement = 'point', beside = false }) => {
+export const ChartTooltip: React.FC<ChartTooltipProps> = ({ x, y, bounds, heading, rows, placement = 'point', beside = false, className }) => {
   const ref = useRef<HTMLDivElement>(null);
   // No dependency list on purpose: its own size changes with every reading.
   useLayoutEffect(() => {
@@ -56,7 +58,7 @@ export const ChartTooltip: React.FC<ChartTooltipProps> = ({ x, y, bounds, headin
       ref={ref}
       aria-hidden="true"
       data-chart-tooltip=""
-      className={cn(OVERLAY, 'pointer-events-none absolute left-0 top-0 w-max max-w-[16rem] rounded-[var(--ds-radius-control)] px-2 py-1 text-[11px] leading-4')}
+      className={cn(OVERLAY, 'pointer-events-none absolute left-0 top-0 w-max max-w-[16rem] rounded-[var(--ds-radius-control)] px-2 py-1 text-xs leading-4', className)}
     >
       {heading && <div className="truncate font-medium tabular-nums text-[var(--ds-muted)]">{heading}</div>}
       {rows.map((r, i) => (

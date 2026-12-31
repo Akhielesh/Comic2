@@ -81,6 +81,18 @@ import {
   pyodideContentType,
   pyodideRuntimeFileAt,
 } from '../services/pyodideRuntime';
+import {
+  PDF_ASSET_FIRST_BYTES,
+  PDF_ASSETS_CACHE_CONTROL,
+  PDF_ASSETS_RESOURCE_POLICY,
+  PDF_WORKER_CSP,
+  PDF_WORKER_FILE,
+  isPdfAssetPath,
+  looksLikePdfAsset,
+  pdfAssetAt,
+  pdfAssetType,
+} from '../services/reader/pdfAssets';
+import { READER_WORKER_CSP, READER_WORKER_FILE } from '../services/reader/workerPolicy';
 import { MAIN_FRONT_PAGE_TO_COMICS, frontPageToComicsUrl } from '../services/productHost';
 import { TURNSTILE_NATIVE_PATH, TURNSTILE_NATIVE_PRETTY_PATH, isTurnstileNativePath } from '../services/turnstileNative';
 
@@ -687,6 +699,22 @@ export async function servePyodideRuntime(url: URL, next: () => Promise<Response
 }
 
 /**
+ * `/pdfjs/<version>/<folder>/<file>`, what the PDF reader fetches while it draws (services/reader/pdfAssets.ts): served
+ * as the two runtimes above are, by the same code. A file of the pinned list, checked by its first bytes, or a 404.
+ */
+export async function servePdfAsset(url: URL, next: () => Promise<Response>): Promise<Response> {
+  const name = pdfAssetAt(url.pathname);
+  if (!name) return runtimeNotFound();
+  return serveCheckedRuntimeFile(next, {
+    looksLike: (head, final) => looksLikePdfAsset(name, head, final),
+    sniffBytes: PDF_ASSET_FIRST_BYTES,
+    contentType: pdfAssetType(name),
+    cacheControl: PDF_ASSETS_CACHE_CONTROL,
+    resourcePolicy: PDF_ASSETS_RESOURCE_POLICY,
+  });
+}
+
+/**
  * A build file's name carries a hash of its contents (`/assets/App-B1x9k2Qe.js`), so the file never changes. The
  * folders under /assets hold pictures with names of their own: those keep the asset server's caching.
  */
@@ -703,7 +731,11 @@ export async function serveBuildFile(url: URL, next: () => Promise<Response>): P
     void res.body?.cancel().catch(() => undefined);
     return runtimeNotFound();
   }
-  return HASHED_ASSET.test(url.pathname) ? withHeaders(res, { 'cache-control': 'public, max-age=31536000, immutable' }) : res;
+  if (!HASHED_ASSET.test(url.pathname)) return res;
+  // The workers that read a file are given a policy of their own: they run our code and nothing in them reaches the network.
+  const policy = PDF_WORKER_FILE.test(url.pathname) ? PDF_WORKER_CSP : READER_WORKER_FILE.test(url.pathname) ? READER_WORKER_CSP : null;
+  const worker: Record<string, string> = policy ? { 'content-security-policy': policy } : {};
+  return withHeaders(res, { 'cache-control': 'public, max-age=31536000, immutable', ...worker });
 }
 
 export interface MiddlewareOptions {
@@ -746,6 +778,8 @@ export function createOnRequest({ streamHostOn, enforceLive = ENFORCE_LIVE, fron
     if (isOrtRuntimePath(url.pathname)) return secured(serveOrtRuntime(url, next));
     // The chat's Python runtime, the same way: a pinned file for every client, or a 404.
     if (isPyodideRuntimePath(url.pathname)) return secured(servePyodideRuntime(url, next));
+    // What the PDF reader fetches while it draws, the same way.
+    if (isPdfAssetPath(url.pathname)) return secured(servePdfAsset(url, next));
 
     const onStreamHost = isStreamHost(host);
     if (isPage && isLegacyLivePath(url.pathname)) {

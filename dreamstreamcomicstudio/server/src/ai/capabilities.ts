@@ -59,9 +59,9 @@ export const capabilityStatuses = (): CapabilityStatus[] => {
       envVar: 'FOURSQUARE_API_KEY'
     },
     { id: 'tool.web_search', label: 'Web search (DuckDuckGo)', status: 'ok', detail: 'Keyless.' },
-    { id: 'tool.get_news', label: 'News (Google News)', status: 'ok', detail: 'Keyless.' },
-    { id: 'tool.get_weather', label: 'Weather (Open-Meteo)', status: 'ok', detail: 'Keyless.' },
-    { id: 'tool.get_stock', label: 'Stocks (Stooq)', status: 'ok', detail: 'Keyless.' },
+    { id: 'tool.get_news', label: 'News (Google News, then GDELT)', status: 'ok', detail: 'Keyless. The GDELT Project answers when Google News does not.' },
+    { id: 'tool.get_weather', label: 'Weather (MET Norway)', status: 'ok', detail: 'Keyless. Warnings from the US National Weather Service and MET Norway.' },
+    { id: 'tool.get_stock', label: 'Stocks (Yahoo Finance)', status: 'ok', detail: 'Keyless. Alpaca backs it up when its keys are set.' },
     { id: 'tool.show_map', label: 'Maps (OpenStreetMap)', status: 'ok', detail: 'Keyless.' },
     { id: 'tool.video_search', label: 'Video search (DuckDuckGo)', status: 'ok', detail: 'Keyless.' },
     { id: 'tool.image_search', label: 'Image search (DuckDuckGo)', status: 'ok', detail: 'Keyless.' },

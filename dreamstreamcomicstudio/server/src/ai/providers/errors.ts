@@ -292,6 +292,21 @@ const CONTENT_REFUSED_RE = /content.?policy|content.?filter|safety|moderation|fl
 /** A model that cannot serve this account, region or request shape at all. */
 const NOT_SERVED_RE = /no endpoints|not a valid model|valid model id|unknown model|no such model|model.{0,20}not (?:found|available|exist)|not (?:supported|available) in your (?:country|region)|region.{0,20}not supported/i;
 
+/** The conversation does not fit what the model can read, in the vendors' words. */
+const TOO_LONG_RE =
+  /context.?length|context.?window|maximum context|(?:prompt|input|request|messages?).{0,24}(?:is|are) too (?:long|large)|too many (?:input )?tokens|reduce the length|(?:input|prompt) tokens?.{0,40}(?:exceed|limit)|exceeds? .{0,40}(?:maximum|max|limit).{0,24}tokens/i;
+
+/** How many tokens the model reads at most, when its refusal says so ("maximum context length is 8192 tokens"). */
+export const contextLimitFrom = (error: unknown): number | undefined => {
+  const text = String((error as Error | undefined)?.message || error || '');
+  const said =
+    /(?:maximum context length|context length|context window|maximum|limit)(?: of| is|:)?\s*(\d[\d,]{3,})(?:\s*tokens)?/i.exec(text)?.[1] ??
+    /(\d[\d,]{3,})\s*(?:tokens? )?(?:maximum|max|limit)/i.exec(text)?.[1] ??
+    /allowed \((\d+)\)/i.exec(text)?.[1];
+  const tokens = Number(said?.replace(/,/g, ''));
+  return Number.isFinite(tokens) && tokens >= 1_000 ? tokens : undefined;
+};
+
 const isTimeoutLike = (err: TaggedError | undefined, text: string): boolean =>
   err?.publicCode === 'MODEL_TIMEOUT' || /timed out|took too long|stopped responding/i.test(text);
 
@@ -308,6 +323,8 @@ export const chatFailureCode = (error: unknown): ChatFailureCode => {
   if (code === 'PROVIDER_CAPACITY') return err?.byok ? 'KEY_LIMIT' : 'PLATFORM_CAPPED';
   if (isTimeoutLike(err, text)) return 'MODEL_TIMEOUT';
   if (code === 'RATE_LIMITED' || status === 429) return 'RATE_LIMITED';
+  // Asked before the model checks: some of these answers name the model too.
+  if ((status === undefined || status === 400 || status === 413 || status === 422) && TOO_LONG_RE.test(text)) return 'CONTEXT_TOO_LONG';
   if (code === 'MODEL_NOT_FOUND' || status === 404 || NOT_SERVED_RE.test(text)) return 'MODEL_UNAVAILABLE';
   if ((status === undefined || status < 500) && CONTENT_REFUSED_RE.test(text)) return 'REFUSED';
   if (code === 'PROVIDER_KEY_REJECTED' || status === 401 || status === 403) return 'KEY_INVALID';
@@ -316,9 +333,12 @@ export const chatFailureCode = (error: unknown): ChatFailureCode => {
   return 'UNKNOWN';
 };
 
-/** Causes another model can fix. A key, a spend cap or a refusal follows the person to the next model. */
+/**
+ * Causes another model can fix. A key, a spend cap or a refusal follows the person to the next model; a chat that is too
+ * long needs one that reads more, which the turn picks itself (ai/chat.ts).
+ */
 export const canSwitchAfter = (code: ChatFailureCode): boolean =>
-  code !== 'KEY_INVALID' && code !== 'KEY_LIMIT' && code !== 'PLATFORM_CAPPED' && code !== 'REFUSED';
+  code !== 'KEY_INVALID' && code !== 'KEY_LIMIT' && code !== 'PLATFORM_CAPPED' && code !== 'REFUSED' && code !== 'CONTEXT_TOO_LONG';
 
 /**
  * A failed chat turn as the person should hear it: the cause, one plain sentence and the one thing
@@ -356,6 +376,11 @@ export const classifyChatError = (
       ? { message: 'The shared AI service has reached its limit. Pick a free model, or add your own API key in Settings.', action: 'switch_model', retryable: false }
       : { message: 'The shared AI service has reached its limit. Try again to use a free model, or add your own API key in Settings.', action: 'retry', retryable: true },
     EMPTY_ANSWER: { message: `${name} sent back an empty answer. Try again, or use another model.`, action: 'retry', retryable: true },
+    CONTEXT_TOO_LONG: {
+      message: `${name} cannot read a chat of this length. Use a model that reads more, or start a new chat.`,
+      action: 'switch_model',
+      retryable: false
+    },
     REFUSED: { message: `${name} declined this request. Rephrase it, or use another model.`, action: 'switch_model', retryable: false },
     UNKNOWN: {
       message: 'The request failed. Try again.',

@@ -10,6 +10,7 @@ import { iconByName, colorByKey } from '../../services/chatProjectStyle';
 import { useTheme, type ThemePreference } from '../../services/theme';
 import { IconButton } from '../ds/IconButton';
 import { isImeComposing } from '../ds/enterKey';
+import { SourcesLine } from '../usage/sources/SourceChip';
 import {
   SIDEBAR_BG, HAIRLINE, MENU, MENU_ITEM, MUTED, INK, LABEL, TRANSITION,
   PRIMARY_BTN, CONTROL_BTN, NAV_ROW, NAV_ROW_ACTIVE, RAIL_ROW, RAIL_ROW_ACTIVE,
@@ -20,6 +21,8 @@ import {
 // recipes stay as they are for the other places that use them (the reader, the site header).
 const SIDE_ROW = `${NAV_ROW} ${DENSITY.coarse}`;
 const SIDE_ROW_ACTIVE = `${NAV_ROW_ACTIVE} ${DENSITY.coarse}`;
+/** A menu opened on a low row would end below the edge of the list: the list moves up to show all of it. */
+const showWhole = (menu: HTMLElement | null): void => menu?.scrollIntoView?.({ block: 'nearest' });
 const SIDE_MENU_ITEM = `${MENU_ITEM} ${DENSITY.coarse}`;
 /** The folded rail's icon buttons. */
 const RAIL_BTN = `grid place-items-center ${DENSITY.coarseSquare}`;
@@ -56,6 +59,13 @@ const useDismissableMenu = (
   }, [open]);
 };
 
+/** What an empty list says. */
+const NONE_LISTED = {
+  asking: 'Getting your chats…',
+  here: 'No chats yet. Start a new one.',
+  unreached: 'Your saved chats could not be loaded. Reload the page to try again.'
+} as const;
+
 interface ChatSidebarProps {
   sessions: ChatSession[];
   projects: ChatProject[];
@@ -72,6 +82,8 @@ interface ChatSidebarProps {
   userName?: string;
   userEmail?: string;
   planLabel?: string;
+  /** Signed in: whether the account's chats are here yet. An empty list only says "No chats yet" once they are. */
+  accountChats?: 'asking' | 'here' | 'unreached';
   onSelect: (id: string) => void;
   onNew: () => void;
   onDelete: (id: string) => void;
@@ -88,6 +100,8 @@ interface ChatSidebarProps {
   onOpenDashboards: () => void;
   onOpenGallery: () => void;
   onOpenTools: () => void;
+  /** Over the page, on a phone: there it is always the full list, and its fold button puts it away. */
+  onPutAway?: () => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -191,7 +205,7 @@ const SessionRow: React.FC<{
           <MoreVertical className="w-3.5 h-3.5" />
         </button>
         {menuOpen && (
-          <div className={`absolute right-0 top-7 z-30 w-44 ${MENU} py-1 max-h-72 overflow-y-auto`}>
+          <div ref={showWhole} className={`absolute right-0 top-7 z-30 w-44 ${MENU} py-1 max-h-72 overflow-y-auto`}>
             <button onClick={(e) => { e.stopPropagation(); setMenuOpen(false); setDraft(session.title); setEditing(true); }} className={SIDE_MENU_ITEM}>
               <Pencil className="w-3.5 h-3.5" /> Rename
             </button>
@@ -263,7 +277,7 @@ const ProjectGroup: React.FC<{
             <MoreHorizontal className="w-3.5 h-3.5" />
           </button>
           {menuOpen && (
-            <div className={`absolute right-0 top-7 z-30 w-36 ${MENU} py-1`}>
+            <div ref={showWhole} className={`absolute right-0 top-7 z-30 w-36 ${MENU} py-1`}>
               <button onClick={() => {
                 // The menu item unmounts; let the dialog capture its persistent return target.
                 menuButtonRef.current?.focus();
@@ -377,10 +391,10 @@ const FooterAccount: React.FC<{
 // AIChatPlatform passes the same list until something this list shows has changed.
 const ChatSidebarView: React.FC<ChatSidebarProps> = ({
   sessions, projects, activeId, generatingIds, unseenIds, hasMemory, isAdmin = false, view = 'chat',
-  userName, userEmail, planLabel,
+  userName, userEmail, planLabel, accountChats,
   onSelect, onNew, onDelete, onRename, onMoveToProject,
   onNewProject, onEditProject, onDeleteProject, onEditMemory, onBack,
-  onOpenSearch, onOpenLibrary, onOpenDashboards, onOpenGallery, onOpenTools
+  onOpenSearch, onOpenLibrary, onOpenDashboards, onOpenGallery, onOpenTools, onPutAway
 }) => {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [dragOver, setDragOver] = useState<string | null>(null);
@@ -462,9 +476,9 @@ const ChatSidebarView: React.FC<ChatSidebarProps> = ({
   const subLine = planLabel || userEmail || 'Chats stored on this device';
 
   // Folded: a slim icon rail with the essentials; one click re-opens.
-  if (slim) {
+  if (slim && !onPutAway) {
     return (
-      <div className={`w-12 shrink-0 h-full flex flex-col items-center border-r border-[var(--ds-hairline)] ${SIDEBAR_BG} py-3 gap-1.5 transition-all duration-200`}>
+      <nav aria-label="Chats and places" className={`w-12 shrink-0 h-full flex flex-col items-center overflow-y-auto overflow-x-hidden overscroll-contain border-r border-[var(--ds-hairline)] ${SIDEBAR_BG} py-3 gap-1.5 transition-all duration-200`}>
         <button onClick={() => setSlimPersist(false)} title="Expand sidebar" aria-label="Expand sidebar" className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN}`}>
           <PanelLeftOpen className="w-4 h-4" />
         </button>
@@ -487,16 +501,18 @@ const ChatSidebarView: React.FC<ChatSidebarProps> = ({
         <button onClick={onBack} title="Back to app" aria-label="Back to app" className={`${CONTROL_BTN} p-1.5 ${RAIL_BTN}`}>
           <ArrowLeft className="w-4 h-4" />
         </button>
-      </div>
+      </nav>
     );
   }
 
   return (
-    <div className={`w-64 max-w-[85vw] shrink-0 h-full flex flex-col border-r border-[var(--ds-hairline)] ${SIDEBAR_BG} transition-all duration-200`}>
+    // A phone on its side, or a page enlarged to twice its size, is lower than the rows above and under the list. Then the
+    // whole panel scrolls as one, so the chats and the account stay in reach.
+    <nav aria-label="Chats and places" className={`w-64 max-w-[85vw] shrink-0 h-full flex flex-col overflow-y-auto overscroll-contain border-r border-[var(--ds-hairline)] ${SIDEBAR_BG} transition-all duration-200`}>
       {/* Brand row */}
       <div className="flex items-center justify-between px-3 pt-3 pb-1">
         <span className={`text-[13px] font-semibold tracking-tight ${INK}`}>Chat Studio</span>
-        <IconButton label="Collapse sidebar" size="sm" onClick={() => setSlimPersist(true)} className={MUTED}>
+        <IconButton label={onPutAway ? 'Hide chats' : 'Collapse sidebar'} size="sm" onClick={onPutAway ?? (() => setSlimPersist(true))} className={MUTED}>
           <PanelLeftClose className="size-4" />
         </IconButton>
       </div>
@@ -545,7 +561,7 @@ const ChatSidebarView: React.FC<ChatSidebarProps> = ({
 
       {/* The drawer panel scrolls here (not the page); overscroll-contain stops the
           rubber-band from bleeding into the conversation behind it on phones. */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] px-2 pb-2 space-y-2 border-t border-[var(--ds-hairline-soft)] pt-2">
+      <div className="min-h-40 flex-1 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] px-2 pb-2 space-y-2 border-t border-[var(--ds-hairline-soft)] pt-2 compact-h:flex-none compact-h:overflow-visible">
         {/* Project groups first */}
         {projects.map((project) => (
           <ProjectGroup
@@ -572,7 +588,7 @@ const ChatSidebarView: React.FC<ChatSidebarProps> = ({
           className={`rounded-lg border ${dragOver === 'unfiled' ? 'border-[var(--ds-accent)] border-dashed bg-[var(--ds-accent-soft)]' : 'border-transparent'} space-y-2 ${TRANSITION}`}
         >
           {byProject.unfiled.length === 0 ? (
-            projects.length === 0 && <p className={`text-xs ${MUTED} text-center py-8`}>No chats yet. Start a new one.</p>
+            projects.length === 0 && <p role="status" className={`text-xs ${MUTED} text-center px-2 py-8`}>{NONE_LISTED[accountChats ?? 'here']}</p>
           ) : (
             <>
               <div className={`px-2 pt-1 ${LABEL}`}>Recents</div>
@@ -593,6 +609,7 @@ const ChatSidebarView: React.FC<ChatSidebarProps> = ({
 
       {/* Footer respects the home-indicator safe area when shown as a mobile drawer. */}
       <div className="px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] border-t border-[var(--ds-hairline)]">
+        <SourcesLine />
         <FooterAccount
           userName={displayName}
           subLine={subLine}
@@ -600,7 +617,7 @@ const ChatSidebarView: React.FC<ChatSidebarProps> = ({
           onBack={onBack}
         />
       </div>
-    </div>
+    </nav>
   );
 };
 

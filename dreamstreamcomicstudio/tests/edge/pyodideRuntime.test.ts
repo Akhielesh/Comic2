@@ -678,8 +678,8 @@ describe('production: /pyodide/* goes through the middleware, never the SPA fall
     expect(PYODIDE_RUNTIME_CACHE_CONTROL).toBe(ORT_CACHE_CONTROL);
     expect(PYODIDE_RUNTIME_RESOURCE_POLICY).toBe(ORT_RESOURCE_POLICY);
     const source = app('functions/_middleware.ts');
-    // Both folders end in the one checked passthrough; neither serves a response on its own.
-    expect(source.match(/return serveCheckedRuntimeFile\(next, \{/g)).toHaveLength(2);
+    // These two folders and the PDF reader's end in the one checked passthrough; none serves a response on its own.
+    expect(source.match(/return serveCheckedRuntimeFile\(next, \{/g)).toHaveLength(3);
     expect(source).toMatch(/if \(isOrtRuntimePath\(url\.pathname\)\) return secured\(serveOrtRuntime\(url, next\)\);\s*\n\s*\/\/[^\n]*\n\s*if \(isPyodideRuntimePath\(url\.pathname\)\) return secured\(servePyodideRuntime\(url, next\)\);/);
     // The voice engine still answers (its own suite, tests/edge/voiceRuntime.test.ts, holds the rest).
     const wasm = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);

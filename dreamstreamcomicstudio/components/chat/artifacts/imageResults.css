@@ -1,0 +1,22 @@
+/* The name of a picture, over its foot: under a resting pointer and under the keyboard. The viewer always has it. */
+.picture-name {
+  opacity: 0;
+  transform: translateY(0.25rem);
+  transition: opacity var(--ds-motion-medium) var(--ds-ease), transform var(--ds-motion-medium) var(--ds-ease);
+}
+button:focus-visible > .picture-name {
+  opacity: 1;
+  transform: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  button:hover > .picture-name {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .picture-name {
+    transform: none;
+    transition: none;
+  }
+}

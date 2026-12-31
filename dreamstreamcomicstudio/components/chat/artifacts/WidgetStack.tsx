@@ -1,145 +1,143 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+// Several live cards in one (docs/design/widgets.md). A line for each says what it says now, all of them at once: nothing
+// takes turns, so nothing is gone when someone looks. The lines stay together at the top; the one picked shows its card
+// under them, and "Read again" asks every source once more.
+import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { ChatArtifact, WidgetStackArtifact } from '../../../apiTypes';
-import { LiveDataContext, relativeTime, useCompact } from './kit';
-
-// Smart stack — an Apple-watch-style rotating stack of live widgets. The server
-// snapshots 2–4 refreshable tool calls; this card cycles between them.
-//
-//  • Auto-rotates every `intervalSec` (default 8s); pauses while hovered or when
-//    the tab is hidden; under prefers-reduced-motion it never auto-rotates —
-//    the dots/arrows still work manually.
-//  • Each embedded card gets its own LiveDataContext wired to its origin, so the
-//    visible card can refresh through /api/chat/tool-refresh without touching
-//    its siblings; refreshed snapshots replace the stack entry in place.
-//  • Embedded cards render through the shared registry (injected as a prop by
-//    ChatArtifacts to avoid an import cycle) and inherit this card's density.
+import { cn } from '../../../lib/utils';
+import { Button } from '../../ds/Button';
+import { announce } from '../../ds/announce';
+import { Icon } from '../../icons';
+import { FADE_IN, FOCUS_RING, INK, MUTED, RADIUS_CONTROL, STATUS_INK, TRANSITION, WIDGET_BODY, WIDGET_LABEL, WIDGET_LABEL_SIZE, WIDGET_VALUE, WRAP_TEXT } from '../studioDesign';
+import { DensityProvider, GlanceMeta, LiveDataContext, Surface, SurfaceBody, SurfaceTitle, useCompact, useWidgetView } from './kit';
+import { WidgetViewProvider } from './kit/viewState';
+import type { StackLine } from './data/stackModel';
+import { listWords } from './data/figures';
+import { whenText } from './marketWords';
+import './data/data.css';
 
 interface WidgetStackProps {
   data: WidgetStackArtifact;
-  /** Renders an embedded artifact via the shared renderer registry. */
+  /** Draws a card the way the chat does (handed in, so this file and the list of cards do not need each other). */
   renderEmbedded: (artifact: ChatArtifact) => React.ReactNode;
 }
 
-const prefersReducedMotion = (): boolean =>
-  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-    ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    : false;
-
-/** One stack entry: provides its own live-refresh context around the embedded card. */
-const StackItem: React.FC<{
-  artifact: ChatArtifact;
-  onReplace: (next: ChatArtifact, asOf?: string) => void;
-  renderEmbedded: (artifact: ChatArtifact) => React.ReactNode;
-}> = ({ artifact, onReplace, renderEmbedded }) => {
-  const [refreshing, setRefreshing] = useState(false);
-  const [asOf, setAsOf] = useState<string | undefined>(undefined);
-  const origin = artifact.origin;
-
-  const refresh = useCallback(
-    async (argsPatch?: Record<string, unknown>) => {
-      if (!origin) return;
-      setRefreshing(true);
-      try {
-        const { refreshArtifact } = await import('../../../services/chatApi');
-        const result = await refreshArtifact(origin.tool, { ...origin.args, ...(argsPatch ?? {}) });
-        const next = result.artifacts.find((a) => a.type === artifact.type) ?? result.artifacts[0];
-        if (next) {
-          setAsOf(result.asOf);
-          onReplace(next, result.asOf);
-        }
-      } catch {
-        /* keep showing the last good snapshot */
-      } finally {
-        setRefreshing(false);
-      }
-    },
-    [origin, artifact.type, onReplace]
-  );
-
-  return (
-    <LiveDataContext.Provider value={{ canRefresh: !!origin, refreshing, asOf, refresh }}>
-      <div className={`transition-opacity duration-200 ${refreshing ? 'opacity-60' : ''}`}>{renderEmbedded(artifact)}</div>
-    </LiveDataContext.Provider>
-  );
+type Read = (item: ChatArtifact, label: string | undefined, now: Date) => StackLine;
+/** Reading what a card says knows every card there is, so it is loaded with the first of these cards, not with the chat. */
+const useReader = (): Read | null => {
+  const [read, setRead] = useState<Read | null>(null);
+  useEffect(() => {
+    let gone = false;
+    void import('./data/stackModel').then((m) => { if (!gone) setRead(() => m.lineOf); });
+    return () => { gone = true; };
+  }, []);
+  return read;
 };
+
+interface Slot {
+  item: ChatArtifact;
+  asOf?: string;
+  busy?: boolean;
+  /** The last reading did not work; the card still shows the one before. */
+  failed?: boolean;
+}
+const FAILED = 'could not be read again, so this is what was there before.';
 
 export const WidgetStack: React.FC<WidgetStackProps> = ({ data, renderEmbedded }) => {
   const compact = useCompact();
-  const [items, setItems] = useState<ChatArtifact[]>(data.items ?? []);
-  const [active, setActive] = useState(0);
-  const [hovered, setHovered] = useState(false);
-  const [asOf, setAsOf] = useState<string | undefined>(undefined);
-  const reduced = useRef(prefersReducedMotion());
-  const intervalSec = Math.max(4, Math.min(60, data.intervalSec || 8));
+  const panel = useId();
+  const read = useReader();
+  const [slots, setSlots] = useState<Slot[]>(() => (data.items ?? []).filter((i) => i?.type).map((item) => ({ item })));
+  const [open, setOpen] = useWidgetView<number>('open', 0);
+  const lines = useMemo(() => (read ? slots.map((s, i) => read(s.item, data.labels?.[i], new Date())) : []), [read, slots, data.labels]);
+  const put = useCallback((at: number, next: Partial<Slot>) => setSlots((all) => all.map((s, i) => (i === at ? { ...s, ...next } : s))), []);
+  const again = useCallback(async (at: number, item: ChatArtifact, patch?: Record<string, unknown>): Promise<boolean> => {
+    if (!item.origin) return true;
+    put(at, { busy: true, failed: false });
+    try {
+      const { refreshArtifact } = await import('../../../services/chatApi');
+      const result = await refreshArtifact(item.origin.tool, { ...item.origin.args, ...(patch ?? {}) });
+      const next = result.artifacts.find((a) => a.type === item.type) ?? result.artifacts[0];
+      if (!next) throw new Error('empty');
+      put(at, { item: { ...next, origin: item.origin }, asOf: result.asOf, busy: false });
+      return true;
+    } catch {
+      put(at, { busy: false, failed: true });
+      return false;
+    }
+  }, [put]);
+  if (!slots.length) return null;
 
-  // Auto-rotation heartbeat — skipped while hovered, hidden, or reduced-motion.
-  useEffect(() => {
-    if (reduced.current || items.length < 2) return;
-    const timer = setInterval(() => {
-      if (hovered || (typeof document !== 'undefined' && document.hidden)) return;
-      setActive((i) => (i + 1) % items.length);
-    }, intervalSec * 1000);
-    return () => clearInterval(timer);
-  }, [hovered, items.length, intervalSec]);
+  const nameOf = (i: number): string => lines[i]?.name ?? (data.labels?.[i] || `Card ${i + 1}`);
+  const latest = slots.map((s) => s.asOf ?? '').sort().pop() || data.readAt;
+  const time = latest ? `As of ${whenText(latest)}` : null;
+  const title = data.label ?? 'Several things at once';
+  const busy = slots.some((s) => s.busy);
+  const failed = slots.flatMap((s, i) => (s.failed ? [nameOf(i)] : []));
+  const chosen = slots[open];
 
-  if (!items.length) return null;
-  const safeActive = Math.min(active, items.length - 1);
-  const current = items[safeActive];
+  if (compact) {
+    return (
+      <Surface tone="plain">
+        <SurfaceBody className="pt-[var(--widget-pad)]">
+          <div className="data-box">
+            <ul aria-label={title} className="stack-parts m-0 list-none p-0" style={{ '--stack-parts': Math.min(4, slots.length) } as React.CSSProperties}>
+              {slots.map((_, i) => (
+                <li key={i} className="flex min-w-0 items-start gap-2.5">
+                  <Icon name={lines[i]?.icon ?? 'dashboard'} size={20} className={cn('shrink-0', MUTED)} />
+                  <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5">
+                    <span className={WIDGET_LABEL}><bdi>{nameOf(i)}</bdi></span>
+                    {lines[i]?.says ? <span className={cn(WIDGET_VALUE, WRAP_TEXT)}><bdi>{lines[i].says}</bdi></span> : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <GlanceMeta className="mt-1.5" items={[data.label, time]} />
+        </SurfaceBody>
+      </Surface>
+    );
+  }
 
-  const replaceAt = (index: number) => (next: ChatArtifact, stamp?: string) => {
-    setItems((prev) => prev.map((a, i) => (i === index ? { ...next, origin: a.origin ?? next.origin } : a)));
-    if (stamp) setAsOf(stamp);
+  const readAll = async () => {
+    const worked = await Promise.all(slots.map((s, i) => again(i, s.item)));
+    announce(worked.every(Boolean) ? 'Everything was read again.' : 'Not everything could be read again.');
   };
-
-  const step = (dir: -1 | 1) => setActive((i) => (i + dir + items.length) % items.length);
-
   return (
-    <div onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
-      {/* Stack strip: label, dots, arrows. Quiet chrome above the rotating card. */}
-      <div className="mt-2 -mb-1 flex items-center justify-between gap-2 px-1">
-        <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-[var(--ds-muted)]">
-          <span className="truncate text-[var(--ds-ink)]">{data.label ?? 'Smart stack'}</span>
-          <span className="shrink-0 rounded-full bg-[var(--ds-well-strong)] px-1.5 py-px text-[10px] tabular-nums">
-            {safeActive + 1}/{items.length}
-          </span>
-          {!compact && asOf && <span className="shrink-0 text-[10px]">· updated {relativeTime(asOf)}</span>}
-        </span>
-        <span className="flex shrink-0 items-center gap-1">
-          {items.map((_, i) => (
-            <button
-              key={i}
-              onClick={() => setActive(i)}
-              aria-label={`Show card ${i + 1}`}
-              aria-current={i === safeActive}
-              className={`h-1.5 rounded-full transition-all duration-200 ${
-                i === safeActive ? 'w-4 bg-[var(--ds-accent)]' : 'w-1.5 bg-[var(--ds-hairline)] hover:bg-[var(--ds-muted)]'
-              }`}
-            />
+    <Surface tone="plain">
+      <SurfaceBody className="pt-[var(--widget-pad)]">
+        <div className="flex flex-wrap items-start justify-between gap-x-3">
+          <div className="min-w-0">
+            <SurfaceTitle>{title}</SurfaceTitle>
+            <GlanceMeta items={[time]} />
+          </div>
+          {slots.some((s) => s.item.origin) ? <Button size="sm" variant="ghost" className="-me-2.5" disabled={busy} onClick={() => void readAll()}><Icon name="refresh" size={16} motion={busy ? 'working' : 'none'} />{busy ? 'Reading' : 'Read again'}</Button> : null}
+        </div>
+        <ul className="m-0 mt-2 list-none p-0">
+          {slots.map((_, i) => (
+            <li key={i} className={cn('border-0 border-solid border-[var(--ds-hairline-soft)]', i > 0 && 'border-t')}>
+              <button type="button" aria-expanded={open === i} aria-controls={panel} onClick={() => setOpen(open === i ? -1 : i)} className={cn('flex w-full min-w-0 items-center gap-3 py-2.5 text-start can-hover:hover:bg-[var(--ds-hover)]', RADIUS_CONTROL, TRANSITION, FOCUS_RING)}>
+                <Icon name={lines[i]?.icon ?? 'dashboard'} size={20} className={cn('shrink-0', open === i ? INK : MUTED)} />
+                <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4">
+                  <span className={cn(WIDGET_BODY, WRAP_TEXT, open === i && 'font-semibold')}><bdi>{nameOf(i)}</bdi></span>{' '}
+                  {lines[i]?.says ? <span className={cn(WIDGET_VALUE, WRAP_TEXT)}><bdi>{lines[i].says}</bdi></span> : null}
+                </span>
+                <Icon name="chevron-down" size={16} className={cn('shrink-0', MUTED, TRANSITION, open === i && 'rotate-180')} />
+              </button>
+            </li>
           ))}
-          <span className="ml-1 flex items-center gap-0.5">
-            <button
-              onClick={() => step(-1)}
-              aria-label="Previous card"
-              className="flex h-5 w-5 items-center justify-center rounded-md border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] text-[var(--ds-muted)] transition-colors duration-200 hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]"
-            >
-              <ChevronLeft className="h-3 w-3" />
-            </button>
-            <button
-              onClick={() => step(1)}
-              aria-label="Next card"
-              className="flex h-5 w-5 items-center justify-center rounded-md border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] text-[var(--ds-muted)] transition-colors duration-200 hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]"
-            >
-              <ChevronRight className="h-3 w-3" />
-            </button>
-          </span>
-        </span>
-      </div>
-
-      {/* The active card, crossfaded on rotation. Inherits this widget's density. */}
-      <div key={safeActive} className="animate-fade-in">
-        <StackItem artifact={current} onReplace={replaceAt(safeActive)} renderEmbedded={renderEmbedded} />
-      </div>
-    </div>
+        </ul>
+        {failed.length ? <p role="status" className={cn(WIDGET_LABEL_SIZE, STATUS_INK.attention, 'mt-1')}>{`${listWords(failed)} ${FAILED}`}</p> : null}
+        <div id={panel}>
+          {chosen ? (
+            <section key={open} aria-label={nameOf(open)} className={cn('mt-3 border-0 border-t border-solid border-[var(--ds-hairline)] pt-3 [&>[data-surface]]:[--widget-pad:0px] [&>[data-surface]>[data-surface-body]:not(:last-child)]:pb-3', FADE_IN, TRANSITION, chosen.busy && 'opacity-60')}>
+              <LiveDataContext.Provider value={{ canRefresh: !!chosen.item.origin, refreshing: !!chosen.busy, asOf: chosen.asOf, refresh: async (patch) => void (await again(open, chosen.item, patch)), error: chosen.failed ? `${nameOf(open)} ${FAILED}` : undefined }}>
+                {/* A view of its own: two cards in here may both have an "open" or a "sort". */}
+                <WidgetViewProvider><DensityProvider value="detailed">{renderEmbedded(chosen.item)}</DensityProvider></WidgetViewProvider>
+              </LiveDataContext.Provider>
+            </section>
+          ) : null}
+        </div>
+      </SurfaceBody>
+    </Surface>
   );
 };

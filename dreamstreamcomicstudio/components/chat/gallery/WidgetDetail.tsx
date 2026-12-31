@@ -6,6 +6,7 @@ import { Button } from '../../ds/Button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../ds/Dialog';
 import { IconButton } from '../../ds/IconButton';
 import { Segmented } from '../../ds/Segmented';
+import { useMakesRoom } from '../../reader/readerStore';
 import { ArtifactBoundary } from '../artifacts/ArtifactBoundary';
 import { ACTING_ARTIFACT_TYPES, DENSITY_AWARE_TYPES } from '../artifacts/ChatArtifacts';
 import type { WidgetDensity } from '../artifacts/kit';
@@ -35,16 +36,21 @@ interface WidgetDetailProps {
 /**
  * A sample must not act for real. Cards that answer in the chat post `dreamstream:send`; while one is on show here that
  * event stops at the window, before the chat behind can send it. Practice prompts (`dreamstream:compose`) become Try it.
+ * A sample file is not put into the next message either (`dreamstream:attach`). What was held back is said.
  */
-const useSampleOnly = (onTry: (prompt: string) => void): boolean => {
-  const [blocked, setBlocked] = useState(false);
+const useSampleOnly = (onTry: (prompt: string) => void): 'sent' | 'added to your message' | null => {
+  const [blocked, setBlocked] = useState<'sent' | 'added to your message' | null>(null);
   const tryRef = useRef(onTry);
   tryRef.current = onTry;
   useEffect(() => {
     let passing = false;
     const stopSend = (e: Event) => {
       e.stopImmediatePropagation();
-      setBlocked(true);
+      setBlocked('sent');
+    };
+    const stopAttach = (e: Event) => {
+      e.stopImmediatePropagation();
+      setBlocked('added to your message');
     };
     const takeCompose = (e: Event) => {
       const text = (e as CustomEvent<{ text?: string }>).detail?.text;
@@ -55,17 +61,22 @@ const useSampleOnly = (onTry: (prompt: string) => void): boolean => {
       passing = false;
     };
     window.addEventListener('dreamstream:send', stopSend, true);
+    window.addEventListener('dreamstream:attach', stopAttach, true);
     window.addEventListener('dreamstream:compose', takeCompose, true);
     return () => {
       window.removeEventListener('dreamstream:send', stopSend, true);
+      window.removeEventListener('dreamstream:attach', stopAttach, true);
       window.removeEventListener('dreamstream:compose', takeCompose, true);
     };
   }, []);
   return blocked;
 };
 
+/** A file opened from the example is read over the gallery; the example is back when the file is closed. */
+export const WidgetDetail: React.FC<WidgetDetailProps> = (props) => (useMakesRoom(props.item.id) ? null : <Example {...props} />);
+
 /** One widget at full size, working, with the two things to do next: ask for a real one, or put it on a dashboard. */
-export const WidgetDetail: React.FC<WidgetDetailProps> = ({ item, previous, next, onShow, onTry, onClose, onLeave }) => {
+const Example: React.FC<WidgetDetailProps> = ({ item, previous, next, onShow, onTry, onClose, onLeave }) => {
   const [density, setDensity] = useState<WidgetDensity>('detailed');
   const [adding, setAdding] = useState(false);
   const blocked = useSampleOnly(onTry);
@@ -93,12 +104,13 @@ export const WidgetDetail: React.FC<WidgetDetailProps> = ({ item, previous, next
         // One height for every widget, so the arrows stay under the pointer while stepping through.
         className="flex h-[calc(var(--app-h,100dvh)-2rem)] flex-col gap-0 overflow-hidden rounded-b-none p-0 sm:h-[min(48rem,calc(var(--app-h,100dvh)-2rem))] sm:max-w-3xl sm:rounded-b-[var(--ds-radius-panel)]"
       >
-        <div className="flex min-w-0 shrink-0 flex-col gap-1 px-4 pb-3 pt-4 pr-14 sm:px-6 sm:pr-16">
+        {/* On a phone held sideways the widget needs the height more than the words about it, which its tile has said. */}
+        <div className="flex min-w-0 shrink-0 flex-col gap-1 px-4 pb-3 pt-4 pr-14 compact-h:pb-2 sm:px-6 sm:pr-16">
           <div className="flex min-w-0 items-center gap-2">
             <DialogTitle className="min-w-0 truncate">{item.label}</DialogTitle>
             <Badge variant="outline" className="shrink-0">Sample data</Badge>
           </div>
-          <DialogDescription className="text-[13px] leading-5">{item.line || 'A widget the assistant can show you.'}</DialogDescription>
+          <DialogDescription className="text-[13px] leading-5 compact-h:sr-only">{item.line || 'A widget the assistant can show you.'}</DialogDescription>
         </div>
 
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--ds-hairline-soft)] px-4 pb-3 sm:px-6">
@@ -126,13 +138,6 @@ export const WidgetDetail: React.FC<WidgetDetailProps> = ({ item, previous, next
                 </WidgetFrame>
               </div>
             </ArtifactBoundary>
-            <p role="status" className={cn('m-0 mt-2 text-[12px] leading-4', MUTED)}>
-              {showOnly
-                ? 'The buttons on this sample are switched off, so nothing reaches your calendar.'
-                : blocked
-                  ? 'This is a sample, so nothing was sent. Use Try it to ask for a real one.'
-                  : ''}
-            </p>
           </div>
         </div>
 
@@ -142,7 +147,7 @@ export const WidgetDetail: React.FC<WidgetDetailProps> = ({ item, previous, next
           ) : (
             <>
               {item.prompt ? (
-                <p className={cn('m-0 text-[13px] leading-5', INK)}>
+                <p className={cn('m-0 text-[13px] leading-5 compact-h:hidden', INK)}>
                   <span className={MUTED}>Ask: </span>“{item.prompt}”
                 </p>
               ) : null}
@@ -159,8 +164,15 @@ export const WidgetDetail: React.FC<WidgetDetailProps> = ({ item, previous, next
                     Add to dashboard
                   </Button>
                 ) : null}
-                <p className={cn('m-0 w-full text-[12px] leading-4 sm:ml-auto sm:w-auto sm:text-right', MUTED)}>
-                  {item.prompt ? 'Try it fills the message box. You send it.' : ''}
+                {/* Here and not under the card: under a tall card nobody saw why the button they pressed did nothing. */}
+                <p role="status" className={cn('m-0 w-full text-[12px] leading-4 sm:w-auto sm:min-w-0 sm:flex-1 sm:text-right', MUTED)}>
+                  {blocked
+                    ? `This is a sample, so nothing was ${blocked}.${item.prompt ? ' Use Try it to ask for a real one.' : ''}`
+                    : showOnly
+                      ? 'The buttons on this sample are switched off, so nothing reaches your calendar.'
+                      : item.prompt
+                        ? 'Try it fills the message box. You send it.'
+                        : ''}
                 </p>
               </div>
             </>

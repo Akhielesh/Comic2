@@ -11,7 +11,7 @@ import { newRowId } from '../../../../services/board/datasets';
 import { toast } from '../accountToast';
 import type { PersonalTileProps } from '../slots';
 import { AddBar, EditableRow, Figure, FormButton, HeadWithAdd, Quiet, RowForm, TickRow, TileCard, TileEmpty, TileHead, TileLoading, TileScroll, TileSmall, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
-import { TimerStrip } from './CookMode';
+import { IngredientNote, TimerStrip } from './CookMode';
 
 const CookMode = React.lazy(() => import('./CookMode').then((m) => ({ default: m.CookMode })));
 type Kitchen = PersonalData<'kitchen'> & { data: KitchenData };
@@ -180,7 +180,7 @@ const RecipeView: React.FC<{ k: Kitchen; recipeId?: string }> = ({ k, recipeId }
       <TileScroll>
         <Quiet className="block pb-1.5">{facts}{recipe.id === planned ? ' \u00b7 planned for tonight' : ''}</Quiet>
         <ul className="m-0 grid list-none gap-x-5 p-0 [@container(min-width:28rem)]:grid-cols-2">
-          {recipe.ingredients.map((i, n) => <li key={n} className="flex min-w-0 gap-2 py-0.5 text-[13px] leading-5"><span className={cn(INK, 'min-w-[3.75rem] shrink-0 font-medium tabular-nums')}>{ingredientAmount(i, scale)}</span><span className={cn(INK, WRAP_TEXT)}>{i.item}{i.note && <span className={MUTED}>, {i.note}</span>}</span></li>)}
+          {recipe.ingredients.map((i, n) => <li key={n} className="flex min-w-0 gap-2 py-0.5 text-[13px] leading-5"><span className={cn(INK, 'min-w-[3.75rem] shrink-0 font-medium tabular-nums')}>{ingredientAmount(i, scale)}</span><span className={cn(INK, WRAP_TEXT)}>{i.item}<IngredientNote i={i} scale={scale} /></span></li>)}
         </ul>
         {k.size === 'xl' && recipe.steps.length > 0 && <ol className={cn(INK, 'm-0 mt-3 list-decimal pl-5 text-[13px] leading-5')}>{recipe.steps.map((s, n) => <li key={n} className="py-0.5">{s}</li>)}</ol>}
       </TileScroll>

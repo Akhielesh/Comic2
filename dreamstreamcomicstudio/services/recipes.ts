@@ -3,8 +3,8 @@
 // re-sanitizes everything; these helpers just type the round-trips.
 
 import { get, post, del, postStream } from './apiClient';
-import { readSSEStream } from './sse';
-import { boardsArrived } from './board/arrived';
+import { answerOf, followTurn, type ChatStreamResponse, type TurnStreamHandlers } from './turnStream';
+import { CHAT_STREAM_HEADER, CHAT_STREAM_V2, type ChatFinalReceipt } from '../shared/chatStream';
 import type { RecipeCardArtifact, ChatArtifact, ChatClientContext, ChatCitation, ChatToolEvent, ChatToolImage, CapabilityNotice, ChatRequestMessage } from '../apiTypes';
 
 /** A stored recipe as returned by the API (recipe fields + storage metadata). */
@@ -17,6 +17,8 @@ export interface StoredRecipe extends RecipeCardArtifact {
 export interface RecipeLibrary {
   builtins: StoredRecipe[];
   custom: StoredRecipe[];
+  /** The person's own recipes could not be read: `custom` is empty, not their library. */
+  customFailed?: boolean;
 }
 
 export const listRecipes = (): Promise<RecipeLibrary> => get<RecipeLibrary>('/api/recipes');
@@ -52,11 +54,13 @@ export interface RunRecipeRequest {
   /** The memory in `systemPrompt` was distilled from connected-account content (ChatRequest.memoryConnected). */
   memoryConnected?: boolean;
   clientContext?: ChatClientContext;
+  /** This run's own random id: its answer is kept for a while, so a dropped connection picks it up (ChatRequest.runId). */
+  runId?: string;
 }
 
 /**
- * Run a recipe and return the raw SSE Response to stream (event: meta|delta|trace|
- * reasoning|final|error). Adds a placeholder user message so prepareChat accepts it.
+ * Run a recipe and return the raw SSE Response to stream (shared/chatStream.ts, version 2, plus `trace`).
+ * Adds a placeholder user message so prepareChat accepts it.
  */
 export const runRecipeStream = (req: RunRecipeRequest, signal?: AbortSignal): Promise<Response> => {
   const body: RunRecipeRequest = {
@@ -65,7 +69,7 @@ export const runRecipeStream = (req: RunRecipeRequest, signal?: AbortSignal): Pr
     clientContext: { ...req.clientContext, savesBoards: true },
     messages: req.messages && req.messages.length ? req.messages : [{ role: 'user', content: `Run recipe ${req.recipeId || req.recipe?.title || ''}`.trim() }]
   };
-  return postStream<RunRecipeRequest>('/api/recipes/run', body, { signal });
+  return postStream<RunRecipeRequest>('/api/recipes/run', body, { signal, headers: { [CHAT_STREAM_HEADER]: CHAT_STREAM_V2 } });
 };
 
 export interface DistillResult {
@@ -75,7 +79,7 @@ export interface DistillResult {
   proposedRecipe?: RecipeCardArtifact;
 }
 
-export interface RecipeRunOutcome {
+export interface RecipeRunOutcome extends ChatFinalReceipt {
   text: string;
   model?: string;
   citations?: ChatCitation[];
@@ -87,78 +91,49 @@ export interface RecipeRunOutcome {
   activities?: string[];
   /** Connected-account content entered this run's reply (the server marked it; echo it on the turn). */
   connectorData?: boolean;
-  error?: string;
 }
 
+/** What a run came to, in the recipe's own shape: `words` stand in for a final that carries none. */
+export const recipeOutcomeOf = (final: ChatStreamResponse & { structured?: unknown; activities?: string[] }, words = ''): RecipeRunOutcome => ({
+  text: typeof final.text === 'string' && final.text ? final.text : words,
+  model: final.model,
+  citations: final.citations,
+  toolEvents: final.toolEvents,
+  images: final.images,
+  notices: final.notices,
+  artifacts: final.artifacts,
+  structured: final.structured,
+  activities: final.activities,
+  ...(final.finishReason ? { finishReason: final.finishReason } : {}),
+  ...(final.partial ? { partial: final.partial } : {}),
+  ...(final.connectorData === true ? { connectorData: true } : {})
+});
+
 /**
- * Run a recipe and consume the SSE stream, accumulating the answer and surfacing the
- * final artifacts/structured output. `onDelta` streams text as it arrives; `onTrace`
- * receives live swarm progress.
+ * Run a recipe and follow it to its end (services/turnStream.ts): `onDelta` streams text as it arrives; `onTrace`
+ * receives live swarm progress. A run that ends without an answer throws, with its cause as data
+ * (services/chatErrors.ts classifyChatFailure, interruptedNoticeOf): it never ends in an empty result.
  */
 export const runRecipe = async (
   req: RunRecipeRequest,
-  handlers: {
-    onDelta?: (chunk: string) => void;
-    onTrace?: (trace: unknown) => void;
-    /** The opening `meta` event (its `connectorPrivacy` flag, for a run the user stops before `final`). */
-    onMeta?: (meta: { connectorPrivacy?: boolean }) => void;
-  } = {},
+  handlers: TurnStreamHandlers = {},
   signal?: AbortSignal
 ): Promise<RecipeRunOutcome> => {
-  const res = await runRecipeStream(req, signal);
-  let text = '';
-  let error: string | undefined;
-  let final: {
-    text?: string;
-    model?: string;
-    citations?: ChatCitation[];
-    toolEvents?: ChatToolEvent[];
-    images?: ChatToolImage[];
-    notices?: CapabilityNotice[];
-    artifacts?: ChatArtifact[];
-    structured?: unknown;
-    activities?: string[];
-    connectorData?: boolean;
-  } | null = null;
-
-  await readSSEStream(res.body, ({ event, data }) => {
-    let parsed: Record<string, unknown>;
-    try {
-      parsed = JSON.parse(data);
-    } catch {
-      return;
-    }
-    if (event === 'meta') {
-      handlers.onMeta?.(parsed as { connectorPrivacy?: boolean });
-    } else if (event === 'delta' && typeof parsed.content === 'string') {
-      text += parsed.content;
-      handlers.onDelta?.(parsed.content);
-    } else if (event === 'trace') {
-      handlers.onTrace?.(parsed);
-    } else if (event === 'final') {
-      final = parsed as typeof final;
-      boardsArrived(final?.artifacts);
-    } else if (event === 'error') {
-      error = typeof parsed.message === 'string' ? parsed.message : 'The recipe failed.';
-    }
-  });
-
-  if (final) {
-    return {
-      text: typeof final.text === 'string' && final.text ? final.text : text,
-      model: final.model,
-      citations: final.citations,
-      toolEvents: final.toolEvents,
-      images: final.images,
-      notices: final.notices,
-      artifacts: final.artifacts,
-      structured: final.structured,
-      activities: final.activities,
-      ...(final.connectorData === true ? { connectorData: true } : {}),
-      error
-    };
-  }
-  return { text, error };
+  let words = '';
+  const turn = await followTurn(
+    () => runRecipeStream(req, signal),
+    {
+      ...handlers,
+      signal,
+      onDelta: (chunk) => { words += chunk; handlers.onDelta?.(chunk); },
+      onReset: () => { words = ''; handlers.onReset?.(); },
+      onResumed: () => { words = ''; handlers.onResumed?.(); }
+    },
+    { runId: req.runId, failedWords: 'The recipe failed.' }
+  );
+  // The server never had it: what went wrong on the way says more than "connection lost".
+  if (!turn.accepted && !turn.final && !turn.error && turn.cause) throw turn.cause;
+  return recipeOutcomeOf(answerOf(turn), words);
 };
 
 /** Reflect on a completed run → score + learnings + a proposed reusable recipe. */

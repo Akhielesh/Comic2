@@ -85,7 +85,7 @@ interface StageProps {
   onFail: () => void;
 }
 
-const LABEL = cn('absolute left-0 top-0 max-w-[14rem] px-2 py-1 text-[11px] font-medium leading-4 [overflow-wrap:anywhere]', OVERLAY);
+const LABEL = cn('absolute left-0 top-0 max-w-[14rem] px-2 py-1 text-xs font-medium leading-4 [overflow-wrap:anywhere]', OVERLAY);
 const DOT = 'absolute left-0 top-0 size-2 rounded-full border border-[var(--ds-raised)] bg-[var(--ds-ink)]';
 
 const Design3DStage = forwardRef<StageHandle, StageProps>(function Design3DStage(props, ref) {

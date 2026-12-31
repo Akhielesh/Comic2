@@ -5,6 +5,10 @@ import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import { CodeBlock } from './CodeBlock';
 import { MarkdownTable } from './MarkdownTable';
 import { splitSettledMarkdown } from './settledMarkdown';
+import { AnswerLink, CiteMark } from './AnswerLink';
+import { CITE_ATTR, rehypeCites } from './answerCites';
+import { FILE_CITE_ATTR, FileCiteContext, rehypeFileCites } from './files/fileCiteMarks';
+import { AnswerPicture } from './files/AnswerPicture';
 import '../messageBody.css';
 
 // Same sanitize policy as MessageBody, plus <u>.
@@ -12,6 +16,12 @@ const sanitizeSchema = {
   ...defaultSchema,
   tagNames: [...(defaultSchema.tagNames || []), 'u'],
   attributes: { ...defaultSchema.attributes, u: [] }
+};
+
+/** "[Lease.pdf, p. 12]": a mark that opens the file there, when this chat has it; else the words as they were. */
+const FileCite: React.FC<{ words: string; children: React.ReactNode }> = ({ words, children }) => {
+  const Mark = React.useContext(FileCiteContext);
+  return Mark ? <Mark words={words}>{children}</Mark> : <>{children}</>;
 };
 
 const components: Components = {
@@ -34,13 +44,24 @@ const components: Components = {
   table({ node, children }) {
     return <MarkdownTable node={node} children={children} />;
   },
-  // Open links in a new tab.
+  // A link shows what its page says (the words that came with the answer) and opens in a new tab.
   a({ href, children }) {
-    return (
-      <a href={href} target="_blank" rel="noopener noreferrer">
-        {children}
-      </a>
-    );
+    return <AnswerLink href={href}>{children}</AnswerLink>;
+  },
+  // Where words from outside were read, a picture from the web waits to be asked for (files/pictureRule.ts).
+  img({ src, alt, title }) {
+    return <AnswerPicture src={typeof src === 'string' ? src : undefined} alt={alt} title={title} />;
+  },
+  // A source number (answerCites.ts); any other superscript is one.
+  sup({ node, children }) {
+    const place = node?.properties?.[FILE_CITE_ATTR];
+    if (typeof place === 'string') return <FileCite words={place}>{children}</FileCite>;
+    const numbers = node?.properties?.[CITE_ATTR];
+    if (typeof numbers !== 'string') {
+      // A footnote's number: AnswerLink draws it as a mark when the footnote is a source.
+      return <sup>{children}</sup>;
+    }
+    return <CiteMark numbers={numbers.split(',').map(Number)} said={children} />;
   }
 };
 
@@ -49,7 +70,7 @@ const components: Components = {
 // `[[rehypeSanitize, sanitizeSchema]]`) makes react-markdown re-run the whole
 // remark→rehype→sanitize parse even when `text` is unchanged.
 const REMARK_PLUGINS: React.ComponentProps<typeof ReactMarkdown>['remarkPlugins'] = [remarkGfm];
-const REHYPE_PLUGINS: React.ComponentProps<typeof ReactMarkdown>['rehypePlugins'] = [[rehypeSanitize, sanitizeSchema]];
+const REHYPE_PLUGINS: React.ComponentProps<typeof ReactMarkdown>['rehypePlugins'] = [[rehypeSanitize, sanitizeSchema], rehypeCites, rehypeFileCites];
 
 interface ChatMarkdownProps {
   text: string;

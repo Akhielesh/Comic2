@@ -1,8 +1,8 @@
 // What a running answer is doing right now, in words. Pure: the live facts of the stream (services/chatStreams.ts
 // TurnLive), the steps so far and the clock go in; one line comes out. TurnActivity draws it.
-import type { AgentActivityStep, ChatToolEvent } from '../../apiTypes';
+import type { AgentActivityStep, CapabilityNotice, ChatToolEvent } from '../../apiTypes';
 import type { TurnLive } from '../../services/chatStreams';
-import type { ChatFailureCode } from '../../shared/chatStream';
+import type { ChatAttempt, ChatFailureCode, ChatOpenTask, ChatStatusEvent } from '../../shared/chatStream';
 import type { ChatTurn } from '../../services/chatStorage';
 import { prettyModelLabel } from '../../services/modelCatalog';
 import { MISSED_WORDS, MODEL_HEALTH_RULES } from '../../shared/modelHealth';
@@ -32,6 +32,7 @@ const TOOLS: Record<string, ToolWords> = {
   web_search: T('Searching the web', 'Web search', 'web'),
   search: T('Searching the web', 'Web search', 'web'),
   read_url: T('Reading a page', 'Page', 'page'),
+  read_file: T('Reading the file', 'File', 'file'),
   fetch_url: T('Reading a page', 'Page', 'page'),
   get_news: T('Gathering news', 'News', 'news'),
   news_search: T('Gathering news', 'News', 'news'),
@@ -45,11 +46,44 @@ const TOOLS: Record<string, ToolWords> = {
   get_ticker_tape: T('Checking the market', 'Market prices', 'market'),
   get_earnings_calendar: T('Checking earnings dates', 'Earnings dates', 'market'),
   get_econ_calendar: T('Checking economic dates', 'Economic dates', 'market'),
+  get_company_filings: T('Reading company filings', 'Company filings', 'market'),
   find_places: T('Finding places', 'Places', 'place'),
   maps_lookup: T('Looking up a map', 'Map lookup', 'place'),
   show_map: T('Drawing a map', 'Map', 'place'),
   get_directions: T('Working out the route', 'Directions', 'place'),
+  transit_departures: T('Checking departures', 'Departures', 'place'),
+  space_launches: T('Checking rocket launches', 'Rocket launches', 'calendar'),
+  sky_tonight: T('Working out the night sky', 'Sky tonight', 'weather'),
+  sports_matches: T('Checking matches', 'Matches', 'calendar'),
+  film_lookup: T('Looking up the film', 'Film', 'media'),
+  tv_show: T('Looking up the series', 'Series', 'media'),
+  search_books: T('Looking for books', 'Books', 'media'),
+  find_products: T('Comparing products', 'Products', 'market'),
+  check_recalls: T('Checking official recall lists', 'Recall check', 'web'),
+  check_claim: T('Looking for evidence', 'Evidence board', 'web'),
+  read_medicine_label: T('Reading the official label', 'Medicine leaflet', 'web'),
+  compare_cars: T('Comparing cars', 'Cars', 'web'),
+  rent_or_buy: T('Working out rent or buy', 'Rent or buy', 'market'),
+  find_game_deals: T('Checking game prices', 'Game deals', 'market'),
+  show_reading_shelf: T('Opening your shelf', 'Reading shelf', 'media'),
+  cook_along: T('Setting up the recipe', 'Recipe', 'page'),
+  find_recipe: T('Looking for recipes', 'Recipes', 'web'),
+  find_cocktail: T('Looking for drink recipes', 'Drink recipes', 'web'),
   plan_trip: T('Planning the trip', 'Trip plan', 'trip'),
+  plan_day: T('Checking the day', 'Day plan', 'trip'),
+  // The parts of a plan, each a step of its own while they run at the same time (server/src/ai/trip/jobs).
+  trip_flights: T('Checking flights', 'Flights', 'trip'),
+  trip_ground: T('Finding trains, buses and rides', 'Trains, buses and rides', 'trip'),
+  trip_stays: T('Reading hotel reviews', 'Stays', 'place'),
+  trip_food: T('Finding food that fits you', 'Food', 'place'),
+  trip_sights: T('Finding what to see', 'Sights', 'place'),
+  trip_climate: T('Reading 20 years of weather', 'Past weather', 'weather'),
+  trip_photos: T('Finding photos', 'Photos', 'image'),
+  trip_entry: T('Checking entry rules', 'Entry rules', 'page'),
+  trip_calendar: T('Checking holidays and events', 'Holidays and events', 'calendar'),
+  trip_money: T('Checking money and prices', 'Money', 'market'),
+  trip_news: T('Reading the local news', 'Local news', 'news'),
+  trip_phrase: T('Writing a food card in their language', 'Food card', 'page'),
   get_flight_status: T('Checking the flight', 'Flight status', 'trip'),
   search_flights: T('Looking for flights', 'Flights', 'trip'),
   render_trip_budget: T('Adding up the trip', 'Trip budget', 'trip'),
@@ -89,13 +123,19 @@ const TOOLS: Record<string, ToolWords> = {
   ask_user: T('Writing a question for you', 'Question', 'tool'),
   run_agent_swarm: T('Working with several agents', 'Agents', 'agents'),
   delegate: T('Working with several agents', 'Agents', 'agents'),
-  deep_research: T('Researching', 'Research', 'web')
+  deep_research: T('Researching', 'Research', 'web'),
+  // The parts of a research run (server/src/ai/agents/liveSteps.ts).
+  search_part: T('Searching the web', 'Web search', 'web'),
+  read_sources: T('Reading the sources', 'Sources', 'page')
 };
 
 /** A tool this list does not know still reads as words, never as an id. */
 export const toolWords = (tool: string): ToolWords => {
-  const known = TOOLS[tool];
+  const known = TOOLS[tool] ?? TOOLS[tool.replace(/_\d+$/, '')];
   if (known) return known;
+  // One of several agents at work: "agent_news", and "agent_news_2" when it was sent out twice.
+  const agent = /^agent_(.+?)(?:_\d+)?$/.exec(tool)?.[1].replace(/[_-]+/g, ' ');
+  if (agent) return T(`Asking the ${agent} agent`, `${agent.charAt(0).toUpperCase()}${agent.slice(1)} agent`, 'agents');
   const plain = tool.replace(/^mcp_/, '').replace(/^(get|render|find|show|build|create|generate)_/, '').replace(/[_-]+/g, ' ').trim() || 'a tool';
   const name = plain.charAt(0).toUpperCase() + plain.slice(1);
   return T(`Using ${plain}`, name, 'tool');
@@ -119,6 +159,25 @@ export const toolsLine = (steps: readonly AgentActivityStep[]): string => {
   const more = words.length - 2;
   return `${words[0]} and ${lowerFirst(words[1])}${more > 0 ? `, and ${more} more` : ''}`;
 };
+
+/** "web search (ferry times), a page (example.com) and 2 more": what an answer that stopped early had not looked up. */
+export const openTaskWords = (tasks: readonly ChatOpenTask[]): string => {
+  const named = tasks.slice(0, 3).map((t) => `${lowerFirst(toolWords(t.tool).name)}${t.query ? ` (${t.query})` : ''}`);
+  const more = tasks.length - named.length;
+  if (more > 0) return `${named.join(', ')} and ${more} more`;
+  return named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}` : named[0] ?? '';
+};
+
+/** What a `status` event changes on a running answer. `nameFor` names a model the event leaves unnamed. */
+export const livePatchOf = (e: ChatStatusEvent, nameFor: (id: string | undefined) => string | undefined = () => undefined): Partial<TurnLive> => ({
+  phase: e.phase,
+  ...(e.model ? { model: e.model, modelName: e.modelName || nameFor(e.model) } : {}),
+  ...(e.phase === 'asking' || e.phase === 'switching' ? { expectedMs: e.expectedMs } : {}),
+  ...(e.coldStart !== undefined ? { coldStart: e.coldStart } : {}),
+  ...(e.tools ? { tools: e.tools } : {}),
+  ...(e.phase === 'switching' ? { fromName: e.fromName || nameFor(e.from), reason: e.reason } : {}),
+  ...(e.phase === 'writing' ? { fromName: undefined, reason: undefined } : {})
+});
 
 /** "Grok 3 Mini was too busy": the reason another model took over. */
 export const switchWords = (from: string | undefined, reason: ChatFailureCode | undefined): string =>
@@ -157,6 +216,10 @@ export const deriveTurnStage = (
     key, text, seconds, slow, ...(thought ? { thought } : {})
   });
   if (live.answerDone) return stage('finishing', 'Finishing up');
+  // The connection first: whatever the answer was doing, this is what the person is waiting for.
+  if (live.link === 'starting') return stage('starting', 'Starting the server. Your message is sent as soon as it is up');
+  if (live.link === 'offline') return stage('offline', 'You are offline. Your answer is picked up when you are back');
+  if (live.link === 'reconnecting') return stage('reconnecting', 'The connection dropped. Picking up your answer');
   switch (live.phase) {
     case 'preparing':
       if (live.coldStart) return stage('starting', 'The server was asleep. Starting it, this takes a few seconds');
@@ -214,26 +277,69 @@ export interface ReceiptStep {
   /** What came back, or why it failed. */
   result?: string;
   state: 'running' | 'done' | 'failed';
+  /** The tries behind this one line, when it took more than one. */
+  tries?: number;
 }
 
+type ToolStep = ReceiptStep & { tool: string };
+
+/**
+ * A try that failed and was made again is one line with the later one: "Code, worked on try 3". Only a script
+ * (it is rewritten between tries), or the very same lookup: a price that failed for one name stays on the list when the
+ * price of another came through.
+ */
+const foldTries = (steps: readonly ToolStep[]): ReceiptStep[] => {
+  const out: (ReceiptStep | null)[] = [];
+  const failedAt = new Map<string, number>();
+  for (const { tool, ...step } of steps) {
+    const key = tool === 'run_python' ? tool : step.query ? `${tool} ${step.query.trim().toLowerCase()}` : null;
+    const before = key === null ? undefined : failedAt.get(key);
+    if (before !== undefined) {
+      step.tries = (out[before]?.tries ?? 1) + 1;
+      out[before] = null;
+    }
+    if (key !== null) {
+      if (step.state === 'failed') failedAt.set(key, out.length);
+      else failedAt.delete(key);
+    }
+    out.push(step);
+  }
+  return out.filter((step): step is ReceiptStep => step !== null);
+};
+
 export const receiptStepsOf = (events: readonly ChatToolEvent[] | undefined): ReceiptStep[] =>
-  (events || []).map((e) => ({
+  foldTries((events || []).map((e) => ({
+    tool: e.tool,
     words: toolWords(e.tool),
     ...(e.query ? { query: e.query } : {}),
     ...(e.summary ? { result: e.summary } : {}),
-    state: e.ok ? 'done' : 'failed'
-  }));
+    state: e.ok ? 'done' as const : 'failed' as const
+  })));
 
 export const liveStepsOf = (steps: readonly AgentActivityStep[] | undefined): ReceiptStep[] =>
-  (steps || []).map((s) => ({
+  foldTries((steps || []).map((s) => ({
+    tool: s.tool,
     words: toolWords(s.tool),
     ...(s.query ? { query: s.query } : {}),
     ...(s.status !== 'running' && s.summary ? { result: s.summary } : {}),
-    state: s.status === 'error' ? 'failed' : s.status === 'running' ? 'running' : 'done'
-  }));
+    state: s.status === 'error' ? 'failed' as const : s.status === 'running' ? 'running' as const : 'done' as const
+  })));
+
+/** The notices still worth showing: a script's error is not, once a later run of it worked. */
+export const openNotices = (notices: readonly CapabilityNotice[] | undefined, events: readonly ChatToolEvent[] | undefined): CapabilityNotice[] => {
+  const lastRun = (events || []).filter((e) => e.tool === 'run_python').pop();
+  return (notices || []).filter((n) => !(n.tool === 'run_python' && n.level === 'error' && lastRun?.ok));
+};
+
+/**
+ * The attempt whose words are on screen: the one that answered, or, of an answer that ended early, the last model asked.
+ * Undefined when nobody wrote it (`partial`: only what was found is there).
+ */
+export const writerOf = (turn: Pick<ChatTurn, 'attempts'> & Partial<Pick<ChatTurn, 'content' | 'partial'>>): ChatAttempt | undefined =>
+  turn.attempts?.find((a) => a.ok) ?? (turn.content?.trim() && !turn.partial ? turn.attempts?.[turn.attempts.length - 1] : undefined);
 
 /** Who wrote the shown answer, under the name the person saw while it was being written ('' when not known). */
-export const answeredBy = (turn: Pick<ChatTurn, 'model' | 'attempts'>): string => {
-  const named = turn.attempts?.find((a) => a.ok)?.modelName;
+export const answeredBy = (turn: Pick<ChatTurn, 'model' | 'attempts'> & Partial<Pick<ChatTurn, 'content' | 'partial'>>): string => {
+  const named = writerOf(turn)?.modelName;
   return named || (turn.model ? prettyModelLabel(turn.model) : '');
 };

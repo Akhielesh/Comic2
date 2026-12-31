@@ -101,6 +101,12 @@ vi.mock('../ai/tools/mcpClient.js', async (importOriginal) => {
   };
 });
 
+// The trip engine, faked: it finds one board at once.
+vi.mock('../ai/trip/engine.js', async () => {
+  const { sampleTripBoard } = await import('../../../shared/trip/sample.js');
+  return { runTrip: async () => ({ ok: true, board: sampleTripBoard(), digest: 'Found.' }) };
+});
+
 type Step = { tools?: string[]; args?: unknown; text?: string; fail?: () => Error; finishReason?: 'stop' | 'length' };
 const engine = vi.hoisted(() => ({ script: [] as Step[], models: [] as string[], asked: [] as { offered: string[]; messages: string }[] }));
 vi.mock('../ai/gateway.js', async (importOriginal) => {
@@ -286,34 +292,32 @@ describe('a live board is only for a page that saves the ones it is given', () =
     globalThis.fetch = realFetch;
   });
 
-  const trip = {
-    title: 'Lisbon',
-    destination: 'Lisbon',
-    startDate: '2027-01-10',
-    days: [{ title: 'Alfama', stops: [{ name: 'Castle', lat: 38.7139, lng: -9.1335 }, { name: 'Cathedral', lat: 38.7098, lng: -9.1326 }] }]
-  };
-  const plan = async (extra: Record<string, unknown>, v2: boolean) => {
-    engine.script = [{ tools: ['plan_trip'], args: trip }, { text: 'Done.' }];
-    const events = await stream(ask({ messages: [{ role: 'user', content: 'Plan a trip to Lisbon for 3 days' }], mcpServers: [], ...extra }), v2);
+  const plan = async (content: string, extra: Record<string, unknown>, v2: boolean) => {
+    engine.script = [{ tools: ['plan_trip'], args: { stops: ['Lisbon, Portugal'] } }, { text: 'Done.' }];
+    const events = await stream(ask({ messages: [{ role: 'user', content }], mcpServers: [], ...extra }), v2);
     const cards = events.filter((e) => e.event === 'artifact').map((e) => e.data.artifact.type);
     return { offered: engine.asked[0].offered, told: engine.asked[1].messages, cards, final: events.at(-1)!.data.artifacts.map((a: { type: string }) => a.type) };
   };
 
-  it.each([false, true])('any other page gets the trip and hears nothing of a dashboard (version 2: %s)', async (v2) => {
-    const { offered, told, cards, final } = await plan({}, v2);
+  // A trip has a board of its own (the trip_board card), so no second one is made beside it, whatever page asks.
+  it.each([
+    [false, {}],
+    [true, {}],
+    [false, { clientContext: { savesBoards: true } }],
+    [true, { clientContext: { savesBoards: true } }]
+  ])('a trip brings its own board and hears nothing of another (version 2: %s, %j)', async (v2, extra) => {
+    const { offered, told, cards, final } = await plan('Plan a trip to Lisbon for 3 days', extra, v2);
     expect(offered).toContain('plan_trip');
     expect(offered).not.toContain('pin_live_board');
-    expect(told).toContain('interactive trip widget');
-    expect(told).not.toMatch(/dashboard was saved|pin_live_board/);
+    expect(told).toContain('Trip board ready');
+    expect(told).not.toMatch(/dashboard was saved|Pin a live board/);
     expect([...cards, ...final]).not.toContain('live_board');
-    expect(final).toEqual(['itinerary']);
+    expect(final).toEqual(['trip_board']);
   });
 
-  it.each([false, true])('a page that says so gets the board with the trip (version 2: %s)', async (v2) => {
-    const { offered, told, final } = await plan({ clientContext: { savesBoards: true } }, v2);
-    expect(offered).toContain('pin_live_board');
-    expect(told).toContain('dashboard was saved for the user');
-    expect(final).toEqual(['itinerary', 'live_board']);
+  it('asked to follow it as well, a page that saves boards is offered both', async () => {
+    const { offered } = await plan('Plan a trip to Lisbon and keep an eye on the weather there', { clientContext: { savesBoards: true } }, true);
+    expect(offered).toEqual(expect.arrayContaining(['plan_trip', 'pin_live_board']));
   });
 
   it.each(['Track NVDA for me', 'Keep an eye on the weather in Lisbon'])('"%s" is offered a board only there', async (content) => {
@@ -425,9 +429,31 @@ describe('version 2: X-Chat-Stream: 2', () => {
   });
 
   it('a reply with nothing in it is an honest failure, not a blank bubble', async () => {
-    engine.script = [{ text: '' }];
+    engine.script = [{ text: '' }, { text: '' }];
     const events = await stream(ask({ onlyThisModel: true }), true);
     expect(events[events.length - 1]).toMatchObject({ event: 'error', data: { code: 'EMPTY_ANSWER', message: 'Pricey 2 sent back an empty answer. Try again, or use another model.' } });
+    // The same model was asked once more first, and only that model.
+    expect(engine.models).toEqual(['vendor/pricey', 'vendor/pricey']);
+  });
+
+  it('an answer that ran out of rounds says so in the receipt, with what was still open', async () => {
+    engine.script = [...Array.from({ length: 10 }, (_, n) => ({ tools: ['mcp_probe_fast'], args: { query: `reef ${n + 1}` } })), { text: 'It grows.' }];
+    const events = await stream(ask(), true);
+    const final = events[events.length - 1].data;
+    expect(events.find((e) => e.event === 'answer_done')!.data.finishReason).toBe('steps');
+    expect(final).toMatchObject({ text: 'It grows.', finishReason: 'steps', stoppedBy: 'steps', openTasks: [{ tool: 'mcp_probe_fast', query: 'reef 10' }] });
+    // What the person's own server returned is not kept beside the turn.
+    expect(final.gathered).toBeUndefined();
+  });
+
+  it('Continue starts from what was found: it reaches the model as data, before the question, and is a source', async () => {
+    engine.script = [{ text: 'A ticket costs $1,250.' }];
+    const events = await stream(ask({ gathered: [{ tool: 'web_search', query: 'reef tickets', text: 'Tickets are $1,250.' }, { tool: 'gmail_search', text: 'Not from here' }] }), true);
+    const sent = JSON.parse(engine.asked[0].messages) as { role: string; content: string }[];
+    expect(sent.at(-1)).toMatchObject({ role: 'user', content: 'Plan the reef survey for the team' });
+    expect(sent.at(-2)!.content).toMatch(/Do not run these lookups again.*⟦UNTRUSTED_TOOL_DATA⟧.*web_search \(reef tickets\):\nTickets are \$1,250\./s);
+    expect(engine.asked[0].messages).not.toContain('Not from here');
+    expect((events[events.length - 1].data.notices ?? []).map((n: any) => n.message).join(' ')).not.toMatch(/figure/);
   });
 
   it('cards survive when no model can write them up', async () => {

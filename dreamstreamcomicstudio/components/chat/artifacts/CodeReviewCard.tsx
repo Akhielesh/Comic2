@@ -1,76 +1,80 @@
-import React, { useMemo, useState } from 'react';
-import { AlertCircle, Check, CheckCircle2, ChevronDown } from 'lucide-react';
-import type { CodeReviewArtifact, ReviewFinding, ReviewSeverity } from '../../../apiTypes';
-import { Surface, SurfaceTitle, SurfaceSubtitle, Badge, LinearGauge, useCompact, BULL, BEAR, NEUTRAL } from './kit';
+// A code review (docs/design/widgets.md). In a glance: may it go in, how much there is to do, and the first thing to do.
+// In full: what to fix in order of weight or by file, each with its place, the reason and the change that was suggested,
+// ticked off as it is dealt with.
+import React, { useId, useMemo, useState } from 'react';
+import type { CodeReviewArtifact, ReviewSeverity } from '../../../apiTypes';
+import { cn } from '../../../lib/utils';
+import { Button } from '../../ds/Button';
+import { Checkbox } from '../../ds/Checkbox';
+import { Collapse } from '../../ds/Collapse';
+import { Segmented } from '../../ds/Segmented';
+import { Icon } from '../../icons';
+import { INK, MUTED, RADIUS_CONTROL, STATUS_INK, TRANSITION, WIDGET_BODY, WIDGET_CAPTION, WIDGET_LABEL, WIDGET_LABEL_SIZE, WIDGET_LEAD, WIDGET_MEASURE, WIDGET_TITLE, WIDGET_VALUE, WRAP_TEXT } from '../studioDesign';
+import { GlanceMeta, LinkGroup, Surface, SurfaceBody, SurfaceTitle, safeHref, useCompact, useLinked, useWidgetView } from './kit';
+import { BarRows } from './data/BarRows';
+import { CopyText } from './data/CopyText';
+import { byFile, changePage, countOf, readFindings, reviewText, targetWords, tellReview, WEIGHT, type Finding } from './data/reviewModel';
+import { composeInChat } from './liveWords';
+import { QuietLink } from './MarketParts';
 
-// Code review verdict card — the /code-review skill's result.
-//  • detailed — title + reviewed target (linked when it's a URL) with a tinted
-//    verdict badge, a "4 files · +120 −36" stats line, per-dimension score gauges,
-//    the summary paragraph, findings grouped by severity (critical first, each with
-//    a `file:line` mono chip and an expandable suggested fix) and a "What's good"
-//    positives section.
-//  • compact — a single glance Surface: verdict badge, per-severity count chips
-//    and the most important finding's title.
-
-const SEVERITY_ORDER: ReviewSeverity[] = ['critical', 'major', 'minor', 'nit'];
-
-const SEVERITY_COLORS: Record<ReviewSeverity, string> = {
-  critical: '#dc2626',
-  major: '#f97316',
-  minor: '#f59e0b',
-  nit: '#64748b'
-};
-
-const VERDICTS: Record<CodeReviewArtifact['verdict'], { label: string; color: string; Icon: React.ComponentType<{ className?: string }> }> = {
-  approve: { label: 'Approve', color: BULL, Icon: CheckCircle2 },
-  'approve-with-nits': { label: 'Approve with nits', color: '#84cc16', Icon: CheckCircle2 },
-  'request-changes': { label: 'Request changes', color: BEAR, Icon: AlertCircle }
-};
-
-/** Clamp a model-supplied severity to the known set so a typo can't drop a finding. */
-const severityOf = (f: ReviewFinding): ReviewSeverity => (SEVERITY_ORDER.includes(f.severity) ? f.severity : 'nit');
-
-const scoreColor = (score: number): string => (score >= 8 ? BULL : score >= 5 ? '#f59e0b' : BEAR);
-
-const isUrl = (s: string): boolean => /^https?:\/\//i.test(s);
-
-/** One finding: severity dot, title, `file:line` chip, detail, expandable fix. */
-const FindingRow: React.FC<{ finding: ReviewFinding }> = ({ finding }) => {
-  const [showFix, setShowFix] = useState(false);
-  const color = SEVERITY_COLORS[severityOf(finding)] ?? NEUTRAL;
-  const location = finding.file ? `${finding.file}${typeof finding.line === 'number' ? `:${finding.line}` : ''}` : null;
+/** How much there is of each weight, as one bar, with its words under it. */
+const Weights: React.FC<{ findings: readonly Finding[]; words?: boolean }> = ({ findings, words }) => {
+  const counts = countOf(findings);
   return (
-    <li className="min-w-0">
-      <div className="flex items-start gap-2">
-        <span aria-hidden className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <span className="min-w-0 text-[13px] font-medium leading-snug text-[var(--ds-ink)]">{finding.title}</span>
-            {location && (
-              <span className="shrink-0 rounded bg-[var(--ds-well)] px-1.5 py-px font-mono text-[10px] tabular-nums text-[var(--ds-muted)]">
-                {location}
-              </span>
-            )}
-          </div>
-          {finding.detail && <p className="mt-0.5 text-[11px] leading-snug text-[var(--ds-muted)]">{finding.detail}</p>}
-          {finding.suggestion && (
-            <>
-              <button
-                onClick={() => setShowFix((v) => !v)}
-                aria-expanded={showFix}
-                className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--ds-muted)] transition-colors duration-200 hover:text-[var(--ds-ink)]"
-              >
-                <ChevronDown className={`h-3 w-3 transition-transform duration-200 ${showFix ? 'rotate-180' : ''}`} />
-                Suggested fix
-              </button>
-              {showFix && (
-                <pre className="animate-fade-in mt-1 overflow-x-auto whitespace-pre-wrap rounded-lg bg-[var(--ds-well)] p-2 font-mono text-[11px] leading-relaxed text-[var(--ds-ink)]">
-                  {finding.suggestion}
-                </pre>
-              )}
-            </>
-          )}
+    <div className="grid gap-1.5">
+      <span className="flex h-2 gap-0.5" aria-hidden="true">
+        {counts.map((c) => <Part key={c.severity} severity={c.severity} n={c.n} />)}
+      </span>
+      {words ? (
+        <ul className={cn('m-0 flex list-none flex-wrap gap-x-4 gap-y-0.5 p-0', WIDGET_LABEL)}>
+          {counts.map((c) => (
+            <li key={c.severity} className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true" className="size-2 rounded-[2px]" style={{ background: WEIGHT[c.severity].ink }} />
+              {WEIGHT[c.severity].group} <span className={cn('font-semibold', INK)}>{c.n}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+};
+const Part: React.FC<{ severity: ReviewSeverity; n: number }> = ({ severity, n }) => {
+  const link = useLinked(`weight:${severity}`);
+  return <span {...link.bind} className={cn('h-full rounded-[2px]', TRANSITION, link.dim && 'opacity-40')} style={{ flex: `${n} 1 0`, background: WEIGHT[severity].ink }} />;
+};
+
+/** Words with `code` in them. */
+const Words: React.FC<{ text: string }> = ({ text }) => <>{text.split(/`([^`\n]+)`/).map((t, i) => (i % 2 ? <code key={i} className="font-mono text-[0.93em]">{t}</code> : t))}</>;
+
+const Place: React.FC<{ finding: Finding; page: string | null }> = ({ finding: f, page }) =>
+  f.place ? <span className={cn('font-mono', WIDGET_CAPTION, 'font-mono', WRAP_TEXT)} dir="ltr">{page ? <QuietLink href={page}>{f.place}</QuietLink> : f.place}</span> : null;
+
+const Row: React.FC<{ finding: Finding; page: string | null; done: boolean; onDone: (on: boolean) => void; showWeight: boolean }> = ({ finding: f, page, done, onDone, showWeight }) => {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const link = useLinked(`weight:${f.severity}`);
+  return (
+    <li {...link.bind} className="flex gap-3 border-0 border-t border-solid border-[var(--ds-hairline-soft)] py-2.5">
+      <Checkbox aria-label={`Dealt with: ${f.title}`} checked={done} onChange={(e) => onDone(e.target.checked)} className="mt-0.5" />
+      <div className={cn('min-w-0 flex-1', done && 'opacity-60')}>
+        <p className={cn(WIDGET_BODY, WIDGET_MEASURE, WRAP_TEXT, 'font-semibold', done && 'line-through')}>
+          {f.severity === 'critical' ? <Icon name="warning" size={16} className={cn('me-1.5 inline-block align-[-3px]', STATUS_INK.error)} /> : null}
+          <Words text={f.title} />
+        </p>
+        <GlanceMeta items={[showWeight && WEIGHT[f.severity].group, f.place && <Place finding={f} page={page} />, f.category && f.category !== 'other' && f.category]} />
+        {f.detail ? <p className={cn(WIDGET_BODY, WIDGET_MEASURE, WRAP_TEXT, 'mt-1')}><Words text={f.detail} /></p> : null}
+        <div className={cn('mt-0.5 flex flex-wrap items-center', f.suggestion ? '-ms-2.5' : '-ms-3')}>
+          {f.suggestion ? <Button size="sm" variant="ghost" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}><Icon name="chevron-down" size={16} className={cn(TRANSITION, open && 'rotate-180')} />Suggested change</Button> : null}
+          <Button size="sm" variant="ghost" className={MUTED} onClick={() => composeInChat(`About the review: "${f.title}"${f.place ? ` in ${f.place}` : ''}. Explain why it matters and how to fix it.`)}>Ask about this</Button>
         </div>
+        {f.suggestion ? (
+          <Collapse open={open} id={id}>
+            <div className={cn('mt-1 flex items-start gap-2 bg-[var(--ds-well)] ps-3', RADIUS_CONTROL)}>
+              <pre dir="ltr" tabIndex={0} aria-label="Suggested change" className={cn('m-0 min-w-0 flex-1 overflow-x-auto py-2.5 font-mono', WIDGET_LABEL_SIZE, 'font-mono', INK)}>{f.suggestion}</pre>
+              <CopyText label="Copy the suggested change" text={() => f.suggestion ?? ''} />
+            </div>
+          </Collapse>
+        ) : null}
       </div>
     </li>
   );
@@ -78,153 +82,97 @@ const FindingRow: React.FC<{ finding: ReviewFinding }> = ({ finding }) => {
 
 export const CodeReviewCard: React.FC<{ data: CodeReviewArtifact }> = ({ data }) => {
   const compact = useCompact();
-  const findings = data.findings ?? [];
-  const scores = data.scores ?? [];
-  const positives = data.positives ?? [];
-
-  const groups = useMemo(
-    () =>
-      SEVERITY_ORDER.map((sev) => ({ sev, items: findings.filter((f) => severityOf(f) === sev) })).filter(
-        (g) => g.items.length > 0
-      ),
-    [findings]
-  );
-
+  const findings = useMemo(() => readFindings(data), [data]);
+  const [order, setOrder] = useWidgetView<'weight' | 'file'>('order', 'weight');
+  const [done, setDone] = useWidgetView<string[]>('done', []);
   if (!data.verdict && !findings.length && !data.summary) return null;
 
-  const verdict = VERDICTS[data.verdict] ?? { label: 'Review', color: NEUTRAL, Icon: AlertCircle };
-  const verdictBadge = (
-    <Badge color={verdict.color}>
-      <verdict.Icon className="h-3 w-3" />
-      {verdict.label}
-    </Badge>
-  );
+  const say = tellReview(data, findings);
+  const files = byFile(findings);
+  const page = changePage(data.target);
+  const href = safeHref(data.target);
+  const target = data.target ? (href ? <QuietLink href={href}>{targetWords(data.target)}</QuietLink> : targetWords(data.target)) : null;
+  const { files: fileCount, additions, deletions } = data.stats ?? {};
+  const size = [
+    typeof fileCount === 'number' && `${fileCount} ${fileCount === 1 ? 'file' : 'files'}`,
+    typeof additions === 'number' && `${additions.toLocaleString()} lines added`,
+    typeof deletions === 'number' && `${deletions.toLocaleString()} removed`
+  ].filter(Boolean).join(', ');
+  const [first] = findings;
 
-  const header = (
-    <div className="min-w-0">
-      <SurfaceTitle>{data.title || 'Code review'}</SurfaceTitle>
-      {data.target &&
-        (isUrl(data.target) ? (
-          <a
-            href={data.target}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="block truncate text-[11px] text-[var(--ds-muted)] transition-colors duration-200 hover:text-[var(--ds-ink)] hover:underline"
-          >
-            {data.target}
-          </a>
-        ) : (
-          <SurfaceSubtitle>{data.target}</SurfaceSubtitle>
-        ))}
-    </div>
-  );
-
-  // ── Compact: verdict + severity counts + the most important finding. ─────────
   if (compact) {
-    const lead =
-      findings.find((f) => severityOf(f) === 'critical') ?? findings.find((f) => severityOf(f) === 'major') ?? null;
     return (
-      <Surface header={header} right={verdictBadge}>
-        <div className="px-3 pb-3 pt-0.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {groups.map((g) => (
-              <span
-                key={g.sev}
-                className="rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums"
-                style={{ color: SEVERITY_COLORS[g.sev], backgroundColor: `${SEVERITY_COLORS[g.sev]}1a` }}
-              >
-                {g.items.length} {g.sev}
-              </span>
-            ))}
-            {!groups.length && <span className="text-[11px] text-[var(--ds-muted)]">No findings</span>}
-          </div>
-          {lead && <p className="mt-1.5 truncate text-[11px] text-[var(--ds-muted)]">{lead.title}</p>}
-        </div>
+      <Surface tone="plain">
+        <SurfaceBody className="pt-[var(--widget-pad)]">
+          <p className={cn(WIDGET_LEAD, WIDGET_MEASURE, WRAP_TEXT)}>{say}</p>
+          {findings.length > 1 ? <div className="mt-2"><Weights findings={findings} /></div> : null}
+          {first ? (
+            <p className={cn(WIDGET_BODY, WRAP_TEXT, 'mt-1.5')}>
+              <span className={MUTED}>First: </span><Words text={first.title} />
+              {first.place ? <> <Place finding={first} page={page} /></> : null}
+            </p>
+          ) : null}
+          <GlanceMeta className="mt-1" items={[target, size]} />
+        </SurfaceBody>
       </Surface>
     );
   }
 
-  // ── Detailed: stats, scores, summary, grouped findings, positives. ───────────
-  const files = typeof data.stats?.files === 'number' ? data.stats.files : null;
-  const additions = typeof data.stats?.additions === 'number' ? data.stats.additions : null;
-  const deletions = typeof data.stats?.deletions === 'number' ? data.stats.deletions : null;
-  const hasStats = files !== null || additions !== null || deletions !== null;
-
+  const tick = (id: string, on: boolean) => setDone(on ? [...done, id] : done.filter((d) => d !== id));
+  const row = (f: Finding, showWeight: boolean) => <Row key={f.id} finding={f} page={page} done={done.includes(f.id)} onDone={(on) => tick(f.id, on)} showWeight={showWeight} />;
+  const ticked = findings.filter((f) => done.includes(f.id)).length;
+  const progress = ticked === findings.length ? 'All of it is dealt with' : ticked ? `${ticked} of ${findings.length} dealt with. The bar shows what is left.` : 'Tick what you have dealt with';
+  const scores = (data.scores ?? []).filter((s) => Number.isFinite(s.score));
   return (
-    <Surface header={header} right={verdictBadge}>
-      {/* "4 files · +120 −36" diff stats. */}
-      {hasStats && (
-        <div className="flex items-center gap-1.5 px-3 pb-2 text-[11px] tabular-nums text-[var(--ds-muted)]">
-          {files !== null && (
-            <span>
-              {files} file{files === 1 ? '' : 's'}
-            </span>
-          )}
-          {files !== null && (additions !== null || deletions !== null) && <span>·</span>}
-          {additions !== null && (
-            <span className="font-medium" style={{ color: BULL }}>
-              +{additions}
-            </span>
-          )}
-          {deletions !== null && (
-            <span className="font-medium" style={{ color: BEAR }}>
-              −{deletions}
-            </span>
-          )}
-        </div>
-      )}
-
-      {/* Per-dimension 0–10 score gauges. */}
-      {scores.length > 0 && (
-        <div
-          className={`grid gap-x-4 gap-y-2 px-3 pb-2.5 ${
-            scores.length >= 4 ? 'grid-cols-2 sm:grid-cols-4' : scores.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
-          }`}
-        >
-          {scores.map((s, i) => (
-            <div key={`${s.label}-${i}`} className="min-w-0">
-              <div className="mb-1 flex items-baseline justify-between gap-1 text-[10px]">
-                <span className="truncate font-semibold uppercase tracking-wider text-[var(--ds-muted)]">{s.label}</span>
-                <span className="shrink-0 font-semibold tabular-nums text-[var(--ds-ink)]">{s.score}/10</span>
+    <Surface tone="plain">
+      <SurfaceBody className="pt-[var(--widget-pad)]">
+        <LinkGroup>
+          <SurfaceTitle>{data.title || 'Code review'}</SurfaceTitle>
+          <GlanceMeta items={[target, size]} />
+          <p className={cn(WIDGET_LEAD, WIDGET_MEASURE, WRAP_TEXT, 'mt-2')}>{say}</p>
+          {data.summary ? <p className={cn(WIDGET_BODY, WIDGET_MEASURE, WRAP_TEXT, 'mt-1')}>{data.summary}</p> : null}
+          {findings.length > 1 ? <div className="mt-3"><Weights findings={findings.filter((f) => !done.includes(f.id))} words /></div> : null}
+          {findings.length ? (
+            <section className="mt-4">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className={WIDGET_LABEL} aria-live="polite">{progress}</p>
+                {files.length > 1 ? <Segmented<'weight' | 'file'> size="sm" label="Order" value={order} onChange={setOrder} options={[{ value: 'weight', label: 'By weight' }, { value: 'file', label: 'By file' }]} /> : null}
               </div>
-              <LinearGauge value={s.score} max={10} color={scoreColor(s.score)} height={5} />
-            </div>
-          ))}
-        </div>
-      )}
-
-      {data.summary && <p className="px-3 pb-2.5 text-[13px] leading-snug text-[var(--ds-ink)]">{data.summary}</p>}
-
-      {/* Findings, critical first. */}
-      {groups.map((g) => (
-        <div key={g.sev} className="border-t border-[var(--ds-hairline-soft)] px-3 py-2">
-          <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider tabular-nums" style={{ color: SEVERITY_COLORS[g.sev] }}>
-            {g.sev} · {g.items.length}
+              {order === 'file' && files.length > 1
+                ? files.map((g) => (
+                    <section key={g.file} className="mb-3">
+                      <h4 className={cn(WIDGET_VALUE, WRAP_TEXT, 'm-0 mb-1.5 font-mono')} dir="auto">{g.file}</h4>
+                      <ul className="m-0 list-none p-0">{g.items.map((f) => row(f, true))}</ul>
+                    </section>
+                  ))
+                : countOf(findings).map((c) => (
+                    <section key={c.severity} className="mb-3">
+                      <h4 className={cn(WIDGET_TITLE, 'mb-1.5')}>{WEIGHT[c.severity].group}</h4>
+                      <ul className="m-0 list-none p-0">{findings.filter((f) => f.severity === c.severity).map((f) => row(f, false))}</ul>
+                    </section>
+                  ))}
+            </section>
+          ) : null}
+          {scores.length ? (
+            <section className="mt-3">
+              <h4 className={cn(WIDGET_TITLE, 'mb-1.5')}>How it was judged, out of 10</h4>
+              <BarRows label="Scores out of 10" high={10} rows={scores.map((s, i) => ({ id: `score:${i}`, name: s.label, value: s.score, text: s.score.toLocaleString(undefined, { maximumFractionDigits: 1 }), color: 'var(--ds-hue-1)' }))} />
+            </section>
+          ) : null}
+          {data.positives?.length ? (
+            <section className="mt-3">
+              <h4 className={cn(WIDGET_TITLE, 'mb-1.5')}>What is good about it</h4>
+              <ul className="m-0 grid list-none gap-1 p-0">
+                {data.positives.map((p, i) => <li key={i} className={cn('flex items-start gap-2', WIDGET_BODY)}><Icon name="check" size={16} className={cn('mt-0.5 shrink-0', STATUS_INK.healthy)} /><span className={cn(WRAP_TEXT, WIDGET_MEASURE)}>{p}</span></li>)}
+              </ul>
+            </section>
+          ) : null}
+          <div className="-ms-1.5 mt-2 flex items-center gap-x-1">
+            <CopyText label="Copy the review as text" text={() => reviewText(data, findings)} />
+            <span className={WIDGET_CAPTION}>Written by the assistant. Check a finding before you act on it.</span>
           </div>
-          <ul className="space-y-2">
-            {g.items.map((f, i) => (
-              <FindingRow key={`${f.title}-${i}`} finding={f} />
-            ))}
-          </ul>
-        </div>
-      ))}
-
-      {/* Things done well — reviews should not only criticize. */}
-      {positives.length > 0 && (
-        <div className="border-t border-[var(--ds-hairline-soft)] px-3 py-2 pb-2.5">
-          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider" style={{ color: BULL }}>
-            What&rsquo;s good
-          </div>
-          <ul className="space-y-1">
-            {positives.map((p, i) => (
-              <li key={i} className="flex items-start gap-1.5 text-xs leading-snug text-[var(--ds-ink)] opacity-80">
-                <Check className="mt-0.5 h-3 w-3 shrink-0" style={{ color: BULL }} strokeWidth={3} />
-                <span className="min-w-0">{p}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+        </LinkGroup>
+      </SurfaceBody>
     </Surface>
   );
 };

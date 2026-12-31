@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { deviceByName } from './devices';
-import { QaHarness, type QaQuery } from './helpers/harness';
+import { QaHarness, forgetStored, type QaQuery } from './helpers/harness';
 import { CLUTTER_TARGETS, DECLUTTER_SCENES, measureClutter, readClutterBaseline, sceneKey, clutterMode, withFileLock, writeAtomic } from './helpers/clutterProbe';
 import {
   APP_SCENE_QUERY,
@@ -162,6 +162,7 @@ for (const view of OVERFLOW_VIEWS) {
         attempted.push(key);
         await test.step(key, async () => {
           try {
+            await forgetStored(page);
             await qa.open({ ...look, ...q } as QaQuery);
             // Phones: the board tab scenes as the declutter loop shows them (the Board view of the one-pane studio).
             if (board) await qa.toBoard();

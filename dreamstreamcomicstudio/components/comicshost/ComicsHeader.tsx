@@ -175,19 +175,19 @@ export const ComicsHeader: React.FC<ComicsHeaderProps> = ({
           {/* Not on the sign-in page: its card already switches to Sign up (pressing this there remounted the
               card and wiped what was typed). */}
           {!home && !onSignInPage && (
-            <Button variant="ghost" className={cn(RADIUS_ROUND, 'hidden expanded:inline-flex')} onClick={onRequestAccess}>
+            <Button variant="ghost" className={cn(RADIUS_ROUND, 'hidden expanded:inline-flex')} {...prefetchProps('auth')} onClick={onRequestAccess}>
               Sign up
             </Button>
           )}
           {/* The landing's join action stays one press away once the hero has scrolled off: a ghost, never a fill (the
               hero's button is the page's one filled action). Below lg the menu carries the same row. */}
           {home && (
-            <Button variant="ghost" className={cn(RADIUS_ROUND, 'comics-header-register hidden lg:inline-flex')} onClick={onRequestAccess}>
+            <Button variant="ghost" className={cn(RADIUS_ROUND, 'comics-header-register hidden lg:inline-flex')} {...prefetchProps('auth')} onClick={onRequestAccess}>
               Sign up
             </Button>
           )}
           {onSignInPage ? null : (
-            <Button variant={home ? 'outline' : 'default'} className={cn(RADIUS_ROUND, 'comics-header-entry group', !home && 'comics-primary-action')} onClick={onSignIn}>
+            <Button variant={home ? 'outline' : 'default'} className={cn(RADIUS_ROUND, 'comics-header-entry group', !home && 'comics-primary-action')} {...prefetchProps('auth')} onClick={onSignIn}>
               Sign in
               <ArrowRight aria-hidden className={cn('hidden medium:block', ARROW_NUDGE)} />
             </Button>

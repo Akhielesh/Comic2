@@ -6,4 +6,5 @@ export * from './preview.js';
 export * from './engines.js';
 export * from './engines/index.js';
 export * from './describe.js';
+export * from './facts.js';
 export * from './session.js';

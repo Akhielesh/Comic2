@@ -258,7 +258,7 @@ export const DirectionsCard: React.FC<{ data: DirectionsArtifact }> = ({ data })
             onClick={() => pickMode(m.mode)}
             aria-pressed={active}
             title={label}
-            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold tabular-nums transition-colors duration-200 ${
+            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold tabular-nums transition-colors duration-200 ${
               active
                 ? 'border-[color:color-mix(in_srgb,var(--ds-accent)_35%,transparent)] bg-[var(--ds-accent-soft)] text-[var(--ds-accent)]'
                 : 'border-[var(--ds-hairline)] text-[var(--ds-muted)] hover:bg-[var(--ds-well)]'
@@ -275,7 +275,7 @@ export const DirectionsCard: React.FC<{ data: DirectionsArtifact }> = ({ data })
           target="_blank"
           rel="noreferrer"
           title="Transit directions on Google Maps"
-          className="flex items-center gap-1.5 rounded-full border border-[var(--ds-hairline)] px-2.5 py-1 text-[11px] font-semibold text-[var(--ds-muted)] transition-colors duration-200 hover:bg-[var(--ds-well)] hover:text-[var(--ds-ink)]"
+          className="flex items-center gap-1.5 rounded-full border border-[var(--ds-hairline)] px-2.5 py-1 text-xs font-semibold text-[var(--ds-muted)] transition-colors duration-200 hover:bg-[var(--ds-well)] hover:text-[var(--ds-ink)]"
         >
           <TramFront className="h-3.5 w-3.5" />
           Transit
@@ -290,7 +290,7 @@ export const DirectionsCard: React.FC<{ data: DirectionsArtifact }> = ({ data })
       href={data.googleMapsUrl}
       target="_blank"
       rel="noreferrer"
-      className="flex items-center justify-center gap-1 text-[11px] font-semibold text-[var(--ds-muted)] transition-colors duration-200 hover:text-[var(--ds-ink)]"
+      className="flex items-center justify-center gap-1 text-xs font-semibold text-[var(--ds-muted)] transition-colors duration-200 hover:text-[var(--ds-ink)]"
     >
       Open in Google Maps <ExternalLink className="h-3 w-3" />
     </a>

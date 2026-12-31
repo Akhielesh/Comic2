@@ -38,6 +38,7 @@ import {
   type ConnectionSummary
 } from '../../services/connectorsApi';
 import { appStatus } from '../../services/appStatus';
+import { tellAccountsLinked } from '../chat/chatSettingsLink';
 
 type Toast = { id: number; tone: 'success' | 'error' | 'info'; message: string };
 
@@ -77,7 +78,8 @@ const humanizeError = (code: string): string => {
   }
 };
 
-export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean }> = ({ onBack, embedded }) => {
+/** `wanted`: the accounts a card in the chat sent the person here for; the Google window opens with them ticked. */
+export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean; wanted?: readonly string[] }> = ({ onBack, embedded, wanted }) => {
   const [catalog, setCatalog] = useState<CatalogEntry[] | null>(null);
   const [connections, setConnections] = useState<ConnectionSummary[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -95,13 +97,22 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000);
   }, []);
 
-  const refreshConnections = useCallback(async () => {
+  const refreshConnections = useCallback(async (): Promise<ConnectionSummary[] | null> => {
     try {
-      setConnections(await fetchConnections());
+      const rows = await fetchConnections();
+      setConnections(rows);
+      return rows;
     } catch (err) {
       pushToast('error', (err as Error)?.message || 'Could not load connections');
+      return null;
     }
   }, [pushToast]);
+
+  /** After a link went through: the card that sent the person here goes on from there (chatSettingsLink.ts). */
+  const readLinked = useCallback(async () => {
+    const rows = await refreshConnections();
+    if (rows) tellAccountsLinked(rows.filter((c) => c.status === 'connected').map((c) => c.connectorId));
+  }, [refreshConnections]);
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -157,6 +168,8 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
         appStatus.report('error', 'Connection failed', { detail, source: 'connectors' });
       } else if (typeof data.connected === 'string' && data.connected) {
         pushToast('success', `${data.connected.replace(/_/g, ' ')} connected`);
+        void readLinked();
+        return;
       }
       void refreshConnections();
     };
@@ -166,7 +179,7 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
       popupRef.current?.close();
       popupRef.current = null;
     };
-  }, [pushToast, refreshConnections]);
+  }, [pushToast, refreshConnections, readLinked]);
 
   // Reconcile when the user comes back from the OAuth popup. We deliberately DON'T poll
   // `popup.closed`: reading it while the popup sits on Google's cross-origin consent page
@@ -235,7 +248,7 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
           setDialogEntry(null);
           setConnecting(null);
           pushToast('success', `${entry.displayName} connected`);
-          await refreshConnections();
+          await readLinked();
           return;
         }
         openGoogleConsent(popup, result.authorizationUrl);
@@ -249,7 +262,7 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
         appStatus.report('error', `Couldn't connect ${entry.displayName}`, { detail: msg, source: 'connectors' });
       }
     },
-    [connecting, pushToast, refreshConnections]
+    [connecting, pushToast, readLinked]
   );
 
   // Seamless multi-service Google flow: disconnect any removed services, then (if new
@@ -363,6 +376,15 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
   const googleConfigured = googleServices.some((g) => g.configured);
 
   const isLoading = catalog === null || connections === null;
+
+  // Sent here to link one account: its window opens by itself, once. One that is linked already but has run out has its
+  // Reconnect button in the list, which is what the person sees then.
+  const openedFor = useRef(false);
+  useEffect(() => {
+    if (openedFor.current || isLoading || !wanted?.length) return;
+    openedFor.current = true;
+    if (googleConfigured && googleServices.some((g) => wanted.includes(g.id) && !googleConnectedIds.has(g.id))) setGoogleDialogOpen(true);
+  }, [isLoading, wanted, googleConfigured, googleServices, googleConnectedIds]);
   const hasConnections = (connections?.length ?? 0) > 0;
 
   return (
@@ -483,6 +505,7 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
         <GoogleConnectDialog
           services={googleServices}
           connectedIds={googleConnectedIds}
+          wanted={wanted}
           configured={googleConfigured}
           submitting={connecting === 'google'}
           onSubmit={(selected, toDisconnect) => void handleGoogleSubmit(selected, toDisconnect)}

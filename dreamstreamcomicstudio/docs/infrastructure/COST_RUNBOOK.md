@@ -35,7 +35,7 @@ paid provider changes.
 | **Durable Object storage** | GB-month stored by every DO on the account | **$0** inside 5 GB, then $0.20/GB-month | Rooms keep 90 days of events and packed minute blocks only; Admin → Costs → Stream Studio shows the level and its headroom (ADR 0006 WS-8) |
 | **CSP report counts** | Analytics Engine points from the Pages function (one per browser report) | **$0** (same 10M included) | Optional Pages binding `CSP_REPORTS`; reports are counts by origin only |
 | **Supabase** | Free plan | **$0** | Stay under 500 MB DB / 1 GB storage / 2 active projects |
-| **Chat sync** (Supabase `chat_sync`, `services/chatSync.ts`; CHAT-0) | Database egress per Chat Studio mount and per upload | **$0** inside the free plan | A Chat Studio mount reads a `chat_sync` manifest (key, `updated_at`, about 100 B a row). That is one request unless the server caps it; past the cap it pages by key cursor at whatever max-rows the project sets. Bodies are fetched only for changed keys. A per-device sync base decides which side changed. At most one upload per chat is in flight, and saves made meanwhile go up once, newest only (a 10-event itinerary in a 2 MB chat now uploads about 2-4 times, not 20). The mount was 6.3 MB for the heaviest account and is about 10 KB when nothing changed |
+| **Chat sync** (Supabase `chat_sync`, `services/chatSync.ts`; CHAT-0) | Database egress per Chat Studio mount and per upload | **$0** inside the free plan | A Chat Studio mount reads a `chat_sync` manifest (key, `updated_at`, about 100 B a row). That is one request unless the server caps it; past the cap it pages by key cursor at whatever max-rows the project sets. Bodies are fetched only for changed keys. A per-device sync base decides which side changed. At most one upload per chat is in flight, and saves made meanwhile go up once, newest only (a 10-event itinerary in a 2 MB chat now uploads about 2-4 times, not 20). An upload lands only on the copy this device last saw; when another device wrote meanwhile, that one chat is read and joined first (`services/chatMerge.ts`). Coming back to an open chat, or choosing one in the list, asks for that chat's `updated_at` once (about 100 B), never on a timer. A delete is one request; only when another device wrote in the chat meanwhile is that one chat read first, so Undo has it whole. The mount was 6.3 MB for the heaviest account and is about 10 KB when nothing changed |
 | **LLM / AI providers** | Per-token; platform-funded capped at **$5/user/mo** | **variable, capped** | Platform allowance + per-provider budgets (well-architected) |
 | **CoinGecko Basic** | Only if `COINGECKO_API_PLAN` = paid | **$35** if enabled | Keep on free/demo unless commercial crypto display is needed |
 | **Magic MCP (21st.dev)** | Dev tool subscription | n/a (dev only) | — |
@@ -136,7 +136,7 @@ default** — keep it that way.
 ### 2.3 Memory baseline
 - Keep `NODE_OPTIONS=--max-old-space-size=512` (Dockerfile).
 - **Never** re-add eager Pyodide package preloading — WASM memory never shrinks and would
-  pin ~500 MB permanently. Keep `loadPackagesFromImports` (on-demand).
+  pin ~500 MB permanently. Packages load when a script imports them (`services/python/worker.ts`).
 - Keep background timers `.unref()`'d and idle-silent.
 
 ### 2.4 Verify the plan tier

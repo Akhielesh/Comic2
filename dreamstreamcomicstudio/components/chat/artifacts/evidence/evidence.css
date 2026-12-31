@@ -1,0 +1,171 @@
+/* Two sides on one spine. A mark is as long as the finding is strong; its side is said by where it stands and by the
+   words beside it, so the two colours are never the only sign. */
+
+/* ---- The answer beside its marks where there is room, above them where there is not ---- */
+.evidence-top {
+  display: grid;
+  gap: 0.75rem 2rem;
+}
+@container glance (min-width: 38rem) {
+  .evidence-top[data-marks] {
+    grid-template-columns: minmax(0, 1fr) minmax(15rem, 42%);
+    align-items: end;
+  }
+  .evidence-top > :first-child { align-self: start; }
+}
+
+/* ---- The marks: one line through all of them, for on the left, against on the right ---- */
+.evidence-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.evidence-strip[data-three] { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+.evidence-strip > [data-side] {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+.evidence-strip > [data-side="for"] { align-items: flex-end; text-align: end; }
+.evidence-strip > [data-side="unclear"] { align-items: center; text-align: center; }
+.evidence-strip > [data-side] > * { padding-inline: 0.625rem; }
+.evidence-strip > [data-side="for"] > * { padding-inline-start: 0; }
+.evidence-strip > [data-side="against"] > * { padding-inline-end: 0; }
+.evidence-strip:not([data-three]) > [data-side="against"] { box-shadow: -1px 0 0 var(--ds-hairline); }
+.evidence-marks {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  min-height: 2rem;
+  border-bottom: 1px solid var(--ds-hairline);
+}
+/* The strongest stand nearest the middle. */
+[data-side="for"] > .evidence-marks { flex-direction: row-reverse; }
+[data-side="unclear"] > .evidence-marks { justify-content: center; }
+.evidence-mark {
+  display: flex;
+  flex: 0 1 1.125rem;
+  min-width: 0;
+  height: 2rem;
+  align-items: flex-end;
+  justify-content: center;
+}
+.evidence-mark > span {
+  display: block;
+  width: min(0.625rem, 72%);
+  border-radius: 2px 2px 0 0;
+  transition: opacity var(--ds-motion-medium) var(--ds-ease);
+}
+.evidence-mark[data-tier="3"] > span { height: 1.75rem; }
+.evidence-mark[data-tier="2"] > span { height: 1.125rem; }
+.evidence-mark[data-tier="1"] > span { height: 0.5rem; }
+@media (pointer: coarse) {
+  .evidence-mark { height: 2.75rem; flex-basis: 1.5rem; }
+  .evidence-marks { min-height: 2.75rem; }
+}
+
+/* ---- The quotes: one column on its spine, or two with the spine between them ---- */
+/* When one side leads it takes the room, and all the rest stands in one column beside it. */
+.evidence-sides,
+.evidence-rest,
+.evidence-below,
+.evidence-why {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 1.25rem 0;
+}
+.evidence-why { row-gap: 0.75rem; }
+.evidence-side { min-width: 0; }
+.evidence-row {
+  position: relative;
+  margin-inline-start: -0.5rem;
+  padding: 0.625rem 0.5rem 0.625rem 1.5rem;
+  border-radius: var(--ds-radius-control);
+}
+/* The spine runs through the rows and has no gap between them. */
+.evidence-row::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0.5rem;
+  width: 1px;
+  background: var(--ds-hairline);
+}
+.evidence-node {
+  position: absolute;
+  top: 1.0625rem;
+  inset-inline-start: 0.5rem;
+  height: 0.25rem;
+  border-radius: 0 2px 2px 0;
+}
+.evidence-node[data-tier="3"] { width: 0.75rem; }
+.evidence-node[data-tier="2"] { width: 0.5rem; }
+.evidence-node[data-tier="1"] { width: 0.25rem; }
+
+@container glance (min-width: 40rem) {
+  .evidence-sides { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .evidence-sides[data-lean] { grid-template-rows: auto 1fr; }
+  .evidence-sides[data-lean="for"] { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .evidence-sides[data-lean="against"] { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  /* For stands to the left and against to the right, whichever is read first on a narrow card. */
+  .evidence-sides > [data-column="for"] { grid-column: 1; }
+  .evidence-sides > [data-column="against"] { grid-column: 2; }
+  .evidence-sides[data-lean] > [data-lead] { grid-row: 1 / span 2; }
+  .evidence-sides > [data-column="for"][data-lead] { box-shadow: 1px 0 0 var(--ds-hairline); }
+  .evidence-sides > [data-column="against"][data-lead] { box-shadow: -1px 0 0 var(--ds-hairline); }
+  .evidence-sides .evidence-row::before { content: none; }
+  .evidence-sides > [data-column="for"] .evidence-row {
+    margin-inline: -0.5rem 0;
+    padding-inline: 0.5rem 1.75rem;
+  }
+  .evidence-sides > [data-column="for"] .evidence-node {
+    inset-inline: auto 0;
+    border-radius: 2px 0 0 2px;
+  }
+  .evidence-sides > [data-column="against"] .evidence-row {
+    margin-inline: 0 -0.5rem;
+    padding-inline: 1.75rem 0.5rem;
+  }
+  .evidence-sides > [data-column="against"] .evidence-node { inset-inline-start: 0; }
+  .evidence-sides > [data-column="for"] [data-part="head"] { padding-inline-end: 1.75rem; }
+  .evidence-sides > [data-column="against"] [data-part="head"] { padding-inline-start: 1.75rem; }
+}
+@container glance (min-width: 34rem) {
+  .evidence-why:not([data-column]),
+  .evidence-below { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 2rem; }
+}
+
+/* The kinds stay on one line that slides on a narrow card, and wrap where there is room. */
+.evidence-kinds {
+  display: flex;
+  min-width: 0;
+  gap: 0.375rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.evidence-kinds::-webkit-scrollbar { display: none; }
+@container glance (min-width: 34rem) {
+  .evidence-kinds { flex-wrap: wrap; overflow: visible; }
+}
+
+/* ---- A glance: the strongest quote of each side ---- */
+.evidence-glance {
+  display: grid;
+  gap: 0.75rem 1.5rem;
+}
+@container glance (min-width: 32rem) {
+  .evidence-glance[data-two] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* The menu of a row waits until the row is looked at; a finger always sees it. */
+@media (hover: hover) {
+  .evidence-more { opacity: 0; transition: opacity var(--ds-motion-fast) var(--ds-ease); }
+  .evidence-row:hover .evidence-more,
+  .evidence-row:focus-within .evidence-more,
+  .evidence-more[data-state="open"],
+  .evidence-more:focus-visible { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .evidence-mark > span,
+  .evidence-more { transition: none; }
+}

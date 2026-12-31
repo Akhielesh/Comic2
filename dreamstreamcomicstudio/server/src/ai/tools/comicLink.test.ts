@@ -38,6 +38,17 @@ describe('start_comic_idea', () => {
   });
 });
 
+describe('the story of an idea', () => {
+  it('keeps what happens in at most six short parts, and drops a single one', () => {
+    const beats = Array.from({ length: 9 }, (_, i) => `Part ${i} ${'x'.repeat(400)}`);
+    const idea = comicIdeaFromArgs({ title: 'Moon Fox', logline: 'A fox chases the moon.', beats: ['', 7, ...beats], feel: 'Cozy' })!;
+    expect(idea.beats).toHaveLength(6);
+    expect(idea.beats!.every((b) => b.length <= 160)).toBe(true);
+    expect(idea.feel).toBe('Cozy');
+    expect(comicIdeaFromArgs({ title: 'Moon Fox', logline: 'A fox chases the moon.', beats: ['Only one'] })!.beats).toBeUndefined();
+  });
+});
+
 describe('comic_status', () => {
   it('reads nothing while the chat’s DreamStream switch is off', async () => {
     const { db, calls } = fakeDb([]);

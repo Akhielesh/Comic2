@@ -753,6 +753,9 @@ describe('helpers', () => {
     expect(localChatTitle('hi')).toBe('');
     expect(localChatTitle('test')).toBe('');
     expect(localChatTitle('')).toBe('');
+    // The list of chats says no medicine and no illness.
+    expect(localChatTitle('can I take ibuprofen with my warfarin')).toBe('Medicine question');
+    expect(localChatTitle('I want to end my life')).toBe('Health question');
     expect(localChatTitle(`${'x'.repeat(80)} y`).length).toBeLessThanOrEqual(61);
   });
 

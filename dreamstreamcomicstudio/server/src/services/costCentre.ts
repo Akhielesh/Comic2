@@ -38,7 +38,7 @@ import type {
   RevenueTierRow
 } from '../../../shared/types/costCentre.js';
 import { TtlCache } from '../lib/cache.js';
-import { getConfiguredProviderBudget, type ProviderBudget } from '../lib/providerUsage.js';
+import { getConfiguredProviderBudget, getMonthlyProviderBudget, type ProviderBudget } from '../lib/providerUsage.js';
 import { getSupabaseAdmin } from './supabase.js';
 import {
   buildStreamSection,
@@ -289,6 +289,8 @@ export interface CostCentreBuildOptions {
   days: CostRangeDays;
   now: Date;
   budgetFor?: (provider: string) => ProviderBudget | null;
+  /** A source's allowance for the whole month, when it has one. Without it, thirty of its days. */
+  monthlyBudgetFor?: (provider: string) => number | null;
   cloudflare?: CloudflareSection;
   /** Stream Studio: live analytics (absent = not measured) and admin-only name lookups. */
   stream?: {
@@ -438,6 +440,7 @@ export const buildCostCentreReport = (rows: CostCentreRows, opts: CostCentreBuil
   const { fromMs, toMs, prevFromMs, days } = range;
   const nowMs = opts.now.getTime();
   const budgetFor = opts.budgetFor ?? getConfiguredProviderBudget;
+  const monthlyBudgetFor = opts.monthlyBudgetFor ?? (opts.budgetFor ? () => null : getMonthlyProviderBudget);
   const inCurrent = (ms: number) => ms >= fromMs && ms < toMs;
   const notes: string[] = [];
 
@@ -633,7 +636,7 @@ export const buildCostCentreReport = (rows: CostCentreRows, opts: CostCentreBuil
   const connectors: ConnectorRow[] = [...connectorAgg.entries()]
     .map(([provider, agg]) => {
       const budget = budgetFor(provider);
-      const monthlyBudget = budget ? budget.perDay * 30 : null;
+      const monthlyBudget = budget ? (monthlyBudgetFor(provider) ?? budget.perDay * 30) : null;
       const pctOfBudget = budget && monthlyBudget ? round(((agg.calls / days) * 30 * 100) / monthlyBudget, 1) : null;
       const peakDay = Math.max(0, ...agg.perDay.values());
       const peakDayPct = budget && budget.perDay > 0 ? round((peakDay / budget.perDay) * 100, 1) : null;

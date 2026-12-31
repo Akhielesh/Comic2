@@ -2,10 +2,14 @@
 import type { TileSummary } from '../types.js';
 import { clock, dayOf, daysBetween, dayWords, inDays, monthOf, relativeDay, shortDay } from './dates.js';
 import { missingFor } from './kitchen.js';
+import { shelfLine } from './reading.js';
+import { watchLine } from '../../recalls/things.js';
+import { isMet } from '../../games/wishes.js';
 import { countdownLeft, habitView } from './life.js';
 import { monthView, money, nearLimit, upcomingCharges } from './money.js';
 import { isEmptyDataset } from './shapes.js';
 import { minutesWords, nextUp, studyWeek } from './study.js';
+import { planDates, researchOf, tripLine } from './tripBoard.js';
 import { bySchedule, nextBooking, nextStop, stopsOn, tripDay, tripLength, tripPhase } from './trip.js';
 import type { Dataset, DatasetShapes } from './types.js';
 
@@ -99,6 +103,29 @@ const read: { [K in keyof DatasetShapes]: (d: DatasetShapes[K], view: string | u
     const open = d.checklist.filter((c) => !c.done);
     const due = open.filter((c) => c.due && c.due <= today).length;
     return { headline: open.length ? `${plural(open.length, 'thing')} to do: ${open.slice(0, 2).map((c) => c.text).join(', ')}` : 'Everything is done', value: open.length, dates: open.filter((c) => c.due).map((c) => ({ at: c.due!, label: c.text, kind: 'deadline' as const })), urgency: due ? 2 : 0 };
+  },
+  tripboard: (d, _view, _now, today) => {
+    const board = researchOf(d);
+    if (!board) return { headline: '', urgency: 0 };
+    const trip = tripLine(d, board, today);
+    const span = trip.span ? [{ at: trip.span.start, label: `${trip.subject} starts`, kind: 'start' as const, subject: board.brief.stops[0]?.name }, { at: trip.span.end, label: `${trip.subject} ends`, kind: 'end' as const }] : [];
+    const plan = planDates(d, board, today).map((x) => ({ at: x.at, label: x.label, kind: x.travel ? 'departure' as const : 'stop' as const, ...(x.place ? { subject: x.place } : {}) }));
+    const soon = trip.phase === 'before' ? (trip.daysLeft! <= 2 ? 2 : trip.daysLeft! <= 7 ? 1 : 0) : trip.phase === 'during' ? 1 : 0;
+    return { headline: trip.headline, subject: trip.subject, dates: [...span, ...plan], ...(trip.also ? { also: trip.also } : {}), ...(trip.daysLeft !== undefined ? { value: trip.daysLeft, unit: 'days' } : {}), urgency: soon };
+  },
+  reading: (d, _view, _now, today) => ({ ...shelfLine(d, today), urgency: 0 }),
+  belongings: (d) => {
+    const line = watchLine(d);
+    return { headline: line.say, value: line.open, urgency: line.fresh ? 2 : line.open ? 1 : 0 };
+  },
+  driving: (d) => ({ headline: d.cars.length ? `${plural(d.cars.length, 'car')} with your own figures` : 'Your driving is set', value: d.cars.length, urgency: 0 }),
+  // How many, and never which.
+  medicines: (d) => ({ headline: `${plural(d.medicines.length, 'medicine')} on your list`, value: d.medicines.length, urgency: 0 }),
+  games: (d) => {
+    const met = d.wishes.filter(isMet);
+    return met.length
+      ? { headline: met.length === 1 ? `${met[0].title} is at your price` : `${met.length} games are at your price`, value: met.length, urgency: 1 }
+      : { headline: `${plural(d.wishes.length, 'game')} on your list`, value: d.wishes.length, urgency: 0 };
   }
 };
 

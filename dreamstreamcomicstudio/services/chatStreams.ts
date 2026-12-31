@@ -26,6 +26,7 @@
 
 import type { ChatSession } from './chatStorage';
 import type { ChatAttempt, ChatFailureCode, ChatPhase } from '../shared/chatStream';
+import type { TurnLink } from './turnStream';
 
 type Listener = () => void;
 
@@ -98,19 +99,66 @@ export const isStreaming = (sessionId: string): boolean => controllers.has(sessi
 /** The ids of every chat generating now. The same Set until something changes (snapshot-safe). */
 export const streamingIds = (): ReadonlySet<string> => streamingSnapshot;
 
+/** Why a stream ended when nobody asked for its answer to stop: the account left this page. */
+const LEFT = new DOMException('The account left this page.', 'AbortError');
+
+/**
+ * Whether the stream ended because the account left this page. An answer this page only joined is then let go of, not
+ * stopped: the device that asked for it is still waiting.
+ */
+export const endedByLeaving = (signal: AbortSignal): boolean => signal.aborted && signal.reason === LEFT;
+
 /** Stop this chat's generation (Stop, or the chat was deleted). */
-export const abortStream = (sessionId: string): void => {
+export const abortStream = (sessionId: string, reason?: DOMException): void => {
   const controller = controllers.get(sessionId);
   if (!controller) return;
   controllers.delete(sessionId);
   refreshStreaming();
   try {
-    controller.abort();
+    controller.abort(reason);
   } catch {
     /* already aborted */
   }
   emit();
 };
+
+/**
+ * Stop every running answer: the person signed out or another account took over. An answer belongs to the account that
+ * asked, so it neither runs on nor lands in another account's chats.
+ */
+export const stopAllStreams = (): void => {
+  for (const id of Array.from(controllers.keys())) abortStream(id, LEFT);
+  for (const controller of Array.from(elsewhere)) controller.abort(LEFT);
+};
+
+/** Answers that belong to no chat (a recipe's run, a board's quick question): they end with the account too. */
+const elsewhere = new Set<AbortController>();
+
+/** Tell stopAllStreams about such an answer. Returns the end of it. */
+export const beginStreamElsewhere = (controller: AbortController): (() => void) => {
+  elsewhere.add(controller);
+  return () => void elsewhere.delete(controller);
+};
+
+// --- Stops on their way to the server --------------------------------------------------------------
+
+/** How long signing out waits for its stops to be heard. */
+export const STOP_HEARD_MS = 1_500;
+const stopping = new Set<Promise<unknown>>();
+
+/** The server is being told to end an answer (services/turnStream.ts stopChatTurn). */
+export const noteStopping = (said: Promise<unknown>): void => {
+  stopping.add(said);
+  const over = () => stopping.delete(said);
+  said.then(over, over);
+};
+
+/**
+ * Wait until the server heard every stop, at most STOP_HEARD_MS; null when none is on its way. It ends an answer only for
+ * the person it belongs to, so a sign-out that overtook the stop would let the answer run on, on that person's usage.
+ */
+export const stopsHeard = (): Promise<unknown> | null =>
+  stopping.size ? Promise.race([Promise.allSettled([...stopping]), new Promise((r) => setTimeout(r, STOP_HEARD_MS))]) : null;
 
 // --- Hot sessions --------------------------------------------------------------------------------
 
@@ -256,6 +304,10 @@ export interface TurnLive {
   attempts?: ChatAttempt[];
   /** Every word is on screen; the server is only settling the turn. */
   answerDone?: boolean;
+  /** The connection, while it is not simply there: the server is starting, or this answer is being joined again. */
+  link?: Exclude<TurnLink, 'live'>;
+  /** The person asked for a quicker model, and one is being looked for. */
+  findingFaster?: boolean;
 }
 
 const turnLive = new Map<string, TurnLive>();
@@ -296,6 +348,7 @@ export const subscribeTurnLive = (fn: Listener): (() => void) => {
 /** Test-only: forget everything (module state outlives a test file's renders). */
 export const __resetChatStreamsForTests = (): void => {
   controllers.clear();
+  elsewhere.clear();
   hot.clear();
   artifactWrites.clear();
   unseen.clear();

@@ -49,8 +49,11 @@ backend's env lives). Every feature that needs a secret stays dormant, and says 
 and `SECURE_STORE_PREVIOUS_KEY`. In D1 `dreamstream-backend-env`, with a restart of the backend (a deploy, or 15 minutes
 without a request) after each of the first two steps:
 
-1. Check that the running backend knows `SECURE_STORE_KEY` (`/api/system/version` shows a commit that has it). Count
-   the rows of the four tables below and note a hash of every `iv`.
+1. Check that the running backend knows `SECURE_STORE_KEY` (`/api/system/version` shows a commit that has it). Check in the
+   Worker's Variables and Secrets that none of `SECURE_STORE_KEY`, `SECURE_STORE_PREVIOUS_KEY` and
+   `SUPABASE_SERVICE_ROLE_KEY` is there: a Worker secret wins over the D1 row of the same name, so the statements below
+   would change nothing the backend sees. If one is, make that same change to the Worker secret instead. Count the rows of
+   the four tables below and note a hash of every `iv`.
 2. Let every server **read** the new key before any server writes with it. Otherwise a server that is just being
    replaced cannot open what the new one has already moved. Use a plain `INSERT`, never an upsert: running it twice
    must fail, because a second random key over the first would lose the first.
@@ -81,7 +84,8 @@ without a request) after each of the first two steps:
    Without the logs, the database shows the same: every `iv` differs from before, and one more restart changes none of them.
 5. Only now replace the service role key, if that is why you are here. Restart, and wait for `service key: new format`
    **and** another `settled: true`.
-6. Delete the `SECURE_STORE_PREVIOUS_KEY` row.
+6. At least 15 minutes after the last restart, delete the `SECURE_STORE_PREVIOUS_KEY` row. A sign-in or a connection
+   somebody began on the server being replaced stays valid for up to 10 minutes and still needs it.
 
 A server version from before `SECURE_STORE_KEY` existed cannot open rows sealed with it: don't roll back past it, and give
 Railway both values before returning to it (`INFRA_MAP.md` §3a). Apple refresh tokens (`apple_login_private.tokens`, once

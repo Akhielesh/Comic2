@@ -7,7 +7,7 @@ import { BIG_MOVE, RAINY, degrees, money, move, soundsOutdoors, upCount, usesFah
 import type { Board, BoardPurpose, BoardTile, TileDate, TileSummaries, TileSummary } from '../../shared/board/types';
 import { dayOf, daysBetween, instantOf, onDay, saySince, sayDay, sayIn, sayTime } from '../../shared/board/when';
 import { lastVisitAt, valueAtLastVisit, type BoardSignals } from './signals';
-import { forecastFor, homeCurrency, spentOf, tileName } from './suggest';
+import { forecastFor, homeCurrency, spentOf, tileName, tripStop } from './suggest';
 
 export interface BriefPart {
   text: string;
@@ -102,7 +102,7 @@ const tripRange = (p: BoardPurpose | null): { start: string; end: string } | nul
 const weatherPoints = (c: Ctx): Point[] => {
   const out: Point[] = [];
   const trip = tripRange(c.purpose);
-  const place = c.purpose?.kind === 'trip' ? c.purpose.subject : undefined;
+  const place = c.purpose?.kind === 'trip' ? tripStop(c.tiles, c.today) ?? c.purpose.subject : undefined;
   const forecast = forecastFor(c.tiles, place);
   const source = c.tiles.find((t) => t.said.forecast === forecast);
   if (!source || !forecast.length) return out;
@@ -264,6 +264,9 @@ const tilePoints = (c: Ctx): Point[] => {
       own(`${said.subject ?? tileName(tile)} is ${said.headline.replace(/,.*$/, '').toLowerCase()}`, 36 + said.urgency * 2);
     } else if (tile.tool === 'my_pad' && viewOf(tile) === 'note') {
       // A note is there to be read, not read out.
+    } else if (tile.tool === 'trip_board') {
+      // The line above already says where and how soon, so this says the rest: the price, the picks, or that the dates are open.
+      if (said.also) own(said.also, 22);
     } else if (tile.tool.startsWith('my_') && said.headline && (viewOf(tile) === 'packing' || (!dated && !(tile.tool === 'my_trip' && c.purpose?.kind === 'trip')))) {
       own(said.headline, 10 + said.urgency * 5);
     } else if (said.urgency >= 2 && !said.dates?.length && !said.movers?.length && !said.forecast) {

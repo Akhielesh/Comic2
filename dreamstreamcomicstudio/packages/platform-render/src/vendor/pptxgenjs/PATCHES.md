@@ -32,13 +32,17 @@ and whose message starts with `blocked:`; `src/pptx.ts` maps it to `RenderError(
 | P8 | `genXmlTextBody` (bug fix) | Upstream writes an `<a:pPr>` before every run of a paragraph (never empty since its ISSUE#589 fix), so a paragraph with two runs (bold inside a sentence, a link) gets a second `<a:pPr>` after its first `<a:r>`, which the DrawingML schema does not allow. Only the first run of a paragraph writes it now. Worth upstreaming. |
 | P9 | `createExcelWorksheet` and its call in `createChartMediaRels` (metadata) | Each chart's embedded workbook (PowerPoint's "Edit Data") wrote `PptxGenJS` as its `dc:creator` and `cp:lastModifiedBy`; it now writes the presentation's `author` (the BrandKit's name, set by `src/pptx.ts`), XML-escaped, like the presentation's own `docProps/core.xml`. |
 | P10 | `makeXmlNotesSlide` (bug fix) | One paragraph per notes line; upstream put the whole notes text, CR/LF included, into one run. Worth upstreaming. The helper `dsNotesParagraphs` sits after the P0 guards; an empty line is an empty `<a:p/>`. |
+| P11 | `addTextDefinition`, `slideObjectToXml`, `genXmlPlaceholder` (bug fix) | A text in a placeholder keeps its own options and its own place. Upstream let the placeholder's options overwrite the text's, moved it to the placeholder's place, and shared one `_bodyProp` object between every slide's title, so the last title decided how all of them stood. A title placeholder is also written without an index, as PowerPoint writes it, so other programs find the slide's title. Worth upstreaming. |
+| P12 | `makeXmlTheme` | `pptx.theme.colors` (twelve `RRGGBB` values) becomes the file's colour scheme, so shapes and charts added in PowerPoint take the deck's colours. Without it, upstream's Office colours, byte for byte. |
+| P13 | `slideObjectToXml`, tables | `headRow: true` writes `firstRow="1"`, so PowerPoint and screen readers know which row is the head. Without it, upstream's empty `<a:tblPr/>`. |
+| P14 | `makeCatAxis` (bug fix) | `<c:tickLblSkip>` is written before `<c:noMultiLvlLbl>`, as the schema orders them; upstream wrote it after, which PowerPoint may ask to repair. Only when `catAxisLabelFrequency` is given. Worth upstreaming. |
 
-P0–P7 are security patches; P8 and P10 are correctness fixes; P9 keeps the library's name out of the files we hand out.
+P0–P7 are security patches; P8, P10, P11 and P14 are correctness fixes; P12 and P13 add an option each; P9 keeps the library's name out of the files we hand out.
 Nothing else is changed: XML generation, charts, tables, text and the zip writer are upstream's code.
 
 ## Updating
 
-`scripts/pptxgenjs-patches.json` holds the exact edits (P0–P10, as `old` → `new` pairs in order) and
+`scripts/pptxgenjs-patches.json` holds the exact edits (P0–P14, as `old` → `new` pairs in order) and
 `scripts/vendor-pptxgenjs.mjs` applies them, refusing to run when an `old` no longer matches exactly once. The rest of
 the file stays byte-for-byte upstream (its CRLF line ends included).
 

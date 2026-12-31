@@ -1,0 +1,128 @@
+/* The film and series card by its own width: a phone, half a row, the chat's column, the expanded view. */
+.screen-card {
+  container: screen / inline-size;
+  width: 100%;
+  min-width: 0;
+}
+
+/* ---- The glance: the picture, the words, and what the ratings look like ---- */
+.screen-glance {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.625rem 1rem;
+}
+.screen-glance[data-poster] {
+  grid-template-columns: 5rem minmax(0, 1fr);
+}
+.screen-glance > [data-part="graph"] {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+@container screen (min-width: 38rem) {
+  .screen-glance[data-graph] {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    column-gap: 1.5rem;
+  }
+  .screen-glance[data-poster][data-graph] {
+    grid-template-columns: 6.5rem minmax(0, 1.15fr) minmax(0, 1fr);
+  }
+  .screen-glance > [data-part="graph"] {
+    grid-column: auto;
+    align-self: center;
+  }
+}
+
+/* What to do stands under the words where there is room beside the picture, and across the row on a phone. */
+.screen-glance > [data-part="act"] {
+  grid-column: 1 / -1;
+}
+@container screen (min-width: 24rem) {
+  .screen-glance[data-poster] {
+    grid-template-rows: auto 1fr;
+  }
+  .screen-glance[data-poster] > :first-child {
+    grid-row: 1 / span 2;
+  }
+  .screen-glance[data-poster] > [data-part="act"] {
+    grid-column: 2;
+  }
+}
+@container screen (min-width: 38rem) {
+  .screen-glance[data-graph] {
+    grid-template-rows: auto 1fr;
+  }
+  .screen-glance[data-graph]:not([data-poster]) > [data-part="act"] {
+    grid-column: 1;
+  }
+  .screen-glance[data-graph] > [data-part="graph"] {
+    grid-column: -2 / -1;
+    grid-row: 1 / span 2;
+  }
+}
+
+/* ---- The full card ---- */
+.screen-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+.screen-hero[data-poster] {
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+}
+.screen-hero > [data-part="story"] {
+  grid-column: 1 / -1;
+}
+@container screen (min-width: 34rem) {
+  .screen-hero[data-poster] {
+    grid-template-columns: 10rem minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    column-gap: 1.25rem;
+  }
+  .screen-hero[data-poster] > [data-part="poster"] {
+    grid-row: 1 / span 2;
+  }
+  .screen-hero[data-poster] > [data-part="story"] {
+    grid-column: 2;
+  }
+}
+.screen-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 1.25rem 2rem;
+}
+.screen-cast {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
+  gap: 0.25rem 1rem;
+}
+
+/* ---- The episodes of a season: one column, two where the names have room ---- */
+@container screen (min-width: 40rem) {
+  .screen-episodes {
+    columns: 2;
+    column-gap: 2rem;
+  }
+  .screen-episodes > li {
+    break-inside: avoid;
+  }
+}
+
+/* ---- Ratings of all episodes ---- */
+.episode-dot {
+  transition: r var(--ds-motion-fast) var(--ds-ease), fill var(--ds-motion-medium) var(--ds-ease), opacity var(--ds-motion-medium) var(--ds-ease);
+}
+/* A rating slides to its place once, from nothing. */
+.screen-mark {
+  animation: screen-mark var(--ds-motion-slow) var(--ds-ease-enter) backwards;
+}
+@keyframes screen-mark {
+  from { left: 0; opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .episode-dot {
+    transition: none;
+  }
+  .screen-mark {
+    animation: none;
+  }
+}

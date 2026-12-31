@@ -64,7 +64,7 @@ export const SeriesLegend: React.FC<{
             }}
             className={cn(
               // Under a finger the chip stays small and its reach grows to 44 px.
-              'relative inline-flex h-7 max-w-full select-none items-center gap-1.5 border px-2.5 text-[11px] font-medium',
+              'relative inline-flex h-7 max-w-full select-none items-center gap-1.5 border px-2.5 text-xs font-medium',
               RADIUS_PILL,
               on ? 'border-[var(--ds-hairline)] bg-[var(--ds-well)] text-[var(--ds-ink)]' : 'border-[var(--ds-hairline-soft)] text-[var(--ds-muted)]',
               'hover:bg-[var(--ds-hover)]',

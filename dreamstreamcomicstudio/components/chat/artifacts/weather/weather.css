@@ -1,0 +1,69 @@
+/* The weather card. A file of its own, loaded with the card: index.css is what every page waits for. Widths are container
+   queries on .glance (kit/glance.css), so the card fits half a row, a phone and a board tile alike. */
+
+/* ---- The glance: the figure and the place, then the sentence; beside each other where there is room ---- */
+.wx-head {
+  display: grid;
+  gap: 0.5rem 1.75rem;
+}
+@container glance (min-width: 35rem) {
+  .wx-head {
+    grid-template-columns: fit-content(42%) minmax(0, 1fr);
+    align-items: center;
+  }
+}
+
+/* ---- Several places: the name and the figures, then their hours on one axis ---- */
+.wx-places {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+@container glance (min-width: 35rem) {
+  .wx-place {
+    grid-template-columns: 11.5rem minmax(0, 1fr);
+    align-items: center;
+  }
+}
+
+/* ---- Rows of days: what they hold follows the room ---- */
+.wx-day {
+  display: grid;
+  grid-template-columns: 3rem 1.5rem 2.25rem minmax(0, 1fr) 1rem;
+  column-gap: 0.5rem;
+  align-items: center;
+}
+.wx-day [data-wide] {
+  display: none;
+}
+@container glance (min-width: 40rem) {
+  .wx-day {
+    grid-template-columns: 5.75rem 1.5rem 6.5rem minmax(0, 1fr) 6.5rem 1rem;
+    column-gap: 1rem;
+  }
+  .wx-day [data-wide] {
+    display: block;
+  }
+  .wx-day [data-narrow] {
+    display: none;
+  }
+}
+
+/* ---- Rain that falls where it will rain. Still off screen, and still for people who ask for less movement ---- */
+@keyframes wx-rain {
+  to { stroke-dashoffset: -14; }
+}
+@keyframes wx-snow {
+  to { stroke-dashoffset: -9; }
+}
+.wx-rain { animation: wx-rain 0.9s linear infinite; }
+.wx-snow { animation: wx-snow 2.6s linear infinite; }
+[data-inview="false"] :is(.wx-rain, .wx-snow) { animation-play-state: paused; }
+
+/* The sun and the moon go where the reader points: a glide at rest, at once while the finger moves. */
+.wx-orb { transition: transform var(--ds-motion-slow) var(--ds-ease); }
+[data-reading] .wx-orb { transition: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wx-rain, .wx-snow { animation: none; }
+  .wx-orb { transition: none; }
+}

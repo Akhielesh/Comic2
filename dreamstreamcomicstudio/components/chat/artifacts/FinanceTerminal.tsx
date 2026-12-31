@@ -1,174 +1,140 @@
-import React from 'react';
-import { Newspaper } from 'lucide-react';
-import type { FinanceTerminalArtifact } from '../../../apiTypes';
-import { MarketCard } from './MarketCard';
-import { MetricBoard } from './MetricBoard';
+import React, { useMemo } from 'react';
+import type { FinanceTerminalArtifact, TickerTapeItem } from '../../../apiTypes';
+import { cn } from '../../../lib/utils';
+import { WIDGET_BODY, WIDGET_LABEL } from '../studioDesign';
+import { ChartCard } from './ChartCard';
 import { DataTableCard } from './DataTableCard';
 import { HeatmapCard } from './HeatmapCard';
-import { ChartCard } from './ChartCard';
-import { Surface, SurfaceTitle, SurfaceSubtitle, TrendPill, resolveTheme, relativeTime, formatPrice, useCompact } from './kit';
-import type { PaletteName } from './kit';
-import { SECTION_CARD } from '../studioDesign';
+import { MarketCard } from './MarketCard';
+import { MissingLine, QuietLink, StampLine } from './MarketParts';
+import { Glance, GlanceMeta, LinkGroup, PeekLine, Surface, SurfaceBody, SurfaceTitle, relativeTime, useCompact, useWidgetView } from './kit';
+import { dayText, daysFromToday } from './marketWords';
+import { marketSentence } from './TickerTape';
+import { GlanceQuotes, OpenQuotes, lineOf, lineOfQuote, lineOfTile } from './markets/QuoteRows';
+import { NextSteps, Part, finite } from './markets/parts';
+import { againstWords } from './markets/quoteWords';
+import { plainName } from './markets/model';
 
-// The FLAGSHIP composite artifact — a Bloomberg-style terminal panel in the calm
-// studio glass language. It assembles whichever sections the model provides (focus
-// quote, KPI ribbon, watchlist table, sector heatmap, supporting charts, news rail)
-// into one framed dashboard. Every section reuses an existing artifact component,
-// so the terminal stays consistent with the rest of the chat UI.
-//
-// Two densities: compact distills the terminal to the focus quote + a few key
-// metrics in one row; detailed renders every section in full.
+// The market dashboard: how the markets did, the one asset it is about, what is being watched, the headlines and a map
+// of who moved, all read together, so the time and the source stand on the last line once.
+//  - compact: a sentence, then the markets and the asset as rows on the same columns.
+//  - detailed: every part on one ground, divided by a hairline. A watched name opens its month in its row.
 
-const SectionLabel: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="mb-1 mt-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-muted)]">{children}</div>
-);
+/** The parts that are there, with a hairline between them and none under the title. */
+const Sections: React.FC<{ children: React.ReactNode }> = ({ children }) =>
+  React.Children.toArray(children).map((part, i) => (
+    <section key={i} className={cn('[&>[data-surface=plain]]:[--widget-pad:0.75rem]', i > 0 && 'border-t border-[var(--ds-hairline-soft)]')}>{part}</section>
+  ));
 
 export const FinanceTerminal: React.FC<{ data: FinanceTerminalArtifact }> = ({ data }) => {
   const compact = useCompact();
-  const theme = resolveTheme({ palette: (data.palette as PaletteName) || 'mono' });
-  const charts = data.charts ?? [];
-  const news = data.news ?? [];
-  const hasBody =
-    data.focus || data.metrics || data.table || data.heatmap || charts.length > 0 || news.length > 0;
-  if (!hasBody) return null;
+  const [open, setOpen] = useWidgetView<string | null>('open', null);
+  const { focus } = data;
+  const priced = (list: TickerTapeItem[] | undefined) => (list ?? []).filter((i) => finite(i?.price));
+  const indices = useMemo(() => priced(data.indices), [data.indices]);
+  const watch = useMemo(() => priced(data.watch), [data.watch]);
+  const tiles = data.metrics?.tiles ?? [];
+  const markets = useMemo(() => (indices.length ? indices.map((i, k) => lineOf(i, k)) : (data.metrics?.tiles ?? []).filter((t) => !t.chart).map(lineOfTile)), [indices, data.metrics]);
+  const watched = useMemo(() => watch.map((i, k) => lineOf(i, k)), [watch]);
+  // A tile that is a chart is one of the charts here.
+  const charts = [...(data.charts ?? []), ...tiles.flatMap((t) => t.chart ?? [])];
+  // The one asset brings its own headlines: the same ones are not listed twice.
+  const seen = new Set<string>();
+  const news = [...(focus?.headlines ?? []), ...(data.news ?? [])].filter((n) => {
+    const key = n.url || n.title;
+    return !seen.has(key) && Boolean(seen.add(key));
+  });
+  if (!focus && !data.table && !data.heatmap && !markets.length && !watched.length && !charts.length && !news.length) return null;
 
-  // ── Compact: the focus quote + 2–3 key metrics in one hairline-divided row. ──
+  const title = data.title || 'Markets';
+  const at = data.stamp?.at;
+  const when = !at || Number.isNaN(daysFromToday(at)) ? '' : daysFromToday(at) === 0 ? ' today' : ` on ${dayText(at)}`;
+  // The markets speak for the day. Without them, the names that are watched do.
+  const say = marketSentence(indices.length ? indices : watch, when);
+  const beside = focus ? againstWords(focus.changePercent, focus.against) : undefined;
+  const focusWords = focus && beside ? `${plainName(focus.name || focus.symbol)}: ${beside.charAt(0).toLowerCase()}${beside.slice(1)}` : undefined;
+
   if (compact) {
-    const focus = data.focus;
-    const tiles = (data.metrics?.tiles ?? []).filter((t) => !t.chart).slice(0, 3);
+    const rows = [...(focus && finite(focus.price) ? [{ ...lineOfQuote(focus), id: 'focus' }] : []), ...markets.slice(0, 6), ...(markets.length ? [] : watched.slice(0, 6))];
     return (
-      <Surface
-        accent={theme.accent}
-        header={
-          <>
-            <SurfaceTitle>{data.title || 'Finance Terminal'}</SurfaceTitle>
-            {(data.subtitle || data.asOf) && (
-              <SurfaceSubtitle>
-                {data.subtitle}
-                {data.subtitle && data.asOf ? ' · ' : ''}
-                {data.asOf ? `As of ${data.asOf}` : ''}
-              </SurfaceSubtitle>
-            )}
-          </>
-        }
-        right={
-          focus ? (
-            <>
-              <div className="text-[11px] font-semibold text-[var(--ds-muted)]">{focus.symbol}</div>
-              <div className="text-lg font-semibold tracking-tight tabular-nums leading-none text-[var(--ds-ink)]">
-                {formatPrice(focus.price, focus.currency ?? 'USD')}
-              </div>
-              <div className="mt-1 flex justify-end">
-                <TrendPill change={focus.change} changePercent={focus.changePercent} size="sm" />
-              </div>
-            </>
-          ) : undefined
-        }
-      >
-        {tiles.length > 0 && (
-          <div className="flex divide-x divide-[var(--ds-hairline-soft)] px-1 pb-2.5">
-            {tiles.map((tile, i) => (
-              <div key={i} className="min-w-0 flex-1 px-2.5">
-                <div className="truncate text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-muted)]">{tile.label}</div>
-                <div className="mt-0.5 truncate text-sm font-semibold tabular-nums text-[var(--ds-ink)]">
-                  {typeof tile.value === 'number' ? tile.value.toLocaleString() : tile.value}
-                  {tile.unit ? <span className="ml-0.5 text-[11px] font-medium text-[var(--ds-muted)]">{tile.unit}</span> : null}
-                </div>
-                {typeof tile.deltaPercent === 'number' && (
-                  <div className={`text-[10px] font-semibold tabular-nums ${tile.deltaPercent >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                    {`${tile.deltaPercent >= 0 ? '+' : ''}${tile.deltaPercent.toFixed(2)}%`}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
+      <Surface tone="plain">
+        <SurfaceBody className="pt-[var(--widget-pad)]">
+          <Glance>
+            <LinkGroup>
+              <SurfaceTitle>{title}</SurfaceTitle>
+              <PeekLine className={cn('m-0', WIDGET_BODY)}>{[say, focusWords].filter(Boolean).join(' ') || data.subtitle || 'Since the previous close'}</PeekLine>
+              <GlanceQuotes lines={rows} className="mt-1.5" />
+            </LinkGroup>
+            {rows.length ? null : news.slice(0, 2).map((n) => <p key={n.url || n.title} className={cn('m-0 mt-1', WIDGET_BODY)}><QuietLink href={n.url}>{n.title}</QuietLink></p>)}
+            <StampLine stamp={data.stamp} className="mt-1.5" more={rows.some((r) => r.values.length > 1 && r.period) ? ['Each line covers 1 month'] : []} />
+            <MissingLine names={data.missing} />
+          </Glance>
+        </SurfaceBody>
       </Surface>
     );
   }
 
+  const headlines = news.length ? (
+    <Part title="Headlines">
+      <ul className="m-0 list-none p-0">
+        {news.slice(0, 5).map((n) => (
+          <li key={n.url || n.title} className="py-1 coarse:py-2">
+            <span className={cn('block', WIDGET_BODY)}><QuietLink href={n.url}>{n.title}</QuietLink></span>
+            <GlanceMeta items={[n.source, n.publishedAt ? relativeTime(n.publishedAt) : null]} />
+          </li>
+        ))}
+      </ul>
+    </Part>
+  ) : null;
+
   return (
-    <div className={`my-2 animate-fade-in ${SECTION_CARD}`}>
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--ds-hairline-soft)] bg-[var(--ds-surface)] px-3 py-2">
-        <div className="min-w-0">
-          <div className="truncate text-sm font-semibold tracking-tight text-[var(--ds-ink)]">{data.title || 'Finance Terminal'}</div>
-          {data.subtitle && <div className="truncate text-[11px] text-[var(--ds-muted)]">{data.subtitle}</div>}
-        </div>
-        <div className="shrink-0 rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-well-strong)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-muted)]">
-          {data.asOf ? `As of ${data.asOf}` : 'Live'}
-        </div>
-      </div>
-
-      <div className="space-y-2 p-2.5">
-        {data.metrics && (
-          <div>
-            <SectionLabel>Overview</SectionLabel>
-            <MetricBoard data={data.metrics} />
-          </div>
-        )}
-
-        {data.focus && (
-          <div>
-            <SectionLabel>Focus</SectionLabel>
-            <MarketCard data={data.focus} />
-          </div>
-        )}
-
-        {data.table && (
-          <div>
-            <SectionLabel>Watchlist</SectionLabel>
-            <DataTableCard data={data.table} />
-          </div>
-        )}
-
-        {data.heatmap && (
-          <div>
-            <SectionLabel>Market map</SectionLabel>
-            <HeatmapCard data={data.heatmap} />
-          </div>
-        )}
-
-        {charts.length > 0 && (
-          <div>
-            <SectionLabel>Analysis</SectionLabel>
-            <div className={charts.length > 1 ? 'grid gap-2 md:grid-cols-2' : ''}>
-              {charts.map((c, i) => <ChartCard key={i} data={c} />)}
-            </div>
-          </div>
-        )}
-
-        {news.length > 0 && (
-          <div>
-            <SectionLabel>News</SectionLabel>
-            <div className="divide-y divide-[var(--ds-hairline-soft)] rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface)]">
-              {news.slice(0, 6).map((n, i) => {
-                const inner = (
-                  <>
-                    <Newspaper className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--ds-muted)]" />
-                    <div className="min-w-0">
-                      <div className="truncate text-xs font-semibold text-[var(--ds-ink)] transition-colors duration-200 group-hover:text-blue-600">{n.title}</div>
-                      {(n.source || n.publishedAt) && (
-                        <div className="text-[10px] text-[var(--ds-muted)]">
-                          {n.source}
-                          {n.source && n.publishedAt ? ' · ' : ''}
-                          {n.publishedAt ? relativeTime(n.publishedAt) : ''}
-                        </div>
-                      )}
-                    </div>
-                  </>
-                );
-                return n.url ? (
-                  <a key={i} href={n.url} target="_blank" rel="noopener noreferrer" className="group flex items-start gap-2 px-3 py-2 transition-colors duration-200 hover:bg-[var(--ds-well)]">
-                    {inner}
-                  </a>
-                ) : (
-                  <div key={i} className="group flex items-start gap-2 px-3 py-2">{inner}</div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+    <Surface
+      header={<><SurfaceTitle>{title}</SurfaceTitle>{data.subtitle ? <p className={cn('m-0', WIDGET_LABEL)}>{data.subtitle}</p> : null}</>}
+      footer={
+        data.stamp || data.asOf || data.missing?.length ? (
+          <>
+            {data.stamp ? <StampLine stamp={data.stamp} /> : <GlanceMeta items={[data.asOf]} />}
+            <MissingLine names={data.missing} />
+          </>
+        ) : undefined
+      }
+    >
+      <Sections>
+        {markets.length ? (
+          <SurfaceBody>
+            <Glance>
+              <LinkGroup>
+                <PeekLine className={cn('m-0', WIDGET_BODY)}>{say || 'Since the previous close'}</PeekLine>
+                <GlanceQuotes lines={markets} className="mt-1.5" />
+              </LinkGroup>
+            </Glance>
+          </SurfaceBody>
+        ) : null}
+        {focus ? <MarketCard data={focus} brief /> : null}
+        {watched.length || headlines ? (
+          <SurfaceBody className="pt-[var(--widget-pad)]">
+            <Glance>
+              <div className="mk-split">
+                {watched.length ? <Part title="Watched"><OpenQuotes lines={watched} open={open} onOpen={setOpen} /></Part> : null}
+                {headlines}
+              </div>
+            </Glance>
+          </SurfaceBody>
+        ) : null}
+        {data.table ? <DataTableCard data={data.table} /> : null}
+        {data.heatmap ? <HeatmapCard data={data.heatmap} brief /> : null}
+        {charts.map((chart, i) => <ChartCard key={`${chart.title ?? 'chart'}:${i}`} data={chart} />)}
+        {focus || watched.length > 1 ? (
+          <SurfaceBody className="pt-[var(--widget-pad)]">
+            <NextSteps
+              steps={[
+                focus && { label: `All about ${plainName(focus.name || focus.symbol)}`, icon: 'trend-up', ask: `How is ${focus.name || focus.symbol} (${focus.symbol}) doing?` },
+                watched.length > 1 && { label: 'Compare the watched ones', icon: 'balance', ask: `Compare ${watch.slice(0, 5).map((w) => w.symbol).join(', ')} over the past year` }
+              ]}
+            />
+          </SurfaceBody>
+        ) : null}
+      </Sections>
+    </Surface>
   );
 };

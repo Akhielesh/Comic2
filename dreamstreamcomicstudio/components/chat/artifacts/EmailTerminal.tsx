@@ -1,679 +1,285 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import {
-  Mail,
-  Inbox,
-  Search,
-  Star,
-  ExternalLink,
-  Reply,
-  Loader2,
-  Copy,
-  Check,
-  ArrowLeft,
-  RefreshCw,
-  X,
-  Paperclip,
-  Download,
-  Image as ImageIcon,
-  Eye,
-  EyeOff,
-  SlidersHorizontal
-} from 'lucide-react';
-import type { EmailInboxArtifact, EmailMessage, EmailAttachment, EmailCategory } from '../../../apiTypes';
-import { Surface, SurfaceTitle, SurfaceSubtitle, useCompact, relativeTime } from './kit';
-import { HUE_MARK } from '../studioDesign';
-import { fetchEmails, fetchEmailBody, fetchAttachment } from '../../../services/emailApi';
-import { EmailHtmlView, b64urlToDataUrl, hasRemoteImages } from './EmailHtmlView';
+// The mail as a list of what to do: who wants an answer and what they ask, what is due, what is still open on the other
+// side, and the rest to read. The small view names the people who wait. The full one opens a conversation in its place,
+// drafts the answer in the chat, and searches all the mail there is. The sorting is done here, from the words of each mail
+// (shared/mail/needs.ts), and every group shows the words it went by.
+import React, { useMemo, useRef, useState } from 'react';
+import type { EmailCategory, EmailInboxArtifact } from '../../../apiTypes';
+import { cn } from '../../../lib/utils';
+import { clip, dueWords, mailLead, type MailNeed } from '../../../shared/mail/needs';
+import { changeEmail } from '../../../services/emailApi';
+import { Button, Collapse, Menu, MenuCheckboxItem, MenuContent, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, SearchField, toast } from '../../ds';
+import { Icon } from '../../icons';
+import { FOCUS_RING, INK, MUTED, RADIUS_CONTROL, WIDGET_BODY, WIDGET_CAPTION, WIDGET_LABEL, WIDGET_LEAD, WIDGET_TITLE, WIDGET_VALUE } from '../studioDesign';
+import { useMinute } from './clocks/useMinute';
+import { Glance, GlanceMeta, Surface, SurfaceBody, SurfaceTitle, useCardFrame, useCompact, useWidgetView } from './kit';
+import { MailThread, type MailAction } from './mail/MailThread';
+import { useMailbox, type Mailbox } from './mail/useMailbox';
+import { howLong, inOrder, sortedMail, today, whenCame, type SortedMail } from './mail/words';
+import './mail/mail.css';
 
-// The premium email "terminal" — a smart, interactive inbox rendered in chat or on a board.
-//  • Category tabs (Primary by default → hides promotions/social/updates) + filters
-//    (Unread / Starred / Attachments). Free-text search spans ALL mail.
-//  • Master-detail when wide: list ⇄ a reading pane that renders the email's TRUE HTML
-//    (sandboxed iframe, inline images resolved, remote images one-click, real links) with
-//    an attachments rail; plain-text fallback otherwise.
-//  • Multi-account aggregation: when the artifact is `aggregated`, the list merges every
-//    connected Gmail account (each row tagged) and reads use the row's own connection.
-//  • Smart compact glance. All reads go through the AUTHENTICATED per-connection email API.
-
-const SPLIT_MIN_WIDTH = 560;
-const PAGE = 25;
-const MAX_INLINE_IMAGES = 24;
-
-const enc = (s: string): string => encodeURIComponent(s || '');
-
-const replyUrl = (e: EmailMessage): string => {
-  const to = e.from?.email || '';
-  const subject = /^re:/i.test(e.subject || '') ? e.subject || '' : `Re: ${e.subject || ''}`;
-  return `https://mail.google.com/mail/?view=cm&fs=1&to=${enc(to)}&su=${enc(subject)}`;
-};
-
-const senderName = (e: EmailMessage): string => e.from?.name || e.from?.email || '(unknown sender)';
-
-const CATEGORIES: { id: EmailCategory; label: string }[] = [
-  { id: 'primary', label: 'Primary' },
-  { id: 'social', label: 'Social' },
-  { id: 'promotions', label: 'Promotions' },
-  { id: 'updates', label: 'Updates' },
-  { id: 'forums', label: 'Forums' }
+const GROUPS: readonly { need: MailNeed; title: string }[] = [
+  { need: 'answer', title: 'To answer' },
+  { need: 'pay', title: 'To pay' },
+  { need: 'wait', title: 'Waiting for others' },
+  { need: 'read', title: 'To read' }
 ];
-// The category dot tells categories apart (the colour layer's job 1): primary in ink, the
-// rest on hue marks by slot, always beside the category's name or title.
-const CAT_DOT: Record<EmailCategory, string> = {
-  primary: 'bg-[var(--ds-ink)]',
-  social: HUE_MARK.dot[0],
-  promotions: HUE_MARK.dot[5],
-  updates: HUE_MARK.dot[6],
-  forums: HUE_MARK.dot[4]
-};
+const PLACES: readonly { id: EmailCategory | 'all'; label: string }[] = [
+  { id: 'primary', label: 'Main inbox' }, { id: 'updates', label: 'Updates' }, { id: 'social', label: 'Social' }, { id: 'promotions', label: 'Offers' }, { id: 'forums', label: 'Forums' }, { id: 'all', label: 'All mail' }
+];
+/** So many rows of a long group stand at once. */
+const FIRST = 8;
 
-const formatBytes = (n?: number): string => {
-  if (!n || n <= 0) return '';
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-};
+const keyOf = (m: SortedMail): string => `${m.mail.connectionId ?? ''}:${m.mail.id}`;
+const waits = (need: MailNeed): boolean => need === 'answer' || need === 'wait';
 
-const seededGradient = (seed: string): string => {
-  let h = 0;
-  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) % 360;
-  return `linear-gradient(135deg, hsl(${h} 48% 58%), hsl(${(h + 40) % 360} 48% 46%))`;
-};
-const initials = (s: string): string =>
-  (s || '?')
-    .replace(/[<>@].*$/, '')
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0])
-    .join('')
-    .toUpperCase() || '?';
-
-const Avatar: React.FC<{ email: EmailMessage; size?: number }> = ({ email, size = 28 }) => (
-  <span
-    className="flex shrink-0 items-center justify-center rounded-full font-semibold text-white"
-    style={{ width: size, height: size, fontSize: size * 0.36, background: seededGradient(email.from?.email || senderName(email)) }}
-    aria-hidden
-  >
-    {initials(senderName(email))}
-  </span>
-);
-
-// ── Full-message reader (HTML true-form + attachments + inline images). ──────────
-interface FullState {
-  id: string;
-  loading: boolean;
-  full: EmailMessage | null;
-  error: boolean;
-}
-const useEmailFull = (connectionId: string, email: EmailMessage | undefined): FullState => {
-  const [state, setState] = useState<FullState>(() => ({ id: email?.id || '', loading: false, full: email?.html !== undefined ? email : null, error: false }));
-  useEffect(() => {
-    if (!email) return;
-    // Already hydrated (gallery demo / pre-loaded) → use as-is.
-    if (email.html !== undefined && email.html !== null) {
-      setState({ id: email.id, loading: false, full: email, error: false });
-      return;
-    }
-    let active = true;
-    setState({ id: email.id, loading: true, full: null, error: false });
-    fetchEmailBody(connectionId, email.id)
-      .then((full) => active && setState({ id: email.id, loading: false, full, error: false }))
-      .catch(() => active && setState({ id: email.id, loading: false, full: null, error: true }));
-    return () => {
-      active = false;
-    };
-  }, [connectionId, email?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (email && state.id !== email.id) return { id: email.id, loading: true, full: null, error: false };
-  return state;
-};
-
-const AttachmentChip: React.FC<{ connectionId: string; messageId: string; att: EmailAttachment }> = ({ connectionId, messageId, att }) => {
-  const [busy, setBusy] = useState(false);
-  const isImage = att.mimeType.startsWith('image/');
-  const download = async () => {
-    setBusy(true);
-    try {
-      const res = await fetchAttachment(connectionId, messageId, att.attachmentId);
-      const url = b64urlToDataUrl(res.data, att.mimeType);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = att.filename || 'attachment';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-    } catch {
-      /* ignore — best effort */
-    } finally {
-      setBusy(false);
-    }
-  };
+/** What the row says beside the name: the question, the amount and its day, or the subject. */
+const Says: React.FC<{ item: SortedMail; now: number; short?: boolean }> = ({ item: { mail, sort }, now, short }) => {
+  if (sort.need === 'pay') {
+    return (
+      <span className="block truncate" dir="auto">
+        {sort.amount ? <span className="font-semibold tabular-nums">{sort.amount}</span> : null}
+        {sort.due ? `${sort.amount ? ', ' : ''}${dueWords(sort.due, today(now))}` : ''}
+        {short ? null : <span className={cn('ms-2', MUTED)}>{mail.subject}</span>}
+      </span>
+    );
+  }
+  if (sort.words) return <span className={cn('block', short ? 'truncate' : 'line-clamp-2')} dir="auto">{sort.words}</span>;
   return (
-    <button
-      type="button"
-      onClick={download}
-      disabled={busy}
-      title={`${att.filename}${att.size ? ` · ${formatBytes(att.size)}` : ''}`}
-      className="inline-flex max-w-[12rem] items-center gap-1.5 rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2 py-1 text-[11px] text-[var(--ds-ink)] transition-colors hover:bg-[var(--ds-hover)] disabled:opacity-60"
-    >
-      {busy ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : isImage ? <ImageIcon className="h-3.5 w-3.5 shrink-0 text-[var(--ds-muted)]" /> : <Paperclip className="h-3.5 w-3.5 shrink-0 text-[var(--ds-muted)]" />}
-      <span className="truncate">{att.filename}</span>
-      {att.size ? <span className="shrink-0 text-[var(--ds-faint)]">{formatBytes(att.size)}</span> : null}
-      <Download className="h-3 w-3 shrink-0 text-[var(--ds-faint)]" />
-    </button>
+    <span className="block truncate" dir="auto">
+      {mail.subject}
+      {mail.snippet && !short ? <span className={cn('ms-2', MUTED)}>{mail.snippet}</span> : null}
+    </span>
   );
 };
 
-const ReaderPane: React.FC<{ connectionId: string; email: EmailMessage; onBack?: () => void }> = ({ connectionId, email, onBack }) => {
-  const { loading, full, error } = useEmailFull(connectionId, email);
-  const [copied, setCopied] = useState(false);
-  const [showRemote, setShowRemote] = useState(false);
-  const [cidMap, setCidMap] = useState<Record<string, string>>({});
+const when = ({ mail, sort }: SortedMail, now: number): string => (waits(sort.need) ? howLong(mail.date, now) : whenCame(mail.date, now));
 
-  const html = full?.html || null;
-  const text = full?.text || full?.body || null;
-  const attachments = full?.attachments || [];
-  const downloadable = attachments.filter((a) => !a.inline);
-  const inline = attachments.filter((a) => a.inline && a.contentId);
-  const remotePossible = !!html && hasRemoteImages(html);
+const RowInside: React.FC<{ item: SortedMail; now: number; share?: number; short?: boolean }> = ({ item, now, share, short }) => (
+  <>
+    <span className={cn('mail-who flex min-w-0 items-center gap-1.5', WIDGET_BODY, item.mail.unread && 'font-semibold')}>
+      <span className="truncate" dir="auto">{item.who}</span>
+      {item.mail.unread ? <span className="sr-only">, not read yet</span> : null}
+      {item.mail.hasAttachments ? <Icon name="attachment" size={16} title="with files" className={MUTED} /> : null}
+    </span>
+    <span className={cn('mail-says', WIDGET_BODY)}><Says item={item} now={now} short={short} /></span>
+    {share !== undefined ? <span aria-hidden="true" className="mail-wait"><span style={{ width: `${Math.round(share * 100)}%` }} /></span> : null}
+    <span className={cn('mail-when', WIDGET_LABEL)}>{when(item, now)}</span>
+  </>
+);
 
-  // Reset per-message view state + resolve inline (cid:) images to data URLs.
-  useEffect(() => {
-    setShowRemote(false);
-    setCidMap({});
-    if (!inline.length) return;
-    let active = true;
-    Promise.all(
-      inline.slice(0, MAX_INLINE_IMAGES).map(async (a) => {
-        try {
-          const res = await fetchAttachment(connectionId, email.id, a.attachmentId);
-          return [a.contentId as string, b64urlToDataUrl(res.data, a.mimeType)] as const;
-        } catch {
-          return null;
-        }
-      })
-    ).then((pairs) => {
-      if (!active) return;
-      const map: Record<string, string> = {};
-      for (const p of pairs) if (p) map[p[0]] = p[1];
-      setCidMap(map);
-    });
-    return () => {
-      active = false;
-    };
-  }, [connectionId, email.id, full?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+const useSorted = (data: EmailInboxArtifact, box: Mailbox, aside: readonly string[]) =>
+  useMemo(() => {
+    const waiting = box.atStart ? (data.waiting ?? []).map((m) => ({ ...m, lastFromMe: true })) : [];
+    // A conversation of one's own that somebody still owes an answer stands once, among the ones that wait.
+    const own = new Set(waiting.map((m) => m.threadId).filter(Boolean));
+    const all = [...box.emails.filter((m) => !m.threadId || !own.has(m.threadId)), ...waiting.map(sortedMail).filter((m) => m.sort.need === 'wait').map((m) => m.mail)].map(sortedMail);
+    return { all, shown: all.filter((m) => !aside.includes(keyOf(m))).sort(inOrder) };
+  }, [data.waiting, box.emails, box.atStart, aside]);
 
-  const copy = useCallback(() => {
-    const t = `${email.subject}\n\n${text || email.snippet || ''}`;
-    void navigator.clipboard?.writeText(t).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1400);
-    });
-  }, [email, text]);
-
+const Glimpse: React.FC<{ data: EmailInboxArtifact; box: Mailbox; items: readonly SortedMail[]; now: number }> = ({ data, box, items, now }) => {
+  const { showAll, expand } = useCardFrame();
+  const [, setOpen] = useWidgetView<string | null>('mail-open', null);
+  const open = showAll ?? expand;
+  const answers = items.filter((m) => m.sort.need === 'answer');
+  const doing = items.filter((m) => m.sort.need === 'answer' || m.sort.need === 'pay');
+  const rows = (doing.length ? doing : items).slice(0, 3);
+  const bills = items.filter((m) => m.sort.need === 'pay' && !rows.includes(m));
+  const more = answers.length - rows.filter((m) => m.sort.need === 'answer').length;
+  const reading = items.filter((m) => m.sort.need === 'read' && !rows.includes(m)).length;
+  const third = rows[2]?.sort.need === 'answer' ? 1 : 0;
   return (
-    <div className="flex min-w-0 flex-1 flex-col">
-      <div className="flex items-start gap-2 border-b border-[var(--ds-hairline-soft)] px-4 py-3">
-        {onBack && (
-          <button onClick={onBack} className="-ml-1 mt-0.5 shrink-0 rounded-lg p-1 text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]" aria-label="Back to list">
-            <ArrowLeft className="h-4 w-4" />
-          </button>
-        )}
-        <Avatar email={email} size={34} />
-        <div className="min-w-0 flex-1">
-          <h3 className="text-[15px] font-semibold leading-snug tracking-tight text-[var(--ds-ink)]">{email.subject}</h3>
-          <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-[var(--ds-muted)]">
-            <span className="font-medium text-[var(--ds-ink)]">{senderName(email)}</span>
-            {email.from?.email && email.from.email !== senderName(email) && <span className="truncate">&lt;{email.from.email}&gt;</span>}
-            {email.account && <span className="rounded bg-[var(--ds-well)] px-1 text-[9px]">{email.account}</span>}
-            {email.date && <span className="shrink-0">· {new Date(email.date).toLocaleString()}</span>}
-          </p>
-          {email.to && <p className="mt-0.5 truncate text-[10px] text-[var(--ds-faint)]">to {email.to}</p>}
-        </div>
-        {remotePossible && (
-          <button
-            onClick={() => setShowRemote((v) => !v)}
-            title={showRemote ? 'Hide remote images' : 'Show remote images (senders may track opens)'}
-            className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2 py-1 text-[10px] font-medium text-[var(--ds-muted)] transition-colors hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]"
-          >
-            {showRemote ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-            {showRemote ? 'Hide images' : 'Show images'}
-          </button>
-        )}
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
-        {loading ? (
-          <div role="status" aria-label="Loading message" className="space-y-2.5 px-4 py-3">
-            <div className="studio-shimmer h-3.5 w-full rounded" />
-            <div className="studio-shimmer h-3.5 w-[92%] rounded" />
-            <div className="studio-shimmer h-40 w-full rounded-lg" />
-            <div className="studio-shimmer h-3.5 w-3/4 rounded" />
-          </div>
-        ) : html ? (
-          <div className="px-3 py-3">
-            <EmailHtmlView html={html} cidMap={cidMap} showRemote={showRemote} />
-          </div>
-        ) : text ? (
-          <pre className="whitespace-pre-wrap break-words px-4 py-3 font-sans text-[13px] leading-relaxed text-[var(--ds-ink)] opacity-90">{text}</pre>
-        ) : (
-          <div className="px-4 py-3">
-            {email.snippet && <p className="text-[13px] leading-relaxed text-[var(--ds-ink)] opacity-90">{email.snippet}</p>}
-            <div className={`${email.snippet ? 'mt-3' : ''} rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-well)] px-3 py-2 text-[12px] text-[var(--ds-muted)]`}>
-              {error ? "Couldn't load the full message here." : 'No preview available.'}{' '}
-              <a href={email.url} target="_blank" rel="noopener noreferrer" className="font-medium text-[var(--ds-accent)] hover:underline">
-                Open in Gmail ↗
-              </a>
-            </div>
-          </div>
-        )}
-
-        {downloadable.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 border-t border-[var(--ds-hairline-soft)] px-4 py-2.5">
-            <span className="flex w-full items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--ds-faint)]">
-              <Paperclip className="h-3 w-3" /> {downloadable.length} attachment{downloadable.length === 1 ? '' : 's'}
-            </span>
-            {downloadable.map((a) => (
-              <AttachmentChip key={a.attachmentId} connectionId={connectionId} messageId={email.id} att={a} />
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="flex items-center gap-1.5 border-t border-[var(--ds-hairline-soft)] px-3 py-2">
-        <a href={email.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--ds-ink)] transition-colors hover:bg-[var(--ds-hover)]">
-          <ExternalLink className="h-3.5 w-3.5" /> Open
-        </a>
-        <a href={replyUrl(email)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--ds-ink)] transition-colors hover:bg-[var(--ds-hover)]">
-          <Reply className="h-3.5 w-3.5" /> Reply
-        </a>
-        <button onClick={copy} className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--ds-muted)] transition-colors hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]">
-          {copied ? <Check className="h-3.5 w-3.5 text-[var(--ds-success-text)]" /> : <Copy className="h-3.5 w-3.5" />} {copied ? 'Copied' : 'Copy'}
-        </button>
-      </div>
+    <div className="mail-glance">
+      {answers.length ? <SurfaceTitle>Waiting for your answer</SurfaceTitle> : <p className={WIDGET_LEAD}>{mailLead(items.map((m) => ({ need: m.sort.need, name: m.who })), data.box)}</p>}
+      {rows.length ? (
+        <ul className="mail-list">
+          {rows.map((item) => (
+            <li key={keyOf(item)} className="min-w-0">
+              {open ? (
+                <button type="button" onClick={() => { setOpen(keyOf(item)); open(); }} className={cn('mail-row', RADIUS_CONTROL, FOCUS_RING)}><RowInside item={item} now={now} short /></button>
+              ) : (
+                <a href={item.mail.url} target="_blank" rel="noopener noreferrer" className={cn('mail-row', RADIUS_CONTROL, FOCUS_RING)}><RowInside item={item} now={now} short /></a>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <GlanceMeta items={[
+        // The third row stands only where there is room for it, and the line below counts what is not on show.
+        more + third > 0 ? <><span className="mail-narrow">{more + third} more to answer</span>{more > 0 ? <span className="mail-wide">{more} more to answer</span> : null}</> : null,
+        ...bills.slice(0, 1).map((m) => `${m.who}: ${[m.sort.amount, m.sort.due && dueWords(m.sort.due, today(now))].filter(Boolean).join(', ')}`),
+        reading > 0 ? `${reading} to read` : null,
+        box.accounts.length > 1 ? `${box.accounts.length} accounts` : null,
+        data.fetchedAt ? `Read ${whenCame(data.fetchedAt, now) === 'Yesterday' ? 'yesterday' : `at ${whenCame(data.fetchedAt, now)}`}` : null
+      ]} />
     </div>
   );
 };
 
-// ── List row ──────────────────────────────────────────────────────────────────────
-const Row: React.FC<{ email: EmailMessage; selected: boolean; showAccount: boolean; onSelect: () => void; rowRef?: (el: HTMLButtonElement | null) => void }> = ({
-  email,
-  selected,
-  showAccount,
-  onSelect,
-  rowRef
-}) => (
-  <li role="presentation">
-    <button
-      type="button"
-      role="option"
-      aria-selected={selected}
-      ref={rowRef}
-      onClick={onSelect}
-      className={`relative flex w-full items-start gap-2.5 py-2 pl-3.5 pr-3 text-left transition-colors duration-150 ${selected ? 'bg-[var(--ds-well)]' : 'hover:bg-[var(--ds-hover)]'}`}
-    >
-      {selected && <span aria-hidden className="absolute bottom-1.5 left-0 top-1.5 w-[2px] rounded-r-full bg-[var(--ds-accent)]" />}
-      {email.unread && <span aria-hidden className="absolute left-1 top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-[var(--ds-accent)]" />}
-      <Avatar email={email} size={30} />
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center justify-between gap-2">
-          <span className={`truncate text-[12px] text-[var(--ds-ink)] ${email.unread ? 'font-semibold' : 'font-medium'}`}>{senderName(email)}</span>
-          <span className="flex shrink-0 items-center gap-1.5 text-[10px] text-[var(--ds-muted)]">
-            {email.hasAttachments && <Paperclip className="h-3 w-3" aria-label="Has attachments" />}
-            {email.starred && <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-label="Starred" />}
-            {email.date && <span className="tabular-nums">{relativeTime(email.date)}</span>}
-          </span>
-        </span>
-        <span className={`mt-0.5 block truncate text-[12px] ${email.unread ? 'font-medium text-[var(--ds-ink)]' : 'text-[var(--ds-muted)]'}`}>{email.subject}</span>
-        <span className="mt-0.5 flex items-center gap-1.5">
-          {email.category && <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${CAT_DOT[email.category]}`} title={email.category} />}
-          {showAccount && email.account && <span className="shrink-0 truncate text-[10px] text-[var(--ds-faint)]">{email.account}</span>}
-          {email.snippet && <span className="truncate text-[11px] text-[var(--ds-faint)]">{email.snippet}</span>}
-        </span>
-      </span>
-    </button>
-  </li>
-);
+const Group: React.FC<{ title: string; items: readonly SortedMail[]; now: number; longest: number; open: string | null; onOpen(key: string | null): void; panel(item: SortedMail): React.ReactNode; bare?: boolean }> = ({ title, items, now, longest, open, onOpen, panel, bare }) => {
+  const [all, setAll] = useState(false);
+  const rows = all ? items : items.slice(0, FIRST);
+  const scale = waits(items[0].sort.need) && longest > 0;
+  return (
+    <section className="min-w-0">
+      {bare ? null : <h3 className={cn(WIDGET_TITLE, 'mb-1')}>{title}</h3>}
+      <ul className="mail-list" data-waits={scale || undefined}>
+        {rows.map((item) => {
+          const key = keyOf(item);
+          const on = open === key;
+          return (
+            <li key={key} className="min-w-0">
+              <button type="button" data-mail-row="" aria-expanded={on} onClick={() => onOpen(on ? null : key)} className={cn('mail-row', RADIUS_CONTROL, FOCUS_RING)}>
+                <RowInside item={item} now={now} share={scale ? Math.max(0.02, (now - Date.parse(item.mail.date ?? '')) / longest) : undefined} />
+              </button>
+              <Collapse open={on}>{panel(item)}</Collapse>
+            </li>
+          );
+        })}
+      </ul>
+      {items.length > FIRST ? <Button size="sm" variant="ghost" className="-ms-2.5 mt-1" aria-expanded={all} onClick={() => setAll((v) => !v)}>{all ? `Only the first ${FIRST}` : `Show all ${items.length}`}</Button> : null}
+    </section>
+  );
+};
 
-type FilterState = { unread: boolean; starred: boolean; attachments: boolean };
+const FilterMenu: React.FC<{ box: Mailbox }> = ({ box }) => {
+  const { view, setView, accounts } = box;
+  const on = [view.unread && 'not read', view.starred && 'with a star', view.files && 'with files'].filter(Boolean);
+  const place = PLACES.find((p) => p.id === view.category)?.label ?? 'Main inbox';
+  return (
+    <Menu>
+      <MenuTrigger asChild>
+        <Button variant="outline" size="default" aria-label={`What to show: ${[place, ...on].join(', ')}`} className="max-w-56">
+          <Icon name="filter" size={16} />{[place, ...on].join(', ')}
+        </Button>
+      </MenuTrigger>
+      <MenuContent align="end">
+        <MenuRadioGroup value={view.category} onValueChange={(category) => setView((v) => ({ ...v, query: '', category: category as EmailCategory | 'all' }))}>
+          {PLACES.map((p) => <MenuRadioItem key={p.id} value={p.id}>{p.label}</MenuRadioItem>)}
+        </MenuRadioGroup>
+        <MenuSeparator />
+        <MenuCheckboxItem checked={view.unread} onCheckedChange={(v) => setView((s) => ({ ...s, unread: Boolean(v) }))}>Not read yet</MenuCheckboxItem>
+        <MenuCheckboxItem checked={view.starred} onCheckedChange={(v) => setView((s) => ({ ...s, starred: Boolean(v) }))}>With a star</MenuCheckboxItem>
+        <MenuCheckboxItem checked={view.files} onCheckedChange={(v) => setView((s) => ({ ...s, files: Boolean(v) }))}>With files</MenuCheckboxItem>
+        {accounts.length > 1 ? (
+          <>
+            <MenuSeparator />
+            <MenuLabel>Account</MenuLabel>
+            <MenuRadioGroup value={view.account} onValueChange={(account) => setView((v) => ({ ...v, account }))}>
+              <MenuRadioItem value="all">All accounts</MenuRadioItem>
+              {accounts.map((a) => <MenuRadioItem key={a.connectionId} value={a.connectionId}>{a.account || a.label || 'Account'}</MenuRadioItem>)}
+            </MenuRadioGroup>
+          </>
+        ) : null}
+      </MenuContent>
+    </Menu>
+  );
+};
+
+/** What an action did, and the one that takes it back. */
+const DONE: Record<MailAction, { said: string; back: Parameters<typeof changeEmail>[1] }> = {
+  archive: { said: 'Archived in Gmail', back: 'unarchive' },
+  read: { said: 'Marked as read in Gmail', back: 'unread' },
+  unread: { said: 'Marked as unread in Gmail', back: 'read' },
+  star: { said: 'Star put on it in Gmail', back: 'unstar' },
+  unstar: { said: 'Star taken off in Gmail', back: 'star' }
+};
+
+const Desk: React.FC<{ data: EmailInboxArtifact; box: Mailbox; all: readonly SortedMail[]; items: readonly SortedMail[]; now: number; aside: readonly string[]; setAside(next: (prev: string[]) => string[]): void }> = ({ data, box, all, items, now, aside, setAside }) => {
+  const { view, setView, state, atStart } = box;
+  const [open, setOpen] = useWidgetView<string | null>('mail-open', null);
+  const [changed, setChanged] = useWidgetView<Record<string, Partial<SortedMail['mail']>>>('mail-changed', {});
+  const list = useRef<HTMLDivElement>(null);
+  const searching = Boolean(view.query.trim());
+  const shown = items.map((m) => (changed[keyOf(m)] ? { ...m, mail: { ...m.mail, ...changed[keyOf(m)] } } : m));
+  // One mail alone needs no press to be read.
+  const at = open ?? (all.length === 1 ? keyOf(all[0]) : null);
+  // One bar alone says nothing, so the scale is there from two on.
+  const waited = shown.filter((m) => waits(m.sort.need)).map((m) => now - Date.parse(m.mail.date ?? '')).filter(Number.isFinite);
+  const longest = waited.length > 1 ? Math.max(...waited) : 0;
+
+  const putAside = (key: string, title: string, message?: string, undo?: () => void) => {
+    setAside((prev) => [...prev, key]);
+    if (at === key) setOpen(null);
+    toast({ title, message, action: { label: 'Undo', onClick: () => { setAside((prev) => prev.filter((k) => k !== key)); undo?.(); } } });
+  };
+  const change = (item: SortedMail) => (action: MailAction) => {
+    const key = keyOf(item);
+    const id = item.mail.id;
+    const conn = item.mail.connectionId || data.connectionId;
+    const apply = (a: string) => {
+      if (a === 'read' || a === 'unread') setChanged((c) => ({ ...c, [key]: { ...c[key], unread: a === 'unread' } }));
+      if (a === 'star' || a === 'unstar') setChanged((c) => ({ ...c, [key]: { ...c[key], starred: a === 'star' } }));
+    };
+    const failed = () => toast({ title: 'Nothing was changed', message: 'Gmail did not take it just now. Try again in a moment.', tone: 'error' });
+    changeEmail(conn, action, id).then(() => {
+      const { said, back } = DONE[action];
+      const undo = () => void changeEmail(conn, back, id).then(() => apply(back), failed);
+      if (action === 'archive') putAside(key, said, undefined, undo);
+      else {
+        apply(action);
+        toast({ title: said, action: { label: 'Undo', onClick: undo } });
+      }
+    }, failed);
+  };
+  const panel = (item: SortedMail) => (
+    <MailThread item={item} connectionId={item.mail.connectionId || data.connectionId} now={now} onChange={data.canModify ? change(item) : undefined} onAside={() => putAside(keyOf(item), 'Set aside here', 'It stays in your mail.')} />
+  );
+  /** Up and down go from mail to mail. */
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const rows = [...(list.current?.querySelectorAll<HTMLElement>('[data-mail-row]') ?? [])];
+    const i = rows.indexOf(document.activeElement as HTMLElement);
+    const next = rows[i + (e.key === 'ArrowDown' ? 1 : -1)];
+    if (i < 0 || !next) return;
+    e.preventDefault();
+    next.focus();
+  };
+  const groups = GROUPS.map((g) => ({ ...g, items: shown.filter((m) => m.sort.need === g.need) })).filter((g) => g.items.length);
+  const place = PLACES.find((p) => p.id === view.category)?.label.toLocaleLowerCase();
+  const lead = searching
+    ? shown.length ? `${shown.length}${box.cursor ? ' or more' : ''} ${shown.length === 1 ? 'mail' : 'mails'} with “${clip(view.query.trim(), 40)}”.` : state === 'reading' ? `Looking for “${clip(view.query.trim(), 40)}”.` : `No mail with “${clip(view.query.trim(), 40)}”.`
+    : atStart || shown.length ? mailLead(shown.map((m) => ({ need: m.sort.need, name: m.who })), data.box) : state === 'reading' ? 'Reading your mail.' : `Nothing here in ${place}.`;
+  return (
+    <div className="grid min-w-0 gap-5">
+      <div className="grid min-w-0 gap-3">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <SurfaceTitle>{data.box === 'unread' ? 'Unread mail' : 'Your mail'}</SurfaceTitle>
+          <div className="mail-tools flex min-w-0 flex-1 items-center justify-end gap-2">
+            <SearchField className="mail-search min-w-0 flex-1" label="Search all your mail" placeholder="Search all mail" value={view.query} onChange={(query) => setView((v) => ({ ...v, query }))} maxLength={120} />
+            <FilterMenu box={box} />
+          </div>
+        </div>
+        <p className={WIDGET_LEAD} aria-live="polite">{lead}</p>
+        {state === 'failed' ? <p className={cn('m-0', WIDGET_LABEL)}>Your mail did not answer just now, so this is only what was read before.</p> : null}
+      </div>
+      <div ref={list} onKeyDown={onKeyDown} className="grid min-w-0 gap-5">
+        {searching && shown.length ? <Group bare title="Found" items={[...shown].sort((a, b) => (b.mail.date ?? '').localeCompare(a.mail.date ?? ''))} now={now} longest={0} open={at} onOpen={setOpen} panel={panel} /> : null}
+        {searching ? null : groups.map((g) => <Group key={g.need} title={g.title} items={g.items} now={now} longest={longest} open={at} onOpen={setOpen} panel={panel} />)}
+      </div>
+      <div className="grid min-w-0 gap-1">
+        {box.cursor ? <Button size="sm" variant="outline" className="mb-2 justify-self-start" loading={box.readingOlder} onClick={box.readOlder}>Older mail</Button> : null}
+        {aside.length ? <p className={cn('m-0', WIDGET_LABEL)}>{aside.length} set aside. <button type="button" onClick={() => setAside(() => [])} className={cn('underline underline-offset-2', INK, RADIUS_CONTROL, FOCUS_RING)}>Show {aside.length === 1 ? 'it' : 'them'} again</button></p> : null}
+        <p className={cn('m-0', WIDGET_CAPTION)}>
+          {data.fetchedAt ? `Read ${whenCame(data.fetchedAt, now) === 'Yesterday' ? 'yesterday' : `at ${whenCame(data.fetchedAt, now)}`} from ` : 'From '}
+          {box.accounts.length > 1 ? `${box.accounts.length} accounts` : box.accounts[0].account || box.accounts[0].label || 'your mail'}. Sorted by the words in each mail, so one can be in the wrong place.
+          {data.canModify ? '' : ' DreamStream can only read your mail: answers are sent by you, in Gmail.'}
+        </p>
+      </div>
+    </div>
+  );
+};
 
 export const EmailTerminal: React.FC<{ data: EmailInboxArtifact }> = ({ data }) => {
   const compact = useCompact();
-  const accounts = useMemo(
-    () => (data.aggregated && data.accounts?.length ? data.accounts : [{ connectionId: data.connectionId, account: data.account || '', label: data.accountLabel }]),
-    [data]
-  );
-  const aggregated = !!data.aggregated && accounts.length > 1;
-
-  const [category, setCategory] = useState<EmailCategory | 'all'>(data.category ?? 'primary');
-  const [filters, setFilters] = useState<FilterState>({ unread: data.box === 'unread', starred: false, attachments: false });
-  const [query, setQuery] = useState(data.query || '');
-  const [accountFilter, setAccountFilter] = useState<string>('all');
-  const [showFilters, setShowFilters] = useState(false);
-
-  const [emails, setEmails] = useState<EmailMessage[]>(data.emails || []);
-  const [cursor, setCursor] = useState<string | null>(aggregated ? null : data.nextCursor ?? null);
-  const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(data.emails?.[0]?.id ?? null);
-  const [mobileReading, setMobileReading] = useState(false);
-
-  // Build the Gmail query from the active category + filters + free-text search.
-  const buildQuery = useCallback((): string => {
-    const parts: string[] = [];
-    const q = query.trim();
-    if (q) parts.push(q); // free text searches ALL mail
-    else if (category !== 'all') parts.push(`category:${category}`);
-    if (filters.unread) parts.push('is:unread');
-    if (filters.starred) parts.push('is:starred');
-    if (filters.attachments) parts.push('has:attachment');
-    return parts.join(' ');
-  }, [query, category, filters]);
-
-  const load = useCallback(
-    async (append: boolean) => {
-      const q = buildQuery();
-      const targets = (accountFilter === 'all' ? accounts : accounts.filter((a) => a.connectionId === accountFilter));
-      append ? setLoadingMore(true) : setLoading(true);
-      setErr(null);
-      try {
-        const perAccount = await Promise.all(
-          targets.map((t) =>
-            fetchEmails(t.connectionId, { box: q ? 'search' : data.box === 'unread' ? 'unread' : 'inbox', q, max: PAGE, cursor: append && !aggregated ? cursor : null })
-              .then((r) => ({ t, r }))
-              .catch(() => ({ t, r: { box: data.box, emails: [] as EmailMessage[], nextCursor: null } }))
-          )
-        );
-        const tagged = perAccount.flatMap(({ t, r }) =>
-          r.emails.map((e) => ({ ...e, connectionId: t.connectionId, account: aggregated ? t.account || t.label || '' : e.account }))
-        );
-        const merged = aggregated
-          ? tagged.sort((a, b) => (b.date || '').localeCompare(a.date || ''))
-          : tagged;
-        setEmails((prev) => (append ? [...prev, ...merged] : merged));
-        // Paging is single-account only (cross-account cursors don't merge cleanly).
-        setCursor(aggregated ? null : perAccount[0]?.r.nextCursor ?? null);
-        if (!append) setSelectedId(merged[0]?.id ?? null);
-      } catch (e) {
-        setErr((e as Error)?.message || 'Could not load messages');
-      } finally {
-        append ? setLoadingMore(false) : setLoading(false);
-      }
-    },
-    [buildQuery, accounts, accountFilter, aggregated, cursor, data.box]
-  );
-
-  // Debounced reload when category / filters / search / account change (skip first render —
-  // the artifact already shipped the first page).
-  const firstRun = useRef(true);
-  useEffect(() => {
-    if (firstRun.current) {
-      firstRun.current = false;
-      return;
-    }
-    const t = setTimeout(() => void load(false), 300);
-    return () => clearTimeout(t);
-  }, [category, filters, query, accountFilter]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // ── Width-aware split. ──────────────────────────────────────────────────────────
-  const shellRef = useRef<HTMLDivElement>(null);
-  const [wide, setWide] = useState(false);
-  useLayoutEffect(() => {
-    if (compact) return;
-    const el = shellRef.current;
-    if (!el) return;
-    const update = (w: number) => setWide(w >= SPLIT_MIN_WIDTH);
-    update(el.getBoundingClientRect().width);
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver((entries) => {
-      const w = entries[0]?.contentRect?.width;
-      if (typeof w === 'number') update(w);
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [compact]);
-
-  const selectedIndex = Math.max(0, emails.findIndex((e) => e.id === selectedId));
-  const selected = emails[selectedIndex];
-  const selectedConnId = selected?.connectionId || data.connectionId;
-  const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const unreadCount = useMemo(() => emails.filter((e) => e.unread).length, [emails]);
-
-  const moveSelection = (delta: number) => {
-    if (!emails.length) return;
-    const next = Math.min(emails.length - 1, Math.max(0, selectedIndex + delta));
-    if (next === selectedIndex) return;
-    setSelectedId(emails[next].id);
-    rowRefs.current[next]?.scrollIntoView?.({ block: 'nearest' });
-  };
-  const onListKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      moveSelection(1);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      moveSelection(-1);
-    }
-  };
-
-  const accountLabel = aggregated ? `${accounts.length} accounts` : data.accountLabel || data.account || 'Gmail';
-  const title = filters.unread && category === 'primary' && !query ? 'Unread' : 'Inbox';
-
-  // ── Compact glance (smart: category dot, unread, attachment). ───────────────────
-  if (compact) {
-    return (
-      <Surface
-        header={
-          <span className="flex min-w-0 items-center gap-1.5">
-            <Mail className="h-3.5 w-3.5 shrink-0 text-[var(--ds-muted)]" />
-            <SurfaceTitle>{title}</SurfaceTitle>
-          </span>
-        }
-        right={<SurfaceSubtitle>{unreadCount ? `${unreadCount} unread` : `${emails.length}`}</SurfaceSubtitle>}
-      >
-        <ul className="studio-stagger divide-y divide-[var(--ds-hairline-soft)] border-t border-[var(--ds-hairline-soft)]">
-          {emails.slice(0, 6).map((e) => (
-            <li key={`${e.connectionId || ''}:${e.id}`}>
-              <a href={e.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 px-3 py-1.5 transition-colors hover:bg-[var(--ds-well)]">
-                {e.category && <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${CAT_DOT[e.category]}`} aria-hidden="true" />}
-                <Avatar email={e} size={20} />
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center justify-between gap-2">
-                    <span className={`truncate text-[12px] text-[var(--ds-ink)] ${e.unread ? 'font-semibold' : 'font-medium'}`}>{senderName(e)}</span>
-                    {e.date && <span className="shrink-0 text-[9px] text-[var(--ds-muted)] tabular-nums">{relativeTime(e.date)}</span>}
-                  </span>
-                  <span className="block truncate text-[11px] text-[var(--ds-muted)]">{e.subject}</span>
-                </span>
-                {e.unread && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--ds-accent)]" />}
-              </a>
-            </li>
-          ))}
-          {emails.length === 0 && <li className="px-3 py-4 text-center text-[12px] text-[var(--ds-muted)]">No messages.</li>}
-        </ul>
-      </Surface>
-    );
-  }
-
-  const filterChip = (key: keyof FilterState, label: string, icon: React.ReactNode) => {
-    const on = filters[key];
-    return (
-      <button
-        onClick={() => setFilters((f) => ({ ...f, [key]: !f[key] }))}
-        aria-pressed={on}
-        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors ${
-          on ? 'border-transparent bg-[var(--ds-accent)] text-white' : 'border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]'
-        }`}
-      >
-        {icon}
-        {label}
-      </button>
-    );
-  };
-
-  const controls = (
-    <div className="flex shrink-0 flex-col gap-2 px-3 pb-2">
-      {/* Category tabs */}
-      <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
-        {CATEGORIES.map((c) => {
-          const active = c.id === category && !query.trim();
-          return (
-            <button
-              key={c.id}
-              onClick={() => {
-                setQuery('');
-                setCategory(c.id);
-              }}
-              aria-pressed={active}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
-                active ? 'border-transparent bg-[var(--ds-ink)] text-[var(--ds-canvas)]' : 'border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]'
-              }`}
-            >
-              <span className={`h-1.5 w-1.5 rounded-full ${CAT_DOT[c.id]}`} aria-hidden="true" />
-              {c.label}
-            </button>
-          );
-        })}
-        <button
-          onClick={() => setShowFilters((v) => !v)}
-          title="Filters"
-          aria-label="Filters"
-          aria-pressed={showFilters}
-          className={`ml-auto inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border transition-colors ${
-            showFilters || filters.unread || filters.starred || filters.attachments
-              ? 'border-transparent bg-[var(--ds-accent)] text-white'
-              : 'border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] text-[var(--ds-muted)] hover:bg-[var(--ds-hover)]'
-          }`}
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5" />
-        </button>
-        <button
-          onClick={() => void load(false)}
-          disabled={loading}
-          title="Refresh"
-          aria-label="Refresh"
-          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] text-[var(--ds-muted)] transition-colors hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-        </button>
-      </div>
-
-      {/* Filters row (expands) — quick toggles + account filter when aggregated */}
-      {showFilters && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {filterChip('unread', 'Unread', <Mail className="h-3 w-3" />)}
-          {filterChip('starred', 'Starred', <Star className="h-3 w-3" />)}
-          {filterChip('attachments', 'Attachments', <Paperclip className="h-3 w-3" />)}
-          {aggregated && (
-            <select
-              value={accountFilter}
-              onChange={(e) => setAccountFilter(e.target.value)}
-              className="ml-auto rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--ds-muted)] outline-none"
-            >
-              <option value="all">All accounts</option>
-              {accounts.map((a) => (
-                <option key={a.connectionId} value={a.connectionId}>{a.account || a.label || a.connectionId.slice(0, 6)}</option>
-              ))}
-            </select>
-          )}
-        </div>
-      )}
-
-      {/* Search */}
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ds-faint)]" />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search all mail (from:, subject:, has:attachment…)"
-          className="w-full rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] py-1.5 pl-8 pr-7 text-[12px] text-[var(--ds-ink)] outline-none placeholder:text-[var(--ds-faint)] focus:border-[var(--ds-focus)] focus:ring-1 focus:ring-[var(--ds-focus)]"
-        />
-        {query && (
-          <button onClick={() => setQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--ds-faint)] hover:text-[var(--ds-ink)]" aria-label="Clear search">
-            <X className="h-3.5 w-3.5" />
-          </button>
-        )}
-      </div>
-    </div>
-  );
-
-  const listEl = (
-    <ul
-      role="listbox"
-      aria-label="Messages"
-      className={`min-h-0 divide-y divide-[var(--ds-hairline-soft)] overflow-y-auto overscroll-auto [scrollbar-width:thin] ${wide ? 'w-[42%] min-w-[230px] shrink-0 border-r border-[var(--ds-hairline-soft)]' : 'flex-1'}`}
-    >
-      {emails.map((e, i) => (
-        <Row
-          key={`${e.connectionId || ''}:${e.id}`}
-          email={e}
-          showAccount={aggregated}
-          selected={wide && i === selectedIndex}
-          rowRef={(el) => {
-            rowRefs.current[i] = el;
-          }}
-          onSelect={() => {
-            setSelectedId(e.id);
-            if (!wide) setMobileReading(true);
-          }}
-        />
-      ))}
-      {emails.length === 0 && !loading && (
-        <li className="px-3 py-10 text-center text-[12px] text-[var(--ds-muted)]">
-          {err ? err : query.trim() ? `No messages match “${query.trim()}”.` : 'Nothing here — try another category.'}
-        </li>
-      )}
-      {cursor && (
-        <li>
-          <button
-            onClick={() => void load(true)}
-            disabled={loadingMore}
-            className="flex w-full items-center justify-center gap-1.5 py-2 text-[11px] font-semibold text-[var(--ds-muted)] transition-colors hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] disabled:opacity-60"
-          >
-            {loadingMore ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-            {loadingMore ? 'Loading…' : 'Load more'}
-          </button>
-        </li>
-      )}
-    </ul>
-  );
-
-  const headerRight = (
-    <span className="flex items-center gap-1.5">
-      {loading && <Loader2 className="h-3 w-3 animate-spin text-[var(--ds-muted)]" />}
-      <SurfaceSubtitle>{unreadCount ? `${unreadCount} unread · ${emails.length}` : `${emails.length}`}</SurfaceSubtitle>
-    </span>
-  );
-
+  const now = useMinute();
+  const box = useMailbox(data);
+  const [aside, setAside] = useWidgetView<string[]>('mail-aside', []);
+  const { all, shown } = useSorted(data, box, aside);
   return (
-    <div ref={shellRef} className="flex h-full max-h-full min-h-0 flex-col">
-      <Surface
-        className="flex min-h-0 flex-1 flex-col"
-        header={
-          <span className="flex min-w-0 items-center gap-1.5">
-            <Mail className="h-4 w-4 shrink-0 text-[var(--ds-accent)]" />
-            <SurfaceTitle>{title}</SurfaceTitle>
-            <span className="truncate text-[11px] text-[var(--ds-muted)]">· {accountLabel}</span>
-          </span>
-        }
-        right={headerRight}
-      >
-        {controls}
-        <div onKeyDown={onListKeyDown} className={`flex min-h-0 flex-[1_1_540px] border-t border-[var(--ds-hairline-soft)] ${loading ? 'opacity-60' : ''}`}>
-          {wide ? (
-            <>
-              {listEl}
-              {selected ? (
-                <ReaderPane connectionId={selectedConnId} email={selected} />
-              ) : (
-                <div className="flex flex-1 items-center justify-center p-6 text-center text-[12px] text-[var(--ds-muted)]">Select a message to read it here.</div>
-              )}
-            </>
-          ) : mobileReading && selected ? (
-            <ReaderPane connectionId={selectedConnId} email={selected} onBack={() => setMobileReading(false)} />
-          ) : (
-            listEl
-          )}
-        </div>
-      </Surface>
-    </div>
+    <Surface tone="plain">
+      <SurfaceBody>
+        <Glance>{compact ? <Glimpse data={data} box={box} items={shown} now={now} /> : <Desk data={data} box={box} all={all} items={shown} now={now} aside={aside} setAside={setAside} />}</Glance>
+      </SurfaceBody>
+    </Surface>
   );
 };

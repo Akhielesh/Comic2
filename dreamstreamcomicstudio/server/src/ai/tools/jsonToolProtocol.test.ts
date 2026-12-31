@@ -64,6 +64,17 @@ describe('extractToolCall', () => {
   });
 });
 
+describe('a reply that is mostly blanks', () => {
+  it('is read at once', () => {
+    // Models can fall into writing line breaks; nothing else on the server runs while a reply is read.
+    const reply = `\`\`\`json${'\n'.repeat(6_000)}{"a": 1}`;
+    const start = performance.now();
+    expect(extractToolCalls(reply)).toEqual([]);
+    expect(stripToolCallJson(reply)).toBe(reply);
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+});
+
 describe('stripToolCallJson', () => {
   it('removes a trailing tool_call object', () => {
     const out = stripToolCallJson('Let me look that up. {"tool_call":{"name":"web_search","arguments":{"query":"x"}}}');
@@ -187,5 +198,39 @@ describe('createToolCallGate: what the person sees while the reply arrives', () 
   it('an answer that is JSON is shown once it turned out not to be a call', () => {
     const text = '{"city": "Lisbon"}';
     expect(run(text)).toEqual({ live: '', all: text });
+  });
+});
+
+describe('a call that is not valid JSON', () => {
+  const offered = new Set(['run_python', 'get_weather']);
+  it('runs when it only needed putting right: real line breaks in a script, a regex, a missing last brace', () => {
+    const script = '{"tool_call": {"name": "run_python", "arguments": {"code": "import re\nprint(re.findall(\'\\d+\', \'a1\'))"}}}';
+    expect(extractToolCalls(script, offered)).toEqual([{ name: 'run_python', arguments: { code: "import re\nprint(re.findall('\\d+', 'a1'))" } }]);
+    expect(extractToolCalls('One moment.\n```json\n' + script + '\n```', offered)).toHaveLength(1);
+    expect(extractToolCalls('{"tool_call": {"name": "get_weather", "arguments": {"location": "Lisbon"}}', offered)).toEqual([
+      { name: 'get_weather', arguments: { location: 'Lisbon' } }
+    ]);
+    expect(extractToolCalls('{"name": "run_python", "arguments": {"code": "a = 1\nprint(a)"}}', offered)).toEqual([
+      { name: 'run_python', arguments: { code: 'a = 1\nprint(a)' } }
+    ]);
+  });
+  it('arguments written as a string are read, not dropped', () => {
+    expect(extractToolCalls('{"tool_call": {"name": "get_weather", "arguments": "{\\"location\\": \\"Lisbon\\"}"}}', offered)).toEqual([
+      { name: 'get_weather', arguments: { location: 'Lisbon' } }
+    ]);
+  });
+  it('one that was cut is named and marked, never run half', () => {
+    const [cut] = extractToolCalls('{"tool_call": {"name": "run_python", "arguments": {"code": "print(1', offered, 'length');
+    expect(cut).toMatchObject({ name: 'run_python', arguments: {}, unreadable: { malformed: true, reason: 'cut' } });
+    // One brace short, but the reply hit its limit: that is a missing rest.
+    const [short] = extractToolCalls('{"tool_call": {"name": "get_weather", "arguments": {"location": "Lisbon"}}', offered, 'length');
+    expect(short.unreadable?.reason).toBe('cut');
+    expect(extractToolCalls('{"name": "run_python", "arguments": {"code": "print(1', offered)[0]).toMatchObject({ name: 'run_python', unreadable: { reason: 'cut' } });
+  });
+  it('an example of the format in an answer, and a name cut in half, start nothing', () => {
+    expect(extractToolCalls('Reply like this: {"tool_call": {"name": "<tool_name>", "arguments": { ... }}}', offered)).toEqual([]);
+    expect(extractToolCalls('Looking. {"tool_calls": [{"name": "get_wea', offered)).toEqual([]);
+    expect(extractToolCalls('{"name": "get_weather", "description": "The weather.", "parameters": {"type": "object"},}', offered)).toEqual([]);
+    expect(extractToolCalls('{"tool_call": {"name": "run_python", "arguments": {"code": "print(1')).toEqual([]);
   });
 });

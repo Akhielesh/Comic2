@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { findCompared, sayOf } from './data/generativeModel';
 import { normalizeGenerativeUI } from './GenerativeUICard';
 
 // The normalizer is the safety boundary between untrusted model output and the DOM.
@@ -120,5 +121,32 @@ describe('normalizeGenerativeUI', () => {
     expect(m.connect).toBe(true);
     expect(m.markers).toEqual([{ lat: 40.7, lng: -74, label: 'NYC', category: undefined, color: undefined }]);
     expect(kid({ kind: 'map', markers: [] }).kind).toBe('_invalid');
+  });
+});
+
+describe('what a composed layout says', () => {
+  const ui = (root: unknown, more: object = {}) => normalizeGenerativeUI({ root, ...more })!;
+  const section = (title: string, items: Record<string, string>) => ({ kind: 'section', title, children: [{ kind: 'keyValue', items: Object.entries(items).map(([label, value]) => ({ label, value })) }] });
+
+  it('leads with its conclusion, then with what it says in bold, then with how it opens', () => {
+    const text = { kind: 'text', text: 'Plain words. And more of them.' };
+    expect(sayOf(ui({ kind: 'stack', children: [text, { kind: 'text', text: 'Bold.', tone: 'strong' }, { kind: 'callout', text: 'Take the first one.' }] }))).toBe('Take the first one.');
+    expect(sayOf(ui({ kind: 'stack', children: [text, { kind: 'text', text: 'Bold.', tone: 'strong' }] }))).toBe('Bold.');
+    expect(sayOf(ui({ kind: 'stack', children: [text] }))).toBe('Plain words. And more of them.');
+    expect(sayOf(ui({ kind: 'divider' }))).toBe('');
+  });
+
+  it('reads groups that give the same facts as one comparison, with bars only where the measure is the same', () => {
+    const c = findCompared(ui({ kind: 'grid', children: [section('A', { Price: '€1,200', Weight: '14 kg', Colour: 'Red' }), section('B', { Price: '€900', Weight: '12.5 lb' })] }).root)!;
+    expect(c.names).toEqual(['A', 'B']);
+    expect(c.rows).toEqual([
+      { label: 'Price', values: ['€1,200', '€900'], numbers: [1200, 900] },
+      { label: 'Weight', values: ['14 kg', '12.5 lb'], numbers: null },
+      { label: 'Colour', values: ['Red', null], numbers: null }
+    ]);
+  });
+
+  it('leaves groups alone that have little in common', () => {
+    expect(findCompared(ui({ kind: 'grid', children: [section('A', { Price: '1', Size: '2' }), section('B', { Price: '3', Age: '4' })] }).root)).toBeNull();
   });
 });

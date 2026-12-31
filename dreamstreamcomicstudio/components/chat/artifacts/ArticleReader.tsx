@@ -1,122 +1,83 @@
-import React, { useEffect } from 'react';
-import { createPortal } from 'react-dom';
-import { ExternalLink, X, Newspaper } from 'lucide-react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import type { NewsItem } from '../../../apiTypes';
-import {
-  ArticleBlocks,
-  ArticleFooter,
-  ArticleSkeleton,
-  ArticleUnavailable,
-  articleHost,
-  articleHref,
-  useArticle
-} from './NewsReader';
+import { queueChatSeed } from '../../../services/chatStorage';
+import { Dialog, DialogContent, DialogTitle } from '../../ds/Dialog';
+import { ArticleRoom } from './NewsReader';
 
-// In-app article reader — opens a focused, scrollable overlay with the extracted
-// readable content (server-side reader mode) so a news item is read in-window instead
-// of bouncing to a new tab. Portaled to <body> so it escapes any transformed/clipped
-// ancestor; Esc / backdrop closes it. Falls back to the snippet + "open original" when
-// extraction is thin (paywalls, JS-only sites).
-//
-// Shares its loading skeleton, typography, host resolution (real publisher host, never
-// news.google.com when a resolved host exists) and fallback messaging with the split-pane
-// reader via ./NewsReader.
+// Opens a story over the page it is on: the reading room (NewsReader.tsx) in the app's dialog, which brings the layer,
+// the focus, Esc and the back gesture. Other stories open in the same room, and Back returns to the one before.
 
-export const ArticleReader: React.FC<{ item: NewsItem; onClose: () => void }> = ({ item, onClose }) => {
-  const { loading, article } = useArticle(item.url);
+/** Hands the message box a draft; on a page without one (a board) a new chat opens with it. The person finishes and sends it. */
+const compose = (text: string): void => {
+  if (document.querySelector('[data-composer-row]')) window.dispatchEvent(new CustomEvent('dreamstream:compose', { detail: { text } }));
+  else queueChatSeed(text);
+};
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [onClose]);
+export interface ArticleReaderProps {
+  item: NewsItem;
+  onClose: () => void;
+  /** The list the story is from: the one after it is offered at the end. */
+  stories?: readonly NewsItem[];
+  /** Where a question about the article goes. The message box by default. */
+  onAsk?: (text: string) => void;
+}
 
-  if (typeof document === 'undefined') return null;
+export const ArticleReader: React.FC<ArticleReaderProps> = ({ item, onClose, stories, onAsk = compose }) => {
+  const [trail, setTrail] = useState<NewsItem[]>([item]);
+  const now = trail[trail.length - 1];
+  const next = useMemo(() => {
+    if (!stories?.length) return undefined;
+    const read = new Set(trail.map((t) => t.url));
+    // Counted from the last story of the list that was open, however many versions of it were looked at since.
+    const from = [...trail].reverse().map((t) => stories.findIndex((s) => s.url === t.url)).find((i) => i >= 0) ?? -1;
+    return stories.slice(from + 1).find((s) => !read.has(s.url));
+  }, [stories, trail]);
+  const escape = useRef<(() => boolean) | null>(null);
+  const asked = useRef(false);
+  const read = useCallback((story: NewsItem) => setTrail((t) => [...t, story]), []);
 
-  const hasBody = !!article && article.ok && article.blocks.length > 0;
-  const title = article?.title || item.title;
-  const image = article?.image || item.image;
-  // Real publisher host (server-resolved when the item URL was a news.google.com
-  // redirect) and the best outbound link to match it.
-  const host = articleHost(item, article);
-  const href = articleHref(item, article);
-
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm animate-fade-in sm:p-8"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
     >
-      <article
-        className="relative my-2 w-full max-w-2xl animate-scale-in rounded-2xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] shadow-2xl backdrop-blur-md"
-        onClick={(e) => e.stopPropagation()}
+      <DialogContent
+        aria-describedby={undefined}
+        hideClose
+        scrimClassName="p-0 sm:p-6"
+        className="flex h-[var(--app-h,100dvh)] max-h-none max-w-5xl flex-col gap-0 overflow-hidden rounded-none border-0 p-0 pt-[env(safe-area-inset-top)] sm:h-[calc(var(--app-h,100dvh)-3rem)] sm:rounded-[var(--ds-radius-panel)] sm:border sm:pt-0"
+        onEscapeKeyDown={(e) => {
+          if (escape.current?.()) e.preventDefault();
+        }}
+        // The page itself, so the arrow keys and Space scroll it at once.
+        onOpenAutoFocus={(e) => {
+          const page = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>('[data-reader-page]');
+          if (!page) return;
+          e.preventDefault();
+          page.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
+        }}
+        // The words go to the message box, and so does the focus.
+        onCloseAutoFocus={(e) => {
+          if (asked.current) e.preventDefault();
+        }}
       >
-        {/* Sticky header — source + close, so controls stay reachable while scrolling. */}
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 rounded-t-2xl border-b border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] px-4 py-2.5 backdrop-blur-md">
-          <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-[var(--ds-muted)]">
-            <Newspaper className="h-3.5 w-3.5 shrink-0 text-[var(--ds-accent)]" />
-            <span className="truncate">{[item.source || host, item.readMinutes ? `${item.readMinutes} min` : null].filter(Boolean).join(' · ')}</span>
-          </span>
-          <div className="flex shrink-0 items-center gap-1">
-            <a
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={`Open at ${host}`}
-              className="rounded-lg p-1.5 text-[var(--ds-muted)] transition-colors duration-200 hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]"
-            >
-              <ExternalLink className="h-4 w-4" />
-            </a>
-            <button
-              onClick={onClose}
-              title="Close (Esc)"
-              className="rounded-lg p-1.5 text-[var(--ds-muted)] transition-colors duration-200 hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-
-        <div className="px-5 py-4 sm:px-7 sm:py-6">
-          <h1 className="text-xl font-semibold leading-tight tracking-tight text-[var(--ds-ink)] sm:text-2xl">{title}</h1>
-          <p className="mt-1.5 text-[12px] text-[var(--ds-muted)]">
-            {[article?.byline, host].filter(Boolean).join(' · ')}
-          </p>
-
-          {image && (
-            <img
-              src={image}
-              alt=""
-              loading="lazy"
-              className="mt-4 aspect-[16/9] w-full rounded-xl object-cover ring-1 ring-[var(--ds-hairline-soft)]"
-            />
-          )}
-
-          <div className="mt-4">
-            {loading ? (
-              <ArticleSkeleton withImage={!image} />
-            ) : hasBody ? (
-              <>
-                <ArticleBlocks blocks={article.blocks} />
-                <ArticleFooter host={host} href={href} className="mt-4" />
-              </>
-            ) : (
-              // Extraction too thin (paywall / JS-only) → show what we have + a clear out.
-              <ArticleUnavailable item={item} host={host} href={href} />
-            )}
-          </div>
-        </div>
-      </article>
-    </div>,
-    document.body
+        <DialogTitle asChild><span className="sr-only">{now.title}</span></DialogTitle>
+        <ArticleRoom
+          item={now}
+          next={next}
+          onRead={read}
+          onClose={onClose}
+          onBack={trail.length > 1 ? () => setTrail((t) => t.slice(0, -1)) : undefined}
+          onAsk={(text) => {
+            asked.current = true;
+            onClose();
+            onAsk(text);
+          }}
+          escape={escape}
+        />
+      </DialogContent>
+    </Dialog>
   );
 };

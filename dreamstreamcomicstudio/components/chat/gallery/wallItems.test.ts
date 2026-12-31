@@ -5,6 +5,7 @@ import { GALLERY_DEMOS, type GalleryDemo } from '../ComponentGallery';
 import { WIDGET_CATALOG } from '../widgetCatalog';
 import { boardTileFor, boardWidgetFor, startValues } from './boardTile';
 import { relDate, relDay, relHours, relLabel, relMonthYear, relWorkday } from './demoDates';
+import { dayOut } from './roadDemo';
 import { buildWallItems, itemsForNeed, searchWall, wallSections } from './wallItems';
 import { DEVELOPER_ONLY, NEEDS, WIDGET_COPY } from './widgetCopy';
 
@@ -80,13 +81,26 @@ describe('sample dates', () => {
   const upcoming = (value: unknown, key = '', path = ''): [string, string][] => {
     if (typeof value === 'string') return /^(due|targetDate|endDate|nextRelease|nextMeeting|departureDate|expiry|departTime|arriveTime|target)$/.test(key) ? [[path, value]] : [];
     if (!value || typeof value !== 'object' || React.isValidElement(value)) return [];
+    // A step that is done keeps the day it was due.
+    if ('doneOn' in value) return [];
     return Object.entries(value).flatMap(([k, v]) => upcoming(v, Array.isArray(value) ? key : k, `${path}.${k}`));
   };
 
   it('keeps everything a sample looks forward to in the future', () => {
-    const dated = GALLERY_DEMOS.flatMap((d) => (React.isValidElement(d.node) ? upcoming((d.node.props as { data?: unknown }).data, '', d.title) : []));
+    // The goal's hard state shows a step that is late on purpose.
+    const dated = GALLERY_DEMOS.filter((d) => !(d.type === 'goal_tracker' && d.state)).flatMap((d) => (React.isValidElement(d.node) ? upcoming((d.node.props as { data?: unknown }).data, '', d.title) : []));
     expect(dated.length).toBeGreaterThan(20);
     expect(dated.filter(([, v]) => v.slice(0, 10) < today)).toEqual([]);
+  });
+
+  it('keeps the day out on one day, in order, at every hour', () => {
+    for (let hour = 0; hour < 24; hour++) {
+      const now = new Date(2026, 11, 31, hour, 40);
+      const day = dayOut(now);
+      expect([day.startDate, day.days![0].date], String(hour)).toEqual(['2026-12-31', '2026-12-31']);
+      const times = day.days![0].stops!.map((s) => s.time!);
+      expect(times, String(hour)).toEqual([...times].sort());
+    }
   });
 
   it('works out dates from the day it is given, across a month and a year end', () => {

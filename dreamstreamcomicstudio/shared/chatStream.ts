@@ -8,6 +8,11 @@
 // artifact), then answer_done, then final; or error. `meta` still means "the turn is reserved": nothing before it
 // counts as started. A refusal found after the stream opened arrives as `refused` with the status and body the JSON
 // answer would have had.
+//
+// A turn sent with a `runId` (ChatRequest.runId) is kept for a while, so a dropped connection or a reload can pick it
+// up at POST /api/chat/turns/:runId/resume. That stream opens with `resumed` ({ running }): empty what was shown of the
+// turn, it is told again from its start in short form, then goes on live. Such a turn does not end with its connection:
+// Stop is said at POST /api/chat/turns/:runId/stop. 404 TURN_NOT_KEPT: gone, or not this person's.
 
 export const CHAT_STREAM_HEADER = 'X-Chat-Stream';
 export const CHAT_STREAM_V2 = '2';
@@ -25,6 +30,8 @@ export type ChatFailureCode =
   | 'KEY_LIMIT'
   | 'PLATFORM_CAPPED'
   | 'EMPTY_ANSWER'
+  /** The conversation is longer than the model can read. */
+  | 'CONTEXT_TOO_LONG'
   | 'REFUSED'
   | 'UNKNOWN';
 
@@ -105,10 +112,35 @@ export interface ChatRefusedEvent {
   body: Record<string, unknown>;
 }
 
+/** A lookup the model still wanted when the turn had to stop: named, never run. */
+export interface ChatOpenTask {
+  tool: string;
+  /** What it was for: the words, address or place it would have looked up. */
+  query?: string;
+}
+
+/**
+ * A finished lookup of an answer that is not complete, short enough to keep on the turn. Continue sends the list back as
+ * `ChatRequest.gathered`, so the next turn starts from it instead of looking the same things up again. Results from
+ * connected accounts are never in it.
+ */
+export interface ChatGathered {
+  tool: string;
+  query?: string;
+  text: string;
+}
+
 /** Fields version 2 adds to `final`. */
 export interface ChatFinalReceipt {
   attempts?: ChatAttempt[];
-  finishReason?: 'stop' | 'length' | 'cut';
+  /** 'steps': a written answer, but the turn stopped looking things up before it was done (`stoppedBy`). Offer Continue. */
+  finishReason?: 'stop' | 'length' | 'cut' | 'steps';
+  /** Why no more was looked up: the rounds of one turn, its time, or the usage held for it. */
+  stoppedBy?: 'steps' | 'time' | 'usage';
+  /** What was still to be looked up. Absent when nothing was, or when it is not known. */
+  openTasks?: ChatOpenTask[];
+  /** What was found, for Continue (ChatRequest.gathered). Only on an answer that is not complete. */
+  gathered?: ChatGathered[];
   /** The tools worked but the model could not write it up: the cards are real, the text is not complete. */
   partial?: boolean;
   /** The `artifact` key of each entry of `final.artifacts`, in the same order. */

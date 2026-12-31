@@ -34,7 +34,7 @@ describe('verifyToolOutput — render_chart', () => {
     const out = chartResult([{ points: [{ x: 'Q2', y: 20 }] }]);
     const v = verifyToolOutput('render_chart', args, out);
     expect(v?.level).toBe('warn');
-    expect(v?.message).toMatch(/left out 1 point whose y was not a number/);
+    expect(v?.message).toBe('The chart leaves out 1 point without a usable number, so it does not show everything. Ask for the missing values.');
   });
 
   it('counts every one of them, and not a gap the model meant', () => {
@@ -42,15 +42,15 @@ describe('verifyToolOutput — render_chart', () => {
     const out = chartResult([{ points: [{ x: 'd', y: 4 }] }]);
     // null is a gap (not counted, and not blamed on its label); 'x' and NaN are not numbers.
     const message = verifyToolOutput('render_chart', args, out)?.message;
-    expect(message).toMatch(/left out 2 points whose y was not a number/);
-    expect(message).not.toMatch(/x-label/);
+    expect(message).toMatch(/leaves out 2 points without a usable number/);
+    expect(message).not.toMatch(/without a name/);
   });
 
   it('fires when points were dropped for an empty x-label', () => {
     const args = { series: [{ points: [{ x: 'Q1', y: 1 }, { x: '', y: 2 }, { x: 'Q3', y: 3 }] }] };
     const out = chartResult([{ points: [{ x: 'Q1', y: 1 }, { x: 'Q3', y: 3 }] }]);
     const v = verifyToolOutput('render_chart', args, out);
-    expect(v?.message).toMatch(/left out 1 point with an empty x-label/);
+    expect(v?.message).toMatch(/leaves out 1 point without a name/);
   });
 
   it('does not fire when there is no artifact (tool returned "no usable data")', () => {
@@ -67,30 +67,11 @@ describe('verifyToolOutput — render_chart', () => {
 });
 
 describe('verifyToolOutput — run_python', () => {
-  const SENTINEL = 'The code ran but printed nothing and produced no /output files.';
-
-  it('fires on the no-output sentinel (no error, no image)', () => {
-    const v = verifyToolOutput('run_python', {}, { content: SENTINEL });
-    expect(v?.level).toBe('warn');
-    expect(v?.message).toMatch(/no stdout/);
-  });
-
-  it('does not fire when the run produced real stdout', () => {
-    expect(verifyToolOutput('run_python', {}, { content: '42\n' })).toBeNull();
-  });
-
-  it('does not fire when the run printed "0"', () => {
+  // A script may only prepare something for the next one, and the model reads in the result that nothing was printed
+  // (runPython.files.test.ts). Neither is news for the person.
+  it('says nothing to the person about a script that printed nothing', () => {
+    expect(verifyToolOutput('run_python', {}, { content: 'The code ran but printed nothing and produced no /output files.' })).toBeNull();
     expect(verifyToolOutput('run_python', {}, { content: '0\n' })).toBeNull();
-  });
-
-  it('does not fire when an image was produced (no stdout but useful output)', () => {
-    const out: ToolExecResult = { content: SENTINEL, images: [{ url: 'data:image/png;base64,AAAA' }] };
-    expect(verifyToolOutput('run_python', {}, out)).toBeNull();
-  });
-
-  it('does not fire on a python error (already carries a notice)', () => {
-    const out: ToolExecResult = { content: 'Python error:\nboom', notice: { level: 'error', message: 'Python error' } };
-    expect(verifyToolOutput('run_python', {}, out)).toBeNull();
   });
 });
 

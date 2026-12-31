@@ -3,10 +3,14 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { OPENING_FILE_EVENT, type FileOpening } from '../../services/reader/openFile';
+import type { OpenRequest } from '../../services/reader/types';
 import type { ChatSession } from '../../services/chatStorage';
 import { takeChatSeeds } from '../../services/chatStorage';
 import { CHAT_COMIC_EVENT } from '../../services/chatComicLink';
 import type { Project } from '../../types';
+import { keepArticle } from '../../services/chatApi';
+import { saveStory } from '../../services/savedStories';
 import { LibraryView } from './LibraryView';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
@@ -56,10 +60,24 @@ describe('LibraryView', () => {
     expect(onOpenSource).toHaveBeenCalledWith('s1');
   });
 
-  it('shows what is inside a spreadsheet file instead of doing nothing', () => {
+  it('opens a file in the reader, which finds it again where it came from', () => {
+    const asked: OpenRequest[] = [];
+    const reader = (e: Event) => {
+      e.preventDefault();
+      asked.push((e as CustomEvent<FileOpening>).detail.request);
+    };
+    window.addEventListener(OPENING_FILE_EVENT, reader);
     setup();
     fireEvent.click(screen.getByRole('button', { name: /^budget\.csv/ }));
-    expect(within(screen.getByRole('dialog')).getByLabelText('budget.csv').textContent).toContain('Grocer,42');
+    window.removeEventListener(OPENING_FILE_EVENT, reader);
+    expect(asked).toEqual([expect.objectContaining({ name: 'budget.csv', mime: 'text/csv', chatId: 's1', source: { from: 'attachment', chatId: 's1', turnId: 't1', attachmentId: 'a1' }, blob: expect.any(Blob) })]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('shows what is inside a spreadsheet file where there is no reader', async () => {
+    setup();
+    fireEvent.click(screen.getByRole('button', { name: /^budget\.csv/ }));
+    expect(within(await screen.findByRole('dialog')).getByLabelText('budget.csv').textContent).toContain('Grocer,42');
     expect(within(screen.getByRole('dialog')).getByRole('link', { name: 'Download' }).getAttribute('download')).toBe('budget.csv');
   });
 
@@ -102,6 +120,23 @@ describe('LibraryView', () => {
     expect(await screen.findByText(/^film\.png exceeds/)).toBeTruthy();
     expect(onUseInChat).not.toHaveBeenCalled();
   });
+
+  it('keeps the news stories saved for later: they open to read, a question goes to a chat, and one can be taken out', async () => {
+    const url = 'https://port.test/ferry';
+    saveStory({ url, title: 'The night ferry returns', source: 'Port Post' });
+    keepArticle(url, { url, host: 'port.test', ok: true, title: 'The night ferry returns', siteName: 'Port Post', blocks: [{ type: 'p', text: 'It sails at nine.' }] });
+    setup();
+    fireEvent.click(screen.getByRole('radio', { name: /^Stories/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^The night ferry returns/ }));
+    const reader = await screen.findByRole('dialog', { name: 'The night ferry returns' }, { timeout: 20_000 });
+    expect(within(reader).getByText('It sails at nine.')).toBeTruthy();
+    fireEvent.click(within(reader).getByRole('button', { name: 'Ask about this article' }));
+    expect(takeChatSeeds()).toEqual([expect.stringContaining(url)]);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More for The night ferry returns' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Take it out of the library' }));
+    expect(screen.queryByRole('button', { name: /^The night ferry returns/ })).toBeNull();
+    expect(screen.getByText('No stories yet')).toBeTruthy();
+  }, 30_000);
 
   it('keeps the chosen layout', () => {
     setup();

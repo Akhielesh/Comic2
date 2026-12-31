@@ -1,0 +1,134 @@
+/* The one video player (playerStore.ts): a holder that stays where it was put, and is lifted into the top layer for the corner
+   and the wide view. A closed popover is hidden by the browser; here it is simply in its place. */
+
+.ds-player {
+  position: static;
+  inset: auto;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  color: var(--ds-ink);
+}
+.ds-player-stage {
+  width: 100%;
+  height: 100%;
+}
+.ds-player-screen {
+  width: 100%;
+  height: 100%;
+  /* The colour of a screen that is off, in both themes. */
+  background: #000;
+}
+.ds-player iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.ds-player-bar {
+  display: none;
+}
+
+/* In the corner: never under 200 px tall, which is as small as YouTube lets its player be. */
+.ds-player[data-place="mini"] {
+  position: fixed;
+  inset: var(--player-top, 4.5rem) var(--player-right, 1rem) var(--player-bottom, auto) var(--player-left, auto);
+  width: min(var(--player-width, 22.25rem), calc(100vw - 1.5rem));
+  height: auto;
+}
+.ds-player[data-place="mini"] .ds-player-stage {
+  height: auto;
+  overflow: hidden;
+  border: 1px solid var(--ds-hairline);
+  border-radius: var(--ds-radius-panel, 10px);
+  background: var(--ds-raised);
+  box-shadow: var(--ds-shadow-overlay);
+}
+.ds-player[data-place="mini"] .ds-player-screen {
+  height: auto;
+  min-height: 200px;
+  aspect-ratio: 16 / 9;
+}
+.ds-player[data-place="mini"] iframe {
+  height: 100%;
+  min-height: 200px;
+}
+.ds-player[data-place="mini"][data-held] iframe {
+  pointer-events: none;
+}
+
+/* In the middle of the screen. */
+.ds-player[data-place="wide"] {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  width: 100vw;
+  height: 100dvh;
+  place-items: center;
+  overflow-y: auto;
+  background: color-mix(in srgb, #000 78%, transparent);
+}
+.ds-player[data-place="wide"] .ds-player-stage {
+  width: min(calc(100vw - 2rem), calc((100dvh - 10rem) * 16 / 9), 90rem);
+  height: auto;
+  overflow: hidden;
+  border-radius: var(--ds-radius-panel, 10px);
+  background: var(--ds-raised);
+}
+.ds-player[data-place="wide"] .ds-player-screen {
+  height: auto;
+  min-height: 200px;
+  aspect-ratio: 16 / 9;
+}
+
+.ds-player:not([data-place="page"], :not([data-place])) .ds-player-bar {
+  display: block;
+}
+
+/* The part of a video that has been played, on its length. */
+.ds-played {
+  transform-origin: 0 50%;
+}
+[dir="rtl"] .ds-played {
+  transform-origin: 100% 50%;
+}
+
+/* A chapter or a video that is playing now: three bars that move with the sound of it, still under reduced motion. */
+.ds-now-bars rect {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ds-now-bars[data-on] rect {
+    animation: ds-now-bar 0.9s ease-in-out infinite alternate;
+  }
+  .ds-now-bars[data-on] rect:nth-child(2) {
+    animation-duration: 0.7s;
+  }
+  .ds-now-bars[data-on] rect:nth-child(3) {
+    animation-duration: 1.1s;
+  }
+}
+@keyframes ds-now-bar {
+  from {
+    transform: scaleY(0.35);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+/* Under the player: what there is no room for is also in the player itself. */
+@container glance (max-width: 29.99rem) {
+  .player-roomy {
+    display: none;
+  }
+}

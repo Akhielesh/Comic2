@@ -172,11 +172,11 @@ describe('connectedDataNoticeOf: the calm notice, from real responses', () => {
       respondWith(() => sse([`event: error\ndata: ${JSON.stringify({ message })}\n\n`]));
       expect(connectedDataNoticeOf(await chat())).toEqual({ kind: 'standard-model', message });
     }
-    // A recipe's mid-stream error reaches AIChatPlatform as its outcome.error, rethrown as an Error.
+    // A recipe's mid-stream error is thrown like a chat's.
     const message = connectorFreeModelRefusal(true).publicMessage;
     respondWith(() => sse([`event: error\ndata: ${JSON.stringify({ message })}\n\n`]));
-    const outcome = await runRecipe({ recipeId: 'research', values: {} });
-    expect(connectedDataNoticeOf(new Error(outcome.error))).toEqual({ kind: 'standard-model', message });
+    const failed = await runRecipe({ recipeId: 'research', values: {} }).catch((e: unknown) => e);
+    expect(connectedDataNoticeOf(failed)).toEqual({ kind: 'standard-model', message });
   });
 
   it('a 402 that carries the budget sentence → budget, with the whole server copy', async () => {

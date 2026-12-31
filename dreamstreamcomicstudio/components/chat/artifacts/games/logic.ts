@@ -59,6 +59,65 @@ export const move = (grid: Grid, dir: Dir): { grid: Grid; gained: number; moved:
   return { grid: work, gained, moved };
 };
 
+/** One tile that keeps its name while it slides, so it can be seen going from cell to cell. */
+export interface Tile {
+  id: number;
+  v: number;
+  r: number;
+  c: number;
+  /** Just made out of two. */
+  joined?: boolean;
+  /** Just appeared. */
+  fresh?: boolean;
+  /** Slid under another one: it goes once it has arrived. */
+  gone?: boolean;
+}
+
+export const gridOf = (tiles: readonly Tile[]): Grid => {
+  const grid = emptyGrid();
+  for (const t of tiles) if (!t.gone) grid[t.r][t.c] = t.v;
+  return grid;
+};
+
+/** The same move as `move`, told tile by tile: where each one ends, which two became one. */
+export const slideTiles = (tiles: readonly Tile[], dir: Dir, n = 4): { tiles: Tile[]; gained: number; moved: boolean } => {
+  const across = dir === 'left' || dir === 'right';
+  const back = dir === 'right' || dir === 'down';
+  const out: Tile[] = [];
+  let gained = 0;
+  let moved = false;
+  for (let line = 0; line < n; line++) {
+    const row = tiles.filter((t) => !t.gone && (across ? t.r : t.c) === line).sort((a, b) => ((across ? a.c - b.c : a.r - b.r) || 0) * (back ? -1 : 1));
+    let to = 0;
+    for (let i = 0; i < row.length; i++) {
+      const at = back ? n - 1 - to : to;
+      const place = across ? { r: line, c: at } : { r: at, c: line };
+      const t = row[i];
+      const partner = row[i + 1];
+      if (partner && partner.v === t.v) {
+        out.push({ id: t.id, v: t.v, ...place, gone: true }, { id: partner.id, v: t.v * 2, ...place, joined: true });
+        gained += t.v * 2;
+        moved = true;
+        i++;
+      } else {
+        if (t.r !== place.r || t.c !== place.c) moved = true;
+        out.push({ id: t.id, v: t.v, ...place });
+      }
+      to++;
+    }
+  }
+  return { tiles: out, gained, moved };
+};
+
+/** A new tile on an empty cell: a 2 nine times out of ten, else a 4. */
+export const addTile = (tiles: readonly Tile[], rng: () => number = Math.random): Tile[] => {
+  const grid = gridOf(tiles);
+  const free = grid.flatMap((row, r) => row.flatMap((v, c) => (v ? [] : [{ r, c }])));
+  if (!free.length) return [...tiles];
+  const spot = free[Math.floor(rng() * free.length)];
+  return [...tiles, { id: Math.max(0, ...tiles.map((t) => t.id)) + 1, v: rng() < 0.9 ? 2 : 4, ...spot, fresh: true }];
+};
+
 /** Place a tile (2 with 90% odds, else 4) on a random empty cell. */
 export const spawnTile = (grid: Grid, rng: () => number = Math.random): Grid => {
   const empties: Array<[number, number]> = [];

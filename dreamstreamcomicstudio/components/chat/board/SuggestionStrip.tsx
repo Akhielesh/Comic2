@@ -11,6 +11,7 @@ import { boardHistory, undoChange } from '../../../services/board/commit';
 import { acceptSuggestion, claimTidy, dismissSuggestion, isDismissed, recordShown } from '../../../services/board/signals';
 import { isRearrangement, pickForVisit, suggest, touchedTiles } from '../../../services/board/suggest';
 import { claimBoards, isUnclaimed } from '../../../services/customDashboards';
+import { claimTripsOf } from '../../../services/board/tripBoard';
 import { announce } from '../../ds/announce';
 import { Button } from '../../ds/Button';
 import { Collapse } from '../../ds/Collapse';
@@ -185,6 +186,8 @@ const Strip: React.FC<SuggestionStripProps> = ({ board, summaries, busy, onApply
       setReceipt(receipt);
     };
     if (!claimBoards([board.id])) return say({ text: 'This board could not be saved. This browser may be out of space.', icon: TriangleAlert });
+    // The research behind a trip board is part of that board.
+    claimTripsOf(board);
     say({ text: 'Saving this board to your account.', icon: CloudUpload, busy: true });
     if (await saveToAccount(board.id)) return say({ text: 'This board is in your account now.' });
     say({ text: 'This board is saved in this browser for now. It goes to your account when that is possible.', icon: CloudUpload });

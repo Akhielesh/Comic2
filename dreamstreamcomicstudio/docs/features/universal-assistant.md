@@ -234,19 +234,21 @@ words as the alert toasts (`shared/comic/needsWords.ts`). A series or a collecti
 `state.setKind` and Chat never takes it for a comic.
 
 **Two Chat cards** (free tools in `server/src/ai/tools/comicLink.ts`, catalogued in `toolCatalog.ts`, Gallery demos):
-- `comic_idea` ("Make this a comic", `start_comic_idea`): title, logline, format and look chips, the cast, and *Open in
-  Comic Studio*. The tap fills in New comic through `comicIdeaDraft`'s sessionStorage (`seedComicIdeaDraft`, never the URL)
+- `comic_idea` ("Make this a comic", `start_comic_idea`): title, logline, what happens in three to six
+  parts (`beats`, laid out as the panels of the way it is told), the cast, and the choices New comic asks for: the way
+  of telling, pages and feel (`artifacts/comic/kinds.ts`, held to `shared/comic/startLines.ts` by its test). *Open in
+  Comic Studio* takes the changed choices along. The tap fills in New comic through `comicIdeaDraft`'s sessionStorage (`seedComicIdeaDraft`, never the URL)
   and opens it; Simple start reads the same idea. Words already typed there stay: their idea under the new one, and a
   title they typed (a title an earlier chat idea filled in is replaced). The text starts "Idea from a chat:" and the
   Director treats it as the source (save_source, one rule with a long pasted script). Nothing is created, planned or
   drawn until the person sends it.
-- `comic_status` ("How's my comic going?"): one of the person's own comics with its cover, stage marks and words, pages
-  drawn, what it waits on, and *Open*. It reads only while the chat's DreamStream switch is on (otherwise it reads nothing
+- `comic_status` ("How's my comic going?"): one of the person's own comics with its cover, the five steps, every page
+  as a small sheet in its state (`artifacts/comic/sheets.ts`; the status holds counts, so the sheets stand in groups and
+  not in page order), what it waits on, *Open*, and the person's other comics with where each stands. It reads only while the chat's DreamStream switch is on (otherwise it reads nothing
   and asks the person to turn it on), only the person's rows, and only a few JSON-path columns. The card prefers the
   chat's own project list for the same comic (fresher status, the cover); when it shows its own snapshot instead, it says
   "As of …". *Open* for an id that is not one of the person's comics is refused.
-- Both are ink and paper: no colour, no spark, no price. Open is full width on phones; from 640 px the cover sits beside
-  the words. App answers the cards' requests (`services/chatComicLink.ts`).
+- Both are ink and paper: no colour, no spark, no price. The cover sits beside the words at every width. App answers the cards' requests (`services/chatComicLink.ts`).
 
 **From a chat.** The studio composer's + menu gains *From a chat*: the person's recent chats on this device; picking one
 adds its words as a `.txt` script attachment through the composer's own file path. Answers that read connected accounts

@@ -152,11 +152,13 @@ describe('a provider without native tools', () => {
   });
 
   it('a model that still asks for a tool on the last round is asked for words: the call is never the answer', async () => {
-    const call = '{"tool_call": {"name": "get_weather", "arguments": {"place": "Lisbon"}}}';
+    const call = (n: number) => `{"tool_call": {"name": "get_weather", "arguments": {"place": "Town ${n}"}}}`;
     weather.execute.mockResolvedValue({ content: 'no data' } as never);
-    fake.script = [...Array.from({ length: 10 }, () => ({ deltas: [call] })), { deltas: ['I could not find it.'] }];
+    fake.script = [...Array.from({ length: 10 }, (_, n) => ({ deltas: [call(n)] })), { deltas: ['I could not find it.'] }];
     const seen: string[] = [];
     const out = await runChat({ ...direct, onDelta: (d) => d.content && seen.push(d.content) });
+    expect(weather.execute).toHaveBeenCalledTimes(9);
+    expect(out).toMatchObject({ finishReason: 'steps', openTasks: [{ tool: 'get_weather', query: 'Town 9' }] });
     expect(out.text).toBe('I could not find it.');
     expect(seen.join('')).toBe('I could not find it.');
   });

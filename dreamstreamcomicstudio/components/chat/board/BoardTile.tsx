@@ -3,12 +3,14 @@ import React, { memo, useLayoutEffect, useRef } from 'react';
 import type { ChatArtifact } from '../../../apiTypes';
 import type { BoardSection, BoardTile as Tile, TileDensity, TileSize } from '../../../shared/board/types';
 import { tileIdentityOf } from '../../../shared/board/ops';
+import { placesAway } from '../../../shared/places/keep';
 import { PINNED_TILE, tileRefreshMs } from '../../../services/customDashboards';
 import { cn } from '../../../lib/utils';
 import { isStale, useRefreshWhenStale } from '../../ds';
 import { CLIP_TEXT, FOCUS_RING, MUTED, TWO_LINE_TEXT } from '../studioDesign';
 import { renderArtifactNode } from '../artifacts/ChatArtifacts';
 import { DensityProvider } from '../artifacts/kit';
+import { TRIP_TILE } from '../../../services/board/tripBoard';
 import { AI_CHAT_TILE, CALENDAR_TILE, EMAIL_COMPOSE_TILE, EMAIL_TILE, EMBED_TILE, GAME_TILE } from '../widgetCatalog';
 import type { BoardActions } from './boardActions';
 import { PersonalTile } from './data/PersonalTile';
@@ -25,8 +27,9 @@ import { EmailComposeTile, EmailTile } from './tiles/EmailTile';
 import { EmbedTile, VideoPoster } from './tiles/EmbedTile';
 import { GameTile } from './tiles/GameTile';
 import { TileLoading, TileNotice } from './tiles/TileState';
+import { TripBoardTile } from './tiles/TripBoardTile';
 
-const OWN_CONTENT = new Set<string>([AI_CHAT_TILE, PINNED_TILE, EMBED_TILE, GAME_TILE, EMAIL_TILE, EMAIL_COMPOSE_TILE, CALENDAR_TILE, ...PERSONAL_TOOLS]);
+const OWN_CONTENT = new Set<string>([AI_CHAT_TILE, PINNED_TILE, EMBED_TILE, GAME_TILE, EMAIL_TILE, EMAIL_COMPOSE_TILE, CALENDAR_TILE, TRIP_TILE, ...PERSONAL_TOOLS]);
 
 /** True for a tile whose content comes from a live tool, read through the tile store. */
 export const isLiveTile = (tile: Pick<Tile, 'tool'>): boolean => !OWN_CONTENT.has(tile.tool);
@@ -129,6 +132,8 @@ const LiveTile: React.FC<BoardTileProps> = ({ tile, size, w, h, cols, sections, 
 
   const name = tileName(tile);
   const known = live.key === identity ? live : undefined;
+  // A card without what its service only lends is read again when the board is opened, however new it is.
+  const old = !!known?.previous || placesAway(known?.artifact);
   const face = known?.artifact && (size === 's' || size === 'm') ? faceOf(known.artifact) : null;
   const wide = isWide(w, cols, size);
   const density = densityFor(size);
@@ -182,7 +187,7 @@ const LiveTile: React.FC<BoardTileProps> = ({ tile, size, w, h, cols, sections, 
       changes={known?.changes}
       note={known?.artifact ? <LiveNote tile={tile} live={known} locked={locked} actions={actions} /> : null}
     >
-      {known && known.phase !== 'opening' && <KeepFresh target={root} tile={tile} lastAt={known.previous ? undefined : known.asOf} />}
+      {known && known.phase !== 'opening' && <KeepFresh target={root} tile={tile} lastAt={old ? undefined : known.asOf} />}
       {body}
     </TileShell>
   );
@@ -230,6 +235,8 @@ export const OwnContent: React.FC<OwnContentProps> = ({ tile, size, w, h, cols, 
         </button>
       );
     }
+    case TRIP_TILE:
+      return <TripBoardTile tile={tile} wide={isWide(w, cols, size)} across={cols > 2 && w === cols} tall={h > 1} full={full} actions={actions} />;
     case EMAIL_TILE:
       return <EmailTile tile={tile} size={size} round={round} onConnect={actions.connect} frame={windowed} />;
     case CALENDAR_TILE:
@@ -255,7 +262,7 @@ export const OwnContent: React.FC<OwnContentProps> = ({ tile, size, w, h, cols, 
 
 /** True for a tile that can be asked to load again. */
 export const canRefreshTile = (tile: Pick<Tile, 'tool'>): boolean => isLiveTile(tile) || tile.tool === EMAIL_TILE || tile.tool === CALENDAR_TILE;
-export const canEditTile = (tile: Pick<Tile, 'tool'>): boolean => tile.tool !== PINNED_TILE && tile.tool !== AI_CHAT_TILE;
+export const canEditTile = (tile: Pick<Tile, 'tool'>): boolean => tile.tool !== PINNED_TILE && tile.tool !== AI_CHAT_TILE && tile.tool !== TRIP_TILE;
 
 const USED_AGAIN_MS = 30 * 60_000;
 /** When each of the person's own tiles last counted as opened: ticking ten things off is one visit, not ten. */

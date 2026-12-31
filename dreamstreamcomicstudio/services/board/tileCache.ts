@@ -1,8 +1,10 @@
 // The last good card of each tile, kept on this device so a board opens with content instead of a wall of
 // skeletons. It lives in IndexedDB with a copy in memory: in localStorage it shared the few megabytes that boards
-// are saved in, and a full cache made saving a board fail.
+// are saved in, and a full cache made saving a board fail. Signing out wipes it (tileWipe.ts).
 import { tileIdentityOf } from '../../shared/board/ops';
 import type { BoardTile } from '../../shared/board/types';
+import { savedCard } from '../../shared/products/keep';
+import { onTileWipe, TILE_DB, TILE_LEGACY_KEY, tileEra, wipeTiles } from './tileWipe';
 
 export interface CachedTile {
   artifact: { type: string; data: unknown };
@@ -13,9 +15,7 @@ export interface CachedTile {
 type Entry = CachedTile & { key: string };
 type TileKey = Pick<BoardTile, 'tool' | 'args' | 'datasetId' | 'view'>;
 
-const DB = 'ds-board-tiles';
 const STORE = 'cards';
-const LEGACY_KEY = 'ds.dashboards.tileCache.v1';
 export const TILE_CACHE_LIMITS = { entries: 200, entryChars: 400_000 } as const;
 
 const memory = new Map<string, Entry>();
@@ -28,13 +28,13 @@ const available = () => typeof indexedDB !== 'undefined' && indexedDB !== null;
 const open = (): Promise<IDBDatabase | null> => {
   opening ??= new Promise((resolve) => {
     try {
-      window.localStorage.removeItem(LEGACY_KEY);
+      window.localStorage.removeItem(TILE_LEGACY_KEY);
     } catch {
       /* storage blocked: nothing to free */
     }
     if (!available()) return resolve(null);
     try {
-      const request = indexedDB.open(DB, 1);
+      const request = indexedDB.open(TILE_DB, 1);
       request.onupgradeneeded = () => {
         if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE, { keyPath: 'key' });
       };
@@ -69,6 +69,7 @@ export const isTileLookedUp = (tile: TileKey): boolean => !available() || looked
 export const loadTiles = async (tiles: readonly TileKey[]): Promise<void> => {
   const keys = [...new Set(tiles.map(tileIdentityOf))].filter((k) => !memory.has(k) && !looked.has(k));
   if (!keys.length) return;
+  const asked = tileEra();
   const db = await open();
   if (db) {
     await new Promise<void>((resolve) => {
@@ -78,7 +79,7 @@ export const loadTiles = async (tiles: readonly TileKey[]): Promise<void> => {
           const request = tx.objectStore(STORE).get(key);
           request.onsuccess = () => {
             // A read that finished meanwhile is newer than the disk.
-            if (isEntry(request.result) && !memory.has(key)) memory.set(key, request.result);
+            if (asked === tileEra() && isEntry(request.result) && !memory.has(key)) memory.set(key, request.result);
           };
         }
         tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
@@ -104,15 +105,18 @@ const prune = (store: IDBObjectStore) => {
 
 let writes = 0;
 
-export const putTile = (tile: TileKey, card: CachedTile): void => {
+/** `asked`: the era (tileEra) this card was asked for in. One asked for before a wipe is not kept. */
+export const putTile = (tile: TileKey, card: CachedTile, asked = tileEra()): void => {
+  if (asked !== tileEra()) return;
   const entry: Entry = { key: tileIdentityOf(tile), artifact: { type: card.artifact.type, data: card.artifact.data }, asOf: card.asOf };
   memory.set(entry.key, entry);
   if (!available()) return;
   void open().then((db) => {
-    if (!db) return;
+    if (!db || asked !== tileEra()) return;
     try {
       // Through JSON, so what is stored is plain data and its size is known.
-      const text = JSON.stringify(entry);
+      // Shop prices are not kept on the device (shared/products/keep.ts).
+      const text = JSON.stringify({ ...entry, artifact: savedCard(entry.artifact) });
       if (text.length > TILE_CACHE_LIMITS.entryChars) return;
       const tx = db.transaction(STORE, 'readwrite');
       tx.objectStore(STORE).put(JSON.parse(text));
@@ -124,20 +128,10 @@ export const putTile = (tile: TileKey, card: CachedTile): void => {
   });
 };
 
-/** Forget every card, in memory and on disk. */
-export const clearTileCache = async (): Promise<void> => {
+onTileWipe(() => {
   memory.clear();
   looked.clear();
-  if (!available()) return;
-  const db = await open();
-  if (!db) return;
-  await new Promise<void>((resolve) => {
-    try {
-      const tx = db.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).clear();
-      tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
-};
+});
+
+/** Forget every card, in memory and on disk. */
+export const clearTileCache = wipeTiles;

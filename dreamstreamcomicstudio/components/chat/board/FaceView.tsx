@@ -24,7 +24,7 @@ const Gauge: React.FC<{ gauge: NonNullable<TileFace['gauge']> }> = ({ gauge }) =
         style={{ left: `${Math.max(4, Math.min(96, gauge.score))}%` }}
       />
     </div>
-    <div className={cn('mt-1 flex justify-between text-[11px] leading-4', MUTED)}>
+    <div className={cn('mt-1 flex justify-between text-xs leading-4', MUTED)}>
       <span>{gauge.low}</span>
       <span>{gauge.high}</span>
     </div>
@@ -36,7 +36,7 @@ const Days: React.FC<{ rows: FaceRow[]; tall: boolean }> = ({ rows, tall }) => (
   <ul className="m-0 flex min-w-0 flex-1 list-none items-stretch justify-between gap-1 self-center p-0">
     {rows.map((day) => (
       <li key={day.label} className="flex min-w-0 flex-1 flex-col items-center gap-0.5 text-xs leading-4">
-        <span className={cn('text-[11px]', MUTED)}>{day.label}</span>
+        <span className={cn('text-xs', MUTED)}>{day.label}</span>
         {day.weather !== undefined && <WeatherIcon code={day.weather} isDay size={tall ? 32 : 22} still />}
         <span className="font-medium tabular-nums text-[var(--ds-ink)]">{day.value}</span>
         <span className={cn('tabular-nums', MUTED)}>{day.meta}</span>
@@ -65,7 +65,7 @@ const Lines: React.FC<{ rows: FaceRow[]; single: boolean; across: boolean }> = (
     {rows.map((row) => (
       <li key={row.label} className="min-w-0">
         <p className={cn('m-0 text-[13px] font-medium leading-[18px] text-[var(--ds-ink)]', single ? TWO_LINE_TEXT : CLIP_TEXT)}>{row.label}</p>
-        {row.meta && <p className={cn('m-0 text-[11px] leading-4', CLIP_TEXT, MUTED)}>{row.meta}</p>}
+        {row.meta && <p className={cn('m-0 text-xs leading-4', CLIP_TEXT, MUTED)}>{row.meta}</p>}
       </li>
     ))}
   </ul>

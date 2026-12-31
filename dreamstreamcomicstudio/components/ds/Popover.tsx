@@ -5,7 +5,8 @@
  * Radix supplies the behaviour: the trigger toggles it (it reports `aria-expanded` and controls the panel); on open
  * focus moves into the panel, Tab leaves it, a press outside closes it and focus returns to the trigger. It is
  * portalled, flips to stay on screen and scrolls inside when the space left is short. Unlike a Tooltip it may hold
- * controls, and it never opens on hover, so it works the same on touch. While open it is the top layer
+ * controls, and it opens on a press only, so it works the same on touch; what should show on rest (the words behind a
+ * link) is a HoverPanel (./HoverPanel), which is this panel opened another way. While open it is the top layer
  * (./overlayLayer): Esc closes it and nothing beneath it, and a sheet that opened it stands down, so a press on one of
  * its controls never reads as a press outside the sheet.
  *

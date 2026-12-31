@@ -107,7 +107,7 @@ export const PiePlot: React.FC<{
       {donut && (
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-[18%] text-center">
           <span className="max-w-full truncate text-lg font-semibold leading-6 tabular-nums text-[var(--ds-ink)]">{read ? formatValue(Math.max(0, read.value)) : hub?.value ?? formatValue(total)}</span>
-          <span className="line-clamp-2 max-w-full text-[11px] leading-4 text-[var(--ds-muted)]">{read && focus !== null ? (hub ? read.name : `${read.name}, ${percent(focus)}`) : hub?.label ?? 'Total'}</span>
+          <span className="line-clamp-2 max-w-full text-xs leading-4 text-[var(--ds-muted)]">{read && focus !== null ? (hub ? read.name : `${read.name}, ${percent(focus)}`) : hub?.label ?? 'Total'}</span>
         </div>
       )}
     </div>

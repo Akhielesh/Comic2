@@ -5,6 +5,7 @@
 // route code). The set of providers is the shared registry in shared/providers.ts.
 
 import type { ProviderId } from '../../../../shared/providers.js';
+import type { ChatCitation } from '../../../../apiTypes.js';
 
 export type AIProviderId = ProviderId;
 
@@ -122,7 +123,7 @@ export type GenerateTextResult = {
   /** Step-by-step reasoning trace, when the model exposes it (reasoning models). */
   reasoning?: string;
   /** Web citations gathered when web search was enabled (OpenRouter `web` plugin annotations). */
-  citations?: { url: string; title?: string }[];
+  citations?: ChatCitation[];
   /** Tool calls the model requested this turn (drives the agentic loop). */
   toolCalls?: ToolCall[];
   /**

@@ -46,7 +46,25 @@ export const REFRESHABLE_TOOLS = [
   'get_national_debt', 'show_macro_tiles', 'get_econ_calendar',
   'get_earnings_calendar', 'get_flight_status',
   // keyless market intelligence (render through data_table)
-  'get_predictions', 'get_funding_rates', 'get_stablecoins', 'get_cot_positioning'
+  'get_predictions', 'get_funding_rates', 'get_stablecoins', 'get_cot_positioning',
+  // what US-listed companies filed (SEC EDGAR)
+  'get_company_filings',
+  // books from Open Library (kept a day)
+  'search_books',
+  // products to buy; the card asks for prices alone when they are over ten minutes old
+  'find_products',
+  // official recall lists (each kept 6 hours to a day)
+  'check_recalls',
+  // the US label of a medicine (kept a day); which one is the person's own, so boards never pass it on
+  'read_medicine_label',
+  // cars: fuel use, crash tests, recalls and owner reports (kept a day to a week)
+  'compare_cars',
+  // PC game prices (kept 15 min); the card asks for prices alone when they are old
+  'find_game_deals',
+  // the night sky: worked out here, with cloud and storms (each kept 30 min) where they are known
+  'sky_tonight',
+  // what is next: launches (kept 15 min), matches (6 h), departures (30 s)
+  'space_launches', 'sports_matches', 'transit_departures'
 ] as const;
 ```
 
@@ -208,15 +226,17 @@ execution failure/timeout → `502 { error: { message: <reason> } }` (`:785-787`
 `components/chat/artifacts/NewsDigest.tsx` is the pattern for **arg-patching**
 refresh — re-querying the producing call with different arguments:
 
-- A static chip row mirrors the server `get_news` topic enum
-  (`NewsDigest.tsx:91-101`).
-- The row renders only when `live.canRefresh` (`:167`), i.e. only inside a chat
-  message with a refreshable origin — the same component in the gallery shows no chips.
-- Clicking a chip runs `live.refresh({ topic: t.id, query: undefined })` (`:175`):
-  patch the topic, clear the free-text query so the feed becomes topical.
-- The active chip derives from the *data* (`data.topic` when there's no `query`,
-  `:112`), so it stays correct after the swap; the card body gets a pulse/dim shimmer
-  while `live.refreshing` (`:191`); "Updated 2m ago" renders from `live.asOf` (`:110-116`).
+- A static chip row (`TOPICS`) mirrors the server `get_news` topic enum.
+- The row renders only when `live.canRefresh`, i.e. only inside a chat message with a
+  refreshable origin: the same component in the gallery shows no chips.
+- Choosing a chip runs `live.refresh({ topic, query: undefined })`: patch the topic, clear
+  the free-text query so the feed becomes topical.
+- The active chip derives from the *data* (`data.topic` when there is no `query`), so it
+  stays correct after the swap. While a refresh is on its way the chip that was asked for
+  shows as chosen (`live.patch`) and the stories are dimmed. The header names the service
+  that answered (`data.credit`) with the time from `live.asOf`.
+- A list the server kept from earlier (`data.stale`) says so, with a Try again that is the
+  same `live.refresh()`.
 
 ## How to make another widget refreshable
 

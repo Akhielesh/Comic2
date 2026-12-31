@@ -92,8 +92,8 @@ describe('fetchJson / fetchText / fetchTextCapped', () => {
   it('never call a plain-http egress relay', async () => {
     vi.stubEnv('DATA_EGRESS_URL', 'http://relay.example.org/egress');
     const calls = fakeNet(() => json({ error: 'blocked' }, 403));
-    await expect(fetchText('https://stooq.com/q/d/l/?s=x')).rejects.toThrow(/only fetch https/);
-    expect(calls).toEqual(['https://stooq.com/q/d/l/?s=x']);
+    await expect(fetchText('https://api.fiscaldata.treasury.gov/x')).rejects.toThrow(/only fetch https/);
+    expect(calls).toEqual(['https://api.fiscaldata.treasury.gov/x']);
   });
 });
 

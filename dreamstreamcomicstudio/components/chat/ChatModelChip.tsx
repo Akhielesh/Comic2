@@ -82,17 +82,17 @@ export const ChatModelChip: React.FC<ChatModelChipProps> = ({ modelId, modelName
       {/* On a phone the model's name needs this room more than its mark (or, beside a lock, the arrow) does. */}
       {locked ? <Lock aria-hidden className={cn('size-4 shrink-0', MUTED)} />
         : service && hasProviderLogo(service)
-        ? <ProviderLogo provider={service} className={cn('hidden size-4 shrink-0 sm:block', MUTED)} />
-        : <Wand2 aria-hidden className={cn('hidden size-4 shrink-0 sm:block', MUTED)} />}
+        ? <ProviderLogo provider={service} className={cn('hidden size-4 shrink-0 sm:block [@container(max-width:11rem)]:hidden', MUTED)} />
+        : <Wand2 aria-hidden className={cn('hidden size-4 shrink-0 sm:block [@container(max-width:11rem)]:hidden', MUTED)} />}
       {/* On a phone a warning goes under the name: beside it, it would push out the name of the model it is about. */}
       <span className="flex min-w-0 flex-col items-start sm:flex-row sm:items-center sm:gap-1.5">
-        <span className={cn('min-w-0 max-w-full text-left font-medium leading-4 sm:leading-normal', warning ? 'truncate' : TWO_LINE_TEXT, INK)}>{name}</span>
+        <span className={cn('min-w-0 max-w-full text-left font-medium leading-4 sm:leading-normal', warning ? 'truncate' : name === 'Auto' ? 'shrink-0' : TWO_LINE_TEXT, INK)}>{name}</span>
         {warning ? (
           <span className={cn('inline-flex shrink-0 items-center gap-1 text-[length:var(--ds-text-xs)] leading-4 sm:text-[length:var(--ds-text-sm)] sm:leading-normal', INK)}>
             <KeyRound aria-hidden className={cn('size-3.5', !/key/.test(warning) && 'hidden')} /> {warning}
           </span>
         ) : note ? (
-          <span className={cn('hidden min-w-0 truncate sm:inline', MUTED)}>{note}</span>
+          <span className={cn('hidden min-w-0 shrink-[99] truncate sm:inline [@container(max-width:12rem)]:hidden', MUTED)}>{note}</span>
         ) : null}
       </span>
       <ChevronDown aria-hidden className={cn('size-4 shrink-0', locked && 'hidden sm:block', MUTED)} />

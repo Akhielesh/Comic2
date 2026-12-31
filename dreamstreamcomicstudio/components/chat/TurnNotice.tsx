@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Ban, CloudOff, Gauge, Hourglass, KeyRound, LogIn, MessageSquareDashed, RefreshCw, ServerCrash, TimerOff, Unplug, WifiOff,
+  Ban, CloudOff, Gauge, Hourglass, KeyRound, LogIn, MessageSquareDashed, RefreshCw, ScrollText, ServerCrash, TimerOff, Unplug, WifiOff,
   type LucideIcon
 } from 'lucide-react';
 import { failureCopy, saysNothingWasSent, type ChatFailureKind, type ChatInterruption, type ChatTurnFailure, type FailureActionId } from '../../services/chatErrors';
@@ -52,6 +52,11 @@ export const RetryButton: React.FC<{ label?: string; disabled?: boolean; onClick
   </Button>
 );
 
+/** Asks for the rest of an answer that is not whole. */
+export const ContinueButton: React.FC<{ disabled?: boolean; onClick: () => void }> = ({ disabled, onClick }) => (
+  <Button type="button" variant="outline" size="sm" onClick={onClick} disabled={disabled}>Continue</Button>
+);
+
 const INTERRUPTED_TITLE: Record<ChatInterruption, string> = {
   'connection-lost': 'Connection lost',
   'no-answer': 'No answer came back'
@@ -68,33 +73,60 @@ export const InterruptedNoticeCard: React.FC<{
   message: string;
   /** Retry runs once with light thinking (a medium/high-thinking turn that wrote nothing). */
   lightRetry?: boolean;
+  /** The server may still have the answer, so looking again comes before asking again. */
+  canPickUp?: boolean;
   /** A generation is running: Retry waits for it. */
   busy?: boolean;
   onRetry?: () => void;
-}> = ({ kind, message, lightRetry, busy, onRetry }) => (
-  <TurnNotice
-    Icon={INTERRUPTED_ICON[kind] ?? MessageSquareDashed}
-    title={INTERRUPTED_TITLE[kind] ?? 'No answer came back'}
-    actions={onRetry ? <RetryButton onClick={onRetry} disabled={busy} /> : undefined}
-  >
-    {message}
-    {lightRetry ? ' Retry runs it once with light thinking.' : ''}
-  </TurnNotice>
-);
+  onAction?: (action: TurnFailureAction) => void;
+  canUseAuto?: boolean;
+  /** The ways forward this place can carry out; all of them when it is not said. */
+  can?: ReadonlySet<TurnFailureAction>;
+  /** What arrived is above: ask for the rest of it. */
+  onContinue?: () => void;
+  /** An answer is still above the note, with its own Retry. */
+  underAnswer?: boolean;
+}> = ({ kind, message, lightRetry, canPickUp, busy, onRetry, onAction, canUseAuto, can, onContinue, underAnswer }) => {
+  const pickUp = Boolean(canPickUp && onAction);
+  const others = (onAction && kind === 'no-answer' && !underAnswer ? [...(canUseAuto ? ['use-auto' as const] : []), 'choose-model' as const] : [])
+    .filter((action) => !can || can.has(action));
+  return (
+    <TurnNotice
+      Icon={INTERRUPTED_ICON[kind] ?? MessageSquareDashed}
+      title={INTERRUPTED_TITLE[kind] ?? 'No answer came back'}
+      actions={onRetry || onContinue || pickUp || others.length ? (
+        <>
+          {pickUp && onAction ? <ActionButton action="pick-up" busy={busy} onAction={onAction} /> : null}
+          {onContinue ? <ContinueButton onClick={onContinue} disabled={busy} /> : null}
+          {onRetry ? <RetryButton onClick={onRetry} disabled={busy} /> : null}
+          {onAction ? others.map((action) => <ActionButton key={action} action={action} busy={busy} onAction={onAction} />) : null}
+        </>
+      ) : undefined}
+    >
+      {message}
+      {pickUp ? ' It may still be ready for you.' : ''}
+      {lightRetry ? ' Retry runs it once with light thinking.' : ''}
+    </TurnNotice>
+  );
+};
 
 const FAILURE_ICON: Record<ChatFailureKind, LucideIcon> = {
   timeout: TimerOff,
   busy: Hourglass,
+  'too-fast': Hourglass,
   down: ServerCrash,
   'model-unavailable': Unplug,
   'model-cannot': Unplug,
+  'too-long': ScrollText,
   'needs-key': KeyRound,
   'key-refused': KeyRound,
+  'service-refused': ServerCrash,
   'key-limit': KeyRound,
   'usage-used-up': Gauge,
   capacity: Hourglass,
   refused: Ban,
   offline: WifiOff,
+  starting: Hourglass,
   unreachable: CloudOff,
   'signed-out': LogIn,
   server: ServerCrash
@@ -131,41 +163,82 @@ interface FailureNoticeProps {
   nextModelName?: string;
   /** The answer a regenerate set out from is still above the card. */
   kept?: boolean;
+  /** Part of the answer is above the card: go on from it. */
+  onContinue?: () => void;
+  /** The ways forward this place can carry out; all of them when it is not said. */
+  can?: ReadonlySet<TurnFailureAction>;
 }
 
 const ACTION_LABEL: Record<TurnFailureAction, string> = {
   faster: 'Try a faster model',
   'choose-model': 'Choose a model',
   'use-auto': 'Retry with Auto',
-  'open-keys': 'Open API settings'
+  'open-keys': 'Open API settings',
+  'new-chat': 'New chat',
+  'sign-in': 'Sign in',
+  'when-online': 'Send when I am back online',
+  'cancel-wait': 'Do not send',
+  'pick-up': 'Get the answer',
+  'allow-paid': 'Allow a paid model for this message'
 };
 
-export const FailureNotice: React.FC<FailureNoticeProps> = ({ failure, busy, onRetry, onAction, canUseAuto, nextModelName, kept }) => {
+/** The ways forward that ask no model: they work while another answer is being written. */
+const NEVER_BUSY = new Set<TurnFailureAction>(['open-keys', 'new-chat', 'sign-in', 'when-online', 'cancel-wait']);
+
+const ActionButton: React.FC<{ action: TurnFailureAction; busy?: boolean; onAction: (action: TurnFailureAction) => void }> = ({ action, busy, onAction }) => (
+  <Button type="button" variant="outline" size="sm" disabled={busy && !NEVER_BUSY.has(action)} onClick={() => onAction(action)}>
+    {ACTION_LABEL[action]}
+  </Button>
+);
+
+/** Whole seconds until `at`, counted down while the card is on screen; 0 once it has passed. */
+const useSecondsUntil = (at: number | undefined): number => {
+  const left = () => (at ? Math.max(0, Math.ceil((at - Date.now()) / 1000)) : 0);
+  const [seconds, setSeconds] = useState(left);
+  useEffect(() => {
+    setSeconds(left());
+    if (!left()) return undefined;
+    const timer = setInterval(() => {
+      const now = left();
+      setSeconds(now);
+      if (!now) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [at]);
+  return seconds;
+};
+
+export const FailureNotice: React.FC<FailureNoticeProps> = ({ failure, busy, onRetry, onAction, canUseAuto, nextModelName, kept, onContinue, can }) => {
   const online = useOnline();
-  const { title, body, actions } = failureCopy(failure);
-  const offline = failure.kind === 'offline';
+  const wait = useSecondsUntil(failure.kind === 'too-fast' ? failure.retryAt : undefined);
+  const { title, body, actions } = failureCopy(
+    failure.kind === 'too-fast' && failure.retryAt ? { ...failure, retryAfterSec: wait || undefined } : failure
+  );
+  const offline = failure.kind === 'offline' && !failure.waiting;
   // A model picked since then makes a plain Retry the way forward, and it says which model it runs on.
   const list: FailureActionId[] = nextModelName && !actions.includes('retry') ? ['retry', ...actions] : [...actions];
   // With no other way forward left (Auto is already on), the turn can still be sent again.
-  const usable = list.filter((a) => a !== 'use-auto' || canUseAuto);
-  if (!usable.some((a) => a === 'retry' || a === 'use-auto' || a === 'open-usage')) usable.push('retry');
+  const usable = list.filter((a) => (a !== 'use-auto' || canUseAuto) && (a !== 'when-online' || !online) && (!can || a === 'retry' || a === 'open-usage' || can.has(a)));
+  if (!usable.some((a) => a === 'retry' || a === 'use-auto' || a === 'open-usage' || a === 'cancel-wait' || a === 'allow-paid')) usable.push('retry');
   const buttons = usable.map((action) => {
     if (action === 'retry') {
       return onRetry ? (
-        <RetryButton key={action} label={nextModelName ? `Retry with ${nextModelName}` : 'Retry'} disabled={busy || (offline && !online)} onClick={onRetry} />
+        <RetryButton key={action} label={nextModelName ? `Retry with ${nextModelName}` : 'Retry'} disabled={busy || wait > 0 || (offline && !online)} onClick={onRetry} />
       ) : null;
     }
     if (action === 'open-usage') return <SeeUsage key={action} />;
     if (!onAction) return null;
-    return (
-      <Button key={action} type="button" variant="outline" size="sm" disabled={busy && action !== 'open-keys'} onClick={() => onAction(action)}>
-        {ACTION_LABEL[action]}
-      </Button>
-    );
+    return <ActionButton key={action} action={action} busy={busy} onAction={onAction} />;
   }).filter(Boolean);
+  // Going on keeps what is there; it comes first wherever sending again would work.
+  if (onContinue && usable.includes('retry') && !(offline && !online)) buttons.unshift(<ContinueButton key="continue" onClick={onContinue} disabled={busy || wait > 0} />);
   return (
     <TurnNotice Icon={FAILURE_ICON[failure.kind] ?? ServerCrash} title={offline && online ? 'You were offline' : title} actions={buttons.length ? buttons : undefined}>
-      {kept ? `${saysNothingWasSent(failure) ? `${body} ` : ''}Your earlier answer is still here.` : offline && online ? 'You are back online. Your message is saved here.' : body}
+      {/* A counting second is for the eye: read out, every one of them would interrupt. */}
+      <span aria-live={wait > 0 ? 'off' : undefined}>
+        {kept ? `${saysNothingWasSent(failure) || wait > 0 ? `${body} ` : ''}Your earlier answer is still here.` : offline && online ? 'You are back online. Your message is saved here.' : body}
+      </span>
     </TurnNotice>
   );
 };

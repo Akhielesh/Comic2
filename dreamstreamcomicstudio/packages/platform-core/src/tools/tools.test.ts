@@ -166,11 +166,15 @@ describe('the tool schemas are pinned to the frozen contract', () => {
     for (const op of fixture('email/ops.json') as { op: string }[]) {
       expect(checkToolInput(emailReviseTool, { draftId: 'd1', ops: [op] }).ok, op.op).toBe(op.op !== 'set_recipients');
     }
+    // A deck is written as a story (what each slide says), never as placed elements.
     const deck = fixture('deck/full.json') as DeckSpec;
-    const noImages = { ...strip(deck as unknown as Record<string, unknown>, 'v', 'rev'), slides: deck.slides.map((sl) => ({ ...sl, elements: sl.elements.filter((e) => e.kind !== 'image') })) };
-    expect(checkToolInput(getPlatformTool('deck_create')!, noImages).errors).toBeUndefined();
-    const withImage = checkToolInput(getPlatformTool('deck_create')!, strip(deck as unknown as Record<string, unknown>, 'v', 'rev'));
-    expect(withImage.ok).toBe(false); // a model never places images: the host adds the ones it built
+    expect(checkToolInput(getPlatformTool('deck_create')!, strip(deck as unknown as Record<string, unknown>, 'v', 'rev')).ok).toBe(false);
+    const slide = { title: 'Costs fell by a third', figures: [{ value: '33%', label: 'less than last year' }], sources: [{ name: 'The ledger', url: 'https://example.com/ledger' }] };
+    expect(checkToolInput(getPlatformTool('deck_create')!, { title: 'Costs', slides: [slide] }).errors).toBeUndefined();
+    // It asks for a picture in words; the address is the host's to find.
+    const pictured = (picture: unknown) => checkToolInput(getPlatformTool('deck_create')!, { title: 'Costs', slides: [{ ...slide, picture }] }).ok;
+    expect(pictured({ search: 'a wind farm', alt: 'Turbines at sea' })).toBe(true);
+    expect(pictured({ search: 'a wind farm', alt: 'Turbines at sea', url: 'https://example.com/a.jpg' })).toBe(false);
   });
 
   it('a model never places an image: no asset id (another user’s, say) and no data: URI, anywhere it writes', () => {

@@ -35,14 +35,17 @@ export const useChatComicRequests = (handle: (request: ChatComicRequest) => bool
 export const CHAT_IDEA_LEAD = 'Idea from a chat:';
 
 /**
- * The New comic text an idea card fills in: the logline after the lead, then labelled lines (the Library brief's
+ * The New comic text an idea card fills in: the logline after the lead (with what happens under it, in the same
+ * paragraph, so that a later chat idea replaces all of it), then labelled lines (the Library brief's
  * convention, originalLooks.ts withLookBrief), so the person reads and edits plain words before sending.
  */
 export function comicIdeaSeedText(idea: ComicIdeaArtifact): string {
-  const lines = [`${CHAT_IDEA_LEAD} ${idea.logline.trim()}`];
+  const beats = (idea.beats ?? []).map((b) => b.trim()).filter(Boolean);
+  const lines = [`${CHAT_IDEA_LEAD} ${idea.logline.trim()}${beats.length ? `\nWhat happens:\n${beats.map((b, i) => `${i + 1}. ${b}`).join('\n')}` : ''}`];
   const format = [idea.format?.trim(), idea.pages ? `${idea.pages} page${idea.pages === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ');
   const labelled = [
     format ? `Format: ${format}` : '',
+    idea.feel?.trim() ? `Feel: ${idea.feel.trim()}` : '',
     idea.look?.trim() ? `Look: ${idea.look.trim()}` : '',
     idea.cast?.length ? `Cast: ${idea.cast.map((c) => (c.role ? `${c.name} (${c.role})` : c.name)).join('; ')}` : ''
   ].filter(Boolean);

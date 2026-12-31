@@ -35,13 +35,16 @@ const concat = (...parts: Uint8Array[]): Uint8Array => {
 // Fixed, valid DOS timestamp (1980-01-01). Content is what matters here, not mtime.
 const DOS_TIME = u16(0);
 const DOS_DATE = u16(0x21);
+// The flag that says names are UTF-8, so "menü.csv" keeps its name in every unzip tool.
+const UTF8_NAMES = u16(0x0800);
 
 export interface ZipEntry {
   name: string;
-  content: string;
+  /** Text, or a file's own bytes. */
+  content: string | Uint8Array;
 }
 
-/** Build a valid STORED .zip from text entries. Returns a Blob ready for download. */
+/** Build a valid STORED .zip from text or bytes. Returns a Blob ready for download. */
 export const createZipBlob = (entries: ZipEntry[]): Blob => {
   const enc = new TextEncoder();
   const chunks: Uint8Array[] = [];
@@ -50,19 +53,19 @@ export const createZipBlob = (entries: ZipEntry[]): Blob => {
 
   for (const e of entries) {
     const nameBytes = enc.encode(e.name);
-    const data = enc.encode(e.content ?? '');
+    const data = typeof e.content === 'string' ? enc.encode(e.content) : e.content ?? new Uint8Array(0);
     const crc = crc32(data);
     const sizeU32 = u32(data.length);
 
     const local = concat(
-      u32(0x04034b50), u16(20), u16(0), u16(0), DOS_TIME, DOS_DATE,
+      u32(0x04034b50), u16(20), UTF8_NAMES, u16(0), DOS_TIME, DOS_DATE,
       u32(crc), sizeU32, sizeU32, u16(nameBytes.length), u16(0),
       nameBytes, data
     );
     chunks.push(local);
 
     const cd = concat(
-      u32(0x02014b50), u16(20), u16(20), u16(0), u16(0), DOS_TIME, DOS_DATE,
+      u32(0x02014b50), u16(20), u16(20), UTF8_NAMES, u16(0), DOS_TIME, DOS_DATE,
       u32(crc), sizeU32, sizeU32, u16(nameBytes.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(offset),
       nameBytes
     );

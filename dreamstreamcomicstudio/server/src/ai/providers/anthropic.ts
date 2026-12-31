@@ -30,6 +30,7 @@ import { withRetry } from '../utils.js';
 import { TurnStoppedError, followAbort, throwIfStopped } from '../abort.js';
 import { modelTimeoutError, retryAfterSeconds, vendorHttpError, withPartialResult } from './errors.js';
 import { watchStream } from './streamWatch.js';
+import { withCallIds } from './toolCallStream.js';
 import { coerceJson, coerceJsonOrNull } from '../jsonCoerce.js';
 import { staticModelsFor } from './staticModels.js';
 import { reasoningBudget } from '../reasoning.js';
@@ -277,7 +278,7 @@ const extractTextBlocks = (content: any[]): { text: string; toolCalls?: { id: st
       toolCalls.push({ id: String(block.id || ''), name: String(block.name || ''), arguments: JSON.stringify(block.input ?? {}) });
     }
   }
-  return { text: text.trim(), toolCalls: toolCalls.length ? toolCalls : undefined, reasoning: reasoning.trim() || undefined };
+  return { text: text.trim(), toolCalls: toolCalls.length ? withCallIds(toolCalls) : undefined, reasoning: reasoning.trim() || undefined };
 };
 
 const generateTextOnce = async (req: GenerateTextRequest, ctx: ProviderContext): Promise<GenerateTextResult> => {
@@ -366,9 +367,11 @@ const generateTextStream = async (
   let streamError: { type?: string; message?: string } | null = null;
 
   const buildResult = (): GenerateTextResult => {
-    const toolCalls = Array.from(toolAcc.values())
-      .filter((t) => t.name)
-      .map((t) => ({ id: t.id || `call_${t.name}`, name: t.name, arguments: t.args || '{}' }));
+    const toolCalls = withCallIds(
+      Array.from(toolAcc.values())
+        .filter((t) => t.name)
+        .map((t) => ({ id: t.id, name: t.name, arguments: t.args || '{}' }))
+    );
     return {
       text,
       model,
@@ -451,7 +454,8 @@ const generateTextStream = async (
       const status = type === 'overloaded_error' ? 529 : type === 'rate_limit_error' ? 429 : type === 'authentication_error' ? 401 : 500;
       throw vendorHttpError('Anthropic', 'stream', status, '', JSON.stringify({ error: { type, message } }), own);
     }
-    if (refused && !text.trim() && !toolAcc.size) {
+    // The model's own safety stop: words written before it are not a whole answer.
+    if (refused && !toolAcc.size) {
       throw vendorHttpError('Anthropic', 'stream', 400, '', JSON.stringify({ error: { type: 'content_policy', message: 'refused' } }), own);
     }
     if (watch.expired()) throw watch.error();

@@ -47,44 +47,42 @@ const asStringArray = (v: unknown): string[] =>
 
 /**
  * Reflect on a completed run and distill a score + learnings + an optional reusable
- * recipe. Best-effort and never throws: a failed reflection just returns empty
- * learnings, so the self-improvement step can run opportunistically after any task.
+ * recipe. A reflection that fails throws, with what it had spent (ai/usage.ts spentUsageOf):
+ * the caller settles that and says it failed. "Nothing learned" is another answer.
  */
 export const distillRecipe = async (params: DistillParams): Promise<DistillResult> => {
   const recipe = getBuiltinRecipe('self-retrospective');
   if (!recipe) return { learnings: [], usage: {} };
 
-  try {
-    const res = await runRecipe({
-      recipe,
-      values: { goal: params.goal, transcript: params.transcript.slice(0, 12000) },
-      provider: params.provider,
-      apiKey: params.apiKey,
-      model: params.model,
-      clientContext: params.clientContext,
-      fallbackModel: params.fallbackModel,
-      ...(params.noPaidRetry ? { noPaidRetry: true } : {}),
-      timeoutMs: params.timeoutMs,
-      signal: params.signal
-    });
+  const res = await runRecipe({
+    recipe,
+    values: { goal: params.goal, transcript: params.transcript.slice(0, 12000) },
+    provider: params.provider,
+    apiKey: params.apiKey,
+    model: params.model,
+    clientContext: params.clientContext,
+    fallbackModel: params.fallbackModel,
+    ...(params.noPaidRetry ? { noPaidRetry: true } : {}),
+    timeoutMs: params.timeoutMs,
+    signal: params.signal,
+    // Without it a run that failed comes back as a card with a calm sentence, which nobody reads here.
+    live: {}
+  });
 
-    const structured = (res.structured || {}) as Record<string, unknown>;
-    const learnings = asStringArray(structured.learnings);
-    const score = typeof structured.score === 'number' ? Math.max(0, Math.min(1, structured.score)) : undefined;
-    const justification = typeof structured.justification === 'string' ? structured.justification.slice(0, 600) : undefined;
+  const structured = (res.structured || {}) as Record<string, unknown>;
+  const learnings = asStringArray(structured.learnings);
+  const score = typeof structured.score === 'number' ? Math.max(0, Math.min(1, structured.score)) : undefined;
+  const justification = typeof structured.justification === 'string' ? structured.justification.slice(0, 600) : undefined;
 
-    // Distilled recipe → through the same sanitizer as everything else. The model
-    // returns a loose shape; sanitizeRecipe enforces the real contract (title +
-    // instructions/prompt, allowlisted tools, capped lengths) or drops it.
-    let proposedRecipe: Recipe | undefined;
-    const proposed = structured.proposedRecipe;
-    if (proposed && typeof proposed === 'object') {
-      const safe = sanitizeRecipe(proposed);
-      if (safe) proposedRecipe = safe;
-    }
-
-    return { score, justification, learnings, proposedRecipe, usage: res.usage, raw: structured };
-  } catch {
-    return { learnings: [], usage: {} };
+  // Distilled recipe → through the same sanitizer as everything else. The model
+  // returns a loose shape; sanitizeRecipe enforces the real contract (title +
+  // instructions/prompt, allowlisted tools, capped lengths) or drops it.
+  let proposedRecipe: Recipe | undefined;
+  const proposed = structured.proposedRecipe;
+  if (proposed && typeof proposed === 'object') {
+    const safe = sanitizeRecipe(proposed);
+    if (safe) proposedRecipe = safe;
   }
+
+  return { score, justification, learnings, proposedRecipe, usage: res.usage, raw: structured };
 };

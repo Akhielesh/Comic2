@@ -55,6 +55,35 @@ describe('QuickFinder right-click', () => {
     expect(screen.queryByRole('button', { name: /Ask the chat/ })).toBeNull();
   });
 
+  it('leaves the words of an open file to the reader, which has its own menu for them', async () => {
+    const box = { top: 100, left: 40, bottom: 120, right: 240, width: 200, height: 20, x: 40, y: 100, toJSON: () => ({}) } as DOMRect;
+    Range.prototype.getBoundingClientRect = () => box;
+    render(
+      <>
+        <p>Words of the chat</p>
+        <div data-reader-root=""><p>Words of the file</p></div>
+        <QuickFinder onAskInChat={() => {}} />
+      </>
+    );
+    const mark = async (words: string, endsOn: Element) => {
+      window.getSelection()?.selectAllChildren(screen.getByText(words));
+      fireEvent.mouseUp(endsOn);
+      await act(() => new Promise((r) => setTimeout(r, 5)));
+    };
+    const [chat, file] = [screen.getByText('Words of the chat'), screen.getByText('Words of the file')];
+    await mark('Words of the chat', chat);
+    expect(screen.getByRole('button', { name: 'More actions' })).toBeInTheDocument();
+    await mark('Words of the file', file);
+    expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
+    // Let go of the mouse outside of the reader.
+    await mark('Words of the file', chat);
+    expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
+    // A right-click there is the browser's own.
+    expect(rightClick(file).defaultPrevented).toBe(false);
+    expect(screen.queryByRole('button', { name: /Ask the chat/ })).toBeNull();
+    window.getSelection()?.removeAllRanges();
+  });
+
   it('in Comic Studio, Ask the Director goes to its composer after the draft; Chat is not opened', () => {
     const ask = vi.fn();
     const composed: unknown[] = [];

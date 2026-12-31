@@ -30,7 +30,8 @@ caller's own token, and deleting the user at the end).
   when either can't be read it offers Try again. One of those losses (a classic comic) can't be undone, so the sheet
   never stays silent about it. An account without Comic Studio (403 or 404 on its caps) is nobody's young creator.
 - **On Delete:** the request is recorded, this device signs out (`signOutAll`), a toast says "Your account is set to be
-  deleted · Sign back in before <date> to keep it", and one email arrives (below). A failure says the account wasn't
+  deleted · Sign back in before <date> to keep it", what this browser holds of the account is erased
+  ([below](#what-a-browser-keeps); the sheet says first that this part cannot come back), and one email arrives (below). A failure says the account wasn't
   deleted, in calm words mapped from the server's code, and the sheet stays open.
 - **Signing back in during the 30 days** (`components/account/AccountDeletionGate.tsx`, lazy in `App.tsx` for a
   signed-in person): before anything else, a dialog that cannot be dismissed (Esc, the scrim and Back leave it up):
@@ -38,7 +39,8 @@ caller's own token, and deleting the user at the end).
   come back as they were; a classic comic the request made private stays private, and the screen says so; a toast
   confirms, and says plainly when the plan's period ran out during the 30 days so the plan ended, or when its renewal
   couldn't be turned back on so it still ends, with no amounts; the app then reads its comics again) and
-  **Continue deleting** (signs out again, nothing changes). After the 30 days, once the purge has begun: "Your account
+  **Continue deleting** (signs out again, and clears this browser of the account again, which the dialog says; nothing
+  else changes). After the 30 days, once the purge has begun: "Your account
   is being deleted" with Sign out only. A failed Keep says the account is still set to be deleted and leaves the
   choice. The gate is mounted afresh at every sign-in and reads the status fresh each time (never from the page's
   cache: the account may have been deleted from another tab, the iOS app or another device meanwhile). Nothing else
@@ -204,6 +206,43 @@ and the account keeps being tried daily. Every step is idempotent: a crash halfw
 | Telemetry events | | kept without the user, the network address or the browser's name (they carry no personal text) |
 | The auth user, sessions, identities | sessions revoked | deleted, last |
 
+## What a browser keeps
+
+The app keeps a lot in the browser itself: chats, books, board data, choices on cards, study decks, drafts. Some of it has
+no other copy: medicines, spending, holdings and belongings never leave the device they were added on. One list names every
+store and the rule it follows, `services/deviceData/stores.ts`. `stores.test.ts` reads the app's code for every
+`localStorage`, `sessionStorage`, IndexedDB and Cache name it writes, and fails when one is not on the list.
+
+**On signing out**, a person's things are hidden from whoever comes next, and are back when they sign in again.
+
+- Rows of several accounts share a store, each with its owner; only the owner's are read (`services/board/owner.ts`,
+  `components/chat/artifacts/ownRows.ts`, `services/chatStorage.ts`, `services/library/deviceStore.ts`).
+- Older stores with one plain name and no owner (study decks, packing lists, game scores, reading places, custom tool
+  servers) are put away under the account and brought back for it (`services/deviceData/personal.ts`). What was made with
+  nobody signed in goes along with whoever signs in next, except over something they already have. In a browser with no
+  room left, what cannot be put away is lost, the smallest first, rather than left for the next person to see.
+- Gone for good at every sign-out: keys, settings and model choices (the account has them), Stream Studio's copy
+  (`live/accountPurge.ts`), books the account keeps, and **the cards boards saved** (`services/board/tileWipe.ts`): a
+  saved card is filed under what was asked, which can be a medicine's name. Signing out in Stream Studio (`live/sync.ts`)
+  clears the cards too; the rest of this list waits for the app's own tab.
+
+**On deleting the account**, everything of that account goes from this browser (`services/deviceData/erase.ts`), and
+nothing of anybody else's.
+
+- It runs after the sign-out, so no sync can take a missing row for something the person removed. A note is written before
+  the sign-out (`ds.eraseAccount.v1`: the account's id): when the page closes too soon, the next visit finishes. If the
+  person is signed in again by then, it stops.
+- It happens at the request, not at the purge, because a browser cannot know when the purge happens. So what had no copy in
+  the account is gone even if the person chooses Keep my account; the sheet says so. The account's own things come back
+  from the account.
+- **What stays:** settings of the device (theme, sound, sizes), tips already seen, random device numbers, public lists and
+  downloads. `KEPT` in the list gives the reason for each.
+- **What it cannot reach:** the person's other browsers and devices, where the account's rows stay hidden until that
+  browser is cleared; other tabs' session storage, which goes when they close; and the web view inside the iOS app when
+  the app itself deletes the account.
+
+A new store: give its rows an owner (`ownRows`) and add its name to `stores.ts`.
+
 ## Switched on by its SQL
 
 `server/sql/account_deletion.sql` (additive, idempotent; harness test `server/sql/tests/account_deletion.test.sql`) was
@@ -227,9 +266,8 @@ is waiting keeps its row.
 - **The email needs the email Worker** to know the `account-deletion` template: deploy it with this release. Until it
   does, the send is logged as failed and the request still stands.
 - **Synced chats** (`chat_sync`) go at the purge with the other rows the app writes itself (`artifacts`,
-  `user_devices`, `character_library`, `usage_limits`), all deleted by name. A copy kept in a browser's own storage on
-  some device stays there under the deleted owner (never shown to another account) until that browser's data is
-  cleared.
+  `user_devices`, `character_library`, `usage_limits`), all deleted by name. The copy in the browser the account was
+  deleted from goes at the request ([What a browser keeps](#what-a-browser-keeps)).
 
 ## Left out, and why
 
@@ -246,4 +284,6 @@ is waiting keeps its row.
 `server/src/services/accountDeletion.ts` (request, cancel, status, purge, the on-request trigger, the Supabase adapters)
 · `server/src/routes/accountDeletion.ts` · `server/src/comic/session.ts` (`stopStudioWorkFor`) · `shared/email/templates.ts`
 (`account-deletion`) · `services/accountDeletion.ts` · `components/account/DeleteAccount.tsx` ·
-`components/account/AccountDeletionGate.tsx` · `live/views/account/DeletionNotice.tsx`. Tests sit beside each.
+`components/account/AccountDeletionGate.tsx` · `live/views/account/DeletionNotice.tsx` ·
+`services/deviceData/` (`stores.ts` the list, `personal.ts` the swap at
+sign-in and sign-out, `erase.ts`, `scanStores.ts` for the test). Tests sit beside each.

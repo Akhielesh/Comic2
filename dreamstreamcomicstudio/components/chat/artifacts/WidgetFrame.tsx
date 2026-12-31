@@ -1,28 +1,34 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Check, Expand, LayoutDashboard, Maximize2, Minimize2, MoreHorizontal, Plus, RefreshCw, RotateCcw } from 'lucide-react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, ArrowLeft, Check, ChevronDown, Expand, FoldVertical, LayoutDashboard, MoreHorizontal, Plus, RefreshCw, RotateCcw, UnfoldVertical } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { Button } from '../../ds/Button';
 import { IconButton } from '../../ds/IconButton';
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from '../../ds/Menu';
-import { FOCUS_RING, OVERLAY, STATUS_INK, TRANSITION, Z } from '../studioDesign';
+import { claimPlayed, hasPlayed } from '../../ds/playedOnce';
+import { FADE_IN, FOCUS_RING, STATUS_INK, TRANSITION, WIDGET_CAPTION, WIDGET_EDGE, WIDGET_LABEL, Z } from '../studioDesign';
 import { DensityProvider, useLiveData, type WidgetDensity } from './kit';
 import { ExpandLightbox } from './kit/ExpandLightbox';
+import { CardFrameProvider, CardLimitContext, CardSlotContext, type CardFrame } from './kit/flow';
+import { insideWords, useWholeLines } from './kit/preview';
 import { prefersReducedMotion } from './kit/Chart';
 import { useCoarsePointer } from './kit/useCoarsePointer';
 import { WidgetViewProvider } from './kit/viewState';
 import { readWidgetPrefs, widgetInstanceKey, widgetTitle, writeWidgetPrefs } from './kit/widgetPrefs';
 import { PINNED_TILE, createDashboard, getDashboard, listDashboards } from '../../../services/customDashboards';
 import { commitOps, type CommitResult } from '../../../services/board/commit';
+import type { TripBoardArtifact } from '../../../shared/trip/types';
 
-// The chrome around every card. The card owns its whole surface: nothing here is ever drawn over its content.
+// The place a card has in an answer (docs/design/widgets.md). A card is part of the answer, so the frame draws nothing
+// around it and nothing over it. What it adds is one quiet line, in the gap that is under every card anyway:
 //
-//  - With a mouse, a small raised bar sits on the card's top edge, above the header, while the pointer or the keyboard
-//    is on the card. The frame keeps a strip of its own above the card for it.
-//  - With a finger there are no floating buttons. A row under the card holds how fresh it is and one More button.
+//  - on the left, how fresh the card is, when there is something to say;
+//  - with a mouse or a keyboard, the controls on the right and the resize handle in the middle, only while the card is
+//    pointed at or focused. The line keeps its height either way, so nothing moves;
+//  - with a finger, one More button that holds the same controls.
 //
 // Two versions per card: `compact` (a glance) and `detailed`. Cards with a compact layout of their own read the mode
-// with useDensity(); the others are clamped to a short faded preview. The model can pick the first mode with
-// `density: 'compact'` in the data; after that the person's choice for this card wins.
+// with useDensity(); the others show their first whole lines and a row that says what else is inside. The model can
+// pick the first mode with `density: 'compact'` in the data; after that the person's choice for this card wins.
 //
 // A card can be dragged taller by the handle under it (arrow keys move it too; a double click puts it back). Size and
 // mode are remembered per card, not per type (kit/widgetPrefs.ts).
@@ -57,12 +63,15 @@ const tileLabelFor = (origin: { tool: string; args: Record<string, unknown> }): 
   return typeof first === 'string' ? first : undefined;
 };
 
-/** Height (px) of the clamped preview for cards without a bespoke compact layout. */
-const CLAMP_HEIGHT = 210;
+/** The most a preview takes (px) for a card without a compact layout of its own; it ends on the last whole line. */
+const PREVIEW_HEIGHT = 216;
 const MIN_HEIGHT = 140;
 const MAX_HEIGHT = 1400;
 const KEY_STEP = 24;
 const clampHeight = (h: number): number => Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, h));
+
+/** In the expanded view the dialog is the edge. */
+const EXPANDED: CardFrame = { framed: true, inAnswer: false, edged: true };
 
 const timeOf = (iso?: string): string => {
   const d = iso ? new Date(iso) : null;
@@ -79,7 +88,7 @@ const refusal = (board: string, { reason, rejected }: CommitResult): string => {
 };
 
 /** The boards to add to, and a new one. Shared by the bar's button and the More menu. */
-const BoardChoices: React.FC<{ onPick: (dashId: string | null, name: string) => void }> = ({ onPick }) => (
+const BoardChoices: React.FC<{ onPick: (dashId: string | null, name: string) => void; fresh?: string }> = ({ onPick, fresh = 'New dashboard' }) => (
   <>
     <MenuLabel>Add to dashboard</MenuLabel>
     {listDashboards().map((d) => (
@@ -90,10 +99,23 @@ const BoardChoices: React.FC<{ onPick: (dashId: string | null, name: string) => 
     ))}
     <MenuItem onSelect={() => onPick(null, 'My pulse')}>
       <Plus aria-hidden="true" />
-      New dashboard
+      {fresh}
     </MenuItem>
   </>
 );
+
+/** A researched trip is kept as itself, never as a picture of itself: its dates still move and its picks are the person's. */
+const pinTrip = async (data: TripBoardArtifact, dashId: string | null, boardName: string): Promise<{ ok: boolean; text: string }> => {
+  const { TRIP_SAVE_WORDS, saveTripBoard, tripTile } = await import('../../../services/board/tripBoard');
+  const save = await saveTripBoard(data);
+  if (save.status === 'unfinished') return { ok: false, text: 'Not added yet: this trip is still being put together' };
+  // On another board it shows the trip as it is saved, so an older answer or a locked trip board is no reason to refuse.
+  const shows = save.datasetId && (save.status === 'saved' || save.status === 'kept' || (dashId && dashId !== save.board?.id));
+  if (!shows) return { ok: false, text: TRIP_SAVE_WORDS[save.status as keyof typeof TRIP_SAVE_WORDS] };
+  if (!dashId || dashId === save.board?.id) return { ok: true, text: save.status === 'kept' ? `Already on ${save.board!.name}` : `Added to ${save.board!.name}` };
+  const result = commitOps(dashId, [{ op: 'add', tile: { ...tripTile(save.datasetId!, data.brief.title), size: 'l' } }], { by: 'you' });
+  return result.ok ? { ok: true, text: `Added to ${boardName}` } : { ok: false, text: refusal(boardName, result) };
+};
 
 export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, densityAware, forcedDensity, origin, snapshot, instanceKey, title, children }) => {
   const coarse = useCoarsePointer();
@@ -117,9 +139,11 @@ export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, den
   /** What came of adding the card to a board, in words. */
   const [pinned, setPinned] = useState<{ ok: boolean; text: string } | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const fitRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ startY: number; startH: number; last: number } | null>(null);
   const dragging = dragHeight !== null;
   const canPin = !forcedDensity && !!(origin || snapshot);
+  const isTrip = snapshot?.type === 'trip_board';
 
   useEffect(() => {
     if (!pinned) return;
@@ -128,6 +152,8 @@ export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, den
   }, [pinned]);
 
   const pinTo = (dashId: string | null, boardName: string) => {
+    if (isTrip)
+      return void pinTrip(snapshot!.data as TripBoardArtifact, dashId, boardName).then(setPinned, () => setPinned({ ok: false, text: 'Not added. Try again' }));
     // Live-data cards pin their producing call (a refreshing tile); everything
     // else pins as a frozen snapshot of the artifact data.
     const tile = origin
@@ -144,6 +170,28 @@ export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, den
     setPinned(getDashboard(made.id) ? { ok: true, text: `Added to ${boardName}` } : { ok: false, text: 'Not added: this browser’s storage is full' });
   };
 
+  // A card comes in once, with a short fade, however often the list around it is drawn again.
+  const playKey = `card:${prefKey}`;
+  const [enters] = useState(() => !hasPlayed(playKey));
+  useEffect(() => {
+    claimPlayed(playKey);
+  }, [playKey]);
+
+  // In a set of cards, say how big this one came up: that decides whether it can stand beside its neighbours.
+  const slot = useContext(CardSlotContext);
+  useLayoutEffect(() => slot?.(density === 'compact'), [slot, density]);
+
+  // A card with no glance of its own: its first whole lines, then what else is inside.
+  const preview = density === 'compact' && !densityAware;
+  // A full card in a row to swipe ends the same way: the row is as tall as its tallest card, so none may be a tower.
+  const rowLimit = useContext(CardLimitContext);
+  const [whole, setWhole] = useState(false);
+  const bounded = rowLimit !== null && density === 'detailed' && !whole && height === null && !dragging;
+  const short = preview || bounded;
+  const measured = useWholeLines(fitRef, short, preview ? PREVIEW_HEIGHT : rowLimit ?? PREVIEW_HEIGHT);
+  const cut = short ? measured : null;
+  const inside = cut !== null ? insideWords(snapshot?.data) : '';
+
   // Switching the view glides from the old height to the new one instead of jumping the page.
   const fromHeight = useRef<number | null>(null);
   const toggleDensity = () => {
@@ -151,9 +199,22 @@ export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, den
     // Mode switches reset any manual height so the new layout sizes naturally.
     save({ density: density === 'compact' ? 'detailed' : 'compact' });
   };
+  /** The rest of a card that was cut: its full version, or for a full card in a row the lines under the cut. */
+  const showRest = () => {
+    if (preview) return toggleDensity();
+    fromHeight.current = bodyRef.current?.getBoundingClientRect().height ?? null;
+    setWhole(true);
+  };
   useLayoutEffect(() => {
     const el = bodyRef.current;
     const from = fromHeight.current;
+    if (short && cut === null && from !== null) {
+      // The preview has not been measured yet: it comes back here with its cut before anything is painted.
+      const forget = requestAnimationFrame(() => {
+        fromHeight.current = null;
+      });
+      return () => cancelAnimationFrame(forget);
+    }
     fromHeight.current = null;
     if (!el || from === null || prefersReducedMotion() || typeof el.animate !== 'function') return;
     const to = el.getBoundingClientRect().height;
@@ -166,8 +227,8 @@ export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, den
     };
     anim.onfinish = done;
     anim.oncancel = done;
-    el.firstElementChild?.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
-  }, [density]);
+    fitRef.current?.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
+  }, [density, short, cut]);
 
   const onHandleDown = (e: React.PointerEvent) => {
     const el = bodyRef.current;
@@ -222,100 +283,87 @@ export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, den
     return () => window.removeEventListener('keydown', onKey);
   }, [dragging]);
 
-  // Compact fallback for cards without their own compact layout: clamp + fade.
-  const clamped = density === 'compact' && !densityAware;
   const shownHeight = density === 'detailed' ? dragHeight ?? height : null;
 
   const refreshedAt = timeOf(live.asOf);
   const status = live.refreshing ? (
     <span className="ds-shimmer-text">Updating</span>
   ) : pinned ? (
-    <span className="ds-fade-in inline-flex min-w-0 items-center gap-1 text-[var(--ds-ink)]">
-      {pinned.ok ? <Check aria-hidden="true" className="size-3 shrink-0" /> : <AlertTriangle aria-hidden="true" className={cn('size-3 shrink-0', STATUS_INK.attention)} />}
+    <span className={cn('inline-flex min-w-0 items-center gap-1 text-[var(--ds-ink)]', FADE_IN)}>
+      {pinned.ok ? <Check aria-hidden="true" className="size-3.5 shrink-0" /> : <AlertTriangle aria-hidden="true" className={cn('size-3.5 shrink-0', STATUS_INK.attention)} />}
       <span className={pinned.ok ? 'truncate' : undefined}>{pinned.text}</span>
     </span>
   ) : live.error ? (
     <span className={cn('min-w-0 truncate', STATUS_INK.attention)}>{`Couldn't refresh. ${refreshedAt ? `Showing ${refreshedAt}` : 'Showing the last numbers'}`}</span>
   ) : refreshedAt ? (
-    <span className="tabular-nums">Updated {refreshedAt}</span>
+    <span className="truncate">Updated {refreshedAt}</span>
   ) : null;
   const retry = live.error && !live.refreshing && (
-    <Button size="sm" variant="ghost" className="shrink-0 px-2 text-[11px]" onClick={() => void (live.retry ?? live.refresh)()}>
+    <Button size="sm" variant="ghost" className="h-6 shrink-0 px-2 text-xs" onClick={() => void (live.retry ?? live.refresh)()}>
       Try again
     </Button>
   );
   const densityLabel = density === 'compact' ? 'Show details' : 'Show less';
-  const DensityIcon = density === 'compact' ? Maximize2 : Minimize2;
+  const DensityIcon = density === 'compact' ? UnfoldVertical : FoldVertical;
+
+  const toggle = useRef(toggleDensity);
+  toggle.current = toggleDensity;
+  const canShowAll = density === 'compact' && !forcedDensity;
+  const canShowRest = canShowAll || bounded;
+  const frame = useMemo<CardFrame>(
+    () => ({ framed: true, inAnswer: !forcedDensity && !slot, edged: short, showAll: canShowAll ? () => toggle.current() : undefined, expand: forcedDensity ? undefined : () => setExpanded(true) }),
+    [forcedDensity, slot, short, canShowAll]
+  );
+  const expandedFrame = useMemo<CardFrame>(() => ({ ...EXPANDED, close: () => setExpanded(false) }), []);
 
   return (
     <WidgetViewProvider>
       <section
         aria-label={name}
         data-widget-frame=""
-        className={cn('group/widget relative isolate', !coarse && !forcedDensity && 'pt-3')}
+        className={cn('group/widget relative isolate min-w-0', enters && FADE_IN)}
       >
         <div
           ref={bodyRef}
           data-widget-content=""
-          className={cn('relative', Z.stage, (clamped || shownHeight !== null) && 'overflow-hidden', dragging && 'select-none')}
-          style={clamped ? { maxHeight: CLAMP_HEIGHT } : shownHeight !== null ? { height: shownHeight, overflowY: 'auto' } : undefined}
+          data-widget-preview={short || undefined}
+          className={cn('relative', Z.stage, short && WIDGET_EDGE, shownHeight !== null && 'overflow-hidden', dragging && 'select-none')}
+          style={shownHeight !== null ? { height: shownHeight, overflowY: 'auto' } : undefined}
         >
-          <DensityProvider value={density}>{children}</DensityProvider>
-          {clamped && (
+          <div
+            className={cut === null ? 'contents' : 'overflow-hidden'}
+            style={cut === null ? undefined : { height: cut }}
+            onFocus={(e) => {
+              // The keyboard went past the cut: show the card rather than something that cannot be seen.
+              if (cut === null || !canShowRest || e.target.getBoundingClientRect().top < e.currentTarget.getBoundingClientRect().bottom) return;
+              e.currentTarget.scrollTop = 0;
+              showRest();
+            }}
+          >
+            <div ref={fitRef} className="widget-fit">
+              <CardFrameProvider value={frame}>
+                <DensityProvider value={density}>{children}</DensityProvider>
+              </CardFrameProvider>
+            </div>
+          </div>
+          {cut !== null && (canShowRest ? (
             <button
               type="button"
-              onClick={toggleDensity}
-              className={`absolute inset-x-0 bottom-0 flex h-16 items-end justify-center bg-gradient-to-t from-[var(--ds-canvas)] via-[var(--ds-canvas)] to-transparent pb-1.5 text-[11px] font-semibold text-[var(--ds-muted)] transition-colors hover:text-[var(--ds-ink)] ${FOCUS_RING}`}
+              onClick={showRest}
+              className={cn('mt-2 flex w-full items-center gap-2 border-t border-[var(--ds-hairline-soft)] px-3 py-2 text-left can-hover:hover:text-[var(--ds-ink)] coarse:min-h-11', WIDGET_LABEL, TRANSITION, FOCUS_RING, '-outline-offset-2')}
             >
-              Show more
+              <span className="min-w-0 flex-1 truncate">{inside}</span>
+              <span className="shrink-0 font-medium text-[var(--ds-ink)]">Show all</span>
+              <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
             </button>
-          )}
+          ) : (
+            <p className={cn('m-0 mt-2 border-t border-[var(--ds-hairline-soft)] px-3 py-2', WIDGET_LABEL)}>{inside || 'More inside'}</p>
+          ))}
         </div>
 
-        {/* A mouse or a keyboard: the bar on the card's top edge, clear of the header under it. */}
-        {!forcedDensity && !coarse && (
-          <div
-            role="group"
-            aria-label={`${name} controls`}
-            data-widget-toolbar=""
-            className={cn(
-              'absolute right-3 top-0.5 flex items-center p-px opacity-0 group-hover/widget:opacity-100 group-has-[:focus-visible]/widget:opacity-100',
-              Z.stage,
-              OVERLAY,
-              TRANSITION,
-              'rounded-[var(--ds-radius-control)]',
-              (pinOpen || live.refreshing) && 'opacity-100'
-            )}
-          >
-            <IconButton label="Expand" size="sm" className="size-6" onClick={() => setExpanded(true)}>
-              <Expand className="size-3" />
-            </IconButton>
-            {canPin && (
-              <Menu open={pinOpen} onOpenChange={setPinOpen}>
-                <MenuTrigger asChild>
-                  <IconButton label={origin ? 'Add to dashboard' : 'Add a copy to dashboard'} size="sm" className="size-6">
-                    {pinned?.ok ? <Check className="size-3" /> : <LayoutDashboard className="size-3" />}
-                  </IconButton>
-                </MenuTrigger>
-                <MenuContent align="end" className="w-52">
-                  <BoardChoices onPick={pinTo} />
-                </MenuContent>
-              </Menu>
-            )}
-            {live.canRefresh && (
-              <IconButton label="Refresh" size="sm" className="size-6" disabled={live.refreshing} onClick={() => void live.refresh()}>
-                <RefreshCw className={cn('size-3', live.refreshing && 'motion-safe:animate-spin')} />
-              </IconButton>
-            )}
-            <IconButton label={densityLabel} size="sm" className="size-6" onClick={toggleDensity}>
-              <DensityIcon className="size-3" />
-            </IconButton>
-          </div>
-        )}
-
-        {/* Under the card: how fresh it is, the handle (a mouse or a keyboard) and the one button (a finger). */}
+        {/* The gap under the card: how fresh it is, the handle, the controls. Always the same height. */}
         {(!forcedDensity || status) && (
-          <div data-widget-footer="" className={cn('-mt-1 flex items-center gap-1 px-1 text-[11px] leading-5 text-[var(--ds-muted)]', coarse && !forcedDensity ? '-mt-2 min-h-11' : 'min-h-5')}>
+          <div data-widget-footer="" className={cn('relative flex items-center gap-1', WIDGET_CAPTION, coarse && !forcedDensity ? 'h-8' : 'h-6')}>
             <div className="flex min-w-0 flex-1 items-center gap-1">
               {status}
               {retry}
@@ -323,7 +371,7 @@ export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, den
             <p className="sr-only" aria-live="polite">
               {pinned ? `${pinned.text}.` : live.error && !live.refreshing ? `Couldn't refresh ${name}.` : ''}
             </p>
-            {!coarse && !forcedDensity && density === 'detailed' && (
+            {!coarse && !forcedDensity && density === 'detailed' && !live.error && (
               <div
                 role="separator"
                 aria-orientation="horizontal"
@@ -341,7 +389,7 @@ export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, den
                 onDoubleClick={resetHeight}
                 onKeyDown={onHandleKey}
                 className={cn(
-                  'flex h-4 w-16 shrink-0 cursor-ns-resize touch-none items-center justify-center rounded-[var(--ds-radius-sm)] opacity-0 group-hover/widget:opacity-100 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--ds-focus)]',
+                  'absolute left-1/2 flex h-5 w-16 -translate-x-1/2 cursor-ns-resize touch-none items-center justify-center rounded-[var(--ds-radius-sm)] opacity-0 group-hover/widget:opacity-100 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--ds-focus)]',
                   TRANSITION,
                   dragging && 'opacity-100'
                 )}
@@ -349,8 +397,44 @@ export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, den
                 <span aria-hidden="true" className={cn('h-1 w-9 rounded-full', dragging ? 'bg-[var(--ds-muted)]' : 'bg-[var(--ds-faint)]')} />
               </div>
             )}
-            {/* On a phone the words get the row; with a mouse the handle sits in the middle of it. */}
-            <div className={cn('flex justify-end', coarse ? 'shrink-0' : 'flex-1')}>
+            <div className="flex shrink-0 justify-end">
+              {!coarse && !forcedDensity && (
+                <div
+                  role="group"
+                  aria-label={`${name} controls`}
+                  data-widget-toolbar=""
+                  className={cn(
+                    // No width at rest, so the words have the line; still there for the Tab key.
+                    '-mr-1 flex w-0 items-center overflow-hidden text-[var(--ds-muted)] opacity-0 transition-opacity duration-[var(--ds-motion-medium)] motion-reduce:transition-none',
+                    'group-hover/widget:w-auto group-hover/widget:overflow-visible group-hover/widget:opacity-100 group-has-[:focus-visible]/widget:w-auto group-has-[:focus-visible]/widget:overflow-visible group-has-[:focus-visible]/widget:opacity-100',
+                    (pinOpen || live.refreshing) && 'w-auto overflow-visible opacity-100'
+                  )}
+                >
+                  {live.canRefresh && (
+                    <IconButton label="Refresh" size="sm" className="size-6" disabled={live.refreshing} onClick={() => void live.refresh()}>
+                      <RefreshCw className={cn('size-3.5', live.refreshing && 'motion-safe:animate-spin')} />
+                    </IconButton>
+                  )}
+                  {canPin && (
+                    <Menu open={pinOpen} onOpenChange={setPinOpen}>
+                      <MenuTrigger asChild>
+                        <IconButton label={origin || isTrip ? 'Add to dashboard' : 'Add a copy to dashboard'} size="sm" className="size-6">
+                          {pinned?.ok ? <Check className="size-3.5" /> : <LayoutDashboard className="size-3.5" />}
+                        </IconButton>
+                      </MenuTrigger>
+                      <MenuContent align="end" className="w-52">
+                        <BoardChoices onPick={pinTo} fresh={isTrip ? 'Its own board' : undefined} />
+                      </MenuContent>
+                    </Menu>
+                  )}
+                  <IconButton label="Expand" size="sm" className="size-6" onClick={() => setExpanded(true)}>
+                    <Expand className="size-3.5" />
+                  </IconButton>
+                  <IconButton label={densityLabel} size="sm" className="size-6" onClick={toggleDensity}>
+                    <DensityIcon className="size-3.5" />
+                  </IconButton>
+                </div>
+              )}
               {coarse && !forcedDensity && (
                 <Menu
                   open={menuOpen}
@@ -360,7 +444,7 @@ export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, den
                   }}
                 >
                   <MenuTrigger asChild>
-                    <IconButton label={`More for ${name}`} title={null} className="-mr-1 text-[var(--ds-muted)]">
+                    <IconButton label={`More for ${name}`} title={null} className="-my-1.5 -mr-2 text-[var(--ds-muted)]">
                       <MoreHorizontal className="size-5" />
                     </IconButton>
                   </MenuTrigger>
@@ -414,7 +498,7 @@ export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, den
                           Back
                         </MenuItem>
                         <MenuSeparator />
-                        <BoardChoices onPick={pinTo} />
+                        <BoardChoices onPick={pinTo} fresh={isTrip ? 'Its own board' : undefined} />
                       </>
                     )}
                   </MenuContent>
@@ -426,7 +510,9 @@ export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, den
 
         {expanded && (
           <ExpandLightbox title={name} onClose={() => setExpanded(false)}>
-            <DensityProvider value="detailed">{children}</DensityProvider>
+            <CardFrameProvider value={expandedFrame}>
+              <DensityProvider value="detailed">{children}</DensityProvider>
+            </CardFrameProvider>
           </ExpandLightbox>
         )}
       </section>

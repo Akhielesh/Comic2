@@ -1,32 +1,23 @@
 // Multi-modal directions — the "how do I get there?" experience, keyless.
 //
 // Pipeline: geocode origin + destination via Nominatim (same anchor approach as
-// places.ts) → ask the FOSSGIS OSRM public instances (keyless, fair-use) for
-// drive / bike / walk routes IN PARALLEL with alternatives → parse + downsample
+// places.ts) → ask the FOSSGIS OSRM public instances (keyless, one request a
+// second) for drive / bike / walk routes with alternatives → parse + downsample
 // each geometry into a DirectionsArtifact the client renders as an animated
 // route card. A mode that fails (timeout, out-of-coverage, 5xx) is simply
 // omitted. Transit has no comparable open routing API, so the artifact carries
 // a Google Maps transit deep link (`transitUrl`) instead.
 //
-// Public endpoints; the OSRM call goes through the metered fetchJson so the
-// host is budget-guarded. Pure parsers/builders are unit-tested (directions.test.ts).
+// Public endpoints; the OSRM calls go through the shared, metered client in
+// lib/travel/osrm.ts, which keeps them inside the server's rules. Pure
+// parsers/builders are unit-tested (directions.test.ts).
 
 import type { DirectionsArtifact, DirectionsModeResult, DirectionsRoute } from '../../../../apiTypes.js';
-import { fetchJson } from './http.js';
+import { osrmJson, osrmUrl } from '../../lib/travel/osrm.js';
 import { geocodeAnchor } from './places.js';
 
 export type DirectionsMode = 'drive' | 'walk' | 'bike';
 
-// Overridable for self-hosted OSRM (or proxies/test environments); the default
-// is the FOSSGIS public instance.
-const OSRM_BASE = process.env.OSRM_BASE_URL?.replace(/\/$/, '') || 'https://routing.openstreetmap.de';
-// FOSSGIS selects the routing profile via the path PREFIX; the inner segment
-// after /route/v1/ is always "driving" and is ignored by the server.
-const MODE_PROFILES: Record<DirectionsMode, string> = {
-  drive: 'routed-car',
-  bike: 'routed-bike',
-  walk: 'routed-foot'
-};
 const MODE_ORDER: DirectionsMode[] = ['drive', 'bike', 'walk'];
 const OSRM_TIMEOUT_MS = 9_000;
 /** Default uniform-stride cap (used by the standalone downsamplePath helper). */
@@ -47,9 +38,7 @@ export const buildOsrmUrl = (
   from: { lat: number; lng: number },
   to: { lat: number; lng: number }
 ): string =>
-  `${OSRM_BASE}/${MODE_PROFILES[mode]}/route/v1/driving/` +
-  `${from.lng},${from.lat};${to.lng},${to.lat}` +
-  '?alternatives=true&overview=full&geometries=geojson&steps=true';
+  osrmUrl('route', mode, [from, to], 'alternatives=true&overview=full&geometries=geojson&steps=true');
 
 /** Universal cross-platform Google Maps directions link. */
 export const buildGoogleMapsUrl = (from: string, to: string): string =>
@@ -185,18 +174,20 @@ export const getDirections = async (
   if (!from || !to) throw new Error('I need both a starting point and a destination for directions.');
 
   const [origin, destination] = await Promise.all([
-    geocodeAnchor(from, signal).catch(() => null),
-    geocodeAnchor(to, signal).catch(() => null)
+    geocodeAnchor(from, signal),
+    geocodeAnchor(to, signal)
   ]);
   if (signal?.aborted) throw new Error('Directions request was cancelled.');
   if (!origin) throw new Error(`Couldn't find "${from}" — try a more specific place name.`);
   if (!destination) throw new Error(`Couldn't find "${to}" — try a more specific place name.`);
 
-  // All three modes in parallel; a failed mode is simply omitted.
+  // The three modes are asked together but leave one a second (the server's rule: lib/travel/osrm.ts), the asked
+  // mode first. A failed mode is simply omitted.
+  const order = [...MODE_ORDER].sort((a, b) => Number(b === args.mode) - Number(a === args.mode));
   const results = await Promise.all(
-    MODE_ORDER.map(async (mode): Promise<DirectionsModeResult | null> => {
+    order.map(async (mode): Promise<DirectionsModeResult | null> => {
       try {
-        const json = await fetchJson(buildOsrmUrl(mode, origin, destination), {
+        const json = await osrmJson(buildOsrmUrl(mode, origin, destination), {
           signal,
           timeoutMs: OSRM_TIMEOUT_MS
         });
@@ -208,7 +199,9 @@ export const getDirections = async (
       }
     })
   );
-  const modes = results.filter((m): m is DirectionsModeResult => m !== null);
+  const modes = results
+    .filter((m): m is DirectionsModeResult => m !== null)
+    .sort((a, b) => MODE_ORDER.indexOf(a.mode) - MODE_ORDER.indexOf(b.mode));
   if (modes.length === 0) {
     throw new Error(
       `Couldn't get directions from ${origin.label} to ${destination.label} — the routing service returned no routes for any travel mode.`

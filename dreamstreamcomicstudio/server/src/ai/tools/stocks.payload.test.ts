@@ -6,6 +6,8 @@ import type { StockPoint } from '../../../../apiTypes.js';
 import { aggregateCandles, evenRange, roundPrice, thinRange } from '../../../../shared/priceHistory.js';
 import { QUOTE_POINTS, getStockQuote, getStockRanges } from './stocks.js';
 
+vi.mock('./news.js', () => ({ fetchNews: async () => ({ items: [] }) }));
+
 const DAY = 86_400;
 const walk = (n: number, seed: number, from = 40): number[] => {
   let v = from;
@@ -46,7 +48,8 @@ beforeEach(() => {
     const url = new URL(String(input));
     const key = `${url.searchParams.get('range')}:${url.searchParams.get('interval')}`;
     if (url.pathname.includes('/chart/') && WINDOWS[key]) {
-      asked.push(key);
+      // The index a share is set beside is read as well, and shared by every quote: it is not part of this quote's own cost.
+      if (!url.pathname.endsWith('GSPC')) asked.push(key);
       return Response.json(WINDOWS[key]);
     }
     throw new TypeError('fetch failed');
@@ -69,7 +72,8 @@ describe('the size of a quote', () => {
     expect(five.at(-1)).toBe(roundPrice(all.at(-1)!));
     expect(Math.max(...five)).toBe(roundPrice(Math.max(...all)));
     expect(Math.min(...five)).toBe(roundPrice(Math.min(...all)));
-    expect(JSON.stringify(quote).length).toBeLessThan(52_000);
+    // Nine more kilobytes than a quote alone: the market's line behind it, in every range.
+    expect(JSON.stringify(quote).length).toBeLessThan(61_000);
   });
 
   it('sends a year of weekly candles and five years of monthly ones', async () => {
@@ -77,6 +81,14 @@ describe('the size of a quote', () => {
     expect(quote.candles).toHaveLength(60);
     expect(quote.candleSets?.week).toHaveLength(52);
     expect(quote.candleSets?.month!.length).toBeGreaterThan(36);
+  });
+
+  it('cuts every range by the calendar: a coin’s year is a year, and starts where a share’s does', async () => {
+    const quote = await getStockQuote('PAYLOADE');
+    const from = (range: '1M' | '6M' | '1Y') => quote.ranges?.[range]?.[0].date;
+    expect([from('1M'), from('6M'), from('1Y')]).toEqual(['2026-11-27', '2026-06-28', '2025-12-27']);
+    const compared = await getStockRanges('PAYLOADE');
+    expect([compared.ranges?.['5D']?.[0].date, compared.ranges?.['1Y']?.[0].date]).toEqual(['2026-12-21', '2025-12-27']);
   });
 
   it('asks for no extra window in a comparison and gives every line the same days', async () => {

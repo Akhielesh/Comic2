@@ -29,7 +29,7 @@ const FacetMenu: React.FC<{ label: string; noun: string; facets: Facet[]; chosen
           <span className="sr-only">{count ? `${label}: ${count} chosen` : `${label}: every ${noun}`}</span>
           <span aria-hidden>{label}</span>
           {count > 0 && (
-            <span aria-hidden className="tabular-nums opacity-80">
+            <span aria-hidden className="font-normal tabular-nums">
               {count}
             </span>
           )}
@@ -55,7 +55,7 @@ const Toggle: React.FC<{ on: boolean; label: string; spoken: string; count: numb
       {icon}
     </span>
     <span aria-hidden>{label}</span>
-    <span aria-hidden className="tabular-nums opacity-80">
+    <span aria-hidden className="font-normal tabular-nums">
       {count}
     </span>
     <span className="sr-only">{`${spoken}, ${count} ${count === 1 ? 'part' : 'parts'}`}</span>

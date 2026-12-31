@@ -80,7 +80,11 @@ const words = (type: string): string => {
 /** The card's own name when it has one, else its type in plain words ("learning_path" gives "Learning path"). */
 export const widgetTitle = (artifact: { type: string; data: unknown }): string => {
   const d = artifact.data as Record<string, unknown> | null | undefined;
-  const own = [d?.title, d?.name, d?.symbol, d?.destination].find((v) => typeof v === 'string' && v.trim());
+  // A researched trip carries its name in its brief.
+  const brief = d?.brief as { title?: unknown } | null | undefined;
+  // Files a script made are named by the first of them.
+  const made = artifact.type === 'files' ? (d?.files as { name?: unknown }[] | undefined)?.[0]?.name : undefined;
+  const own = [d?.title, d?.name, d?.symbol, d?.destination, brief?.title, made].find((v) => typeof v === 'string' && v.trim());
   return typeof own === 'string' ? own.trim().slice(0, 80) : words(artifact.type);
 };
 

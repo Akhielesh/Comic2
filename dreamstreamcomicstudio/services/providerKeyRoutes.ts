@@ -35,6 +35,10 @@ export const KEYLESS_STUDIO_ROUTES: readonly string[] = [
   '/api/chat/memory/list',
   '/api/chat/memory/prefs',
   '/api/chat/memory/all',
+  '/api/chat/models',
+  '/api/chat/trip-ways',
+  // Taking up a kept answer, and ending one: what it needed went with the question.
+  '/api/chat/turns',
   '/api/comic/public',
   '/api/comic/admin',
   '/api/comic/oembed'

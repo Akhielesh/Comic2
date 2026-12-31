@@ -90,7 +90,7 @@ describe('requests', () => {
   it('serves GET <route>/fetch only, for allowlisted https hosts', async () => {
     expect((await relay(YAHOO, {}, 'POST')).status).toBe(404);
     expect((await relay('https://example.com/')).status).toBe(403);
-    expect((await relay('http://stooq.com/q/l/?s=aapl.us')).status).toBe(403);
+    expect((await relay('http://api.fiscaldata.treasury.gov/services/api/x')).status).toBe(403);
     expect((await relay('not a url')).status).toBe(400);
     expect(calls).toHaveLength(0);
   });
@@ -133,7 +133,7 @@ describe('responses', () => {
 
   it('passes only the content type and the host it answered from', async () => {
     replies.push(upstream('ok', { headers: { 'content-type': 'text/csv', 'x-other': 'y' } }));
-    const res = await relay('https://stooq.com/q/l/?s=aapl.us');
+    const res = await relay('https://api.fiscaldata.treasury.gov/services/api/x');
     expect(res.headers.get('content-type')).toBe('text/csv');
     expect(res.headers.get('x-other')).toBeNull();
   });
@@ -189,7 +189,7 @@ describe('redirects', () => {
   });
 
   it('keeps the cookie on the same site and drops it when a redirect changes site', async () => {
-    replies.push(redirect('https://query2.finance.yahoo.com/a'), redirect('https://stooq.com/b'), upstream());
+    replies.push(redirect('https://query2.finance.yahoo.com/a'), redirect('https://api.fiscaldata.treasury.gov/b'), upstream());
     await relay(YAHOO, { 'x-upstream-cookie': 'A=1' });
     expect(sentHeaders(0).get('cookie')).toBe('A=1');
     expect(sentHeaders(1).get('cookie')).toBe('A=1');

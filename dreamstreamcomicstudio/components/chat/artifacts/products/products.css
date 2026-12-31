@@ -1,0 +1,156 @@
+/* The product card (ProductFinderCard.tsx). Everything that changes with the room is a container query on .glance, so
+   the card fits a phone, half a row, the chat's column or a board tile. */
+
+/* ---- A shop's picture: on white in both themes, because that is how shops photograph things ---- */
+.product-photo {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--ds-hairline-soft);
+  isolation: isolate;
+}
+/* At night the white of the picture and of its ground step down together. */
+.dark .product-photo { background: color-mix(in srgb, #fff 88%, #000); }
+.product-photo[data-empty],
+.dark .product-photo[data-empty] { background: var(--ds-well); }
+.product-photo > img {
+  width: 100%;
+  height: 100%;
+  padding: 6%;
+  object-fit: contain;
+  mix-blend-mode: multiply;
+}
+
+/* ---- Sliders in ink: they stand beside prices, where nothing has a colour ---- */
+.product-range { --ds-accent-fill: var(--ds-ink); }
+.product-range::-webkit-slider-runnable-track { height: 4px; }
+.product-range::-moz-range-track,
+.product-range::-moz-range-progress { height: 4px; }
+.product-range::-webkit-slider-thumb { margin-top: -6px; }
+
+/* The marks have a row of their own over the slider, so the words beside it stay level with it at any height. */
+.budget-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 0.75rem;
+}
+.budget-line > * { grid-row: 2; }
+.budget-line > output { min-width: 4.25rem; }
+.budget-marks { position: relative; z-index: 1; display: block; grid-row: 1; grid-column: 2; height: 10px; margin: 0 8px 3px; }
+.budget-line > .product-range { grid-column: 2; }
+@media (pointer: coarse) {
+  .budget-marks { margin-bottom: -15px; pointer-events: none; }
+}
+.budget-mark {
+  position: absolute;
+  bottom: 0;
+  left: calc(var(--at) * 100%);
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border: 1.5px solid var(--ds-ink);
+  border-radius: 50%;
+  background: var(--ds-ink);
+  transition: background-color var(--ds-motion-fast) var(--ds-ease), transform var(--ds-motion-fast) var(--ds-ease);
+}
+/* A finger or a pointer gets more room than the dot. */
+.budget-mark::after { content: ""; position: absolute; inset: -8px -5px -2px; }
+.budget-mark[data-over] { border-color: var(--ds-muted); background: transparent; }
+.budget-mark[data-on] { transform: scale(1.5); }
+
+/* ---- The glance: rows with the price at the end; columns from 34rem ---- */
+.product-glance { display: flex; flex-direction: column; gap: 0.625rem; margin: 0; padding: 0; list-style: none; }
+.product-glance > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(4.5rem, 7.5rem);
+  align-items: start;
+  gap: 0 0.75rem;
+}
+.product-glance > li:nth-child(4) { display: none; }
+.product-glance > li > [data-part="price"] { text-align: right; }
+.product-glance-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 0.75rem; align-items: start; width: 100%; text-align: left; }
+button.product-glance-item { cursor: pointer; }
+.product-glance-photo { width: 3rem; height: 3rem; }
+.product-glance > li:first-child .product-glance-photo { width: 4.5rem; height: 4.5rem; }
+.product-glance > li .product-photo { transition: box-shadow var(--ds-motion-fast) var(--ds-ease); }
+.product-glance > li[data-on] .product-photo { box-shadow: inset 0 0 0 1.5px var(--ds-ink); }
+@container glance (min-width: 34rem) {
+  /* The prices stand on one line, however long the words over them are. */
+  .product-glance { display: grid; grid-template-rows: auto auto; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0 1.25rem; }
+  .product-glance > li,
+  .product-glance > li:nth-child(4) { display: grid; grid-row: span 2; grid-template: subgrid / minmax(0, 1fr); row-gap: 0.375rem; }
+  .product-glance > li > [data-part="price"] { text-align: left; }
+  .product-glance-item { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
+  .product-glance > li .product-glance-photo,
+  .product-glance > li:first-child .product-glance-photo { width: 100%; height: 6rem; }
+}
+.product-glance-one { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.75rem; }
+.product-glance-one > [data-part="strip"] { grid-column: 1 / -1; }
+.product-glance-one > [data-part="strip"]:empty { display: none; }
+@container glance (min-width: 34rem) {
+  .product-glance-one { grid-template-columns: auto minmax(0, 1fr) minmax(0, 15rem); align-items: center; column-gap: 1.25rem; }
+  .product-glance-one > [data-part="strip"] { grid-column: auto; }
+}
+
+/* ---- Side by side ---- */
+.product-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+.product-table { position: relative; width: 100%; min-width: calc(10.5rem + var(--products) * 6.5rem); table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.product-table :is(th, td) { padding: 0.625rem; text-align: left; vertical-align: top; font-weight: 400; }
+.product-table .product-side { position: sticky; left: 0; z-index: 1; width: 10.5rem; padding-left: 0; background: var(--ds-surface); }
+.product-table thead .product-side { vertical-align: bottom; }
+.product-table tbody > tr > * { border-top: 1px solid var(--ds-hairline-soft); }
+.product-table :is(th, td)[data-glide] { transition: background-color var(--ds-motion-fast) var(--ds-ease); }
+.product-table :is(th, td)[data-selected] { background: var(--ds-surface-soft); }
+.product-table :is(th, td)[data-on] { background: var(--ds-hover); }
+.product-table thead th[data-glide] { border-radius: var(--ds-radius-control) var(--ds-radius-control) 0 0; }
+.product-table tbody > tr:last-child > td[data-glide] { border-radius: 0 0 var(--ds-radius-control) var(--ds-radius-control); }
+.product-head { display: block; width: 100%; cursor: pointer; text-align: left; }
+
+/* ---- Everything about one product ---- */
+.product-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem 2rem; }
+@container glance (min-width: 34rem) {
+  .product-detail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .product-detail > [data-wide] { grid-column: 1 / -1; }
+}
+.product-detail > div:not([data-wide]) { display: flex; flex-direction: column; gap: 1.25rem; min-width: 0; }
+.product-offers { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.5rem 0.75rem; margin: 0; padding: 0; list-style: none; }
+.product-offers > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+.product-specs { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 0.75rem 1.25rem; margin: 0; }
+.product-row { border-top: 1px solid var(--ds-hairline-soft); background: var(--ds-surface); }
+.product-row-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: start; gap: 0 0.75rem; width: 100%; padding-block: 0.625rem; cursor: pointer; text-align: left; }
+/* No picture: the words take its room. */
+:is(.product-row-head, .product-glance-item, .product-one, .product-glance-one) > :first-child:not(.product-photo) { grid-column: 1 / span 2; }
+.product-one { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0.75rem 1.25rem; align-items: start; }
+.product-one > [data-part="prices"] { grid-column: 1 / span 2; }
+@container glance (min-width: 34rem) {
+  .product-one { grid-template-columns: 11rem minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .product-one > .product-photo { grid-row: 1 / span 2; }
+  .product-one > .product-photo ~ [data-part="prices"] { grid-column: 2; }
+}
+
+/* ---- Every shop on one line of prices ---- */
+.price-strip { margin: 0; }
+.price-strip-line { position: relative; height: 2.25rem; margin: 0 5px; border-bottom: 1px solid var(--ds-hairline); }
+.price-strip-line > span {
+  position: absolute;
+  bottom: -5px;
+  left: calc(var(--at) * 100%);
+  width: 9px;
+  height: 9px;
+  margin-left: -4.5px;
+  border-radius: 50%;
+  background: var(--ds-ink);
+  box-shadow: 0 0 0 1.5px var(--ds-surface);
+}
+.price-strip-line > b { position: absolute; bottom: 0; left: calc(var(--at) * 100%); height: 1rem; border-left: 1.5px solid var(--ds-ink); color: var(--ds-ink); }
+/* The words stay inside the line, whichever end the price is at. */
+.price-strip-line > b > i { position: absolute; bottom: 100%; left: 0; font-style: normal; white-space: nowrap; transform: translateX(calc(var(--at) * -100%)); }
+.price-strip > figcaption { margin-top: 0.5rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .budget-mark, .product-glance > li .product-photo, .product-table :is(th, td)[data-glide] { transition: none; }
+}

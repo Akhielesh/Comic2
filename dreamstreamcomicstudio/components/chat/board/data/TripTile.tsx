@@ -9,6 +9,7 @@ import { clock, dayWords, daysBetween, isDay, relativeDay, shortDay, weekdayName
 import { money, parseAmount } from '../../../../shared/board/data/money';
 import { EXPENSE_KINDS, bySchedule, expenseKind, nextBooking, nextStop, packGroup, packingStarter, parseQuickExpense, parseQuickStop, parseQuickTrip, stayOn, stopsOn, tripDay, tripDays, tripGaps, tripLength, tripMoney, tripPhase } from '../../../../shared/board/data/trip';
 import { newRowId } from '../../../../services/board/datasets';
+import { BASIS_WORDS } from '../../trip/format';
 import { toast } from '../accountToast';
 import type { PersonalTileProps } from '../slots';
 import { AddBar, EditableRow, Figure, FormButton, HeadWithAdd, MONEY_MARKS, Meter, Quiet, RowForm, Swatch, TickRow, TileCard, TileEmpty, TileHead, TileLoading, TileScroll, TileSmall, hhmm, isTall, markOf, usePersonalData, type AddSpec, type FormField, type FormValues, type PersonalData } from './parts';
@@ -66,7 +67,7 @@ const StopForm: React.FC<{ t: Trip; stop: TripStop; close: () => void }> = ({ t,
     ...d, stops: d.stops.map((s): TripStop => {
       if (s.id !== stop.id) return s;
       const cost = parseAmount(v.cost);
-      return { ...s, title: v.title.trim(), date: v.date, kind: v.kind as StopKind, time: v.time || undefined, endDate: v.endDate && v.endDate > v.date ? v.endDate : undefined, place: v.place.trim() || undefined, ref: v.ref.trim() || undefined, cost: cost ?? undefined, currency: cost === null ? undefined : (s.currency ?? d.homeCurrency) };
+      return { ...s, title: v.title.trim(), date: v.date, kind: v.kind as StopKind, time: v.time || undefined, endDate: v.endDate && v.endDate > v.date ? v.endDate : undefined, place: v.place.trim() || undefined, ref: v.ref.trim() || undefined, ...(s.toBook && v.ref.trim() ? { toBook: false } : {}), cost: cost ?? undefined, currency: cost === null ? undefined : (s.currency ?? d.homeCurrency) };
     }).sort(bySchedule)
   }), `Changed ${stop.title}`, { say: 'Saved' });
   return (
@@ -92,13 +93,16 @@ const copyRef = (ref: string) => {
 
 // ------------------------------------------------------------------- rows ------
 
+/** Chosen on a trip board. It is a booking to make, not one that was made. */
+const NOT_BOOKED = 'Not booked yet';
+
 const StopRow: React.FC<{ t: Trip; stop: TripStop; past?: boolean; next?: boolean }> = ({ t, stop, past, next }) => (
   <EditableRow label={`${stop.title}, ${relativeDay(stop.date, t.today)}${stop.time ? ` at ${clock(stop.time)}` : ''}. Edit`} className="flex items-start gap-2 py-1 text-[13px] leading-5" form={(close) => <StopForm t={t} stop={stop} close={close} />}>
     <span className={cn('w-[4.25rem] shrink-0 text-[12px] tabular-nums', next ? cn(INK, 'font-medium') : MUTED)}>{stop.time ? clock(stop.time) : ''}</span>
     <StopIcon kind={stop.kind} className="mt-[3px]" />
     <span className="min-w-0 flex-1">
       <span className={cn(WRAP_TEXT, 'line-clamp-2', past ? MUTED : INK, next && 'font-medium')}>{stop.title}</span>
-      {(stop.place && !stop.title.includes(stop.place) || stop.ref) && <span className={cn(MUTED, 'line-clamp-1 text-[12px] leading-4')}>{[!stop.title.includes(stop.place ?? '\u0000') && stop.place, stop.ref].filter(Boolean).join(' \u00b7 ')}</span>}
+      {(stop.place && !stop.title.includes(stop.place) || stop.ref || stop.toBook) && <span className={cn(MUTED, 'line-clamp-1 text-[12px] leading-4')}>{[stop.toBook && NOT_BOOKED, !stop.title.includes(stop.place ?? '\u0000') && stop.place, stop.ref].filter(Boolean).join(' \u00b7 ')}</span>}
     </span>
   </EditableRow>
 );
@@ -146,7 +150,9 @@ const Today: React.FC<{ t: Trip }> = ({ t }) => {
   // What is behind them folds away, so the next thing is always in view.
   const behind = phase === 'during' ? list.filter((s) => s.time && s.time < time && s.id !== next?.id) : [];
   const shown = earlier ? list : list.filter((s) => !behind.includes(s));
+  const toBook = d.stops.filter((s) => s.toBook).length;
   const left: string[] = phase === 'before' ? [
+    toBook > 0 && `${toBook} still to book`,
     gaps.nights.length > 0 && `No place to stay on ${gaps.nights.slice(0, 2).map((x) => shortDay(x)).join(' and ')}${gaps.nights.length > 2 ? ` and ${gaps.nights.length - 2} more ${gaps.nights.length === 3 ? 'night' : 'nights'}` : ''}`,
     gaps.emptyDays.length > 0 && `${gaps.emptyDays.length} ${gaps.emptyDays.length === 1 ? 'day has' : 'days have'} nothing planned`,
     toPack > 0 && `${toPack} ${toPack === 1 ? 'thing' : 'things'} left to pack`
@@ -224,14 +230,18 @@ const Timeline: React.FC<{ t: Trip }> = ({ t }) => {
 
 const Bookings: React.FC<{ t: Trip }> = ({ t }) => {
   const { data: d, today } = t;
-  const all = useMemo(() => d.stops.filter((s) => s.ref || s.kind === 'flight' || s.kind === 'stay').sort(bySchedule), [d.stops]);
+  const all = useMemo(() => d.stops.filter((s) => s.ref || s.toBook || s.kind === 'flight' || s.kind === 'stay').sort(bySchedule), [d.stops]);
+  const open = all.filter((s) => s.toBook);
+  const booked = (s: TripStop) => t.edit((x) => ({ ...x, stops: x.stops.map((i) => (i.id === s.id ? { ...i, toBook: false } : i)) }), `Booked ${s.title}`, { say: `Marked as booked: ${s.title}` });
   const ahead = all.filter((s) => (s.endDate ?? s.date) >= today);
-  const list = isTall(t.size) ? all : (ahead.length ? ahead : all).slice(0, 3);
+  // On the short tile what still has to be booked comes first: that is the part that can go wrong.
+  const list = isTall(t.size) ? all : [...(ahead.length ? ahead : all)].sort((a, b) => Number(!!b.toBook) - Number(!!a.toBook)).slice(0, 3);
   const first = nextBooking(d, today, hhmm(t.now));
+  if (t.size === 's' && open.length) return <TileSmall unsaved={t.unsaved} label="Bookings" over="Still to book" figure={String(open.length)} line={open[0].title} />;
   if (t.size === 's') return <TileSmall unsaved={t.unsaved} label="Next booking" over="Next booking" figure={first?.ref?.split(',')[0] ?? first?.title ?? 'None'} line={first ? `${first.ref ? `${first.title}, ` : ''}${first.ref ? dayWords(first.date, today) : relativeDay(first.date, today)}` : 'Paste a booking email to add one'} />;
   return (
     <TileCard label="Bookings" unsaved={t.unsaved}>
-      <HeadWithAdd title="Bookings" meta={all.length ? `${all.length}` : undefined} add={isTall(t.size) ? undefined : stopAdd(t)} />
+      <HeadWithAdd title="Bookings" meta={open.length ? `${open.length} of ${all.length} still to book` : all.length ? `${all.length}` : undefined} add={isTall(t.size) ? undefined : stopAdd(t)} />
       <TileScroll className={isTall(t.size) ? '' : 'pb-1.5'}>
         {!list.length && <Quiet className="block leading-5">Paste a booking email and the dates, times and codes are picked out.</Quiet>}
         <ul className="m-0 list-none p-0">
@@ -241,9 +251,10 @@ const Bookings: React.FC<{ t: Trip }> = ({ t }) => {
                 <StopIcon kind={s.kind} />
                 <span className={cn('min-w-0 flex-1', !isTall(t.size) && 'flex items-baseline gap-2 py-1')}>
                   <span className={cn(INK, 'truncate leading-[18px]', isTall(t.size) && 'block')}>{s.title}</span>
-                  <span className={cn(MUTED, 'truncate text-[12px] leading-4', isTall(t.size) ? 'block' : 'shrink-0')}>{relativeDay(s.date, today)}{s.time ? `, ${clock(s.time)}` : ''}{isTall(t.size) && s.endDate && s.kind === 'stay' ? ` to ${shortDay(s.endDate)}` : ''}</span>
+                  <span className={cn(MUTED, 'text-[12px] leading-4', isTall(t.size) ? cn('block', WRAP_TEXT) : 'shrink-0 truncate')}>{relativeDay(s.date, today)}{s.time ? `, ${clock(s.time)}` : ''}{isTall(t.size) && s.endDate && s.kind === 'stay' ? ` to ${shortDay(s.endDate)}` : ''}{s.toBook ? `. ${NOT_BOOKED}` : ''}</span>
                 </span>
               </EditableRow>
+              {s.toBook && isTall(t.size) && <Button size="sm" variant="ghost" className="shrink-0 px-2 text-[12px]" aria-label={`Mark as booked: ${s.title}`} onClick={() => booked(s)}>Mark as booked</Button>}
               {s.ref && <Button size="sm" variant="ghost" className="shrink-0 px-2 font-mono text-[12px]" aria-label={`Copy ${s.ref.split(',')[0]}`} onClick={() => copyRef(s.ref!)}><Copy />{s.ref.split(',')[0]}</Button>}
             </li>
           ))}
@@ -298,8 +309,13 @@ const Budget: React.FC<{ t: Trip }> = ({ t }) => {
   const line = m.left === undefined ? 'spent and booked' : `${m.left < 0 ? 'over' : 'left of'} ${money(d.budget!, cur, { whole: true })}`;
   const meter = d.budget ? <Meter share={used / d.budget} label={`${Math.round((used / d.budget) * 100)}% of the budget used`} /> : null;
   if (t.size === 's') return <TileSmall unsaved={t.unsaved} label="Trip budget" over="Budget" figure={head} line={line}>{meter}</TileSmall>;
+  // Estimates from a trip board. They are never counted as spent or booked.
+  const planned = d.planned ?? [];
+  const inOne = planned.length > 0 && planned.every((p) => p.currency === planned[0].currency);
+  const range = (low: number, high: number, currency: string) => (low === high ? money(low, currency, { whole: true }) : `${money(low, currency, { whole: true })} to ${money(high, currency, { whole: true })}`);
+  const plan = inOne ? range(planned.reduce((n, p) => n + p.low, 0), planned.reduce((n, p) => n + p.high, 0), planned[0].currency) : '';
   const other = m.other.map((o) => money(o.total, o.currency)).join(' and ');
-  const facts = [`${money(m.spent, cur, { whole: true })} spent`, `${money(m.booked, cur, { whole: true })} booked`, m.perDayLeft ? `${money(m.perDayLeft, cur, { whole: true })} for each day left` : '', other ? `${other} booked in another currency` : ''].filter(Boolean);
+  const facts = used === 0 && plan ? [`The plan should cost ${plan}`] : [`${money(m.spent, cur, { whole: true })} spent`, `${money(m.booked, cur, { whole: true })} booked`, m.perDayLeft ? `${money(m.perDayLeft, cur, { whole: true })} for each day left` : '', other ? `${other} booked in another currency` : ''].filter(Boolean);
   // The short tile has room for four lines: past that the last one is the sum of the rest, so the lines add up.
   const rest = !isTall(t.size) && m.byKind.length > 4 ? m.byKind.slice(3) : [];
   const kinds = rest.length ? [...m.byKind.slice(0, 3), { kind: 'Everything else', total: rest.reduce((sum, k) => sum + k.total, 0) }] : m.byKind;
@@ -328,6 +344,20 @@ const Budget: React.FC<{ t: Trip }> = ({ t }) => {
                 </li>
               ))}
             </ul>
+            {planned.length > 0 && (
+              <section aria-label="What the plan should cost" className="pt-2">
+                <div className="flex items-baseline justify-between gap-2 border-b border-[var(--ds-hairline)] pb-0.5 text-[12px] leading-5"><span className={cn(INK, 'font-medium')}>What the plan should cost</span>{plan && <span className={cn(INK, 'shrink-0 tabular-nums')}>{plan}</span>}</div>
+                <ul className="m-0 list-none p-0">
+                  {planned.map((p) => (
+                    <li key={p.id} title={p.how} className="flex min-w-0 items-baseline gap-2 py-1 text-[13px] leading-5">
+                      <span className={cn(INK, 'min-w-0', WRAP_TEXT)}>{p.label}</span>
+                      <Quiet className="shrink-0">{BASIS_WORDS[p.basis]}</Quiet>
+                      <span className={cn(INK, 'ms-auto shrink-0 tabular-nums')}>{range(p.low, p.high, p.currency)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
           </div>
         ) : <ul className="m-0 flex list-none flex-col gap-1.5 p-0">{kinds.map((k) => <Kind key={k.kind} name={k.kind} total={money(k.total, cur, { whole: true })} />)}</ul>}
       </div>

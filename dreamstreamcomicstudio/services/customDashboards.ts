@@ -19,6 +19,7 @@ import {
   type BoardTile
 } from '../shared/board/types';
 import { applyOps, describeOps, invertOps, tileIdentityOf } from '../shared/board/ops';
+import { savedCard } from '../shared/products/keep';
 import { rememberChange } from './board/history';
 import { BOARD_OWNER_CHANGED, boardOwner, canSee, ownerTag, rowOwner } from './board/owner';
 import { forgetSignals } from './board/signals';
@@ -74,7 +75,7 @@ const sanitizeTile = (t: unknown): DashboardTile | null => {
     ...(str(tile.addedAt) ? { addedAt: tile.addedAt } : {}),
     ...(tile.hasRows === true ? { hasRows: true as const } : {}),
     ...(tile.snapshot && typeof tile.snapshot === 'object' && typeof (tile.snapshot as { type?: unknown }).type === 'string'
-      ? { snapshot: { type: (tile.snapshot as { type: string }).type, data: (tile.snapshot as { data?: unknown }).data } }
+      ? { snapshot: savedCard({ type: (tile.snapshot as { type: string }).type, data: (tile.snapshot as { data?: unknown }).data }) }
       : {})
   };
 };
@@ -571,16 +572,24 @@ export const requestOpenDashboard = (id: string) => {
   window.dispatchEvent(new CustomEvent(OPEN_DASHBOARD_EVENT, { detail: { id } }));
 };
 
-/** The board a card asked to open (read once). */
-export const consumePendingOpenDashboard = (): string | null => {
+/** The board a card asked to open. */
+export const pendingOpenDashboard = (): string | null => {
   if (typeof window === 'undefined') return null;
   try {
-    const id = window.localStorage.getItem(PENDING_OPEN);
-    if (id) window.localStorage.removeItem(PENDING_OPEN);
-    return id;
+    return window.localStorage.getItem(PENDING_OPEN);
   } catch {
     return null;
   }
+};
+/** The same, and forgotten with it. */
+export const consumePendingOpenDashboard = (): string | null => {
+  const id = pendingOpenDashboard();
+  try {
+    if (id) window.localStorage.removeItem(PENDING_OPEN);
+  } catch {
+    return null;
+  }
+  return id;
 };
 
 // ------------------------------------------------------- refresh cadence ------
@@ -601,6 +610,9 @@ const CADENCE: Record<string, number> = {
   convert_currency: 15 * MIN,
   get_flight_status: 2 * MIN,
   get_directions: 5 * MIN,
+  transit_departures: 1 * MIN,
+  space_launches: 15 * MIN,
+  sports_matches: 60 * MIN,
   get_news: 10 * MIN,
   get_predictions: 10 * MIN,
   get_weather: 20 * MIN,
@@ -609,6 +621,20 @@ const CADENCE: Record<string, number> = {
   get_cot_positioning: 6 * 60 * MIN,
   get_econ_calendar: 60 * MIN,
   get_earnings_calendar: 60 * MIN,
+  get_company_filings: 6 * 60 * MIN,
+  search_books: 24 * 60 * MIN,
+  // The registers add notices once a day at most.
+  check_recalls: 24 * 60 * MIN,
+  // A label changes a few times a year.
+  read_medicine_label: 7 * 24 * 60 * MIN,
+  // The comparison itself; the card asks the shops for prices again on its own when it is opened.
+  find_products: 7 * 24 * 60 * MIN,
+  // Ratings and reports move slowly; the pump price is a week's average.
+  compare_cars: 7 * 24 * 60 * MIN,
+  // Which games are on sale. The card asks for their prices again on its own when it is opened.
+  find_game_deals: 6 * 60 * MIN,
+  // Only the cloud changes within a day; the sky itself is worked out on the page.
+  sky_tonight: 60 * MIN,
   show_macro_tiles: 60 * MIN,
   video_search: 6 * 60 * MIN,
   find_places: 6 * 60 * MIN,

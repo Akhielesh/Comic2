@@ -1,0 +1,95 @@
+/* The front page of a news card (docs/design/widgets.md). It fits the room it is given: a phone, the chat's column, a
+   board tile, the expanded view. */
+.news-page {
+  container: news / inline-size;
+  min-width: 0;
+}
+
+/* A glance: three headlines. Where there is room the first is the lead, with the other two beside it. */
+.news-glance {
+  display: grid;
+  gap: 0.625rem 1.5rem;
+}
+@container news (min-width: 34rem) {
+  .news-glance { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+  .news-glance > [data-lead] { grid-row: 1 / span 2; }
+}
+
+/* The lead story: its picture over it, or beside it. */
+.news-lead {
+  display: grid;
+  gap: 0.75rem 1.25rem;
+}
+@container news (min-width: 34rem) {
+  .news-lead[data-picture] { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: center; }
+}
+
+@container news (min-width: 50rem) {
+  .news-lead [data-headline] { font-size: var(--ds-text-2xl); }
+}
+
+/* How the other outlets put the lead, in as many columns as fit. A row is always full: a piece that would stand alone in
+   the next one is left to the reader, which lists them all. */
+.news-outlets {
+  display: grid;
+  column-gap: 1.75rem;
+}
+@container news (min-width: 30rem) {
+  .news-outlets { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+}
+@container news (min-width: 30rem) and (max-width: 49.99rem) {
+  .news-outlets > :nth-child(3):last-child { display: none; }
+}
+@container news (min-width: 50rem) {
+  .news-outlets > :nth-child(n + 4) { display: none; }
+}
+
+/* A story's first lines, where there are columns to fill. On a narrow card its headline stands alone. */
+.news-lines { display: none; }
+@container news (min-width: 30rem) {
+  .news-lines { display: -webkit-box; }
+}
+
+/* The other stories, in columns that all start on one line. */
+.news-columns {
+  display: grid;
+  column-gap: 1.75rem;
+}
+@container news (min-width: 30rem) {
+  .news-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container news (min-width: 50rem) {
+  .news-columns { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* One target for a whole story: its headline is the button and reaches over it. What else can be pressed stays above. */
+.news-story { position: relative; }
+.news-story [data-headline]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--ds-radius-control);
+}
+.news-story :is(a, button):not([data-headline]) {
+  position: relative;
+  z-index: 1;
+}
+.news-story [data-headline] { outline: none; }
+.news-story:has([data-headline]:focus-visible) {
+  border-radius: var(--ds-radius-control);
+  outline: 2px solid var(--ds-focus);
+  outline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .news-story [data-headline]:hover {
+    text-decoration-line: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+  .news-story:hover .news-picture img { transform: scale(1.02); }
+}
+.news-picture img { transition: transform var(--ds-motion-slow) var(--ds-ease); }
+@media (prefers-reduced-motion: reduce) {
+  .news-picture img { transition: none; }
+  .news-story:hover .news-picture img { transform: none; }
+}

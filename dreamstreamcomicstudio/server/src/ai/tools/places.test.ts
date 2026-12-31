@@ -9,6 +9,15 @@ describe('osmFilters', () => {
     expect(osmFilters('nearest pharmacy').clauses[0]).toContain('pharmacy');
     expect(osmFilters('cocktail bar').clauses[0]).toContain('bar');
   });
+  it.each([
+    ['public library', 'libraries'], ['barber', 'hairdressers & barbers'], ['barber shop near the park', 'hairdressers & barbers'], ['parking', 'parking'], ['where to park my car', 'parking'], ['car park', 'parking'],
+    ['theater', 'theatres'], ['movie theater', 'cinemas'], ['cinema', 'cinemas'], ['swimming pool', 'swimming pools'], ['playground', 'playgrounds'], ['public toilets', 'toilets'], ['spa treatment', 'spas & saunas'], ['massage', 'spas & saunas'],
+    ['hotel bar', 'bars & pubs'], ['hotels with a pool', 'places to stay'], ['cafe near the library', 'coffee shops'], ['cafés', 'coffee shops'], ['parks', 'parks'], ['theme park', 'theme parks'], ['a place to eat with parking', 'restaurants'], ['burger restaurant', 'fast food'],
+    ['animal hospital', 'vets'], ['sushi bar', 'restaurants'], ['drinking water', 'drinking water'], ['cash machine', 'ATMs'], ['banks', 'banks'], ['gas station', 'fuel & charging'], ['museum of modern art', 'museums & galleries']
+  ])('%s is a search for %s', (query, label) => expect(osmFilters(query).label).toBe(label));
+
+  it.each(['embankment', 'nail salon', 'Barbican', 'Spark arena', 'Seattle', 'Vietnamese', 'national park'])('%s is a name, not a kind that hides inside it', (query) => expect(osmFilters(query).matched).toBe(false));
+
   it('defaults to restaurants', () => {
     const f = osmFilters('somewhere to go');
     expect(f.clauses[0]).toContain('restaurant');
@@ -49,6 +58,22 @@ describe('name-aware search', () => {
     ];
     const ranked = rankByNameMatch(items, 'mezeh').map((i) => i.name);
     expect(ranked).toEqual(['mezeh', 'Mezeh Mediterranean Grill', 'Cafe Mezeh Annex', 'Bellissimo']);
+  });
+});
+
+describe('parseOverpass, more than one of a kind', () => {
+  const at: Anchor = { lat: 38.72, lng: -9.14, label: 'here' };
+  it('keeps the nearest branch of a chain, and cash machines that have no name', () => {
+    const json = {
+      elements: [
+        { type: 'node', id: 1, lat: 38.74, lon: -9.14, tags: { name: 'Chain', amenity: 'cafe' } },
+        { type: 'node', id: 2, lat: 38.721, lon: -9.14, tags: { name: 'Chain', amenity: 'cafe' } },
+        { type: 'node', id: 3, lat: 38.722, lon: -9.14, tags: { amenity: 'atm', operator: 'Sample Bank' } },
+        { type: 'node', id: 4, lat: 38.723, lon: -9.14, tags: { amenity: 'atm' } },
+        { type: 'node', id: 5, lat: 38.7205, lon: -9.14, tags: { amenity: 'restaurant' } }
+      ]
+    };
+    expect(parseOverpass(json, at).map((p) => [p.name, p.sourceUrl?.split('/').pop()])).toEqual([['Chain', '2'], ['Cash machine, Sample Bank', '3'], ['Cash machine', '4']]);
   });
 });
 

@@ -1,15 +1,7 @@
 
 import { Request, Response, NextFunction } from 'express';
 import { supabase } from '../services/supabase.js';
-
-declare module 'express-serve-static-core' {
-    interface Request {
-        user?: {
-            id: string;
-            email?: string;
-        };
-    }
-}
+import type {} from '../types/requestUser.js';
 
 /** The token optionalAuth already verified on this same request; it is never kept between requests. */
 const verifiedOn = new WeakMap<Request, string>();
@@ -29,7 +21,8 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
     try {
         const user = await resolveAuthUser(token);
         if (!user) {
-            res.status(401).json({ error: { message: 'Invalid or expired token' } });
+            // Its own code, so a client can renew its sign-in and ask once more: nothing was done with the request.
+            res.status(401).json({ error: { message: 'Invalid or expired token', code: 'AUTH_TOKEN_EXPIRED' } });
             return;
         }
 

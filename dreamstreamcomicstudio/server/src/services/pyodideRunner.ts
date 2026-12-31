@@ -1,47 +1,48 @@
-// Sandboxed Python execution via Pyodide (CPython compiled to WASM), run inside a
-// dedicated worker thread.
+// Sandboxed Python execution via Pyodide (CPython compiled to WASM), run in a process of its own (python/process.ts).
 //
-// The AI authors Python; THIS module runs it deterministically. Two properties matter
-// and the OLD design (one Pyodide instance on the main event-loop thread, default
-// `jsglobals: globalThis`) violated both:
+// The AI authors Python; THIS module runs it deterministically. Three properties matter:
 //
-//   1. ISOLATION. With the default `jsglobals`, Python's `import js` exposed the host's
-//      `globalThis` — i.e. `process.env` (every backend secret/API key), `require`, and
-//      the host filesystem — and reused globals leaked one caller's variables into the
-//      next caller's run. Here Python runs in a worker whose `process.env` is scrubbed to
-//      an infra-only allowlist (no secrets), `jsglobals` is a curated set of harmless
-//      built-ins (no `process`/`require`/`module`), and every run executes in a FRESH
-//      Python namespace, so nothing a script defines survives into the next one.
+//   1. ISOLATION. The process has none of the server's settings, may read only Pyodide's files and our wheels, may write
+//      and start nothing and has no network. Python's `import js` sees a curated set of harmless built-ins. An
+//      interpreter belongs to one turn at a time (PythonTurn): the scripts of one answer share it like the cells of a
+//      notebook, and the next turn gets a new one. Nothing else could give a clean start: files, imported modules and
+//      settings all outlive a script.
 //
-//   2. LIVENESS. Pyodide runs Python synchronously; a tight loop (`while True: pass`) or a
-//      native C loop pins the thread it runs on. On the main thread that froze the whole
-//      backend for every user and no timer could fire to stop it. In a worker the main
-//      thread stays free: it raises KeyboardInterrupt via the shared interrupt buffer at
-//      the soft deadline and, if the worker is still stuck past a hard deadline, calls
-//      `worker.terminate()` and respawns a clean one on the next call.
+//   2. LIVENESS. Pyodide runs Python synchronously, in a process that is not the server's. It stops a script itself when
+//      its time is up (KeyboardInterrupt); one that is still stuck past a hard deadline (a native loop) is ended from
+//      here, and so is one nobody waits for any more.
 //
-// Residual risk (documented in docs/infrastructure/SECURITY_FINDINGS.md): a determined
-// escape could still reach the worker's own realm, but that realm has no secrets in its
-// env and no application state — it is a throwaway with a kill switch, not the backend.
+//   3. NOTHING VANISHES. What a script printed and saved comes back even when it failed or ran out of time, and a file
+//      over a limit is named with its size.
 //
-// COST: one worker is loaded lazily and reused (Pyodide load is ~10-30s and packages
-// fetch wheels from a CDN). We deliberately do NOT eagerly preload numpy/Pillow/pandas:
-// Pyodide's WASM linear memory never shrinks once allocated, so preloading pandas would
-// permanently pin ~500MB to the always-on container. Packages load on demand per run via
-// `loadPackagesFromImports`, so a script that never touches pandas never pays for it.
+// COST: one interpreter at a time, with a memory limit (PYTHON_MEMORY_MB): a script that needs more gets a MemoryError and
+// the server never notices. Packages load per run, when a script needs them (python/worker.ts); we deliberately do NOT
+// preload numpy/Pillow/pandas: WASM memory never shrinks once allocated, so preloading would pin ~500MB in the
+// container. A turn that ends gives its interpreter up (endPythonTurn), which returns that memory, and a plain new one is
+// started for whoever is next.
 
-import { Worker } from 'node:worker_threads';
-import { createRequire } from 'node:module';
+import type { ChildProcess } from 'node:child_process';
+import type { MadeFileLook } from '../../../apiTypes.js';
+import { HARNESS_PY } from './python/harness.js';
+import { fetchPackages, INSTEAD_OF, pyodidePath, WITHHELD_IMPORTS, WITHHELD_PACKAGES, wheelsForWorker } from './python/packages.js';
+import { startPythonProcess } from './python/process.js';
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const MAX_TIMEOUT_MS = 30_000;
-// Grace between the soft interrupt (KeyboardInterrupt) and a hard worker.terminate().
+/** The least a script gets, however long the wait before it was. */
+const MIN_TIMEOUT_MS = 3_000;
+// Grace between the interrupt the process raises itself (KeyboardInterrupt) and ending the process.
 const HARD_KILL_GRACE_MS = 2_000;
+/** Reading the finished script's files, and looking inside them. */
+const WRAP_UP_MS = 12_000;
 const MAX_OUTPUT_BYTES = 20 * 1024 * 1024; // 20MB total cap across all produced files
+const MAX_OUTPUT_FILES = 40;
+/** What one turn's files may take on the host while the turn lasts. */
+const MAX_KEPT_BYTES = 20 * 1024 * 1024;
 const INIT_TIMEOUT_MS = 90_000; // first load pulls CPython/WASM; be generous
 // Each part of a job has its own limit, so a slow start or download never eats the script's time.
 const QUEUE_TIMEOUT_MS = 60_000; // waiting behind other people's scripts
-const PACKAGES_TIMEOUT_MS = 45_000; // fetching what the script imports
+const PACKAGES_TIMEOUT_MS = 45_000; // fetching and importing what the script imports
 
 export interface RunPythonFile {
   name: string;
@@ -49,37 +50,48 @@ export interface RunPythonFile {
 }
 
 export interface RunPythonOutput {
+  /** Relative to /output, folders included: "charts/sales.png". */
   name: string;
   mimeType: string;
   bytes: Uint8Array;
+  /** The same for the same bytes. */
+  hash?: string;
+  /** What a look inside the file found (python/harness.ts `look`). */
+  look?: MadeFileLook;
 }
 
 export interface RunPythonResult {
   ok: boolean;
   stdout: string;
   stderr: string;
+  /** The files this run made or changed, also when it failed. */
   outputs: RunPythonOutput[];
+  /** The failure as the script's author would see it: its own lines only, no runtime internals. */
   error?: string;
+  /** The failure on one line: "KeyError: 'Close' (line 2)". */
+  summary?: string;
+  /** The Python exception's name, when that is what ended the run. */
+  errorType?: string;
   /** The script was never started: others were still running when its wait ran out. */
   busy?: true;
+  /** It used up its time. What it printed and saved before that is here. */
+  timedOut?: true;
+  /** The time it had, in ms (with `timedOut`). */
+  limitMs?: number;
+  /** A module that is not there: 'download' may work a second time, 'absent' never will; `instead` names what does the job. */
+  missing?: { name: string; why: 'download' | 'absent'; instead?: string };
+  /** The bare last value, as a notebook shows it, when there is one. */
+  value?: string;
+  /** Files that were over a limit and stayed behind. */
+  left?: { name: string; bytes: number; reason: 'large' | 'many' }[];
+  /** An earlier script of this turn ran in an interpreter that is gone: its files were put back, its variables were not. */
+  restarted?: true;
+  /** Everything now in /output and /work. */
+  files?: string[];
 }
 
-// Env vars safe to forward to the Python worker: infra/proxy/locale only. Everything
-// else (API keys, DB creds, tokens — anything secret) is withheld so a sandbox escape
-// reads nothing useful out of `process.env`.
-const SAFE_ENV = /^(PATH|HOME|LANG|LANGUAGE|LC_[A-Z]+|TZ|TMPDIR|TEMP|TMP|PWD|HTTPS?_PROXY|NO_PROXY|NODE_EXTRA_CA_CERTS|SSL_CERT_(FILE|DIR)|npm_config_https?_proxy)$/i;
-
-const safeEnv = (): Record<string, string> => {
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (typeof v === 'string' && SAFE_ENV.test(k)) out[k] = v;
-  }
-  return out;
-};
-
-// Imports we refuse outright: PyMuPDF/fitz is AGPL (license hazard) and not a real
-// Pyodide package anyway. Reject early with a clear message instead of a CDN miss.
-const BANNED_IMPORT = /(^|\n)\s*(?:import\s+(?:fitz|pymupdf)\b|from\s+(?:fitz|pymupdf)\b)/;
+// Refused before anything starts, with what to use instead (python/packages.ts says why).
+const WITHHELD_IMPORT = new RegExp(`(?:^|\\n)\\s*(?:import|from)\\s+(${WITHHELD_IMPORTS.join('|')})\\b`);
 
 const EXT_MIME: Record<string, string> = {
   png: 'image/png',
@@ -89,137 +101,55 @@ const EXT_MIME: Record<string, string> = {
   gif: 'image/gif',
   svg: 'image/svg+xml',
   csv: 'text/csv',
+  tsv: 'text/tab-separated-values',
   json: 'application/json',
-  txt: 'text/plain'
+  geojson: 'application/geo+json',
+  txt: 'text/plain',
+  log: 'text/plain',
+  md: 'text/markdown',
+  markdown: 'text/markdown',
+  html: 'text/html',
+  htm: 'text/html',
+  xml: 'application/xml',
+  yaml: 'text/yaml',
+  yml: 'text/yaml',
+  ics: 'text/calendar',
+  py: 'text/x-python',
+  sql: 'application/sql',
+  pdf: 'application/pdf',
+  zip: 'application/zip',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  xlsm: 'application/vnd.ms-excel.sheet.macroEnabled.12',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
 };
 
-const mimeForName = (name: string): string => {
+export const mimeForName = (name: string): string => {
   const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '';
   return EXT_MIME[ext] || 'application/octet-stream';
 };
 
-// The worker program. Runs as CommonJS (eval:true) so `require('pyodide')` works both
-// under tsx in dev and in the esbuild single-file bundle (where pyodide is external and
-// installed in the image). It owns the Pyodide FS and does all staging/collection; the
-// main thread only schedules, times out, and copies bytes across the postMessage bridge.
-const WORKER_SRC = String.raw`
-const { parentPort, workerData } = require('node:worker_threads');
-const { loadPyodide } = require(workerData.pyodidePath);
+/**
+ * One answer's use of Python. Its scripts share an interpreter, so variables and files are there for the next script;
+ * no other turn ever sees them. Made by whoever builds the turn's tools and given back with endPythonTurn.
+ */
+export interface PythonTurn {
+  /** Copies of the files its scripts left, put back if the interpreter had to be replaced. */
+  kept: Map<string, Uint8Array>;
+  /** Scripts run so far. */
+  runs: number;
+  /** Set once the turn is over: nothing is kept for it any more. */
+  over?: true;
+}
 
-// Swallow the late KeyboardInterrupt artifact Pyodide can emit after an interrupted
-// run resolves; the run handler already reported the error and the worker is recycled.
-process.on('unhandledRejection', () => {});
-
-const INPUT_DIR = '/input';
-const OUTPUT_DIR = '/output';
-const MAX_OUTPUT_BYTES = workerData.maxOutputBytes;
-
-// Curated js-bridge globals: harmless built-ins only. No process/require/module/global,
-// so Python's \`import js\` cannot reach host env, the filesystem, or the network.
-const JSGLOBALS = {
-  Object, Array, String, Number, Boolean, Math, JSON, Date, RegExp, Map, Set,
-  Promise, Error, TextEncoder, TextDecoder, ArrayBuffer, Uint8Array, Uint8ClampedArray,
-  Int8Array, Int16Array, Int32Array, Uint16Array, Uint32Array, Float32Array, Float64Array,
-  DataView, console, setTimeout, clearTimeout
-};
-
-const baseName = (name) => {
-  const cleaned = String(name || '').replace(/\\/g, '/');
-  const last = cleaned.slice(cleaned.lastIndexOf('/') + 1).trim();
-  return last || 'file';
-};
-
-const resetDir = (fs, dir) => {
-  if (fs.analyzePath(dir).exists) {
-    for (const entry of fs.readdir(dir)) {
-      if (entry === '.' || entry === '..') continue;
-      try { fs.unlink(dir + '/' + entry); } catch {}
-    }
-    try { fs.rmdir(dir); } catch {}
-  }
-  fs.mkdir(dir);
-};
-
-let py;
-
-const SILENCE = { batched: () => {} };
-
-(async () => {
-  py = await loadPyodide({ jsglobals: JSGLOBALS });
-  // Neutralize the default stdout/stderr: in a worker thread Node's fd-backed writer
-  // throws (the worker's stdout has no real fd). Per-run capture is installed below.
-  py.setStdout(SILENCE);
-  py.setStderr(SILENCE);
-  py.setInterruptBuffer(workerData.interruptBuffer);
-  parentPort.postMessage({ type: 'ready' });
-})().catch((err) => {
-  parentPort.postMessage({ type: 'init-error', error: (err && err.message) || String(err) });
-});
-
-parentPort.on('message', async (msg) => {
-  if (!msg || msg.type !== 'run') return;
-  const fs = py.FS;
-  let stdout = '';
-  let stderr = '';
-  let error;
-  const outputs = [];
-
-  // Stage input files and a clean /output BEFORE capturing stdout (package-loader logs
-  // write to the real console, not the script's captured stdout).
-  resetDir(fs, INPUT_DIR);
-  resetDir(fs, OUTPUT_DIR);
-  for (const f of msg.files || []) {
-    try { fs.writeFile(INPUT_DIR + '/' + baseName(f.name), f.bytes); } catch {}
-  }
-  // Keep stdout/stderr silenced across the package load (its "Loading X" logs would
-  // otherwise hit the invalid fd), then install the capturing handlers for the run.
-  try { await py.loadPackagesFromImports(msg.code); } catch {}
-  parentPort.postMessage({ type: 'running', id: msg.id });
-
-  py.setStdout({ batched: (s) => { stdout += s + '\n'; } });
-  py.setStderr({ batched: (s) => { stderr += s + '\n'; } });
-
-  // Fresh namespace per run: nothing a prior caller defined is visible here.
-  const ns = py.toPy({});
-  try {
-    await py.runPythonAsync(msg.code, { globals: ns });
-  } catch (err) {
-    error = (err && err.message) || String(err);
-  } finally {
-    try { ns.destroy(); } catch {}
-    // Back to silence so the next run's package load can't hit the invalid fd.
-    py.setStdout(SILENCE);
-    py.setStderr(SILENCE);
-  }
-
-  let totalBytes = 0;
-  try {
-    if (fs.analyzePath(OUTPUT_DIR).exists) {
-      for (const entry of fs.readdir(OUTPUT_DIR)) {
-        if (entry === '.' || entry === '..') continue;
-        let bytes;
-        try { bytes = new Uint8Array(fs.readFile(OUTPUT_DIR + '/' + entry, { encoding: 'binary' })); }
-        catch { continue; }
-        if (totalBytes + bytes.length > MAX_OUTPUT_BYTES) continue;
-        totalBytes += bytes.length;
-        outputs.push({ name: entry, bytes });
-      }
-    }
-  } catch {}
-
-  try { resetDir(fs, INPUT_DIR); } catch {}
-  try { resetDir(fs, OUTPUT_DIR); } catch {}
-
-  const interrupted = typeof error === 'string' && /KeyboardInterrupt/.test(error);
-  parentPort.postMessage({ type: 'result', id: msg.id, stdout, stderr, error, outputs, interrupted });
-});
-`;
+export const newPythonTurn = (): PythonTurn => ({ kept: new Map(), runs: 0 });
 
 interface RunMessage {
   type: 'run';
   id: number;
   code: string;
   files: RunPythonFile[];
+  kept: { path: string; bytes: Uint8Array }[];
 }
 
 interface ResultMessage {
@@ -228,110 +158,201 @@ interface ResultMessage {
   stdout: string;
   stderr: string;
   error?: string;
-  outputs: { name: string; bytes: Uint8Array }[];
-  interrupted: boolean;
+  detail?: { type: string; summary: string };
+  missing?: { name: string; why: 'download' | 'absent' };
+  value?: string;
+  outputs: { name: string; path?: string; bytes: Uint8Array; hash?: string; look?: MadeFileLook }[];
+  kept?: { path: string; bytes: Uint8Array }[];
+  left?: { name: string; bytes: number; reason: 'large' | 'many' }[];
+  all?: string[];
+  /** The interpreter is gone, or in a state nobody should inherit. */
+  spent?: true;
+  /** It was gone before the script started, so running it again on a new one repeats nothing. */
+  neverStarted?: true;
+  timedOut?: true;
 }
 
-/** The packages are in and the script itself starts now. */
-interface RunningMessage {
-  type: 'running';
-  id: number;
+type WorkerMessage =
+  | ResultMessage
+  /** Packages that are not on disk yet. The process has no network, so they are fetched here; it waits for `fetched`. */
+  | { type: 'fetch'; id: number; names: string[] }
+  /** The packages are in. The script itself starts at the answer, `go`, which says how long it has. */
+  | { type: 'running'; id: number }
+  /** Text printed so far, sent on as it comes. */
+  | { type: 'printed'; id: number; text: string }
+  /** The script is over; its files are being read. */
+  | { type: 'ended'; id: number };
+
+interface Job {
+  settle: (msg: ResultMessage) => void;
+  running: () => void;
+  ended: () => void;
+  started: boolean;
+  printed: string;
 }
 
 interface WorkerHandle {
-  worker: Worker;
+  worker: ChildProcess;
   ready: Promise<void>;
-  interruptBuffer: Uint8Array;
-  pending: Map<number, (msg: ResultMessage) => void>;
-  started: Map<number, () => void>;
-  /** Set when the worker is poisoned (init/exit error or an interrupted run) → recycle. */
+  jobs: Map<number, Job>;
+  /** The turn whose variables and files are in this interpreter; unset while it is still new. */
+  turn?: PythonTurn;
+  /** Set when the process is gone or spoiled (a failed start, an interrupted run) → replaced. */
   dead: boolean;
 }
-
-const resolvePyodidePath = (): string => createRequire(import.meta.url).resolve('pyodide');
 
 let handle: WorkerHandle | null = null;
 let seq = 0;
 
+const resultOf = (id: number, error: string, more: Partial<ResultMessage> = {}): ResultMessage =>
+  ({ type: 'result', id, stdout: '', stderr: '', error, outputs: [], ...more });
+
+/** A message to a process that has just ended is not an error of its own: its exit is what counts. */
+const tell = (h: WorkerHandle, message: object): void => {
+  try { h.worker.send(message, () => undefined); } catch { /* its exit follows */ }
+};
+
 function spawnWorker(): WorkerHandle {
-  const interruptBuffer = new Uint8Array(new SharedArrayBuffer(1));
-  const worker = new Worker(WORKER_SRC, {
-    eval: true,
-    env: safeEnv(), // scrubbed: no secrets reach the sandbox
-    workerData: { pyodidePath: resolvePyodidePath(), interruptBuffer, maxOutputBytes: MAX_OUTPUT_BYTES },
-    resourceLimits: { maxOldGenerationSizeMb: 512 }
-  });
-  const pending = new Map<number, (msg: ResultMessage) => void>();
-  const h: WorkerHandle = { worker, ready: Promise.resolve(), interruptBuffer, pending, started: new Map(), dead: false };
+  const h: WorkerHandle = { worker: startPythonProcess(), ready: Promise.resolve(), jobs: new Map(), dead: false };
+  const { worker } = h;
 
   h.ready = new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Python runtime failed to start in time.')), INIT_TIMEOUT_MS);
-    worker.once('message', (m: { type: string; error?: string }) => {
+    timer.unref?.();
+    const over = (error?: string) => {
       clearTimeout(timer);
-      if (m?.type === 'ready') resolve();
-      else reject(new Error(m?.error || 'Python runtime failed to start.'));
+      reject(new Error(error || 'Python runtime failed to start.'));
+    };
+    worker.once('message', (m: { type: string; error?: string }) => {
+      if (m?.type !== 'ready') return over(m?.error);
+      clearTimeout(timer);
+      resolve();
     });
+    worker.once('error', () => over());
+    worker.once('exit', () => over());
   });
+  // An interpreter started ahead of time has nobody waiting on it yet; the next caller sees the failure and starts another.
+  h.ready.catch(() => { h.dead = true; });
 
-  worker.on('message', (m: ResultMessage | RunningMessage) => {
-    if (m?.type === 'result') h.pending.get(m.id)?.(m);
-    else if (m?.type === 'running') h.started.get(m.id)?.();
+  worker.on('message', (m: WorkerMessage) => {
+    const job = h.jobs.get(m?.id);
+    if (!job) return;
+    if (m.type === 'result') job.settle(m);
+    else if (m.type === 'running') job.running();
+    else if (m.type === 'printed') job.printed += m.text;
+    else if (m.type === 'ended') job.ended();
+    else if (m.type === 'fetch') void fetchPackages(Array.isArray(m.names) ? m.names : []).then(() => tell(h, { type: 'fetched', id: m.id }));
   });
   const fail = () => {
     h.dead = true;
-    for (const resolve of h.pending.values()) {
-      resolve({ type: 'result', id: -1, stdout: '', stderr: '', error: 'The Python runtime stopped unexpectedly.', outputs: [], interrupted: true });
+    for (const [id, job] of h.jobs) {
+      job.settle(resultOf(id, 'The Python runtime stopped unexpectedly.', { stdout: job.printed, spent: true, ...(job.started ? {} : { neverStarted: true as const }) }));
     }
-    h.pending.clear();
   };
   worker.on('error', fail);
-  worker.on('exit', (code) => { if (code !== 0) fail(); });
-  worker.unref(); // never keep the process alive on this worker alone
+  worker.on('exit', fail);
 
+  tell(h, {
+    type: 'start',
+    pyodidePath: pyodidePath(),
+    harness: HARNESS_PY,
+    wheels: wheelsForWorker(),
+    withheld: WITHHELD_PACKAGES,
+    limits: { bytes: MAX_OUTPUT_BYTES, files: MAX_OUTPUT_FILES, looks: 12, printed: 16_000, stream: 16_000, named: 8 }
+  });
   return h;
 }
 
-async function getWorker(): Promise<WorkerHandle> {
-  if (handle && !handle.dead) {
+/** The interpreter this turn may use: the one it already has, a new one nobody used, or a fresh start. */
+async function workerFor(turn: PythonTurn): Promise<WorkerHandle> {
+  if (handle && !handle.dead && (!handle.turn || handle.turn === turn)) {
     try {
       await handle.ready;
-      return handle;
+      if (!handle.dead) {
+        handle.turn = turn;
+        return handle;
+      }
     } catch {
       // init failed — fall through to respawn
     }
   }
-  if (handle) {
-    try { await handle.worker.terminate(); } catch { /* ignore */ }
-  }
-  handle = spawnWorker();
-  await handle.ready;
-  return handle;
+  await dropWorker();
+  const h = (handle = spawnWorker());
+  h.turn = turn;
+  await h.ready;
+  return h;
 }
 
-async function recycle(h: WorkerHandle): Promise<void> {
+async function dropWorker(h = handle): Promise<void> {
+  if (!h) return;
   h.dead = true;
   if (handle === h) handle = null;
-  try { await h.worker.terminate(); } catch { /* ignore */ }
+  const { worker } = h;
+  if (!worker.pid || worker.exitCode !== null || worker.signalCode !== null) return;
+  // The next one starts when this one's memory is back.
+  await new Promise<void>((resolve) => {
+    worker.once('exit', () => resolve());
+    if (!worker.kill('SIGKILL')) resolve();
+  });
 }
 
-// Serialize runs: one worker, one Pyodide instance with shared FS/sys.modules. Two
-// concurrent runs would corrupt each other, so each call chains onto the previous one.
+/**
+ * The turn is over: forget its files, and give its interpreter up so its memory comes back. A plain new one is started
+ * at once, while nobody waits for it, for whoever runs Python next. Safe to call twice, and for a turn that ran nothing.
+ */
+export function endPythonTurn(turn: PythonTurn): void {
+  turn.over = true;
+  turn.kept.clear();
+  if (handle?.turn !== turn || !turn.runs) return;
+  const h = handle;
+  const next = queue.then(async () => {
+    if (handle !== h) return;
+    await dropWorker(h);
+    if (!waiting && !handle) handle = spawnWorker();
+  });
+  queue = next.then(() => undefined, () => undefined);
+}
+
+// Serialize runs: one worker, one interpreter. Two concurrent runs would corrupt each other, so each call chains onto
+// the previous one.
 let queue: Promise<unknown> = Promise.resolve();
+/** Scripts in line behind the one that runs. */
+let waiting = 0;
+
+const keepFiles = (turn: PythonTurn, result: ResultMessage): void => {
+  if (turn.over) return;
+  // A file its script deleted is not put back later.
+  if (result.all) for (const path of [...turn.kept.keys()]) if (!result.all.includes(path)) turn.kept.delete(path);
+  let total = [...turn.kept.values()].reduce((n, b) => n + b.length, 0);
+  for (const f of [...result.outputs, ...(result.kept ?? [])]) {
+    if (!f.path) continue;
+    const before = turn.kept.get(f.path)?.length ?? 0;
+    if (total - before + f.bytes.length > MAX_KEPT_BYTES) continue;
+    total += f.bytes.length - before;
+    turn.kept.set(f.path, f.bytes);
+  }
+};
 
 /**
- * Run AI-authored Python in the sandbox. Input files land in `/input/<name>`; files the
- * code writes to `/output/` are returned as bytes with an inferred MIME type.
+ * Run AI-authored Python in the sandbox. Input files land in `/input/<name>`; files the code writes to `/output/` (where
+ * it starts, so a plain "report.csv" counts) are returned as bytes with an inferred MIME type and a look inside.
  *
- * `timeoutMs` is the script's own time. Once `signal` aborts nobody waits for the result: a script
- * still in line is never started, and a running one is interrupted so the next can go.
+ * `turn` shares variables and files between the scripts of one answer; without one, the script runs on its own and leaves
+ * nothing behind. `timeoutMs` is the script's own time, at most: others in line, or a `budgetMs` for the whole job that the
+ * wait and the downloads have used up, make it shorter. Once `signal` aborts nobody waits for the result: a script still
+ * in line is never started, and a running one is interrupted so the next can go.
  */
 export async function runPython(opts: {
   code: string;
   files?: RunPythonFile[];
   timeoutMs?: number;
+  budgetMs?: number;
+  turn?: PythonTurn;
   signal?: AbortSignal;
 }): Promise<RunPythonResult> {
   const { signal } = opts;
+  const turn = opts.turn ?? newPythonTurn();
+  const dueAt = opts.budgetMs ? Date.now() + opts.budgetMs : Infinity;
   const empty = (error: string): RunPythonResult => ({ ok: false, stdout: '', stderr: error, outputs: [], error });
   const stopped = () => empty('The script was stopped.');
   /** Nobody waits for this job any more; a job that has not started yet is skipped. */
@@ -339,92 +360,141 @@ export async function runPython(opts: {
   if (dropped) return stopped();
   let atTheFront = () => {};
 
+  /** One try on one interpreter. */
+  const attempt = async (h: WorkerHandle, restarted: boolean): Promise<ResultMessage & { limitMs?: number }> => {
+    const id = ++seq;
+    const files = (opts.files ?? []).map((f) => ({ name: f.name, bytes: f.bytes }));
+    return new Promise((resolve) => {
+      let hardTimer: ReturnType<typeof setTimeout> | undefined;
+      let limitMs = 0;
+      const settle = (msg: ResultMessage) => {
+        if (!h.jobs.delete(id)) return;
+        clearTimeout(hardTimer);
+        signal?.removeEventListener('abort', onStop);
+        resolve({ ...msg, ...(msg.timedOut ? { spent: true as const, limitMs } : {}) });
+      };
+      const end = (error: string, more: Partial<ResultMessage> = {}) => {
+        settle(resultOf(id, error, { stdout: job.printed, spent: true, ...more }));
+        void dropWorker(h);
+      };
+      // Still stuck past its limit (e.g. an un-interruptible native loop): end the process. What it printed until then
+      // has already arrived.
+      const killAfter = (ms: number, error: string, more: Partial<ResultMessage> = {}) => setTimeout(() => end(error, more), ms);
+      // Nobody waits for what it has done so far.
+      const onStop = () => end('The script was stopped.');
+      const job: Job = {
+        settle,
+        started: false,
+        printed: '',
+        running: () => {
+          job.started = true;
+          if (dropped) return onStop();
+          clearTimeout(hardTimer);
+          const wanted = Math.min(MAX_TIMEOUT_MS, Math.max(1_000, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS), waiting ? DEFAULT_TIMEOUT_MS : MAX_TIMEOUT_MS);
+          limitMs = Math.min(wanted, Math.max(MIN_TIMEOUT_MS, dueAt - Date.now() - WRAP_UP_MS));
+          tell(h, { type: 'go', id, limitMs });
+          hardTimer = killAfter(limitMs + HARD_KILL_GRACE_MS, `Python execution timed out after ${limitMs}ms`, { timedOut: true });
+        },
+        ended: () => {
+          clearTimeout(hardTimer);
+          hardTimer = killAfter(WRAP_UP_MS, 'The script ran, but reading its files took too long.');
+        }
+      };
+      h.jobs.set(id, job);
+      hardTimer = killAfter(Math.min(PACKAGES_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, dueAt - Date.now() - MIN_TIMEOUT_MS)), 'The packages the script needs did not load in time.');
+      signal?.addEventListener('abort', onStop, { once: true });
+      const payload: RunMessage = { type: 'run', id, code: opts.code, files, kept: restarted ? [...turn.kept].map(([path, bytes]) => ({ path, bytes })) : [] };
+      tell(h, payload);
+    });
+  };
+
   const run = async (): Promise<RunPythonResult> => {
     atTheFront();
     if (dropped) return stopped();
-    if (BANNED_IMPORT.test(opts.code)) {
-      return empty('The module “fitz” / “PyMuPDF” is not available in this sandbox.');
-    }
-
-    const timeoutMs = Math.min(MAX_TIMEOUT_MS, Math.max(1_000, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS));
-
-    let h: WorkerHandle;
-    try {
-      h = await getWorker();
-    } catch (err) {
-      return empty(`The Python runtime could not start: ${(err as Error)?.message || 'unknown error'}.`);
-    }
-    if (dropped) return stopped();
-    h.interruptBuffer[0] = 0;
-
-    const id = ++seq;
-    const files = (opts.files ?? []).map((f) => ({ name: f.name, bytes: f.bytes }));
-
-    const result = await new Promise<ResultMessage>((resolve) => {
-      const settle = (msg: ResultMessage) => {
-        clearTimeout(softTimer);
-        clearTimeout(hardTimer);
-        signal?.removeEventListener('abort', onStop);
-        h.pending.delete(id);
-        h.started.delete(id);
-        resolve(msg);
+    const withheld = WITHHELD_IMPORT.exec(opts.code)?.[1];
+    if (withheld) {
+      return {
+        ...empty(`The module “${withheld}” (PyMuPDF) is not available in this sandbox.`),
+        summary: `${withheld} is not available`,
+        missing: { name: withheld, why: 'absent', instead: INSTEAD_OF[withheld] }
       };
-      // Still stuck past its limit (e.g. an un-interruptible native loop): kill the worker. A fresh
-      // one spawns on the next call.
-      const killAfter = (ms: number, error: string) => setTimeout(() => {
-        void recycle(h);
-        settle({ type: 'result', id, stdout: '', stderr: '', error, outputs: [], interrupted: true });
-      }, ms);
-      const interrupt = () => { h.interruptBuffer[0] = 2; };
-      const onStop = () => {
-        interrupt();
-        clearTimeout(hardTimer);
-        hardTimer = killAfter(HARD_KILL_GRACE_MS, 'The script was stopped.');
-      };
-      let softTimer: ReturnType<typeof setTimeout> | undefined;
-      let hardTimer = killAfter(PACKAGES_TIMEOUT_MS, 'The packages the script needs did not load in time.');
-      h.pending.set(id, settle);
-      h.started.set(id, () => {
-        if (dropped) return interrupt();
-        clearTimeout(hardTimer);
-        softTimer = setTimeout(interrupt, timeoutMs);
-        hardTimer = killAfter(timeoutMs + HARD_KILL_GRACE_MS, `Python execution timed out after ${timeoutMs}ms`);
-      });
-      signal?.addEventListener('abort', onStop, { once: true });
-      const payload: RunMessage = { type: 'run', id, code: opts.code, files };
-      h.worker.postMessage(payload);
-    });
-
-    // A run that had to be interrupted may have left the interpreter in an odd state
-    // (half-run async tasks). Throw the instance away so the next caller starts clean.
-    if (result.interrupted && !h.dead) void recycle(h);
-
-    const outputs: RunPythonOutput[] = result.outputs.map((o) => ({ name: o.name, mimeType: mimeForName(o.name), bytes: o.bytes }));
-    let stderr = result.stderr || '';
-    if (result.error && !stderr.includes(result.error)) {
-      stderr += stderr && !stderr.endsWith('\n') ? '\n' : '';
-      stderr += result.error;
     }
-    return { ok: !result.error, stdout: (result.stdout || '').trimEnd(), stderr: stderr.trimEnd(), outputs, error: result.error };
+
+    let result: ResultMessage & { limitMs?: number };
+    let restarted = false;
+    for (let tries = 1; ; tries += 1) {
+      let h: WorkerHandle;
+      const had = handle && !handle.dead && handle.turn === turn;
+      try {
+        h = await workerFor(turn);
+      } catch (err) {
+        return empty(`The Python runtime could not start: ${(err as Error)?.message || 'unknown error'}.`);
+      }
+      if (dropped) return stopped();
+      restarted = turn.runs > 0 && !had;
+      result = await attempt(h, restarted);
+      // It died before the script began (an interpreter left broken by something earlier): nothing ran, so run it now.
+      if (result.neverStarted && tries === 1 && !dropped) continue;
+      // An interrupted run may have left half-run tasks behind: nobody inherits that interpreter.
+      if ((result.spent || dropped) && !h.dead) await dropWorker(h);
+      break;
+    }
+    turn.runs += 1;
+    keepFiles(turn, result);
+
+    const outputs: RunPythonOutput[] = result.outputs.map((o) => ({
+      name: o.name,
+      mimeType: mimeForName(o.name),
+      bytes: o.bytes,
+      ...(o.hash ? { hash: o.hash } : {}),
+      ...(o.look ? { look: o.look } : {})
+    }));
+    const error = result.timedOut
+      ? `The script ran longer than ${Math.round((result.limitMs ?? 0) / 1000)} s and was stopped. Python execution timed out.`
+      : result.error;
+    let stderr = (result.stderr || '').trimEnd();
+    if (error && !stderr.includes(error)) stderr = stderr ? `${stderr}\n${error}` : error;
+    const absent = result.missing?.why === 'absent' ? INSTEAD_OF[result.missing.name] : undefined;
+    return {
+      ok: !error,
+      stdout: (result.stdout || '').trimEnd(),
+      stderr,
+      outputs,
+      ...(error ? { error } : {}),
+      ...(result.timedOut
+        ? { timedOut: true as const, limitMs: result.limitMs, summary: `Ran out of time after ${Math.round((result.limitMs ?? 0) / 1000)} s` }
+        : result.detail ? { summary: result.detail.summary, errorType: result.detail.type } : {}),
+      ...(result.missing ? { missing: { ...result.missing, ...(absent ? { instead: absent } : {}) } } : {}),
+      ...(result.value ? { value: result.value } : {}),
+      ...(result.left?.length ? { left: result.left } : {}),
+      ...(restarted ? { restarted: true as const } : {}),
+      ...(result.all?.length ? { files: result.all } : {})
+    };
   };
 
-  const result = queue.then(run, run);
-  queue = result.then(() => undefined, () => undefined);
+  waiting += 1;
+  const mine = queue.then(() => {
+    waiting -= 1;
+    return run();
+  });
+  queue = mine.then(() => undefined, () => undefined);
+  // A script on its own leaves no turn behind to end.
+  if (!opts.turn) void mine.finally(() => endPythonTurn(turn)).catch(() => undefined);
 
   return new Promise<RunPythonResult>((resolve, reject) => {
     const leave = (outcome: RunPythonResult) => {
       dropped = true;
       resolve(outcome);
     };
-    const waiting = setTimeout(
+    const inLine = setTimeout(
       () => leave({ ...empty('Python is busy with other scripts, so this one was not run.'), busy: true }),
       QUEUE_TIMEOUT_MS
     );
     const onStop = () => leave(stopped());
     signal?.addEventListener('abort', onStop, { once: true });
-    atTheFront = () => clearTimeout(waiting);
-    result.then(resolve, reject).finally(() => {
-      clearTimeout(waiting);
+    atTheFront = () => clearTimeout(inLine);
+    mine.then(resolve, reject).finally(() => {
+      clearTimeout(inLine);
       signal?.removeEventListener('abort', onStop);
     });
   });

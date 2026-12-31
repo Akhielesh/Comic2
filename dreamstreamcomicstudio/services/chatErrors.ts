@@ -110,24 +110,32 @@ export class ChatInterruptedError extends Error {
   readonly kind: ChatInterruption;
   /** Retry once with light thinking: a medium/high-thinking turn spent its budget thinking. */
   readonly lightRetry: boolean;
-  constructor(kind: ChatInterruption, opts: { lightRetry?: boolean } = {}) {
+  /** The server could not be asked whether it still has the answer: looking again costs nothing. */
+  readonly canPickUp: boolean;
+  constructor(kind: ChatInterruption, opts: { lightRetry?: boolean; canPickUp?: boolean } = {}) {
     super(INTERRUPTED_COPY[kind]);
     this.name = 'ChatInterruptedError';
     this.kind = kind;
     this.lightRetry = opts.lightRetry === true;
+    this.canPickUp = opts.canPickUp === true;
   }
 }
 
 /** The notice a ChatInterruptedError leaves on its turn, or null for any other failure. */
 export const interruptedNoticeOf = (
   err: unknown
-): { kind: ChatInterruption; message: string; lightRetry?: true } | null => {
+): { kind: ChatInterruption; message: string; lightRetry?: true; canPickUp?: true } | null => {
   if (!err || typeof err !== 'object') return null;
-  const e = err as { code?: unknown; kind?: unknown; lightRetry?: unknown };
+  const e = err as { code?: unknown; kind?: unknown; lightRetry?: unknown; canPickUp?: unknown };
   if (e.code !== 'CHAT_INTERRUPTED') return null;
   const kind = e.kind === 'no-answer' ? 'no-answer' : e.kind === 'connection-lost' ? 'connection-lost' : null;
   if (!kind) return null;
-  return { kind, message: INTERRUPTED_COPY[kind], ...(e.lightRetry === true ? { lightRetry: true as const } : {}) };
+  return {
+    kind,
+    message: INTERRUPTED_COPY[kind],
+    ...(e.lightRetry === true ? { lightRetry: true as const } : {}),
+    ...(e.canPickUp === true ? { canPickUp: true as const } : {})
+  };
 };
 
 // ── A turn that failed, by cause ────────────────────────────────────────────────────────────
@@ -138,16 +146,22 @@ export const interruptedNoticeOf = (
 export type ChatFailureKind =
   | 'timeout'
   | 'busy'
+  /** DreamStream's own limit on requests a minute: it ends by itself at a known time. */
+  | 'too-fast'
   | 'down'
   | 'model-unavailable'
   | 'model-cannot'
+  | 'too-long'
   | 'needs-key'
   | 'key-refused'
+  /** The service turned DreamStream's own key down: nobody's own key is the problem. */
+  | 'service-refused'
   | 'key-limit'
   | 'usage-used-up'
   | 'capacity'
   | 'refused'
   | 'offline'
+  | 'starting'
   | 'unreachable'
   | 'signed-out'
   | 'server';
@@ -161,7 +175,11 @@ export interface ChatTurnFailure {
   model?: string;
   modelName?: string;
   retryAfterSec?: number;
+  /** When asking again works (epoch ms), for a limit that ends by itself. */
+  retryAt?: number;
   attempts?: ChatAttempt[];
+  /** Offline: the person asked for this message to be sent once when the connection is back. Lives with the page only. */
+  waiting?: true;
 }
 
 /** A stream `error` event in protocol version 2, thrown so the caller keeps every fact it carried. */
@@ -181,19 +199,23 @@ const KEY_CODES = new Set([
 const USAGE_CODES = new Set([
   'BUDGET_EXCEEDED', 'BILLING_DENIED', 'BILLING_LIMIT_EXCEEDED', 'BILLING_LIMIT_REACHED', 'USAGE_LIMIT', 'FREE_MODEL_DAILY_LIMIT_REACHED'
 ]);
-const CANNOT_CODES = new Set(['MODEL_NO_VISION', 'NO_FREE_VISION_MODEL', 'MODEL_NOT_CHAT_CAPABLE', 'MODEL_NOT_ALLOWED_FOR_PLAN']);
+const CANNOT_CODES = new Set(['MODEL_NO_VISION', 'NO_FREE_VISION_MODEL', 'MODEL_NOT_CHAT_CAPABLE', 'MODEL_NOT_ALLOWED_FOR_PLAN', 'PROVIDER_REJECTED']);
 
 const kindOfCode = (code: string, action?: ChatFailureAction): ChatFailureKind | null => {
   if (code === 'MODEL_TIMEOUT') return 'timeout';
   if (code === 'MODEL_OVERLOADED' || code === 'RATE_LIMITED') return 'busy';
-  if (code === 'MODEL_DOWN') return 'down';
+  if (code === 'MODEL_DOWN' || code === 'BAD_GATEWAY') return 'down';
   if (code === 'MODEL_UNAVAILABLE' || code === 'MODEL_NOT_FOUND' || code === 'NO_FREE_MODEL_AVAILABLE' || code === 'CONNECTED_DATA_NO_PRIVATE_ENDPOINT') return 'model-unavailable';
-  if (code === 'KEY_INVALID') return 'key-refused';
+  // The server offers the keys page only when it was the person's own key.
+  if (code === 'KEY_INVALID') return action === 'switch_model' ? 'service-refused' : 'key-refused';
+  if (code === 'PROVIDER_KEY_REJECTED') return 'service-refused';
   if (code === 'KEY_LIMIT') return 'key-limit';
   if (code === 'PLATFORM_CAPPED') return action === 'open_usage' ? 'usage-used-up' : 'capacity';
   if (code === 'PROVIDER_CAPACITY') return 'capacity';
   if (code === 'REFUSED' || code === 'CONTENT_POLICY' || code === 'SAFETY_BLOCKED') return 'refused';
-  if (code === 'UNAUTHORIZED') return 'signed-out';
+  if (code === 'UNAUTHORIZED' || code === 'AUTH_TOKEN_EXPIRED') return 'signed-out';
+  if (code === 'CONTEXT_TOO_LONG') return 'too-long';
+  if (code === 'backend_starting' || code === 'backend_unreachable') return 'starting';
   if (KEY_CODES.has(code)) return 'needs-key';
   if (USAGE_CODES.has(code)) return 'usage-used-up';
   if (CANNOT_CODES.has(code)) return 'model-cannot';
@@ -202,6 +224,23 @@ const kindOfCode = (code: string, action?: ChatFailureAction): ChatFailureKind |
 
 /** The server's words when it is the person's own key that has run out, not the shared one. */
 const OWN_KEY_SPENT = /\bYour (?:[\w ]+ )?key is (?:out of credit|over its spending limit)/;
+
+/** The server's words when it is the person's own key that was turned down, not DreamStream's. */
+const OWN_KEY_REFUSED = /\bYour (?:[\w ]+ )?key was refused/;
+
+/** Our own limit on requests names its bucket (server/src/middleware/rateLimit.ts); a busy model's does not. */
+const ownLimitMs = (details: unknown): number | undefined => {
+  const d = (details && typeof details === 'object' ? details : {}) as { scope?: unknown; retryAfterMs?: unknown };
+  if (typeof d.scope !== 'string') return undefined;
+  return typeof d.retryAfterMs === 'number' && d.retryAfterMs > 0 ? d.retryAfterMs : 0;
+};
+
+/** How long DreamStream's own request limit still lasts, in milliseconds. Undefined when that is not what failed. */
+export const requestLimitWait = (err: unknown): number | undefined => {
+  const e = (err && typeof err === 'object' ? err : {}) as { status?: unknown; code?: unknown; details?: unknown; retryAfterSeconds?: unknown };
+  const ms = e.status === 429 && e.code === 'RATE_LIMITED' ? ownLimitMs(e.details) : undefined;
+  return ms === 0 && typeof e.retryAfterSeconds === 'number' ? e.retryAfterSeconds * 1000 : ms;
+};
 
 /** The last resort, for a failure that arrived as words alone (an older server, a proxy). */
 const kindOfText = (text: string): ChatFailureKind => {
@@ -218,7 +257,7 @@ const kindOfText = (text: string): ChatFailureKind => {
 };
 
 /** Kinds whose own server message says something our copy cannot (a plan limit, a missing ability). */
-const KEEPS_DETAIL = new Set<ChatFailureKind>(['model-cannot', 'needs-key', 'usage-used-up', 'refused', 'server']);
+const KEEPS_DETAIL = new Set<ChatFailureKind>(['model-cannot', 'too-long', 'needs-key', 'usage-used-up', 'refused', 'server']);
 
 /** Server words fit to show: friendlyChatError's own cleaning, and nothing that reads like a dump. */
 const safeDetail = (message: string): string | undefined => {
@@ -240,7 +279,7 @@ const detailOf = (kind: ChatFailureKind, message: string): string | undefined =>
  */
 export const classifyChatFailure = (err: unknown, ctx: { online?: boolean; model?: string; modelName?: string } = {}): ChatTurnFailure => {
   const e = (err && typeof err === 'object' ? err : {}) as {
-    message?: unknown; status?: unknown; code?: unknown; details?: { code?: unknown } | null; retryAfterSeconds?: unknown; failure?: ChatFailure;
+    message?: unknown; status?: unknown; code?: unknown; details?: { code?: unknown; contentType?: unknown } | null; retryAfterSeconds?: unknown; failure?: ChatFailure;
   };
   const v2 = e.failure && typeof e.failure === 'object' ? e.failure : undefined;
   const message = String(v2?.message ?? e.message ?? '');
@@ -252,10 +291,16 @@ export const classifyChatFailure = (err: unknown, ctx: { online?: boolean; model
   if (!kind && status === 402) kind = 'usage-used-up';
   if (!kind && status === 429) kind = 'busy';
   if (!kind && status === 504) kind = 'timeout';
+  // Nothing of ours answered: still starting. A web page in place of the answer is an address that leads elsewhere.
+  if (!kind && !code && (status === 502 || status === 503)) kind = typeof e.details?.contentType === 'string' ? 'unreachable' : 'starting';
   if (!kind) kind = kindOfText(message);
   if (kind === 'capacity' && OWN_KEY_SPENT.test(message)) kind = 'key-limit';
-  if ((kind === 'unreachable' || kind === 'server') && ctx.online === false) kind = 'offline';
-  const retryAfter = v2?.retryAfterSec ?? (typeof e.retryAfterSeconds === 'number' ? e.retryAfterSeconds : undefined);
+  if (kind === 'service-refused' && OWN_KEY_REFUSED.test(message)) kind = 'key-refused';
+  const limitMs = kind === 'busy' && !v2 ? requestLimitWait(err) : undefined;
+  if (limitMs !== undefined) kind = 'too-fast';
+  if ((kind === 'unreachable' || kind === 'server' || kind === 'starting') && ctx.online === false) kind = 'offline';
+  const retryAfter =
+    v2?.retryAfterSec ?? (limitMs ? Math.ceil(limitMs / 1000) : typeof e.retryAfterSeconds === 'number' ? e.retryAfterSeconds : undefined);
   const detail = detailOf(kind, message);
   const model = v2?.model ?? ctx.model;
   const modelName = v2?.modelName ?? ctx.modelName;
@@ -266,11 +311,19 @@ export const classifyChatFailure = (err: unknown, ctx: { online?: boolean; model
     ...(model ? { model } : {}),
     ...(modelName ? { modelName } : {}),
     ...(retryAfter && retryAfter > 0 ? { retryAfterSec: Math.round(retryAfter) } : {}),
+    ...(kind === 'too-fast' && retryAfter ? { retryAt: Date.now() + retryAfter * 1000 } : {}),
     ...(v2?.attempts?.length ? { attempts: v2.attempts } : {})
   };
 };
 
-export type FailureActionId = 'retry' | 'faster' | 'choose-model' | 'use-auto' | 'open-keys' | 'open-usage';
+export type FailureActionId =
+  | 'retry' | 'faster' | 'choose-model' | 'use-auto' | 'open-keys' | 'open-usage' | 'new-chat' | 'sign-in'
+  /** Offline: send this once when the connection is back, or no longer. */
+  | 'when-online' | 'cancel-wait'
+  /** Free only is on and no free model can take this message: a paid one may, for this message alone. */
+  | 'allow-paid'
+  /** The server may still have this answer: ask it again, which costs nothing. */
+  | 'pick-up';
 
 /** The failure is about the connected-account content in the chat, and `detail` says so. */
 export const saysNothingWasSent = (f: ChatTurnFailure): f is ChatTurnFailure & { detail: string } => Boolean(f.detail?.includes(CONNECTED_CONTENT));
@@ -293,12 +346,29 @@ export const failureCopy = (f: ChatTurnFailure): { title: string; body: string; 
       return { title: `${who} did not answer`, body: 'The service that runs it has a problem. Your message is saved here.', actions: ['use-auto', 'retry', 'choose-model'] };
     case 'busy':
       return { title: `${who} is too busy right now`, body: `Too many people are asking it at once.${again || ' Try again in a moment, or use another model.'}`, actions: ['retry', 'use-auto', 'choose-model'] };
+    case 'too-fast':
+      return {
+        title: 'Many requests in a short time',
+        body: `Your message is saved here. ${f.retryAfterSec ? `You can go on in ${waitWords(f.retryAfterSec)}.` : 'You can go on now.'}`,
+        actions: ['retry']
+      };
+    case 'service-refused':
+      return { title: 'The AI service refused this', body: 'This is on our side, not yours. Your message is saved here.', actions: ['use-auto', 'choose-model', 'retry'] };
     case 'model-unavailable':
       return { title: `${who} is not available`, body: 'It is listed, but it cannot be used for this message right now.', actions: ['choose-model', 'use-auto'] };
     case 'model-cannot':
+      if (f.code === 'NO_FREE_VISION_MODEL') {
+        return {
+          title: 'No free model can see this picture',
+          body: 'Nothing was sent. A paid model can answer this one message, and it counts toward your usage.',
+          actions: ['allow-paid', 'choose-model']
+        };
+      }
       return { title: `${who} cannot do this`, body: f.detail || 'Another model can.', actions: ['choose-model', 'use-auto'] };
+    case 'too-long':
+      return { title: `${who} cannot read a chat this long`, body: f.detail || 'Use a model that reads more, or start a new chat.', actions: ['choose-model', 'use-auto', 'new-chat'] };
     case 'needs-key':
-      return { title: 'This model needs your own key', body: f.detail || 'Add a key for it, or let Auto use a model that needs none.', actions: ['open-keys', 'use-auto'] };
+      return { title: f.code === 'MISSING_CHAT_API_KEY' ? 'There is no key to use here' : 'This model needs your own key', body: f.detail || 'Add a key for it, or let Auto use a model that needs none.', actions: ['open-keys', 'use-auto'] };
     case 'key-refused':
       return { title: 'Your key was not accepted', body: 'The provider turned it down. Check that it is still valid.', actions: ['open-keys', 'use-auto'] };
     case 'key-limit':
@@ -306,22 +376,26 @@ export const failureCopy = (f: ChatTurnFailure): { title: string; body: string; 
     case 'usage-used-up':
       return { title: 'You have used your allowance', body: f.detail || 'It comes back when your usage resets.', actions: ['open-usage', 'retry'] };
     case 'capacity':
-      return { title: 'The shared AI service is full right now', body: `DreamStream shares it between everyone.${again || ' Try again shortly, or use another model.'}`, actions: ['choose-model', 'retry'] };
+      return { title: 'The shared AI service is full right now', body: `DreamStream shares it between everyone.${again || ' Try again shortly, or use another model.'}`, actions: ['use-auto', 'choose-model', 'retry'] };
     case 'refused':
       return { title: `${who} would not answer this`, body: f.detail || 'You can reword it, or ask another model.', actions: ['choose-model'] };
     case 'offline':
-      return { title: 'You are offline', body: 'Your message is saved here. Send it again when you are back online.', actions: ['retry'] };
+      return f.waiting
+        ? { title: 'Waiting for your connection', body: 'Your message is sent once, when you are back online. Keep this page open.', actions: ['cancel-wait'] }
+        : { title: 'You are offline', body: 'Your message is saved here. It can be sent when you are back online.', actions: ['when-online', 'retry'] };
+    case 'starting':
+      return { title: 'The server is still starting', body: 'It is taking longer than usual. Your message is saved here.', actions: ['retry'] };
     case 'unreachable':
       return { title: 'DreamStream could not be reached', body: 'The connection failed before an answer started.', actions: ['retry'] };
     case 'signed-out':
-      return { title: 'You are signed out', body: 'Sign in again, then send this once more. Your message is saved here.', actions: ['retry'] };
+      return { title: 'You are signed out', body: 'Sign in again, then send this once more. Your message is saved here.', actions: ['sign-in', 'retry'] };
     default:
-      return { title: 'Something went wrong on our side', body: f.detail || 'Your message is saved here.', actions: ['retry'] };
+      return { title: 'Something went wrong on our side', body: f.detail || 'Your message is saved here.', actions: ['retry', 'use-auto', 'choose-model'] };
   }
 };
 
 const waitWords = (sec: number): string =>
-  sec < 90 ? `${Math.max(1, Math.round(sec))} seconds` : sec < 5400 ? `${Math.round(sec / 60)} minutes` : `${Math.round(sec / 3600)} hours`;
+  sec < 1.5 ? '1 second' : sec < 90 ? `${Math.round(sec)} seconds` : sec < 5400 ? `${Math.round(sec / 60)} minutes` : `${Math.round(sec / 3600)} hours`;
 
 /** Plain words for one failed attempt in a receipt: the switch line's own, without "was". */
 export const attemptWords = (code?: ChatFailureCode): string => MISSED_WORDS[code ?? 'UNKNOWN'].replace(/^was /, '');

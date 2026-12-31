@@ -112,6 +112,15 @@ export interface DeletionCopy {
 }
 
 /**
+ * What only this browser holds goes at the request, and Keep my account has no copy to bring it back from. Apart from the
+ * words below, because the iPhone app says those too and keeps none of this.
+ */
+export const deletionInBrowser = (young: boolean): string =>
+  young
+    ? 'Some things are only saved in this browser, like your lists, game scores and medicines. They go now and can’t come back, even if you keep your account.'
+    : 'Things saved only in this browser go now and can’t come back, even if you keep your account: medicines, spending and holdings you entered, your own lists, game scores and files you never added to your account.';
+
+/**
  * The sheet's words. Everyone hears the same truth: young creators in shorter words, with "ask a grown-up" first.
  * No amounts and no prices anywhere (governed people never see money; nobody needs a number to decide this).
  */

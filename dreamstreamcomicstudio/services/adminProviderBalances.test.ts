@@ -17,3 +17,12 @@ it('sends only the account bearer to fixed admin routes and never puts a provide
     ['https://backend.example/api/admin/provider-balances/openrouter', { method: 'POST', headers: { Authorization: 'Bearer own-admin-token' }, cache: 'no-store', redirect: 'error', signal }]
   ]);
 });
+
+it('says when a platform key was refused, and only then', async () => {
+  const answer = (over: object) => vi.stubGlobal('fetch', vi.fn(async () => Response.json({ report: { provider: 'openrouter', status: 'unavailable', ...over }, saved: false })));
+  const signal = new AbortController().signal;
+  answer({ refused: true });
+  expect((await refreshPlatformBalance('operator', 'openrouter', signal)).report.refused).toBe(true);
+  answer({ refused: 'perhaps' });
+  expect((await refreshPlatformBalance('operator', 'openrouter', signal)).report).not.toHaveProperty('refused');
+});

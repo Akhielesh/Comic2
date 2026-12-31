@@ -1,3 +1,4 @@
+import { ORIGIN_PARAMS, originOf } from './origin.js';
 import type { ChatTool } from './types.js';
 
 // `render_ui` — lets the model compose a BESPOKE in-chat layout from a whitelisted
@@ -32,7 +33,7 @@ const BLOCK_GUIDE = [
   '- stack {gap?:0-4, align?, children[]} — vertical',
   '- row {gap?, align?, wrap?, children[]} — horizontal',
   '- grid {columns?:1-4, gap?, children[]}',
-  '- section {title?, accent?, children[]}',
+  '- section {title?, accent?, children[]} (2-4 in a grid, each with a keyValue of the SAME labels, are drawn as one comparison table)',
   '- divider {}',
   'Content blocks:',
   '- heading {text, level?:1-3}',
@@ -40,28 +41,28 @@ const BLOCK_GUIDE = [
   '- badge {text, tone?:neutral|good|warn|bad|info}',
   '- pill {label?, change?, changePercent?}',
   '- keyValue {items:[{label,value}]}',
-  '- steps {items:[{title, text?}]} — numbered how-to / process steps',
-  '- quote {text, author?} — pull quote / testimonial',
+  '- steps {items:[{title, text?}]} — numbered',
+  '- quote {text, author?}',
   '- callout {tone?:info|good|warn|bad, title?, text}',
   '- image {src(https/data-image only), alt?, caption?, ratio?:1:1|4:3|16:9}',
   '- progress {value, max?, label?}',
-  '- rating {value:0-5, max?, count?, label?} — star rating',
-  '- tags {items:string[]} — a row of chips',
-  '- timeline {items:[{title, time?, text?, accent?}]} — vertical dated timeline (trips, processes, histories)',
+  '- rating {value:0-5, max?, count?, label?} — stars',
+  '- tags {items:string[]} — chips',
+  '- timeline {items:[{title, time?, text?, accent?}]} — dated, vertical',
   'Data-viz blocks:',
   '- metric {label, value, unit?, delta?, deltaPercent?, spark?:number[]}',
   '- sparkline {values:number[]}',
-  '- gauge {value, max?, label?, unit?, color?} — radial gauge',
-  '- bars {items:[{label, value, color?}], max?} — labeled horizontal bars (quick category breakdown)',
+  '- gauge {value, max?, label?, unit?, color?}',
+  '- bars {items:[{label, value, color?}], max?} — labeled horizontal bars',
   '- chart {chart:<same shape as render_chart>}',
   '- table {table:<same shape as render_table>}',
-  '- map {markers:[{lat, lng, label, category?}], connect?} — an interactive map; set connect:true to draw a route through the markers in order (only with real coordinates you know)'
+  '- map {markers:[{lat, lng, label, category?}], connect?} — only real coordinates; connect draws a route in order'
 ].join('\n');
 
 export const generativeUiTool: ChatTool = {
   name: 'render_ui',
   description:
-    'Compose a CUSTOM in-chat layout from building blocks when no single fixed card (render_chart, render_table, show_metrics…) fits — e.g. a mini dashboard, a side-by-side comparison, a structured summary with sections, metrics, an embedded chart and a callout. You control structure and alignment via stack/row/grid/section containers. Build a tree under `root`. Prefer the dedicated tools for a single chart/table; use this when you need to ARRANGE several elements into one bespoke, well-aligned response. A polished card is shown to the user; keep prose brief.',
+    'Compose a CUSTOM card from building blocks when no single fixed card (render_chart, render_table, show_metrics) fits: a mini dashboard, a side by side comparison, a summary with sections, figures, a chart and a callout. Build a tree under `root` with stack, row, grid and section. For one chart or table use its own tool. Keep prose brief.',
   parameters: {
     type: 'object',
     properties: {
@@ -69,6 +70,7 @@ export const generativeUiTool: ChatTool = {
       subtitle: { type: 'string' },
       accent: { type: 'string', description: 'Optional accent hex, e.g. "#3B82F6".' },
       palette: { type: 'string', enum: ['brand', 'ocean', 'sunset', 'violet', 'bull', 'bear', 'mono'] },
+      ...ORIGIN_PARAMS,
       root: {
         type: 'object',
         description: `The root block (usually a stack or grid). ${BLOCK_GUIDE}`
@@ -90,7 +92,7 @@ export const generativeUiTool: ChatTool = {
       };
     }
     const str = (k: string): string | undefined => (typeof a[k] === 'string' ? (a[k] as string).slice(0, 400) : undefined);
-    const data = { title: str('title'), subtitle: str('subtitle'), accent: str('accent'), palette: str('palette'), root };
+    const data = { title: str('title'), subtitle: str('subtitle'), accent: str('accent'), palette: str('palette'), source: originOf(a), root };
     return {
       content: `Composed a custom layout (${ctx.n} block${ctx.n === 1 ? '' : 's'})${data.title ? ` — "${data.title}"` : ''}. A generative UI card is shown to the user.`,
       artifacts: [{ type: 'generative_ui', data }]

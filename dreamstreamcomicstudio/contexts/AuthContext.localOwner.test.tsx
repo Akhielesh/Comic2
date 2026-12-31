@@ -59,7 +59,8 @@ vi.mock('../services/supabase', () => ({
     h.storedToken = null;
     h.session = null;
   }),
-  touchLastActivity: vi.fn()
+  touchLastActivity: vi.fn(),
+  getAuthPersistMode: () => (localStorage.getItem('dreamstream_auth_persist') === 'session' ? 'session' : 'local')
 }));
 
 const net = vi.hoisted(() => ({
@@ -86,7 +87,7 @@ vi.mock('../services/deviceSessions', () => ({ registerDevice: vi.fn(async () =>
 import { AuthProvider, OTHER_TAB_SIGN_IN_NOTICE, useAuth } from './AuthContext';
 import { appStatus } from '../services/appStatus';
 import { forgetTabSession } from '../services/supabase';
-import { adoptStoredSessionOwner, getLocalOwner, getUnownedDataOwner, setLocalOwner } from '../services/localOwner';
+import { adoptStoredSessionOwner, clearLocalOwner, getLocalOwner, getUnownedDataOwner, setLocalOwner } from '../services/localOwner';
 import { getGovernanceMap, setProviderEnabled } from '../services/sourceGovernance';
 import { getPendingInviteCode } from '../services/invites';
 import { addKey, listKeys } from '../services/apiKeys';
@@ -94,11 +95,18 @@ import { getChatMemory, setChatMemory } from '../services/chatStorage';
 import { getStoredModelSelection, setSelectedModel } from '../services/modelSelection';
 import { OWNER_KEY as LIVE_OWNER_KEY } from '../live/accountPurge';
 import { hasFreshSignInIntent, markSignInStarted } from '../services/pendingSignIn';
+import { deviceStore } from '../services/library/deviceStore';
+import { libraryOwner } from '../services/library/owner';
+import { peekTile, putTile } from '../services/board/tileCache';
+import { STORES } from '../services/deviceData/stores';
+import { oweErase } from '../services/deviceData/personal';
 
 const session = (id: string): FakeSession => ({ user: { id, email: `${id.slice(0, 1)}@example.com` }, access_token: `t-${id}`, expires_at: 9_999_999_999 });
 
+let auth: ReturnType<typeof useAuth>;
 const WhoAmI = () => {
-  const { user } = useAuth();
+  auth = useAuth();
+  const { user } = auth;
   return <span data-testid="who">{user?.id ?? 'signed-out'}</span>;
 };
 const mount = async () => {
@@ -133,6 +141,89 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+});
+
+// A board's card is filed under what its tile asked: here, the name of a medicine.
+const MEDICINE = { tool: 'drug_label', args: { drug: 'examplozine' } };
+const LABEL = { artifact: { type: 'drug_label', data: { name: 'examplozine' } }, asOf: '2026-12-30T09:00:00.000Z' };
+
+describe('AuthProvider — the cards boards keep go with the session', () => {
+  const signedInWithCard = async () => {
+    h.session = session(A);
+    setLocalOwner(A);
+    await mount();
+    putTile(MEDICINE, LABEL);
+    expect(peekTile(MEDICINE)).not.toBeNull();
+  };
+
+  it('on signing out', async () => {
+    await signedInWithCard();
+    act(() => void auth.signOut());
+    expect(peekTile(MEDICINE)).toBeNull();
+    await advance(100);
+  });
+  it('on a sign-out from everywhere, which is how deleting the account ends', async () => {
+    await signedInWithCard();
+    act(() => void auth.signOutAll());
+    expect(peekTile(MEDICINE)).toBeNull();
+    await advance(100);
+  });
+  it('and when another account takes over', async () => {
+    await signedInWithCard();
+    h.session = session(B);
+    await act(async () => h.emit('SIGNED_IN', session(B)));
+    expect(peekTile(MEDICINE)).toBeNull();
+  });
+  it('but not at a reload or a token refresh', async () => {
+    await signedInWithCard();
+    await act(async () => h.emit('TOKEN_REFRESHED', session(A)));
+    expect(peekTile(MEDICINE)).not.toBeNull();
+  });
+});
+
+describe('AuthProvider — what is kept here with no owner on it changes hands with the browser', () => {
+  const DECKS = 'ds.decks.v1';
+  it('is put away at a sign-out and comes back to its own person only', async () => {
+    h.session = session(A);
+    setLocalOwner(A);
+    localStorage.setItem(DECKS, 'made by A');
+    await mount();
+    expect(localStorage.getItem(DECKS)).toBe('made by A');
+    act(() => void auth.signOut());
+    expect(localStorage.getItem(DECKS)).toBeNull();
+    await advance(100);
+    h.session = session(B);
+    await act(async () => h.emit('SIGNED_IN', session(B)));
+    expect(localStorage.getItem(DECKS)).toBeNull();
+    localStorage.setItem(DECKS, 'made by B');
+    h.session = session(A);
+    await act(async () => h.emit('SIGNED_IN', session(A)));
+    expect(localStorage.getItem(DECKS)).toBe('made by A');
+  });
+
+  it('every store that is said to go at a sign-out does (services/deviceData/stores.ts)', async () => {
+    h.session = session(A);
+    setLocalOwner(A);
+    await mount();
+    await advance(2_000);
+    // The session itself is supabase-js's to remove.
+    const names = STORES.signOut.filter((k) => k !== 'dreamstream_auth_token').map((k) => (k.endsWith('*') ? `${k.slice(0, -1)}n1` : k));
+    // The referral is a tab's, and whose the browser is has its own value; the rest are the browser's.
+    for (const name of names) if (!['ds.localDataOwner', 'ds.memberReferral.pending'].includes(name)) localStorage.setItem(name, '"x"');
+    sessionStorage.setItem('ds.memberReferral.pending', JSON.stringify({ value: 'CODE', at: Date.now() }));
+    act(() => void auth.signOut());
+    await advance(100);
+    expect(names.filter((name) => localStorage.getItem(name) !== null || sessionStorage.getItem(name) !== null)).toEqual([]);
+  });
+
+  it('finishes at the next visit what deleting an account left undone', async () => {
+    vi.useRealTimers();
+    localStorage.setItem('ds.trip.v1', JSON.stringify({ [`${A}|kyoto`]: { at: 1, owner: A, value: {} } }));
+    oweErase(A);
+    await mount();
+    await vi.waitFor(() => expect(localStorage.getItem('ds.trip.v1')).toBe('{}'));
+    expect(localStorage.getItem('ds.eraseAccount.v1')).toBeNull();
+  });
 });
 
 describe('AuthProvider — an account switch never carries data across', () => {
@@ -301,6 +392,48 @@ describe('AuthProvider — an account switch never carries data across', () => {
     expect(getUnownedDataOwner()).toBe(A); // untagged data stays A's, never the next account's
     // Nothing here waits for a link any more: the next link asks, whoever it is for.
     expect(hasFreshSignInIntent()).toBe(false);
+  });
+
+  it('the Chat library follows the account, and the books it opened leave the device at sign-out', async () => {
+    adoptStoredSessionOwner(JSON.stringify({ user: { id: A } }));
+    h.session = session(A);
+    await mount();
+    const shelf = libraryOwner();
+    expect(shelf).toContain(A);
+    await deviceStore.putFile(shelf, 'book', { blob: new Blob(['A reads this']), compression: 'none' }, false);
+    expect(await deviceStore.hasFile(shelf, 'book')).toBe(true);
+    h.session = null;
+    await act(async () => h.emit('SIGNED_OUT', null));
+    expect(libraryOwner()).not.toContain(A);
+    expect(await deviceStore.hasFile(shelf, 'book')).toBe(false);
+  });
+
+  it('from the press on "Sign out" nothing of the shelf is kept any more, while the server is still being told', async () => {
+    adoptStoredSessionOwner(JSON.stringify({ user: { id: A } }));
+    h.session = session(A);
+    await mount();
+    const shelf = libraryOwner();
+    let done!: Promise<void>;
+    act(() => { done = auth.signOut() as Promise<void>; });
+    expect(h.session, 'the server has not answered yet').not.toBeNull();
+    expect(libraryOwner()).not.toContain(A);
+    await deviceStore.putFile(shelf, 'late', { blob: new Blob(['an answer that was on its way']), compression: 'none' }, false);
+    expect(await deviceStore.hasFile(shelf, 'late')).toBe(false);
+    await advance(100);
+    await act(async () => done);
+    expect(await deviceStore.hasFile(shelf, 'late')).toBe(false);
+  });
+
+  it('a tab clears what it still wrote after another tab signed out and took the owner marker with it', async () => {
+    adoptStoredSessionOwner(JSON.stringify({ user: { id: A } }));
+    h.session = session(A);
+    await mount();
+    const shelf = libraryOwner();
+    clearLocalOwner(); // the other tab's sign-out
+    await deviceStore.putFile(shelf, 'late', { blob: new Blob(['written before the news arrived']), compression: 'none' }, false);
+    h.session = null;
+    await act(async () => h.emit('SIGNED_OUT', null));
+    expect(await deviceStore.hasFile(shelf, 'late')).toBe(false);
   });
 });
 

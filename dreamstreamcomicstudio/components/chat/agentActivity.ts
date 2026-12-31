@@ -12,17 +12,18 @@ import type { AgentActivityArtifact, AgentActivityEvent, AgentActivityStep } fro
  */
 export const applyAgentStep = (
   prior: AgentActivityArtifact | undefined,
-  event: AgentActivityEvent
+  event: AgentActivityEvent,
+  now = Date.now()
 ): AgentActivityArtifact => {
   const steps: AgentActivityStep[] = [...(prior?.steps || [])];
   const id = `${event.iteration}:${event.index}:${event.tool}`;
   const i = steps.findIndex((st) => st.id === id);
   if (event.phase === 'start') {
-    const step: AgentActivityStep = { id, tool: event.tool, query: event.query, status: 'running', round: event.iteration };
+    const step: AgentActivityStep = { id, tool: event.tool, query: event.query, status: 'running', round: event.iteration, startedAt: now };
     if (i >= 0) steps[i] = step;
     else steps.push(step);
   } else if (i >= 0) {
-    steps[i] = { ...steps[i], status: event.ok ? 'done' : 'error', summary: event.summary };
+    steps[i] = { ...steps[i], status: event.ok ? 'done' : 'error', summary: event.summary, endedAt: now };
   } else {
     steps.push({
       id,

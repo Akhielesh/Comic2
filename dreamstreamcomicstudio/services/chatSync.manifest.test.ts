@@ -220,17 +220,19 @@ describe('light chat sync: a manifest, then only what changed', () => {
     expect(cloud.upserts.map((u) => u.data.title)).toEqual(['v1', 'v4', 'v5']);
   });
 
-  it('a delete drops a save still waiting to go up, so the row never comes back', async () => {
+  it('a delete drops a save still waiting to go up and waits for the one on its way, so the row never comes back', async () => {
     let open!: () => void;
     cloud.upsertGate = new Promise<void>((r) => { open = r; });
     const s = { ...createEmptySession(), ownerUserId: A, updatedAt: T0 };
     const first = pushSession(s);
+    await flush();
     const second = pushSession({ ...s, title: 'edited', updatedAt: T0 + 1 });
-    await removeRemote('session', s.id);
+    const gone = removeRemote('session', s.id);
     open();
     cloud.upsertGate = undefined;
-    await Promise.all([first, second]);
+    await Promise.all([first, second, gone]);
     expect(cloud.upserts.map((u) => u.data.title)).toEqual([s.title]); // the edit never went up
+    expect(cloud.rows).toEqual([]);
   });
 
   it('storage that throws: sync still works (timestamp rule), nothing breaks', async () => {

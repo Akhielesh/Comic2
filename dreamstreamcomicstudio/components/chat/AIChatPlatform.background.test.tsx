@@ -273,15 +273,15 @@ describe('a calendar card is never offered twice (B5, end to end)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await flush();
     expect(screen.queryByRole('button', { name: /create/i })).toBeNull();
-    expect(screen.getByText(/Not added — you moved on/)).toBeTruthy();
+    expect(screen.getByText(/Not added, you moved on/)).toBeTruthy();
   });
 });
 
 describe('a calendar card that arrives before the words (stream version 2)', () => {
   const early = (artifact: unknown, index = 0) => ({ key: `0:${index}:0`, round: 0, index, tool: 'draft_calendar_event', artifact });
-  const create = () => screen.queryByRole('button', { name: /^create$/i });
+  const create = () => screen.queryByRole('button', { name: /^create event$/i });
   const confirmOnce = async () => {
-    fireEvent.click(await screen.findByRole('button', { name: /^create$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^create event$/i }));
     await waitFor(() => expect(net.mutate).toHaveLength(1));
     await act(async () => { net.mutate[0].resolve({ action: 'create', event: {} }); });
     await flush();

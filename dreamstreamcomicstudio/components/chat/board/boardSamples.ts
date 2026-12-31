@@ -40,6 +40,14 @@ export const sampleData = (now: Date): DatasetShapes => {
   const gym = { id: 'gym', name: 'Gym', perWeek: 3 };
   const ticks = Array.from({ length: 30 }, (_, i) => addDays(today, -i)).flatMap((date, i) => [walk, read, gym].filter((h, k) => (h === gym ? i % 7 === 1 || i % 7 === 3 || i % 7 === 5 : (i * 3 + k) % 7 !== 2) && !(i === 0 && h !== walk)).map((h) => ({ id: tickId(h.id, date), habitId: h.id, date })));
   return {
+    // A trip board shows itself with a sample trip of its own (ComponentGallery, `trip_board`).
+    tripboard: blankData('tripboard', 'USD'),
+    // The shelf, the things checked for recalls and the medicines have no tile here; their cards bring samples of their own.
+    reading: blankData('reading', 'USD'),
+    belongings: blankData('belongings', 'USD'),
+    driving: blankData('driving', 'USD'),
+    medicines: blankData('medicines', 'USD'),
+    games: blankData('games', 'USD'),
     ledger: { ...blankData('ledger', 'USD'), tx, budgets: [{ id: '*', category: '*', limit: 2600 }, { id: 'Eating out', category: 'Eating out', limit: 180 }, { id: 'Groceries', category: 'Groceries', limit: 320 }], bills: [{ id: 'b1', payee: 'Home insurance', amount: 41.5, every: 'month', next: addDays(today, 6) }] },
     trip: {
       ...blankData('trip', 'USD'), destination: 'Lisbon', country: 'Portugal', start, end: addDays(start, 4), localCurrency: 'EUR', budget: 1800,

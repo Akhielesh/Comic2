@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type * as Leaflet from 'leaflet';
-import { TILE_FAILURES, addBasemap, basemapFor } from './basemap';
+import { ROUTE_STOPS, TILE_FAILURES, addBasemap, basemapFor, openInAppleMapsUrl, openInMapsUrl, openRouteUrl } from './basemap';
 
 const root = join(__dirname, '..');
 
@@ -41,6 +41,22 @@ describe('the map background', () => {
       }
     });
     expect(named).toEqual(['services/basemap.ts']);
+  });
+});
+
+describe('opening a place elsewhere', () => {
+  const tower = { lat: 38.6916, lng: -9.216 };
+  const cafe = { lat: 38.711, lng: -9.142 };
+  it('goes by position, with the name where the other app writes it', () => {
+    expect(openInMapsUrl(tower)).toBe('https://www.google.com/maps/search/?api=1&query=38.6916%2C-9.216');
+    expect(openInAppleMapsUrl(tower, 'Tower & fort')).toBe('https://maps.apple.com/?ll=38.6916%2C-9.216&q=Tower%20%26%20fort');
+    expect(openInAppleMapsUrl(tower)).toBe('https://maps.apple.com/?ll=38.6916%2C-9.216&q=38.6916%2C-9.216');
+  });
+  it('gives a whole route in order, and none that one link cannot hold', () => {
+    expect(openRouteUrl([tower, cafe], 'walking')).toBe('https://www.google.com/maps/dir/?api=1&origin=38.6916%2C-9.216&destination=38.711%2C-9.142&travelmode=walking');
+    expect(openRouteUrl([tower, cafe, tower])).toContain('&waypoints=38.711%2C-9.142');
+    expect(openRouteUrl([tower])).toBeNull();
+    expect(openRouteUrl(Array.from({ length: ROUTE_STOPS + 1 }, () => tower))).toBeNull();
   });
 });
 

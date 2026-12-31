@@ -1,113 +1,103 @@
-import React, { lazy, Suspense, useState } from 'react';
-import { Play, Code2, Eye, Loader2 } from 'lucide-react';
+// A small tool made for one person (docs/design/widgets.md). It starts with a press, right in the answer, in a closed
+// frame that cannot see the chat; its code can be read, copied and kept, and a change is asked for in words.
+import React, { lazy, Suspense, useId, useMemo, useState } from 'react';
 import type { ReactComponentArtifact } from '../../../apiTypes';
-import { Surface, SurfaceTitle, SurfaceSubtitle, Badge, useCompact } from './kit';
+import { cn } from '../../../lib/utils';
+import { Button } from '../../ds/Button';
+import { ErrorBoundary } from '../../ds/ErrorBoundary';
+import { IconButton } from '../../ds/IconButton';
+import { Icon } from '../../icons';
+import { RADIUS_CONTROL, WIDGET_BODY, WIDGET_CAPTION, WIDGET_LABEL, WIDGET_LEAD, WIDGET_MEASURE, WRAP_TEXT } from '../studioDesign';
+import { readBundle } from './data/bundleModel';
+import { FileRows } from './data/FileRows';
+import { fileStem } from './data/saveData';
+import { Surface, SurfaceBody, SurfaceTitle, useCompact, useWidgetView } from './kit';
+import { composeInChat } from './liveWords';
 
-// Renders a bespoke, model-/MCP-authored React component. The code runs in Sandpack's
-// SANDBOXED iframe (loaded only on tap — no silent execution, and the heavy bundler
-// chunk ships only when wanted). A Code view exposes the exact TSX. This is the safe,
-// in-house core of "custom widgets on demand": the model writes a real component today;
-// a 21st.dev/shadcn MCP can generate that TSX tomorrow — both land here unchanged.
-
+// Loaded only when somebody starts one: the tool that runs it is large, and nothing should run unasked.
 const LiveComponentSandbox = lazy(() => import('./LiveComponentSandbox'));
 
-const ACCENT = '#8b5cf6';
+const LOW = 160;
+const HIGH = 720;
 
 export const LiveComponentCard: React.FC<{ data: ReactComponentArtifact }> = ({ data }) => {
   const compact = useCompact();
-  const [running, setRunning] = useState(false);
-  const [tab, setTab] = useState<'preview' | 'code'>('preview');
-  const height = Math.max(160, Math.min(720, data.height ?? 320));
-  const hasCode = typeof data.code === 'string' && data.code.trim().length > 0;
-  const lineCount = hasCode ? data.code.split('\n').length : 0;
+  const [running, setRunning] = useWidgetView<boolean>('running', false);
+  const [run, setRun] = useState(0);
+  const natural = Math.max(LOW, Math.min(HIGH, data.height ?? 320));
+  const [height, setHeight] = useWidgetView<number>('height', natural);
+  const frame = useId();
+  const code = typeof data.code === 'string' && data.code.trim() ? data.code : '';
+  const files = useMemo(() => (code ? readBundle({ title: '', files: [{ name: `${fileStem(data.title, 'app')}.tsx`, label: 'How it is made', content: code }] }) : []), [code, data.title]);
+  const title = data.title || 'A small tool';
 
-  // Compact: a glance — header + a one-line summary (don't load the heavy sandbox).
-  if (compact) {
+  if (!code) {
     return (
-      <Surface
-        accent={ACCENT}
-        header={
-          <>
-            <SurfaceTitle>{data.title || 'Custom component'}</SurfaceTitle>
-            {data.description && <SurfaceSubtitle>{data.description}</SurfaceSubtitle>}
-          </>
-        }
-        right={<Badge color={ACCENT}>React · sandboxed</Badge>}
-      >
-        <p className="px-3 pb-3 text-[11px] text-[var(--ds-muted)]">
-          {hasCode ? `Interactive React widget · ${lineCount} lines · expand to run the live preview.` : 'No component code was provided.'}
-        </p>
+      <Surface tone="plain">
+        <SurfaceBody className="pt-[var(--widget-pad)]">
+          <p className={cn(WIDGET_LEAD, WIDGET_MEASURE, WRAP_TEXT)}>{`${title} came without its code, so there is nothing to start.`}</p>
+          <Button size="sm" variant="ghost" className="-ms-2.5 mt-1" onClick={() => composeInChat(`Make "${title}" again.`)}><Icon name="refresh" size={16} />Ask for it again</Button>
+        </SurfaceBody>
       </Surface>
     );
   }
 
-  return (
-    <Surface
-      accent={ACCENT}
-      header={
-        <>
-          <SurfaceTitle>{data.title || 'Custom component'}</SurfaceTitle>
-          {data.description && <SurfaceSubtitle>{data.description}</SurfaceSubtitle>}
-        </>
-      }
-      right={<Badge color={ACCENT}>React · sandboxed</Badge>}
-    >
-      {!hasCode ? (
-        <p className="px-3 pb-3 text-[11px] text-[var(--ds-muted)]">No component code was provided.</p>
-      ) : (
-        <>
-          <div className="px-3 pb-2">
-            <div className="inline-flex rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-well-strong)] p-0.5 text-[11px] font-semibold">
-              {([['preview', Eye, 'Preview'], ['code', Code2, 'Code']] as const).map(([id, Icon, label]) => (
-                <button
-                  key={id}
-                  onClick={() => setTab(id)}
-                  className={`flex items-center gap-1 rounded-md px-2.5 py-1 transition-all duration-200 ${
-                    tab === id ? 'bg-[var(--ds-raised)] text-[var(--ds-ink)] shadow-[0_1px_2px_rgba(0,0,0,0.12)]' : 'text-[var(--ds-muted)] hover:text-[var(--ds-ink)]'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" /> {label}
-                </button>
-              ))}
-            </div>
-          </div>
+  const start = <Button size="sm" variant={running ? 'ghost' : 'secondary'} aria-expanded={running} aria-controls={frame} onClick={() => setRunning(!running)}><Icon name={running ? 'close' : 'play'} size={16} />{running ? 'Close' : 'Start'}</Button>;
+  const waiting = <div role="status" className={cn('flex items-center justify-center gap-2 bg-[var(--ds-well)]', RADIUS_CONTROL, WIDGET_LABEL)} style={{ height }}><Icon name="hourglass" size={20} motion="working" />Getting it ready</div>;
+  const broken = (
+    <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+      <p className={cn(WIDGET_BODY, WRAP_TEXT)}>It could not be started. Check the connection, then try again.</p>
+      <Button size="sm" variant="secondary" onClick={() => setRun(run + 1)}>Try again</Button>
+    </div>
+  );
+  const app = running ? (
+    <div id={frame} className="mt-3">
+      <ErrorBoundary fallback={broken} resetKeys={[run]}>
+        <Suspense fallback={waiting}>
+          <div key={run} role="group" aria-label={title} className={cn('overflow-hidden bg-[var(--ds-well)]', RADIUS_CONTROL)}><LiveComponentSandbox code={code} height={height} dependencies={data.dependencies} /></div>
+        </Suspense>
+      </ErrorBoundary>
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3">
+        <p className={cn(WIDGET_CAPTION, 'min-w-0 flex-1 basis-48')}>Runs in a closed frame: it cannot see this chat or your account.</p>
+        <span className="-me-1.5 flex items-center">
+          <IconButton label="Start from the beginning" onClick={() => setRun(run + 1)}><Icon name="refresh" size={16} /></IconButton>
+          <IconButton label="Shorter" disabled={height <= LOW} onClick={() => setHeight(Math.max(LOW, height - 120))}><Icon name="minus" size={16} /></IconButton>
+          <IconButton label="Taller" disabled={height >= HIGH} onClick={() => setHeight(Math.min(HIGH, height + 120))}><Icon name="plus" size={16} /></IconButton>
+        </span>
+      </div>
+    </div>
+  ) : null;
 
-          {tab === 'preview' ? (
-            <div className="px-3 pb-3">
-              {running ? (
-                <Suspense
-                  fallback={
-                    <div className="flex items-center justify-center rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-well)]" style={{ height }}>
-                      <Loader2 className="h-5 w-5 animate-spin text-[var(--ds-accent)]" />
-                    </div>
-                  }
-                >
-                  <div className="overflow-hidden rounded-xl border border-[var(--ds-hairline)]">
-                    <LiveComponentSandbox code={data.code} height={height} dependencies={data.dependencies} />
-                  </div>
-                </Suspense>
-              ) : (
-                <button
-                  onClick={() => setRunning(true)}
-                  className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--ds-hairline)] bg-[var(--ds-well)] py-10 text-[var(--ds-ink)] transition-colors hover:bg-[var(--ds-hover)]"
-                >
-                  <span className="grid h-10 w-10 place-items-center rounded-full text-white" style={{ backgroundColor: ACCENT }}>
-                    <Play className="h-4 w-4" />
-                  </span>
-                  <span className="text-sm font-semibold">Run component</span>
-                  <span className="text-[11px] text-[var(--ds-muted)]">Runs in a sandboxed iframe — it can’t access your data.</span>
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="px-3 pb-3">
-              <pre className="max-h-[440px] overflow-auto rounded-xl bg-[var(--ds-well-strong)] p-3 text-[11px] leading-snug text-[var(--ds-ink)]">
-                <code className="font-mono">{data.code}</code>
-              </pre>
-            </div>
-          )}
-        </>
-      )}
+  if (compact) {
+    return (
+      <Surface tone="plain">
+        <SurfaceBody className="pt-[var(--widget-pad)]">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <p className={cn(WIDGET_LEAD, WIDGET_MEASURE, WRAP_TEXT, 'min-w-0 flex-1 basis-52')}><span className="font-semibold">{title}</span>{data.description ? `. ${data.description}` : ''}</p>
+            {start}
+          </div>
+          {app}
+        </SurfaceBody>
+      </Surface>
+    );
+  }
+  return (
+    <Surface tone="plain">
+      <SurfaceBody className="pt-[var(--widget-pad)]">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1 basis-52">
+            <SurfaceTitle>{title}</SurfaceTitle>
+            {data.description ? <p className={cn(WIDGET_BODY, WIDGET_MEASURE, WRAP_TEXT, 'mt-0.5')}>{data.description}</p> : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            {start}
+            <Button size="sm" variant="ghost" onClick={() => composeInChat(`Change "${title}": `)}><Icon name="pencil" size={16} />Ask for a change</Button>
+          </div>
+        </div>
+        {app}
+        {running ? null : <p className={cn(WIDGET_CAPTION, 'mt-1')}>It starts right here, in a closed frame that cannot see this chat or your account.</p>}
+        <FileRows files={files} className="mt-3" />
+      </SurfaceBody>
     </Surface>
   );
 };

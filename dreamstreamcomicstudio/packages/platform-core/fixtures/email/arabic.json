@@ -1,0 +1,124 @@
+{
+  "v": 1,
+  "mode": "compose",
+  "to": [
+    {
+      "address": "layla@example.org",
+      "name": "ليلى"
+    }
+  ],
+  "cc": [],
+  "bcc": [],
+  "subject": "دعوة إلى أمسية القصص المصورة",
+  "preheader": "الجمعة، الساعة السابعة مساءً",
+  "blocks": [
+    {
+      "type": "heading",
+      "id": "h1",
+      "level": 1,
+      "runs": [
+        {
+          "text": "نلتقي يوم الجمعة"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "id": "p1",
+      "runs": [
+        {
+          "text": "مرحباً ليلى، نقرأ معاً العدد الجديد من "
+        },
+        {
+          "text": "Moonlit Harbor",
+          "marks": [
+            "i"
+          ]
+        },
+        {
+          "text": " في الساعة 19:00."
+        }
+      ]
+    },
+    {
+      "type": "list",
+      "id": "l1",
+      "ordered": false,
+      "items": [
+        {
+          "runs": [
+            {
+              "text": "القراءة"
+            }
+          ]
+        },
+        {
+          "runs": [
+            {
+              "text": "أسئلة مع الرسامة"
+            }
+          ],
+          "indent": 1
+        }
+      ]
+    },
+    {
+      "type": "quote",
+      "id": "q1",
+      "runs": [
+        {
+          "text": "القصة تبدأ عند الميناء."
+        }
+      ],
+      "cite": "الرسامة"
+    },
+    {
+      "type": "columns",
+      "id": "c1",
+      "columns": [
+        {
+          "blocks": [
+            {
+              "type": "paragraph",
+              "id": "c1p",
+              "runs": [
+                {
+                  "text": "أولاً: القاعة"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "blocks": [
+            {
+              "type": "paragraph",
+              "id": "c2p",
+              "runs": [
+                {
+                  "text": "ثانياً: الطريق"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "id": "p2",
+      "runs": [
+        {
+          "text": "The hall opens at 18:30. Please come to the side door."
+        }
+      ]
+    },
+    {
+      "type": "button",
+      "id": "b1",
+      "label": "أؤكد الحضور",
+      "href": "https://example.org/evening"
+    }
+  ],
+  "signature": "مع التحية\nسارة"
+}

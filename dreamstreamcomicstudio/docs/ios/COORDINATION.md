@@ -53,6 +53,113 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 - **A character's or place's picture may read `status: "stale"`** after a change of clothes, look or colours. The picture is
   still there and is still the one to show; the next drawing of its pages makes a new one first.
 
+### 2026-12-31 · Web · Chat: trips, files, new cards and what a saved chat holds
+
+The native app has no chat of its own today, and none is planned now. This is the list for when it gets one. Everything
+in it is optional: a client that sends and draws nothing new keeps getting answers.
+
+- **New fields in `POST /api/chat` and `/api/chat/stream`** (`ChatRequest` in `apiTypes.ts`), beside `runId`, `gathered`
+  and `contextSummary`, which have entries of their own below:
+  - `files`: up to 10 files of the chat with the words the device read in them (`shared/files/chatFiles.ts` has the
+    limits). The server keeps the words for one answer and stores nothing. How: [chat-files.md](../features/chat-files.md).
+  - `trip`: the trip on the chat's newest trip board (`shared/trip/context.ts`), so "make it 7 nights" changes that trip.
+  - `design3d`: the data of the chat's newest `design_3d` card, so a design is changed part by part.
+  - `routing` (`"auto"` or `"pinned"`), `lockedSource` and `preferredSource`: how a model is chosen. With `routing` the
+    body alone decides and the `X-Text-*` headers are not read. Without it nothing changes.
+- **New card types.** `trip_board`, `product_finder`, `book_finder`, `reading_shelf`, `cook_along`, `recall_watch`,
+  `car_chooser`, `medicine_leaflet`, `evidence_board`, `rent_or_buy`, `sky_tonight`, `game_deals`, `company_filings`,
+  `launch_schedule`, `sports_board`, `departure_board`, `screen_title` and `next_routes`.
+- **A type the app does not know** is never an error and never an empty box. Show the answer's `text`, and in the card's
+  place one plain sentence made from its data. `shared/context/cards.ts` `cardLine` builds such a line for any card
+  ("Weather: Lisbon, temperature 21, condition Clear"); port that. Keep the card in the saved chat as you found it.
+- **Fields that may now be missing.** In a price card `change` and `changePercent` are left out when they are not known.
+  Decode them as optional, and write "not known" instead of 0.
+- **What is only lent is not saved.** Some services let us show their data and not keep it, so a card in a synced chat can
+  come without it: places without a position, prices or photos (`lent: "away"`, next entry), ways on a trip board
+  (`lent: "away"` on an option), a product card whose `prices.state` is `"unkept"`, an evidence board without published
+  fact checks. Draw what is there and offer to look again; do not ask on a timer. A client that saves a chat applies the
+  same rule first: `savedCard` and `savedTurns` in `shared/products/keep.ts`.
+- **Also new on a saved chat, to be kept as found:** `pendingAnswer` on a question (its answer is still being written),
+  `openTasks` and `gathered` on an unfinished answer, `library` and `file` on an attachment.
+- **Library.** Books and documents kept with the account are at `/api/library` ([library.md](../features/library.md)).
+  Until its SQL is applied every route answers `storage_disabled`.
+
+### 2026-12-31 · Web · Deleting an account also clears the browser
+
+The web now erases what the browser holds of an account as soon as the person deletes it
+([What a browser keeps](../features/account-deletion.md#what-a-browser-keeps)). It cannot do that for the web view inside
+the app when the app itself sends the request.
+
+- **Question for iOS:** can the app clear its web view's website data for our addresses after a deletion it sent, before it
+  shows the signed-out start? Without it the person's rows stay on the phone, hidden, until the app is removed.
+- `deletionCopy` has a new field, `here`: the line about the browser. It is the web's alone.
+- **Saved chats, places.** A `places_results` card in a synced chat can now come with `lent: 'away'`: its places have a
+  name, a link and no coordinates. Draw the names, and write the card back as it is
+  ([What is only lent](../DATA_CONNECTORS.md)).
+
+### 2026-12-30 · Web · Chat: one chat on two devices is joined, never overwritten
+
+A synced chat is one row with the whole chat in it. A client used to write its own copy over the row, so a phone with an
+older copy could take away what the computer had added. A client that saves chats has to do this from now on:
+
+- **Write only over the copy you know.** Send the update with a filter on `updated_at` (the time of the row you last read
+  or wrote). If nothing was updated, read the row, join the two, and write the result over that one.
+  Reference: `services/chatSync.ts` `sendRow`, `services/chatMerge.ts` `mergeChats`.
+- **Join by question.** Every question of either copy stays, with its answer. Of two answers to one question, the finished
+  one wins, then the one asked for last; versions of both are kept.
+- **New optional fields, to be kept as found:** `removedTurns` on a chat (ids an edit took out, so a join does not bring
+  them back), `lastRunAt` and `editedAt` on a question, `runId` on an answer's version, and `stopped`, `interrupted` and
+  `failure` on a version that ended early.
+- **A chat that has gone from the account** while your copy is unchanged was deleted on another device: delete yours too.
+  Do nothing of the kind when the account's list holds no chat you know.
+- Never store `rev`: it is the web app's own mark on this device's rows and is not sent.
+
+### 2026-12-30 · Web · Chat: a long chat is summed up, never cut short
+
+The server used to read the newest 40 messages of a chat and drop the rest without a word. Now older messages travel as
+a short record in front. Everything below is optional: a client that changes nothing keeps working and gets the better
+behaviour, because the server makes the record itself. What it is and every case:
+[`docs/features/chat-context.md`](../features/chat-context.md).
+
+- **`POST /api/chat` and `/api/chat/stream`** take `contextSummary: { text, turns?, connectorData? }`, the summary of the
+  messages the client did not send, and `messages[].pinned: true` for an older message that must stay word for word.
+- **The version 2 `final` event** carries `context`: what filled the model on this turn, in tokens. Version 1 is
+  byte for byte what it was.
+- **`POST /api/chat/compact`** with `{ messages, previous?, source? }` answers `{ text, madeBy: "model" | "extract",
+  because?, model?, connectorData? }`. Call it after an answer, never on a timer, and never make the person wait for it.
+- **Synced chats** may hold `context` (the summary, the kept messages, the switch). A client that saves a chat must keep
+  this field as it found it. A summary counts only while its `print` matches the messages it covers, so a client that
+  edits messages need not clear it.
+- Keep `connectorData` on a summary that came with it, exactly as on an answer.
+
+### 2026-12-30 · Web · Chat: a dropped connection or a reload picks the answer up again
+
+- **Nothing changes for an app that sends no `runId`:** a closed connection ends the turn as before.
+- **To keep an answer,** send `X-Chat-Stream: 2` and a random `runId` (16 to 64 letters, digits, `-` or `_`) in the body of
+  `POST /api/chat/stream`, `/api/chat/swarm` or `/api/recipes/run`. After a drop or on return to the foreground, make one
+  `POST /api/chat/turns/:runId/resume`. It opens with `resumed` (`{ running }`): clear what you showed of that turn, it
+  is told again from its start, then goes on live. It costs nothing and starts nothing. Never poll it.
+- **Stop must be said.** With a `runId`, closing the connection is no longer a Stop: `POST /api/chat/turns/:runId/stop`.
+- **How long:** 10 minutes for a running answer nobody listens to, 15 minutes for a finished one, for the signed-in person
+  who asked. After that, or for anyone else, 404 `TURN_NOT_KEPT`: show what arrived and offer to ask again.
+- **A new code on 401, `AUTH_TOKEN_EXPIRED`:** the sign-in ran out before anything was done. Renew the session and send the
+  same request once more. Any other 401 is not worth repeating.
+- **`/api/chat/swarm` on a service the agent team cannot use** answers with one model and says so in a notice, where
+  it used to refuse.
+
+### 2026-12-30 · Web · Chat: an answer that stopped early says why, and Continue does not start over
+
+- **Nothing changes without `X-Chat-Stream: 2`,** except the words: a turn whose write-up failed can now end in a `final`
+  whose `text` is a plain list of what was found, where there used to be an `error`.
+- **New on the version 2 receipt** (`shared/chatStream.ts`). `finishReason` can be `"steps"`: a written answer, but the
+  turn stopped looking things up before it was done. `stoppedBy` says why (`steps`, `time` or `usage`), and `openTasks` names
+  what was still wanted. Treat a `finishReason` you do not know like `"stop"`.
+- **Continue.** `gathered` on an unfinished answer is a short list of its finished lookups. Keep it with that answer and send
+  it back once as `gathered` in the body of the next request: nothing is looked up, or paid for, twice. It never
+  holds anything from a connected account. Leaving it out works as before.
+- **A new code, `CONTEXT_TOO_LONG`:** the chat is longer than any model of the turn can read. The way on is another model
+  (`action: "switch_model"`) or a new chat, not Try again.
+
 ### 2026-12-30 · Web · Report this picture, and Block this creator (IOS-4)
 
 - **The contract is [README § 2.2](README.md#22-report-this-picture-and-block-this-creator-ios-4).** The report route

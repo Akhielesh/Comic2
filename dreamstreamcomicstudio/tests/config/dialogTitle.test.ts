@@ -79,6 +79,8 @@ const NOT_CENTRED: Record<string, string> = {
   'components/comicstudio/immersive/ImmersiveReader.tsx': 'the full-screen reader itself',
   'components/comicstudio/review/ReviewScreen.tsx': 'Review my comic: a full-screen review (device frames and notes) with a sticky header, not a centred dialog card',
   'components/comicstudio/premiere/PremiereLayer.tsx': '"Your comic is ready": a full-bleed moment over the cover still, its hero heading (HEADING, TEXT_3XL) and one Read it, not a centred dialog card',
+  'components/chat/video/Player.tsx': 'the wide view of the video player: a picture with its controls, and its name in the bar under it',
+  'components/reader/ReaderWindow.tsx': 'the file reader over the whole app: its bar is a toolbar with the name of the file',
   'components/comicstudio/immersive/ReaderSettingsSheet.tsx': 'a non-modal settings sheet in the reader (aria-modal="false")',
   'components/comicstudio/confidence/StoryboardReader.tsx': 'the storyboard\'s panel sheet: a non-modal sheet in the reader (aria-modal="false"), its 15 px sheet header',
   'components/comicstudio/conversation/PopSheet.tsx': 'popover / side sheet (15 px header)',

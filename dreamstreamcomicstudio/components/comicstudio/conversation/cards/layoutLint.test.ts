@@ -22,7 +22,6 @@ const ALLOW: { file: string; includes: string; owner: string }[] = [
   // Found when DS-3 widened the walk to components/** (S2b integration); each predates it. Put `truncate` on an inner
   // `min-w-0` text span, then drop the entry.
   { file: 'chat/ChatModelPicker.tsx', includes: 'font-semibold leading-tight truncate flex items-center gap-1.5', owner: 'chat studio' },
-  { file: 'chat/IconsBrowser.tsx', includes: 'flex items-center gap-0.5 truncate text-[9.5px]', owner: 'chat studio' },
   { file: 'chat/artifacts/CalendarAgenda.tsx', includes: 'flex items-center gap-1 truncate text-[9px]', owner: 'chat artifacts' },
   { file: 'chat/artifacts/PlacesResults.tsx', includes: 'flex items-center gap-1 truncate text-[11px]', owner: 'chat artifacts' },
   { file: 'ds/MediaTile.tsx', includes: 'pointer-events-none inline-flex max-w-full items-center truncate', owner: 'components/ds (DS-R1 ON_ART_LABEL; next owner)' },

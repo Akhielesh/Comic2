@@ -1,0 +1,106 @@
+/* The motion of the icon set (docs/design/icons.md, "Motion"). One animation per kind in types.ts.
+ *
+ * An icon moves only while a caller asks: motion="working" for as long as it is on screen, motion="hover" while the
+ * pointer or the keyboard is on it or on the control around it. Nothing here runs under reduced motion, and a host with
+ * data-inview="false" (components/ds/useInViewPause.ts) holds the loops while it is off screen.
+ */
+.icon-move {
+  transform-origin: 12px 12px;
+}
+.icon-fall { --icon-move: icon-fall 900ms linear; }
+.icon-rise { --icon-move: icon-rise 1600ms ease-in-out; }
+.icon-fly { --icon-move: icon-fly 1100ms ease-in-out; }
+.icon-run { --icon-move: icon-run 600ms linear; }
+.icon-drift { --icon-move: icon-drift 1800ms ease-in-out; }
+.icon-spin { --icon-move: icon-spin 1200ms linear; }
+.icon-tick { --icon-move: icon-spin 4s steps(12); }
+.icon-turn { --icon-move: icon-turn 900ms ease-in-out; }
+.icon-flip { --icon-move: icon-flip 1800ms ease-in-out; }
+.icon-swing { --icon-move: icon-swing 900ms ease-in-out; }
+.icon-bob { --icon-move: icon-bob 1400ms ease-in-out; }
+.icon-pulse { --icon-move: icon-pulse 1300ms ease-in-out; }
+.icon-orbit { --icon-move: icon-orbit 1500ms linear; }
+.icon-flash { --icon-move: icon-flash 1400ms linear; }
+.icon-lift { --icon-move: icon-lift 900ms ease-in-out; }
+.icon-trace { --icon-move: icon-trace 1500ms ease-in-out; }
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-icon-motion='working'] .icon-move,
+  :is(a, button, [role='button'], [data-icon-host]):focus-visible [data-icon-motion='hover'] .icon-move {
+    animation: var(--icon-move) infinite;
+  }
+  [data-inview='false'] .icon-move {
+    animation-play-state: paused;
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  [data-icon-motion='hover']:hover .icon-move,
+  :is(a, button, [role='button'], [data-icon-host]):hover [data-icon-motion='hover'] .icon-move {
+    animation: var(--icon-move) infinite;
+  }
+}
+
+/* Moves are in units of the 24 unit grid, so they keep their size relative to the icon. */
+@keyframes icon-fall {
+  0% { transform: translateY(0); opacity: 1; }
+  45% { transform: translateY(2.5px); opacity: 0; }
+  55% { transform: translateY(-2px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+@keyframes icon-rise {
+  0%, 100% { transform: translateY(0.4px); opacity: 1; }
+  50% { transform: translateY(-1.2px); opacity: 0.45; }
+}
+@keyframes icon-fly {
+  0%, 100% { transform: translate(0, 0); opacity: 1; }
+  45% { transform: translate(5px, -5px); opacity: 0; }
+  55% { transform: translate(-5px, 5px); opacity: 0; }
+}
+@keyframes icon-run {
+  to { stroke-dashoffset: var(--icon-dash, 6); }
+}
+@keyframes icon-drift {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(-1.5px); }
+}
+@keyframes icon-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes icon-turn {
+  to { transform: rotate(90deg); }
+}
+@keyframes icon-flip {
+  0%, 55% { transform: rotate(0); }
+  85%, 100% { transform: rotate(180deg); }
+}
+@keyframes icon-swing {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-12deg); }
+  75% { transform: rotate(12deg); }
+}
+@keyframes icon-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-1.4px); }
+}
+@keyframes icon-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+@keyframes icon-orbit {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(1.2px, -0.8px); }
+  50% { transform: translate(0, -1.6px); }
+  75% { transform: translate(-1.2px, -0.8px); }
+}
+@keyframes icon-flash {
+  0%, 44%, 56%, 100% { opacity: 1; }
+  48%, 52% { opacity: 0.15; }
+}
+@keyframes icon-lift {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+@keyframes icon-trace {
+  from { stroke-dasharray: 1; stroke-dashoffset: 1; }
+  70%, 100% { stroke-dasharray: 1; stroke-dashoffset: 0; }
+}

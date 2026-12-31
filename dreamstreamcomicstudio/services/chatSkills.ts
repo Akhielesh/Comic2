@@ -32,6 +32,8 @@ export interface ChatSkill {
   argRequired: boolean;
   /** Turn the free text after the command into recipe parameter values. */
   buildValues: (arg: string) => Record<string, unknown>;
+  /** A command that is an ordinary chat message: the words to send. The recipe then only backs the Recipes page. */
+  message?: (arg: string) => string;
 }
 
 /** Display order + labels for the Skills page sections. */
@@ -60,7 +62,7 @@ export const CHAT_SKILLS: ChatSkill[] = [
     command: 'trip',
     aliases: ['travel', 'itinerary', 'vacation'],
     label: 'Trip planner',
-    description: 'A researched day-by-day itinerary with live map, real weather, budget in local currency & packing list',
+    description: 'Researches fares, ways to get around, stays, food that fits you and the weather, and shows one board with a source for every fact',
     emoji: '🧳',
     category: 'life',
     recipeId: 'travel-planner',
@@ -76,7 +78,126 @@ export const CHAT_SKILLS: ChatSkill[] = [
         .replace(/\s+/g, ' ')
         .trim();
       return { destination: destination || arg, ...(m ? { days: m[1] } : {}) };
-    }
+    },
+    // Their own words, whole: "Peru in March, vegetarian, from Boston" holds more than a place and a number.
+    message: (arg) => `Plan a trip${/^(?:to|in|from|for|around|through)\b/i.test(arg) ? '' : ':'} ${arg}`
+  },
+  {
+    command: 'shop',
+    aliases: ['buy', 'product', 'products'],
+    label: 'Product finder',
+    description: 'Finds models that fit what you need and compares them: shop prices, specs, what testers say and safety recalls, each with its link',
+    emoji: '🛒',
+    category: 'life',
+    recipeId: 'product-finder',
+    argName: 'what you need (e.g. "quiet dishwasher under 700")',
+    argRequired: true,
+    buildValues: (arg) => ({ need: arg }),
+    message: (arg) => `Help me choose what to buy: ${arg}`
+  },
+  {
+    command: 'car',
+    aliases: ['cars', 'vehicle'],
+    label: 'Car chooser',
+    description: 'Compares cars with official US data: what each costs you a year to run, crash tests, recalls, and which model years owners complain about',
+    emoji: '🚗',
+    category: 'life',
+    recipeId: 'car-chooser',
+    argName: 'cars or what it is for (e.g. "2021 CR-V or RAV4 hybrid")',
+    argRequired: true,
+    buildValues: (arg) => ({ cars: arg }),
+    message: (arg) => `Help me choose a car: ${arg}`
+  },
+  {
+    command: 'home',
+    aliases: ['rent', 'mortgage', 'house'],
+    label: 'Rent or buy',
+    description: 'Finds the first year buying a home comes out ahead of renting, or what a monthly figure can pay for, and shows the guesses that decide it',
+    emoji: '🏠',
+    category: 'life',
+    recipeId: 'rent-or-buy',
+    argName: 'your figures (e.g. "480,000 home, rent 2,600 a month")',
+    argRequired: false,
+    buildValues: (arg) => (arg ? { figures: arg } : {}),
+    message: (arg) => (arg ? `Should I rent or buy: ${arg}` : 'Should I rent or buy a home?')
+  },
+  {
+    command: 'game-deals',
+    aliases: ['games', 'gamedeals', 'steam'],
+    label: 'Game deals',
+    description: 'PC game prices in each store, the lowest ever, and whether to buy now or wait. On its own it opens your list of games',
+    emoji: '🎮',
+    category: 'life',
+    recipeId: 'game-deals',
+    argName: 'a game, or what you like (e.g. "co-op under $15")',
+    argRequired: false,
+    buildValues: (arg) => (arg ? { game: arg } : {}),
+    message: (arg) => (arg ? `Buy now or wait for this PC game: ${arg}` : 'Open my list of games')
+  },
+  {
+    command: 'recall',
+    aliases: ['recalls', 'recalled'],
+    label: 'Recall check',
+    description: 'Looks for something you own in the official recall lists of the US, the EU and the UK, and says what to do. On its own it opens the list of things you keep',
+    emoji: '🛟',
+    category: 'life',
+    recipeId: 'recall-check',
+    argName: 'what to check (e.g. "Graco car seat")',
+    argRequired: false,
+    buildValues: (arg) => (arg ? { thing: arg } : {}),
+    message: (arg) => (arg ? `Is this recalled: ${arg}` : 'Open my recall list')
+  },
+  {
+    command: 'medicine',
+    aliases: ['leaflet', 'medicines', 'label'],
+    label: 'Medicine leaflet',
+    description: 'Reads the official US label of a medicine part by part, and finds where one label names another. On its own it opens the list you keep on this device',
+    emoji: '💊',
+    category: 'life',
+    recipeId: 'medicine-leaflet',
+    argName: 'one to five names (e.g. "ibuprofen and warfarin")',
+    argRequired: false,
+    buildValues: (arg) => (arg ? { medicines: arg } : {}),
+    message: (arg) => (arg ? `What does the medicine label say: ${arg}` : 'Open my medicines')
+  },
+  {
+    command: 'sky',
+    aliases: ['stars', 'stargazing', 'eclipse', 'moon'],
+    label: 'Sky tonight',
+    description: 'What is up tonight and where to look: planets, the Moon, meteors, northern lights and the next eclipse from where you are, with the best hour to go out',
+    emoji: '🔭',
+    category: 'life',
+    recipeId: 'sky-tonight',
+    argName: 'a town, or what you want to see (e.g. "Saturn from Lyon")',
+    argRequired: false,
+    buildValues: (arg) => (arg ? { about: arg } : {}),
+    message: (arg) => (arg ? `What can I see in the sky tonight: ${arg}` : 'What can I see in the sky tonight?')
+  },
+  {
+    command: 'check',
+    aliases: ['factcheck', 'fact-check', 'claim', 'evidence'],
+    label: 'Evidence board',
+    description: 'Looks into one claim and shows what was found for it, against it and unclear, each with the exact quote and its page',
+    emoji: '⚖️',
+    category: 'research',
+    recipeId: 'claim-check',
+    argName: 'a claim (e.g. "coffee stunts growth")',
+    argRequired: true,
+    buildValues: (arg) => ({ claim: arg }),
+    message: (arg) => `Is it true that ${arg.replace(/^(?:is it true that|that)\s+/i, '').replace(/\?+$/, '')}?`
+  },
+  {
+    command: 'cook',
+    aliases: ['recipe', 'recipes', 'cooking'],
+    label: 'Cook along',
+    description: 'Finds a real recipe for a dish or for what you have, and puts it on a card to cook from: scaled, step by step, with timers and a shopping list',
+    emoji: '🍳',
+    category: 'life',
+    recipeId: 'cook-along',
+    argName: 'a dish, a recipe page or what you have (e.g. "eggs, spinach, rice")',
+    argRequired: false,
+    buildValues: (arg) => (arg ? { what: arg } : {}),
+    message: (arg) => (arg ? `Let us cook: ${arg}` : 'Help me decide what to cook')
   },
   {
     command: 'research',

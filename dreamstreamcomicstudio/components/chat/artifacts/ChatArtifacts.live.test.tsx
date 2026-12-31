@@ -59,24 +59,45 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('a card follows the answer it belongs to', () => {
-  it('counts 0/2, 1/2, 2/2, then becomes the itinerary with no "Working" left behind', () => {
+  it('is the same card when another one arrives while the answer is still being written', () => {
+    const one = quote('AAA', 'First company', 10);
+    const view = render(show([one]));
+    const card = () => screen.getByText('First company').closest('[data-widget-frame], section, article, div');
+    const before = card();
+    expect(view.container.querySelector('[role="group"][aria-label="1 cards"]')).toBeNull();
+    expect(view.container.querySelector('[data-card-set]')).toBeNull();
+    view.rerender(show([one, quote('BBB', 'Second company', 20)]));
+    expect(card()).toBe(before);
+    expect(view.container.querySelector('[data-card-set]')).not.toBeNull();
+    view.rerender(show([one]));
+    expect(card()).toBe(before);
+  });
+
+  // The card says what is being looked up in words, and marks each lookup, where it used to count "0/2" (WorkCard.tsx).
+  const lookups = (view: { container: HTMLElement }) => [...view.container.querySelectorAll('.work-rows > li')].map((row) => row.textContent);
+  it('says what is looked up now and which lookups are done, then becomes the itinerary with none of it left behind', () => {
     const view = render(show([progress(0)]));
-    expect(view.container.textContent).toContain('0/2');
+    expect(view.container.textContent).toContain('Searching the web and finding places.');
+    expect(lookups(view)).toEqual(['Searching the webAt work', 'Finding placesAt work']);
     view.rerender(show([progress(1)]));
-    expect(view.container.textContent).toContain('1/2');
+    expect(view.container.textContent).not.toContain('Searching the web');
+    expect(lookups(view)).toEqual(['Web searchDone', 'Finding placesAt work']);
+    // Nothing is said about times before the lookups have ended.
+    expect(view.container.textContent).not.toContain('The times were not kept');
     view.rerender(show([progress(2)]));
-    expect(view.container.textContent).toContain('2 tools run');
+    expect(view.container.textContent).toContain('Used web search and places.');
+    expect(view.container.textContent).not.toContain('At work');
     view.rerender(show([itinerary]));
     expect(view.container.textContent).toContain('Two days in Lisbon');
-    expect(view.container.textContent).not.toMatch(/working|tools run/i);
+    expect(view.container.textContent).not.toMatch(/at work|looked up|used web search/i);
   });
 
   it('does the same inside a carousel of several cards', () => {
     const view = render(show([progress(0), quote('AAPL', 'Apple', 200)]));
-    expect(view.container.textContent).toContain('0/2');
+    expect(lookups(view)).toEqual(['Searching the webAt work', 'Finding placesAt work']);
     view.rerender(show([itinerary, quote('AAPL', 'Apple', 200)]));
     expect(view.container.textContent).toContain('Two days in Lisbon');
-    expect(view.container.textContent).not.toMatch(/0\/2/);
+    expect(view.container.textContent).not.toMatch(/at work|looked up/i);
   });
 
   it('shows NVIDIA when the answer changes from Apple to NVIDIA', () => {
@@ -137,5 +158,24 @@ describe('refreshing a card', () => {
     await flush();
     expect(refreshArtifact).toHaveBeenCalledTimes(2);
     expect(view.container.textContent).not.toContain("Couldn't refresh");
+  });
+});
+
+describe('what is still to do after an answer', () => {
+  const next: ChatArtifact = { type: 'next_routes', data: { title: 'Get the live price for ACME', routes: [{ kind: 'send', label: 'Look at the news instead', text: 'News on ACME?' }] } } as ChatArtifact;
+
+  it('stands under the other cards, never a swipe away inside their row', () => {
+    const { container } = render(show([quote('AAA', 'Alpha', 1), next, quote('BBB', 'Beta', 2)]));
+    const card = container.querySelector('[data-next-routes]')!;
+    expect(card).toBeTruthy();
+    const row = screen.getByLabelText('2 cards');
+    expect(row.contains(card)).toBe(false);
+    expect(row.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('leaves the one card beside it as it was: whole, and not in a row', () => {
+    const { container } = render(show([quote('AAA', 'Alpha', 1), next]));
+    expect(screen.queryByLabelText(/^\d cards$/)).toBeNull();
+    expect(container.querySelector('[data-next-routes]')).toBeTruthy();
   });
 });

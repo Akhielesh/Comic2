@@ -17,7 +17,7 @@ import * as AlertDialogPrimitive from '@radix-ui/react-alert-dialog';
 import { cn } from '../../lib/utils';
 import { buttonClasses, labelChildren, namesPrice } from './Button';
 import { DIALOG_DESCRIPTION, DIALOG_FOOTER, DIALOG_HEADER, DIALOG_PANEL, DIALOG_SCRIM, DIALOG_SIZE, DIALOG_TITLE_CLASSES, dialogMotion, type DialogSize } from './Dialog';
-import { NO_OVERLAY, useOpenState, useOverlayLayer, type OverlayState } from './overlayLayer';
+import { NO_OVERLAY, useHandBack, useOpenState, useOverlayLayer, type OverlayState } from './overlayLayer';
 import { useReducedMotion } from './useReducedMotion';
 import { useBackLayer } from '../comicstudio/mobile/backStack';
 
@@ -55,12 +55,13 @@ export interface AlertDialogContentProps extends React.ComponentPropsWithoutRef<
 }
 
 export const AlertDialogContent = /* @__PURE__ */ React.forwardRef<React.ElementRef<typeof AlertDialogPrimitive.Content>, AlertDialogContentProps>(
-  function AlertDialogContent({ className, size = 'sm', scrimClassName, onEscapeKeyDown, ...props }, ref) {
+  function AlertDialogContent({ className, size = 'sm', scrimClassName, onEscapeKeyDown, onCloseAutoFocus, ...props }, ref) {
     const motion = dialogMotion(useReducedMotion());
     const { open, setOpen } = React.useContext(AlertDialogState);
     const cancel = React.useCallback(() => setOpen(false), [setOpen]);
     useOverlayLayer(open, cancel, { onEscapeKeyDown });
     useBackLayer(open, cancel, 'ds-alert-dialog');
+    const handBack = useHandBack(open, onCloseAutoFocus);
     return (
       <AlertDialogPrimitive.Portal>
         <AlertDialogPrimitive.Overlay data-slot="alert-dialog-scrim" className={cn(DIALOG_SCRIM, motion.scrim, scrimClassName)}>
@@ -69,6 +70,7 @@ export const AlertDialogContent = /* @__PURE__ */ React.forwardRef<React.Element
             data-slot="alert-dialog-content"
             className={cn(DIALOG_PANEL, DIALOG_SIZE[size], motion.panel, className)}
             onEscapeKeyDown={onEscapeKeyDown}
+            onCloseAutoFocus={handBack}
             {...props}
           />
         </AlertDialogPrimitive.Overlay>

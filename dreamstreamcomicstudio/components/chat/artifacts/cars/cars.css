@@ -1,0 +1,165 @@
+/* The car card (CarChooserCard.tsx). Everything that changes with the room is a container query on .glance or the width
+   the card measured, so it fits a phone, half a row, the chat's column or a board tile. Money is ink: only the counts of
+   reports have a shade, and each of them is a number too. */
+
+/* ---- The agency's photo, on white in both themes ---- */
+.car-photo { display: flex; flex-shrink: 0; align-items: center; justify-content: center; overflow: hidden; background: #fff; box-shadow: inset 0 0 0 1px var(--ds-hairline-soft); isolation: isolate; }
+.dark .car-photo { background: color-mix(in srgb, #fff 88%, #000); }
+.car-photo[data-empty], .dark .car-photo[data-empty] { background: var(--ds-well); }
+.car-photo > img { width: 100%; height: 100%; padding: 4%; object-fit: contain; mix-blend-mode: multiply; }
+
+/* ---- A number to type: it reads as text, with a line under it ---- */
+.car-number { display: inline-flex; align-items: baseline; gap: 0.1875rem; width: fit-content; max-width: 100%; font-size: var(--ds-text-sm); line-height: 1.25rem; color: var(--ds-muted); cursor: text; }
+.car-number > input { flex: none; padding: 0.125rem 0; border: 0; border-bottom: 1px solid var(--ds-control-border); border-radius: 0; background: transparent; text-align: right; transition: border-color var(--ds-motion-fast) var(--ds-ease); }
+.car-number:hover > input { border-bottom-color: var(--ds-control-border-hover); }
+.car-number > input:focus { border-bottom-color: var(--ds-focus); }
+.car-number > input::placeholder { font-weight: 400; color: var(--ds-muted); }
+@media (pointer: coarse) { .car-number { min-height: 2.75rem; align-items: center; } .car-number > input { font-size: 1rem; } .car-lever { row-gap: 0; } .car-lever-track { margin-top: -0.5rem; } }
+
+/* ---- What can be moved ---- */
+.car-range { --ds-accent-fill: var(--ds-ink); }
+.car-range::-webkit-slider-runnable-track { height: 4px; }
+.car-range::-moz-range-track, .car-range::-moz-range-progress { height: 4px; }
+.car-range::-webkit-slider-thumb { margin-top: -6px; }
+.car-lever { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.125rem 0.75rem; }
+.car-lever-track { position: relative; grid-column: 1 / -1; display: block; }
+.car-lever-note { grid-column: 1 / -1; min-height: 1rem; }
+.car-marks { position: absolute; inset: 0 8px; pointer-events: none; }
+/* A tick under the track where another car becomes the cheapest. */
+.car-mark { position: absolute; top: calc(50% + 4px); left: calc(var(--at) * 100%); width: 2px; height: 7px; margin-left: -1px; border-radius: 1px; background: var(--ds-ink); }
+.car-levers { display: grid; align-content: start; gap: 0.875rem 2rem; }
+.car-driving { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem 2.5rem; }
+@container glance (min-width: 40rem) {
+  .car-driving:has(> :nth-child(2)) { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+  .car-driving:not(:has(> :nth-child(2))) .car-levers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ---- A year's cost along one of them ---- */
+.car-lines { position: relative; }
+.car-line { fill: none; stroke: var(--ds-faint); stroke-width: 1.5; stroke-linecap: round; transition: stroke var(--ds-motion-fast) var(--ds-ease), opacity var(--ds-motion-fast) var(--ds-ease); }
+.car-line[data-first] { stroke: var(--ds-ink); stroke-width: 2.25; }
+.car-line[data-on] { stroke: var(--ds-ink); }
+.car-line[data-dim] { opacity: 0.45; }
+.car-line-name { position: absolute; max-width: 8rem; overflow: hidden; line-height: 1rem; white-space: nowrap; text-overflow: ellipsis; }
+.car-line-name[data-first] { font-weight: 600; color: var(--ds-ink); }
+.car-line-name[data-dim] { opacity: 0.45; }
+.car-line-tick { position: absolute; left: 0; text-align: right; white-space: nowrap; }
+.car-line-end, .car-line-now { position: absolute; bottom: 8px; white-space: nowrap; }
+.car-line-now { color: var(--ds-ink); transform: translateX(-50%); }
+.car-line-read { position: absolute; width: 1px; background: var(--ds-ink); pointer-events: none; }
+.car-line-hit { position: absolute; inset: 0; cursor: pointer; }
+
+/* ---- Bars of money, in ink ---- */
+.car-cost-bar { display: block; height: 4px; margin-block: 0.25rem; border-radius: 2px; background: var(--ds-well); }
+.car-cost-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--ds-faint); transition: width var(--ds-motion-medium) var(--ds-ease), background-color var(--ds-motion-fast) var(--ds-ease); }
+.car-cost-bar > span[data-first] { background: var(--ds-ink); }
+
+/* ---- The glance ---- */
+.car-glance, .car-glance-list { display: flex; flex-direction: column; gap: 0.625rem; margin: 0; padding: 0; list-style: none; }
+.car-glance { gap: 0.75rem; }
+.car-glance-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0 0.75rem; width: 100%; text-align: left; }
+button.car-glance-row { cursor: pointer; }
+.car-glance-row > .car-cost-bar { grid-row: 2; grid-column: 1 / -1; }
+.car-glance-facts { grid-column: 1 / -1; }
+.car-glance-list > li[data-on] .car-cost-bar > span:not([data-first]) { background: var(--ds-muted); }
+/* With room, the bars and the slider share one scale's width: names, tracks and figures stand in the same three columns. */
+@container glance (min-width: 34rem) {
+  .car-glance { display: grid; grid-template-columns: fit-content(14rem) minmax(0, 1fr) auto; gap: 0.75rem 1rem; }
+  .car-glance-list, .car-glance-list > li, .car-glance-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+  .car-glance-list { row-gap: 0.75rem; }
+  .car-glance-row > .car-cost-bar { grid-row: 1; grid-column: 2; align-self: center; height: 8px; border-radius: 3px; margin: 0; }
+  .car-glance-row > .car-glance-cost { text-align: right; }
+  .car-glance-facts { grid-column: 2 / -1; }
+  .car-glance > .car-lever { grid-column: 1 / -1; grid-template-columns: subgrid; }
+  .car-glance > .car-lever > .car-lever-track { grid-row: 1; grid-column: 2; }
+  .car-glance > .car-lever > .car-number { grid-row: 1; grid-column: 3; justify-self: end; }
+  .car-glance > .car-lever > .car-lever-note { grid-column: 2 / -1; }
+}
+.car-glance-head, .car-one-head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.875rem; }
+.car-one-head { grid-template-rows: auto 1fr; align-items: start; gap: 0.5rem 1.25rem; }
+/* The photo stands beside both lines. Where there is no room for that, what the figures are for runs under it. */
+.car-one-head > :first-child { grid-row: 1 / span 2; }
+.car-one-head > :nth-child(3) { align-self: end; }
+@container glance (max-width: 30rem) {
+  .car-one-head > :first-child { grid-row: 1; }
+  .car-one-head > :nth-child(3) { grid-column: 1 / -1; }
+}
+
+/* ---- Model years as bars ---- */
+.car-years { display: grid; grid-template-columns: repeat(var(--years), minmax(0, 1fr)); gap: 0 3px; }
+.car-bar-col { display: flex; flex-direction: column; align-items: stretch; min-width: 0; padding: 0; text-align: center; }
+button.car-bar-col { cursor: pointer; }
+.car-bar { display: flex; flex-direction: column; justify-content: flex-end; height: 5.5rem; border-bottom: 1px solid var(--ds-hairline); }
+.car-bar-n { flex-shrink: 0; line-height: 1rem; }
+/* The number over a bar takes 1rem, so a bar's share is of what is left: two tall years never end at the same height. */
+.car-bar-fill { flex-shrink: 0; height: max(2px, calc((100% - 1rem) * var(--share, 0))); margin-inline: 12%; border-radius: 3px 3px 0 0; background: var(--ds-chart-4); transition: background-color var(--ds-motion-fast) var(--ds-ease), height var(--ds-motion-medium) var(--ds-ease); }
+.car-bar-fill[data-none] { height: 0; }
+.car-bar-fill[data-stands] { background: var(--ds-ink); }
+.car-bar-col[data-on] .car-bar-fill:not([data-stands]) { background: var(--ds-chart-3); }
+.car-bar[data-state] > .car-bar-fill { height: 40%; border: 1px dashed var(--ds-control-border); border-bottom: 0; background: transparent; }
+.car-bar[data-state="none"] > .car-bar-fill { height: 0; border: 0; }
+.car-bar-year { padding-block: 0.1875rem; line-height: 1rem; }
+
+/* ---- Parts and years ---- */
+.car-grid-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+.car-grid { width: min(100%, calc(var(--side, 0rem) + var(--years) * 5.5rem)); table-layout: fixed; border-collapse: separate; border-spacing: 0; min-width: calc(var(--years) * 1.875rem); }
+.car-grid[data-wide] { --side: 10.5rem; min-width: calc(10.5rem + var(--years) * 2.25rem); }
+.car-grid :is(th, td) { padding: 1.5px; font-weight: 400; }
+.car-grid .car-grid-side { position: sticky; left: 0; z-index: 1; width: 10.5rem; padding: 0 0.75rem 0 0; background: var(--ds-surface); text-align: left; }
+.car-grid .car-grid-side.align-bottom { padding-bottom: 1.5rem; vertical-align: bottom; }
+.car-grid .car-grid-strip { padding: 0 1.5px 0.25rem; }
+.car-grid .car-grid-over { padding-top: 0.375rem; text-align: left; }
+.car-part { min-height: 1.75rem; padding: 0 0.375rem; margin-inline: -0.375rem; color: var(--ds-ink); text-align: left; cursor: pointer; }
+.car-part:hover { background: var(--ds-hover); }
+.car-grid tr { transition: opacity var(--ds-motion-fast) var(--ds-ease); }
+.car-grid tr[data-dim] { opacity: 0.4; }
+.car-cell { display: flex; align-items: center; justify-content: center; width: 100%; height: 1.75rem; border-radius: var(--ds-radius-sm); background: color-mix(in srgb, var(--ds-chart-seq-4) var(--heat, 0%), transparent); color: var(--ds-ink); }
+span.car-cell { color: var(--ds-muted); }
+span.car-cell[data-none] { border: 1px dashed var(--ds-control-border); }
+button.car-cell { cursor: pointer; }
+button.car-cell:is(:hover, [aria-expanded="true"]) { box-shadow: inset 0 0 0 1.5px var(--ds-ink); }
+.car-cell[data-step="1"] { --heat: 9%; }
+.car-cell[data-step="2"] { --heat: 17%; }
+.car-cell[data-step="3"] { --heat: 26%; }
+.car-cell[data-step="4"] { --heat: 35%; }
+.car-cell[data-step="5"] { --heat: 44%; }
+.car-cell[data-step="6"] { --heat: 54%; font-weight: 600; }
+.dark .car-cell { background: color-mix(in srgb, var(--ds-chart-seq-2) calc(var(--heat, 0%) * 1.5), transparent); }
+@media (pointer: coarse) {
+  .car-cell, .car-part { min-height: 2.75rem; }
+  /* Above its own row of cells a name takes less room, and its touch area reaches up into the gap. */
+  .car-grid-over .car-part { position: relative; min-height: 2rem; }
+  .car-grid-over .car-part::before { content: ''; position: absolute; inset: -0.5rem 0 -0.25rem; }
+}
+.car-reports { display: flex; flex-direction: column; gap: 0.625rem; }
+.car-report-list, .car-list { display: flex; flex-direction: column; gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+
+/* ---- Side by side ---- */
+.car-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+.car-table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; min-width: calc(var(--cars) * 6.75rem); }
+.car-table[data-wide] { min-width: calc(9.5rem + var(--cars) * 7rem); }
+.car-table :is(th, td) { padding: 0.625rem; font-size: var(--ds-text-sm); line-height: 1.25rem; text-align: left; vertical-align: top; font-weight: 400; transition: background-color var(--ds-motion-fast) var(--ds-ease); }
+.car-table .car-side { position: sticky; left: 0; z-index: 1; width: 9.5rem; padding-left: 0; background: var(--ds-surface); }
+.car-table[data-wide] > tbody > tr > *, .car-table .car-over > * { border-top: 1px solid var(--ds-hairline-soft); }
+.car-table > tbody:first-of-type:nth-child(2) > tr:first-child > * { border-top: 0; }
+.car-table .car-over > * { padding: 0.5rem 0 0; }
+.car-table:not([data-wide]) td { padding: 0.125rem 0.5rem 0.625rem 0; }
+.car-table:not([data-wide]) thead th { padding: 0.25rem 0.5rem 0.5rem 0; }
+.car-table[data-wide] :is(th, td)[data-selected] { background: var(--ds-surface-soft); }
+.car-table[data-wide] :is(th, td)[data-on] { background: var(--ds-hover); }
+.car-table[data-wide] thead th[data-selected] { border-radius: var(--ds-radius-control) var(--ds-radius-control) 0 0; }
+.car-table[data-wide] > tbody > tr:last-child > td[data-selected] { border-radius: 0 0 var(--ds-radius-control) var(--ds-radius-control); }
+.car-head { display: block; width: 100%; cursor: pointer; text-align: left; }
+.car-table:not([data-wide]) [data-selected] .car-head > :not(.car-photo):first-of-type { text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---- Everything about one car ---- */
+.car-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem 2rem; }
+@container glance (min-width: 34rem) { .car-detail { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.car-facts { display: grid; gap: 0.375rem; margin: 0.5rem 0 0; }
+.car-facts > div { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 0.75rem; }
+.car-stars { display: flex; align-items: center; gap: 1px; height: 1.25rem; color: var(--ds-faint); }
+.car-stars > [data-on] { color: var(--ds-ink); --icon-tone-opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .car-line, .car-cost-bar > span, .car-bar-fill, .car-grid tr, .car-number > input, .car-table :is(th, td) { transition: none; }
+}

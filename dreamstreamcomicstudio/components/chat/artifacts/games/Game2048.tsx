@@ -1,148 +1,150 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { GameShell, useThemeColors, useGameAudio, useGamepad, dirFromKey, useSwipe, type Dir } from '../kit/game';
-import { withAlpha } from '../kit';
-import { emptyGrid, move, spawnTile, hasMoves, maxTile, type Grid } from './logic';
+import { cn } from '../../../../lib/utils';
+import { HUE_SOFT_BG, HUE_SOLID, RADIUS_CONTROL } from '../../studioDesign';
+import { WordButton } from '../learn/parts';
+import { GameShell, dirFromKey, useGameAudio, useGamepad, useSwipe, type Dir } from '../kit/game';
+import { addTile, gridOf, hasMoves, maxTile, slideTiles, type Tile } from './logic';
+import { beats, keepTry, readTries } from './scores';
 
-// 2048 as a DOM board (theme tokens + a pop animation per new/merged tile) rather
-// than canvas — the typography and light/dark tinting come straight from the house
-// style. All the merge math lives in logic.ts; this component is just input + paint.
-// Arrows/WASD or a swipe slide the board; reaching 2048 wins (keep going for a high
-// score), and a locked board ends it.
+// 2048 with tiles that slide to where they go. The game stays on this device between visits, and the last move can be
+// taken back. Each number has its own colour: a tint while it is small, the full colour from 512 on.
 
-const bestKey = 'ds.game.2048.best';
-const readBest = () => { try { return Number(localStorage.getItem(bestKey)) || 0; } catch { return 0; } };
-const writeBest = (n: number) => { try { localStorage.setItem(bestKey, String(n)); } catch { /* ignore */ } };
+const KEEP = 'ds.game.2048.run.v1';
+interface Run { tiles: Tile[]; score: number; on: boolean }
+/** What the board shows before anybody plays. */
+const SHOWN: Tile[] = [[2, 0, 0], [4, 0, 1], [8, 0, 2], [16, 0, 3], [256, 1, 0], [128, 1, 1], [64, 1, 2], [32, 1, 3], [512, 2, 0], [1024, 2, 1], [2048, 2, 2]].map(([v, r, c], i) => ({ id: i + 1, v, r, c }));
+const fresh = (): Run => ({ tiles: addTile(addTile([])), score: 0, on: false });
+const readRun = (): Run | null => {
+  try {
+    const r = JSON.parse(localStorage.getItem(KEEP) ?? 'null') as Run | null;
+    return r && Array.isArray(r.tiles) && r.tiles.length > 0 && r.tiles.every((t) => t.r >= 0 && t.r < 4 && t.c >= 0 && t.c < 4 && t.v >= 2) && Number.isFinite(r.score) ? r : null;
+  } catch {
+    return null;
+  }
+};
+const keepRun = (r: Run | null): void => {
+  try {
+    if (r) localStorage.setItem(KEEP, JSON.stringify(r));
+    else localStorage.removeItem(KEEP);
+  } catch {
+    /* A private window. */
+  }
+};
 
-const start = (): Grid => spawnTile(spawnTile(emptyGrid()));
+/** Hue slots, from 0: 8 teal, 16 leaf, 32 orange, 64 magenta, 128 sky, 256 violet, then full colours. */
+const TINT: Record<number, string> = { 2: 'bg-[var(--ds-raised)]', 4: 'bg-[var(--ds-surface-strong)]', 8: HUE_SOFT_BG[3], 16: HUE_SOFT_BG[5], 32: HUE_SOFT_BG[2], 64: HUE_SOFT_BG[1], 128: HUE_SOFT_BG[6], 256: HUE_SOFT_BG[4], 512: HUE_SOLID[5], 1024: HUE_SOLID[4], 2048: HUE_SOLID[0] };
+const lookOf = (v: number): string => cn(TINT[v] ?? 'bg-[var(--ds-accent)] text-[var(--ds-on-accent)]', v < 512 && 'text-[var(--ds-ink)]');
 
-type Phase = 'playing' | 'won' | 'over';
+type Phase = 'ready' | 'playing' | 'won' | 'over';
 
 export const Game2048: React.FC = () => {
-  const colors = useThemeColors();
   const audio = useGameAudio();
-  const [grid, setGrid] = useState<Grid>(start);
-  const [score, setScore] = useState(0);
-  const [best, setBest] = useState(readBest);
-  const [phase, setPhase] = useState<Phase>('playing');
-  const keepGoing = useRef(false);
-  const phaseRef = useRef<Phase>('playing');
-  phaseRef.current = phase;
-  const gridRef = useRef<Grid>(grid);
-  gridRef.current = grid;
+  const [run, setRun] = useState<Run>(() => readRun() ?? fresh());
+  const [before, setBefore] = useState<Run | null>(null);
+  const [phase, setPhase] = useState<Phase>('ready');
+  const [tries, setTries] = useState(() => readTries('2048', 'normal'));
+  const [record, setRecord] = useState(false);
+  const now = useRef({ run, phase });
+  now.current = { run, phase };
 
-  const tileColor = (v: number): { bg: string; fg: string } => {
-    const exp = Math.log2(v); // 1..11
-    const a = Math.min(0.95, 0.1 + exp * 0.085);
-    return { bg: withAlpha(colors.accent, a), fg: a < 0.42 ? colors.ink : '#fff' };
-  };
-
-  const doMove = useCallback((dir: Dir) => {
-    if (phaseRef.current === 'over') return;
-    const res = move(gridRef.current, dir);
-    if (!res.moved) return;
-    const next = spawnTile(res.grid);
-    setGrid(next);
-    if (res.gained) {
-      setScore((s) => {
-        const ns = s + res.gained;
-        setBest((b) => { const nb = Math.max(b, ns); if (nb !== b) writeBest(nb); return nb; });
-        return ns;
-      });
-      audio.play('match');
-    } else {
-      audio.play('flip');
-    }
-    if (!keepGoing.current && maxTile(next) >= 2048) { setPhase('won'); audio.play('win'); }
-    else if (!hasMoves(next)) { setPhase('over'); audio.play('lose'); }
+  const slide = useCallback((dir: Dir) => {
+    const { run: r, phase: p } = now.current;
+    if (p === 'over' || p === 'won') return;
+    const moved = slideTiles(r.tiles, dir);
+    if (p === 'ready') setPhase('playing');
+    if (!moved.moved) return;
+    const next: Run = { tiles: addTile(moved.tiles), score: r.score + moved.gained, on: r.on };
+    const grid = gridOf(next.tiles);
+    now.current.run = next;
+    setBefore(r);
+    setRun(next);
+    audio.play(moved.gained ? 'match' : 'flip');
+    if (!r.on && maxTile(grid) >= 2048) {
+      setPhase('won');
+      audio.play('win');
+      keepRun({ ...next, on: true });
+    } else if (!hasMoves(grid)) {
+      setRecord(beats('2048', next.score, readTries('2048', 'normal').best));
+      setTries(keepTry('2048', 'normal', next.score));
+      setPhase('over');
+      audio.play('lose');
+      keepRun(null);
+    } else keepRun(next);
   }, [audio]);
 
-  const newGame = useCallback(() => {
-    keepGoing.current = false;
-    setGrid(start());
-    setScore(0);
+  const start = useCallback(() => {
+    const r = fresh();
+    // A game left in the middle counts as a try too.
+    if (now.current.phase !== 'over' && now.current.run.score > 0) setTries(keepTry('2048', 'normal', now.current.run.score));
+    now.current.run = r;
+    setRun(r);
+    setBefore(null);
+    keepRun(null);
     setPhase('playing');
   }, []);
+  const swipe = useSwipe(slide);
+  useGamepad({ onDir: slide, enabled: phase !== 'ready' });
+  const kept = phase === 'ready' && run.score > 0;
+  // The tiles that slid under others are gone once they have arrived.
+  useEffect(() => {
+    if (!run.tiles.some((t) => t.gone)) return undefined;
+    const t = window.setTimeout(() => setRun((r) => (r === run ? { ...r, tiles: r.tiles.filter((x) => !x.gone) } : r)), 160);
+    return () => window.clearTimeout(t);
+  }, [run]);
 
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    const k = dirFromKey(e.key);
-    if (k && k !== 'action') doMove(k);
-  };
-
-  const swipe = useSwipe(doMove);
-  useGamepad({ onDir: doMove });
-
-  // Sync best on first load (covers SSR-safe initial state).
-  useEffect(() => { setBest((b) => Math.max(b, readBest())); }, []);
+  const top = maxTile(gridOf(run.tiles));
+  const cover =
+    phase === 'ready' ? { title: kept ? `You were at ${run.score}` : undefined, action: kept ? 'Go on' : 'Play', onAction: () => setPhase('playing'), low: true, ...(kept ? { other: { label: 'Start again', onPress: start } } : {}) }
+    : phase === 'won' ? { title: 'You made 2048', say: 'You can go on for a higher score.', action: 'Go on', onAction: () => { setRun((r) => ({ ...r, on: true })); setPhase('playing'); }, other: { label: 'Start again', onPress: start } }
+    : phase === 'over' ? { title: record ? `${run.score}, your best so far` : `No move is left, at ${run.score}`, say: `Your highest tile was ${top}.`, action: 'Play again', onAction: start }
+    : null;
 
   return (
     <GameShell
       title="2048"
-      subtitle="Slide, merge, reach 2048"
-      storageKey="2048"
-      aspect={1}
-      onKeyDown={onKeyDown}
-      onRestart={newGame}
+      say="Slide all the tiles one way. Two that are the same become one, up to 2048."
+      score={{ label: 'Score', value: run.score }}
+      more={phase === 'playing' ? [{ label: 'Highest tile', value: top }] : []}
+      tries={tries}
+      cover={cover}
+      ready={phase === 'ready' && !kept}
+      playing={phase === 'playing'}
+      onRestart={start}
+      onKeyDown={(e) => {
+        const k = dirFromKey(e.key);
+        if (k && k !== 'action') slide(k);
+      }}
+      extra={
+        <WordButton
+          icon="undo"
+          disabled={!before || phase === 'won'}
+          onClick={() => {
+            if (!before) return;
+            setRun({ ...before, tiles: before.tiles.filter((t) => !t.gone).map(({ id, v, r, c }) => ({ id, v, r, c })) });
+            keepRun(before);
+            setBefore(null);
+            setPhase('playing');
+          }}
+        >
+          Take the move back
+        </WordButton>
+      }
+      keys={[['Arrows', 'slide the tiles']]}
       audio={audio}
-      status={<span className="tabular-nums">Score <b className="text-[var(--ds-ink)]">{score}</b> · Best <b className="text-[var(--ds-ink)]">{best}</b></span>}
-      hint="Arrows / WASD / swipe"
     >
-      {({ width, height }) => {
-        const S = Math.min(width, height);
-        const pad = Math.round(S * 0.03);
-        const gap = Math.round(S * 0.025);
-        const cell = (S - pad * 2 - gap * 3) / 4;
-        const fontFor = (v: number) => Math.round(cell * (v < 100 ? 0.42 : v < 1000 ? 0.34 : 0.27));
+      {({ width }) => {
+        const gap = Math.max(5, Math.round(width * 0.022));
+        const cell = (width - gap * 5) / 4;
+        const at = (n: number) => gap + n * (cell + gap);
+        const type = (v: number) => Math.max(12, Math.round(cell * (v < 100 ? 0.42 : v < 1000 ? 0.35 : v < 10_000 ? 0.28 : 0.22)));
         return (
-          <div
-            className="relative select-none rounded-2xl border border-[var(--ds-hairline)] bg-[var(--ds-well)]"
-            style={{ width: S, height: S, padding: pad }}
-            {...swipe}
-          >
-            <div
-              className="grid h-full w-full"
-              style={{ gridTemplateColumns: `repeat(4, 1fr)`, gridTemplateRows: `repeat(4, 1fr)`, gap }}
-            >
-              {Array.from({ length: 16 }).map((_, i) => {
-                const r = Math.floor(i / 4);
-                const c = i % 4;
-                const v = grid[r][c];
-                return (
-                  <div key={i} className="flex items-center justify-center rounded-xl bg-[var(--ds-hairline-soft)]">
-                    {v > 0 && (
-                      <div
-                        key={`${i}-${v}`}
-                        className="flex h-full w-full animate-scale-in items-center justify-center rounded-xl font-bold tabular-nums shadow-[0_1px_3px_rgba(0,0,0,0.1)]"
-                        style={{ background: tileColor(v).bg, color: tileColor(v).fg, fontSize: fontFor(v) }}
-                      >
-                        {v}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {phase !== 'playing' && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 rounded-2xl backdrop-blur-sm" style={{ backgroundColor: withAlpha(colors.board, 0.85) }}>
-                <p className="text-lg font-semibold text-[var(--ds-ink)]">{phase === 'won' ? 'You reached 2048! 🎉' : 'No moves left'}</p>
-                <div className="flex gap-2">
-                  {phase === 'won' && (
-                    <button
-                      onClick={() => { keepGoing.current = true; setPhase(hasMoves(grid) ? 'playing' : 'over'); }}
-                      className="rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--ds-ink)] transition-colors hover:bg-[var(--ds-hover)]"
-                    >
-                      Keep going
-                    </button>
-                  )}
-                  <button
-                    onClick={newGame}
-                    className="rounded-lg bg-[var(--ds-accent)] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[var(--ds-accent-hover)]"
-                  >
-                    New game
-                  </button>
-                </div>
-              </div>
-            )}
+          <div role="img" dir="ltr" aria-label={`The board, row by row: ${gridOf(run.tiles).map((row) => row.map((v) => v || 'empty').join(', ')).join('; ')}`} className={cn('relative isolate h-full w-full', RADIUS_CONTROL)} {...swipe}>
+            {Array.from({ length: 16 }, (_, i) => <span key={i} className={cn('absolute bg-[var(--ds-well-strong)]', RADIUS_CONTROL)} style={{ width: cell, height: cell, left: at(i % 4), top: at(Math.floor(i / 4)) }} />)}
+            {[...(phase === 'ready' && !kept ? SHOWN : run.tiles)].sort((a, b) => a.id - b.id).map((t) => (
+              <span key={t.id} data-tile={t.v} className="absolute left-0 top-0 transition-transform duration-[var(--ds-motion-fast)] ease-[var(--ds-ease)] motion-reduce:transition-none" style={{ zIndex: t.gone ? 0 : 1, width: cell, height: cell, transform: `translate(${at(t.c)}px, ${at(t.r)}px)` }}>
+                <span key={t.v} className={cn('flex h-full w-full items-center justify-center font-semibold tabular-nums', RADIUS_CONTROL, lookOf(t.v), t.fresh && 'ds-pop', t.joined && 'ds-settle')} style={{ fontSize: type(t.v) }}>{t.v}</span>
+              </span>
+            ))}
           </div>
         );
       }}

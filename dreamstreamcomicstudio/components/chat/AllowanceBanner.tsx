@@ -15,14 +15,14 @@ import { Button } from '../ds/Button';
 import { IconButton } from '../ds/IconButton';
 import { STATUS_INK, STATUS_SURFACE } from './studioDesign';
 
-// The usage alert across the top of Chat. The header's usage chip is the one place that shows how much is left, all the
+// The usage alert across the top of Chat. The usage chip by the model is the one place that shows how much is left, all the
 // time; this strip is only for the two moments that need a decision: nearly used up (under 15 % left) and used up. It
 // says what happens next and the ways forward, never the number again, and never money. At zero it is the honest stop:
 // nothing more is spent, and with a personal key on file (and the setting on "ask") it asks before using that key.
 // Each of the two can be dismissed once per period. Hidden for accounts with no limit and while the server can't
 // answer. Read on mount and when the person comes back, never on a timer.
 
-/** Under this share left, the strip appears (above it the header's chip is enough). */
+/** Under this share left, the strip appears (above it the chip by the model is enough). */
 export const LOW_USAGE_PCT = 15;
 
 /** Which of the two moments this is: 100 (used up), 90 (nearly), or null. Also the key its dismissal is kept under. */

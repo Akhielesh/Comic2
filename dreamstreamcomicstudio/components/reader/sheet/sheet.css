@@ -1,0 +1,132 @@
+/* A sheet in the reader (components/reader/sheet/SheetView.tsx). Loaded with the first sheet. One element scrolls; the
+   headings and the held rows and columns stick to its edges, so the browser moves them and no row trembles. */
+
+.sheet { display: flex; flex-direction: column; box-sizing: border-box; min-height: 0; height: 100%; padding-bottom: var(--sa-bottom, 0px); color: var(--ds-ink); background: var(--ds-sidebar); }
+.sheet-stage { position: relative; flex: 1; min-height: 0; }
+.sheet-scroll {
+  position: absolute; inset: 0; overflow: auto; padding: 0 !important; overscroll-behavior: contain; outline: none;
+  background: var(--ds-sidebar); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: pan-x pan-y; cursor: cell;
+  -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+}
+.sheet-canvas { display: grid; position: relative; }
+.sheet-canvas > * { grid-area: 1 / 1; place-self: start; }
+
+/* Where the sheet ends the desk under it shows. */
+.sheet-body { position: relative; background: var(--ds-surface); box-shadow: 1px 1px 0 var(--ds-hairline); }
+[dir="rtl"] > * > .sheet-body { box-shadow: -1px 1px 0 var(--ds-hairline); }
+.sheet-corner, .sheet-top, .sheet-left { position: sticky; overflow: hidden; overflow: clip; background: var(--ds-surface); }
+.sheet-corner, .sheet-left { inset-inline-start: 0; }
+.sheet-corner, .sheet-top { top: var(--sheet-top, 0px); transition: top var(--ds-motion-medium) var(--ds-ease); }
+/* Where the held cells end. */
+.sheet-hold { position: absolute; inset-inline-end: 0; width: 1px; background: var(--ds-control-border); pointer-events: none; }
+.sheet-hold[data-over] { display: none; }
+.sheet-scroll[data-aside] .sheet-hold { display: block; }
+.sheet-corner[data-held-rows], .sheet-top[data-held-rows] { border-bottom: 1px solid var(--ds-control-border); }
+
+.sheet-pane { position: absolute; }
+.sheet-layer { position: absolute; top: 0; inset-inline: 0; }
+.sheet-lines { position: absolute; inset: 0; pointer-events: none; }
+.sheet-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ds-hairline-soft); }
+.sheet-row { position: absolute; top: 0; inset-inline: 0; box-shadow: inset 0 -1px 0 var(--ds-hairline-soft); }
+.sheet-row[data-bare] { box-shadow: none; }
+
+.sheet-cell { position: absolute; top: 0; height: 100%; box-sizing: border-box; display: flex; align-items: flex-end; overflow: hidden; white-space: pre; padding-block: 2px; }
+.sheet-cell[data-up="middle"] { align-items: center; }
+.sheet-cell[data-up="top"] { align-items: flex-start; }
+.sheet-cell[data-to="end"] { justify-content: flex-end; text-align: end; }
+.sheet-cell[data-to="center"] { justify-content: center; text-align: center; }
+.sheet-cell[data-to="apart"] { justify-content: space-between; }
+.sheet-cell[data-wrap] { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sheet-cell[data-wrap] .sheet-words { max-width: 100%; }
+/* Words that run over the empty cells beside them hide the lines between, as in every sheet. */
+.sheet-cell[data-spill] { height: calc(100% - 1px); }
+.sheet-cell[data-link] .sheet-words { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.18em; text-decoration-color: var(--ds-muted); }
+.sheet-cell[data-fault] { color: var(--ds-danger-text); }
+.sheet-cell[data-quiet] { color: var(--ds-muted); font-style: italic; }
+.sheet-words { position: relative; unicode-bidi: isolate; }
+.sheet-ground, .sheet-bar { position: absolute; top: 0; height: 100%; }
+.sheet-bar { inset-block: 2px; height: auto; border-radius: 2px; opacity: 0.45; }
+.sheet-edge { position: absolute; inset-inline: 0; height: 1px; background: currentColor; opacity: 0.55; }
+.sheet-edge[data-at="top"] { top: 0; }
+.sheet-edge[data-at="bottom"] { bottom: 0; }
+/* A cell with a comment has its corner turned down. */
+.sheet-note { position: absolute; top: 0; inset-inline-end: 0; border-style: solid; border-width: 0 7px 7px 0; border-color: transparent var(--ds-warning) transparent transparent; }
+[dir="rtl"] > * .sheet-note { border-width: 7px 7px 0 0; border-color: var(--ds-warning) transparent transparent transparent; }
+.sheet-merged .sheet-cell { box-shadow: inset -1px -1px 0 var(--ds-hairline-soft); }
+
+/* Letters over the columns, numbers beside the rows. */
+.sheet-heads, .sheet-numbers { position: absolute; background: var(--ds-sidebar); color: var(--ds-muted); font-size: 11px; line-height: 16px; cursor: default; }
+.sheet-heads { top: 0; inset-inline: 0; box-shadow: inset 0 -1px 0 var(--ds-hairline); }
+.sheet-numbers { top: 0; inset-inline-start: 0; box-shadow: inset -1px 0 0 var(--ds-hairline); }
+[dir="rtl"] > * .sheet-numbers { box-shadow: inset 1px 0 0 var(--ds-hairline); }
+.sheet-head { position: absolute; top: 0; height: 100%; display: flex; align-items: center; justify-content: center; box-shadow: inset -1px -1px 0 var(--ds-hairline); }
+[dir="rtl"] > * .sheet-head { box-shadow: inset 1px -1px 0 var(--ds-hairline); }
+.sheet-number { position: absolute; top: 0; inset-inline: 0; display: flex; align-items: center; justify-content: center; box-shadow: inset -1px -1px 0 var(--ds-hairline-soft); }
+.sheet-head[data-on], .sheet-number[data-on] { background: var(--ds-active); color: var(--ds-ink); font-weight: 600; }
+.sheet-head-button { position: absolute; inset-inline-end: 4px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; display: grid; place-items: center; border-radius: 5px; color: var(--ds-ink); background: var(--ds-surface-strong); box-shadow: 0 0 0 1px var(--ds-hairline); opacity: 0; cursor: pointer; }
+.sheet-head-button::before { content: ""; position: absolute; inset: -4px -6px; }
+/* One column marked shows its own; more of them would only hide their letters. */
+.sheet-head:hover .sheet-head-button, .sheet-head[data-alone] .sheet-head-button, .sheet-head-button[data-used], .sheet-head-button[aria-expanded="true"], .sheet-head-button:focus-visible { opacity: 1; }
+.sheet-head-button[data-used] { color: var(--ds-on-accent); background: var(--ds-accent); }
+.sheet-head[data-narrow]:not([data-alone], :hover) .sheet-head-button:not([data-used]) { display: none; }
+.sheet-grip { position: absolute; top: 0; height: 100%; width: 9px; inset-inline-end: -5px; cursor: col-resize; touch-action: none; }
+.sheet-grip:hover::after, .sheet-grip[data-pulling]::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: 3px; width: 3px; background: var(--ds-ink); }
+@media (pointer: coarse) {
+  .sheet-head-button { width: 24px; height: 24px; }
+  .sheet-head-button::before { inset: -10px -12px; }
+  .sheet-grip { display: none; }
+  .sheet-head[data-alone] .sheet-grip { display: block; width: 32px; inset-inline-end: -16px; }
+  .sheet-head[data-alone] .sheet-grip::after { content: ""; position: absolute; inset-block: 5px; inset-inline-start: 14px; width: 4px; border-radius: 2px; background: var(--ds-ink); }
+}
+
+/* The names of the columns, once their own row has gone out of sight. */
+.sheet-names { position: absolute; inset-inline: 0; overflow: hidden; overflow: clip; background: var(--ds-surface); box-shadow: 0 1px 0 var(--ds-control-border); }
+
+/* What is marked. */
+.sheet-marks { position: absolute; inset: 0; pointer-events: none; }
+.sheet-range { position: absolute; box-sizing: border-box; background: color-mix(in srgb, var(--ds-ink) 9%, transparent); border: 1px solid var(--ds-ink); }
+.sheet-active { position: absolute; box-sizing: border-box; border: 2px solid var(--ds-ink); }
+.sheet-scroll:not(:focus) .sheet-active { border-color: color-mix(in srgb, var(--ds-ink) 70%, var(--ds-surface)); }
+.sheet-mark { position: absolute; box-sizing: border-box; mix-blend-mode: multiply; }
+.dark .sheet-mark { mix-blend-mode: screen; }
+.sheet-mark[data-as="highlight"] { --mark: var(--ds-hue-3); background: color-mix(in srgb, var(--mark) 30%, transparent); }
+.sheet-mark[data-hue="1"] { --mark: var(--ds-hue-1); }
+.sheet-mark[data-hue="2"] { --mark: var(--ds-hue-2); }
+.sheet-mark[data-hue="4"] { --mark: var(--ds-hue-4); }
+.sheet-mark[data-hue="5"] { --mark: var(--ds-hue-5); }
+.sheet-mark[data-hue="6"] { --mark: var(--ds-hue-6); }
+.sheet-mark[data-hue="7"] { --mark: var(--ds-hue-7); }
+.sheet-mark[data-as="hit"] { background: color-mix(in srgb, var(--ds-hue-4) 26%, transparent); }
+.sheet-mark[data-as="current-hit"] { background: color-mix(in srgb, var(--ds-hue-4) 48%, transparent); box-shadow: inset 0 0 0 2px var(--ds-ink); }
+.sheet-mark[data-as="shown"] { background: color-mix(in srgb, var(--ds-ink) 10%, transparent); box-shadow: inset 0 0 0 1px var(--ds-ink); mix-blend-mode: normal; }
+.sheet-sign { position: absolute; top: 3px; inset-inline-start: 3px; width: 6px; height: 6px; border-radius: 999px; background: var(--mark, currentColor); }
+.sheet-handle { position: absolute; width: 44px; height: 44px; margin: -22px; pointer-events: auto; touch-action: none; }
+.sheet-handle::after { content: ""; position: absolute; inset: 15px; border-radius: 999px; background: var(--ds-ink); box-shadow: 0 0 0 2px var(--ds-surface); }
+
+.sheet-chart { position: absolute; }
+.sheet-picture { position: absolute; max-width: none; pointer-events: none; }
+.sheet-picture[data-missing] { display: grid; place-items: center; box-sizing: border-box; padding: 4px; overflow: hidden; white-space: normal; text-align: center; font-size: 11px; line-height: 14px; color: var(--ds-muted); background: var(--ds-sidebar); border: 1px solid var(--ds-hairline); }
+
+@media (forced-colors: active) {
+  .sheet-mark { background: Mark; opacity: 0.5; mix-blend-mode: normal; }
+  .sheet-range { background: none; border: 2px solid Highlight; }
+  .sheet-active { border-color: Highlight; }
+  .sheet-cell { forced-color-adjust: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet-corner, .sheet-top { transition: none; }
+}
+
+/* For the printer: the table alone, its heading again on each page. */
+.sheet-paper { display: none; }
+@media print {
+  html:has(> body > .sheet-paper), html > body:has(> .sheet-paper) { height: auto !important; overflow: visible !important; margin: 0 !important; background: white !important; }
+  body:has(> .sheet-paper) > *:not(.sheet-paper) { display: none !important; }
+  .sheet-paper { display: block; color: black; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .sheet-paper p { margin: 0 0 6pt; }
+  .sheet-paper table { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .sheet-paper td, .sheet-paper th { border: 0.5pt solid color-mix(in srgb, black 28%, white); padding: 2pt 3pt; vertical-align: bottom; font-weight: 400; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .sheet-paper th { font-weight: 600; }
+  .sheet-paper tr { break-inside: avoid; }
+}

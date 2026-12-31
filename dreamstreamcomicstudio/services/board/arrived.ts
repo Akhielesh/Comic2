@@ -1,6 +1,10 @@
 // Which live boards were handed over by an answer while this page is open. Only those act by themselves: a chat that
 // is opened again, on this device or another, offers the same thing and waits for the person.
+//
+// A researched trip (`trip_board`) is one too. It is saved from here, as it arrives, because the chat may not be on screen
+// when the last helper finishes; its card then shows what became of it (tripBoard.ts useTripSave).
 import type { ChatArtifact, LiveBoardArtifact } from '../../apiTypes';
+import type { TripBoardArtifact } from '../../shared/trip/types';
 import type { CustomDashboard } from '../customDashboards';
 import { boardOwner } from './owner';
 
@@ -24,7 +28,11 @@ const waiting = new Map<string, number>();
 const counted = new WeakMap<object, Set<string>>();
 const saves = new Map<string, CardSave>();
 
-const keyOf = (data: LiveBoardArtifact): string => data.update?.id ?? JSON.stringify([data.key, data.name, data.tiles]);
+type Arrives = LiveBoardArtifact | TripBoardArtifact;
+const isTrip = (data: Arrives): data is TripBoardArtifact => 'tripId' in data;
+const keyOf = (data: Arrives): string => (isTrip(data) ? `trip ${data.tripId} ${data.runId}` : (data.update?.id ?? JSON.stringify([data.key, data.name, data.tiles])));
+/** Helpers are still at work on it: what is there so far is shown, never kept. */
+const inProgress = (data: TripBoardArtifact): boolean => !Array.isArray(data.status) || data.status.some((s) => s.state === 'waiting' || s.state === 'working');
 
 /**
  * Called where an answer comes in (services/chatApi, services/recipes), with the cards it carries. An answer that names
@@ -35,16 +43,24 @@ export const boardsArrived = (artifacts: readonly (ChatArtifact | undefined)[] |
   const told = counted.get(answer) ?? new Set<string>();
   counted.set(answer, told);
   for (const a of artifacts as readonly (ChatArtifact | undefined)[]) {
-    if (a?.type !== 'live_board' || !a.data) continue;
-    const key = keyOf(a.data as LiveBoardArtifact);
+    const type: string | undefined = a?.type;
+    if ((type !== 'live_board' && type !== 'trip_board') || !a?.data) continue;
+    const data = a.data as unknown as Arrives;
+    if (isTrip(data) && inProgress(data)) continue;
+    const key = keyOf(data);
     here.add(key);
     if (told.has(key)) continue;
     told.add(key);
+    if (isTrip(data)) {
+      // Loaded when the first trip arrives: a chat without one does not carry it.
+      void import('./tripBoard').then((m) => m.saveArrivedTrip(data)).catch(() => undefined);
+      continue;
+    }
     waiting.set(key, (waiting.get(key) ?? 0) + 1);
   }
 };
 
-export const hasArrived = (data: LiveBoardArtifact): boolean => here.has(keyOf(data));
+export const hasArrived = (data: Arrives): boolean => here.has(keyOf(data));
 
 /** True once for each answer that brought this board: the caller saves it. */
 export const takeArrival = (data: LiveBoardArtifact): boolean => {

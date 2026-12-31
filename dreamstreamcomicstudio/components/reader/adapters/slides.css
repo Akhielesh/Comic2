@@ -1,0 +1,51 @@
+/* A slide out of a file, drawn in the page. It brings all its own looks as styles of its elements, so nothing of the app's
+   may reach into it: everything starts from what the browser itself says. Drawings keep their attributes, which such a
+   start would undo. */
+.slide-drawn {
+  color: black;
+  background: white;
+  font: 400 16px / normal sans-serif;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-align: start;
+  text-indent: 0;
+  text-transform: none;
+  white-space: normal;
+  font-kerning: normal;
+  text-rendering: geometricPrecision;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  cursor: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.slide-drawn :where(*:not(svg, svg *, math, math *)) { all: revert; }
+.slide-drawn svg { display: inline; vertical-align: baseline; max-width: none; }
+.slide-drawn img { -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
+/* A chart is seen once it is whole and its numbers are written as the file writes them. */
+.slide-drawn [_echarts_instance_]:not([_echarts_instance_=""]) { visibility: hidden; }
+.slide-drawn [data-out] { user-select: none; -webkit-user-select: none; }
+.slide-drawn [data-link] { cursor: pointer; }
+.slide-drawn [data-link]:focus-visible, .slide-drawn [role="link"]:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+
+/* A slide told in words and pictures, when it cannot be drawn. */
+.slide-plain { min-height: 100%; padding: 4.5% 6%; font-size: var(--plain-size, 26px); line-height: 1.4; }
+.slide-plain > :first-child { margin-top: 0; }
+.slide-plain h3 { margin: 0 0 0.7em; font-size: 1.6em; line-height: 1.2; }
+.slide-plain p { margin: 0.35em 0; padding-inline-start: calc(var(--in, 0) * 1.4em); }
+.slide-plain p > i { font-style: normal; margin-inline-end: 0.5em; }
+.slide-plain .slide-piece { margin: 0 0 1em; }
+.slide-plain table { border-collapse: collapse; font-size: 0.85em; }
+.slide-plain td, .slide-plain th { border: 1px solid silver; padding: 0.3em 0.6em; text-align: start; vertical-align: top; }
+.slide-plain img { max-width: 100%; max-height: 14em; }
+
+/* For the printer: one slide on each page, and nothing of the app. On the screen the sheets are out of sight, but laid out. */
+.slides-paper { position: fixed; top: 0; left: -20000px; width: 6000px; height: 4000px; overflow: hidden; contain: strict; pointer-events: none; }
+@media print {
+  .slides-paper:not([data-whole]) { display: none; }
+  html:has(> body > .slides-paper[data-whole]), html > body:has(> .slides-paper[data-whole]) { height: auto !important; overflow: visible !important; margin: 0 !important; background: white !important; }
+  body:has(> .slides-paper[data-whole]) > *:not(.slides-paper) { display: none !important; }
+  .slides-paper[data-whole] { position: static; width: auto; height: auto; overflow: visible; contain: none; }
+  .slides-paper > section { break-after: page; break-inside: avoid; overflow: hidden; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .slides-paper > section:last-child { break-after: auto; }
+}

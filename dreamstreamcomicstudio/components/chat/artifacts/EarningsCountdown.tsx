@@ -1,150 +1,164 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { EarningsCalendarArtifact, EarningsItem } from '../../../apiTypes';
-import { Surface, SurfaceTitle, SurfaceSubtitle, Badge, SymbolLogo, relativeTime, shortDate, useCompact, useLiveData, withAlpha, BULL, BEAR, PALETTES } from './kit';
+import { cn } from '../../../lib/utils';
+import { Icon } from '../../icons';
+import { FOCUS_RING, MUTED, RADIUS_CONTROL, TRANSITION, WIDGET_BODY, WIDGET_CAPTION, WIDGET_FIGURE, WIDGET_LABEL, WIDGET_VALUE } from '../studioDesign';
+import { Glance, GlanceMeta, LinkGroup, PeekLine, Surface, SurfaceBody, SurfaceTitle, SymbolLogo, parseDate, useCompact, usePeek } from './kit';
+import { Move, StampLine, UnsourcedCard, useStamp } from './MarketParts';
+import { dayText, daysFromToday } from './marketWords';
+import { NextSteps, finite, sentenceCase } from './markets/parts';
+import { Quarters } from './markets/Quarters';
+import { resultsWords } from './markets/quoteWords';
+import { dayName, dueText, figures, isOut, lastTime, perShare, reporter, salesWords, sessionOf } from './markets/reportWords';
 
-// Earnings countdown — who reports next, as a horizontal scroll-snap carousel.
-//  • detailed — one snap card per report (date ascending): seeded-gradient ticker
-//    avatar, symbol + name, a "in 3d · after close" countdown (already-reported
-//    items show actual-vs-estimate beat/miss tinted instead), "est EPS $1.42",
-//    a violet "±6.0% implied" chip, and the agent's two-line preview.
-//  • compact — the next three reports as glance rows (symbol · in Nd · ±move).
-// Header right shows a Live badge (or "model data") plus "Updated Xm ago".
+// Which companies report next, and what came out.
+//  - compact: how long until the next one, what is expected of it and how the quarter before went, then who follows.
+//  - detailed: the days on a line, what is out behind and what comes ahead. A report opens on its sales, on the quarters
+//    before with what was earned against what was expected, and on what to ask about it.
+// An estimate is said to be one. A line the assistant wrote about a report says that it is the assistant's.
 
-const VIOLET = PALETTES.violet.accent; // #8b5cf6
-const DAY_MS = 86_400_000;
+const GLANCE_ITEMS = 4;
 
-const SESSION_LABEL: Record<string, string> = {
-  pre: 'before open',
-  after: 'after close',
-  during: 'during market'
+const NextRow: React.FC<{ item: EarningsItem; id: string; now: number }> = ({ item, id, now }) => {
+  const more = [sessionOf(item), salesWords(item)].filter(Boolean).join('. ') || figures(item).text;
+  const peek = usePeek(id, more ? `${reporter(item)}: ${more}.` : undefined);
+  const inside = (
+    <>
+      <span className={cn('flex min-w-0 items-center gap-2 text-start', WIDGET_BODY)}><SymbolLogo symbol={item.symbol} name={item.name} size={16} /><span className="line-clamp-2 min-w-0">{reporter(item)}</span></span>
+      <span className={cn('text-end tabular-nums', WIDGET_LABEL)}>{finite(item.epsActual) ? perShare(item.epsActual) : finite(item.epsEstimate) ? `${perShare(item.epsEstimate)} expected` : ''}</span>
+      <span className={cn('text-end', WIDGET_VALUE)}>{dayName(item.date, now)}</span>
+    </>
+  );
+  return peek.can ? <button {...peek.button} className={cn(RADIUS_CONTROL, TRANSITION, 'can-hover:hover:shadow-[0_0_0_4px_var(--ds-hover)] can-hover:hover:bg-[var(--ds-hover)]', FOCUS_RING)}>{inside}<span className="sr-only">. {more}</span></button> : <div {...peek.bind}>{inside}</div>;
 };
 
-const daysUntil = (iso: string): number | undefined => {
-  const t = new Date(iso).getTime();
-  if (Number.isNaN(t)) return undefined;
-  return Math.ceil((t - Date.now()) / DAY_MS);
-};
-
-const countdownLabel = (days?: number): string =>
-  days === undefined ? '' : days <= 0 ? 'today' : `in ${days}d`;
-
-const ImpliedMoveChip: React.FC<{ pct: number }> = ({ pct }) => (
-  <span
-    className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums"
-    style={{ color: VIOLET, backgroundColor: withAlpha(VIOLET, 0.1) }}
-  >
-    ±{Math.abs(pct).toFixed(1)}% implied
-  </span>
-);
-
-const EarningsCard: React.FC<{ item: EarningsItem }> = ({ item }) => {
-  const reported = typeof item.epsActual === 'number';
-  const days = daysUntil(item.date);
-  const session = item.session ? SESSION_LABEL[item.session] : undefined;
-  const surprise =
-    reported && typeof item.epsEstimate === 'number' ? (item.epsActual as number) - item.epsEstimate : undefined;
+const Report: React.FC<{ item: EarningsItem; open: boolean; onToggle: () => void }> = ({ item, open, onToggle }) => {
+  const { text, by } = figures(item);
+  // The four that are drawn, so that the sentence counts what one sees.
+  const quarters = (item.history ?? []).filter((q) => finite(q.actual) || finite(q.expected)).slice(-4);
+  const name = reporter(item);
+  const sales = salesWords(item);
   return (
-    <div className="min-w-[180px] max-w-[220px] shrink-0 snap-start rounded-xl bg-[var(--ds-well)] p-3">
-      <div className="flex items-center gap-2">
-        <SymbolLogo symbol={item.symbol} name={item.name} size={36} />
-        <div className="min-w-0">
-          <div className="truncate text-sm font-semibold text-[var(--ds-ink)]">{item.symbol}</div>
-          {item.name && <div className="truncate text-[10px] text-[var(--ds-muted)]">{item.name}</div>}
-        </div>
-      </div>
-
-      <div className="mt-2 text-[11px] leading-snug">
-        {reported ? (
-          surprise !== undefined ? (
-            <span className="font-semibold tabular-nums" style={{ color: surprise >= 0 ? BULL : BEAR }}>
-              EPS ${(item.epsActual as number).toFixed(2)} vs ${(item.epsEstimate as number).toFixed(2)} est ·{' '}
-              {surprise >= 0 ? 'beat' : 'miss'}
-            </span>
-          ) : (
-            <span className="font-medium tabular-nums text-[var(--ds-ink)]">
-              reported EPS ${(item.epsActual as number).toFixed(2)}
-            </span>
-          )
-        ) : (
-          <>
-            <span className="font-semibold tabular-nums text-[var(--ds-ink)]">{countdownLabel(days) || shortDate(item.date)}</span>
-            {session && <span className="text-[var(--ds-muted)]"> · {session}</span>}
-          </>
-        )}
-      </div>
-      <div className="mt-0.5 text-[10px] tabular-nums text-[var(--ds-muted)]">{shortDate(item.date)}</div>
-
-      {(typeof item.epsEstimate === 'number' && !reported) || typeof item.impliedMovePct === 'number' ? (
-        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-          {typeof item.epsEstimate === 'number' && !reported && (
-            <span className="text-[10px] tabular-nums text-[var(--ds-muted)]">est EPS ${item.epsEstimate.toFixed(2)}</span>
-          )}
-          {typeof item.impliedMovePct === 'number' && <ImpliedMoveChip pct={item.impliedMovePct} />}
+    <div className="min-w-0">
+      <button type="button" aria-expanded={open} onClick={onToggle} className={cn('-mx-2 flex w-[calc(100%+1rem)] items-start gap-2.5 px-2 py-2 text-start can-hover:hover:bg-[var(--ds-hover)]', RADIUS_CONTROL, TRANSITION, FOCUS_RING)}>
+        <SymbolLogo symbol={item.symbol} name={item.name} size={24} />
+        <span className="min-w-0 flex-1">
+          <span className={cn('flex flex-wrap items-center gap-x-1.5', WIDGET_VALUE)}><span className="min-w-0">{name}</span>{item.name && name !== item.symbol ? <span className={cn('shrink-0', WIDGET_LABEL)}>{item.symbol}</span> : null}<Icon name="chevron-down" size={12} className={cn(MUTED, TRANSITION, open && 'rotate-180')} /></span>
+          {text ? <span className={cn('block', WIDGET_BODY)}>{by === undefined ? text : <Move text={text} by={by} className="font-normal" />}</span> : <span className={cn('block', WIDGET_LABEL)}>No estimate yet</span>}
+          <span className={cn('block', WIDGET_CAPTION)}>{sentenceCase([sessionOf(item), sales].filter(Boolean).join('. '))}</span>
+          {item.preview ? <span className={cn('mt-0.5 block', WIDGET_LABEL)}>{`Assistant's note: ${item.preview}`}</span> : null}
+        </span>
+      </button>
+      {open ? (
+        <div className="mk-open flex flex-col gap-3 pb-3 pt-1">
+          {quarters.length > 1 ? (
+            <div>
+              <p className={cn('m-0 mb-1', WIDGET_BODY)}>{resultsWords(quarters)}</p>
+              <Quarters quarters={quarters} money={perShare} />
+              <p className={cn('m-0 mt-1 flex flex-wrap items-center gap-x-3', WIDGET_CAPTION)}>
+                <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="size-2 rounded-full bg-[var(--ds-ink)]" />earned per share</span>
+                <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="size-2 rounded-full border-2 border-[var(--ds-muted)]" />expected</span>
+              </p>
+            </div>
+          ) : <p className={cn('m-0', WIDGET_LABEL)}>The quarters before are not known here.</p>}
+          <NextSteps
+            steps={isOut(item)
+              ? [{ label: 'What it said', icon: 'file-text', ask: `What did ${name} say in its latest results?` }, { label: 'What the price did', icon: 'chart-line', ask: `How did ${name} (${item.symbol}) trade after its results?` }]
+              : [{ label: 'What to look for', icon: 'file-text', ask: `What should I look for in the next results of ${name}?` }, { label: `Open ${name}`, icon: 'chart-line', ask: `How is ${name} (${item.symbol}) doing?` }]}
+          />
         </div>
       ) : null}
-
-      {item.preview && <p className="mt-1.5 text-[10px] leading-snug text-[var(--ds-muted)] line-clamp-2">{item.preview}</p>}
     </div>
   );
 };
 
 export const EarningsCountdown: React.FC<{ data: EarningsCalendarArtifact }> = ({ data }) => {
   const compact = useCompact();
-  const live = useLiveData();
-
+  const [open, setOpen] = useState<string | null | undefined>(undefined);
+  const stamp = data.stamp ?? (data.live ? { source: 'Finnhub' } : undefined);
+  const when = useStamp(stamp);
+  const now = Date.now();
   const items = (data.items ?? [])
-    .filter((it) => it?.symbol && Number.isFinite(new Date(it.date).getTime()))
-    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    .filter((i) => i?.symbol && Number.isFinite(parseDate(i.date).getTime()))
+    .sort((a, b) => parseDate(a.date).getTime() - parseDate(b.date).getTime());
   if (!items.length) return null;
 
-  const updated = relativeTime(live.asOf ?? data.asOf);
-  const header = (
-    <>
-      <SurfaceTitle>{data.title ?? 'Earnings ahead'}</SurfaceTitle>
-      <SurfaceSubtitle>{items.length} {items.length === 1 ? 'report' : 'reports'}</SurfaceSubtitle>
-    </>
-  );
-  const headerRight = (
-    <div className="flex flex-col items-end gap-0.5">
-      {data.live ? <Badge color={BULL}>Live</Badge> : <SurfaceSubtitle>model data</SurfaceSubtitle>}
-      {updated && <SurfaceSubtitle>Updated {updated}</SurfaceSubtitle>}
-    </div>
-  );
+  const title = data.title ?? 'Company results ahead';
+  if (!stamp) return <UnsourcedCard title={title} about={[...new Set(items.map(reporter))]} />;
+  const ahead = items.filter((i) => !isOut(i) && daysFromToday(i.date, now) >= 0);
+  const next = ahead[0];
 
-  // ── Compact: the next three reports as glance rows. ──────────────────────────
   if (compact) {
-    const upcoming = items.filter((it) => typeof it.epsActual !== 'number');
-    const picks = (upcoming.length ? upcoming : items).slice(0, 3);
+    const lead = next ?? items[items.length - 1];
+    const rest = next ? ahead.slice(1) : items.slice(0, -1).reverse();
+    const shown = rest.slice(0, GLANCE_ITEMS);
+    const out = next ? items.filter(isOut).slice(-1)[0] : undefined;
     return (
-      <Surface header={header} right={headerRight}>
-        <div className="divide-y divide-[var(--ds-hairline-soft)] border-t border-[var(--ds-hairline-soft)]">
-          {picks.map((it, i) => (
-            <div key={`${it.symbol}-${i}`} className="flex items-center gap-2 px-3 py-1.5">
-              <SymbolLogo symbol={it.symbol} name={it.name} size={24} rounded="rounded-lg" />
-              <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[var(--ds-ink)]">{it.symbol}</span>
-              <span className="shrink-0 text-xs tabular-nums text-[var(--ds-ink)]">
-                {countdownLabel(daysUntil(it.date)) || shortDate(it.date)}
-              </span>
-              {typeof it.impliedMovePct === 'number' && (
-                <span className="w-12 shrink-0 text-right text-[10px] font-semibold tabular-nums" style={{ color: VIOLET }}>
-                  ±{Math.abs(it.impliedMovePct).toFixed(1)}%
-                </span>
-              )}
-            </div>
-          ))}
-        </div>
+      <Surface tone="plain">
+        <SurfaceBody className="pt-[var(--widget-pad)]">
+          <LinkGroup>
+            <Glance>
+              <div className="mk-quote">
+                <div className="min-w-0">
+                  <SurfaceTitle>{title}</SurfaceTitle>
+                  <p className="m-0 flex flex-wrap items-baseline gap-x-2.5">
+                    <span className={WIDGET_FIGURE}>{sentenceCase(dueText(lead.date, now))}</span>
+                    <span className={cn('inline-flex items-center gap-1.5', WIDGET_BODY)}><SymbolLogo symbol={lead.symbol} name={lead.name} size={16} />{[reporter(lead), sessionOf(lead)].filter(Boolean).join(', ')}</span>
+                  </p>
+                  <PeekLine className={cn('mt-0.5', WIDGET_BODY)}>{[figures(lead).text ? `${figures(lead).text}.` : next ? 'No estimate yet.' : '', lastTime(lead)].filter(Boolean).join(' ')}</PeekLine>
+                  {out ? <p className={cn('m-0 mt-0.5', WIDGET_LABEL)}>{`Out ${dueText(out.date, now)}: ${reporter(out)}, ${figures(out).text}.`}</p> : null}
+                  <GlanceMeta items={next ? when : ['Every report on this list is out', ...when]} className="mt-1" />
+                </div>
+                {shown.length ? (
+                  <div className="mk-next">
+                    {shown.map((i, at) => <NextRow key={`${i.symbol}:${at}`} id={`${i.symbol}:${at}`} item={i} now={now} />)}
+                    {rest.length > shown.length ? <p className={cn('m-0', WIDGET_CAPTION)}><span className="col-span-full">{`and ${rest.length - shown.length} more`}</span></p> : null}
+                  </div>
+                ) : null}
+              </div>
+            </Glance>
+          </LinkGroup>
+        </SurfaceBody>
       </Surface>
     );
   }
 
-  // ── Detailed: the scroll-snap carousel. ──────────────────────────────────────
+  const groups: { date: string; items: { item: EarningsItem; id: string }[] }[] = [];
+  items.forEach((item, at) => {
+    const row = { item, id: `${item.symbol}:${at}` };
+    const last = groups[groups.length - 1];
+    if (last?.date.slice(0, 10) === item.date.slice(0, 10)) last.items.push(row);
+    else groups.push({ date: item.date, items: [row] });
+  });
+  // The next one with a past to show is open: it is what the reader came for.
+  const first = groups.flatMap((g) => g.items).find((r) => r.item === next)?.id ?? null;
+  const shown = open === undefined ? first : open;
+
   return (
-    <Surface header={header} right={headerRight}>
-      <div className="flex snap-x snap-mandatory gap-2 overflow-x-auto px-3 pb-3 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {items.map((it, i) => (
-          <EarningsCard key={`${it.symbol}-${i}`} item={it} />
-        ))}
-      </div>
+    <Surface
+      header={<><SurfaceTitle>{title}</SurfaceTitle><GlanceMeta items={[`${items.length} ${items.length === 1 ? 'report' : 'reports'}`, next ? `${reporter(next)} next, ${dueText(next.date, now)}` : 'all out']} /></>}
+      footer={<><StampLine stamp={stamp} /><p className={cn('m-0', WIDGET_CAPTION)}>Expected figures are the average of what analysts wrote. Companies can move their day.</p></>}
+    >
+      <SurfaceBody>
+        <LinkGroup>
+          <Glance>
+            <div className="mk-when">
+              {groups.map((g, at) => {
+                const past = g.items.every((r) => isOut(r.item)) || daysFromToday(g.date, now) < 0;
+                return (
+                  <React.Fragment key={g.date}>
+                    <div data-when="" data-past={past || undefined} data-next={g.items.some((r) => r.item === next) || undefined} data-last={at === groups.length - 1 || undefined}>
+                      <span className={cn('block', WIDGET_VALUE)}>{dayName(g.date, now)}</span>
+                      <span className={cn('block', WIDGET_CAPTION)}>{Math.abs(daysFromToday(g.date, now)) < 2 ? dayText(g.date, now) : dueText(g.date, now)}</span>
+                    </div>
+                    <div className="min-w-0">{g.items.map((r) => <Report key={r.id} item={r.item} open={shown === r.id} onToggle={() => setOpen(shown === r.id ? null : r.id)} />)}</div>
+                  </React.Fragment>
+                );
+              })}
+            </div>
+          </Glance>
+        </LinkGroup>
+      </SurfaceBody>
     </Surface>
   );
 };

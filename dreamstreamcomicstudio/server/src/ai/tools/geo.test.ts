@@ -7,8 +7,17 @@ import {
   weekdayUtc,
   holidaysToTable,
   sunTimesToMetrics,
-  zipPlacesToTable
+  zipPlacesToTable,
+  countryClocks,
+  countryFrom,
+  countryOfPostcode,
+  publicHolidaysTool,
+  sunTimesTool,
+  worldTimeTool,
+  zipLookupTool
 } from './geo.js';
+import { __resetGeocode } from './geocode.js';
+import { sunDay } from '../../lib/geo/sun.js';
 import { __resetProviderUsage } from '../../lib/providerUsage.js';
 import { __resetCountryCache } from './wikipedia.js';
 import { entitiesReply, FRANCE, FRANCE_LABELS, MISSING_REPLY, RETIRED_API_REPLY, searchReply } from './__fixtures__/wikidata.js';
@@ -41,6 +50,7 @@ const expectNoSecretOverHttp = (urls: string[]): void => {
 beforeEach(() => {
   __resetProviderUsage();
   __resetCountryCache();
+  __resetGeocode();
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -167,8 +177,8 @@ describe('ip_lookup', () => {
     const urls = stubFetch(() => new Response('nope', { status: 503 }));
     const out = await ipLookupTool.execute({ ip: '203.0.113.7' });
     expect(out.content).toMatch(/^IP lookup failed/);
-    expect(urls).toHaveLength(1);
-    expect(urls[0].startsWith('https://api.ipinfo.io/lite/203.0.113.7?token=')).toBe(true);
+    expect(urls).toHaveLength(2); // a 503 is asked once more, at the same place
+    expect(urls.every((u) => u.startsWith('https://api.ipinfo.io/lite/203.0.113.7?token='))).toBe(true);
     expect(urls.some((u) => u.includes('ip-api'))).toBe(false);
     expectNoSecretOverHttp(urls);
   });
@@ -190,43 +200,104 @@ describe('weekdayUtc / holidaysToTable', () => {
     expect(weekdayUtc('garbage')).toBe('—');
   });
 
-  it('builds a date/holiday/weekday table with the local name as a sub-line', () => {
-    const table = holidaysToTable('DE', 2026, [
-      { date: '2026-10-03', localName: 'Tag der Deutschen Einheit', name: 'German Unity Day' },
-      { date: '2026-12-25', localName: 'Weihnachten', name: 'Christmas Day' }
-    ]);
-    expect(table.title).toBe('Public holidays — DE 2026');
+  it('builds a date/holiday/weekday table that says when a feast runs for days or can still move', () => {
+    const table = holidaysToTable('Turkey', 2027, [
+      { name: "New Year's Day", from: '2027-01-01', to: '2027-01-01' },
+      { name: 'Feast of Breaking the Fast', from: '2027-03-09', to: '2027-03-11', moon: true }
+    ], 'A list, CC BY-SA 4.0');
+    expect(table.title).toBe('Public holidays in Turkey, 2027');
     expect(table.columns.map((c) => c.label)).toEqual(['Date', 'Holiday', 'Weekday']);
-    expect(table.rows[0]).toEqual([
-      '2026-10-03',
-      { value: 'German Unity Day', sub: 'Tag der Deutschen Einheit' },
-      'Saturday'
-    ]);
-    // Identical local name → no sub-line.
-    const same = holidaysToTable('US', 2026, [{ date: '2026-07-04', localName: 'Independence Day', name: 'Independence Day' }]);
-    expect((same.rows[0][1] as { sub?: string }).sub).toBeUndefined();
+    expect(table.rows[0]).toEqual(['2027-01-01', { value: "New Year's Day", sub: undefined }, 'Friday']);
+    expect(table.rows[1]).toEqual(['2027-03-09', { value: 'Feast of Breaking the Fast', sub: '3 days, to 2027-03-11. Set by the moon: can move a day or two' }, 'Tuesday to Thursday']);
+    expect(table.caption).toContain('A list, CC BY-SA 4.0');
   });
 });
 
-describe('sunTimesToMetrics', () => {
-  it('formats UTC clock times and a human day length', () => {
-    const board = sunTimesToMetrics('Reykjavik, Iceland', {
-      sunrise: '2026-06-12T02:58:11+00:00',
-      sunset: '2026-06-13T00:01:34+00:00',
-      solar_noon: '2026-06-12T13:29:52+00:00',
-      day_length: '75803'
-    });
-    expect(board.title).toBe('Sun times — Reykjavik, Iceland');
-    const byLabel = Object.fromEntries(board.tiles.map((t) => [t.label, t]));
-    expect(byLabel['Sunrise']).toMatchObject({ value: '02:58', unit: 'UTC' });
-    expect(byLabel['Sunset'].value).toBe('00:01');
-    expect(byLabel['Solar noon'].value).toBe('13:29');
-    expect(byLabel['Day length'].value).toBe('21h 3m');
+describe('public_holidays', () => {
+  it('answers without asking anyone, for a name as for a code, with the credit', async () => {
+    const urls = stubFetch(() => new Error('no network in this test'));
+    const byName = await publicHolidaysTool.execute({ country: 'Austria', year: 2027 });
+    expect(byName.content).toContain('Public holidays in Austria for 2027');
+    expect(byName.artifacts?.[0].type).toBe('data_table');
+    expect(byName.citations?.[0].url).toMatch(/^https:/);
+    expect((await publicHolidaysTool.execute({ country: 'AT', year: 2027 })).content).toBe(byName.content);
+    expect(urls).toEqual([]);
   });
 
-  it('degrades to em dashes on missing fields', () => {
-    const board = sunTimesToMetrics('Nowhere', {});
-    for (const tile of board.tiles) expect(tile.value).toBe('—');
+  it('sends the question on when the list does not reach the year, and never invents a list', async () => {
+    const out = await publicHolidaysTool.execute({ country: 'France', year: 2055 });
+    expect(out).toMatchObject({ failure: 'empty', nextStep: { routes: [{ kind: 'send', text: expect.stringContaining('official public holidays in France 2055') }] } });
+    expect(await publicHolidaysTool.execute({ country: 'Atlantis' })).toMatchObject({ failure: 'input' });
+  });
+});
+
+describe('countryFrom', () => {
+  it('reads a name whole instead of cutting it to two letters', () => {
+    expect(['Austria', 'China', 'Sweden', 'the Netherlands', 'gb', 'Turkey'].map(countryFrom)).toEqual(['AT', 'CN', 'SE', 'NL', 'GB', 'TR']);
+    expect(countryFrom('Atlantis')).toBeNull();
+    expect(countryFrom('XX')).toBeNull();
+  });
+});
+
+describe('sun_times', () => {
+  it('gives the times by the clock of the place, for a listed city without a request', async () => {
+    const urls = stubFetch(() => new Error('no network in this test'));
+    const out = await sunTimesTool.execute({ location: 'Sydney, Australia', date: '2026-12-21' });
+    expect(out.content).toContain('local time (Australia/Sydney)');
+    const tiles = (out.artifacts![0].data as { tiles: { label: string; value: string }[] }).tiles;
+    expect(tiles.find((t) => t.label === 'Sunrise')?.value).toMatch(/^05:4\d$/);
+    expect(tiles.find((t) => t.label === 'Sunset')?.value).toMatch(/^20:0\d$/);
+    expect(urls).toEqual([]);
+  });
+
+  it('says "up all day" in the far north and names the day of a sunset after midnight', () => {
+    const board = sunTimesToMetrics('Reykjavik, Iceland', '2026-06-21', sunDay(64.15, -21.94, '2026-06-21'), 'Atlantic/Reykjavik');
+    expect(board.tiles.find((t) => t.label === 'Sunset')?.value).toMatch(/^00:\d\d \(Mon\)$/);
+    expect(sunTimesToMetrics('Tromso', '2026-06-21', sunDay(69.65, 18.96, '2026-06-21'), 'Europe/Oslo').tiles[0]).toEqual({ label: 'Sun', value: 'Up all day' });
+  });
+
+  it('a place look-up that does not answer is not "no such place"', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    stubFetch(() => new Response('busy', { status: 500 }));
+    expect(await sunTimesTool.execute({ location: 'Little Harbour' })).toMatchObject({ failure: 'provider', notice: { message: expect.stringContaining('did not answer') } });
+    __resetGeocode();
+    stubFetch(() => []);
+    expect(await sunTimesTool.execute({ location: 'Little Harbour' })).toMatchObject({ failure: 'empty' });
+  });
+});
+
+describe('world_time', () => {
+  it('shows every clock of a country that has several, and one for a country that has one', async () => {
+    const urls = stubFetch(() => new Error('no network in this test'));
+    const winter = new Date('2026-01-15T12:00:00Z');
+    expect(countryClocks('US', winter).map((z) => z.label)).toEqual(expect.arrayContaining(['Honolulu', 'Los Angeles', 'Chicago', 'New York City']));
+    const japan = await worldTimeTool.execute({ location: 'Japan' });
+    expect((japan.artifacts![0].data as { zones: object[] }).zones).toEqual([{ label: 'Tokyo, Japan', tz: 'Asia/Tokyo' }]);
+    const many = await worldTimeTool.execute({ location: 'United States' });
+    expect(many.content).toMatch(/different times now/);
+    expect((await worldTimeTool.execute({ location: 'Europe/Paris' })).content).toContain('Paris (Europe/Paris)');
+    expect((await worldTimeTool.execute({ location: 'PST' })).content).toContain('America/Los_Angeles');
+    expect(urls).toEqual([]);
+  });
+});
+
+describe('zip_lookup', () => {
+  it('reads the country from its name, or from the shape of the code, and asks when neither says', async () => {
+    const urls = stubFetch(() => ({ places: [{ 'place name': 'Sampletown', state: 'Vienna', latitude: '48.2', longitude: '16.37' }] }));
+    expect((await zipLookupTool.execute({ zip: '1010', country: 'Austria' })).content).toContain('1010, Austria');
+    expect(urls[0]).toBe('https://api.zippopotam.us/at/1010');
+    await zipLookupTool.execute({ zip: 'SW1A 1AA' });
+    expect(urls[1]).toBe('https://api.zippopotam.us/gb/SW1A');
+    expect(await zipLookupTool.execute({ zip: '1010' })).toMatchObject({ failure: 'input' });
+    expect(countryOfPostcode('K1A 0B1')).toBe('CA');
+  });
+
+  it('asks the map when the code list does not answer', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    stubFetch((u) => (u.hostname === 'api.zippopotam.us' ? new Response('', { status: 500 }) : [{ lat: '52.5', lon: '13.4', display_name: '10115, Sample Quarter, Berlin, Germany', address: { country_code: 'de' } }]));
+    const out = await zipLookupTool.execute({ zip: '10115', country: 'Germany' });
+    expect(out.failure).toBeUndefined();
+    expect((out.artifacts![0].data as { rows: unknown[][] }).rows[0].slice(0, 1)).toEqual(['Sample Quarter, Berlin']);
   });
 });
 
@@ -235,7 +306,7 @@ describe('zipPlacesToTable', () => {
     const table = zipPlacesToTable('90210', 'United States', [
       { 'place name': 'Beverly Hills', state: 'California', latitude: '34.0901', longitude: '-118.4065' }
     ]);
-    expect(table.title).toBe('90210 — United States');
+    expect(table.title).toBe('90210, United States');
     expect(table.rows[0]).toEqual(['Beverly Hills', 'California', 34.0901, -118.4065]);
   });
 

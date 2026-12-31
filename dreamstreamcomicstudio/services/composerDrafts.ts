@@ -78,6 +78,8 @@ export interface ComposerDraft<A> {
   seeds: string[];
   /** Attachments that did not come back; the box says so once and clears this. */
   lost: DraftLoss[];
+  /** Sent from the box, but still waiting its turn there. Stored in front of the words, so a reload brings both back. */
+  waiting?: { text: string; attachments: A[] };
   /** Last change (ms); 0 for an empty draft. */
   at: number;
 }
@@ -137,7 +139,7 @@ const split = (key: string): { owner: string; slot: string } => {
 const isLocal = (key: string) => key.startsWith(LOCAL + SEP);
 const ownerAllowed = (owner: string) => owner === LOCAL || activeOwner === undefined || owner === activeOwner;
 const expired = (at: number, now = Date.now()) => at > 0 && now - at > DRAFT_LIMITS.maxAgeMs;
-const isBlank = (e: Entry) => !e.text && !e.attachments.length && !e.seeds.length && !e.lost.length;
+const isBlank = (e: Entry) => !e.text && !e.attachments.length && !e.seeds.length && !e.lost.length && !e.waiting;
 
 const session = (): Storage | null => {
   try {
@@ -244,7 +246,7 @@ const writeEntry = (key: string, next: Entry): void => {
 const refsOf = (key: string, entry: Entry): DraftRef[] => {
   const codec = codecs.get(key)?.current;
   const out: DraftRef[] = [];
-  for (const a of entry.attachments) {
+  for (const a of [...(entry.waiting?.attachments ?? []), ...entry.attachments]) {
     let ref: DraftRef | null = null;
     try {
       if (codec) ref = codec.toRef(a);
@@ -277,8 +279,9 @@ export const flushComposerDrafts = (): void => {
       const where = split(key);
       if (where.owner !== owner || expired(entry.at, now)) continue;
       const attachments = refsOf(key, entry);
-      if (!entry.text && !attachments.length && !entry.seeds.length) continue;
-      slots.push([where.slot, { text: entry.text, at: entry.at || now, seeds: entry.seeds.slice(-DRAFT_LIMITS.seeds), attachments }]);
+      const text = [entry.waiting?.text, entry.text].filter(Boolean).join('\n\n');
+      if (!text && !attachments.length && !entry.seeds.length) continue;
+      slots.push([where.slot, { text, at: entry.at || now, seeds: entry.seeds.slice(-DRAFT_LIMITS.seeds), attachments }]);
     }
     for (const [slot, raw] of stored.get(owner) ?? []) if (!expired(raw.at, now)) slots.push([slot, raw]);
     // Newest first; a record past the cap keeps the newest drafts that fit (one too big for storage stays on screen).
@@ -344,6 +347,12 @@ onForgetOtherIdentities((keep) => {
 
 /** A draft as it is now (a non-React reader). */
 export const readComposerDraft = <A = unknown>(scope: DraftScope): ComposerDraft<A> => readEntry(keyOf(scope)) as ComposerDraft<A>;
+
+/** Change a draft from outside its box: a question of the reader that comes back to it (services/reader/waitingAsks.ts). */
+export const changeComposerDraft = <A = unknown>(scope: DraftScope, change: (draft: ComposerDraft<A>) => ComposerDraft<A>): void => {
+  const key = keyOf(scope);
+  writeEntry(key, { ...(change(readEntry(key) as ComposerDraft<A>) as Entry), at: Date.now() });
+};
 
 /** Forget a draft (its chat was deleted). */
 export const dropComposerDraft = (scope: DraftScope): void => {

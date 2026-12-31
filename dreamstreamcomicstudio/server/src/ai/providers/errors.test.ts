@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { makeProviderError, safeClientMessage, vendorHttpError } from './errors.js';
+import { canSwitchAfter, chatFailureCode, classifyChatError, contextLimitFrom, makeProviderError, safeClientMessage, vendorHttpError } from './errors.js';
 
 describe('vendorHttpError', () => {
   const FAKE_OPENAI = `sk-proj-${'test0000'.repeat(6)}`;
@@ -216,5 +216,29 @@ describe('safeClientMessage', () => {
 
   it('uses the provided fallback when nothing is safe', () => {
     expect(safeClientMessage(undefined, 'The swarm failed. Please try again.')).toMatch(/swarm failed/i);
+  });
+});
+
+describe('a chat longer than the model can read', () => {
+  const refusals: [string, Error, number][] = [
+    ['a gateway', new Error("OpenRouter chat failed: 400 This endpoint's maximum context length is 131072 tokens. However, you requested about 150000 tokens (140000 of text input, 10000 in the output)."), 131_072],
+    ['a vendor with commas', makeProviderError(400, 'prompt is too long: 210,000 tokens > 200,000 maximum'), 200_000],
+    ['a vendor that names the count first', makeProviderError(400, 'The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).'), 1_048_576]
+  ];
+  it.each(refusals)('is told apart, with the limit, for %s', (_who, error, limit) => {
+    expect(chatFailureCode(error)).toBe('CONTEXT_TOO_LONG');
+    expect(contextLimitFrom(error)).toBe(limit);
+  });
+
+  it('is not a busy service, nor an answer size the model does not allow', () => {
+    expect(chatFailureCode(makeProviderError(429, 'Rate limit reached: limit 30000 tokens per minute, requested 40000. Reduce the length of the messages.'))).toBe('RATE_LIMITED');
+    expect(chatFailureCode(makeProviderError(400, 'max_tokens is too large: 200000. This model supports at most 16384 completion tokens.'))).not.toBe('CONTEXT_TOO_LONG');
+    expect(contextLimitFrom(new Error('failed: 400 context length exceeded'))).toBeUndefined();
+  });
+
+  it('is said in plain words with a way on; the next model in line is no cure by itself', () => {
+    const told = classifyChatError(refusals[0][1], { model: 'vendor/smart', modelName: 'Smart 2', provider: 'openrouter', byok: false, pinned: true });
+    expect(told).toMatchObject({ code: 'CONTEXT_TOO_LONG', message: 'Smart 2 cannot read a chat of this length. Use a model that reads more, or start a new chat.', action: 'switch_model', retryable: false });
+    expect(canSwitchAfter('CONTEXT_TOO_LONG')).toBe(false);
   });
 });

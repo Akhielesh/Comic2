@@ -286,8 +286,8 @@ describe('CalendarAgenda free time', () => {
       view: 'week'
     };
     render(<CalendarAgenda data={data} />);
-    const chip = screen.getByTitle(/tap to book/i);
+    const chip = screen.getByTitle('Book something in this free time');
     fireEvent.click(chip);
-    expect(screen.getByText('New event')).toBeTruthy();
+    expect(screen.getByPlaceholderText('Event title')).toBeTruthy();
   });
 });

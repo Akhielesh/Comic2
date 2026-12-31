@@ -50,8 +50,8 @@ export const useSwipe = (onSwipe: (d: Dir) => void, onTap?: () => void) => {
       onTap?.();
       return;
     }
-    // The swipe drives the game, so stop the browser turning it into a scroll/zoom.
-    e.preventDefault();
+    // The swipe drives the game, so stop the browser turning it into a scroll or a zoom.
+    if (e.cancelable) e.preventDefault();
     if (Math.abs(dx) > Math.abs(dy)) onSwipe(dx > 0 ? 'right' : 'left');
     else onSwipe(dy > 0 ? 'down' : 'up');
   };

@@ -20,6 +20,7 @@ import { withRetry } from '../utils.js';
 import { TurnStoppedError, followAbort, throwIfStopped } from '../abort.js';
 import { modelTimeoutError, retryAfterSeconds, vendorHttpError, withPartialResult } from './errors.js';
 import { watchStream } from './streamWatch.js';
+import { createToolCallStream, withCallIds } from './toolCallStream.js';
 import { coerceJson, coerceJsonOrNull } from '../jsonCoerce.js';
 import { staticModelsFor } from './staticModels.js';
 import { getProviderDef } from '../../../../shared/providers.js';
@@ -153,7 +154,7 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
             : JSON.stringify(c?.function?.arguments || {})
       }))
       .filter((c: { name: string }) => Boolean(c.name));
-    return out.length ? out : undefined;
+    return out.length ? withCallIds(out) : undefined;
   };
 
   const extractReasoning = (data: any): string | undefined => {
@@ -254,27 +255,20 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
     let model = req.model;
     let usage: ProviderUsage = {};
     let raw: any = null;
-    const toolAcc = new Map<number, { id: string; name: string; args: string }>();
-    // Some endpoints (notably Gemini's OpenAI-compat layer) omit `index` on streamed
-    // tool_calls and may pack several complete calls into one delta; track the last slot
-    // and hand out synthetic keys (far above any real index) so each call gets its own.
-    let lastToolKey = -1;
-    let synthToolKey = 1_000_000;
+    const toolAcc = createToolCallStream();
     let finishReason: GenerateTextResult['finishReason'];
     let filtered = false;
     // A failure after the stream opened arrives as an `error` object on a 200.
     let streamError: { code?: unknown; status?: unknown; type?: unknown; message?: unknown } | null = null;
 
     const buildResult = (): GenerateTextResult => {
-      const toolCalls = Array.from(toolAcc.values())
-        .filter((t) => t.name)
-        .map((t, i) => ({ id: t.id || `call_${i}_${t.name}`, name: t.name, arguments: t.args || '{}' }));
+      const toolCalls = toolAcc.calls();
       return {
         text,
         model: String(model || req.model),
         usage,
         reasoning: reasoning || undefined,
-        toolCalls: toolCalls.length ? toolCalls : undefined,
+        toolCalls,
         ...(finishReason ? { finishReason } : {}),
         raw
       };
@@ -324,25 +318,7 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
         const dr = delta?.reasoning ?? delta?.reasoning_content;
         if (typeof dr === 'string' && dr) { reasoning += dr; onDelta({ reasoning: dr }); }
         if (Array.isArray(delta?.tool_calls)) {
-          for (const tc of delta.tool_calls) {
-            let key: number;
-            if (typeof tc.index === 'number') {
-              key = tc.index;
-            } else {
-              // No `index`: start a new slot when the entry looks like the start of a call
-              // (has a name, or a new id); otherwise treat it as a continuation fragment of
-              // the previous call so split-across-deltas arguments still reassemble.
-              const last = toolAcc.get(lastToolKey);
-              const startsNew = !last || Boolean(tc.function?.name) || Boolean(tc.id && tc.id !== last.id);
-              key = startsNew ? synthToolKey++ : lastToolKey;
-            }
-            lastToolKey = key;
-            const cur = toolAcc.get(key) || { id: '', name: '', args: '' };
-            if (tc.id) cur.id = tc.id;
-            if (tc.function?.name) cur.name = tc.function.name;
-            if (typeof tc.function?.arguments === 'string') cur.args += tc.function.arguments;
-            toolAcc.set(key, cur);
-          }
+          for (const tc of delta.tool_calls) toolAcc.piece(tc);
         }
       };
 
@@ -367,7 +343,8 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
         const status = Number(e.code) || Number(e.status) || (/rate.?limit/i.test(`${e.code} ${e.type}`) ? 429 : 500);
         throw vendorHttpError(cfg.label, 'stream', status, '', JSON.stringify({ error: e }), own);
       }
-      if (filtered && !text.trim() && !toolAcc.size) {
+      // The model's own safety stop: words written before it are not a whole answer.
+      if (filtered && !toolAcc.size) {
         throw vendorHttpError(cfg.label, 'stream', 400, '', JSON.stringify({ error: { code: 'content_filter', message: 'refused' } }), own);
       }
       if (watch.expired()) throw watch.error();

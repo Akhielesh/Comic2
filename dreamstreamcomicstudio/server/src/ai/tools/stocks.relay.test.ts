@@ -5,6 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getStockQuote } from './stocks.js';
 
+vi.mock('./news.js', () => ({ fetchNews: async () => ({ items: [] }) }));
+
 const RELAY = 'https://dreamstreamstudio.ai/egress/fetch?url=';
 
 type Call = { url: string; target?: URL; headers: Headers };

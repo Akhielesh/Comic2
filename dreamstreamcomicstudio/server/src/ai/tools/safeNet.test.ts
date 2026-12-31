@@ -3,11 +3,13 @@
 // the check and the connect is closed). The lookup hook is tested directly with fake
 // resolutions; the transport against a loopback server (allowed only through a permissive
 // lookup, so the real refusal path is exercised too).
+import dgram from 'node:dgram';
+import dns from 'node:dns';
 import http from 'node:http';
 import zlib from 'node:zlib';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createSafeLookup, isPrivateAddress, pinnedFetch, requestWithLookup, type ResolvedAddress } from './safeNet.js';
+import { createSafeLookup, isPrivateAddress, nameServerResolver, pinnedFetch, requestWithLookup, type ResolvedAddress } from './safeNet.js';
 
 const lookupOnce = (
   resolve: (h: string) => Promise<ResolvedAddress[]>,
@@ -87,6 +89,45 @@ describe('createSafeLookup (the connect-time pin)', () => {
       throw Object.assign(new Error('getaddrinfo ENOTFOUND host.test'), { code: 'ENOTFOUND' });
     }, {});
     expect(r.err?.code).toBe('ENOTFOUND');
+  });
+});
+
+describe('asking the name servers', () => {
+  /** A name server that answers what it is told to, or nothing. */
+  const nameServer = async (answer: (type: number) => Buffer[] | null): Promise<{ at: string; close: () => void }> => {
+    const socket = dgram.createSocket('udp4');
+    socket.on('message', (ask, from) => {
+      const question = ask.subarray(12, ask.indexOf(0, 12) + 5);
+      const records = answer(question.readUInt16BE(question.length - 4));
+      if (!records) return;
+      const head = Buffer.from([ask[0], ask[1], 0x81, 0x80, 0, 1, 0, records.length, 0, 0, 0, 0]);
+      const said = records.map((data) => Buffer.concat([Buffer.from([0xc0, 0x0c]), question.subarray(-4), Buffer.from([0, 0, 0, 60, 0, data.length]), data]));
+      socket.send(Buffer.concat([head, question, ...said]), from.port, from.address);
+    });
+    await new Promise<void>((ok) => socket.bind(0, '127.0.0.1', ok));
+    return { at: `127.0.0.1:${socket.address().port}`, close: () => socket.close() };
+  };
+
+  it('gives every address of a name, of both kinds', async () => {
+    const both = await nameServer((type) => (type === 1 ? [Buffer.from([93, 184, 215, 14])] : [Buffer.from('26062800022000010000000000000001', 'hex')]));
+    const one = await nameServer((type) => (type === 1 ? [Buffer.from([93, 184, 215, 14])] : []));
+    expect(await nameServerResolver([both.at])('files.example.org')).toEqual([{ address: '93.184.215.14', family: 4 }, { address: '2606:2800:220:1::1', family: 6 }]);
+    expect(await nameServerResolver([one.at])('files.example.org')).toEqual([{ address: '93.184.215.14', family: 4 }]);
+    expect(await nameServerResolver([one.at])('93.184.215.14')).toEqual([{ address: '93.184.215.14', family: 4 }]);
+    both.close();
+    one.close();
+  });
+
+  it('gives up on one that never answers, and holds none of the threads other lookups need meanwhile', async () => {
+    const silent = await nameServer(() => null);
+    const from = Date.now();
+    const waiting = Array.from({ length: 12 }, () => nameServerResolver([silent.at], 700)('files.example.org').then(() => 'found', (e: NodeJS.ErrnoException) => e.code));
+    // Goes through the threads: an answer from the machine's own list of names.
+    await dns.promises.lookup('localhost');
+    expect(Date.now() - from).toBeLessThan(600);
+    expect(new Set(await Promise.all(waiting))).toEqual(new Set(['ETIMEOUT']));
+    expect(Date.now() - from).toBeLessThan(5_000);
+    silent.close();
   });
 });
 

@@ -4,12 +4,13 @@ import type { ChatRequest, ChatResponse, ChatClientContext } from '../../../apiT
 import { REFRESHABLE_TOOLS } from '../../../apiTypes.js';
 import {
   runChat,
+  answerTokenBudget,
   isStudyIntent,
-  isTripIntent,
   isTrivialChat,
   isFastLaneChat,
   needsFreshData,
   buildContextBlock,
+  filesPrompt,
   CHAT_SYSTEM_PROMPT,
   type ChatReasoningLevel,
   type ChatAttachmentInput,
@@ -23,25 +24,63 @@ import { runSwarm } from '../ai/agents/orchestrator.js';
 import { makeSwarmTool, SWARM_TOOL_NAME } from '../ai/agents/swarmTool.js';
 import { makeDelegateTool, DELEGATE_TOOL_NAME } from '../ai/agents/delegateTool.js';
 import { makeDeepResearchTool, DEEP_RESEARCH_TOOL_NAME } from '../ai/research/deepResearchTool.js';
+import {
+  makePlanTripTool,
+  PLAN_TRIP_TOOL_NAME,
+  TRIP_CALL_INPUT_TOKENS,
+  TRIP_CALL_OUTPUT_TOKENS,
+  TRIP_MODEL_CALLS,
+  type TripModels
+} from '../ai/trip/planTripTool.js';
+import { sanitizeTripContext } from '../ai/trip/tripContext.js';
+import { TRIP_TOOLKIT } from '../ai/trip/tripGuidance.js';
+import { isTripTurn, mayBeTripTurn } from '../ai/trip/tripTurn.js';
+import type { TripChatContext } from '../../../shared/trip/context.js';
 import { geoFromEdgeHeader } from '../ai/clientGeo.js';
-import { makeImageTool, imageGenAvailable, type ImageKeys } from '../ai/tools/imageGen.js';
+import { IMAGE_TOOL_NAME, OFFER_PICTURE_TOOL_NAME, makeImageTool, makeOfferPictureTool, imageGenAvailable, pictureWay, type ImageKeys } from '../ai/tools/imageGen.js';
 import { sanitizeCustomAgents } from '../ai/agents/registry.js';
 import type { AgentDefinition } from '../ai/agents/registry.js';
 import { loadCustomAgentDefinitions } from '../services/customAgents.js';
 import { pickTextModel, pickTextModelChain, pickSmartChatModel, TEXT_FALLBACK } from '../ai/autoRouter.js';
 import type { AnnotatedModel } from '../ai/catalogAnnotations.js';
 import { isSharedKeyCapped } from '../ai/providerCircuit.js';
+import {
+  AUTO_PROVIDER_ORDER,
+  chooseSource,
+  directModelId,
+  isBlindDirectModel,
+  movedNotice,
+  nextSource,
+  noSourceMessage,
+  PICTURE_SENT_EARLIER,
+  readTurnRouting,
+  sameModelElsewhere,
+  seeingDirectModel,
+  type ChosenSource,
+  type SourceKeys,
+  type TurnMove
+} from '../ai/turnSource.js';
+import type { StandIn, StandInNeed } from '../ai/standIns.js';
+import { staticModelsFor } from '../ai/providers/staticModels.js';
+import { allowedProviderFilter } from '../middleware/keys.js';
 import { wantsReferenceDocs } from '../ai/chatIntent.js';
+import { gatheredMessage } from '../ai/turnFindings.js';
 import { createTurnReport, wantsStreamV2, type SendEvent, type TurnReport } from '../ai/chatTurnReport.js';
+import { findTurnRun, openTurnRun, stopTurnRun, turnRunOf, turnStarted } from '../ai/turnLog.js';
+import { foldTurn, isRecord, readContextSummary, summaryAsReply } from '../ai/contextFold.js';
+import { contextForTurn, type TurnContext } from '../ai/contextTurn.js';
+import { privateTitle } from '../../../shared/medicines/question.js';
+import { MAX_MESSAGE_CHARS } from '../../../shared/context/limits.js';
+import { cutMiddle } from '../../../shared/context/cut.js';
 import { seedTextModelHealth, textModelHealthReport } from '../ai/textModelHealth.js';
 import { errorHandler } from '../middleware/errors.js';
 import { defaultModelForProvider } from '../ai/gateway.js';
 import { NVIDIA_TEXT_MODEL, OPENROUTER_TEXT_MODEL, OPENROUTER_SMART_TEXT_MODEL, TEXT_REQUEST_TIMEOUT_MS, JSON_TOOL_PROTOCOL_ENABLED } from '../config.js';
 import { listConnections, type ConnectionRow } from '../connectors/store.js';
 import { primaryConnectorToolNames } from '../ai/tools/connectors.js';
-import { LIVE_BOARD_INTENT, LIVE_BOARD_TOOL_NAME } from '../ai/tools/liveBoard.js';
+import { LIVE_BOARD_TOOL_NAME } from '../ai/tools/liveBoard.js';
 import type { AIProviderId, ChatMessage, MessagePart } from '../ai/providers/types.js';
-import { safeClientMessage } from '../ai/providers/errors.js';
+import { chatFailureCode, safeClientMessage } from '../ai/providers/errors.js';
 import { isTextProvider, providerLabel } from '../../../shared/providers.js';
 import { assertModelAllowedForUser } from '../services/modelAccessPolicy.js';
 import { getCatalog } from '../services/modelCatalog.js';
@@ -62,7 +101,21 @@ import { design3DStage, resolveTools, type ChatTool } from '../ai/tools/registry
 import { DESIGN3D_TOOL_NAME, readRequestDesign } from '../../../shared/design3d/index.js';
 import { stageAllows } from '../../../shared/comic/capabilities.js';
 import { boardBlock, coercePlannerBoard, parseBoardPlan, plannerSystemPrompt, tileToolCheatsheet, toLegacyPlan } from '../ai/dashboardPlanner.js';
-import { selectRelevantTools, ROUTABLE_TOOL_NAMES, PLATFORM_ROLLOUT_TOOL_NAMES } from '../../../toolCatalog.js';
+import { PLATFORM_ROLLOUT_TOOL_NAMES } from '../../../toolCatalog.js';
+import { readFollowUp } from '../ai/capability/followUp.js';
+import { chatFilesRefusal, readChatFiles, type ChatFile } from '../ai/files/chatFiles.js';
+import { makeReadFileTool } from '../ai/tools/readFile.js';
+import { withoutMaterial } from '../../../shared/files/blocks.js';
+import { ACCOUNTS, personalReads, wantsPicture, type AccountId } from '../ai/capability/intents.js';
+import { ACCOUNT_OF_TOOL, composeToolset, toolRunnable } from '../ai/capability/toolset.js';
+import { is3DDesignIntent } from '../ai/capability/design3dIntent.js';
+import { capabilityMapBlock } from '../ai/capability/capabilityMap.js';
+import { TOOLBOX_SPEC, type TurnCapability } from '../ai/capability/toolbox.js';
+import type { CapabilityState } from '../ai/capability/abilities.js';
+import { readerNotice, readerNotices } from '../ai/capability/readerNotice.js';
+import type { ToolContext } from '../ai/tools/types.js';
+import { isGoogleOAuthConfigured } from '../connectors/oauth.js';
+import { hasStudioProduct } from '../middleware/studioProduct.js';
 import { addressesPastedIn, addressesTypedIn, bindPlatformScope, platformDocsFor, platformToolContext } from '../ai/tools/platformDocs.js';
 import { buildMcpTools, MCP_LIST_BUDGET_MS } from '../ai/tools/mcpClient.js';
 import { enabledMcpConfigs } from '../services/mcpRegistry.js';
@@ -70,7 +123,8 @@ import { ALWAYS_ON_STUDIO_MCP_SERVERS, envDesignMcpServers, externalMcpEnabled }
 import { applyGuardrails } from '../ai/guardrails.js';
 import type { CapabilityNotice, McpServerConfig } from '../../../apiTypes.js';
 import { unfurlUrl } from '../ai/tools/unfurl.js';
-import { readArticle } from '../ai/tools/readArticle.js';
+import { readArticleKept } from '../ai/tools/readArticle.js';
+import { findOpenCoverage } from '../ai/tools/openCoverage.js';
 import {
   attachBillingToPayload,
   consumeAllowanceNotices,
@@ -90,6 +144,7 @@ import { spokenModelName } from '../../../shared/modelIdentity.js';
 import { hasFreeSuffix } from '../../../shared/pricing.js';
 import type { LimitExceededDetails } from '../../../shared/types/billing.js';
 import { logger } from '../lib/logger.js';
+import { askedByPerson } from '../lib/providerRest.js';
 import {
   CLIENT_MEMORY_HEADING,
   connectedAccountsWithheldNote,
@@ -121,8 +176,6 @@ import { connectorProviderConfirmed } from '../ai/privacy/providerPolicies.js';
 
 export const chatRouter = Router();
 
-const MAX_HISTORY = 40;
-const MAX_TEXT_CHARS = 24_000;
 const MAX_ATTACHMENTS = MAX_IMAGE_ATTACHMENTS;
 
 const REASONING_LEVELS: ChatReasoningLevel[] = ['none', 'low', 'medium', 'high'];
@@ -138,7 +191,7 @@ const sanitizeMessage = (raw: unknown): ChatMessage | null => {
 
   // Plain string content.
   if (typeof record.content === 'string') {
-    const text = record.content.trim().slice(0, MAX_TEXT_CHARS);
+    const text = cutMiddle(record.content.trim(), MAX_MESSAGE_CHARS);
     if (!text) return null;
     return { role, content: text };
   }
@@ -151,7 +204,7 @@ const sanitizeMessage = (raw: unknown): ChatMessage | null => {
       if (!part || typeof part !== 'object') continue;
       const p = part as Record<string, unknown>;
       if (p.type === 'text' && typeof p.text === 'string' && p.text.trim()) {
-        parts.push({ type: 'text', text: p.text.trim().slice(0, MAX_TEXT_CHARS) });
+        parts.push({ type: 'text', text: cutMiddle(p.text.trim(), MAX_MESSAGE_CHARS) });
       } else if (
         p.type === 'image_url' &&
         p.image_url &&
@@ -215,20 +268,26 @@ const withEdgeLocation = (ctx: ChatClientContext | undefined, headers: Record<st
   return location ? { ...(ctx || {}), location } : ctx;
 };
 
-type ResolvedProvider = { provider: AIProviderId; apiKey: string };
+type ResolvedProvider = ChosenSource;
 
-// Auto-selection preference when no source is pinned: the unified gateways first, then
-// the direct vendor providers in registry order.
-const AUTO_PROVIDER_ORDER: AIProviderId[] = [
-  'openrouter', 'nvidia', 'openai', 'anthropic', 'gemini', 'deepseek', 'zai', 'minimax', 'tencent', 'xai'
-];
+const providerKeysOf = (req: any): SourceKeys => (req.apiKeys?.providerKeys || {}) as SourceKeys;
+
+const freeOnlyOf = (req: any): boolean => (req.header('X-Free-Only') || '').toLowerCase() === 'true';
 
 export const resolveChatProvider = (req: any, requestedSource?: string): ResolvedProvider | null => {
+  // A client that says how the turn is routed is served by a source that works (ai/turnSource.ts), and its
+  // X-Text-* headers count for nothing: they are the comic tools' choice, not this chat's.
+  const routing = readTurnRouting(req.body, { source: requestedSource, freeOnly: freeOnlyOf(req) });
+  if (routing) {
+    const marked = messagesCarryConnectorData(Array.isArray(req.body?.messages) ? req.body.messages : []) || req.body?.contextSummary?.connectorData === true;
+    return chooseSource(routing, providerKeysOf(req), allowedProviderFilter(req), (id) => marked && unconfirmedPlatformProvider(req, id));
+  }
+
   const source = String(requestedSource || req.header('X-Text-Source') || '').trim().toLowerCase();
-  const providerKeys = (req.apiKeys?.providerKeys || {}) as Partial<Record<string, { key: string | null; byok: boolean }>>;
+  const providerKeys = providerKeysOf(req);
   const keyFor = (id: string): string | undefined => providerKeys[id]?.key || undefined;
 
-  // Honor an EXPLICITLY requested source — never silently reroute to a different provider
+  // An older client: honor an EXPLICITLY requested source, never silently reroute to a different provider
   // (sending e.g. an NVIDIA model id to OpenRouter just 404s). If the requested source has
   // no usable key, fail clearly instead so the UI can say "add a key".
   if (source && isTextProvider(source)) {
@@ -245,8 +304,12 @@ export const resolveChatProvider = (req: any, requestedSource?: string): Resolve
 };
 
 type PreparedChat = {
+  /** The room of the model and the measure of the turn (ai/contextTurn.ts). */
+  context?: TurnContext;
   resolved: ResolvedProvider;
   messages: ChatMessage[];
+  /** `messages` holds results of the unfinished answer before (ChatRequest.gathered). */
+  grounded?: true;
   model: string;
   requestedModel: string;
   reasoningLevel: ChatReasoningLevel;
@@ -262,6 +325,14 @@ type PreparedChat = {
   customAgents: AgentDefinition[];
   /** Files attached to the current turn — surfaced to the model so it can read them. */
   attachments: ChatAttachmentInput[];
+  /** The files of this chat with their words (ai/files/chatFiles.ts). In memory for this answer, never logged or kept. */
+  files?: ChatFile[];
+  /** The words of a file are in the question, so "according to the lease" has its source. */
+  fromFiles?: true;
+  /** The message is part of planning a trip; `current` is the one on this chat's board. */
+  trip?: { current?: TripChatContext };
+  /** The trip planner in `tools`: the models it may use, and how to build it again for others (the free re-plan). */
+  planTrip?: { models: TripModels; make: (models: TripModels) => ChatTool };
   /** Authenticated user — enables cross-product memory retrieval/write-back. */
   userId?: string;
   /**
@@ -295,8 +366,36 @@ type PreparedChat = {
   memoryNoQueryEmbedding?: boolean;
   /** The person asked for this pinned model and no other (ChatRequest.onlyThisModel). */
   onlyThisModel?: boolean;
+  /**
+   * What this turn can do, and what is needed to bring a tool onto the table while it runs (ai/capability). Absent
+   * when the turn has no tools or is small talk. Read only through turnCapability, which applies the turn's limits.
+   */
+  capability?: { state: CapabilityState; toolContext?: ToolContext; pictureTool: ChatTool };
+  /** What the message follows on from (ai/capability/followUp.ts): the person's own words, and whether it answers an offer. */
+  followUp?: { asked: string; follows: boolean };
+  /** False when the picked model takes no tools of its own: it gets them in words instead (jsonToolProtocol.ts). */
+  nativeTools?: boolean;
+  /** Why connected accounts stay out of this reply. The server's own words: never mixed into what the client sent. */
+  serverNote?: string;
   /** Notices about the turn's set-up, shown with the answer (a server of theirs that did not answer). */
   prepNotices?: CapabilityNotice[];
+  /** The source or model that was chosen could not take this turn: who, and why. Said with the answer. */
+  moves?: TurnMove[];
+  /** The turn runs on the person's own key. */
+  ownKey?: boolean;
+  /**
+   * Another service may finish the turn when this one fails. Unset when Settings keeps the chat on one provider, when
+   * only the picked model may answer, and for a client that does not say how it routes.
+   */
+  mayMove?: {
+    preferred?: AIProviderId;
+    /** Nothing paid may take over: Free only, or a free model was picked. */
+    freeOnly: boolean;
+    /** Does the conversation carry, or may it carry, something from a connected account? */
+    mayCarryConnected: () => Promise<boolean>;
+  };
+  /** The name a person knows a model by, once the catalog has loaded. */
+  nameOf?: (model: string) => string | undefined;
 };
 
 /** What prepareChat decided about connected-account content for one turn (see ai/privacy/connectorData.ts). */
@@ -335,23 +434,22 @@ const connectorTurn = (p: { connectorPrivacy?: ConnectorTurnPrivacy }): boolean 
 /**
  * A turn that withholds connected content (a free turn, or an unconfirmed direct provider): connector
  * tools out, the connector context block off, the client-composed memory block stripped, and
- * (connections confirmed) a note so the model explains instead of guessing. `provider` names the
+ * (connections confirmed) this note so the model explains instead of guessing. `provider` names the
  * unconfirmed direct provider, when that is the reason.
  */
-const withheldSystemPrompt = (
-  systemPrompt: string | undefined,
-  hasConnections: boolean | null,
-  freeOnly: boolean,
-  provider?: string
-): string | undefined =>
-  hasConnections === true ? [systemPrompt, connectedAccountsWithheldNote(freeOnly, provider)].filter(Boolean).join('\n\n') : systemPrompt;
+const withheldNote = (hasConnections: boolean | null, freeOnly: boolean, provider?: string): string | undefined =>
+  hasConnections === true ? connectedAccountsWithheldNote(freeOnly, provider) : undefined;
+
+/** The client's standing instructions with the server's note after them, for runs that take one text (swarm, recipes). */
+export const promptWithNote = (p: { systemPrompt?: string; serverNote?: string }): string | undefined =>
+  [p.systemPrompt, p.serverNote].filter(Boolean).join('\n\n') || undefined;
 
 /**
  * A direct provider (not OpenRouter) used through the PLATFORM key whose data terms the owner has not
  * confirmed for connected accounts (ai/privacy/providerPolicies.ts, CONNECTOR_PROVIDERS_CONFIRMED):
  * fail closed — nothing derived from connected content goes to it. A user's own key is their account.
  */
-const unconfirmedPlatformProvider = (req: any, provider: string): boolean => {
+export const unconfirmedPlatformProvider = (req: any, provider: string): boolean => {
   if (provider === 'openrouter') return false;
   const byok = Boolean(
     (req.apiKeys?.providerKeys as Partial<Record<string, { byok?: boolean }>> | undefined)?.[provider]?.byok
@@ -365,7 +463,20 @@ type PrepResult = { error: { status: number; body: unknown } } | { prepared: Pre
 const policyAdvisoryLogged = new Set<string>();
 
 /** The messages of a chat request, or why it cannot be answered. No lookups: a stream opens after this. */
-const readTurnMessages = (body: Partial<ChatRequest>): { error: { status: number; body: unknown } } | { incoming: ChatRequest['messages']; messages: ChatMessage[] } => {
+type ReadTurn = {
+  /** What the page sent. Its summary of older messages stands first, as the reply it is a record of. */
+  incoming: ChatRequest['messages'];
+  /** What the model reads: a record of the older messages, when there is one, then the newest word for word. */
+  messages: ChatMessage[];
+  /** Messages this request shortened itself (ai/contextFold.ts). */
+  folded: number;
+  /** There is a record in front, so replies of this chat came before. */
+  earlier: boolean;
+  /** The question was longer than one message may be. */
+  cutQuestion: boolean;
+};
+
+const readTurnMessages = (body: Partial<ChatRequest>): { error: { status: number; body: unknown } } | ReadTurn => {
   const incoming = Array.isArray(body.messages) ? body.messages : [];
   const latestContent = incoming.at(-1)?.content;
   const exceedsCount = (Array.isArray(latestContent) && latestContent.filter(p => p?.type === 'image_url').length > MAX_IMAGE_ATTACHMENTS)
@@ -376,15 +487,24 @@ const readTurnMessages = (body: Partial<ChatRequest>): { error: { status: number
   if (exceedsCount || chars > MAX_INLINE_ATTACHMENT_CHARS) {
     return { error: { status: 400, body: { error: { message: 'Attach up to ten files and keep the total under 6 MB.' } } } };
   }
-  const messages = incoming.map(sanitizeMessage).filter((m): m is ChatMessage => m !== null).slice(-MAX_HISTORY);
+  const filesRefused = chatFilesRefusal(body.files);
+  if (filesRefused) return { error: { status: 400, body: { error: { message: filesRefused } } } };
+  // Older messages are never dropped without a word: they travel as a record in front (ai/contextFold.ts).
+  const summary = readContextSummary(body.contextSummary);
+  const { messages, folded, earlier } = foldTurn(
+    incoming.map((raw) => ({ message: sanitizeMessage(raw), pinned: raw?.pinned === true })).filter((r): r is { message: ChatMessage; pinned: boolean } => r.message !== null),
+    summary
+  );
+  const cutQuestion = [latestContent].flat().some((part) => (typeof part === 'string' ? part : part && 'text' in part ? part.text : '')?.length > MAX_MESSAGE_CHARS);
 
-  if (messages.length === 0) {
+  if (messages.length === 0 || isRecord(messages[messages.length - 1])) {
     return { error: { status: 400, body: { error: { message: 'At least one message is required.' } } } };
   }
   if (messages[messages.length - 1].role !== 'user') {
     return { error: { status: 400, body: { error: { message: 'The last message must be from the user.' } } } };
   }
-  return { incoming, messages };
+  // The privacy checks read `incoming`: a summary that came from connected accounts counts as the replies it stands for.
+  return { incoming: summary ? [summaryAsReply(summary), ...incoming] : incoming, messages, folded, earlier, cutQuestion };
 };
 
 /**
@@ -412,6 +532,8 @@ const startTurnLookups = (req: any, body: Partial<ChatRequest>, provider: string
 
 /** Tools offered to the model in one turn: every spec rides on every call of the tool loop. */
 const MAX_MODEL_TOOLS = 14;
+/** One of them is open_toolbox, which brings the others (ai/capability/toolbox.ts). */
+const MAX_MENU_TOOLS = MAX_MODEL_TOOLS - 1;
 /** Room kept for the tools of the person's own MCP servers. */
 const MCP_MIN_TOOLS = 6;
 
@@ -431,64 +553,67 @@ const closestTools = (tools: ChatTool[], text: string, max: number): ChatTool[] 
     .map((x) => x.tool);
 };
 
-// 3D design intent. When a message asks for a physical thing in 3D, build_3d_design is put on the table even if
-// the keyword router gave its slots away: "design a desk lamp" names no keyword of the tool. Kept specific, so it
-// does not fire on everyday chat: either the words for it in a message that asks for something to be made or
-// shown, or a making verb followed in the same sentence by a thing you could hold. Nouns that usually mean
-// something else (table, case, frame, part, tool, model) are not listed.
-//
-// The words alone are not a request. "How does 3D printing work?", "is it better in 3D?" and "what does CAD stand
-// for?" are questions about the subject, and a design turn leaves the fast lane, which takes more of a person's
-// allowance than the question needs.
-const DESIGN_3D_WORDS = /\b(?:3-?d|three[- ]dimensional|holograms?|holographic|exploded[- ]view|cad (?:model|drawing|design|file)s?)\b/i;
-// Things called 3D that are not a design ("a 3D printer", "3D movies"): taken out first.
-const NOT_A_3D_DESIGN = /\b3-?d[- ](?:print(?:er|ers|ing)|scann(?:er|ers|ing)|movies?|films?|tvs?|televisions?|glasses|cinemas?|games?|audio|sound|touch|secure|animations?|graphics)\b/gi;
-// Asking for it: a making verb, a showing verb, the frame of a request, or the thing named as what is wanted
-// ("3D model of a drone", "a gearbox in 3D").
-const MAKING_VERB =
-  /\b(?:mak(?:e|ing)|creat(?:e|ing)|build(?:ing)?|design(?:ing)?|draw|sketch(?:ing)?|render|visuali[sz](?:e|ing)|generat(?:e|ing)|produc(?:e|ing)|prototyp(?:e|ing)|construct(?:ing)?|mock(?:ing)?[- ]?up)\b|\bmodel (?:it|this|that|these|those|me)\b/i;
-const ASKS_FOR_IT =
-  /\b(?:show|display|turn|convert|put|open)\b(?! (?:me |us )?(?:how|why|what|when|where|whether|if)\b)|\b(?:i want|i need|we want|we need|i(?:'d| would) (?:like|love)|can you|could you|would you|will you|can i|could i|may i|let'?s|let me|give me|help me|please|pls|looks? like)\b|\b(?:models?|views?|designs?|render(?:ing)?s?|drawings?|mock[- ]?ups?|prototypes?|blueprints?|versions?|holograms?) (?:of|for)\b|\b(?:in|into|as) (?:a )?(?:3-?d|three dimensions|cad|hologram)\b/i;
-// Asking about it instead: an explanation, a yes-or-no question, a comparison, something to learn or to buy.
-const ASKS_ABOUT_IT =
-  /^\s*(?:is|are|was|were|does|do|did|has|have|should|which|when|where)\b|\b(?:explain|describe|define|tell me (?:about|how|why|what)|what(?:'s| is| are| was| were| does| do)|how (?:does|do|did|is|are|was|were)|why|who|difference between|meaning of|history of|stands? for|learn(?:ing)?|teach|tutorials?|courses?|recommend|best|should i|buy(?:ing)?)\b/i;
-// A question that is still a request: "how do I make a 3D model of my house?", "can you explain it, then build one?".
-const ASKS_HOW_TO_MAKE =
-  /\b(?:how (?:do|can|could|would|should) (?:i|we|you)|help me|can you|could you|would you|please)\b[^.?!\n]{0,40}?\b(?:make|create|build|design|draw|sketch|render|visuali[sz]e|generate|prototype|model)\b/i;
-const asksFor3D = (text: string): boolean => (ASKS_ABOUT_IT.test(text) ? ASKS_HOW_TO_MAKE.test(text) : MAKING_VERB.test(text) || ASKS_FOR_IT.test(text));
-// "CAD" alone counts too, except where it is the Canadian dollar ("100 usd to cad", "the price in CAD").
-const CAD_WORD = /\bcad\b/i;
-const CAD_AS_MONEY = /[$€£¥]|\d\s?cad\b|\b(?:usd|eur|gbp|aud|inr|jpy|dollars?|currenc(?:y|ies)|exchange|pric(?:e|es|ed|ing)|costs?|worth|salary|tax(?:es)?)\b/i;
-// Where a listed thing is software or money ("machine learning", "search engine", "housing market"): taken out first.
-const NOT_A_THING =
-  /\b(?:machine[- ]learning|(?:virtual|state) machines?|(?:search|recommendation|game|rendering|rules|query) engines?|device (?:drivers?|management)|housing (?:market|prices?|costs?|data)|(?:tax|income|tournament) brackets?|keyboard shortcuts?|(?:help|service) desk|car (?:loans?|insurance|payments?|rentals?))\b/gi;
-// What is being made lives on a screen or a page, whatever it is about ("an app for my drone", "a story about a robot").
-const SCREEN_WORK =
-  '\\b(?:apps?|applications?|web ?(?:sites?|pages?)|landing pages?|dashboards?|logos?|apis?|databases?|games?|simulat(?:or|ion)s?|stor(?:y|ies)|comics?|essays?|poems?|scripts?|programs?|software|spreadsheets?|presentations?)\\b';
-const MAKES_A_THING = new RegExp(
-  '\\b(?:design(?:ing)?|build(?:ing)?(?! quality)|model(?:l?ing)?(?! (?:of|year|number|name)\\b)|prototyp(?:e|ing)|mock(?:ing)?[- ]?up|sketch(?:ing)?|visuali[sz](?:e|ing))\\b' +
-    `(?:(?!${SCREEN_WORK})[^.?!\\n]){0,60}?` +
-    '\\b(?:drones?|quadcopters?|robots?|enclosures?|housings?|brackets?|chassis|gadgets?|devices?|machines?|mechanisms?|furniture|chairs?|desks?|shel(?:f|ves)|lamps?|vehicles?|cars?|bikes?|rockets?|engines?|gearbox(?:es)?|keyboards?|speakers?|headsets?|bottles?|mugs?)\\b' +
-    `(?![^.?!\\n]{0,30}${SCREEN_WORK})`,
-  'i'
-);
+/** The image keys the person saved themselves; the platform's own are left out. */
+const ownImageKeys = (req: any, keys: ImageKeys): ImageKeys => ({
+  ...keys,
+  geminiKey: hasByokForProvider(req, 'gemini') ? keys.geminiKey : undefined,
+  ideogramKey: hasByokForProvider(req, 'ideogram') ? keys.ideogramKey : undefined,
+  pixazoKey: hasByokForProvider(req, 'pixazo') ? keys.pixazoKey : undefined
+});
 
-export const is3DDesignIntent = (text: string): boolean => {
-  if (!text) return false;
-  const said = text.replace(NOT_A_3D_DESIGN, ' ');
-  const names3D = DESIGN_3D_WORDS.test(said) || (CAD_WORD.test(said) && !CAD_AS_MONEY.test(said));
-  if (names3D && asksFor3D(said)) return true;
-  return MAKES_A_THING.test(text.replace(NOT_A_THING, ' '));
+/**
+ * What the engine needs to bring a tool onto the table while the turn runs. Built from the plan that will really run,
+ * so a turn moved to free models after its usage ran out opens nothing that plan leaves out. A tool the turn may not
+ * use is null, whoever asks for it by name:
+ *   - nothing that reads an account this person has not linked, and no account tool at all on a turn that withholds them;
+ *   - no tool that runs paid models of its own (the agent team, helpers, deep research, the trip planner): those are
+ *     offered by prepareChat alone, inside the turn's hold;
+ *   - a new picture only the way this turn draws one, and by a key of theirs only when they asked for a picture.
+ */
+export const turnCapability = (p: PreparedChat): TurnCapability | undefined => {
+  if (!p.capability) return undefined;
+  const { state, toolContext, pictureTool } = p.capability;
+  const mayUse = (name: string): boolean => {
+    if (PAID_META_TOOLS.has(name) || name === PLAN_TRIP_TOOL_NAME || isConnectorMcpToolName(name)) return false;
+    if (isConnectorToolName(name) && state.withheld) return false;
+    if (name === 'connected_data_search') return state.linked.length > 0;
+    const account = ACCOUNT_OF_TOOL[name];
+    if (account && !state.linked.includes(account)) return false;
+    if (name === LIVE_BOARD_TOOL_NAME) return state.boards;
+    if (PLATFORM_ROLLOUT_TOOL_NAMES.includes(name)) return state.drafts;
+    if (name === DESIGN3D_TOOL_NAME) return state.design3d;
+    return toolRunnable(name);
+  };
+  return {
+    state,
+    asked: p.followUp?.asked ?? latestUserText(p.messages),
+    resolve: (name) => {
+      if (name === pictureTool.name) return pictureTool;
+      return mayUse(name) ? (resolveTools([name], toolContext)[0] ?? null) : null;
+    }
+  };
+};
+
+/** The newest message a person typed, as text, without the words of the books and files that came with it. */
+const latestUserText = (messages: ChatMessage[]): string => {
+  const last = [...messages].reverse().find((m) => m.role === 'user');
+  return last ? withoutMaterial(textOf(last)) : '';
 };
 
 // Shared request validation + resolution for both the JSON and streaming handlers.
 // Exported so sibling routes (e.g. /api/recipes) resolve provider, model, billing
 // context and user memory identically instead of duplicating that logic.
-export const prepareChat = async (req: any): Promise<PrepResult> => {
+// `openrouterOnly`: what is about to run works there alone (a recipe), so a turn routed elsewhere moves to it.
+export const prepareChat = async (req: any, opts: { openrouterOnly?: boolean } = {}): Promise<PrepResult> => {
   const body = (req.body || {}) as Partial<ChatRequest> & { source?: string };
 
-  const resolved = resolveChatProvider(req, body.source);
+  const routing = readTurnRouting(body, { source: body.source, freeOnly: freeOnlyOf(req) });
+  let resolved = resolveChatProvider(req, body.source);
   if (!resolved) {
+    if (routing) {
+      const { message, ...details } = noSourceMessage(routing, allowedProviderFilter(req));
+      return { error: { status: 503, body: { error: { message, code: 'MISSING_CHAT_API_KEY', ...(details.source ? { details } : {}) } } } };
+    }
     // Source-aware message: if the user pinned a source we couldn't honor, say so
     // explicitly rather than the generic "needs a key" (which hid the real cause).
     const requestedSource = String(body.source || req.header('X-Text-Source') || '').trim().toLowerCase();
@@ -508,7 +633,49 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
 
   const read = readTurnMessages(body);
   if ('error' in read) return read;
-  const { incoming, messages } = read;
+  const { incoming } = read;
+  let { messages } = read;
+
+  // Who takes the turn, when what was chosen cannot (ai/turnSource.ts). Decided before anything is looked up or held,
+  // so the price, the free-model rules and the connected-account rules are those of the model that will really run.
+  const strictModel = body.onlyThisModel === true && typeof body.model === 'string' && Boolean(body.model.trim());
+  const moves: TurnMove[] = resolved.moved ? [{ reason: resolved.moved.reason, source: resolved.moved.from }] : [];
+  const openrouterKey = providerKeysOf(req).openrouter?.key;
+  if (opts.openrouterOnly && routing && openrouterKey && resolved.provider !== 'openrouter' && !routing.locked && !strictModel) {
+    if (!moves.length) moves.push({ reason: 'gateway', source: resolved.provider });
+    resolved = { provider: 'openrouter', apiKey: openrouterKey };
+  }
+  let requestedModel = (typeof body.model === 'string' ? body.model.trim() : '') || (routing ? '' : (req.header('X-Text-Model') || '').trim());
+  // The model was picked on another service: the same one under this service's name, when it has it.
+  const carriedModel = routing && requestedModel && routing.asked && routing.asked !== resolved.provider ? requestedModel : '';
+  if (carriedModel && resolved.provider !== 'openrouter') requestedModel = directModelId(resolved.provider, carriedModel) ?? '';
+  const pictures = picturesIn(messages);
+  /** Older pictures are left out for a model that cannot see them; the model and the person are both told. */
+  const goOnWithoutOlderPictures = (model: string) => {
+    messages = withoutPictures(messages);
+    moves.push({ reason: 'without-picture', model });
+  };
+  if (routing && pictures.any && resolved.provider !== 'openrouter') {
+    const runs = requestedModel || (resolved.provider === 'nvidia' ? NVIDIA_TEXT_MODEL : defaultModelForProvider(resolved.provider) || '');
+    if (runs && isBlindDirectModel(resolved.provider, runs)) {
+      const from = resolved.provider;
+      const seeing = strictModel ? undefined : seeingDirectModel(from);
+      if (!pictures.latest) goOnWithoutOlderPictures(runs);
+      else if (seeing) {
+        moves.push({ reason: 'blind', model: runs, source: from });
+        requestedModel = seeing;
+      } else {
+        // The same purse first; the reply says whose it was when it is the other one.
+        const keys = providerKeysOf(req);
+        const other = { not: [from], freeOnly: routing.freeOnly, preferred: routing.preferred, sees: true };
+        const next = strictModel || routing.locked ? null : nextSource(keys, { ...other, sameBilling: keys[from]?.byok === true }) ?? nextSource(keys, other);
+        if (!next) return { error: { status: 400, body: { error: { message: CANNOT_SEE_PICTURES, code: 'MODEL_NO_VISION' } } } };
+        moves.push({ reason: 'blind', model: runs, source: from });
+        resolved = next;
+        requestedModel = '';
+      }
+    }
+  }
   const lookups = startTurnLookups(req, body, resolved.provider);
 
   // The latest user message, flattened to text — drives web-search gating, tool routing
@@ -521,6 +688,15 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
         ? lastUserMessage!.content.map((p) => ('text' in p ? p.text : '')).join(' ')
         : '';
 
+  // The files of this chat, with the words the person's browser took out of them. Held for this answer only.
+  const readFiles = await readChatFiles(body.files);
+  if ('error' in readFiles) return { error: { status: 400, body: { error: { message: readFiles.error } } } };
+  const chatFiles = readFiles.files;
+  /** What the person asks for, without the words of the books and files that came with it: a file must not choose the tools. */
+  const askedNow = withoutMaterial(lastUserText);
+  /** The answer may stand on a file: one that came with this message, or whose passages are in it. */
+  const fromFiles = chatFiles.some((f) => f.parts.length > 0 && (f.fresh || lastUserText.includes(f.name)));
+
   // The question may be in the message before ("yes, look it up").
   const recentUserText = messages
     .filter((m) => m.role === 'user')
@@ -528,11 +704,25 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     .map((m) => (typeof m.content === 'string' ? m.content : m.content.map((p) => ('text' in p ? p.text : '')).join(' ')))
     .join('\n');
 
+  // "Yes, do it" means the offer it accepts and the question behind that: the tools, the model and the deadline of this
+  // turn all read the same answer (ai/capability/followUp.ts). `asked` holds only the person's own words.
+  const askedMessages = messages.map((m) => (m.role === 'user' ? { role: m.role, content: withoutMaterial(textOf(m)) } : m));
+  const followUp = readFollowUp(askedMessages);
+  const smallTalk = isTrivialChat(askedNow) && !followUp.follows && !chatFiles.some((f) => f.fresh);
+
+  // Is the message part of planning a trip? Read from their last few messages and the trip on this chat's board, so an
+  // answer to a question card or "make it 7 nights" counts (ai/trip/tripTurn.ts).
+  const trip = sanitizeTripContext(body.trip);
+  const tripTurn = isTripTurn(askedMessages.filter((m) => m.role === 'user').slice(-4).map(textOf), trip);
+  // Not surely: another language, a place and some days, or something they say of themselves with a trip on the board.
+  const mayBeTrip = !tripTurn && !smallTalk && mayBeTripTurn([askedNow], trip);
+
   // Does this turn carry attachments (images/files)? Those want the strong, multimodal path,
   // so they never take the fast lane even if the prompt text reads simple.
   const hasAttachmentParts =
     messages.some((m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url')) ||
-    (Array.isArray(body.attachments) && body.attachments.length > 0);
+    (Array.isArray(body.attachments) && body.attachments.length > 0) ||
+    chatFiles.some((f) => f.parts.length > 0);
 
   // build_3d_design (CHAT_3D_DESIGN: off | admins | all, docs/infrastructure/ENV_MATRIX.md). The role is looked up
   // only when the stage asks for it. Left out: the tool is not routed and a design in the request is ignored.
@@ -541,15 +731,15 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // The 3D design this chat already shows (ChatRequest.design3d), read as data: a safe scene, or nothing when it
   // is not a design or is too long to carry. With one, or with a message that asks for one, the turn is a design turn.
   const design3d = design3dOn ? readRequestDesign(body.design3d) : null;
-  const design3dTurn = design3dOn && (design3d !== null || is3DDesignIntent(lastUserText));
+  const design3dTurn = design3dOn && (design3d !== null || is3DDesignIntent(followUp.asked));
 
   // Connected-account privacy: does the history already carry connector content (provenance markers,
   // connector tool calls/results, the connector context block, or — for the plain text today's client
   // sends — an earlier reply the server's provenance store recorded as connected content)? And the
   // user's connections, looked up once (the same lookup the connector tool routing below always made;
   // null = lookup failed). The store lookup starts now and runs alongside the model resolution below.
-  const markedHistory = messagesCarryConnectorData(incoming);
-  const priorAssistantTurn = messages.some((m) => m.role === 'assistant');
+  const markedHistory = messagesCarryConnectorData(incoming) || chatFiles.some((f) => f.connected);
+  const priorAssistantTurn = read.earlier || messages.some((m) => m.role === 'assistant');
   // A direct provider on the platform key the owner has not confirmed for connected accounts is
   // treated like a free turn below (fail closed), so its history is checked the same way.
   const unconfirmedProvider = unconfirmedPlatformProvider(req, resolved.provider);
@@ -567,12 +757,11 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   const freeFallbackBlocked = async (): Promise<boolean> =>
     markedHistory || (await knownHistoryLookup) || (priorAssistantTurn && ((await connectorRows())?.length ?? 0) > 0);
 
-  const requestedModel = (typeof body.model === 'string' ? body.model.trim() : '') || (req.header('X-Text-Model') || '').trim();
   // Free-only is a user choice (header). When ON we use the cooldown-aware FREE chain (slower
   // but free). When OFF (the default) the chat leads with a FAST, capable, cheap model rather
   // than a free one — free models are 10-30x slower (9-22s vs ~1s) and frequently 429/404,
   // which is why chats felt slow and "stuck on gpt-4o-mini". gemini-2.5-flash answers in ~0.7s.
-  const freeOnly = (req.header('X-Free-Only') || '').toLowerCase() === 'true';
+  const freeOnly = freeOnlyOf(req);
   // When the SHARED platform key is in a spend-cap cooldown (a recent 403/402 opened the
   // circuit breaker), every paid model draws that key and would fail — so the auto paths
   // below route to FREE models instead of a total outage. Scoped to the platform key: a
@@ -586,6 +775,79 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   const directDefault = resolved.provider !== 'openrouter' && resolved.provider !== 'nvidia'
     ? defaultModelForProvider(resolved.provider)
     : undefined;
+  // Capability guard: a pinned special-purpose model (safety classifier, code-apply
+  // engine, request router, media model) can never hold a conversation, and a model
+  // without image input can't see attached images. Another model takes the turn, and the reply
+  // says so; with "only this model" (or a client that does not say how it routes) it fails fast
+  // with an actionable message instead of streaming provider errors or moderation labels back as "chat".
+  // A pinned model the catalog prices at $0 is a free model even without the `:free` suffix.
+  let pinnedFree = false;
+  /** False: the catalog says the picked model takes no tools, so they reach it in words. */
+  let nativeTools: boolean | undefined;
+  /** A free model was picked and cannot take this turn: only another free one may. */
+  let staysFree = false;
+  if (requestedModel && resolved.provider === 'openrouter') {
+    try {
+      const { models: catalogModels } = await getCatalog();
+      if (carriedModel) {
+        const same = catalogModels.find((m) => sameModelElsewhere(m.id, carriedModel));
+        // Under Free only a paid model picked on another service does not come along.
+        requestedModel = same && !(freeOnly && same.costClass !== 'free_verified') ? same.id : '';
+      }
+      // A variant (`:nitro`, `:online`, …) is checked as its base model (see catalogEntryFor).
+      const entry = requestedModel ? catalogEntryFor(catalogModels, requestedModel) : undefined;
+      if (entry) {
+        pinnedFree = entry.costClass === 'free_verified';
+        if (entry.capabilities?.tools === false) nativeTools = false;
+        const letAnotherAnswer = (reason: TurnMove['reason']) => {
+          moves.push({ reason, model: requestedModel });
+          staysFree = pinnedFree;
+          pinnedFree = false;
+          nativeTools = undefined;
+          requestedModel = '';
+        };
+        const mayMove = routing !== null && !strictModel;
+        const fit = productFitForModel(entry, 'chat_studio');
+        if (!fit.allowed) {
+          if (mayMove) letAnotherAnswer('not-chat');
+          else {
+            return {
+              error: {
+                status: 400,
+                body: {
+                  error: {
+                    message: `${fit.blockedReason} Pick a chat model from the Model Library (or leave the model on Auto).`,
+                    code: 'MODEL_NOT_CHAT_CAPABLE'
+                  }
+                }
+              }
+            };
+          }
+        } else if (pictures.any && !entry.capabilities.vision) {
+          if (routing && !pictures.latest) goOnWithoutOlderPictures(requestedModel);
+          else if (mayMove) letAnotherAnswer('blind');
+          else {
+            return {
+              error: {
+                status: 400,
+                body: {
+                  error: {
+                    message: routing
+                      ? CANNOT_SEE_PICTURES
+                      : `${requestedModel} cannot read images. Switch to a vision-capable model (filter the Model Library by "image input") or remove the attachment.`,
+                    code: 'MODEL_NO_VISION'
+                  }
+                }
+              }
+            };
+          }
+        }
+      }
+    } catch {
+      /* catalog unavailable — never block chat on a metadata lookup */
+      if (carriedModel) requestedModel = '';
+    }
+  }
   let model = requestedModel || (resolved.provider === 'nvidia'
     ? NVIDIA_TEXT_MODEL
     : directDefault
@@ -594,55 +856,6 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
         ? await pickTextModel({ preferFree: true, prefer: (m) => (m.supportedParameters || []).includes('tools') })
         : OPENROUTER_TEXT_MODEL);
   if (resolved.provider === 'nvidia' && !model.includes('/')) model = NVIDIA_TEXT_MODEL;
-
-  // Capability guard: a pinned special-purpose model (safety classifier, code-apply
-  // engine, request router, media model) can never hold a conversation, and a model
-  // without image input can't see attached images. Fail fast with an actionable
-  // message instead of streaming provider errors or moderation labels back as "chat".
-  // A pinned model the catalog prices at $0 is a free model even without the `:free` suffix.
-  let pinnedFree = false;
-  if (requestedModel && resolved.provider === 'openrouter') {
-    try {
-      const { models: catalogModels } = await getCatalog();
-      // A variant (`:nitro`, `:online`, …) is checked as its base model (see catalogEntryFor).
-      const entry = catalogEntryFor(catalogModels, requestedModel);
-      if (entry) {
-        pinnedFree = entry.costClass === 'free_verified';
-        const fit = productFitForModel(entry, 'chat_studio');
-        if (!fit.allowed) {
-          return {
-            error: {
-              status: 400,
-              body: {
-                error: {
-                  message: `${fit.blockedReason} Pick a chat model from the Model Library (or leave the model on Auto).`,
-                  code: 'MODEL_NOT_CHAT_CAPABLE'
-                }
-              }
-            }
-          };
-        }
-        const hasImageParts = messages.some(
-          (m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url')
-        );
-        if (hasImageParts && !entry.capabilities.vision) {
-          return {
-            error: {
-              status: 400,
-              body: {
-                error: {
-                  message: `${requestedModel} cannot read images. Switch to a vision-capable model (filter the Model Library by "image input") or remove the attachment.`,
-                  code: 'MODEL_NO_VISION'
-                }
-              }
-            }
-          };
-        }
-      }
-    } catch {
-      /* catalog unavailable — never block chat on a metadata lookup */
-    }
-  }
 
   // Decision (gate S9): the legacy plan list is ADVISORY for chat. It only knows bare Gemini ids, so
   // enforcing it would refuse every OpenRouter model, Auto included. What actually governs a
@@ -681,21 +894,34 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     !hasAttachmentParts &&
     // Study/trip prompts get tool-grounded guidance later in prepareChat that assumes the
     // strong path — keep them off the fast lane so the model tier and that guidance agree.
-    !isStudyIntent(lastUserText) &&
-    !isTripIntent(lastUserText) &&
+    !isStudyIntent(askedNow) &&
+    !tripTurn &&
+    !(trip && mayBeTrip) &&
     // A design turn writes a whole object as parts with sizes (or changes one): the strong path too, however
     // short the message reads ("can you make the arms longer?").
     !design3dTurn &&
-    isFastLaneChat(lastUserText);
+    // An answer to an offer needs the tools of what it answers.
+    !followUp.follows &&
+    isFastLaneChat(askedNow);
 
   const onlyThisModel = body.onlyThisModel === true && Boolean(requestedModel);
+  // The shared key takes no paid model for a while: a picked one would fail on every try until then, so a free model
+  // answers when there is one (and the chat may go to it).
+  if (routing && requestedModel && !strictModel && !pinnedFree && !hasFreeSuffix(requestedModel) && sharedKeyCapped && !(await freeFallbackBlocked())) {
+    const free = await pickTextModelChain({ preferFree: true, ...seesPictures, freeOnly: true, max: 1 }).catch(() => [] as string[]);
+    if (free.some((id) => id !== TEXT_FALLBACK)) {
+      moves.push({ reason: 'capped', model: requestedModel });
+      requestedModel = '';
+      nativeTools = undefined;
+    }
+  }
   let fallbackModels: string[] | undefined;
   let cappedFree = false;
   if (resolved.provider === 'openrouter') {
     if (requestedModel) {
       // Pinned model: keep it primary; add the cheap paid net (unless free-only, or only this model).
       fallbackModels = onlyThisModel || freeOnly || model === TEXT_FALLBACK ? [model] : [model, TEXT_FALLBACK];
-    } else if (freeOnly) {
+    } else if (freeOnly || staysFree) {
       // Free-only: cooldown-aware FREE chain (a free model that just failed is skipped so we
       // don't re-pay its ~15-20s fallback latency).
       const chain = await pickTextModelChain({
@@ -712,7 +938,9 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
             status: 400,
             body: {
               error: {
-                message: 'No free model that can see pictures is available right now. Turn off Free only for this message, or remove the picture.',
+                message: staysFree && !freeOnly
+                  ? 'No free model that can see pictures is available right now. Allow a paid model for this message, or remove the picture.'
+                  : 'No free model that can see pictures is available right now. Turn off Free only for this message, or remove the picture.',
                 code: 'NO_FREE_VISION_MODEL'
               }
             }
@@ -728,6 +956,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
       // Never for a conversation that carries (or may carry) connected-account content: that
       // turn keeps its paid chain and a capacity failure is reported honestly.
       cappedFree = true;
+      if (routing) moves.push({ reason: 'capped' });
       const chain = await pickTextModelChain({
         preferFree: true,
         prefer: (m) => (m.supportedParameters || []).includes('tools'),
@@ -737,7 +966,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
       }).catch(() => [] as string[]);
       fallbackModels = chain.length ? chain : [model];
       model = fallbackModels[0] || model;
-    } else if (!isTrivialChat(lastUserText) && !fastLane) {
+    } else if ((tripTurn || !smallTalk) && !fastLane) {
       // Complexity-tiered (DEFAULT for real questions): anything past a greeting / thanks /
       // bare arithmetic (and not a fast-lane knowledge question) leads with a STRONG,
       // tool-capable model so multi-step tool use,
@@ -765,7 +994,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   const historyKnown = await knownHistoryLookup;
   const historyConnectorData = markedHistory || historyKnown;
   const freeTurn =
-    resolved.provider === 'openrouter' && ((freeOnly && !requestedModel) || pinnedFree || cappedFree || isFreeModelId(model));
+    resolved.provider === 'openrouter' && ((freeOnly && !requestedModel) || pinnedFree || staysFree || cappedFree || isFreeModelId(model));
   // Every turn that withholds connected content: a free turn, or an unconfirmed direct provider.
   const withheldTurn = freeTurn || unconfirmedProvider;
   const unconfirmedLabel = unconfirmedProvider ? providerLabel(resolved.provider) : undefined;
@@ -794,12 +1023,13 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // A FREE primary never gets the always-on plugin: OpenRouter bills the web plugin per request
   // even on `:free` models, so a "free" turn would quietly cost money (and settlement now counts
   // every reported cost). The keyless web_search TOOL stays available to free models.
-  const groundedTurn = resolved.provider === 'openrouter' && !isTrivialChat(lastUserText) && !fastLane;
+  const groundedTurn = resolved.provider === 'openrouter' && (tripTurn || !smallTalk) && !fastLane;
   // The reflexive web plugin only where freshness is the point (news, prices, weather, "latest",
   // a recent year, events). A writing, coding, planning or explanation turn answers from the model
   // and keeps the web_search TOOL for when it decides it needs the web — instead of paying a search
   // round-trip (and its cost) up front on every real message.
-  const webSearch = groundedTurn && !hasFreeSuffix(model) && needsFreshData(lastUserText);
+  // A trip turn never pays for it: the planner searches for itself.
+  const webSearch = groundedTurn && !tripTurn && !hasFreeSuffix(model) && needsFreshData(followUp.asked);
   // Lower the sampling temperature on non-trivial turns (the same set that gets the strong
   // model + live grounding): factual/agentic answers want precision, not the 0.7 creative
   // default that added hallucination noise to tool selection and synthesis. Trivial/small-talk
@@ -849,15 +1079,18 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     }
   }
 
-  const toolContext =
-    clientContext || attachments.length || req.user?.id || design3d
+  const toolContext: ToolContext | undefined =
+    clientContext || attachments.length || chatFiles.length || req.user?.id || design3d
       ? {
+          asked: followUp.asked,
+          said: askedMessages.filter((m) => m.role === 'user').reverse().map(textOf).join('\n').slice(0, 20_000),
           timezone: clientContext?.timezone,
           locale: clientContext?.locale,
           units: clientContext?.units,
           location: clientContext?.location,
           savesBoards: clientContext?.savesBoards,
           ...(attachments.length ? { attachments } : {}),
+          ...(chatFiles.length ? { files: chatFiles } : {}),
           // The 3D design this chat already shows: build_3d_design changes it part by part.
           ...(design3d ? { design3d } : {}),
           // Scopes connector tools (gmail_search, drive_search, …) to THIS user.
@@ -872,97 +1105,71 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // Tools are a BACKEND DEFAULT, not a user setting: the model always has the full
   // free-API tool suite available (OpenRouter only — NVIDIA can't tool-call). The
   // user never enables/sees individual tools. To avoid handing the model dozens of
-  // specs at once, smart-route to the handful most relevant to THIS message by
-  // keyword scoring; web_search is always retained as the internet backstop.
+  // specs at once, the menu is the handful most relevant to THIS message, and
+  // open_toolbox brings any other tool into the same reply (ai/capability).
   // (`lastUserText` is computed once near the top of prepareChat.)
   // MAX_MODEL_TOOLS is 14, not 20: every spec rides on every call of the tool loop (20 specs were ~6k
   // tokens a round), and a long menu made models reach for tools they didn't need.
   // OpenRouter gets native function-calling; other providers get the same tools through
-  // the JSON protocol when it's enabled (Phase 10). Either way, smart-route to the most
-  // relevant handful for this message rather than handing over the whole suite.
+  // the JSON protocol when it's enabled (Phase 10).
   const toolsEnabledForProvider = resolved.provider === 'openrouter' || JSON_TOOL_PROTOCOL_ENABLED;
-  const routable = platformDocs.enabled ? [...ROUTABLE_TOOL_NAMES, ...PLATFORM_ROLLOUT_TOOL_NAMES] : ROUTABLE_TOOL_NAMES;
-  let routedToolNames = toolsEnabledForProvider
-    ? // build_3d_design is not a candidate for someone the CHAT_3D_DESIGN switch leaves out.
-      selectRelevantTools(lastUserText, design3dOn ? routable : routable.filter((n) => n !== DESIGN3D_TOOL_NAME), MAX_MODEL_TOOLS)
-    : [];
-  // On study/exam intent, guarantee the core learning tools are on the table so the
-  // EXAM/STUDY guidance can actually deliver practice (quiz/flashcards/guide) even when
-  // the message didn't literally say "quiz" (e.g. "explain how recursion works for my exam").
-  if (toolsEnabledForProvider && isStudyIntent(lastUserText)) {
-    // The full study toolkit: practice (quiz/flashcards), a written guide, a downloadable
-    // study pack (bundle), and a relevant image for visual concepts.
-    routedToolNames = Array.from(
-      new Set(['generate_quiz', 'generate_flashcards', 'generate_document', 'generate_bundle', 'image_search', ...routedToolNames])
-    ).slice(0, MAX_MODEL_TOOLS);
-  }
-  // On trip-planning intent, guarantee the travel toolkit (clarify-first + the
-  // consolidated itinerary/map/places/weather widgets) is on the table, so the TRIP
-  // PLANNING guidance can actually deliver a seamless plan instead of prose lists.
-  if (toolsEnabledForProvider && isTripIntent(lastUserText)) {
-    routedToolNames = Array.from(
-      new Set(['ask_user', 'plan_trip', 'find_places', 'get_weather', 'show_map', 'convert_currency', ...routedToolNames])
-    ).slice(0, MAX_MODEL_TOOLS);
-  }
-  // A live board is offered whenever the turn is about something worth FOLLOWING: a trip, a
-  // market/watchlist question, or an explicit "track / watch / keep an eye on". The model decides
-  // whether to pin one; this only makes sure the tool isn't crowded out by the cap. Only a page that
-  // saves the board it is given gets one: a tab from an earlier version would hear of a board and have none.
-  if (!clientContext?.savesBoards) routedToolNames = routedToolNames.filter((n) => n !== LIVE_BOARD_TOOL_NAME);
-  else if (
-    toolsEnabledForProvider &&
-    !routedToolNames.includes('pin_live_board') &&
-    (isTripIntent(lastUserText) || routedToolNames.some((n) => LIVE_BOARD_TRIGGER_TOOLS.has(n)) || LIVE_BOARD_INTENT.test(lastUserText))
-  ) {
-    routedToolNames = [...routedToolNames.slice(0, MAX_MODEL_TOOLS - 1), 'pin_live_board'];
-  }
-  // When the user attached files, force run_python onto the table so the model can
-  // actually read/convert/process them with real code (its keywords may not match).
-  if (toolsEnabledForProvider && attachments.length) {
-    routedToolNames = Array.from(new Set(['run_python', ...routedToolNames])).slice(0, MAX_MODEL_TOOLS);
-  }
-  // On a design turn (a 3D design is in the chat, or the message asks for one), force build_3d_design onto the
-  // table so the model can build the object or change it part by part: "make the arms longer" matches none of
-  // its keywords. The tool calls no model and costs nothing beyond the turn, so free turns keep it.
-  if (toolsEnabledForProvider && design3dTurn) {
-    routedToolNames = Array.from(new Set([DESIGN3D_TOOL_NAME, ...routedToolNames])).slice(0, MAX_MODEL_TOOLS);
-  }
-  // Connected-account tools are ALWAYS on the table when the user actually has that
-  // connector linked — otherwise the keyword router silently drops e.g. gmail_search unless
-  // the message literally says "gmail"/"email", so "what did my boss send me?" never reached
-  // the inbox and the model answered generically (or pretended it looked). Force-include the
-  // primary tool for each linked connector; an honest "reconnect" prompt still beats a silent
-  // drop. Best-effort: a connector lookup must never block or fail a chat.
+
+  // What is on the table comes from what the message is about (ai/capability/toolset.ts composeToolset): search and
+  // reading a page always; the accounts it asks about; what the study and trip guidance name; the tools its words match;
+  // then the everyday ones. Everything else is one open_toolbox call away.
+  // The connector tools of accounts this person HAS linked take part without a keyword, so "what did my boss send me?"
+  // reaches the inbox. One of an account they have not linked never takes a place: it could only answer "not linked",
+  // and the reply offers to connect it instead. Best-effort: a connector lookup must never block or fail a chat.
   // A FREE turn gets no connector tool at all when the user has (or may have) connected accounts:
   // free models never receive connected-account content (ai/privacy). The model is told why, so it
   // explains instead of guessing; a message that asked for connected data also gets a notice.
   // The same holds for a direct provider on the platform key the owner has not confirmed for
   // connected accounts (withheldTurn): fail closed until CONNECTOR_PROVIDERS_CONFIRMED lists it.
-  const keywordConnectorIntent = routedToolNames.some(isConnectorToolName);
+  const accountsAsked = personalReads(followUp.asked).map((r) => r.account);
   let hasConnections: boolean | null = false;
+  let linkedIds: string[] = [];
   if (req.user?.id && (toolsEnabledForProvider || withheldTurn)) {
-    try {
-      const connections = await connectorRows();
-      if (!connections) throw new Error('connection lookup failed');
-      hasConnections = connections.length > 0;
-      const linkedIds = connections.filter((c) => c.status !== 'disconnected').map((c) => c.connector_id);
-      const connectorTools = withheldTurn || !toolsEnabledForProvider ? [] : primaryConnectorToolNames(linkedIds);
-      if (connectorTools.length) {
-        routedToolNames = Array.from(new Set([...connectorTools, ...routedToolNames])).slice(0, MAX_MODEL_TOOLS);
-      }
-    } catch {
-      /* connector lookup is best-effort — never block a chat on it */
-      hasConnections = null;
-    }
+    const connections = await connectorRows().catch(() => null);
+    hasConnections = connections ? connections.length > 0 : null;
+    // The lookup failed: the tools of the accounts they ask about stay, and say for themselves what they find.
+    linkedIds = connections ? connections.filter((c) => c.status !== 'disconnected').map((c) => c.connector_id) : accountsAsked;
   }
-  if (withheldTurn && hasConnections !== false) routedToolNames = withoutConnectorTools(routedToolNames);
+  const withheldAccounts = withheldTurn && hasConnections !== false;
+  if (withheldTurn) linkedIds = [];
+  const connectable = (
+    req.user?.id && toolsEnabledForProvider && !withheldAccounts && hasConnections !== null && isGoogleOAuthConfigured()
+      ? (Object.keys(ACCOUNTS) as AccountId[]).filter((id) => !linkedIds.includes(id))
+      : []
+  );
+  let routedToolNames = toolsEnabledForProvider
+    ? composeToolset({
+        text: followUp.routing,
+        max: MAX_MENU_TOOLS,
+        linked: linkedIds,
+        linkedTools: primaryConnectorToolNames(linkedIds),
+        study: isStudyIntent(followUp.asked),
+        trip: tripTurn,
+        // The planner is offered and the model decides.
+        mayBeTrip: !fastLane && mayBeTrip,
+        files: attachments.length > 0 || fromFiles,
+        savesBoards: clientContext?.savesBoards === true,
+        platformDrafts: platformDocs.enabled,
+        design3d: design3dOn ? (design3dTurn ? 'turn' : 'offered') : 'off'
+      })
+    : [];
+  const connectorIntent = accountsAsked.length > 0 || routedToolNames.some(isConnectorToolName);
+  if (withheldAccounts) routedToolNames = withoutConnectorTools(routedToolNames);
   // The long-term memory the client composes into the system prompt is distilled from earlier chats,
   // which may have read connected accounts: it stays off these turns too — for a user who has (or may
   // have) connections, and whenever the client says it was distilled from connected content (a user
   // who has since removed every connection keeps that memory).
+  let serverNote: string | undefined;
   if (withheldTurn && (hasConnections !== false || memoryConnected)) {
-    systemPrompt = withheldSystemPrompt(withoutClientMemoryBlock(systemPrompt), hasConnections, freeOnly, freeTurn ? undefined : unconfirmedLabel);
+    systemPrompt = withoutClientMemoryBlock(systemPrompt) || undefined;
+    serverNote = withheldNote(hasConnections, freeOnly, freeTurn ? undefined : unconfirmedLabel);
   }
+  const offersTripPlan = toolsEnabledForProvider && (tripTurn || routedToolNames.includes(PLAN_TRIP_TOOL_NAME));
+  routedToolNames = routedToolNames.filter((n) => n !== PLAN_TRIP_TOOL_NAME);
   let builtinTools = toolsEnabledForProvider ? resolveTools(routedToolNames, toolContext) : [];
 
   // The agent-swarm meta-tool needs provider credentials, so it's built here (not in
@@ -988,6 +1195,21 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     ? { fallbackModel: undefined, noPaidRetry: true, timeoutMs: TEXT_REQUEST_TIMEOUT_MS }
     : { fallbackModel: TEXT_FALLBACK, timeoutMs: TEXT_REQUEST_TIMEOUT_MS };
   const metaTools: ChatTool[] = [];
+  // The trip planner, on every provider that can call tools. A free turn plans with free models only.
+  let planTrip: PreparedChat['planTrip'];
+  if (offersTripPlan) {
+    const { provider, apiKey } = resolved;
+    planTrip = {
+      models:
+        provider !== 'openrouter'
+          ? { model }
+          : freeTurn || freeOnly
+            ? { model, noPaidRetry: true, fallbackModels }
+            : { model, fallbackModel: TEXT_FALLBACK },
+      make: (models) => makePlanTripTool({ provider, apiKey, toolContext, trip, ...models })
+    };
+    metaTools.push(planTrip.make(planTrip.models));
+  }
   if (resolved.provider === 'openrouter' && swarmRequested) {
     metaTools.push(
       makeSwarmTool({
@@ -995,7 +1217,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
         apiKey: resolved.apiKey,
         model,
         messages,
-        systemPrompt,
+        systemPrompt: promptWithNote({ systemPrompt, serverNote }),
         clientContext,
         extraAgents: customAgents,
         ...metaToolNet,
@@ -1019,7 +1241,12 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     // Their own OpenRouter key too, except while they are on free models only: these pictures are paid.
     openrouterKey: ak.openRouterByok && !freeOnly ? ak.openRouterKey : undefined
   };
-  const imageRequested = Array.isArray(body.tools) && body.tools.some((t) => t === 'generate_image');
+  const imageRequested = Array.isArray(body.tools) && body.tools.some((t) => t === IMAGE_TOOL_NAME);
+  // Asking for a new picture is enough: the person need not know about the switch. Then it is drawn with their own keys,
+  // or offered as a button that draws on their tap (ai/tools/imageGen.ts pictureWay); never with a platform key here.
+  const pictureAsked = wantsPicture(followUp.routing, { hasPicture: lastImages.length > 0 });
+  /** The switch is on and a key is there for it. */
+  let switchDraws = false;
   if (imageRequested) {
     // Usage budget: middleware/keys.ts falls back to the PLATFORM Gemini / Ideogram / Flux keys,
     // and this tool reserves nothing — so on a platform key a governed user would spend platform
@@ -1029,16 +1256,11 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     // answers honestly how to add one ($0).
     const platformImageKeysOk = !meteringEnabled() || (await isUsageExemptAdmin(req));
     if (platformImageKeysOk) {
-      if (imageGenAvailable(imageKeys)) metaTools.push(makeImageTool(imageKeys));
+      switchDraws = imageGenAvailable(imageKeys);
+      if (switchDraws) metaTools.push(makeImageTool(imageKeys));
     } else {
-      metaTools.push(
-        makeImageTool({
-          ...imageKeys,
-          geminiKey: hasByokForProvider(req, 'gemini') ? imageKeys.geminiKey : undefined,
-          ideogramKey: hasByokForProvider(req, 'ideogram') ? imageKeys.ideogramKey : undefined,
-          pixazoKey: hasByokForProvider(req, 'pixazo') ? imageKeys.pixazoKey : undefined
-        })
-      );
+      switchDraws = imageGenAvailable(ownImageKeys(req, imageKeys));
+      metaTools.push(makeImageTool(ownImageKeys(req, imageKeys)));
     }
   }
 
@@ -1049,16 +1271,17 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // the /research slash command runs the engine directly regardless.
   const researchIntent =
     /\b(deep[\s-]?research|deep[\s-]?dive|thorough(ly)?|comprehensive|in[\s-]?depth|investigate|dossier|literature review|white\s?paper|sourced\s+(report|brief|analysis)|research\s+(report|brief|paper|on|about|into))\b/i.test(
-      lastUserText
+      followUp.asked
     );
-  if (resolved.provider === 'openrouter' && researchIntent) {
+  // The trip planner does its own research, with its own checks: on a trip turn neither this nor the helpers below run beside it.
+  if (resolved.provider === 'openrouter' && researchIntent && !tripTurn) {
     metaTools.push(
       makeDeepResearchTool({
         provider: resolved.provider,
         apiKey: resolved.apiKey,
         model,
         messages,
-        systemPrompt,
+        systemPrompt: promptWithNote({ systemPrompt, serverNote }),
         clientContext,
         ...metaToolNet
       })
@@ -1073,14 +1296,14 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // web-grounded). Intent-gated so ordinary single-answer turns don't pay for it.
   const delegationIntent =
     /\b(verify|cross[\s-]?check|fact[\s-]?check|double[\s-]?check|confirm (whether|if|that)|is it true|gather|compile|aggregate|cross[\s-]?reference|reconcile|each of (these|them|the)|for each|multiple sources|several (sources|claims|things|items)|compare\b[^.?!]*\b(and|vs\.?|versus)\b)/i;
-  if (resolved.provider === 'openrouter' && !swarmRequested && delegationIntent.test(lastUserText)) {
+  if (resolved.provider === 'openrouter' && !swarmRequested && !tripTurn && delegationIntent.test(followUp.asked)) {
     metaTools.push(
       makeDelegateTool({
         provider: resolved.provider,
         apiKey: resolved.apiKey,
         model,
         messages,
-        systemPrompt,
+        systemPrompt: promptWithNote({ systemPrompt, serverNote }),
         clientContext,
         ...metaToolNet
       })
@@ -1134,23 +1357,33 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
         }
       });
       // MCP tools share the menu's limit with the built-in ones; the least relevant of each go.
-      mcpTools = closestTools(mcpTools, lastUserText, Math.max(MCP_MIN_TOOLS, MAX_MODEL_TOOLS - builtinTools.length));
-      const room = MAX_MODEL_TOOLS - mcpTools.length;
+      mcpTools = closestTools(mcpTools, askedNow, Math.max(MCP_MIN_TOOLS, MAX_MENU_TOOLS - builtinTools.length));
+      const room = MAX_MENU_TOOLS - mcpTools.length;
       if (builtinTools.length > room) {
-        const forced = (t: ChatTool) =>
-          t.name === 'web_search' ||
-          isConnectorToolName(t.name) ||
-          (attachments.length > 0 && t.name === 'run_python') ||
-          (design3dTurn && t.name === DESIGN3D_TOOL_NAME);
+        const onTripTurn = new Set<string>(tripTurn ? TRIP_TOOLKIT : []);
+        // The list is best first (composeToolset), so what is left out is what the message needs least.
+        const forced = (t: ChatTool) => t.name === 'web_search' || t.name === 'read_url' || onTripTurn.has(t.name) || isConnectorToolName(t.name) || (attachments.length > 0 && t.name === 'run_python') || (design3dTurn && t.name === DESIGN3D_TOOL_NAME);
         let spare = Math.max(0, room - builtinTools.filter(forced).length);
         builtinTools = builtinTools.filter((t) => forced(t) || spare-- > 0);
       }
     }
   }
 
+  // A new picture: whether this turn carries connected content is settled by the same facts as connectorPrivacy below.
+  const carriesAccounts = historyConnectorData || (!withheldTurn && hasConnections !== false);
+  const ownKeys = ownImageKeys(req, imageKeys);
+  const picture = pictureAsked ? pictureWay({ ownKeys, freeOnly, connected: carriesAccounts }) : 'offer';
+  const pictureTool =
+    picture === 'draw'
+      ? makeImageTool(ownKeys)
+      : makeOfferPictureTool(async () => Boolean(req.user?.id) && hasStudioProduct(req.user, 'comic_studio'));
+  if (pictureAsked && !switchDraws && toolsEnabledForProvider) metaTools.push(pictureTool);
+
   // The operator's Nango MCP (`mcp_nango_*`) can proxy the user's own connections whether or not they
   // linked anything here: a free turn never offers it.
-  const tools = [...builtinTools, ...metaTools, ...(freeTurn ? mcpTools.filter((t) => !isConnectorMcpToolName(t.name)) : mcpTools)];
+  // The rest of an attached file is one call away on every turn of its chat. First, so a small context never loses it.
+  const fileTool = toolsEnabledForProvider ? makeReadFileTool(chatFiles) : null;
+  const tools = [...(fileTool ? [fileTool] : []), ...builtinTools, ...metaTools, ...(freeTurn ? mcpTools.filter((t) => !isConnectorMcpToolName(t.name)) : mcpTools)];
 
   // Connected-account privacy for this turn (Google Limited Use). A paid OpenRouter turn whose tools,
   // connector context block or history can carry connector content runs every model call with
@@ -1179,7 +1412,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
       memoryConnected,
       blocksFreeFallback: historyConnectorData || (priorAssistantTurn && hasConnections === true),
       hasConnections,
-      connectorIntent: keywordConnectorIntent && hasConnections === true,
+      connectorIntent: connectorIntent && hasConnections === true,
       freeOnly
     };
     if (connectorPrivacy.connectorData) {
@@ -1201,7 +1434,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
       memoryConnected,
       blocksFreeFallback: false,
       hasConnections,
-      connectorIntent: keywordConnectorIntent && hasConnections === true,
+      connectorIntent: connectorIntent && hasConnections === true,
       freeOnly
     };
   }
@@ -1227,10 +1460,56 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   const memoryNoQueryEmbedding =
     Boolean(req.user?.id) && !connectorProviderConfirmed('gemini') && (await memoryMayCarryConnectorData());
 
+  // "Continue" brings what the unfinished answer had already looked up: it stands before the question, so nothing is
+  // looked up, or paid for, a second time (ai/turnFindings.ts). In place, like the list below.
+  const alreadyFound = gatheredMessage(body.gathered);
+  if (alreadyFound) messages.splice(messages.length - 1, 0, alreadyFound);
+
+  // Small talk gets no map of the app and no toolbox: they would be most of what is sent for "thanks".
+  const capability: PreparedChat['capability'] =
+    toolsEnabledForProvider && !smallTalk
+      ? {
+          state: {
+            signedIn: Boolean(req.user?.id),
+            withheld: withheldAccounts,
+            linked: linkedIds,
+            connectable,
+            readsAccounts: !withheldTurn,
+            picture: switchDraws ? 'draw' : picture,
+            boards: clientContext?.savesBoards === true,
+            drafts: platformDocs.enabled,
+            design3d: design3dOn
+          },
+          ...(toolContext ? { toolContext } : {}),
+          pictureTool
+        }
+      : undefined;
+
+  // A long chat meets the model that will answer it (ai/contextTurn.ts), before the hold is sized.
+  const inContext = await contextForTurn({
+    provider: resolved.provider,
+    model,
+    ...(requestedModel ? {} : { others: fallbackModels }),
+    messages,
+    tools,
+    fixedChars: preparedInputTokens({ messages: [], systemPrompt, serverNote, capability, dreamstreamContextJson, attachments, files: chatFiles }) * 4,
+    answerTokens: answerTokenBudget(resolved.provider, reasoningLevel),
+    webSearch,
+    folded: read.folded,
+    cutQuestion: read.cutQuestion
+  });
+  // In place: the agent tools built above hold this same list.
+  messages.splice(0, messages.length, ...inContext.messages);
+  prepNotices.push(...inContext.notices);
+
   return {
     prepared: {
+      context: inContext.context,
       resolved,
       messages,
+      // Results of the unfinished answer, or the words of a file: a figure from there has its source.
+      ...(alreadyFound || fromFiles ? { grounded: true as const } : {}),
+      ...(fromFiles ? { fromFiles: true as const } : {}),
       model,
       requestedModel,
       reasoningLevel,
@@ -1239,18 +1518,36 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
       systemPrompt,
       fallbackModels,
       dreamstreamContextJson,
-      tools,
+      tools: tools.slice(0, inContext.tools),
       clientContext,
       customAgents,
       attachments,
+      ...(chatFiles.length ? { files: chatFiles } : {}),
+      ...(tripTurn || planTrip ? { trip: { current: trip, ...(tripTurn ? {} : { maybe: true as const }) } } : {}),
+      ...(planTrip ? { planTrip } : {}),
       userId: req.user?.id,
       // Free-only must mean no paid retry (services/freeOnlyMode.ts: "the server blocks rather than
       // silently charging a paid fallback"). Only OpenRouter turns ever carry one.
-      ...(freeOnly && resolved.provider === 'openrouter' ? { noPaidRetry: true } : {}),
+      ...((freeOnly || staysFree) && resolved.provider === 'openrouter' ? { noPaidRetry: true } : {}),
       ...(connectorPrivacy ? { connectorPrivacy } : {}),
       ...(memoryNoQueryEmbedding ? { memoryNoQueryEmbedding: true } : {}),
       ...(onlyThisModel ? { onlyThisModel: true } : {}),
-      ...(prepNotices.length ? { prepNotices } : {})
+      ...(prepNotices.length ? { prepNotices } : {}),
+      ...(serverNote ? { serverNote } : {}),
+      ...(followUp.follows ? { followUp: { asked: followUp.asked, follows: true } } : {}),
+      ...(nativeTools === false ? { nativeTools } : {}),
+      ...(capability ? { capability } : {}),
+      ...(moves.length ? { moves, nameOf: modelNames() } : {}),
+      ...(usingByok ? { ownKey: true } : {}),
+      ...(routing && !routing.locked && !strictModel
+        ? {
+            mayMove: {
+              preferred: routing.preferred,
+              freeOnly: freeOnly || freeTurn,
+              mayCarryConnected: () => conversationMayCarryConnectorData(req.user?.id, incoming)
+            }
+          }
+        : {})
     }
   };
 };
@@ -1260,14 +1557,16 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
 // the response notices (which the UI already renders) and the capability audit log.
 const withGuardrailNotices = (result: {
   text: string;
-  toolEvents?: { tool: string }[];
+  toolEvents?: { tool: string; ok?: boolean }[];
   citations?: { url: string }[];
   notices?: CapabilityNotice[];
-}): CapabilityNotice[] | undefined => {
+  grounded?: true;
+}, fromFiles = false): CapabilityNotice[] | undefined => {
   const guardNotices = applyGuardrails({
     text: result.text || '',
-    toolRan: (result.toolEvents?.length || 0) > 0,
-    citationCount: result.citations?.length || 0
+    // A tool that failed sourced nothing.
+    toolRan: Boolean(result.grounded) || (result.toolEvents || []).some((e) => e.ok !== false),
+    citationCount: (result.citations?.length || 0) + (fromFiles ? 1 : 0)
   });
   const merged = [...(result.notices || []), ...guardNotices];
   return merged.length ? merged : undefined;
@@ -1284,7 +1583,7 @@ const buildPayload = (p: PreparedChat, result: Awaited<ReturnType<typeof runChat
   markConnectorData(p, connectorContentEntered(p, result, probe), {
     text: result.text,
     model: result.model,
-    source: p.resolved.provider,
+    source: result.provider || p.resolved.provider,
     // Only a model the user actually pinned is "requested": on Auto the server picked, so a reroute
     // is not "your pick was busy".
     requestedModel: p.requestedModel || undefined,
@@ -1295,9 +1594,15 @@ const buildPayload = (p: PreparedChat, result: Awaited<ReturnType<typeof runChat
     toolEvents: result.toolEvents,
     images: result.images,
     artifacts: result.artifacts,
-    notices: withPrepNotices(p, withWithheldNotice(p, withGuardrailNotices(result))),
+    notices: readerNotices(withMoveNotices(p, result, withPrepNotices(p, withWithheldNotice(p, withGuardrailNotices(result, p.fromFiles))))),
     usage: result.usage
   });
+
+/** How big the turn was, for the page's context view (ChatResponse.context). */
+const contextReceiptOf = (p: PreparedChat, model: string | undefined): Pick<ChatResponse, 'context'> => {
+  const context = p.context?.probe.receipt(model || p.model);
+  return context ? { context } : {};
+};
 
 /**
  * Did connected-account content actually enter this reply? The deny decision is made up front for a
@@ -1340,6 +1645,21 @@ const markConnectorData = <T extends { text?: string }>(p: PreparedChat, entered
 
 const withPrepNotices = (p: PreparedChat, notices: CapabilityNotice[] | undefined): CapabilityNotice[] | undefined =>
   p.prepNotices ? [...p.prepNotices, ...(notices || [])] : notices;
+
+/** Who answered instead of what was chosen, on whose bill, and how to change it. Written when the answer is known. */
+export const withMoveNotices = (
+  p: Pick<PreparedChat, 'moves' | 'resolved' | 'model' | 'ownKey' | 'nameOf'>,
+  servedBy: { model?: string; provider?: string },
+  notices: CapabilityNotice[] | undefined
+): CapabilityNotice[] | undefined =>
+  p.moves?.length
+    ? [
+        ...p.moves.map((move) =>
+          movedNotice(move, { provider: servedBy.provider || p.resolved.provider, model: servedBy.model || p.model, own: p.ownKey === true }, p.nameOf)
+        ),
+        ...(notices || [])
+      ]
+    : notices;
 
 /** A free turn that asked for connected data says honestly why the accounts weren't used. */
 const withWithheldNotice = (p: PreparedChat, notices: CapabilityNotice[] | undefined): CapabilityNotice[] | undefined =>
@@ -1387,7 +1707,7 @@ export const chatPricedModels = (p: {
  * the engine's per-turn spend cap (turnBudgetFor); admins, BYOK and signed-out turns pass none.
  * `signal` is the turn's stop (stopOnClose): the engine starts nothing once it fired.
  */
-const runChatParams = (p: PreparedChat, reserve: ChatReservation | null = null, signal?: AbortSignal) => ({
+const runChatParams = (req: any, p: PreparedChat, reserve: ChatReservation | null = null, signal?: AbortSignal) => ({
   provider: p.resolved.provider,
   apiKey: p.resolved.apiKey,
   model: p.model,
@@ -1418,19 +1738,27 @@ const runChatParams = (p: PreparedChat, reserve: ChatReservation | null = null, 
   // context never reached the model.)
   connectorContext: Boolean(p.userId) && !p.connectorPrivacy?.withheld,
   tools: p.tools,
+  ...(p.capability ? { capability: turnCapability(p) } : {}),
+  ...(p.followUp ? { followUp: p.followUp } : {}),
+  ...(p.nativeTools === false ? { nativeTools: false } : {}),
+  ...(p.serverNote ? { serverNote: p.serverNote } : {}),
   clientContext: p.clientContext,
+  ...(p.trip ? { trip: p.trip } : {}),
   attachments: p.attachments,
+  ...(p.files ? { files: p.files } : {}),
   // The provider-level paid retry is never sent on a free-models-only plan (nothing reserved for
   // it) nor on a free-only turn (the user asked for free models only).
   fallbackModel:
     p.resolved.provider === 'openrouter' && !p.freeModelsOnly && !p.noPaidRetry && !p.onlyThisModel ? TEXT_FALLBACK : undefined,
   // …and the engine's own timeout / empty-answer retry never switches to a paid model either.
   noPaidRetry: Boolean(p.freeModelsOnly || p.noPaidRetry),
+  ...(p.context ? { contextLengthOf: p.context.sizeOf, contextProbe: p.context.probe, maxTokens: p.context.maxTokens } : {}),
   fallbackModels: p.fallbackModels,
   autoRouted: !p.requestedModel,
   modelNameOf: modelNames(),
-  ...(p.onlyThisModel ? { onlyThisModel: true } : {}),
+  ...(p.onlyThisModel ? { onlyThisModel: true } : { standIn: (need: StandInNeed) => standInFor(req, p, need) }),
   timeoutMs: TEXT_REQUEST_TIMEOUT_MS,
+  ...(p.grounded ? { grounded: true } : {}),
   // Governed per-turn cap: no further tool round once the metered spend exceeds the hold.
   budget: turnBudgetFor(reserve, p),
   ...(signal ? { signal } : {})
@@ -1474,16 +1802,12 @@ export const chatHoldTokens = (p: { tools?: unknown[] }, inputTokens: number): {
 };
 
 const IMAGE_PART_CHARS = 4_000;
-const ATTACHMENT_INLINE_CHARS = 8_000;
-const ATTACHMENTS_INLINE_TOTAL_CHARS = 24_000;
-
-const isTextLikeFile = (mimeType: string, name: string) =>
-  /^text\//i.test(mimeType) || /^application\/(json|xml|csv|x-ndjson|x-yaml|yaml)/i.test(mimeType) || /\.(csv|tsv|json|ndjson|txt|md|markdown|log|xml|ya?ml|ini|toml|tex)$/i.test(name);
 
 /**
  * Prompt tokens one model call of this turn sends (≈ chars / 4): the persona and custom system
  * prompt, the DreamStream context, the whole kept history (an image part ≈ 1k tokens), the tool
- * specs and the inlined text of attached files. `extraChars` adds caller text (a recipe's
+ * specs and all that is said about the files of the chat (filesPrompt; the words of a file are in
+ * the messages, which count whole). `extraChars` adds caller text (a recipe's
  * instructions, a distill transcript).
  */
 export const preparedInputTokens = (
@@ -1493,10 +1817,15 @@ export const preparedInputTokens = (
     dreamstreamContextJson?: string;
     tools?: { name: string; description?: string; parameters?: unknown }[];
     attachments?: { name: string; mimeType: string; dataUri: string }[];
+    files?: ChatFile[];
+    serverNote?: string;
+    capability?: { state: CapabilityState };
   },
   extraChars = 0
 ): number => {
-  let chars = CHAT_SYSTEM_PROMPT.length + (p.systemPrompt?.length || 0) + (p.dreamstreamContextJson?.length || 0) + Math.max(0, extraChars);
+  // The map of the app and the toolbox ride on every call too.
+  const mapChars = p.capability ? capabilityMapBlock(p.capability.state).length + JSON.stringify(TOOLBOX_SPEC).length : 0;
+  let chars = CHAT_SYSTEM_PROMPT.length + mapChars + (p.serverNote?.length || 0) + (p.systemPrompt?.length || 0) + (p.dreamstreamContextJson?.length || 0) + Math.max(0, extraChars);
   for (const m of p.messages) {
     if (typeof m.content === 'string') chars += m.content.length;
     else if (Array.isArray(m.content)) for (const part of m.content) chars += part.type === 'text' ? part.text.length : IMAGE_PART_CHARS;
@@ -1504,14 +1833,7 @@ export const preparedInputTokens = (
   if (p.tools?.length) {
     chars += JSON.stringify(p.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }))).length;
   }
-  let inlineBudget = ATTACHMENTS_INLINE_TOTAL_CHARS;
-  for (const a of p.attachments || []) {
-    if (!isTextLikeFile(a.mimeType || '', a.name || '') || inlineBudget <= 0) continue;
-    const approx = Math.floor((a.dataUri.length * 3) / 4);
-    const take = Math.min(ATTACHMENT_INLINE_CHARS, inlineBudget, approx);
-    chars += take;
-    inlineBudget -= take;
-  }
+  chars += filesPrompt(p).length;
   return Math.ceil(chars / 4);
 };
 
@@ -1621,6 +1943,81 @@ export const settleSpentOrRelease = async (input: {
   });
 };
 
+// ── When the service of a turn fails (ai/standIns.ts) ───────────────────────────────────────────
+
+const seesPicturesIn = (messages: ChatMessage[]) => (messagesHaveImages(messages) ? { filter: (m: AnnotatedModel) => Boolean(m.capabilities?.vision) } : {});
+
+/** Free models that can take this turn, or none. */
+const freeChainFor = async (messages: ChatMessage[]): Promise<string[]> =>
+  (await pickTextModelChain({ preferFree: true, ...seesPicturesIn(messages), freeOnly: true, max: MAX_FREE_CHAIN }).catch(() => [] as string[])).filter(hasFreeSuffix);
+
+/**
+ * The turn again on free models, when DreamStream's shared key turned out to have no paid room: with its free tools, on
+ * the hold it already has. Null when the chat may not go to a free model, or when the person asked for something else.
+ */
+const planAfterCap = async (p: PreparedChat): Promise<PreparedChat | null> => {
+  if (p.ownKey || p.freeModelsOnly || p.onlyThisModel || p.connectorPrivacy?.blocksFreeFallback) return null;
+  // An older client's picked model is not answered by another one here: it is told, as before.
+  if (p.requestedModel && !p.mayMove) return null;
+  const free = await freeModelsOnlyPlan(p);
+  if (!free) return null;
+  return { ...free, moves: [...(p.moves || []), { reason: 'capped', ...(p.requestedModel ? { model: p.requestedModel } : {}) }], nameOf: p.nameOf ?? modelNames() };
+};
+
+/** The failure is the shared key's spending limit, and nothing of this turn has run yet. */
+const cappedAtFirstCall = (error: unknown): boolean => chatFailureCode(error) === 'PLATFORM_CAPPED' && !spentUsageOf(error);
+
+/**
+ * Who may finish this turn after its service failed, on the same purse and within the same rules: a free turn stays
+ * free, a chat that holds something from a connected account goes only where that may go, and a picture goes to a model
+ * that sees it. Null when nobody may.
+ */
+const standInFor = async (req: any, p: PreparedChat, need: StandInNeed): Promise<StandIn | null> => {
+  const from = p.resolved.provider;
+  const capped = need.code === 'PLATFORM_CAPPED' && from === 'openrouter';
+  // The whole turn is planned again on free models, tools included: better than an answer without them. Only a turn that
+  // spent nothing is (cappedAtFirstCall); any other goes on from where it is.
+  if (capped && !need.gathered && !need.spent && (await planAfterCap(p))) return null;
+  if (!p.mayMove) return null;
+  const connected = need.connected || connectorTurn(p) || (await p.mayMove.mayCarryConnected());
+  const freeOnly = p.mayMove.freeOnly || p.freeModelsOnly === true || p.noPaidRetry === true;
+  const free = async (apiKey: string): Promise<StandIn | null> => {
+    const chain = connected ? [] : await freeChainFor(p.messages);
+    return chain.length ? { provider: 'openrouter', apiKey, model: chain[0], models: chain, own: p.ownKey === true, free: true } : null;
+  };
+  if (capped) {
+    const sameKey = await free(p.resolved.apiKey);
+    if (sameKey || freeOnly) return sameKey;
+  }
+  const next = nextSource(providerKeysOf(req), {
+    not: [from],
+    freeOnly,
+    model: p.requestedModel || undefined,
+    preferred: p.mayMove.preferred,
+    sameBilling: p.ownKey === true,
+    sees: messagesHaveImages(p.messages),
+    allow: (id) => !connected || !unconfirmedPlatformProvider(req, id)
+  });
+  if (!next) return null;
+  if (freeOnly) return free(next.apiKey);
+  const common = { provider: next.provider, apiKey: next.apiKey, own: p.ownKey === true, ...(connected ? { privateData: true as const } : {}) };
+  if (next.provider === 'openrouter') {
+    const same = p.requestedModel
+      ? await getCatalog().then(
+          ({ models }) => models.find((m) => sameModelElsewhere(m.id, p.requestedModel) && m.costClass !== 'free_verified')?.id,
+          () => undefined
+        )
+      : undefined;
+    const model = same ?? (messagesHaveImages(p.messages) ? await pickSmartChatModel(seesPicturesIn(p.messages)).catch(() => OPENROUTER_TEXT_MODEL) : OPENROUTER_TEXT_MODEL);
+    return { ...common, model, models: Array.from(new Set([model, TEXT_FALLBACK])) };
+  }
+  if (next.provider === 'nvidia') return { ...common, model: NVIDIA_TEXT_MODEL };
+  const model = (p.requestedModel && directModelId(next.provider, p.requestedModel)) || defaultModelForProvider(next.provider);
+  const known = model ? staticModelsFor(next.provider).find((m) => sameModelElsewhere(m.id, model)) : undefined;
+  // Without a list price its cost could not be told, and what cannot be told is not charged to anyone.
+  return model && known ? { ...common, model, price: known.pricing, ...(known.contextLength ? { contextLength: known.contextLength } : {}) } : null;
+};
+
 // ── Usage budget: the chat gate (P2-PLATFORM-FOLLOWUP) ──────────────────────────────────────────
 // Every non-admin user has one lifetime platform-paid budget across all studios; BYOK never
 // counts; once it's used up NOTHING more is spent. Free models cost $0, so free chat keeps
@@ -1679,8 +2076,30 @@ const PAID_META_TOOLS = new Set([SWARM_TOOL_NAME, DELEGATE_TOOL_NAME, DEEP_RESEA
 
 const MAX_FREE_CHAIN = 3;
 
-const messagesHaveImages = (messages: ChatMessage[]): boolean =>
-  messages.some((m) => Array.isArray(m.content) && m.content.some((part) => part.type === 'image_url'));
+const hasPicture = (m: ChatMessage | undefined): boolean => Array.isArray(m?.content) && m!.content.some((part) => part.type === 'image_url');
+
+const messagesHaveImages = (messages: ChatMessage[]): boolean => messages.some(hasPicture);
+
+/** Pictures anywhere in what is sent, and in the newest message: only the second kind is what the person asks about. */
+const picturesIn = (messages: ChatMessage[]): { any: boolean; latest: boolean } => ({
+  any: messagesHaveImages(messages),
+  latest: hasPicture(messages[messages.length - 1])
+});
+
+/** The chat with every picture replaced by a line that says one was there. */
+const withoutPictures = (messages: ChatMessage[]): ChatMessage[] =>
+  messages.map((m) =>
+    hasPicture(m)
+      ? {
+          ...m,
+          content: (m.content as MessagePart[])
+            .map((part) => (part.type === 'text' ? part.text : PICTURE_SENT_EARLIER))
+            .join('\n')
+        }
+      : m
+  );
+
+const CANNOT_SEE_PICTURES = 'This model cannot see pictures. Pick one marked "Reads pictures", use Auto, or remove the picture.';
 
 /**
  * The same turn on FREE models only (OpenRouter): the free members of the planned chain, or a
@@ -1691,12 +2110,11 @@ export const freeModelsOnlyPlan = async (p: PreparedChat): Promise<PreparedChat 
   if (p.resolved.provider !== 'openrouter') return null;
   let chain = Array.from(new Set([p.model, ...(p.fallbackModels || [])].map((m) => String(m || '').trim()))).filter(hasFreeSuffix);
   if (!chain.length) {
-    const wantsVision = messagesHaveImages(p.messages);
     chain = (
       await pickTextModelChain({
         preferFree: true,
-        prefer: (m) =>
-          wantsVision ? (m.inputModalities || []).includes('image') : (m.supportedParameters || []).includes('tools'),
+        prefer: (m) => (m.supportedParameters || []).includes('tools'),
+        ...seesPicturesIn(p.messages),
         freeOnly: true,
         max: MAX_FREE_CHAIN
       }).catch(() => [] as string[])
@@ -1711,24 +2129,44 @@ export const freeModelsOnlyPlan = async (p: PreparedChat): Promise<PreparedChat 
   const withhold = Boolean(privacy && privacy.hasConnections !== false);
   // Flagged client memory is stripped whatever the connections (a user may have removed them all).
   const stripMemory = Boolean(privacy && (withhold || privacy.memoryConnected));
+  // Planning a trip stays possible: the same planner, on the free models of this plan.
+  const planTrip = p.planTrip && { ...p.planTrip, models: { model: chain[0], noPaidRetry: true, fallbackModels: chain } satisfies TripModels };
   return {
     ...p,
+    ...(planTrip ? { planTrip } : {}),
     model: chain[0],
     fallbackModels: chain,
     // OpenRouter's web plugin is billed per request even on free models; the web_search TOOL
     // (keyless) stays available.
     webSearch: false,
-    tools: p.tools.filter(
-      (t) => !PAID_META_TOOLS.has(t.name) && !isConnectorMcpToolName(t.name) && !(withhold && isConnectorToolName(t.name))
-    ),
+    tools: p.tools
+      .filter((t) => !PAID_META_TOOLS.has(t.name) && !isConnectorMcpToolName(t.name) && !(withhold && isConnectorToolName(t.name)))
+      .map((t) => (planTrip && t.name === PLAN_TRIP_TOOL_NAME ? planTrip.make(planTrip.models) : t)),
     freeModelsOnly: true,
+    // The free models picked here take tools (the chain above asks for it); the map says what THIS plan can do.
+    nativeTools: undefined,
+    ...(p.capability
+      ? {
+          capability: {
+            ...p.capability,
+            state: {
+              ...p.capability.state,
+              withheld: p.capability.state.withheld || withhold,
+              linked: [],
+              connectable: withhold ? [] : p.capability.state.connectable,
+              readsAccounts: false
+            }
+          }
+        }
+      : {}),
     ...(privacy
       ? {
           // Memory the client composed into the prompt goes too (see prepareChat); server memory
           // skips the marked rows through runChatParams (freeTurn below).
           systemPrompt: stripMemory
-            ? withheldSystemPrompt(withoutClientMemoryBlock(p.systemPrompt), privacy.hasConnections, privacy.freeOnly)
+            ? withoutClientMemoryBlock(p.systemPrompt) || undefined
             : p.systemPrompt,
+          ...(stripMemory ? { serverNote: withheldNote(privacy.hasConnections, privacy.freeOnly) } : {}),
           connectorPrivacy: {
             ...privacy,
             connectorData: false,
@@ -1796,6 +2234,29 @@ export const connectorSwarmHoldUsd = async (p: PreparedChat, inputTokens: number
   return catalogHoldFloorUsd([worker], inputTokens * calls, SWARM_HOLD_WORKER_OUTPUT_TOKENS * calls);
 };
 
+/** What one plan of the trip planner may send and be answered, over all of its model calls. */
+const TRIP_HOLD_TOKENS = {
+  inputTokens: TRIP_MODEL_CALLS * TRIP_CALL_INPUT_TOKENS,
+  outputTokens: TRIP_MODEL_CALLS * TRIP_CALL_OUTPUT_TOKENS
+};
+
+/** The model the trip planner of this plan is billed on, null when it runs on free models or is not offered (planTripTool.ts). */
+const tripWorkerModel = (p: Pick<PreparedChat, 'model' | 'planTrip' | 'connectorPrivacy'>): string | null => {
+  if (!p.planTrip) return null;
+  const { model, fallbackModel, noPaidRetry } = p.planTrip.models;
+  if (!noPaidRetry) return fallbackModel ?? model;
+  return p.connectorPrivacy?.connectorData && !isFreeModelId(model) ? model : null;
+};
+
+/**
+ * The extra hold a turn with the trip planner needs: all the calls one plan may make, at the live catalog price of the
+ * model they run on. Undefined when it runs on free models, or outside OpenRouter, where the hold's own tokens grow instead.
+ */
+export const tripHoldUsd = async (p: Pick<PreparedChat, 'resolved' | 'model' | 'planTrip' | 'connectorPrivacy'>): Promise<number | undefined> => {
+  const worker = p.resolved.provider === 'openrouter' ? tripWorkerModel(p) : null;
+  return worker ? catalogHoldFloorUsd([worker], TRIP_HOLD_TOKENS.inputTokens, TRIP_HOLD_TOKENS.outputTokens) : undefined;
+};
+
 const reserveChatPlan = async (req: any, p: PreparedChat, metadata: Record<string, unknown>) => {
   const view = p.freeModelsOnly ? pricedAs(req, p.model) : req;
   const priced = chatPricedModels(p);
@@ -1804,11 +2265,19 @@ const reserveChatPlan = async (req: any, p: PreparedChat, metadata: Record<strin
   // billed for. A connector swarm run adds its paid planner and agents (connectorSwarmHoldUsd).
   const inputTokens = preparedInputTokens(p);
   const hold = chatHoldTokens(p, inputTokens);
+  // The agent team answers instead of the turn's own tools, so its run plans no trip.
+  const mayPlanTrip = Boolean(p.planTrip) && !metadata.swarm;
+  if (mayPlanTrip && p.resolved.provider !== 'openrouter') {
+    // Another provider plans with the model that was picked: the same price, more tokens.
+    hold.inputTokens += TRIP_HOLD_TOKENS.inputTokens;
+    hold.outputTokens += TRIP_HOLD_TOKENS.outputTokens;
+  }
   const baseFloorUsd = await catalogHoldFloorUsd([p.model, ...(priced || [])], hold.inputTokens, hold.outputTokens);
   // The run_agent_swarm meta-tool runs the same planner and agents inside the turn.
   const swarmRun = Boolean(metadata.swarm) || p.tools.some((t) => t.name === SWARM_TOOL_NAME);
   const swarmUsd = swarmRun ? await connectorSwarmHoldUsd(p, inputTokens) : undefined;
-  const floorUsd = swarmUsd ? Number(((baseFloorUsd || 0) + swarmUsd).toFixed(6)) : baseFloorUsd;
+  const tripUsd = mayPlanTrip ? await tripHoldUsd(p) : undefined;
+  const floorUsd = swarmUsd || tripUsd ? Number(((baseFloorUsd || 0) + (swarmUsd || 0) + (tripUsd || 0)).toFixed(6)) : baseFloorUsd;
   const reserve = await reserveForOperation({
     req: view,
     operation: 'chat.completion',
@@ -1825,7 +2294,8 @@ const reserveChatPlan = async (req: any, p: PreparedChat, metadata: Record<strin
       ...metadata,
       model: p.model,
       ...(p.freeModelsOnly ? { freeModelsOnly: true } : {}),
-      ...(swarmUsd ? { connectorSwarmHoldUsd: swarmUsd } : {})
+      ...(swarmUsd ? { connectorSwarmHoldUsd: swarmUsd } : {}),
+      ...(tripUsd ? { tripHoldUsd: tripUsd } : {})
     }
   });
   copyHoldBack(req, view);
@@ -2072,6 +2542,9 @@ const VAGUE_TITLE = /^(hi|hii+|hello|hey|heya|yo|sup|test|testing|asdf|ok|okay|t
  * words, capitalized, no trailing punctuation. Small talk / tests stay "New chat" (empty).
  */
 export const localChatTitle = (text: string): string => {
+  // What somebody takes, or has, does not become the name of a chat.
+  const quiet = privateTitle(String(text || ''));
+  if (quiet) return quiet;
   const words = String(text || '')
     .replace(/[`*#>_~[\]()]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -2161,6 +2634,7 @@ Rules:
 - 2 to 5 words. Title Case. NO trailing punctuation, NO quotes, NO markdown.
 - Capture the user's actual goal/topic — not a generic restatement of their wording. (e.g. "iPhone 16 vs Pixel 9", "Lisbon Trip Planning", "Debugging a CORS Error", "NVDA Earnings Outlook".)
 - Use concrete nouns from the request (places, products, tickers, technologies, people). Keep names/casing as the user wrote them.
+- If the message is about a medicine, an illness or somebody's health, name none of it. Return exactly: Health question
 - If the message is vague small talk or a test ("hi", "test", "asdf"), return exactly: New chat
 - Return ONLY the title text. Nothing else.`;
 
@@ -2187,6 +2661,9 @@ chatRouter.post('/title', async (req, res, next) => {
     if (turns.length === 0 || !turns.some((t) => t.role === 'user')) {
       return res.json({ title: '' });
     }
+    // About a medicine or an illness: a neutral name, and nobody is asked for a better one.
+    const quiet = privateTitle(turns.filter((t) => t.role === 'user').map(textOf).join('\n'));
+    if (quiet) return res.json({ title: quiet });
 
     const resolved = resolveChatProvider(req, body.source);
     if (!resolved) return res.json({ title: '' }); // silent no-op without a key
@@ -2713,7 +3190,7 @@ export const chatPublicRouter = Router();
 // No model round-trip, no billing reservation — these are keyless data tools.
 const REFRESHABLE = new Set<string>(REFRESHABLE_TOOLS);
 chatPublicRouter.post('/tool-refresh', async (req, res) => {
-  const body = (req.body ?? {}) as { tool?: unknown; args?: unknown; clientContext?: unknown };
+  const body = (req.body ?? {}) as { tool?: unknown; args?: unknown; clientContext?: unknown; asked?: unknown };
   const tool = typeof body.tool === 'string' ? body.tool : '';
   if (!REFRESHABLE.has(tool)) {
     return res.status(400).json({ error: { message: 'This widget cannot be refreshed.' } });
@@ -2733,14 +3210,16 @@ chatPublicRouter.post('/tool-refresh', async (req, res) => {
   if (!impl) return res.status(400).json({ error: { message: 'Tool unavailable.' } });
   try {
     const signal = AbortSignal.timeout(20_000);
-    const out = await impl.execute(args, signal);
+    // `asked`: the person pressed "Try again", so a source that rests after its failures is really asked.
+    const read = () => impl.execute(args, signal);
+    const out = await (body.asked === true ? askedByPerson(read) : read());
     res.json({
       artifacts: (out.artifacts ?? []).map((a) => ({ ...a, origin: { tool, args } })),
       asOf: new Date().toISOString(),
       // Honest failure surface: when a tool returns no artifacts, the notice (or
       // the tool's own text) tells the tile — and us — exactly WHY, instead of a
       // generic "no data returned".
-      ...(out.notice ? { notice: out.notice } : {}),
+      ...(out.notice ? { notice: readerNotice(out.notice) } : {}),
       ...(!out.artifacts?.length && out.content ? { summary: String(out.content).slice(0, 400) } : {})
     });
   } catch (err) {
@@ -2760,16 +3239,29 @@ chatPublicRouter.get('/unfurl', async (req, res) => {
   }
 });
 
-// Reader mode: fetch a public article and return its extracted readable content so the
-// chat can show it inline (news sites block iframing). SSRF-guarded in readArticle.
+// Reader mode: a public article as clean text and pictures, shown in the chat (news sites do not
+// allow framing). `want=coverage` answers the next question instead: the same story at publishers
+// that are open to read, for when a site refuses or keeps the piece for its subscribers. Every
+// address is checked in readArticle (public https only).
+const queryText = (value: unknown, max: number): string | undefined => (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined);
 chatPublicRouter.get('/read-url', async (req, res) => {
-  const url = String(req.query.url || '');
+  const url = queryText(req.query.url, 4096) ?? '';
   if (!url) return res.status(400).json({ error: { message: 'url is required' } });
+  if (req.query.want === 'coverage') {
+    const others = await findOpenCoverage({
+      url,
+      title: queryText(req.query.title, 300),
+      source: queryText(req.query.source, 80),
+      publishedAt: queryText(req.query.published, 40),
+      lang: queryText(req.query.lang, 12)
+    });
+    return res.json({ url, others });
+  }
   try {
-    const data = await readArticle(url);
-    res.json(data);
-  } catch (err) {
-    res.status(200).json({ url, host: '', blocks: [], ok: false, error: (err as Error)?.message || 'read failed' });
+    // want=glance: a card fills in its own picture. Nobody asked to open the page, so no other service is used for it.
+    res.json(await (req.query.want === 'glance' ? readArticleKept(url, undefined, { allowJina: false }) : readArticleKept(url)));
+  } catch {
+    res.json({ url, host: '', blocks: [], ok: false, access: 'unreachable', reason: 'fetch_failed' });
   }
 });
 
@@ -2784,7 +3276,8 @@ chatRouter.post('/', async (req, res, next) => {
     // Usage budget: reserve the turn (a refused paid plan re-plans onto free models at $0).
     const gate = await reserveChat(req, prep.prepared, { route: req.path, historyLength: prep.prepared.messages.length });
     if ('details' in gate) return res.status(402).json({ error: formatLimitErrorResponse(gate.details) });
-    const { p, reserve } = gate;
+    const { reserve } = gate;
+    let { p } = gate;
 
     // Once the settle has started, the catch below never releases: releasing is a status flip with
     // no guard, so a throw after a successful settle (building/sending the payload) would erase a
@@ -2796,15 +3289,21 @@ chatRouter.post('/', async (req, res, next) => {
       // Connected-account turns run every model call in the privacy scope (ai/privacy/scope.ts); the
       // probe learns whether connector content was actually sent (it decides the reply's mark).
       const probe = connectorEgressProbe();
-      const result = await runWithConnectorPrivacy(connectorTurn(p), () => runChat(runChatParams(p, reserve, stop)), probe);
+      const run = (plan: PreparedChat) => runWithConnectorPrivacy(connectorTurn(plan), () => runChat(runChatParams(req, plan, reserve, stop)), probe);
+      const result = await run(p).catch(async (error) => {
+        const free = cappedAtFirstCall(error) ? await planAfterCap(p) : null;
+        if (!free) throw error;
+        p = free;
+        return run(p);
+      });
       settleStarted = true;
       const settled = reserve
         ? await settleReservedOperation({
             req,
             operation: 'chat.completion',
-            provider: p.resolved.provider,
+            provider: result.provider || p.resolved.provider,
             model: result.model,
-            seed: { provider: p.resolved.provider, model: result.model, operation: 'chat.completion', stage: 'chat', byok: reserve.reservation.byokBypass },
+            seed: { provider: result.provider || p.resolved.provider, model: result.model, operation: 'chat.completion', stage: 'chat', byok: reserve.reservation.byokBypass },
             usage: result.usage,
             metadata: { route: req.path, historyLength: p.messages.length, ...(stop.aborted ? { stopped: true } : {}) }
           })
@@ -2814,7 +3313,7 @@ chatRouter.post('/', async (req, res, next) => {
 
       const payload = withAllowanceNotices(req, withFreeModelsNotice(buildPayload(p, result, probe), gate, result.model));
       maybeAutoRemember(req, p, result.text || '', (payload as { connectorData?: boolean }).connectorData === true);
-      recordModelUsage('chat_studio', p.resolved.provider, result.model || p.model);
+      recordModelUsage('chat_studio', result.provider || p.resolved.provider, result.model || p.model);
       res.json(reserve ? attachBillingToPayload(payload as unknown as Record<string, unknown>, reserve.reservation, settled) : payload);
     } catch (error) {
       const stopped = stop.aborted || isTurnStopped(error);
@@ -2841,9 +3340,6 @@ chatRouter.post('/', async (req, res, next) => {
   }
 });
 
-/** Market tools whose subject is usually worth following on a live board. */
-const LIVE_BOARD_TRIGGER_TOOLS = new Set(['get_stock', 'compare_stocks', 'crypto_price', 'build_portfolio', 'get_flight_status', 'get_directions']);
-
 /** The run of each person's chat turn this process is serving, by user id and the client's turn id. */
 const runningTurns = new Map<string, AbortController>();
 const TURN_ID = /^[A-Za-z0-9_-]{1,100}$/;
@@ -2859,16 +3355,30 @@ const TURN_ID = /^[A-Za-z0-9_-]{1,100}$/;
  * while this run is still going here: a phone that lost signal may never have told the server, so its
  * Retry (or the client's recovery re-run) ends the earlier run first, which settles what it spent.
  * The two never run side by side. Keyed by the signed-in person, so nobody stops another's turn.
+ *
+ * A streamed turn whose client sent a run id (`resumable`, ChatRequest.runId) does not end with its
+ * connection: the run is kept (ai/turnLog.ts), goes on inside its hold, and the same person picks it up
+ * at POST /turns/:runId/resume. It ends early only by POST /turns/:runId/stop, by the same turn sent
+ * again, or after a while with nobody connected.
  */
-export const stopOnClose = (res: any, req?: any): AbortSignal => {
+export const stopOnClose = (res: any, req?: any, opts: { resumable?: boolean } = {}): AbortSignal => {
   const controller = new AbortController();
+  const run = opts.resumable && wantsStreamV2(req) ? openTurnRun(req?.user?.id, req?.body?.runId, controller) : null;
   const closed = () => {
-    if (!res.writableEnded) controller.abort();
+    if (res.writableEnded) run?.finish();
+    else if (run) run.left();
+    else controller.abort();
   };
+  const over = turnStarted(controller);
+  if (run) run.whenDone(over);
+  else res.on('close', over);
   res.on('close', closed);
   // 'close' fires once and is never replayed: a connection that closed before this listener was
   // attached (while the handler awaited something) has already gone, so stop at once.
-  if (res.destroyed || res.socket?.destroyed) closed();
+  if (res.destroyed || res.socket?.destroyed) {
+    closed();
+    if (!run) over();
+  }
   const userId = req?.user?.id;
   const turnId = req?.body?.turnId;
   if (typeof userId === 'string' && userId && typeof turnId === 'string' && TURN_ID.test(turnId)) {
@@ -2876,9 +3386,12 @@ export const stopOnClose = (res: any, req?: any): AbortSignal => {
     runningTurns.get(key)?.abort();
     if (!controller.signal.aborted) {
       runningTurns.set(key, controller);
-      res.on('close', () => {
+      const forget = () => {
         if (runningTurns.get(key) === controller) runningTurns.delete(key);
-      });
+      };
+      // A kept run may outlive its connection: it stays the one that "the same turn again" ends.
+      if (run) run.whenDone(forget);
+      else res.on('close', forget);
     }
   }
   return controller.signal;
@@ -2900,10 +3413,19 @@ export const openEventStream = (res: any, stop?: AbortSignal) => {
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no'
   });
+  const run = turnRunOf(stop);
   return (event: string, data: unknown) => {
-    if (stop?.aborted || res.writableEnded || res.destroyed) return;
+    if (stop?.aborted) return;
+    run?.record(event, data);
+    if (res.writableEnded || res.destroyed) return;
     res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
+};
+
+/** End a turn's stream: its own response, and everyone who picked the run up after a dropped connection. */
+export const endEventStream = (res: any, stop?: AbortSignal): void => {
+  if (!res.writableEnded) res.end();
+  turnRunOf(stop)?.finish();
 };
 
 /**
@@ -2914,7 +3436,7 @@ export const openEventStream = (res: any, stop?: AbortSignal) => {
  * whole turn fails. A periodic comment line (ignored by the SSE parser) keeps the connection hot
  * until real output flows. The caller clears it in `finally` so it never outlives the response.
  */
-const startHeartbeat = (res: any) =>
+export const startHeartbeat = (res: any) =>
   setInterval(() => {
     if (res.writableEnded || res.destroyed) return;
     try {
@@ -2960,12 +3482,14 @@ const refusalFor = (err: unknown, req: any): { status: number; body: unknown } =
 };
 
 /**
- * POST /stream in version 2: the stream opens as soon as the request is readable, so the person sees
- * the turn being prepared. `meta` still means "reserved"; a refusal after opening is sent as `refused`.
+ * Open a version 2 stream before the turn is prepared, so the person sees it being prepared. `meta` still
+ * means "reserved"; a refusal after opening is sent as `refused`, which ends the stream.
  */
-const streamChatTurnV2 = async (req: any, res: any, stop: AbortSignal): Promise<void> => {
-  const read = readTurnMessages((req.body || {}) as Partial<ChatRequest>);
-  if ('error' in read) return res.status(read.error.status).json(read.error.body);
+export const openLiveStream = (
+  req: any,
+  res: any,
+  stop: AbortSignal
+): LiveStream & { refuse: (refusal: { status: number; body: unknown }) => void; refuseError: (err: unknown) => void } => {
   void seedTextModelHealth();
   const send = openEventStream(res, stop);
   const live: LiveStream = { send, report: createTurnReport(send, modelNames()), heartbeat: startHeartbeat(res) };
@@ -2973,17 +3497,25 @@ const streamChatTurnV2 = async (req: any, res: any, stop: AbortSignal): Promise<
   const refuse = (refusal: { status: number; body: unknown }) => {
     send('refused', refusal);
     clearInterval(live.heartbeat);
-    if (!res.writableEnded) res.end();
+    endEventStream(res, stop);
   };
+  return { ...live, refuse, refuseError: (err) => refuse(refusalFor(err, req)) };
+};
+
+/** POST /stream in version 2 (openLiveStream), on the stream a caller has already opened if there is one. */
+const streamChatTurnV2 = async (req: any, res: any, stop: AbortSignal, opened?: ReturnType<typeof openLiveStream>): Promise<void> => {
+  const read = readTurnMessages((req.body || {}) as Partial<ChatRequest>);
+  if ('error' in read) return opened ? opened.refuse(read.error) : res.status(read.error.status).json(read.error.body);
+  const live = opened ?? openLiveStream(req, res, stop);
   let gate: Extract<ChatGate, { ok: true }>;
   try {
     const prep = await prepareChat(req);
-    if ('error' in prep) return refuse(prep.error);
+    if ('error' in prep) return live.refuse(prep.error);
     const reserved = await reserveChat(req, prep.prepared, { route: req.path, historyLength: prep.prepared.messages.length });
-    if ('details' in reserved) return refuse({ status: 402, body: { error: formatLimitErrorResponse(reserved.details) } });
+    if ('details' in reserved) return live.refuse({ status: 402, body: { error: formatLimitErrorResponse(reserved.details) } });
     gate = reserved;
   } catch (err) {
-    return refuse(refusalFor(err, req));
+    return live.refuseError(err);
   }
   await streamChatTurn(req, res, gate, stop, { live });
 };
@@ -2999,9 +3531,10 @@ const streamChatTurn = async (
   gate: Extract<ChatGate, { ok: true }>,
   /** The turn's stop, made by the handler before it prepared and reserved the turn (stopOnClose). */
   stop: AbortSignal,
-  opts: { swarm?: boolean; live?: LiveStream } = {}
+  opts: { swarm?: boolean; live?: LiveStream; notice?: CapabilityNotice } = {}
 ): Promise<void> => {
-  const { p, reserve } = gate;
+  const { reserve } = gate;
+  let { p } = gate;
   // Stop, delete, reload or a closed tab ends the turn's work here.
   const send = opts.live?.send ?? openEventStream(res, stop);
   const report = opts.live?.report;
@@ -3018,8 +3551,8 @@ const streamChatTurn = async (
   try {
     // Stopped while it was prepared or reserved: nothing runs, the catch releases the hold.
     throwIfStopped(stop);
-    const result = await runWithConnectorPrivacy(connectorTurn(p), () => runChat({
-      ...runChatParams(p, reserve, stop),
+    const run = (plan: PreparedChat) => runWithConnectorPrivacy(connectorTurn(plan), () => runChat({
+      ...runChatParams(req, plan, reserve, stop),
       onDelta: (d) => {
         if (d.content) {
           report?.words();
@@ -3035,6 +3568,13 @@ const streamChatTurn = async (
       // pre-answer window instead of staring at a bare spinner.
       onToolEvent: (e) => send('agent_step', e)
     }), probe);
+    const result = await run(p).catch(async (error) => {
+      const free = cappedAtFirstCall(error) ? await planAfterCap(p) : null;
+      if (!free) throw error;
+      report?.status({ phase: 'switching', model: free.model, provider: free.resolved.provider, from: p.model, reason: 'PLATFORM_CAPPED' });
+      p = free;
+      return run(p);
+    });
 
     // Before the billing writes: the words are all there, so the person can already go on.
     report?.answerDone(result);
@@ -3043,9 +3583,9 @@ const streamChatTurn = async (
       ? await settleReservedOperation({
           req,
           operation: 'chat.completion',
-          provider: p.resolved.provider,
+          provider: result.provider || p.resolved.provider,
           model: result.model,
-          seed: { provider: p.resolved.provider, model: result.model, operation: 'chat.completion', stage: 'chat', byok: reserve.reservation.byokBypass },
+          seed: { provider: result.provider || p.resolved.provider, model: result.model, operation: 'chat.completion', stage: 'chat', byok: reserve.reservation.byokBypass },
           usage: result.usage,
           metadata: stop.aborted ? { ...metadata, stopped: true } : metadata
         }).catch((err) => {
@@ -3061,8 +3601,9 @@ const streamChatTurn = async (
 
     const payload = withAllowanceNotices(req, withFreeModelsNotice(buildPayload(p, result, probe), gate, result.model, opts));
     maybeAutoRemember(req, p, result.text || '', (payload as { connectorData?: boolean }).connectorData === true);
-    recordModelUsage('chat_studio', p.resolved.provider, result.model || p.model);
-    const answer = report ? { ...payload, ...report.receipt(result) } : payload;
+    recordModelUsage('chat_studio', result.provider || p.resolved.provider, result.model || p.model);
+    const noted = opts.notice ? { ...payload, notices: [...(payload.notices || []), opts.notice] } : payload;
+    const answer = report ? { ...noted, ...report.receipt(result), ...contextReceiptOf(p, result.model) } : noted;
     send('final', reserve ? attachBillingToPayload(answer as unknown as Record<string, unknown>, reserve.reservation, settled) : answer);
   } catch (error) {
     const stopped = stop.aborted || isTurnStopped(error);
@@ -3093,16 +3634,22 @@ const streamChatTurn = async (
     } else send('error', { message: safeClientMessage(error, 'The request failed. Please try again.') });
   } finally {
     clearInterval(heartbeat);
-    if (!res.writableEnded) res.end();
+    endEventStream(res, stop);
   }
 };
 
-// Streaming variant — Server-Sent Events. Emits `meta`, `delta`/`reasoning`,
-// then a `final` event carrying the full ChatResponse (with billing), or `error`.
-chatRouter.post('/stream', async (req, res, next) => {
-  // Before any await, so a stop while the turn is prepared and reserved is seen (stopOnClose).
-  const stop = stopOnClose(res, req);
-  if (wantsStreamV2(req)) return streamChatTurnV2(req, res, stop).catch(next);
+/**
+ * A whole chat turn on the stream `stop` belongs to: prepared, held, streamed and settled. For POST /stream, and for a
+ * route whose request is really a message (the trip recipe), which gives a view of its request with that message in it.
+ */
+export const runChatTurn = async (
+  req: any,
+  res: any,
+  stop: AbortSignal,
+  next: (err: unknown) => void,
+  opened?: ReturnType<typeof openLiveStream>
+): Promise<unknown> => {
+  if (opened || wantsStreamV2(req)) return streamChatTurnV2(req, res, stop, opened).catch(next);
   let gate: Extract<ChatGate, { ok: true }>;
   try {
     const prep = await prepareChat(req);
@@ -3118,48 +3665,84 @@ chatRouter.post('/stream', async (req, res, next) => {
   }
 
   await streamChatTurn(req, res, gate, stop);
+};
+
+// Streaming variant — Server-Sent Events. Emits `meta`, `delta`/`reasoning`,
+// then a `final` event carrying the full ChatResponse (with billing), or `error`.
+chatRouter.post('/stream', (req, res, next) => {
+  // Before any await, so a stop while the turn is prepared and reserved is seen (stopOnClose).
+  void runChatTurn(req, res, stopOnClose(res, req, { resumable: true }), next);
 });
+
+// A dropped connection or a reload: the turn as it stands, then everything still to come (ai/turnLog.ts). One request
+// per return, never a poll. Starts nothing and costs nothing. Only the person who sent the turn finds it.
+chatRouter.post('/turns/:runId/resume', (req, res) => {
+  const run = findTurnRun(req.user?.id, req.params.runId);
+  if (!run) return res.status(404).json({ error: { message: 'That answer is no longer kept.', code: 'TURN_NOT_KEPT' } });
+  openEventStream(res);
+  const heartbeat = startHeartbeat(res);
+  res.on('close', () => clearInterval(heartbeat));
+  run.follow(res);
+});
+
+// Stop, deleting the chat and signing out: a kept run does not end with its connection, so it is told to.
+chatRouter.post('/turns/:runId/stop', (req, res) => {
+  res.json({ stopped: stopTurnRun(req.user?.id, req.params.runId) });
+});
+
+/** Said when a turn asked for the agent team and one model answered it. */
+const SWARM_NEEDS_OPENROUTER: Omit<CapabilityNotice, 'at'> = {
+  tool: 'agent',
+  level: 'info',
+  message: 'The agent team works with OpenRouter models, so one model answered this.'
+};
 
 // Agent swarm (SSE). Plans → runs specialized agents in parallel → synthesizes.
 // Mirrors /stream for billing + transport, but emits `trace` events so the client
-// can render the plan executing live. OpenRouter-only (agents need tool calling).
+// can render the plan executing live. OpenRouter-only (agents need tool calling): on any other
+// service the same question is answered by the one model picked, and the reply says so.
 chatRouter.post('/swarm', async (req, res, next) => {
   // Before any await, so a stop while the turn is prepared and reserved is seen (stopOnClose).
-  const stop = stopOnClose(res, req);
+  const stop = stopOnClose(res, req, { resumable: true });
+  const live = wantsStreamV2(req) ? openLiveStream(req, res, stop) : undefined;
   let gate: Extract<ChatGate, { ok: true }>;
+  /** False when the service picked cannot run the team: one model answers, held and billed as a normal turn. */
+  let team: boolean;
   try {
     const prep = await prepareChat(req);
-    if ('error' in prep) return res.status(prep.error.status).json(prep.error.body);
+    if ('error' in prep) return live ? live.refuse(prep.error) : res.status(prep.error.status).json(prep.error.body);
 
-    if (prep.prepared.resolved.provider !== 'openrouter') {
-      return res.status(400).json({
-        error: { message: 'The agent swarm requires an OpenRouter key (agents use tool calling).', code: 'SWARM_REQUIRES_OPENROUTER' }
-      });
-    }
+    team = prep.prepared.resolved.provider === 'openrouter';
 
     // Planner + agents run on a free pick with the paid TEXT_FALLBACK retry (none when free-only);
     // synthesis on p.model — the hold is priced at the whole chain. A connector run puts the planner
     // and agents on a paid model instead, and its hold adds them (connectorSwarmHoldUsd).
-    const reserved = await reserveChat(req, prep.prepared, { route: req.path, historyLength: prep.prepared.messages.length, swarm: true });
-    if ('details' in reserved) return res.status(402).json({ error: formatLimitErrorResponse(reserved.details) });
+    const reserved = await reserveChat(req, prep.prepared, { route: req.path, historyLength: prep.prepared.messages.length, ...(team ? { swarm: true } : {}) });
+    if ('details' in reserved) {
+      const refusal = { status: 402, body: { error: formatLimitErrorResponse(reserved.details) } };
+      return live ? live.refuse(refusal) : res.status(refusal.status).json(refusal.body);
+    }
     gate = reserved;
   } catch (err) {
-    // Nothing streamed or spent yet (see /stream).
-    return next(err);
+    // Nothing spent yet (see /stream).
+    return live ? live.refuseError(err) : next(err);
   }
 
+  if (!team) return streamChatTurn(req, res, gate, stop, { live, notice: { ...SWARM_NEEDS_OPENROUTER, at: new Date().toISOString() } });
   // A free-models-only turn (the budget re-plan) is answered by one free model instead (same SSE
   // events; the client renders a final without traces, and the reply carries a note saying why).
   // A free-only turn (X-Free-Only) runs the agent team with no paid model anywhere (noPaidRetry).
   if (gate.p.freeModelsOnly) {
-    return streamChatTurn(req, res, gate, stop, { swarm: true });
+    return streamChatTurn(req, res, gate, stop, { swarm: true, live });
   }
 
   const { p, reserve } = gate;
   // Stop, delete, reload or a closed tab ends the planner, every agent and the synthesis.
-  const send = openEventStream(res, stop);
+  const send = live?.send ?? openEventStream(res, stop);
+  const report = live?.report;
+  report?.reserved();
   send('meta', { model: p.model, requestedModel: p.requestedModel || p.model, source: p.resolved.provider, connectorPrivacy: connectorTurn(p) });
-  const heartbeat = startHeartbeat(res);
+  const heartbeat = live?.heartbeat ?? startHeartbeat(res);
   const swarmMetadata = { route: req.path, historyLength: p.messages.length, swarm: true };
 
   // Once the settle has started, never release (see POST /).
@@ -3174,7 +3757,7 @@ chatRouter.post('/swarm', async (req, res, next) => {
       apiKey: p.resolved.apiKey,
       model: p.model,
       messages: p.messages,
-      systemPrompt: p.systemPrompt,
+      systemPrompt: promptWithNote(p),
       clientContext: p.clientContext,
       extraAgents: p.customAgents,
       fallbackModel: p.noPaidRetry ? undefined : TEXT_FALLBACK,
@@ -3187,12 +3770,16 @@ chatRouter.post('/swarm', async (req, res, next) => {
       timeoutMs: TEXT_REQUEST_TIMEOUT_MS,
       signal: stop,
       onDelta: (d) => {
-        if (d.content) send('delta', { content: d.content });
-        else if (d.reasoning) send('reasoning', { reasoning: d.reasoning });
+        if (d.content) {
+          report?.words();
+          send('delta', { content: d.content });
+        } else if (d.reasoning) send('reasoning', { reasoning: d.reasoning });
       },
+      ...(report ? { onStatus: report.status, onAttempt: report.attempt, onReset: () => send('reset', {}) } : {}),
       onProgress: (trace) => send('trace', trace)
     }), probe);
 
+    report?.answerDone({ model: result.model, finishReason: result.finishReason });
     settleStarted = true;
     const settled = reserve
       ? await settleReservedOperation({
@@ -3203,6 +3790,11 @@ chatRouter.post('/swarm', async (req, res, next) => {
           seed: { provider: p.resolved.provider, model: result.model, operation: 'chat.completion', stage: 'chat', byok: reserve.reservation.byokBypass },
           usage: result.usage,
           metadata: stop.aborted ? { ...swarmMetadata, stopped: true } : swarmMetadata
+        }).catch((err) => {
+          // As in streamChatTurn: the person has the whole answer, and the hold keeps counting for its window.
+          if (!report) throw err;
+          logger.error('chat_settle_failed', { route: req.path, message: (err as Error)?.message });
+          return null;
         })
       : null;
     // Finished just as the connection closed: settled at its real usage; no `final`, no auto-memory.
@@ -3220,12 +3812,13 @@ chatRouter.post('/swarm', async (req, res, next) => {
       toolEvents: result.toolEvents,
       images: result.images,
       artifacts: result.artifacts,
-      notices: withGuardrailNotices(result),
+      notices: readerNotices(withGuardrailNotices(result)),
       usage: result.usage
     }));
     maybeAutoRemember(req, p, result.text || '', (payload as { connectorData?: boolean }).connectorData === true);
     recordModelUsage('chat_studio', p.resolved.provider, result.model || p.model);
-    send('final', reserve ? attachBillingToPayload(payload as unknown as Record<string, unknown>, reserve.reservation, settled) : payload);
+    const answer = report ? { ...payload, ...report.receipt(result), ...contextReceiptOf(p, result.model) } : payload;
+    send('final', reserve ? attachBillingToPayload(answer as unknown as Record<string, unknown>, reserve.reservation, settled) : answer);
   } catch (error) {
     const stopped = stop.aborted || isTurnStopped(error);
     if (reserve && !settleStarted) {
@@ -3244,9 +3837,17 @@ chatRouter.post('/swarm', async (req, res, next) => {
       logger.error('chat_after_settle_failed', { route: req.path, message: (error as Error)?.message });
     }
     if (stopped) logStoppedTurn(req);
-    else send('error', { message: safeClientMessage(error, 'The swarm failed. Please try again.') });
+    else if (report) {
+      send('error', report.failure(error, {
+        model: p.model,
+        provider: p.resolved.provider,
+        byok: hasByokForProvider(req, p.resolved.provider),
+        pinned: Boolean(p.requestedModel),
+        connected: connectorTurn(p)
+      }));
+    } else send('error', { message: safeClientMessage(error, 'The swarm failed. Please try again.') });
   } finally {
     clearInterval(heartbeat);
-    if (!res.writableEnded) res.end();
+    endEventStream(res, stop);
   }
 });

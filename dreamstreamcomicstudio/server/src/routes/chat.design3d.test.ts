@@ -77,7 +77,8 @@ vi.mock('../services/rbac.js', () => ({
 
 import type { Design3DArtifact } from '../../../apiTypes.js';
 import { DESIGN3D_ARTIFACT_TYPE, DESIGN3D_TOOL_NAME, DESIGN_LIMITS } from '../../../shared/design3d/index.js';
-const { prepareChat, is3DDesignIntent } = await import('./chat.js');
+const { prepareChat } = await import('./chat.js');
+const { is3DDesignIntent } = await import('../ai/capability/design3dIntent.js');
 const { OPENROUTER_TEXT_MODEL } = await import('../config.js');
 
 // What the page sends back: the newest design_3d card's scene.

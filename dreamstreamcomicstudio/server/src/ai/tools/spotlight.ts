@@ -11,6 +11,16 @@
 
 const FENCE = '⟦UNTRUSTED_TOOL_DATA⟧';
 
+/** Shorten a wrapped result to about `max` characters of data, its start and its end kept, the fence still closed. */
+export const shortenSpotlit = (text: string, max: number): string => {
+  const [before, data, after, ...more] = text.split(FENCE);
+  const inside = after === undefined || more.length ? text : data;
+  if (inside.length <= max) return text;
+  const head = Math.floor(max * 0.75);
+  const short = `${inside.slice(0, head).trimEnd()}\n[shortened]\n${inside.slice(inside.length - (max - head)).trimStart()}`;
+  return inside === text ? short : `${before}${FENCE}\n${short.trim()}\n${FENCE}${after}`;
+};
+
 export const spotlightToolOutput = (toolName: string, content: string): string => {
   // Neutralize any attempt by the tool content to forge our delimiter and "break out"
   // of the untrusted region (only ever strips our own unusual marker, never real data).

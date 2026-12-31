@@ -21,10 +21,11 @@ import { ApiError } from '../../services/apiClient';
 import { fetchDeletionStatus, keepAccount } from '../../services/accountDeletion';
 import { inAppWebView, noteAppSignOut } from '../../services/appHost';
 import { openAppAccount, useAppOwnsAccount } from '../../services/appBridge';
+import { oweErase } from '../../services/deviceData/personal';
 import { deletionDateLabel, keepAccountCopy, welcomeBackCopy, type DeletionStatus } from '../../shared/accountDeletion';
 import { cn } from '../../lib/utils';
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, toast } from '../ds';
-import { RADIUS_CONTROL, STATUS_SURFACE, TONE_TEXT } from '../chat/studioDesign';
+import { MUTED, RADIUS_CONTROL, STATUS_SURFACE, TONE_TEXT } from '../chat/studioDesign';
 
 export interface AccountDeletionGateProps {
   /** Tests: a status instead of the read. */
@@ -115,10 +116,13 @@ export default function AccountDeletionGate({ initialStatus, view, onKept }: Acc
       setBusy(null);
       return;
     }
+    // Signing in to decide brought the account's things back to this browser: they go again, as they did at the request.
+    oweErase(user.id);
     await signOutAll();
     // Inside the iOS app this is a sign-out on purpose, like Sign out and Delete my account (App's handleSignedOut): the
     // web view stays signed out on its next pages instead of asking the app to sign it straight back in (appHost).
     if (inAppWebView()) noteAppSignOut();
+    await import('../../services/deviceData/erase').then((m) => m.eraseAccount(true)).catch(() => undefined);
   };
 
   // While the app's Account sheet is being opened nothing signs out yet, so the button says what is happening.
@@ -138,6 +142,11 @@ export default function AccountDeletionGate({ initialStatus, view, onKept }: Acc
           <DialogTitle>{copy.title}</DialogTitle>
           <DialogDescription>{copy.body}</DialogDescription>
         </DialogHeader>
+        {scheduled && !appAccount && (
+          <p className={cn('text-[length:var(--ds-text-sm)] leading-5', MUTED)}>
+            Continuing also clears what is saved only in this browser. That can’t come back, even if you keep your account later.
+          </p>
+        )}
         {error && (
           <p role="alert" className={cn('flex items-start gap-2 border px-3 py-2 text-[length:var(--ds-text-base)] leading-6 text-[var(--ds-ink)]', RADIUS_CONTROL, STATUS_SURFACE.error)}>
             <AlertTriangle size={16} className={cn('mt-1 shrink-0', TONE_TEXT.danger)} aria-hidden="true" />

@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useState } from 'react';
 import type { Board } from '../../../shared/board/types';
 import { BOARD_LIMITS } from '../../../shared/board/types';
+import { tripsOnlyOn } from '../../../services/board/tripBoard';
 import { cn } from '../../../lib/utils';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -82,7 +83,7 @@ export const DeleteBoardDialog: React.FC<{ board: Board; onDelete: () => void; o
       <AlertDialogHeader>
         <AlertDialogTitle>Delete {board.name}?</AlertDialogTitle>
         <AlertDialogDescription>
-          {board.tiles.length ? `Its ${board.tiles.length === 1 ? 'tile goes' : `${board.tiles.length} tiles go`} with it. Anything you imported stays.` : 'It has no tiles.'}
+          {board.tiles.length ? `Its ${board.tiles.length === 1 ? 'tile goes' : `${board.tiles.length} tiles go`} with it. ${tripsOnlyOn(board).length ? 'So do the dates, picks and notes of the trip. Anything else you imported stays.' : 'Anything you imported stays.'}` : 'It has no tiles.'}
         </AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter>

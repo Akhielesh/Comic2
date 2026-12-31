@@ -104,6 +104,8 @@ through [`scripts/licence-policy.json`](../../scripts/licence-policy.json). CI's
 - A known violation is an owner decision under `exceptions`. CI prints it as KNOWN on every run.
 - Vendored code keeps its `LICENSE` and a `PATCHES.md`.
 - The notices file is `/THIRD-PARTY-NOTICES.txt` on the web app, and `/licenses` in the engine image.
+  The web file also names the data shown in the app and the Python packages on the servers (`credits` in
+  `scripts/licence-policy.json`). Terms of Service links to it.
 
 The licence gate covers dependencies, the browser bundle, `engines.lock.json` and data assets only. It does not scan
 or report the dormant Nango tool or the GSAP mention in `render_video`. Removing those (decision D16) stays with the

@@ -113,6 +113,7 @@ import { AuthProvider, SIGNED_IN_IN_OTHER_TAB_NOTICE, SIGN_OUT_SERVER_UNREACHABL
 import { clearCachedAuthToken } from '../services/apiClient';
 import { addKey, listKeys } from '../services/apiKeys';
 import { appStatus } from '../services/appStatus';
+import { beginStream } from '../services/chatStreams';
 import { getLocalOwner, setLocalOwner } from '../services/localOwner';
 import { INACTIVITY_SIGNOUT_MS } from '../services/supabase';
 
@@ -228,6 +229,24 @@ describe('AuthProvider — sign out while the auth server cannot be reached', ()
     h.listeners = [];
     await mount();
     expect(screen.getAllByTestId('who').at(-1)?.textContent).toBe('signed-out');
+  });
+
+  it('stops the answers still being written: they are the leaving account’s', async () => {
+    await startAsA();
+    const [first, second] = [new AbortController(), new AbortController()];
+    beginStream('chat-1', first);
+    await act(async () => { await auth!.signOut(); });
+    expect(first.signal.aborted).toBe(true);
+    await flush();
+    // The same when the session ends elsewhere.
+    h.store(session(B));
+    await act(async () => h.emit('SIGNED_IN', session(B)));
+    await flush();
+    beginStream('chat-2', second);
+    await act(async () => h.emit('TOKEN_REFRESHED', session(B)));
+    expect(second.signal.aborted).toBe(false);
+    await act(async () => h.emit('SIGNED_OUT', null));
+    expect(second.signal.aborted).toBe(true);
   });
 
   it('tells the browser’s other tabs, as a recorded sign-out does: they hear SIGNED_OUT', async () => {

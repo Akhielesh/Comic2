@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 // tokens to concrete color strings and re-read them whenever the user flips between
 // the light and Claude-style dark themes (toggled by a `dark` class on <html> via
 // services/theme.ts). This hook returns a ready-to-use palette for ctx.fillStyle,
-// keeping every game faithful to the calm-glass house colors in both themes.
+// so every game keeps the app's own colours in light and in dark.
 
 export interface GameColors {
   /** Opaque playfield background (the recessed board). */
@@ -15,19 +15,13 @@ export interface GameColors {
   hairline: string;
   well: string;
   raised: string;
-  /** Terracotta brand accent — the player / active element. */
+  /** The player's own things: the paddle, the ball. */
   accent: string;
-  up: string;
-  down: string;
-  /** A calm multi-hue ramp (theme-invariant) for bricks, tiles and food. */
+  /** The seven hues, in their order, for what a game has to tell apart: bricks, food, the snake. */
   ramp: string[];
 }
 
-// Canvas needs concrete colours: the kit's up / down are tokens now, so the games keep their
-// own fixed pair for the snake food and the paddle hit (game art, not chrome).
-const GAME_UP = '#059669';
-const GAME_DOWN = '#dc2626';
-const RAMP = ['#3B82F6', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#06b6d4'];
+const HUES = [1, 2, 3, 4, 5, 6, 7];
 
 const read = (el: HTMLElement | null): GameColors => {
   const root = el ?? (typeof document !== 'undefined' ? document.documentElement : null);
@@ -42,9 +36,7 @@ const read = (el: HTMLElement | null): GameColors => {
     well: v('--ds-well', 'rgba(0,0,0,0.03)'),
     raised: v('--ds-raised', '#ffffff'),
     accent: v('--ds-accent', '#1a1915'),
-    up: GAME_UP,
-    down: GAME_DOWN,
-    ramp: RAMP
+    ramp: HUES.map((n) => v(`--ds-hue-${n}`, '#1a1915'))
   };
 };
 
@@ -57,7 +49,7 @@ export const useThemeColors = (el?: HTMLElement | null): GameColors => {
     if (typeof document === 'undefined') return;
     // The theme toggle adds/removes `dark` on <html>; re-resolve when it changes.
     const obs = new MutationObserver(() => setColors(read(el ?? null)));
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] });
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'data-ds-skin'] });
     return () => obs.disconnect();
   }, [el]);
 

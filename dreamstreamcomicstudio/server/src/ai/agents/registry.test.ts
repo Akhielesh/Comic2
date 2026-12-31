@@ -22,6 +22,18 @@ describe('agent registry integrity', () => {
     }
   });
 
+  it('the page shows no tool an agent lacks, and leaves out none of the short lists', async () => {
+    // The page's own list (client code, which this program's import rules do not cover), so its path is not a literal.
+    const page = '../../../../services/chatAgents.ts';
+    const { BUILTIN_AGENTS } = (await import(page)) as { BUILTIN_AGENTS: { id: string; toolNames: string[] }[] };
+    expect(BUILTIN_AGENTS.length).toBeGreaterThan(3);
+    for (const shown of BUILTIN_AGENTS) {
+      const has = AGENTS[shown.id as keyof typeof AGENTS].toolNames;
+      expect(shown.toolNames.filter((t) => !has.includes(t)), shown.id).toEqual([]);
+      if (has.length <= 8) expect([...shown.toolNames].sort(), shown.id).toEqual([...has].sort());
+    }
+  });
+
   it('the Code Engineer can render a runnable component in chat', () => {
     const code = getAgent('code')!;
     expect(code.toolNames).toContain('render_react');

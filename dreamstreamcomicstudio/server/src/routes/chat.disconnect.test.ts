@@ -210,6 +210,7 @@ vi.mock('../services/rbac.js', () => ({ isBootstrapAdminEmail: () => false, getU
 const allowance = await import('../services/platformAllowance.js');
 const { chatRouter, stopOnClose } = await import('./chat.js');
 const { errorHandler } = await import('../middleware/errors.js');
+const { __resetTurnRunsForTests, drainTurns } = await import('../ai/turnLog.js');
 const { TurnStoppedError } = await import('../ai/abort.js');
 const { withSpentUsage } = await import('../ai/usage.js');
 
@@ -262,13 +263,13 @@ const settledTurn = async (user: string): Promise<Ev> => {
  * Open a turn and cut the connection when `cut` resolves — what Stop (an aborted fetch), deleting
  * the chat, a reload and a closed tab all do to the server. Returns the SSE text read before the cut.
  */
-const openThenCut = async (path: string, body: unknown, user: string, cut: Promise<void>): Promise<string> => {
+const openThenCut = async (path: string, body: unknown, user: string, cut: Promise<void>, headers: Record<string, string> = {}): Promise<string> => {
   const ac = new AbortController();
   let seen = '';
   // Not awaited: the buffered endpoint sends nothing (not even headers) until the turn ends.
   const reading = fetch(`${base}${path}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-test-user': user },
+    headers: { 'content-type': 'application/json', 'x-test-user': user, ...headers },
     body: JSON.stringify(body),
     signal: ac.signal
   })
@@ -298,6 +299,7 @@ const ask = (content: string, extra: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
+  __resetTurnRunsForTests();
   allowance.__resetPlatformAllowance();
   allowance.__setMeteringEnabledForTests(true);
   installFakeRpc();
@@ -555,5 +557,152 @@ describe('a closed connection ends the chat turn on the server', () => {
     expect(ev.status).toBe('SETTLED');
     expect(ev.costUsd).toBeCloseTo(0.01, 9);
     expect(stats.recorded).toBe(1);
+  });
+});
+
+describe('a turn sent with a run id is kept while its connection is gone', () => {
+  const V2 = { 'X-Chat-Stream': '2' };
+  let n = 0;
+  const newRunId = () => `run-id-for-tests-${String(++n).padStart(4, '0')}`;
+  const call = (user: string, path: string, body: unknown = {}) =>
+    fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-test-user': user, ...V2 }, body: JSON.stringify(body) });
+  const events = (sse: string) =>
+    sse
+      .split('\n\n')
+      .filter((r) => r.startsWith('event:'))
+      .map((r) => {
+        const [event, data] = r.split('\n');
+        return { event: event.slice(7), data: JSON.parse(data.slice(6)) as Record<string, any> };
+      });
+  const wordsOf = (sse: string) => events(sse).filter((e) => e.event === 'delta').map((e) => e.data.content).join('');
+
+  it('dropped while the answer is written: the same person gets all of it, for the one turn they paid for', async () => {
+    const user = freshUser();
+    const runId = newRunId();
+    engine.answerStarted = deferred();
+    engine.script = [{ costUsd: 0.02, slowDeltas: 25 }];
+    const seen = await openThenCut('/api/chat/stream', ask('Write me an essay', { runId, turnId: 'turn-essay' }), user, engine.answerStarted.promise, V2);
+    expect(seen).not.toContain('event: final');
+
+    const again = await (await call(user, `/api/chat/turns/${runId}/resume`)).text();
+    const got = events(again);
+    expect(got[0]).toEqual({ event: 'resumed', data: { running: true } });
+    expect(got[1].event).toBe('meta');
+    const all = Array.from({ length: 25 }, (_, i) => `word${i} `).join('');
+    expect(wordsOf(again)).toBe(all); // every word once, from the first
+    expect(got.at(-1)).toMatchObject({ event: 'final', data: { text: all } });
+
+    const ev = await settledTurn(user);
+    expect(ev.status).toBe('SETTLED');
+    expect(ev.costUsd).toBeCloseTo(0.02, 9);
+    expect(turnEvents(user)).toHaveLength(1);
+    expect(engine.calls[0].sawStop).toBeUndefined();
+  });
+
+  it('finished while nobody was there: the answer waits, and only for its own person', async () => {
+    const user = freshUser();
+    const runId = newRunId();
+    probe.started = deferred();
+    probe.waitMs = 80;
+    engine.script = [{ toolCall: true, costUsd: 0.004 }, { costUsd: 0.006 }];
+    await openThenCut('/api/chat/stream', ask('Look up the tides for me', { runId }), user, probe.started.promise, V2);
+    expect((await settledTurn(user)).costUsd).toBeCloseTo(0.01, 9);
+
+    const other = await call(freshUser(), `/api/chat/turns/${runId}/resume`);
+    expect(other.status).toBe(404);
+    expect(((await other.json()) as { error: { code: string } }).error.code).toBe('TURN_NOT_KEPT');
+
+    const before = engine.calls.length;
+    const got = events(await (await call(user, `/api/chat/turns/${runId}/resume`)).text());
+    expect(got[0]).toEqual({ event: 'resumed', data: { running: false } });
+    expect(got.filter((e) => e.event === 'agent_step')).toHaveLength(2);
+    expect(got.at(-1)).toMatchObject({ event: 'final', data: { text: 'Here is your answer.' } });
+    expect(engine.calls.length).toBe(before); // nothing is asked again
+    expect(turnEvents(user)).toHaveLength(1);
+  });
+
+  it('Stop ends it, settles what was spent and keeps nothing; a stranger’s Stop does nothing', async () => {
+    const user = freshUser();
+    const runId = newRunId();
+    probe.started = deferred();
+    engine.script = [{ toolCall: true, costUsd: 0.004 }, { costUsd: 0.5 }];
+    await openThenCut('/api/chat/stream', ask('Look up the tides for me', { runId }), user, probe.started.promise, V2);
+    expect(await (await call(freshUser(), `/api/chat/turns/${runId}/stop`)).json()).toEqual({ stopped: false });
+    expect(probe.signals[0]?.aborted).toBe(false);
+
+    expect(await (await call(user, `/api/chat/turns/${runId}/stop`)).json()).toEqual({ stopped: true });
+    const ev = await settledTurn(user);
+    expect(probe.signals[0]?.aborted).toBe(true);
+    expect(ev.costUsd).toBeCloseTo(0.004, 9);
+    expect(engine.calls).toHaveLength(1);
+    expect((await call(user, `/api/chat/turns/${runId}/resume`)).status).toBe(404);
+  });
+
+  it('a restart: a turn nobody is connected to is waited for, then stopped, and what it spent is settled', async () => {
+    const user = freshUser();
+    probe.started = deferred();
+    engine.script = [{ toolCall: true, costUsd: 0.004 }, { costUsd: 0.5 }];
+    await openThenCut('/api/chat/stream', ask('Look up the tides for me', { runId: newRunId() }), user, probe.started.promise, V2);
+    expect(turnEvents(user)[0].status).toBe('RESERVED');
+    await drainTurns(20);
+    expect(probe.signals[0]?.aborted).toBe(true);
+    expect(turnEvents(user)[0]).toMatchObject({ status: 'SETTLED' });
+    expect(turnEvents(user)[0].costUsd).toBeCloseTo(0.004, 9);
+    expect(engine.calls).toHaveLength(1);
+  });
+
+  it('a Stop that overtakes the turn it is for: the turn starts nothing', async () => {
+    const user = freshUser();
+    const runId = newRunId();
+    await call(user, `/api/chat/turns/${runId}/stop`);
+    await (await call(user, '/api/chat/stream', ask('Look up the tides for me', { runId }))).text();
+    expect(engine.calls).toHaveLength(0);
+    expect((await settledTurn(user)).status).toBe('RELEASED');
+  });
+
+  it('the same turn sent again still ends the run that was left behind', async () => {
+    const user = freshUser();
+    probe.started = deferred();
+    engine.script = [{ toolCall: true, costUsd: 0.004 }, { costUsd: 0.5 }];
+    await openThenCut('/api/chat/stream', ask('Look up the tides for me', { runId: newRunId(), turnId: 'turn-t' }), user, probe.started.promise, V2);
+    engine.script = [{ costUsd: 0.006 }];
+    await (await call(user, '/api/chat/stream', ask('Look up the tides for me', { runId: newRunId(), turnId: 'turn-t' }))).text();
+    expect(probe.signals[0]?.aborted).toBe(true);
+    for (let i = 0; i < 200 && turnEvents(user).some((e) => e.status === 'RESERVED'); i += 1) await new Promise((r) => setTimeout(r, 15));
+    expect(turnEvents(user).map((e) => e.costUsd).sort()).toEqual([0.004, 0.006]);
+  });
+
+  it('without the version 2 header a run id changes nothing: the turn ends with its connection', async () => {
+    const user = freshUser();
+    const runId = newRunId();
+    probe.started = deferred();
+    engine.script = [{ toolCall: true, costUsd: 0.004 }, { costUsd: 0.5 }];
+    await openThenCut('/api/chat/stream', ask('Look up the tides for me', { runId }), user, probe.started.promise);
+    await settledTurn(user);
+    expect(probe.signals[0]?.aborted).toBe(true);
+    expect((await call(user, `/api/chat/turns/${runId}/resume`)).status).toBe(404);
+  });
+
+  it('the agent team is kept the same way, with its plan', async () => {
+    const user = freshUser();
+    const runId = newRunId();
+    const started = deferred();
+    const finish = deferred();
+    engine.swarm.mockImplementation(async (params: { onProgress?: (t: unknown) => void; onDelta?: (d: { content: string }) => void }) => {
+      params.onProgress?.({ goal: 'g', agents: [{ id: 'a', status: 'pending' }] });
+      params.onProgress?.({ goal: 'g', agents: [{ id: 'a', status: 'running' }] });
+      started.resolve();
+      await finish.promise;
+      params.onDelta?.({ content: 'Two are light, one is not.' });
+      return { text: 'Two are light, one is not.', model: 'vendor/pricey', artifacts: [], usage: { totalTokens: 340, providerCostUsd: 0.006 }, finishReason: 'stop', trace: { goal: 'g', agents: [] } };
+    });
+    await openThenCut('/api/chat/swarm', { messages: [{ role: 'user', content: 'Compare three laptops' }], model: 'vendor/pricey', source: 'openrouter', runId }, user, started.promise, V2);
+    const resumed = call(user, `/api/chat/turns/${runId}/resume`).then((r) => r.text());
+    await new Promise((r) => setTimeout(r, 40));
+    finish.resolve();
+    const got = events(await resumed);
+    expect(got.filter((e) => e.event === 'trace')).toEqual([{ event: 'trace', data: { goal: 'g', agents: [{ id: 'a', status: 'running' }] } }]);
+    expect(got.at(-1)).toMatchObject({ event: 'final', data: { text: 'Two are light, one is not.', finishReason: 'stop' } });
+    expect((await settledTurn(user)).costUsd).toBeCloseTo(0.006, 9);
   });
 });

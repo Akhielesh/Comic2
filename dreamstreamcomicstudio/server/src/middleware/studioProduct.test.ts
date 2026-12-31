@@ -1,5 +1,6 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import type { Request, Response } from 'express';
+import { readFileSync } from 'node:fs';
 const db = vi.hoisted(() => ({ read: vi.fn(), role: vi.fn() }));
 vi.mock('../services/supabase.js', () => ({ getSupabaseAdmin: () => ({ from: () => ({ select: () => ({ eq: db.read }) }) }) }));
 vi.mock('../services/rbac.js', () => ({ resolveAccessProfile: db.role }));
@@ -36,5 +37,15 @@ describe('Chat Studio account access', () => {
     const { next, status } = await run('a');
     expect(next).not.toHaveBeenCalled();
     expect(status).toHaveBeenCalledWith(503);
+  });
+});
+
+describe('what runs a chat turn asks for Chat Studio', () => {
+  it.each(['/api/chat', '/api/recipes'])('%s', (path) => {
+    const mounts = readFileSync('server/src/index.ts', 'utf8').split('\n').filter((line) => line.startsWith(`app.use('${path}',`));
+    // The public part of the chat API (chatPublicRouter) runs no turn.
+    const turns = mounts.filter((line) => !/PublicRouter\);$/.test(line));
+    expect(turns.length).toBeGreaterThan(0);
+    for (const line of turns) expect(line).toContain("requireStudioProduct('chat_studio'");
   });
 });

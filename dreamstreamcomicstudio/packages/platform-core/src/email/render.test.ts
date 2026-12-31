@@ -24,6 +24,7 @@ const minimal = load<EmailDoc>('contract/email/minimal.json');
 const full = load<EmailDoc>('contract/email/full.json');
 const reply = load<EmailDoc>('contract/email/reply.json');
 const hostile = load<EmailDoc>('email/hostile.json');
+const arabic = load<EmailDoc>('email/arabic.json');
 const creatorKit = load<BrandKit>('email/creator-brand.json');
 
 interface Case {
@@ -46,6 +47,7 @@ const CASES: Case[] = [
   { name: 'reply', doc: reply },
   { name: 'hostile', doc: hostile },
   { name: 'creator-brand', doc: full, brand: creatorKit },
+  { name: 'arabic', doc: arabic, brand: creatorKit },
   ...EMAIL_TEMPLATE_IDS.map((id): Case => ({ name: `template-${id}`, doc: templateDoc(id) })),
 ];
 
@@ -78,7 +80,7 @@ const attrValues = (html: string, attr: string): string[] =>
   tagsOf(html).reduce<string[]>((acc, t) => acc.concat(t.attrs.filter((a) => a.name === attr).map((a) => a.value)), []);
 
 const TAGS = ['!doctype', 'html', 'head', 'meta', 'title', 'style', 'body', 'div', 'table', 'tr', 'td', 'h1', 'h2', 'h3', 'p', 'a', 'strong', 'em', 'u', 'code', 'ul', 'ol', 'li', 'blockquote', 'span', 'img', 'br'];
-const ATTRS = ['html', 'lang', 'charset', 'name', 'content', 'style', 'role', 'width', 'cellpadding', 'cellspacing', 'align', 'valign', 'class', 'bgcolor', 'href', 'target', 'rel', 'src', 'alt'];
+const ATTRS = ['html', 'lang', 'dir', 'charset', 'name', 'content', 'style', 'role', 'width', 'cellpadding', 'cellspacing', 'align', 'valign', 'class', 'bgcolor', 'href', 'target', 'rel', 'src', 'alt'];
 const DATA_IMAGE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 const STYLE_BLOCK = `<style>
 body { margin:0; padding:0; width:100% !important; -webkit-text-size-adjust:100%; }
@@ -367,6 +369,40 @@ describe('bounded work on model-written text', () => {
     expect(emailToPlainText(spacesThenText).endsWith(`-- \n${' '.repeat(9999)}x`)).toBe(true);
     expect(emailToPlainText(textThenSpaces).endsWith('-- \nAlex')).toBe(true);
     expect(renderEmail(textThenSpaces).html).toContain('">Alex</p>');
+  });
+});
+
+describe('a mail read from the right', () => {
+  const tagWith = (html: string, words: string): string => new RegExp(`<[a-z0-9]+[^>]*>(?=${words})`).exec(html)![0];
+  const { html } = renderEmail(arabic, creatorKit);
+
+  it('is laid out from the right: the page, the card, the list, the bar of a quote and the two columns', () => {
+    expect(html).toContain('<html lang="und-Arab" dir="rtl">');
+    // Also on the card itself: a mail read in a browser keeps only what is inside the body.
+    expect(html).toMatch(/<td class="ds-card" style="[^"]*text-align:right;" dir="rtl">/);
+    expect(html).toContain('<td style="padding:0 4px 16px;" align="right"><img');
+    expect(html).toMatch(/<ul style="margin:0 0 16px;padding:0 24px 0 0;/);
+    expect(html).toContain('margin-right:24px;">أسئلة');
+    expect(html).toMatch(/<blockquote style="[^"]*padding:4px 16px 4px 0;border-right:3px/);
+    expect(html).not.toMatch(/border-left|margin-left/);
+    expect([...html.matchAll(/class="ds-col"[^>]*padding:([^;]*);/g)].map((m) => m[1])).toEqual(['0 0 0 12px', '0 12px 0 0']);
+    expect(tagWith(html, 'مرحباً')).not.toContain('dir=');
+  });
+
+  it('keeps a paragraph written from the left on its own side, and the other way around', () => {
+    expect(tagWith(html, 'The hall')).toMatch(/^<p dir="ltr" style="[^"]*text-align:left;">$/);
+    const mixed = renderEmail({ ...minimal, blocks: [{ type: 'paragraph', id: 'a', runs: [{ text: 'We meet on Friday at the harbour, as every year.' }] }, { type: 'quote', id: 'b', runs: [{ text: 'שלום לכולם' }] }] }).html;
+    expect(mixed).toContain('<html lang="en">');
+    expect(tagWith(mixed, 'שלום')).toMatch(/^<blockquote dir="rtl" style="[^"]*border-right:[^"]*text-align:right;">$/);
+  });
+
+  it('goes by the letters of the mail: a brand name in front, a figure alone or an English subject do not turn it', () => {
+    const say = (text: string, more: Partial<EmailDoc> = {}) => renderEmail({ ...minimal, signature: '', blocks: [{ type: 'paragraph', id: 'a', runs: [{ text }] }], ...more }).html;
+    expect(say('DreamStream: הקומיקס החדש מוכן לקריאה', { subject: 'Ready' })).toContain('<html lang="und-Hebr" dir="rtl">');
+    expect(say('Hebrew "שלום" means peace, and people greet each other with it.')).toContain('<html lang="en">');
+    expect(say('19:00', { subject: 'נפגשים' })).toContain('dir="rtl"');
+    expect(say('19:00', { subject: 'Tonight' })).not.toContain('dir=');
+    expect(renderEmail(arabic, null, { lang: 'fa' }).html).toContain('<html lang="fa" dir="rtl">');
   });
 });
 

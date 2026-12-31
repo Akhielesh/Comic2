@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { resample, pointsForRange, sharedRanges } from './ComparisonChart';
+import { comparisonSentence, pairsOf, pointsForRange, sharedRanges, spanWords } from './ComparisonChart';
+import { alignByDay } from './markets/model';
 import type { StockComparisonSeries } from '../../../apiTypes';
 
 // The comparison chart aligns several assets onto a shared axis and rebases to %; a bug
@@ -8,22 +9,32 @@ import type { StockComparisonSeries } from '../../../apiTypes';
 const pts = (closes: number[]) => closes.map((close, i) => ({ date: `2026-01-${String(i + 1).padStart(2, '0')}`, close }));
 
 describe('comparison chart helpers', () => {
-  describe('resample', () => {
-    it('returns the same values when length already matches', () => {
-      expect(resample([1, 2, 3], 3)).toEqual([1, 2, 3]);
+  describe('lines on the same days', () => {
+    it('matches by day, not by position: a day one of them did not trade keeps its last price', () => {
+      const coin = { id: 'C', points: pts([1, 2, 3, 4]) };
+      const share = { id: 'S', points: [pts([10])[0], { date: '2026-01-04', close: 40 }] };
+      expect(alignByDay([coin, share])).toEqual({ dates: pts([1, 2, 3, 4]).map((p) => p.date), values: [[1, 2, 3, 4], [10, 10, 10, 40]] });
     });
-    it('preserves endpoints + length when up/down-sampling (linear)', () => {
-      const up = resample([0, 10], 5);
-      expect(up).toHaveLength(5);
-      expect(up[0]).toBe(0);
-      expect(up[4]).toBe(10);
-      expect(up[2]).toBeCloseTo(5);
-      expect(resample([0, 5, 10, 15, 20], 3)).toEqual([0, 10, 20]);
+    it('has nothing to say about an empty line', () => {
+      expect(alignByDay([{ id: 'C', points: pts([1, 2]) }, { id: 'S', points: [] }])).toEqual({ dates: [], values: [] });
     });
-    it('handles empty input without throwing', () => {
-      const out = resample([], 3);
-      expect(out).toHaveLength(3);
-      expect(out.every((v) => Number.isNaN(v))).toBe(true);
+  });
+
+  describe('the sentence', () => {
+    it('names the best and the worst, two against each other, and a tie as one', () => {
+      expect(comparisonSentence([{ name: 'A', percent: 4 }, { name: 'B', percent: 24.3 }, { name: 'C', percent: -8.12 }], 'over the past year')).toBe('B did best over the past year, +24%. C did worst, -8.1%.');
+      expect(comparisonSentence([{ name: 'A', percent: 4 }, { name: 'B', percent: -1 }], 'over the past month')).toBe('A did better than B over the past month: +4.0% against -1.0%.');
+      expect(comparisonSentence([{ name: 'A', percent: 4 }, { name: 'B', percent: 4.02 }], 'over the past month')).toBe('B and A moved the same over the past month, +4.0%.');
+    });
+    it('does not call three months a year', () => {
+      const year = new Date().getFullYear();
+      expect(spanWords('1Y', [`${year - 1}-01-02`, `${year}-01-01`])).toBe('over the past year');
+      expect(spanWords('1Y', [`${year}-09-23`, `${year}-12-29`])).toBe('since Sep 23');
+    });
+    it('says how alike a pair moved, and nothing about a handful of days', () => {
+      const wave = Array.from({ length: 30 }, (_, i) => 100 + Math.sin(i) * 4);
+      expect(pairsOf([{ name: 'A', prices: wave }, { name: 'B', prices: wave.map((v) => v * 3) }])[0].text).toBe('A and B moved closely together.');
+      expect(pairsOf([{ name: 'A', prices: [1, 2] }, { name: 'B', prices: [1, 2] }])).toEqual([]);
     });
   });
 

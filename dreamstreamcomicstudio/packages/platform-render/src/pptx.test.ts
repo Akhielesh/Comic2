@@ -113,11 +113,11 @@ describe('vendored PptxGenJS: never reads a path or fetches a URL (PATCHES.md)',
     expect(source.split('\n')[0]).toBe('/* PptxGenJS 4.0.1 @ 2025-06-25T23:35:35.098Z */');
   });
 
-  it('every edit of scripts/pptxgenjs-patches.json is in the vendored file, once, and P0–P10 are all there', () => {
+  it('every edit of scripts/pptxgenjs-patches.json is in the vendored file, once, and P0–P14 are all there', () => {
     const source = readFileSync(VENDORED, 'utf8');
     const { edits, upstream } = JSON.parse(readFileSync(here('../scripts/pptxgenjs-patches.json'), 'utf8')) as { edits: { patch: string; new: string }[]; upstream: { version: string } };
     for (const e of edits) expect(source.split(e.new).length - 1, e.patch).toBe(1);
-    expect(Array.from(new Set(edits.map((e) => e.patch)))).toEqual(['P0', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9', 'P10']);
+    expect(Array.from(new Set(edits.map((e) => e.patch)))).toEqual(['P0', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9', 'P10', 'P11', 'P12', 'P13', 'P14']);
     expect(upstream.version).toBe(/PptxGenJS (\d+\.\d+\.\d+)/.exec(source)![1]);
   });
 
@@ -262,7 +262,7 @@ describe('renderPptx: export is refused while content elements overlap', () => {
     for (const [name, deck] of decks) expect(checkDeckSpec(deck).errors, name).toBeUndefined();
   });
 
-  it('outlineToDeck (deckOutline.v1, what deck_create exports) lays out valid, overlap-free decks that render', async () => {
+  it('outlineToDeck (deckOutline.v1) lays out valid, overlap-free decks that render', async () => {
     const O = DECK_OUTLINE_LIMITS;
     const x = (n: number, c = 'x'): string => c.repeat(n);
     const column = (side: string): string[] => Array.from({ length: O.bullets }, (_, b) => `${side}${b} ${x(O.bullet - 2 - side.length)}`);

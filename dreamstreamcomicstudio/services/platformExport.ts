@@ -12,16 +12,23 @@
 // not load, a file over the caller's size cap, a cancel. `PlatformExportError` keeps the renderer's code and, for a
 // deck, the overlapping pairs, so a caller can point at them.
 //
+// A chat deck goes the same way as finished slides (`DeckScenes`, laid out by platform-core): `exportDeckPptx` writes a
+// PowerPoint file, `exportDeckPdf` a PDF, each with its own lazy chunk. The PDF writer is the app's own
+// (components/chat/artifacts/deck/deckPdf.ts), on the same @cantoo/pdf-lib the comics print with.
+//
 // Nothing here fetches: images reach the renderers as `data:` images, and a host asset id goes through the caller's
 // own `resolveAsset`. WebP images are re-encoded as PNG on a canvas (`browserTranscoder`), because DOCX and PPTX
 // readers do not all take WebP.
 
 import type { DeckSpec } from '../packages/platform-core/src/contract/deck';
 import type { RichDoc } from '../packages/platform-core/src/contract/richdoc';
+import type { DeckScenes } from '../packages/platform-core/src/models/deck/scene';
 import type * as DocxRender from '../packages/platform-render/src/docx';
 import type * as MarkdownRender from '../packages/platform-render/src/markdown';
 import type * as PptxRender from '../packages/platform-render/src/pptx';
+import type * as SceneRender from '../packages/platform-render/src/scenes';
 import type { DocxRenderOptions, ImageTranscoder, MarkdownOptions, PptxRenderOptions, RenderErrorCode, SlideOverlap } from '../packages/platform-render/src/index';
+import type * as DeckPdf from '../components/chat/artifacts/deck/deckPdf';
 import { CANCELLED, ExportError } from '../components/comicstudio/export/errors';
 import { sanitizeFilename } from '../components/comicstudio/export/filenames';
 import { downloadBlob } from './download';
@@ -29,11 +36,14 @@ import { downloadBlob } from './download';
 export type DocxRenderModule = typeof DocxRender;
 export type PptxRenderModule = typeof PptxRender;
 export type MarkdownRenderModule = typeof MarkdownRender;
+export type SceneRenderModule = typeof SceneRender;
+export type DeckPdfModule = typeof DeckPdf;
 /** The three renderers together (what `loadPlatformRender` answers, and what a test's `load` stands in for). */
 export type PlatformRenderModule = DocxRenderModule & PptxRenderModule & MarkdownRenderModule;
 
 export const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 export const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+export const PDF_MIME = 'application/pdf';
 
 /** An `ExportError` from a platform export, with the renderer's reason when there was one. */
 export class PlatformExportError extends ExportError {
@@ -52,7 +62,7 @@ export class PlatformExportError extends ExportError {
 
 // ── Loading ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export type PlatformRenderPart = 'docx' | 'pptx' | 'markdown';
+export type PlatformRenderPart = 'docx' | 'pptx' | 'markdown' | 'scenes' | 'deckPdf';
 
 /** One lazy chunk, loaded once on first use; a failed load is forgotten, so the next call tries again. */
 const lazyChunk = <T>(importer: () => Promise<T>): { load: () => Promise<T>; requested: () => boolean } => {
@@ -76,6 +86,8 @@ const CHUNKS: Record<PlatformRenderPart, { load: () => Promise<unknown>; request
   docx: lazyChunk(() => import('../packages/platform-render/src/docx')),
   pptx: lazyChunk(() => import('../packages/platform-render/src/pptx')),
   markdown: lazyChunk(() => import('../packages/platform-render/src/markdown')),
+  scenes: lazyChunk(() => import('../packages/platform-render/src/scenes')),
+  deckPdf: lazyChunk(() => import('../components/chat/artifacts/deck/deckPdf')),
 };
 
 /** The Word renderer (`docx`), loaded once on first use. */
@@ -85,19 +97,25 @@ export const loadPptx = (): Promise<PptxRenderModule> => CHUNKS.pptx.load() as P
 /** Markdown → RichDoc (unified/remark), loaded once on first use. */
 export const loadMarkdown = (): Promise<MarkdownRenderModule> => CHUNKS.markdown.load() as Promise<MarkdownRenderModule>;
 
+/** Finished slides → PowerPoint, loaded once on first use. */
+export const loadScenes = (): Promise<SceneRenderModule> => CHUNKS.scenes.load() as Promise<SceneRenderModule>;
+/** Finished slides → PDF, loaded once on first use. */
+export const loadDeckPdf = (): Promise<DeckPdfModule> => CHUNKS.deckPdf.load() as Promise<DeckPdfModule>;
+
 /** All three renderers (each from its own chunk). Exports load only the ones they need. */
 export const loadPlatformRender = (): Promise<PlatformRenderModule> =>
   Promise.all([loadDocx(), loadPptx(), loadMarkdown()]).then(([docx, pptx, markdown]) => ({ ...docx, ...pptx, ...markdown }));
 
 /** True once a renderer chunk (`part`, or any) has been requested and not failed (tests and diagnostics). */
 export const platformRenderRequested = (part?: PlatformRenderPart): boolean =>
-  part ? CHUNKS[part].requested() : CHUNKS.docx.requested() || CHUNKS.pptx.requested() || CHUNKS.markdown.requested();
+  part ? CHUNKS[part].requested() : (Object.keys(CHUNKS) as PlatformRenderPart[]).some((k) => CHUNKS[k].requested());
 
 // ── Errors ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export type PlatformFileKind = 'docx' | 'pptx';
+export type PlatformFileKind = 'docx' | 'pptx' | 'pdf';
 
-const WHAT: Record<PlatformFileKind, string> = { docx: 'Word file', pptx: 'PowerPoint file' };
+const WHAT: Record<PlatformFileKind, string> = { docx: 'Word file', pptx: 'PowerPoint file', pdf: 'PDF' };
+const MIME: Record<PlatformFileKind, string> = { docx: DOCX_MIME, pptx: PPTX_MIME, pdf: PDF_MIME };
 
 const isRenderErrorLike = (err: unknown): err is { name: 'RenderError'; code: RenderErrorCode; message: string; overlaps?: SlideOverlap[] } =>
   typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'RenderError' && typeof (err as { code?: unknown }).code === 'string';
@@ -221,7 +239,7 @@ const fileOf = (bytes: Uint8Array, stem: string, kind: PlatformFileKind, maxByte
     const mb = (n: number): string => `${Math.round(n / 100000) / 10} MB`;
     throw new PlatformExportError(`This ${WHAT[kind]} would be ${mb(bytes.length)}, over the ${mb(maxBytes)} limit. Try fewer pages or smaller pictures.`, { code: 'too_big' });
   }
-  const mime = kind === 'docx' ? DOCX_MIME : PPTX_MIME;
+  const mime = MIME[kind];
   return { blob: new Blob([bytes as BlobPart], { type: mime }), fileName: `${sanitizeFilename(stem, { fallback: kind === 'docx' ? 'document' : 'deck' })}.${kind}`, mime, size: bytes.length };
 };
 
@@ -257,6 +275,51 @@ export const exportPptx = (deck: DeckSpec, opts: PlatformPptxExportOptions = {})
     checkCancelled(opts.signal);
     const bytes = await renderPptx(deck, { transcode: browserTranscoder(), ...renderOpts(opts) });
     return fileOf(bytes, opts.fileName || deck.title, 'pptx', opts.maxBytes);
+  });
+
+/** A picture of a deck, fetched by the caller: its bytes and what they are, or null when there is none. */
+export interface DeckPicture {
+  bytes: Uint8Array;
+  mime: 'image/png' | 'image/jpeg';
+}
+
+const dataUriOf = ({ bytes, mime }: DeckPicture): string => {
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return `data:${mime};base64,${btoa(text)}`;
+};
+
+export interface DeckExportOptions {
+  /** The download name without extension; default the deck's title. Sanitized either way. */
+  fileName?: string;
+  /** The pictures of the deck by address. A picture that is not here is left out of the PDF and refused by the PPTX. */
+  pictures?: ReadonlyMap<string, DeckPicture>;
+  signal?: AbortSignal;
+}
+
+/** Finished slides as a PowerPoint file: words, tables and charts that can be edited. Throws `ExportError`. */
+export const exportDeckPptx = (deck: DeckScenes, opts: DeckExportOptions & { load?: () => Promise<Pick<SceneRenderModule, 'renderScenes'>> } = {}): Promise<PlatformFile> =>
+  run('pptx', opts.signal, async () => {
+    const { renderScenes } = await (opts.load ?? loadScenes)();
+    checkCancelled(opts.signal);
+    const bytes = await renderScenes(deck, {
+      transcode: browserTranscoder(),
+      resolveAsset: async (url: string) => {
+        const p = opts.pictures?.get(url);
+        return p ? dataUriOf(p) : null;
+      },
+    });
+    return fileOf(bytes, opts.fileName || deck.title, 'pptx', undefined);
+  });
+
+/** Finished slides as a PDF: words that can be searched and copied, charts as lines and shapes. Throws `ExportError`. */
+export const exportDeckPdf = (deck: DeckScenes, opts: DeckExportOptions & Omit<DeckPdf.DeckPdfOptions, 'picture' | 'signal'> & { load?: () => Promise<Pick<DeckPdfModule, 'writeDeckPdf'>> }): Promise<PlatformFile> =>
+  run('pdf', opts.signal, async () => {
+    const { load, fileName, pictures, ...rest } = opts;
+    const { writeDeckPdf } = await (load ?? loadDeckPdf)();
+    checkCancelled(opts.signal);
+    const bytes = await writeDeckPdf(deck, { ...rest, picture: async (url) => pictures?.get(url) ?? null });
+    return fileOf(bytes, fileName || deck.title, 'pdf', undefined);
   });
 
 /** Markdown (a chat document) as a Word file: raw HTML and unsafe links dropped on the way. Throws `ExportError`. */

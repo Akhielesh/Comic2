@@ -1,0 +1,120 @@
+/* A slide of a deck: a small world of its own whose sizes are parts of its width (cqw), so nothing in it depends on the
+   card, the text size of the app or the theme. Its colours come with the slide. */
+.deck-slide {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  container-type: inline-size;
+  font-kerning: normal;
+  text-rendering: geometricPrecision;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+}
+.deck-source { color: inherit; text-decoration: none; }
+.deck-source:hover { text-decoration: underline; }
+.deck-tip {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 0;
+  padding: 0.35em 0.6em;
+  border: 1px solid;
+  border-radius: 0.4em;
+  font-size: max(12px, 1.7cqw);
+  line-height: 1.3;
+  pointer-events: none;
+}
+.deck-bar, .deck-arc { transition: opacity 140ms ease; }
+.deck-dot { transition: r 140ms ease; }
+
+/* Words that can be changed where they stand. */
+.deck-edit { display: block; cursor: text; outline: none; border-radius: 0.15em; transition: box-shadow 140ms ease, background-color 140ms ease; }
+.deck-edit:empty { min-height: 1em; }
+.deck-editing .deck-edit { box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 7%, transparent); background: color-mix(in srgb, currentColor 7%, transparent); }
+.deck-editing .deck-edit:hover { background: color-mix(in srgb, currentColor 13%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 13%, transparent); }
+.deck-editing .deck-edit:focus { background: transparent; box-shadow: none; outline: 2px solid currentColor; outline-offset: 3px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .deck-plays .deck-bar { animation: deck-rise 520ms cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: calc(var(--i, 0) * 28ms); transform-box: fill-box; transform-origin: 50% 100%; }
+  .deck-plays .deck-chart-across .deck-bar { animation-name: deck-reach; transform-origin: 0 50%; }
+  .deck-plays .deck-line { stroke-dasharray: 1; animation: deck-draw 900ms ease-out both; }
+  .deck-plays .deck-arc { animation: deck-show 320ms ease-out both; animation-delay: calc(var(--i, 0) * 60ms); }
+}
+@keyframes deck-rise { from { transform: scaleY(0); } }
+@keyframes deck-reach { from { transform: scaleX(0); } }
+@keyframes deck-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes deck-show { from { opacity: 0; } }
+
+/* ---- The glance: the opening slide beside what the deck argues, one under the other in a narrow card ---- */
+.deck-glance { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem 1.125rem; }
+@container glance (min-width: 28rem) {
+  .deck-glance { grid-template-columns: minmax(0, 11fr) minmax(0, 12fr); align-items: center; }
+}
+.deck-frame { overflow: hidden; border-radius: var(--ds-radius-sm); box-shadow: 0 0 0 1px var(--ds-hairline-soft); }
+/* One mark a slide: how far the reader has looked. */
+.deck-trail { display: flex; gap: 3px; padding-block: 0.5rem; touch-action: pan-y; cursor: pointer; border-radius: 4px; }
+.deck-trail > span { flex: 1 1 0; min-width: 0; height: 3px; border-radius: 2px; background: var(--ds-hairline); transition: background-color 140ms ease; }
+.deck-trail > span[data-on] { background: var(--ds-ink); }
+
+/* ---- The full card: slides in a row under the large one, or in a column beside it where there is room ---- */
+.deck-room { container: deck / inline-size; }
+.deck-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 0.75rem; padding-bottom: 0.625rem; }
+.deck-head > .deck-actions { grid-column: 2; grid-row: 1; }
+.deck-head > .deck-holds { grid-column: 1 / -1; }
+@container deck (min-width: 30rem) {
+  .deck-head > .deck-actions { grid-row: 1 / span 2; }
+  .deck-head > .deck-holds { grid-column: 1; }
+}
+.deck-desk { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
+.deck-strip { display: flex; gap: 0.25rem; margin: 0; padding: 1px; margin-inline: -4px; list-style: none; overflow-x: auto; overscroll-behavior-x: contain; scroll-padding-inline: 4px; scrollbar-width: thin; }
+/* The edge round a slide and the mark where one is dropped stand in this padding: outside it they would not be drawn. */
+.deck-strip > li { position: relative; flex: 0 0 9.625rem; padding: 3px; content-visibility: auto; contain-intrinsic-size: 154px 110px; }
+.deck-strip > li[data-drop="before"]::before, .deck-strip > li[data-drop="after"]::before { content: ""; position: absolute; inset-block: 0; width: 3px; border-radius: 2px; background: var(--ds-ink); }
+.deck-strip > li[data-drop="before"]::before { inset-inline-start: 0; }
+.deck-strip > li[data-drop="after"]::before { inset-inline-end: 0; }
+.deck-thumb .deck-frame { transition: box-shadow 140ms ease, opacity 140ms ease; }
+.deck-strip .deck-thumb:focus-visible { outline-offset: 1px; }
+.deck-thumb[aria-current] .deck-frame { box-shadow: 0 0 0 2px var(--ds-ink); }
+@media (hover: hover) { .deck-thumb:not([aria-current]):hover .deck-frame { box-shadow: 0 0 0 2px var(--ds-control-border-hover); } }
+.deck-only-wide { display: none; }
+@container deck (min-width: 30rem) { .deck-only-wide { display: revert; } }
+/* In the narrowest card the buttons keep their icons, and the title keeps its line. */
+@container deck (max-width: 18rem) {
+  .deck-drop-first { display: none; }
+  .deck-head > .deck-actions { grid-column: 1 / -1; grid-row: auto; padding-top: 0.5rem; }
+}
+@container deck (min-width: 54rem) {
+  .deck-desk { grid-template-columns: 10.5rem minmax(0, 1fr); gap: 1rem; }
+  .deck-desk > .deck-strip-cell { grid-column: 1; grid-row: 1; position: relative; min-height: 0; }
+  .deck-desk > .deck-main { grid-column: 2; grid-row: 1; }
+  /* As tall as the slide beside it, and scrolls past that. */
+  .deck-strip { position: absolute; inset: -4px; flex-direction: column; margin: 0; overflow: hidden auto; overscroll-behavior: contain; }
+  .deck-strip > li { flex: 0 0 auto; }
+  .deck-strip > li[data-drop]::before { inset-block: auto; inset-inline: 0; width: auto; height: 3px; }
+  .deck-strip > li[data-drop="before"]::before { top: 0; }
+  .deck-strip > li[data-drop="after"]::before { bottom: 0; }
+}
+.deck-stage { touch-action: pan-y; border-radius: var(--ds-radius-sm); }
+.deck-notes { field-sizing: content; min-height: 2.75rem; max-height: 14rem; }
+
+/* ---- The show ---- */
+.deck-show { display: flex; flex: 1 1 0; min-height: 0; flex-direction: column; gap: 1rem; padding: 0.75rem 0.75rem 0; }
+.deck-show-stage { display: grid; flex: 1 1 0; min-width: 0; min-height: 0; place-items: center; container-type: size; cursor: pointer; touch-action: pan-y; }
+.deck-show-slide { width: min(100cqw, calc(100cqh * var(--deck-ratio))); }
+.deck-show-slide[data-blank] { visibility: hidden; }
+.deck-show-side { display: flex; flex: 0 0 38%; min-height: 0; gap: 1rem; }
+.deck-show-side > section:first-child { flex: 0 0 36%; }
+.deck-show-notes { overflow-y: auto; overscroll-behavior: contain; font-size: 1.0625rem; line-height: 1.55; color: var(--ds-ink); border-radius: 4px; }
+@media (min-width: 60rem) and (min-aspect-ratio: 4/3) {
+  .deck-show { flex-direction: row; gap: 1.5rem; padding: 1.25rem 1.25rem 0; }
+  .deck-show-side { flex: 0 0 20rem; flex-direction: column; }
+  .deck-show-side > section:first-child { flex: 0 0 auto; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .deck-turn { animation: deck-turn 260ms ease-out both; }
+}
+@keyframes deck-turn { from { opacity: 0.25; } }
+
+/* The looks to choose from. */
+.deck-looks { display: grid; align-items: start; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: 0.75rem; }
+.deck-look[aria-checked="true"] .deck-frame { box-shadow: 0 0 0 2px var(--ds-ink); }
+@media (hover: hover) { .deck-look:not([aria-checked="true"]):hover .deck-frame { box-shadow: 0 0 0 2px var(--ds-control-border-hover); } }

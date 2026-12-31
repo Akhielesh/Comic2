@@ -33,27 +33,30 @@ export const datesInWords = (purpose: BoardPurpose | undefined, now: Date): stri
 export interface BoardHeroProps {
   board: Board;
   summaries: TileSummaries;
+  /** What is under it already says this name in large letters. */
+  named?: boolean;
   onFocusTile: (id: string) => void;
   onRetry: (tileIds: string[]) => void;
   /** Outlines the tiles a sentence is about while it is pointed at. */
   onHighlight?: (tileIds: string[]) => void;
 }
 
-export const BoardHero: React.FC<BoardHeroProps> = ({ board, summaries, onFocusTile, onRetry, onHighlight }) => {
+export const BoardHero: React.FC<BoardHeroProps> = ({ board, summaries, named = false, onFocusTile, onRetry, onHighlight }) => {
   const live = board.tiles.filter(isLiveTile).map((t) => ({ id: t.id, state: tileStore.get(t.id) }));
   // The oldest, so the line never promises more than the tile that is furthest behind.
   const read = live.map((t) => t.state.asOf).filter((at): at is string => !!at).sort();
   const down = live.filter((t) => t.state.phase === 'failed');
   const failed = down.map((t) => t.id);
   const offline = down.some((t) => t.state.failure?.passing) && typeof navigator !== 'undefined' && navigator.onLine === false;
-  const dates = datesInWords(board.purpose, new Date());
+  // A page under it that says the name says the dates too.
+  const dates = named ? null : datesInWords(board.purpose, new Date());
   return (
     <div className="pb-4 pt-4 md:pt-7">
       <div className="flex min-w-0 items-start gap-4">
-        <BoardMark board={board} className={cn('hidden size-12 border border-[var(--ds-hairline)] bg-[var(--ds-surface)] text-2xl md:flex', RADIUS_PANEL)} />
+        {!named && <BoardMark board={board} className={cn('hidden size-12 border border-[var(--ds-hairline)] bg-[var(--ds-surface)] text-2xl md:flex', RADIUS_PANEL)} />}
         <div className="min-w-0 flex-1">
           {/* On a phone the bar above already says the name. */}
-          <h1 className={cn('sr-only m-0 md:not-sr-only', HEADING, TEXT_2XL, WRAP_TEXT)}>{board.name}</h1>
+          <h1 className={cn('sr-only m-0', !named && 'md:not-sr-only', HEADING, TEXT_2XL, WRAP_TEXT)}>{board.name}</h1>
           {board.reason && <p className={cn('m-0 max-w-2xl text-pretty text-sm leading-6', MUTED, WRAP_TEXT)}>{board.reason}</p>}
           <BoardBrief board={board} summaries={summaries} onFocusTile={onFocusTile} onHighlight={onHighlight} />
           {/* The line keeps its place while prices load; a board of the person's own tiles has nothing to put there. */}

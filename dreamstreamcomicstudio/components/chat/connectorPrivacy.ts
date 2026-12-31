@@ -76,15 +76,18 @@ export interface ConnectorProvenance {
   role?: string;
   connectorData?: boolean;
   toolEvents?: readonly { tool?: unknown }[];
+  attachments?: readonly { library?: { connected?: boolean }; file?: { connected?: boolean } }[];
 }
 
 /**
  * An assistant turn that connected-account content entered: the server said so on its reply
- * (`connectorData: true`), or one of its tool events names a connector tool.
+ * (`connectorData: true`), or one of its tool events names a connector tool. A person's own turn does when it carries a
+ * library item, or words of a file, that came out of a connected account (services/library, services/reader/askAbout.ts).
  */
 export const turnCarriesConnectorData = (turn: ConnectorProvenance): boolean =>
-  turn.role === 'assistant' &&
-  (turn.connectorData === true || (turn.toolEvents || []).some((e) => isConnectorToolName(e?.tool)));
+  (turn.role === 'assistant' &&
+    (turn.connectorData === true || (turn.toolEvents || []).some((e) => isConnectorToolName(e?.tool)))) ||
+  (turn.attachments || []).some((a) => a.library?.connected === true || a.file?.connected === true);
 
 /** The provenance marker a request message carries for that turn (nothing for every other turn). */
 export const connectorMarkerFor = (turn: ConnectorProvenance): { connectorData?: true } =>

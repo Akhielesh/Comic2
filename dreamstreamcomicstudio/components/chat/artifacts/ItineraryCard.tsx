@@ -1,67 +1,39 @@
-import React, { useMemo, useState } from 'react';
-import {
-  Plane,
-  TrainFront,
-  Bus,
-  Car,
-  Ship,
-  Footprints,
-  BedDouble,
-  UtensilsCrossed,
-  Landmark,
-  Ticket,
-  ShoppingBag,
-  MapPin,
-  ArrowRight,
-  ExternalLink,
-  CheckCircle2,
-  CloudSun,
-  Droplets,
-  CalendarPlus
-} from 'lucide-react';
-import type { ItineraryArtifact, ItineraryDay, ItineraryStop, ItineraryStopKind, ItineraryTransport, MapArtifact, MapMarker, MapRouteSegment } from '../../../apiTypes';
-import { Surface, SurfaceTitle, SurfaceSubtitle, Expandable, useCompact, resolveTheme, formatPrice, withAlpha } from './kit';
+import React, { useCallback, useMemo, useState } from 'react';
+import type { ItineraryArtifact, ItineraryStop, MapArtifact } from '../../../apiTypes';
+import { cn } from '../../../lib/utils';
+import { addDays } from '../../../shared/clocks/trip';
+import { money } from '../../../shared/board/data/money';
+import { dayLine, momentAt, type Slot } from '../../../shared/trip/dayLine';
+import { openRouteUrl } from '../../../services/basemap';
+import { Button, Segmented, Select, announce } from '../../ds';
+import { Icon, iconForWords } from '../../icons';
+import { INK, MUTED, TONE_TEXT, WIDGET_BODY, WIDGET_LABEL, WIDGET_LABEL_SIZE, WIDGET_MEASURE, WIDGET_VALUE } from '../studioDesign';
+import { artifactMap } from '../map/artifactMap';
+import { formatKm } from '../map/geo';
+import { useAskChat } from '../trip/askChat';
+import { PhotoCredit, PhotoSet, PlacePhoto } from '../trip/PlacePhoto';
+import { readPhoto } from '../trip/photo';
+import { useTempUnit } from '../trip/temperature';
 import { InlineMap } from './InlineMap';
+import { DayLine, stopId } from './itinerary/DayLine';
+import {
+  apart, clashNote, clock, dateOf, dateWords, dayAsText, dayToShow, labelOf, lateWords, leadOf, minutesWords, nowThere, problemsOf, spanWords, stopIcon, wayWords, weatherOf, weatherWords, wetStops
+} from './itinerary/model';
+import { Glance, GlanceMeta, LinkGroup, PeekLine, Surface, SurfaceBody, SurfaceTitle, useCompact, useLinked, useLinkPointer, useWidgetView } from './kit';
+import { readItems, useNow } from './liveWords';
+import { QuietLink } from './MarketParts';
+import { keptName, useKept } from './road/useKept';
+import { useShareText } from './road/useShareText';
+import { WordButton } from './road/WordButton';
+import './itinerary/itinerary.css';
 
-// Travel itinerary card — the full interactive trip widget.
-//  • detailed — weather chip + forecast strip, macOS segmented day tabs (with per-day
-//    cost chips), a stop timeline (kind icons, expandable notes, costs), an inline map
-//    of the active day's located stops with a route polyline, a budget footer, and an
-//    expandable tips & packing section.
-//  • compact — a ~140px glance card: destination, dates, "N days · M stops", weather
-//    chip, and the first stops of day one as a muted one-liner. No tabs, no map.
-
-const KIND_ICONS: Record<ItineraryStopKind, React.ComponentType<{ className?: string; style?: React.CSSProperties }>> = {
-  flight: Plane,
-  transit: TrainFront,
-  train: TrainFront,
-  bus: Bus,
-  car: Car,
-  ferry: Ship,
-  walk: Footprints,
-  hotel: BedDouble,
-  food: UtensilsCrossed,
-  sight: Landmark,
-  activity: Ticket,
-  shopping: ShoppingBag,
-  other: MapPin
-};
-
-const TRANSPORT_KINDS = new Set<ItineraryStopKind>(['flight', 'transit', 'train', 'bus', 'car', 'ferry', 'walk']);
-// Distinct, legible hues for color-coding days on the whole-trip overview map.
-const DAY_COLORS = ['#3B82F6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#ef4444', '#84cc16'];
-const MODE_ICONS: Record<NonNullable<ItineraryTransport['mode']>, React.ComponentType<{ className?: string; style?: React.CSSProperties }>> = {
-  flight: Plane,
-  train: TrainFront,
-  bus: Bus,
-  car: Car,
-  ferry: Ship,
-  walk: Footprints,
-  transit: TrainFront
-};
-
-/** A stop is a transport leg when it carries structured transport data or a travel kind. */
-const isTransportStop = (s: ItineraryStop): boolean => !!s.transport || (!!s.kind && TRANSPORT_KINDS.has(s.kind));
+// A day out (docs/design/widgets.md).
+//  - A glance: when to leave and where to, the day as one line of time, and the first thing that does not fit.
+//  - The full card: the same line with the rain under it, "running late" that moves what can wait and names what cannot,
+//    every stop with its hours that day and the way to it, the map and pictures.
+// It is not the trip planner: a whole trip has the trip board, and the card offers it. Cards saved before with several
+// days show one day at a time. A time that was worked out says "about"; hours, ways and weather come from the server
+// (plan_day) and are left out when nobody gave them.
 
 /**
  * "Add to calendar": the trip's dated, timed moments as one precise request the chat turns into a
@@ -92,550 +64,308 @@ export const tripCalendarRequest = (data: ItineraryArtifact): string | null => {
   return `Add my "${data.title}" trip to my calendar as these events (local times at the destination${data.destination ? `, ${data.destination}` : ''}):\n${lines.slice(0, 30).join('\n')}`;
 };
 
-const shortDay = (iso?: string): string => {
-  if (!iso) return '';
-  const d = new Date(`${iso}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+type Kept = { booked: string[] };
+const NOTHING: Kept = { booked: [] };
+const parseKept = (raw: unknown): Kept | undefined => {
+  const booked = (raw as Kept)?.booked;
+  return Array.isArray(booked) ? { booked: booked.filter((b): b is string => typeof b === 'string').slice(0, 40) } : undefined;
 };
+const LATE = [0, 10, 20, 30, 60] as const;
+const price = (n: number, currency: string): string => apart(money(n, currency, { whole: Number.isInteger(n) }));
+const stopsWord = (n: number): string => (n === 1 ? '1 stop' : `${n} stops`);
 
-const weekday = (iso: string): string => {
-  const d = new Date(`${iso}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(undefined, { weekday: 'short' });
+const hoursWords = (s: ItineraryStop, slot: Slot, holiday?: string): string | null => {
+  if (slot.open) return slot.open.spans.length ? `${slot.open.unsure ? `Usually open ${slot.open.spans.map(spanWords).join(' and ')}, but it is ${holiday}` : `Open ${slot.open.spans.map(spanWords).join(' and ')}`}` : null;
+  return s.hours && s.hours.length < 80 ? `Hours as published: ${s.hours}` : null;
 };
+/** What a stop says when it is pointed at. */
+const stopWords = (s: ItineraryStop, slot: Slot, holiday?: string): string =>
+  [
+    `${slot.at === null ? '' : `${slot.given ? '' : 'About '}${clock(slot.there ?? slot.at)}${slot.until !== null ? ` to ${clock(slot.until)}` : ''}, `}${s.name}.`,
+    ...(slot.clashes.length ? [`${clashNote(slot.clashes[0])}.`] : [hoursWords(s, slot, holiday), s.way ? wayWords(s) : null].filter(Boolean).map((w) => `${w!.charAt(0).toUpperCase()}${w!.slice(1)}.`))
+  ].join(' ');
 
-const durationLabel = (min?: number): string | undefined => {
-  if (typeof min !== 'number' || min <= 0) return undefined;
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  if (h === 0) return `${m}m`;
-  return m === 0 ? `${h}h` : `${h}h ${m}m`;
-};
-
-const dayCost = (day: ItineraryDay): number =>
-  day.stops.reduce((sum, s) => sum + (typeof s.cost === 'number' ? s.cost : 0), 0);
-
-/** "Tokyo, Japan · Jul 10 – Jul 12 · 2 travelers" */
-const metaLine = (data: ItineraryArtifact): string => {
-  const range = [shortDay(data.startDate), shortDay(data.endDate)].filter(Boolean).join(' – ');
-  return [
-    data.destination,
-    range,
-    typeof data.travelers === 'number' ? `${data.travelers} traveler${data.travelers === 1 ? '' : 's'}` : undefined
-  ]
-    .filter(Boolean)
-    .join(' · ');
-};
-
-// ── Live weather chip (header) ────────────────────────────────────────────────
-const WeatherChip: React.FC<{ weather: NonNullable<ItineraryArtifact['weather']> }> = ({ weather }) => {
-  const temp =
-    typeof weather.tempC === 'number'
-      ? `${Math.round(weather.tempC)}°C`
-      : typeof weather.tempF === 'number'
-        ? `${Math.round(weather.tempF)}°F`
-        : undefined;
-  if (!temp && !weather.description) return null;
-  return (
-    <span className="inline-flex max-w-[160px] items-center gap-1 rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-well)] px-2 py-0.5 text-[11px] text-[var(--ds-muted)]">
-      <CloudSun className="h-3 w-3 shrink-0 text-sky-600" />
-      {temp && <span className="font-semibold tabular-nums text-[var(--ds-ink)]">{temp}</span>}
-      {weather.description && <span className="truncate">{weather.description}</span>}
-    </span>
-  );
-};
-
-// ── Slim multi-day forecast strip (recessed well) ─────────────────────────────
-const ForecastStrip: React.FC<{ daily: NonNullable<NonNullable<ItineraryArtifact['weather']>['daily']> }> = ({ daily }) => (
-  <div className="flex divide-x divide-[var(--ds-hairline-soft)] overflow-hidden rounded-xl bg-[var(--ds-well)]">
-    {daily.slice(0, 7).map((d) => (
-      <div key={d.date} className="min-w-0 flex-1 px-2 py-1.5 text-center" title={d.description}>
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-muted)]">{weekday(d.date)}</p>
-        <p className="text-[11px] tabular-nums text-[var(--ds-ink)]">
-          {typeof d.maxC === 'number' ? `${Math.round(d.maxC)}°` : '–'}
-          <span className="text-[var(--ds-muted)]">/{typeof d.minC === 'number' ? `${Math.round(d.minC)}°` : '–'}</span>
-        </p>
-        {typeof d.precipProb === 'number' && (
-          <p className="flex items-center justify-center gap-0.5 text-[10px] tabular-nums text-sky-700/80">
-            <Droplets className="h-2.5 w-2.5" />
-            {Math.round(d.precipProb)}%
-          </p>
-        )}
-      </div>
-    ))}
-  </div>
-);
-
-// ── Day tabs — macOS segmented control with optional per-day cost chips ───────
-const DayTabs: React.FC<{
-  days: ItineraryDay[];
-  active: number;
-  accent: string;
+interface RowProps {
+  s: ItineraryStop;
+  slot: Slot;
+  before?: ItineraryStop;
   currency: string;
-  onChange: (i: number) => void;
-}> = ({ days, active, accent, currency, onChange }) => (
-  <div className="inline-flex max-w-full overflow-x-auto rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-well-strong)] p-0.5 text-[11px] font-semibold">
-    {days.map((d, i) => {
-      const isActive = i === active;
-      const cost = dayCost(d);
-      return (
-        <button
-          key={i}
-          onClick={() => onChange(i)}
-          aria-pressed={isActive}
-          className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 transition-all duration-200 ${
-            isActive ? 'bg-[var(--ds-raised)] shadow-[0_1px_2px_rgba(0,0,0,0.12)]' : 'text-[var(--ds-muted)] hover:text-[var(--ds-ink)]'
-          }`}
-          style={isActive ? { color: accent } : undefined}
-        >
-          Day {i + 1}
-          {cost > 0 && (
-            <span className={`text-[9px] font-medium tabular-nums ${isActive ? 'opacity-70' : 'text-[var(--ds-muted)]'}`}>
-              {formatPrice(cost, currency)}
-            </span>
-          )}
-        </button>
-      );
-    })}
-  </div>
-);
-
-// ── Per-day weather pill, matched from the trip's daily forecast by date ──────
-const dayWeather = (
-  weather: ItineraryArtifact['weather'],
-  date?: string
-): NonNullable<NonNullable<ItineraryArtifact['weather']>['daily']>[number] | undefined =>
-  date ? weather?.daily?.find((d) => d.date === date) : undefined;
-
-// ── Transport leg — a rich row: mode icon, from → to, carrier · code, times ────
-const TransportLeg: React.FC<{ stop: ItineraryStop; currency: string; accent: string }> = ({ stop, currency, accent }) => {
-  const tp = stop.transport ?? {};
-  const mode = tp.mode ?? (stop.kind && stop.kind !== 'other' ? (stop.kind as NonNullable<ItineraryTransport['mode']>) : 'transit');
-  const Icon = MODE_ICONS[mode] ?? TrainFront;
-  const dur = durationLabel(stop.durationMin);
-  const from = tp.from;
-  const to = tp.to;
-  const carrierLine = [tp.carrier, tp.code].filter(Boolean).join(' · ');
+  holiday?: string;
+  past: boolean;
+  here: boolean;
+  /** Booked by a press here, not by the plan. */
+  own: boolean;
+  onBooked(booked: boolean): void;
+  onPoint(on: boolean): void;
+}
+const StopRow: React.FC<RowProps> = ({ s, slot, before, currency, holiday, past, here, own, onBooked, onPoint }) => {
+  const { on, bind } = useLinked(stopId(slot.i));
+  const [gone, setGone] = useState(false);
+  const photo = readPhoto(s.photo);
+  const t = s.transport;
+  const spots = [before, s].filter((p): p is ItineraryStop & { lat: number; lng: number } => p?.lat !== undefined && p.lng !== undefined);
+  const byFoot = openRouteUrl(spots, s.way?.mode === 'bike' ? 'bicycling' : s.way?.mode === 'drive' ? 'driving' : 'walking');
+  const byTransit = !s.way || s.way.minutes > 20 ? openRouteUrl(spots, 'transit') : null;
+  const hours = hoursWords(s, slot, holiday);
+  const moved = slot.at !== null && slot.planned !== null && slot.at > slot.planned;
+  const length = s.durationMin && !t ? minutesWords(s.durationMin) : null;
+  const cost = typeof s.cost !== 'number' ? null : s.cost === 0 ? 'Free' : price(s.cost, currency);
+  const facts = [length, t?.arrive && slot.until !== null ? `Gets there at ${clock(slot.until)}` : null, hours, s.address, cost].filter(Boolean);
   return (
-    <li className="px-3 py-2">
-      <div className="flex items-stretch gap-2.5 rounded-xl border border-[var(--ds-hairline-soft)] bg-[var(--ds-well)] p-2.5 transition-colors duration-200 hover:bg-[var(--ds-well-strong)]">
-        <span className="w-11 shrink-0 pt-px text-[11px] tabular-nums text-[var(--ds-muted)]">{stop.time ?? tp.depart ?? ''}</span>
-        <span
-          className="mt-px flex h-6 w-6 shrink-0 items-center justify-center rounded-lg"
-          style={{ backgroundColor: withAlpha(accent, 0.1), color: accent }}
-          title={mode}
-        >
-          <Icon className="h-3.5 w-3.5" />
-        </span>
-        <div className="min-w-0 flex-1">
-          {/* Route line: from → to (falls back to the stop name). */}
-          {from || to ? (
-            <p className="flex items-center gap-1.5 text-[12px] font-semibold leading-snug text-[var(--ds-ink)]">
-              <span className="truncate">{from}</span>
-              <ArrowRight className="h-3 w-3 shrink-0 text-[var(--ds-muted)]" />
-              <span className="truncate">{to}</span>
-            </p>
-          ) : (
-            <p className="truncate text-[12px] font-semibold leading-snug text-[var(--ds-ink)]">{stop.name}</p>
-          )}
-          {/* Carrier · code, then a depart→arrive time strip. */}
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--ds-muted)]">
-            {carrierLine && <span className="truncate">{carrierLine}</span>}
-            {(tp.depart || tp.arrive) && (
-              <span className="inline-flex items-center gap-1 tabular-nums">
-                {tp.depart && <span className="font-medium text-[var(--ds-ink)]">{tp.depart}</span>}
-                {tp.depart && tp.arrive && <span className="text-[var(--ds-muted)]">→</span>}
-                {tp.arrive && <span className="font-medium text-[var(--ds-ink)]">{tp.arrive}</span>}
-              </span>
-            )}
-            {dur && <span>· {dur}</span>}
-            {(from || to) && stop.name && stop.name !== `${from} → ${to}` && (
-              <span className="truncate opacity-80">· {stop.name}</span>
-            )}
-          </div>
-          {stop.notes && <p className="mt-0.5 truncate text-[11px] text-[var(--ds-muted)]">{stop.notes}</p>}
-        </div>
-        {typeof stop.cost === 'number' && (
-          <span className="shrink-0 pt-px text-right text-[11px] font-semibold tabular-nums text-[var(--ds-ink)]">
-            {formatPrice(stop.cost, currency)}
+    <li>
+      {spots.length === 2 && !t ? (
+        <div className="it-way">
+          <span className={cn('tabular-nums', WIDGET_LABEL)}>{s.way && slot.at !== null ? clock(slot.at - s.way.minutes) : ''}</span>
+          <span className="it-dots" aria-hidden="true" />
+          <span className={cn('min-w-0', WIDGET_LABEL)}>
+            {s.way ? <>{slot.at !== null ? 'Leave: ' : ''}{`${slot.at !== null ? wayWords(s) : wayWords(s).replace(/^./, (c) => c.toUpperCase())}, ${formatKm(s.way.km).replace(' ', '\u00a0')}${s.way.drive ? `, or ${minutesWords(s.way.drive.minutes)} by car` : ''}. `}</> : null}
+            <QuietLink href={byFoot ?? undefined} label={`Directions to ${s.name}`}>Directions</QuietLink>
+            {byTransit ? <>, <QuietLink href={byTransit} label={`Public transport to ${s.name}`}>public transport</QuietLink></> : null}
           </span>
-        )}
-      </div>
-    </li>
-  );
-};
-
-// ── One stop on the timeline ──────────────────────────────────────────────────
-const StopRow: React.FC<{ stop: ItineraryStop; currency: string; accent: string }> = ({ stop, currency, accent }) => {
-  const [notesOpen, setNotesOpen] = useState(false);
-  const Icon = KIND_ICONS[stop.kind ?? 'other'] ?? MapPin;
-  const dur = durationLabel(stop.durationMin);
-  return (
-    <li className="flex items-start gap-2.5 px-3 py-2 transition-colors duration-200 hover:bg-[var(--ds-well)]">
-      <span className="w-11 shrink-0 pt-px text-[11px] tabular-nums text-[var(--ds-muted)]">{stop.time ?? ''}</span>
-      <span
-        className="mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[var(--ds-well-strong)]"
-        title={stop.kind ?? 'other'}
+        </div>
+      ) : null}
+      <div
+        {...bind}
+        onPointerEnter={(e) => { bind.onPointerEnter?.(e); if (e.pointerType !== 'touch') onPoint(true); }}
+        onPointerLeave={(e) => { bind.onPointerLeave?.(e); if (e.pointerType !== 'touch') onPoint(false); }}
+        className="it-row"
+        data-on={on || undefined}
+        data-past={past || undefined}
       >
-        <Icon className="h-3 w-3" style={{ color: accent }} />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="flex items-center gap-1 text-[12px] font-medium leading-snug text-[var(--ds-ink)]">
-          <span className="truncate">{stop.name}</span>
-          {stop.url && (
-            <a
-              href={stop.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={stop.url}
-              className="shrink-0 text-[var(--ds-muted)] transition-colors duration-200 hover:text-[var(--ds-ink)]"
-            >
-              <ExternalLink className="h-3 w-3" />
-            </a>
-          )}
-          {dur && <span className="shrink-0 text-[10px] font-normal text-[var(--ds-muted)]">· {dur}</span>}
-        </p>
-        {stop.address && <p className="truncate text-[11px] text-[var(--ds-muted)]">{stop.address}</p>}
-        {stop.notes && (
-          <button
-            onClick={() => setNotesOpen((v) => !v)}
-            title={notesOpen ? 'Collapse notes' : 'Expand notes'}
-            className={`block w-full text-left text-[11px] text-[var(--ds-muted)] transition-colors duration-200 hover:text-[var(--ds-ink)] ${
-              notesOpen ? '' : 'truncate'
-            }`}
-          >
-            {stop.notes}
-          </button>
-        )}
-      </div>
-      {typeof stop.cost === 'number' && (
-        <span className="shrink-0 pt-px text-right text-[11px] font-semibold tabular-nums text-[var(--ds-ink)]">
-          {formatPrice(stop.cost, currency)}
+        <span>
+          <span className={cn('it-said block', slot.at === null ? WIDGET_LABEL : WIDGET_VALUE)}>{slot.at === null ? (slot.i ? 'Then' : 'First') : clock(slot.at)}</span>
+          {moved ? <span className={cn('block tabular-nums line-through', WIDGET_LABEL)}><span className="sr-only">was </span>{clock(slot.planned!)}</span> : slot.at !== null && !slot.given ? <span className={cn('block', WIDGET_LABEL)}>about</span> : null}
         </span>
-      )}
+        <span className="it-mark" aria-hidden="true"><Icon name={stopIcon(s)} size={20} /></span>
+        <div className="min-w-0 pb-1">
+          <p className={cn('it-said m-0', WIDGET_BODY, 'font-semibold')}>
+            {s.url ? <QuietLink href={s.url}>{s.name}</QuietLink> : s.name}
+            {here ? <span className={cn('font-normal', MUTED)}>, now</span> : null}
+          </p>
+          {t && (t.from || t.to || t.carrier || t.code) ? <p className={cn('m-0', WIDGET_LABEL)}>{[[t.carrier, t.code].filter(Boolean).join(' '), [t.from, t.to].filter(Boolean).join(' to ')].filter(Boolean).join(', ')}</p> : null}
+          {slot.clashes.map((c) => <p key={c.kind} className={cn('m-0 flex items-start gap-1.5', WIDGET_LABEL_SIZE, TONE_TEXT.warning)}><Icon name="warning" size={16} className="mt-px shrink-0" />{clashNote(c)}</p>)}
+          {facts.length ? <p className={cn('m-0', WIDGET_LABEL)}>{facts.join('. ')}</p> : null}
+          {s.notes ? <p className={cn('m-0', WIDGET_LABEL_SIZE, INK)}>{s.notes}</p> : null}
+          {s.booked !== undefined ? (
+            <p className={cn('m-0 flex flex-wrap items-center gap-x-3', WIDGET_LABEL)}>
+              {s.booked ? <span className="inline-flex items-center gap-1"><Icon name="check" size={16} />{own ? 'Booked, you said' : 'Booked'}</span> : <span>Not booked yet</span>}
+              {!s.booked || own ? <WordButton onClick={() => onBooked(!s.booked)} aria-label={s.booked ? `${s.name} is not booked` : `${s.name} is booked`}>{s.booked ? 'Undo' : 'It is booked'}</WordButton> : null}
+            </p>
+          ) : null}
+        </div>
+        {photo && !gone ? <div className="it-photo"><PlacePhoto photo={photo} name={s.name} className="aspect-[4/3]" onGone={() => setGone(true)} /></div> : null}
+      </div>
     </li>
   );
 };
 
-// ── Budget footer ─────────────────────────────────────────────────────────────
-const BudgetFooter: React.FC<{ data: ItineraryArtifact; currency: string }> = ({ data, currency }) => {
-  const stopsCost = data.days.reduce((sum, d) => sum + dayCost(d), 0);
-  const budget = data.budget;
-  const hasBudget = !!budget && ((budget.lines?.length ?? 0) > 0 || typeof budget.total === 'number');
-  if (!hasBudget && stopsCost <= 0) return null;
+const Notes: React.FC<{ heading: string; items: readonly string[] }> = ({ heading, items }) => (
+  <section className="min-w-0">
+    <h4 className={cn('m-0 mb-1', WIDGET_VALUE)}>{heading}</h4>
+    <ul className="m-0 list-none p-0">{items.map((t, i) => <li key={i} className={cn('py-0.5', WIDGET_BODY, WIDGET_MEASURE)}>{t}</li>)}</ul>
+  </section>
+);
+
+/** Everything the card knows about the day it shows, for both sizes. */
+const useDay = (data: ItineraryArtifact) => {
+  const now = useNow(30_000);
+  const there = nowThere(now, data.tz);
+  const days = data.days;
+  const [picked, setPicked] = useWidgetView<number>('day', -1);
+  const [late, setLate] = useWidgetView<number>('late', 0);
+  const index = Math.min(picked >= 0 ? picked : dayToShow(data, there.date), days.length - 1);
+  const day = days[index];
+  const date = dateOf(data, index);
+  const [kept, setKept] = useKept<Kept>(keptName('day', data.title, date ?? index), NOTHING, parseKept);
+  const [unit] = useTempUnit();
+  const stops = useMemo(() => day.stops.filter((s) => s?.name).map((s) => (kept.booked.includes(s.name) ? { ...s, booked: true } : s)), [day, kept]);
+  const holiday = day.holiday;
+  const plan = useMemo(() => dayLine(stops, { date, holiday: Boolean(holiday) }), [stops, date, holiday]);
+  // Past midnight the evening before is still going on.
+  const ends = Math.max(0, ...plan.map((s) => s.until ?? s.at ?? 0));
+  const minute = date === undefined ? null : there.date === date ? there.minute : there.date === addDays(date, 1) && there.minute + 1440 <= ends ? there.minute + 1440 : null;
+  const from = minute === null ? -1 : (momentAt(plan, minute).here ?? -1);
+  const slots = useMemo(() => (late ? dayLine(stops, { date, holiday: Boolean(holiday), late: { from, minutes: late } }) : plan), [late, plan, stops, date, holiday, from]);
+  const at = minute === null ? { state: 'unknown' as const, here: null, next: null } : momentAt(slots, minute);
+  const weather = useMemo(() => weatherOf(data, date, unit), [data, date, unit]);
+  const words = useCallback((i: number) => stopWords(stops[i], slots[i], holiday), [stops, slots, holiday]);
+  return {
+    index, setPicked, late, setLate, kept, setKept, day, date, stops, plan, slots, minute, from, at, weather, words, holiday,
+    lead: leadOf(stops, slots, minute, at), problems: problemsOf(stops, slots, holiday), open: stops.filter((s) => s.booked === false), wet: wetStops(stops, slots, weather)
+  };
+};
+type Day = ReturnType<typeof useDay>;
+
+const whenWords = (data: ItineraryArtifact, d: Day): string => [d.date ? dateWords(d.date) : labelOf(d.day) || (data.days.length > 1 ? `Day ${d.index + 1}` : ''), d.holiday].filter(Boolean).join(', ');
+
+const Glimpse: React.FC<{ data: ItineraryArtifact; d: Day }> = ({ data, d }) => {
+  const [first, ...more] = d.problems;
   return (
-    <div>
-      <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-muted)]">Budget</p>
-      <dl className="space-y-0.5">
-        {hasBudget ? (
-          <>
-            {(budget?.lines ?? []).map((line, i) => (
-              <div key={i} className="flex items-baseline justify-between gap-2 text-[11px] text-[var(--ds-muted)]">
-                <dt className="min-w-0 truncate">{line.label}</dt>
-                <dd className="shrink-0 tabular-nums text-[var(--ds-ink)]">{formatPrice(line.amount, currency)}</dd>
-              </div>
-            ))}
-            {typeof budget?.total === 'number' && (
-              <div className="mt-1 flex items-baseline justify-between gap-2 border-t border-[var(--ds-hairline)] pt-1 text-[12px] font-semibold text-[var(--ds-ink)]">
-                <dt>Total</dt>
-                <dd className="tabular-nums">{formatPrice(budget.total, currency)}</dd>
-              </div>
+    <LinkGroup>
+      <SurfaceTitle>{data.title}</SurfaceTitle>
+      <GlanceMeta items={[whenWords(data, d), d.weather ? weatherWords(d.weather) : null]} />
+      <PeekLine className="mt-1.5">{d.lead}</PeekLine>
+      <div className="mt-1.5"><DayLine stops={d.stops} slots={d.slots} minute={d.minute} words={d.words} /></div>
+      {first ? <p className={cn('m-0 mt-1.5 flex items-start gap-1.5', WIDGET_LABEL_SIZE, TONE_TEXT.warning)}><Icon name="warning" size={16} className="mt-px shrink-0" /><span className="min-w-0">{first.words}{more.length ? ` And ${more.length} more.` : ''}</span></p> : null}
+      <GlanceMeta className="mt-1" items={[stopsWord(d.stops.length), d.open.length ? `${d.open.length} still to book` : null, d.late ? `${minutesWords(d.late)} late` : null, data.days.length > 1 ? `Day ${d.index + 1} of ${data.days.length}` : null]} />
+    </LinkGroup>
+  );
+};
+
+const FullDay: React.FC<{ data: ItineraryArtifact; d: Day }> = ({ data, d }) => {
+  const { ask, said } = useAskChat();
+  const { share, said: shared } = useShareText();
+  const point = useLinkPointer();
+  const [pointed, setPointed] = useState<number | null>(null);
+  const { stops, slots, problems, date } = d;
+  const currency = data.currency ?? 'USD';
+  const calendar = useMemo(() => tripCalendarRequest(data), [data]);
+  const when = date ? dateWords(date) : '';
+
+  const map = useMemo(() => {
+    const found = stops.flatMap((s, i) => (s.lat !== undefined && s.lng !== undefined ? [{ s, i, lat: s.lat, lng: s.lng }] : []));
+    if (!found.length) return null;
+    const roads = found.slice(1).map((f) => f.s.way?.line);
+    // One gap without a road and the whole way is drawn as a plain link between the stops: a straight line is not a road.
+    const route = roads.every((r) => r && r.length > 1) ? roads.flatMap((r) => r!.map(([lat, lng]) => ({ lat, lng }))) : found.map(({ lat, lng }) => ({ lat, lng }));
+    const map: MapArtifact = {
+      title: data.title, route,
+      markers: found.map(({ s, i, lat, lng }) => ({ lat, lng, label: `${i + 1}. ${s.name}`, category: s.kind, description: [slots[i].at === null ? '' : clock(slots[i].at!), s.address].filter(Boolean).join(', ') || undefined }))
+    };
+    return { map, keys: artifactMap(map).places.map((p) => p.key), at: found.map((f) => f.i) };
+  }, [stops, slots, data.title]);
+  const photos = [...new Map(stops.flatMap((s) => readPhoto(s.photo) ?? []).map((p) => [`${p.credit} ${p.pageUrl}`, p])).values()];
+  const costs = stops.filter((s) => typeof s.cost === 'number');
+  const total = costs.reduce((n, s) => n + s.cost!, 0);
+  const noHours = date ? stops.filter((s) => !s.transport && !s.hours && s.kind !== 'hotel' && s.kind !== 'walk').length : 0;
+  const books = d.open.map((s) => s.name).join(', ');
+  const setBooked = (s: ItineraryStop, booked: boolean) => {
+    d.setKept({ booked: booked ? [...d.kept.booked, s.name] : d.kept.booked.filter((n) => n !== s.name) });
+    announce(booked ? `${s.name}: booked` : `${s.name}: not booked`);
+  };
+
+  return (
+    <div className="grid min-w-0 gap-5">
+      <header className="min-w-0">
+        <SurfaceTitle>{data.title}</SurfaceTitle>
+        <GlanceMeta
+          items={[
+            whenWords(data, d), data.destination,
+            d.weather ? <span key="w" className="inline-flex items-center gap-1.5"><Icon name={iconForWords(d.weather.sky ?? '') ?? 'cloud-sun'} size={16} />{weatherWords(d.weather)}</span> : null,
+            d.weather?.sunset !== undefined ? `Sunset at ${clock(d.weather.sunset)}` : null
+          ]}
+        />
+        {data.days.length > 1 ? (
+          <div className="mt-2">
+            {data.days.length <= 4 ? (
+              <Segmented<string> size="sm" label="Day" value={String(d.index)} onChange={(v) => d.setPicked(Number(v))} options={data.days.map((_, i) => ({ value: String(i), label: dateOf(data, i) ? dateWords(dateOf(data, i)!, false) : `Day ${i + 1}` }))} />
+            ) : (
+              <Select aria-label="Day" className="w-auto" value={String(d.index)} onChange={(e) => d.setPicked(Number(e.target.value))} options={data.days.map((x, i) => ({ value: String(i), label: [dateOf(data, i) ? dateWords(dateOf(data, i)!, false) : `Day ${i + 1}`, labelOf(x)].filter(Boolean).join(', ') }))} />
             )}
-          </>
-        ) : (
-          <div className="flex items-baseline justify-between gap-2 text-[12px] font-semibold text-[var(--ds-ink)]">
-            <dt className="flex items-baseline gap-1">
-              Stops cost <span className="text-[10px] font-normal text-[var(--ds-muted)]">(from listed stop prices)</span>
-            </dt>
-            <dd className="tabular-nums">{formatPrice(stopsCost, currency)}</dd>
           </div>
-        )}
-      </dl>
+        ) : null}
+        <PeekLine className={cn('mt-2', WIDGET_MEASURE)}>{d.lead}</PeekLine>
+        {d.day.summary ? <p className={cn('m-0', WIDGET_LABEL, WIDGET_MEASURE)}>{d.day.summary}</p> : null}
+      </header>
+
+      {d.slots.some((s) => s.at !== null) ? (
+        <section className="min-w-0">
+          <DayLine lanes={2} stops={stops} slots={slots} minute={d.minute} rain={d.weather?.hours} words={d.words} onRead={setPointed} />
+          {d.weather?.hours.length ? <p className={cn('m-0 mt-0.5', WIDGET_LABEL)}>{`Chance of rain by the hour, up to ${Math.max(...d.weather.hours.map((h) => h.chance))}%`}</p> : null}
+          {d.at.state !== 'over' && stops.length > 1 ? (
+            <div className="mt-3 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+              <span className={WIDGET_BODY}>{d.from >= 0 ? 'Running late?' : 'If you start late'}</span>
+              <Segmented<string> size="sm" label={d.from >= 0 ? 'How late you are' : 'How late you start'} value={String(d.late)} onChange={(v) => d.setLate(Number(v))} options={LATE.map((n) => ({ value: String(n), label: n === 0 ? 'On time' : n === 60 ? '1 h' : `${n} min` }))} />
+              <p className={cn('m-0 min-w-0 flex-1 basis-56', WIDGET_LABEL_SIZE, INK)} aria-live="polite">{d.late ? lateWords(d.plan, slots, stops) : ''}</p>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {problems.length || books || d.wet.length ? (
+        <section className="min-w-0">
+          <h4 className={cn('m-0 mb-1', WIDGET_VALUE)}>To sort out</h4>
+          <ul className="m-0 grid list-none gap-1 p-0">
+            {problems.map((p, n) => <li key={n} className={cn('flex min-w-0 items-start gap-2', WIDGET_BODY)}><Icon name="warning" size={16} className={cn('mt-0.5 shrink-0', TONE_TEXT.warning)} /><span className="min-w-0">{p.words}</span></li>)}
+            {d.wet.length ? <li className={cn('flex min-w-0 items-start gap-2', WIDGET_BODY)}><Icon name="umbrella" size={16} className="mt-0.5 shrink-0 text-[var(--ds-muted)]" /><span className="min-w-0">{`Rain is likely while you are at ${d.wet.map((i) => stops[i].name).join(' and ')}.`}</span></li> : null}
+            {books ? <li className={cn('flex min-w-0 items-start gap-2', WIDGET_BODY)}><Icon name="ticket" size={16} className="mt-0.5 shrink-0 text-[var(--ds-muted)]" /><span className="min-w-0">{`Still to book: ${books}.`}</span></li> : null}
+          </ul>
+          {problems.length ? <Button size="sm" variant="outline" className="mt-2" onClick={() => ask(`Change "${data.title}"${when ? ` (${when})` : ''} so that it fits. ${problems.map((p) => p.words).join(' ')} Keep what is booked, and check the opening hours again.`)}>Find an order that fits</Button> : null}
+        </section>
+      ) : null}
+
+      <div className={map ? 'it-split' : undefined}>
+        <PhotoSet label={`Pictures of ${data.title}`} photos={stops.map((s) => ({ name: s.name, image: s.photo }))}>
+          <ol className="it-list">
+            {stops.map((s, i) => (
+              <StopRow
+                key={`${s.name}-${i}`} s={s} slot={slots[i]} before={stops[i - 1]} currency={currency} holiday={d.holiday} here={d.at.here === i}
+                past={d.minute !== null && d.at.here !== i && slots[i].at !== null && slots[i].at! < d.minute} own={d.kept.booked.includes(s.name)} onBooked={(b) => setBooked(s, b)} onPoint={(on) => setPointed(on ? i : null)}
+              />
+            ))}
+          </ol>
+        </PhotoSet>
+        {map ? (
+          <div className="it-map">
+            <InlineMap
+              data={map.map} height={300} quiet focused={pointed === null ? null : (map.keys[map.at.indexOf(pointed)] ?? null)}
+              onFocus={(key) => {
+                const i = key === null ? undefined : map.at[map.keys.indexOf(key)];
+                setPointed(i ?? null);
+                point?.(i === undefined ? null : stopId(i));
+              }}
+            />
+          </div>
+        ) : null}
+      </div>
+
+      {data.budget?.lines?.length || typeof data.budget?.total === 'number' ? (
+        <section className="min-w-0">
+          <h4 className={cn('m-0 mb-1', WIDGET_VALUE)}>{data.days.length > 1 ? 'What the trip may cost' : 'What the day may cost'}</h4>
+          <dl className="it-costs">
+            {(data.budget?.lines ?? []).map((l) => <div key={l.label}><dt className={WIDGET_LABEL}>{l.label}</dt><dd className={cn('m-0', WIDGET_VALUE)}>{price(l.amount, currency)}</dd></div>)}
+            {typeof data.budget?.total === 'number' ? <div><dt className={WIDGET_LABEL}>In all</dt><dd className={cn('m-0', WIDGET_VALUE)}>{price(data.budget.total, currency)}</dd></div> : null}
+          </dl>
+        </section>
+      ) : null}
+      {data.tips?.length ? <Notes heading="Good to know" items={data.tips} /> : null}
+      {data.packing?.length ? <Notes heading="To bring" items={data.packing} /> : null}
+
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {calendar ? <Button size="sm" variant="outline" onClick={() => ask(calendar)}><Icon name="calendar-add" size={16} />Add to calendar</Button> : null}
+        <Button size="sm" variant="outline" onClick={() => void share(dayAsText(data.title, when, stops, slots), data.title)}><Icon name="copy" size={16} />{shared ?? 'Copy the day'}</Button>
+        <Button size="sm" variant="ghost" onClick={() => ask(`Plan a full trip${data.destination ? ` to ${data.destination}` : ''}${date ? ` around ${when}` : ''}, with how to get there, where to stay and what to see. Keep these stops: ${stops.map((s) => s.name).join(', ')}.`)}>Plan this fully<Icon name="arrow-right" size={16} className="rtl:-scale-x-100" /></Button>
+        <span className={WIDGET_LABEL} aria-hidden="true">{said ?? ''}</span>
+      </div>
+
+      <GlanceMeta
+        items={[
+          ...readItems(data.source), ...(d.weather && data.weather?.source ? [<React.Fragment key="wx">{'Forecast by '}<QuietLink href={data.weather.source.url}>{data.weather.source.name}</QuietLink></React.Fragment>] : []),
+          costs.length ? `Prices given for ${costs.length} of ${stopsWord(stops.length)}${costs.length > 1 ? `, ${price(total, currency)} in all` : ''}` : null,
+          noHours ? (noHours === stops.length ? 'No opening hours were looked up' : `No opening hours known for ${noHours} of ${stopsWord(stops.length)}`) : null,
+          data.weather || !date || !data.source ? null : 'No forecast reaches that day yet',
+          ...photos.map((p) => <PhotoCredit key={p.src} photo={p} />)
+        ]}
+      />
     </div>
   );
 };
 
-// ── Tips & packing checklists ─────────────────────────────────────────────────
-const CheckList: React.FC<{ label: string; items: string[] }> = ({ label, items }) => (
-  <div className="min-w-0">
-    <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-muted)]">{label}</p>
-    <ul className="space-y-1">
-      {items.map((item, i) => (
-        <li key={i} className="flex items-start gap-1.5 text-[11px] leading-snug text-[var(--ds-ink)] opacity-80">
-          <CheckCircle2 className="mt-px h-3 w-3 shrink-0 text-emerald-600/80" />
-          <span className="min-w-0">{item}</span>
-        </li>
-      ))}
-    </ul>
-  </div>
-);
-
-// ── Card ──────────────────────────────────────────────────────────────────────
-export const ItineraryCard: React.FC<{ data: ItineraryArtifact }> = ({ data }) => {
+const Body: React.FC<{ data: ItineraryArtifact }> = ({ data }) => {
   const compact = useCompact();
-  const theme = resolveTheme({ palette: (data.palette as never) ?? 'ocean' });
-  const [activeDay, setActiveDay] = useState(0);
-  // Map scope: the active day's route ⇄ the whole trip color-coded by day.
-  const [mapScope, setMapScope] = useState<'day' | 'trip'>('day');
-  // "Save as dashboard" confirmation beat.
-  const calendarRequest = useMemo(() => tripCalendarRequest(data), [data]);
-  const currency = data.currency ?? 'USD';
-  const days = data.days ?? [];
-  const totalStops = days.reduce((n, d) => n + d.stops.length, 0);
-  const day = days[Math.min(activeDay, Math.max(0, days.length - 1))];
-
-  // Map of the active day's located stops, in visit order, with a route polyline.
-  const dayMap = useMemo<MapArtifact | null>(() => {
-    if (!day) return null;
-    const located = day.stops.filter((s): s is ItineraryStop & { lat: number; lng: number } =>
-      typeof s.lat === 'number' && typeof s.lng === 'number'
-    );
-    if (located.length === 0) return null;
-    const points = located.map((s) => ({ lat: s.lat, lng: s.lng }));
-    // The day's dominant transport mode drives the map's route chip (≈time/distance).
-    const modes = day.stops
-      .map((s) => s.transport?.mode ?? (s.kind && TRANSPORT_KINDS.has(s.kind) ? s.kind : undefined))
-      .filter((m): m is NonNullable<ItineraryTransport['mode']> => !!m && m !== 'transit');
-    return {
-      title: day.label ?? `Day ${activeDay + 1}`,
-      markers: located.map((s, i) => ({
-        lat: s.lat,
-        lng: s.lng,
-        label: `${i + 1}. ${s.name}`,
-        category: s.kind,
-        description: [s.time, s.address, s.notes].filter(Boolean).join(' · ') || undefined
-      })),
-      route: points.length > 1 ? points : undefined,
-      routeInfo: points.length > 1 ? { mode: modes[0] ?? 'walk' } : undefined
-    };
-  }, [day, activeDay]);
-
-  // Whole-trip overview: every located stop, color-coded by day, with one route
-  // segment per day and dashed connectors between days (curved arcs for long hops /
-  // flights). Null unless ≥2 days actually have mapped stops.
-  const tripMap = useMemo<MapArtifact | null>(() => {
-    const dayLocated = days.map((d) =>
-      d.stops.filter((s): s is ItineraryStop & { lat: number; lng: number } => typeof s.lat === 'number' && typeof s.lng === 'number')
-    );
-    const idxWithPts = dayLocated.map((l, i) => (l.length ? i : -1)).filter((i) => i >= 0);
-    const totalLocated = dayLocated.reduce((n, l) => n + l.length, 0);
-    if (idxWithPts.length < 2 || totalLocated < 2) return null;
-
-    const markers: MapMarker[] = [];
-    const segments: MapRouteSegment[] = [];
-    dayLocated.forEach((located, di) => {
-      if (!located.length) return;
-      const color = DAY_COLORS[di % DAY_COLORS.length];
-      const dayLabel = days[di].label ?? `Day ${di + 1}`;
-      located.forEach((s, i) => {
-        markers.push({
-          lat: s.lat,
-          lng: s.lng,
-          label: `${i + 1}. ${s.name}`,
-          category: s.kind,
-          color,
-          description: [dayLabel, s.time, s.address].filter(Boolean).join(' · ') || undefined
-        });
-      });
-      if (located.length > 1) {
-        segments.push({ points: located.map((s) => ({ lat: s.lat, lng: s.lng })), color, label: dayLabel });
-      }
-    });
-    // Dashed connectors between consecutive mapped days; arc the long hops (flights).
-    for (let k = 0; k < idxWithPts.length - 1; k++) {
-      const a = dayLocated[idxWithPts[k]][dayLocated[idxWithPts[k]].length - 1];
-      const b = dayLocated[idxWithPts[k + 1]][0];
-      if (a.lat === b.lat && a.lng === b.lng) continue;
-      const gap = Math.hypot(b.lat - a.lat, b.lng - a.lng);
-      segments.push({ points: [{ lat: a.lat, lng: a.lng }, { lat: b.lat, lng: b.lng }], color: '#94a3b8', dashed: true, arc: gap > 1 });
-    }
-    return { title: data.title, markers, segments };
-  }, [days, data.title]);
-
-  if (days.length === 0) return null;
-
-  const header = (
-    <div className="flex min-w-0 items-center gap-2">
-      <Plane className="h-4 w-4 shrink-0" style={{ color: theme.accent }} />
-      <div className="min-w-0">
-        <SurfaceTitle>{data.title}</SurfaceTitle>
-        <SurfaceSubtitle>{metaLine(data)}</SurfaceSubtitle>
-      </div>
-    </div>
-  );
-
-  // ── Compact: a ~140px glance card. ──────────────────────────────────────────
-  if (compact) {
-    const firstStops = days[0]?.stops.slice(0, 3).map((s) => s.name) ?? [];
-    return (
-      <Surface accent={theme.accent} header={header} right={data.weather ? <WeatherChip weather={data.weather} /> : undefined}>
-        <div className="border-t border-[var(--ds-hairline-soft)] px-3 py-2">
-          <p className="text-[11px] text-[var(--ds-muted)]">
-            <span className="font-semibold text-[var(--ds-ink)]">{days.length} day{days.length === 1 ? '' : 's'}</span>
-            {' · '}
-            {totalStops} stop{totalStops === 1 ? '' : 's'}
-          </p>
-          {firstStops.length > 0 && (
-            <p className="mt-0.5 truncate text-[11px] text-[var(--ds-muted)]">{firstStops.join(' · ')}</p>
-          )}
-        </div>
-      </Surface>
-    );
-  }
-
-  // ── Detailed. ────────────────────────────────────────────────────────────────
-  const hasTipsOrPacking = (data.tips?.length ?? 0) > 0 || (data.packing?.length ?? 0) > 0;
-
-  // Auto "trip at a glance" — light analysis from the plan itself, so the card explains
-  // the trip's SHAPE (est. cost, busiest day, transport legs) rather than just listing it.
-  const stopCostSum = days.reduce((sum, d) => sum + d.stops.reduce((s, st) => s + (typeof st.cost === 'number' ? st.cost : 0), 0), 0);
-  const estTotal = data.budget?.total ?? (stopCostSum > 0 ? stopCostSum : undefined);
-  let busiestIdx = 0;
-  days.forEach((d, i) => {
-    if (d.stops.length > days[busiestIdx].stops.length) busiestIdx = i;
-  });
-  const transportLegs = days.reduce((n, d) => n + d.stops.filter(isTransportStop).length, 0);
-
+  const d = useDay(data);
   return (
-    <Surface
-      accent={theme.accent}
-      header={header}
-      right={
-        <span className="flex shrink-0 items-center gap-1.5">
-          {data.weather && <WeatherChip weather={data.weather} />}
-          {/* One tap: the trip's dated moments go to the chat as a calendar request, which comes
-              back as a confirmation card (nothing is written until the user confirms there). */}
-          <button
-            type="button"
-            disabled={!calendarRequest}
-            onClick={() => {
-              if (calendarRequest) window.dispatchEvent(new CustomEvent('dreamstream:send', { detail: { text: calendarRequest } }));
-            }}
-            title={calendarRequest ? 'Add the trip’s flights, check-ins and timed plans to your calendar (you confirm first)' : 'Add dates and times to the plan to put it on your calendar'}
-            className="inline-flex items-center gap-1 rounded-full border border-[var(--ds-hairline)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ds-muted)] transition-colors duration-200 hover:border-[var(--ds-accent)] hover:text-[var(--ds-ink)] disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <CalendarPlus className="h-3 w-3" />
-            Add to calendar
-          </button>
-        </span>
-      }
-      footer={<BudgetFooter data={data} currency={currency} />}
-    >
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[var(--ds-hairline-soft)] px-3 py-2 text-[11px] text-[var(--ds-muted)]">
-        <span>
-          <span className="font-semibold text-[var(--ds-ink)]">{days.length}</span> day{days.length === 1 ? '' : 's'}
-        </span>
-        <span>
-          <span className="font-semibold tabular-nums text-[var(--ds-ink)]">{totalStops}</span> stop{totalStops === 1 ? '' : 's'}
-        </span>
-        {estTotal != null && (
-          <span>
-            <span className="font-semibold tabular-nums text-[var(--ds-ink)]">{formatPrice(estTotal, currency)}</span> est.
-          </span>
-        )}
-        {days.length > 1 && days[busiestIdx]?.stops.length > 1 && (
-          <span>
-            Busiest <span className="font-semibold text-[var(--ds-ink)]">{days[busiestIdx].label ?? `Day ${busiestIdx + 1}`}</span>
-          </span>
-        )}
-        {transportLegs > 0 && (
-          <span>
-            <span className="font-semibold tabular-nums text-[var(--ds-ink)]">{transportLegs}</span> transport leg{transportLegs === 1 ? '' : 's'}
-          </span>
-        )}
-      </div>
-      {data.weather?.daily && data.weather.daily.length > 0 && (
-        <div className="px-3 pb-2">
-          <ForecastStrip daily={data.weather.daily} />
-        </div>
-      )}
-
-      <div className="border-t border-[var(--ds-hairline-soft)] px-3 pt-2">
-        <DayTabs days={days} active={activeDay} accent={theme.accent} currency={currency} onChange={setActiveDay} />
-        <div className="mt-1.5 flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-[13px] font-semibold tracking-tight text-[var(--ds-ink)]">
-              {day.label ?? `Day ${activeDay + 1}`}
-              {day.date && <span className="ml-1.5 text-[11px] font-normal text-[var(--ds-muted)]">{shortDay(day.date)}</span>}
-            </p>
-            {day.summary && <p className="text-[11px] text-[var(--ds-muted)]">{day.summary}</p>}
-          </div>
-          {/* Small per-day weather — the live forecast for this exact date. */}
-          {(() => {
-            const w = dayWeather(data.weather, day.date);
-            if (!w || (typeof w.maxC !== 'number' && typeof w.minC !== 'number')) return null;
-            return (
-              <span
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-well)] px-2 py-0.5 text-[11px] text-[var(--ds-muted)]"
-                title={w.description}
-              >
-                <CloudSun className="h-3 w-3 shrink-0 text-sky-600" />
-                <span className="font-semibold tabular-nums text-[var(--ds-ink)]">
-                  {typeof w.maxC === 'number' ? `${Math.round(w.maxC)}°` : '–'}
-                  <span className="text-[var(--ds-muted)]">/{typeof w.minC === 'number' ? `${Math.round(w.minC)}°` : '–'}</span>
-                </span>
-                {typeof w.precipProb === 'number' && w.precipProb > 0 && (
-                  <span className="inline-flex items-center gap-0.5 tabular-nums text-sky-700/80">
-                    <Droplets className="h-2.5 w-2.5" />
-                    {Math.round(w.precipProb)}%
-                  </span>
-                )}
-              </span>
-            );
-          })()}
-        </div>
-      </div>
-
-      {/* Day timeline. Keyed by activeDay so switching days gently fades the new plan in. */}
-      <ul key={activeDay} className="mt-1 animate-fade-in divide-y divide-[var(--ds-hairline-soft)] border-t border-[var(--ds-hairline-soft)]">
-        {day.stops.map((stop, i) =>
-          isTransportStop(stop) ? (
-            <TransportLeg key={`${activeDay}-${i}`} stop={stop} currency={currency} accent={theme.accent} />
-          ) : (
-            <StopRow key={`${activeDay}-${i}`} stop={stop} currency={currency} accent={theme.accent} />
-          )
-        )}
-      </ul>
-
-      {(() => {
-        const shownMap = mapScope === 'trip' ? (tripMap ?? dayMap) : (dayMap ?? tripMap);
-        if (!shownMap) return null;
-        const showToggle = !!tripMap && !!dayMap;
-        const isTrip = mapScope === 'trip' && !!tripMap;
-        return (
-          <div className="border-t border-[var(--ds-hairline-soft)] px-3 py-2">
-            {showToggle && (
-              <div className="mb-2 inline-flex rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-well-strong)] p-0.5 text-[11px] font-semibold">
-                {(['day', 'trip'] as const).map((sc) => (
-                  <button
-                    key={sc}
-                    onClick={() => setMapScope(sc)}
-                    aria-pressed={mapScope === sc}
-                    className={`rounded-md px-2 py-0.5 transition-all duration-200 ${
-                      mapScope === sc
-                        ? 'bg-[var(--ds-raised)] text-[var(--ds-ink)] shadow-[0_1px_2px_rgba(0,0,0,0.12)]'
-                        : 'text-[var(--ds-muted)] hover:text-[var(--ds-ink)]'
-                    }`}
-                  >
-                    {sc === 'day' ? 'This day' : 'Whole trip'}
-                  </button>
-                ))}
-              </div>
-            )}
-            <InlineMap data={shownMap} height={isTrip ? 240 : 200} />
-          </div>
-        );
-      })()}
-
-      {hasTipsOrPacking && (
-        <Expandable moreLabel="Tips & packing" lessLabel="Tips & packing">
-          <div className="grid grid-cols-1 gap-3 px-3 py-2.5 sm:grid-cols-2">
-            {(data.tips?.length ?? 0) > 0 && <CheckList label="Tips" items={data.tips!} />}
-            {(data.packing?.length ?? 0) > 0 && <CheckList label="Packing" items={data.packing!} />}
-          </div>
-        </Expandable>
-      )}
+    <Surface tone="plain">
+      <SurfaceBody>
+        <Glance>{compact ? <Glimpse data={data} d={d} /> : <LinkGroup><FullDay data={data} d={d} /></LinkGroup>}</Glance>
+      </SurfaceBody>
     </Surface>
   );
+};
+
+export const ItineraryCard: React.FC<{ data: ItineraryArtifact }> = ({ data }) => {
+  const days = (data.days ?? []).filter((day) => day?.stops?.length);
+  // Answers from before could bring a trip with no stops in it: its name is all there is to say.
+  if (!days.length) return data.title ? <Surface tone="plain"><SurfaceBody><Glance><SurfaceTitle>{data.title}</SurfaceTitle><p className={cn('m-0', WIDGET_LABEL)}>No stops were given yet.</p></Glance></SurfaceBody></Surface> : null;
+  return <Body data={days.length === data.days.length ? data : { ...data, days }} />;
 };

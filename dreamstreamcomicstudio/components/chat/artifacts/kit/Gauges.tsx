@@ -58,7 +58,7 @@ export const RadialGauge: React.FC<{
           </text>
         )}
       </svg>
-      {label && <span className="-mt-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-muted)]">{label}</span>}
+      {label && <span className="-mt-1 text-xs font-semibold uppercase tracking-wider text-[var(--ds-muted)]">{label}</span>}
     </div>
   );
 };

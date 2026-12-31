@@ -8,7 +8,7 @@ import { requestDesignOf } from '../../../../shared/design3d/session';
 import type { DesignSummary } from './useDesignSummary';
 import { cn } from '../../../../lib/utils';
 import { Button, COLLAPSE_SETTLE_MS, Collapse, IconButton, Segmented, useReducedMotion } from '../../../ds';
-import { CHART_PLOT_BG, CHIP, CHIP_VARIANT, OVERLINE, RADIUS_CONTROL, STATUS_INK, STATUS_SURFACE } from '../../studioDesign';
+import { CHART_PLOT_BG, CHIP, CHIP_VARIANT, RADIUS_CONTROL, STATUS_INK, STATUS_SURFACE, WIDGET_LABEL } from '../../studioDesign';
 import { useChatPanel } from '../../panelContext';
 import { IsoPreview } from './IsoPreview';
 import { claimViewer, releaseViewer, useIsActiveViewer } from './activeViewer';
@@ -465,7 +465,8 @@ export const Design3DWorkspace: React.FC<WorkspaceProps> = ({ data, summary, lay
               <PanelRightOpen className="size-4" />
             </IconButton>
           )}
-          {live3d && (
+          {/* Some phones give no part of a page the whole screen: no button there that could only do nothing. */}
+          {live3d && document.fullscreenEnabled === true && (
             <IconButton label={full ? 'Leave full screen' : 'Full screen'} size="sm" onClick={toggleFull}>
               {full ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
             </IconButton>
@@ -482,13 +483,13 @@ export const Design3DWorkspace: React.FC<WorkspaceProps> = ({ data, summary, lay
           </StageFlyout>
           {live3d && (
             <StageFlyout label="Keyboard shortcuts" kind="panel" icon={<CircleHelp className="size-4" />} className="hidden fine:inline-flex">
-              <p className={cn(OVERLINE, 'mb-1.5')}>With the 3D view in focus</p>
+              <p className={cn(WIDGET_LABEL, 'mb-1.5')}>With the 3D view in focus</p>
               <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 text-[12px] leading-5">
                 {SHORTCUTS.map((s) => (
                   <React.Fragment key={s.does}>
                     <dt className="flex gap-0.5">
                       {s.keys.map((k) => (
-                        <kbd key={k} className="min-w-5 rounded-[var(--ds-radius-sm)] border border-[var(--ds-hairline)] px-1 text-center font-sans text-[11px] leading-5 text-[var(--ds-ink)]">
+                        <kbd key={k} className="min-w-5 rounded-[var(--ds-radius-sm)] border border-[var(--ds-hairline)] px-1 text-center font-sans text-xs leading-5 text-[var(--ds-ink)]">
                           {k}
                         </kbd>
                       ))}

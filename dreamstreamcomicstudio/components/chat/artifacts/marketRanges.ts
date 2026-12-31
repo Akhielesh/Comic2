@@ -1,4 +1,5 @@
 import type { StockCandle, StockPoint, StockQuoteArtifact, StockRange } from '../../../apiTypes';
+import { dayText, daysFromToday } from './marketWords';
 
 // What a quote can show for each range: its points, the change over it, and its candles. Pure, so the card only draws.
 
@@ -14,6 +15,19 @@ export const RANGE_NAME: Record<StockRange, string> = {
   '1Y': 'past year',
   '5Y': 'past 5 years',
   MAX: 'all time'
+};
+
+/** Quotes read from a coin source carry its name as their venue: coins trade all day, so there is no close. */
+const COIN_VENUES = new Set(['CoinGecko', 'Alpaca', 'Yahoo Finance']);
+export const isCoin = (data: Pick<StockQuoteArtifact, 'exchange'>): boolean => COIN_VENUES.has(data.exchange ?? '');
+
+/** What a range is called for this quote. A day is only "today" when the price is from today. */
+export const spanName = (data: Pick<StockQuoteArtifact, 'exchange' | 'stamp' | 'asOf'>, range: StockRange | undefined, now = Date.now()): string => {
+  if (range && range !== '1D') return RANGE_NAME[range];
+  if (isCoin(data)) return 'past day';
+  const at = data.stamp?.at ?? data.asOf;
+  if (!at || Number.isNaN(daysFromToday(at, now))) return 'on the day';
+  return daysFromToday(at, now) === 0 ? 'today' : `on ${dayText(at, now)}`;
 };
 
 export interface QuoteRanges {
@@ -41,16 +55,19 @@ export const quoteRanges = (data: Pick<StockQuoteArtifact, 'ranges' | 'series'>)
 
 export interface RangeChange {
   /** What the change is measured from: yesterday's close for a day, the first value for anything longer. */
-  from: number;
-  change: number;
-  changePercent: number;
+  from?: number;
+  /** Absent when no source gave the close before: "not known" is not zero. */
+  change?: number;
+  changePercent?: number;
 }
 
 /** How the price moved over a range. A day is the quote's own change, never a sum of ours. */
 export const rangeChange = (data: StockQuoteArtifact, range: StockRange | undefined, points: StockPoint[] | undefined): RangeChange => {
   const first = points?.[0]?.close;
   if (range === '1D' || !range || first === undefined || !(first > 0)) {
-    return { from: data.previousClose ?? data.price - data.change, change: data.change, changePercent: data.changePercent };
+    const { price, previousClose, change, changePercent } = data;
+    const from = previousClose ?? (change !== undefined ? price - change : undefined);
+    return { ...(from !== undefined ? { from } : {}), ...(change !== undefined ? { change } : {}), ...(changePercent !== undefined ? { changePercent } : {}) };
   }
   const change = data.price - first;
   return { from: first, change, changePercent: (change / first) * 100 };

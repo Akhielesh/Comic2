@@ -6,6 +6,9 @@ import type { ChartLine } from './useChartMorph';
 // What every plot in the kit is made of: a box measured in real pixels, gridlines with their values in a gutter of
 // their own on the right (never on the data), and marks along the bottom.
 
+/** Axis words are 12 px, the smallest there is; labelWidth measures 10 px ones. */
+const wide = (text: string): number => labelWidth(text) * 1.2;
+
 export interface Box {
   W: number;
   H: number;
@@ -22,7 +25,7 @@ export interface PlotSize {
   /** Optional width-proportional height: h ≈ width × aspect, clamped to [height, maxHeight]. */
   aspect?: number;
   maxHeight?: number;
-  /** Hairline gridlines and 10 px labels (hidden by themselves when the plot is tiny). */
+  /** Hairline gridlines and labels (hidden by themselves when the plot is tiny). */
   showAxis?: boolean;
 }
 
@@ -36,7 +39,7 @@ export const usePlotBox = ({ height = 120, aspect, maxHeight = 460, showAxis = t
   const H = Math.max(size.height, minH);
   const labelled = showAxis && W >= 200 && H >= 80;
   const ticks = useMemo(() => (labelled ? niceTicks(min, max, Math.max(2, Math.min(5, Math.floor(H / 60)))) : []), [labelled, min, max, H]);
-  const gutter = useMemo(() => (ticks.length ? Math.min(72, Math.max(34, Math.max(...ticks.map((t) => labelWidth(formatTick(t)))) + 11)) : 6), [ticks, formatTick]);
+  const gutter = useMemo(() => (ticks.length ? Math.min(84, Math.max(34, Math.ceil(Math.max(...ticks.map((t) => wide(formatTick(t))))) + 11)) : 6), [ticks, formatTick]);
   const box = useMemo<Box>(() => {
     const padL = 4;
     const padTop = 8;
@@ -44,7 +47,7 @@ export const usePlotBox = ({ height = 120, aspect, maxHeight = 460, showAxis = t
     return { W, H, padL, padR: gutter, padTop, innerW: Math.max(1, W - padL - gutter), innerH: Math.max(1, H - padTop - padBottom) };
   }, [W, H, gutter, labelled]);
   /** How many bottom marks fit. */
-  const slots = Math.max(2, Math.min(7, Math.floor(box.innerW / 64)));
+  const slots = Math.max(2, Math.min(7, Math.floor(box.innerW / 72)));
   return { attach, box, minH, labelled, ticks, slots, ready: W > 10 };
 };
 
@@ -66,16 +69,16 @@ export const Grid = memo<{ box: Box; min: number; max: number; ticks: number[]; 
           return (
             <g key={v} className="ds-fade-in">
               <line x1={padL} x2={W - padR} y1={y} y2={y} stroke="var(--ds-hairline-soft)" strokeWidth="1" shapeRendering="crispEdges" />
-              <text x={W - padR + 7} y={y + 3.5} fontSize="10" fill="var(--ds-muted)" className="tabular-nums">
+              <text x={W - padR + 7} y={y + 4} fontSize="12" fill="var(--ds-muted)" className="tabular-nums">
                 {formatTick(v)}
               </text>
             </g>
           );
         })}
         {bottom.map((t) => {
-          const half = labelWidth(t.label) / 2;
+          const half = wide(t.label) / 2;
           return (
-            <text key={`${t.at}:${t.label}`} className="ds-fade-in tabular-nums" x={Math.min(W - half - 1, Math.max(half + 1, padL + innerW * t.at))} y={H - 4} textAnchor="middle" fontSize="10" fill="var(--ds-muted)">
+            <text key={`${t.at}:${t.label}`} className="ds-fade-in tabular-nums" x={Math.min(W - half - 1, Math.max(half + 1, padL + innerW * t.at))} y={H - 4} textAnchor="middle" fontSize="12" fill="var(--ds-muted)">
               {t.label}
             </text>
           );
@@ -120,7 +123,7 @@ export const spreadMarks = (labels: readonly string[], innerW: number, band = fa
   let edge = -Infinity;
   for (let i = 0; i < n; i += 1) {
     const label = labels[i].length > 12 ? `${labels[i].slice(0, 11)}…` : labels[i];
-    const half = labelWidth(label) / 2;
+    const half = wide(label) / 2;
     const x = atOf(i) * innerW;
     if (x - half < edge + 10) continue;
     out.push({ at: atOf(i), label });

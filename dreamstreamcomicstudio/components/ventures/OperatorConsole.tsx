@@ -192,10 +192,10 @@ export const OperatorConsole: React.FC<{ isAdmin?: boolean; onBack?: () => void 
     return (
       <div className={cn('flex min-h-screen items-center justify-center bg-[var(--ds-canvas)] p-8', INK)}>
         <div className="max-w-md space-y-3 text-center">
-          <h1 className="text-xl font-semibold">Autopilot is admin-only</h1>
+          <h1 className="text-xl font-semibold">Autopilot is not open yet</h1>
           <p className={cn('text-sm', MUTED)}>
-            Ventures is turned off for everyone else (<code>VENTURES_ENABLED=false</code>) since its build stage was
-            retired with Code Studio. Admins can still draft ventures and plan roadmaps. See <code>docs/ventures</code>.
+            It drafts a venture from an idea and plans its roadmap. For now only the people who run DreamStream can use it.
+            Chat can help you plan an idea today.
           </p>
           {onBack && (
             <Button variant="outline" onClick={onBack}>

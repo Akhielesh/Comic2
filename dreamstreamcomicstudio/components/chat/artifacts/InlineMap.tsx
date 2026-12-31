@@ -1,42 +1,27 @@
-import React, { Suspense, lazy, useState } from 'react';
-import { Maximize2, Loader2 } from 'lucide-react';
+import React, { useState } from 'react';
 import type { MapArtifact } from '../../../apiTypes';
-import { cn } from '../../../lib/utils';
-import { IconButton } from '../../ds/IconButton';
-import { OVERLAY } from '../studioDesign';
+import type { MapView } from '../map/MapCanvas';
+import MapPanel, { type MapPanelProps } from '../MapPanel';
 import { ExpandLightbox } from './kit/ExpandLightbox';
 
-// Leaflet ships as its own chunk and only loads when a map actually renders.
-const MapPanel = lazy(() => import('../MapPanel'));
-
 /**
- * An interactive map rendered INLINE in the chat message (not behind a button).
- * Expand opens a full-screen lightbox right where the user is (same pattern as the
- * video player) — it no longer hijacks the persistent right side panel.
- * `radar` overlays live RainViewer precipitation tiles (weather card toggle).
+ * A map in an answer or a card. It opens larger over the page it is on, on the same spot, and only one of the two is a
+ * live map at a time. `radar` puts live rain over it (the weather card).
  */
-export const InlineMap: React.FC<{ data: MapArtifact; height?: number; radar?: boolean }> = ({ data, height = 220, radar }) => {
+export const InlineMap: React.FC<{ data: MapArtifact; height?: number; radar?: boolean } & Pick<MapPanelProps, 'open' | 'onOpen' | 'focused' | 'onFocus' | 'quiet'>> = ({ data, height = 220, ...rest }) => {
   const [expanded, setExpanded] = useState(false);
+  const [view, setView] = useState<MapView | null>(null);
   if (!data?.markers?.length) return null;
   return (
-    <div className="relative overflow-hidden rounded-xl border border-[var(--ds-hairline)] ring-1 ring-[var(--ds-hairline-soft)]" style={{ height }}>
-      <Suspense fallback={<div className="flex h-full w-full items-center justify-center bg-[var(--ds-well)]"><Loader2 className="h-5 w-5 animate-spin text-[var(--ds-muted)]" /></div>}>
-        <MapPanel data={data} radar={radar} />
-      </Suspense>
-      <div className={cn(OVERLAY, 'absolute right-2 top-2 rounded-[var(--ds-radius-control)]')}>
-        <IconButton label="Expand map" size="sm" onClick={() => setExpanded(true)}>
-          <Maximize2 className="size-3.5" />
-        </IconButton>
-      </div>
+    <>
+      <MapPanel data={data} height={height} {...rest} view={view} onView={setView} paused={expanded} onExpand={() => setExpanded(true)} />
       {expanded && (
         <ExpandLightbox title={data.title || 'Map'} onClose={() => setExpanded(false)}>
-          <div className="h-[78vh] overflow-hidden rounded-xl border border-[var(--ds-hairline)]">
-            <Suspense fallback={<div className="flex h-full w-full items-center justify-center bg-[var(--ds-well)]"><Loader2 className="h-5 w-5 animate-spin text-[var(--ds-muted)]" /></div>}>
-              <MapPanel data={data} radar={radar} />
-            </Suspense>
+          <div className="h-[78vh] overflow-hidden rounded-[var(--ds-radius-panel)] border border-[var(--ds-hairline)]">
+            <MapPanel data={data} {...rest} quiet={false} whole view={view} onView={setView} />
           </div>
         </ExpandLightbox>
       )}
-    </div>
+    </>
   );
 };

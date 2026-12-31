@@ -186,11 +186,9 @@ export const IDEOGRAM_FETCH_IMAGE_TIMEOUT_MS = parseIntegerEnv(
 export const AI_PROVIDER = (process.env.AI_PROVIDER || 'gemini').trim().toLowerCase();
 
 // --- Named platform keys (set as Worker secrets; secrets — values must never be logged) ----
-// DREAMSTREAMSTUDIO_ALL — THE OpenRouter key that serves all user traffic. Per-user
-//   spend on it is hard-capped by the monthly platform allowance
-//   (PLATFORM_MONTHLY_ALLOWANCE_USD, default $5/user/month — enforced in
-//   services/usageEnforcer.ts via services/platformAllowance.ts; BYOK traffic never
-//   counts against it).
+// DREAMSTREAMSTUDIO_ALL — THE OpenRouter key that serves all user traffic. What one
+//   person may use of it is capped by the allowance (services/usageEnforcer.ts via
+//   services/platformAllowance.ts); a person's own key never counts against it.
 // DREAMSTREAMSTUDIO_MODELTEST — a separate key dedicated to model testing (the bench
 //   harness, the source validators, the verification runner — see
 //   jobs/preferModelTestKey.ts). Deliberately kept OUT of the user-serving key pool so

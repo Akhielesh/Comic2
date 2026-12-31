@@ -18,13 +18,24 @@ export const PROVIDER_BALANCE_CAPABILITIES: Record<BalanceProvider, BalanceCapab
   sarvam: 'dashboard'
 };
 
+export type BalanceReset = 'daily' | 'weekly' | 'monthly';
+const RESETS: readonly BalanceReset[] = ['daily', 'weekly', 'monthly'];
+
 export interface ProviderBalanceReport {
   provider: BalanceProvider;
   status: 'reported' | 'unavailable' | 'unsupported' | 'missing';
   /** Unix milliseconds at the original read. */
   checkedAt: number;
   accountBalances: Array<{ currency: 'USD' | 'CNY'; remaining: number }> | null;
-  keyQuotaUsd: { limit: number | null; remaining: number | null; usage: number | null } | null;
+  keyQuotaUsd: {
+    limit: number | null; remaining: number | null; usage: number | null;
+    /** Spent on this key since midnight UTC, when the provider says so. */
+    usedToday?: number;
+    /** How often the key's limit starts over, when it does. */
+    resets?: BalanceReset;
+  } | null;
+  /** The provider refused this key itself (never set for an outage or a slow answer). Goes with `unavailable`. */
+  refused?: true;
   planQuotas?: Array<{ label: string; remainingPercent: number }>;
 }
 
@@ -79,7 +90,11 @@ export function normalizeSavedBalanceReport(value: unknown, expectedProvider: Ba
   if (capability === 'account_and_key') {
     const raw = record(input.keyQuotaUsd);
     const quota = { limit: finite(raw.limit), remaining: finite(raw.remaining), usage: finite(raw.usage) };
-    if (Object.values(quota).some(v => v !== null)) report.keyQuotaUsd = quota;
+    if (Object.values(quota).some(v => v !== null)) {
+      const usedToday = finite(raw.usedToday);
+      const resets = RESETS.find(r => r === raw.resets);
+      report.keyQuotaUsd = { ...quota, ...(usedToday !== null && usedToday >= 0 ? { usedToday } : {}), ...(resets ? { resets } : {}) };
+    }
   }
   if (capability === 'plan_quota' && Array.isArray(input.planQuotas)) {
     const quotas = input.planQuotas.slice(0, 64).flatMap(entry => {

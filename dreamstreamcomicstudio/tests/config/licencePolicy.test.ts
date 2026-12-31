@@ -13,7 +13,7 @@
  * Fixtures are synthetic lockfiles / engine locks / asset records judged by the REAL policy rules
  * (FIXTURE_POLICY leaves out only the repository's own data-asset records).
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -631,6 +631,36 @@ describe('notices', () => {
   });
 });
 
+describe('credits for data and for the Python packages', () => {
+  const text = webNotices({ packages: [] }, { root: APP, policy: POLICY });
+  const read = (file: string) => readFileSync(path.join(APP, file), 'utf8');
+
+  it('names every table the server carries, with the licence its own first lines give', () => {
+    const tables = readdirSync(path.join(APP, 'server/src/data')).filter((file) => file.endsWith('.ts') && !file.includes('.test.'));
+    expect(tables.length).toBeGreaterThan(3);
+    for (const file of tables) {
+      const record = POLICY.credits.data.find((r: { table?: string }) => r.table === `server/src/data/${file}`);
+      expect(record, file).toBeTruthy();
+      expect(text).toContain(`${record.name} — ${record.licence} — ${record.source}`);
+      const said = read(record.table).split('\n', 4).join(' ').match(/CC BY(?:-SA)? 4\.0|public domain/i)?.[0];
+      expect(record.licence.replace(/^CC-(BY(?:-SA)?)-4\.0$/, 'CC $1 4.0').toLowerCase(), file).toBe(said?.toLowerCase());
+    }
+  });
+
+  it('names the outside sources whose terms ask for a credit, in the words the cards use', () => {
+    const line = (name: string) => text.split('\n').find((l) => l.startsWith(`${name} — `));
+    expect(line('OpenStreetMap')).toMatch(/ — ODbL-1\.0 — https:\/\/www\.openstreetmap\.org\/copyright$/);
+    expect(line('Wikipedia and Wikivoyage')).toMatch(/ — CC-BY-SA-4\.0 — /);
+    expect(read('server/src/lib/travel/wikivoyage.ts')).toContain("WIKIVOYAGE_CREDIT = 'Wikivoyage, CC BY-SA 4.0'");
+  });
+
+  it('names every Python package the backend carries, as its folder lists them', () => {
+    const rows = [...read('server/assets/python/README.md').matchAll(/^\| (\S+\.whl) \| (\S+) \| (\S+) \|/gm)].map((m) => ({ file: m[1], name: m[2], licence: m[3] }));
+    expect(rows.map((r) => r.file).sort()).toEqual(readdirSync(path.join(APP, 'server/assets/python')).filter((f) => f.endsWith('.whl')).sort());
+    for (const row of rows) expect(text).toContain(`${row.name}@${row.file.split('-')[1]} — ${row.licence}`);
+  });
+});
+
 /** The licence-text blocks of a notices file: who each one is printed for, and its text. */
 const noticeBlocks = (text: string) => {
   const body = text.slice(text.indexOf('\nLicence texts\n'));
@@ -750,10 +780,10 @@ describe('libraries bundled inside a package\'s own dist file (BUNDLED_LIBRARIES
   };
 
   it('the installed docx and jszip dist files carry exactly the recorded libraries: one added or dropped by a bump fails', () => {
-    expect(Object.keys(gate.BUNDLED_LIBRARIES).sort()).toEqual(['docx', 'jszip']);
+    expect(Object.keys(gate.BUNDLED_LIBRARIES).sort()).toEqual(['@aiden0z/pptx-renderer', 'docx', 'jszip']);
     let checked = 0;
     // docx's own nested jszip is held to jszip's record too: its dist file is the one docx's region carries.
-    const copies: [string, string][] = [['docx', 'node_modules/docx'], ['jszip', 'node_modules/jszip'], ['jszip', 'node_modules/docx/node_modules/jszip']];
+    const copies: [string, string][] = [['docx', 'node_modules/docx'], ['jszip', 'node_modules/jszip'], ['jszip', 'node_modules/docx/node_modules/jszip'], ['@aiden0z/pptx-renderer', 'node_modules/@aiden0z/pptx-renderer']];
     for (const [name, key] of copies) {
       const rec = gate.BUNDLED_LIBRARIES[name];
       const onDisk = gate.bundledLibrariesOnDisk(rec, APP, key);
@@ -862,6 +892,17 @@ describe('libraries bundled inside a package\'s own dist file (BUNDLED_LIBRARIES
     if (installed('node_modules/jszip/dist/jszip.min.js')) {
       expect(gate.bundledLibrariesOnDisk(gate.BUNDLED_LIBRARIES.jszip, APP, 'node_modules/jszip')).toEqual(['immediate', 'lie', 'pako', 'setimmediate']);
     }
+  });
+
+  it('a bundle that names nothing is held to the notice its package ships', () => {
+    expect(gate.listedLibraries('# Notices\n\n## mtx-decompressor 1.4.2\n\n## Some Standard Definitions\n\n## @s/p 2.0.0-beta.1\n')).toEqual(['@s/p', 'mtx-decompressor']);
+    const report = bundle({ name: '@aiden0z/pptx-renderer', version: '1.4.0', licence: 'Apache-2.0' });
+    if (!installed('node_modules/@aiden0z/pptx-renderer/THIRD_PARTY_NOTICES.md')) return; // CI's npm ci installs it
+    const g = gate.runGate({ root: APP, policy: POLICY, lockfiles: {}, engines: {}, dataAssetFiles: [], vendoredDirs: [], htmlPages: [], exists: () => true, browserModules: report });
+    expect(g.results.find((r) => r.name === 'mtx-decompressor')).toMatchObject({ status: 'ok', effective: 'MPL-2.0' });
+    const printed = webNotices(report, { root: APP, policy: POLICY });
+    expect(printed).toContain('https://github.com/ChristopherVR/mtx-decompressor/archive/refs/tags/v1.4.2.tar.gz');
+    expect(printed).toContain('Mozilla Public License');
   });
 
   it('the gate on the installed docx and jszip (as CI judges them once docx is in the bundle) passes with nothing unread', () => {

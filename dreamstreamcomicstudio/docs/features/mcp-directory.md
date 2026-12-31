@@ -109,7 +109,7 @@ synced successor — both sources are merged per request.
    (`routes/chat.ts:483`) and flow through the same agentic loop as built-ins
    (`server/src/ai/chat.ts:580-647`). Per-call timeout: 15 s (`mcpClient.ts:15`).
 
-## Curated catalog — all 13 entries
+## Curated catalog: all 12 entries
 
 Source of truth: `server/src/ai/tools/mcpCatalog.ts:22-140` (static, no network; all
 https, keyless — `requiresAuth: false` across the board). Served to the client by
@@ -122,13 +122,12 @@ https, keyless — `requiresAuth: false` across the board). Served to the client
 | `context7` | Context7 | docs | `https://mcp.context7.com/mcp` | Up-to-date docs + code examples for thousands of libraries. |
 | `huggingface` | Hugging Face | data | `https://huggingface.co/mcp` | Search models, datasets and Spaces on the HF Hub. |
 | `microsoft-learn` | Microsoft Learn | docs | `https://learn.microsoft.com/api/mcp` | Q&A over official Microsoft/Azure documentation. |
-| `cloudflare-docs` | Cloudflare Docs | docs | `https://docs.mcp.cloudflare.com/sse` | Cloudflare platform docs (Workers, R2, DNS, …). |
+| `cloudflare-docs` | Cloudflare Docs | docs | `https://docs.mcp.cloudflare.com/mcp` | Cloudflare platform docs (Workers, R2, DNS, …). |
 | `astro-docs` | Astro Docs | docs | `https://mcp.docs.astro.build/mcp` | Official Astro framework documentation. |
 | `aws-knowledge` | AWS Knowledge | docs | `https://knowledge-mcp.global.api.aws` | AWS docs, API references, architectural guidance. |
 | `gitmcp` | GitMCP | dev | `https://gitmcp.io/docs` | Explore any public GitHub repo's docs and code. |
-| `semgrep` | Semgrep | dev | `https://mcp.semgrep.ai/sse` | Static analysis — scan submitted code for bugs/security issues. |
+| `semgrep` | Semgrep | dev | `https://mcp.semgrep.ai/mcp` | Static analysis — scan submitted code for bugs/security issues. |
 | `manifold-markets` | Manifold Markets | data | `https://api.manifold.markets/v0/mcp` | Prediction-market search + live forecast probabilities. |
-| `livescore` | LiveScore | data | `https://livescoremcp.com/sse` | Live sports scores, fixtures, league standings. |
 | `ferryhopper` | Ferryhopper | travel | `https://mcp.ferryhopper.com/mcp` | Ferry routes, schedules and booking information. |
 | `subwayinfo-nyc` | SubwayInfo NYC | travel | `https://subwayinfo.nyc/mcp` | NYC subway/transit status — lines, delays, alerts. |
 

@@ -3,7 +3,7 @@
 // card or a picture; after a failed or stopped answer it returns to the box. Real conversation and message box.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 vi.mock('./ChatModelSuggester', () => ({ ChatModelSuggester: () => null }));
 vi.mock('./FollowUpChips', () => ({ FollowUpChips: () => null }));
@@ -14,6 +14,8 @@ vi.mock('./artifacts/ChatArtifacts', () => ({ ChatArtifacts: () => null }));
 import { ChatConversation } from './ChatConversation';
 import { createEmptySession, type ChatSession, type ChatTurn } from '../../services/chatStorage';
 import { deriveModelFeatures } from '../../services/chatFeatures';
+import { DraftOwnerContext } from '../../services/composerDrafts';
+import { waitingAsks } from '../../services/reader/waitingAsks';
 
 const noop = () => {};
 const synth = { getVoices: vi.fn(() => [{ name: 'Local', localService: true, lang: 'en-US' }]), speak: vi.fn(), cancel: vi.fn() };
@@ -74,6 +76,23 @@ const queueBetween = (running: ChatSession, ended: ChatSession) => {
   return { onSend, box };
 };
 
+describe('a question asked in a file while an answer is being made', () => {
+  it('waits in the chat where it can be seen, and is taken back into the box', () => {
+    waitingAsks.begin('guest');
+    const session = chat({});
+    render(
+      <DraftOwnerContext.Provider value="guest">
+        <ChatConversation session={session} features={deriveModelFeatures(null)} busy sidebarOpen={false} onToggleSidebar={noop} onOpenModelPicker={noop} onSend={vi.fn()} onStop={noop} onBranch={noop} onRegenerate={noop} onEditUserMessage={noop} onSelectVariant={noop} onReasoningChange={noop} onDreamstreamToggle={noop} onToggleConnector={noop} mcpServers={[]} onToggleMcpServer={noop} onRenameTitle={noop} onSpokenRepliesChange={noop} />
+      </DraftOwnerContext.Provider>
+    );
+    act(() => waitingAsks.add({ chatId: 'c1', turnId: 't-9', ask: { text: 'Why twice a day?', attachments: [] } }));
+    expect(screen.getByText('Why twice a day?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Put the waiting message back in the box' }));
+    expect(screen.getByRole('textbox', { name: 'Message the model' })).toHaveValue('Why twice a day?');
+    expect(waitingAsks.isBack('t-9')).toBe(true);
+  });
+});
+
 describe('a queued message', () => {
   it.each([
     ['words', { content: 'Here it is.' }],
@@ -130,6 +149,16 @@ describe('a queued message', () => {
 
   it('goes when every word of the Retry came, even if the connection was lost before its receipt', () => {
     const { onSend, box } = queueBetween(retrying({}), retrying({ content: 'Better', durationMs: 700 }));
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(box.value).toBe('');
+  });
+
+  it('goes when an answer cut short was picked up whole, in the place of its part', () => {
+    const part = { content: 'Bett', createdAt: 9, runId: 'r2', interrupted: { kind: 'connection-lost' as const, partial: true } };
+    const { onSend, box } = queueBetween(
+      retrying({ variants: [FIRST, part], activeVariant: 1 }),
+      retrying({ content: 'Better', durationMs: 700, variants: [FIRST, { ...FIRST, content: 'Better', runId: 'r2' }], activeVariant: 1 })
+    );
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(box.value).toBe('');
   });

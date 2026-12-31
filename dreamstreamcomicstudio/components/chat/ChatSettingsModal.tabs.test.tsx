@@ -35,4 +35,19 @@ describe('the tabs of Settings', () => {
     open({ initialTab: 'tools', isAdmin: true });
     expect(screen.getByText('tools page')).toBeInTheDocument();
   });
+
+  it('brings the chosen tab into view in the strip of a phone, when it opens on it and when it is chosen', () => {
+    const shown: string[] = [];
+    const real = Element.prototype.scrollIntoView;
+    // Noted as the strip of a phone holds it: the list beside the page on a wide screen has room for all.
+    Element.prototype.scrollIntoView = function (this: Element) { if (this.closest('.overflow-x-auto')) shown.push(this.textContent?.trim() ?? ''); };
+    try {
+      open({ initialTab: 'gallery' });
+      expect(shown).toEqual(['Gallery']);
+      fireEvent.click(screen.getAllByRole('button', { name: 'Connectors' })[0]);
+      expect(shown).toEqual(['Gallery', 'Connectors']);
+    } finally {
+      Element.prototype.scrollIntoView = real;
+    }
+  });
 });

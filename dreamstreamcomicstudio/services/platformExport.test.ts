@@ -22,6 +22,9 @@ const DOCX_ENTRY = '../packages/platform-render/src/docx';
 const PPTX_ENTRY = '../packages/platform-render/src/pptx';
 const MARKDOWN_ENTRY = '../packages/platform-render/src/markdown';
 const ENTRIES = [DOCX_ENTRY, PPTX_ENTRY, MARKDOWN_ENTRY];
+/** The two that write finished slides (components/chat/artifacts/deck). */
+const SCENES_ENTRY = '../packages/platform-render/src/scenes';
+const DECK_PDF_ENTRY = '../components/chat/artifacts/deck/deckPdf';
 
 /** The module under test and the error class it throws, from the same module graph (tests reset modules). */
 const load = async () => ({ ...(await import('./platformExport')), ...(await import('../components/comicstudio/export/errors')) });
@@ -42,7 +45,7 @@ afterEach(() => {
 });
 
 describe('platformExport: the renderers load lazily, each in its own chunk', () => {
-  it('imports no renderer statically: only `import type` and one dynamic import() per renderer (docx, pptx, markdown)', () => {
+  it('imports no renderer statically: only `import type` and one dynamic import() per renderer', () => {
     const file = resolve(ROOT, 'services/platformExport.ts');
     const sf = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
     const staticRuntime: string[] = [];
@@ -57,8 +60,8 @@ describe('platformExport: the renderers load lazily, each in its own chunk', () 
     };
     visit(sf);
     expect(staticRuntime.filter((s) => /platform-render|platform-core|^docx$|unified|remark|pptxgen|jszip/.test(s))).toEqual([]);
-    // Exactly three, each a literal Vite can split on; never the package index, which would bundle all three together.
-    expect(dynamic.slice().sort()).toEqual(ENTRIES.slice().sort());
+    // Exactly these, each a literal Vite can split on; never the package index, which would bundle them together.
+    expect(dynamic.slice().sort()).toEqual([...ENTRIES, SCENES_ENTRY, DECK_PDF_ENTRY].sort());
   });
 
   /** Mocks the three renderer chunks, counting how often each module is evaluated. */

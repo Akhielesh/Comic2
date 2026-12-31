@@ -390,9 +390,10 @@ const ungroup = (s: State): Out =>
 
 const GROUPS: { title: string; tools: RegExp }[] = [
   { title: 'Yours', tools: /^(my_|important_mail|calendar_agenda|email_)/ },
-  { title: 'Markets', tools: /^(get_stock|crypto_price|exchange_rate|convert_currency|compare_stocks|get_ticker_tape|get_market_sentiment|get_yield_curve|get_cot_positioning|get_national_debt|build_portfolio|get_predictions|show_macro_tiles|get_funding_rates|get_stablecoins|get_econ_calendar|get_earnings_calendar)$/ },
-  { title: 'Places', tools: /^(get_weather|find_places|show_map|get_directions|get_flight_status)$/ },
-  { title: 'News and video', tools: /^(get_news|video_search|embed)$/ },
+  { title: 'Markets', tools: /^(get_stock|crypto_price|exchange_rate|convert_currency|compare_stocks|get_ticker_tape|get_market_sentiment|get_yield_curve|get_cot_positioning|get_national_debt|build_portfolio|get_predictions|show_macro_tiles|get_funding_rates|get_stablecoins|get_econ_calendar|get_earnings_calendar|get_company_filings)$/ },
+  { title: 'Places', tools: /^(get_weather|find_places|show_map|get_directions|get_flight_status|transit_departures|sky_tonight)$/ },
+  { title: 'Shopping', tools: /^(find_products|compare_cars|find_game_deals)$/ },
+  { title: 'News and video', tools: /^(get_news|video_search|embed|sports_matches|space_launches|search_books)$/ },
   { title: 'More', tools: /./ }
 ];
 

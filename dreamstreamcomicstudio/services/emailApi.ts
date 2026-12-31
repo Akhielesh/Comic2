@@ -55,3 +55,10 @@ export const fetchEmailThread = (
   threadId: string
 ): Promise<{ threadId: string; subject: string | null; emails: EmailMessage[] }> =>
   fetchResource(connectionId, 'thread', { id: threadId });
+
+/** The conversations the person wrote in last: what is still waiting for somebody else. */
+export const fetchWaiting = (connectionId: string): Promise<{ emails: EmailMessage[] }> => fetchResource(connectionId, 'waiting');
+
+/** Marks, stars or archives one mail. Only for a connection whose person let the app do that. */
+export const changeEmail = (connectionId: string, action: 'archive' | 'unarchive' | 'read' | 'unread' | 'star' | 'unstar', id: string): Promise<{ id: string; labels: string[] }> =>
+  post<{ action: string; params: { id: string } }, FetchEnvelope<{ id: string; labels: string[] }>>(`/api/connectors/connections/${encodeURIComponent(connectionId)}/mutate`, { action, params: { id } }).then((r) => r.data);

@@ -1,0 +1,43 @@
+/* The figures somebody is asked for, across the whole width; two and two where four would touch. */
+.pass-figures { display: flex; flex-wrap: wrap; min-width: 0; gap: 0.5rem 1rem; }
+/* As wide as its own figure at least, so a time stays on one line, and the room that is left is shared. */
+.pass-figures > div { flex: 1 1 auto; max-width: 100%; }
+@container glance (max-width: 18.5rem) {
+  .pass-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* The gate view is black on white in every theme: a scanner reads light, not a theme. */
+.gate-view {
+  width: 100vw;
+  max-width: none;
+  height: var(--app-h, 100dvh);
+  max-height: none;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  align-content: space-between;
+  gap: 1.25rem;
+  padding: max(1.25rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right)) max(1.25rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
+  border: 0;
+  border-radius: 0;
+  background: #fff;
+  color: #000;
+}
+.gate-view[data-picture] { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+.gate-title { margin: 0; color: #000; font-size: clamp(1.5rem, 5vmin, 2.25rem); line-height: 1.15; font-weight: 600; }
+.gate-note { margin: 0; max-width: 34rem; color: #404040; font-size: 1rem; line-height: 1.4; }
+.gate-label { color: #404040; font-size: clamp(1rem, 3vmin, 1.375rem); line-height: 1.3; }
+.gate-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 1rem 1.5rem; align-content: center; margin: 0; }
+.gate-figure { margin: 0; font-size: clamp(3rem, 15vmin, 8rem); line-height: 1; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.gate-view[data-picture] .gate-facts { grid-template-columns: repeat(auto-fit, minmax(4rem, 1fr)); }
+.gate-view[data-picture] .gate-figure { font-size: clamp(1.5rem, 6vmin, 3rem); }
+.gate-code { container-type: size; display: grid; place-items: center; min-height: 0; }
+.gate-code > img { max-width: 100cqw; max-height: 100cqh; width: 100cqw; height: 100cqh; object-fit: contain; image-rendering: auto; }
+.gate-code > img[data-turned] { width: 100cqh; height: 100cqw; max-width: none; max-height: none; rotate: 90deg; }
+.gate-button { border-color: #737373; background: #fff; color: #000; }
+.gate-button:hover { border-color: #000; background: #f5f5f5; color: #000; }
+@media (orientation: landscape) and (max-height: 560px) {
+  .gate-view[data-picture] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+  .gate-view[data-picture] .gate-code { grid-column: 2; grid-row: 1 / -1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gate-code > img { transition: rotate var(--ds-motion-panel) var(--ds-ease); }
+}

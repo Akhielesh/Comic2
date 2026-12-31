@@ -1,0 +1,12 @@
+/* The learning cards. Loaded with them, not with every page. */
+
+/* A lesson read inside a card keeps the card's size of type and its edges. */
+.learn-lesson { font-size: var(--ds-text-base); line-height: 1.6; }
+.learn-lesson > :first-child { margin-top: 0; }
+.learn-lesson > :last-child { margin-bottom: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* A card is turned: the other side comes round. */
+  .flashcard-face { animation: flashcard-face var(--ds-motion-panel) var(--ds-ease-enter) both; }
+  @keyframes flashcard-face { from { opacity: 0; transform: perspective(600px) rotateX(-38deg); } }
+}
