@@ -35,7 +35,7 @@ import { CLIP_TEXT, FOCUS_RING, MUTED } from '../../chat/studioDesign';
 import type { FormFactor } from '../mobile/formFactor';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { StageMapButton } from './StageMap';
-import { bookAtRest, bookFinished, PLACE_HINT, StageMarks, waitsForYes, YES_WAITS_IN_CHAT } from './stageMarks';
+import { bookAtRest, bookFinished, PLACE_HINT, StageMarks, PAGES_BEING_WRITTEN, waitsForYes, YES_WAITS_IN_CHAT } from './stageMarks';
 
 /** From this width the named stages and the status share one row. */
 export const STAGE_STRIP_ONE_ROW_MIN = 768;
@@ -52,6 +52,8 @@ export interface StageStripProps {
   behind?: boolean;
   /** A young creator is reading (stage.ts StageOptions.young): the credit step reads their words. */
   young?: boolean;
+  /** The pages are being written right now (stage.ts StageOptions.planning). */
+  planning?: boolean;
   /** Open where a stage, or the next step, is worked. */
   onGo: (place: StagePlace) => void;
   /** The open approval, in the one-row layout and with the conversation hidden: it stands where the next step does. */
@@ -62,9 +64,9 @@ export interface StageStripProps {
   toolsRef?: React.Ref<HTMLDivElement>;
 }
 
-export function StageStrip({ doc, behind, young, onGo, gate, chatShown = false, toolsRef }: StageStripProps) {
+export function StageStrip({ doc, behind, young, planning, onGo, gate, chatShown = false, toolsRef }: StageStripProps) {
   const ff = useFormFactor();
-  const facts = useMemo(() => stageFacts(doc, { behind, young }), [doc, behind, young]);
+  const facts = useMemo(() => stageFacts(doc, { behind, young, planning }), [doc, behind, young, planning]);
   const view = useMemo(() => stageView(facts), [facts]);
   const hintId = useId();
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
@@ -75,7 +77,7 @@ export function StageStrip({ doc, behind, young, onGo, gate, chatShown = false, 
   // "All pages drawn" is what published means, so beside "publish your changes" the word is enough.
   const wordOnly = finished && view.next.key === 'update_published';
   // The next step in words, one sentence for the button, its name and the spoken line.
-  const nextText = chatShown && waitsForYes(view.next.key) ? YES_WAITS_IN_CHAT : `Next: ${lowerFirst(view.next.label)}`;
+  const nextText = planning && view.next.key === 'follow_planning' ? PAGES_BEING_WRITTEN : chatShown && waitsForYes(view.next.key) ? YES_WAITS_IN_CHAT : `Next: ${lowerFirst(view.next.label)}`;
 
   // A polite word when the stage itself changes (never on each page drawn: the run's own card speaks for those).
   const stageKey = `${view.stage}:${view.complete}`;

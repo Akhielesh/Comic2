@@ -16,9 +16,10 @@
 //
 // A young age said in issue N (owner decision 2) carries over as a PG clamp and the simple voice (seedNextIssue).
 
-import { emptyRender, mapAssetRefs, newId, placeSpecHash, sheetSpecHash, type AssetRef, type Character, type ComicDoc, type Msg, type Place, type RefAsset, type RenderState } from '../../../../shared/comic/doc.js';
+import { bookName, emptyRender, mapAssetRefs, newId, placeSpecHash, sheetSpecHash, type AssetRef, type Character, type ComicDoc, type Msg, type Place, type RefAsset, type RenderState } from '../../../../shared/comic/doc.js';
 import { createEmptyDoc } from '../../../../shared/comic/doc.js';
 import { issueBadgeText, issueTitleFor, SET_LIMITS } from '../../../../shared/comic/release/set.js';
+import { signsBook } from '../../../../shared/comic/book.js';
 import { minRating } from '../../../../shared/comic/safety.js';
 import { statedYoungIn } from '../../../../shared/comic/voiceDoc.js';
 import { isLibraryPath } from '../storagePaths.js';
@@ -139,8 +140,16 @@ export function seedNextIssue(prev: ComicDoc, opts: SeedOptions): ComicDoc {
   if (prev.pageDesign) doc.pageDesign = JSON.parse(JSON.stringify(prev.pageDesign));
   const previously = (prev.book?.blurb || prev.brief.logline || '').trim().slice(0, SET_LIMITS.previouslyChars);
   const { premieredAt: _premiered, previously: _prevPlate, ...book } = prev.book ?? base.book!;
-  doc.book = { ...book, previously: { on: true, ...(previously ? { text: previously } : {}) } };
   doc.reader = prev.reader ? { ...prev.reader } : base.reader;
+  // The name a young person signed with stays with the comic they said their age in: the next one asks again.
+  if (young) {
+    const named = bookName(book.author)?.toLowerCase();
+    const signs = (line: string | undefined) => signsBook(line) || (!!named && !!line?.toLowerCase().includes(named));
+    delete book.author;
+    if (book.credits) book.credits = book.credits.filter((c) => !signs(c));
+    if (doc.reader && signs(doc.reader.credits)) delete doc.reader.credits;
+  }
+  doc.book = { ...book, previously: { on: true, ...(previously ? { text: previously } : {}) } };
   if (prev.consistency) {
     const { styleKeyPageId: _key, skip: _skip, ...consistency } = prev.consistency;
     if (Object.keys(consistency).length) doc.consistency = consistency;

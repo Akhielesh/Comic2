@@ -376,10 +376,10 @@ The whole rule, the stops and the tests: `docs/features/live-agent.md` § 13.
   "Ask for big spends only". A young creator can never turn it on, on any plan: the server refuses `confirm: 'never'`
   from an under-13 account, Settings does not offer it, and a comic that still stores it reads as "Ask for big spends
   only" wherever a spend is judged (`neverAskOffFor`, KID-4).
-- **The Book card (kids-make KID-4):** a Simple start's whole book is one `book` plan of work. Offered, it shows as the
-  Book card: the title and story line, three free pickers (Look, Length, Friends), "What happens", the total and
-  **Make it!** (the young and simple voices' Approve). A free pick, or a Director turn that changes the book, re-prices
-  the offered book under the same plan, so the total follows it; if the rows moved while Make it! checked the balance,
+- **The Book card:** the whole book is one `book` plan of work, in every voice. Offered, it shows as the Book card: three
+  free pickers (Look, Length, Characters), what is in the book, the total and Approve (**Make it!** in the young and
+  simple voices). A free pick, or a Director turn that changes the book, re-prices
+  the offered book under the same plan, so the total follows it; if the rows moved while Approve checked the balance,
   nothing starts and a fresh card is offered. When the money does not cover it, the card offers the shorter book that fits, and a young creator
   reads "Ask a grown-up for more". Running, it is the same plan of work in book words. `docs/features/simple-creation.md`
   §15.
@@ -461,7 +461,8 @@ person can always tell what happened, what to do next and what it costs without 
   say, and a recap or ideas card beside an open question or Approve.
 - **One offer.** The Book card stays where it is. A reply that changed nothing it shows carries one quiet chip, **See your
   book** (`client: show_book`), which scrolls to the card and moves focus to it; when no card is on the screen it asks the
-  studio to put it back (`offer_book`, free). A reply that asks a question carries no Book card.
+  studio to put it back (`offer_book`, free). It leads where the book is the next step (after a look was chosen, and in
+  `nextStepsFor` while the card is up); after another step it is the quiet one. A reply that asks a question carries no Book card.
 - **The price is on the card, once.** Beside an Approve, a sentence of the reply that repeats its price is taken out, in
   any language (it looks for the amount). A sentence said twice is said once.
 - **A question is asked once.** When the reply's words end with the card's question, the card shows its answers only.

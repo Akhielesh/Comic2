@@ -5,15 +5,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyOps, type DocOp, type StudioAction } from '../../../shared/comic/ops.js';
 import { emptyRender, isPageStale, normalizeDoc, pageSpecHash, type Card, type ComicDoc, type Page, type WorkPlan } from '../../../shared/comic/doc.js';
+import { quoteRenderPages } from '../../../shared/comic/plan.js';
+import { OFFER_WAIT_WORDS, planTotalUsd } from '../../../shared/comic/workPlan.js';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import { writeAgainOf, type WriteAgainAction } from '../../../shared/comic/planAsk.js';
 import { liveWorkOf } from '../../../shared/comic/events.js';
 import { costFormatterFor } from './costText.js';
-import { JOB_TIMINGS, planPages, planInputHashOf, runAction, writingCostLine } from './jobs.js';
+import { JOB_TIMINGS, planPages, planInputHashOf, runAction, startAction, writingCostLine } from './jobs.js';
 import { newSession, plannedDoc, scriptedLlm, testContext, type TestContext } from './orchestrator.fakes.js';
 import { isDrawnPage, onlyLookPictures, rewritesBook, writeAgainWords } from './planReplace.js';
 import { recoveryOps, type StudioSession } from './session.js';
 import { buildDirectorTools, createDirectorTurn, type DirectorTurn } from './tools.js';
+import { proposeWorkPlan } from './workPlan.js';
 import { writePagePlan } from './writer.js';
 
 vi.mock('./writer.js', async (importOriginal) => {
@@ -332,6 +335,52 @@ describe('while the writer works', () => {
     expect(ctx.session.planning).toBeNull();
     expect(ctx.session.doc.pages).toEqual(pages);
     expect(ctx.session.doc.keptPlan!.pageCount).toBe(4);
+  });
+
+  it('a paused book does not go on: what is left of it is for the old pages; once they are written it is still the person’s to decide', async () => {
+    const ctx = start(book(4));
+    const out = await proposeWorkPlan(ctx, 'book', { origin: 'job' });
+    if (!out.ok) throw new Error(out.reason);
+    ctx.session.commit([{ op: 'work_plan', plan: { ...ctx.session.doc.workPlan!, status: 'paused', approvedAt: 2, stop: { reason: 'stopped', at: 3 } } }]);
+    let answer: { status?: string; message?: string } | undefined;
+    writes('New', async () => {
+      const r = await startAction(ctx, { type: 'resume_work_plan', planId: out.plan.id, quotedUsd: planTotalUsd(out.plan.steps) }, { confirmed: true, origin: 'user' });
+      answer = r.outcome as never;
+      await r.done;
+    });
+    await rewriteAs(ctx, 3);
+    await ctx.settled();
+    expect(answer).toMatchObject({ status: 'blocked', message: `${OFFER_WAIT_WORDS.writing} Nothing was started.` });
+    expect(ctx.session.doc.workPlan?.status).not.toBe('running');
+    expect(ctx.session.doc.spend.entries.filter((e) => e.kind === 'page' || e.kind === 'sheet')).toEqual([]);
+    expect(words(ctx.session.doc)).toEqual(beats('New', 3));
+  });
+
+  it('drawing the pages that are being written waits for them; a page that is not being written may draw', async () => {
+    const ask = async (writing: string[] | undefined, drawing: string[]) => {
+      const ctx = start(book(4));
+      let answer: { status?: string; message?: string } | undefined;
+      let pages: Promise<unknown> | undefined;
+      writes('New', async () => {
+        const usd = quoteRenderPages(ctx.session.doc, { byok: false, tier: ctx.session.doc.settings.quality, pageIds: drawing }).usd;
+        const r = await startAction(ctx, { type: 'render_pages', pageIds: drawing, quotedUsd: usd }, { confirmed: true, origin: 'user' });
+        answer = r.outcome as never;
+        pages = r.done;
+      });
+      if (writing) await planPages(ctx, { instructions: 'calmer', pageIds: writing });
+      else await rewriteAs(ctx, 3);
+      await pages;
+      await ctx.settled();
+      return { ctx, answer };
+    };
+    for (const pages of [['pg_1'], ['pg_1', 'pg_2', 'pg_3', 'pg_4']]) {
+      const all = await ask(undefined, pages);
+      expect(all.answer).toMatchObject({ status: 'blocked', message: expect.stringContaining(OFFER_WAIT_WORDS.writing) });
+      expect(all.ctx.session.doc.spend.entries.filter((e) => e.kind === 'page')).toEqual([]);
+      expect(words(all.ctx.session.doc)).toEqual(beats('New', 3));
+    }
+    expect((await ask(['pg_2'], ['pg_2', 'pg_3'])).answer).toMatchObject({ status: 'blocked' });
+    expect((await ask(['pg_2'], ['pg_3'])).answer?.status).not.toBe('blocked');
   });
 
   it('a page drawn, or being drawn, meanwhile keeps its words and its picture', async () => {

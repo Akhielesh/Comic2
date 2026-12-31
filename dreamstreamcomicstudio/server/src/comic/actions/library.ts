@@ -14,6 +14,7 @@
 
 import { isChoiceAction, newId, type AssetRef, type Card, type ComicDoc, type Msg, type RefAsset, type StyleBible } from '../../../../shared/comic/doc.js';
 import { applyOps, type DocOp, type StudioAction } from '../../../../shared/comic/ops.js';
+import { offeredLooksAnswered } from '../../../../shared/comic/style/ops.js';
 import { LIBRARY_MANIFEST_VERSION, styleAnchorId, stylePreviewId } from '../../../../shared/comic/library.js';
 import { HANDMADE_PRESET_ID, STYLE_PRESETS, getStylePreset, type StylePreset } from '../../../../shared/comic/stylePresets.js';
 import { presetBoardOn, styleSamplesOn } from '../../../../shared/comic/capabilities.js';
@@ -109,7 +110,8 @@ export function pickCardOps(doc: ComicDoc, presetId: string): DocOp[] {
     const cards = m.cards!.map((c, j) => (j === idx ? { ...card, picked: presetId } : c));
     return [{ op: 'message_patch', id: m.id, patch: { cards } }];
   }
-  return [];
+  // A look the chat did not list answers its question just the same.
+  return offeredLooksAnswered(doc, presetId);
 }
 
 const drawnPages = (doc: ComicDoc) => doc.pages.filter((p) => p.render.status === 'ready' && !!p.render.asset).length;

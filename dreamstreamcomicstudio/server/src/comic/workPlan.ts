@@ -591,7 +591,7 @@ export async function bookDrawingStarted(ctx: StudioContext): Promise<void> {
 export const hasStory = (doc: ComicDoc): boolean =>
   !!(doc.brief.premise?.trim() || doc.brief.logline?.trim() || doc.source.script?.trim() || doc.cast.length || doc.pages.length || doc.brief.notes.length);
 
-/** What the reply that moves the card says changed its price: the pages, the characters, the writing that is done, the look, else just the price. */
+/** What the reply that moves the card says changed its price: the pages, the characters, the look, else just the price. */
 const wasOf = (before: ComicDoc, was: WorkPlan, now: ComicDoc, next: WorkPlan): WorkPlan['was'] | undefined => {
   if (!offerDiffers(was, next) || planTotalUsd(was.steps) === planTotalUsd(next.steps)) return undefined;
   const usd = planTotalUsd(was.steps);
@@ -604,7 +604,8 @@ const wasOf = (before: ComicDoc, was: WorkPlan, now: ComicDoc, next: WorkPlan): 
   };
   if (explains('pages')) return { usd, reason: 'pages', n: count(next.steps, 'pages') };
   if (explains('sheets')) return { usd, reason: 'characters', n: count(next.steps, 'sheets') };
-  if (!dearer && was.steps.some((s) => s.kind === 'plan') && !next.steps.some((s) => s.kind === 'plan')) return { usd, reason: 'written' };
+  // The writing is done and paid for: a lower price is what anyone expects, so nothing is said.
+  if (!dearer && was.steps.some((s) => s.kind === 'plan') && !next.steps.some((s) => s.kind === 'plan')) return undefined;
   const look = (d: ComicDoc) => JSON.stringify([d.style.spec ?? '', d.style.presetId ?? '', d.style.lead ?? '']);
   return { usd, reason: look(before) !== look(now) ? 'look' : 'price' };
 };
@@ -615,14 +616,23 @@ const CARD_WORDS_RE =
 /** A bare yes, after a reply that asked nothing else. */
 const YES_RE = /^(?:(?:yes|yeah|yep|yup|sure|ok(?:ay)?|go ahead|go|do it|please|let'?s go|sounds good|perfect|great)(?:[\s,.!]+|$)){1,4}$/i;
 
+/** Card words that are also a yes to whatever was just asked ("yes, draw it", "make it"). */
+const YES_WORDS_RE = /^(?:ok(?:ay)?|yes|yeah|sure)\b|^(?:make|draw) it[\s,.!?]*$/i;
+/** The reply asked the person something: a question mark in any script, or a card of its own that waits for an answer. */
+const replyAsks = (doc: ComicDoc, said: Msg): boolean =>
+  /[?\u061F\uFF1F]/.test(`${said.text ?? ''}${said.more ?? ''}`) || !!said.cards?.some((c) => c.type !== 'work_plan' && isBlockingCard(c, doc));
+
 /** The whole message is what the Book card says or does ("approve", "draw everything", "how much will it cost?"). */
 const saysBook = (doc: ComicDoc, text: string): boolean => {
   const t = text.replace(/[’‘]/g, "'").trim();
   if (!t || doc.handmade || bookComplete(doc)) return false;
-  if (CARD_WORDS_RE.test(t) || asksWholeBook(t)) return true;
-  if (!offerOpen(doc) || !YES_RE.test(t)) return false;
   const said = [...doc.conversation].reverse().find((m) => m.role === 'assistant');
-  return !!said && !/\?/.test(said.text ?? '') && !said.cards?.some((c) => c.type !== 'work_plan' && isBlockingCard(c, doc));
+  // Right after a question a yes is the answer to it: the Director reads it.
+  const asked = !!said && replyAsks(doc, said);
+  if (CARD_WORDS_RE.test(t) || asksWholeBook(t)) return !(asked && YES_WORDS_RE.test(t));
+  if (!offerOpen(doc) || !YES_RE.test(t)) return false;
+  // Not every language marks its questions: a bare yes is for the card only when the reply it answers carries the card.
+  return !asked && !!said?.cards?.some((c) => c.type === 'work_plan' && c.planId === doc.workPlan?.id);
 };
 
 /**
@@ -715,7 +725,7 @@ const NO_REPLY_OFFER: ReplyOffer = { changed: false, cards: [], ops: [], state: 
 /**
  * The one offer at the end of a Director turn (docs/features/simple-creation.md § One offer). Nothing is committed here:
  * the caller commits `ops` with its reply, with no await in between (the plan was read again as they were made).
- *   handmade, running or paused     nothing;
+ *   handmade, running or paused     nothing (a paused one, when the person asked for the drawing: a fresh card replaces it);
  *   nothing paid left               the open card closes;
  *   the reply asks something        no card in it (the open one is priced again where it is);
  *   the book changed, or the person
@@ -730,7 +740,7 @@ export async function offerForReply(ctx: StudioContext, facts: ReplyFacts): Prom
   try {
     const start = ctx.session.doc;
     const last = start.workPlan ?? null;
-    if (start.handmade || last?.status === 'running' || last?.status === 'paused') return NO_REPLY_OFFER;
+    if (start.handmade || last?.status === 'running' || (last?.status === 'paused' && !facts.wanted)) return NO_REPLY_OFFER;
     const open = last?.status === 'proposed' ? last : null;
     const stands = () => {
       const now = ctx.session.doc.workPlan;
@@ -1013,6 +1023,8 @@ export function resumeWorkPlan(ctx: StudioContext, planId: string, opts: RunActi
   if (!plan || plan.id !== planId) return finished({ status: 'blocked', message: 'A newer card replaced this one. Nothing was started.', code: 'CONFLICT' });
   if (plan.status === 'running') return finished({ status: 'done', message: RUNNING_TEXT });
   if (plan.status !== 'paused') return finished({ status: 'blocked', message: ANSWERED_TEXT, code: 'CONFLICT' });
+  // The pages are being written again: what is left of this plan is for the old ones.
+  if (planningNow(ctx.session)) return refuse(ctx, opts, `${OFFER_WAIT_WORDS.writing} Nothing was started.`, 'CONFLICT');
   if (quotedUsd !== undefined && priceMoved(quotedUsd, planTotalUsd(remainingSteps(plan)))) {
     logger.info('comic_work_plan_resume_stale', { projectId: ctx.projectId });
     return finished({

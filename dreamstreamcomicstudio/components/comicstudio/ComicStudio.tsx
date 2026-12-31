@@ -137,9 +137,9 @@ import { recentLabel } from './insights/copy';
 import { spendSummary } from './insights/insightsModel';
 import { SpendByKindList } from './insights/OverviewTab';
 import { StageStrip, stageStripOneRow } from './stage/StageStrip';
-import { bookAtRest, PLACE_HINT, waitsForYes, YES_WAITS } from './stage/stageMarks';
+import { bookAtRest, phoneStep, PLACE_HINT } from './stage/stageMarks';
 import { RemovePhotos } from './handmade/RemovePhotos';
-import { lowerFirst, stageFacts, stageView, type StagePlace } from '../../shared/comic/stage';
+import { stageFacts, stageView, type StagePlace } from '../../shared/comic/stage';
 import { summarizeComicWork } from '../../shared/comic/workspaceActivity';
 import { buildStudioHint, lastPointerType, viewingOf, type StudioHintSource } from './voice/studioHint';
 import { voiceChoiceOp, voiceMenuRows } from './voice/voiceMenu';
@@ -1157,7 +1157,7 @@ export const ComicStudioShell: React.FC<
   // Where the comic stands, for the panel's own section and its row in Your comics (the strip reads the same facts).
   // A young creator reads the credit step in their words ("Ask a grown-up for more"), in the strip and the panel alike.
   const youngReader = useMemo(() => youngPersonIn(youngCreatorOf(studio.caps), doc), [studio.caps, doc]);
-  const facts = useMemo(() => (doc ? stageFacts(doc, { behind, young: youngReader }) : null), [doc, behind, youngReader]);
+  const facts = useMemo(() => (doc ? stageFacts(doc, { behind, young: youngReader, planning: !!studio.writingPages }) : null), [doc, behind, youngReader, studio.writingPages]);
   // Whether this comic needs the person or is working, from the live doc (what the server saves), for its row in Your
   // comics: the saved rows lag a whole drawing run. Only while the list shows (the panel open, or its drawer).
   const listShown = !!panel && (navigationOverlay ? navigationOpen : navigationExpanded);
@@ -1354,6 +1354,11 @@ export const ComicStudioShell: React.FC<
       runNextStep: async (step: NextStep) => (step?.client && !step.action ? go(step.client) : studio.runNextStep(step))
     };
   }, [studio, doc, phone, paneMode, canRead, setTab, openPage, runClientAction, showBoard, onRead, revealInChat]);
+  // What the board's own buttons can do: "See your book" there brings the chat on screen with the Book card in it.
+  const boardStudio = useMemo<ComicStudioController>(
+    () => ({ ...studio, runClientAction: (action: ClientAction) => (action?.type === 'show_book' ? revealInChat('approval') : runClientAction(action)) }),
+    [studio, runClientAction, revealInChat]
+  );
   // A page image that fails (an expired signed URL) asks for fresh URLs — at most once per
   // READER_REFRESH_MS. A genuinely broken image must never become an error → refresh → reload →
   // error loop that hammers /api and keeps the sleeping backend awake.
@@ -1473,7 +1478,7 @@ export const ComicStudioShell: React.FC<
   const nextStep: TitleNext | undefined =
     stageNow && !atRest
       ? {
-          label: waitsForYes(stageNow.next.key) ? YES_WAITS : `Next: ${lowerFirst(stageNow.next.label)}`,
+          label: phoneStep(stageNow.next, !!studio.writingPages),
           hint: PLACE_HINT[stageNow.next.place],
           onGo: () => goToStage(stageNow.next.place)
         }
@@ -1490,6 +1495,7 @@ export const ComicStudioShell: React.FC<
       doc={doc}
       behind={behind}
       young={youngReader}
+      planning={!!studio.writingPages}
       onGo={goToStage}
       gate={gateInStrip ? <GateBanner studio={studio} strip /> : undefined}
       chatShown={chatShown}
@@ -1680,7 +1686,7 @@ export const ComicStudioShell: React.FC<
     >
       <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
         <BoardPane
-          studio={studio}
+          studio={boardStudio}
           navigation="external"
           lead={phone ? stageStrip : undefined}
           gateElsewhere={gateInStrip || (!phone && chatShown)}

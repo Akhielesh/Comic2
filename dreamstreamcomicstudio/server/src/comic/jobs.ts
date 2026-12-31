@@ -123,7 +123,8 @@ import type { OutageOption, RunPreflight } from '../../../shared/comic/modelHeal
 import type { OpsOrigin } from '../../../shared/comic/events.js';
 import { DEFAULT_CAPS, drawGuidesOn, styleSamplesOn, youngCreatorOf, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import { samplesLed } from '../../../shared/comic/style/sampleSet.js';
-import { withLeadDrafted } from '../../../shared/comic/style/ops.js';
+import { bookHasCover } from '../../../shared/comic/book.js';
+import { withLeadDrafted, withLookAnswered } from '../../../shared/comic/style/ops.js';
 import { readSamplesOf } from '../../../shared/comic/style/traits.js';
 import { measureAfter, measureSettled } from './style/measure.js';
 import { lookFitOptions, measurePageFit, pilotDecision, qcStyleFrom, styleCheckOn, styleSampleForCheck } from './style/pageCheck.js';
@@ -280,6 +281,7 @@ import { finishingCardsOf } from './finishing.js';
 import { plainCopy, VOICE_CHOICES, type Voice } from '../../../shared/comic/voice.js';
 import { normalizeNoteQuiet } from '../../../shared/comic/noteQuiet.js';
 import { PICK_A_LOOK, voiceSteps } from '../../../shared/comic/chipPolicy.js';
+import { SEE_YOUR_BOOK } from '../../../shared/comic/replyShape.js';
 import type { LineKey } from './voice/lines/index.js';
 import { mergeRevisedPages, PLAN_WRITER_PASSES, proposeStyleDirections, REVISION_WRITER_PASSES, WRITER_SOURCE_LIMIT, SINGLE_CALL_PAGES, MAX_PAGES, writePagePlan } from './writer.js';
 import { planActivityLabel } from './planLayout.js';
@@ -2264,6 +2266,7 @@ const validateSpendAction = (doc: ComicDoc, action: GatedSpend): string | null =
       return null;
     case 'render_cover':
       if (handmadeCoverLocked(doc)) return HANDMADE_COVER_REFUSAL;
+      if (!bookHasCover(doc)) return 'This book has no cover, as you chose. Put the cover back first, then draw it.';
       if (isBusy(doc.cover.render)) return 'The cover is already drawing.';
       return null;
     case 'edit_page': {
@@ -2433,8 +2436,8 @@ export async function offerDirectorDraftBook(ctx: StudioContext, assertActive: (
   const last = ctx.session.doc.workPlan;
   await priceBookFor(ctx);
   assertActive();
-  // Its card is up and on its way: nothing to offer twice.
-  if (last?.status === 'running' || last?.status === 'paused') return;
+  // On its way already: nothing to offer twice, and never silence. A paused one gives way to a fresh card (proposeWorkPlan).
+  if (last?.status === 'running') return deliver(ctx, { confirmed: false }, 'Your comic is being made. I will tell you when it is done.', []);
   const offer = await proposeWorkPlan(ctx, offerKindOf(ctx.session.doc), { origin: 'director', minSteps: 1, ...(last ? { prior: last.steps } : {}) });
   if (offer.ok !== false || offer.raced) return;
   const text = offer.over ? 'Everything is drawn. Nothing was spent.' : offer.reason;
@@ -2970,9 +2973,19 @@ export const gateMootedBy = (doc: ComicDoc, gated: StudioAction, next: GatedSpen
   return true;
 };
 
+/** Drawing pages that are being written again right now: the person would pay for the story they just asked to replace. */
+const beingRewritten = (ctx: StudioContext, action: GatedSpend, opts: RunActionOptions): boolean => {
+  const planning = (ctx.session as StudioSessionApi & { planning?: { pageIds: string[] | 'all' } | null }).planning;
+  if (action.type !== 'render_pages' || opts.planStep || !planning) return false;
+  return planning.pageIds === 'all' || drawTargets(ctx.session.doc, action).some((p) => (planning.pageIds as string[]).includes(p.id));
+};
+
 async function startSpend(ctx: StudioContext, action: GatedSpend, opts: RunActionOptions): Promise<StartedAction> {
   // The page re-check is TEXT-priced (one vision call, no image): its own runner, same gate.
   if (action.type === 'recheck_page') return startRecheck(ctx, action, opts);
+  const rewriting = () => (beingRewritten(ctx, action, opts) ? blocked(ctx, opts, `${OFFER_WAIT_WORDS.writing} Nothing was started.`, 'info') : null);
+  const early = rewriting();
+  if (early) return early;
   const prices = await priceBookFor(ctx);
   const first = decideSpend(ctx, action, opts, prices);
   if (first.kind === 'done') return first.started;
@@ -2985,6 +2998,8 @@ async function startSpend(ctx: StudioContext, action: GatedSpend, opts: RunActio
   // The doc may have moved while the health and balance checks ran: decide again, synchronously up to the reservation.
   const go = decideSpend(ctx, action, opts, prices);
   if (go.kind === 'done') return go.started;
+  const late = rewriting();
+  if (late) return late;
   // A known shortfall starts nothing (no reservation, no job); an unknown balance never blocks.
   if (budget.known && !fitsBudget(budget, go.estimate.usd)) return notEnoughCredit(ctx, opts, action, go, budget, prices);
   const { plan, spec, byok, estimate } = go;
@@ -8502,7 +8517,8 @@ function applyPatch(ctx: StudioContext, ops: unknown, opts: RunActionOptions): A
   const sanitized = sanitizePatchOps(ctx.session.doc, ops, sanitizeCtxFor(ctx, opts));
   // Your drawings lead: made to lead a look nobody chose yet, the look counts as chosen in the same change (a tile, a
   // nudge or the Style tab, as set_style does).
-  commitAs(ctx, withLeadDrafted(ctx.session.doc, sanitized), originOf(opts));
+  // A look set here also answers the looks the chat was asking about, so the Book card stops waiting for one.
+  commitAs(ctx, withLookAnswered(ctx.session.doc, withLeadDrafted(ctx.session.doc, sanitized)), originOf(opts));
   // Drawings adopted, added, starred or hidden are measured for free (style/measure.ts), never on a timer.
   measureAfter(ctx, sanitized);
   // PUB-2: a renamed series re-points its issues' private series title (sets/guard.ts).
@@ -8594,6 +8610,9 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
   };
   const hasIdea = !!(clean(doc.brief.premise) || clean(doc.brief.logline) || clean(doc.source.script) || doc.cast.length);
   if (!hasIdea) return [say('A heist comic set in Mumbai'), say('Paste a script'), say('A cozy fantasy for kids')];
+
+  // The book waits for one yes further up the chat: that is the next step, ahead of any idea about it.
+  if (offered && offerOpen(doc)) add(SEE_YOUR_BOOK);
 
   const pagesBusy = doc.pages.some((p) => isBusy(p.render));
   const castBusy = doc.cast.some((c) => isBusy(c.sheet));

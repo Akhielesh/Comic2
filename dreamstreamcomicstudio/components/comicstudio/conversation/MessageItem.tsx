@@ -102,7 +102,7 @@ const stripMarkdownImages = (text: string): string =>
 
 // ── Photo owners ─────────────────────────────────────────────────────────────
 
-/** Where a sent photo lives now (cast, places, style — not the inbox), as short words: "MAYA", "Style". */
+/** Where a sent photo lives now (cast, places, style — not the inbox), as short words: "MAYA", "Look". */
 export const photoOwnerLabel = (doc: ComicDoc | null | undefined, path: string): string | null => {
   if (!doc || !path) return null;
   const owners = findRefOwners(doc, path).filter((o) => o.kind !== 'inbox');

@@ -229,10 +229,22 @@ export function creditLinesOf(doc: Pick<ComicDoc, 'book' | 'reader' | 'cast' | '
   return lines.filter((l) => l.text);
 }
 
+/**
+ * What the reader's End card says of the book. Its credits are the book's last page, so a comic made with all its parts
+ * whose last page is switched off says only the line its maker wrote for the card itself.
+ */
+export function endCardLinesOf(doc: ComicDoc): CreditLine[] {
+  if (!readerShowsParts(doc) || bookOf(doc).endPage) return creditLinesOf(doc);
+  const own = doc.reader?.credits?.replace(/\s+/g, ' ').trim();
+  return own ? [{ key: 'own', text: own, lang: doc.format?.language || 'en' }] : [];
+}
+
 /** The maker's line in finished credits, when there is one ("Story by Mina Vale"). */
 export const makerLineOf = (lines: readonly CreditLine[]): CreditLine | undefined => lines.find((l) => l.key === 'story' || /^Story by \S/.test(l.text));
 
 const AUTOMATIC_LINE = new RegExp(`^(?:Story by .+|Starring .+|(?:${MONTHS.join('|')}) \\d{4})$`);
+/** A credit line that signs the book ("Story by Mina"), whoever it names. */
+export const signsBook = (line: string | undefined): boolean => /^\s*story by \S/i.test(line ?? '');
 /** Whether these are the software's lines. A published copy keeps them as finished words, so their shape tells. */
 export const automaticCredits = (lines: readonly CreditLine[]): boolean => lines.every((l) => l.key !== 'own' || AUTOMATIC_LINE.test(l.text));
 

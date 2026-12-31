@@ -226,8 +226,10 @@ export interface NextStepChipsProps {
   quiet?: boolean;
 }
 
-/** A chip that is never the main step: the person's own note, "Make another", and the way back to the Book card. */
-const alwaysQuiet = (step: NextStep): boolean => isOwnNoteStep(step) || isQuietStep(step) || step.client?.type === 'show_book';
+/** A chip that is never the main step: the person's own note and "Make another". */
+const alwaysQuiet = (step: NextStep): boolean => isOwnNoteStep(step) || isQuietStep(step);
+/** The way back to the Book card is the main step where it leads (the book waits for its yes), quiet after another. */
+const isWayBack = (step: NextStep): boolean => step.client?.type === 'show_book';
 
 export const NextStepChips: React.FC<NextStepChipsProps> = ({ chips: offered, studio, className, onKeep, note, quiet }) => {
   // Per chip: a long-running navigation (opening the reader) never freezes the others, and a chip that is running cannot
@@ -323,7 +325,7 @@ export const NextStepChips: React.FC<NextStepChipsProps> = ({ chips: offered, st
     }
   };
 
-  const mainKey = quiet ? undefined : live.find((k) => !alwaysQuiet(k.chip.step))?.key;
+  const mainKey = quiet ? undefined : live.find((k, i) => !alwaysQuiet(k.chip.step) && (i === 0 || !isWayBack(k.chip.step)))?.key;
   return (
     <div className={cx('flex flex-wrap gap-2 pt-0.5', className)} role="group" aria-label="Next steps">
       {note && (

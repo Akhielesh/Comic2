@@ -56,6 +56,15 @@ describe('a new comic’s parts in the copy readers get', () => {
     expect(snap.reader?.credits).toBeUndefined();
   });
 
+  it('what the book does not print does not travel: The End taken out takes the credits with it, and the name unless a title page prints it', () => {
+    const off = applyOps(fresh(), [{ op: 'book', patch: { endPage: false, auto: ['backCover'], credits: ['For my sister'] } }]);
+    const snap = publish(off);
+    expect(JSON.stringify(snap)).not.toContain('For my sister');
+    expect(snap.book?.author).toBeUndefined();
+    expect(snap.reader?.credits).toBeUndefined();
+    expect(publish(applyOps(off, [{ op: 'book', patch: { titlePage: true } }])).book?.author).toBe('Mina Vale');
+  });
+
   it('nothing changes by itself: the same comic gives the same mark later', () => {
     const doc = fresh();
     expect(contentFingerprint({ ...doc, updatedAt: 1_999_999_999_999 }, ['en'])).toBe(contentFingerprint(doc, ['en']));

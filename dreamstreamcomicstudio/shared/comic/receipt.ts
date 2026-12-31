@@ -569,7 +569,7 @@ const splitKey = (key: string): [string, string] => {
 };
 
 const TARGET_WORDS: Record<ReceiptKind, string> = {
-  story: 'Story', notes: 'Notes', format: 'Format', settings: 'Settings', script: 'Script', look: 'Style', cast: 'Cast', place: 'Places',
+  story: 'Story', notes: 'Notes', format: 'Format', settings: 'Settings', script: 'Script', look: 'Look', cast: 'Cast', place: 'Places',
   page: 'Page', pages: 'Pages', cover: 'Cover', lettering: 'Lettering', photos: 'Photos', languages: 'Languages', book: 'Book', plan: 'Plan',
   drawing: 'Drawing', other: 'Comic'
 };

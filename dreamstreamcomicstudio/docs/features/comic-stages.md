@@ -65,7 +65,9 @@ comic button) never count a picture the content check withheld.
 What waits on the person comes before the stage's own step, at any stage, without moving the stage (the one exception
 is a look choice, which reopens Style, §2), in this order:
 
-1. an open approval: "Check the price" (the approval card in the conversation);
+1. an open approval: "Check the price" (the approval card in the conversation), or the book on offer: "See your book"
+   (its card; "Pick a look" while drawn looks wait to be compared, since the card waits for them too). While the pages
+   are being written, in the open studio, the book on offer gives way to 2;
 2. the Director planning a draft: "Follow the Director", progress "The Director is planning" (the draft's control in the
    conversation). It is never "Pick a look" then: picking a look while the writer runs changes the style the plan is
    written for, and the draft throws that plan away (`directorDraft.ts` `assertPlanUnchanged`);
@@ -177,6 +179,11 @@ the same summary from `comic_docs.listing` instead, a small copy a trigger keeps
 - **A phone's next step is under the comic's name**, in the chat as on the board: "Next: pick a look", a button of its own
   in the header's second line (`comic-studio.md` § Phone header). It adds no row, and a tap goes where the strip's own
   button goes. On the tab it names already, the tap takes the board back to its top, so it is never silent.
+  The line is short enough to be read whole at 360 px (`stageMarks.tsx` `phoneStep`): a long step has shorter words
+  there ("Next: your idea"), the same step and the same place.
+- **While the pages are being written** (the studio's live word, `StageOptions.planning`) nothing waits for a yes: strip
+  and header read "Writing your pages", the dock shows the live line, and an open price still comes first. While looks are
+  out to compare, a book on offer waits for them, and the step is "Pick a look".
 - It is the studio's one status row. **One place to say yes:** with the chat on screen, the card in the chat holds the
   price and the Approve, and the strip only points at it: "Waiting for your yes in the chat" (an open approval or a plan
   of work; a tap brings the card into view). The board beside the chat does not repeat it either. With the chat hidden,

@@ -5,7 +5,7 @@
 
 import React from 'react';
 import { Check } from 'lucide-react';
-import { COMIC_STAGES, type StageFacts, type StageNextKey, type StagePlace, type StageStep } from '../../../shared/comic/stage';
+import { COMIC_STAGES, lowerFirst, type StageFacts, type StageNextKey, type StagePlace, type StageStep } from '../../../shared/comic/stage';
 import { cn } from '../../../lib/utils';
 import { MUTED } from '../../chat/studioDesign';
 
@@ -30,6 +30,27 @@ export const waitsForYes = (key: StageNextKey): boolean => key === 'review_estim
 /** What the frame says then: in the stage strip beside the chat, and in short under the comic's name on a phone. */
 export const YES_WAITS_IN_CHAT = 'Waiting for your yes in the chat';
 export const YES_WAITS = 'Waiting for your yes';
+/** While the pages are being written nothing waits for the person. */
+export const PAGES_BEING_WRITTEN = 'Writing your pages';
+
+/** The step in the few words a phone's title line has room for (about 22 letters); any other keeps its own words. */
+const SHORT_STEP: Readonly<Partial<Record<StageNextKey, string>>> = {
+  tell_story: 'Next: your idea',
+  answer_director: 'Next: your answer',
+  top_up: 'Next: keep drawing',
+  watch_drawing: 'Drawing your pages',
+  review_withheld: 'Next: check a page',
+  review_failed: 'Next: check a page',
+  update_published: 'Next: publish again',
+  see_paused: 'Next: why it is paused',
+  add_photos: 'Next: add the pages',
+  see_cast: 'Next: the characters',
+  make_storyboard: 'Next: the storyboard',
+  review_storyboard: 'Next: the storyboard'
+};
+/** The line under a phone's comic name. */
+export const phoneStep = (next: { key: StageNextKey; label: string }, writing = false): string =>
+  writing && next.key === 'follow_planning' ? PAGES_BEING_WRITTEN : waitsForYes(next.key) ? YES_WAITS : (SHORT_STEP[next.key] ?? `Next: ${lowerFirst(next.label)}`);
 
 /** Drawn and published: the five stages have nothing left to say, so nothing on the screen ticks them off again. */
 export const bookFinished = (facts: Pick<StageFacts, 'done'>): boolean => facts.done.length === COMIC_STAGES.length;

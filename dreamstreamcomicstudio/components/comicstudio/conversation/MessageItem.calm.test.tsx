@@ -97,7 +97,7 @@ describe('the chips: one main step, one quiet other', () => {
     expect(screen.getByRole('group', { name: 'Next steps' }).textContent).not.toMatch(/\$/);
   });
 
-  it('"See your book" is a quiet step: it brings the Book card into view and moves focus to it, and sends nothing', () => {
+  it('"See your book" leads when the book is the next step: it brings the Book card into view and moves focus to it, and sends nothing', () => {
     const studio = makeFakeStudio();
     const see: NextStep = { label: 'See your book', client: { type: 'show_book' } };
     const book = document.createElement('section');
@@ -111,7 +111,7 @@ describe('the chips: one main step, one quiet other', () => {
     document.body.append(book, behind);
     try {
       show(msg('Maya has a red scarf now.', { nextSteps: [see] }), studio);
-      expect(steps()).toEqual(['quiet: See your book']);
+      expect(steps()).toEqual(['main: See your book']);
       fireEvent.click(screen.getByRole('button', { name: 'See your book' }));
       expect(book.scrollIntoView).toHaveBeenCalledTimes(1);
       expect(document.activeElement).toBe(book);
@@ -122,6 +122,11 @@ describe('the chips: one main step, one quiet other', () => {
       book.remove();
       behind.remove();
     }
+  });
+
+  it('after another step "See your book" is the quiet other', () => {
+    show(msg('Maya has a red scarf now.', { nextSteps: [{ label: 'Change the characters' }, { label: 'See your book', client: { type: 'show_book' } }] }));
+    expect(steps()).toEqual(['main: Change the characters', 'quiet: See your book']);
   });
 
   it('"See your book" with no Book card on the screen asks the studio to put it back (free)', () => {

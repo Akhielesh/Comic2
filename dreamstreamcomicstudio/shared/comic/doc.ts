@@ -2120,13 +2120,13 @@ export interface WorkPlan {
    *  drops it. Absent on an offer whose price did not move. */
   was?: WorkPlanWas;
 }
-export type WorkPlanWasReason = 'pages' | 'characters' | 'written' | 'look' | 'price';
+export type WorkPlanWasReason = 'pages' | 'characters' | 'look' | 'price';
 export interface WorkPlanWas {
   usd: number;
   reason: WorkPlanWasReason;
   n?: number;
 }
-const WORK_PLAN_WAS: readonly WorkPlanWasReason[] = ['pages', 'characters', 'written', 'look', 'price'];
+const WORK_PLAN_WAS: readonly WorkPlanWasReason[] = ['pages', 'characters', 'look', 'price'];
 
 /** The card that offers a plan of work. `steps` is the plan as offered (an old card still reads its rows); the live
  *  card follows doc.workPlan while it is this plan. `closed` is stamped (message_patch) once the plan stops being the

@@ -36,7 +36,7 @@ import { useAction } from './useAction';
 import { leftText, spendButtonName, stepPriceText } from './workPlanWords';
 
 // The Book card's pickers patch the comic (Look, Length, Characters), undo a pick and open a page; the stepper only acts.
-type Studio = Pick<ComicStudioController, 'act' | 'doc' | 'byok' | 'caps' | 'patch' | 'undo' | 'canUndo' | 'urlFor' | 'openPage'>;
+type Studio = Pick<ComicStudioController, 'act' | 'doc' | 'byok' | 'caps' | 'patch' | 'undo' | 'canUndo' | 'urlFor' | 'openPage' | 'writingPages'>;
 
 /** The plan this card shows live, or null once it is no longer the comic's plan (or the card is stamped). */
 export const livePlanOf = (card: Pick<WorkPlanCardData, 'planId' | 'closed'>, doc: Studio['doc']): WorkPlan | null => {
@@ -245,7 +245,8 @@ export const WorkPlanCard: React.FC<{ card: WorkPlanCardData; studio: Studio }> 
             <PrimaryButton
               className="tap-target !h-auto min-h-9 max-w-full py-1.5 text-center coarse:min-h-11"
               busy={isPending('resume')}
-              disabled={deciding}
+              // While the pages are written again, what is left of this plan is for the old ones (the server refuses it too).
+              disabled={deciding || !!studio.writingPages}
               aria-label={spendButtonName(resumeShown, restUsd > 0 ? 'what is left' : 'every step')}
               onClick={() => void run('resume', { type: 'resume_work_plan', planId: plan.id, quotedUsd: restUsd })}
             >

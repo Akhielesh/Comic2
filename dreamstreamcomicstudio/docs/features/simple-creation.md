@@ -769,13 +769,15 @@ What happens to the card (`server/src/comic/workPlan.ts`):
 
 | When | What the person sees |
 |---|---|
-| A Director reply changed what the card shows or costs (`offerForReply`) | The card moves into that reply; the old one folds to one line. If the price moved, one line says how: "12 pages now, so it went from … to …", or "Your pages are written, so it went from … to …" (`WorkPlan.was`, `wasLine`). The reason named is one that explains the direction (more pages for a higher price, never for a lower one); with no such reason the line gives the two amounts only |
+| A Director reply changed what the card shows or costs (`offerForReply`) | The card moves into that reply; the old one folds to one line. If the price moved, one line says how: "12 pages now, so it went from … to …" (`WorkPlan.was`, `wasLine`). The reason named is one that explains the direction (more pages for a higher price, never for a lower one); with no such reason the line gives the two amounts only. Nothing is said when it is lower because the pages are written now |
 | A reply changed none of it | No card. The free chip "See your book" brings the card into view (`show_book`) |
 | The reply asks something | No card; the open one is priced again where it is |
 | A free change on the card or the board, an Undo | The same card, priced again in place (`refreshOfferedBook`): no message, the ticks stay on their rows |
 | Pages were written in a reply | The card, with **Read the pages** beside it (free, `READ_THE_PAGES`), unless the pages are on screen already |
 | Pages were written outside one (a button, a background draft) | The card comes with the message that shows the pages (`offerAfterPages`) |
-| "approve", "draw everything" or "how much will it cost?" typed | The card comes under the message at once, for free (`answerWithBook`). Typed words never spend; the button is the Approve |
+| "approve", "draw everything" or "how much will it cost?" typed | The card comes under the message at once, for free (`answerWithBook`). Typed words never spend; the button is the Approve. A yes right after a question (in any language's question marks, or a card that asks) answers that question instead, and a bare yes is the card's only under the reply that carries it |
+| Looks, layouts or findings the person asked for, in a reply beside the card | Both stay (`shapeCards`); while looks are out the Book card is its one waiting line |
+| A paused book, and "draw everything" or "take it from here" typed | A fresh card for what is left, priced now. While the book is being made the answer says so |
 | Drawing started another way (an older card, one page from the board) | The card covers only what is left; every page drawn, or nothing paid left, closes it |
 | "Not now" | The card folds to "Your book · not now" with one free button, **Show my book** (`offer_book`), which brings a new card, priced now. No reply brings it back by itself until the person asks or pages are written |
 
@@ -792,9 +794,10 @@ Rules the code keeps:
   means nothing is committed over it. Approve on a card that was replaced starts nothing and says so.
 - **It waits, by itself.** `offerWaits(doc, {planning})` says what the book waits for: the pages being written, looks out
   to pick, or another paid question. The card then is one line ("Your book waits for your look.") with no Approve, and it
-  is back as soon as the choice is made. Nothing about the wait is stored, and the server asks the same function before an
-  Approve spends, so an older tab hears the same words. An older gate for the pages is refused too while they are being
-  written.
+  is back as soon as the choice is made, wherever it was made: a look set on the Look tab, from the Library or by the
+  person's own drawings answers the looks in the chat in the same change (`withLookAnswered`). Nothing about the wait is stored, and the server asks the same function before an
+  Approve spends, so an older tab hears the same words. While pages are being written, an older gate for them, Resume on
+  a paused book and drawing those same pages are refused too: nothing is paid for words about to change.
 - **It ends with the pages.** `bookOfferStands` is false once every page is drawn, so an offer that was never answered
   never hides a finished comic from the stage strip, Needs you or the finish.
 

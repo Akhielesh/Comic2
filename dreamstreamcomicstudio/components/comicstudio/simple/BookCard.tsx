@@ -31,6 +31,7 @@ import { isLibraryLook, kitKeyOfRefs, kitRefsOf } from '../../../shared/comic/st
 import { kitOf } from '../../../shared/comic/originalStyles';
 import { getStylePreset, rankPresets } from '../../../shared/comic/stylePresets';
 import { plainCopy } from '../../../shared/comic/voice';
+import { youngPersonIn } from '../../../shared/comic/voiceDoc';
 import { OFFER_WAIT_WORDS, offerWaits, pagesFirstRow, planMaxUsd, planTotalUsd, scaledBookTotal, stopHeadline, wasLine } from '../../../shared/comic/workPlan';
 import { cn } from '../../../lib/utils';
 import { DictationButton } from '../../chat/DictationButton';
@@ -294,7 +295,10 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
   const [picker, setPicker] = useState<'look' | 'length' | 'characters' | 'parts' | null>(initialPicker ?? null);
   const [lookPage, setLookPage] = useState(0);
   const [changed, setChanged] = useState<string | null>(null);
-  const [picking, setPicking] = useState(false);
+  // How many picks are still on their way. Only Approve and its neighbours wait for them: a switch or a field that went
+  // dead while the one before it saves would swallow the next tap and drop the keyboard's place.
+  const [saves, setSaves] = useState(0);
+  const picking = saves > 0;
   const [first, setFirst] = useState<boolean | undefined>(() => pagesFirst.get(doc.id));
   const mounted = useRef(true);
   useEffect(() => {
@@ -340,7 +344,7 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
   const wait = offerWaits(doc, { planning: !!studio.writingPages || (!written && doc.directorDraft?.status === 'planning') });
   if (wait) {
     return (
-      <CardShell aria-label="Your book" className="min-w-0 max-w-full !py-3">
+      <CardShell aria-label="Your book" tabIndex={-1} data-book-waiting="" className={cn('min-w-0 max-w-full !py-3', FOCUS_RING)}>
         <p className={cn('flex min-w-0 items-start gap-2 text-[13px] leading-snug', INK, WRAP_TEXT)} data-book-waits={wait}>
           <BookOpen className={cn('mt-px h-4 w-4 shrink-0', MUTED)} aria-hidden />
           <span className="min-w-0">
@@ -360,14 +364,14 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
    */
   const pick = (what: string, apply: () => Promise<unknown>, keepOpen = false) => {
     if (!keepOpen) setPicker(null);
-    setPicking(true);
+    setSaves((n) => n + 1);
     Promise.resolve()
       .then(apply)
       .then(
         () => mounted.current && setChanged(what),
         () => undefined
       )
-      .finally(() => mounted.current && setPicking(false));
+      .finally(() => mounted.current && setSaves((n) => Math.max(0, n - 1)));
   };
   const setPages = (n: number) => {
     if (n === pages || written) return setPicker(null);
@@ -466,8 +470,11 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
           </p>
         ) : null}
 
+        {/* The rows measure the card, not the window: beside a board, on a small phone or with large text the picture gives
+            its room to the words, which are what the person changes. */}
+        <div className="min-w-0 [container-type:inline-size]">
         <div className="flex min-w-0 overflow-hidden rounded-[var(--ds-radius-control)] border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)]" data-book-rows>
-          <span aria-hidden className="relative w-20 shrink-0 self-stretch overflow-hidden bg-[var(--ds-well)] sm:w-24" data-book-look-art>
+          <span aria-hidden className="relative hidden w-20 shrink-0 self-stretch overflow-hidden bg-[var(--ds-well)] [@container(min-width:19rem)]:block" data-book-look-art>
             <span className="absolute inset-0 grid place-items-center text-[var(--ds-muted)]">
               {kitLook && kit ? (
                 <KitArt kitKey={kit.key} alt="" />
@@ -517,7 +524,7 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
             >
               <CharactersEditor
                 cast={cast}
-                disabled={busy}
+                disabled={deciding}
                 onRename={(id, name) => pick(`Renamed to ${name}`, () => studio.patch([{ op: 'character', id, patch: { name } }], { label: `rename to ${name}` }), true)}
                 onRemove={(id) => pick(`Took ${cast.find((c) => c.id === id)?.name || 'a character'} out`, () => studio.patch([{ op: 'character_remove', id }], { label: 'remove a character' }), true)}
                 onAdd={(name) =>
@@ -526,6 +533,7 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
               />
             </PicturePicker>
           </div>
+        </div>
         </div>
 
         <PicturePicker
@@ -539,8 +547,8 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
           <BookPartsPanel
             doc={doc}
             urlFor={studio.urlFor}
-            young={young}
-            readOnly={busy}
+            young={youngPersonIn(young, doc)}
+            readOnly={deciding}
             commit={(patch, said) => pick(said, () => studio.patch([{ op: 'book', patch }], { label: said }), true)}
             audienceSlot={
               <div className="min-w-0" data-book-audience>
@@ -551,7 +559,7 @@ export const BookCard: React.FC<BookCardProps> = ({ plan, studio, pickerPresenta
                   value={audienceNow(doc)}
                   // A picture book is a kids’ book, and a young creator’s comics stay inside their own limits.
                   options={AUDIENCES.filter((a) => a.value !== 'teens' || (!young && doc.format.kind !== 'storybook'))}
-                  disabled={busy}
+                  disabled={deciding}
                   onChange={(value) => {
                     const audience = AUDIENCES.find((a) => a.value === value)!.audience;
                     pick(`For ${audience.toLowerCase()}`, () => studio.patch([{ op: 'brief', patch: { audience } }], { label: `for ${audience.toLowerCase()}` }), true);

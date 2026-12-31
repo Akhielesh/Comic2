@@ -421,3 +421,26 @@ describe('the studio stage strip', () => {
     expect(within(nav).getByRole('tree', { name: 'Board' })).toBeInTheDocument();
   });
 });
+
+describe('while the pages are being written', () => {
+  const onOffer = (): ComicDoc => {
+    const doc = createEmptyDoc('c1', 'Night ferry', 1);
+    doc.brief.premise = 'A ferry after midnight.';
+    doc.workPlan = { id: 'wp', kind: 'book', status: 'proposed', createdAt: 1, steps: [{ id: 'a', kind: 'pages', label: 'Draw 4 pages', usd: 0.32, count: 4, status: 'todo' }] };
+    doc.conversation = [
+      { id: 'm1', role: 'user', text: 'A ferry comic', at: 1 },
+      { id: 'm2', role: 'assistant', text: 'Here is your book.', at: 2, cards: [{ type: 'work_plan', id: 'cb', planId: 'wp', kind: 'book', steps: doc.workPlan.steps }] }
+    ];
+    return doc;
+  };
+  const line = () => document.querySelector('[data-title-next]') ?? document.querySelector('[data-stage-next]');
+
+  it.each([['phone', PHONE], ['desktop', DESK]] as const)('on a %s nothing says it waits for a yes, and it does again once they are written', (_name, ff) => {
+    const writing = mountAt(ff, makeFakeStudio({ doc: onOffer(), writingPages: true, busy: true }));
+    expect(line()).toHaveTextContent('Writing your pages');
+    expect(document.body).not.toHaveTextContent(/Waiting for your yes/);
+    writing.unmount();
+    mountAt(ff, makeFakeStudio({ doc: onOffer() }));
+    expect(line()).toHaveTextContent(/^Waiting for your yes/);
+  });
+});

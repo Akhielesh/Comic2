@@ -335,14 +335,14 @@ test.describe('composer fits @smoke @composer', () => {
 
   // Everything about the comic is one tap away in + ("Comic options"), at every size, and each row opens its sheet whole:
   // a sheet anchored to the small round + once shrank to its width (PopSheet STRETCH_MIN_PX).
-  test('Format, Art style and Research open whole from +', async ({ qa, page, device }) => {
+  test('Format, Look and Research open whole from +', async ({ qa, page, device }) => {
     await qa.open({ surface: 'studio', fixture: 'heist-12p' });
     await qa.toChat();
     const composer = page.locator('[data-composer="docked"]');
     const plus = composer.getByRole('button', { name: /^Add images/ });
     for (const [row, sheetName] of [
       ['Format', 'Format'],
-      ['Art style', 'Style'],
+      ['Look', 'Look'],
       ['Research for your comic', 'Research for your comic']
     ]) {
       await plus.click();

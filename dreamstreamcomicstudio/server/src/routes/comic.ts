@@ -2225,7 +2225,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       if (session.doc.gate?.status === 'open') {
         session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'user', text, at: Date.now() } }]);
         session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'assistant', text: sayLine(ctx, session.doc, 'estimate_ready', {}, session.doc.gate.id), at: Date.now(), cards: [{ type: 'gate', id: newId('card'), gateId: session.doc.gate.id }] } }]);
-      } else if (!session.doc.pages.length && offerOpen(session.doc)) {
+      } else if (!session.doc.pages.length && (offerOpen(session.doc) || session.doc.workPlan?.status === 'paused' || session.doc.workPlan?.status === 'running')) {
         session.commit([{ op: 'message', msg: { id: newId('msg'), role: 'user', text, at: Date.now() } }]);
         await offerDirectorDraftBook(ctx, () => {
           if (ctx.signal.aborted) throw new StudioError('CANCELLED', 'Stopped.');

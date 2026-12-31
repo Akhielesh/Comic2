@@ -32,6 +32,13 @@ describe('readinessRows — the cover line', () => {
     expect(readinessRows(readiness([{ kind: 'cover', status: OUTSIDE_IMAGE_STATUS }]), makeSampleDoc()).map((r) => r.text)).not.toContain('No cover yet — the preview uses page 1');
   });
 
+  it('a book without a cover is ready as it is', () => {
+    const doc = makeSampleDoc();
+    doc.book = { titlePage: false, endPage: true, backCover: 'auto', firstPageRight: true, uniformTrim: true, auto: [], cover: 'none' };
+    const rows = readinessRows(readiness([{ kind: 'cover', status: 'not drawn yet' }]), doc).filter((row) => /cover/i.test(row.text));
+    expect(rows).toEqual([{ ok: true, text: 'No cover, as you chose' }]);
+  });
+
   it('a cover with no art yet keeps the "No cover yet" line, whatever stage it is at', () => {
     for (const status of ['not drawn yet', 'waiting to draw', 'drawing now', "didn't draw"]) {
       expect(coverRow(readiness([{ kind: 'cover', status }]))).toEqual({ ok: 'warn', text: 'No cover yet — the preview uses page 1' });

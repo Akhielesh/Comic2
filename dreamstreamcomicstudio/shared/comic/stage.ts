@@ -27,6 +27,7 @@ import { bookOfferStands } from './finish.js';
 import { progressState } from './renderOutcome.js';
 import { canServeToOwner } from './safety.js';
 import { benchStepOf } from './handmade/step.js';
+import { looksAsked } from './keptLook.js';
 
 export const COMIC_STAGES = ['story', 'style', 'plan', 'draw', 'publish'] as const;
 export type ComicStage = (typeof COMIC_STAGES)[number];
@@ -249,6 +250,11 @@ export interface StageOptions {
    * youngPersonIn), so the credit step reads "Ask a grown-up for more" (owner decision #3). Lists have no such reader.
    */
   young?: boolean;
+  /**
+   * The pages are being written right now (the studio's own live word: the doc does not say). A book on offer waits for
+   * them, so there is nothing to say yes to yet: the step is to follow the writing.
+   */
+  planning?: boolean;
 }
 
 /** The stage facts of a doc. Never throws: an older or partial doc reads as far as its fields go. */
@@ -301,9 +307,11 @@ export function stageFacts(doc: ComicDoc, options: StageOptions = {}): StageFact
     // Waits come first, whatever the stage: an open approval, and the Director planning a draft (changes made meanwhile
     // are kept, but the plan about to land is the next thing to look at).
     if (doc?.gate?.status === 'open') return 'review_estimate';
+    if (options.planning) return 'follow_planning';
     // A plan of work waiting for its one Approve: its card in the conversation is the approval (never the Pages tab,
     // whose buttons would spend outside the plan). A book whose pages are all drawn waits on nothing (finish.ts).
-    if (doc && bookOfferStands(doc)) return 'review_work_plan';
+    // While drawn looks wait to be compared, its card waits for them too (workPlan.ts offerWaits): the look comes first.
+    if (doc && bookOfferStands(doc)) return looks > 0 && doc.workPlan?.kind === 'book' && looksAsked(doc) ? 'pick_look' : 'review_work_plan';
     if (doc?.directorDraft?.status === 'planning') return 'follow_planning';
     // An interrupted draft is resumed from its own control only while it has no pages yet; with pages the person
     // carries on from the plan, so the stage's own step leads. A handmade book's draft is its storyboard, made on the

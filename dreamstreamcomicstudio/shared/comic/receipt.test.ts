@@ -128,7 +128,7 @@ describe('buildReceipt — one golden item per tool kind', () => {
     ]);
     const r = buildReceipt({ commits: t.commits, doc: t.doc })!;
     expect(r.items.map((i) => [i.target, i.label])).toEqual([
-      ['Style', 'Look is now “Noir”'],
+      ['Look', 'Look is now “Noir”'],
       ['Format', 'Updated the colour']
     ]);
   });

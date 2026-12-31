@@ -22,7 +22,7 @@ import { ArrowLeft, ArrowRight, CalendarPlus, Download, Languages, LibraryBig, R
 import { deviceZone, icsFileName, icsFor, isUnreleased, outShort } from '../../../shared/comic/release/schedule';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { readerOf, readerShowsParts } from '../../../shared/comic/doc';
-import { automaticCredits, closingWords, creditLinesOf } from '../../../shared/comic/book';
+import { automaticCredits, closingWords, endCardLinesOf } from '../../../shared/comic/book';
 import { appDir, appLanguage } from '../../../shared/appLanguage';
 import { dirOf } from '../../../shared/comic/languages';
 import { shortTitle } from '../../../shared/comic/originals';
@@ -211,8 +211,8 @@ export const EndCard: React.FC<EndCardProps> = ({ doc, titleLang, endCard, activ
   // The creator's own credits line is the comic's words; "Created by {name}" is the app's sentence around a name.
   // A comic made since books start with all their parts says here what its printed last page says (creditLinesOf): the
   // person's own lines alone, or the automatic ones (who made it, else today's "Created by", the cast, the month). An
-  // older comic keeps its card, plus the maker's name once they give one.
-  const lines = creditLinesOf(doc);
+  // older comic keeps its card, plus the maker's name once they give one. The last page switched off takes them out.
+  const lines = endCardLinesOf(doc);
   const whole = readerShowsParts(doc);
   const automatic = whole && automaticCredits(lines);
   const story = whole ? (automatic ? lines.find((l) => /^Story by \S/.test(l.text)) : undefined) : reader.credits ? undefined : lines.find((l) => l.key === 'story');

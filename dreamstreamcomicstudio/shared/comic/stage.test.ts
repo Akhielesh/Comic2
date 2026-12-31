@@ -624,6 +624,36 @@ describe('what waits on the person is the next step, whatever the stage', () => 
     expect(stageFacts(doc).next).toBe('review_estimate');
   });
 
+  it('while the pages are being written the step is to follow them, never a yes to give; an open price still comes first', () => {
+    const doc = createEmptyDoc('c_plan', 'Night ferry', 1);
+    doc.brief.premise = 'A ferry after midnight.';
+    doc.workPlan = { id: 'wp', kind: 'book', status: 'proposed', createdAt: 1, steps: [{ id: 'a', kind: 'pages', label: 'Draw', usd: 0.3, count: 4, status: 'todo' }] };
+    expect(stageFacts(doc).next).toBe('review_work_plan');
+    expect(stageFacts(doc, { planning: true }).next).toBe('follow_planning');
+    const gated = { ...doc, gate: { id: 'g', action: { type: 'render_cover' }, title: 'Draw the cover?', summary: '', estimateUsd: 0.1, imageCount: 1, model: 'm', createdAt: 1, status: 'open', reason: 'policy' } } as unknown as ComicDoc;
+    expect(stageFacts(gated, { planning: true }).next).toBe('review_estimate');
+  });
+
+  it('a book on offer waits for the looks to be compared: the step is the look, then the book again', () => {
+    const book = { id: 'wp_1', kind: 'book' as const, status: 'proposed' as const, createdAt: NOW, steps: [{ id: 's1', kind: 'pages' as const, label: 'Draw 2 pages', count: 2, usd: 0.16, status: 'todo' as const }] };
+    const doc = comparing((d) => {
+      d.workPlan = book;
+      d.style = { ...d.style, chosen: false };
+    });
+    expect(stageFacts(doc)).toMatchObject({ next: 'pick_look', looks: 2 });
+    expect(roundTrip(stageFacts(doc))).toEqual(stageFacts(doc));
+    // Chosen, or the chat moved on: the book waits for its yes.
+    expect(stageFacts(comparing((d) => {
+      d.workPlan = book;
+      d.style = { ...d.style, chosen: true };
+    })).next).toBe('review_work_plan');
+    expect(stageFacts(comparing((d) => {
+      d.workPlan = book;
+      d.style = { ...d.style, chosen: false };
+      d.conversation.push(msg('u2', 'user'));
+    })).next).toBe('review_work_plan');
+  });
+
   it('a plan of work offered is the approval: the strip opens its card, never Plan or Draw on the Pages tab', () => {
     const plan = { id: 'wp_1', kind: 'run' as const, status: 'proposed' as const, createdAt: NOW, steps: [{ id: 's1', kind: 'pages' as const, label: 'Draw 2 pages', count: 2, usd: 0.16, status: 'todo' as const }] };
     const offered = planned(2, (d) => (d.workPlan = plan));

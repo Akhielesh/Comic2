@@ -11,6 +11,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ChevronDown, CircleDashed, Globe2, Link2 } from 'lucide-react';
 import type { ComicDoc } from '../../../shared/comic/doc';
+import { bookHasCover } from '../../../shared/comic/book';
 import { languageName } from '../../../shared/appLanguage';
 import type { PublicationOwnerView, PublishReadiness, PublishRequest } from '../../../shared/comic/publication';
 import { CONTROL_BTN, FOCUS_RING, OVERLINE, RADIUS_CONTROL, STATUS_SURFACE, TONE_TEXT } from '../../chat/studioDesign';
@@ -129,7 +130,8 @@ export function readinessRows(r: PublishReadiness | undefined, doc: ComicDoc): A
   for (const m of missingPages.slice(0, 4)) rows.push({ ok: 'warn', text: `Page ${m.n}: ${m.status}` });
   const coverMissing = r?.missing.find((m) => m.kind === 'cover');
   const coverWord = typeof coverMissing?.status === 'string' ? coverMissing.status.trim() : '';
-  if (r && !coverMissing) rows.push({ ok: true, text: 'Cover ready' });
+  if (!bookHasCover(doc)) rows.push({ ok: true, text: 'No cover, as you chose' });
+  else if (r && !coverMissing) rows.push({ ok: true, text: 'Cover ready' });
   else if (coverWord && !NO_COVER_ART_WORDS.has(coverWord)) rows.push({ ok: 'warn', text: `Cover ${coverWord}` });
   else rows.push({ ok: 'warn', text: 'No cover yet — the preview uses page 1' });
   if (r?.stalePages.length) rows.push({ ok: 'warn', text: `${r.stalePages.length === 1 ? 'Page' : 'Pages'} ${r.stalePages.join(', ')} changed since drawing (the drawn version is published)` });

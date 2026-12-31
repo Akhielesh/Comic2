@@ -477,6 +477,12 @@ describe('EndCard: what the last page says', () => {
     expect(text()).not.toMatch(/Starring|Created by|2027/);
   });
 
+  it('with The End taken out the printed credits stay unsaid, here as in the book', () => {
+    renderCard({ authorName: 'moss_reader' }, {}, book({ auto: [], endPage: false, author: 'Mina Vale', credits: ['For my sister'] }));
+    expect(text()).not.toMatch(/Mina Vale|For my sister|Starring|2027/);
+    expect(text()).toContain('Created by moss_reader');
+  });
+
   it('a published copy, whose lines are finished words, reads the same', () => {
     renderCard(undefined, {}, book({ auto: [], credits: ['Story by Mina Vale', 'Starring Wren', 'March 2027'] }));
     expect(text()).toContain('Story by Mina Vale');

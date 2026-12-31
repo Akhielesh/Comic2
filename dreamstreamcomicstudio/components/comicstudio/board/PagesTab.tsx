@@ -65,6 +65,7 @@ import { OVERLINE, STATUS_INK, TONE_TEXT, TWO_LINE_TEXT } from '../../chat/studi
 import { SWITCH_HIT_AREA } from '../../ds/Switch';
 import { keepRefusedInComposer } from '../conversation/composerBus';
 import { proEditorV2On, styleSamplesOn, youngCreatorOf } from '../../../shared/comic/capabilities';
+import { youngPersonIn } from '../../../shared/comic/voiceDoc';
 import { COVER_CARD_ID, pageCardId } from './cardIds';
 import { DRAWINGS_COPY, pageDrawingsCount } from '../style/drawingsModel';
 import { SAME_HAND_COPY, tileStyleView, type TileStyleView } from '../style/sameHandModel';
@@ -849,7 +850,8 @@ const PlanHeader: React.FC<{
   // In the strip an approval, a plan of work or the Director planning is the one next step: nothing else to draw or
   // approve is offered beside it.
   const stripTaken = inStrip && (doc.gate?.status === 'open' || !!plan || doc.directorDraft?.status === 'planning');
-  const offersDraw = !waitingForOk && !planDraws && toDraw > 0 && !stripTaken;
+  // While the plan is written again, the pages under it are the old story: nothing draws them.
+  const offersDraw = !waitingForOk && !planDraws && toDraw > 0 && !stripTaken && !studio.writingPages;
   const drawAll = offersDraw && (
     <>
       <DrawButton
@@ -1061,7 +1063,7 @@ export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; ed
         />
       </div>
       <div className="mt-3 grid gap-3 px-2 md:grid-cols-2">
-        <BookNameField doc={doc} commit={set} young={youngCreatorOf(studio.caps)} />
+        <BookNameField doc={doc} commit={set} young={youngPersonIn(youngCreatorOf(studio.caps), doc)} />
         <ClosingField doc={doc} commit={set} />
       </div>
       <TimelineDialog open={!!plate} onClose={() => setPlate(null)} title={plate ? PLATE_LABEL[plate] : ''}>
@@ -1069,6 +1071,7 @@ export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; ed
           <PlateEditor
             doc={doc}
             kind={plate}
+            young={youngPersonIn(youngCreatorOf(studio.caps), doc)}
             urlFor={(p) => studio.urlFor(p, { width: 360 })}
             onSave={(patch) => edit.commit([{ op: 'book', patch }], `${PLATE_LABEL[plate]} updated`, { label: 'Change book pages' })}
             onEditCover={() => setPlate(null)}

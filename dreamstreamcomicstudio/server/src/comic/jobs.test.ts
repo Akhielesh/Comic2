@@ -563,6 +563,17 @@ describe('spend gating', () => {
     expect(session.doc.conversation).toHaveLength(0);
   });
 
+  it('a book without a cover never pays for one: the tap says how to have it back', async () => {
+    const doc = plannedDoc();
+    doc.book = { titlePage: false, endPage: true, backCover: 'auto', firstPageRight: true, uniformTrim: true, auto: [], cover: 'none' };
+    const session = newSession(doc);
+    const ctx = testContext(session);
+    await runAction(ctx, { type: 'render_cover' }, { confirmed: true });
+    expect(session.doc.conversation.at(-1)!.text).toBe('This book has no cover, as you chose. Put the cover back first, then draw it.');
+    expect(ctx.imagesFake.calls).toHaveLength(0);
+    expect(session.doc.spend.entries).toEqual([]);
+  });
+
   it('budget gate applies to confirmed clicks; approving it allows going over once', async () => {
     const doc = plannedDoc();
     doc.settings = { ...doc.settings, confirm: 'never', budgetUsd: 0.05 };

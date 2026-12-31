@@ -64,7 +64,7 @@ import type { ComicStudioController } from '../useStudio';
 
 const textarea = () => screen.getByLabelText('Message the Comic Director') as HTMLTextAreaElement;
 /** Everything but the words, the mic and Send lives in +. */
-const plusButton = () => screen.getByRole('button', { name: 'Add images, a script or research, or change the format and style' });
+const plusButton = () => screen.getByRole('button', { name: 'Add images, a script or research, or change the format and look' });
 const openPlus = () => {
   fireEvent.click(plusButton());
   return screen.getByRole('menu', { name: 'Add to your message' });
@@ -193,8 +193,8 @@ describe('StudioComposer — the comic’s options', () => {
     fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    pickFromPlus(/^Art style/);
-    expect(screen.getByRole('dialog', { name: 'Style' })).toBeInTheDocument();
+    pickFromPlus(/^Look/);
+    expect(screen.getByRole('dialog', { name: 'Look' })).toBeInTheDocument();
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -243,10 +243,10 @@ describe('StudioComposer — the comic’s options', () => {
     doc.style = { ...doc.style, options: [] };
     const studio = makeFakeStudio({ doc });
     render(<StudioComposer studio={studio} />);
-    const row = within(openPlus()).getByRole('menuitem', { name: /^Art style/ });
+    const row = within(openPlus()).getByRole('menuitem', { name: /^Look/ });
     expect(row).toHaveTextContent('Noir ink');
     fireEvent.click(row);
-    const panel = screen.getByRole('dialog', { name: 'Style' });
+    const panel = screen.getByRole('dialog', { name: 'Look' });
     expect(within(panel).getByRole('radio', { name: /Noir ink/ })).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(within(panel).getByRole('button', { name: 'All looks' }));
     fireEvent.click(within(panel).getByRole('radio', { name: /^Manga/ }));
@@ -264,7 +264,7 @@ describe('StudioComposer — the comic’s options', () => {
     doc.style = { ...doc.style, options: [] };
     const studio = makeFakeStudio({ doc });
     render(<StudioComposer studio={studio} />);
-    pickFromPlus(/^Art style/);
+    pickFromPlus(/^Look/);
     fireEvent.click(screen.getByRole('button', { name: /^See page 1 in 4 looks/ }));
     expect(studio.act).toHaveBeenCalledWith(expect.objectContaining({ type: 'render_style_options', pageId: doc.pages[0].id, quotedUsd: 0 }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -272,7 +272,7 @@ describe('StudioComposer — the comic’s options', () => {
 
   it('nothing new can be drawn while looks are still drawing', () => {
     render(<StudioComposer studio={makeFakeStudio()} />);
-    pickFromPlus(/^Art style/);
+    pickFromPlus(/^Look/);
     expect(screen.getByRole('button', { name: /Drawing looks/ })).toBeDisabled();
   });
 
@@ -281,7 +281,7 @@ describe('StudioComposer — the comic’s options', () => {
     doc.style = { ...doc.style, status: 'locked', board: { path: 'u/x/board.webp', source: 'generated', at: 1 } };
     const studio = makeFakeStudio({ doc });
     render(<StudioComposer studio={studio} />);
-    pickFromPlus(/^Art style/);
+    pickFromPlus(/^Look/);
     fireEvent.click(screen.getByRole('radio', { name: /Retro pop/ }));
     expect(studio.patch).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Switch look' }));
@@ -290,7 +290,7 @@ describe('StudioComposer — the comic’s options', () => {
 
   it('"Describe your own…" prefills the composer', () => {
     render(<StudioComposer studio={makeFakeStudio()} />);
-    pickFromPlus(/^Art style/);
+    pickFromPlus(/^Look/);
     fireEvent.click(screen.getByRole('button', { name: /Describe your own/ }));
     expect(textarea().value).toBe('Art style: ');
     expect(textarea().placeholder).toMatch(/Describe the look/);
@@ -764,7 +764,7 @@ describe('StudioComposer — one row of tools at every width', () => {
     const menu = openPlus();
     const options = within(menu).getByRole('group', { name: 'Comic options' });
     expect(within(options).getByRole('menuitem', { name: /^Format/ })).toHaveTextContent(/2:3 · \d+ pages?/);
-    expect(within(options).getByRole('menuitem', { name: /^Art style/ })).toBeInTheDocument();
+    expect(within(options).getByRole('menuitem', { name: /^Look/ })).toBeInTheDocument();
     expect(within(menu).getByRole('menuitem', { name: /^Voice typing/ })).toBeInTheDocument();
     const research = within(menu).getByRole('menuitem', { name: /^Research for your comic/ });
     expect(research).toHaveAttribute('title', expect.stringContaining('Wikimedia Commons'));
@@ -1105,8 +1105,8 @@ describe('StudioComposer — quick-assign ("Who’s this?")', () => {
     fireEvent.change(screen.getByTestId('composer-file-input'), { target: { files: [new File(['a'], 'a.png', { type: 'image/png' })] } });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: "a.png: who's this?" }));
-    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitemradio', { name: /Art style reference/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'a.png: Style. Change who this is' }));
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitemradio', { name: /A picture for the look/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'a.png: Look. Change who this is' }));
     fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitemradio', { name: /Let the director decide/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(studio.send).toHaveBeenCalledWith('', { attachments: [], inboxPaths: ['u/1/ref/inbox/p1.webp'] });

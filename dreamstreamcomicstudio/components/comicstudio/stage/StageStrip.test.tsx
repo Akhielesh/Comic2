@@ -139,7 +139,7 @@ describe('StageStrip', () => {
       // The chat goes out of sight: the step says what to do again.
       view.rerender(ui(DESK, false));
       expect(within(strip()).queryByRole('button', { name: /Waiting/ })).toBeNull();
-      expect(within(strip()).getByRole('button', { name: /^Next: review the / })).toBeInTheDocument();
+      expect(within(strip()).getByRole('button', { name: waiting.gate ? 'Next: check the price' : 'Next: see your book' })).toBeInTheDocument();
       // Compact: the button's name is its two lines, as they are read.
       view.rerender(ui(PHONE, true));
       expect(within(strip()).getByRole('button', { name: `${stageView(stageFacts(waiting)).summary} · Waiting for your yes in the chat` })).toBeInTheDocument();

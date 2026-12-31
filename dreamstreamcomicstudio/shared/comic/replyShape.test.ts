@@ -49,6 +49,14 @@ describe('shapeCards', () => {
     expect(types(out.main)).toEqual(['options', 'renders']);
   });
 
+  it('beside the Book card alone, what the person asked to choose from stays; beside a question it waits', () => {
+    for (const type of ['style_presets', 'variations', 'research']) {
+      const asked = card({ type });
+      expect(types(shapeCards([bookCard, asked, card({ type: 'breakdown' })], view({ doc: book() })).main).sort()).toEqual([type, 'work_plan'].sort());
+      expect(types(shapeCards([bookCard, asked, question], view({ doc: book() })).main)).not.toContain(type);
+    }
+  });
+
   it('never folds a card that must be seen, whatever stands beside it', () => {
     const must = [
       card({ type: 'conflict', items: [{ id: 'i' }] }),

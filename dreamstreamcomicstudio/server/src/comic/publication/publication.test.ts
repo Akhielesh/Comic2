@@ -850,6 +850,23 @@ describe('publish', () => {
     expect(store.rows.get('proj-1')!.snapshot!.book?.author).toBe('Mina Vale');
   });
 
+  it('a young age said in the chat keeps the name at home as well, wherever it was typed', async () => {
+    const session = ctx.session as unknown as Parameters<typeof testContext>[0];
+    const live = (session as unknown as { doc: ComicDoc }).doc;
+    live.book = { titlePage: true, endPage: true, backCover: 'auto', firstPageRight: true, uniformTrim: true, auto: ['backCover'], author: 'Mina Vale' };
+    live.conversation = [{ id: 'm_age', role: 'user', text: "I'm 9 and this is my first comic", at: 1 }];
+    const copy = async () => {
+      await publish(testContext(session, { assets, caps: ctx.caps ?? DEFAULT_CAPS }), { visibility: 'unlisted' });
+      return JSON.stringify(store.rows.get('proj-1')!.snapshot);
+    };
+    expect(await copy()).not.toContain('Mina Vale');
+    const now = (session as unknown as { doc: ComicDoc }).doc;
+    now.book = { ...now.book!, credits: ['Story by Mina Vale', 'Made on a rainy week'] };
+    const own = await copy();
+    expect(own).not.toContain('Mina Vale');
+    expect(own).toContain('Made on a rainy week');
+  });
+
   it('"Make it public" gates the PUBLISHED art: a page redrawn since (not yet updated) does not block it, while publishing that redraw still does', async () => {
     restore();
     restore = configurePublication({ store, gate: judgingGate as never, now: () => clock, renderOg: fakeOg, publicUrl: (p) => `https://cdn.test/${p}` });

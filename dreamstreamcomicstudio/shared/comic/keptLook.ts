@@ -80,6 +80,20 @@ export const looksWaiting = (doc: Pick<ComicDoc, 'style'>): boolean => {
   return drawn && (style.chosen === false || (style.chosen == null && !style.spec));
 };
 
+/**
+ * Whether that choice is what the chat asks right now: the looks are on their way, or their card came after the person's
+ * own last message (a newer message is their answer: the chat has moved on).
+ */
+export const looksAsked = (doc: Pick<ComicDoc, 'style' | 'conversation'>): boolean => {
+  if (!looksWaiting(doc)) return false;
+  if (doc.style.options.some(isBusyLook)) return true;
+  const said = Array.isArray(doc.conversation) ? doc.conversation : [];
+  for (let i = said.length - 1; i >= 0 && said[i]?.role !== 'user'; i -= 1) {
+    if (said[i]?.cards?.some((c) => c?.type === 'style_choice')) return true;
+  }
+  return false;
+};
+
 /** Trying looks again that did not draw. */
 export interface LookRetry {
   /** What each picture is priced and drawn as: a page's look is that page. */

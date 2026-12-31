@@ -52,7 +52,7 @@ import {
   type TextTranslation
 } from '../../../../shared/comic/doc.js';
 import { normalizeAssetLibRef } from '../../../../shared/comic/assets/index.js';
-import { bookHasCover, creditLinesOf, makerLineOf } from '../../../../shared/comic/book.js';
+import { bookHasCover, creditLinesOf, makerLineOf, signsBook } from '../../../../shared/comic/book.js';
 import { publicCoverOf } from '../../../../shared/comic/handmade/publicCover.js';
 import { publicPageDesign } from '../../../../shared/comic/composition/designs.js';
 import { PRO_FLAG_ENV, readerMotionStage } from '../../../../shared/comic/capabilities.js';
@@ -722,7 +722,7 @@ export function buildSnapshot(doc: ComicDoc, plan: SnapshotPlan): ComicDoc {
   if (doc.book) snapshot.book = plain(publishedBookOf(doc, { hideAuthor: plan.hideAuthor }));
   if (doc.reader) snapshot.reader = plain(plan.hideAuthor ? withoutMaker(doc, doc.reader) : doc.reader);
   // Apps on people's phones read only the reader's own credits line: they get who made it from there.
-  if (readerShowsParts(doc) && !plan.hideAuthor && !doc.reader?.credits?.trim()) {
+  if (readerShowsParts(doc) && bookOf(doc).endPage && !plan.hideAuthor && !doc.reader?.credits?.trim()) {
     const maker = makerLineOf(creditLinesOf(doc));
     if (maker) snapshot.reader = { ...(snapshot.reader ?? plain(readerOf(doc))), credits: maker.text };
   }
@@ -787,8 +787,12 @@ function publicExtras(plan: SnapshotPlan, pages: readonly Page[]): PublicExtras 
   return out.covers || out.sketches || out.notes ? out : undefined;
 }
 
-/** A line that says the maker's name, in any case and wherever it stands in the line. */
+/**
+ * A line that says the maker's name, in any case and wherever it stands in the line; in a comic made with all its parts
+ * also one that signs the book ("Story by …") without a name on record: its credits show on the reader's last page.
+ */
 const namesMaker = (doc: Pick<ComicDoc, 'book'>, line: string | undefined): boolean => {
+  if (readerShowsParts(doc) && signsBook(line)) return true;
   const author = bookName(doc.book?.author)?.toLowerCase();
   return !!author && !!line?.toLowerCase().includes(author);
 };
@@ -806,6 +810,9 @@ const withoutMaker = (doc: ComicDoc, reader: ReaderSettings): ReaderSettings => 
  * (the copy holds only the drawn pages, so it could not work them out again), its credit lines as words, and an empty
  * `auto`, the mark of such a comic. An older comic's settings go out exactly as stored.
  *
+ * What such a comic does not print stays home too: no credit lines with its last page off, and no name with neither that
+ * page nor a title page.
+ *
  * `hideAuthor`: the maker's name stays out, and every credit line that says it. The person's own copy, their PDF and
  * their print keep it.
  */
@@ -815,7 +822,8 @@ export function publishedBookOf(doc: ComicDoc, opts: { hideAuthor?: boolean } = 
   const marked = readerShowsParts(doc);
   if (!marked && stored.premieredAt === undefined && !opts.hideAuthor) return stored;
   const { premieredAt: _premiered, ...rest } = marked ? bookOf(doc) : stored;
-  const out: BookSettings = marked ? { ...rest, auto: [], credits: creditLinesOf(doc).map((l) => l.text) } : rest;
+  const out: BookSettings = marked ? { ...rest, auto: [], credits: rest.endPage ? creditLinesOf(doc).map((l) => l.text) : [] } : { ...rest };
+  if (marked && !rest.endPage && !rest.titlePage) delete out.author;
   if (!opts.hideAuthor) return out;
   const { author: _author, ...unsigned } = out;
   return { ...unsigned, ...(out.credits ? { credits: out.credits.filter((c) => !namesMaker(doc, c)) } : {}) };

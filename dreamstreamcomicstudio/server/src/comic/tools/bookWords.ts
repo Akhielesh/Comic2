@@ -173,6 +173,7 @@ function setBookTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
         notes.push(book.endPage || book.titlePage ? `The name prints ${[book.titlePage ? 'on the title page' : '', book.endPage ? 'in the credits' : ''].filter(Boolean).join(' and ')}.` : 'The name prints once “The End” or the title page is on.');
         if (young) notes.push('A shared link does not show the name: say so.');
       } else if (patch.author === null) notes.push('The name is off the book.');
+      if (young && patch.credits?.length && !patch.author) notes.push('Credit lines show on a shared link: keep the person’s name out of them and pass it as author, which stays off the link.');
       return [`In the book now: ${bookPartsLine(g.after)}`, ...notes, 'All free, made by software.', g.note].filter(Boolean).join(' ');
     }
   );

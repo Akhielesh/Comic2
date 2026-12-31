@@ -1087,7 +1087,8 @@ async function directorTurnBody(
     prompt,
     summarizeDocForDirector(doc, byok, [...toolset.summaryLines, ...modelLines, ...(viewing ? [viewing] : []), ...(samplesOn ? [styleSamplesLine(doc, { readPrice: cost.approx(quoteStyleRead(ctx, doc).usd) })] : []), ...(t.resumeFrom ? resumeLines(t.resumeFrom) : [])], { userText, focus: input.focus, cost, contradictions, voice: tv.voice, book: turnBookShape(ctx, doc, tv, userText), ...(prices ? { prices } : {}), ...(noticed ? { noticed: noticed.line } : {}) }),
     // How to talk (rules 2, 3 and 8 point here): after the summary, so the prompt and the groups' rules keep their place.
-    voiceRules(firstAnswer ? firstAnswerOf(tv.profile) : tv.profile, intent, { young: tv.young, firstComic: firstComicVoice(ctx.caps, doc, toolset.tools.map((t) => t.spec.function.name)) }),
+    voiceRules(firstAnswer ? firstAnswerOf(tv.profile) : tv.profile, intent, { young: tv.young, // The first answer ends on the Book card, look picked: looks to choose from there would take its price away.
+      firstComic: firstComicVoice(ctx.caps, doc, turn.simpleStart ? [] : toolset.tools.map((t) => t.spec.function.name)) }),
     creatorPrefs || '',
     memory ? `MEMORY (older conversation):\n${clip(memory, 3000)}` : ''
   ]
@@ -1485,7 +1486,7 @@ async function directorTurnBody(
   // What the studio picked for a new comic, always shown beside its first Book card (never folded, never a price).
   if (turn.simpleStart && offered.state === 'offered' && !cut) always.push(pickedLine(ctx.session.doc, { look: ownLook, pages: startPagesAsked(ctx, ctx.session.doc, tv, userText) }));
   // The card is further up and nothing about it changed: one quiet, free way back to it.
-  if (offered.state === 'same' && !cut && offerOpen(withOffer) && !offerWaits(withOffer)) quiet.push(SEE_YOUR_BOOK);
+  if (offered.state === 'same' && !cut && offerOpen(withOffer) && !offerWaits(withOffer) && !cards.some((c) => c.type === 'style_presets')) quiet.push(SEE_YOUR_BOOK);
   // What the turn changed, each change with its own Undo (also on a Stopped or failed turn: what changed before the stop
   // is never silent). Labels in this person's voice; governed people never read an amount, even one they typed.
   const doneSteps = turnSteps(turn.log, (tool) => (toolByName.has(tool) ? TOOL_ACTIVITY[tool] ?? toolset.activity[tool] ?? (side ? 'Looking that up' : undefined) : undefined));

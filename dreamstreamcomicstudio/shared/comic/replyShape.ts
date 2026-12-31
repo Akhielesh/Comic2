@@ -207,6 +207,7 @@ export const placeInReply = (card: Card, view: ReplyView): CardPlace => {
 /** A card that waits for the person: while one is live, a reply adds pictures only, no other view beside it. */
 const WAITS: ReadonlySet<string> = new Set(['conflict', 'options', 'gate', 'work_plan', 'publish', 'draft_offer', 'style_check']);
 const waits = (card: Card): boolean => (WAITS.has(card.type) && !(card.type === 'options' && card.blocking === false)) || (card.type === 'structure_change' && card.state === 'staged');
+const ASKED_TO_CHOOSE: ReadonlySet<string> = new Set(['style_presets', 'variations', 'research']);
 const isPictures = (card: Card): boolean => card.type === 'renders' || card.type === 'change';
 
 const targetKeys = (card: Card): string[] => (card.type === 'renders' ? (card.targets || []).map((t) => `${t.kind}:${'id' in t ? t.id : ''}`) : []);
@@ -222,7 +223,8 @@ const lead = (card: Card, view: ReplyView): number => {
 
 /**
  * What a reply shows (`main`, in the order it shows it) and what it leaves out (`folded`). `main` holds every live
- * never_hide card and at most one main card: none but pictures while something waits for an answer. Several runs started
+ * never_hide card and at most one main card: none but pictures while something waits for an answer (beside the Book card,
+ * also the looks, layouts or findings the person asked for). Several runs started
  * by one reply each keep their own progress card, unless a later card already shows the same pictures.
  */
 export const shapeCards = (cards: readonly Card[], view: ReplyView): { main: Card[]; folded: Card[] } => {
@@ -231,7 +233,10 @@ export const shapeCards = (cards: readonly Card[], view: ReplyView): { main: Car
   const order = (a: Card, b: Card) => lead(a, view) - lead(b, view) || list.indexOf(a) - list.indexOf(b);
   const must = list.filter((c) => place.get(c) === 'never_hide' && view.live(c));
   const waiting = must.some(waits);
-  const wanting = list.filter((c) => place.get(c) === 'main' && (!waiting || isPictures(c))).sort(order);
+  // Beside the Book card alone, what the person asked to choose from stays too: looks (the Book card waits in one line
+  // until one is picked), layouts, and what was looked up.
+  const besideBook = waiting && must.every((c) => !waits(c) || c.type === 'work_plan');
+  const wanting = list.filter((c) => place.get(c) === 'main' && (!waiting || isPictures(c) || (besideBook && ASKED_TO_CHOOSE.has(c.type)))).sort(order);
   const shown = wanting.slice(0, 1);
   if (shown[0]?.type === 'renders') {
     const covered = new Set(targetKeys(shown[0]));

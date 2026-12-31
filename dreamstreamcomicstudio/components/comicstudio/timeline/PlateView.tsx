@@ -110,10 +110,12 @@ export const PlateEditor: React.FC<{
   doc: ComicDoc;
   kind: PlateKind;
   urlFor?: (path: string) => string | undefined;
+  /** A young person's comic (youngPersonIn): their own credit lines show on a shared link, so their name stays out of them. */
+  young?: boolean;
   onSave(patch: { credits?: string[] | null; blurb?: string | null; previously?: PreviouslyPlate }): void;
   onEditCover(): void;
   onClose(): void;
-}> = ({ doc, kind, urlFor, onSave, onEditCover, onClose }) => {
+}> = ({ doc, kind, urlFor, young, onSave, onEditCover, onClose }) => {
   const book = doc.book;
   // The lines the page prints now, the software's included, so the box never opens empty over words the person can see.
   const printed = creditLinesOf(doc).map((l) => l.text).join('\n');
@@ -164,6 +166,7 @@ export const PlateEditor: React.FC<{
           <label className="block">
             <span className="font-medium">Credits</span>
             <span className="block text-[12px] text-[var(--ds-muted)]">One line each, up to 8 lines of 120 characters.</span>
+            {young && <span className="block text-[12px] text-[var(--ds-muted)]">These lines show on a shared link, so leave your own name out.</span>}
             <textarea rows={5} value={credits} onChange={(e) => setCredits(e.target.value)} className={field} aria-invalid={tooMany || undefined} />
             {tooMany && <span className={`text-[12px] ${TONE_TEXT.danger}`}>Up to 8 lines of 120 characters.</span>}
           </label>

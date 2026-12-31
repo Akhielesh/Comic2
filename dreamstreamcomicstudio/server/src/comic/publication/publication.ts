@@ -42,6 +42,7 @@ import {
 } from '../../../../shared/comic/publication.js';
 import { canServeToPublic, effectiveRating, isContentRating, safetyStatusOf, type ContentRating, type SafetyStatus } from '../../../../shared/comic/safety.js';
 import { tableReadOn, youngCreatorOf } from '../../../../shared/comic/capabilities.js';
+import { youngPersonIn } from '../../../../shared/comic/voiceDoc.js';
 import { publicFlatsOf } from '../../../../shared/comic/handmade/book.js';
 import { publicCoverOf, publicCoverState, withPublicCover } from '../../../../shared/comic/handmade/publicCover.js';
 import { ensurePublicCover, holdingPublicCovers } from '../handmade/flatten.js';
@@ -1218,9 +1219,10 @@ async function publishComic(ctx: StudioContext, rawReq: PublishRequest): Promise
     copied.push(...extrasWritten);
     const { plan: copiedPlan, copied: audioCopied } = await copyCastAudio(ctx, extrasPlan, have);
     copied.push(...audioCopied);
-    // The maker's typed name stays at home on a young creator's comic, link-only or public. A failed age lookup answers
-    // PG without the young-creator mark, so the ceiling is asked too.
-    const hideAuthor = youngCreatorOf(ctx.caps) || ctx.caps?.ratingCeiling === 'PG';
+    // The maker's typed name stays at home on a young person's comic, link-only or public: the same question the chat asks
+    // before it says so (youngPersonIn: the account, or an age said in this comic). A failed age lookup answers PG without
+    // the young-creator mark, so the ceiling is asked too.
+    const hideAuthor = youngPersonIn(youngCreatorOf(ctx.caps), doc) || ctx.caps?.ratingCeiling === 'PG';
     const plan: SnapshotPlan = { ...copiedPlan, publicationId, publishedAt: now, rev: doc.rev, ...(hideAuthor ? { hideAuthor: true as const } : {}) };
     const snapshot = buildSnapshot(prepared, plan);
 

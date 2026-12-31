@@ -28,7 +28,7 @@ describe('photo owners', () => {
     expect(photoOwnerLabel(doc, 'u/1/ref/inbox/waiting.webp')).toBeNull();
     expect(photoOwnerLabel(doc, 'u/1/ref/nowhere.webp')).toBeNull();
     const styled = { ...doc, style: { ...doc.style, refs: [photo('u/1/ref/maya1.webp')] } };
-    expect(photoOwnerLabel(styled, 'u/1/ref/maya1.webp')).toBe('Style +1');
+    expect(photoOwnerLabel(styled, 'u/1/ref/maya1.webp')).toBe('Look +1');
   });
 
   it('assignPhotoOps adds a message photo, moves an inbox photo, and creates a new character once', () => {
@@ -73,7 +73,7 @@ describe('UserBubble — sent photos', () => {
     render(<UserBubble text="" attachments={[photo('u/1/ref/a.webp'), photo('u/1/ref/b.webp')]} urlFor={studio.urlFor} studio={studio} />);
     fireEvent.click(screen.getByRole('button', { name: 'Photo 2 is unassigned. Assign it' }));
     expect(screen.getByRole('menu', { name: "Who's in this photo?" })).toBeInTheDocument();
-    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitemradio', { name: /Art style reference/ }));
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitemradio', { name: /A picture for the look/ }));
     expect((studio.patch.mock.calls[0][0] as DocOp[]).map((o) => (o as { ref?: { path: string } }).ref?.path)).toEqual(['u/1/ref/b.webp']);
     fireEvent.click(screen.getByRole('button', { name: /Unassigned · Assign 2/ }));
     expect(screen.getByRole('menu', { name: "Who's in these 2 photos?" })).toBeInTheDocument();

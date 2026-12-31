@@ -111,7 +111,7 @@ describe('the plan card', () => {
     const studio = show({ ...doc, planInputHash: 'the plan before the pick' });
     const again = screen.getByRole('button', { name: /^Write the pages again this way · / });
     fireEvent.click(again);
-    await waitFor(() => expect(studio.act).toHaveBeenCalledExactlyOnceWith({ type: 'plan_pages', replaces: true, quotedUsd: expect.any(Number) }));
+    await waitFor(() => expect(studio.act).toHaveBeenCalledExactlyOnceWith({ type: 'plan_pages', replaces: true, quotedUsd: expect.any(Number), of: '' }));
   });
 
   it('a plan from before story shapes shows no pace', () => {
