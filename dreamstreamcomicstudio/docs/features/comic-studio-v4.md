@@ -511,6 +511,9 @@ is deterministic and free, and each idea it can show carries edits the planner a
 - **When**: when the person asks ("what would you change?"). A plan that just landed leaves one chip with those words, when
   there is something to say. Never by itself, never on a timer, never with a question open.
 - Typing an idea's name makes the change before the Director says a word.
+- The ideas are about the **plan**: the Director read the pages' plan and words, not the drawings, and is told never to say
+  it looked at them (an instruction to the model; the card's own reasons come from code). What is wrong with the drawn
+  pages is the review's answer (§ 6.11, In the chat).
 - The Director's prompt asks for a point of view: after a plan or a big change, one sentence on what works and one
   specific alternative.
 
@@ -1325,9 +1328,52 @@ and a "Review my comic first (free)" link in the Library confirm open a full-scr
   it really fills). A book whose own pages are landscape gets one book note instead ("This book's pages are landscape…",
   `bookShapeProof`), never one per page. A page lettered in the art gets only the layout checks.
 
+**In the chat** (`shared/comic/bookReview.ts`, `shared/comic/reviewAsk.ts`, `server/src/comic/review.ts`,
+`components/comicstudio/conversation/cards/review/`). "Review my comic", "any problems with my comic?" or "what's wrong
+with my comic?" gets its answer at once and free, with no model call: "I went through your 12 pages. 3 things to look
+at." and one card under it.
+
+- **The card** (`review`) goes page by page: a small picture, the fault in plain words, one button. The button is the
+  note's free fix where there is one, else "Fix panel 2" (that panel's Panel sheet on its Fix tab, where each fix shows
+  its price and starts only on a tap), else "Open page 4". Pages that changed since they were drawn and a cover that is
+  out of date are lines too. One and the same small fault on more than three pages (the look changed, letters that are
+  small on a phone) is one line for all of them. Notes about the plan that no reader can see, and the note about a
+  landscape book, stay in the whole review. **See the whole review** opens the full screen above, over the studio.
+- **A line leaves by itself** once its fault is gone or was set aside. The card stores the notes' keys, never their words:
+  what it says, its page numbers and its buttons are read from the comic as it is now. A page drawn again brings its new
+  check's notes. A page that is being drawn, or whose new drawing failed, is said as that, never taken for fixed. When a
+  free fix ran and the check still notes it, the line's button becomes "Open page 4".
+- **A long book stays short:** more than six lines open as the five most serious, with "Show all 40". A card holds at most
+  60; the sentence says so when there are more.
+- **Nothing found** is said as what it is: "My checks found nothing to fix. They are the notes made when each page was
+  drawn; I did not look at the pictures again.", with one chip, "Look closer at page 1". Drawn pages without a check of
+  their own are named, and are looked at first; when no page has one, a list says so too. Notes the person set aside are
+  said as set aside ("My checks noted 2 things, now set aside, and nothing else."), never as nothing found.
+- **Where it sits:** in the route, right before the Book card's own free answer and behind the same safety screen. It adds
+  two messages and changes nothing else, so an open approval stays open and a drawing goes on. It answers with a page open
+  too. A message with an attachment, or one that asks for more than the review, goes to the Director. The words it knows
+  are English; any other wording goes to the Director as before.
+- **A complaint** in the person's own words ("the dog changes colour from page to page", "page 3 looks wrong") goes to the Director, and the
+  same card comes with the reply, about the pages they named or the page they have open. The page doctor's ideas, the
+  one-line NOTICED remark and a Book card offered on the side stay out of that reply.
+  - **Held by code:** a complaint without a clear order to draw gives the turn no right to draw, so any paid step the
+    Director tries waits for Approve. `drawIntentOf` (`server/src/comic/replies.ts`) reads `bookComplaint` itself, so what
+    brings the card never spends ("page 1 is too dark again", "this page is a mess, make it nice"). The card is there whatever the model writes, also when the model fails, and its
+    lines, page numbers and buttons come only from the stored checks. When the model writes nothing, the studio says the
+    fault back itself.
+  - **Instruction only:** that the Director's own sentence says the fault back, offers one fix and asks no menu question
+    (rule 6 and a note on the turn). Nothing in code checks that sentence. The words of a story can read as a complaint
+    ("her dog is missing"): the note tells the Director to go on with the story then; the card still comes.
+- **Beside it:** the review is the main view of its reply. An open Approve comes first and pictures being drawn may join;
+  every other card folds. It settles on the person's next message or a newer review ("Review · found 3 things"), not on
+  what the studio posts. It shows no price, on an allowance or on an own key; the panel's fixes show theirs in the
+  viewer's own terms.
+- A comic saved before this card opens unchanged, and an older tab or the app leaves the card out and shows the words.
+
 `Settings.notes` (`shared/comic/noteQuiet.ts`: `dismissed` and `snoozed` key → hash, `muted` keys; at most 120 each)
 is absent on every older comic, normalized on read, sanitized in the settings patch (null clears it) and undone with
-the settings op. In the gallery: "Review my comic" (the notes card, wide and at 320 px). QA scene: `review`.
+the settings op. In the gallery: "Review my comic" (the notes card, wide and at 320 px, and the chat's card: short, long and
+with nothing noted). QA scene: `review`.
 
 ## 7. Client modules (`components/comicstudio/`)
 `ComicStudio.tsx` (shell), `useStudio.ts` (state + stream), `studioApi.ts`,

@@ -36,6 +36,7 @@ import { normalizeComicResearch, type ComicResearchResults } from './research.js
 import { normalizeCreditCard, type CreditCard } from './credit.js';
 import { normalizeReceipt, type Receipt } from './receiptDoc.js';
 import { normalizeIdeasCard, normalizeStructureCard, normalizeVariationsCard, type IdeasCard, type StructureChangeCard, type VariationsCard } from './structure/card.js';
+import { normalizeReviewCard, type ReviewCard } from './review/card.js';
 // --- history (versions plan §3.3; H0): type-only, so doc.ts stays the dependency root ---
 import type { HistoryCard } from './history/types.js';
 // --- Pro Edit (master plan §2.3; PE-0): the dependency-free shape modules (no registry, no catalogue, no generator code
@@ -2244,7 +2245,9 @@ export type Card =
   // lay out a page, and what the Director would change.
   | StructureChangeCard
   | VariationsCard
-  | IdeasCard;
+  | IdeasCard
+  // "What is wrong with my comic?" (review/card.ts): the studio's own checks as note keys; the words are read live.
+  | ReviewCard;
 
 /**
  * "Panel 2 on page 3 redrawn" in the chat (VIS-5; docs/features/direct.md § The Director in pictures): a panel redraw the
@@ -4188,8 +4191,8 @@ const normalizeCards = (cards: unknown): Card[] | undefined => {
       }
       if (stableStringify(next) !== stableStringify(card)) changed = true;
       out.push(next);
-    } else if (isObject(card) && ['structure_change', 'variations', 'ideas'].includes((card as { type: string }).type)) {
-      const next = normalizeStructureCard(card) ?? normalizeVariationsCard(card) ?? normalizeIdeasCard(card);
+    } else if (isObject(card) && ['structure_change', 'variations', 'ideas', 'review'].includes((card as { type: string }).type)) {
+      const next = normalizeStructureCard(card) ?? normalizeVariationsCard(card) ?? normalizeIdeasCard(card) ?? normalizeReviewCard(card);
       if (!next) {
         changed = true;
         continue;

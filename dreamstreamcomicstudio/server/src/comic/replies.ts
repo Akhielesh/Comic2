@@ -42,6 +42,7 @@ import { formatUsd, type ImageJobKind } from '../../../shared/comic/models.js';
 import { coverNeedsDraw, estimateDocJobs, pageTargets } from '../../../shared/comic/plan.js';
 import { writeAgainOf } from '../../../shared/comic/planAsk.js';
 import { NEGATED_DRAW_RE, PRICE_QUESTION_RE } from '../../../shared/comic/spendWords.js';
+import { bookComplaint } from '../../../shared/comic/reviewAsk.js';
 import { letteringPresetName, ownLooks, pinnedBalloons, pinnedLabel } from './decided.js';
 import type { DirectorTurn } from './tools.js';
 import type { Voice } from '../../../shared/comic/voice.js';
@@ -111,6 +112,10 @@ const FEEDBACK_RE =
 /** A clear order to draw: the verb opens a part of the message, or follows a polite word. Never "the way you draw him". */
 const DRAW_ORDER_RE =
   /(?:^|[.,;:!?\n]\s*|\b(?:please|and|then|so|just|now|also|instead|but|lets|let'?s|(?:can|could|would|will) you|want you to|need you to)\s+)(?:(?:please|just|now)\s+)?(?:re-?draw|draw|re-?render|render|paint|illustrate|re-?generate|generate|redo|re-?do|start (?:over|drawing)|keep drawing|go ahead|do it|go for it|finish it|try (?:it )?again|another (?:take|version|one|try|go)|(?:give me |do |make )?(?:a |an )?(?:new|different|another) (?:take|version|drawing|try|one))\b|\bfrom scratch\b/i;
+/** "make page 3 again, it is too dark": the thing to make again is named, so it is an order beside a complaint. */
+const MAKE_AGAIN_RE = /\b(?:make|do|create) (?:(?:page|panel) \d+|(?:the|this|that) (?:page|panel|cover|picture)|it|them|this|that) (?:again|over)\b/i;
+/** "Page 2 has six fingers again" tells what is there; "page 2 again, please" asks for it. */
+const STATED_AGAIN_RE = /\b(?:is|are|was|were|has|have|had|got|gets?|looks?|came|turned|lost|forgot|keeps?|isn'?t|aren'?t|doesn'?t|don'?t)\b[^.?!]*\bagain\b/i;
 
 export type DrawIntent = 'explicit' | 'redraw' | 'none';
 
@@ -129,7 +134,11 @@ export function drawIntentOf(text: string): DrawIntent {
   // A complaint alone never starts a drawing, whatever words it shares with one ("the boat is wrong again on page 2", "make
   // the book consistent, it looks random"): what the reply offers for it waits for a yes.
   if ((COMPLAINT_RE.test(t) || FEEDBACK_RE.test(t)) && !DRAW_ORDER_RE.test(t) && (FEEDBACK_RE.test(t) || !DRAW_RE.test(t))) return 'none';
+  // The review's card reads complaints with a wider list (reviewAsk.ts: "too dark", "cut off", "a mess"). What it hears as
+  // one never spends either, so the card and the money always go by the same words.
+  if (bookComplaint(text, 8000) && !DRAW_ORDER_RE.test(t) && !MAKE_AGAIN_RE.test(t)) return 'none';
   const asks = DRAW_RE.test(t);
+  if (!asks && STATED_AGAIN_RE.test(t) && !DRAW_ORDER_RE.test(t) && !MAKE_AGAIN_RE.test(t) && !REDRAW_RE.test(t.replace(/\bagain\b/gi, ' '))) return 'none';
   if (REDRAW_RE.test(t) && (asks || /\b(page|cover|sheet|panel|it|them|this|that)\b/i.test(t))) {
     // "the cover is bad" is feedback; "the cover is bad, redo it" asks for a new take.
     return 'redraw';

@@ -74,6 +74,7 @@ import { logger } from '../lib/logger.js';
 import { simpleDelegationOf } from '../comic/simpleStart.js';
 import { offerOpen } from '../../../shared/comic/workPlan.js';
 import { answerWithBook, refreshOfferedBook } from '../comic/workPlan.js';
+import { answerWithReview } from '../comic/review.js';
 import { bookChangeAbout, logPickedChange, pickedWhileBookOffered } from '../comic/counters.js';
 import { getAllowanceStatus } from '../services/platformAllowance.js';
 import { consumeAllowanceNotices } from '../services/usageEnforcer.js';
@@ -2250,6 +2251,15 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
       if (offered) {
         if (ctx.spendBlocked) throw new StudioError('FORBIDDEN', ctx.spendBlocked, { status: 403 });
         await offerDirectorDraft(ctx, session, text, offered.card.idea, { again: true });
+        return;
+      }
+    }
+
+    // "Review my comic", "any problems with my comic?": the studio's own checks are the answer, free and at once, also with
+    // a page open beside the chat, a drawing running or an approval waiting (nothing but the two messages is added).
+    if (!resuming && !simpleAsk && !prepared.answer && !attachments.length && screened.decision === 'allow' && !screened.note && text) {
+      if (answerWithReview(ctx, text)) {
+        logger.info('comic_intent_routed', { requestId: req.requestId, projectId: ctx.projectId, kind: 'review' });
         return;
       }
     }
