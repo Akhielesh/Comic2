@@ -2,7 +2,7 @@
   "guard": "overflow",
   "test": "tests/config/overflowGuard.test.ts",
   "note": "Ratchet baseline: per-file, per-token counts of the uses that predate the guard. A file or token not listed must count 0; a count above its entry fails; a count below fails until the entry is lowered. Generated, never typed: UPDATE_BASELINES=1 npx vitest run tests/config/overflowGuard.test.ts lowers it (see README.md).",
-  "totals": { "breakWords": 54, "maxHNoOverflow": 18, "nowrapNoClip": 37, "rawErrorSink": 39, "rawErrorText": 103 },
+  "totals": { "breakWords": 54, "maxHNoOverflow": 18, "nowrapNoClip": 36, "rawErrorSink": 39, "rawErrorText": 103 },
   "files": {
     "App.tsx": { "rawErrorText": 3 },
     "components/AccountSettings.tsx": { "rawErrorText": 10 },
@@ -99,7 +99,6 @@
     "components/common/ErrorBoundary.tsx": { "rawErrorText": 2 },
     "components/connectors/ui.tsx": { "nowrapNoClip": 1 },
     "components/layout/BrandLockup.tsx": { "nowrapNoClip": 1 },
-    "components/layout/NavDropdown.tsx": { "nowrapNoClip": 1 },
     "components/modals/CharacterLibraryModal.tsx": { "rawErrorSink": 1, "rawErrorText": 1 },
     "components/modals/HistoryModal.tsx": { "maxHNoOverflow": 1 },
     "components/modals/ImagePreviewModal.tsx": { "maxHNoOverflow": 2 },

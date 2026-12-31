@@ -56,6 +56,9 @@ describe('launch legal copy', () => {
     expect(cookie).toHaveTextContent(/only while you are signed in on dreamstreamstudio\.ai/i);
     expect(cookie).toHaveTextContent(/which front page to show/i);
     expect(cookie).toHaveTextContent(/no identifier/i);
+    const look = screen.getByText(/ds_look/).closest('p')!;
+    expect(look).toHaveTextContent(/only the look you chose and when, with no identifier/i);
+    expect(look).toHaveTextContent(/set only after you choose a look, or for a look you had already chosen, is renewed when you visit/i);
   });
 
   it('says where your own API keys live: this browser, and encrypted on our servers with your account', () => {

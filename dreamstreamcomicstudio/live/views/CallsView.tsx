@@ -21,6 +21,7 @@ import { Icon } from '../ui/icons';
 import { Avatar, Btn, cx, IconBtn, Segmented, type PushToast } from '../ui/primitives';
 import { CALLS_SEEN_KEY, isMissed } from './callsBadge';
 import { badgeFor, familyMap, loadConfirmed, needsConfirm, recentPeople, saveConfirmed, type FamilyMember } from './calls/people';
+import '../styles/callsPage.css';
 
 const when = (t: number) => {
   const d = new Date(t);

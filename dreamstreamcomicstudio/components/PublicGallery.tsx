@@ -17,7 +17,7 @@ import { Segmented } from './ds/Segmented';
 import { Shelf } from './ds/Shelf';
 import { Skeleton } from './ds/Skeleton';
 import { useReducedMotion } from './ds/useReducedMotion';
-import { useComicTheme } from './comicstudio/useComicTheme';
+import { useLibraryTheme } from './comicstudio/useComicTheme';
 import { useBackLayer } from './comicstudio/mobile/backStack';
 import { GUEST_LIBRARY_HISTORY_KEY, libraryPicks, libraryReads, LIBRARY_HISTORY_CHANGED, MEMBER_ORIGINALS_HISTORY_PREFIX, mergeLibraryReads, type DiscoveryComic } from '../services/libraryDiscovery';
 import { flipLike, likeOf, seedLikes, settleLike, uniqueCards, withLike, type LikeMap, type LikeState } from '../services/libraryLikes';
@@ -187,7 +187,7 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
             window.removeEventListener(LIBRARY_HISTORY_CHANGED, reload);
         };
     }, []);
-    const { theme } = useComicTheme();
+    const theme = useLibraryTheme();
     const reduced = useReducedMotion();
     const [largeText, setLargeText] = useState(isLargeText);
     useEffect(() => {

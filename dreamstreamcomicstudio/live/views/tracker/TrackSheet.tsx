@@ -117,7 +117,7 @@ export function TrackSheet({
       <div className={cx('sheet ts-sheet fade-in', `tone-${meta.tone}`)}>
         <div className="sheet-head">
           <div className="sheet-icon"><Icon name={meta.icon} size={18} /></div>
-          <h2 id="ts-title" className="sheet-title serif" style={{ flex: 1 }}>{item ? `Edit ${meta.label.toLowerCase()}` : meta.label}</h2>
+          <h2 id="ts-title" className="sheet-title heading" style={{ flex: 1 }}>{item ? `Edit ${meta.label.toLowerCase()}` : meta.label}</h2>
           <button type="button" className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="x" size={17} /></button>
         </div>
 

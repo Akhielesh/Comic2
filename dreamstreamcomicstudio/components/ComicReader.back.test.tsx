@@ -36,11 +36,7 @@ vi.mock('./comicstudio/PublicComicReader', async () => {
   };
 });
 vi.mock('./layout/StaticSiteHeader', () => ({
-  StaticSiteHeader: ({ onViewComics }: { onViewComics: () => void }) => (
-    <div data-testid="static-header">
-      <button onClick={onViewComics}>Header library</button>
-    </div>
-  )
+  StaticSiteHeader: () => <div data-testid="static-header" />
 }));
 vi.mock('./layout/LegalMicroLinks', () => ({
   LegalMicroLinks: ({ onOpenPrivacy }: { onOpenPrivacy: () => void }) => (

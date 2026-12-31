@@ -9,7 +9,7 @@ export function SceneSketch({ kind, initial }: { kind: SceneId; initial: string 
     return (
       <div className="scene brb">
         <div className="brb-orb"><span /></div>
-        <div className="brb-title serif" style={{ fontSize: 11 }}>Be right back</div>
+        <div className="brb-title heading" style={{ fontSize: 11 }}>Be right back</div>
       </div>
     );
   }
@@ -72,7 +72,7 @@ export function BrbSlate({ sub }: { sub?: string }) {
   return (
     <div className="viewer-slate">
       <div className="brb-orb" style={{ width: 64, height: 64 }}><span /></div>
-      <div className="vs-title serif">Be right back</div>
+      <div className="vs-title heading">Be right back</div>
       {sub && <div className="vs-sub">{sub}</div>}
     </div>
   );

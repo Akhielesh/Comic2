@@ -17,9 +17,12 @@ import { STREAM_HOST_ON, screenOfHash } from '@/shared/streamHost';
 import { ON_STREAM_HOST } from '../../host';
 import { Icon } from '../../ui/icons';
 import { LiveLegalLinks } from '../../ui/legalLinks';
-import { StreamStudioLogo, StreamStudioMark } from '../../ui/logo';
-import { Avatar, Btn, type PushToast } from '../../ui/primitives';
+import { StreamStudioMark } from '../../ui/logo';
+import { Avatar, Btn, IconBtn, type PushToast } from '../../ui/primitives';
+import { StudioSwitch } from '../../components/StudioSwitch';
+import { flipLook, useLiveTheme } from '../../theme';
 import { askForCode } from './StepUp';
+import { bootLineStyles } from '../../bootSplash';
 import './account.css';
 
 export type GateScreen = Exclude<Gate, 'open'>;
@@ -51,12 +54,20 @@ export function SignInGate({ gate, view, finishing, push }: {
   return <SignIn view={view} />;
 }
 
+/**
+ * The same layout as live.html's boot splash (its .boot-* rules), so the boot splash hands over to
+ * this one without anything moving: the mark, the wordmark, the progress line, which carries on
+ * from the boot splash's (live/bootSplash.ts), and the line that says what's happening.
+ */
 function GateSplash({ finishing }: { finishing?: boolean }) {
+  const [line] = useState(bootLineStyles);
   return (
-    <main className="gate-page" aria-busy="true">
-      <div className="gate-splash" role="status">
-        <span aria-hidden="true"><StreamStudioMark size={44} /></span>
-        <span className="gate-splash-text">{finishing ? 'Finishing sign-in…' : 'Checking your account…'}</span>
+    <main className="gate-page boot-page" aria-busy="true">
+      <div className="boot">
+        <span className="boot-mark" aria-hidden="true"><StreamStudioMark size={44} /></span>
+        <span className="boot-word" aria-hidden="true">Stream <span>Studio</span></span>
+        <span className="boot-bar" aria-hidden="true" style={line.bar}><i style={line.sweep} /></span>
+        <p className="boot-note gate-splash-text" role="status">{finishing ? 'Finishing sign-in…' : 'Checking your account…'}</p>
       </div>
     </main>
   );
@@ -65,16 +76,21 @@ function GateSplash({ finishing }: { finishing?: boolean }) {
 /** The card every gate screen shares. Focus lands on its heading (unless a sheet already has it). */
 function GatePage({ title, children, linkNote = true }: { title: string; children: React.ReactNode; linkNote?: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const dark = useLiveTheme() === 'dark';
   useEffect(() => {
     const active = document.activeElement;
     if (active instanceof HTMLElement && active.closest('[role="dialog"]')) return;
     heading.current?.focus({ preventScroll: true });
   }, []);
   return (
-    <main className="gate-page" aria-labelledby="gate-title">
-      <div className="card card-pad gate-card">
-        <div className="gate-brand"><StreamStudioLogo /></div>
-        <h1 id="gate-title" ref={heading} tabIndex={-1} className="serif">{title}</h1>
+    <div className="gate-page">
+      {/* The studio menu and the look, where every other studio has them: nobody is stuck here without an account. */}
+      <header className="gate-top">
+        <StudioSwitch />
+        <IconBtn name={dark ? 'sun' : 'moon'} label={dark ? 'Light mode' : 'Dark mode'} onClick={flipLook} />
+      </header>
+      <main className="card card-pad gate-card" aria-labelledby="gate-title">
+        <h1 id="gate-title" ref={heading} tabIndex={-1} className="heading">{title}</h1>
         {children}
         {linkNote && (
           <p className="gate-links">
@@ -85,13 +101,13 @@ function GatePage({ title, children, linkNote = true }: { title: string; childre
             </span>
           </p>
         )}
-      </div>
+      </main>
       <div className="gate-foot">
         {/* The main front page's escape hatch (?home=1): the bare '/' sends a browser without the member hint to Comic Studio. */}
         <a href={mainAppUrl('/?home=1')}>DreamStream home</a>
         <LiveLegalLinks compact />
       </div>
-    </main>
+    </div>
   );
 }
 
@@ -139,7 +155,7 @@ function NeedsCode({ push }: { push: PushToast }) {
   return (
     <GatePage title="One more step">
       <div className="gate-who">
-        <Avatar name={name || account.email || 'You'} size={36} />
+        <Avatar name={name || account.email || 'You'} size={36} self />
         <div className="gate-who-text">
           <span className="faint">Signed in as</span>
           <b>{name || account.email || 'your DreamStream account'}</b>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { button, codeBadge, featureCard, infoBox, linkFallback, wrapHtml } from './layout.js';
+import { MARK_ICON } from '../brand/icons.js';
 import { DEFAULT_BRAND } from './theme.js';
 
 const brand = DEFAULT_BRAND;
@@ -38,21 +39,23 @@ describe('responsive email envelope', () => {
 
 describe('DreamStream product identity', () => {
   it('draws the product lockup with the same manifest artwork and live text as the app header', async () => {
-    const { default: suiteManifest } = await import('../../public/app.webmanifest?raw');
-    const { default: comicsManifest } = await import('../../public/comics.webmanifest?raw');
-    const suiteIcons = JSON.parse(suiteManifest).icons.map((icon: { src: string }) => icon.src);
-    const comicIcons = JSON.parse(comicsManifest).icons.map((icon: { src: string }) => icon.src);
+    const manifestIcons = (raw: string) => JSON.parse(raw).icons.map((icon: { src: string }) => icon.src);
+    const suiteIcons = manifestIcons((await import('../../public/app.webmanifest?raw')).default);
+    const comicIcons = manifestIcons((await import('../../public/comics.webmanifest?raw')).default);
+    const streamIcons = manifestIcons((await import('../../public/stream.webmanifest?raw')).default);
     for (const [productName, label, icons] of [
       ['DreamStream Studio', 'DreamStream Studio', suiteIcons],
       ['Comic Studio', 'Comic Studio', comicIcons],
-      ['Stream Studio', 'Stream Studio', suiteIcons]
+      ['Stream Studio', 'Stream Studio', streamIcons],
+      ['Chat Studio', 'Chat Studio', [MARK_ICON.chat.png]]
     ] as const) {
       const doc = new DOMParser().parseFromString(wrapHtml({
         brand: { ...brand, productName, appUrl: 'https://preview.example.test/live' }, preheader, content: ''
       }), 'text/html');
       const lockup = doc.querySelector('.ds-head a')!;
       const mark = lockup.querySelector('img')!;
-      expect(icons).toContain(new URL(mark.src).pathname);
+      expect(new URL(mark.src).origin).toBe(DEFAULT_BRAND.appUrl);
+      expect(icons).toContain(mark.src.slice(DEFAULT_BRAND.appUrl.length));
       expect(mark.width).toBe(32);
       expect(mark.height).toBe(32);
       mark.remove();
@@ -101,8 +104,7 @@ it('selects the masthead at the shared dispatch entry point across templates, gr
       const home = doc.querySelector<HTMLAnchorElement>('.ds-head a')!;
       expect(new URL(home.href).href).toBe('https://comics.dreamstreamstudio.ai/');
     }
-    expect(doc.querySelector('.ds-head img')?.getAttribute('src')).toBe(
-      DEFAULT_BRAND.appUrl + '/icons/' + (studio === 'Comic' ? 'comics-192.png' : 'app-192.png')
-    );
+    const mark = ({ Comic: 'comic', Stream: 'stream', Chat: 'chat', DreamStream: 'main' } as const)[studio];
+    expect(doc.querySelector('.ds-head img')?.getAttribute('src')).toBe(DEFAULT_BRAND.appUrl + MARK_ICON[mark].png);
   }
 });

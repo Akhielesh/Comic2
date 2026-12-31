@@ -2,7 +2,7 @@ import { MAX_INLINE_ATTACHMENT_CHARS } from '../../shared/attachmentLimits';
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Box, Code2, Loader2, Map as MapIcon, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, PlayCircle, X } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { initTheme, syncThemeColorMeta } from '../../services/theme';
+import { initTheme } from '../../services/theme';
 import { getLockedChatModel, getShowChatModelSelector, onAppSettingsChanged } from '../../services/appSettings';
 import { applyLockedChatModel } from '../../services/chatModelResolve';
 import { hasVoiceEntry, takeVoiceEntry } from '../../services/voiceEntry';
@@ -111,6 +111,7 @@ export const StudioViewHeader: React.FC<{
   compactMeter: boolean;
 }> = ({ title, sidebarOpen, onToggleSidebar, sidebarFoldsItself = false, compactMeter }) => (
   <div className={`relative z-20 flex min-w-0 items-center gap-2 sm:gap-3 px-3 sm:px-4 py-3 border-b border-[var(--ds-hairline)] ${GLASS}`}>
+    <StudioMarkSwitcher place="chat" className="md:hidden" />
     {sidebarFoldsItself ? null : (
       <button
         onClick={onToggleSidebar}
@@ -143,6 +144,7 @@ import type { CommandPaletteProps } from './CommandPalette';
 import type { CommandContext } from './commandActions';
 import { exportChat } from './exportChat';
 import { requestComicFromChat } from '../../services/chatComicLink';
+import { StudioMarkSwitcher } from '../nav/StudioSwitcher';
 import { loadThemePreference, setThemePreference } from '../../services/theme';
 import { voiceInputSupported } from '../../hooks/useDictation';
 import { useFormFactor } from '../comicstudio/mobile/useFormFactor';
@@ -168,6 +170,7 @@ import type { ModelSourceId } from '../../services/modelSelection';
 import { listAllMcpServers, getMcpServersByIds, onMcpServersChanged } from '../../services/mcpServers';
 import { recordToolEvents } from '../../services/toolAnalytics';
 import { captureError, captureEvent } from '../../services/telemetry';
+import { inAppWebView } from '../../services/appHost';
 import type { McpServerConfig } from '../../apiTypes';
 import {
   branchSession,
@@ -669,14 +672,9 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     const d = readComposerDraft({ owner: draftOwner, surface: 'chat', id });
     return !!(d.text.trim() || d.attachments.length || d.lost.length);
   };
-  // Apply the persisted light/dark theme to <html> as soon as the studio mounts,
-  // and take it off again when leaving so the rest of the app stays light.
+  // Apply the saved look as soon as the studio mounts. Leaving keeps it: the look belongs to the whole app.
   useEffect(() => {
     initTheme();
-    return () => {
-      document.documentElement.classList.remove('dark');
-      syncThemeColorMeta();
-    };
   }, []);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   // The newest session list, readable synchronously (CHAT-0, bug B4). Every change to the list goes
@@ -834,13 +832,13 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   // Open beside the page, the sidebar has its own button to fold it; the page's header then needs no second one.
   const sidebarFoldsItself = sidebarOpen && isDesktop;
   const sidebarControl = sidebarFoldsItself ? undefined : (
-    <button
+    <><StudioMarkSwitcher place="chat" className="md:hidden" /><button
       onClick={() => setSidebarOpen((v) => !v)}
       className={`${CONTROL_BTN} p-2 sm:p-1.5 tap-target shrink-0`}
       title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
     >
       {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
-    </button>
+    </button></>
   );
   const panelOverAll = Boolean(panel && (!isDesktop || panelFullscreen));
   const dialogOpen = showModelPicker || Boolean(projectModal) || Boolean(settingsTab) || paletteOpen || panelOverAll;
@@ -2346,7 +2344,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     onNewProject: () => setProjectModal({ editing: null }),
     onEditProject: (project: ChatProject) => setProjectModal({ editing: project }),
     onDeleteProject: handleDeleteProject,
-    onEditMemory: handleEditMemory,
+    // Settings would open behind the drawer. (The app keeps what it has until its side asks: docs/ios/COORDINATION.md.)
+    onEditMemory: () => { handleEditMemory(); if (!inAppWebView()) closeOnMobile(); },
     onBack,
     onOpenSearch: () => { setPaletteOpen(true); closeOnMobile(); },
     onOpenLibrary: () => { setView('library'); closeOnMobile(); },

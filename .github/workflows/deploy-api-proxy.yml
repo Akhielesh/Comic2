@@ -88,6 +88,14 @@ jobs:
         working-directory: dreamstreamcomicstudio/api-proxy
         run: node scripts/prepareDeploy.mjs
 
+      # The web app first: the e-mails sent from here name its icons (docs/design/brand.md). Icons never hold a release
+      # back: when the time is up this warns and the deploy goes on. A run started by hand does not wait.
+      - name: Wait for the web app to serve the same marks
+        if: github.event_name == 'push'
+        continue-on-error: true
+        timeout-minutes: 12
+        run: node dreamstreamcomicstudio/scripts/ci/waitForMarks.mjs
+
       - name: Test the release readiness gate
         run: node --test dreamstreamcomicstudio/api-proxy/scripts/waitForReleaseReadiness.node-test.mjs
 

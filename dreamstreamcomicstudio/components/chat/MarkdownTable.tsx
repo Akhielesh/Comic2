@@ -1,11 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowUpDown, ArrowUp, ArrowDown, Search, Copy, Check, BarChart3 } from 'lucide-react';
+import { cn } from '../../lib/utils';
+import { TONE_FILL, TONE_TEXT } from './studioDesign';
+import { LONG_TEXT, barSpan, compareCells, describeColumn, isFigure, isMissing, labelColumn, readNumber } from './tableColumns';
 
 // react-markdown hands component renderers the underlying hast `node`. We pull the
 // table's headers and rows out of it so we can render an interactive data grid —
-// column sort, free-text filter, numeric-aware alignment + in-cell magnitude bars,
-// CSV copy, and pagination — instead of a static table. Inline emphasis is flattened
-// to text for sort/search; links are preserved for display.
+// column sort, free-text filter, numeric-aware alignment, CSV copy, and pagination —
+// instead of a static table. Inline emphasis is flattened to text for sort/search;
+// links are preserved for display.
+//
+// tableColumns.ts decides what a column holds. Only a change (+3%, -1.2) is coloured, green up
+// and red down; every other number is ink. Bars are asked for (Show bars), start at zero, and
+// say what they mean in a line under the table.
 //
 // Styled as a macOS list view: rounded hairline container, sticky hairline header,
 // tabular-nums right-aligned numbers, hover row tint, hairline dividers (no zebra).
@@ -15,16 +22,21 @@ interface Cell {
   href?: string;
 }
 
+/** A footnote's little number (remark-gfm: a link to #user-content-fn-1). */
+const isFootnote = (node: any): boolean => node?.tagName === 'a' && /^#(?:user-content-)?fn/.test(String(node.properties?.href ?? ''));
+
 const nodeText = (node: any): string => {
   if (!node) return '';
   if (node.type === 'text') return node.value || '';
+  // Set apart, or a 12 with footnote 1 reads as 121.
+  if (isFootnote(node)) return ` [${(node.children ?? []).map(nodeText).join('')}]`;
   if (Array.isArray(node.children)) return node.children.map(nodeText).join('');
   return '';
 };
 
 const findHref = (node: any): string | undefined => {
   if (!node || typeof node !== 'object') return undefined;
-  if (node.tagName === 'a' && node.properties?.href) return String(node.properties.href);
+  if (node.tagName === 'a' && node.properties?.href && !isFootnote(node)) return String(node.properties.href);
   if (Array.isArray(node.children)) {
     for (const c of node.children) {
       const h = findHref(c);
@@ -48,67 +60,30 @@ const extractTable = (node: any): { headers: string[]; rows: Cell[][] } => {
   return { headers, rows };
 };
 
-// Numeric-aware comparison: pull a leading number (handles "$1,234", "12%", "-3.4").
-const asNumber = (s: string): number | null => {
-  const m = s.replace(/[$,%\s]/g, '').match(/-?\d+(\.\d+)?/);
-  return m ? Number(m[0]) : null;
-};
-
-const compare = (a: string, b: string): number => {
-  const na = asNumber(a);
-  const nb = asNumber(b);
-  if (na !== null && nb !== null) return na - nb;
-  return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
-};
-
 const DEFAULT_VISIBLE = 12;
 
 export const MarkdownTable: React.FC<{ node?: any; children?: React.ReactNode }> = ({ node, children }) => {
   const { headers, rows } = useMemo(() => extractTable(node), [node]);
   const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<{ col: number; dir: 'asc' | 'desc' } | null>(null);
+  const [sortedBy, setSort] = useState<{ col: number; dir: 'asc' | 'desc' } | null>(null);
   const [showAll, setShowAll] = useState(false);
-  const [showBars, setShowBars] = useState(true);
+  const [showBars, setShowBars] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  // Per-column numeric profile: a column is "numeric" if most non-empty cells parse
-  // as numbers; we keep min/max to scale in-cell magnitude bars. A column that spans
-  // zero (has both negatives and positives) is "diverging" — its bars grow out from a
-  // zero baseline and its numbers are tinted by sign (a delta/% column).
-  const colStats = useMemo(() => {
-    return headers.map((_, ci) => {
-      let numeric = 0;
-      let total = 0;
-      let min = Infinity;
-      let max = -Infinity;
-      for (const r of rows) {
-        const txt = r[ci]?.text ?? '';
-        if (!txt) continue;
-        total++;
-        const n = asNumber(txt);
-        if (n !== null) {
-          numeric++;
-          if (n < min) min = n;
-          if (n > max) max = n;
-        }
-      }
-      const isNumeric = total > 0 && numeric / total >= 0.6;
-      const diverging = isNumeric && min < 0 && max > 0;
-      return { isNumeric, diverging, min, max: max === min ? min + 1 : max };
-    });
-  }, [headers, rows]);
-
-  const hasNumericCol = colStats.some((s) => s.isNumeric);
-  // First column is treated as the row label (emphasised) when it isn't itself numeric.
-  const labelCol = headers.length > 1 && !colStats[0]?.isNumeric;
+  const columns = useMemo(() => headers.map((h, ci) => describeColumn(h, rows.map((r) => r[ci]?.text ?? ''))), [headers, rows]);
+  // Another version of the answer can put a narrower table in this one's place: a sort by a column that is gone is no sort.
+  const sort = sortedBy && sortedBy.col < columns.length ? sortedBy : null;
+  const hasNumbers = useMemo(() => rows.some((r) => r.some((c) => /\d/.test(c.text))), [rows]);
+  const barColumns = columns.filter((c) => c.bars);
+  const barsOn = showBars && barColumns.length > 0;
+  const labelCol = useMemo(() => labelColumn(headers, columns, rows.map((r) => r.map((c) => c.text))), [headers, columns, rows]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const base = q ? rows.filter((r) => r.some((c) => c.text.toLowerCase().includes(q))) : rows;
     if (!sort) return base;
-    const sorted = [...base].sort((ra, rb) => compare(ra[sort.col]?.text || '', rb[sort.col]?.text || ''));
-    return sort.dir === 'desc' ? sorted.reverse() : sorted;
-  }, [rows, query, sort]);
+    return [...base].sort((ra, rb) => compareCells(columns[sort.col], ra[sort.col]?.text ?? '', rb[sort.col]?.text ?? '', sort.dir));
+  }, [rows, query, sort, columns]);
 
   const visible = showAll ? filtered : filtered.slice(0, DEFAULT_VISIBLE);
 
@@ -136,7 +111,7 @@ export const MarkdownTable: React.FC<{ node?: any; children?: React.ReactNode }>
 
   return (
     <div className="my-2 not-prose">
-      {(showSearch || hasNumericCol) && (
+      {(showSearch || hasNumbers) && (
         <div className="mb-1.5 flex flex-wrap items-center gap-2">
           {showSearch && (
             <div className="relative max-w-xs flex-1">
@@ -153,18 +128,13 @@ export const MarkdownTable: React.FC<{ node?: any; children?: React.ReactNode }>
             {query ? `${filtered.length} of ${rows.length}` : `${rows.length} rows`}
           </span>
           <div className="ml-auto flex items-center gap-1">
-            {hasNumericCol && (
+            {barColumns.length > 0 && (
               <button
                 onClick={() => setShowBars((v) => !v)}
-                aria-pressed={showBars}
-                title="Toggle magnitude bars"
-                className={`flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-semibold transition-colors duration-200 ${
-                  showBars
-                    ? 'border-[var(--ds-hairline)] bg-[var(--ds-well-strong)] text-[var(--ds-ink)]'
-                    : 'border-[var(--ds-hairline)] text-[var(--ds-muted)] hover:bg-[var(--ds-well)] hover:text-[var(--ds-ink)]'
-                }`}
+                className="flex items-center gap-1 rounded-md border border-[var(--ds-hairline)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--ds-muted)] transition-colors duration-200 hover:bg-[var(--ds-well)] hover:text-[var(--ds-ink)]"
               >
-                <BarChart3 className="h-3 w-3" />
+                <BarChart3 className="h-3 w-3" aria-hidden />
+                {barsOn ? 'Hide bars' : 'Show bars'}
               </button>
             )}
             <button
@@ -188,12 +158,12 @@ export const MarkdownTable: React.FC<{ node?: any; children?: React.ReactNode }>
                 const active = sort?.col === i;
                 const Icon = !active ? ArrowUpDown : sort!.dir === 'asc' ? ArrowUp : ArrowDown;
                 return (
-                  <th key={i} className="!border-0 bg-[var(--ds-well)] !p-0">
+                  <th key={i} aria-sort={!active ? undefined : sort!.dir === 'asc' ? 'ascending' : 'descending'} className="!border-0 bg-[var(--ds-well)] !p-0">
                     <button
                       onClick={() => toggleSort(i)}
                       className={`flex w-full items-center gap-1 px-3 py-2 text-[length:var(--ds-text-xs)] font-semibold transition-colors duration-200 ${
                         active ? 'text-[var(--ds-ink)]' : 'text-[var(--ds-muted)] hover:text-[var(--ds-ink)]'
-                      } ${colStats[i].isNumeric ? 'justify-end text-right' : 'text-left'}`}
+                      } ${columns[i].kind === 'text' ? 'text-left' : 'justify-end text-right'}`}
                       title="Sort"
                     >
                       <span className="truncate">{h}</span>
@@ -209,51 +179,48 @@ export const MarkdownTable: React.FC<{ node?: any; children?: React.ReactNode }>
               <tr key={ri} className="group/row transition-colors duration-200 hover:bg-[var(--ds-well)]">
                 {headers.map((_, ci) => {
                   const cell = row[ci];
-                  const stat = colStats[ci];
-                  const n = stat.isNumeric ? asNumber(cell?.text ?? '') : null;
-                  const span = stat.max - stat.min || 1;
-                  // Unipolar: fraction of the column range. Diverging: a segment between
-                  // the zero baseline and the value, anchored at whichever is left.
-                  const pct = n !== null ? Math.max(0, Math.min(1, (n - stat.min) / span)) : 0;
-                  const zeroPos = stat.diverging ? Math.max(0, Math.min(1, (0 - stat.min) / span)) : 0;
-                  const barLeft = stat.diverging ? Math.min(zeroPos, pct) : undefined;
-                  const barWidth = stat.diverging ? Math.abs(pct - zeroPos) : pct;
-                  const signed = stat.diverging && n !== null;
-                  const tone = signed ? (n! > 0 ? 'text-[var(--ds-success-text)]' : n! < 0 ? 'text-[var(--ds-danger-text)]' : 'text-[var(--ds-ink)]') : '';
+                  const text = cell?.text ?? '';
+                  const column = columns[ci];
+                  const words = column.kind === 'text';
+                  const figure = !words && isFigure(text, column);
+                  const n = column.kind === 'measure' || column.kind === 'change' ? readNumber(text, column)?.value ?? null : null;
+                  const tone = column.kind !== 'change' || !n ? 'neutral' : n > 0 ? 'success' : 'danger';
+                  const bar = barsOn && column.bars && n !== null ? barSpan(column, n) : null;
                   return (
                     <td
                       key={ci}
-                      className={`relative !border-x-0 !border-b-0 !border-t !bg-transparent !px-3 !py-2 align-top ${
-                        stat.isNumeric ? `!text-right tabular-nums ${tone || 'text-[var(--ds-ink)]'} font-medium` : ''
-                      } ${ci === 0 && labelCol ? 'font-medium text-[var(--ds-ink)]' : !stat.isNumeric ? 'text-[var(--ds-muted)]' : ''}`}
-                    >
-                      {/* Magnitude bar — a clean 3px footer that never fights the number. */}
-                      {showBars && n !== null && (
-                        <span
-                          className={`pointer-events-none absolute bottom-0 h-[3px] rounded-full ${
-                            signed
-                              ? n! >= 0
-                                ? 'bg-[color:color-mix(in_srgb,var(--ds-success)_45%,transparent)]'
-                                : 'bg-[color:color-mix(in_srgb,var(--ds-danger-mark)_45%,transparent)]'
-                              : 'bg-[color:color-mix(in_srgb,var(--ds-accent)_35%,transparent)]'
-                          }`}
-                          style={
-                            stat.diverging
-                              ? { left: `${barLeft! * 100}%`, width: `${Math.max(barWidth * 100, n === 0 ? 0 : 1.5)}%` }
-                              : { right: '0', width: `${Math.max(pct * 100, pct > 0 ? 1.5 : 0)}%` }
-                          }
-                          aria-hidden
-                        />
+                      className={cn(
+                        '!border-x-0 !border-b-0 !border-t !bg-transparent !px-3 !py-2 align-top',
+                        words ? 'text-[var(--ds-muted)]' : '!text-right font-medium tabular-nums text-[var(--ds-ink)]',
+                        tone !== 'neutral' && TONE_TEXT[tone],
+                        ci === labelCol && 'font-medium text-[var(--ds-ink)]',
+                        // A short name stays on one line too: a narrow screen broke "GPT-6.3" at its dash.
+                        ci === labelCol && (text.length > 12 ? 'min-w-28' : 'truncate'),
+                        // A figure stays on one line ("$4 / $20"). A sentence wraps, with room to read it: the card scrolls sideways.
+                        figure && 'truncate',
+                        text.length > LONG_TEXT && !figure && 'min-w-48',
+                        (words ? isMissing(text, 'text') : !figure) && 'font-normal text-[var(--ds-muted)]'
                       )}
-                      <span className="relative">
+                    >
+                      <span>
                         {cell?.href ? (
                           <a href={cell.href} target="_blank" rel="noopener noreferrer" className="text-[var(--ds-accent)] underline-offset-2 transition-colors duration-200 hover:underline">
-                            {cell.text}
+                            {text}
                           </a>
                         ) : (
-                          cell?.text ?? ''
+                          text
                         )}
                       </span>
+                      {bar && (
+                        <span className="pointer-events-none relative ml-auto mt-0.5 block h-[3px] w-16 max-w-full" aria-hidden>
+                          <span
+                            data-table-bar={tone}
+                            className={cn('absolute inset-y-0 rounded-full', TONE_FILL[tone])}
+                            style={{ left: `${bar.left * 100}%`, width: `${bar.width * 100}%` }}
+                          />
+                          {column.low < 0 && <span className="absolute -inset-y-0.5 w-px bg-[var(--ds-ink)]" style={{ left: `${bar.zero * 100}%` }} />}
+                        </span>
+                      )}
                     </td>
                   );
                 })}
@@ -262,6 +229,15 @@ export const MarkdownTable: React.FC<{ node?: any; children?: React.ReactNode }>
           </tbody>
         </table>
       </div>
+
+      {barsOn && (
+        <p className="!mb-0 !mt-1.5 text-xs text-[var(--ds-muted)]">
+          {barColumns.some((c) => c.low < 0)
+            ? 'The longer the bar, the further the number is from zero, compared within its own column. The small line marks zero.'
+            : 'The longer the bar, the bigger the number, compared within its own column.'}
+          {barColumns.some((c) => c.kind === 'change') && ' Green is up, red is down.'}
+        </p>
+      )}
 
       {filtered.length > DEFAULT_VISIBLE && (
         <button

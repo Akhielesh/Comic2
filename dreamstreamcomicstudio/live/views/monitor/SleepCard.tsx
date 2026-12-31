@@ -140,7 +140,7 @@ export function ReportSheet({
         <div className="sheet-head">
           <div className="sheet-icon"><Icon name={r?.kind === 'nap' ? 'sun' : 'moon'} size={18} /></div>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h2 id="rep-title" className="sheet-title serif">{r ? `${r.kind === 'night' ? 'Night' : 'Nap'} report` : 'Sleep report'}</h2>
+            <h2 id="rep-title" className="sheet-title heading">{r ? `${r.kind === 'night' ? 'Night' : 'Nap'} report` : 'Sleep report'}</h2>
             <div className="sheet-sub">{r ? `${new Date(r.start).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', timeZone: tz })}${r.source === 'manual' ? ' · started from your “Asleep” tap' : ' · detected automatically'}` : ' '}</div>
           </div>
           <button type="button" className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="x" size={17} /></button>

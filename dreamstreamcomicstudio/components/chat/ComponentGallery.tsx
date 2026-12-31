@@ -491,13 +491,13 @@ const board: MetricBoardArtifact = {
   ]
 };
 
-const tableMd = `| Model | Params (B) | MMLU | Cost ($/M) |
-|---|---|---|---|
-| Sonnet 4.6 | 175 | 88.7 | 3.00 |
-| Llama 3.1 8B | 8 | 73.0 | 0.06 |
-| Gemini Flash | 32 | 78.9 | 0.15 |
-| GPT-4o mini | 8 | 82.0 | 0.15 |
-| Mixtral 8x7B | 47 | 70.6 | 0.24 |`;
+const tableMd = `| # | Model | Context | MMLU | Since June | Price in / out |
+|---|---|---|---|---|---|
+| 1 | Sonnet 4.6 | 1M | 88.7 | +2.1 | $3 / $15 |
+| 2 | GPT-4o mini | 128K | 82.0 | -0.4 | $0.15 / $0.60 |
+| 3 | Gemini Flash | 1M | 78.9 | +1.3 | $0.10 / $0.40 |
+| 4 | Llama 3.1 8B | 128K | 73.0 | 0 | $0.06 / $0.06 |
+| 5 | Mixtral 8x7B | 32K | 70.6 | not tested | $0.24 / $0.24 |`;
 
 const dataTable: DataTableArtifact = {
   title: 'Watchlist · Megacap tech',

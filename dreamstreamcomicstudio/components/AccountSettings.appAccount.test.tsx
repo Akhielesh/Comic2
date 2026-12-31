@@ -243,7 +243,7 @@ describe('Settings inside any app, and in the browser', () => {
       if (place === 'app') installApp(2, { embedded: true });
       else delete (window as unknown as { webkit?: unknown }).webkit;
       const view = render(<AccountSettings onClose={() => undefined} initialTab="preferences" />);
-      expect(await screen.findByText(`Light, Dark, Paper or System (follows your device), for Comic Studio in this ${place}.`)).toBeInTheDocument();
+      expect(await screen.findByText(`Light, Dark, Paper or System (follows your device), for every DreamStream studio in this ${place}.`)).toBeInTheDocument();
       expect(screen.getByText(`Saved in this ${place}.`)).toBeInTheDocument();
       // With nothing chosen the app's studio follows the device, and the control says so.
       expect(screen.getByRole('radio', { name: place === 'app' ? 'System' : 'Light' })).toHaveAttribute('aria-checked', 'true');

@@ -7,7 +7,12 @@
 // The account, legal and suite views are DreamStream's everywhere. The comics host's first paint is the edge's head
 // (comics-edge/src/brand.ts: the landing "Comic Studio — DreamStream", the Library "Library · Comic Studio"), and
 // these are the same words, so the tab does not change when the app takes over.
+//
+// The tab's icon goes with it: the mark of the studio on screen (docs/design/brand.md).
 
+import { placeMark, placeOfView } from '../components/nav/places';
+import { MARK_ICON } from '../shared/brand/icons';
+import type { MarkId } from '../shared/brand/marks';
 import { stripTabBadge } from './alerts/tabBadge';
 
 export const SUITE_BRAND = 'DreamStream';
@@ -30,6 +35,8 @@ export interface ViewTitleContext {
   profileName?: string | null;
   /** My comics shows its New comic form (the comics workspace's frame says "New comic"). */
   newComic?: boolean;
+  /** The account does not include this view's studio: the page says so, under the mark of the address. */
+  gated?: boolean;
 }
 
 /** Product views: named after the host. */
@@ -89,4 +96,18 @@ export function applyViewTitle(title: string | null, doc: Pick<Document, 'title'
   if (!title || !doc) return;
   if (stripTabBadge(doc.title) === title) return;
   doc.title = title;
+}
+
+/** Put a studio's mark on the tab. The page arrives with its address's own (index.html, comics-edge/src/brand.ts). */
+export function applyTabIcon(mark: MarkId, head: ParentNode | undefined = typeof document === 'undefined' ? undefined : document.head): void {
+  head?.querySelectorAll<HTMLLinkElement>('link[rel="icon"]').forEach((link) => {
+    const href = MARK_ICON[mark][link.type === 'image/svg+xml' ? 'svg' : 'png'];
+    if (link.getAttribute('href') !== href) link.setAttribute('href', href);
+  });
+}
+
+/** The tab for the view on screen: its name, unless the view names the tab itself, and its studio's mark. */
+export function nameTab(view: string, ctx: ViewTitleContext): void {
+  applyViewTitle(viewTitle(view, ctx));
+  applyTabIcon(placeMark(ctx.gated ? null : placeOfView(view, ctx.comicsHost), ctx.comicsHost));
 }

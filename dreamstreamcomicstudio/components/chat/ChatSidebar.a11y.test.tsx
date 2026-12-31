@@ -117,11 +117,11 @@ describe('ChatSidebar keyboard access', () => {
     expect(screen.queryByRole('button', { name: /^edit$/i })).toBeNull();
     expect(document.activeElement).toBe(projectTrigger);
 
-    const account = screen.getByTitle('Account, theme & exit');
+    const account = screen.getByTitle('Account, theme and settings');
     fireEvent.click(account);
-    expect(within(account.parentElement as HTMLElement).getByRole('button', { name: /back to app/i })).toBeTruthy();
+    expect(within(account.parentElement as HTMLElement).getByRole('button', { name: 'Chat settings' })).toBeTruthy();
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('button', { name: /back to app/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Chat settings' })).toBeNull();
     expect(document.activeElement).toBe(account);
   });
 

@@ -1,16 +1,13 @@
 // @vitest-environment jsdom
 // ComicsHeader: the comics host's header is the app's own AppHeader (the studio's header height and glass), with
 // the ink Comic Studio lockup, the right actions per sign-in state, and a compact menu whose rows follow the
-// page (section links on the landing only). ComicsMark: drawn in ink and page tokens, no hex.
+// page (section links on the landing only).
 import React from 'react';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RADIUS_ROUND } from '../chat/studioDesign';
+import { StudioNavProvider } from '../nav/StudioNav';
 import { ComicsHeader, type ComicsHeaderProps } from './ComicsHeader';
-import { ComicsMark } from './ComicsMark';
 import { AccountProvider } from '../account/AccountContext';
 
 afterEach(() => {
@@ -18,8 +15,6 @@ afterEach(() => {
   localStorage.clear();
   document.documentElement.classList.remove('dark', 'ds-no-transitions');
 });
-
-const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 const props = (over: Partial<ComicsHeaderProps> = {}): ComicsHeaderProps => ({
   signedIn: false,
@@ -62,13 +57,13 @@ describe('ComicsHeader', () => {
     }
   });
 
-  it('the lockup names the suite and product beside the canonical DreamStream mark', () => {
-    render(<ComicsHeader {...props()} />);
+  it('Comic Studio’s own mark is home, and the studio menu beside it names the suite and the product', () => {
+    render(<StudioNavProvider value={{ current: 'comics', signedIn: false, staff: false, open: null, goHome: vi.fn(), signIn: vi.fn() }}><ComicsHeader {...props()} /></StudioNavProvider>);
     const home = screen.getByRole('button', { name: 'DreamStream Comic Studio, home' });
-    const visible = (home.textContent ?? '').replace(/\s+/g, ' ').trim();
-    expect(visible).toBe('DreamStream Comic Studio');
-    expect(home.querySelector('img')).toHaveAttribute('src', '/stream-studio.svg');
-    expect(home.getAttribute('aria-label')?.startsWith(visible)).toBe(true);
+    expect(home.querySelector('svg')).toHaveAttribute('data-mark', 'comic');
+    const menu = screen.getByRole('button', { name: 'DreamStream Comic Studio, switch studio' });
+    expect([...menu.querySelectorAll('span span')].map((line) => line.textContent)).toEqual(['DreamStream', 'Comic Studio']);
+    expect(home.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('the lockup is the Comic Studio home link', () => {
@@ -289,26 +284,5 @@ describe('ComicsHeader', () => {
       const ok = b.getAttribute('data-slot') === 'button' || /(?:^|\s)coarse:min-h-\[var\(--ds-density-touch\)\]/.test(b.className);
       expect(ok, b.textContent || b.getAttribute('aria-label') || '').toBe(true);
     }
-  });
-});
-
-describe('ComicsMark', () => {
-  it('draws in ink (currentColor) and the page colour, so it inverts in dark and on the inverse panel', () => {
-    const { container } = render(<ComicsMark size={28} />);
-    const svg = container.querySelector('svg')!;
-    expect(svg).toHaveAttribute('aria-hidden', 'true');
-    expect(svg.getAttribute('class')).toContain('text-[var(--ds-ink)]');
-    expect(svg.querySelector('rect')).toHaveAttribute('fill', 'currentColor');
-    expect(container.innerHTML).toContain('var(--ds-canvas)');
-    expect(container.innerHTML).not.toMatch(/#[0-9a-f]{3,8}\b/i);
-  });
-
-  it('its source keeps no hex (the coloured drawing lives only in public/icons/comics-mark.svg)', () => {
-    expect(readFileSync(path.join(HERE, 'ComicsMark.tsx'), 'utf8')).not.toMatch(/#[0-9a-f]{3,8}\b/i);
-  });
-
-  it('a titled mark is an image with that name', () => {
-    render(<ComicsMark title="Comic Studio" />);
-    expect(screen.getByRole('img', { name: 'Comic Studio' })).toBeInTheDocument();
   });
 });

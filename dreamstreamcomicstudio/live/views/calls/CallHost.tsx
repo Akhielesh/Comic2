@@ -18,7 +18,7 @@ import { chime, startRing, unlockCallAudio } from '../../calls/ringtone';
 import { callReceiptText } from '../../costCopy';
 import { dueRelayNotice, requestAccountUsage } from '../../usage/usageClient';
 import { Icon } from '../../ui/icons';
-import { Avatar, cx, gradFor, type PushToast } from '../../ui/primitives';
+import { Avatar, cx, type PushToast } from '../../ui/primitives';
 import { CallScreen } from './CallScreen';
 
 /** Who's calling, as the ring screen says it (a family label first). */
@@ -64,7 +64,7 @@ function IncomingCall({ r, busy, push }: { r: Ringing; busy: boolean; push: Push
     );
   }
   return (
-    <div className={cx('call-ring', stranger && 'stranger')} role="alertdialog" aria-label={`${who} is calling`} style={{ background: `radial-gradient(120% 90% at 50% 0%, rgba(0,0,0,.15), #0b0a09 70%), ${gradFor(r.call.from.name)}` }}>
+    <div className={cx('call-ring', stranger && 'stranger')} role="alertdialog" aria-modal="true" aria-label={`${who} is calling`}>
       <div className="call-ring-who">
         <div className="call-ring-face"><Avatar name={r.call.from.name} size={112} /></div>
         <b>{who}</b>
@@ -172,6 +172,28 @@ export function CallHost({ push, suspended }: { push: PushToast; suspended: bool
   const a = calls.active;
   const inCall = !!a && a.state !== 'ended';
   const ring = calls.ringing[0] ?? null;
+
+  // Closing the page, or going to another studio, ends the call for both people: the browser asks first.
+  useEffect(() => {
+    if (!inCall) return undefined;
+    // A mail link opens the mail program and leaves the page where it is, but the browser asks all the same.
+    let mail = 0;
+    const onClick = (e: MouseEvent) => {
+      if ((e.target as Element | null)?.closest?.('a[href^="mailto:"]')) mail = Date.now();
+    };
+    const ask = (e: BeforeUnloadEvent) => {
+      const call = callCenter.snapshot().active;
+      if (!call || call.state === 'ended' || Date.now() - mail < 1000) return; // hung up on the way out
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', ask);
+    document.addEventListener('click', onClick, true);
+    return () => {
+      window.removeEventListener('beforeunload', ask);
+      document.removeEventListener('click', onClick, true);
+    };
+  }, [inCall]);
 
   // Sounds: ring for an incoming call, ringback while yours rings, a chime on connect / end.
   const ringing = !!ring && !inCall;

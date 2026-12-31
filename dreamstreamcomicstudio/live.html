@@ -1,31 +1,99 @@
 <!doctype html>
-<html lang="en" data-theme="light" data-density="calm" data-corners="soft">
+<html lang="en" data-theme="light" data-density="calm" data-corners="soft" data-ds-skin="atlas">
   <head>
     <meta charset="UTF-8" />
+    <!-- The browser's own bar takes the page's colour. The device's scheme picks one of these; theme-boot.js, which must
+         come after them, then sets both to the look in force, and live/theme.ts keeps them there. -->
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
+    <!-- Light or dark before first paint: the look every DreamStream studio shares (docs/features/one-look.md). -->
+    <script src="/theme-boot.js"></script>
     <!-- interactive-widget keeps the chat composer above the phone keyboard -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
-    <meta name="theme-color" content="#f4f2ea" />
     <meta name="description" content="Stream Studio — go live from your browser (viewers join with just a name), plus a private, never-recording baby monitor." />
     <title>Stream Studio</title>
-    <link rel="icon" type="image/svg+xml" href="/stream-studio.svg" />
-    <link rel="apple-touch-icon" href="/stream-studio.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/stream-192.png?v=ed6df90c" />
+    <link rel="icon" type="image/svg+xml" sizes="any" href="/stream-studio.svg?v=ed6df90c" />
+    <link rel="apple-touch-icon" href="/icons/stream-apple-touch-180.png?v=ed6df90c" />
     <link rel="manifest" href="/live.webmanifest" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Stream Studio" />
+    <!-- The interface's fonts are our own files (@font-face in live/styles/tokens.css): the two commonest weights
+         and the display face, asked for early so the first words need no swap. -->
+    <link rel="preload" href="/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/space-grotesk-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <!-- Hanken Grotesk is content: live/studio/compositor.ts draws it into broadcasts and recordings.
+         JetBrains Mono is for codes and links. -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
+    <!-- The boot splash (inside #live-root until React replaces it) and the account splash that follows it
+         (live/views/account/SignInGate.tsx GateSplash) share these rules and the same mark (live/ui/logo.tsx),
+         so the swap moves nothing. Colours come from the bundle's tokens (its stylesheet is render-blocking,
+         so they are here at first paint); the fallbacks are the light page's. -->
+    <style>
+      .boot-page {
+        box-sizing: border-box; min-height: 100vh; min-height: 100dvh; width: 100%;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        padding: 24px 16px calc(24px + env(safe-area-inset-bottom));
+        background: var(--bg, #ffffff); color: var(--text, #0a0a0a);
+        font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      .boot { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+      .boot-mark, .boot-mark svg { display: block; width: 44px; height: 44px; }
+      .boot-word { font-size: 17px; line-height: 24px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
+      .boot-word span { font-weight: 500; color: var(--muted, #5c5c5c); }
+      .boot-bar {
+        position: relative; width: 120px; height: 2px; overflow: hidden; border-radius: 2px;
+        background: var(--line, rgba(0, 0, 0, 0.1));
+        opacity: 0; animation: live-boot-show 0.2s ease 0.4s forwards;
+      }
+      .boot-bar i {
+        position: absolute; inset: 0 auto 0 0; width: 40%; border-radius: inherit; background: currentColor;
+        animation: live-boot-sweep 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+      }
+      .boot-note {
+        position: relative; margin: 0; min-height: 20px; max-width: 320px; text-align: center;
+        font-size: 13px; line-height: 20px; color: var(--muted, #5c5c5c);
+      }
+      /* Out of the flow, so the splash keeps the account splash's exact height. Hidden (not just
+         transparent) until it shows: opacity alone leaves it in the status region, so a screen
+         reader would hear "Still loading" the moment the page opens. Its own keyframes reveal it;
+         live-boot-show stays opacity-only, or its forwards fill would beat the reduced-motion
+         .boot-bar { visibility: hidden } below. */
+      .boot-slow {
+        position: absolute; top: 0; left: 50%; width: 300px; margin-left: -150px;
+        opacity: 0; visibility: hidden; animation: live-boot-slow 0.3s ease 12s forwards;
+      }
+      .boot-sr {
+        position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+        clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+      }
+      @keyframes live-boot-show { to { opacity: 1; } }
+      @keyframes live-boot-slow { to { opacity: 1; visibility: visible; } }
+      @keyframes live-boot-sweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+      @media (prefers-reduced-motion: reduce) {
+        /* No moving line, but its box stays, so both splashes keep the same height. */
+        .boot-bar { visibility: hidden; }
+        .boot-slow { animation-duration: 0s; }
+      }
+    </style>
+    <!-- Without JavaScript nothing is loading: no progress line, no slow note, no "Opening…" for screen
+         readers (only the noscript line is in the status). -->
+    <noscript><style>.boot-bar, .boot-slow, .boot-sr { display: none; }</style></noscript>
   </head>
   <body style="margin:0">
-    <div id="live-root"></div>
+    <div id="live-root"><div class="boot-page" data-live-boot=""><div class="boot"><span class="boot-mark" aria-hidden="true"><svg width="44" height="44" viewBox="0 0 64 64" data-mark="stream"><path fill="currentColor" fill-rule="evenodd" d="M16 0H48A16 16 0 0 1 64 16V48A16 16 0 0 1 48 64H16A16 16 0 0 1 0 48V16A16 16 0 0 1 16 0ZM43.29 15.49A20 20 0 0 1 43.29 48.51A2 2 0 0 1 40.4 47.79L38.51 44.23A2 2 0 0 1 39.09 41.68A12 12 0 0 0 39.09 22.32A2 2 0 0 1 38.51 19.77L40.4 16.21A2 2 0 0 1 43.29 15.49ZM20.71 15.49A20 20 0 0 0 20.71 48.51A2 2 0 0 0 23.6 47.79L25.49 44.23A2 2 0 0 0 24.91 41.68A12 12 0 0 1 24.91 22.32A2 2 0 0 0 25.49 19.77L23.6 16.21A2 2 0 0 0 20.71 15.49ZM28 32A4 4 0 1 0 36 32A4 4 0 1 0 28 32Z"></path></svg></span><span class="boot-word" aria-hidden="true">Stream <span>Studio</span></span><span class="boot-bar" aria-hidden="true"><i></i></span><p class="boot-note" role="status"><span class="boot-sr">Opening Stream Studio…</span><span class="boot-slow">Still loading — check your connection, then reload this page.</span><noscript>Stream Studio needs JavaScript. Turn it on for this site, then reload the page.</noscript></p></div></div></div>
     <!-- No inline scripts and no on* attributes here, ever: this page runs under an
          enforceable CSP with script-src 'self' (functions/_middleware.ts). Anything that
-         must run before the bundle goes in a file under /assets, or gets a hash in the
-         policy. tests/edge/liveCsp.built.test.ts checks the BUILT page against the header. -->
+         must run before the bundle goes in a file under /assets or public/ (like
+         theme-boot.js above), or gets a hash in the policy.
+         tests/edge/liveCsp.built.test.ts checks the BUILT page against the header. -->
     <script type="module" src="/live/main.tsx"></script>
   </body>
 </html>

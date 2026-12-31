@@ -854,8 +854,6 @@ const ClassicComicReader: React.FC<ComicReaderProps> = ({
       <StaticSiteHeader
         isAuthenticated={!!user}
         onGoHome={() => navigate('home')}
-        onViewComics={() => navigate('gallery')}
-        onEnterStudio={() => navigate('dashboard')}
         onSignIn={() => navigate('auth')}
         onOpenProfile={() => navigate('settings')}
         onNavigate={navigate}

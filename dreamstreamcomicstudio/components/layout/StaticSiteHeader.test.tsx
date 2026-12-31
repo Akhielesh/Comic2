@@ -1,29 +1,30 @@
 /**
- * The site header on Atlas chrome (DS-2): the shared AppHeader (sticky, plain then frosted), the products in
- * a nav track with Atlas menus, a 44 px phone toggle in place of the old 36 px one, a menu Escape closes,
- * the brand mark from its checked-in SVG, and no legacy kit class anywhere it renders.
+ * The site header on Atlas chrome (DS-2): the shared AppHeader (sticky, plain then frosted), DreamStream's mark
+ * with the one studio menu beside it (components/nav), the account on the right, and no legacy kit class
+ * anywhere it renders.
  */
 import React from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const auth = vi.hoisted(() => ({ user: null as null | { id: string; email: string } }));
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => auth }));
-vi.mock('../../services/productAccess', () => ({ useProductAccess: () => null }));
-vi.mock('../../services/liveLink', () => ({ openLiveApp: vi.fn(async () => undefined) }));
+vi.mock('../../services/allowedProducts', () => ({ useProductAccess: () => null }));
 vi.mock('../../services/db', () => ({
   getNotifications: vi.fn(async () => []),
   markAllNotificationsRead: vi.fn(async () => undefined),
   markNotificationRead: vi.fn(async () => undefined),
   getUserProfile: vi.fn(async () => null)
 }));
+const site = vi.hoisted(() => ({ comics: false }));
+vi.mock('../../services/productHost', async (orig) => ({ ...(await orig<object>()), isComicsHost: () => site.comics }));
 vi.mock('../TokenAvailabilityPill', () => ({ TokenAvailabilityPill: () => <span data-testid="token-pill" /> }));
 
-import { DENSITY, HEADER_GLASS, OVERLAY, SEGMENTED_TRACK, STICKY_HEADER } from '../chat/studioDesign';
+import { DENSITY, HEADER_GLASS, STICKY_HEADER } from '../chat/studioDesign';
 import { expectClasses } from '../ds/ds.testkit';
-import { BRAND_MARK_SRC } from './BrandLockup';
+import { StudioNavProvider, type StudioNavValue } from '../nav/StudioNav';
 import { CONTACT_HREF, LEGAL_LINK, LegalMicroLinks } from './LegalMicroLinks';
-import { MENU_TOGGLE, StaticSiteHeader } from './StaticSiteHeader';
+import { StaticSiteHeader } from './StaticSiteHeader';
 
 const classesIn = (root: Element): string[] => [root, ...root.querySelectorAll('*')].flatMap((el) => (el.getAttribute('class') ?? '').split(/\s+/)).filter(Boolean);
 const LEGACY = /^(?:[\w-]+:)*(?:border-black|shadow-comic|font-comic|font-display|(?:bg|text|border)-brand-[\w/]+|(?:bg|text|border)-slate-\d+|shadow-\[\dpx_\dpx_0px)/;
@@ -32,8 +33,6 @@ const props = (over: Partial<React.ComponentProps<typeof StaticSiteHeader>> = {}
   isAuthenticated: false,
   currentView: 'gallery',
   onGoHome: vi.fn(),
-  onViewComics: vi.fn(),
-  onEnterStudio: vi.fn(),
   onSignIn: vi.fn(),
   onRequestAccess: vi.fn(),
   onOpenProfile: vi.fn(),
@@ -58,166 +57,59 @@ describe('StaticSiteHeader on Atlas chrome', () => {
     expect(header.firstElementChild!.className).toBe(HEADER_GLASS);
   });
 
-  it('the brand is the checked-in mark and the name, a home button', () => {
+  it('the top left is DreamStream’s mark (home), then the studio menu, at every width', () => {
     const p = props();
     render(<StaticSiteHeader {...p} />);
     const home = screen.getByRole('button', { name: 'DreamStream Studio, home' });
-    expect(home.querySelector('img')).toHaveAttribute('src', BRAND_MARK_SRC);
-    expect(home.querySelector('img')).toHaveAttribute('alt', '');
-    // The visible words stay inside the name once "Studio" shows (from 600 px, the `medium` screen): axe label-content-name-mismatch.
-    expect(home.textContent).toBe('DreamStream Studio');
-    expect(home.getAttribute('aria-label')).toContain(home.textContent!);
+    expect(home.querySelector('svg')).toHaveAttribute('data-mark', 'main');
+    expect(home.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
     fireEvent.click(home);
     expect(p.onGoHome).toHaveBeenCalledTimes(1);
-  });
-
-  it('the products sit in a nav track on wide screens, each with an Atlas menu that Escape closes', () => {
-    const p = props();
-    render(<StaticSiteHeader {...p} />);
-    const products = screen.getByRole('navigation', { name: 'Products' });
-    expectClasses(products, 'hidden', 'lg:flex');
-    for (const c of SEGMENTED_TRACK.split(/\s+/).filter((c) => c !== 'inline-flex')) expect(products.classList.contains(c), c).toBe(true);
-    const comic = within(products).getByRole('button', { name: /Comic/ });
-    fireEvent.click(comic);
-    expect(comic).toHaveAttribute('aria-expanded', 'true');
-    const menu = document.getElementById(comic.getAttribute('aria-controls')!)!;
-    expectClasses(menu, OVERLAY);
-    fireEvent.click(within(menu).getByRole('button', { name: /Library/ }));
-    expect(p.onViewComics).toHaveBeenCalledTimes(1);
-    fireEvent.click(comic);
-    act(() => {
-      fireEvent.keyDown(document, { key: 'Escape' });
-    });
-    expect(comic).toHaveAttribute('aria-expanded', 'false');
-    expect(comic).toHaveFocus();
+    const menu = screen.getByRole('button', { name: 'DreamStream Studios, switch studio' });
+    expect(menu.className).not.toMatch(/(?:^|\s)(?:\w+:)?hidden(?:\s|$)/);
+    // Nothing else in the header leads to a studio: one menu, not a second one for phones.
+    expect(screen.queryByRole('navigation')).toBeNull();
+    expect(screen.queryByRole('button', { name: /open menu/i })).toBeNull();
   });
 });
 
-describe('a product menu by pointer, touch and focus', () => {
-  const comicTrigger = () => within(screen.getByRole('navigation', { name: 'Products' })).getByRole('button', { name: /Comic/ });
-  const comicRoot = () => comicTrigger().parentElement!;
-  const menuOf = (trigger: HTMLElement) => (trigger.getAttribute('aria-controls') ? document.getElementById(trigger.getAttribute('aria-controls')!) : null);
-
-  it('a tap opens it: the touch pointer entering does not, so the click is not a toggle back shut', () => {
-    // From 1024 px the phone toggle is gone, so on a touch screen (iPad landscape) a tap is the only way in.
-    // A tap fires pointerenter (and a compatibility mouseenter) before its click.
-    render(<StaticSiteHeader {...props()} />);
-    fireEvent.pointerEnter(comicRoot(), { pointerType: 'touch' });
-    fireEvent.mouseEnter(comicRoot());
-    expect(comicTrigger()).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(comicTrigger());
-    expect(comicTrigger()).toHaveAttribute('aria-expanded', 'true');
-    expect(menuOf(comicTrigger())).toHaveAttribute('data-slot', 'nav-menu');
-    // The finger lifting (touch pointerleave) leaves it open.
-    fireEvent.pointerLeave(comicRoot(), { pointerType: 'touch' });
-    expect(comicTrigger()).toHaveAttribute('aria-expanded', 'true');
+describe('over My comics', () => {
+  const over = (p: React.ComponentProps<typeof StaticSiteHeader>, current: StudioNavValue['current'] = 'comics') => {
+    const open = vi.fn();
+    render(<StudioNavProvider value={{ current, signedIn: true, staff: false, open, goHome: vi.fn(), signIn: vi.fn() }}><StaticSiteHeader {...p} /></StudioNavProvider>);
+    return open;
+  };
+  beforeEach(() => {
+    site.comics = false;
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
   });
 
-  it('a click after the hover keeps the menu open, a second click closes it, and moving away leaves a pinned one open', () => {
-    render(<StaticSiteHeader {...props()} />);
-    const mouse = { pointerType: 'mouse' };
-    fireEvent.pointerEnter(comicRoot(), mouse);
-    fireEvent.click(comicTrigger());
-    expect(comicTrigger()).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.pointerLeave(comicRoot(), mouse);
-    expect(comicTrigger()).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.pointerEnter(comicRoot(), mouse);
-    fireEvent.click(comicTrigger());
-    expect(comicTrigger()).toHaveAttribute('aria-expanded', 'false');
+  it('the mark is Comic Studio’s and opens My comics, not DreamStream’s front page', () => {
+    const p = props({ currentView: 'dashboard' });
+    const open = over(p);
+    const mark = screen.getByRole('button', { name: 'DreamStream Comic Studio, home' });
+    expect(mark.querySelector('svg')).toHaveAttribute('data-mark', 'comic');
+    fireEvent.click(mark);
+    expect(open).toHaveBeenCalledWith('dashboard');
+    expect(p.onGoHome).not.toHaveBeenCalled();
   });
 
-  it('a pinned menu closes on a press elsewhere, and when another product is hovered', () => {
-    render(<StaticSiteHeader {...props()} />);
-    fireEvent.click(comicTrigger());
-    fireEvent.pointerDown(document.body);
-    expect(comicTrigger()).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(comicTrigger());
-    const models = screen.getByRole('button', { name: 'Models' });
-    fireEvent.pointerEnter(models.parentElement!, { pointerType: 'mouse' });
-    expect(models).toHaveAttribute('aria-expanded', 'true');
-    expect(comicTrigger()).toHaveAttribute('aria-expanded', 'false');
+  it('on the comics address it opens that address’s front page', () => {
+    site.comics = true;
+    const p = props({ currentView: 'dashboard' });
+    const open = over(p);
+    fireEvent.click(screen.getByRole('button', { name: 'DreamStream Comic Studio, home' }));
+    expect(p.onGoHome).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
   });
 
-  it('a real mouse opens it on hover and closes it on leaving', () => {
-    render(<StaticSiteHeader {...props()} />);
-    fireEvent.pointerEnter(comicRoot(), { pointerType: 'mouse' });
-    expect(comicTrigger()).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.pointerLeave(comicRoot(), { pointerType: 'mouse' });
-    expect(comicTrigger()).toHaveAttribute('aria-expanded', 'false');
-  });
-
-  it('focus moving out closes it; focus moving to one of its rows keeps it open', () => {
-    render(<StaticSiteHeader {...props()} />);
-    fireEvent.click(comicTrigger());
-    const row = within(menuOf(comicTrigger())!).getByRole('button', { name: /Library/ });
-    fireEvent.blur(comicTrigger(), { relatedTarget: row });
-    expect(comicTrigger()).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.blur(row, { relatedTarget: document.body });
-    expect(comicTrigger()).toHaveAttribute('aria-expanded', 'false');
-    expect(menuOf(comicTrigger())).toBeNull();
-  });
-
-  it('is a disclosure over plain buttons, not a menu, and enters with the 280 ms overlay scale-in', () => {
-    render(<StaticSiteHeader {...props()} />);
-    for (const trigger of within(screen.getByRole('navigation', { name: 'Products' })).getAllByRole('button')) {
-      expect(trigger, trigger.textContent ?? '').not.toHaveAttribute('aria-haspopup');
+  it('above the card that says the account has no Comic Studio, and over any other page, it is DreamStream’s own', () => {
+    for (const [p, current] of [[props({ currentView: 'dashboard', gated: true }), 'comics'], [props(), 'library']] as const) {
+      over(p, current);
+      fireEvent.click(screen.getByRole('button', { name: 'DreamStream Studio, home' }));
+      expect(p.onGoHome).toHaveBeenCalledTimes(1);
+      cleanup();
     }
-    fireEvent.click(comicTrigger());
-    const menu = menuOf(comicTrigger())!;
-    expect(menu).not.toHaveAttribute('role', 'menu');
-    expect(menu.classList.contains('ds-scale-in')).toBe(true);
-    expect(menu.classList.contains('ds-rise-in')).toBe(false);
-  });
-});
-
-describe('the phone menu toggle', () => {
-  it('carries a hook the IconButton does not overwrite (its data-slot stays icon-button)', () => {
-    render(<StaticSiteHeader {...props()} />);
-    const toggle = screen.getByRole('button', { name: 'Open menu' });
-    expect(document.querySelector('[data-menu-toggle]')).toBe(toggle);
-    expect(toggle).toHaveAttribute('data-slot', 'icon-button');
-  });
-
-  it('is 44 px (size-11) below the desktop breakpoint, at every pointer, instead of the old 36 px h-9 w-9', () => {
-    render(<StaticSiteHeader {...props()} />);
-    const toggle = screen.getByRole('button', { name: 'Open menu' });
-    expectClasses(toggle, MENU_TOGGLE, DENSITY.coarseSquare);
-    expect(MENU_TOGGLE).toBe('size-11 lg:hidden');
-    // The IconButton's 32 px default and the old square are gone, not stacked under it.
-    for (const c of ['size-8', 'h-9', 'w-9']) expect(toggle.classList.contains(c), c).toBe(false);
-  });
-
-  it('opens the products as a menu in the header; a choice closes it; Escape closes it and returns focus', () => {
-    const p = props();
-    render(<StaticSiteHeader {...p} />);
-    const toggle = screen.getByRole('button', { name: 'Open menu' });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(toggle).toHaveAccessibleName('Close menu');
-    const panel = document.getElementById(toggle.getAttribute('aria-controls')!)!;
-    const menu = within(panel).getByRole('navigation', { name: 'Menu' });
-    expect(within(menu).getAllByRole('button').map((b) => b.textContent)).toEqual([
-      'Comic Studio',
-      'Library',
-      'Open Chat Studio',
-      'Model Catalog',
-      'Open Stream Studio',
-      'Browse Models',
-      'Sign in'
-    ]);
-    for (const row of within(menu).getAllByRole('button')) expectClasses(row, DENSITY.coarse);
-    fireEvent.click(within(menu).getByRole('button', { name: 'Library' }));
-    expect(p.onViewComics).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('navigation', { name: 'Menu' })).toBeNull();
-
-    fireEvent.click(toggle);
-    expect(screen.getByRole('navigation', { name: 'Menu' })).toBeInTheDocument();
-    act(() => {
-      fireEvent.keyDown(document, { key: 'Escape' });
-    });
-    expect(screen.queryByRole('navigation', { name: 'Menu' })).toBeNull();
-    expect(toggle).toHaveFocus();
   });
 });
 
@@ -270,11 +162,11 @@ describe('the legal line', () => {
 });
 
 describe('no legacy kit anywhere the header renders', () => {
-  it('signed out on home with the phone menu and a product menu open', () => {
-    const { container } = render(<StaticSiteHeader {...props({ currentView: 'home' })} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Products' })).getByRole('button', { name: /Live/ }));
-    expect(classesIn(container).filter((c) => LEGACY.test(c))).toEqual([]);
+  it('signed out on home with the studio menu open', async () => {
+    render(<StaticSiteHeader {...props({ currentView: 'home' })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'DreamStream Studios, switch studio' }));
+    await screen.findByRole('navigation', { name: 'DreamStream studios' });
+    expect(classesIn(document.body).filter((c) => LEGACY.test(c))).toEqual([]);
   });
 
   it('signed in', async () => {

@@ -2,6 +2,7 @@
 // log and stream health. All fed by the real EventRoom socket.
 import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from '../ui/icons';
+import { isImeComposing } from '../ui/hotkeys';
 import { AreaChart, Avatar, Btn, IconBtn, Meter, cx } from '../ui/primitives';
 import { fmtBps } from '../metrics';
 import type { ChatMsg, LobbyEntry, LogEntry, LogKind, PersonEntry, Role } from '../protocol';
@@ -24,8 +25,8 @@ const fmtLogTime = (at: number): string =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 
 export const LOG_STYLE: Record<LogKind, [string, string]> = {
-  live: ['var(--green)', 'var(--green-wash)'],
-  join: ['var(--accent-ink)', 'var(--chip)'],
+  live: ['var(--live)', 'var(--live-wash)'],
+  join: ['var(--accent-ink)', 'var(--panel-3)'],
   scene: ['var(--blue)', 'var(--blue-wash)'],
   warn: ['var(--amber)', 'var(--amber-wash)'],
   err: ['var(--live)', 'var(--live-wash)'],
@@ -141,7 +142,7 @@ export function ChatRail({ chat, pinned, slowSec, reactionsOn, quick, canModerat
             maxLength={400}
             aria-label="Chat message"
             onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && send()}
+            onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && send()}
           />
           <Btn variant="solid" size="sm" className="send" icon="send" onClick={send} aria-label="Send" />
         </div>
@@ -183,7 +184,7 @@ export function PeopleRail({ hostName, people, lobby, guests = [], onCopyGuestIn
       <div className="people-scroll">
         <div className="people-sect">On air · {1 + guests.length}</div>
         <div className="person">
-          <Avatar name={hostName} size={34} ring />
+          <Avatar name={hostName} size={34} ring self />
           <div className="pz-meta">
             <div className="pz-name">
               You <span className="cm-role host">host</span>

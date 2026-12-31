@@ -78,7 +78,7 @@ A bar with nothing left to chance means three things, each testable:
 
   | Option | For | Against | Cost |
   | --- | --- | --- | --- |
-  | A. An ink speech balloon on paper, the web's mark redrawn in layers | Matches the web and the favicon; reads at 29 pt | Generic among chat apps | One Icon Composer file, one day |
+  | A. An ink speech balloon on paper, the web's old mark redrawn in layers | Reads at 29 pt | Generic among chat apps; matched the web only until 2026-12-31, when its marks became four new ones ([brand.md](../design/brand.md)) | One Icon Composer file, one day |
   | **B. A folded comic page with one panel lit by the spark (Recommended)** | Says "comics" and "making" at once; the spark is creation, its one meaning; the clear and tinted modes keep the fold | A new mark to agree with the owner | One file plus the owner's review, two days |
   | C. A brush nib drawing a panel border | Says "studio" | Reads as a drawing app; loses the reading half | As B |
 

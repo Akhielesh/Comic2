@@ -9,7 +9,7 @@
  *   and gives focus back to the button; a press outside, or focus leaving it, closes it. A disclosure of plain buttons,
  *   no menu library, so the public landing's first load stays small.
  *
- * The choice repaints the page at once, with no reload, and holds for every Comic Studio screen in this browser.
+ * The choice repaints the page at once, with no reload, and holds for every DreamStream studio in this browser.
  */
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { BookOpen, Monitor, Moon, Sun, type LucideIcon } from 'lucide-react';
@@ -35,6 +35,9 @@ export interface AppearanceSegmentedProps {
   className?: string;
 }
 
+/** Where Paper is not offered the page shows it as Light, and so does the control. */
+const shownAs = (appearance: Appearance, paper: boolean): Appearance => (appearance === 'paper' && !paper ? 'light' : appearance);
+
 /** What a legacy pair no choice writes shows as: nothing checked, so every choice (the mode it reads as too) can be pressed. */
 const UNSETTLED = 'unsettled';
 
@@ -43,7 +46,7 @@ export function AppearanceSegmented({ paper = false, fullWidth, size, className 
   return (
     <Segmented<Appearance | typeof UNSETTLED>
       label="Appearance"
-      value={settled ? appearance : UNSETTLED}
+      value={settled ? shownAs(appearance, paper) : UNSETTLED}
       onChange={(value) => {
         if (value !== UNSETTLED) set(value);
       }}
@@ -72,7 +75,7 @@ const PANEL_TOP_VAR = '--appearance-panel-top';
 const PANEL_GAP_PX = 8;
 
 export function AppearanceButton({ paper = false, className, wrapperClassName, onOpenChange }: AppearanceButtonProps): React.ReactElement {
-  const { appearance } = useAppearance();
+  const appearance = shownAs(useAppearance().appearance, paper);
   const [open, setOpenState] = useState(false);
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
@@ -156,7 +159,7 @@ export function AppearanceButton({ paper = false, className, wrapperClassName, o
             Appearance
           </p>
           <AppearanceSegmented paper={paper} fullWidth />
-          <p className="mt-2 text-[length:var(--ds-text-xs)] text-[var(--ds-muted)]">{paper ? `For Comic Studio in ${thisPlace()}.` : 'For this browser.'}</p>
+          <p className="mt-2 text-[length:var(--ds-text-xs)] text-[var(--ds-muted)]">{`For every DreamStream studio in ${thisPlace()}.`}</p>
         </div>
       )}
     </span>

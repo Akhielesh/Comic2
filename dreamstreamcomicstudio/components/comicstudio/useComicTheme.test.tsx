@@ -2,8 +2,11 @@
 
 import { readFileSync } from 'node:fs';
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { setComicMaterial, useComicTheme, useComicThemeScope } from './useComicTheme';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setComicMaterial, useComicTheme, useComicThemeScope, useLibraryTheme } from './useComicTheme';
+
+const host = vi.hoisted(() => ({ comics: true }));
+vi.mock('../../services/productHost', async (orig) => ({ ...(await orig<object>()), isComicsHost: () => host.comics }));
 
 const storageKey = 'ds.comic-theme.v1';
 
@@ -25,6 +28,14 @@ describe('Comic Studio appearance', () => {
     unmount();
 
     expect(renderHook(useComicTheme).result.current.theme).toBe('paper');
+  });
+
+  it('the Library wears Paper on the comics address and never on the main site', () => {
+    setComicMaterial('paper');
+    host.comics = false;
+    expect(renderHook(useLibraryTheme).result.current).toBe('atlas');
+    host.comics = true;
+    expect(renderHook(useLibraryTheme).result.current).toBe('paper');
   });
 
   it('the hook setter goes through the one appearance writer, so a leftover caller writes both keys', () => {
@@ -77,9 +88,15 @@ describe('Comic Studio appearance', () => {
     const root = document.createElement('html');
     const boot = new Function('window', 'document', source);
     window.localStorage.setItem(storageKey, 'paper');
-    window.localStorage.setItem('ds.theme.v1', 'dark');
+    window.localStorage.setItem('ds.theme.v1', 'light');
     boot({ localStorage: window.localStorage, location: { hostname } }, { documentElement: root });
     expect(root.getAttribute('data-comic-theme')).toBe(expected);
-    expect(root.classList.contains('dark')).toBe(true);
+    expect(root.classList.contains('dark')).toBe(false);
+    // Paper is a light look: an old Paper + Dark pair is Dark (services/theme.ts settles it so once the page loads).
+    const dark = document.createElement('html');
+    window.localStorage.setItem('ds.theme.v1', 'dark');
+    boot({ localStorage: window.localStorage, location: { hostname } }, { documentElement: dark });
+    expect(dark.hasAttribute('data-comic-theme')).toBe(false);
+    expect(dark.classList.contains('dark')).toBe(true);
   });
 });

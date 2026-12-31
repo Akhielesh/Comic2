@@ -85,8 +85,8 @@ const typeAName = async () => {
 describe('App: a profile change that was not saved', { timeout: 60_000 }, () => {
   it('is still there after another studio from the studio menu and Back', async () => {
     await typeAName();
-    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Open Chat Studio' }));
+    fireEvent.click(screen.getByRole('button', { name: 'DreamStream Studios, switch studio' }));
+    fireEvent.click(await screen.findByRole('link', { name: /^Chat Studio/ }, SLOW));
     await screen.findByText('Chat open', undefined, SLOW);
     expect(screen.queryByLabelText('Name *')).toBeNull();
 

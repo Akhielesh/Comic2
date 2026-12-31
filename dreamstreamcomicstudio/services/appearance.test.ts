@@ -96,7 +96,7 @@ describe('appearance: one choice over the two stores', () => {
       localStorage.setItem(MODE_KEY, mode);
       localStorage.setItem(MATERIAL_KEY, material);
       expect(loadAppearance(), `${mode} + ${material}`).toBe(expected);
-      // Reading never normalises: the legacy pair stays until the person picks again.
+      // Reading never writes (the first load of a page does: services/look.test.ts).
       expect(localStorage.getItem(MODE_KEY)).toBe(mode);
       expect(localStorage.getItem(MATERIAL_KEY)).toBe(material);
     }

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
+import { MARK_GLYPH, MARK_TILE } from '../shared/brand/marks';
 import { CARDS, H, INK, MAX_BYTES, W, cardHtml, markSvg } from './og-cards.mjs';
 
 const APP = path.resolve(__dirname, '..');
@@ -24,11 +25,11 @@ describe('og-cards — the HTML the cards are drawn from', () => {
     for (const value of Object.values(INK)) if (value.startsWith('#')) expect(neutral(value.toLowerCase()), value).toBe(true);
   });
 
-  it('draws the current Comic Studio mark (components/comicshost/ComicsMark.tsx)', () => {
-    const product = fs.readFileSync(path.join(APP, 'components/comicshost/ComicsMark.tsx'), 'utf8');
+  it('draws Comic Studio’s own mark (shared/brand/marks.ts), once', () => {
     const svg = markSvg(56);
-    for (const [, d] of product.matchAll(/\bd="([^"]+)"/g)) expect(svg).toContain(`d="${d}"`);
-    expect(svg).toContain('x="2" y="2" width="44" height="44" rx="12"');
+    expect(svg).toContain(`d="${MARK_TILE}"`);
+    expect(svg).toContain(`d="${MARK_GLYPH.comic}"`);
+    for (const card of Object.values(CARDS)) expect(cardHtml(card, { inline: false }).split(svg)).toHaveLength(2);
   });
 
   it('shows only the product’s own sample comics, never a user’s', () => {

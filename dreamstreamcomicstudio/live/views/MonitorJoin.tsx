@@ -11,6 +11,7 @@ import { clearGuest, joinAsGuest, joinErrorText, loadGuest, type JoinError } fro
 import type { Nav } from '../nav';
 import { Icon } from '../ui/icons';
 import { Btn, type PushToast } from '../ui/primitives';
+import '../styles/monitor.css';
 
 export function MonitorJoin({ nid, code, nav, push }: { nid: string; code: string; nav: Nav; push: PushToast }) {
   const account = useAccount();

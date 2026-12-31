@@ -12,24 +12,18 @@
  *   and Sign out give way to one Account row that opens the app's own Account sheet (`nav.account`); if the app cannot,
  *   Settings opens at Profile and the panel's own rows come back for the rest of the page.
  *
- * Presentation: an anchored panel under the trigger from 600 px (OVERLAY on the popover layer, portalled and kept
- * inside the viewport); the studio's bottom sheet below 600 px, on a short landscape phone, and when the host asks for
- * the sheet. Esc and a press outside close it and focus returns to the trigger; the first row takes focus on open.
+ * Presentation: components/nav/HeaderPanel.tsx, shared with the studio menu (anchored from 600 px, a bottom sheet below).
  * The panel reads one thing, once per page: the @handle and the photo from the person's public profile row, those two
  * fields only (getProfileFace; App's session data has the name but not those). It never reads usage, money, admin
  * state or the address.
  */
-import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useEffect, useId } from 'react';
 import { HelpCircle, KeyRound, LogOut, Shield, ShieldCheck, SlidersHorizontal, User as UserIcon, type LucideIcon } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { DENSITY, FOCUS_RING, MUTED, OVERLAY, OVERLINE, RADIUS_CONTROL, Z } from '../chat/studioDesign';
+import { MUTED, OVERLINE } from '../chat/studioDesign';
 import { useAuth } from '../../contexts/AuthContext';
 import { getProfileFace } from '../../services/db';
-import { placeSheet, useSheetBehaviour } from '../comicstudio/conversation/PopSheet';
-import { LEAVE_SETTLE_MS } from '../comicstudio/mobile/backStack';
-import { AdaptiveSheet } from '../comicstudio/mobile/sheets/AdaptiveSheet';
-import { useFormFactor } from '../comicstudio/mobile/useFormFactor';
+import { HeaderPanel, PANEL_ROW, PANEL_ROW_ICON } from '../nav/HeaderPanel';
 import type { SettingsTab } from '../settingsTabs';
 import { AppearanceSegmented } from './AppearanceControl';
 import { AccountFace } from './AccountFace';
@@ -57,17 +51,6 @@ export const ACCOUNT_ROWS: readonly Row[] = [
   { tab: 'admin', label: 'Admin console', Icon: Shield, staffOnly: true }
 ];
 
-
-/** A row: ink words, a muted icon, the overlay-row tint, 44 px under a coarse pointer, the focus ring. */
-const ROW = cn(
-  'flex w-full min-h-10 items-center gap-3 px-3 py-2 text-left text-[length:var(--ds-text-base)] font-medium text-[var(--ds-ink)] hover:bg-[var(--ds-overlay-hover)]',
-  RADIUS_CONTROL,
-  DENSITY.coarse,
-  FOCUS_RING
-);
-const ROW_ICON = 'size-4 shrink-0 text-[var(--ds-muted)]';
-
-const PANEL_WIDTH = 288;
 
 export interface AccountPanelProps {
   id?: string;
@@ -157,16 +140,16 @@ function PanelBody({ paper, resume, leave, firstRowRef }: {
         <ul aria-labelledby={settingsId} className="flex flex-col">
           {appAccount && (
             <li>
-              <button type="button" ref={firstRowRef} className={ROW} onClick={openAccount} data-slot="app-account">
-                <UserIcon aria-hidden className={ROW_ICON} />
+              <button type="button" ref={firstRowRef} className={PANEL_ROW} onClick={openAccount} data-slot="app-account">
+                <UserIcon aria-hidden className={PANEL_ROW_ICON} />
                 Account
               </button>
             </li>
           )}
           {rows.map(({ tab, label, Icon }, i) => (
             <li key={tab}>
-              <button type="button" ref={i === 0 && !appAccount ? firstRowRef : undefined} className={ROW} onClick={() => open(tab)}>
-                <Icon aria-hidden className={ROW_ICON} />
+              <button type="button" ref={i === 0 && !appAccount ? firstRowRef : undefined} className={PANEL_ROW} onClick={() => open(tab)}>
+                <Icon aria-hidden className={PANEL_ROW_ICON} />
                 {label}
               </button>
             </li>
@@ -176,8 +159,8 @@ function PanelBody({ paper, resume, leave, firstRowRef }: {
       {/* Inside an app that owns the account, Sign out lives in its Account sheet. */}
       {!appAccount && (
         <div className="mt-1 border-t border-[var(--ds-hairline)] pt-1">
-          <button type="button" className={ROW} onClick={signOutNow}>
-            <LogOut aria-hidden className={ROW_ICON} />
+          <button type="button" className={PANEL_ROW} onClick={signOutNow}>
+            <LogOut aria-hidden className={PANEL_ROW_ICON} />
             Sign out
           </button>
         </div>
@@ -186,110 +169,11 @@ function PanelBody({ paper, resume, leave, firstRowRef }: {
   );
 }
 
-/** Focus the first row once the panel is in place (after the sheet or the anchored panel took its opener). */
-const useFocusFirstRow = (ref: React.RefObject<HTMLButtonElement>): void => {
-  useEffect(() => {
-    const frame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (cb: () => void) => setTimeout(cb, 0) as unknown as number;
-    const cancel = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : (h: number) => clearTimeout(h);
-    const handle = frame(() => ref.current?.focus({ preventScroll: true }));
-    return () => cancel(handle);
-  }, [ref]);
-};
-
-/**
- * Give focus back to the trigger when the panel goes and focus went with it (Esc, Close, a row). The sheet primitives
- * hand it back to whatever had it on open, which is nothing where a press does not focus the button it lands on
- * (Safari), so the trigger is named here.
- */
-const useReturnFocus = (anchorRef: React.RefObject<HTMLElement | null>): void => {
-  useEffect(
-    () => () => {
-      const active = document.activeElement;
-      if (!active || active === document.body) anchorRef.current?.focus({ preventScroll: true });
-    },
-    [anchorRef]
-  );
-};
-
-function AnchoredPanel({ id, anchorRef, onClose, children }: { id?: string; anchorRef: React.RefObject<HTMLElement | null>; onClose: () => void; children: React.ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<{ left: number; top: number; maxHeight: number } | null>(null);
-  // Esc (topmost first), a press outside the panel and its trigger, Tab kept inside, focus back to the trigger.
-  useSheetBehaviour(true, onClose, ref, anchorRef, { autoFocus: false });
-  useLayoutEffect(() => {
-    const measure = () => {
-      const anchor = anchorRef.current?.getBoundingClientRect();
-      if (!anchor) return;
-      const height = ref.current?.scrollHeight || 480;
-      setPlace(placeSheet(anchor, { width: PANEL_WIDTH, height }, { width: window.innerWidth, height: window.innerHeight }, 'below', 'end'));
-    };
-    measure();
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, [anchorRef]);
-  if (typeof document === 'undefined') return null;
-  return createPortal(
-    <div
-      ref={ref}
-      id={id}
-      role="dialog"
-      aria-label={ACCOUNT_PANEL_LABEL}
-      data-slot="account-panel"
-      tabIndex={-1}
-      style={place ? { left: place.left, top: place.top, maxHeight: place.maxHeight, width: PANEL_WIDTH } : { width: PANEL_WIDTH, visibility: 'hidden' }}
-      className={cn(OVERLAY, Z.popover, 'ds-scale-in fixed origin-top-right overflow-y-auto overscroll-contain p-1 outline-none')}
-    >
-      {children}
-    </div>,
-    document.body
-  );
-}
-
-export function AccountPanel({ id, anchorRef, onClose, paper = false, resume, presentation = 'anchored' }: AccountPanelProps): React.ReactElement | null {
-  const ff = useFormFactor();
-  const sheet = presentation === 'sheet' || ff.widthClass === 'compact' || ff.heightClass === 'compact';
-  const firstRowRef = useRef<HTMLButtonElement>(null);
-  useFocusFirstRow(firstRowRef);
-  useReturnFocus(anchorRef);
-
-  const leave = useCallback(
-    (action: () => void) => {
-      onClose();
-      if (!sheet || typeof window === 'undefined') {
-        action();
-        return;
-      }
-      // The sheet's history entry goes once it has closed (mobile/backStack.ts); act when that traversal lands, so
-      // the view Settings opens writes its own address on its own entry. A browser that never reports back still
-      // gets there after the back stack's own settle time.
-      let done = false;
-      const go = () => {
-        if (done) return;
-        done = true;
-        window.removeEventListener('popstate', go);
-        clearTimeout(timer);
-        action();
-      };
-      const timer = setTimeout(go, LEAVE_SETTLE_MS);
-      window.addEventListener('popstate', go);
-    },
-    [onClose, sheet]
-  );
-
-  const body = <PanelBody paper={paper} resume={resume} leave={leave} firstRowRef={firstRowRef} />;
-  if (sheet) {
-    return (
-      <AdaptiveSheet open presentation="bottom" onClose={onClose} label={ACCOUNT_PANEL_LABEL} title="Account" anchorRef={anchorRef}>
-        <div id={id} className="px-2 pb-3">
-          {body}
-        </div>
-      </AdaptiveSheet>
-    );
-  }
+export function AccountPanel({ id, anchorRef, onClose, paper = false, resume, presentation = 'anchored' }: AccountPanelProps): React.ReactElement {
   return (
-    <AnchoredPanel id={id} anchorRef={anchorRef} onClose={onClose}>
-      {body}
-    </AnchoredPanel>
+    <HeaderPanel id={id} anchorRef={anchorRef} onClose={onClose} label={ACCOUNT_PANEL_LABEL} title="Account" slot="account-panel" presentation={presentation}>
+      {({ leave, firstRowRef }) => <PanelBody paper={paper} resume={resume} leave={leave} firstRowRef={firstRowRef as React.RefObject<HTMLButtonElement>} />}
+    </HeaderPanel>
   );
 }
 

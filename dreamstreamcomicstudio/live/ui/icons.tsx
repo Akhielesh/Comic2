@@ -5,6 +5,7 @@ const P = (d: string, extra?: Record<string, unknown>) => h('path', { d, ...(ext
 
 const ICONS: Record<string, React.ReactElement[]> = {
   // nav
+  apps: [P('M5 5h.01M12 5h.01M19 5h.01M5 12h.01M12 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01', { strokeWidth: 3 })],
   grid: [P('M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z')],
   broadcast: [P('M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2'), P('M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4'), h('circle', { cx: 12, cy: 12, r: 2, fill: 'currentColor', stroke: 'none' })],
   sliders: [P('M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6')],
@@ -32,6 +33,9 @@ const ICONS: Record<string, React.ReactElement[]> = {
   gear: [h('circle', { cx: 12, cy: 12, r: 3 }), P('M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 0 1-4 0v-.1A1.6 1.6 0 0 0 7 19.4a1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0-1.1-2.7H1a2 2 0 0 1 0-4h.1A1.6 1.6 0 0 0 2.6 7a1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H7a1.6 1.6 0 0 0 1-1.5V1a2 2 0 0 1 4 0v.1A1.6 1.6 0 0 0 17 2.6a1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V7a1.6 1.6 0 0 0 1.5 1H23a2 2 0 0 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z')],
   sparkles: [P('M12 3l1.9 4.6L18.5 9.5 13.9 11.4 12 16l-1.9-4.6L5.5 9.5l4.6-1.9z'), P('M19 14l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z')],
   image: [h('rect', { x: 3, y: 3, width: 18, height: 18, rx: 2 }), h('circle', { cx: 8.5, cy: 8.5, r: 1.5 }), P('M21 15l-5-5L5 21')],
+  // the Library and Models, drawn as in the other studios' lists (components/nav/placeIcons.ts)
+  books: [h('rect', { x: 3, y: 3, width: 8, height: 18, rx: 1 }), P('M7 3v18M20.4 18.9c.2.5-.1 1.1-.6 1.3l-1.9.7c-.5.2-1.1-.1-1.3-.6L11.1 5.1c-.2-.5.1-1.1.6-1.3l1.9-.7c.5-.2 1.1.1 1.3.6Z')],
+  chip: [h('rect', { x: 4, y: 4, width: 16, height: 16, rx: 2 }), h('rect', { x: 8, y: 8, width: 8, height: 8, rx: 1 }), P('M12 20v2M12 2v2M17 20v2M17 2v2M2 12h2M2 17h2M2 7h2M20 12h2M20 17h2M20 7h2M7 20v2M7 2v2')],
   bell: [P('M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9'), P('M13.7 21a2 2 0 0 1-3.4 0')],
   keyboard: [h('rect', { x: 2, y: 5, width: 20, height: 14, rx: 2 }), P('M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M8 16h8')],
   // generic

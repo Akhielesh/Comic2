@@ -114,7 +114,7 @@ export function ZoneEditor({
         <div className="sheet-head">
           <div className="sheet-icon"><Icon name="target" size={18} /></div>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h2 id="ze-title" className="sheet-title serif">Crib, danger zones &amp; play areas</h2>
+            <h2 id="ze-title" className="sheet-title heading">Crib, danger zones &amp; play areas</h2>
             <div className="sheet-sub ze-sub">
               {mode === 'crib'
                 ? `Drag a box around the crib mattress — ${babyName || 'the baby'}’s movement there drives sleep tracking and climb-out alerts.`

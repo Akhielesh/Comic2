@@ -501,7 +501,7 @@ describe('a batch calendar card remounted while an earlier view is still adding 
 });
 
 describe('the phone drawer and Escape', () => {
-  const drawerOpen = () => screen.queryByTitle('Account, theme & exit') !== null;
+  const drawerOpen = () => screen.queryByTitle('Account, theme and settings') !== null;
   const escape = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
 
   it('Escape closes the drawer; a menu, the rename field or an IME composition inside it takes Escape first', async () => {

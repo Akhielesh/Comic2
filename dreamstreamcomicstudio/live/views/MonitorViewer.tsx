@@ -52,6 +52,7 @@ import { PATH_PILL } from '../costCopy';
 import { createViewerMeter, pathTip, viewerPath, type ViewerMeter } from '../usage/monitorUsage';
 import { streamPathOf } from '../usage/sessionMeter';
 import { checkNurseryAllowance } from '../usage/usageClient';
+import '../styles/monitor.css';
 
 const BUCKET_MS = 5 * 60_000;
 const SOUND_SET = new Set<string>(SOUND_CATS);

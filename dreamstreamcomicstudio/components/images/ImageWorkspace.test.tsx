@@ -417,3 +417,21 @@ it('kept behind Settings it asks nothing, however many keys change, and asks onc
   expect(api.loadImageHistory).toHaveBeenCalledTimes(history);
   expect(screen.getByLabelText(/Describe your image/)).toHaveValue('A lighthouse at dusk');
 });
+
+it('closing the page or going to a studio on another page asks first, only while a picture is being drawn', async () => {
+  const leaving = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  let done!: (value: typeof result) => void;
+  api.renderStandalone.mockReturnValue(new Promise((resolve) => { done = resolve; }));
+  render(<ImageWorkspace userId="first" onBack={() => {}} />);
+  fireEvent.change(screen.getByLabelText(/Describe your image/), { target: { value: 'A lighthouse' } });
+  expect(leaving()).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Generate image' }));
+  await waitFor(() => expect(api.renderStandalone).toHaveBeenCalled());
+  expect(leaving()).toBe(true);
+  done(result);
+  await waitFor(() => expect(leaving()).toBe(false));
+});

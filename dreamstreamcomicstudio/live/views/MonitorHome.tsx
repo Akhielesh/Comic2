@@ -29,6 +29,7 @@ import { callCenter } from '../calls/callCenter';
 import { checkBrowser } from '../monitor/camera';
 import { hideSetup, setupDone, setupHidden, SETUP_STEPS, type SetupStep } from '../monitor/setupProgress';
 import { PersonRow, ROLE_ORDER } from './monitor/PeopleRows';
+import '../styles/monitor.css';
 
 /** Ask the watch screen to scroll to a section when it opens (e.g. alerts). */
 export const FOCUS_KEY = 'ds-monitor-focus';
@@ -134,7 +135,7 @@ function MonitorList({ nav, push }: { nav: Nav; push: PushToast }) {
 
       {creating && (
         <div className="card card-pad monitor-create" data-tour="monitor-create">
-          <h3 className="serif" style={{ margin: '0 0 4px', fontSize: 20 }}>Set up a nursery</h3>
+          <h3 className="heading" style={{ margin: '0 0 4px', fontSize: 20 }}>Set up a nursery</h3>
           <p className="muted" style={{ margin: '0 0 16px', fontSize: 13.5 }}>One nursery per baby or room. You can add family and caregivers next.</p>
           <div className="form-grid">
             <Field label="Room name">
@@ -185,7 +186,7 @@ function MonitorList({ nav, push }: { nav: Nav; push: PushToast }) {
       )}
 
       <div className="monitor-howto card card-pad">
-        <h3 className="serif" style={{ margin: '0 0 10px', fontSize: 18 }}>How it works</h3>
+        <h3 className="heading" style={{ margin: '0 0 10px', fontSize: 18 }}>How it works</h3>
         <ol>
           <li><b>Camera:</b> on a spare phone, sign in, open the nursery and tap <i>Be the camera</i>. Prop it 1–2 m from the crib, plugged in.</li>
           <li><b>Watch:</b> on your phone or laptop, sign in and tap <i>Watch</i>. Video and sound go over a direct, encrypted connection between your devices wherever the network allows. For a moment while a connection starts, when a network blocks direct video, or when the camera is full, they pass through our server instead — in memory only, never stored, not end-to-end encrypted.</li>
@@ -384,7 +385,7 @@ function SetupChecklist({ nursery, nav }: { nursery: Nursery; nav: Nav }) {
         {SETUP_STEPS.map((k, i) => (
           <li key={k} className={cx(done[k] && 'done', k === next && 'next')}>
             <span className="setup-num">{done[k] ? <Icon name="check" size={13} stroke={2.4} /> : i + 1}</span>
-            <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="setup-txt">
               <b>{steps[k].title}</b>
               {(!done[k] || k === next) && <small>{steps[k].sub}</small>}
             </div>

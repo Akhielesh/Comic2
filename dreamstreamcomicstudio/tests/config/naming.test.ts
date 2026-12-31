@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * One name per thing (owner decision 2026-11-05, DS-R0):
- *  - the PUBLIC shelf of listed comics is the "Library" (StaticSiteHeader, PublicGallery, the comics landing);
+ *  - the PUBLIC shelf of listed comics is the "Library" (the studio menu, PublicGallery, the comics landing);
  *  - the creator's own comics are "My comics" (dashboard heading, the studio's Back, the phone rail's Back);
  *  - publishing reads "Link only" or "Library + link" — never "public gallery" — and the board's image tab is "Assets".
  * The words are read from each file's syntax tree (TypeScript's parser), so comments and identifiers such
@@ -48,6 +48,7 @@ const NAMED_FILES = [
   'components/comicshost/ComicsLanding.tsx',
   'components/comicshost/ComicsHeader.tsx',
   'components/layout/StaticSiteHeader.tsx',
+  'components/nav/places.ts',
   'components/PublicGallery.tsx',
   'components/ProjectDashboard.tsx',
   'components/comicstudio/ComicStudio.tsx',
@@ -75,9 +76,9 @@ describe('naming: Library, My comics, Link only / Library + link, Assets', () =>
     expect(landing).toContain('Library');
     expect(landing).toContain('Read a sample');
     expect(uiText('components/PublicGallery.tsx')).toContain('Library');
-    expect(uiText('components/layout/StaticSiteHeader.tsx').filter((s) => s === 'Library')).toHaveLength(2);
-    // Its menu describes the shelf without the old word (DS-R0 note 6).
-    expect(uiText('components/layout/StaticSiteHeader.tsx').filter((s) => /\bgallery\b/i.test(s) && !isAddress(s))).toEqual([]);
+    expect(uiText('components/nav/places.ts')).toContain('Library'); // the studio menu, in every header
+    // The studio menu describes the shelf without the old word (DS-R0 note 6).
+    expect(uiText('components/nav/places.ts').filter((s) => /\bgallery\b/i.test(s) && !isAddress(s))).toEqual([]);
     // A classic comic is never in the Library: Project info says what an older public one really is.
     const projectInfo = uiText('components/modals/ProjectInfoModal.tsx');
     expect(projectInfo).toContain('Anyone with the link can read this. It is not checked or listed.');

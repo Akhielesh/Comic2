@@ -28,6 +28,9 @@ On top of that:
   gets "Comic Studio — DreamStream" with canonical `/` and `/icons/comics-og.png`. Each image URL carries its
   content hash as `?v=` (`OG_IMAGE_REV`, checked by the tests). Nothing from the request is reflected. The
   pictures and how to remake them: `docs/features/link-previews.md`.
+- **Every page** but the iOS app's sign-in check wears Comic Studio's marks, shared comics (`/c/*`, a marked reader link)
+  included: the tab's icon, the home-screen icon and manifest, and the loading screen's mark and name (`brand.ts`
+  `registerMarks`). The words of a shared comic's head stay as its share Function wrote them.
 - **Security headers on every response:** `Strict-Transport-Security: max-age=31536000` (never
   `includeSubDomains` — other subdomains are separate products), `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: strict-origin-when-cross-origin`, a minimal `Permissions-Policy`, and

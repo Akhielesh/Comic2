@@ -1,7 +1,7 @@
 // Stream Studio — app shell. Owns the URL (query = event identity, hash =
-// screen), the appearance (theme / accent), the collapsible side rail (a
-// bottom tab bar on phones), the account + sign-in sheet, help & tours and
-// toasts. Screen contract:
+// screen), the appearance (density, corners and the shared look), the
+// collapsible side rail (a bottom tab bar on phones), the account + sign-in
+// sheet, help & tours and toasts. Screen contract:
 //   ?e=ID#/studio?k=KEY    → Host Studio        (legacy ?e=ID&k=KEY accepted)
 //   ?e=ID#/summary?k=KEY   → private recap
 //   ?e=ID                  → invite page or watch page (meta decides)
@@ -9,7 +9,7 @@
 //                            #/account, #/monitor[/NURSERY[/camera|/watch|/invite]],
 //                            #/calls, #/call/NURSERY/CALL or #/call/d/CALL (a call notification → Calls),
 //                            #/secure/TOKEN ("Not you? Secure my account" from a new-sign-in email)
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { consumeAuthReturn, hasAuthReturn, openAuth, refreshAccount, signOutThisDevice, useAccount, type AuthReturn, type AuthReturnConfirm } from './account';
 import { OWNER_KEY as LIVE_OWNER_KEY } from './accountPurge';
 import { getEvent } from './api';
@@ -20,18 +20,19 @@ import { sweepDiscardedRecordings } from './components/SaveSheet';
 import { findMyEvent } from './events';
 import type { Nav } from './nav';
 import { pullPrefsFromCloud } from './sync';
-import { ACCENTS, applyAppearance, loadAppearance, saveAppearance, type Appearance } from './theme';
+import { applyAppearance, flipLook, loadAppearance, saveAppearance, useLiveTheme } from './theme';
 import { CreateView } from './views/CreateView';
 import { DashboardView } from './views/DashboardView';
 import { EventPage } from './views/EventPage';
 import { GuestView } from './views/GuestView';
-// Baby monitor screens load on demand — stream viewers never download them.
-const MonitorHome = lazy(() => import('./views/MonitorHome').then((m) => ({ default: m.MonitorHome })));
-const NurseryHub = lazy(() => import('./views/MonitorHome').then((m) => ({ default: m.NurseryHub })));
-const MonitorCamera = lazy(() => import('./views/MonitorCamera').then((m) => ({ default: m.MonitorCamera })));
-const MonitorViewer = lazy(() => import('./views/MonitorViewer').then((m) => ({ default: m.MonitorViewer })));
-const MonitorJoin = lazy(() => import('./views/MonitorJoin').then((m) => ({ default: m.MonitorJoin })));
-const CallsView = lazy(() => import('./views/CallsView').then((m) => ({ default: m.CallsView })));
+// Baby monitor screens load on demand — stream viewers never download them — each with its stylesheet (ui/lazyScreen.ts).
+const MonitorHome = lazyScreen(() => import('./views/MonitorHome').then((m) => m.MonitorHome));
+const NurseryHub = lazyScreen(() => import('./views/MonitorHome').then((m) => m.NurseryHub));
+const MonitorCamera = lazyScreen(() => import('./views/MonitorCamera').then((m) => m.MonitorCamera));
+const MonitorViewer = lazyScreen(() => import('./views/MonitorViewer').then((m) => m.MonitorViewer));
+const MonitorJoin = lazyScreen(() => import('./views/MonitorJoin').then((m) => m.MonitorJoin));
+const CallsView = lazyScreen(() => import('./views/CallsView').then((m) => m.CallsView));
+const SettingsView = lazyScreen(() => import('./views/SettingsView').then((m) => m.SettingsView));
 // Only for somebody signed in. When it can't load, the page goes on without it: a stream or a camera matters more.
 const DeletionNotice = lazy<React.ComponentType<{ push: PushToast }>>(() =>
   import('./views/account/DeletionNotice').then((m) => ({ default: m.DeletionNotice }), () => ({ default: () => null })),
@@ -40,15 +41,16 @@ import { useCalls } from './calls/callCenter';
 import { CallHost } from './views/calls/CallHost';
 import { InviteHost } from './views/monitor/InviteHost';
 import { openInvite } from './monitor/invite';
-import { StudiosCard } from './components/StudiosCard';
+import { StudioSwitch } from './components/StudioSwitch';
 import { isMissed, CALLS_SEEN_KEY } from './views/callsBadge';
-import { SettingsView } from './views/SettingsView';
 import { StudioView } from './views/StudioView';
 import { SummaryView } from './views/SummaryView';
 import { ViewerView } from './views/ViewerView';
 import { Icon } from './ui/icons';
-import { LiveLegalLinks } from './ui/legalLinks';
-import { StreamStudioLogo } from './ui/logo';
+import { LIVE_LEGAL_LINKS, LiveLegalLinks } from './ui/legalLinks';
+import { lazyScreen } from './ui/lazyScreen';
+import { ScreenBoundary } from './ui/ScreenBoundary';
+import { useDismiss } from './ui/useDismiss';
 import { Avatar, Btn, cx, useToasts, type PushToast } from './ui/primitives';
 import { askForCode, StepUpHost } from './views/account/StepUp';
 import { confirmAndSignOutEverywhere } from './views/account/SecurityPanel';
@@ -163,6 +165,15 @@ const NAV_ITEMS = [
   { id: 'settings', label: 'Customize', icon: 'sliders' },
 ] as const;
 
+/** The phone tab bar's short labels: with Help that is six tabs, so each has to fit a sixth of 360 px. */
+export const TAB_LABELS: Record<(typeof NAV_ITEMS)[number]['id'], string> = {
+  dashboard: 'Dashboard',
+  create: 'Go live',
+  monitor: 'Monitor',
+  calls: 'Calls',
+  settings: 'Settings',
+};
+
 const TOUR_FOR: Partial<Record<Route['view'], TourId>> = {
   dashboard: 'welcome',
   create: 'create',
@@ -176,9 +187,11 @@ const TOUR_FOR: Partial<Record<Route['view'], TourId>> = {
 };
 
 /** Avatar button + menu: sign in / create, or who you are + sign out. */
-function AccountButton({ onSettings, push, compact }: { onSettings: () => void; push: PushToast; compact?: boolean }) {
+function AccountButton({ push, compact }: { push: PushToast; compact?: boolean }) {
   const account = useAccount();
   const [menu, setMenu] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  useDismiss(menu, () => setMenu(false), wrap);
   if (account.status === 'needs_mfa') {
     // Password given, two-step code still owed: finishing is the one thing to do.
     if (compact) {
@@ -214,9 +227,9 @@ function AccountButton({ onSettings, push, compact }: { onSettings: () => void; 
   // there's no Stream Studio profile yet: live_me's suggestion reads the same account name.
   const name = account.name || account.suggestedName || account.email?.split('@')[0] || 'You';
   return (
-    <div className={cx('acct-wrap', compact && 'compact')}>
+    <div ref={wrap} className={cx('acct-wrap', compact && 'compact')}>
       <button className="rail-user" data-tour="account" onClick={() => setMenu((m) => !m)} aria-expanded={menu} aria-label="Account menu">
-        <Avatar name={name} size={32} />
+        <Avatar name={name} size={32} self />
         <div className="ru-txt">
           <div className="ru-name">{name}</div>
           <div className="ru-meta">{account.status === 'needs_code' ? 'Enter welcome code' : 'Signed in'}</div>
@@ -228,13 +241,12 @@ function AccountButton({ onSettings, push, compact }: { onSettings: () => void; 
             <b>{name}</b>
             <span className="faint">{account.email}</span>
           </div>
-          <StudiosCard compact />
           {account.status === 'needs_code' && (
             <button role="menuitem" onClick={() => { setMenu(false); openAuth('code'); }}><Icon name="lock" size={15} />Enter welcome code</button>
           )}
-          <button role="menuitem" onClick={() => { setMenu(false); onSettings(); }}><Icon name="user" size={15} />Account &amp; sync</button>
+          <button role="menuitem" onClick={() => { setMenu(false); openSettingsAt('account'); }}><Icon name="user" size={15} />Account &amp; sync</button>
           <button role="menuitem" onClick={() => { setMenu(false); openHelp(); }}><Icon name="help" size={15} />Help &amp; tours</button>
-          <button role="menuitem" onClick={() => { setMenu(false); location.hash = '#/settings?s=security'; }}><Icon name="shield" size={15} />Security</button>
+          <button role="menuitem" onClick={() => { setMenu(false); openSettingsAt('security'); }}><Icon name="shield" size={15} />Security</button>
           <button role="menuitem" onClick={() => {
             setMenu(false);
             void signOutThisDevice().then(() => push('Signed out on this device', { icon: 'check' }));
@@ -243,10 +255,23 @@ function AccountButton({ onSettings, push, compact }: { onSettings: () => void; 
             setMenu(false);
             void confirmAndSignOutEverywhere(push);
           }}><Icon name="shield" size={15} />Sign out everywhere…</button>
+          {/* A phone and a narrow window have no rail wide enough for these. */}
+          <div className="legal-links" role="group" aria-label="Legal and support links">
+            {LIVE_LEGAL_LINKS.map((link) => <a key={link.label} role="menuitem" href={link.href}>{link.label}</a>)}
+          </div>
         </div>
       )}
     </div>
   );
+}
+
+/** Settings, at one section, whatever the address holds (a recap keeps its event in the query). */
+function openSettingsAt(section: 'account' | 'security'): void {
+  const to = `#/settings?s=${section}`;
+  if (location.search || location.hash !== to) history.pushState(null, '', `${location.pathname}${to}`);
+  // Told every time: Settings may be open on another section with this address still in the bar.
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+  window.scrollTo(0, 0);
 }
 
 /** Some account's Stream Studio data is on this device (its session may have ended with its tab). */
@@ -265,7 +290,8 @@ function WelcomeTour({ ready }: { ready: boolean }) {
 
 export function LiveApp() {
   const [route, setRoute] = useState<Route>(parseRoute);
-  const [appearance, setAppearance] = useState<Appearance>(loadAppearance);
+  const [appearance] = useState(loadAppearance);
+  const theme = useLiveTheme();
   const [railOpen, setRailOpen] = useState(true);
   const [push, toastNode] = useToasts();
   // A sign-in link this browser didn't ask for waits here for "Continue" / "Not now".
@@ -339,9 +365,15 @@ export function LiveApp() {
   }, [calls.log, calls.uid, route.view]);
 
   useEffect(() => {
-    applyAppearance(appearance);
+    applyAppearance(appearance, theme);
+  }, [appearance, theme]);
+  // Saved only when it changes here: the look also changes by itself in every open tab, and a tab that was idle must not
+  // write its older settings over the ones just chosen in another.
+  useEffect(() => {
     saveAppearance(appearance);
   }, [appearance]);
+  const lookLabel = theme === 'dark' ? 'Light mode' : 'Dark mode';
+  const lookIcon = theme === 'dark' ? 'sun' : 'moon';
 
   // Account settings follow the user: adopt cloud prefs when they're newer.
   // Also purge disk copies of recordings that were downloaded a while ago.
@@ -475,66 +507,68 @@ export function LiveApp() {
     : route.view === 'calls' ? 'calls'
     : 'dashboard';
   const screenTour = TOUR_FOR[route.view] ?? null;
+  // A short window (a phone on its side) scrolls the rail's rows: keep the current one in view.
+  const railNav = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const show = () => railNav.current?.querySelector('[aria-current=page]')?.scrollIntoView?.({ block: 'nearest' });
+    show();
+    window.addEventListener('resize', show);
+    return () => window.removeEventListener('resize', show);
+  }, [activeNav, fullBleed]);
 
   return (
     <div className="app">
       {!fullBleed && (
         <nav className={cx('rail', !railOpen && 'slim')} aria-label="Main">
           <div className="rail-top">
-            <button className="rail-logo" onClick={() => nav.dashboard()}>
-              <StreamStudioLogo />
-            </button>
+            <StudioSwitch onHome={() => nav.dashboard()} />
             <button className="rail-collapse" onClick={() => setRailOpen((o) => !o)} aria-label={railOpen ? 'Collapse navigation' : 'Expand navigation'}>
               <Icon name={railOpen ? 'chevronLeft' : 'chevronRight'} size={16} />
             </button>
           </div>
-          <div className="rail-nav">
+          {/* Folded, or on a narrow window, a row is its icon alone: the name is on the button too. */}
+          <div className="rail-nav" ref={railNav}>
             {NAV_ITEMS.map((n) => (
               <button
                 key={n.id}
                 className={cx('nav-item', activeNav === n.id && 'active')}
                 aria-current={activeNav === n.id ? 'page' : undefined}
+                aria-label={n.id === 'calls' && missed > 0 ? `${n.label}, ${missed} missed` : n.label}
+                title={n.label}
                 onClick={() => nav[n.id]()}
                 data-tour={`nav-${n.id}`}
               >
                 <Icon name={n.icon} size={18} />
                 <span className="nav-label">{n.label}</span>
-                {n.id === 'calls' && missed > 0 && <span className="nav-badge" aria-label={`${missed} missed`}>{missed}</span>}
+                {n.id === 'calls' && missed > 0 && <span className="nav-badge">{missed}</span>}
               </button>
             ))}
-            <button className="nav-item" onClick={openHelp} data-tour="help">
+            <button className="nav-item" onClick={openHelp} aria-label="Help &amp; tours" title="Help &amp; tours" data-tour="help">
               <Icon name="help" size={18} />
               <span className="nav-label">Help &amp; tours</span>
             </button>
           </div>
           <div className="rail-foot">
-            <button
-              className="nav-item"
-              onClick={() => setAppearance((a) => ({ ...a, theme: a.theme === 'dark' ? 'light' : 'dark' }))}
-            >
-              <Icon name={appearance.theme === 'dark' ? 'sun' : 'moon'} size={18} />
-              <span className="nav-label">{appearance.theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
+            <button className="nav-item" onClick={flipLook} aria-label={lookLabel} title={lookLabel}>
+              <Icon name={lookIcon} size={18} />
+              <span className="nav-label">{lookLabel}</span>
             </button>
-            {railOpen && (
-              <div className="accent-swatches" role="radiogroup" aria-label="Accent color">
-                {Object.entries(ACCENTS).map(([k, a]) => (
-                  <button
-                    key={k}
-                    role="radio"
-                    aria-checked={appearance.accent === k}
-                    aria-label={`${a.label} accent`}
-                    className={cx('acc-sw', appearance.accent === k && 'sel')}
-                    style={{ background: a.sw }}
-                    onClick={() => setAppearance((ap) => ({ ...ap, accent: k }))}
-                  />
-                ))}
-              </div>
-            )}
             <hr className="divider" />
             {railOpen && <LiveLegalLinks />}
-            <AccountButton onSettings={() => nav.settings()} push={push} />
+            <AccountButton push={push} />
           </div>
         </nav>
+      )}
+
+      {/* Phones: one top bar (the studio menu, light or dark, the account) and a thumb-reach bottom tab bar. The top bar
+          comes before the page here, so Tab reaches it first, as it is drawn, then the page, then the tab bar. */}
+      {!fullBleed && (
+        <header className="mtop">
+          <StudioSwitch onHome={() => nav.dashboard()} />
+          <span className="spacer" />
+          <button className="iconbtn" onClick={flipLook} aria-label={lookLabel} title={lookLabel}><Icon name={lookIcon} size={20} /></button>
+          <AccountButton push={push} compact />
+        </header>
       )}
 
       <div className={cx('content', !fullBleed && 'has-tabbar')} style={fullBleed ? { minHeight: '100vh' } : undefined}>
@@ -546,28 +580,25 @@ export function LiveApp() {
         {gate !== 'open' ? (
           <SignInGate gate={gate} view={route.view} finishing={authPending} push={push} />
         ) : (
-          <Suspense fallback={<div className="page"><div className="skeleton" style={{ height: 140 }} aria-label="Loading" /></div>}>{screen()}</Suspense>
+          <ScreenBoundary screen={route.view}>
+            <Suspense fallback={<div className="page"><div className="skeleton" style={{ height: 140 }} aria-label="Loading" /></div>}>{screen()}</Suspense>
+          </ScreenBoundary>
         )}
       </div>
 
-      {/* Phones: compact top bar (brand + account) and a thumb-reach bottom tab bar. */}
-      {!fullBleed && (
-        <header className="mtop">
-          <button className="rail-logo" onClick={() => nav.dashboard()}><StreamStudioLogo /></button>
-          <span className="spacer" />
-          <AccountButton onSettings={() => nav.settings()} push={push} compact />
-        </header>
-      )}
       {!fullBleed && (
         <nav className="tabbar" aria-label="Main">
           {NAV_ITEMS.map((n) => (
-            <button key={n.id} className={cx('tab-item', activeNav === n.id && 'active')} aria-current={activeNav === n.id ? 'page' : undefined} onClick={() => nav[n.id]()}>
-              <Icon name={n.icon} size={20} />
-              <span>{n.id === 'create' ? 'Go live' : n.id === 'monitor' ? 'Monitor' : n.label === 'Customize' ? 'Settings' : n.label}</span>
-              {n.id === 'calls' && missed > 0 && <span className="nav-badge">{missed}</span>}
+            <button key={n.id} className={cx('tab-item', activeNav === n.id && 'active')} aria-current={activeNav === n.id ? 'page' : undefined} onClick={() => nav[n.id]()} data-tour={`nav-${n.id}`}>
+              <span className="tab-ic"><Icon name={n.icon} size={20} /></span>
+              <span className="tab-label">{TAB_LABELS[n.id]}</span>
+              {n.id === 'calls' && missed > 0 && <span className="nav-badge" aria-label={`${missed} missed`}>{missed}</span>}
             </button>
           ))}
-          <button className="tab-item" onClick={openHelp} data-tour="help"><Icon name="help" size={20} /><span>Help</span></button>
+          <button className="tab-item" onClick={openHelp} data-tour="help">
+            <span className="tab-ic"><Icon name="help" size={20} /></span>
+            <span className="tab-label">Help</span>
+          </button>
         </nav>
       )}
 

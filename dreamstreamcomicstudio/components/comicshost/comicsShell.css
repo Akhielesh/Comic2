@@ -15,12 +15,6 @@
   padding-inline: 0;
 }
 
-/* The brand's home button hangs 4 px into the gutter so its mark lines up with the column (BrandLockup's -ml-1).
-   It never hangs into a side safe area: where the inset fills the gutter it sits on the column edge. */
-.comics-shell-width .comic-suite-lockup {
-  margin-left: max(-0.25rem, calc(var(--sa-left, 0px) - var(--comics-gutter-left)));
-}
-
 /* Under Atlas the primary is the skin's ink, light and dark (#0a0a0a / #fafafa, hover #2f2f2f / #d6d6d6); the label
    keeps the inherited --ds-on-accent (restating it here would be a var() cycle). Only Paper's public chrome differs.
    These are inherited tokens, so the ink holds only under an Atlas ancestor: with no skin (the QA harness at skin=none)
@@ -50,8 +44,19 @@
 .comic-suite-lockup > span > span:first-child { font-size: var(--ds-text-base); }
 .comic-suite-lockup > span > span:last-child { font-size: var(--ds-text-xs); }
 
-.comics-header {
+/* Inside the iPhone and iPad app the header keeps the page's own column and height: there is no studio menu there to keep
+   in one corner. The mark hangs 4 px into the gutter (BrandLockup's -ml-1), never into a side safe area. */
+.comics-header-app {
   --header-h: 64px;
+}
+
+.comics-header-app .comics-shell-width .comic-suite-lockup {
+  margin-left: max(-0.25rem, calc(var(--sa-left, 0px) - var(--comics-gutter-left)));
+}
+
+/* That column clears the notch itself. */
+.comics-header-app [data-slot='app-header-grid'] {
+  padding-inline: 0;
 }
 
 .comics-header [data-slot='app-header-grid'] {
@@ -62,7 +67,8 @@
   justify-content: flex-start;
 }
 
-.comics-header button {
+/* Not the mark: under a mouse it would sit in the middle of a wider box, 4 px off the corner it has in every studio. */
+.comics-header button:not([data-slot='brand-lockup']) {
   min-height: 44px;
   min-width: 44px;
 }
@@ -78,17 +84,7 @@
   overscroll-behavior: contain;
 }
 
-.comics-header-theme,
-.comics-header-my-comics {
-  display: none;
-}
-
 @media (min-width: 600px) {
-  .comics-header-theme,
-  .comics-header-my-comics {
-    display: inline-flex;
-  }
-
   .comics-header-menu-theme {
     display: none;
   }
@@ -99,7 +95,9 @@
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .comics-header [data-region='nav'] {
+  .comics-header [data-region='nav'],
+  .comics-header-theme,
+  .comics-header-my-comics {
     display: none;
   }
 
@@ -117,6 +115,9 @@
 @media (max-height: 479px) {
   .comics-header {
     position: relative;
+  }
+
+  .comics-header-app {
     --header-h: 56px;
   }
 }
@@ -131,5 +132,13 @@
   .comics-primary-action[data-slot='button']:hover {
     background-color: Highlight;
     color: HighlightText;
+  }
+}
+
+/* Text at twice its size on a phone: Sign in steps aside for the studio menu, which has its own Sign in. In em, so it
+   follows the browser's text size and never applies at the usual one. */
+@media (max-width: 14em) {
+  .comics-header .comics-header-entry {
+    display: none;
   }
 }

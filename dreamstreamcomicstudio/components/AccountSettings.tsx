@@ -851,11 +851,11 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
             <div className={CARD}>
                 <h3 className={CARD_HEADING}>Appearance</h3>
                 <p className={cn('text-[length:var(--ds-text-base)]', MUTED)}>
-                    {isComicsHost() ? `Light, Dark, Paper or System (follows your device), for Comic Studio in ${thisPlace()}.` : 'Light, Dark or System (follows your device), in this browser.'}
+                    {`${isComicsHost() ? 'Light, Dark, Paper' : 'Light, Dark'} or System (follows your device), for every DreamStream studio in ${thisPlace()}.`}
                 </p>
                 <AppearanceSegmented paper={isComicsHost()} />
             </div>
-            {/* How Comic Studio's Director talks (simple-creation.md): applies at once and follows the account, like Appearance. */}
+            {/* How Comic Studio's Director talks (simple-creation.md): applies at once and follows the account. */}
             <DirectorVoiceCard userId={user?.id} className={CARD} />
             {/* Touch in Comic Studio: two-finger undo (VIS-2) and Haptics (fn-feel), each its own row; at once, following the account. */}
             <TouchGesturesCard userId={user?.id} className={CARD} />

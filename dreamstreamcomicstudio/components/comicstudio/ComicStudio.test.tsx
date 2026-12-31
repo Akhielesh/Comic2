@@ -123,7 +123,7 @@ beforeEach(() => showDollarPrices());
 afterEach(() => resetUsageStatus());
 
 describe('ComicStudio shell', () => {
-  it('the side panel is open by default on a wide desktop; collapsing to the rail keeps the draft and the choice, and Open chat is there', () => {
+  it('the side panel is open by default on a wide desktop; collapsing to the rail keeps the draft and the choice, and Open chat is there', async () => {
     const studio = makeFakeStudio();
     const links = panelLinks();
     render(<FormFactorProvider value={formFactorFor({ w: 1920, h: 1080 })}><ComicStudioShell studio={studio} onBack={vi.fn()} panel={links} /></FormFactorProvider>);
@@ -131,8 +131,9 @@ describe('ComicStudio shell', () => {
     fireEvent.change(composer, { target: { value: 'Keep this draft' } });
     const nav = screen.getByRole('navigation', { name: 'Project navigation' });
     expect(nav).toHaveAttribute('data-comic-panel', 'open');
-    // App's destinations are in the studio too, Chat among them (App passes onChat).
-    fireEvent.click(within(nav).getByRole('button', { name: 'Chat' }));
+    // The studio menu is in the studio too, and leaves for Chat the comic's own way (App passes onChat).
+    fireEvent.click(within(nav).getByRole('button', { name: 'DreamStream Comic Studio, switch studio' }));
+    fireEvent.click(await screen.findByRole('link', { name: /^Chat Studio/ }));
     expect(links.onChat).toHaveBeenCalledTimes(1);
     expect(within(nav).getByRole('link', { name: /^Recent comic/ })).toBeInTheDocument();
     fireEvent.click(within(nav).getByRole('treeitem', { name: 'Story' }));

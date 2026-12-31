@@ -32,7 +32,7 @@ export function SecureAccount({ token, nav }: { token: string; nav: Nav }) {
         <div style={{ marginBottom: 14 }}><StreamStudioLogo /></div>
         {!valid ? (
           <>
-            <h1 className="serif">This link isn’t complete</h1>
+            <h1 className="heading">This link isn’t complete</h1>
             <p className="lead">Open the “Not you? Secure my account” button straight from the email again — copying part of the link loses the code it carries.</p>
             <div className="secure-actions">
               <Btn variant="solid" icon="shield" onClick={() => nav.settings()}>Security settings</Btn>
@@ -40,7 +40,7 @@ export function SecureAccount({ token, nav }: { token: string; nav: Nav }) {
           </>
         ) : stage.kind === 'ask' || stage.kind === 'working' ? (
           <>
-            <h1 className="serif">Secure your account?</h1>
+            <h1 className="heading">Secure your account?</h1>
             <p className="lead">We emailed you about a new sign-in, or a change to two-step sign-in, on your DreamStream account. If it wasn’t you, securing your account will:</p>
             <ul className="secure-list">
               <li>Sign out every device and browser signed in to your account — including this one, and a phone running as a nursery camera (sign in on it again afterwards).</li>
@@ -60,7 +60,7 @@ export function SecureAccount({ token, nav }: { token: string; nav: Nav }) {
           <Done r={stage.r} nav={nav} />
         ) : (
           <>
-            <h1 className="serif">{stage.f.code === 'used' ? 'Already secured' : stage.f.code === 'expired' ? 'This link has expired' : 'That didn’t work'}</h1>
+            <h1 className="heading">{stage.f.code === 'used' ? 'Already secured' : stage.f.code === 'expired' ? 'This link has expired' : 'That didn’t work'}</h1>
             <div className={stage.f.code === 'used' ? 'banner info' : 'banner err'} role="alert" style={{ marginBottom: 14 }}>
               <Icon name={stage.f.code === 'used' ? 'info' : 'alert'} size={15} />
               <span>{stage.f.message}</span>
@@ -102,7 +102,7 @@ function Done({ r, nav }: { r: SecureAccountResult; nav: Nav }) {
         : 'We couldn’t send the password email. Use “Forgot password” to choose a new password.';
   return (
     <div className="secure-result">
-      <h1 className="serif">Your account is secured</h1>
+      <h1 className="heading">Your account is secured</h1>
       <ul className="secure-list">
         <li>{sessions}{r.thisDevice ? ' This browser is signed out too.' : ''}</li>
         {r.devicesRevoked > 0 && <li>{r.devicesRevoked === 1 ? 'One phone or watch' : `${r.devicesRevoked} phones or watches`} added since that sign-in {r.devicesRevoked === 1 ? 'was' : 'were'} signed out.</li>}

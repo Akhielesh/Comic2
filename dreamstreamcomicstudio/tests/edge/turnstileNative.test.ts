@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { TURNSTILE_NATIVE_CSP, createOnRequest } from '../../functions/_middleware';
-import { applySecurityHeaders, shouldBrandHtml } from '../../comics-edge/src/policy';
+import { applySecurityHeaders, htmlBranding } from '../../comics-edge/src/policy';
 import {
   TURNSTILE_NATIVE_ACTION,
   TURNSTILE_NATIVE_HANDLER,
@@ -107,10 +107,10 @@ describe('served on the comics host exactly as built, under its own policy', () 
   it('the comics front door passes it through unbranded and keeps its policy', () => {
     for (const path of [TURNSTILE_NATIVE_PATH, '/turnstile-native', '/turnstile-native/']) {
       expect(isTurnstileNativePath(path)).toBe(true);
-      expect(shouldBrandHtml(new URL(`${COMICS}${path}?action=native_signin`), new Headers())).toBe(false);
+      expect(htmlBranding(new URL(`${COMICS}${path}?action=native_signin`), new Headers())).toBe('none');
     }
     expect(isTurnstileNativePath('/turnstile-native.js')).toBe(false);
-    expect(shouldBrandHtml(new URL(`${COMICS}/`), new Headers())).toBe(true);
+    expect(htmlBranding(new URL(`${COMICS}/`), new Headers())).toBe('full');
     const headers = new Headers({ 'content-security-policy': TURNSTILE_NATIVE_CSP });
     applySecurityHeaders(headers, TURNSTILE_NATIVE_PATH);
     expect(headers.get('content-security-policy')).toBe(TURNSTILE_NATIVE_CSP);

@@ -315,7 +315,7 @@ const GeneralTab: React.FC = () => {
           <div className="px-4 py-4">
             <div className="text-sm font-medium text-[var(--ds-ink)]">Theme</div>
             <div className="mt-0.5 text-xs text-[var(--ds-muted)]">
-              How Chat Studio looks. System follows your device setting.
+              Light, Dark or System (follows your device), for every DreamStream studio in this browser.
             </div>
             <div className="mt-3 grid grid-cols-3 gap-2.5">
               {THEME_OPTIONS.map(({ value, label, Icon }) => {

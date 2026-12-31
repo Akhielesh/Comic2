@@ -1,7 +1,6 @@
 import React from 'react';
 import { cn } from '../../lib/utils';
 import { DENSITY, FOCUS_RING } from '../chat/studioDesign';
-import { HEADER_INNER } from '../ds/AppHeader';
 import { SUPPORT_EMAIL } from '../legal/contacts';
 
 interface LegalMicroLinksProps {
@@ -31,7 +30,7 @@ export const LegalMicroLinks: React.FC<LegalMicroLinksProps> = ({
   const link = `${LEGAL_LINK} ${FOCUS_RING}`;
   return (
     <div data-slot="legal-links" className={cn('border-t border-[var(--ds-hairline)] bg-[var(--ds-canvas)]', className)}>
-      <div className={cn(HEADER_INNER, 'flex flex-wrap items-center gap-x-4 gap-y-1 py-3 text-xs font-medium')}>
+      <div className={'mx-auto flex w-full max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-xs font-medium medium:px-6 xl:px-8'}>
         <button type="button" onClick={onOpenPrivacy} className={link}>
           Privacy Policy
         </button>

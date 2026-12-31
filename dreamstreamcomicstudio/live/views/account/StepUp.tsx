@@ -194,7 +194,7 @@ export function StepUpSheet({
         <div className="sheet-head">
           <div className="sheet-icon"><Icon name="shield" size={18} /></div>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h2 id="stepup-title" className="sheet-title serif">{signin ? 'Two-step sign-in' : 'Confirm it’s you'}</h2>
+            <h2 id="stepup-title" className="sheet-title heading">{signin ? 'Two-step sign-in' : 'Confirm it’s you'}</h2>
             <div id="stepup-sub" className="sheet-sub">
               {signin ? (
                 <>Type the 6-digit code from your authenticator app to finish signing in{email ? <> as <b style={{ overflowWrap: 'anywhere' }}>{email}</b></> : null}.</>

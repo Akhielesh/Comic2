@@ -4,7 +4,7 @@
 //    start automatically the first time; every tour is replayable from Help.
 //  - Help is a searchable slide-over covering every feature, with a
 //    "Take the tour" shortcut for the current screen.
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../ui/icons';
 import { Btn, cx } from '../ui/primitives';
 import { SUPPORT_EMAIL } from '@/components/legal/contacts';
@@ -163,11 +163,14 @@ function TourOverlay({ id, onDone }: { id: TourId; onDone: () => void }) {
   const steps = useMemo(() => TOURS[id].filter((s) => !s.target || visibleTarget(s.target)), [id]);
   const [i, setI] = useState(0);
   const [rect, setRect] = useState<DOMRect | null>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const [cardH, setCardH] = useState(190);
   const step = steps[i];
 
   const measure = useCallback(() => {
     const el = visibleTarget(step?.target);
     setRect(el ? el.getBoundingClientRect() : null);
+    if (card.current?.offsetHeight) setCardH(card.current.offsetHeight);
   }, [step]);
 
   useLayoutEffect(() => {
@@ -206,9 +209,12 @@ function TourOverlay({ id, onDone }: { id: TourId; onDone: () => void }) {
   let cardStyle: React.CSSProperties;
   if (rect) {
     const below = rect.bottom + pad + 12;
-    const fitsBelow = below + 190 < vh;
-    const top = fitsBelow ? below : Math.max(12, rect.top - pad - 12 - 190);
-    const left = Math.min(Math.max(12, rect.left + rect.width / 2 - cardW / 2), vw - cardW - 12);
+    const above = rect.top - pad - 12 - cardH;
+    const beside = rect.right + pad + 12;
+    // Below what it points at, else above it, else beside it (a phone on its side); always whole on the screen.
+    const fits = below + cardH < vh || above >= 12;
+    const top = Math.max(12, Math.min(below + cardH < vh ? below : above, vh - cardH - 12));
+    const left = !fits && beside + cardW + 12 <= vw ? beside : Math.min(Math.max(12, rect.left + rect.width / 2 - cardW / 2), vw - cardW - 12);
     cardStyle = { top, left, width: cardW };
   } else {
     cardStyle = { top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: cardW };
@@ -222,9 +228,9 @@ function TourOverlay({ id, onDone }: { id: TourId; onDone: () => void }) {
       ) : (
         <div className="tour-scrim" />
       )}
-      <div className="tour-card fade-in" style={cardStyle}>
+      <div ref={card} className="tour-card fade-in" style={cardStyle}>
         <div className="tour-step mono">{i + 1} / {steps.length}</div>
-        <h3 className="serif">{step.title}</h3>
+        <h3 className="heading">{step.title}</h3>
         <p>{step.body}</p>
         <div className="tour-foot">
           <button className="linkish" onClick={onDone}>Skip tour</button>
@@ -439,7 +445,7 @@ const HELP: { section: string; icon: string; items: HelpItem[] }[] = [
       { q: 'Keep the private studio link secret', a: 'It contains the host key: anyone with it can control your stream. Share the viewer link instead.' },
       { q: 'Guests on air', a: 'Studio → Invite (or press I) → Share invite. Up to 4 guests join with cam, mic and screen share and hear each other; Grid / Spotlight / Sidebar mix them in. New link cuts off old ones.' },
       { q: 'A guest can’t connect', a: 'Most often a strict network (mobile data, office Wi-Fi) blocking direct video — the studio retries by itself, and switching to Wi-Fi usually fixes it. If the camera is blocked, allow it from the address bar (🔒) and tap Try again.', tags: 'guest connecting stuck linking camera blocked' },
-      { q: 'Hotkeys', a: 'G go live/end · I invite · Space mic · V camera · R record · B be-right-back · 1–6 scenes · M metrics · / chat.' },
+      { q: 'Hotkeys', a: 'G go live (End stream is a button, never a key) · I invite · Space mic · V camera · R record · B be-right-back · 1–6 scenes · M metrics · / chat.' },
     ],
   },
   {
@@ -535,7 +541,7 @@ function HelpPanel({ screenTour, initialGuide, onClose }: { screenTour: TourId |
       <aside className="help-panel" role="dialog" aria-modal="true" aria-label="Help">
         <div className="help-head">
           <Icon name="help" size={18} />
-          <h2 className="serif">Help</h2>
+          <h2 className="heading">Help</h2>
           <span className="spacer" />
           <button className="iconbtn" onClick={onClose} aria-label="Close help"><Icon name="x" size={17} /></button>
         </div>
@@ -605,7 +611,7 @@ function GuideView({ guide, onBack, onAction }: { guide: HowTo; onBack: () => vo
       <div className="guide-title">
         <span className="guide-ic"><Icon name={guide.icon} size={18} /></span>
         <div>
-          <h3 className="serif">{guide.title}</h3>
+          <h3 className="heading">{guide.title}</h3>
           <small className="faint">{guide.steps.length} steps · about {guide.mins} min</small>
         </div>
       </div>

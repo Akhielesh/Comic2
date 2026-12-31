@@ -210,6 +210,31 @@ describe('App: the account menu opens the DreamStream settings in the app, and B
     expect(retry.slice(0, 5)).toEqual(first.slice(0, 5));
   });
 
+  it('a picture being drawn, and its references, survive a look at another studio', async () => {
+    let finish: (image: unknown) => void = () => undefined;
+    standalone.render.mockReset().mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+    goTo('?view=images');
+    render(<App />);
+    const prompt = await screen.findByLabelText(/Describe your image/, {}, SLOW);
+    fireEvent.change(prompt, { target: { value: 'The ferry at night' } });
+    fireEvent.change(screen.getByLabelText('Reference image files'), { target: { files: [new File(['example'], 'ferry.png', { type: 'image/png' })] } });
+    await screen.findByRole('button', { name: 'Remove ferry.png' });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate image' }));
+    await waitFor(() => expect(standalone.render).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'DreamStream Images, switch studio' }));
+    fireEvent.click(await screen.findByRole('link', { name: /^Chat Studio/ }, SLOW));
+    expect(await screen.findByText('Chat open', undefined, SLOW)).toBeInTheDocument();
+    const signal = standalone.render.mock.calls[0].find((arg: unknown) => arg instanceof AbortSignal) ?? standalone.render.mock.calls[0].map((arg: { signal?: AbortSignal }) => arg?.signal).find(Boolean);
+    expect(signal?.aborted).toBe(false);
+    await act(async () => {
+      window.history.back();
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(screen.getByRole('button', { name: 'Remove ferry.png' })).toBeVisible();
+    expect(standalone.render).toHaveBeenCalledTimes(1);
+    finish(null);
+  });
+
   it('the page that opens takes the focus the pressed link left behind, and so does the page Back returns to', async () => {
     projectsState.list = [project('p1', 'Salt Road', NOW)];
     goTo('?view=dashboard');
@@ -342,7 +367,7 @@ describe('App.tsx wiring', () => {
     expect(src).toContain('<AccountProvider value={account}>');
     expect(src).toContain('useAccountSettingsListener(');
     expect(src).toContain('settingsBackTarget(');
-    expect(src).toMatch(/const showSharedHeader = chrome\.suiteHeader && /);
+    expect(src).toMatch(/const showSharedHeader = gateHeader \|\| chrome\.suiteHeader && /);
     const header = src.slice(src.indexOf('<ComicsHeader'), src.indexOf('/>', src.indexOf('<ComicsHeader')));
     expect(header).not.toContain('onOpenAccount');
     expect(ACCOUNT_SETTINGS_EVENT).toBe('ds:open-account-settings');

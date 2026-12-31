@@ -8,7 +8,9 @@ a breadcrumb (§6).
 
 ## 1. What it shows, from the top
 
-The panel never repeats what the page beside it already says.
+The panel never repeats what the page beside it already says. Its first row is the studio menu
+([studio-switcher.md](studio-switcher.md)): the mark (home) and the button that opens every DreamStream place. Going to
+another studio is that menu's job, here as in every studio.
 
 1. **One way back or one way in.** Outside a comic: "My comics" (the current page on My comics itself) and, under it, New
    comic. Inside a comic the header's breadcrumb (§6b) is the way back wherever it shows My comics (`backInHeader`, from
@@ -22,8 +24,8 @@ The panel never repeats what the page beside it already says.
    interrupted draft, a drawing issue), **In progress**, **Finished**, **Recent**. Each row is the title and one status line.
    Inside a comic: "Other comics", up to six, and only as many as fit whole under the comic's sections (a row is never cut
    in half; none show when there is no room).
-4. **The foot.** One compact row of icons over words: New (inside a comic; its name is "New comic"), Images, Chat,
-   Library, and More (the studio guide, Report a problem). It is 56 px tall, so on a 1129 px window every section fits
+4. **The foot.** One compact row of icons over words: New (inside a comic; its name is "New comic"), Images, Library,
+   (inside the iPhone and iPad app also Chat) and More (the studio guide, Report a problem). It is 56 px tall, so on a 1129 px window every section fits
    with other comics under them, and on an 800 px one every section fits without scrolling.
 
 Ink only: no hue, no ultramarine, no wash, no spark, no price (`tests/config/sparkGuard.test.ts` and
@@ -105,8 +107,8 @@ response for a previous account is dropped. Without an account (previews, QA sce
   window widened past 1680 px opens it. Where the studio cannot dock it open (above), the
   choice is neither read nor written: the panel opens over the studio as a sheet, and the choice made on a wide screen
   waits for one.
-- **The rail**: inside a comic, Ask the Director, the board tabs, New comic and More (My comics, Images, Chat, Library, the
-  guide, Report a problem); elsewhere My comics, New comic, Images, Chat, Library and More. Icons with their name as label
+- **The rail**: inside a comic, the studio menu (an icon), Ask the Director, the board tabs, New comic and More (My comics,
+  Images, Library, the guide, Report a problem); elsewhere My comics, New comic, Images, Library and More. Icons with their name as label
   and tooltip, 40 px under a mouse and 44 px for touch, so all of it shows on an 800 px window.
 - **The foot stays** at the bottom; the sections above it scroll when a comic has more parts than fit. Rows are 36 px
   under a mouse and 44 px for touch.
@@ -127,8 +129,8 @@ response for a previous account is dropped. Without an account (previews, QA sce
 ## 5. App wiring
 
 - `App.tsx` keeps one set of links (projects and whether they have loaded, account, New comic, Images, **Chat**, Library,
-  open a comic) and gives it to the studio (`panel`, with My comics = leave the studio): Chat was missing from the
-  studio before (`App.accountNav.test.tsx` opens Chat from a comic). On the comics host it
+  open a comic) and gives it to the studio (`panel`, with My comics = leave the studio). The studio menu opens Images, Chat and Library
+  through them, so a comic is left the same way from either (`App.accountNav.test.tsx` opens Chat from a comic). On the comics host it
   gives the same links to Images (`ImageWorkspace panel`), which then sits in `ComicWorkspaceFrame` (title "Images",
   loaded lazily from the image chunk, so the first load does not carry it) and drops its own Back and main landmark.
 - `ComicWorkspaceFrame` lost its unused `onAccount` prop (the header's account menu opens Settings).

@@ -19,7 +19,7 @@ import { Segmented } from '../../ds/Segmented';
 import { Switch } from '../../ds/Switch';
 import { AdaptiveSheet } from '../mobile/sheets/AdaptiveSheet';
 import type { ResolvedPresentation } from '../mobile/sheets/snap';
-import { useComicTheme } from '../useComicTheme';
+import { useLibraryTheme } from '../useComicTheme';
 import { LibraryArt } from './LibraryArt';
 import { coversOf, isLandscape, type LibraryCard } from './libraryCards';
 import { isLargeText } from './shelfLook';
@@ -195,7 +195,7 @@ const Choices: React.FC<{ choices: readonly ShelfComic<LibraryCard>[]; chosen: s
 };
 
 export const LibraryArrange: React.FC<LibraryArrangeProps> = ({ open, onClose, anchorRef, layout, kept, onChange, onTouched, empty, choices, featuredSlug, styles, progress }) => {
-  const { theme } = useComicTheme();
+  const theme = useLibraryTheme();
   const [presentation, setPresentation] = useState<ResolvedPresentation>('popover');
   /** The arrangement "Put everything back" replaced, while Undo can still bring it back. */
   const [before, setBefore] = useState<LibraryLayout | null>(null);

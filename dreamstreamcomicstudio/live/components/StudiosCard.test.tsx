@@ -37,6 +37,14 @@ describe('StudiosCard', () => {
     expect(screen.getByText('An admin set which studios this account can use.')).toBeTruthy();
   });
 
+  it('a studio wears its own mark; the baby monitor, no studio, has a line icon in a tile', async () => {
+    const { container } = render(<StudiosCard />);
+    await waitFor(() => expect(screen.getByText('Your studios')).toBeTruthy());
+    const rows = [...container.querySelectorAll('.studio-row')];
+    expect(rows.map((r) => r.querySelector('svg')?.getAttribute('data-mark') ?? null)).toEqual(['comic', 'stream', null]);
+    expect(rows.map((r) => !!r.querySelector('.studio-ic'))).toEqual([false, false, true]);
+  });
+
   it('re-reads after the account changes (e.g. a rename in Settings)', async () => {
     render(<StudiosCard />);
     await waitFor(() => expect(screen.getByText('Your studios')).toBeTruthy());

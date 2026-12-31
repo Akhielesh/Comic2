@@ -6,6 +6,21 @@ All notable user-facing changes. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **New marks for DreamStream and its studios.** One family of four: Chat Studio's is a speech balloon, Comic Studio's a
+  comic page with a face, Stream Studio's a live dot between two broadcast arcs, and the main mark is made of a piece of
+  each. Every studio shows its own in its header, on its tab and while it loads, and they stand together in the studio
+  menu, on the front page and under Your studios. They follow your light, dark or Paper choice at once, grow with larger
+  text and stay visible in high contrast. Home-screen icons, link previews and e-mails have them too, and a shared comic
+  opens under Comic Studio's. The mark in a studio's header now opens that studio's own first page.
+- **One studio menu, in the same place everywhere.** The top left of every studio now says where you are and opens one
+  list: Comic Studio, Images, Chat Studio, Stream Studio, Library and Models. It is the same list with the same names on
+  the main site, in Chat, in Comic Studio (inside a comic too) and in Stream Studio, which had no way to the others. A place
+  that opens at another DreamStream address says so first. Notifications are in Chat's sidebar now, and a picture being
+  drawn in Images keeps going while you look at another studio.
+- **Stream Studio fits small phones.** The dashboard and Settings no longer run off the side, a phone held sideways can
+  reach the whole side bar, and closing the page during a call asks first. Buttons are easier to hit with a finger, every
+  button on the folded side bar has a name, Privacy, Terms and Support are in the account menu at every size, and Escape
+  stops the countdown to going live.
 - **Design a physical thing in 3D, by talking.** Ask the chat for an object (a drone, a bracket, a boat hull, or a
   picture of one) and the answer is a 3D design made of named parts with real sizes and materials. Turn it, pull it
   apart, cut it open, measure it, and pick any part to read about it, ask about it or change it. Keep talking and the
@@ -202,6 +217,9 @@ All notable user-facing changes. Format loosely follows
   by the server (`GET /api/account/studios`) so the apps can't disagree.
 
 ### Changed
+- **Stream Studio looks like the rest of DreamStream.** White or near-black pages, black or white buttons, the same
+  lettering and the same height of header as the main site, Chat Studio and Comic Studio, in light and in dark. Red now only
+  means live or recording. Your events, covers and recordings look as they did. The choice of an accent colour is gone.
 - **Python in chat is paused for a short while (2026-12-31).** It is moving to a runtime of its own and comes back with the
   next chat update. A file only Python could open is now said to be unread, instead of being guessed at.
 - **Stream Studio needs your DreamStream account (2026-10-29):** signed out, Stream Studio now
@@ -236,6 +254,18 @@ All notable user-facing changes. Format loosely follows
   battery and data on your phone, less load on ours.
 
 ### Fixed
+- **Stream Studio on small screens and slow connections.** End meeting and End stream stay on the screen on a small laptop,
+  and the baby monitor fits a small phone, with Exit always in reach. If the connection drops while a monitor page or the
+  Invite sheet is opening, it tries again by itself, and an Invite that still can't open says so instead of closing the page.
+- **Light and dark now stay in step everywhere.** Choose Light, Dark, Paper or System once and every studio shows it: the
+  main site, Chat, Comic Studio and Stream Studio, in every open tab. Leaving Chat no longer turns a dark page light, and
+  Stream Studio no longer keeps a separate setting or flashes light before going dark. If you had picked different looks in
+  different places, the first one you open is kept; pick again anywhere to change them all.
+- **Tables in chat stop colouring names red and green.** A table read the dash in a name like GPT-6.3 as a minus sign,
+  so names turned red or green and got bars that meant nothing. Now only real numbers count as numbers, and only a change
+  (+3%, -1.2) has a colour: green for up, red for down. Bars are off until you press Show bars, start at zero, and say
+  under the table what they mean. A price like $4 / $20 stays on one line, a sentence beside it wraps, and sorting
+  follows what the column holds: names as names, 2 GB above 900 MB, $1.2 billion above $900 million.
 - **Calls connect faster and say why when they can't (2026-10-22):** answering is about twice
   as fast (median Accept → connected ≈0.6 s, was ≈1.4 s) — the camera opens while the call
   connects. After 8 s a call says "Still connecting…", and if it fails it says why (your

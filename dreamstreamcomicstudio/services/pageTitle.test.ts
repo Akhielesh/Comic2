@@ -2,7 +2,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { BRAND } from '../comics-edge/src/brand';
 import { __resetTabBadgeForTests, setTabBadge } from './alerts/tabBadge';
-import { COMICS_HOME_TITLE, SUITE_HOME_TITLE, applyViewTitle, viewTitle } from './pageTitle';
+import { readFileSync } from 'node:fs';
+import { MARK_ICON } from '../shared/brand/icons';
+import { COMICS_HOME_TITLE, SUITE_HOME_TITLE, applyViewTitle, nameTab, viewTitle } from './pageTitle';
 
 const comics = { comicsHost: true } as const;
 const main = { comicsHost: false } as const;
@@ -86,5 +88,21 @@ describe('applyViewTitle', () => {
     // The badge's observer puts its prefix back on the new title.
     await new Promise((r) => setTimeout(r, 0));
     expect(document.title).toBe('(2) Library · Comic Studio');
+  });
+});
+
+describe('the tab’s icon', () => {
+  const icons = () => [...document.head.querySelectorAll('link[rel="icon"]')].map((l) => l.getAttribute('href'));
+  afterEach(() => document.head.querySelectorAll('link[rel="icon"]').forEach((l) => l.remove()));
+
+  it('is the mark of the studio on screen, on the page’s own two links', () => {
+    document.head.insertAdjacentHTML('beforeend', readFileSync('index.html', 'utf8').match(/<link rel="icon"[^>]*>/g)!.join(''));
+    expect(icons()).toEqual([MARK_ICON.main.png, MARK_ICON.main.svg]);
+    for (const [view, ctx, mark] of [['chat', main, 'chat'], ['chat', comics, 'chat'], ['dashboard', main, 'comic'], ['comicstudio', main, 'comic'], ['settings', comics, 'comic'], ['home', main, 'main'], ['gallery', main, 'main'],
+      // A studio the account does not have: the page that says so wears the address's mark (StaticSiteHeader), and so does the tab.
+      ['dashboard', { ...main, gated: true }, 'main'], ['chat', { ...main, gated: true }, 'main'], ['chat', { ...comics, gated: true }, 'comic']] as const) {
+      nameTab(view, ctx);
+      expect(icons(), `${view} ${JSON.stringify(ctx)}`).toEqual([MARK_ICON[mark].png, MARK_ICON[mark].svg]);
+    }
   });
 });

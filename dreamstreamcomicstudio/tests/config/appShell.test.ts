@@ -24,6 +24,9 @@ type Manifest = {
   icons: ManifestIcon[]; shortcuts?: { name: string; url: string }[];
 };
 
+/** The file behind an icon's address, which carries `?v=` (shared/brand/icons.ts). */
+const publicFile = (url: string) => path.join(ROOT, 'public', url.split('?')[0]);
+
 const manifest = JSON.parse(read('public/app.webmanifest')) as Manifest;
 const indexHtml = read('index.html');
 const head = indexHtml.slice(0, indexHtml.indexOf('</head>'));
@@ -67,7 +70,7 @@ describe('public/app.webmanifest', () => {
       expect(manifest.icons.some((i) => i.sizes === n.sizes && (i.purpose ?? 'any').split(' ').includes(n.purpose))).toBe(true);
     }
     for (const icon of manifest.icons) {
-      const file = path.join(ROOT, 'public', icon.src);
+      const file = publicFile(icon.src);
       expect(existsSync(file), icon.src).toBe(true);
       const meta = await sharp(file).metadata();
       expect(`${meta.width}x${meta.height}`).toBe(icon.sizes);
@@ -91,7 +94,7 @@ describe('index.html head', () => {
     expect(head).toContain('<link rel="manifest" href="/app.webmanifest"');
     const m = head.match(/<link rel="apple-touch-icon" href="([^"]+)"/);
     expect(m).toBeTruthy();
-    const meta = await sharp(path.join(ROOT, 'public', m![1])).metadata();
+    const meta = await sharp(publicFile(m![1])).metadata();
     expect(meta.width).toBe(180);
     expect(meta.height).toBe(180);
   });
@@ -306,7 +309,7 @@ describe('index.css device tokens and utilities (contract §13.5)', () => {
   });
 
   it('defines every utility class, with a reduced-motion variant for .press', () => {
-    for (const c of ['.tap-target', '.tap-min', '.press', '.no-callout', '.cv-auto', '.gesture-root', '.comicstudio-md a']) {
+    for (const c of ['.tap-target', '.press', '.no-callout', '.cv-auto', '.gesture-root', '.comicstudio-md a']) {
       expect(css.includes(`${c} {`) || css.includes(`${c}::after {`), c).toBe(true);
     }
     // The paper grain loads with the reader, not with every page.

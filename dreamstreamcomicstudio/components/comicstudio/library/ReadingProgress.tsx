@@ -8,7 +8,7 @@ import { cn } from '../../../lib/utils';
 import { FOCUS_RING } from '../../chat/studioDesign';
 import { Button } from '../../ds/Button';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ds/Popover';
-import { useComicTheme } from '../useComicTheme';
+import { useLibraryTheme } from '../useComicTheme';
 import type { useLibraryReadingProgress } from '../../useLibraryReadingProgress';
 
 export interface ReadingProgressProps {
@@ -48,7 +48,7 @@ export const ReadingProgressControls: React.FC<ReadingProgressProps> = ({ owner,
 
 /** The menu on the Continue reading shelf. Clearing the places takes the shelf away, and the open menu with it: `onGone` says so. */
 export const ReadingProgressMenu: React.FC<ReadingProgressProps & { onGone: () => void }> = ({ onGone, ...props }) => {
-  const { theme } = useComicTheme();
+  const theme = useLibraryTheme();
   const [open, setOpen] = useState(false);
   const now = useRef({ open, onGone });
   now.current = { open, onGone };

@@ -700,8 +700,9 @@ The rules:
 - These are not wrappers over `mobile/shell/*`: the studio's `MobileTabBar` stays until v2 (it takes `navItemName`).
 - NotificationBell's panel is pinned to the viewport below sm (inset-x-4, its top `var(--bell-top)` = the bell's bottom
   + 8 px, measured on open and on resize). From sm it hangs from the bell. It stops 1rem above the screen's bottom.
-- NavDropdown opens on hover for pointerType `'mouse'` only; touch and pen open it by tap. Both triggers are disclosures
-  (no aria-haspopup).
+- The studio menu (`components/nav`, [studio-switcher.md](../features/studio-switcher.md)) opens by press, never by hover,
+  and is the only list of studios. It and the account menu share `components/nav/HeaderPanel.tsx`: a panel under the
+  button, a bottom sheet on a phone.
 - Overlays enter with `ds-scale-in` (the quick entrance, 200 ms under the skin) and the tab hint with `ds-fade-in`, never
   the slower `ds-rise-in`.
 - **UserAvatar** (`components/UserAvatar.tsx`, DS-2 #6 at the S2b integration) is on the Atlas tokens: a hairline ring
@@ -726,7 +727,8 @@ excluded; `live/**` excluded until DS-11):
 | Guard | Fails on |
 | --- | --- |
 | `legacyKitGuard` | `border-black`, `shadow-comic`, `font-comic`, `brand-*`, Tailwind `font-display` (Bangers); a never rule since the Atlas conversion (content pinned in its `ALLOWLIST`) |
-| `terracottaGuard` | the terracotta literal and its hover hex; the Comic Studio app icons off ink and paper (mark, icon script, PNGs) |
+| `terracottaGuard` | the terracotta literal and its hover hex |
+| `brandMarks` | an icon, splash or copy of a mark that is not what `shared/brand/marks.ts` draws today; a mark with a colour of its own ([brand.md](brand.md)) |
 | `localCxGuard` | a local `const cx =` |
 | `zLadderGuard` | `z-[…]` / `z-NN` outside the `Z` recipe (`components/ds/**` and `studioDesign.ts` are excluded from this one guard only) |
 | `statusInkGuard` | raw chromatic text colours (content and data-viz allowlisted, one line of reason each) |

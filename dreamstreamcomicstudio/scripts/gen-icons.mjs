@@ -1,93 +1,134 @@
 #!/usr/bin/env node
 /**
- * Generates the installable-app (PWA) icons from the DreamStream brand mark.
+ * Draws every icon file of the four marks from their one source, shared/brand/marks.ts (docs/design/brand.md):
  *
- *   npm run gen:icons                       # from public/stream-studio.svg
- *   node scripts/gen-icons.mjs path/to/mark.svg [--bg=#c2603f]
+ *   npm run gen:icons
  *
- * Writes into public/icons/:
- *   app-192.png            purpose "any"      — the mark as drawn (rounded tile, clear corners)
- *   app-512.png            purpose "any"
- *   app-maskable-512.png   purpose "maskable" — full-bleed background, mark scaled into the
- *                                               80% safe zone so any launcher mask keeps it whole
- *   apple-touch-180.png    iOS home screen    — full-bleed (iOS rounds the corners itself and
- *                                               shows black behind transparent pixels)
+ * Into public/ (the names never change: installed apps, e-mails already sent and other sites ask for them):
+ *   *-mark.svg, stream-studio.svg   the tab icons; a rule inside swaps tile and glyph on a dark device
+ *   *-192.png, *-512.png            "any" icons and the picture in e-mails: a dark tile with a thin grey edge, so it
+ *                                   still has a shape on a black page
+ *   *-maskable-512.png              Android masks: the tile fills the square, the glyph stays in the 80% safe circle
+ *   *apple-touch-180.png            iOS Home Screen: the tile fills the square (iOS rounds it, and paints clear black)
+ *   stream-badge-96.png             the glyph alone, for the notification badge (phones use only its outline)
  *
- * The icon art is an owner input: replace public/stream-studio.svg (or pass another SVG) and
- * re-run. The full-bleed background defaults to the mark's first <rect> fill so the tile's
- * rounded corners disappear into it; override with --bg. Uses sharp (already a dependency,
- * Apache-2.0); output is deterministic for a given sharp/libvips version.
+ * And into docs/design/brand/ the plain drawings in one ink, for whoever redraws a mark elsewhere (the iOS app).
+ *
+ * Then it works out MARK_REV from the drawings and writes it wherever an icon is named (REV_FILES), so a new drawing is
+ * a new address for every cache at once, and puts the marks into the two pages' splashes, painted before any script.
+ * The link cards are drawn by scripts/og-cards.mjs, from the same source.
+ * Node 22.18+ (it reads the TypeScript source directly); sharp is already a dependency (Apache-2.0).
  */
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+import { markGlyph, markPath, MARK_TILE } from '../shared/brand/marks.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OUT_DIR = path.join(ROOT, 'public', 'icons');
 
-const args = process.argv.slice(2);
-const srcArg = args.find((a) => !a.startsWith('--'));
-const bgArg = args.find((a) => a.startsWith('--bg='))?.slice('--bg='.length);
-const SRC = path.resolve(ROOT, srcArg ?? 'public/stream-studio.svg');
+/** Ink and paper: index.css, Atlas light and dark. */
+export const INK = '#0a0a0a';
+export const PAPER = '#fafafa';
+/** What keeps a dark tile visible on a black page: a thin edge, or, where the phone cuts the edge off, a lighter plate. */
+export const EDGE = '#4a4a4a';
+export const PLATE = '#1c1c1c';
 
-/** Fill of the first <rect> in the mark (the tile), else the house accent. */
-export function tileColorOf(svg) {
-  const rect = svg.match(/<rect\b[^>]*\bfill\s*=\s*["'](#[0-9a-fA-F]{3,8})["']/);
-  return rect ? rect[1] : '#D97757';
-}
+/** The share of the square a full-bleed maskable glyph is drawn at: its farthest corner is then inside the safe circle. */
+export const MASKABLE_SCALE = 0.9;
 
-/** Rasterises the SVG so its longest side is `px` pixels (sharp density is DPI; SVG user unit = 1/96in at 96dpi). */
-async function renderMark(svg, px) {
-  const meta = await sharp(svg).metadata();
-  const longest = Math.max(meta.width || 48, meta.height || 48);
-  const density = Math.max(1, Math.min(2400, Math.ceil((72 * px) / longest) * 2));
-  return sharp(svg, { density })
-    .resize(px, px, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
-    .png()
-    .toBuffer();
-}
+const svg = (body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${body}</svg>\n`;
+const glyph = (mark, fill, size) => `<path fill="${fill}" fill-rule="evenodd" d="${markGlyph(mark, size)}"/>`;
 
-/** The mark alone, at `size`, on a transparent canvas. */
-async function anyIcon(svg, size) {
-  return sharp(await renderMark(svg, size)).png({ compressionLevel: 9 }).toBuffer();
-}
+/** A tab icon is 16 to 32 px, so the comic mark takes its small drawing. */
+export const tabIcon = (mark) =>
+  svg(
+    `<style>.tile{fill:${INK}}.glyph{fill:${PAPER}}@media (prefers-color-scheme:dark){.tile{fill:${PAPER}}.glyph{fill:${INK}}}</style>` +
+      `<path class="tile" d="${MARK_TILE}"/><path class="glyph" fill-rule="evenodd" d="${markGlyph(mark, 16)}"/>`
+  );
+const tile = (mark) =>
+  svg(`<rect width="64" height="64" rx="16" fill="${EDGE}"/><rect x="1" y="1" width="62" height="62" rx="15" fill="${INK}"/>${glyph(mark, PAPER)}`);
+const fullBleed = (mark, scale = 1) => {
+  const at = (32 * (1 - scale)).toFixed(2);
+  return svg(`<rect width="64" height="64" fill="${PLATE}"/><g transform="translate(${at} ${at}) scale(${scale})">${glyph(mark, PAPER)}</g>`);
+};
+/** Only the shape counts here: the glyph, white on nothing, nearly to the edges. */
+const badge = (mark) => svg(`<g transform="translate(32 32) scale(1.35) translate(-32 -32)">${glyph(mark, '#ffffff')}</g>`);
 
-/** The mark scaled to `scale` of the canvas, centred on a full-bleed `bg` square. */
-async function fullBleedIcon(svg, size, scale, bg) {
-  const inner = Math.round(size * scale);
-  const mark = await renderMark(svg, inner);
-  const offset = Math.round((size - inner) / 2);
-  return sharp({ create: { width: size, height: size, channels: 4, background: bg } })
-    .composite([{ input: mark, left: offset, top: offset }])
-    .flatten({ background: bg })
+/**
+ * Every file: its address, its drawing, and its size when it is a PNG.
+ * @type {Array<[string, string, number?]>}
+ */
+export const ICON_FILES = [
+  ['icons/dreamstream-mark.svg', tabIcon('main')],
+  ['icons/app-192.png', tile('main'), 192],
+  ['icons/app-512.png', tile('main'), 512],
+  ['icons/app-maskable-512.png', fullBleed('main', MASKABLE_SCALE), 512],
+  ['icons/apple-touch-180.png', fullBleed('main'), 180],
+  ['icons/chat-mark.svg', tabIcon('chat')],
+  ['icons/chat-192.png', tile('chat'), 192],
+  ['icons/comics-mark.svg', tabIcon('comic')],
+  ['icons/comics-192.png', tile('comic'), 192],
+  ['icons/comics-512.png', tile('comic'), 512],
+  ['icons/comics-maskable-512.png', fullBleed('comic', MASKABLE_SCALE), 512],
+  ['icons/comics-apple-touch-180.png', fullBleed('comic'), 180],
+  ['stream-studio.svg', tabIcon('stream')],
+  ['icons/stream-192.png', tile('stream'), 192],
+  ['icons/stream-512.png', tile('stream'), 512],
+  ['icons/stream-maskable-512.png', fullBleed('stream', MASKABLE_SCALE), 512],
+  ['icons/stream-apple-touch-180.png', fullBleed('stream'), 180],
+  ['icons/stream-badge-96.png', badge('stream'), 96]
+];
+
+/**
+ * The plain drawings: one path in the ink of the page, the glyph a hole.
+ * @type {Array<[string, string]>}
+ */
+export const SOURCE_FILES = [
+  ['main.svg', 'main'],
+  ['chat.svg', 'chat'],
+  ['comic.svg', 'comic'],
+  ['comic-small.svg', 'comic', 16],
+  ['stream.svg', 'stream']
+].map(([file, mark, size]) => [file, svg(`<path fill="currentColor" fill-rule="evenodd" d="${markPath(mark, size)}"/>`)]);
+
+/** A short name for the whole set of drawings. */
+export const markRev = () => createHash('sha256').update(JSON.stringify(ICON_FILES)).digest('hex').slice(0, 8);
+
+/** The files outside the program that name an icon, each with `?v=MARK_REV`. */
+export const REV_FILES = ['index.html', 'live.html', 'public/app.webmanifest', 'public/comics.webmanifest', 'public/live.webmanifest', 'public/stream.webmanifest', 'public/live-sw.js'];
+/** An icon's address in one of them, with or without its revision. */
+export const ICON_REF = /(["'])(\/(?:icons\/[\w-]+\.(?:png|svg)|stream-studio\.svg))(\?v=\w+)?\1/g;
+
+/** A splash's mark, up to its path: `<svg width="44" … data-mark="main"><path … d="` */
+export const SPLASH_MARK = /(<svg\b[^>]*\bwidth="(\d+)"[^>]*\bdata-mark="(\w+)"[^>]*><path\b[^>]*\bd=")[^"]*"/g;
+
+export const renderPng = (drawing, size) =>
+  sharp(Buffer.from(drawing), { density: (72 * size) / 64 })
+    .resize(size, size)
     .png({ compressionLevel: 9 })
     .toBuffer();
-}
 
 async function main() {
-  const svg = await readFile(SRC);
-  const bg = bgArg ?? tileColorOf(svg.toString('utf8'));
-  await mkdir(OUT_DIR, { recursive: true });
-
-  const jobs = [
-    ['app-192.png', () => anyIcon(svg, 192)],
-    ['app-512.png', () => anyIcon(svg, 512)],
-    // Maskable: the safe zone is the centred circle of radius 40% (W3C). The mark's glyph
-    // spans ~80% of its own tile, so 0.8 keeps every stroke inside that circle.
-    ['app-maskable-512.png', () => fullBleedIcon(svg, 512, 0.8, bg)],
-    // iOS masks with a rounded square; the glyph can sit almost edge to edge.
-    ['apple-touch-180.png', () => fullBleedIcon(svg, 180, 1, bg)],
-  ];
-
-  for (const [name, make] of jobs) {
-    const buf = await make();
-    const out = path.join(OUT_DIR, name);
-    await writeFile(out, buf);
-    const meta = await sharp(out).metadata();
-    console.log(`${path.relative(ROOT, out)}  ${meta.width}x${meta.height}  ${buf.length} B`);
+  await mkdir(path.join(ROOT, 'public/icons'), { recursive: true });
+  for (const [file, drawing, size] of ICON_FILES) {
+    const buf = size ? await renderPng(drawing, size) : Buffer.from(drawing);
+    await writeFile(path.join(ROOT, 'public', file), buf);
+    console.log(`public/${file}  ${size ? `${size}x${size}  ` : ''}${buf.length} B`);
   }
-  console.log(`source: ${path.relative(ROOT, SRC)}  background: ${bg}`);
+  await mkdir(path.join(ROOT, 'docs/design/brand'), { recursive: true });
+  for (const [file, drawing] of SOURCE_FILES) await writeFile(path.join(ROOT, 'docs/design/brand', file), drawing);
+  const rev = markRev();
+  const rewrite = async (rel, change) => {
+    const file = path.join(ROOT, rel);
+    const before = await readFile(file, 'utf8');
+    const after = change(before);
+    if (after !== before) await writeFile(file, after);
+  };
+  await rewrite('shared/brand/icons.ts', (s) => s.replace(/(MARK_REV = ')\w+(')/, `$1${rev}$2`));
+  for (const rel of REV_FILES) await rewrite(rel, (s) => s.replace(ICON_REF, `$1$2?v=${rev}$1`).replace(SPLASH_MARK, (_, head, size, mark) => `${head}${markPath(mark, Number(size))}"`));
+  console.log(`MARK_REV ${rev}`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

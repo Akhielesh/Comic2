@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { inAppWebView } from './appHost';
-import { announceComicMaterial, loadComicMaterial, storeComicMaterial, type ComicTheme } from './comicMaterial';
+import { announceComicMaterial, loadComicMaterial, MATERIAL_KEY, storeComicMaterial, type ComicTheme } from './comicMaterial';
 import { switchDsTheme, type ThemeSwitchEnv } from './dsSkin';
+import { LOOK_AT_KEY, lookStamp, parseStamp, readSharedLook, sharedLookWins, writeSharedLook, type Look, type StampedLook } from './look';
 
 // The app theme: light (paper) / dark / system. The choice is persisted (KEY below; public/theme-boot.js
 // reads the same key and values to set `dark` before first paint) and applied as a `dark` class on <html>,
@@ -17,6 +18,8 @@ import { switchDsTheme, type ThemeSwitchEnv } from './dsSkin';
 // OS from one listener initTheme() registers, whatever is mounted. Inside the DreamStream iOS app (services/appHost.ts)
 // a studio where nobody has chosen a look reads as System, so it follows the device like the app around it; nothing is
 // stored for that, and public/theme-boot.js decides the same way.
+// One look for every studio (docs/features/one-look.md): the same choice holds on every DreamStream address
+// (services/look.ts) and in every open tab. initTheme() watches for both, whatever is mounted.
 
 export type ThemePreference = 'light' | 'dark' | 'system';
 
@@ -133,19 +136,94 @@ export const applyTheme = (pref: ThemePreference, opts: { animate?: boolean; alo
   syncThemeColorMeta();
 };
 
+/** A time later than any look this browser knows, so a clock set back cannot make a new choice lose. */
+const laterThan = (...known: Array<StampedLook | null>): number => Math.max(Date.now(), ...known.map((look) => (look?.at ?? 0) + 1));
+
+/** The look saved at this address, or null when nobody chose one here. */
+const lookHere = (): StampedLook | null => {
+  try {
+    const mode = localStorage.getItem(KEY);
+    const paper = loadComicMaterial() === 'paper';
+    if (!isPreference(mode) && !paper) return null;
+    // A legacy Paper + dark (or System) pair is its mode, as services/appearance.ts reads it.
+    const look: Look = isPreference(mode) && !(paper && mode === 'light') ? mode : 'paper';
+    const stamp = parseStamp(localStorage.getItem(LOOK_AT_KEY));
+    if (!stamp || stamp.look === look) return { look, at: stamp?.at ?? 0 };
+    // An older copy of the app chose this look after the stamp (services/look.ts LOOK_AT_KEY): a new choice, made now.
+    return { look, at: laterThan(stamp, readSharedLook()) };
+  } catch {
+    return null;
+  }
+};
+
+/** Save a look at this address: the mode, Comic Studio's material and the stamp, so the three always agree. */
+const saveLookHere = (saved: StampedLook): void => {
+  const mode: ThemePreference = saved.look === 'paper' ? 'light' : saved.look;
+  try {
+    localStorage.setItem(KEY, mode);
+    unsaved = undefined;
+    localStorage.setItem(LOOK_AT_KEY, lookStamp(saved));
+  } catch {
+    unsaved = mode; // the look just won't persist past this tab
+  }
+  storeComicMaterial(saved.look === 'paper' ? 'paper' : 'atlas');
+};
+
+/** Bring this address and the shared look together, so both hold the later choice. */
+const shareLook = (): void => {
+  const here = lookHere();
+  const shared = readSharedLook();
+  const look = sharedLookWins(here, shared) ? shared : here;
+  if (!look) return; // nobody has chosen
+  saveLookHere(look); // this address's own look too: it gets its stamp, and a legacy pair becomes its mode
+  writeSharedLook(look); // every time, so the 7 days Safari gives a cookie that a page wrote start over
+};
+
+/**
+ * One set of listeners for the page's lifetime, whatever is mounted. Another tab at this address: the storage event.
+ * Another DreamStream address, or a page the browser kept frozen: when the person comes back to it. No timer, no request.
+ */
+let watchingLook = false;
+const watchLook = (): void => {
+  if (watchingLook || typeof window === 'undefined') return;
+  watchingLook = true;
+  const onReturn = () => {
+    if (document.visibilityState !== 'visible') return;
+    shareLook();
+    // Also when nothing was taken: another tab here may have, while this page was frozen. Free when nothing differs.
+    applyTheme(loadThemePreference(), { alongside: announceComicMaterial });
+    window.dispatchEvent(new CustomEvent(THEME_CHANGED_EVENT));
+  };
+  let settled: ReturnType<typeof setTimeout> | undefined;
+  window.addEventListener('storage', (event) => {
+    // Light and Paper are one mode: between them only the material's key changes.
+    if (event.key !== KEY && event.key !== MATERIAL_KEY && event.key !== null) return;
+    applyTheme(loadThemePreference());
+    // A copy of the app from before looks were shared writes no time with its choice: it gets one here, now and not at
+    // the next return, or a later choice at another address would lose to it. Only once the other tab has written all
+    // of its choice: the mode arrives first, and sharing it half written would drop the Paper that follows.
+    clearTimeout(settled);
+    settled = setTimeout(shareLook, 100);
+  });
+  document.addEventListener('visibilitychange', onReturn);
+  window.addEventListener('focus', onReturn); // a second window that was in view all along
+  window.addEventListener('pageshow', onReturn);
+};
+
+/** A dark an older Stream Studio kept for itself (live/theme.ts), taken only where nobody chose a look anywhere. */
+export const adoptOldLook = (pref: ThemePreference): void => {
+  if (lookHere() === null && readSharedLook() === null) saveLookHere({ look: pref, at: 0 });
+};
+
 /**
  * The person's choice: the mode and Comic Studio's material, stored together and shown in one flip. The material is
  * Atlas unless Paper is asked for (services/appearance.ts maps Light, Dark, Paper and System onto this), so Chat's own
  * Light/Dark/System also clears a leftover Paper.
  */
 export const setThemePreference = (pref: ThemePreference, material: ComicTheme = 'atlas'): void => {
-  try {
-    localStorage.setItem(KEY, pref);
-    unsaved = undefined;
-  } catch {
-    unsaved = pref; // the preference just won't persist past this tab
-  }
-  storeComicMaterial(material);
+  const chosen: StampedLook = { look: pref === 'light' && material === 'paper' ? 'paper' : pref, at: laterThan(lookHere(), readSharedLook()) };
+  saveLookHere(chosen);
+  writeSharedLook(chosen);
   applyTheme(pref, { animate: true, alongside: announceComicMaterial });
   if (pref === 'system') followSystem(); // also where initTheme never ran (an embed, the QA harness)
   window.dispatchEvent(new CustomEvent(THEME_CHANGED_EVENT));
@@ -174,6 +252,8 @@ const followSystem = (): void => {
 
 /** Apply the persisted theme: once at the app root (index.tsx), so dark applies on every page. Idempotent, so the chat and Comic Studio shells may call it again. */
 export const initTheme = (): void => {
+  shareLook();
+  watchLook();
   applyTheme(loadThemePreference());
   followSystem();
 };

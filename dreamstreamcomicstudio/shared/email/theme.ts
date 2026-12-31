@@ -11,7 +11,7 @@ export interface BrandConfig {
   companyName: string;
   /** Postal address line for CAN-SPAM / CASL compliance (shown in the footer when set). */
   companyAddress: string;
-  /** Optional hosted wordmark. DreamStream uses its checked-in PNG mark and a live text lockup by default. */
+  /** Optional hosted wordmark. By default the studio's own PNG mark and live text. */
   logoUrl: string;
 }
 

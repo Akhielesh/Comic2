@@ -22,6 +22,8 @@ on:
       - 'dreamstreamcomicstudio/api-proxy/src/agent-gate.ts'
       # Which page is the iOS app's sign-in check (never rebranded) is shared with the Pages middleware.
       - 'dreamstreamcomicstudio/services/turnstileNative.ts'
+      # The icons its pages name (docs/design/brand.md).
+      - 'dreamstreamcomicstudio/shared/brand/**'
       - '.github/workflows/deploy-comics-edge.yml'
   workflow_dispatch:
 
@@ -56,6 +58,14 @@ jobs:
       - name: Typecheck worker
         working-directory: dreamstreamcomicstudio/comics-edge
         run: npx tsc -p tsconfig.json
+
+      # The web app first: what ships here names its icons (docs/design/brand.md). Icons never hold a release
+      # back: when the time is up this warns and the deploy goes on. A run started by hand does not wait.
+      - name: Wait for the web app to serve the same marks
+        if: github.event_name == 'push'
+        continue-on-error: true
+        timeout-minutes: 12
+        run: node dreamstreamcomicstudio/scripts/ci/waitForMarks.mjs
 
       - name: Deploy with wrangler
         working-directory: dreamstreamcomicstudio/comics-edge

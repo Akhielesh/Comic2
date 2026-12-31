@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Sparkles, Zap, Users, BookOpen, Check, HelpCircle, Mail, ChevronRight, MessageSquare, Bot, Shield, Cpu, ArrowRight, Radio } from 'lucide-react';
+import { Sparkles, Zap, Users, BookOpen, Check, HelpCircle, Mail, ChevronRight, MessageSquare, Shield, Cpu, ArrowRight, Radio } from 'lucide-react';
+import { BrandMark } from './brand/BrandMark';
 import { Badge, Button, buttonClasses } from './ds';
 import {
   ARROW_NUDGE,
@@ -13,7 +14,7 @@ import {
   FOCUS_RING,
   FONT_DISPLAY,
   HAIRLINE,
-  INK_TILE,
+  INK,
   INVERSE_ACTION_QUIET,
   INVERSE_SURFACE,
   LIFT,
@@ -75,8 +76,12 @@ const EYEBROW = `${OVERLINE_DISPLAY} inline-flex items-center gap-2 text-[var(--
 const TEXT_ACTION = `group inline-flex ${DENSITY.touch} items-center gap-2 ${RADIUS_CONTROL} text-[length:var(--ds-text-base)] font-semibold text-[var(--ds-ink)] underline-offset-4 hover:underline ${FOCUS_RING}`;
 /** A footer link: muted, ink on hover, 44 px on touch. */
 const FOOTER_LINK = `inline-flex ${DENSITY.coarse} items-center gap-2 ${RADIUS_CONTROL} text-left text-[var(--ds-muted)] hover:text-[var(--ds-ink)] ${TRANSITION} ${FOCUS_RING}`;
-/** The 56 px tile on a launch card. */
-const FEATURE_TILE = `flex h-14 w-14 shrink-0 items-center justify-center ${RADIUS_CONTROL}`;
+/** A studio's mark on its launch card. */
+const CARD_MARK = 'size-14 shrink-0';
+/** Before its name in the footer, a list. */
+const FOOTER_MARK = 'size-5 shrink-0';
+/** Before its name in an eyebrow or a small title: the smallest a mark may be. */
+const EYEBROW_MARK = 'size-4 shrink-0';
 
 /** The sections a `#hash` link may open the page on. */
 export const HOME_ANCHORS = ['home-faq', 'stay-updated'] as const;
@@ -110,7 +115,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onEnterStudio, onViewComics,
         <div className="max-w-7xl mx-auto grid lg:grid-cols-2 gap-12 items-center">
           <div className="min-w-0 space-y-8">
             <div className={EYEBROW}>
-              <Radio size={14} aria-hidden /> Stream Studio private beta
+              <BrandMark mark="stream" size={16} className={EYEBROW_MARK} /> Stream Studio private beta
             </div>
             <h1 className={DISPLAY_HERO}>
               Private live events, <span className="text-[var(--ds-muted)]">from browser to replay.</span>
@@ -193,9 +198,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onEnterStudio, onViewComics,
             {/* Stream Studio — launch focus */}
             <div className={cn(FEATURE_CARD, LIFT, 'p-7 flex min-w-0 flex-col md:col-span-2')}>
               <div className="flex items-center justify-between gap-3 mb-5">
-                <div className={cn(FEATURE_TILE, INK_TILE)}>
-                  <Radio size={26} aria-hidden />
-                </div>
+                <BrandMark mark="stream" size={56} className={CARD_MARK} />
                 <Badge variant="default">Launch focus</Badge>
               </div>
               <h3 className={cn(DISPLAY_CARD_TITLE, 'mb-2')}>Stream Studio</h3>
@@ -214,9 +217,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onEnterStudio, onViewComics,
             {/* AI Chat — supporting */}
             <div className={cn(FEATURE_CARD, LIFT, 'p-7 flex min-w-0 flex-col')}>
               <div className="flex items-center justify-between gap-3 mb-5">
-                <div className={cn(FEATURE_TILE, HAIRLINE, 'bg-[var(--ds-well)] text-[var(--ds-ink)]')}>
-                  <Bot size={26} aria-hidden />
-                </div>
+                <BrandMark mark="chat" size={56} className={CARD_MARK} />
                 <Badge variant="secondary">Support</Badge>
               </div>
               <h3 className={cn(DISPLAY_CARD_TITLE, 'mb-2')}>Chat Studio</h3>
@@ -235,9 +236,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onEnterStudio, onViewComics,
             {/* Comic Studio — supporting */}
             <div className={cn(FEATURE_CARD, LIFT, 'p-7 flex min-w-0 flex-col')}>
               <div className="flex items-center justify-between gap-3 mb-5">
-                <div className={cn(FEATURE_TILE, HAIRLINE, 'bg-[var(--ds-well)] text-[var(--ds-ink)]')}>
-                  <BookOpen size={26} aria-hidden />
-                </div>
+                <BrandMark mark="comic" size={56} className={CARD_MARK} />
                 <Badge variant="secondary">Support</Badge>
               </div>
               <h3 className={cn(DISPLAY_CARD_TITLE, 'mb-2')}>Comic Studio</h3>
@@ -281,7 +280,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onEnterStudio, onViewComics,
             {/* Left: Description */}
             <div className="min-w-0 space-y-7">
               <div className={EYEBROW}>
-                <Bot size={14} aria-hidden /> Chat Studio
+                <BrandMark mark="chat" size={16} className={EYEBROW_MARK} /> Chat Studio
               </div>
               <h2 className={DISPLAY_SECTION}>
                 Talk to AI. Build better comics.
@@ -326,7 +325,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onEnterStudio, onViewComics,
                   <div className="w-2.5 h-2.5 rounded-[var(--ds-radius-pill)] bg-[var(--ds-faint)]" />
                 </div>
                 <div className="flex items-center gap-2 text-[length:var(--ds-text-base)] font-semibold">
-                  <Bot size={14} aria-hidden />
+                  <BrandMark mark="chat" size={16} className={EYEBROW_MARK} />
                   Chat Studio
                 </div>
                 {/* What a new chat's model chip shows (services/chatStorage.ts), never a hand-typed model id. */}
@@ -388,7 +387,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onEnterStudio, onViewComics,
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="text-center mb-12">
             <div className={cn(EYEBROW, 'mb-4')}>
-              <BookOpen size={14} aria-hidden /> Inside Comic Studio
+              <BrandMark mark="comic" size={16} className={EYEBROW_MARK} /> Inside Comic Studio
             </div>
             <h2 className={cn(DISPLAY_SECTION, 'mb-4')}>The Studio Workflow</h2>
             <p className={PUBLIC_BODY}>From raw idea to polished comic through one agent flow.</p>
@@ -462,8 +461,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onEnterStudio, onViewComics,
       <footer className="px-4 pt-16 pb-10 sm:px-6 medium:pt-20">
         <div className="max-w-7xl mx-auto grid md:grid-cols-5 gap-12 mb-16">
           <div className="md:col-span-2">
-            <div className="flex items-center gap-3 mb-6">
-              <div className={cn('flex h-10 w-10 items-center justify-center text-[length:var(--ds-text-xl)] font-semibold', FONT_DISPLAY, INK_TILE, RADIUS_CONTROL)} aria-hidden>D</div>
+            <div className={cn('flex items-center gap-3 mb-6', INK)}>
+              <BrandMark mark="main" size={40} className="size-10 shrink-0" />
               <div className="leading-none">
                 <div className={cn(FONT_DISPLAY, 'text-[length:var(--ds-text-xl)] font-semibold leading-7')}>DreamStream</div>
                 <div className={OVERLINE}>Studio</div>
@@ -478,13 +477,13 @@ export const HomePage: React.FC<HomePageProps> = ({ onEnterStudio, onViewComics,
             <ul className="space-y-2 text-[length:var(--ds-text-base)] font-medium">
               <li>
                 {comicsHref ? (
-                  <a href={comicsHref} className={FOOTER_LINK}><BookOpen size={16} aria-hidden /> Comic Studio</a>
+                  <a href={comicsHref} className={FOOTER_LINK}><BrandMark mark="comic" size={20} className={FOOTER_MARK} /> Comic Studio</a>
                 ) : (
-                  <button type="button" onClick={onEnterStudio} className={FOOTER_LINK}><BookOpen size={16} aria-hidden /> Comic Studio</button>
+                  <button type="button" onClick={onEnterStudio} className={FOOTER_LINK}><BrandMark mark="comic" size={20} className={FOOTER_MARK} /> Comic Studio</button>
                 )}
               </li>
-              <li><button type="button" onClick={() => onNavigate?.('chat')} className={FOOTER_LINK}><Bot size={16} aria-hidden /> Chat Studio</button></li>
-              <li><a href={liveAppUrl('/live.html')} onClick={(e) => followLiveLink(e, '/live.html')} className={FOOTER_LINK}><Radio size={16} aria-hidden /> Stream Studio <span className={cn(CHIP, CHIP_VARIANT.outline)}>Beta</span></a></li>
+              <li><button type="button" onClick={() => onNavigate?.('chat')} className={FOOTER_LINK}><BrandMark mark="chat" size={20} className={FOOTER_MARK} /> Chat Studio</button></li>
+              <li><a href={liveAppUrl('/live.html')} onClick={(e) => followLiveLink(e, '/live.html')} className={FOOTER_LINK}><BrandMark mark="stream" size={20} className={FOOTER_MARK} /> Stream Studio <span className={cn(CHIP, CHIP_VARIANT.outline)}>Beta</span></a></li>
             </ul>
           </div>
           <div>

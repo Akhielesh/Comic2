@@ -42,7 +42,7 @@
 
 # The no-flash theme script (index.html <head>, a blocking classic script; bridge D5). Cached for an hour
 # and then revalidated in the background, so a page load never waits a round trip for it. A stale copy
-# is harmless: it only reads the saved theme, and an unknown value leaves the page light.
+# can paint the previous rule's look for a moment; the app corrects it once it loads. It writes nothing.
 /theme-boot.js
   Cache-Control: public, max-age=3600, stale-while-revalidate=86400
 

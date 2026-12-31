@@ -86,8 +86,6 @@ const ShellScene: React.FC = () => (
       isAuthenticated={false}
       currentView="home"
       onGoHome={noop}
-      onViewComics={noop}
-      onEnterStudio={noop}
       onSignIn={noop}
       onRequestAccess={noop}
       onOpenProfile={noop}

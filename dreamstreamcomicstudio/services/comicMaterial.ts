@@ -5,7 +5,8 @@
 
 export type ComicTheme = 'atlas' | 'paper';
 
-const KEY = 'ds.comic-theme.v1';
+export const MATERIAL_KEY = 'ds.comic-theme.v1';
+const KEY = MATERIAL_KEY;
 const CHANGED = 'dreamstream:comic-theme-changed';
 /** The attribute on <html> (or a screen's root) that the Paper tokens in styles/comic-theme.css key on. */
 export const COMIC_THEME_ATTRIBUTE = 'data-comic-theme';

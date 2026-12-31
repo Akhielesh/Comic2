@@ -4,20 +4,21 @@
  * are, Appearance, the Settings rows, Help, Sign out). Signed out, the Appearance button alone (the only account
  * choice a visitor has).
  *
- * The trigger is all this module draws: the panel is its own chunk (React.lazy), fetched on the first open,
+ * The trigger is all this module draws: the panel is its own chunk (nav/useMenuCode.ts), fetched on the first open,
  * pointer-enter or focus, so the public landing's first load carries only this button. Nothing here reads the network:
  * the person comes from App (AccountContext), and the photo shows once the panel has read it.
  */
-import React, { Suspense, useCallback, useId, useRef, useState } from 'react';
+import React, { useCallback, useId, useRef, useState } from 'react';
 import { cn } from '../../lib/utils';
+import { tellMenuDidNotOpen } from '../../services/newVersion';
 import { FOCUS_RING, RADIUS_ROUND } from '../chat/studioDesign';
+import { useMenuCode } from '../nav/useMenuCode';
 import { AppearanceButton } from './AppearanceControl';
 import { AccountFace } from './AccountFace';
 import { useAccount, usePersonWithProfile } from './AccountContext';
 import type { AccountResume } from './accountNav';
 
 const loadPanel = () => import('./AccountPanel');
-const AccountPanel = React.lazy(() => loadPanel().then((m) => ({ default: m.AccountPanel })));
 
 export type AccountMenuPresentation = 'anchored' | 'sheet';
 
@@ -47,13 +48,12 @@ export function AccountMenu({ paper = false, resume, presentation = 'anchored', 
     onOpenChangeRef.current?.(next);
   }, []);
   const close = useCallback(() => setOpen(false), [setOpen]);
+  const { code, preload } = useMenuCode(loadPanel, open, () => {
+    close();
+    void tellMenuDidNotOpen();
+  });
 
   if (!person) return <AppearanceButton paper={paper} wrapperClassName={className} onOpenChange={onOpenChange} />;
-
-  // Fetch the panel's chunk ahead of the press; the module system keeps the one copy.
-  const preload = () => {
-    void loadPanel().catch(() => undefined);
-  };
 
   return (
     <span className={cn('relative inline-flex', className)} data-slot="account-menu">
@@ -77,11 +77,7 @@ export function AccountMenu({ paper = false, resume, presentation = 'anchored', 
       >
         <AccountFace person={person} />
       </button>
-      {open && (
-        <Suspense fallback={null}>
-          <AccountPanel id={panelId} anchorRef={triggerRef} onClose={close} paper={paper} resume={resume} presentation={presentation} />
-        </Suspense>
-      )}
+      {open && code && <code.AccountPanel id={panelId} anchorRef={triggerRef} onClose={close} paper={paper} resume={resume} presentation={presentation} />}
     </span>
   );
 }

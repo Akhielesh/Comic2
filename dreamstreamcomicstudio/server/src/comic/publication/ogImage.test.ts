@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
+import { MARK_GLYPH, MARK_TILE } from '../../../../shared/brand/marks.js';
 import { OG_TEMPLATE_VERSION } from '../../../../shared/comic/publication.js';
 import { OG_H, OG_MARK_INK, OG_MARK_PAPER, OG_MARK_TEXT, OG_RENDER_REV, OG_W, markSvg, ogHash, renderOgCard } from './ogImage.js';
 
@@ -14,15 +15,10 @@ const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..
 const OLD_ORANGE = /#d97757/i;
 
 describe('OG card mark', () => {
-  it('is the Comic Studio mark (components/comicshost/ComicsMark.tsx), same geometry, ink and paper only', () => {
-    const product = fs.readFileSync(path.join(APP, 'components/comicshost/ComicsMark.tsx'), 'utf8');
+  it('is Comic Studio’s own mark (shared/brand/marks.ts), ink and paper only', () => {
     const svg = markSvg().toString('utf8');
-    const paths = [...product.matchAll(/\bd="([^"]+)"/g)].map((m) => m[1]);
-    expect(paths.length).toBeGreaterThanOrEqual(3);
-    for (const d of paths) expect(svg).toContain(`d="${d}"`);
-    expect(product).toContain('x="2" y="2" width="44" height="44" rx="12"');
-    expect(svg).toContain('x="2" y="2" width="44" height="44" rx="12"');
-    expect(svg).toContain('viewBox="0 0 48 48"');
+    expect(svg).toContain(`d="${MARK_TILE}"`);
+    expect(svg).toContain(`d="${MARK_GLYPH.comic}"`);
     // Same box as before: 36 × 36 at the bottom right.
     expect(svg).toContain('width="36" height="36"');
     // No hue anywhere: every colour is one of the two neutral inks.
@@ -37,8 +33,8 @@ describe('OG card mark', () => {
     const source = fs.readFileSync(path.join(APP, 'server/src/comic/publication/ogImage.ts'), 'utf8');
     expect(source).not.toMatch(/Bangers/);
     expect(source).not.toMatch(/>DreamStream Studio</);
-    // The revision moved past the card with the comic face, so no card drawn with it is reused.
-    expect(OG_RENDER_REV).not.toBe('r2-ink-mark');
+    // The revision moved past the cards with the comic face and with the old mark, so none of them is reused.
+    expect(['r2-ink-mark', 'r3-plain-title']).not.toContain(OG_RENDER_REV);
   });
 
   it('a card made with the old orange mark is never reused: the template revision joins the content hash', () => {
@@ -72,7 +68,7 @@ describe('OG card mark', () => {
       if (Math.min(r, g, b) > 225 && spread < 14) inkLight += 1;
     }
     expect(orange).toBe(0);
-    // The tile (light ink) and the page cut out of it (dark paper) are both there.
+    // The tile (light ink) and the glyph in it (dark paper) are both there.
     // (Counted on the JPEG: the exact count moves with the card's other content, so the floors leave room.)
     expect(inkLight).toBeGreaterThan(400);
     expect(paperDark).toBeGreaterThan(100);

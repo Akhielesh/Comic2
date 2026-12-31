@@ -51,7 +51,8 @@ default edition. The default edition is the creator's choice (Share sheet); the 
 
 `/?view=read&id=<uuid>` is the reader address from before `/c/<slug>`. For a comic with a PUBLIC publication the
 Pages middleware (`legacyReaderHead`) gives the page that comic's share head, canonical `/c/<slug>`, and marks the
-response `x-ds-share-head: 1`. The edge leaves a marked page's head alone (`shouldBrandHtml(url, headers)` in
+response `x-ds-share-head: 1`. The edge leaves the words of a marked page's head alone, like a share page's, and puts only Comic
+Studio's marks on it: the tab's icon, the home-screen icon and manifest, the loading screen (`htmlBranding(url, headers)` in
 `comics-edge/src/policy.ts`) and drops the mark before replying: it is internal and never reaches a browser through
 `comics.*`. A legacy link the middleware left alone — a classic comic, an unlisted or unpublished one, an unknown or
 malformed id — is branded like every other page: "Comic Studio — DreamStream", the Comic Studio description, preview
@@ -69,7 +70,7 @@ paint and the app agree.
 
 `public/icons/comics-og.png` and `public/icons/comics-library-og.png` are 1200×630 PNGs in the Atlas ink look:
 ink type on white paper (IBM Plex Sans and Space Grotesk from `public/fonts`), the Comic Studio mark
-(`components/comicshost/ComicsMark.tsx`) in ink, and the product's own sample comics from
+(`shared/brand/marks.ts`, [brand.md](../design/brand.md)) in ink, and the product's own sample comics from
 `public/assets/comic-sample` ("The Paper Boat" cover, "The Last Tram" pages, the same files the landing and the
 Library's "Studio samples" row show). No user's comic is used.
 
@@ -84,16 +85,16 @@ The script prints each file's short content hash. Copy it into `OG_IMAGE_REV` in
 the image URL carries it as `?v=`, so preview services that cache by image URL (LinkedIn keeps one for days)
 fetch the new picture. `comics-edge/src/index.test.ts` fails until the hash matches the file.
 `scripts/og-cards.test.ts` checks the size, the format, that the text column has no hue and that the art column is
-real colour. (`comics-edge/scripts/gen-comics-icons.mjs` makes only the app icons now.)
+real colour. (The app icons are made by `npm run gen:icons`.)
 
 ### Per-comic cards (made at publish)
 
 `server/src/comic/publication/ogImage.ts` `renderOgCard` draws one 1200×630 JPEG (≤ 300 KB) per published
 edition: the blurred cover as backdrop, the cover card, title (Noto Sans Bold; the per-script Noto for other scripts;
 no comic display face), description, meta row, and at the bottom right the Comic Studio mark in ink with "Comic Studio",
-the name the comics host and its own preview pictures use. The mark is `ComicsMark.tsx`'s geometry with a light ink
-tile and the page cut out in dark paper, as the product shows it on dark paper; the backdrop is always dark, so
-it reads on every cover. `ogImage.test.ts` checks the geometry against `ComicsMark.tsx`, that the drawn mark has
+the name the comics host and its own preview pictures use. The mark comes from `shared/brand/marks.ts`, a light ink
+tile with a dark paper glyph, as the product shows it on dark paper; the backdrop is always dark, so
+it reads on every cover. `ogImage.test.ts` checks it against that file, that the drawn mark has
 no hue, and the file-name hash.
 
 A card's file name is a content hash (`ogHash`). `OG_RENDER_REV` joins that hash, so the first publish after a

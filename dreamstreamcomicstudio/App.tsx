@@ -11,7 +11,6 @@ import { noteBootEntry } from './services/bootEntry';
 import { useAppNavigation } from './services/useAppNavigation';
 import { forgetAdminAccess } from './services/adminAccess';
 import { PendingViewContext, TopProgress } from './components/app/PendingView';
-import { RevealHeader } from './components/app/RevealHeader';
 import { ViewSkeleton } from './components/app/ViewSkeleton';
 import { ViewBoundary } from './components/app/ViewBoundary';
 noteBootEntry();
@@ -96,6 +95,8 @@ import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { AppStatusBar } from './components/status/AppStatusBar';
 import { installAppStatusCapture } from './services/appStatus';
 import { StaticSiteHeader } from './components/layout/StaticSiteHeader';
+import { StudioNavProvider, type StudioNavValue } from './components/nav/StudioNav';
+import { placeOfView } from './components/nav/places';
 import { ComicsHeader } from './components/comicshost/ComicsHeader';
 import { LegalMicroLinks } from './components/layout/LegalMicroLinks';
 import { FeedbackWidget } from './components/feedback/FeedbackWidget';
@@ -317,12 +318,12 @@ const loadAppHistory = (): Promise<void> =>
     }
   ));
 
-// The tab's names (services/pageTitle.ts) load after the first paint, which keeps the page's own head (the edge's on
-// the comics host); every request is applied in the order it was made.
+// The tab's names and icons (services/pageTitle.ts) load after the first paint, which keeps the page's own head (the
+// edge's on the comics host); every request is applied in the order it was made.
 let pageTitles: Promise<typeof import('./services/pageTitle')> | null = null;
 const nameTab = (view: string, ctx: ViewTitleContext): void => {
   pageTitles ??= import('./services/pageTitle');
-  pageTitles.then((titles) => titles.applyViewTitle(titles.viewTitle(view, ctx))).catch(() => {
+  pageTitles.then((titles) => titles.nameTab(view, ctx)).catch(() => {
     pageTitles = null;
   });
 };
@@ -474,13 +475,19 @@ const App: React.FC = () => {
     if (publicComicRoute) return; // a share link is read by anyone, whatever their account can do
     if (authLoading || !user || isAdmin) return;
     if (!allowedProducts) return; // unrestricted or still unknown
-    if (allowedProducts.size === 1 && allowedProducts.has('stream_studio')) {
+    if (allowedProducts.size !== 1 || !allowedProducts.has('stream_studio')) return;
+    // A pending ?next= hand-back takes them where they asked to go (two at once would race).
+    if (hasPendingNext()) {
       streamOnlyRedirectedRef.current = true;
-      // A pending ?next= hand-back takes them where they asked to go (two at once would race).
-      if (hasPendingNext()) return;
-      void openLiveApp('/live', { replace: true });
+      return;
     }
-  }, [authLoading, user, isAdmin, allowedProducts]);
+    // Its studio menu, its footer and links lead to the Library, Models, Settings, the legal pages and a comic to read:
+    // open to everyone. A reader's link is still 'home' while its comic loads.
+    if (currentView !== 'home' && currentView !== 'auth' && !(currentView in VIEW_PRODUCT)) return;
+    if (currentView === 'home' && readerDeepLinkId(window.location.search)) return;
+    streamOnlyRedirectedRef.current = true;
+    void openLiveApp('/live', { replace: true });
+  }, [authLoading, user, isAdmin, allowedProducts, currentView]);
 
   // Post-login hand-back: sub-apps link here with ?next=<same-origin path> — or, with
   // Stream Studio on its own host, ?next=https://stream.dreamstreamstudio.ai/#/<screen>
@@ -646,6 +653,7 @@ const App: React.FC = () => {
   const hasWarnedDobProfileCheckRef = useRef(false);
 
   const handleBackToHome = () => {
+    if (currentView === 'home' && !pendingView) return window.scrollTo(0, 0); // already there: no second entry
     setLibraryPicks({});
     rememberOriginalLook();
     setNewComicRequested(false);
@@ -717,6 +725,7 @@ const App: React.FC = () => {
           setPublicProject(null);
           setActiveProjectId(id);
           setCurrentView('reader');
+          setIsHydratingProject(false); // before the address says so, or it reads as a reader's link still loading
           setReaderUrlParams(id);
         })
         .finally(() => setIsHydratingProject(false));
@@ -736,6 +745,7 @@ const App: React.FC = () => {
       setPublicProject(project);
       setActiveProjectId(project.id);
       setCurrentView('reader');
+      setIsHydratingProject(false); // as above
       setReaderUrlParams(project.id);
       await incrementViewCount(project.id).catch(() => null);
     } catch (e) {
@@ -1044,6 +1054,11 @@ const App: React.FC = () => {
       view === 'privacy' ||
       view === 'terms'
     ) {
+      // Already there: no duplicate entry. My comics asked for from its own New comic form is the list again.
+      if (view === currentView && !pendingView && (view !== 'models' || window.location.pathname === '/models')) {
+        if (view === 'dashboard' && newComicForm) setMyComicsVisit((n) => n + 1);
+        return;
+      }
       if (view === 'models') {
         // The public catalog has a real, shareable URL of its own (its view manages it): one entry, reader params cleared.
         setCurrentView('models');
@@ -1056,8 +1071,6 @@ const App: React.FC = () => {
         } catch { /* history unavailable; navigation still works via state */ }
         return;
       }
-      // Already there: no duplicate entry.
-      if (view === currentView && !pendingView) return;
       // One new entry for the view, written by the URL sync once it shows (with a reader's ?view=read&id= gone, and the
       // entries of sheets that closed on the way popped first). It used to push twice (clearReaderUrlParams + pushState).
       navRef.current.pushFor = view;
@@ -1442,9 +1455,21 @@ const App: React.FC = () => {
   // The tab names the view on screen (services/pageTitle.ts): a signed-out visit to a protected view reads as the
   // sign-in page it shows. An open comic and the comic readers name the tab themselves (viewTitle is null there).
   // Not before auth resolves: until then the page's own head (the edge's on the comics host) is the title.
-  const titleView: string = !user && PROTECTED_VIEWS.has(currentView) ? 'auth' : currentView;
+  const titleView: AppView = !user && PROTECTED_VIEWS.has(currentView) ? 'auth' : currentView;
+  // Product gate (product_access): confined accounts only reach their active studios.
+  // Catches every entry path (nav clicks, URL ?view= restore, internal setCurrentView).
+  // null access = unrestricted or still loading → always allow; admins are never gated.
+  const gatedProductLabel = (() => {
+    if (!user || isAdmin || !allowedProducts) return null;
+    if (!(titleView in VIEW_PRODUCT)) return null;
+    const product = VIEW_PRODUCT[titleView];
+    if (!product || allowedProducts.has(product)) return null;
+    return PRODUCT_LABELS[product];
+  })();
   // My comics on the comics workspace shows its New comic form (ProjectDashboard reports it).
   const [newComicForm, setNewComicForm] = useState(false);
+  const [myComicsVisit, setMyComicsVisit] = useState(0);
+  const [imagesHeld, setImagesHeld] = useState(false);
   const titleProject = activeProjectId
     ? projects.find((project) => project.id === activeProjectId) ?? (publicProject?.id === activeProjectId ? publicProject : undefined)
     : undefined;
@@ -1454,7 +1479,8 @@ const App: React.FC = () => {
     comicTitle: titleProject?.name ?? null,
     studioReader: titleView === 'reader' && isStudioV4Project(titleProject),
     profileName: viewedProfile,
-    newComic: titleView === 'dashboard' && newComicForm
+    newComic: titleView === 'dashboard' && newComicForm,
+    gated: Boolean(gatedProductLabel)
   };
   const tabKey = JSON.stringify([titleView, titleContext]);
   const titleRef = useRef({ view: titleView, ctx: titleContext });
@@ -1546,17 +1572,6 @@ const App: React.FC = () => {
   const isProtectedViewStrict = PROTECTED_VIEWS.has(currentView);
   const effectiveView: AppView = !user && isProtectedViewStrict ? 'auth' : currentView;
 
-  // Product gate (product_access): confined accounts only reach their active studios.
-  // Catches every entry path (nav clicks, URL ?view= restore, internal setCurrentView).
-  // null access = unrestricted or still loading → always allow; admins are never gated.
-  const gatedProductLabel = (() => {
-    if (!user || isAdmin || !allowedProducts) return null;
-    if (!(effectiveView in VIEW_PRODUCT)) return null;
-    const product = VIEW_PRODUCT[effectiveView];
-    if (!product || allowedProducts.has(product)) return null;
-    return PRODUCT_LABELS[product];
-  })();
-
   const activeProject = activeProjectId ? getProject(activeProjectId) : undefined;
   // The editor is a focused, full-screen workspace with its own
   // back/title bars, so we hide the global site header there (was a 3rd stacked header).
@@ -1566,7 +1581,12 @@ const App: React.FC = () => {
   const chrome = comicsChromeFor(effectiveView, { active: comicsHost.active, signedIn: !!user });
   const comicsChrome = chrome.owns;
   const comicsDashboard = comicsHost.active && effectiveView === 'dashboard';
-  const showSharedHeader = chrome.suiteHeader && !comicsDashboard && !['reader', 'shared', 'editor', 'pagestudio', 'comicstudio', 'images', 'publiccomic'].includes(effectiveView);
+  // My comics inside the comic workspace (always on the comics host; on the main site for a Library pick or a chat idea):
+  // the frame draws its own header, so the site's steps aside. One header, never two.
+  const comicWorkspace = comicsHost.active || !!libraryPick || chatIdeaPick;
+  // An account without this studio sees a card in its place, which has no header of its own: the site's stays above it.
+  const gateHeader = Boolean(gatedProductLabel) && !chrome.header && !inAppWebView();
+  const showSharedHeader = gateHeader || chrome.suiteHeader && !(effectiveView === 'dashboard' && comicWorkspace) && !['reader', 'shared', 'editor', 'pagestudio', 'comicstudio', 'images', 'publiccomic', 'chat'].includes(effectiveView);
   const showSharedLegalLinks = !comicsDashboard && effectiveView !== 'home' && effectiveView !== 'reader' && effectiveView !== 'shared' && effectiveView !== 'pagestudio' && effectiveView !== 'comicstudio' && effectiveView !== 'images' && effectiveView !== 'chat' && effectiveView !== 'publiccomic';
   // Where the floating Universal Assistant appears (services/assistantChrome.ts).
   const assistant = assistantChrome(effectiveView);
@@ -1603,15 +1623,21 @@ const App: React.FC = () => {
     else goToAuth('signin');
   };
 
-  const goToStayUpdated = () => {
-    setCurrentView('home');
-    // Wait for the home view to mount before scrolling to the capture form.
-    setTimeout(() => document.getElementById('stay-updated')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 150);
+  // The studio menu, the same in every studio (components/nav): where you are, and App's way to each place.
+  const studioNav: StudioNavValue = {
+    current: placeOfView(effectiveView, comicsHost.active),
+    signedIn: !!user,
+    staff: isAdmin,
+    open: (view) => (view === 'gallery' ? handleBrowseComicsLibrary() : handleNavigate(view)),
+    goHome: handleBackToHome,
+    signIn: () => goToAuth('signin'),
+    navigate: handleNavigate
   };
 
   return (
     <ErrorBoundary>
       <AccountProvider value={account}>
+      <StudioNavProvider value={studioNav}>
       <PendingViewContext.Provider value={pendingView}>
       <TopProgress active={pendingView !== null || isHydratingProject} />
       {/* The comics host's own views sit on the skin's paper and own their ink (appRootClass), as the landing does. */}
@@ -1631,26 +1657,18 @@ const App: React.FC = () => {
         )}
         {/* Alerts (notify NF-4): a chime and a toast when work lands while the person is elsewhere; signed-in only. */}
         <AlertsHost accountId={user?.id ?? null} onOpenComic={handleOpenProject} onOpenChat={() => handleNavigate('chat')} />
-        {showSharedHeader && (() => {
-          const header = (
-            <StaticSiteHeader
-              isAuthenticated={!!user}
-              isAdmin={isAdmin}
-              currentView={effectiveView}
-              onGoHome={handleBackToHome}
-              onViewComics={() => handleNavigate('gallery')}
-              onEnterStudio={() => handleNavigate('dashboard')}
-              onSignIn={() => goToAuth('signin')}
-              onRequestAccess={() => goToAuth('signup')}
-              onNotify={goToStayUpdated}
-              onOpenProfile={() => openSettings('profile')}
-              onNavigate={handleNavigate}
-            />
-          );
-          // On the full-screen chat product, the global header auto-hides to reclaim
-          // space and slides back down when the cursor reaches the top edge.
-          return effectiveView === 'chat' ? <RevealHeader>{header}</RevealHeader> : header;
-        })()}
+        {showSharedHeader && (
+          <StaticSiteHeader
+            isAuthenticated={!!user}
+            currentView={effectiveView}
+            gated={Boolean(gatedProductLabel)}
+            onGoHome={handleBackToHome}
+            onSignIn={() => goToAuth('signin')}
+            onRequestAccess={() => goToAuth('signup')}
+            onOpenProfile={() => openSettings('profile')}
+            onNavigate={handleNavigate}
+          />
+        )}
         {/* The public Comic Studio journey keeps its header before and after sign-in. The landing renders its own. */}
         {chrome.header && (
           <ComicsHeader
@@ -1817,7 +1835,7 @@ const App: React.FC = () => {
             <ProjectDashboard
               key={user?.id ?? 'signed-out'}
               accountId={user?.id}
-              comicWorkspace={comicsHost.active || !!libraryPick || chatIdeaPick}
+              comicWorkspace={comicWorkspace}
               initialLookBrief={libraryPick && newComicRequested ? lookBriefOf(libraryPick.slug, libraryPick.kind) : undefined}
               initialIdea={newComicRequested ? newComicIdea : undefined}
               projects={projects}
@@ -1831,6 +1849,7 @@ const App: React.FC = () => {
               openNewComic={newComicRequested}
               onNewComicOpened={consumeNewComicRequest}
               onNewComicFormChange={setNewComicForm}
+              listAsked={myComicsVisit}
               onCreateProject={handleCreateProject}
               onOpenProject={handleOpenProject}
               onOpenStudioWork={openComicStudio}
@@ -1843,11 +1862,12 @@ const App: React.FC = () => {
             />
           )}
 
-          {(effectiveView === 'images' || (effectiveView === 'settings' && settingsReturnView === 'images')) && user && (
-            // Keep private reference images and the generation retry key in memory during a trip to API settings.
+          {(effectiveView === 'images' || (effectiveView === 'settings' && settingsReturnView === 'images') || (imagesHeld && !inAppWebView())) && user && (
+            // Keep private reference images and the generation retry key in memory during a trip to API settings, and a
+            // picture being drawn (or its references) while the person looks at another studio.
             <KeptView active={effectiveView === 'images'}>
-              {/* On the comics host Images sits in the same frame and side panel as My comics and New comic. */}
-              <ImageWorkspace key={user.id} userId={user.id} onBack={() => handleNavigate('dashboard')} panel={comicsHost.active ? comicPanelLinks : undefined} />
+              {/* Images sits in the same frame and side panel as New comic, on either address. */}
+              <ImageWorkspace key={user.id} userId={user.id} onBack={() => handleNavigate('dashboard')} panel={comicPanelLinks} onHold={setImagesHeld} />
             </KeptView>
           )}
 
@@ -2015,6 +2035,7 @@ const App: React.FC = () => {
         <AppStatusBar technical={diagnosticsAdmin} />
       </div>
       </PendingViewContext.Provider>
+      </StudioNavProvider>
       </AccountProvider>
     </ErrorBoundary>
   );
