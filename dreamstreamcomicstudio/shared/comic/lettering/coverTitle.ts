@@ -13,7 +13,7 @@ import { scriptOf } from '../languages.js';
 import { normalizeLetteringText, wrapBalancedLines } from '../textLayout.js';
 import { fontString, resolveLetteringFont } from './fonts.js';
 import { applyTextCase, type Measure } from './layout.js';
-import { mastheadPreset, type CoverTextStyle } from './masthead.js';
+import { coverFaces, mastheadPreset, type CoverTextStyle } from './masthead.js';
 import { mergeStylePatch, sanitizeLetterStylePatch, type LetterStylePatch } from './style.js';
 import { ensureContrast, luminanceOfHex } from '../release/designChecks.js';
 
@@ -125,10 +125,6 @@ const overlapArea = (a: { x: number; y: number; w: number; h: number }, b: { x: 
   const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
   return w > 0 && h > 0 ? w * h : 0;
 };
-
-/** Faces on the cover art (its last check's face boxes), page-normalized. */
-export const coverFaces = (doc: Pick<ComicDoc, 'cover'>): Box[] =>
-  (doc.cover?.render?.qc?.keepOut ?? []).filter((k) => k?.kind === 'face' && k.box).map((k) => k.box);
 
 /** Whether software letters anything on this cover: a textless cover's title, or (any cover) a kicker, badge or byline. */
 export const coverLettered = (cover: ComicDoc['cover'] | undefined): boolean =>

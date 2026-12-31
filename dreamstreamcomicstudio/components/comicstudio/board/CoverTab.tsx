@@ -180,7 +180,7 @@ const Cover: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, 
         {/* Beside the words when there is room for a third column, under the cover and the words when there is not. */}
         <div className="board-cover-design min-w-0">
           <Suspense fallback={<div className="h-40" aria-hidden />}>
-            <CoverDesigner studio={studio} doc={doc} waiting={coverWaits(doc)} columns={width >= 900 && width < 1272 ? 8 : 4} />
+            <CoverDesigner studio={studio} doc={doc} waiting={coverWaits(doc)} noCoverSaid columns={width >= 900 && width < 1272 ? 8 : 4} />
           </Suspense>
         </div>
       </div>

@@ -26,6 +26,7 @@ import {
 import { DOC_LIMITS } from './limits.js';
 import { aspectFromSize, aspectMatches } from './models.js';
 import { isPanelSourceArchive } from './history/apply.js';
+import { closingWords } from './closing.js';
 import { castPageShown } from './finish.js';
 import { previouslyText, readPublicSeries, SET_WRAPPERS, type SetWrapper } from './release/set.js';
 import { extrasOf, notePlateCount } from './release/extras.js';
@@ -85,8 +86,7 @@ export function coverStatus(doc: ComicDoc): BookSlot['status'] {
 /** The person wants a cover in this book (absent = yes). "No cover" keeps a drawn one in the comic, out of the book. */
 export const bookHasCover = (doc: Pick<ComicDoc, 'book'>): boolean => doc.book?.cover !== 'none';
 
-/** What the last page says, on the printed page and on the readers' End card alike. */
-export const closingWords = (doc: Pick<ComicDoc, 'book'>): 'The End' | 'To be continued' => (doc.book?.closing === 'to_be_continued' ? 'To be continued' : 'The End');
+export { closingWords };
 
 /** The art came back at a different shape than the book's page aspect (unknown sizes never flag). */
 export function aspectMismatch(doc: ComicDoc, asset?: AssetRef): { want: AspectRatio; got: AspectRatio } | null {

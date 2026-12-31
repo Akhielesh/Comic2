@@ -43,7 +43,7 @@ import { getImageModel } from './models.js';
 import { getStylePreset } from './stylePresets.js';
 import { progressState } from './renderOutcome.js';
 import { castPageShown } from './finish.js';
-import { closingWords } from './book.js';
+import { closingWords } from './closing.js';
 import { hasRead, lookName } from './style/traits.js';
 import { sourceWords } from './style/sourceWords.js';
 import { styleCheckPlanEnded, styleRestWaits } from './style/check.js';

@@ -20,7 +20,7 @@ docs/infrastructure/ENV_MATRIX.md): off skips the read entirely.
 
 ## The trail line
 
-Under the stage strip from 768 px; right under the header on a phone (where the strip sits at the top of the board).
+Under the stage strip from 768 px; right under the header on a phone's board (where the strip sits at its top).
 One sentence from SH-A's stage facts (`shared/comic/stage.ts`; it never draws a strip of its own), then **Skip**.
 Ink only, hidden while the on-screen keyboard is up (`html.kb-open`), 44 px targets on touch.
 
@@ -143,7 +143,7 @@ from 768 px) instead of leaving for the landing page's tour (which every other p
 a young creator in any voice, the editor's tip, placement at 360 and 1024), `CoachLine.test.tsx` (Skip, docked at 360,
 anchored at 1024 on the chrome layer, hidden with the keyboard, Got it, the close mark and Esc, an IME's Esc, using the
 control, the one-line tip on a short screen), `StudioGuideSheet.test.tsx`, `GuideGallery.test.tsx`,
-`ComicStudio.coach.test.tsx` (the line in the shell at 1280 and on a phone, Skip's focus, the balloon tip sent to the
+`ComicStudio.coach.test.tsx` (the line in the shell at 1280 and on a phone's board, Skip's focus, the balloon tip sent to the
 editor and marked seen), `PageEditor.presentation.test.tsx` (the balloon tip in the editor's hint slot, inside its
 dialog, on desktop and touch), `ComicSidePanel.test.tsx` (the guide opens inside a comic), `cloudSync.comicVoice.test.ts`
 (seen tips join; a reset on one device wins on another), `access.test.ts` (no comic but this one, the cache and its
