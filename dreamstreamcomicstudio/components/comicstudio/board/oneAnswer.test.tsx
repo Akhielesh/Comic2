@@ -111,6 +111,16 @@ describe('one answer to "what now?"', () => {
     expect(screen.queryByRole('button', { name: 'See your book' })).toBeNull();
   });
 
+  it('the book waits for something else first: the board says that, never "approve it in the chat"', async () => {
+    const doc = offered();
+    doc.gate = { id: 'g', action: { type: 'render_sheets' }, title: 'Draw Maya', summary: '', estimateUsd: 0.1, imageCount: 1, model: 'x', createdAt: 1, status: 'open', reason: 'policy' } as Gate;
+    const a = await answersOf(doc);
+    expect(a.board).toContain('Your book waits for your answer.');
+    expect(a.board).not.toContain('Approve it in the chat');
+    expect(a.chip?.label).not.toBe('See your book');
+    expect(a.selling).toEqual([]);
+  });
+
   it('the book is being drawn: everything says so, and nothing is for sale', async () => {
     const doc = offered();
     doc.workPlan = book('running', 'running');

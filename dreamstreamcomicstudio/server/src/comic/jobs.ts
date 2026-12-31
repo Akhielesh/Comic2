@@ -8802,10 +8802,12 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
 
   const pagesBusy = doc.pages.some((p) => isBusy(p.render));
   const castBusy = doc.cast.some((c) => isBusy(c.sheet));
-  const allDrawn = doc.pages.length > 0 && doc.pages.every((p) => p.render.status === 'ready');
+  // A page an older version marked as changed still has its picture: it is changed, as the board counts it, never undrawn.
+  const hasDrawing = (p: Page): boolean => p.render.status === 'ready' || (p.render.status === 'stale' && !!p.render.asset?.path);
+  const allDrawn = doc.pages.length > 0 && doc.pages.every(hasDrawing);
   const coverOld = coverOutOfDate(doc);
-  const undrawn = doc.pages.filter((p) => p.render.status !== 'ready' && p.panels.length);
-  const stale = doc.pages.filter((p) => isPageStale(doc, p));
+  const undrawn = doc.pages.filter((p) => !hasDrawing(p) && p.panels.length);
+  const stale = doc.pages.filter((p) => isPageStale(doc, p) || (p.render.status === 'stale' && hasDrawing(p)));
   // "Render all" holds overfull pages back (plan §4.1): the chip names what it really draws, at the price it shows.
   const drawable = !pagesBusy && (doc.planStatus === 'draft' || doc.planStatus === 'approved') && (undrawn.length > 0 || stale.length > 0);
   const held = drawable ? renderAllGate(doc, { type: 'render_pages' }) : null;
@@ -8815,7 +8817,7 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
   // Every page is drawn, and some changed since: the one step that brings them up to date. Where a panel can be drawn on
   // its own the board sells that, for less: the chat opens it, and never names the dearer price beside it.
   const redrawChanged = (): NextStep | null => {
-    if (doc.planStatus !== 'approved' || undrawn.length || !stale.length) return null;
+    if (doc.planStatus === 'none' || undrawn.length || !stale.length) return null;
     if (redrawTray(doc, { byok, ...(prices ? { prices } : {}) }).items.some((i) => i.kind === 'panel' && !i.pinsOnly)) return SEE_WHAT_CHANGED;
     const [only, ...more] = held?.pageIds ?? [];
     const one = more.length ? undefined : doc.pages.find((p) => p.id === only);
@@ -8860,7 +8862,7 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
   if (doc.pages.length && !pagesBusy) {
     const every = undrawn.length === doc.pages.length;
     if (doc.planStatus === 'draft') {
-      add(spend(label('Draw', every ? 'Draw all pages' : 'Draw the rest'), { type: 'render_pages' }));
+      add(undrawn.length ? spend(label('Draw', every ? 'Draw all pages' : 'Draw the rest'), { type: 'render_pages' }) : redrawChanged());
       if (look?.action) add(look);
       // The page doctor's best idea by its name (ideas.ts takeIdeaByName does it), never a fixed suggestion.
       const idea = topIdeaChip(doc);

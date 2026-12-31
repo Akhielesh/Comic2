@@ -2,7 +2,7 @@
 // (docs/features/direct.md § One thing for sale at a time). Pure: the Pages tab and the cover's own designer ask it.
 
 import type { ComicDoc } from '../../../shared/comic/doc';
-import { isPlanLive, offerOpen, offerWaits, remainingSteps } from '../../../shared/comic/workPlan';
+import { isPlanLive, OFFER_WAIT_WORDS, offerOpen, offerWaits, remainingSteps } from '../../../shared/comic/workPlan';
 
 export interface BookHold {
   /** The one line that stands where a draw button would. */
@@ -20,7 +20,10 @@ export const bookHold = (doc: ComicDoc): BookHold | null => {
   if (!plan) return null;
   if (plan.status === 'proposed') {
     if (!offerOpen(doc)) return null;
-    if (offerWaits(doc) === 'looks') return { words: 'Pick a look in the chat first.', offered: false };
+    const wait = offerWaits(doc);
+    if (wait === 'looks') return { words: 'Pick a look in the chat first.', offered: false };
+    // The card itself shows no Approve yet: the board says what it waits for, in the card's own words.
+    if (wait) return { words: OFFER_WAIT_WORDS[wait], offered: false };
     return { words: 'Your Book card has the price. Approve it in the chat.', offered: true };
   }
   const left = remainingSteps(plan);

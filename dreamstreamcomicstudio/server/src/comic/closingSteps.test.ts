@@ -192,6 +192,16 @@ describe('the step that mends what a reply is about', () => {
     expect(names(about(finished(), ['cover', 'pg_2']))).toEqual(['Redraw page 2', 'Read it']);
   });
 
+  it('a changed page an older version marked, and changed pages under a plan not approved yet: the same job by the same name', () => {
+    const marked = finished();
+    marked.pages.forEach((p) => (p.render.status = 'stale'));
+    const draft = change(finished(), COAT);
+    draft.planStatus = 'draft';
+    for (const doc of [marked, draft]) {
+      expect(under(doc)[0]).toMatchObject({ label: 'Redraw the changed pages', action: { type: 'render_pages' }, usd: estimateSpendAction(doc, { type: 'render_pages' }, false, PRICES).usd });
+    }
+  });
+
   it('no price for a cover the comic does not draw', () => {
     const none = finished();
     none.book = { ...none.book, cover: 'none' };

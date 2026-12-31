@@ -258,6 +258,7 @@ nothing on the board has a price (`board/bookHold.ts`). One line stands where th
 | What is going on | The line |
 |---|---|
 | The Book card still needs a look | Pick a look in the chat first. |
+| The Book card waits for an answer, a character's picture or a drawing | The card's own line (`workPlan.ts OFFER_WAIT_WORDS`) |
 | The Book card has its price | Your Book card has the price. Approve it in the chat. |
 | Its pages are being written | Your pages are being written first, then drawn. |
 | Its pages are being drawn | Your pages are being drawn, one step after another. |

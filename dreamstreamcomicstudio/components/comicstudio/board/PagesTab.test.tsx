@@ -1154,14 +1154,19 @@ describe('PagesTab', () => {
 
   it('while the comic’s offer waits, or its run draws the pages, the header says so and offers no draw-all of its own', () => {
     const step = { id: 's1', kind: 'pages' as const, label: 'Draw 3 pages', count: 3, usd: 0.2, status: 'todo' as const };
-    const withPlan = (status: WorkPlan['status'], kind: 'pages' | 'sheets' = 'pages') =>
+    const withPlan = (status: WorkPlan['status'], kind: 'pages' | 'sheets' = 'pages', atRest = false) =>
       dollarStudio(makeSampleDoc((d) => {
         d.planStatus = 'approved';
         d.workPlan = { id: 'wp_1', kind: 'run', status, createdAt: SAMPLE_NOW, steps: [{ ...step, kind }] };
+        if (atRest) for (const r of [...d.pages.map((p) => p.render), ...d.cast.map((c) => c.sheet)]) if (r.status === 'queued' || r.status === 'rendering') r.status = 'none';
       }));
     const show = (studio: StudioController) => <PagesTab studio={studio} doc={studio.doc!} />;
-    const proposed = withPlan('proposed');
-    const view = render(show(proposed));
+    // A picture is on its way: the card has no Approve yet, and the board says so in the card's words.
+    const view = render(show(withPlan('proposed')));
+    expect(header()).toHaveTextContent('A picture is being drawn right now. You can approve the rest as soon as it is done.');
+    expect(within(header()).queryByRole('button', { name: 'See your book' })).toBeNull();
+    const proposed = withPlan('proposed', 'pages', true);
+    view.rerender(show(proposed));
     expect(header()).toHaveTextContent('Your Book card has the price. Approve it in the chat.');
     fireEvent.click(within(header()).getByRole('button', { name: 'See your book' }));
     expect(proposed.runClientAction).toHaveBeenCalledWith({ type: 'show_book' });

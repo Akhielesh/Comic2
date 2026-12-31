@@ -136,7 +136,7 @@ describe('the first-comic coach in the studio', () => {
     const doc = drawnBook();
     mountAt(WIDE, { doc: { ...doc, pages: doc.pages.map((p) => ({ ...p, render: { ...p.render, status: 'stale' as const } })) } });
     boardAlone();
-    expect(strip()).toHaveTextContent('Pages changed');
+    expect(strip()).toHaveTextContent('Page changed');
     expect(coachLine()).toBeNull();
   });
 
