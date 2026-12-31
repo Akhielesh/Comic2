@@ -37,8 +37,8 @@ the chat hidden.
 | Pages, nothing planned yet | The Director plans your pages next. Nothing is drawn yet. |
 | Pages, planned | Read your plan. Nothing is drawn yet. |
 | Pages behind again on a drawn book (a new, unplanned page) | Tap a panel to fix just that part. |
-| Draw, nothing drawn yet | Approve once and your pages draw. |
-| Draw, pages drawing | Your pages are drawing. Keep talking while they do. |
+| Draw, nothing drawn yet and nothing failed | Approve once and your pages draw. |
+| Pages drawing, a redraw too | Your pages are drawing. Keep talking while they do. |
 | Draw with a page drawn, nothing drawing | Tap a panel to fix just that part. |
 | Publish (all drawn, none changed, the cover made or not wanted, not live) | Read it through, then share it when you’re ready. |
 
@@ -47,8 +47,9 @@ card, an open approval, a plan of work to approve or resume, a stopped draft, lo
 what to do, and on a phone the next step under the comic's name points at it; a third voice saying the same is one too
 many. The line comes back when nothing waits.
 
-**Nothing while a page is changed**, and nothing when only the cover is left: the strip's next step is "redraw the changed
-pages" or "make the cover", and "Read it through, then share it" beside it would be a second answer to the same question.
+**Nothing where the strip's next step is one the line has no sentence for**: a changed page to redraw, the cover to
+make, a failed redraw, a failed or withheld page while no page is drawn, why publishing is paused, or the Director planning.
+"Read it through, then share it" beside "Next: see why it is paused" would be a second answer to the same question.
 
 Nothing once the comic is published, and nothing on a handmade book (the Book bench walks its own steps). A young
 creator (an under-13 account, or a young age said in the comic: `youngPersonIn`, the stage strip's own `young`) reads the
@@ -65,7 +66,7 @@ editor:
 | tip | its moment | the words | where |
 |---|---|---|---|
 | Reading | a page is drawn and nothing is drawing | Read shows your comic the way readers will see it. | the line |
-| Sharing | every page drawn, not live yet | Share puts it out when you’re ready. Readers can read it, never change it. | the line, after Reading |
+| Sharing | the line would say "Read it through, then share it" | Share puts it out when you’re ready. Readers can read it, never change it. | the line, after Reading |
 | Balloons | the page editor is open on a lettered page | Tap a balloon to change its words, or drag it to move it. | the page editor |
 | One panel at a time | the page editor is open on a drawn page | Fixing a panel draws only that panel again, not the page. | the page editor, after Balloons |
 

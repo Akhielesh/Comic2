@@ -34,6 +34,8 @@ describe('the stage map', () => {
     expect(rows[3].sentence).toBe('Draw, done. 3 redrawing, 1 redraw failed.');
     // The Publish row, current, goes to the run.
     expect(table(f)[4]).toEqual(['Publish', 'Now', 'Publish once the pages are drawn', 'Watch the pages draw', 'pages']);
+    // A price waits meanwhile: that is the step, and publishing still waits for the run.
+    expect(table({ ...f, next: 'review_estimate' })[4].slice(1, 4)).toEqual(['Now', 'Publish once the pages are drawn', 'Check the price']);
     // Drawing too: the redraws join what is left.
     const drawingNow = facts({ stage: 'draw', done: ['story', 'style', 'plan'], pages: 4, planned: 4, drawn: 3, current: 1, outOfDate: 1, redrawing: 1, drawing: 1, next: 'watch_drawing' });
     expect(table(drawingNow)[3][2]).toBe('1 page to draw · 1 drawing now · 1 changed · 1 redrawing');

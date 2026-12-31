@@ -73,8 +73,8 @@ and only then "Ready to publish". The changed pages come before the cover, so th
 top of it. `pagesChanged` and `coverNext` (`shared/comic/stage.ts`) are the one test for each, and both are words and a
 place only: **the stored next step stays `publish`**, so a list, an older browser and the iPhone app, which knows the keys
 it was built with, read the same summary as before. The word holds even while something else waits for the person: a book
-with a changed page never says "Ready to publish". A page redrawn after publishing is not this: that book stays
-"Published" and offers "Publish your changes".
+with a changed page, or with a redraw running, never says "Ready to publish". A page redrawn after publishing is not
+this: that book stays "Published" and offers "Publish your changes".
 
 **Looks waiting to be picked put the person at Look**, even over a set look or a drawn page. The stage in the view is Look,
 its tick is open and its count is the looks ("Look · 2 looks to compare · Next: pick a look"), so nothing on the screen

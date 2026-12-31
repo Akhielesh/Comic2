@@ -13,8 +13,8 @@
 //   - nothing at all while something waits for the person in the conversation: an open question, a live Picked card, the
 //     Book card, an open approval, a plan of work to approve or resume (chipPolicy's isBlockingCard, plus the live Picked
 //     card, which holds no chips but is still a choice on screen), looks to pick, a top-up;
-//   - nothing at all while a drawn page has changed (the strip says to redraw it), and nothing in the row while the cover
-//     is the step.
+//   - nothing at all while a drawn page has changed (the strip says to redraw it), and nothing in the row while the step
+//     is one it has no sentence for (the cover, a failed page, why publishing is paused, the Director planning).
 // Tips never show in a young or simple voice or for a young creator (Simple start shows the sentence only). Two of them
 // have their moment inside the page editor, so they show there (inEditor).
 
@@ -54,13 +54,16 @@ const all = (facts: StageFacts): boolean => facts.done.length === COMIC_STAGES.l
 
 /**
  * The coach's step for these stage facts, or null when the coach has nothing to say: the comic is drawn and published
- * (the coach is done), or the cover is the one thing left (the strip says so; "read it through, then share it" would be a
- * second answer). What waits on the person comes first, as in the strip: an open approval or a plan of work to approve is
- * "Approve once and your pages draw" whatever the stage.
+ * (the coach is done), or the strip's next step is one the coach has no sentence for (the cover, a failed page, why
+ * publishing is paused, the Director planning), where its stage's sentence would be a second answer. What waits on the
+ * person comes first, as in the strip: an open approval or a plan of work to approve is "Approve once and your pages
+ * draw" whatever the stage. So do pages on their way, a first drawing or a redraw.
  */
 export function coachStepOf(facts: StageFacts): CoachStep | null {
-  if (all(facts) || coverNext(facts)) return null;
+  if (all(facts) || facts.next === 'follow_planning') return null;
   if (facts.next === 'review_estimate' || facts.next === 'review_work_plan') return 'approve';
+  // While they draw, they draw: "tap a panel to fix it" comes when the pages have stopped moving.
+  if (facts.next === 'watch_drawing') return 'drawing';
   switch (facts.stage) {
     case 'story':
       return 'story';
@@ -72,11 +75,10 @@ export function coachStepOf(facts: StageFacts): CoachStep | null {
       if (facts.drawn > 0) return 'fix';
       return facts.planned > 0 ? 'plan' : 'planning';
     case 'draw':
-      // While they draw, they draw: "tap a panel to fix it" comes when the pages have stopped moving.
-      if (facts.drawing > 0) return 'drawing';
-      return facts.drawn > 0 ? 'fix' : 'approve';
+      if (facts.drawn > 0) return 'fix';
+      return facts.next === 'draw_pages' ? 'approve' : null;
     default:
-      return 'publish';
+      return facts.next === 'publish' && !coverNext(facts) ? 'publish' : null;
   }
 }
 
@@ -142,7 +144,7 @@ export function tipDue(id: CoachTipId, m: TipMoment): boolean {
       // Once the drawing run is over, so the reader shows every page it drew.
       return facts.drawn > 0 && facts.drawing === 0 && (facts.redrawing ?? 0) === 0;
     case 'first_publish':
-      return facts.stage === 'publish' && !all(facts) && !facts.paused;
+      return coachStepOf(facts) === 'publish';
     default:
       return false;
   }

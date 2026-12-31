@@ -712,7 +712,7 @@ const wordOf = (facts: StageFacts, stage: ComicStage, complete: boolean): string
   if (complete) return 'Published';
   if (stage !== 'publish') return WORD[stage];
   if (facts.paused) return 'Publishing paused';
-  if (facts.next === 'watch_drawing') return WORD.draw;
+  if ((facts.redrawing ?? 0) > 0) return WORD.draw;
   if (facts.outOfDate > 0) return 'Pages changed';
   return facts.cover === 'todo' ? 'Cover left' : WORD.publish;
 };

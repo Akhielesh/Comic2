@@ -99,6 +99,31 @@ describe('stage to sentence', () => {
     expect(coachStepOf({ ...left, cover: undefined })).toBe('publish');
   });
 
+  it('says nothing where the strip’s step is one it has no sentence for, and “drawing” while a redraw runs', () => {
+    const whole = facts({ stage: 'publish', done: ['story', 'style', 'plan', 'draw'], pages: 4, planned: 4, drawn: 4, current: 4, next: 'publish' });
+    const halfway = facts({ stage: 'draw', done: ['story', 'style', 'plan'], pages: 4, planned: 4, next: 'draw_pages' });
+    const table: Array<[StageFacts, string, CoachStep | null]> = [
+      [whole, 'Read and publish', 'publish'],
+      // Sharing is off while a publication is paused.
+      [{ ...whole, paused: true, next: 'see_paused' }, 'See why it is paused', null],
+      [{ ...whole, current: 3, redrawFailed: 1, next: 'review_failed' }, 'Review 1 failed redraw', null],
+      [{ ...whole, current: 3, redrawing: 1, next: 'watch_drawing' }, 'Watch the pages draw', 'drawing'],
+      [{ ...halfway, drawn: 3, current: 2, redrawing: 1, next: 'watch_drawing' }, 'Watch the pages draw', 'drawing'],
+      // Nothing waits for an Approve: a page failed, or was withheld.
+      [halfway, 'Draw the pages', 'approve'],
+      [{ ...halfway, failed: 1, next: 'review_failed' }, 'Review 1 failed page', null],
+      [{ ...halfway, withheld: 1, next: 'review_withheld' }, 'Review 1 withheld page', null],
+      // The idea is told, and the Director is on it.
+      [facts({ next: 'follow_planning' }), 'Follow the Director', null]
+    ];
+    for (const [f, strip, step] of table) {
+      expect(stageView(f).next.label).toBe(strip);
+      expect(coachStepOf(f), strip).toBe(step);
+      // The Share tip has its moment with "Read it through, then share it", and at no other.
+      expect(nextCoachTip({ facts: f, doc: drawnDoc() }, ['first_read']), strip).toBe(step === 'publish' ? 'first_publish' : null);
+    }
+  });
+
   it('keeps the editor’s tips short enough for its slot: one line, two on a phone', () => {
     for (const id of EDITOR_TIPS) expect(tipText(id, 'balanced').length, id).toBeLessThanOrEqual(62);
   });

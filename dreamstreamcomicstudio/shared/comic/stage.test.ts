@@ -342,6 +342,13 @@ describe('stage boundaries', () => {
     expect(facts).toMatchObject({ stage: 'publish', drawn: 12, current: 8, redrawing: 3, redrawFailed: 1, drawing: 0, failed: 0 });
     expect(comicStage(doc).line).toBe('Drawing · 12 pages drawn · 3 redrawing · 1 redraw failed · Next: watch the pages draw');
     expect(roundTrip(facts)).toEqual(facts);
+    // A price or a question waits meanwhile: it is the step, and the word still says they draw, never "Ready to publish"
+    // (nor "Cover left" or "Pages changed", which come after the run).
+    for (const next of ['review_estimate', 'answer_director', 'resume_work_plan'] as const) {
+      expect(stageView({ ...facts, next }).word).toBe('Drawing');
+      expect(stageView({ ...facts, next, cover: 'todo' }).word).toBe('Drawing');
+      expect(stageView({ ...facts, next, current: 7, outOfDate: 1 }).word).toBe('Drawing');
+    }
     // The runs settle: the failed redraw is the step, by its own name.
     for (const i of [3, 4, 5]) doc.pages[i].render = render('ready', picture());
     const settled = comicStage(doc);

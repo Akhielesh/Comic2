@@ -73,7 +73,7 @@ const leftIn = (stage: ComicStage, done: boolean, at: ComicStage, complete: bool
       if (at !== 'publish') return facts.stage === 'publish' ? 'Publish once the look is picked' : 'Publish once the pages are drawn';
       if (facts.paused) return 'Paused for review';
       // In the order it is done: the run, the changed pages, the cover, then publishing.
-      if (facts.next === 'watch_drawing') return 'Publish once the pages are drawn';
+      if ((facts.redrawing ?? 0) > 0) return 'Publish once the pages are drawn';
       if (facts.outOfDate > 0) return 'Publish once the changed pages are redrawn';
       return facts.cover === 'todo' ? 'The cover is left to make' : 'Ready to publish';
   }
