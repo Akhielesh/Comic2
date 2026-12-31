@@ -2,11 +2,12 @@
 // The Style page's numbers and words: the wall of the comic's own pictures (never cropped, never past its room), which
 // pictures stand for a long book, the colours measured in them and their plain names.
 import { describe, expect, it } from 'vitest';
-import type { AssetRef, ComicDoc } from '../../../shared/comic/doc';
+import type { AssetRef, ComicDoc, StyleOption } from '../../../shared/comic/doc';
 import { makeSampleDoc } from '../board/__fixtures__/sampleDoc';
 import { STYLE_PRESETS } from '../../../shared/comic/stylePresets';
 import { colourName, mainColours, newColours } from './colours';
 import { bestPictures, comicPictures, drawnWords, letteringPageOf } from './comicArt';
+import { lookPictureOf } from './lookPick';
 import { mosaicLayout } from './mosaic';
 import { switchWords } from './SwitchLook';
 
@@ -108,7 +109,25 @@ describe('the comic’s own pictures', () => {
     expect(switchWords(book(1, (d) => (d.cover = undefined as never)))).toBe('1 page stays exactly as drawn and is marked out of date. Nothing is redrawn until you ask.');
     const blank = book(0, (d) => (d.cover = undefined as never));
     expect(switchWords(blank)).toBe('');
-    expect(switchWords({ ...blank, style: { ...blank.style, status: 'locked' } })).toBe('It replaces the look you chose.');
+    // A look chosen before, and still nothing drawn: nothing is put out of date, so the new one applies at once, with Undo.
+    expect(switchWords({ ...blank, style: { ...blank.style, status: 'locked' } })).toBe('');
+    expect(switchWords(book(1, (d) => ((d.cover = undefined as never), (d.style.status = 'locked'))))).toBe('1 page stays exactly as drawn and is marked out of date. Nothing is redrawn until you ask. It replaces the look you chose.');
+  });
+});
+
+describe('what a drawn look allows', () => {
+  const look = (render: Partial<StyleOption['render']>): Pick<StyleOption, 'render'> => ({ render: { status: 'ready', history: [], asset: asset('u/look.webp'), ...render } });
+  const checked = (safety: AssetRef['safety']) => look({ asset: asset('u/look.webp', { safety }) });
+
+  it('a finished picture opens; one over the comic’s rating or withheld is behind the veil; a failed or unfinished one is nothing', () => {
+    expect(lookPictureOf(look({}), 'PG')).toBe('open');
+    expect(lookPictureOf(checked({ assessed: 'PG', by: 'check', at: 0 }), 'PG')).toBe('open');
+    expect(lookPictureOf(checked({ assessed: 'PG-13', by: 'check', at: 0 }), 'PG')).toBe('veiled');
+    expect(lookPictureOf(checked({ assessed: 'PG-13', by: 'check', at: 0 }), 'PG-13')).toBe('open');
+    expect(lookPictureOf(checked({ quarantined: true, at: 0 }), 'PG-13')).toBe('veiled');
+    // An earlier picture may still be on a look that failed or is drawing again: it is not one to open or choose.
+    for (const status of ['failed', 'queued', 'rendering', 'none'] as const) expect(lookPictureOf(look({ status }), 'PG-13'), status).toBe('none');
+    expect(lookPictureOf(look({ asset: undefined }), 'PG-13')).toBe('none');
   });
 });
 

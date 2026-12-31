@@ -1,5 +1,7 @@
-// GateCard on looks (stylepick SC-0; docs/features/comic-studio-v4.md § Choosing a look): "Page 1 in 4 looks" names the
-// looks with their pictures and lets each be swapped before Approve, at the same price. Its reason line: every look waits for Approve, usually
+// GateCard on looks (stylepick SC-0; docs/features/comic-studio-v4.md § Choosing a look): "Page 1 in 4 looks" is one
+// sentence, the looks with their pictures (each can be swapped before Approve, at the same price) and the two buttons: the
+// price is on Approve alone, and a reason and a large price come back only over the budget. The four stand in one row, two
+// by two only on the narrowest phone. The reason line of small samples: every look waits for Approve, usually
 // as a small 'policy' gate under the spend threshold. That gate says looks are drawn only after Approve, never "the
 // up-to-date price" (a re-quote's words) and never a price word, for dollar and usage readers alike. Over the
 // threshold, and under "check before every spend", the setting is named as before.
@@ -13,6 +15,8 @@ import { CardRenderer } from './CardRenderer';
 import { gateReasonCopy } from './GateCard';
 import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities';
 import { pageLooksOf } from '../../../../shared/comic/pageLooks';
+import { hasLookArt } from '../../library/lookSources';
+import { looksColumns } from './LooksInGate';
 import { STYLE_PRESETS, getStylePreset } from '../../../../shared/comic/stylePresets';
 import { costFormat } from '../cost';
 
@@ -77,6 +81,20 @@ describe('GateCard reason line under a governed stored "never"', () => {
   });
 });
 
+/** How many columns a `grid-template-columns` of looksColumns makes in a box this wide (as the browser counts auto-fit). */
+const columnsAt = (rule: string, width: number, rootPx = 16, gap = 6): number => {
+  const plain = /^repeat\((\d+), minmax\(0(?:px)?, 1fr\)\)$/.exec(rule);
+  if (plain) return Number(plain[1]);
+  const m = /^repeat\(auto-fit, minmax\(calc\(clamp\((.+), \(([\d.]+)rem - 100%\) \* (\d+), (.+)\)\), 1fr\)\)$/.exec(rule);
+  if (!m) throw new Error(`not the looks' rule: ${rule}`);
+  const len = (part: string): number => {
+    const [, pct, px] = /^([\d.]+)% - ([\d.]+)px$/.exec(part)!;
+    return (Number(pct) / 100) * width - Number(px);
+  };
+  const least = Math.max(len(m[1]), Math.min((Number(m[2]) * rootPx - width) * Number(m[3]), len(m[4])));
+  return Math.floor((width + gap) / (least + gap));
+};
+
 describe('the approval of page 1 in four looks', () => {
   const card = { type: 'gate' as const, id: 'card_g', gateId: 'gate_1' };
   const pageDoc = () => {
@@ -101,8 +119,57 @@ describe('the approval of page 1 in four looks', () => {
     expect(within(list).getAllByRole('button')).toHaveLength(4);
     for (const id of looks.presetIds) expect(within(list).getByRole('button', { name: `${nameOf(id)} Swap` })).toBeInTheDocument();
     expect(screen.getByText("Page 1 drawn 4 times, once in each look. The one you use becomes page 1, so it isn't paid again.")).toBeInTheDocument();
-    expect(view.container.textContent).toContain('4 pictures');
     expect(view.container.textContent).not.toContain('Nano Banana');
+  });
+
+  it('each of the four has a picture of the look, and the four on the tiles are the four in the approval', () => {
+    const { looks } = show();
+    const tiles = [...document.querySelectorAll<HTMLElement>('[data-gate-look]')];
+    expect(tiles.map((t) => t.dataset.gateLook)).toEqual(looks.presetIds);
+    for (const tile of tiles) {
+      expect(hasLookArt(tile.dataset.gateLook!), tile.dataset.gateLook).toBe(true);
+      expect(tile.querySelector('img'), tile.dataset.gateLook).not.toBeNull();
+    }
+  });
+
+  it('an approval opened before the order of the looks changed shows and approves the four it was opened with', () => {
+    const { doc } = pageDoc();
+    const before = ['modern-heroic', 'dieselpunk', 'ligne-claire', 'webtoon-cel'];
+    const studio = makeFakeStudio({ doc: { ...doc, gate: { ...doc.gate!, action: { type: 'render_style_options', pageId: 'pg_1', presetIds: before, quotedUsd: 0 } } } });
+    render(<CardRenderer card={card} studio={studio} />);
+    expect([...document.querySelectorAll<HTMLElement>('[data-gate-look]')].map((t) => t.dataset.gateLook)).toEqual(before);
+    fireEvent.click(screen.getByRole('button', { name: /^Approve/ }));
+    expect(studio.act).toHaveBeenCalledWith({ type: 'approve_gate', gateId: 'gate_1' });
+  });
+
+  it.each([
+    ['dollars', showDollarPrices, 'Approve · $0.36'],
+    ['a share of the usage', showUsagePrices, /^Approve · ≈[\d.]+% of your usage$/]
+  ])('the price is on Approve alone, and there is no reason line (%s)', (_name, prices, approve) => {
+    prices();
+    const { view } = show();
+    const button = screen.getByRole('button', { name: approve });
+    expect(screen.getByRole('button', { name: 'Not now' })).toBeInTheDocument();
+    expect(view.container.textContent!.replace(button.textContent!, '')).not.toMatch(/[$¢%]|usage|pictures/);
+    expect(view.container.textContent).not.toMatch(/until you approve|You asked me to check/);
+    expect(screen.queryByText('Over budget')).toBeNull();
+    expect(screen.queryByTestId('gate-usage-price')).toBeNull();
+  });
+
+  it.each([
+    ['dollars', showDollarPrices, /past your \$0\.10 budget/],
+    ['a share of the usage', showUsagePrices, /past the budget you set for it/]
+  ])('over the budget the reason and the large price stay, with the looks (%s)', (_name, prices, reason) => {
+    prices();
+    const { doc } = pageDoc();
+    const over = { ...doc, settings: { ...doc.settings, budgetUsd: 0.1 }, gate: { ...doc.gate!, reason: 'budget' as const } };
+    const view = render(<CardRenderer card={card} studio={makeFakeStudio({ doc: over })} />);
+    expect(screen.getByText('Over budget')).toBeInTheDocument();
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    const approve = screen.getByRole('button', { name: /^Approve/ });
+    expect(view.container.textContent!.replace(approve.textContent!, '')).toMatch(/≈ ?(\$\d|[\d.]+%)/);
+    expect(screen.getByText('4 pictures')).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'The looks' })).getAllByRole('button')).toHaveLength(4);
   });
 
   it('Approve as it stands is the plain approval', () => {
@@ -133,6 +200,22 @@ describe('the approval of page 1 in four looks', () => {
     const { view } = show({ caps: { ...DEFAULT_CAPS, youngCreator: true } });
     expect(view.container.textContent).toContain("so it isn't drawn again.");
     expect(view.container.textContent).not.toMatch(/[$¢]|\bpaid\b/);
+  });
+
+  it('stands in one row on a 390 px phone, and two by two only on a 320 px one', () => {
+    show();
+    const rule = screen.getByRole('list', { name: 'The looks' }).style.gridTemplateColumns;
+    expect(rule).toBe(looksColumns(4));
+    // The card's inside on a phone of that width (the gutters, the message's inset and the card's own padding are off it).
+    expect(columnsAt(rule, 324)).toBe(4);
+    expect(columnsAt(rule, 294)).toBe(4);
+    expect(columnsAt(rule, 254)).toBe(2);
+    // The desktop split, and a card opened wide.
+    expect(columnsAt(rule, 317)).toBe(4);
+    expect(columnsAt(rule, 640)).toBe(4);
+    // Much larger text asks for more room: the names stay whole.
+    expect(columnsAt(rule, 324, 24)).toBe(2);
+    expect([2, 3, 5, 6].map((n) => columnsAt(looksColumns(n), 254))).toEqual([2, 3, 3, 3]);
   });
 
   it('looks thought of for the story (no names yet), or a page that is gone, keep the plain card', () => {

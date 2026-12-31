@@ -2,7 +2,10 @@
 // look). The pictures stay open to compare until the next message or until drawing starts (settle.ts). A tap opens one
 // large (LookViewer, its own chunk) with the others beside it and "Use this look": looking chooses nothing. A choice
 // posts nothing in the chat: the card marks it and says so in one line, with Undo. The picture of a page becomes that
-// page, so it is not paid again.
+// page, so it is not paid again. One line of help before the choice; what a choice leads to is said after it.
+//
+// A picture over the comic's rating stays behind the content check's veil: it is never opened large, and only its own
+// small "Use this look" chooses it. One that is withheld or did not come out has nothing to open and nothing to choose.
 //
 // With other pages drawn the choice is asked about once (style/SwitchLook.tsx). Looks that did not come out are tried
 // again together, as what they were (a page's looks as that page), at the price on the button. Pictures load as ≤ 480w
@@ -14,14 +17,14 @@ import { findPage, type Card, type StyleOption } from '../../../../shared/comic/
 import { styleSamplesOn } from '../../../../shared/comic/capabilities';
 import { chosenLookId, lookRetries, looksWaiting, newestLooks } from '../../../../shared/comic/keptLook';
 import { otherPageLooksOf } from '../../../../shared/comic/pageLooks';
-import { canServeToOwner } from '../../../../shared/comic/safety';
+import { canServeToOwner, effectiveRating } from '../../../../shared/comic/safety';
 import { samplesLed } from '../../../../shared/comic/style/sampleSet';
 import { cn } from '../../../../lib/utils';
 import { FOCUS_RING, INK, MUTED, RADIUS_CONTROL, WRAP_TEXT } from '../../../chat/studioDesign';
 import type { ComicStudioController } from '../../useStudio';
-import { VIEW_MAX_W, frameSources } from '../../board/ImageFrame';
+import { ImageFrame, VIEW_MAX_W, frameSources } from '../../board/ImageFrame';
 import { quoteStyleOptions } from '../../board/boardModel';
-import { afterPickWords, facesMayChange, pickLookWords, undoesPick } from '../../style/lookPick';
+import { afterPickWords, lookPictureOf, pickLookWords, undoesPick } from '../../style/lookPick';
 import { SwitchLook } from '../../style/SwitchLook';
 import { useStudioPrices } from '../../usage/useStudioPrices';
 import { useCostFormat } from '../cost';
@@ -40,7 +43,6 @@ type StyleChoiceData = Extract<Card, { type: 'style_choice' }>;
 const SAMPLE_COUNT = 3;
 
 const isBusy = (o: StyleOption) => o.render.status === 'queued' || o.render.status === 'rendering';
-const isShown = (o: StyleOption) => o.render.status === 'ready' && !!o.render.asset && canServeToOwner(o.render.asset);
 
 /** Four of a page: two by two, four in a row where there is room. Two or three always sit side by side. */
 const GRID: Record<number, string> = { 1: 'grid-cols-2', 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-2 [@container(min-width:30rem)]:grid-cols-4' };
@@ -55,6 +57,7 @@ export const StyleChoiceCard: React.FC<{ card: StyleChoiceData; studio: ComicStu
   const [open, setOpen] = useState<number | null>(null);
   const [asking, setAsking] = useState<StyleOption | null>(null);
   const question = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   if (!doc) return null;
 
   const looks = newestLooks(doc);
@@ -64,7 +67,8 @@ export const StyleChoiceCard: React.FC<{ card: StyleChoiceData; studio: ComicStu
   const chosen = looks.find((o) => o.id === chosenId);
   const waiting = looksWaiting(doc);
   const drawing = looks.filter(isBusy).length;
-  const shown = looks.filter(isShown);
+  const { rating } = effectiveRating(doc, studio.caps?.ratingCeiling);
+  const shown = looks.filter((o) => lookPictureOf(o, rating) === 'open');
   const failed = looks.filter((o) => o.render.status === 'failed');
   const picking = looks.some((o) => isPending(`pick:${o.id}`));
   const isUnsignable = unsignableOf(studio);
@@ -105,7 +109,7 @@ export const StyleChoiceCard: React.FC<{ card: StyleChoiceData; studio: ComicStu
         <>
           {waiting && shown.length > 0 && <p className={cn('m-0 mb-3 text-[13px] leading-snug', MUTED, WRAP_TEXT)}>{hint}</p>}
           <div className="[container-type:inline-size]">
-            <ul className={cn('m-0 grid list-none gap-2.5 p-0', GRID[looks.length] ?? WIDE_GRID)}>
+            <ul ref={list} className={cn('m-0 grid list-none gap-2.5 p-0', GRID[looks.length] ?? WIDE_GRID)}>
               {looks.map((o) => {
                 const selected = o.id === chosenId;
                 const src = tileSources(studio.urlFor, o.render.asset, '(max-width: 640px) 46vw, 220px', isUnsignable);
@@ -133,9 +137,10 @@ export const StyleChoiceCard: React.FC<{ card: StyleChoiceData; studio: ComicStu
                 );
                 return (
                   <li key={o.id} className="min-w-0">
-                    {isShown(o) ? (
+                    {shown.includes(o) ? (
                       <button
                         type="button"
+                        data-look-picture={o.id}
                         onClick={() => setOpen(shown.indexOf(o))}
                         onPointerEnter={warmViewer}
                         onFocus={warmViewer}
@@ -145,6 +150,30 @@ export const StyleChoiceCard: React.FC<{ card: StyleChoiceData; studio: ComicStu
                       >
                         {thumb}
                       </button>
+                    ) : lookPictureOf(o, rating) === 'veiled' && canServeToOwner(o.render.asset) ? (
+                      <>
+                        <ImageFrame url={src.url} aspect={aspect} alt={o.name} render={o.render} safety={{ rating }} />
+                        <p className={cn('m-0 mt-1 truncate text-[11px] font-medium', INK)} title={o.name}>
+                          {o.name}
+                        </p>
+                        {selected ? (
+                          <p className={cn('m-0 mt-1.5 inline-flex min-w-0 items-center gap-1 text-[12.5px] font-medium', INK)}>
+                            <Check className="h-3.5 w-3.5 shrink-0" aria-hidden /> Your look
+                          </p>
+                        ) : (
+                          <GhostButton
+                            size="sm"
+                            data-look-picture={o.id}
+                            className="tap-target mt-1.5 !h-auto min-h-8 max-w-full py-1 text-center coarse:min-h-11"
+                            busy={isPending(`pick:${o.id}`)}
+                            disabled={picking}
+                            aria-label={`Use the ${o.name} look`}
+                            onClick={() => use(o)}
+                          >
+                            Use this look
+                          </GhostButton>
+                        )}
+                      </>
                     ) : (
                       thumb
                     )}
@@ -170,12 +199,18 @@ export const StyleChoiceCard: React.FC<{ card: StyleChoiceData; studio: ComicStu
               </p>
             )}
           </div>
-          {waiting && page && shown.length > 0 && facesMayChange(doc, page) && <p className={cn('m-0 mt-2 text-[12px] leading-snug', MUTED)}>Faces may change a little once we draw the characters.</p>}
         </>
       )}
       {asking && (
         <div ref={question} className="mt-3">
-          <SwitchLook doc={doc} to={asking} words={pickLookWords(doc, asking)} onKeep={() => setAsking(null)} onSwitch={() => void pick(asking)} />
+          <SwitchLook
+            doc={doc}
+            to={asking}
+            words={pickLookWords(doc, asking)}
+            onKeep={() => setAsking(null)}
+            onSwitch={() => void pick(asking)}
+            returnFocus={() => list.current?.querySelector<HTMLElement>(`[data-look-picture="${asking.id}"]`)}
+          />
         </div>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden">

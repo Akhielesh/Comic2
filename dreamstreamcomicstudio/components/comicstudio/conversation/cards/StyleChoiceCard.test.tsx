@@ -112,13 +112,22 @@ describe('page 1 in four looks', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Page 1 gets drawn with the book.');
   });
 
-  it('says that faces may change only while someone on the page has no picture yet', () => {
+  it('one line of help before the choice; that faces may change is said after it, and only while it is true', () => {
     const words = 'Faces may change a little once we draw the characters.';
-    const first = show(pageDoc());
-    expect(screen.getByText(words)).toBeInTheDocument();
-    first.unmount();
-    show(pageDoc((d) => (d.cast = d.cast.map((c) => ({ ...c, sheet: { status: 'ready', history: [], asset: picture(c.id) } })))));
-    expect(screen.queryByText(words)).toBeNull();
+    const before = show(pageDoc());
+    expect(before.container.querySelectorAll('p')).toHaveLength(1);
+    expect(before.container.querySelector('p')).toHaveTextContent("Tap a picture to see it large. The one you use becomes page 1, so it isn't paid again.");
+    expect(before.container.textContent).not.toContain('Faces');
+    before.unmount();
+    const after = show(choose(pageDoc(), 0));
+    expect(screen.getByRole('status')).toHaveTextContent(`This picture is page 1 now, so it isn't paid again. ${words}`);
+    expect(after.container.textContent).not.toContain('Tap a picture');
+    after.unmount();
+    // Everyone on the page has a picture of their own already, or the picture did not become the page: nothing to add.
+    const drawn = pageDoc((d) => (d.cast = d.cast.map((c) => ({ ...c, sheet: { status: 'ready', history: [], asset: picture(c.id) } }))));
+    show(choose(drawn, 0)).unmount();
+    show(choose(pageDoc(), 0, false));
+    expect(document.body.textContent).not.toContain('Faces');
   });
 
   it('with other pages drawn it asks once before anything is sent, and Keep changes nothing', async () => {
@@ -134,6 +143,8 @@ describe('page 1 in four looks', () => {
     expect(ask).toHaveTextContent('1 page keeps the look it was drawn in and reads as out of date. Nothing is drawn again until you ask.');
     fireEvent.click(within(ask).getByRole('button', { name: 'Keep Modern heroic' }));
     expect(studio.act).not.toHaveBeenCalled();
+    // The large picture it was asked from is gone: the focus is back on that look, never lost.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'See Noir ink large' })).toHaveFocus());
     fireEvent.click(within(await openLook('Noir ink')).getByRole('button', { name: 'Use this look' }));
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Switch look' }));
     await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'lk_0' }));
@@ -167,6 +178,8 @@ describe('page 1 in four looks', () => {
     const studio = show(doc);
     const usd = quoteStyleOptions(doc, 2, false, true, undefined, 'page');
     const again = screen.getByRole('button', { name: /^Try 2 looks again/ });
+    // Nothing to open and nothing to choose in their places.
+    expect(screen.queryByRole('button', { name: /^(See|Use the) (Webtoon|Retro pop)/ })).toBeNull();
     expect(again).toHaveTextContent(costFormat({ governed: false }).approx(usd));
     fireEvent.click(again);
     await waitFor(() =>
@@ -196,6 +209,50 @@ describe('page 1 in four looks', () => {
     show(pageDoc((d) => (d.style.options[0].render.asset = { ...picture('held'), safety: { quarantined: true, at: 1 } })));
     expect(screen.queryByRole('button', { name: 'See Noir ink large' })).toBeNull();
     expect(screen.getByRole('button', { name: 'See Webtoon large' })).toBeInTheDocument();
+  });
+});
+
+describe('a picture over the comic’s rating', () => {
+  const veiled = (edit: (d: ComicDoc) => void = () => undefined) =>
+    pageDoc((d) => {
+      d.brief.audience = 'kids 6-9';
+      d.style.options[0].render.asset = { ...picture('look-0'), safety: { assessed: 'PG-13', by: 'check', at: 1 } };
+      edit(d);
+    });
+
+  it('stays behind the veil: it never opens large, also not from the picture beside it, and only its own button uses it', async () => {
+    const studio = show(veiled());
+    expect(studio.container.querySelectorAll('[data-safety="over_rating"]')).toHaveLength(1);
+    expect(screen.getByText('Noir ink')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'See Noir ink large' })).toBeNull();
+    // The large view holds the other three only.
+    const viewer = await openLook('Webtoon');
+    expect(within(viewer).getAllByRole('button', { name: /^Picture \d/, hidden: true })).toHaveLength(3);
+    expect(viewer.textContent).not.toContain('Noir ink');
+    fireEvent.click(within(viewer).getByRole('button', { name: 'Close' }));
+    // A look at it in its own place still chooses nothing.
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    expect(screen.queryByRole('button', { name: 'See Noir ink large' })).toBeNull();
+    expect(studio.act).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Use the Noir ink look' }));
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'lk_0' }));
+  });
+
+  it('is asked about like the others when pages are drawn, and reads as your look once it is', async () => {
+    const studio = show(veiled((d) => (d.pages[1].render = { status: 'ready', history: [], asset: picture('p2') })));
+    fireEvent.click(screen.getByRole('button', { name: 'Use the Noir ink look' }));
+    expect(studio.act).not.toHaveBeenCalled();
+    expect(await screen.findByRole('alertdialog', { name: 'Switch to Noir ink?' })).toBeInTheDocument();
+    studio.unmount();
+    show(choose(veiled(), 0));
+    expect(screen.getByText('Your look')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use the Noir ink look' })).toBeNull();
+  });
+
+  it('when every picture is behind the veil there is nothing to tap, so the card does not say so', () => {
+    show(veiled((d) => d.style.options.forEach((o) => (o.render.asset = { ...o.render.asset!, safety: { assessed: 'PG-13', by: 'check', at: 1 } }))));
+    expect(screen.queryByText(/Tap a picture/)).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^Use the .* look$/ })).toHaveLength(4);
   });
 });
 
