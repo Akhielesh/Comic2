@@ -63,7 +63,7 @@ export interface ConnectorMetadata {
   capabilities: ConnectorCapabilities;
   /** For api_key connectors: env var holding the shared platform key, if any. */
   apiKeyEnv?: string;
-  /** For api_key connectors: whether the user supplies their own key (vs shared). */
+  /** The user can connect with a key or token of their own: instead of a shared one, or instead of the sign-in. */
   userProvidesKey?: boolean;
   docsUrl?: string;
 }
@@ -130,6 +130,8 @@ export interface InitiateAuthResult {
   accountLabel?: string;
   /** Tokens to persist for the api_key 'completed' path. */
   tokens?: TokenSet;
+  /** What that key may do, when the provider says. */
+  grantedScopes?: string[];
 }
 
 export interface HandleCallbackInput {
@@ -197,6 +199,21 @@ export interface MutateInput {
 
 export interface AccountConnector {
   readonly metadata: ConnectorMetadata;
+
+  /** OAuth connectors: whether this deployment can open the provider's sign-in window. */
+  oauthReady?(): boolean;
+
+  /** A stored token without an expiry is good until the provider refuses it, instead of being due for a refresh. */
+  readonly tokensMayNotExpire?: boolean;
+
+  /** What the connection keeps in `metadata` survives when the same account is connected again. */
+  readonly keepsMetadata?: boolean;
+
+  /** What a finished connect or reconnect notes in `metadata`, given what is there now. */
+  linkedMetadata?(current: Record<string, unknown>): Record<string, unknown>;
+
+  /** Whether the granted scopes are enough. Absent: every required scope by name, with Google's own exceptions. */
+  scopesSuffice?(granted: string[]): boolean;
 
   /**
    * Begin connecting. OAuth connectors return mode:'redirect' + an authorization

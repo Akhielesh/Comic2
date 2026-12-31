@@ -57,6 +57,19 @@ describe('scoreTools (smart routing)', () => {
     expect(topNames('fly from SFO to London nonstop', 3)).toContain('search_flights');
   });
 
+  it('tells work in a repository of theirs from a look at public GitHub', () => {
+    expect(topNames('create a repo')).toEqual(['repo_create']);
+    expect(topNames('push this to github', 2)).toContain('repo_write');
+    // fetch_github_pr reads a public one, and matches the same words.
+    expect(topNames('open a pull request', 2)).toContain('repo_ship');
+    expect(topNames('run the tests')).toEqual(['repo_run']);
+    expect(topNames('fix the bug in my repo', 3)).toEqual(expect.arrayContaining(['repo_read', 'repo_write']));
+    for (const text of ['find a library on GitHub for dates', 'search github for a rust http library', 'explain this python code', 'run a 5k plan']) {
+      expect(scoreTools(text).map((s) => s.name).filter((n) => n.startsWith('repo_')), text).toEqual([]);
+    }
+    expect(topNames('find a library on GitHub for dates', 2)).toContain('github_repo');
+  });
+
   it('returns nothing for a message with no tool intent', () => {
     expect(scoreTools('please rewrite this paragraph to be more concise')).toEqual([]);
   });

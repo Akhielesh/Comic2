@@ -1266,7 +1266,7 @@ export { PLATFORM_CHAT_TOOL_NAMES } from './platformTools.js';
 export const KNOWN_TOOL_NAMES = [
   ...Object.keys(STATIC_TOOLS),
   ...CONTEXTUAL_TOOL_NAMES,
-  // Per-user connector tools (Gmail/Drive/Calendar/Sheets/Maps + unified search),
+  // Per-user connector tools (Gmail/Drive/Calendar/Sheets/Maps/GitHub + unified search),
   // built per-request with the signed-in user's context.
   ...CONNECTOR_TOOL_NAMES,
   ...META_TOOL_NAMES,

@@ -6,10 +6,11 @@
 // Outcomes saved before this was so carry no identity; their key is their place (`version:index`), so they are read
 // through the card that stands there.
 
-import type { CalendarEventDraftArtifact, ChatArtifact, ClarifyArtifact, LiveBoardArtifact } from '../../../apiTypes';
+import type { CalendarEventDraftArtifact, ChatArtifact, ClarifyArtifact, GithubActionArtifact, LiveBoardArtifact } from '../../../apiTypes';
 import { artifactStateKey, type ChatArtifactState } from '../../../services/chatStorage';
 import { hashString, stableStringify } from '../../../shared/comic/hash';
 import { zonedToUtc } from '../../../shared/freeTime';
+import { newRepoName } from '../../../shared/github';
 
 type DraftEvent = CalendarEventDraftArtifact['event'];
 
@@ -50,6 +51,35 @@ const readEvents = (artifact: ChatArtifact): string[] | undefined => {
   return isBatch(data) ? batchEvents(data).map((e) => eventIdentity(data, e)) : undefined;
 };
 
+/** Words as a person reads them: spacing and capitals do not make another request. */
+const plain = (v: unknown): string => words(v).replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * What a GitHub card would do, by what it changes there and never by how it is worded: the same request asked again
+ * words a description, an issue's body or a commit message differently. The account is left out too, since a card made
+ * before GitHub was linked has none.
+ */
+const githubIdentity = ({ request, account }: GithubActionArtifact): string | undefined => {
+  switch (request?.kind) {
+    case 'connect':
+      return 'github:connect';
+    case 'create_repo': {
+      const owner = plain(request.owner);
+      return hashed('github-create', [owner === plain(account) ? '' : owner, plain(newRepoName(request.name))]);
+    }
+    case 'allow_repo':
+      return hashed('github-allow', plain(request.repo));
+    case 'merge_pull':
+      return hashed('github-merge', [plain(request.repo), request.number, words(request.headSha), words(request.baseBranch)]);
+    case 'create_issue':
+      return hashed('github-issue', [plain(request.repo), plain(request.title)]);
+    case 'commit_automation':
+      return hashed('github-automation', [plain(request.repo), words(request.branch), words(request.baseBranch), request.files]);
+    default:
+      return undefined;
+  }
+};
+
 const readIdentity = (artifact: ChatArtifact, list: string[] | undefined): string | undefined => {
   if (artifact.type === 'calendar_event_draft') {
     const data = artifact.data as CalendarEventDraftArtifact;
@@ -64,6 +94,7 @@ const readIdentity = (artifact: ChatArtifact, list: string[] | undefined): strin
     const { questions } = artifact.data as ClarifyArtifact;
     return hashed('clarify', Array.isArray(questions) ? questions.map((q) => words(q?.prompt)) : []);
   }
+  if (artifact.type === 'github_action') return githubIdentity(artifact.data as GithubActionArtifact);
   const update = artifact.type === 'live_board' ? (artifact.data as LiveBoardArtifact).update : undefined;
   return update?.id ? `board:${update.id}` : undefined;
 };

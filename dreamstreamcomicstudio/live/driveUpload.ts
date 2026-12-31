@@ -12,11 +12,14 @@
  *
  * Connecting reuses the app's existing Google OAuth popup flow; this module only talks
  * to the same-origin `/api/connectors/*` routes with the user's Supabase session token.
+ * The popup comes back with a grant, and nothing is connected until this page finishes the
+ * sign-in with it and the secret it made for this attempt (services/signInSecret.ts).
  * Nothing here polls on a timer (the backend must be free to sleep).
  */
 
 import { useEffect, useState } from 'react';
 import { buildApiUrl } from '@/services/clientConfig';
+import { isSignInToken, newSignInSecret, signInChallenge } from '@/services/signInSecret';
 import { accessToken, getAccount } from './account';
 
 export const DRIVE_CONNECTOR_ID = 'google_drive_save';
@@ -233,7 +236,6 @@ export function getDriveStatus(opts: { force?: boolean } = {}): Promise<DriveSta
 export function useDriveStatus(accountKey: string | null | undefined): DriveStatus | null {
   const [state, setState] = useState(() => ({ account: accountKey, status: peekDriveStatus() }));
   useEffect(() => {
-    ensureResultListener();
     let active = true;
     const update = (status: DriveStatus) => {
       if (active && accountKey === getAccount().userId) setState({ account: accountKey, status });
@@ -249,37 +251,6 @@ export function useDriveStatus(accountKey: string | null | undefined): DriveStat
 }
 
 /* ----------------------------------------------------------------- connect */
-
-let activePopup: Window | null = null;
-let resultListenerInstalled = false;
-
-function trustedOrigins(): string[] {
-  const out = new Set<string>();
-  if (typeof window !== 'undefined') out.add(window.location.origin);
-  try {
-    out.add(new URL(buildApiUrl('/api/connectors/oauth/callback'), window.location.href).origin);
-  } catch { /* relative base */ }
-  return [...out];
-}
-
-/** Is this postMessage the OAuth callback page reporting back to us? */
-function isOAuthResult(e: MessageEvent): boolean {
-  const d = e.data as { type?: unknown } | null;
-  if (!d || typeof d !== 'object' || d.type !== OAUTH_RESULT) return false;
-  // Same rule as the main app's Connectors page, tightened: the message must come from
-  // the window we opened, or from our own / the API's origin. The payload is never
-  // trusted for state — it only triggers a fresh, authenticated status check.
-  return (!!activePopup && e.source === activePopup) || trustedOrigins().includes(e.origin);
-}
-
-/** A consent that finishes after we stopped waiting (or in another tab's popup) still lands. */
-function ensureResultListener(): void {
-  if (resultListenerInstalled || typeof window === 'undefined') return;
-  resultListenerInstalled = true;
-  window.addEventListener('message', (e) => {
-    if (isOAuthResult(e)) void getDriveStatus({ force: true });
-  });
-}
 
 const closeQuietly = (w: Window | null) => {
   try {
@@ -324,7 +295,7 @@ export function openConsentWindow(): Window | null {
   return popup;
 }
 
-type ConsentOutcome = { connected?: string; error?: string; closed?: boolean };
+type ConsentOutcome = { grant?: string; error?: string; closed?: boolean };
 
 function waitForConsent(popup: Window, opts: { signal?: AbortSignal; timeoutMs?: number }): Promise<ConsentOutcome> {
   return new Promise((resolve, reject) => {
@@ -342,22 +313,19 @@ function waitForConsent(popup: Window, opts: { signal?: AbortSignal; timeoutMs?:
       fn();
     };
     const onMessage = (e: MessageEvent) => {
-      if (!isOAuthResult(e)) return;
-      const d = e.data as { connected?: unknown; error?: unknown };
+      const d = e.data as { type?: unknown; grant?: unknown; error?: unknown } | null;
+      if (e.source !== popup || d?.type !== OAUTH_RESULT) return;
       closeQuietly(popup);
-      settle(() => resolve({ connected: d.connected ? String(d.connected) : undefined, error: d.error ? String(d.error) : undefined }));
+      settle(() => resolve(isSignInToken(d.grant) ? { grant: d.grant } : { error: String(d.error || 'callback_failed') }));
     };
     // Back on our page: the user finished, or gave up and closed the window. We don't poll
     // popup.closed (Google's consent page makes Chrome log a COOP warning on every read);
-    // instead give a late postMessage a beat, then ask the server — the source of truth.
+    // instead give a late postMessage a beat, then look once.
     const onReturn = () => {
       if (document.visibilityState !== 'visible') return;
       clearTimeout(grace);
       grace = setTimeout(() => {
-        void getDriveStatus({ force: true }).then((s) => {
-          if (s.connected && !s.expired) settle(() => resolve({ connected: DRIVE_CONNECTOR_ID }));
-          else if (popupClosed(popup)) settle(() => resolve({ closed: true }));
-        });
+        if (popupClosed(popup)) settle(() => resolve({ closed: true }));
       }, 900);
     };
     const onAbort = () => {
@@ -381,48 +349,66 @@ function popupClosed(popup: Window): boolean {
   }
 }
 
+/** Finish the sign-in. Returns why Drive is not connected, if it is not. */
+async function finishConsent(grant: string, secret: string): Promise<string | undefined> {
+  const { status, data } = await apiCall(await requireToken(), '/api/connectors/oauth/complete', { method: 'POST', body: { grant, secret } });
+  if (status !== 200) throw errorFromApi(status, data);
+  return typeof data?.error === 'string' ? data.error : undefined;
+}
+
 /**
  * Connect Google Drive (drive.file only) through the app's OAuth popup. Pass the window
  * from openConsentWindow() when you need to await something before calling this.
  * Resolves with the fresh status once connected; throws a DriveError otherwise.
  */
 export async function connectDrive(opts: { popup?: Window | null; signal?: AbortSignal; timeoutMs?: number } = {}): Promise<DriveStatus> {
-  ensureResultListener();
   const popup = opts.popup !== undefined ? opts.popup : openConsentWindow();
   if (!popup) throw new DriveError('popup_blocked');
-  activePopup = popup;
+  const secret = newSignInSecret();
+  let url: string;
   try {
-    let url: string;
-    try {
-      const token = await requireToken();
-      const { status, data } = await apiCall(token, `/api/connectors/${DRIVE_CONNECTOR_ID}/connect`, { method: 'POST', body: {}, signal: opts.signal });
-      const authUrl = data?.authorizationUrl;
-      if (status !== 200 || typeof authUrl !== 'string') throw errorFromApi(status, data);
-      if (!isGoogleConsentUrl(authUrl)) throw new DriveError('server', 'Unexpected sign-in address from the server — try again.');
-      url = authUrl;
-    } catch (e) {
-      closeQuietly(popup);
-      throw e;
-    }
-    try {
-      popup.location.href = url;
-    } catch {
-      throw new DriveError('consent_closed');
-    }
-    const outcome = await waitForConsent(popup, opts);
-    const s = await getDriveStatus({ force: true });
-    if (s.connected && !s.expired) return s;
-    if (s.connected && s.expired) {
-      throw new DriveError('reconnect', 'Google Drive connected without permission to save files. Connect again and leave the Drive box ticked on Google’s screen.');
-    }
-    if (outcome.error === 'missing_permissions') {
-      throw new DriveError('reconnect', 'Google Drive needs permission to save files. Connect again and leave the Drive box ticked on Google’s screen.');
-    }
-    if (outcome.error) throw new DriveError(/access_denied/i.test(outcome.error) ? 'consent_declined' : 'server', outcome.error === 'no_credentials' ? DRIVE_ERROR_TEXT.unavailable : undefined);
-    throw new DriveError('consent_closed');
-  } finally {
-    if (activePopup === popup) activePopup = null;
+    const token = await requireToken();
+    const { status, data } = await apiCall(token, `/api/connectors/${DRIVE_CONNECTOR_ID}/connect`, {
+      method: 'POST',
+      body: { browserChallenge: await signInChallenge(secret) },
+      signal: opts.signal,
+    });
+    const authUrl = data?.authorizationUrl;
+    if (status !== 200 || typeof authUrl !== 'string') throw errorFromApi(status, data);
+    if (!isGoogleConsentUrl(authUrl)) throw new DriveError('server', 'Unexpected sign-in address from the server — try again.');
+    url = authUrl;
+  } catch (e) {
+    closeQuietly(popup);
+    throw e;
   }
+  try {
+    popup.location.href = url;
+  } catch {
+    throw new DriveError('consent_closed');
+  }
+  const outcome = await waitForConsent(popup, opts);
+  let error = outcome.error;
+  let failed: unknown;
+  if (outcome.grant) {
+    try {
+      error = await finishConsent(outcome.grant, secret);
+    } catch (e) {
+      failed = e; // the answer may have been lost on its way back: the status decides
+    }
+  }
+  // A check that left before the connection was made must not answer for it.
+  await inflight?.result;
+  const s = await getDriveStatus({ force: true });
+  if (s.connected && !s.expired) return s;
+  if (s.connected && s.expired) {
+    throw new DriveError('reconnect', 'Google Drive connected without permission to save files. Connect again and leave the Drive box ticked on Google’s screen.');
+  }
+  if (failed) throw failed;
+  if (error === 'missing_permissions') {
+    throw new DriveError('reconnect', 'Google Drive needs permission to save files. Connect again and leave the Drive box ticked on Google’s screen.');
+  }
+  if (error) throw new DriveError(/access_denied/i.test(error) ? 'consent_declined' : 'server', error === 'no_credentials' ? DRIVE_ERROR_TEXT.unavailable : undefined);
+  throw new DriveError('consent_closed');
 }
 
 /** Disconnect Drive saving. The server keeps your other Google connections working. */

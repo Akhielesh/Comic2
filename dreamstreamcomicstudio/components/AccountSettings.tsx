@@ -63,6 +63,7 @@ import { isSettingsTab, type SettingsTab } from './settingsTabs';
 import { InviteFriends } from './InviteFriends';
 import { RedeemInvite } from './RedeemInvite';
 import { StudiosAccess } from './account/StudiosAccess';
+import { GithubAccountCard } from './account/GithubAccountCard';
 import { AppearanceSegmented } from './account/AppearanceControl';
 import { DirectorVoiceCard } from './account/DirectorVoiceCard';
 import { TouchGesturesCard } from './account/TouchGesturesCard';
@@ -812,6 +813,9 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
             </div>
 
             <StudiosAccess />
+
+            {/* For Chat, which the Comic Studio host does not have. */}
+            {!isComicsHost() && <GithubAccountCard />}
 
             <div className={SECTION_CARD}>
                 <div className="border-b border-[var(--ds-hairline)] px-4 py-3 text-[length:var(--ds-text-lg)] font-semibold leading-6 text-[var(--ds-ink)]">Invite Friends</div>

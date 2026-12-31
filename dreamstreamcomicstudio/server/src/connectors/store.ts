@@ -9,9 +9,11 @@
 // always scoped by user_id.
 // ============================================================================
 
+import { createHash, randomBytes } from 'node:crypto';
 import { getSupabaseAdmin } from '../services/supabase.js';
 import { isUuid } from '../lib/uuid.js';
 import { decryptSecret, encryptSecret } from '../lib/secureStore.js';
+import { tokenMatches } from '../lib/tokenMatch.js';
 import type {
   ConnectionRef,
   ConnectionStatus,
@@ -96,6 +98,8 @@ export const upsertConnection = async (input: {
   grantedScopes?: string[];
   status?: ConnectionStatus;
   metadata?: Record<string, unknown>;
+  /** Leave the metadata of an existing connection as it is (a new one starts empty). */
+  keepMetadata?: boolean;
 }): Promise<ConnectionRow> => {
   const { data, error } = await getSupabaseAdmin()
     .from('user_connections')
@@ -109,7 +113,8 @@ export const upsertConnection = async (input: {
         granted_scopes: input.grantedScopes ?? [],
         status: input.status ?? 'connected',
         last_error: null,
-        metadata: input.metadata ?? {}
+        // A column that is not named is not touched by the update, and takes its default ({}) on insert.
+        ...(input.keepMetadata ? {} : { metadata: input.metadata ?? {} })
       },
       { onConflict: 'user_id,connector_id,account_identifier' }
     )
@@ -209,6 +214,29 @@ export const updateConnectionMetadata = async (
 ): Promise<void> => {
   const { error } = await getSupabaseAdmin().from('user_connections').update({ metadata }).eq('id', connectionId);
   if (error) throw new Error(`connection metadata update failed: ${error.message}`);
+};
+
+/**
+ * Change a connection's metadata from what is stored now. When somebody else writes the row in between, theirs is read
+ * and the change is made to that: a repository taken back at the same moment stays taken back.
+ */
+export const changeConnectionMetadata = async (
+  connectionId: string,
+  change: (current: Record<string, unknown>) => Record<string, unknown>
+): Promise<void> => {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const row = await getConnection(connectionId);
+    if (!row) return;
+    const { data, error } = await getSupabaseAdmin()
+      .from('user_connections')
+      .update({ metadata: change(row.metadata || {}) })
+      .eq('id', connectionId)
+      .eq('updated_at', row.updated_at)
+      .select('id');
+    if (error) throw new Error(`connection metadata update failed: ${error.message}`);
+    if (data?.length) return;
+  }
+  throw new Error('connection metadata update failed: the row kept changing');
 };
 
 export const markConnectionSynced = async (connectionId: string): Promise<void> => {
@@ -422,72 +450,123 @@ export const countItems = async (userId: string, connectionId: string): Promise<
   return count ?? 0;
 };
 
-// ---- OAuth handshake state (PKCE + CSRF) ------------------------------------
+// ---- OAuth handshake (PKCE, CSRF, and the browser that started it) ----------
+//
+// One table, two kinds of row. The `state` row is what a sign-in starts with; the callback takes it and parks the
+// provider's code in a `grant:` row, which only the person and the browser that started the sign-in can take. What must
+// stay secret is in the encrypted column (JSON). Rows go with the account (user_id cascades) and at their expiry.
 
-export const saveOAuthState = async (input: {
-  state: string;
+/** How long the page has to finish a sign-in after the provider answered. The provider's own code lasts about as long. */
+const GRANT_TTL_MS = 5 * 60_000;
+/** Not in the alphabet of a state, so a parked grant can never be taken as one. */
+const GRANT_KEY = 'grant:';
+
+const digest = (value: string, as: 'hex' | 'base64url'): string => createHash('sha256').update(value).digest(as);
+
+/** 32 random bytes, or the SHA-256 of them: how a secret, its challenge, a state and a grant are all written. */
+export const isHandshakeToken = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
+
+/** One sign-in under way. */
+export interface OAuthAttempt {
   userId: string;
   /** All services in this single consent (≥1). The first is the primary. */
   connectorIds: string[];
   codeVerifier: string;
   redirectUri: string;
   scopes: string[];
-  expiresAt: string;
-}): Promise<void> => {
-  const enc = encryptSecret(input.codeVerifier);
-  if (!enc) throw new Error('encryption unavailable for OAuth state');
-  const { error } = await getSupabaseAdmin().from('connector_oauth_state').insert({
-    state: input.state,
-    user_id: input.userId,
-    connector_id: input.connectorIds[0],
-    connector_ids: input.connectorIds,
-    encrypted_verifier: enc.ciphertext,
-    verifier_iv: enc.iv,
-    redirect_uri: input.redirectUri,
-    scopes: input.scopes,
-    expires_at: input.expiresAt
-  });
-  if (error) throw new Error(`oauth state save failed: ${error.message}`);
-};
-
-export interface ConsumedOAuthState {
-  userId: string;
-  /** All services to materialize from this single grant. */
-  connectorIds: string[];
-  codeVerifier: string;
-  redirectUri: string;
-  scopes: string[];
+  /** SHA-256 of a secret that never left the browser which started this. */
+  browserChallenge: string;
+  /** The page it was started on: the only one its answer is handed to. */
+  origin: string;
 }
 
-/**
- * One-time consume: load, delete, and validate expiry. Returns null if the state is
- * unknown (CSRF / replay) or expired. The DELETE makes the nonce single-use.
- */
-export const consumeOAuthState = async (state: string): Promise<ConsumedOAuthState | null> => {
-  const admin = getSupabaseAdmin();
-  const { data, error } = await admin
+const ATTEMPT_COLUMNS = 'user_id, connector_id, connector_ids, encrypted_verifier, verifier_iv, redirect_uri, scopes, expires_at';
+
+const saveAttempt = async (key: string, attempt: OAuthAttempt, expiresAt: string, code?: string): Promise<void> => {
+  const { codeVerifier, browserChallenge, origin } = attempt;
+  const enc = encryptSecret(JSON.stringify({ codeVerifier, browserChallenge, origin, code }));
+  if (!enc) throw new Error('encryption unavailable for OAuth state');
+  const { error } = await getSupabaseAdmin().from('connector_oauth_state').insert({
+    state: key,
+    user_id: attempt.userId,
+    connector_id: attempt.connectorIds[0],
+    connector_ids: attempt.connectorIds,
+    encrypted_verifier: enc.ciphertext,
+    verifier_iv: enc.iv,
+    redirect_uri: attempt.redirectUri,
+    scopes: attempt.scopes,
+    expires_at: expiresAt
+  });
+  if (error) throw new Error(`oauth state save failed: ${error.message}`);
+  // The sync worker sweeps too, but it does not run everywhere: each new attempt clears what earlier ones left.
+  await purgeExpiredOAuthState().catch(() => {});
+};
+
+/** What a row holds, or null when it has run out or was not written by saveAttempt. */
+const readAttempt = (row: Record<string, unknown> | null): (OAuthAttempt & { code?: string }) | null => {
+  if (!row || !(new Date(String(row.expires_at)).getTime() > Date.now())) return null;
+  let held: Record<string, unknown> | null = null;
+  try {
+    held = JSON.parse(decryptSecret(String(row.encrypted_verifier), String(row.verifier_iv)) ?? 'null') as Record<string, unknown> | null;
+  } catch {
+    // Not JSON.
+  }
+  if (typeof held?.codeVerifier !== 'string' || typeof held.origin !== 'string' || !isHandshakeToken(held.browserChallenge)) return null;
+  const ids = (row.connector_ids as string[] | null) || [];
+  return {
+    userId: String(row.user_id),
+    connectorIds: ids.length ? ids : [String(row.connector_id)],
+    codeVerifier: held.codeVerifier,
+    redirectUri: String(row.redirect_uri),
+    scopes: (row.scopes as string[]) || [],
+    browserChallenge: held.browserChallenge,
+    origin: held.origin,
+    ...(typeof held.code === 'string' ? { code: held.code } : {})
+  };
+};
+
+/** Delete a row and return it: of two callers with the same key, one gets it. */
+const takeRow = async (key: string): Promise<Record<string, unknown> | null> => {
+  const { data, error } = await getSupabaseAdmin()
     .from('connector_oauth_state')
-    .select('user_id, connector_id, connector_ids, encrypted_verifier, verifier_iv, redirect_uri, scopes, expires_at')
-    .eq('state', state)
+    .delete()
+    .eq('state', key)
+    .select(ATTEMPT_COLUMNS)
     .maybeSingle();
   if (error) throw new Error(`oauth state read failed: ${error.message}`);
-  if (!data) return null;
+  return data as Record<string, unknown> | null;
+};
 
-  // Single-use: delete immediately regardless of outcome.
-  await admin.from('connector_oauth_state').delete().eq('state', state);
+export const saveOAuthState = ({ state, expiresAt, ...attempt }: OAuthAttempt & { state: string; expiresAt: string }): Promise<void> =>
+  saveAttempt(state, attempt, expiresAt);
 
-  if (new Date(String(data.expires_at)).getTime() < Date.now()) return null;
-  const codeVerifier = decryptSecret(String(data.encrypted_verifier), String(data.verifier_iv));
-  if (!codeVerifier) return null;
+/** One-time: null for a state that is unknown (CSRF / replay), used or expired. */
+export const consumeOAuthState = async (state: string): Promise<OAuthAttempt | null> =>
+  isHandshakeToken(state) ? readAttempt(await takeRow(state)) : null;
 
-  const ids = (data.connector_ids as string[] | null) || [];
-  return {
-    userId: String(data.user_id),
-    connectorIds: ids.length ? ids : [String(data.connector_id)],
-    codeVerifier,
-    redirectUri: String(data.redirect_uri),
-    scopes: (data.scopes as string[]) || []
-  };
+/** Park the provider's code for the page that started the sign-in. Returns the grant that page finishes it with. */
+export const saveOAuthGrant = async (attempt: OAuthAttempt, code: string): Promise<string> => {
+  const grant = randomBytes(32).toString('base64url');
+  await saveAttempt(GRANT_KEY + digest(grant, 'hex'), attempt, new Date(Date.now() + GRANT_TTL_MS).toISOString(), code);
+  return grant;
+};
+
+/**
+ * One-time: the parked sign-in, for the person who started it with the secret of the browser it was started in. Null for
+ * anything else; a wrong person or secret does not use the grant up.
+ */
+export const consumeOAuthGrant = async (input: { grant: unknown; secret: unknown; userId: string }): Promise<(OAuthAttempt & { code: string }) | null> => {
+  if (!isHandshakeToken(input.grant) || !isHandshakeToken(input.secret)) return null;
+  const key = GRANT_KEY + digest(input.grant, 'hex');
+  const { data, error } = await getSupabaseAdmin()
+    .from('connector_oauth_state')
+    .select(ATTEMPT_COLUMNS)
+    .eq('state', key)
+    .maybeSingle();
+  if (error) throw new Error(`oauth grant read failed: ${error.message}`);
+  const found = readAttempt(data as Record<string, unknown> | null);
+  if (!found?.code || found.userId !== input.userId || !tokenMatches(digest(input.secret, 'base64url'), [found.browserChallenge])) return null;
+  return (await takeRow(key)) ? { ...found, code: found.code } : null;
 };
 
 /** Housekeeping — drop expired handshake rows. */

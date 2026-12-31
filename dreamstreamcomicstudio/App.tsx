@@ -74,6 +74,7 @@ import {
 import { clearOtherComicIdeaDrafts, seedComicIdeaDraft } from './components/comicstudio/comicIdeaDraft';
 import { forgetHeldStudioPath, holdStudioPath, parseStudioPath, takeHeldStudioPath, withoutSeeds, type StudioPath } from './services/studioPaths';
 import { useChatComicRequests } from './services/chatComicLink';
+import { finishSignInReturn, relaySignInReturn, takeSignInReturn, type SignInReturn } from './services/connectorSignIn';
 import { forgetOtherIdentities, identityKey } from './services/sessionIdentity';
 import type { NewComicMode } from './components/ProjectDashboard';
 import type { PreparedImage } from './components/comicstudio/refs/downscale';
@@ -439,27 +440,20 @@ const App: React.FC = () => {
   const keyboardInsetHost = currentView === 'comicstudio' || currentView === 'reader' || currentView === 'publiccomic' || (comicsHost.active && currentView === 'dashboard');
   useEffect(() => (keyboardInsetHost ? subscribeKeyboardInset(() => undefined) : undefined), [keyboardInsetHost]);
 
-  // Connector OAuth popup relay: when THIS page was opened as the Google consent popup
-  // (window.opener is set) and the callback bounced back with a result, post it to the
-  // opener (the Connectors UI in Chat settings) and close — independent of the active
-  // view, so it works now that Connectors lives in a settings tab rather than its own page.
+  // An account sign-in (Google, GitHub) that came back to the app instead of closing its window: as that window it hands
+  // the answer to the page that opened it (Stream Studio on its own host does so too); as the page that went to the
+  // provider itself, because the window was blocked, it finishes the sign-in once the person is known. In any view.
+  const signInReturn = useRef<SignInReturn | null>(null);
   useEffect(() => {
-    if (typeof window === 'undefined' || !window.opener || window.opener === window) return;
-    const params = new URLSearchParams(window.location.search);
-    const connected = params.get('connected');
-    const error = params.get('connector_error');
-    if (!connected && !error) return;
-    // Stream Studio on its own host opens this popup too (Drive saving): tell it as well.
-    // The payload is only a nudge — the opener re-reads its status from the server.
-    for (const target of STREAM_HOST_ON ? [window.location.origin, STREAM_ORIGIN] : [window.location.origin]) {
-      try {
-        window.opener.postMessage({ type: 'connector-oauth-result', connected, error }, target);
-      } catch {
-        /* cross-origin opener; the opener's own polling will reconcile on close */
-      }
+    signInReturn.current ??= takeSignInReturn();
+    const back = signInReturn.current;
+    if (!back) return;
+    if (!relaySignInReturn(back, STREAM_HOST_ON ? [window.location.origin, STREAM_ORIGIN] : [window.location.origin])) {
+      if (authLoading) return;
+      void finishSignInReturn(back, !!user).then(({ connected, title, message }) => toast({ title, message, tone: connected && !message ? 'healthy' : 'attention' }));
     }
-    window.close();
-  }, []);
+    signInReturn.current = null;
+  }, [authLoading, user]);
 
   // Standalone Stream Studio accounts (confined, and stream_studio is the ONLY active
   // product) live in Stream Studio — send them there once (signed in, when it has its own

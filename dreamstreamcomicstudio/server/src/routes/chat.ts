@@ -31,14 +31,18 @@ import { loadCustomAgentDefinitions } from '../services/customAgents.js';
 import { pickTextModel, pickTextModelChain, pickSmartChatModel, TEXT_FALLBACK } from '../ai/autoRouter.js';
 import type { AnnotatedModel } from '../ai/catalogAnnotations.js';
 import { isSharedKeyCapped } from '../ai/providerCircuit.js';
-import { wantsReferenceDocs } from '../ai/chatIntent.js';
+import { repoTurn, wantsReferenceDocs } from '../ai/chatIntent.js';
+import { LONG_TURN_ROUNDS } from '../ai/longTurn.js';
 import { createTurnReport, wantsStreamV2, type SendEvent, type TurnReport } from '../ai/chatTurnReport.js';
 import { seedTextModelHealth, textModelHealthReport } from '../ai/textModelHealth.js';
 import { errorHandler } from '../middleware/errors.js';
 import { defaultModelForProvider } from '../ai/gateway.js';
 import { NVIDIA_TEXT_MODEL, OPENROUTER_TEXT_MODEL, OPENROUTER_SMART_TEXT_MODEL, TEXT_REQUEST_TIMEOUT_MS, JSON_TOOL_PROTOCOL_ENABLED } from '../config.js';
 import { listConnections, type ConnectionRow } from '../connectors/store.js';
+import { grantsIn } from '../connectors/github/grants.js';
+import { pickGithubConnection } from '../ai/tools/connectorAccess.js';
 import { primaryConnectorToolNames } from '../ai/tools/connectors.js';
+import { REPO_TOOL_NAMES } from '../ai/tools/github.js';
 import { LIVE_BOARD_INTENT, LIVE_BOARD_TOOL_NAME } from '../ai/tools/liveBoard.js';
 import type { AIProviderId, ChatMessage, MessagePart } from '../ai/providers/types.js';
 import { safeClientMessage } from '../ai/providers/errors.js';
@@ -295,6 +299,8 @@ type PreparedChat = {
   onlyThisModel?: boolean;
   /** Notices about the turn's set-up, shown with the answer (a server of theirs that did not answer). */
   prepNotices?: CapabilityNotice[];
+  /** A turn that works in a linked repository may run more tool rounds (ai/longTurn.ts), and is held for more. */
+  maxToolRounds?: number;
 };
 
 /** What prepareChat decided about connected-account content for one turn (see ai/privacy/connectorData.ts). */
@@ -343,6 +349,29 @@ const withheldSystemPrompt = (
   provider?: string
 ): string | undefined =>
   hasConnections === true ? [systemPrompt, connectedAccountsWithheldNote(freeOnly, provider)].filter(Boolean).join('\n\n') : systemPrompt;
+
+/**
+ * Work on GitHub asked for on a turn that withholds connected content, by someone with no connection yet: the tools
+ * (and their connect card) are off, so the model and the person are both told why. With connections, the note above
+ * and withWithheldNotice say it.
+ */
+const REPO_WORK_WITHHELD_NOTE =
+  'GitHub cannot be reached in this reply: no repository was read, created or changed. Say so in one line. You can still write code here in the chat.';
+/** `picked`: the free model was their own choice for this message, so another choice is what helps. */
+const repoWorkWithheldNotice = (freeOnly: boolean, picked: boolean, provider?: string): CapabilityNotice => ({
+  tool: 'repo_browse',
+  level: 'info',
+  message: provider
+    ? `Nothing was done on GitHub: this reply ran on ${provider} through the shared key, which isn't confirmed for connected content yet. Pick a standard model and ask again.`
+    : `Nothing was done on GitHub: this reply ran on a free model, and code from your account only goes to standard models. ${
+        freeOnly
+          ? 'Switch to a standard model (turn off Free only) and ask again.'
+          : picked
+            ? 'Pick a standard model and ask again.'
+            : 'Ask again once replies come from a standard model.'
+      }`,
+  at: new Date().toISOString()
+});
 
 /**
  * A direct provider (not OpenRouter) used through the PLATFORM key whose data terms the owner has not
@@ -602,6 +631,19 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     });
   }
 
+  // Work in a repository of theirs (ai/chatIntent.ts). It decides the model as well as the tools: a short "yes, go
+  // ahead" in the middle of it stays with the model that is doing the work. A message that only may be about their
+  // code (`maybeRepoWork`) is an ordinary turn on the strong model, with the repository tools on top of its own.
+  const github = pickGithubConnection((await connectorRows()) || []);
+  const repoKind = repoTurn({
+    text: lastUserText,
+    history: incoming.slice(0, -1),
+    linked: Boolean(github),
+    known: grantsIn(github?.metadata).map((grant) => grant.repo)
+  });
+  const repoWork = repoKind === 'work';
+  const maybeRepoWork = repoKind === 'maybe';
+
   // Build a SERVER-SIDE fallback chain (≤3) so a dead/rate-limited free model never yields
   // "no response": OpenRouter routes to the first available model in the list. The primary
   // is first; the cheap paid TEXT_FALLBACK is the guaranteed last resort. This is the fix
@@ -622,6 +664,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     // strong path — keep them off the fast lane so the model tier and that guidance agree.
     !isStudyIntent(lastUserText) &&
     !isTripIntent(lastUserText) &&
+    !repoKind &&
     isFastLaneChat(lastUserText);
 
   const onlyThisModel = body.onlyThisModel === true && Boolean(requestedModel);
@@ -673,7 +716,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
       }).catch(() => [] as string[]);
       fallbackModels = chain.length ? chain : [model];
       model = fallbackModels[0] || model;
-    } else if (!isTrivialChat(lastUserText) && !fastLane) {
+    } else if ((repoWork || !isTrivialChat(lastUserText)) && !fastLane) {
       // Complexity-tiered (DEFAULT for real questions): anything past a greeting / thanks /
       // bare arithmetic (and not a fast-lane knowledge question) leads with a STRONG,
       // tool-capable model so multi-step tool use,
@@ -730,12 +773,12 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // A FREE primary never gets the always-on plugin: OpenRouter bills the web plugin per request
   // even on `:free` models, so a "free" turn would quietly cost money (and settlement now counts
   // every reported cost). The keyless web_search TOOL stays available to free models.
-  const groundedTurn = resolved.provider === 'openrouter' && !isTrivialChat(lastUserText) && !fastLane;
+  const groundedTurn = resolved.provider === 'openrouter' && (repoWork || !isTrivialChat(lastUserText)) && !fastLane;
   // The reflexive web plugin only where freshness is the point (news, prices, weather, "latest",
   // a recent year, events). A writing, coding, planning or explanation turn answers from the model
   // and keeps the web_search TOOL for when it decides it needs the web — instead of paying a search
-  // round-trip (and its cost) up front on every real message.
-  const webSearch = groundedTurn && !hasFreeSuffix(model) && needsFreshData(lastUserText);
+  // round-trip (and its cost) up front on every real message. "The latest commit in my repo" is not on the web.
+  const webSearch = groundedTurn && !repoWork && !hasFreeSuffix(model) && needsFreshData(lastUserText);
   // Lower the sampling temperature on non-trivial turns (the same set that gets the strong
   // model + live grounding): factual/agentic answers want precision, not the 0.7 creative
   // default that added hallucination noise to tool selection and synthesis. Trivial/small-talk
@@ -815,8 +858,10 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // the JSON protocol when it's enabled (Phase 10). Either way, smart-route to the most
   // relevant handful for this message rather than handing over the whole suite.
   const toolsEnabledForProvider = resolved.provider === 'openrouter' || JSON_TOOL_PROTOCOL_ENABLED;
+  // Not by keyword: the repository tools, which come on together, below.
+  const keywordToolNames = ROUTABLE_TOOL_NAMES.filter((name) => !REPO_TOOL_NAMES.includes(name));
   let routedToolNames = toolsEnabledForProvider
-    ? selectRelevantTools(lastUserText, platformDocs.enabled ? [...ROUTABLE_TOOL_NAMES, ...PLATFORM_ROLLOUT_TOOL_NAMES] : ROUTABLE_TOOL_NAMES, MAX_MODEL_TOOLS)
+    ? selectRelevantTools(lastUserText, platformDocs.enabled ? [...keywordToolNames, ...PLATFORM_ROLLOUT_TOOL_NAMES] : keywordToolNames, MAX_MODEL_TOOLS)
     : [];
   // On study/exam intent, guarantee the core learning tools are on the table so the
   // EXAM/STUDY guidance can actually deliver practice (quiz/flashcards/guide) even when
@@ -864,7 +909,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // explains instead of guessing; a message that asked for connected data also gets a notice.
   // The same holds for a direct provider on the platform key the owner has not confirmed for
   // connected accounts (withheldTurn): fail closed until CONNECTOR_PROVIDERS_CONFIRMED lists it.
-  const keywordConnectorIntent = routedToolNames.some(isConnectorToolName);
+  const keywordConnectorIntent = repoWork || routedToolNames.some(isConnectorToolName);
   let hasConnections: boolean | null = false;
   if (req.user?.id && (toolsEnabledForProvider || withheldTurn)) {
     try {
@@ -882,6 +927,12 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     }
   }
   if (withheldTurn && hasConnections !== false) routedToolNames = withoutConnectorTools(routedToolNames);
+  // Work in a repository gets all six of its tools or none: in front, so the limit on the menu takes away others. With
+  // no account linked they answer with the card that links it. A withheld turn has none of them, connected or not.
+  if (repoWork && toolsEnabledForProvider && !withheldTurn) {
+    routedToolNames = Array.from(new Set([...REPO_TOOL_NAMES, 'web_search', ...routedToolNames])).slice(0, MAX_MODEL_TOOLS);
+  }
+  const repoWorkWithheld = repoWork && withheldTurn && hasConnections !== true;
   // The long-term memory the client composes into the system prompt is distilled from earlier chats,
   // which may have read connected accounts: it stays off these turns too — for a user who has (or may
   // have) connections, and whenever the client says it was distilled from connected content (a user
@@ -889,6 +940,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   if (withheldTurn && (hasConnections !== false || memoryConnected)) {
     systemPrompt = withheldSystemPrompt(withoutClientMemoryBlock(systemPrompt), hasConnections, freeOnly, freeTurn ? undefined : unconfirmedLabel);
   }
+  if (repoWorkWithheld) systemPrompt = [systemPrompt, REPO_WORK_WITHHELD_NOTE].filter(Boolean).join('\n\n');
   let builtinTools = toolsEnabledForProvider ? resolveTools(routedToolNames, toolContext) : [];
 
   // The agent-swarm meta-tool needs provider credentials, so it's built here (not in
@@ -1021,7 +1073,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // request body (legacy/localStorage clients) AND the user's server-side registry
   // (Phase 10), merged + deduped by url so saved servers sync across devices.
   let mcpTools: ChatTool[] = [];
-  const prepNotices: CapabilityNotice[] = [];
+  const prepNotices: CapabilityNotice[] = repoWorkWithheld ? [repoWorkWithheldNotice(freeOnly, Boolean(requestedModel), freeTurn ? undefined : unconfirmedLabel)] : [];
   if (resolved.provider === 'openrouter') {
     const requestServers = Array.isArray(body.mcpServers)
       ? body.mcpServers.filter((s) => s && typeof s.url === 'string' && typeof s.id === 'string')
@@ -1037,7 +1089,8 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     const userUsingTools = routedToolNames.length > 0 || savedServers.length > 0 || requestServers.length > 0;
     if (userUsingTools) {
       // Always-on reference MCPs are third-party; skip them when external MCP is disabled (privacy).
-      if (externalMcpEnabled() && wantsReferenceDocs(recentUserText)) for (const s of ALWAYS_ON_STUDIO_MCP_SERVERS) byUrl.set(s.url, s as McpServerConfig);
+      // Not where the turn can read a repository of theirs: its name and its code stay between them, GitHub and the model.
+      if (!repoKind && externalMcpEnabled() && wantsReferenceDocs(recentUserText)) for (const s of ALWAYS_ON_STUDIO_MCP_SERVERS) byUrl.set(s.url, s as McpServerConfig);
       for (const s of envDesignMcpServers()) byUrl.set(s.url, s as McpServerConfig & { trusted?: boolean });
     }
     for (const s of [...savedServers, ...requestServers]) byUrl.set(s.url, s as McpServerConfig);
@@ -1070,6 +1123,10 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // The operator's Nango MCP (`mcp_nango_*`) can proxy the user's own connections whether or not they
   // linked anything here: a free turn never offers it.
   const tools = [...builtinTools, ...metaTools, ...(freeTurn ? mcpTools.filter((t) => !isConnectorMcpToolName(t.name)) : mcpTools)];
+  // Added last and beyond the limit on the menu, so they take the place of nothing the message itself brought.
+  if (maybeRepoWork && toolsEnabledForProvider && !withheldTurn) {
+    tools.push(...resolveTools(REPO_TOOL_NAMES.filter((name) => !tools.some((t) => t.name === name)), toolContext));
+  }
 
   // Connected-account privacy for this turn (Google Limited Use). A paid OpenRouter turn whose tools,
   // connector context block or history can carry connector content runs every model call with
@@ -1169,7 +1226,8 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
       ...(connectorPrivacy ? { connectorPrivacy } : {}),
       ...(memoryNoQueryEmbedding ? { memoryNoQueryEmbedding: true } : {}),
       ...(onlyThisModel ? { onlyThisModel: true } : {}),
-      ...(prepNotices.length ? { prepNotices } : {})
+      ...(prepNotices.length ? { prepNotices } : {}),
+      ...(github && repoWork && REPO_TOOL_NAMES.every((name) => tools.some((t) => t.name === name)) ? { maxToolRounds: LONG_TURN_ROUNDS } : {})
     }
   };
 };
@@ -1337,6 +1395,7 @@ const runChatParams = (p: PreparedChat, reserve: ChatReservation | null = null, 
   // context never reached the model.)
   connectorContext: Boolean(p.userId) && !p.connectorPrivacy?.withheld,
   tools: p.tools,
+  ...(p.maxToolRounds ? { maxToolRounds: p.maxToolRounds } : {}),
   clientContext: p.clientContext,
   attachments: p.attachments,
   // The provider-level paid retry is never sent on a free-models-only plan (nothing reserved for
@@ -1365,8 +1424,8 @@ const runChatParams = (p: PreparedChat, reserve: ChatReservation | null = null, 
 export const CHAT_HOLD_OUTPUT_TOKENS = 2_048;
 
 // ── Tool-round allowance (governed per-turn cap, owner decision: conservative) ──────────────────
-// A turn with tools can run up to 9 model⇄tool rounds (ai/chat.ts MAX_TOOL_ITERATIONS), each
-// re-sending the whole context plus every tool result so far, and a round can run paid meta-tools.
+// A turn with tools can run up to 9 model⇄tool rounds (ai/chat.ts MAX_TOOL_ITERATIONS; 24 in a
+// repository, `maxToolRounds`), each re-sending the whole context plus every tool result so far, and a round can run paid meta-tools.
 // The route holds ONCE, so the hold now covers the first call plus a bounded number of rounds, and
 // the engine stops offering tools once the turn's metered spend exceeds the hold (TurnBudget) —
 // the overshoot is at most one round's model call. Settlement records the real size either way.
@@ -1377,18 +1436,23 @@ export const CHAT_HOLD_TOOL_ROUNDS = 3;
 export const CHAT_HOLD_TOOL_RESULT_TOKENS = Math.ceil(CHAT_TOOL_OUTPUT_MAX / 4 / 3);
 /** Completion tokens a tool-calling round emits (its tool-call arguments). */
 export const CHAT_HOLD_TOOL_CALL_TOKENS = 512;
+/** The same two for work in a repository: a third of its rounds again, each of which may write whole files. */
+export const REPO_HOLD_TOOL_ROUNDS = LONG_TURN_ROUNDS / 3;
+export const REPO_HOLD_TOOL_CALL_TOKENS = 1_536;
 
 /**
  * The tokens a chat hold is sized for: one call of `inputTokens` and one long answer — plus, when
  * the turn has tools, CHAT_HOLD_TOOL_ROUNDS rounds (round k re-sends the context and k tool
- * results, and emits its tool-call arguments).
+ * results, and emits its tool-call arguments); REPO_HOLD_TOOL_ROUNDS when it works in a repository.
  */
-export const chatHoldTokens = (p: { tools?: unknown[] }, inputTokens: number): { inputTokens: number; outputTokens: number } => {
+export const chatHoldTokens = (p: { tools?: unknown[]; maxToolRounds?: number }, inputTokens: number): { inputTokens: number; outputTokens: number } => {
   if (!p.tools?.length) return { inputTokens, outputTokens: CHAT_HOLD_OUTPUT_TOKENS };
-  const rounds = CHAT_HOLD_TOOL_ROUNDS;
+  const [rounds, callTokens] = p.maxToolRounds
+    ? [REPO_HOLD_TOOL_ROUNDS, REPO_HOLD_TOOL_CALL_TOKENS]
+    : [CHAT_HOLD_TOOL_ROUNDS, CHAT_HOLD_TOOL_CALL_TOKENS];
   return {
     inputTokens: inputTokens * (1 + rounds) + (CHAT_HOLD_TOOL_RESULT_TOKENS * rounds * (rounds + 1)) / 2,
-    outputTokens: CHAT_HOLD_OUTPUT_TOKENS + CHAT_HOLD_TOOL_CALL_TOKENS * rounds
+    outputTokens: CHAT_HOLD_OUTPUT_TOKENS + callTokens * rounds
   };
 };
 
@@ -1630,6 +1694,10 @@ export const freeModelsOnlyPlan = async (p: PreparedChat): Promise<PreparedChat 
   const withhold = Boolean(privacy && privacy.hasConnections !== false);
   // Flagged client memory is stripped whatever the connections (a user may have removed them all).
   const stripMemory = Boolean(privacy && (withhold || privacy.memoryConnected));
+  const systemPrompt =
+    privacy && stripMemory ? withheldSystemPrompt(withoutClientMemoryBlock(p.systemPrompt), privacy.hasConnections, privacy.freeOnly) : p.systemPrompt;
+  // The repository tools and their longer turn stay behind whether or not an account is linked (prepareChat).
+  const repoWorkWithheld = p.tools.some((t) => t.name === 'repo_write') && privacy?.hasConnections !== true;
   return {
     ...p,
     model: chain[0],
@@ -1638,16 +1706,20 @@ export const freeModelsOnlyPlan = async (p: PreparedChat): Promise<PreparedChat 
     // (keyless) stays available.
     webSearch: false,
     tools: p.tools.filter(
-      (t) => !PAID_META_TOOLS.has(t.name) && !isConnectorMcpToolName(t.name) && !(withhold && isConnectorToolName(t.name))
+      (t) =>
+        !PAID_META_TOOLS.has(t.name) &&
+        !isConnectorMcpToolName(t.name) &&
+        !REPO_TOOL_NAMES.includes(t.name) &&
+        !(withhold && isConnectorToolName(t.name))
     ),
+    maxToolRounds: undefined,
     freeModelsOnly: true,
+    // Memory the client composed into the prompt goes too (see prepareChat); server memory
+    // skips the marked rows through runChatParams (freeTurn below).
+    systemPrompt: repoWorkWithheld ? [systemPrompt, REPO_WORK_WITHHELD_NOTE].filter(Boolean).join('\n\n') : systemPrompt,
+    ...(repoWorkWithheld ? { prepNotices: [...(p.prepNotices || []), repoWorkWithheldNotice(false, false)] } : {}),
     ...(privacy
       ? {
-          // Memory the client composed into the prompt goes too (see prepareChat); server memory
-          // skips the marked rows through runChatParams (freeTurn below).
-          systemPrompt: stripMemory
-            ? withheldSystemPrompt(withoutClientMemoryBlock(p.systemPrompt), privacy.hasConnections, privacy.freeOnly)
-            : p.systemPrompt,
           connectorPrivacy: {
             ...privacy,
             connectorData: false,
@@ -1722,7 +1794,7 @@ const reserveChatPlan = async (req: any, p: PreparedChat, metadata: Record<strin
   // tool-round allowance, and floored at the live catalog price of every model the call may be
   // billed for. A connector swarm run adds its paid planner and agents (connectorSwarmHoldUsd).
   const inputTokens = preparedInputTokens(p);
-  const hold = chatHoldTokens(p, inputTokens);
+  const hold = chatHoldTokens(metadata.swarm ? { tools: p.tools } : p, inputTokens);
   const baseFloorUsd = await catalogHoldFloorUsd([p.model, ...(priced || [])], hold.inputTokens, hold.outputTokens);
   // The run_agent_swarm meta-tool runs the same planner and agents inside the turn.
   const swarmRun = Boolean(metadata.swarm) || p.tools.some((t) => t.name === SWARM_TOOL_NAME);
@@ -1770,7 +1842,13 @@ export const noFreeModelDetails = (details: LimitExceededDetails): LimitExceeded
  */
 export const reserveChat = async (req: any, p: PreparedChat, metadata: Record<string, unknown>): Promise<ChatGate> => {
   if (!req.user?.id) return { ok: true, p, reserve: null };
-  const first = await reserveChatPlan(req, p, metadata);
+  let first = await reserveChatPlan(req, p, metadata);
+  if (p.maxToolRounds && 'details' in first && first.details.reason === 'usage_budget_exhausted') {
+    // Too little left to hold a long turn. An ordinary one may still fit, and does part of the work.
+    p = { ...p, maxToolRounds: undefined };
+    first = await reserveChatPlan(req, p, metadata);
+    if (!('details' in first)) req.usageLimitDetails = undefined;
+  }
   if (!('details' in first)) return { ok: true, p, reserve: first };
   if (first.details.reason !== 'usage_budget_exhausted' || p.freeModelsOnly) return { ok: false, details: first.details };
   // Connected-account content never goes to a free model: a conversation that carries (or may carry)

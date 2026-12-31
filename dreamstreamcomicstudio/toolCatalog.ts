@@ -1010,6 +1010,49 @@ export const TOOL_CATALOG: ToolMeta[] = [
     dataShape: 'Top matching items across sources: title, source, snippet, date + links.', docsUrl: 'https://dreamstream.app',
     keywords: ['across my accounts', 'my connected data', 'search my stuff', 'what do i have about', 'in my accounts', 'my synced data', 'search everything i connected']
   },
+  // Their own repositories. `github_repo` and `fetch_github_pr` (above) are about public GitHub and need no account.
+  {
+    name: 'repo_browse', label: 'GitHub (your repositories)', category: 'dev', kind: 'builtin', provider: 'GitHub (your connected account)',
+    description: "Look around the signed-in user's own GitHub: their repositories, a repository's files, a search in its code, and its open pull requests, issues, runs and branches.",
+    auth: 'required', authEnv: 'GITHUB_OAUTH_CLIENT_ID', rateLimit: "Bounded by the user's GitHub API quota (5,000 requests an hour)",
+    dataShape: 'Repositories, a file tree grouped by folder, code matches, or open work.', docsUrl: 'https://docs.github.com/rest/repos',
+    keywords: ['my repo', 'my repos', 'my repository', 'my repositories', 'my github', 'in my repo', 'files in the repo', 'my open pull requests', 'my open issues', 'my codebase', 'look at my code']
+  },
+  {
+    name: 'repo_read', label: 'GitHub: read code', category: 'dev', kind: 'builtin', provider: 'GitHub (your connected account)',
+    description: "Read files with line numbers, or a pull request with its diff, from one of the signed-in user's own repositories.",
+    auth: 'required', authEnv: 'GITHUB_OAUTH_CLIENT_ID', rateLimit: "Bounded by the user's GitHub API quota (5,000 requests an hour)",
+    dataShape: 'File text with line numbers, or pull request details and diff.', docsUrl: 'https://docs.github.com/rest/repos/contents',
+    keywords: ['read my code', 'read the file in my repo', 'explain my repo', 'review my pull request', 'review my pr', 'bug in my repo', 'bug in my code', 'fix the bug in my repo']
+  },
+  {
+    name: 'repo_create', label: 'GitHub: new repository', category: 'dev', kind: 'builtin', provider: 'GitHub (your connected account)',
+    description: "Prepare a new repository in the signed-in user's own account as a card. It exists only once they press the button.",
+    auth: 'required', authEnv: 'GITHUB_OAUTH_CLIENT_ID', rateLimit: "Bounded by the user's GitHub API quota (5,000 requests an hour)",
+    dataShape: 'A confirmation card: name, owner, private or public, description.', docsUrl: 'https://docs.github.com/rest/repos/repos',
+    keywords: ['create a repo', 'create a repository', 'create a github repo', 'create a new repo', 'make a repo', 'make a repository', 'new repo', 'new repository', 'new github repo', 'start a repo', 'set up a repo']
+  },
+  {
+    name: 'repo_write', label: 'GitHub: write code', category: 'dev', kind: 'builtin', provider: 'GitHub (your connected account)',
+    description: "Commit code to a repository the signed-in user allowed, on a dreamstream/ branch. The first time in a repository a card asks for permission; workflow files always wait for the button.",
+    auth: 'required', authEnv: 'GITHUB_OAUTH_CLIENT_ID', rateLimit: "Bounded by the user's GitHub API quota (5,000 requests an hour)",
+    dataShape: 'A workspace card: branch, commit, changed files, links to open it.', docsUrl: 'https://docs.github.com/rest/git',
+    keywords: ['push this to github', 'push it to github', 'push to github', 'put this on github', 'put it on github', 'save this to github', 'commit this', 'commit it', 'commit the changes', 'fix the bug in my repo', 'fix the bug in my code', 'change the code in my repo', 'add a feature to my repo']
+  },
+  {
+    name: 'repo_run', label: 'GitHub: run code', category: 'dev', kind: 'builtin', provider: 'GitHub Actions (your connected account)',
+    description: "Run install, build and test commands on a branch of the signed-in user's own repository, on their GitHub Actions, and read the output.",
+    auth: 'required', authEnv: 'GITHUB_OAUTH_CLIENT_ID', rateLimit: "Uses the user's own GitHub Actions minutes",
+    dataShape: 'A run card: state, steps, the end of the output, a link to the run.', docsUrl: 'https://docs.github.com/actions',
+    keywords: ['run the tests', 'run my tests', 'run the test suite', 'run the build', 'run the project', 'build the project', 'do the tests pass', 'fix the failing tests', 'fix the build', 'run it on github']
+  },
+  {
+    name: 'repo_ship', label: 'GitHub: pull request, merge, issue', category: 'dev', kind: 'builtin', provider: 'GitHub (your connected account)',
+    description: "Open or update a draft pull request in a repository the signed-in user allowed. Merging and opening an issue are cards they approve.",
+    auth: 'required', authEnv: 'GITHUB_OAUTH_CLIENT_ID', rateLimit: "Bounded by the user's GitHub API quota (5,000 requests an hour)",
+    dataShape: 'A workspace card with the pull request, or a confirmation card.', docsUrl: 'https://docs.github.com/rest/pulls',
+    keywords: ['open a pull request', 'create a pull request', 'make a pull request', 'open a pr', 'create a pr', 'make a pr', 'merge the pull request', 'merge the pr', 'merge it', 'open an issue', 'create an issue', 'file an issue']
+  },
   // ----------------------------------------------------------------- agents -----
   {
     name: 'run_agent_swarm', label: 'Agent swarm', category: 'agents', kind: 'builtin', provider: 'DreamStream orchestrator',

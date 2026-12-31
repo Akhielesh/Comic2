@@ -29,13 +29,16 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('chatAlertKind', () => {
-  it('a clarify card asks, a calendar card waits for a confirm, a failure fails, else an answer', () => {
+  it('a clarify card asks, a calendar or GitHub card waits for a confirm, a failure fails, else an answer', () => {
     expect(chatAlertKind({ artifacts: [{ type: 'weather' }] })).toBe('chat_reply');
     expect(chatAlertKind({ artifacts: [] })).toBe('chat_reply');
     expect(chatAlertKind({})).toBe('chat_reply');
     expect(chatAlertKind({ artifacts: [{ type: 'map' }, { type: 'clarify' }] })).toBe('chat_question');
     expect(chatAlertKind({ artifacts: [{ type: 'calendar_event_draft' }] })).toBe('chat_confirm');
     expect(chatAlertKind({ artifacts: [{ type: 'calendar_event_draft' }, { type: 'clarify' }] })).toBe('chat_question');
+    expect(chatAlertKind({ artifacts: [{ type: 'github_workspace' }, { type: 'github_action' }] })).toBe('chat_confirm');
+    expect(chatAlertKind({ artifacts: [{ type: 'github_action' }, { type: 'clarify' }] })).toBe('chat_question');
+    expect(chatAlertKind({ artifacts: [{ type: 'github_workspace' }, { type: 'github_run' }] })).toBe('chat_reply');
     expect(chatAlertKind({ artifacts: [{ type: 'clarify' }], failed: true })).toBe('chat_failed');
   });
 

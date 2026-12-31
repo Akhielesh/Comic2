@@ -141,6 +141,14 @@ describe('sanitizeCustomAgents', () => {
   });
 });
 
+describe('the built-in agents and a person’s own GitHub', () => {
+  it('none of them has a repository tool: that work needs the person at the cards', () => {
+    for (const [id, agent] of Object.entries(AGENTS)) {
+      expect((agent.toolNames || []).filter((n) => n.startsWith('repo_')), id).toEqual([]);
+    }
+  });
+});
+
 describe('sanitizePlan with a custom pool', () => {
   it('accepts a custom agent present in the pool', () => {
     const pool = { ...AGENTS, custom_x: { id: 'custom_x', name: 'X', description: 'd', systemPrompt: 's', toolNames: ['web_search'] } };

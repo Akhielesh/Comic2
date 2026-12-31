@@ -12,10 +12,11 @@ import {
   Newspaper,
   CloudSun,
   LineChart,
+  Github,
   type LucideIcon
 } from 'lucide-react';
 
-// The composer "/" launcher — type "/" to call your connectors (Gmail/Drive/Calendar)
+// The composer "/" launcher — type "/" to call your connectors (Gmail/Drive/Calendar/GitHub)
 // and the top tool groups without remembering the exact phrasing. Picking a command
 // either fires a ready prompt (send=true) or seeds the box for you to finish typing,
 // and enables the matching tool group so the model can act on it.
@@ -48,6 +49,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { id: 'calendar', label: 'Calendar · Agenda', hint: "What's on your schedule", Icon: Calendar, prompt: "What's on my calendar this week?", send: true, toolCategory: 'productivity', keywords: ['calendar', 'schedule', 'meetings', 'agenda'] },
   { id: 'calendar-free', label: 'Calendar · Free time', hint: 'Find open slots in your week', Icon: CalendarClock, prompt: 'When am I free this week?', send: true, toolCategory: 'productivity', keywords: ['calendar', 'free', 'busy', 'availability', 'open slots'] },
   { id: 'calendar-create', label: 'Calendar · New event', hint: 'Schedule something (you confirm before it saves)', Icon: CalendarPlus, prompt: 'Add to my calendar: ', toolCategory: 'productivity', keywords: ['calendar', 'schedule', 'create', 'event', 'meeting', 'book', 'add'] },
+  { id: 'github', label: 'GitHub · Code', hint: 'Work in one of your repositories', Icon: Github, prompt: 'In my GitHub repository ', toolCategory: 'dev', keywords: ['github', 'repo', 'repository', 'code', 'commit', 'pull request', 'git'] },
   { id: 'web', label: 'Web search', hint: 'Search the web', Icon: Globe, prompt: 'Search the web for ', toolCategory: 'search', keywords: ['web', 'google', 'search', 'look up'] },
   { id: 'news', label: 'News', hint: 'Latest headlines on a topic', Icon: Newspaper, prompt: 'Latest news on ', toolCategory: 'news', keywords: ['news', 'headlines', 'latest'] },
   { id: 'weather', label: 'Weather', hint: 'Forecast for a place', Icon: CloudSun, prompt: 'Weather in ', toolCategory: 'weather', keywords: ['weather', 'forecast', 'temperature'] },

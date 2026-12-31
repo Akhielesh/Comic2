@@ -133,7 +133,8 @@ import { deriveAutoFeatures, deriveModelFeatures } from '../../services/chatFeat
 import { getCapabilities } from '../../services/modelCapabilities';
 import { fetchModelCatalog, prettyModelLabel, sourceLabel, type CatalogModel } from '../../services/modelCatalog';
 import { setActiveModelInfo } from '../../services/activeModelBeacon';
-import type { ChatMemoryResponse, ChatReasoningLevel, ChatRequestMessage, ChatMessagePart } from '../../apiTypes';
+import type { ChatMemoryResponse, ChatReasoningLevel, ChatRequestMessage, ChatMessagePart, GithubRunArtifact, GithubWorkspaceArtifact } from '../../apiTypes';
+import { isRunFinished } from '../../shared/github';
 import type { Project } from '../../types';
 import { cn } from '../../lib/utils';
 import type { CommandPaletteProps } from './CommandPalette';
@@ -219,12 +220,42 @@ const decodeTextAttachment = (dataUrl: string): string => {
 };
 
 /**
+ * Where work in a repository stood when its turn was cut off, in one line for the next request: the cards show it to
+ * the person, and the model reads only words. Empty for every other turn. The server knows the line by its first words
+ * (server/src/ai/chatIntent.ts REPO_ANSWER_RE).
+ */
+export const repoWorkSoFar = (turn: ChatTurn): string => {
+  const cut = turn.stopped || turn.interrupted || turn.failure;
+  // A regenerate that got nowhere shows the finished version it set out from.
+  const finished = turn.variants?.some((v) => !v.error && v.content.trim() && v.content === turn.content);
+  if (turn.role !== 'assistant' || !cut || finished) return '';
+  const last = (type: string) => ([...(turn.artifacts || [])].reverse().find((a) => a.type === type)?.data ?? {}) as Record<string, unknown>;
+  // A card's data has been through storage, and what it names came from GitHub: short words on one line, or nothing.
+  const word = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 200) : '');
+  const work = last('github_workspace') as Partial<GithubWorkspaceArtifact>;
+  const run = last('github_run') as Partial<GithubRunArtifact>;
+  const repo = word(work.repo) || word(run.repo);
+  const [branch, base, sha, runId, runBranch] = [work.branch, work.baseBranch, work.commit?.sha, run.runId, run.branch].map(word);
+  const ended = run.status && isRunFinished(run.status) ? word(run.status).replace('_', ' ') : 'not finished when this stopped';
+  const facts = [
+    branch && `branch ${branch}${base && base !== branch ? ` (from ${base})` : ''}`,
+    sha && `commit ${sha.slice(0, 7)}`,
+    Number.isInteger(work.pull?.number) && `pull request #${work.pull?.number}`,
+    runId && `run ${runId}${runBranch && runBranch !== branch ? ` on branch ${runBranch}` : ''}: ${ended}`
+  ].filter(Boolean);
+  return repo && facts.length ? `Stopped before finishing. Work so far in ${repo}: ${facts.join(', ')}.` : '';
+};
+
+/**
  * One stored turn as a request message. An assistant turn that connected-account content entered
  * carries `connectorData: true` (the server's mark on its reply, or a connector tool among its tool
  * events), so the server refuses a free-model turn of this chat without a lookup
  * (components/chat/connectorPrivacy.ts).
  */
 export const toRequestMessage = (turn: ChatTurn): ChatRequestMessage => {
+  const soFar = repoWorkSoFar(turn);
+  // The words of a turn that failed are for the person (TurnNotice.tsx), not the model's own.
+  if (soFar) return { role: turn.role, content: [turn.error ? '' : turn.content.trim(), soFar].filter(Boolean).join('\n\n'), connectorData: true };
   const atts = turn.attachments || [];
   // Pasted long-text chips are folded back into the prompt so the model sees every word.
   let text = turn.content || '';
@@ -245,8 +276,12 @@ export const toRequestMessage = (turn: ChatTurn): ChatRequestMessage => {
   return { role: turn.role, content: text, ...connectorMarkerFor(turn) };
 };
 
-/** A turn that is part of the conversation the model sees: not a failed attempt, not a notice, not one stopped before a word. */
-export const isHistoryTurn = (turn: ChatTurn): boolean => !turn.error && !turn.notice && !(turn.stopped && !turn.content.trim());
+/**
+ * A turn that is part of the conversation the model sees: not a failed attempt, not a notice, not one stopped before a
+ * word. Work it left in a repository counts whatever became of the turn.
+ */
+export const isHistoryTurn = (turn: ChatTurn): boolean =>
+  !turn.notice && ((!turn.error && !(turn.stopped && !turn.content.trim())) || repoWorkSoFar(turn) !== '');
 
 /** The steps a cut-off turn keeps: settled, and without what a connected account was asked or answered. */
 const settledSteps = (steps: AgentActivityStep[] | undefined): AgentActivityStep[] | undefined =>

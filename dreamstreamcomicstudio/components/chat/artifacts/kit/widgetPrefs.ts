@@ -1,4 +1,5 @@
 import type { WidgetDensity } from './density';
+import { githubCardTitle } from '../githubCards';
 
 // Each card remembers its own size and view. The key is the card's type plus what it shows (the call that made it, or
 // its title), so resizing one stock card leaves every other stock card alone, and the same card in a later answer
@@ -79,6 +80,8 @@ const words = (type: string): string => {
 
 /** The card's own name when it has one, else its type in plain words ("learning_path" gives "Learning path"). */
 export const widgetTitle = (artifact: { type: string; data: unknown }): string => {
+  const github = githubCardTitle(artifact);
+  if (github) return github.slice(0, 120);
   const d = artifact.data as Record<string, unknown> | null | undefined;
   const own = [d?.title, d?.name, d?.symbol, d?.destination].find((v) => typeof v === 'string' && v.trim());
   return typeof own === 'string' ? own.trim().slice(0, 80) : words(artifact.type);

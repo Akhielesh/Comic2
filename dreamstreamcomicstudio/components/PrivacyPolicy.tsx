@@ -12,7 +12,7 @@ export const PrivacyPolicy: React.FC<{ onBack?: () => void }> = () => {
                 <header className="mb-8 sm:mb-10">
                     <p className={OVERLINE_DISPLAY}>Legal</p>
                     <h1 className={cn(DISPLAY_SECTION, 'mt-4 text-[var(--ds-ink)]')}>Privacy Policy</h1>
-                    <p className={cn(OVERLINE, 'mt-5')}>Last updated: December 5, 2026</p>
+                    <p className={cn(OVERLINE, 'mt-5')}>Last updated: December 30, 2026</p>
                 </header>
                 <div className={cn(SECTION_CARD, 'p-6 sm:p-8')}>
                 <div className={LEGAL_PROSE}>
@@ -58,6 +58,7 @@ export const PrivacyPolicy: React.FC<{ onBack?: () => void }> = () => {
                         <li><strong>Research in Comic Studio:</strong> When you search, or when the Director looks up a known story, place or period for your comic, only the short search words (up to 120 characters) go to Wikipedia and Wikimedia Commons, not your pages or script. Picture previews in the results load from Wikimedia.</li>
                         <li><strong>Live data in Chat:</strong> Your question, and for local answers your approximate city, go to the data service that answers it: MET Norway and Open-Meteo (weather), OpenStreetMap services and Foursquare (maps and places), Yahoo Finance, Stooq, Alpaca and CoinGecko (markets), Google News (news), Amadeus and aviationstack (travel), Wikipedia (facts), and the other public data services Chat uses for topics such as web search, books and papers, and public holidays.</li>
                         <li><strong>Approximate location in Chat:</strong> When your browser does not share your location, we use the approximate city that our network provider, Cloudflare, attaches to each request. It goes to the assistant and to the services that answer you, such as weather, maps and places, and news or web search when you ask about your area. Your IP address is not sent to them.</li>
+                        <li><strong>GitHub, if you connect it:</strong> Chat works in your GitHub account for you. Once connected, Chat can read every repository that account can see; it changes or runs nothing in one until you allow it. What you ask for there, such as commits, commands to run, pull requests and issues, is sent to GitHub and stays in your GitHub account. What Chat reads in your repositories goes to the AI model that answers you; Chat uses GitHub only with standard models, not with free ones. Code runs on your own GitHub Actions, not on our servers, and the end of its output is kept with your chat.</li>
                     </ul>
                     <p>These providers process data under their own terms and policies. We do not sell personal data.</p>
 
@@ -66,6 +67,7 @@ export const PrivacyPolicy: React.FC<{ onBack?: () => void }> = () => {
                         <li>Data is transmitted over encrypted channels.</li>
                         <li><strong>Your own API keys:</strong> A key you add is kept in this browser's local storage and sent to our servers over an encrypted connection with your requests.</li>
                         <li><strong>Keys saved to your account:</strong> When you are signed in, the keys you add are also saved to your account so your other devices can use them. Our servers encrypt each key before it is stored, and use it on our servers to call that provider for you. Deleting a key in Settings on a device that holds it also removes it from your account.</li>
+                        <li><strong>Your GitHub connection:</strong> We store your GitHub sign-in, or the token you paste, encrypted on our servers, with your GitHub name, when you connected it and the list of repositories you allowed. We use it only to reach GitHub for you. Disconnecting GitHub deletes it from our servers. If you signed in at GitHub, we also ask GitHub to end our access; a token you made yourself is yours to delete there.</li>
                         <li>Payment methods are stored as Stripe token references; DreamStream does not store raw card numbers.</li>
                         <li>Billing policy actions (for example cancellation scheduling, reactivation, credit checkout completion, and overage charge events) are logged for accounting/security auditability.</li>
                         <li>No client-side storage method is perfect. You are responsible for securing your device, rotating keys, and protecting account credentials.</li>

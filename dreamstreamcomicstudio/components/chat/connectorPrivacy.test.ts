@@ -53,6 +53,9 @@ describe('provenance: which turns echo connectorData', () => {
       'sheets_read',
       'maps_lookup',
       'connected_data_search',
+      'repo_browse',
+      'repo_write',
+      'repo_run',
       'nango_call_api',
       'mcp_nango_list_connections',
       // A future tool in a connector family counts before the list is updated.
@@ -65,7 +68,7 @@ describe('provenance: which turns echo connectorData', () => {
   });
 
   it('nothing else: other tools, a user-saved MCP server, user turns, an unmarked reply', () => {
-    for (const tool of ['web_search', 'run_python', 'maps_route', 'nango_list_integrations', 'mcp_3f2a9c1e-77aa-4c55-9b1d-0f4f2b6c9e10_search']) {
+    for (const tool of ['web_search', 'run_python', 'github_repo', 'maps_route', 'nango_list_integrations', 'mcp_3f2a9c1e-77aa-4c55-9b1d-0f4f2b6c9e10_search']) {
       expect(isConnectorToolName(tool), tool).toBe(false);
     }
     expect(turnCarriesConnectorData(assistant({ toolEvents: [{ tool: 'web_search' }] }))).toBe(false);

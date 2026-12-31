@@ -66,6 +66,10 @@ export const ARTIFACT_TOOLS: Record<string, string[]> = {
   loyalty_wallet: ['render_loyalty_wallet'],
   widget_stack: ['create_widget_stack'],
   clarify: ['ask_user'],
+  // The person's own GitHub (needs their account; a card asks before anything is created or merged).
+  github_action: ['repo_create', 'repo_write', 'repo_ship', 'repo_run', 'repo_browse', 'repo_read'],
+  github_workspace: ['repo_write', 'repo_ship'],
+  github_run: ['repo_run'],
   // Email widgets — fed by the user's connected (read-only) Gmail.
   email_inbox: ['gmail_inbox', 'gmail_search'],
   email_unread: ['gmail_unread'],
@@ -140,6 +144,9 @@ export const EXAMPLE_PROMPT: Record<string, string> = {
   trip_countdown: 'Count down to my trip to Kyoto',
   goal_tracker: 'Help me run 10 km in under an hour',
   code_review: 'Review this function for me',
+  github_action: 'Create a private GitHub repository for a habit tracker app',
+  github_workspace: 'Add a dark mode to my habit tracker on GitHub',
+  github_run: 'Run the tests of my habit tracker on GitHub',
   live_monitor: 'Keep watching the Apple share price',
   macro_tiles: 'How is the US economy doing?',
   econ_calendar: 'Which economic releases are coming up?',

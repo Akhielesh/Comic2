@@ -27,6 +27,8 @@ export interface CatalogEntry {
   capabilities: ConnectorCapabilities;
   userProvidesKey: boolean;
   configured: boolean;
+  /** Its sign-in window can open. Absent from an older server: read it as `configured`. */
+  oauthReady?: boolean;
   docsUrl?: string;
 }
 
@@ -47,6 +49,8 @@ export interface ConnectionSummary {
   grantedScopes: string[];
   lastError: string | null;
   lastSyncAt: string | null;
+  /** When the account was last linked (GitHub only). */
+  linkedAt?: string | null;
   sync: ConnectionSyncSummary | null;
 }
 
@@ -74,15 +78,30 @@ export type ConnectResult =
   | { mode: 'redirect'; authorizationUrl: string }
   | { mode: 'completed'; connection: ConnectionSummary };
 
-export const connectConnector = (connectorId: string, body: { apiKey?: string } = {}): Promise<ConnectResult> =>
-  post<{ apiKey?: string }, ConnectResult & { ok: boolean }>(`/api/connectors/${encodeURIComponent(connectorId)}/connect`, body);
+/** A sign-in needs the challenge of the attempt that opens it (services/connectorSignIn.ts); a key or token does not. */
+export type ConnectBody = { apiKey: string } | { browserChallenge: string };
+
+export const connectConnector = (connectorId: string, body: ConnectBody): Promise<ConnectResult> =>
+  post<ConnectBody, ConnectResult & { ok: boolean }>(`/api/connectors/${encodeURIComponent(connectorId)}/connect`, body);
 
 /** Connect several Google services in ONE consent. Returns the consent URL to open. */
-export const connectGoogleServices = (services: string[]): Promise<{ authorizationUrl: string }> =>
-  post<{ services: string[] }, { ok: boolean; mode: 'redirect'; authorizationUrl: string }>(
+export const connectGoogleServices = (services: string[], browserChallenge: string): Promise<{ authorizationUrl: string }> =>
+  post<{ services: string[]; browserChallenge: string }, { ok: boolean; mode: 'redirect'; authorizationUrl: string }>(
     '/api/connectors/google/connect',
-    { services }
+    { services, browserChallenge }
   );
+
+export interface SignInOutcome {
+  ok: boolean;
+  /** The connectors that are linked now. */
+  connected: string[];
+  /** Why the others are not: it can come with some that are. */
+  error?: string;
+}
+
+/** Finish a sign-in: the grant its window came back with, and the secret of the attempt that opened it. Never send it twice. */
+export const completeSignIn = (grant: string, secret: string): Promise<SignInOutcome> =>
+  post<{ grant: string; secret: string }, SignInOutcome>('/api/connectors/oauth/complete', { grant, secret }, { signal: AbortSignal.timeout(45_000) });
 
 export const syncConnection = (connectionId: string, full = false): Promise<{ queued: boolean }> =>
   post<{ full: boolean }, { ok: boolean; queued: boolean }>(

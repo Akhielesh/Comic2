@@ -37,6 +37,10 @@ import {
 export abstract class GoogleOAuthConnector implements AccountConnector {
   abstract readonly metadata: ConnectorMetadata;
 
+  oauthReady(): boolean {
+    return isGoogleOAuthConfigured();
+  }
+
   async initiate(input: InitiateAuthInput): Promise<InitiateAuthResult> {
     if (!isGoogleOAuthConfigured()) {
       throw new ConnectorAuthError(

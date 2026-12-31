@@ -8,10 +8,13 @@ const api = vi.hoisted(() => ({
   fetchConnections: vi.fn(),
   connectConnector: vi.fn(),
   connectGoogleServices: vi.fn(),
+  completeSignIn: vi.fn(),
   syncConnection: vi.fn(),
   disconnectConnection: vi.fn()
 }));
 vi.mock('../../services/connectorsApi', () => api);
+const github = vi.hoisted(() => ({ fetchGithubWorkspaces: vi.fn(), revokeGithubWorkspace: vi.fn() }));
+vi.mock('../../services/githubApi', () => github);
 
 const gmail: CatalogEntry = {
   id: 'gmail',
@@ -35,6 +38,32 @@ const maps: CatalogEntry = {
   providerGroup: undefined,
   userProvidesKey: true
 };
+
+const githubEntry: CatalogEntry = {
+  ...gmail,
+  id: 'github',
+  displayName: 'GitHub',
+  description: 'Work in your repositories',
+  icon: 'Github',
+  category: 'developer',
+  providerGroup: undefined,
+  capabilities: { searchable: false, syncable: false, realtime: false, apiKeyBased: false },
+  userProvidesKey: true,
+  oauthReady: true
+};
+const octocat: ConnectionSummary = {
+  id: 'gh-1',
+  connectorId: 'github',
+  status: 'connected',
+  authType: 'user_oauth',
+  accountIdentifier: '583231',
+  accountLabel: 'octocat',
+  grantedScopes: ['repo'],
+  lastError: null,
+  lastSyncAt: null,
+  sync: null
+};
+const grant = (repoId: number, repo: string) => ({ repoId, repo, createdHere: repoId === 1, grantedAt: '2026-11-04T10:00:00Z' });
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -60,15 +89,32 @@ describe('Connector settings', () => {
     expect(open).toHaveBeenCalledOnce();
     expect(popup.document.body.textContent).toBe('Opening Google…');
     expect(popup.location.href).toBe('');
-    expect(api.connectGoogleServices).toHaveBeenCalledWith(['gmail']);
+    await waitFor(() => expect(api.connectGoogleServices).toHaveBeenCalledWith(['gmail'], expect.stringMatching(/^[A-Za-z0-9_-]{43}$/)));
 
     await act(async () => { finish({ authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth' }); });
     expect(popup.location.href).toBe('https://accounts.google.com/o/oauth2/v2/auth');
-    const data = { type: 'connector-oauth-result', connected: 'gmail' };
+    api.completeSignIn.mockResolvedValue({ ok: true, connected: ['gmail'] });
+    const data = { type: 'connector-oauth-result', grant: 'g'.repeat(43) };
     act(() => window.dispatchEvent(new MessageEvent('message', { data, source: window })));
     expect(popup.close).not.toHaveBeenCalled();
     await act(async () => window.dispatchEvent(new MessageEvent('message', { data, source: popup as unknown as Window })));
     expect(popup.close).toHaveBeenCalledOnce();
+    expect(api.fetchConnections).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText('gmail connected')).toBeTruthy();
+  });
+
+  it('says so when Google allowed some services and not others, and reads again what is connected', async () => {
+    const popup = { document: { title: '', body: { textContent: '' } }, location: { href: '' }, close: vi.fn(), closed: false };
+    vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+    api.connectGoogleServices.mockResolvedValue({ authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth' });
+    api.completeSignIn.mockResolvedValue({ ok: true, connected: ['gmail'], error: 'missing_permissions' });
+    render(<ConnectorsPage embedded />);
+    await screen.findByText('Add a connection');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Connect' })[0]);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Connect 1' }));
+    await waitFor(() => expect(popup.location.href).toContain('accounts.google.com'));
+    await act(async () => window.dispatchEvent(new MessageEvent('message', { data: { type: 'connector-oauth-result', grant: 'g'.repeat(43) }, source: popup as unknown as Window })));
+    expect(await screen.findByText(/Google didn’t grant all the requested permissions/)).toBeTruthy();
     expect(api.fetchConnections).toHaveBeenCalledTimes(2);
   });
 
@@ -95,5 +141,95 @@ describe('Connector settings', () => {
     fireEvent.change(within(dialog).getByLabelText('API key'), { target: { value: 'sample-map-key' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save & connect' }));
     await waitFor(() => expect(api.connectConnector).toHaveBeenCalledWith('google_maps', { apiKey: 'sample-map-key' }));
+  });
+});
+
+describe('GitHub in Connector settings', () => {
+  beforeEach(() => {
+    api.fetchCatalog.mockResolvedValue([gmail, githubEntry]);
+    github.fetchGithubWorkspaces.mockResolvedValue([]);
+  });
+  const openDialog = async (): Promise<HTMLElement> => {
+    render(<ConnectorsPage embedded />);
+    await screen.findByText('Add a connection');
+    const row = screen.getAllByRole('button', { name: /^(Connect|Add another)$/ });
+    fireEvent.click(row[row.length - 1]);
+    return screen.getByRole('dialog', { name: 'Connect GitHub' });
+  };
+
+  it('connects through its own dialog: the window only opens from the button in it', async () => {
+    const popup = { document: { title: '', body: { textContent: '' } }, location: { href: '' }, close: vi.fn(), closed: false };
+    const open = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+    api.connectConnector.mockResolvedValue({ mode: 'redirect', authorizationUrl: 'https://github.com/login/oauth/authorize' });
+    const dialog = await openDialog();
+    expect(open).not.toHaveBeenCalled();
+    expect(dialog.textContent).not.toContain('Google');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Connect GitHub' }));
+    expect(open).toHaveBeenCalledOnce();
+    await waitFor(() => expect(popup.location.href).toBe('https://github.com/login/oauth/authorize'));
+    api.fetchConnections.mockResolvedValue([octocat]);
+    api.completeSignIn.mockResolvedValue({ ok: true, connected: ['github'] });
+    await act(async () => window.dispatchEvent(new MessageEvent('message', { data: { type: 'connector-oauth-result', grant: 'g'.repeat(43) }, source: popup as unknown as Window })));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await screen.findByText('octocat')).toBeTruthy();
+  });
+
+  it('works with a token before the sign-in window is set up', async () => {
+    api.fetchCatalog.mockResolvedValue([gmail, { ...githubEntry, oauthReady: false }]);
+    api.connectConnector.mockResolvedValue({ mode: 'completed', connection: octocat });
+    const open = vi.spyOn(window, 'open');
+    const dialog = await openDialog();
+    expect(within(dialog).queryByRole('button', { name: 'Connect GitHub' })).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText('GitHub token'), { target: { value: 'sample-token' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Connect with this token' }));
+    await waitFor(() => expect(api.connectConnector).toHaveBeenCalledWith('github', { apiKey: 'sample-token' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('says nothing about syncing, and takes a repository back', async () => {
+    api.fetchConnections.mockResolvedValue([octocat]);
+    github.fetchGithubWorkspaces.mockResolvedValue([grant(1, 'octocat/habit-tracker'), grant(2, 'octocat/notes')]);
+    github.revokeGithubWorkspace.mockResolvedValue([grant(2, 'octocat/notes')]);
+    render(<ConnectorsPage embedded />);
+    const link = await screen.findByRole('link', { name: /octocat\/habit-tracker/ });
+    expect(link.getAttribute('href')).toBe('https://github.com/octocat/habit-tracker');
+    expect(screen.queryByText(/not synced yet/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sync now' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove octocat/habit-tracker' }));
+    await waitFor(() => expect(screen.queryByText(/habit-tracker/)).toBeNull());
+    expect(github.revokeGithubWorkspace).toHaveBeenCalledWith('gh-1', 1);
+    expect(screen.getByRole('link', { name: /octocat\/notes/ })).toBeTruthy();
+  });
+
+  it('a repository that could not be removed stays listed, with the reason', async () => {
+    api.fetchConnections.mockResolvedValue([octocat]);
+    github.fetchGithubWorkspaces.mockRejectedValueOnce(new Error('x')).mockResolvedValue([grant(2, 'octocat/notes')]);
+    github.revokeGithubWorkspace.mockRejectedValue(Object.assign(new Error('boom'), { status: 500 }));
+    render(<ConnectorsPage embedded />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove octocat/notes' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('That did not go through. Try again in a moment.');
+    expect(screen.getByRole('link', { name: /octocat\/notes/ })).toBeTruthy();
+  });
+
+  it('an expired account reconnects in the dialog, and lists no repositories meanwhile', async () => {
+    api.fetchConnections.mockResolvedValue([{ ...octocat, status: 'expired', lastError: 'Authorization is no longer valid — please reconnect.' }]);
+    const open = vi.spyOn(window, 'open');
+    render(<ConnectorsPage embedded />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Reconnect' }));
+    expect(screen.getByRole('dialog', { name: 'Connect GitHub' })).toBeTruthy();
+    expect(open).not.toHaveBeenCalled();
+    expect(github.fetchGithubWorkspaces).not.toHaveBeenCalled();
+  });
+
+  it('disconnecting says what is forgotten, not that synced data goes', async () => {
+    api.fetchConnections.mockResolvedValue([octocat]);
+    api.disconnectConnection.mockResolvedValue(undefined);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<ConnectorsPage embedded />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    expect(confirm.mock.calls[0][0]).toBe('Disconnect octocat? DreamStream forgets this sign-in and the repositories you allowed. Nothing on GitHub changes.');
+    await waitFor(() => expect(api.disconnectConnection).toHaveBeenCalledWith('gh-1'));
   });
 });

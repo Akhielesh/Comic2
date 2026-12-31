@@ -45,7 +45,7 @@ the core makes a network request or wakes the backend.
 | `translated` / `translate_issues` | A stream that translated (a Translate action, an approved translate gate, or a turn that posted a translation card) wrote these languages, each now complete / one incomplete. An edit that only leaves an edition stale is not a translation | Ready / Needs you |
 | `published` / `publish_failed` | The chat Publish card moved to done / failed | Ready / Needs you |
 | `failed` | A stream ended with a server error (never Stop, BUSY or a lost connection) | Needs you |
-| `chat_reply` / `chat_question` / `chat_confirm` / `chat_failed` | A chat answer finished / holds a clarify card / a calendar confirm card / failed | Ready / Needs you |
+| `chat_reply` / `chat_question` / `chat_confirm` / `chat_failed` | A chat answer finished / holds a clarify card / a calendar or GitHub card that waits for a yes / failed | Ready / Needs you |
 
 A turn that replied and started drawing (or publishing) does not alert at the reply; the end of the work does. A settle
 gives at most one alert, in this order: failed, a new needs-you, drawn, translated, published, a reply nobody alerted

@@ -50,7 +50,13 @@ export const CONNECTOR_DATA_TOOL_NAMES: readonly string[] = Object.freeze([
   'sheets_read',
   'maps_lookup',
   'connected_data_search',
-  'nango_call_api'
+  'nango_call_api',
+  'repo_browse',
+  'repo_read',
+  'repo_create',
+  'repo_write',
+  'repo_run',
+  'repo_ship'
 ]);
 
 /**
@@ -63,6 +69,7 @@ export const CONNECTOR_TOOL_PREFIXES: readonly string[] = Object.freeze([
   'calendar_',
   'sheets_',
   'connected_data_',
+  'repo_',
   'mcp_nango_'
 ]);
 

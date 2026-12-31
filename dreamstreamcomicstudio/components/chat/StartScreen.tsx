@@ -6,7 +6,7 @@
 // for nothing. A starter only fills the box, with its first part selected; only the person sends.
 
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, BookImage, ChefHat, GraduationCap, LayoutDashboard, Mail, MessageCircle, MessageCircleReply, PieChart, Plane, type LucideIcon } from 'lucide-react';
+import { ArrowRight, BookImage, ChefHat, Github, GraduationCap, LayoutDashboard, Mail, MessageCircle, MessageCircleReply, PieChart, Plane, type LucideIcon } from 'lucide-react';
 import type { ToolCategory } from '../../toolCatalog';
 import type { Project } from '../../types';
 import { requestComicFromChat } from '../../services/chatComicLink';
@@ -179,7 +179,7 @@ const greetingFor = (now: number): string => {
   return hour >= 5 && hour < 12 ? 'Good morning' : hour >= 12 && hour < 18 ? 'Good afternoon' : 'Good evening';
 };
 
-const STARTER_ICON: Record<StarterId, LucideIcon> = { trip: Plane, spending: PieChart, cook: ChefHat, study: GraduationCap, email: Mail, comic: BookImage };
+const STARTER_ICON: Record<StarterId, LucideIcon> = { trip: Plane, spending: PieChart, cook: ChefHat, study: GraduationCap, email: Mail, code: Github, comic: BookImage };
 
 /** An icon and a tint per kind of thing. Chats stay ink; a trip, a board and a comic each keep one hue. */
 const CARD_LOOK: Record<StartCardKind, { icon: LucideIcon; tint: string }> = {

@@ -28,7 +28,7 @@ and tapping it turns it off. The DOM order is the visual order.
 - **Reading column.** The composer and the message column share one centred column of at most 768 px at every width
   (`CHAT_COLUMN`: `mx-auto w-full max-w-3xl`). A reply, its tables, code and cards take the whole column; the person's
   own bubbles keep to 80 % of it. There is no picture beside a message: the side and the shade say who is speaking.
-- **An empty chat** shows the start screen (below) above its own box: a greeting, six starters and what the person was in
+- **An empty chat** shows the start screen (below) above its own box: a greeting, seven starters and what the person was in
   the middle of. It sits in the middle of the thread when it fits. On a short screen (a 320×568 phone, a phone on its
   side) it is taller than the thread, so it starts at the thread's top and scrolls: the empty column is at least the
   thread's height (`min-h-full`) and the start screen sits on auto margins, which fall to 0 when it overflows (centring

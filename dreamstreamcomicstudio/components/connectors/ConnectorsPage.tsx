@@ -5,8 +5,9 @@
 // macOS-settings-style grouped rows (not a marketing card grid) so it sits cleanly
 // inside the settings modal. Catalog + live-connection management (status, force
 // re-sync, reconnect, disconnect). Built on the calm-studio --ds-* tokens via the
-// shadcn-pattern primitives in ./ui. OAuth uses a consent popup that posts its result
-// back (relayed globally in App.tsx); API-key connectors connect inline.
+// shadcn-pattern primitives in ./ui. OAuth uses a consent popup (services/connectorSignIn.ts);
+// API-key connectors connect inline. GitHub connects through the flow the chat cards use too
+// (useGithubConnect), inside its dialog, and lists the repositories the agent may work in.
 // ============================================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -26,7 +27,9 @@ import { Skeleton } from '../studio/kit/Shimmer';
 import { ConnectorIcon, statusVisual } from './connectorIcons';
 import { Button, Group, IconTile, Section } from './ui';
 import { ConnectDialog } from './ConnectDialog';
+import { GithubRepositories } from './GithubRepositories';
 import { GoogleConnectDialog } from './GoogleConnectDialog';
+import { isGithubEntry, signInReady } from './useGithubConnect';
 import {
   fetchCatalog,
   fetchConnections,
@@ -38,44 +41,10 @@ import {
   type ConnectionSummary
 } from '../../services/connectorsApi';
 import { appStatus } from '../../services/appStatus';
+import { GITHUB_CONNECTOR_ID } from '../../shared/github';
+import { connectedName, onSignInReturned, openSignIn, signInProblem, type SignInAttempt } from '../../services/connectorSignIn';
 
 type Toast = { id: number; tone: 'success' | 'error' | 'info'; message: string };
-
-const OAUTH_RESULT = 'connector-oauth-result';
-
-function openOAuthPopup(): Window | null {
-  const popup = window.open('', '_blank', 'popup=yes,width=520,height=700');
-  if (!popup) return null;
-  if (popup.document.body) {
-    popup.document.title = 'Connect to Google';
-    popup.document.body.textContent = 'Opening Google…';
-  }
-  return popup;
-}
-
-function openGoogleConsent(popup: Window | null, authorizationUrl: string) {
-  const target = new URL(authorizationUrl);
-  if (target.origin !== 'https://accounts.google.com') throw new Error('Could not open the Google consent page.');
-  if (popup) popup.location.href = target.href;
-  else window.location.assign(target.href);
-}
-
-const humanizeError = (code: string): string => {
-  switch (code) {
-    case 'access_denied':
-      return 'you cancelled the consent screen';
-    case 'invalid_or_expired_state':
-      return 'the request expired — please try again';
-    case 'no_credentials':
-      return 'this connector is not configured on the server';
-    case 'storage_unavailable':
-      return 'secure storage is unavailable on the server';
-    case 'missing_permissions':
-      return 'Google didn’t grant all the requested permissions. Review your connections and reconnect the services you want to use.';
-    default:
-      return code.replace(/_/g, ' ');
-  }
-};
 
 export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean }> = ({ onBack, embedded }) => {
   const [catalog, setCatalog] = useState<CatalogEntry[] | null>(null);
@@ -87,7 +56,7 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
   const [busyConn, setBusyConn] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastSeq = useRef(0);
-  const popupRef = useRef<Window | null>(null);
+  const signIn = useRef<SignInAttempt | null>(null);
 
   const pushToast = useCallback((tone: Toast['tone'], message: string) => {
     const id = ++toastSeq.current;
@@ -118,95 +87,32 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
     void load();
   }, [load]);
 
-  // Surface a full-page callback result if a browser blocks the consent popup.
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const connected = params.get('connected');
-    const error = params.get('connector_error');
-    if (!connected && !error) return;
-    if (window.opener && window.opener !== window) return; // handled globally in App.tsx
-    if (error) pushToast('error', `Couldn't connect: ${humanizeError(error)}`);
-    else if (connected) pushToast('success', `${connected.replace(/_/g, ' ')} connected`);
-    params.delete('connected');
-    params.delete('connector_error');
-    const qs = params.toString();
-    window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
-    void refreshConnections();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // A sign-in that took the whole page (the window was blocked) is finished by App.tsx, which also says how it went.
+  useEffect(() => onSignInReturned(() => void refreshConnections()), [refreshConnections]);
 
-  // Listen for the popup's postMessage result.
-  useEffect(() => {
-    const onMessage = (e: MessageEvent) => {
-      const popup = popupRef.current;
-      if (!popup || e.source !== popup) return;
-      // Google returns to the registered API callback, which can be on another
-      // DreamStream host. Only the window we opened can complete this attempt.
-      const data = e.data as { type?: unknown; connected?: unknown; error?: unknown } | null;
-      if (data?.type !== OAUTH_RESULT) return;
-      setConnecting(null);
-      try {
-        popupRef.current?.close();
-      } catch {
-        /* ignore */
-      }
-      popupRef.current = null;
-      if (typeof data.error === 'string' && data.error) {
-        const detail = humanizeError(data.error);
-        pushToast('error', `Couldn't connect: ${detail}`);
-        appStatus.report('error', 'Connection failed', { detail, source: 'connectors' });
-      } else if (typeof data.connected === 'string' && data.connected) {
-        pushToast('success', `${data.connected.replace(/_/g, ' ')} connected`);
-      }
-      void refreshConnections();
-    };
-    window.addEventListener('message', onMessage);
-    return () => {
-      window.removeEventListener('message', onMessage);
-      popupRef.current?.close();
-      popupRef.current = null;
-    };
-  }, [pushToast, refreshConnections]);
+  // The window belongs to this page: leaving it closes the window.
+  useEffect(() => () => signIn.current?.cancel(), []);
 
-  // Reconcile when the user comes back from the OAuth popup. We deliberately DON'T poll
-  // `popup.closed`: reading it while the popup sits on Google's cross-origin consent page
-  // makes Chrome log a COOP "would block the window.closed call" warning on every tick
-  // (the spam you'd otherwise see). Instead the popup postMessages its result (handled
-  // above); this watcher only covers the "user dismissed the popup" case, via focus/
-  // visibility, plus a hard safety timeout so the connect spinner can never get stuck.
-  // The watcher is about one fact, "a connect is in flight"; its grace read ends it (it never re-arms itself).
-  const awaitingPopup = connecting !== null;
-  useEffect(() => {
-    if (!awaitingPopup) return;
-    let graceTimer: number | undefined;
-    const reconcile = () => {
-      if (document.visibilityState !== 'visible') return;
-      const popup = popupRef.current;
-      if (!popup) return;
-      window.clearTimeout(graceTimer);
-      // Give a late postMessage a beat to win the race (it clears `connecting`, which
-      // tears this watcher down) before assuming the user just closed the window.
-      graceTimer = window.setTimeout(() => {
-        if (popupRef.current !== popup || !popup.closed) return;
-        popupRef.current = null;
-        void refreshConnections();
-        setConnecting(null);
-      }, 700);
-    };
-    window.addEventListener('focus', reconcile);
-    document.addEventListener('visibilitychange', reconcile);
-    const safety = window.setTimeout(() => {
-      popupRef.current?.close();
-      popupRef.current = null;
+  /** Wait for the consent window and say how it ended. */
+  const awaitSignIn = useCallback(
+    async (attempt: SignInAttempt) => {
+      const end = await attempt.result;
+      if (signIn.current === attempt) signIn.current = null;
       setConnecting(null);
-    }, 3 * 60_000);
-    return () => {
-      window.removeEventListener('focus', reconcile);
-      document.removeEventListener('visibilitychange', reconcile);
-      window.clearTimeout(graceTimer);
-      window.clearTimeout(safety);
-    };
-  }, [awaitingPopup, refreshConnections]);
+      if (end.kind === 'answered') {
+        if (end.error) {
+          const detail = signInProblem(end.error, 'google');
+          pushToast('error', `Couldn't connect: ${detail}`);
+          appStatus.report('error', 'Connection failed', { detail, source: 'connectors' });
+        } else if (end.connected) {
+          pushToast('success', `${connectedName(end.connected)} connected`);
+        }
+      }
+      // Also after a closed window: the services switched off before it opened are gone.
+      if (end.kind !== 'cancelled') void refreshConnections();
+    },
+    [pushToast, refreshConnections]
+  );
 
   // Mirror the connect lifecycle into the global status bar, so "Connecting Gmail…" shows
   // there (and clears) without anyone watching the per-button spinner.
@@ -220,36 +126,33 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
   const handleConnect = useCallback(
     async (entry: CatalogEntry, apiKey?: string) => {
       if (connecting) return;
-      let popup: Window | null = null;
       setConnecting(entry.id);
+      // Reserve the window inside the click; browsers can block window.open after the API request.
+      const attempt = entry.authType === 'user_oauth' && !apiKey ? openSignIn('google') : null;
+      signIn.current = attempt;
       try {
-        // Reserve the window inside the click; browsers can block window.open after the API request.
-        if (entry.authType === 'user_oauth') {
-          popup = openOAuthPopup();
-          popupRef.current = popup;
-        }
-        const result = await connectConnector(entry.id, apiKey ? { apiKey } : {});
+        const result = await connectConnector(entry.id, attempt ? { browserChallenge: await attempt.challenge() } : { apiKey: apiKey || '' });
         if (result.mode === 'completed') {
-          popup?.close();
-          if (popupRef.current === popup) popupRef.current = null;
+          attempt?.cancel();
           setDialogEntry(null);
           setConnecting(null);
           pushToast('success', `${entry.displayName} connected`);
           await refreshConnections();
           return;
         }
-        openGoogleConsent(popup, result.authorizationUrl);
+        if (!attempt) throw new Error('Connection failed');
+        attempt.go(result.authorizationUrl);
         setDialogEntry(null);
+        await awaitSignIn(attempt);
       } catch (err) {
-        popup?.close();
-        if (popupRef.current === popup) popupRef.current = null;
+        attempt?.cancel();
         const msg = (err as Error)?.message || 'Connection failed';
         setConnecting(null);
         pushToast('error', msg);
         appStatus.report('error', `Couldn't connect ${entry.displayName}`, { detail: msg, source: 'connectors' });
       }
     },
-    [connecting, pushToast, refreshConnections]
+    [awaitSignIn, connecting, pushToast, refreshConnections]
   );
 
   // Seamless multi-service Google flow: disconnect any removed services, then (if new
@@ -257,23 +160,21 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
   const handleGoogleSubmit = useCallback(
     async (selected: string[], toDisconnect: string[]) => {
       if (connecting) return;
-      let popup: Window | null = null;
       const connectedSet = new Set((connections || []).map((c) => c.connectorId));
       const needConsent = selected.some((id) => !connectedSet.has(id));
       setConnecting('google');
+      const attempt = needConsent ? openSignIn('google') : null;
+      signIn.current = attempt;
       try {
-        if (needConsent) {
-          popup = openOAuthPopup();
-          popupRef.current = popup;
-        }
         for (const id of toDisconnect) {
           const conns = (connections || []).filter((c) => c.connectorId === id);
           for (const c of conns) await disconnectConnection(c.id);
         }
-        if (needConsent) {
-          const { authorizationUrl } = await connectGoogleServices(selected);
-          openGoogleConsent(popup, authorizationUrl);
+        if (attempt) {
+          const { authorizationUrl } = await connectGoogleServices(selected, await attempt.challenge());
+          attempt.go(authorizationUrl);
           setGoogleDialogOpen(false);
+          await awaitSignIn(attempt);
         } else {
           setGoogleDialogOpen(false);
           setConnecting(null);
@@ -281,15 +182,14 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
           await refreshConnections();
         }
       } catch (err) {
-        popup?.close();
-        if (popupRef.current === popup) popupRef.current = null;
+        attempt?.cancel();
         const msg = (err as Error)?.message || 'Could not update Google services';
         setConnecting(null);
         pushToast('error', msg);
         appStatus.report('error', "Couldn't update Google services", { detail: msg, source: 'connectors' });
       }
     },
-    [connecting, connections, pushToast, refreshConnections]
+    [awaitSignIn, connecting, connections, pushToast, refreshConnections]
   );
 
   const handleSync = useCallback(
@@ -316,7 +216,14 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
 
   const handleDisconnect = useCallback(
     async (conn: ConnectionSummary) => {
-      if (!window.confirm(`Disconnect ${conn.accountLabel || conn.accountIdentifier}? This removes its synced data.`)) return;
+      const entry = catalog?.find((c) => c.id === conn.connectorId);
+      const after =
+        entry && isGithubEntry(entry)
+          ? ' DreamStream forgets this sign-in and the repositories you allowed. Nothing on GitHub changes.'
+          : entry && !entry.capabilities.syncable
+            ? ''
+            : ' This removes its synced data.';
+      if (!window.confirm(`Disconnect ${conn.accountLabel || conn.accountIdentifier}?${after}`)) return;
       setBusyConn(conn.id);
       try {
         await disconnectConnection(conn.id);
@@ -328,14 +235,14 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
         setBusyConn(null);
       }
     },
-    [pushToast, refreshConnections]
+    [catalog, pushToast, refreshConnections]
   );
 
   const handleReconnect = useCallback(
     (conn: ConnectionSummary) => {
       const entry = catalog?.find((c) => c.id === conn.connectorId);
       if (!entry) return;
-      if (entry.authType === 'api_key') setDialogEntry(entry);
+      if (entry.authType === 'api_key' || isGithubEntry(entry)) setDialogEntry(entry);
       else void handleConnect(entry);
     },
     [catalog, handleConnect]
@@ -474,7 +381,13 @@ export const ConnectorsPage: React.FC<{ onBack?: () => void; embedded?: boolean 
         <ConnectDialog
           entry={dialogEntry}
           submitting={connecting === dialogEntry.id}
+          connections={connections ?? []}
           onSubmit={(apiKey) => void handleConnect(dialogEntry, apiKey)}
+          onConnected={() => {
+            setDialogEntry(null);
+            pushToast('success', `${dialogEntry.displayName} connected`);
+            void refreshConnections();
+          }}
           onClose={() => setDialogEntry(null)}
         />
       )}
@@ -532,9 +445,9 @@ const ConnectedBadge: React.FC<{ count?: number }> = ({ count = 1 }) => (
   </span>
 );
 
-const NotConfiguredBadge: React.FC = () => (
+const NotConfiguredBadge: React.FC<{ name: string }> = ({ name }) => (
   <span
-    title="The server's Google OAuth client isn't configured yet."
+    title={`${name} is not set up on this server yet.`}
     className="shrink-0 rounded-full bg-[color:color-mix(in_srgb,var(--ds-warning)_10%,transparent)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ds-warning-text)]"
   >
     Unavailable
@@ -559,7 +472,7 @@ const GoogleRow: React.FC<{
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold">Google</span>
-          {connected ? <ConnectedBadge count={connectedIds.size} /> : !configured && <NotConfiguredBadge />}
+          {connected ? <ConnectedBadge count={connectedIds.size} /> : !configured && <NotConfiguredBadge name="Google" />}
         </div>
         <p className="mt-0.5 text-xs text-[var(--ds-muted)]">
           Gmail, Drive, Calendar, Sheets &amp; YouTube — one sign-in for the services you pick.
@@ -613,9 +526,9 @@ const ProviderRow: React.FC<{
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold">{entry.displayName}</span>
-          {connected ? <ConnectedBadge count={connectionCount} /> : !entry.configured && <NotConfiguredBadge />}
+          {connected ? <ConnectedBadge count={connectionCount} /> : !entry.configured && <NotConfiguredBadge name={entry.displayName} />}
           <span className="rounded bg-[var(--ds-well)] px-1.5 py-0.5 text-[10px] text-[var(--ds-muted)]">
-            {entry.authType === 'api_key' ? 'API key' : 'OAuth'}
+            {entry.authType === 'api_key' ? 'API key' : isGithubEntry(entry) && !signInReady(entry) ? 'Token' : 'OAuth'}
           </span>
         </div>
         <p className="mt-0.5 line-clamp-2 text-xs text-[var(--ds-muted)]">{entry.description}</p>
@@ -651,65 +564,75 @@ const ConnectionRow: React.FC<{
   const meta = [
     entry?.displayName || conn.connectorId,
     conn.sync?.itemsSynced ? `${conn.sync.itemsSynced.toLocaleString()} items` : null,
-    conn.lastSyncAt ? `synced ${new Date(conn.lastSyncAt).toLocaleDateString()}` : 'not synced yet'
+    // A connector with nothing to sync says nothing about syncing.
+    !syncable ? null : conn.lastSyncAt ? `synced ${new Date(conn.lastSyncAt).toLocaleDateString()}` : 'not synced yet'
   ]
     .filter(Boolean)
     .join(' · ');
 
+  const repositories = conn.connectorId === GITHUB_CONNECTOR_ID && conn.status === 'connected';
+
   return (
-    <div className="flex items-center gap-3 p-3 sm:p-4">
-      <IconTile className="h-10 w-10">
-        <ConnectorIcon name={entry?.icon || 'Plug'} className="h-5 w-5" />
-      </IconTile>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="truncate text-sm font-medium" title={scopeSummary ? `Access: ${scopeSummary}` : undefined}>
-            {conn.accountLabel || conn.accountIdentifier}
-          </span>
-          <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${vis.tint}`}>
-            <StatusIcon className={`h-3 w-3 ${conn.status === 'syncing' ? 'animate-spin' : ''}`} /> {vis.label}
-          </span>
-        </div>
-        <p className="truncate text-xs text-[var(--ds-muted)]">{meta}</p>
-        {conn.lastError && (conn.status === 'error' || vis.needsReconnect) && (
-          <p
-            className={`mt-0.5 line-clamp-2 text-[11px] ${conn.status === 'error' ? 'text-[var(--ds-danger-text)]' : 'text-[var(--ds-warning-text)]'}`}
-            title={conn.lastError}
-          >
-            {conn.lastError}
-          </p>
-        )}
-      </div>
-      <div className="flex shrink-0 items-center gap-1">
-        {vis.needsReconnect ? (
-          <Button size="sm" variant="primary" onClick={onReconnect} disabled={busy}>
-            <RotateCw /> Reconnect
-          </Button>
-        ) : (
-          syncable && (
-            <Button
-              size="icon"
-              variant="ghost"
-              title="Sync now"
-              aria-label="Sync now"
-              onClick={onSync}
-              disabled={busy || conn.status === 'syncing'}
+    <div className="p-3 sm:p-4">
+      <div className="flex items-center gap-3">
+        <IconTile className="h-10 w-10">
+          <ConnectorIcon name={entry?.icon || 'Plug'} className="h-5 w-5" />
+        </IconTile>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="truncate text-sm font-medium" title={scopeSummary ? `Access: ${scopeSummary}` : undefined}>
+              {conn.accountLabel || conn.accountIdentifier}
+            </span>
+            <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${vis.tint}`}>
+              <StatusIcon className={`h-3 w-3 ${conn.status === 'syncing' ? 'animate-spin' : ''}`} /> {vis.label}
+            </span>
+          </div>
+          <p className="truncate text-xs text-[var(--ds-muted)]">{meta}</p>
+          {conn.lastError && (conn.status === 'error' || vis.needsReconnect) && (
+            <p
+              className={`mt-0.5 line-clamp-2 text-[11px] ${conn.status === 'error' ? 'text-[var(--ds-danger-text)]' : 'text-[var(--ds-warning-text)]'}`}
+              title={conn.lastError}
             >
-              <RefreshCw className={busy ? 'animate-spin' : ''} />
+              {conn.lastError}
+            </p>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {vis.needsReconnect ? (
+            <Button size="sm" variant="primary" onClick={onReconnect} disabled={busy}>
+              <RotateCw /> Reconnect
             </Button>
-          )
-        )}
-        <Button
-          size="icon"
-          variant="destructive"
-          title="Disconnect"
-          aria-label="Disconnect"
-          onClick={onDisconnect}
-          disabled={busy}
-        >
-          <Trash2 />
-        </Button>
+          ) : (
+            syncable && (
+              <Button
+                size="icon"
+                variant="ghost"
+                title="Sync now"
+                aria-label="Sync now"
+                onClick={onSync}
+                disabled={busy || conn.status === 'syncing'}
+              >
+                <RefreshCw className={busy ? 'animate-spin' : ''} />
+              </Button>
+            )
+          )}
+          <Button
+            size="icon"
+            variant="destructive"
+            title="Disconnect"
+            aria-label="Disconnect"
+            onClick={onDisconnect}
+            disabled={busy}
+          >
+            <Trash2 />
+          </Button>
+        </div>
       </div>
+      {repositories && (
+        <div className="mt-3 border-t border-[var(--ds-hairline-soft)] pt-3 sm:ml-[52px]">
+          <GithubRepositories connectionId={conn.id} />
+        </div>
+      )}
     </div>
   );
 };

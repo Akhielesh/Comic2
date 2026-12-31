@@ -51,13 +51,15 @@ describe('connector tool names (parity with the real tools)', () => {
   it('no other known tool is mistaken for a connector tool (the family prefixes stay exact)', () => {
     const flagged = KNOWN_TOOL_NAMES.filter(isConnectorToolName);
     expect(flagged.every((n) => CONNECTOR_DATA_TOOL_NAMES.includes(n))).toBe(true);
-    for (const plain of ['web_search', 'get_weather', 'find_places', 'show_map', 'read_url', 'run_python', 'email_draft']) {
+    // github_repo searches public projects: it reads nothing of the person's own.
+    for (const plain of ['web_search', 'get_weather', 'find_places', 'show_map', 'read_url', 'run_python', 'email_draft', 'github_repo']) {
       expect(isConnectorToolName(plain)).toBe(false);
     }
   });
 
   it('a future tool in a connector family counts before the list is updated', () => {
     expect(isConnectorToolName('gmail_thread')).toBe(true);
+    expect(isConnectorToolName('repo_compare')).toBe(true);
     expect(isConnectorToolName('drive_read')).toBe(true);
   });
 });

@@ -3,7 +3,7 @@
 > **Two different "connector" systems — don't conflate them.** This doc covers
 > **data-source connectors**: operator-keyed external APIs (weather/finance/news/maps)
 > wired as chat *tools*, keyed from env, no per-user credentials. The separate
-> **account connectors** framework (users connecting *their own* Gmail/Drive/Maps
+> **account connectors** framework (users connecting *their own* Gmail/Drive/Maps/GitHub
 > accounts via OAuth/API-key, with encrypted per-user tokens) is documented in
 > [`CONNECTORS_FRAMEWORK.md`](./CONNECTORS_FRAMEWORK.md). The two share no tables/code.
 
@@ -43,7 +43,8 @@ verification status, plus the complete logs/analytics/metrics collection list):
 | Geo/civic (countries, holidays, time, postal) | Wikidata for `country_info` (keyless, CC0; by English Wikipedia title (`wbgetentities`) or ISO code (a `haswbstatement` search); answers cached a day, 4 s per call; `wikidata` budget 30/min, 1,000/day; flag image from flagcdn.com; an unusable answer says "The country facts source is offline right now", never "not found"), Nager.Date, Zippopotam | — (REST Countries retired its keyless API; its v5 needs a paid key) | — | CC0 / open ✓ | **rich cards** ✓ (metric board / data table / live clocks) |
 | Space/science | Where the ISS at?, SpaceX API, USGS | — | — | open ✓ | **rich cards** ✓ (maps / data tables; APOD = image) |
 | Food, words, entertainment | TheMealDB/CocktailDB, dictionaries, Jikan etc. | — | — | open/fair-use | **rich cards** ✓ (document / metric board; one-liner + trivia tools stay text by design) |
-| Dev (GitHub, npm, PyPI, QR) | public APIs | — | — | open ✓ | **rich cards** ✓ (data table / metric boards; QR = image, predict_name text by design) |
+| Dev (GitHub, npm, PyPI, QR) | public APIs (`github_repo` finds public projects) | — | — | open ✓ | **rich cards** ✓ (data table / metric boards; QR = image, predict_name text by design) |
+| The person's own code (GitHub) | GitHub REST API with **their own** linked account: an account connector, not one of these keys (`repo_browse`, `repo_read`, `repo_create`, `repo_write`, `repo_run`, `repo_ship`; [`features/github.md`](./features/github.md)) | none: with no linked account the tools answer with the card that links it | the person's sign-in or token; `GITHUB_OAUTH_CLIENT_ID`/`_SECRET` turn the sign-in on | the person's own GitHub plan and terms; runs use their GitHub Actions; 5,000 requests an hour each, not one of our budgets | **rich cards** ✓ (`github_action`, `github_workspace`, `github_run`) |
 | 800+ SaaS (OAuth) | Nango (self-hosted) | — | `NANGO_SECRET_KEY` | per-provider | text |
 | Anything via MCP | 13 curated + user-added servers | — | per-server | per-server | text |
 | Comic research (Comic Studio) | Wikipedia search (`en.wikipedia.org` REST `search/page`: 4 articles, title + one-line description, linked) and Wikimedia Commons file search (6 JPEG/PNG/WebP pictures with licence and credit), both on every search: the composer's research sheet and the Director's `research_comic` tool (explicit asks only) | a partial answer when one of the two fails (`incomplete`) | — (keyless; the `wikipedia` budget, shared with Chat; cached 5 min per query) | article text is not copied (links only); pictures only CC0, public domain, CC BY or CC BY-SA, the BY ones only with a named credit; only CC0 and public-domain pictures can be attached for drawing, and pictures wait behind "Show pictures" unless the comic is PG-13 | research sheet + "Research sources" card ([`features/comic-research.md`](features/comic-research.md)) |
@@ -97,7 +98,7 @@ fundamentals (EDGAR companyfacts — free, commercial-ok, NOT yet integrated).
 
 ## Connected-account privacy and model routing (Google Limited Use)
 
-Applies to the **account connectors** (Gmail, Drive, Calendar, Sheets, Maps, the unified
+Applies to the **account connectors** (Gmail, Drive, Calendar, Sheets, Maps, GitHub, the unified
 `connected_data_search`, `nango_call_api`, which proxies any API the user connected through
 Nango, and the operator's self-hosted Nango MCP, whose tools arrive as `mcp_nango_*` when
 `STUDIO_NANGO_MCP_URL` is set). Content from those accounts must never reach a model endpoint that
@@ -111,7 +112,7 @@ routes (image APIs, third-party MCPs, web search) are listed under "Known gaps".
 
 | Source | Where | Detected by |
 |---|---|---|
-| `tools` | a connector tool is offered (chat force-includes the primary tool of each linked account; recipes and swarm agents list their own; the operator's Nango MCP adds `mcp_nango_*`) | tool name (exact list + `gmail_` / `drive_` / `calendar_` / `sheets_` / `connected_data_` / `mcp_nango_` prefixes) |
+| `tools` | a connector tool is offered (chat force-includes the primary tool of each linked account; recipes and swarm agents list their own; the operator's Nango MCP adds `mcp_nango_*`) | tool name (exact list + `gmail_` / `drive_` / `calendar_` / `sheets_` / `connected_data_` / `repo_` / `mcp_nango_` prefixes) |
 | `context` | the connector RAG block (`connectors/retrieval.ts`, injected by `ai/chat.ts` when `connectorContext` is on) | a signed-in user with any connection (or a failed lookup) |
 | `history` | earlier messages already carry connector output | connector tool calls/results in the messages, the RAG block heading, a provenance marker (`connectorData: true`, or `toolEvents` naming a connector tool), or **the server's own provenance store** (`replyProvenance.ts`): a reply it recorded as connected content, recognised when the client sends it back as plain text |
 | `inherited` | an enclosing turn already decided | the privacy scope (`scope.ts`) or the decision `prepareChat` binds to the request's `clientContext` |
@@ -171,6 +172,13 @@ routes (image APIs, third-party MCPs, web search) are listed under "Known gaps".
   A transcript as the user saw it is plain text with no markers, so a free reflection is also
   refused for a signed-in user who has (or may have) connections or whose replies the provenance
   store marked (`conversationMayCarryConnectorData`).
+- **GitHub** follows the same rules. The code of a private repository is the person's own, so the six `repo_` tools are
+  connector tools: withheld on a free turn and on an unconfirmed direct provider, denied data collection on a paid
+  OpenRouter turn, and marked in the reply. A person who asks for work on GitHub on a withheld turn is told that nothing
+  was done there, and why, also when no account is linked yet (`repoWorkWithheldNotice` in `routes/chat.ts`). When a
+  turn ends early, the line that tells the next one what was done in the repository carries the mark too
+  (`repoWorkSoFar` in `components/chat/AIChatPlatform.tsx`). Nothing of GitHub's is synced, so it never enters the
+  connector context block. `github_repo` searches public projects and is not a connector tool.
 - If no endpoint that meets the policy can serve the model, the user is told so plainly
   (`CONNECTED_DATA_NO_PRIVATE_ENDPOINT`), never retried on a free model. A capacity failure of the
   shared key (spend cap, out of credits) says so without the generic "switch to a free model"
@@ -350,7 +358,8 @@ user's own key (BYOK, header or account key) is their own account and is not gat
   flagged turn the model writes tool arguments that leave the deny scope, and could quote connected
   content into them: `generate_image` calls the Gemini, Ideogram, Pixazo (Flux), OpenAI and xAI
   image APIs directly (Ideogram and Pixazo terms are not verified); the always-on reference MCPs
-  (Context7, DeepWiki; off when external MCP is disabled); web search and the other keyless tools.
+  (Context7, DeepWiki; off when external MCP is disabled, and on every turn that is or may be about a
+  repository of theirs, `repoTurn`); web search and the other keyless tools.
   None of them is routed by this policy. With a person's own OpenRouter key `generate_image` draws Nano
   Banana through `ai/providers/openrouter.ts` `generateImage`, which carries the turn's deny; GPT Image
   needs OpenRouter's Images API, so it is refused on a flagged turn.

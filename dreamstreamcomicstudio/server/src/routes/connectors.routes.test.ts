@@ -16,4 +16,11 @@ describe('connectors route ordering', () => {
     expect(param, '/:connectorId/connect must be registered').toBeGreaterThanOrEqual(0);
     expect(google, '/google/connect must come BEFORE /:connectorId/connect').toBeLessThan(param);
   });
+
+  it('registers /oauth/complete before every route that takes any name in its place', () => {
+    const paths = routePaths(connectorsRouter);
+    const complete = paths.indexOf('/oauth/complete');
+    expect(complete).toBeGreaterThanOrEqual(0);
+    expect(complete).toBeLessThan(paths.findIndex((path) => path.startsWith('/:')));
+  });
 });

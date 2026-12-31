@@ -4,8 +4,8 @@
 //
 // These are the "AI consumption layer" over the account-connector framework: the
 // model can live-call the signed-in user's own Gmail / Drive / Calendar / Sheets /
-// Maps, plus a unified RAG search over everything synced. Each tool is scoped to
-// `ctx.userId` (never another user's data) and degrades honestly:
+// Maps / GitHub (the repo_ tools, ./github.ts), plus a unified RAG search over everything
+// synced. Each tool is scoped to `ctx.userId` (never another user's data) and degrades honestly:
 //   * no userId on the turn  → "sign in"
 //   * connector not connected → "connect it in Connectors"
 //   * token revoked/expired   → "reconnect"
@@ -14,11 +14,12 @@
 // ============================================================================
 
 import type { ChatTool, ToolContext, ToolExecResult } from './types.js';
-import { connectorRegistry } from '../../connectors/index.js';
-import { getActiveConnection, toConnectionRef, type ConnectionRow } from '../../connectors/store.js';
+import { needsAuth, obj, resolveConnection as resolve, signInFirst } from './connectorAccess.js';
+import { GITHUB_TOOL_FACTORIES } from './github.js';
+import { toConnectionRef } from '../../connectors/store.js';
 import { getValidAccessToken } from '../../connectors/credentials.js';
 import { retrieveItems } from '../../connectors/retrieval.js';
-import { ConnectorAuthError, type AccountConnector, type NormalizedItem } from '../../connectors/types.js';
+import { ConnectorAuthError, type NormalizedItem } from '../../connectors/types.js';
 import { GoogleCalendarConnector } from '../../connectors/connectors/googleCalendar.js';
 import { findFreeSlots, describeSlot } from '../../../../shared/freeTime.js';
 
@@ -29,21 +30,6 @@ interface DisplayItem {
   author?: string | null;
   occurredAt?: string | null;
 }
-
-const notConnected = (label: string): ToolExecResult => ({
-  content: `No ${label} connection found for this account. Ask the user to connect ${label} in the Connectors section, then try again.`,
-  notice: { level: 'info', message: `${label} isn't connected`, fix: `Open Connectors → connect ${label}.` }
-});
-
-const needsAuth = (label: string): ToolExecResult => ({
-  content: `The ${label} connection's authorization has expired or was revoked. Ask the user to reconnect ${label} in Connectors.`,
-  notice: { level: 'warn', message: `${label} needs reconnect`, fix: `Open Connectors → reconnect ${label}.` }
-});
-
-const signInFirst = (): ToolExecResult => ({
-  content: 'This tool reads the signed-in user\'s connected accounts, but no user is signed in this turn.',
-  notice: { level: 'info', message: 'Sign in to use connected-account tools' }
-});
 
 const formatItems = (label: string, items: DisplayItem[], query?: string): ToolExecResult => {
   if (!items.length) {
@@ -65,25 +51,6 @@ const formatItems = (label: string, items: DisplayItem[], query?: string): ToolE
     content: `${label} results${query ? ` for "${query}"` : ''} (${items.length}). Synthesize a concise answer and cite the sources:\n${lines.join('\n')}`,
     citations
   };
-};
-
-/** Resolve the user's connection + connector instance, or a friendly failure result. */
-const resolve = async (
-  ctx: ToolContext | undefined,
-  connectorId: string,
-  label: string
-): Promise<{ connection: ConnectionRow; connector: AccountConnector } | { fail: ToolExecResult }> => {
-  if (!ctx?.userId) return { fail: signInFirst() };
-  const connector = connectorRegistry.get(connectorId);
-  if (!connector) return { fail: notConnected(label) };
-  let connection: ConnectionRow | null = null;
-  try {
-    connection = await getActiveConnection(ctx.userId, connectorId);
-  } catch {
-    return { fail: { content: `Could not look up the ${label} connection right now.`, notice: { level: 'warn', message: 'lookup failed' } } };
-  }
-  if (!connection) return { fail: notConnected(label) };
-  return { connection, connector };
 };
 
 /** Run a connector.fetch() and format it, mapping auth errors to a reconnect prompt. */
@@ -110,12 +77,6 @@ const fetchAndFormat = async (
     return { content: `${label} request failed: ${(err as Error)?.message || 'unknown error'}.`, notice: { level: 'warn', message: `${label} error` } };
   }
 };
-
-const obj = (properties: Record<string, unknown>, required: string[] = []) => ({
-  type: 'object',
-  properties,
-  required
-});
 
 // ---- Tool factories (one per connector capability) --------------------------
 
@@ -818,7 +779,8 @@ const FACTORIES: Record<string, (ctx?: ToolContext) => ChatTool> = {
   calendar_rsvp: makeCalendarRsvp,
   sheets_read: makeSheetsRead,
   maps_lookup: makeMapsLookup,
-  connected_data_search: makeConnectedSearch
+  connected_data_search: makeConnectedSearch,
+  ...GITHUB_TOOL_FACTORIES
 };
 
 /** The connector tool names (registered as contextual tools in the registry). */
@@ -841,20 +803,26 @@ const CONNECTOR_PRIMARY_TOOL: Record<string, string[]> = {
   // takes its always-on slot (that's what makes "plan my week" work without the right keyword).
   google_calendar: ['calendar_agenda', 'calendar_find_free_time', 'calendar_create_events'],
   google_sheets: ['sheets_read'],
-  google_maps: ['maps_lookup']
+  google_maps: ['maps_lookup'],
+  // Looking is always possible; the other five join when the message is about work in a repository
+  // (ai/chatIntent.ts isRepoWork, routes/chat.ts).
+  github: ['repo_browse']
 };
+
+/** Connectors that sync nothing, so there is nothing of theirs for `connected_data_search` to find. */
+const NEVER_SYNCED = new Set(['github']);
 
 /**
  * Given the connector ids a user has linked, return the connector tool names to ALWAYS
  * offer the model this turn: each linked connector's primary tool, plus the unified
- * `connected_data_search` whenever the user has at least one linked account.
+ * `connected_data_search` whenever the user has at least one linked account that syncs.
  */
 export const primaryConnectorToolNames = (connectorIds: string[]): string[] => {
   const names = new Set<string>();
   for (const id of connectorIds) {
     for (const tool of CONNECTOR_PRIMARY_TOOL[id] || []) names.add(tool);
   }
-  if (names.size) names.add('connected_data_search');
+  if (connectorIds.some((id) => CONNECTOR_PRIMARY_TOOL[id] && !NEVER_SYNCED.has(id))) names.add('connected_data_search');
   return Array.from(names);
 };
 

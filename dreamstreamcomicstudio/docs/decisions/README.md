@@ -30,3 +30,4 @@ Rules:
 | 0006 | [Native apps, watch companions, local-first, and security](0006-native-apps-watch-local-first-security.md) — Phase 0 in progress; operations in [`live-security-runbook.md`](../infrastructure/live-security-runbook.md), owner steps in [`phase0-owner-checklist.md`](../infrastructure/phase0-owner-checklist.md) | Proposed |
 | 0007 | [Stream Studio cost transparency and frugality](0007-stream-studio-cost-transparency-and-frugality.md) | Proposed |
 | 0008 | [One shared, owned docs, design and agent platform](0008-shared-platform.md) — contract-first `platform-core`; hosts own auth, models, money and consent; no send. Overview in [`docs/platform/`](../platform/README.md) | Proposed |
+| 0009 | [Development happens on the person's own GitHub](0009-github-development.md) — their repositories, Actions and Codespaces instead of a sandbox of ours; one yes for each repository. Setup in [`github-setup.md`](../connectors/github-setup.md) | Proposed |

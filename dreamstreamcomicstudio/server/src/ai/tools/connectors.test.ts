@@ -15,7 +15,7 @@ vi.mock('../../connectors/store.js', () => ({
 vi.mock('../../connectors/credentials.js', () => ({ getValidAccessToken: vi.fn(async () => 'tok') }));
 vi.mock('../../connectors/retrieval.js', () => ({ retrieveItems: vi.fn() }));
 
-import { CONNECTOR_TOOL_NAMES, buildConnectorTool } from './connectors.js';
+import { CONNECTOR_TOOL_NAMES, buildConnectorTool, primaryConnectorToolNames } from './connectors.js';
 import { connectorRegistry } from '../../connectors/index.js';
 import * as store from '../../connectors/store.js';
 import * as retrieval from '../../connectors/retrieval.js';
@@ -40,6 +40,16 @@ describe('connector AI tools', () => {
       expect(t?.name).toBe(n);
       expect(typeof t?.execute).toBe('function');
     }
+  });
+
+  it('builds the six repository tools with the others, and keeps one of them on the table for a linked GitHub', () => {
+    const six = ['repo_browse', 'repo_read', 'repo_create', 'repo_write', 'repo_run', 'repo_ship'];
+    expect(CONNECTOR_TOOL_NAMES.filter((n) => n.startsWith('repo_'))).toEqual(six);
+    // Nothing of GitHub is synced, so there is nothing for the search over synced items to find.
+    expect(primaryConnectorToolNames(['github'])).toEqual(['repo_browse']);
+    const both = primaryConnectorToolNames(['github', 'gmail']);
+    expect(both).toEqual(expect.arrayContaining(['repo_browse', 'connected_data_search']));
+    expect(both).not.toContain('repo_write');
   });
 
   it('tells the model to sign in when there is no user on the turn', async () => {

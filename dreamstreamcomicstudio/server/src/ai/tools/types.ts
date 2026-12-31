@@ -66,9 +66,21 @@ export interface ToolExecResult {
   usage?: ApiUsage;
 }
 
+/** What a tool that takes minutes may use of the turn it runs in. */
+export interface ToolTurn {
+  /**
+   * Shows one card before the tool is done, for something that already exists and would otherwise be lost with a turn
+   * that is stopped. The first card of the tool's result takes its place.
+   */
+  announce?: (card: ChatArtifact) => void;
+  /** The person stopped the turn. A deadline alone does not abort this one. */
+  stop?: AbortSignal;
+}
+
 export interface ChatTool {
   name: string;
   description: string;
   parameters: Record<string, unknown>;
-  execute: (args: Record<string, unknown>, signal?: AbortSignal) => Promise<ToolExecResult>;
+  /** `signal` follows the turn's stop and the tool's own deadline. */
+  execute: (args: Record<string, unknown>, signal?: AbortSignal, turn?: ToolTurn) => Promise<ToolExecResult>;
 }

@@ -4,6 +4,7 @@ import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } 
 import { ArrowUpRight, Check, Clock3, Mail, RefreshCw } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
 import { useAuth } from '../../../../contexts/AuthContext';
+import { NO_ANSWER, openSignIn, type SignInAttempt } from '../../../../services/connectorSignIn';
 import { connectGoogleServices, fetchConnections } from '../../../../services/connectorsApi';
 import { fetchEmails } from '../../../../services/emailApi';
 import type { EmailMessage } from '../../../../apiTypes';
@@ -73,43 +74,32 @@ const Live: React.FC<PersonalTileProps> = (props) => {
   return <MailView {...props} state={state} busy={busy || connect.busy} onRead={() => load(true)} onConnect={connect.start} />;
 };
 
-/** Google's own consent page in a small window; the tile reads the inbox when it closes with a yes. */
+/** Google's own consent page in a small window (services/connectorSignIn.ts); the tile reads the inbox after it. */
 const useConnectGmail = (onDone: () => void) => {
   const [busy, setBusy] = useState(false);
-  const popup = useRef<Window | null>(null);
+  const attempt = useRef<SignInAttempt | null>(null);
   const done = useRef(onDone);
   done.current = onDone;
-  useEffect(() => {
-    if (!busy) return;
-    const finish = () => { popup.current = null; setBusy(false); done.current(); };
-    const answer = (e: MessageEvent) => {
-      if (!popup.current || e.source !== popup.current || (e.data as { type?: unknown } | null)?.type !== 'connector-oauth-result') return;
-      popup.current.close();
-      if ((e.data as { error?: unknown }).error) toast({ title: 'Gmail was not connected', message: 'Nothing was changed. You can try again.', tone: 'attention' });
-      finish();
-    };
-    // The window was closed without an answer.
-    const back = () => { if (popup.current?.closed) finish(); };
-    window.addEventListener('message', answer);
-    window.addEventListener('focus', back);
-    return () => { window.removeEventListener('message', answer); window.removeEventListener('focus', back); };
-  }, [busy]);
-  const start = () => {
-    // Opened in the press itself, or the browser blocks it.
-    popup.current = window.open('', '_blank', 'popup=yes,width=520,height=700');
+  useEffect(() => () => attempt.current?.cancel(), []);
+  const unreachable = () => toast({ title: 'Gmail could not be reached', message: 'Try again in a moment.', tone: 'error' });
+  const start = async () => {
+    const mine = openSignIn('google');
+    attempt.current = mine;
     setBusy(true);
-    connectGoogleServices(['gmail']).then(({ authorizationUrl }) => {
-      if (new URL(authorizationUrl).origin !== 'https://accounts.google.com') throw new Error('Not Google');
-      if (popup.current && !popup.current.closed) popup.current.location.href = authorizationUrl;
-      else window.location.assign(authorizationUrl);
-    }).catch(() => {
-      popup.current?.close();
-      popup.current = null;
+    try {
+      mine.go((await connectGoogleServices(['gmail'], await mine.challenge())).authorizationUrl);
+      const end = await mine.result;
+      if (end.kind === 'answered' && end.error === NO_ANSWER) unreachable();
+      else if (end.kind === 'answered' && end.error) toast({ title: 'Gmail was not connected', message: 'Nothing was changed. You can try again.', tone: 'attention' });
+      if (end.kind !== 'cancelled') done.current();
+    } catch {
+      mine.cancel();
+      unreachable();
+    } finally {
       setBusy(false);
-      toast({ title: 'Gmail could not be reached', message: 'Try again in a moment.', tone: 'error' });
-    });
+    }
   };
-  return { busy, start };
+  return { busy, start: () => void start() };
 };
 
 const MailView: React.FC<PersonalTileProps & { state: MailState; busy: boolean; onRead: () => void; onConnect: () => void }> = ({ tile, size, state, busy, onRead, onConnect }) => {

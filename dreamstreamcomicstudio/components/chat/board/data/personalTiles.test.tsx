@@ -16,7 +16,8 @@ import { sampleMails } from '../boardSamples';
 vi.mock('../../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 const fetchConnections = vi.hoisted(() => vi.fn());
 const connect = vi.hoisted(() => vi.fn());
-vi.mock('../../../../services/connectorsApi', () => ({ fetchConnections, connectGoogleServices: connect }));
+const completeSignIn = vi.hoisted(() => vi.fn());
+vi.mock('../../../../services/connectorsApi', () => ({ fetchConnections, connectGoogleServices: connect, completeSignIn }));
 
 const today = dayOf(new Date());
 const show = (tool: string, view: string, size: TileSize = 'l', onImport = vi.fn()) => {
@@ -158,6 +159,31 @@ describe('tiles that hold the person\u2019s own data', () => {
     show('important_mail', 'list');
     expect(await screen.findByRole('button', { name: 'Connect Gmail' }, { timeout: 8000 })).toBeTruthy();
     expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+  });
+
+  it('connects Gmail in its own window, finishes the sign-in and looks again', async () => {
+    fetchConnections.mockResolvedValue([]);
+    connect.mockResolvedValue({ authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth' });
+    const popup = { document: { title: '', body: { textContent: '' } }, location: { href: '' }, close: vi.fn(), closed: false };
+    const open = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+    const answer = async (reply: object) => {
+      popup.location.href = '';
+      completeSignIn.mockResolvedValue(reply);
+      fireEvent.click(await screen.findByRole('button', { name: 'Connect Gmail' }, { timeout: 8000 }));
+      await waitFor(() => expect(popup.location.href).toBe('https://accounts.google.com/o/oauth2/v2/auth'));
+      expect(screen.getByRole('button', { name: 'Waiting for Google' })).toBeDisabled();
+      const reads = fetchConnections.mock.calls.length;
+      await act(async () => void window.dispatchEvent(new MessageEvent('message', { data: { type: 'connector-oauth-result', grant: 'g'.repeat(43) }, source: popup as unknown as Window })));
+      await waitFor(() => expect(fetchConnections).toHaveBeenCalledTimes(reads + 1));
+    };
+    show('important_mail', 'list');
+    await answer({ ok: true, connected: ['gmail'] });
+    expect(connect).toHaveBeenCalledWith(['gmail'], expect.stringMatching(/^[A-Za-z0-9_-]{43}$/));
+    expect(completeSignIn).toHaveBeenCalledWith('g'.repeat(43), expect.any(String));
+    expect(screen.queryByText('Gmail was not connected')).toBeNull();
+    await answer({ ok: false, connected: [], error: 'missing_permissions' });
+    expect(await screen.findByText('Gmail was not connected')).toBeTruthy();
+    open.mockRestore();
   });
 
   it('says why each email is there, and keeps only an id when one is snoozed', async () => {

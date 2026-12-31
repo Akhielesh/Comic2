@@ -324,6 +324,9 @@ Pixazo/Flux (`PIXAZO_API_KEY`), Ideogram (`IDEOGRAM_API_KEY`), Gemini image, NVI
   Finnhub (`FINNHUB_API_KEY`).
 - **Weather/geo/places/travel:** MET Norway → Open-Meteo; Nominatim; Foursquare → OSM
   Overpass; Amadeus flights; OSRM; IPinfo for `ip_lookup` (no keyless fallback); Wikidata country facts; Jina Reader.
+- **People's own accounts** (not keys of ours): Google and GitHub sign-ins, `GOOGLE_OAUTH_CLIENT_ID/_SECRET` and
+  `GITHUB_OAUTH_CLIENT_ID/_SECRET`, one callback `GOOGLE_OAUTH_REDIRECT_URL`. Code people run through GitHub runs on
+  their own GitHub Actions, never here ([ADR 0009](../decisions/0009-github-development.md)).
 - **Other keys in code (not yet in the 58-var set):** `NASA_API_KEY`, `GITHUB_TOKEN`,
   `YOUTUBE_API_KEY`, `NANGO_SECRET_KEY`/`NANGO_HOST`.
 

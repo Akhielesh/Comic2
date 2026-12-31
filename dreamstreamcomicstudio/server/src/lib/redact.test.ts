@@ -11,6 +11,9 @@ const FAKE = {
   xai: `xai-${'0'.repeat(80)}`,
   nvidia: `nvapi-${'test-0000'.repeat(7)}`,
   google: `AIza${'Test_0000-'.repeat(4)}`,
+  githubSignIn: `gho_${'test0000'.repeat(5)}`,
+  githubClassic: `ghp_${'test0000'.repeat(5)}`,
+  githubFineGrained: `github_pat_${'test0000'.repeat(3)}_${'test0000'.repeat(7)}`,
   jwt: `eyJ${'a'.repeat(20)}.eyJ${'b'.repeat(30)}.${'c'.repeat(40)}`
 };
 
@@ -44,7 +47,8 @@ describe('redactSecrets', () => {
       'Use the key to open the door: it is under the mat.',
       'OpenAI /chat/completions failed: 400 Bad Request (content_policy_violation) Your request was rejected.',
       'gpt-4o-mini, claude-sonnet-4-5 and gemini-2.5-flash are model names, not keys.',
-      'A token budget of 2048 keeps the answer short.'
+      'A token budget of 2048 keeps the answer short.',
+      'A fine-grained token starts with github_pat_ and a classic one with ghp_.'
     ];
     for (const line of plain) expect(redactSecrets(line)).toBe(line);
   });
@@ -107,7 +111,7 @@ describe('redactSecrets', () => {
   it('never keeps a key fragment where the cap cuts a token with no spaces around it', () => {
     // A key inside minified JSON that straddles the cap.
     const lead = `{"a":"${'x'.repeat(REDACT_MAX_CHARS - 30)}","k":"`;
-    for (const key of [FAKE.openai, FAKE.jwt, FAKE.google, `${'0123456789abcdef'.repeat(2)}.AbCdEfGhIjKlMnOp`]) {
+    for (const key of [FAKE.openai, FAKE.jwt, FAKE.google, FAKE.githubSignIn, FAKE.githubFineGrained, `${'0123456789abcdef'.repeat(2)}.AbCdEfGhIjKlMnOp`]) {
       const out = redactSecrets(`${lead}${key}"}`.padEnd(REDACT_MAX_CHARS + 600, ' '));
       for (const piece of [key.slice(0, 6), key.slice(-6)]) expect(out).not.toContain(piece);
     }
