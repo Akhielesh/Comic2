@@ -359,6 +359,8 @@ export interface RestoreSet {
   cover?: Cover;
   /** Which part of `cover` comes back (default 'all'). text = titles/direction; art = render + lettering. */
   coverPart?: RestorePart;
+  /** The person brought this cover back by itself: their choice, as when they pick one in its versions. */
+  coverPicked?: true;
   planStatus?: ComicDoc['planStatus'];
   letterStyle?: LetteringStyle;
   book?: BookSettings;

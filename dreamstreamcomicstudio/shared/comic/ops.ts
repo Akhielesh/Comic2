@@ -1155,6 +1155,11 @@ const restoredBalloons = (page: Page, chosen?: Balloon[]): Balloon[] | undefined
   return out;
 };
 
+/** Whether this picture is a drawing of a page of the comic (the one it shows, an earlier one, or a deleted page's). */
+const isPageDrawing = (doc: ComicDoc, path: string): boolean =>
+  [...doc.pages, ...trashOf(doc).map((t) => t.page)].some((p) => p.render.asset?.path === path || p.render.history.some((v) => v.path === path)) ||
+  archiveOf(doc).some((v) => v.path === path && v.targetKey.startsWith('page:'));
+
 const applyRenderUse = (doc: ComicDoc, op: Extract<DocOp, { op: 'render_use' }>): ComicDoc => {
   const r = getRender(doc, op.target);
   if (!r || isBusy(r) || typeof op.path !== 'string' || !op.path || op.path === r.asset?.path) return doc;
@@ -1205,8 +1210,12 @@ const applyRenderUse = (doc: ComicDoc, op: Extract<DocOp, { op: 'render_use' }>)
   delete render.kept;
   let next = setRender(doc, op.target, render);
   if (cover) {
-    // Its title and its description come back with it.
+    // Its title and its description come back with it. A page's drawing has no title of its own: it is laid over it.
     if (chosen) next = { ...next, cover: withCoverShown(doc, next.cover, chosen, coverMatches(next)) };
+    else if (!doc.handmade && isPageDrawing(doc, op.path)) {
+      next = { ...next, cover: { ...next.cover, lettering: 'overlay' } };
+      delete next.cover.readerAlt;
+    }
     if (op.kept ?? keptOnPurpose(next)) next = setRender(next, op.target, { ...render, kept: true });
   }
   if (page) {

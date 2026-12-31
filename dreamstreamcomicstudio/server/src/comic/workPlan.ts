@@ -771,6 +771,8 @@ const NO_REPLY_OFFER: ReplyOffer = { changed: false, cards: [], ops: [], state: 
  * The one offer at the end of a Director turn (docs/features/simple-creation.md § One offer). Nothing is committed here:
  * the caller commits `ops` with its reply, with no await in between (the plan was read again as they were made).
  *   handmade, running or paused     nothing (a paused one, when the person asked for the drawing: a fresh card replaces it);
+ *   what is left of the book, while
+ *   a picture is being drawn        the card stays as it is: the end of that draw says what is left (refreshOfferedBook);
  *   nothing paid left               the open card closes;
  *   the reply asks something        no card in it (the open one is priced again where it is);
  *   the book changed, or the person
@@ -792,6 +794,9 @@ export async function offerForReply(ctx: StudioContext, facts: ReplyFacts): Prom
       return (now?.id ?? null) === (last?.id ?? null) && (now?.status ?? null) === (last?.status ?? null);
     };
     const asks = !!facts.asks || facts.cards.some((c) => c.type !== 'work_plan' && c.type !== 'gate' && isBlockingCard(c, start));
+    const drawing = () => open?.kind === 'run' && picturesInWork(ctx.session.doc);
+    const asItIs: ReplyOffer = { ...NO_REPLY_OFFER, state: asks ? 'asks' : 'same' };
+    if (drawing()) return asItIs;
     if (!open) {
       // The first card of the comic: the voices on, a story, nothing drawn, and nobody said "Not now" to its price.
       const declined = last?.status === 'declined' || (start.gate?.status === 'declined' && !start.gate.closedReason && start.gate.action.type === 'render_pages');
@@ -805,6 +810,7 @@ export async function offerForReply(ctx: StudioContext, facts: ReplyFacts): Prom
     if (open?.kind === 'book' && bookComplete(start)) return { ...NO_REPLY_OFFER, changed: true, ops: closeOps(start, open), state: 'closed' };
     const kind = offerKindOf(start);
     const offer = await prepareOffer(ctx, kind, { ...(open ? { minSteps: 1 } : {}), ...(last ? { prior: last.steps } : {}) });
+    if (drawing()) return asItIs;
     const doc = ctx.session.doc;
     if (offer.ok === false) {
       if (open && offer.over && stands()) return { ...NO_REPLY_OFFER, changed: true, ops: closeOps(doc, open), state: 'closed' };

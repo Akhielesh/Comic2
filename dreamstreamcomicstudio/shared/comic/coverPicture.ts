@@ -4,7 +4,7 @@
 // over it. The comic holds one setting for that (cover.lettering), so each picture remembers how it was shown when it
 // left (RenderVersion.shown) and brings that along when it comes back: never two titles, never none.
 
-import { archiveOf, type ArchivedVersion, type ComicDoc, type Cover, type CoverShown, type RenderVersion } from './doc.js';
+import { archiveOf, coverSpecHash, type ArchivedVersion, type ComicDoc, type Cover, type CoverShown, type RenderVersion } from './doc.js';
 import { normalizeCoverSource } from './release/card.js';
 import { canServeToOwner } from './safety.js';
 
@@ -40,12 +40,18 @@ export const coverShownNow = ({ cover }: Pick<ComicDoc, 'cover'>): CoverShown =>
   ...(cover.render.kept ? { kept: true as const } : {})
 });
 
-/** How a picture that comes back was shown: its own record, else what the cut that replaced it recorded, else a cut's. */
+/**
+ * How a picture that comes back was shown: its own record, else a cut's, else what the cut that replaced it recorded,
+ * else (saved before versions had one) the title setting it was drawn with, when the comic still says what it said then.
+ */
 const shownOf = (before: ComicDoc, version: RenderVersion | ArchivedVersion): CoverShown | undefined => {
   if (version.shown) return version.shown;
   if (isCoverCut(before, version.path)) return { lettering: 'overlay' };
   const prev = before.cover.source?.prev;
-  return prev?.path === version.path ? { ...(prev.lettering ? { lettering: prev.lettering } : {}), ...(prev.readerAlt ? { alt: prev.readerAlt } : {}) } : undefined;
+  if (prev?.path === version.path) return { ...(prev.lettering ? { lettering: prev.lettering } : {}), ...(prev.readerAlt ? { alt: prev.readerAlt } : {}) };
+  const other = before.cover.lettering === 'overlay' ? 'in_art' : 'overlay';
+  if (!version.specHash || coverSpecHash({ ...before, cover: { ...before.cover, lettering: other } }) !== version.specHash) return undefined;
+  return { lettering: other, ...(before.cover.readerAlt ? { alt: before.cover.readerAlt } : {}) };
 };
 
 /**

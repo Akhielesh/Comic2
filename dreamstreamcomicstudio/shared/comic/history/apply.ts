@@ -55,6 +55,7 @@ import {
   type VersionMeta
 } from '../doc.js';
 import { coverShownNow } from '../coverPicture.js';
+import { keptOnPurpose } from '../pictureFreshness.js';
 import { DOC_LIMITS, MAX_BALLOON_SNAPSHOT, MAX_RENDER_HISTORY, MAX_TRASH } from '../limits.js';
 import { i18nOf, normalizeBalloonOverride, normalizeGlossaryTerm, normalizeTextTranslation } from '../i18n.js';
 import { languageSpec, sameLanguage } from '../languages.js';
@@ -558,6 +559,12 @@ const applyMerge = (before: ComicDoc, set: RestoreSet, ctx: Ctx): ComicDoc => {
 
   // Translations and glossary (I2).
   if (isObj(set.editions) || Array.isArray(set.glossary)) doc = mergeEditions(doc, (set.editions || {}) as Record<string, EditionMerge>, set.glossary);
+
+  // An older cover brought back by itself is the person's choice, as when they pick it in its versions (ops.ts
+  // applyRenderUse). With the whole book, or in an Undo, it comes back as it stood.
+  if (set.coverPicked === true && !doc.handmade && doc.cover.render.asset?.path !== before.cover.render.asset?.path && keptOnPurpose(doc)) {
+    doc = { ...doc, cover: { ...doc.cover, render: { ...doc.cover.render, kept: true } } };
+  }
 
   // Archive and trash are unions (never shrink).
   if (Array.isArray(set.archiveAdd) && set.archiveAdd.length) {

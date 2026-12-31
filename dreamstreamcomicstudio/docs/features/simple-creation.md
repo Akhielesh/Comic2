@@ -803,7 +803,8 @@ Rules the code keeps:
   means nothing is committed over it. Approve on a card that was replaced starts nothing and says so.
 - **It waits, by itself.** `offerWaits(doc, {planning})` says what the book waits for: the pages being written, new
   character pictures being drawn (what is approved now would be drawn from the old ones), a page or the cover being
-  drawn beside the rest of a stopped book (its rows follow when that draw has ended: what failed is still on it), looks out
+  drawn beside the rest of a stopped book (its rows follow when that draw has ended: what failed is still on it, and no
+  message in between closes or changes it), looks out
   to pick, or another paid question. The card then is one line ("Your book waits for your look.") with no Approve, and it
   is back as soon as the choice is made, wherever it was made: a look set on the Look tab, from the Library or by the
   person's own drawings answers the looks in the chat in the same change (`withLookAnswered`). Nothing about the wait is stored, and the server asks the same function before an

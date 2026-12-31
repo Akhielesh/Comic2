@@ -74,6 +74,38 @@ describe('a painted cover picked again after a cut from a page', () => {
   });
 });
 
+describe('a cover picture that says nothing about its title', () => {
+  it('saved before versions remembered it: the painted cover comes back without a second title, the textless one with it', () => {
+    const forget = (d: ComicDoc): ComicDoc => ({ ...d, cover: { ...d.cover, render: { ...d.cover.render, history: d.cover.render.history.map(({ shown: _shown, ...v }) => v) } } });
+    const textless = forget(draw(cover(draw(base(), 'v1', T + 1), { lettering: 'overlay' }), 'v2', T + 1_000));
+    const painted = forget(applyOps(textless, [use('v1')]));
+    expect(painted.cover).toMatchObject({ lettering: 'in_art', render: { asset: { path: own('v1') } } });
+    expect(painted.cover.render.kept).toBeUndefined();
+    expect(applyOps(painted, [use('v2')]).cover.lettering).toBe('overlay');
+  });
+
+  it('a page’s drawing used as the cover gets the title laid over it, and Undo brings the painted cover back', () => {
+    const d = cover(draw(base(), 'v1', T + 1), { readerAlt: 'Maya on a rooftop' });
+    const page = applyOps(d, [use('p1')]);
+    expect(shows(page)).toBe('p1');
+    expect(page.cover.lettering).toBe('overlay');
+    expect(page.cover.readerAlt).toBeUndefined();
+    expect(applyOps(page, inverseOps(d, [use('p1')])!).cover).toMatchObject({ lettering: 'in_art', readerAlt: 'Maya on a rooftop' });
+  });
+});
+
+describe('a cover asked for after a cut was taken back', () => {
+  it('is drawn: the cut they put away does not come back in its place', async () => {
+    const none = cover(base(), { lettering: 'overlay' });
+    const cut = (await act(none, CUT)).doc;
+    const empty = (await act(cut, back(cut))).doc;
+    expect(empty.cover.render.asset).toBeUndefined();
+    const drawn = await act(empty, { type: 'render_cover', quotedUsd: 5 });
+    expect(drawn.images).toBeGreaterThan(0);
+    expect(isCoverCut(drawn.doc)).toBe(false);
+  });
+});
+
 describe('a published comic whose cover is as it was', () => {
   /** Most comics never say where the title is: it is painted in. */
   const silent = () => cover(base(), { lettering: undefined });
@@ -169,6 +201,21 @@ describe('a cover the studio or an Undo puts back is no choice of the person', (
     const undone = applyOps(applyOps(d, [use('v2')]), inverseOps(d, [use('v2')])!);
     expect(shows(undone)).toBe('v1');
     expect(undone.cover.render.kept).toBeUndefined();
+    expect(coverOutOfDate(undone)).toBe(true);
+  });
+
+  it('undoing a fit leaves the cover as out of date as it was', async () => {
+    const wide = cover(draw(cover(draw(base(), 'v1', T + 1, { w: 1600, h: 1600 }), { title: 'Title B' }), 'v2', T + 1_000), { title: 'Title A' });
+    const old = cover(applyOps(wide, [use('v1')]), { title: 'Title C' });
+    expect(coverOutOfDate(old)).toBe(true);
+    const session = newSession(old);
+    const commit = vi.spyOn(session, 'commit');
+    const started = await startAction(testContext(session), { type: 'fit_render', target: { kind: 'cover' }, mode: 'pad' } as StudioAction, { confirmed: true, origin: 'user' });
+    await started.done;
+    const undo = commit.mock.calls.map((c) => (c[1] as { undo?: { inverse: DocOp[] } } | undefined)?.undo).find(Boolean)!;
+    expect(shows(session.doc)).not.toBe('v1');
+    const undone = applyOps(session.doc, undo.inverse);
+    expect(shows(undone)).toBe('v1');
     expect(coverOutOfDate(undone)).toBe(true);
   });
 

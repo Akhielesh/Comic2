@@ -3607,7 +3607,7 @@ class RenderRun {
     addPending(this.session, this.reservedLeft);
   }
 
-  /** Give back whatever estimate never landed (run failed, cancelled, or had no jobs). Called once the run is over. */
+  /** Give back whatever estimate never landed (run failed, cancelled, or had no jobs). For when every job is settled. */
   releaseReservation() {
     if (this.reservedLeft > 0) addPending(this.session, -this.reservedLeft);
     this.reservedLeft = 0;
@@ -4611,7 +4611,11 @@ class RenderRun {
     const without = landed.flatMap((r) => (r.job.kind === 'page' && r.job.target.kind === 'page' && !r.reuse ? drawnWithoutPicture(this.session.doc, r.job.target.id) : []));
     if (without.length) this.commit(without);
     // An offer that stands beside this draw covers what is left now, also when some of it failed or was stopped.
-    if (!this.opts.planStep) await refreshOfferedBook(this.ctx);
+    // Every picture is settled, so what this run still held is free again: the card says what is really there to spend.
+    if (!this.opts.planStep) {
+      this.releaseReservation();
+      await refreshOfferedBook(this.ctx);
+    }
     if (!this.progressCard) return;
     const ok = this.results.filter((r) => r.ok);
     const failed = this.results.filter((r) => !r.ok && !r.skipped);
@@ -4955,29 +4959,42 @@ class RenderRun {
     this.results.push(result);
   }
 
+  /** The people and places a page or the cover is painted from (a character's own picture is painted from none). */
+  private paintedFrom(target: RenderTarget): Array<Character | Place> {
+    const doc = this.session.doc;
+    if (target.kind === 'cover') return coverCastOf(doc);
+    const panels = target.kind === 'page' ? (findPage(doc, target.id)?.panels ?? []) : [];
+    const cast = new Set(panels.flatMap((x) => x.castIds));
+    const places = new Set(panels.map((x) => x.placeId));
+    return [...doc.cast.filter((c) => cast.has(c.id)), ...doc.places.filter((p) => places.has(p.id))];
+  }
+
   /**
    * A page or the cover waits for the pictures of its own people and places while another run draws them (a character
    * redrawn from the board, in the middle of a book): started beside them it would be painted from the old ones, or from
-   * none, and paid for again. Two runs never wait for each other: a character's picture waits for nothing.
+   * none, and paid for again. Two runs never wait for each other: a character's picture waits for nothing. Says whose
+   * picture it waited for in vain, if any.
    */
-  private async sheetsLanded(target: RenderTarget): Promise<void> {
-    const busy = (): boolean => {
-      const doc = this.session.doc;
-      if (target.kind === 'cover') return coverCastOf(doc).some((c) => isBusy(c.sheet));
-      const panels = target.kind === 'page' ? (findPage(doc, target.id)?.panels ?? []) : [];
-      return panels.some((x) => x.castIds.some((id) => isBusy(findCharacter(doc, id)?.sheet)) || (!!x.placeId && isBusy(findPlace(doc, x.placeId)?.sheet)));
-    };
+  private async sheetsLanded(target: RenderTarget): Promise<string | null> {
+    const waited = new Set<string>();
     const until = Date.now() + SHEET_WAIT_MS;
-    while (busy() && !this.stopReason && !this.signal.aborted && Date.now() < until) await new Promise((r) => setTimeout(r, SHEET_POLL_MS));
+    for (;;) {
+      const busy = this.paintedFrom(target).filter((x) => isBusy(x.sheet));
+      if (!busy.length || this.stopReason || this.signal.aborted || Date.now() >= until) break;
+      busy.forEach((x) => waited.add(x.id));
+      await new Promise((r) => setTimeout(r, SHEET_POLL_MS));
+    }
+    return this.paintedFrom(target).find((x) => waited.has(x.id) && x.sheet?.status !== 'ready' && x.sheet?.status !== 'stale')?.name ?? null;
   }
 
   private async runJob(job: ImageJob): Promise<void> {
-    await this.sheetsLanded(job.target);
-    if (this.stopReason || this.signal.aborted) return this.restore(job);
-    // R2: a version made from exactly today's spec comes back for free (no slot, no money).
-    if (job.implicit && (await this.reuseSpecVersion(job))) return;
     let release: (() => void) | null = null;
     for (;;) {
+      const missing = await this.sheetsLanded(job.target);
+      if (this.stopReason || this.signal.aborted) return this.restore(job);
+      if (missing) return this.fail(job, `The picture of ${missing} has to be drawn first.`);
+      // R2: a version made from exactly today's spec comes back for free (no slot, no money).
+      if (job.implicit && (await this.reuseSpecVersion(job))) return;
       await this.takeTurn();
       try {
         release = await this.slots.acquire(this.signal);
@@ -4987,6 +5004,13 @@ class RenderRun {
       }
       // The provider rate-limited this run while we waited for a slot: let the others finish first.
       if (this.serial && this.inFlight > 1 && !this.signal.aborted) {
+        release();
+        release = null;
+        this.endTurn();
+        continue;
+      }
+      // One of its people went back to be drawn while it queued here: that picture gets the slot first.
+      if (!this.signal.aborted && !this.stopReason && this.paintedFrom(job.target).some((x) => isBusy(x.sheet))) {
         release();
         release = null;
         this.endTurn();

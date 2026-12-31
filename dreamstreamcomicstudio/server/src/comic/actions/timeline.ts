@@ -288,10 +288,10 @@ export async function runFitRender(ctx: StudioContext, action: FitAction, opts: 
   });
   const fitOrigin = opts?.origin ?? (opts?.collectCard ? 'director' : 'user');
   // VIS-2: the person's fit undoes for free: the original version back (it stays in the versions), the fit one tap
-  // away again with Redo. An exact render_use pair, so the Undo never depends on the server-only render patch.
-  const undo = fitOrigin === 'user'
-    ? { undo: { forward: [{ op: 'render_use', target, path: fittedAsset.path, at } as DocOp], inverse: [{ op: 'render_use', target, path: asset.path, at } as DocOp] } }
-    : {};
+  // away again with Redo. An exact render_use pair, so the Undo never depends on the server-only render patch. A fit is
+  // no choice of cover: one kept on purpose stays kept, any other is not made one by it.
+  const use = (path: string) => ({ op: 'render_use', target, path, at, ...(target.kind === 'cover' ? { kept: now.kept === true } : {}) }) as DocOp;
+  const undo = fitOrigin === 'user' ? { undo: { forward: [use(fittedAsset.path)], inverse: [use(asset.path)] } } : {};
   ctx.session.commit(ops, { origin: fitOrigin, label: `Fit ${label} to ${want}`, ...undo });
   void ctx.publishUrls([fittedAsset.path, ...(fittedAsset.variants || []).map((v) => v.path)]).catch(() => undefined);
   const how = mode === 'pad' ? 'padding the edges' : `trimming ${Math.max(1, Math.round(cut * 100))}% off the edges`;
