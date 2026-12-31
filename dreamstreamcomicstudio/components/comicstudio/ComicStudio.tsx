@@ -1442,7 +1442,10 @@ export const ComicStudioShell: React.FC<
     if (before && before.id === comicId && !before.open && approvalWaiting) feel('needs-you', chatDot.current);
   }, [comicId, approvalWaiting]);
 
-  // The first-comic coach (fn-coach, first-comic-coach.md): the trail line, the tip due now and the guide inside the comic.
+  // The chat is on screen, alone or beside the board: it says the next step, so the strip and the coach say less.
+  const chatShown = phone ? view === 'chat' : paneMode !== 'board';
+  const boardShown = phone ? view === 'board' : paneMode !== 'chat';
+  // The first-comic coach (fn-coach, first-comic-coach.md): its one line, the tip due now and the guide inside the comic.
   const { voice: coachVoice } = useVoice({ caps: studio.caps, doc });
   const coach = useCoach({
     caps: studio.caps,
@@ -1453,8 +1456,8 @@ export const ComicStudioShell: React.FC<
     young: youngReader,
     editorPageId: studio.focusedPageId && studio.tab === 'pages' ? studio.focusedPageId : null,
     readerOpen,
-    pagesHidden: (phone ? view !== 'board' : paneMode === 'chat') || studio.tab !== 'pages',
-    phoneChat: phone && view === 'chat'
+    chatShown,
+    reading: readerOpen || (boardShown && studio.tab === 'read')
   });
   const [guideOpen, setGuideOpen] = useState(false);
 
@@ -1513,7 +1516,6 @@ export const ComicStudioShell: React.FC<
   // The strip is the studio's one status row where it is one row: the Pages tab's tools stand in it on a desktop, so the
   // pages start right under it, and so does the open approval while the chat is hidden. With the chat on screen its card
   // there is the one place to say yes, so neither the strip nor the board beside it repeats the price.
-  const chatShown = phone ? view === 'chat' : paneMode !== 'board';
   const gateInStrip = !phone && !chatShown && stageStripOneRow(ff) && doc.gate?.status === 'open';
   const stageStrip = (
     <StageStrip
@@ -1600,7 +1602,7 @@ export const ComicStudioShell: React.FC<
   const pagesRendering = renderingPageCount(doc);
   const gateOpen = doc.gate?.status === 'open';
   const tabBar = ff.layout === 'single';
-  const boardHiddenFromChat = phone ? view !== 'board' : paneMode === 'chat';
+  const boardHiddenFromChat = !boardShown;
 
   // The breadcrumb past the comic's name (SH-C2): the board's area while the board is on screen, and the part you are on
   // in it (the page in the editor, else the card you are on, which the breadcrumb reads from the store itself).
@@ -1757,8 +1759,6 @@ export const ComicStudioShell: React.FC<
         sentence={coach.sentence}
         tip={coach.rowTip}
         voice={coach.voice}
-        phone={phone}
-        short={ff.heightClass === 'compact'}
         reducedMotion={ff.reducedMotion}
         onSkip={coach.skip}
         onDismissTip={coach.dismissTip}

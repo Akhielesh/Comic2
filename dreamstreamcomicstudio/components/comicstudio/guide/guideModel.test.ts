@@ -1,20 +1,21 @@
-// The first-comic coach's model (docs/features/first-comic-coach.md): stage to sentence, the tip that is due, the
-// blocking rule, seen tips and Skip, and where a tip sits at 360 and 1024. Synthetic comics only.
+// The first-comic coach's model (docs/features/first-comic-coach.md): stage to sentence, the tip that is due in the row
+// and in the page editor, when it says nothing, and seen tips and Skip. Synthetic comics only.
 
 import { describe, expect, it } from 'vitest';
 import type { ComicDoc, Msg } from '../../../shared/comic/doc';
-import { COMIC_STAGES, stageFacts, type StageFacts } from '../../../shared/comic/stage';
+import { COMIC_STAGES, stageFacts, stageView, type StageFacts } from '../../../shared/comic/stage';
 import { QA_NOW, makeQaDoc } from '../testing/qaFixtures';
 import {
   COACH_SENTENCES,
   COACH_TIP_IDS,
+  EDITOR_TIPS,
+  ROW_TIPS,
   coachQuiet,
   coachSentence,
   coachStepOf,
   coachView,
   guideStages,
   nextCoachTip,
-  placeTip,
   tipInEditor,
   tipText,
   withTipSeen,
@@ -39,7 +40,7 @@ const facts = (over: Partial<StageFacts>): StageFacts => ({
   ...over
 });
 
-/** A drawn one-page comic with nothing waiting (the lake fixture, its renders at rest, no gate, no plan of work). */
+/** A drawn one-page comic, cover and all, with nothing waiting (the lake fixture, its renders at rest, no gate, no plan of work). */
 const drawnDoc = (): ComicDoc => {
   const base = makeQaDoc('lake-1p');
   const rest = <R extends { status: string }>(r: R): R => (r.status === 'queued' || r.status === 'rendering' ? { ...r, status: 'none' } : r);
@@ -48,6 +49,7 @@ const drawnDoc = (): ComicDoc => {
     gate: null,
     workPlan: undefined,
     pages: base.pages.map((p) => ({ ...p, render: rest(p.render) })),
+    cover: { ...base.cover, render: { status: 'ready', history: [], asset: { path: 'u/p/cover.webp', source: 'generated', at: QA_NOW } } },
     conversation: [{ id: 'gm_u', role: 'user', text: 'Make it rain.', at: QA_NOW }]
   };
 };
@@ -87,38 +89,52 @@ describe('stage to sentence', () => {
     expect(coachSentence('fix', 'young')).toBe('Tap a picture to fix just that part.');
     expect(coachSentence('fix', 'detailed')).toBe('Tap a panel to fix just that part.');
     expect(coachSentence('fix', 'simple')).toBe('Tap a panel to fix just that part.');
-    expect(tipText('first_page', 'young')).toBe('Fixing a picture draws only that picture again. The rest of the page stays as it is.');
+    expect(tipText('first_page', 'young')).toBe('Fixing a picture draws only that picture again, not the page.');
   });
 
-  it('never says the same thing twice at once: the first-page tip adds to the row’s “Tap a panel…”, it does not repeat it', () => {
-    expect(tipText('first_page', 'balanced')).not.toContain(COACH_SENTENCES.fix);
+  it('says nothing while the cover is the one thing left: "read it, then share it" would answer against the strip', () => {
+    const left = facts({ stage: 'publish', done: ['story', 'style', 'plan', 'draw'], pages: 4, planned: 4, drawn: 4, current: 4, cover: 'todo', next: 'publish' });
+    expect(stageView(left).next.label).toBe('Make the cover');
+    expect(coachStepOf(left)).toBeNull();
+    expect(coachStepOf({ ...left, cover: 'ready' })).toBe('publish');
+  });
+
+  it('keeps the editor’s tips short enough for its slot: one line, two on a phone', () => {
+    for (const id of EDITOR_TIPS) expect(tipText(id, 'balanced').length, id).toBeLessThanOrEqual(62);
   });
 });
 
 describe('the tip that is due', () => {
-  it('comes in order, once each: the first page, the first balloon in the editor, Read once the drawing is over, then Share', () => {
+  it('in the row: Read once the drawing is over, then Share, once each', () => {
     const doc = drawnDoc();
     const f = stageFacts(doc);
-    const page = doc.pages[0]!;
-    expect(f.drawn).toBe(1);
-    expect(nextCoachTip({ facts: f, doc })).toBe('first_page');
-    // The balloon tip waits for the page editor on a lettered page.
-    expect(nextCoachTip({ facts: f, doc }, ['first_page'])).toBe('first_read');
-    expect(nextCoachTip({ facts: f, doc, editorPageId: page.id }, ['first_page'])).toBe(page.balloons?.length ? 'first_balloon' : 'first_read');
-    // All drawn and not live yet: Share's turn.
-    expect(f.stage).toBe('publish');
-    expect(nextCoachTip({ facts: f, doc }, ['first_page', 'first_balloon', 'first_read'])).toBe('first_publish');
+    expect(f).toMatchObject({ drawn: 1, stage: 'publish' });
+    expect([...ROW_TIPS]).toEqual(['first_read', 'first_publish']);
+    expect(nextCoachTip({ facts: f, doc })).toBe('first_read');
+    expect(nextCoachTip({ facts: f, doc }, ['first_read'])).toBe('first_publish');
     expect(nextCoachTip({ facts: f, doc }, [...COACH_TIP_IDS])).toBeNull();
   });
 
-  it('the first-page tip waits until the pages are on screen and have stopped drawing', () => {
+  it('in the page editor: balloons on a lettered page, then fixing one panel; never the row’s tips there', () => {
     const doc = drawnDoc();
-    expect(nextCoachTip({ facts: stageFacts(doc), doc, pagesHidden: true })).not.toBe('first_page');
-    expect(nextCoachTip({ facts: facts({ stage: 'draw', drawn: 1, drawing: 2 }), doc })).toBeNull();
+    const f = stageFacts(doc);
+    const page = doc.pages[0]!;
+    expect(page.balloons?.length).toBeGreaterThan(0);
+    const inEditor = (d: ComicDoc, seen: readonly (typeof COACH_TIP_IDS)[number][] = []) => nextCoachTip({ facts: f, doc: d, editorPageId: page.id }, seen);
+    expect(inEditor(doc)).toBe('first_balloon');
+    expect(inEditor(doc, ['first_balloon'])).toBe('first_page');
+    expect(inEditor(doc, ['first_balloon', 'first_page'])).toBeNull();
+    // No balloons yet: the panel tip has its own moment.
+    const silent: ComicDoc = { ...doc, pages: doc.pages.map((p) => ({ ...p, balloons: [] })) };
+    expect(inEditor(silent)).toBe('first_page');
+    // Nothing to fix on a page with no picture, or on one that is being drawn.
+    for (const render of [{ status: 'none' as const, history: [] }, { ...page.render, status: 'rendering' as const }]) {
+      expect(inEditor({ ...doc, pages: doc.pages.map((p) => ({ ...p, render })) })).toBeNull();
+    }
   });
 
   it('never offers Read while pages are still drawing, and nothing before a page is drawn', () => {
-    expect(nextCoachTip({ facts: facts({ stage: 'draw', drawn: 1, drawing: 2 }), doc: drawnDoc() }, ['first_page'])).toBeNull();
+    expect(nextCoachTip({ facts: facts({ stage: 'draw', drawn: 1, drawing: 2 }), doc: drawnDoc() })).toBeNull();
     expect(nextCoachTip({ facts: facts({ stage: 'plan', planned: 4 }), doc: drawnDoc() })).toBeNull();
   });
 
@@ -171,9 +187,29 @@ describe('the coach as a whole', () => {
   it('shows only on a first comic, and Skip turns the line and the tips off', () => {
     expect(coachView({ firstComic: false, prefs: undefined, voice: 'balanced', facts: f, doc })).toEqual({ step: null, sentence: null, tip: null });
     expect(coachView({ firstComic: true, prefs: { off: true }, voice: 'balanced', facts: f, doc }).sentence).toBeNull();
-    expect(coachView({ firstComic: true, prefs: undefined, voice: 'balanced', facts: f, doc })).toMatchObject({ step: 'publish', tip: 'first_page' });
-    // A phone's chat: its header and the reply's own buttons already say the next step, so the conversation keeps the room.
-    expect(coachView({ firstComic: true, prefs: undefined, voice: 'balanced', facts: f, doc, phoneChat: true, pagesHidden: true })).toEqual({ step: null, sentence: null, tip: null });
+    expect(coachView({ firstComic: true, prefs: undefined, voice: 'balanced', facts: f, doc })).toMatchObject({ step: 'publish', tip: 'first_read' });
+  });
+
+  it('says nothing while the chat is on screen, alone or beside the board; inside the page editor, which covers it, a tip still comes', () => {
+    const on = { firstComic: true, prefs: undefined, voice: 'balanced' as const, facts: f, doc, chatShown: true };
+    expect(coachView(on)).toEqual({ step: null, sentence: null, tip: null });
+    expect(coachView({ ...on, editorPageId: doc.pages[0]!.id })).toEqual({ step: null, sentence: null, tip: 'first_balloon' });
+  });
+
+  it('says nothing while a drawn page has changed: the strip’s step is to redraw it', () => {
+    const changed: ComicDoc = { ...doc, pages: doc.pages.map((p) => ({ ...p, render: { ...p.render, status: 'stale' } })) };
+    const cf = stageFacts(changed);
+    expect(stageView(cf).next.label).toBe('Redraw the changed pages');
+    const view = coachView({ firstComic: true, prefs: undefined, voice: 'balanced', facts: cf, doc: changed });
+    expect(view).toEqual({ step: null, sentence: null, tip: null });
+    expect(coachView({ firstComic: true, prefs: undefined, voice: 'balanced', facts: cf, doc: changed, editorPageId: doc.pages[0]!.id }).tip).toBeNull();
+  });
+
+  it('shows a tip already seen nowhere again: not in the row, and not in the page editor it moved to', () => {
+    const prefs = { seen: ['first_page' as const, 'first_read' as const, 'first_publish' as const] };
+    expect(coachView({ firstComic: true, prefs, voice: 'balanced', facts: f, doc }).tip).toBeNull();
+    expect(coachView({ firstComic: true, prefs, voice: 'balanced', facts: f, doc, editorPageId: doc.pages[0]!.id }).tip).toBe('first_balloon');
+    expect(coachView({ firstComic: true, prefs: { seen: [...COACH_TIP_IDS] }, voice: 'balanced', facts: f, doc, editorPageId: doc.pages[0]!.id }).tip).toBeNull();
   });
 
   it('shows only the sentence in a young or simple voice (Simple start), and nothing with the reader open', () => {
@@ -190,9 +226,10 @@ describe('the coach as a whole', () => {
     expect(fix.sentence).toBe('Tap a picture to fix just that part.');
   });
 
-  it('shows the balloon tip inside the page editor, every other tip from the coach row', () => {
-    expect(tipInEditor('first_balloon')).toBe(true);
-    expect(COACH_TIP_IDS.filter((id) => id !== 'first_balloon').some((id) => tipInEditor(id))).toBe(false);
+  it('shows the balloon and panel tips inside the page editor, Read and Share from the coach row, and each in one place', () => {
+    expect([...ROW_TIPS, ...EDITOR_TIPS].sort()).toEqual([...COACH_TIP_IDS].sort());
+    expect(EDITOR_TIPS.every((id) => tipInEditor(id))).toBe(true);
+    expect(ROW_TIPS.some((id) => tipInEditor(id))).toBe(false);
     expect(tipInEditor(null)).toBe(false);
   });
 
@@ -215,31 +252,11 @@ describe('the coach as a whole', () => {
     expect(stages.find((s) => s.stage === 'draw')?.sentence).toBe('Approve once and your pages draw.');
     expect(stages.find((s) => s.stage === 'plan')?.place).toBe('pages');
   });
-});
 
-describe('where a tip sits', () => {
-  const anchor = { top: 12, left: 900, width: 64, height: 32 };
-  it('docks in the coach row on a phone at 360, whatever its control', () => {
-    expect(placeTip({ anchor: { top: 6, left: 300, width: 44, height: 44 }, viewport: { width: 360, height: 740 }, size: { width: 320, height: 110 }, phone: true })).toEqual({ mode: 'inline' });
-  });
-
-  it('points at its control at 1024: below it, its end edge on the control’s, the arrow over the control', () => {
-    const at = placeTip({ anchor, viewport: { width: 1024, height: 768 }, size: { width: 320, height: 110 }, phone: false });
-    expect(at).toEqual({ mode: 'anchored', side: 'below', top: 52, left: 644, arrowX: 288 });
-  });
-
-  it('stays inside the viewport and flips above when there is no room below', () => {
-    const near = placeTip({ anchor: { top: 10, left: 4, width: 40, height: 30 }, viewport: { width: 1024, height: 768 }, size: { width: 320, height: 110 }, phone: false });
-    expect(near).toMatchObject({ mode: 'anchored', left: 8 });
-    const low = placeTip({ anchor: { top: 700, left: 500, width: 60, height: 40 }, viewport: { width: 1024, height: 768 }, size: { width: 320, height: 110 }, phone: false });
-    expect(low).toMatchObject({ mode: 'anchored', side: 'above', top: 582 });
-  });
-
-  it('docks when the control is missing, hidden or off screen', () => {
-    const vp = { width: 1024, height: 768 };
-    const size = { width: 320, height: 110 };
-    expect(placeTip({ anchor: null, viewport: vp, size, phone: false })).toEqual({ mode: 'inline' });
-    expect(placeTip({ anchor: { top: 0, left: 0, width: 0, height: 0 }, viewport: vp, size, phone: false })).toEqual({ mode: 'inline' });
-    expect(placeTip({ anchor: { top: -80, left: 10, width: 40, height: 40 }, viewport: vp, size, phone: false })).toEqual({ mode: 'inline' });
+  it('marks the guide’s list as the strip does: looks waiting for a pick are the Look step, current and not ticked', () => {
+    const waiting = facts({ stage: 'draw', done: ['story', 'style', 'plan'], pages: 4, planned: 4, looks: 3, next: 'pick_look' });
+    const stages = guideStages(waiting, 'balanced');
+    expect(stages.map((s) => ({ stage: s.stage, done: s.done, current: s.current }))).toEqual(stageView(waiting).steps.map((s) => ({ stage: s.stage, done: s.done, current: s.current })));
+    expect(stages.find((s) => s.current)?.stage).toBe('style');
   });
 });
