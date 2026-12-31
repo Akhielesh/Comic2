@@ -31,7 +31,7 @@
 
 import type { Card, ComicDoc, Msg, NextStep, WorkPlan, WorkPlanStopReason, WorkStep, WorkStepKind } from './doc.js';
 import { bookOf } from './doc.js';
-import { bookOfferStands } from './finish.js';
+import { bookOfferStands, offerWaitsForPictures } from './finish.js';
 import { isBusyLook, looksWaiting } from './keptLook.js';
 import { splitHeldBack } from './pagePlanCheck.js';
 import { coverNeedsDraw, pageTargets, sheetTargets } from './plan.js';
@@ -85,12 +85,6 @@ export const OFFER_WAIT_WORDS: Readonly<Record<OfferWait, string>> = {
 };
 
 const listOf = <T>(v: readonly T[] | undefined | null): readonly T[] => (Array.isArray(v) ? v : []);
-const inWork = (r: { status?: string } | undefined | null): boolean => r?.status === 'queued' || r?.status === 'rendering';
-
-/** Character pictures are being drawn. */
-const sheetsInWork = (doc: ComicDoc): boolean => listOf(doc.cast).some((c) => inWork(c?.sheet));
-/** A picture the rest of a stopped book counts is being drawn: what is left is known when it is done, or has failed. */
-export const picturesInWork = (doc: ComicDoc): boolean => sheetsInWork(doc) || inWork(doc.cover?.render) || listOf(doc.pages).some((p) => inWork(p?.render));
 
 /** A paid rewrite of the pages, waiting for its button (server jobs.ts planPages asks before it replaces a plan). */
 const asksToRewrite = (action: unknown): boolean =>
@@ -116,8 +110,8 @@ export const offerWaits = (doc: ComicDoc, live: { planning?: boolean } = {}): Of
   const plan = doc?.workPlan;
   if (!plan || plan.status !== 'proposed') return null;
   if (live.planning) return 'writing';
-  if (sheetsInWork(doc)) return 'sheets';
-  if (plan.kind !== 'book') return picturesInWork(doc) ? 'drawing' : null;
+  const pictures = offerWaitsForPictures(doc);
+  if (pictures || plan.kind !== 'book') return pictures;
   if (doc.gate?.status === 'open') return doc.gate.action?.type === 'render_style_options' ? 'looks' : 'question';
   const looks = looksWaiting(doc);
   if (looks && doc.style.options.some(isBusyLook)) return 'looks';

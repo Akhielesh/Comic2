@@ -59,7 +59,7 @@ import { splitHeldBack } from '../../../shared/comic/pagePlanCheck.js';
 import { pageTargets, sheetTargets } from '../../../shared/comic/plan.js';
 import { BOOK_LENGTHS } from '../../../shared/comic/bookShape.js';
 import { comicDone, isBlockingCard } from '../../../shared/comic/chipPolicy.js';
-import { bookComplete } from '../../../shared/comic/finish.js';
+import { bookComplete, picturesInWork } from '../../../shared/comic/finish.js';
 import { gateClosedFor, gateStampOps } from '../../../shared/comic/settle.js';
 import { PRICE_QUESTION_RE } from '../../../shared/comic/spendWords.js';
 import { plainCopy } from '../../../shared/comic/voice.js';
@@ -73,7 +73,6 @@ import {
   offerFaceOf,
   offerOpen,
   offerWaits,
-  picturesInWork,
   pagesFirstRow,
   planMaxUsd,
   planTotalUsd,
