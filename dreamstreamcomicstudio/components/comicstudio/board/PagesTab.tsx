@@ -80,6 +80,7 @@ import { BookLayoutRow, BookRhythm } from './BookLayoutRow';
 import { PageDesignRow } from './PageDesignEntry';
 import { PlanProgress } from './PlanProgress';
 import { EmptyHint, GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, Segmented, SectionTitle, StatusChip, Surface, SwitchRow, cx, drawButtonFor, useClickGuard } from './ui';
+import './boardPages.css';
 
 // ── Density ──────────────────────────────────────────────────────────────────
 
@@ -100,7 +101,8 @@ const GRID: Record<PagesDensity, string> = {
   // Big enough to read the art: two across beside the conversation on a laptop, three on a wide screen.
   '1': 'grid items-start gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))]',
   // 2 × 128 + gap fits a 320 px phone's content width (288 px); 360 px phones get two roomy columns.
-  '2': 'grid items-start gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(min(100%,128px),1fr))]'
+  // On a touch screen the cards are a little wider (.board-small-cards, boardPages.css).
+  '2': 'grid items-start gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(min(100%,128px),1fr))] board-small-cards'
 };
 
 /** A large card on a high-density desktop screen: the 480 px picture would be drawn soft. Phones and Save-Data keep it. */
@@ -516,7 +518,7 @@ export const PageCard: React.FC<{
         {select}
       </div>
 
-      <header className={cx('mt-1.5 flex min-w-0 items-center gap-1.5 px-0.5', compact && '[container-type:inline-size]')}>
+      <header className={cx('mt-1.5 flex min-w-0 items-center px-0.5', compact ? 'gap-1 [container-type:inline-size]' : 'gap-1.5')}>
         {compact ? (
           // "PAGE 12" as an overline where the card has room, "P12" where it has not; read as "Page 12" either way.
           <h4 className={cx('min-w-0 flex-1 truncate', OVERLINE)} title={chapterTitle ?? `Page ${page.n}`}>
@@ -734,8 +736,8 @@ export const CoverCard: React.FC<{
           />
         }
       />
-      <header className="mt-1.5 flex min-w-0 items-center gap-1.5 px-0.5">
-        <h4 className={compact ? cx('min-w-0 flex-1 truncate', OVERLINE) : 'min-w-0 truncate text-[13px] font-semibold text-[var(--ds-ink)]'}>Cover</h4>
+      <header className={cx('mt-1.5 flex min-w-0 items-center gap-1.5 px-0.5', compact && 'flex-wrap')}>
+        <h4 className={compact ? cx('flex-auto whitespace-nowrap', OVERLINE) : 'min-w-0 truncate text-[13px] font-semibold text-[var(--ds-ink)]'}>Cover</h4>
         {status !== 'planned' && status !== 'ready' && !compact && <StatusChip status={status} className="shrink-0" />}
         <span className="ml-auto flex shrink-0 items-center gap-1">
           <GhostButton size="xs" onClick={() => setDetails(!details)} aria-expanded={details} aria-label={compact ? 'Cover title and words' : 'Edit the title and words of the cover'} className={compact ? 'px-2' : undefined}>
