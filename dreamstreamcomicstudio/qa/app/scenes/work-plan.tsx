@@ -149,7 +149,7 @@ function WorkPlanScene() {
       <header className="mx-auto flex w-full min-w-0 max-w-3xl shrink-0 flex-col gap-2 px-4 pb-2 pt-4 sm:px-6">
         <p className={cn('m-0', OVERLINE)}>Director chat</p>
         <h1 id="work-plan-title" className={cn('m-0 text-[length:var(--ds-text-lg)]', HEADING)}>
-          Plan of work
+          What happens next
         </h1>
         <p className={cn('m-0 text-[length:var(--ds-text-sm)]', MUTED)}>
           {who === 'allowance' ? 'On DreamStream’s allowance: shares of the usage, never dollars.' : 'On an own key: dollars, and what the key has left.'}

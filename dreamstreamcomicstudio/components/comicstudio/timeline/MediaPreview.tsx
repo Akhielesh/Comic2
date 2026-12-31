@@ -88,8 +88,8 @@ const ROLE_LABEL: Record<MediaItem['role'], string> = {
   cover: 'Cover art',
   sheet: 'Character sheet',
   place: 'Place sheet',
-  style_option: 'Style option',
-  style_board: 'Style board',
+  style_option: 'Look',
+  style_board: 'Look picture',
   ref: 'Reference photo',
   attachment: 'Chat upload',
   inbox: 'Upload',
@@ -177,11 +177,11 @@ export const MediaPreview: React.FC<MediaPreviewProps> = ({ studio, doc, items, 
   };
   const drawnPages = pages.filter((p) => p.render.status === 'ready' && !!p.render.asset).length;
   const setBoard = (confirmed = false) => {
-    // A new style board changes what every page is drawn from: say what goes out of date first.
+    // A new picture for the look changes what every page is drawn from: say what goes out of date first.
     if (drawnPages && !confirmed) return setBoardConfirm(true);
     setBoardConfirm(false);
-    edit.commit([{ op: 'style', patch: { board: item.asset } }], 'Style board set', { label: 'Set the style board' });
-    setNote(drawnPages ? 'This is the style board now. Drawn pages show as out of date until redrawn in the new style (their art stays).' : 'This is the style board now — new drawings follow it.');
+    edit.commit([{ op: 'style', patch: { board: item.asset } }], 'The look follows this picture now', { label: 'Change the look' });
+    setNote(`New drawings follow this picture now.${drawnPages ? ' Drawn pages keep their old look until you draw them again.' : ''}`);
   };
   const download = async () => {
     const signed = studio.urlFor(item.asset);
@@ -285,12 +285,12 @@ export const MediaPreview: React.FC<MediaPreviewProps> = ({ studio, doc, items, 
       {boardConfirm && (
         <div role="alert" className={`rounded-xl border p-3 text-[12.5px] text-[var(--ds-ink)] ${STATUS_SURFACE.attention}`}>
           <p>
-            A new style board marks {drawnPages === 1 ? 'the drawn page' : `all ${drawnPages} drawn pages`} out of date — their art stays as it is, and only a redraw (paid, quoted) would
-            restyle them.
+            {drawnPages === 1 ? 'The drawn page keeps its' : `All ${drawnPages} drawn pages keep their`} old look and {drawnPages === 1 ? 'reads' : 'read'} as out of date. Nothing is drawn again until you
+            ask, and you see the price first.
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" className={primary} onClick={() => setBoard(true)}>
-              Set it anyway · Free
+              Match it
             </button>
             <button type="button" className={btn} onClick={() => setBoardConfirm(false)}>
               Cancel
@@ -349,10 +349,10 @@ export const MediaPreview: React.FC<MediaPreviewProps> = ({ studio, doc, items, 
             </>
           )}
           <div className="flex flex-wrap gap-2">
-            {/* A panel picture or overlay is not page art: as the style board every later drawing would follow it. */}
+            {/* A panel picture or overlay is not page art: as the look’s picture every later drawing would follow it. */}
             {item.role !== 'deleted_page' && item.role !== 'style_board' && !item.panelSource && (
               <button type="button" className={btn} disabled={doc.style.board?.path === item.path} onClick={() => setBoard()}>
-                Set as style board
+                Match the look to this picture
               </button>
             )}
             {item.canStar && (

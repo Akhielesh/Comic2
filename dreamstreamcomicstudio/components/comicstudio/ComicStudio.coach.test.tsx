@@ -1,5 +1,5 @@
 // The first-comic coach in the studio shell (fn-coach, docs/features/first-comic-coach.md): a first comic gets the trail
-// line under the header (under the stage strip from 768 px, right under the header on a phone), Skip turns it off for the
+// line under the header (under the stage strip from 768 px; right under the header on a phone's board), Skip turns it off for the
 // account (focus goes on to the studio's work), and nobody else sees it. The balloon tip, whose moment is inside the page
 // editor (a full-screen dialog over this row), goes to the editor through its context, never to the row. The Studio
 // guide opens inside the comic.
@@ -96,8 +96,10 @@ describe('the first-comic coach in the studio', () => {
     expect(screen.queryByTestId('editor-tip')).toBeNull();
   });
 
-  it('sits right under the header on a phone (the strip lives in the board there)', () => {
+  it('says nothing beside a phone’s chat, and sits right under the header with the board (the strip lives in the board there)', () => {
     mountAt(PHONE, true);
+    expect(coachLine()).toBeNull();
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Studio views' })).getByRole('button', { name: /^Board/ }));
     const line = coachLine();
     expect(line).not.toBeNull();
     const header = document.querySelector('header[data-header]')!;

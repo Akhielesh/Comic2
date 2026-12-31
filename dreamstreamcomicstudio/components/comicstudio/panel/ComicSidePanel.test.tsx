@@ -173,7 +173,7 @@ describe('keyboard, focus order and the phone drawer', () => {
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     // One tab stop for the board (roving focus): only the open tab is in the tab order.
-    expect(names.filter((n) => ['Story', 'Cast', 'Style', 'Read'].includes(n ?? ''))).toEqual([]);
+    expect(names.filter((n) => ['Story', 'Cast', 'Look', 'Read'].includes(n ?? ''))).toEqual([]);
   });
 
   it('inside a comic it says nothing the header and the status row already say: no title, stage, next step or second way back', () => {

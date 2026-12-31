@@ -432,7 +432,7 @@ describe('corrections (free, through the sanitizers)', () => {
   it('the Director hears the LOOK line and corrects a line for free; with the flag off it has neither tool', async () => {
     const ctx = await readDoc();
     const line = styleSamplesLine(ctx.session.doc, { readPrice: '≈$0.01' });
-    expect(line).toMatch(/^STYLE_SAMPLES: led by their own drawings \(2 in Style, exactly like theirs\)/);
+    expect(line).toMatch(/^STYLE_SAMPLES: led by their own drawings \(2 in Look, exactly like theirs\)/);
     expect(line).toContain(`LOOK (learned from their drawings; they correct it with edit_style_trait, free): ${profileLine(ctx.session.doc.style.profile, ctx.session.doc.style.tune)}`);
     const tools = new Map<string, DirectorTool>(buildDirectorTools(ctx, createDirectorTurn({ userText: 'the lines are thinner' })).map((t) => [t.spec.function.name, t]));
     expect(tools.has('read_style')).toBe(true);

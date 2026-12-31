@@ -13,6 +13,7 @@ import { newSession, plannedDoc, testContext } from './orchestrator.fakes.js';
 import { analyzePageRender } from './vision.js';
 import { checkRenderSafety, onRenderVerdict } from './safety/index.js';
 import { castOpsForUncast, findUncastBeings } from './castScan.js';
+import { proposeWorkPlan } from './workPlan.js';
 import { StudioError } from './types.js';
 
 vi.mock('./vision.js', async (importOriginal) => {
@@ -248,6 +249,18 @@ describe('trying a waiting wait (the next request for the comic)', () => {
     expect(await tryOutageWaits(ctx, { caps: PAID_CAPS })).toBe(1);
     await ctx.settled();
     expect(outageOf(session.doc).wait!.state).toBe('started');
+  });
+
+  it('the Book card, up until the comic is drawn, never holds a wait back; what the wait draws leaves the card', async () => {
+    const { session, ctx, health, card } = await pausedComic();
+    await startAction(ctx, { type: 'outage_wait', cardId: card.id }, UI);
+    const book = await proposeWorkPlan(ctx, 'book', { origin: 'job', minSteps: 1 });
+    expect(book.ok).toBe(true);
+    health.forceRoute('openrouter', ROUTE_MODEL, 'ok');
+    expect(await tryOutageWaits(ctx, { caps: PAID_CAPS })).toBe(1);
+    await ctx.settled();
+    expect(outageOf(session.doc).wait!.state).toBe('started');
+    expect(ctx.imagesFake.calls.length).toBeGreaterThan(0);
   });
 
   it('the person asking for the same work now stops the wait (it never runs twice)', async () => {

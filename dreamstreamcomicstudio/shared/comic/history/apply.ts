@@ -241,7 +241,7 @@ const mergePlace = (cur: Place, ver: Place, ctx: Ctx, doc: ComicDoc): Place => {
 };
 
 const mergeOption = (cur: StyleOption, ver: StyleOption, ctx: Ctx): StyleOption => {
-  const render = mergeRender(cur.render, ver.render, ctx, { key: renderTargetKey({ kind: 'style_option', id: cur.id }), label: 'Style option' });
+  const render = mergeRender(cur.render, ver.render, ctx, { key: renderTargetKey({ kind: 'style_option', id: cur.id }), label: 'Look' });
   return { ...ver, id: cur.id, render };
 };
 
@@ -297,8 +297,8 @@ const mergeStyle = (cur: StyleBible, ver: Omit<StyleBible, 'options'>): StyleBib
 
 const mergeCover = (cur: Cover, ver: Cover, part: RestorePart, ctx: Ctx): Cover => {
   const where = { key: 'cover', label: 'Cover' };
-  // PUB-1: the kicker and badge are cover words too; `source` (a cover cut from the book) travels with the art.
-  const TEXT_KEYS = ['title', 'tagline', 'direction', 'titleStyle', 'kicker', 'badge'] as const;
+  // PUB-1: the kicker, badge and byline are cover words too; `source` (a cover cut from the book) travels with the art.
+  const TEXT_KEYS = ['title', 'tagline', 'direction', 'titleStyle', 'kicker', 'badge', 'byline'] as const;
   if (part === 'text') {
     const out = { ...cur } as Record<string, unknown>;
     for (const k of TEXT_KEYS) {
@@ -706,7 +706,7 @@ const pathHomes = (doc: ComicDoc): Map<string, { asset: AssetRef; key: string; l
     r.history.forEach((v) => add(v, key, label));
   };
   doc.style.options.forEach((o) => render(o.render, { kind: 'style_option', id: o.id }));
-  add(doc.style.board, 'style_board', 'Style board');
+  add(doc.style.board, 'style_board', 'Look picture');
   doc.style.refs.forEach((r) => add(r, 'ref:style', 'Style reference'));
   doc.cast.forEach((c) => {
     render(c.sheet, { kind: 'sheet', id: c.id });

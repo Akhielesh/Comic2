@@ -44,7 +44,7 @@ describe('count', () => {
     expect(est.imageCount).toBe(5);
     const images = estimateJobs([{ kind: 'style_option', count: 5 }], doc.settings.quality, { byok: false }).usd;
     expect(est.usd).toBeCloseTo(images + styleDirectionsUsd(false), 4);
-    expect(est.lines.map((l) => l.label)).toEqual(['style options', 'style directions']);
+    expect(est.lines.map((l) => l.label)).toEqual(['looks', 'choosing the looks']);
 
     const session = newSession(doc);
     const ctx = testContext(session);
@@ -81,7 +81,7 @@ describe('presetIds and directions', () => {
     const doc = freshDoc();
     const est = estimateSpendAction(doc, { type: 'render_style_options', presetIds: ['noir-ink', 'woodcut'] }, false);
     expect(est.imageCount).toBe(2);
-    expect(est.lines.some((l) => l.label === 'style directions')).toBe(false);
+    expect(est.lines.some((l) => l.label === 'choosing the looks')).toBe(false);
     const session = newSession(doc);
     const ctx = testContext(session);
     await runAction(ctx, { type: 'render_style_options', presetIds: ['noir-ink', 'woodcut'] }, { confirmed: true });
@@ -137,7 +137,7 @@ describe('gate copy', () => {
   it('count only: "Draw 3 looks picked for your story?"', async () => {
     const gate = await gateOf({ type: 'render_style_options', count: 3 });
     expect(gate.title).toBe('Draw 3 looks picked for your story?');
-    expect(gate.summary.startsWith('3 looks picked for your story on ')).toBe(true);
+    expect(gate.summary.startsWith('3 looks picked for your story · ')).toBe(true);
     expect((await gateOf({ type: 'render_style_options' })).title).toBe('Draw 3 looks picked for your story?');
   });
 
@@ -151,7 +151,7 @@ describe('gate copy', () => {
       ]
     });
     expect(gate.title).toBe('Draw 3 looks of your comic?');
-    expect(gate.summary.startsWith('3 looks: Ink wash, Riso and Noir ink on ')).toBe(true);
+    expect(gate.summary.startsWith('3 looks: Ink wash, Riso and Noir ink · ')).toBe(true);
     expect((await gateOf({ type: 'render_style_options', presetIds: ['woodcut'] })).title).toBe('Draw 1 look of your comic?');
   });
 });

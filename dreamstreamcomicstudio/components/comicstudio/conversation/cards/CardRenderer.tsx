@@ -38,7 +38,7 @@ import { RendersCard } from './RendersCard';
 import { SettledCardView } from './SettledCard';
 import { StyleChoiceCard } from './StyleChoiceCard';
 import { stopsSequence } from './useAction';
-import { WorkPlanCard } from './WorkPlanCard';
+import { canShowBookAgain, ShowMyBook, WorkPlanCard } from './WorkPlanCard';
 
 /** Card types this renderer handles itself (the original seven plus `recap`, the live agent's `conflict`, the Director's
  *  `draft_offer` and its `work_plan`); the rest come from the registry. */
@@ -134,6 +134,15 @@ export const CardRenderer: React.FC<{ card: Card; studio: ComicStudioController;
     const own = CARD_TYPES.includes(card.type) ? undefined : registeredCard((card as { type: string }).type)?.settledSummary;
     // A type this client does not know still reads one quiet line ("Earlier card"), never silent, never interactive.
     body = <SettledCardView card={card} settle={settle!} studio={studio} own={own} takeFocus={focusOnSettle.current} onReopen={fold.reopen} />;
+    // "Not now" is never the end of the book: its line keeps one free way back to the card.
+    if (card.type === 'work_plan' && canShowBookAgain(card, studio.doc)) {
+      body = (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          {body}
+          <ShowMyBook studio={studio} />
+        </div>
+      );
+    }
   } else {
     switch (card.type) {
       case 'options':
@@ -152,7 +161,8 @@ export const CardRenderer: React.FC<{ card: Card; studio: ComicStudioController;
         body = <GateCard card={card} studio={studio} message={message || messageOf(studio.doc, card.id)} />;
         break;
       case 'renders':
-        body = <RendersCard card={card} studio={studio} />;
+        // The message says how the run went and when: the card repeats neither (pictures, and marks on pages to look at).
+        body = <RendersCard card={card} studio={studio} message={message || messageOf(studio.doc, card.id)} />;
         break;
       case 'notice':
         // The message's time lets the card retire paid chips its page has been re-checked past.

@@ -40,19 +40,26 @@ describe('NextStepChips — the live queue', () => {
     expect(screen.queryByRole('group', { name: 'Next steps' })).toBeNull();
   });
 
-  it('while a run holds the turn and nothing was sent, the newest reply’s chips stay: a text chip queues, an action chip waits, a client chip stays live', () => {
+  it('while a run holds the turn and nothing was sent, the newest reply’s chips stay: a text chip queues, an action chip waits', () => {
     const studio = makeFakeStudio({ doc: makeSampleDoc({ conversation: conversation.slice(0, 2) }), busy: true, turnLocked: true, queue: [] });
     render(<ConversationPane studio={studio} />);
     const text = chips().getByRole('button', { name: 'Make the hero braver' });
     expect(text).toBeEnabled();
-    expect(text).toHaveAttribute('title', 'Adds to Up next. The director reads it when it finishes this step');
+    expect(text).toHaveAttribute('title', 'Adds to Up next. The Director reads it after this step.');
     expect(chips().getByRole('button', { name: /Make the cover/ })).toBeDisabled();
-    expect(chips().getByRole('button', { name: /Read it/ })).toBeEnabled();
     // The tap runs the step (runNextStep → send(), which queues it while the turn is locked); the row then reads what
     // was chosen (Q-SETTLE).
     fireEvent.click(text);
     expect(studio.runNextStep).toHaveBeenCalledWith({ label: 'Make the hero braver', say: 'Make the hero braver' });
     expect(screen.getByRole('group', { name: 'Next steps' }).textContent).toBe('You chose: Make the hero braver');
+  });
+
+  it('a chip that only shows something stays live while a run holds the turn', () => {
+    const [ask, reply] = conversation;
+    const steps = [reply.nextSteps![2], reply.nextSteps![1]];
+    render(<ConversationPane studio={makeFakeStudio({ doc: makeSampleDoc({ conversation: [ask, { ...reply, nextSteps: steps }] }), busy: true, turnLocked: true, queue: [] })} />);
+    expect(chips().getByRole('button', { name: 'Read it' })).toBeEnabled();
+    expect(chips().getByRole('button', { name: /Make the cover/ })).toBeDisabled();
   });
 
   it('without the queue the chips stay hidden while the director works (today’s behaviour)', () => {

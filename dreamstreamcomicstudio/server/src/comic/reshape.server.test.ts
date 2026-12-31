@@ -1,13 +1,15 @@
 // @vitest-environment node
 // reshape_book (docs/features/comic-studio-v4.md § Reshape the book), through the Director's tool. Fakes only.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { emptyRender, pageSpecHash, type ComicDoc, type Page } from '../../../shared/comic/doc.js';
+import { emptyRender, pageSpecHash, type Card, type ComicDoc, type Page } from '../../../shared/comic/doc.js';
 import { applyOps, type DocOp } from '../../../shared/comic/ops.js';
-import { planPages, sanitizePatchOps } from './jobs.js';
+import { writeAgainOf } from '../../../shared/comic/planAsk.js';
+import { planPages, runAction, sanitizePatchOps } from './jobs.js';
 import { newSession, plannedDoc, scriptedLlm, testContext } from './orchestrator.fakes.js';
 import { buildTurnToolset, createDirectorTurn } from './tools.js';
 import { toolGroups } from './tools/index.js';
 import type { LlmRequest } from './types.js';
+import { offerForReply } from './workPlan.js';
 
 const panels = (n: number, count = 3): Page['panels'] => Array.from({ length: count }, (_, i) => ({ id: `pn_${n}_${i}`, n: i + 1, size: 'medium', shot: 'medium', action: `Maya passes stall ${n}.${i + 1}.`, castIds: [], lines: [] }));
 const book = (count: number, drawnTo = 0): ComicDoc => {
@@ -89,6 +91,7 @@ describe('make it longer', () => {
     const t = scene(book(4, 3), 'make it longer, 6 pages', [written([5, 6])]);
     const ids = ['pg_1', 'pg_2', 'pg_3', 'pg_4'];
     const before = bytes(t.session.doc.pages, ids);
+    const was = t.session.doc;
     const reply = await t.tool()!.execute({ pages: 6, what: 'They reach the lighthouse.' });
     expect(t.llm.calls).toHaveLength(1);
     expect(t.asked()).toContain('TASK: Write the new pages 5, 6.');
@@ -100,11 +103,16 @@ describe('make it longer', () => {
     expect(bytes(doc.pages, ids)).toEqual(before);
     expect(doc.pages[5].summary).toBe('New beat 6.');
     expect(reply).toContain('Added pages 5–6. The comic has 6 pages now. Every other page is exactly as it was.');
-    // Nothing is drawn: one approval, for page 4 and the two new ones.
+    // Nothing is drawn: one approval, for page 4 and the two new ones, on the Book card this reply ends on.
     expect(doc.planStatus).toBe('draft');
-    expect(doc.gate).toMatchObject({ status: 'open', reason: 'plan_review', action: { type: 'render_pages', pageIds: ['pg_4', doc.pages[4].id, doc.pages[5].id] } });
     expect(doc.pages.slice(3).every((p) => p.render.status === 'none')).toBe(true);
-    expect(t.turn.gated).toBe(true);
+    expect(doc.gate ?? null).toBeNull();
+    const offer = await offerForReply(t.ctx, { before: was, cards: t.turn.cards, planned: t.turn.plannedThisTurn });
+    expect(offer.state).toBe('offered');
+    t.session.commit(offer.ops);
+    expect(t.session.doc.workPlan).toMatchObject({ kind: 'book', status: 'proposed' });
+    expect(t.session.doc.workPlan!.steps.find((s) => s.kind === 'pages')).toMatchObject({ count: 3 });
+    expect(t.ctx.imagesFake.calls).toHaveLength(0);
   });
 
   it('puts them where they were asked for', async () => {
@@ -140,12 +148,24 @@ describe('make it shorter', () => {
   it('brings undrawn pages together; what is taken out goes to Media → Deleted and drawn pages stay', async () => {
     const t = scene(book(6, 2), 'cut it to 5 pages', [written([3, 4, 5])]);
     const before = bytes(t.session.doc.pages, ['pg_1', 'pg_2']);
-    const reply = await t.tool()!.execute({ pages: 5 });
+    // Every page still to be drawn is written again, so it waits on its one button. Nothing is written or spent yet.
+    const asked = await t.tool()!.execute({ pages: 5 });
+    expect(asked).toMatch(/^Not written yet/);
+    expect(t.llm.calls).toHaveLength(0);
+    expect(t.session.doc.pages).toHaveLength(6);
+    expect(t.turn).toMatchObject({ gated: true, outcome: 'gated', paidText: 0 });
+    const card = t.turn.cards.find((c) => writeAgainOf(c)) as Extract<Card, { type: 'notice' }>;
+    expect(card.text).toBe('This writes pages 3, 4, 5 and 6 again, so your comic is 5 pages. Pages 1 and 2 stay exactly as drawn. I keep the old ones, so you can bring them back for free.');
+    expect(card.fixes![0].label).toBe('Make it 5 pages');
+    await runAction(t.ctx, writeAgainOf(card)!, { confirmed: true, origin: 'user' });
+    const reply = t.session.doc.conversation.at(-1)!.text;
     expect(t.asked()).toContain('this beat has lost its page');
     expect(t.session.doc.pages).toHaveLength(5);
     expect(bytes(t.session.doc.pages, ['pg_1', 'pg_2'])).toEqual(before);
     expect(t.session.doc.trash).toHaveLength(1);
     expect(reply).toContain('Media → Deleted');
+    expect(reply).toContain('This replaced your 6-page plan. I kept it.');
+    expect(t.session.doc.keptPlan).toMatchObject({ pageCount: 6 });
   });
 
   it('never drops a drawn page: it says how short the comic can be, and spends nothing', async () => {

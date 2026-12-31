@@ -5,6 +5,9 @@
 // a tablet or a desktop it opens inline (Collapse, rising in, at once under reduced motion). The reply's rating shares
 // the row (`aside`).
 //
+// One or two changes are the line itself ("Now 8 pages · Undo"): no "Changed 2 things" to open first. More of them, a
+// drawing or a step that couldn’t finish keep the row and its Details.
+//
 // Every state is read from the live doc on each render (shared/comic/receipt.ts receiptItemState) and again at the
 // press, so an Undo never lands on something changed since: the item then says so instead. Undo and Redo are free,
 // undoable patches (the studio's own Undo takes a press back); "Keep the previous version" is the free restore_render.
@@ -77,9 +80,11 @@ interface ItemProps {
   voice: Voice;
   /** Say this on the Details' polite status line (a press's outcome). */
   announce: (text: string) => void;
+  /** On the receipt's own line (one or two changes): the change and its button, without the place it belongs to. */
+  inline?: boolean;
 }
 
-const ReceiptItemRow: React.FC<ItemProps> = ({ item, doc, studio, voice, announce }) => {
+const ReceiptItemRow: React.FC<ItemProps> = ({ item, doc, studio, voice, announce, inline }) => {
   const say = (text: string) => plainCopy(text, voice);
   const state = receiptItemState(doc, item);
   const action = ACTION_OF(state);
@@ -119,18 +124,22 @@ const ReceiptItemRow: React.FC<ItemProps> = ({ item, doc, studio, voice, announc
   const name = `${item.target} · ${item.label}`;
   const actionLabel = action === 'undo' ? 'Undo' : action === 'redo' ? 'Redo' : 'Keep the previous version';
   return (
-    <li className="min-w-0 py-1.5" data-receipt-item={item.id} data-state={state}>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <p className="m-0 min-w-0 flex-1 basis-48 text-[13.5px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">
-          <span className="font-medium">{item.target}</span>
-          <span className={MUTED}> · </span>
+    <li className={inline ? 'flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5' : 'min-w-0 py-1.5'} data-receipt-item={item.id} data-state={state}>
+      <div className={inline ? 'flex min-w-0 max-w-full items-center gap-0.5' : 'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1'}>
+        <p className={cn('m-0 min-w-0 leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]', inline ? 'text-[12.5px]' : 'flex-1 basis-48 text-[13.5px]')}>
+          {!inline && (
+            <>
+              <span className="font-medium">{item.target}</span>
+              <span className={MUTED}> · </span>
+            </>
+          )}
           <span>{item.label}</span>
         </p>
         {action && (
           <Button
             size="sm"
             variant="ghost"
-            className={cn('-me-2 shrink-0', DENSITY.coarse)}
+            className={cn('shrink-0', !inline && '-me-2', DENSITY.coarse)}
             aria-label={`${say(actionLabel)}: ${name}`}
             onClick={press}
           >
@@ -144,6 +153,28 @@ const ReceiptItemRow: React.FC<ItemProps> = ({ item, doc, studio, voice, announc
         </p>
       )}
     </li>
+  );
+};
+
+/** The changes that fit on the line itself: one or two, none of them a drawing, and no step that couldn’t finish. */
+const onTheLine = (receipt: Receipt): boolean =>
+  receipt.items.length > 0 && receipt.items.length <= 2 && !receipt.more && receipt.items.every((i) => !i.draw) && (receipt.steps || []).every((s) => s.ok);
+
+/** One or two changes, each with its own Undo, sharing the line with the reply's other actions. */
+const ReceiptInline: React.FC<{ receipt: Receipt; studio: Studio; voice: Voice; doc: ComicDoc }> = ({ receipt, studio, voice, doc }) => {
+  const [said, setSaid] = useState('');
+  const announce = (text: string) => setSaid((prev) => (prev === text ? `${text}\u00a0` : text));
+  return (
+    <>
+      <ul aria-label={plainCopy('What changed', voice)} data-receipt-inline="" className="m-0 flex min-w-0 list-none flex-wrap items-center gap-x-3 gap-y-0.5 p-0">
+        {receipt.items.map((item) => (
+          <ReceiptItemRow key={item.id} item={item} doc={doc} studio={studio} voice={voice} announce={announce} inline />
+        ))}
+      </ul>
+      <p role="status" className="sr-only">
+        {said}
+      </p>
+    </>
   );
 };
 
@@ -202,6 +233,15 @@ export const ReceiptRow: React.FC<ReceiptRowProps> = ({ msg, studio, voice, phon
   const { changed, failed } = receiptHeadline(msg.receipt);
   const doc = studio.doc;
   if (!doc || (!changed && !failed)) return aside ? <>{aside}</> : null;
+  if (onTheLine(msg.receipt))
+    return (
+      <div className="min-w-0" data-receipt-row={msg.id}>
+        <div data-receipt-line="" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 [&>[data-reply-rating=noting]]:basis-full">
+          <ReceiptInline receipt={msg.receipt} studio={studio} voice={voice} doc={doc} />
+          {aside}
+        </div>
+      </div>
+    );
   const toggle = say(open && !phone ? 'Hide' : 'Details');
   return (
     <div className="min-w-0" data-receipt-row={msg.id}>

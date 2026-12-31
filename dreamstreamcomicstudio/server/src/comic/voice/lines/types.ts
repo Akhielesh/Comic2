@@ -14,6 +14,8 @@ export type LineKey =
   | 'gate_redraw'
   | 'gate_no_intent'
   | 'gate_stale'
+  /** The price holds something the button did not name ({added}: "the cover", "3 character pictures"). */
+  | 'gate_added'
   | 'gate_ready'
   | 'plan_ready'
   | 'plan_next'
@@ -30,7 +32,8 @@ export type LineKey =
   | 'companions'
   | 'drawing_now'
   | 'approve_price'
-  | 'done'
+  /** More than two changes: how many, with the receipt under the reply listing them. */
+  | 'many_changes'
   | 'couldnt_err'
   | 'couldnt'
   | 'phase_story'

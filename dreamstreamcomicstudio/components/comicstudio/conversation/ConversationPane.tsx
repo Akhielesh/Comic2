@@ -1,6 +1,10 @@
 // The conversation column: messages + live cards, the activity line and the docked
 // composer. Auto-scrolls while the user is at the bottom; if they scrolled up to read,
-// new content waits behind a "Jump to latest" button instead of yanking them down.
+// new content waits behind a "Jump to latest" button instead of yanking them down, and the button
+// says what arrived ("Your pages are ready", runNews.ts).
+// An answer taller than the view is read from its first line: once that line reaches the top it stays there, and the
+// person scrolls on (§ One calm reply). Only a new answer lands so, and once: a comic opened again starts at the latest.
+// Sending a message, or a tap here that starts paid work, brings the chat back to the latest.
 // Words, the composer and the mark beside them share one centred measure; cards of pictures grow past it evenly
 // (measure.ts). The list fades out at both edges, and the button sits where it has faded, never over a line.
 //
@@ -30,6 +34,7 @@ import type { ComicStudioController } from '../useStudio';
 import { conversationEntries } from '../studioReducer';
 import { useVisitFrom } from './useVisitFrom';
 import { ActivityLine, ellipsize } from './ActivityLine';
+import { RunAnnouncer } from './RunAnnouncer';
 import { DirectorDraftControl } from './DirectorDraftControl';
 import { QueuedMessages } from './QueuedMessages';
 import { composeInStudio } from './composerBus';
@@ -45,10 +50,22 @@ import { AgentThinking } from '../../studio/kit/streamMotion';
 import { subscribeKeyboardInset } from '../mobile/useKeyboardInset';
 import type { ActivityItem } from '../types';
 import { cx } from './ui';
+import { isSpendAction, type StudioAction } from '../../../shared/comic/ops';
+import type { NextStep } from '../../../shared/comic/doc';
+import { newsWords, runOfMessage } from './runNews';
+import { revealApproval } from './revealApproval';
 import { prefersReducedMotion } from '../../ds/useReducedMotion';
 import { useVoice } from '../voice/useVoice';
 
 const NEAR_BOTTOM_PX = 96;
+/** The air above an answer's first line when it is held at the top (past the log's soft edge, measure.ts logFade). */
+const FIRST_LINE_GAP_PX = 32;
+/** The longest a smooth scroll to the latest takes. */
+const TRAVEL_MS = 1000;
+
+/** A tap that starts, or carries on, work that costs: the chat follows it. */
+const startsPaidWork = (action: StudioAction): boolean =>
+  isSpendAction(action) || action.type === 'approve_gate' || action.type === 'approve_work_plan' || action.type === 'resume_work_plan';
 
 /**
  * The one live line while the reply is on its way (work-receipts.md): what the Director is doing right now ("Updating
@@ -249,7 +266,26 @@ export const ConversationRows: React.FC<{
   );
 };
 
-export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, replaceList, aboveComposer, className, insetBottom = true, composerApiRef, onViewActivity, initialIdea, onInitialIdeaConsumed, revealApiRef }) => {
+export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio: given, replaceList, aboveComposer, className, insetBottom = true, composerApiRef, onViewActivity, initialIdea, onInitialIdeaConsumed, revealApiRef }) => {
+  // Every row of the chat acts through this: a tap that starts paid work brings the chat back to the latest first, so the
+  // run and its result arrive in view.
+  const followRef = useRef<() => void>(() => undefined);
+  const { act: givenAct, runNextStep: givenStep } = given;
+  const act = useCallback<typeof givenAct>(
+    (action) => {
+      if (startsPaidWork(action)) followRef.current();
+      return givenAct(action);
+    },
+    [givenAct]
+  );
+  const runNextStep = useCallback(
+    (step: NextStep) => {
+      if (step?.action && startsPaidWork(step.action)) followRef.current();
+      return givenStep(step);
+    },
+    [givenStep]
+  );
+  const studio = useMemo(() => ({ ...given, act, runNextStep }), [given, act, runNextStep]);
   const { doc, drafts, pendingMessage, messageBusy } = studio;
   // The young and simple voices start from three picture starters (KID-3, EmptyConversation `pictures`).
   const { voice } = useVoice(studio);
@@ -266,6 +302,11 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
     [composerApiRef]
   );
   const pinnedRef = useRef(true);
+  const lastReplyRef = useRef<string | null>(null);
+  /** Where an answer was put with its first line at the top: our own scroll there never counts as "at the bottom". */
+  const heldAt = useRef<number | null>(null);
+  /** Until when the chat may still be scrolling itself to the latest (0: it isn't). The person's own scroll ends it. */
+  const travelUntil = useRef(0);
   const [pinned, setPinned] = useState(true);
   /** Something is scrolled past the top edge (it fades there instead of being cut through). */
   const [scrolled, setScrolled] = useState(false);
@@ -280,9 +321,50 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
   const scrollToBottom = useCallback((smooth = false) => {
     const el = scrollRef.current;
     if (!el) return;
-    if (smooth && typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
-    else el.scrollTop = el.scrollHeight;
+    if (smooth && typeof el.scrollTo === 'function') {
+      travelUntil.current = Date.now() + TRAVEL_MS;
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    } else el.scrollTop = el.scrollHeight;
+    heldAt.current = null;
     pinnedRef.current = true;
+    setPinned(true);
+  }, []);
+
+  followRef.current = () => scrollToBottom(!prefersReducedMotion());
+
+  const endTravel = () => {
+    travelUntil.current = 0;
+  };
+  /** Answers that never land by themselves (again): the ones already here when the comic opened, and each one once. */
+  const landed = useRef<{ comic?: string; ids: Set<string> }>({ ids: new Set() });
+  if (doc && landed.current.comic !== doc.id) landed.current = { comic: doc.id, ids: new Set(doc.conversation.map((m) => m.id)) };
+
+  /** Keeps a pinned chat on the latest; an answer that no longer fits the view is held at its first line instead. */
+  const stick = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (!pinnedRef.current) {
+      // Held at an answer's first line while more of it lands below: the arrow shows once there is something to go to.
+      if (heldAt.current !== null) setPinned(el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX);
+      return;
+    }
+    const id = lastReplyRef.current;
+    if (id && el.clientHeight > 0 && !landed.current.ids.has(id)) {
+      const replies = contentRef.current?.querySelectorAll<HTMLElement>('[data-reply]');
+      const newest = replies?.[replies.length - 1];
+      const row = newest?.dataset.reply === id ? newest : undefined;
+      const top = row ? row.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - FIRST_LINE_GAP_PX : -1;
+      const bottom = el.scrollHeight - el.clientHeight;
+      if (row && bottom > top + 1) {
+        landed.current.ids.add(id);
+        el.scrollTop = Math.max(0, top);
+        heldAt.current = el.scrollTop;
+        pinnedRef.current = false;
+        setPinned(bottom - el.scrollTop < NEAR_BOTTOM_PX);
+        return;
+      }
+    }
+    el.scrollTop = el.scrollHeight;
     setPinned(true);
   }, []);
 
@@ -290,10 +372,41 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
     const el = scrollRef.current;
     if (!el) return;
     const near = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
-    pinnedRef.current = near;
+    // On its way to the latest by itself (a smooth scroll): passing older messages is not the person reading them.
+    if (!near && Date.now() < travelUntil.current) return;
+    travelUntil.current = 0;
+    const held = heldAt.current !== null && Math.abs(el.scrollTop - heldAt.current) < 2;
+    if (!held) heldAt.current = null;
+    pinnedRef.current = near && !held;
     setPinned(near);
     setScrolled(el.scrollTop > 4);
   };
+
+  // What arrived while the person reads further up: the arrow says it. A run that was drawing and is done now counts too
+  // (its message is rewritten in place). Back at the latest, or once they are there, it is a plain arrow again.
+  const lastMsg = lastEntry?.msg;
+  lastReplyRef.current = lastMsg?.role === 'assistant' ? lastMsg.id : null;
+  const lastRun = useMemo(() => runOfMessage(doc, lastMsg), [doc, lastMsg]);
+  const seen = useRef<{ comic?: string; id?: string; drawing: boolean }>({ drawing: false });
+  const [news, setNews] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    const before = seen.current;
+    const drawing = !!lastRun?.busy;
+    seen.current = { comic: doc?.id, id: lastMsg?.id, drawing };
+    if (!lastMsg || before.comic !== doc?.id) {
+      setNews(null);
+      return;
+    }
+    const same = before.id === lastMsg.id;
+    // The result of a run is something new to read, also in a message that was here when the comic opened.
+    const ended = same && before.drawing && !drawing;
+    if (ended && heldAt.current === null) landed.current.ids.delete(lastMsg.id);
+    if (pinned) {
+      setNews(null);
+      if (ended) stick();
+    } else if (ended ? heldAt.current === null : !same && lastMsg.role === 'assistant' && !drawing) setNews(newsWords(doc, lastMsg));
+    else if (!same) setNews(null);
+  }, [doc, lastMsg, lastRun, pinned, stick]);
 
   const draftLength = Object.values(drafts).reduce((n, t) => n + t.length, 0);
   const lastCards = lastEntry?.msg.cards?.length || 0;
@@ -302,8 +415,8 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
   // Stick to the bottom while pinned. The empty state is a welcome, not a log: it starts at the top
   // (scrolling it "to the bottom" hid the heading on short phones — visualqa P2-1).
   useLayoutEffect(() => {
-    if (pinnedRef.current && !isEmpty) scrollToBottom();
-  }, [signature, scrollToBottom, isEmpty]);
+    if (pinnedRef.current && !isEmpty) stick();
+  }, [signature, stick, isEmpty]);
 
   // The keyboard opening/closing resizes the log: keep a pinned conversation on the latest message.
   // Subscribed directly (it also keeps --app-h/--kb written while the pane is mounted): re-rendering
@@ -313,9 +426,9 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
   useEffect(
     () =>
       subscribeKeyboardInset(() => {
-        if (pinnedRef.current && !isEmptyRef.current) scrollToBottom();
+        if (!isEmptyRef.current) stick();
       }),
-    [scrollToBottom]
+    [stick]
   );
 
   // Sending always brings the conversation back to the latest.
@@ -329,11 +442,11 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
     const content = contentRef.current;
     if (!content || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
-      if (pinnedRef.current && !isEmptyRef.current && scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      if (!isEmptyRef.current) stick();
     });
     ro.observe(content);
     return () => ro.disconnect();
-  }, [replaceList]);
+  }, [replaceList, stick]);
 
   // Back from the board view (mobile): land at the latest message.
   useEffect(() => {
@@ -347,15 +460,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
       reveal: (target) => {
         const root = sectionRef.current;
         if (!root) return;
-        if (target === 'approval') {
-          const cards = root.querySelectorAll<HTMLElement>('[data-approval-open]');
-          const card = cards[cards.length - 1];
-          if (card) {
-            if (typeof card.scrollIntoView === 'function') card.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
-            card.focus({ preventScroll: true });
-            return;
-          }
-        }
+        if (target === 'approval' && revealApproval(root)) return;
         scrollToBottom(!prefersReducedMotion());
         root.querySelector<HTMLElement>('[data-draft-control]')?.focus({ preventScroll: true });
       }
@@ -383,6 +488,8 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
         <div
           ref={scrollRef}
           onScroll={onScroll}
+          onWheel={endTravel}
+          onTouchMove={endTravel}
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain [container-type:inline-size]"
           // Every picture in the log waits in the book's own colours, never in a blank box.
           style={{ maskImage: logFade({ scrolled, pinned }), ...(art ? ({ '--ds-art': art } as React.CSSProperties) : {}) }}
@@ -418,11 +525,18 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
           <div className="pointer-events-none absolute inset-x-0 bottom-full mb-1 flex justify-center">
             <button
               type="button"
-              onClick={() => scrollToBottom(!prefersReducedMotion())}
-              aria-label="Jump to latest"
+              onClick={() => {
+                // Something new that is taller than the view is read from its first line; else the latest.
+                pinnedRef.current = true;
+                if (news && lastReplyRef.current) landed.current.ids.delete(lastReplyRef.current);
+                if (news) stick();
+                if (pinnedRef.current) scrollToBottom(!prefersReducedMotion());
+              }}
+              aria-label={news ? `${news}. Jump to latest` : 'Jump to latest'}
               title="Jump to latest"
               className={cn(
-                'pointer-events-auto grid h-9 w-9 place-items-center rounded-full text-[var(--ds-ink)] hover:bg-[var(--ds-raised)] coarse:h-11 coarse:w-11',
+                'pointer-events-auto inline-flex h-9 items-center justify-center gap-1.5 rounded-full text-[13px] font-medium text-[var(--ds-ink)] hover:bg-[var(--ds-raised)] coarse:h-11',
+                news ? 'px-3.5' : 'w-9 coarse:w-11',
                 GLASS_STRONG,
                 HAIRLINE,
                 SHADOW_SOFT,
@@ -431,6 +545,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
                 FOCUS_RING
               )}
             >
+              {news}
               <ArrowDown className="h-[18px] w-[18px]" aria-hidden />
             </button>
           </div>
@@ -442,6 +557,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
           <StudioErrorBanner studio={studio} className="mb-2" />
           <StudioNoticeToast studio={studio} className="mb-2" />
           <SavedByEditorNote studio={studio} className="mb-1" />
+          <RunAnnouncer doc={doc} />
           {/* The turn's own live line in view in the list: the docked line leaves its steps to it (one place per step). */}
           <ActivityLine studio={studio} className="mb-0.5" onView={onViewActivity} turnInView={showThinking && !replaceList && pinned} />
           <QueuedMessages studio={studio} className="mb-1.5" />

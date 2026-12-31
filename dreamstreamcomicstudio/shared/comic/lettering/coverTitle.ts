@@ -1,7 +1,8 @@
 // The software cover title (contract §13.3; decisions-final #2; PUB-1 mastheads). ONE pure plan for the board, the
 // readers, the exports and the Publish sheet's previews: the title and tagline of a textless cover (`cover.lettering ===
 // 'overlay'`), set over the art in the masthead preset's look (lettering/masthead.ts; none = Classic, exactly the title
-// every cover had before), plus the cover's kicker line and badge, which a painted cover gets too (an overlay on its art).
+// every cover had before), plus the cover's kicker line, badge and byline, which a painted cover gets too (an overlay on
+// its art).
 //
 // Units are plan units: the page is 1000 wide and 1000/aspect tall. Text is fitted with the injected Measure (the
 // canvas on screen, the registry estimate in exports and on the server), so every surface draws the same blocks.
@@ -12,7 +13,7 @@ import { scriptOf } from '../languages.js';
 import { normalizeLetteringText, wrapBalancedLines } from '../textLayout.js';
 import { fontString, resolveLetteringFont } from './fonts.js';
 import { applyTextCase, type Measure } from './layout.js';
-import { mastheadPreset, type CoverTextStyle } from './masthead.js';
+import { coverFaces, mastheadPreset, type CoverTextStyle } from './masthead.js';
 import { mergeStylePatch, sanitizeLetterStylePatch, type LetterStylePatch } from './style.js';
 import { ensureContrast, luminanceOfHex } from '../release/designChecks.js';
 
@@ -47,6 +48,8 @@ export interface CoverTitlePlan {
   tagline: CoverTextBlock | null;
   kicker: CoverTextBlock | null;
   badge: CoverTextBlock | null;
+  /** Who made it and when ("Maya · March 2027"), along the bottom edge. */
+  byline: CoverTextBlock | null;
   /** Drawn first, in order. */
   shapes: CoverShape[];
 }
@@ -123,19 +126,20 @@ const overlapArea = (a: { x: number; y: number; w: number; h: number }, b: { x: 
   return w > 0 && h > 0 ? w * h : 0;
 };
 
-/** Faces on the cover art (its last check's face boxes), page-normalized. */
-export const coverFaces = (doc: Pick<ComicDoc, 'cover'>): Box[] =>
-  (doc.cover?.render?.qc?.keepOut ?? []).filter((k) => k?.kind === 'face' && k.box).map((k) => k.box);
+/** Whether software letters anything on this cover: a textless cover's title, or (any cover) a kicker, badge or byline. */
+export const coverLettered = (cover: ComicDoc['cover'] | undefined): boolean =>
+  cover?.lettering === 'overlay' || !!cover?.kicker || !!cover?.badge || !!cover?.byline;
 
-/** Title, tagline, kicker and badge for a cover (pure; plan units, page width 1000). */
+/** Title, tagline, kicker, badge and byline for a cover (pure; plan units, page width 1000). */
 export function planCoverTitle(doc: ComicDoc, aspect: number, measure: Measure): CoverTitlePlan {
   const cover = doc.cover;
-  const empty: CoverTitlePlan = { title: null, tagline: null, kicker: null, badge: null, shapes: [] };
+  const empty: CoverTitlePlan = { title: null, tagline: null, kicker: null, badge: null, byline: null, shapes: [] };
   if (!cover) return empty;
   const overlay = cover.lettering === 'overlay';
   const kickerText = typeof cover.kicker === 'string' ? cover.kicker : '';
   const badgeText = cover.badge?.kind === 'text' ? cover.badge.text : '';
-  if (!overlay && !kickerText && !badgeText) return empty;
+  const bylineText = typeof cover.byline === 'string' ? cover.byline : '';
+  if (!overlay && !kickerText && !badgeText && !bylineText) return empty;
   const preset = mastheadPreset(cover.titleStyle?.preset);
   const H = 1000 / (aspect > 0 ? aspect : 2 / 3);
   const lang = doc.format?.language || 'en';
@@ -144,11 +148,11 @@ export function planCoverTitle(doc: ComicDoc, aspect: number, measure: Measure):
   const shapes: CoverShape[] = [];
 
   // The kicker takes the top of the title block on an overlay cover (so it moves with the title); on a painted cover,
-  // whose title is part of the art, it sits along the bottom edge.
+  // whose title is part of the art, it sits along the bottom edge, over the byline when there is one.
   const kickerBox = kickerText
     ? overlay
       ? { x: block.x, y: block.y, w: block.w, h: Math.max(0.035 * H, block.h * 0.24) }
-      : { x: 60, y: H - 0.085 * H, w: 880, h: 0.05 * H }
+      : { x: 60, y: H - (bylineText ? 0.145 : 0.085) * H, w: 880, h: 0.05 * H }
     : null;
   const titleBox = kickerBox && overlay ? { ...block, y: block.y + kickerBox.h, h: Math.max(0.05 * H, block.h - kickerBox.h) } : block;
   // Every word block reads on what is under it: the art (or Minimal's band over it), or the kicker's ink strip.
@@ -166,6 +170,11 @@ export function planCoverTitle(doc: ComicDoc, aspect: number, measure: Measure):
   }
   const kicker = kickerBox && kickerText ? fitBlock(kickerText, legible(preset.kicker, kickerStrip ? luminanceOfHex(STRIP_FILL) ?? 0 : backdrop), lang, kickerBox, Math.min(kickerBox.h * 0.78, 40), measure, 10) : null;
 
+  // The byline: the last line on the cover, in the kicker's look, wherever the title is.
+  const byline = bylineText
+    ? fitBlock(bylineText, legible(preset.kicker, kickerStrip ? luminanceOfHex(STRIP_FILL) ?? 0 : backdrop), lang, { x: 60, y: H - 0.085 * H, w: 880, h: 0.05 * H }, Math.min(0.05 * H * 0.78, 34), measure, 10)
+    : null;
+
   // Minimal: one soft band behind the words, edge to edge, so they read on any art.
   if (preset.band && overlay && (title || tagline)) {
     const parts = [title, tagline, kicker].filter((b): b is CoverTextBlock => !!b).map((b) => blockRect(b, measure));
@@ -173,10 +182,11 @@ export function planCoverTitle(doc: ComicDoc, aspect: number, measure: Measure):
     const bottom = Math.max(...parts.map((p) => p.y + p.h)) + 0.025 * H;
     shapes.push({ kind: 'rect', x: 0, y: r2(Math.max(0, top)), w: 1000, h: r2(Math.min(H, bottom) - Math.max(0, top)), fill: '#000000', opacity: 0.48 });
   }
-  // Kicker + title: the kicker on an ink strip, as wide as its words.
-  if (kicker && kickerStrip) {
-    const r = blockRect(kicker, measure);
-    const pad = kicker.fontSize * 0.45;
+  // Kicker + title: the kicker on an ink strip, as wide as its words. The byline gets the same.
+  for (const line of kickerStrip ? [kicker, byline] : []) {
+    if (!line) continue;
+    const r = blockRect(line, measure);
+    const pad = line.fontSize * 0.45;
     shapes.push({ kind: 'rect', x: r2(r.x - pad), y: r2(r.y - pad * 0.25), w: r2(r.w + pad * 2), h: r2(r.h + pad * 0.5), fill: STRIP_FILL, opacity: 1 });
   }
 
@@ -191,7 +201,7 @@ export function planCoverTitle(doc: ComicDoc, aspect: number, measure: Measure):
       { x: 1000 - m - d, y: H - m - d },
       { x: m, y: H - m - d }
     ].map((c) => ({ ...c, w: d, h: d }));
-    const taken = [title, tagline, kicker].filter((b): b is CoverTextBlock => !!b).map((b) => blockRect(b, measure));
+    const taken = [title, tagline, kicker, byline].filter((b): b is CoverTextBlock => !!b).map((b) => blockRect(b, measure));
     const faces = coverFaces(doc).map((f) => ({ x: f.x * 1000, y: f.y * H, w: f.w * 1000, h: f.h * H }));
     const cost = (c: (typeof corners)[number]) => [...taken, ...faces].reduce((sum, b) => sum + overlapArea(c, b), 0);
     const spot = corners.reduce((best, c) => (cost(c) < cost(best) - 1e-6 ? c : best), corners[0]);
@@ -200,8 +210,8 @@ export function planCoverTitle(doc: ComicDoc, aspect: number, measure: Measure):
     const badgeStyle: CoverTextStyle = { ...preset.kicker, font: preset.badge.font, weight: 400, textCase: 'as_typed', textColor: preset.badge.ink, textStroke: null, shadow: null, align: 'center', lineHeight: 1, sizeScale: 1 };
     badge = fitBlock(badgeText, badgeStyle, lang, { x: spot.x + inset, y: spot.y + inset, w: d - inset * 2, h: d - inset * 2 }, 56, measure, 10);
   }
-  return { title, tagline, kicker, badge, shapes };
+  return { title, tagline, kicker, badge, byline, shapes };
 }
 
-/** Every block a plan draws, in drawing order (title, tagline, kicker, badge). */
-export const coverBlocks = (plan: CoverTitlePlan): CoverTextBlock[] => [plan.title, plan.tagline, plan.kicker, plan.badge].filter((b): b is CoverTextBlock => !!b);
+/** Every block a plan draws, in drawing order (title, tagline, kicker, badge, byline). */
+export const coverBlocks = (plan: CoverTitlePlan): CoverTextBlock[] => [plan.title, plan.tagline, plan.kicker, plan.badge, plan.byline].filter((b): b is CoverTextBlock => !!b);

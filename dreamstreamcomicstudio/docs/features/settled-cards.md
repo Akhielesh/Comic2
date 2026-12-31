@@ -68,8 +68,9 @@ Before this, every card in every old Director message stayed live: option chips,
 | `conflict` (A3) | every item resolved, or passed | `resolved` · `left` (the creator's edit stands) |
 | `gate` | its gate closes or is replaced | `closed` (the line reads the stamp, §4) |
 | `breakdown` with `gateId` | its gate closes | `folded`: nothing renders, the gate's line covers it |
-| book, `style_choice`, `cast`, `recap`, `refs`, `versions`, `share`, `history`, `renders` | passed, or a newer card of the kind | `passed` · `newer` |
-| `style_presets` | also once `picked` | `picked` |
+| `style_choice` | the person's next message, pages, characters or the cover start drawing, or a newer looks card; words the studio says after it leave it open, so the looks can be compared | `passed` · `newer` |
+| book, `cast`, `recap`, `refs`, `versions`, `share`, `history`, `renders` | passed, or a newer card of the kind | `passed` · `newer` |
+| `style_presets` | passed, or a newer one; a pick marks it and it stays while it is the newest | `picked` · `passed` · `newer` |
 | `publish` | done or declined, or passed (never while `running`) | `done` · `passed` |
 | `notice`, `model_outage`, unknown types | passed | `passed` |
 
@@ -87,13 +88,13 @@ Before this, every card in every old Director message stayed live: option chips,
 
 | Stamp | Line |
 |---|---|
-| `approved` | "Approved · ≈ $0.42 · 6 images" (governed: "Approved · ≈2% of your usage · 6 images") |
-| `declined` by the user | "Not now — nothing spent" |
-| `declined`, by the system or unknown | "Closed — nothing spent" |
-| `nothing_to_draw` | "Nothing left to draw — nothing spent" |
-| `replaced` | "Closed — a newer approval replaced it" |
-| `superseded` | "Closed — a newer request covered it" |
-| `expired` | "Closed after a day — nothing spent" |
+| `approved` | "Approved · ≈ $0.42 · 6 pictures" (governed: "Approved · ≈2% of your usage · 6 pictures") |
+| `declined` by the user | "Not now · nothing spent" |
+| `declined`, by the system or unknown | "Closed · nothing spent" |
+| `nothing_to_draw` | "Nothing left to draw · nothing spent" |
+| `replaced` | "Closed · a newer price replaced it" |
+| `superseded` | "Closed · a newer request covered it" |
+| `expired` | "Closed after a day · nothing spent" |
 | none, and not the current gate (legacy) | "An earlier approval" |
 
 - **Other lines:**
@@ -105,12 +106,13 @@ Before this, every card in every old Director message stayed live: option chips,
     edit (a rename, a drawn sheet) is never undone by an older tile.
   - **conflict:** "Kept yours (2) · used the director’s (1)", or "Left as yours".
   - **book:** "Page plan · 12 pages · 38 panels" from the stamped counts. Legacy: "An earlier page plan". Replaced:
-    "Closed — a newer plan replaced it".
+    "Closed · a newer plan replaced it".
   - **renders:** "Drew 6 pages and the cover · 1 didn’t finish · 1 being redrawn", tallied from current statuses:
     ready or stale counts as drawn; queued or rendering (a newer run is drawing it) reads "being redrawn"; failed,
     never started or gone reads "didn’t finish". When everything is busy again: "Being redrawn: 2 pages". The link is
     "Open the pages" (several targets, or the cover, which lives with the pages), "Open page 3", "Open the cast" or
-    "Open the style".
+    "See the looks".
+  - **looks:** "Your book uses Noir ink", or "4 looks" when none was used, with "See the looks".
   - **picture cards** (`versions`, `refs`, `style_choice`, `cast`) keep one link as well; photos and places open
     "Open Assets" (`open_tab: 'media'`). Every link is a `ClientAction` (`open_page`, `open_tab`): it changes nothing.
   - **notice:** its text (≤ 200 characters), plus "· 2 fixes offered".
@@ -152,6 +154,9 @@ Two facts the live doc forgets are stamped on the card with `message_patch`. Eac
 | `session.ts` `recoveryOps`: open for longer than `GATE_EXPIRY_MS` (a day) | (gate op + stamp) | `expired`, by the system |
 
   A gate card the conversation does not show yet (a director turn still collecting its cards) is not stamped.
+- **"Write the pages again"** and **"Bring back the 12-page plan"** are never stamped: whether they still apply is read
+  from the comic (`planAsk.ts` `planButtonPassed`). The question's words stay and its button goes once the pages were
+  replaced; the chip goes once another plan is the kept one.
 - **Plan counts, `counts`:** `{ pages, panels }`, set by `withPlanCounts(card, doc)` where `jobs.ts` posts a book card:
   - the plan breakdown after `plan_pages`, and its unchanged-inputs reply;
   - the status breakdown of a "nothing to draw" reply.
@@ -321,14 +326,14 @@ The live `GateCard` (settled cards off, or a gate card rendered alone) reads a c
 
 | Stamp | Sentence |
 |---|---|
-| `declined` by the user | "Not now — nothing was spent." |
-| `declined` by the system | "Closed by the studio — nothing was spent." |
-| `superseded` | "Closed — a newer request covered it. Nothing was spent here." |
-| `expired` | "Closed after a day without an answer — nothing was spent." |
-| `nothing_to_draw` | "Nothing left to draw — nothing was spent." |
+| `declined` by the user | "Not now. Nothing was spent." |
+| `declined` by the system | "Closed by the studio. Nothing was spent." |
+| `superseded` | "Closed. A newer request covered it, and nothing was spent here." |
+| `expired` | "Closed after a day without an answer. Nothing was spent." |
+| `nothing_to_draw` | "Nothing left to draw. Nothing was spent." |
 | `replaced` | "This approval was replaced by a newer one." |
-| `approved`, and a newer gate followed | "Approved · ≈ $0.42 · 6 images." (governed: a share of their usage) |
-| `approved`, still the current gate | "Approved — drawing now." (as before) |
+| `approved`, and a newer gate followed | "Approved · ≈ $0.42 · 6 pictures." (governed: a share of their usage) |
+| `approved`, still the current gate | "Approved. Drawing now." |
 | no stamp (older cards) | today's words |
 
 ### 8.6 A1's queue
@@ -452,6 +457,13 @@ The full inventory of cards and chip rows, with where each settled before and af
     gone, read from the live doc (`cards/patchState.ts`, shared with the notice; it also reads `settings` and `format`
     switches), so a reload agrees. A free edit whose page is gone is not offered;
   - chip keys come from the offered row, so a chip retired by a doc update never shifts the key of the one running.
+- **Keep it** under a picture drawn again is answered on this device (`conversation/keptTakes.ts`, shared with the Change
+  card's Keep, for this visit): the row says "Kept.", that chip and the Try again or Go back beside it leave, and the comic's
+  own next step comes up. Focus moves to the note. While a live Change card asks the same thing, no chips show.
+- **The offered book** (`work_plan`, kind `book`): a reply that changes the book moves the card into it, so the earlier
+  one folds to "A newer price replaced this one". After "Not now" the line reads "Your book · not now" and keeps one free
+  button, **Show my book** (`offer_book`), as long as it is the comic's last offer, nothing is up and something is left
+  to draw (`canShowBookAgain`). A run that ended reads "Done · 4 steps" or "Stopped here. What is drawn is kept."
 - **Notice fixes are alternatives** (`NoticeCard`): once one is taken (tapped and running, a free fix in the comic, a
   paid one drawing), the other fixes for the same page are not offered any more; a fix for another page stays.
 - **Unchanged on purpose (open for a decision):** an open gate stays the one live approval after a typed reply or a
@@ -493,16 +505,13 @@ fields by `normalizeCards`) offers a book's finishing touches while its pages dr
 software; it never shows a price and never suggests the Library. The finish line it leads to (Meet the cast, the
 premiere) is in `docs/features/comic-reader.md` § The finish line.
 
-- **When it arrives** (`server/src/comic/finishing.ts`):
-  - A render run posts it beside its live progress the first time the comic's pages start drawing
-    (`offerFinishingFor`): the run draws at least one page that was never drawn, no approval is open, the comic is not
-    a handmade book and has not premiered, and the conversation holds no finishing card yet. Once per conversation.
-  - In a Director turn, the free tool `offer_finishing { titles, blurb }` is offered when the turn draws and the comic
-    has had no card yet, or when the person asks for title ideas (`TITLE_ASK_RE`). It fills this turn's card (or posts
-    one); a turn shows one card (`collectTurnCard` folds the run's card and the tool's together). It lives in the
-    timeline tool group. It waits for Approve: never while an approval card is open or a plan of work is offered and
-    not yet approved, and never in the turn that offered one (`turn.gated`), since nothing is drawing yet and the
-    run's own card comes once the creator approves.
+- **When it arrives** (`server/src/comic/finishing.ts`): only when the person asks for title ideas (`TITLE_ASK_RE`).
+  - A run no longer posts it by itself: the title page, the end and the back cover are chosen on the Book card before
+    anything is drawn, and a run's reply shows its own result only (`comic-studio-v4.md` § One calm reply). A card an older
+    comic already has stays where it is and works as before.
+  - The free tool `offer_finishing { titles, blurb }` is offered on that turn when the comic has pages, is not a handmade
+    book, has not premiered, and nothing waits for Approve (no approval open, no book offered). A turn shows one card
+    (`collectTurnCard`). It lives in the timeline tool group.
   - Title ideas all go through one function, `shared/comic/finish.ts titleIdeas`: trimmed, wrapping quotes and a final
     full stop dropped, at most 4 words for a young creator or a young or simple voice (8 otherwise) and 60 characters
     (an idea over either is dropped, never cut), no duplicates, never the current title, at most three.
@@ -522,15 +531,17 @@ premiere) is in `docs/features/comic-reader.md` § The finish line.
   - **Skip / Done:** the card's one server call, `skip_finishing { cardId }` (free): it stamps the card `skipped: true`
     with a message patch, so a reload and another device read the same settled line. It reads Done once anything on
     the card is set.
-- **Settling** (`shared/comic/settle.ts`): a live view until Skip/Done (`skipped`), the book's premiere (`done`), a newer
-  finishing card, or the conversation moving past. The line, words only and read from the doc (so an Undo or a change
-  on the Pages tab shows): "Finishing touches · “{title}” · title page · Meet the cast · The End · back cover · a
+- **Settling** (`shared/comic/settle.ts`): a live view until Skip/Done (`skipped`), the book's premiere (`done`), a
+  newer finishing card, or the conversation moving past. The line, words only and read from the doc (so an Undo or a
+  change on the Pages tab shows): "Finishing touches · “{title}” · title page · Meet the cast · The End · back cover · a
   dedication" (the title only when it is one of the card's ideas; Meet the cast only while the page shows, so not with
   no drawn sheet), else "Finishing touches · skipped" or "· none yet", with one link to the board. The Director is told
   what the creator chose (`finishingPicks`): "done: {picks}" after Done, or "skipped" only when nothing was set; the
-  Skip/Done action's own message says the same, and neither card is offered again.
-- **Tests:** `server/src/comic/finishing.test.ts` (when the run posts it, once; the tool's offer, ideas and fold; it
-  waits for Approve on a plan of work),
+  Skip/Done action's own message says the same, and neither card is offered again. A part a new comic starts with by
+  itself is not a pick: the line and the picks count only what the person switched (the part left `book.auto`), and the
+  last page is named by what it says (The End, or To be continued).
+- **Tests:** `server/src/comic/finishing.test.ts` (a run posts none and keeps an older one; the tool's offer, ideas and
+  fold; it waits for Approve on a plan of work),
   `tools/timeline.test.ts`, `shared/comic/finish.test.ts` (`titleIdeas`, `dedicationFor`), `settle.turns.test.ts` (settles,
   lines, Meet the cast only when shown, the Director told the picks), `comic.contract.test.ts`, `timeline/FinishingCard.test.tsx` (each tap one patch with Undo, Skip and Done,
   the kids card, no price and no Library), and the Gallery demo `premiere/PremiereGallery.test.tsx` ("The finish line":

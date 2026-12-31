@@ -102,6 +102,12 @@ export interface SnapshotPlan {
    * any it couldn't (the comic still publishes; those lines are read by the reader's device).
    */
   audio?: Record<string, Record<string, CastAudioPlan>>;
+  /**
+   * The maker's name stays out of this copy: a young creator's account (or one whose age could not be looked up). The
+   * book's author, every credit line that says the name and the cover's name line are left out (publishedBookOf,
+   * publicCover); the person's own comic, PDF and print keep them.
+   */
+  hideAuthor?: true;
   /** Snapshot `id` (the publication id — never the project id). */
   publicationId?: string;
   /** Snapshot createdAt/updatedAt (published_at, epoch ms). */

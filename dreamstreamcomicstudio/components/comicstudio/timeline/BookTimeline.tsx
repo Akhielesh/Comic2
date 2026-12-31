@@ -46,6 +46,8 @@ import { PlateEditor } from './PlateView';
 import { PLATE_LABEL, type PlateKind } from './plates';
 import type { PlateKind as BookPlateKind } from './bookModel';
 import { isExtrasSlot } from '../../../shared/comic/book';
+import { youngCreatorOf } from '../../../shared/comic/capabilities';
+import { youngPersonIn } from '../../../shared/comic/voiceDoc';
 import { ReportPicture } from '../safety/ReportPicture';
 import { openShareSheet } from '../share/openShare';
 import { AddClip, TimelineClip } from './TimelineClip';
@@ -825,6 +827,7 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
           <PlateEditor
             doc={doc}
             kind={dialog.plate}
+            young={youngPersonIn(youngCreatorOf(studio.caps), doc)}
             urlFor={(p) => studio.urlFor(p, { width: 360 })}
             onSave={(patch) => edit.commit([{ op: 'book', patch }], `${PLATE_LABEL[dialog.plate]} updated`, { label: 'Change book pages' })}
             onEditCover={() => {

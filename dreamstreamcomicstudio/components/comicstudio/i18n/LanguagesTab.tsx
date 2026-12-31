@@ -15,6 +15,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookA, CheckCircle2, ChevronRight, Globe, LoaderCircle, Plus, Search, Trash2, TriangleAlert, X } from 'lucide-react';
 import type { ComicDoc, EditionTextField, TranslationRegister } from '../../../shared/comic/doc';
+import { bookHasCover } from '../../../shared/comic/book';
 import { editionProgress, editionReadiness, i18nOf, translationProblems } from '../../../shared/comic/i18n';
 import type { ProblemKind } from '../../../shared/comic/translationProblems';
 import { LANGUAGES, dirOf, languageSpec, sameLanguage, scriptOf, type LanguageSpec } from '../../../shared/comic/languages';
@@ -268,7 +269,7 @@ function LetteringNotices({ studio, doc }: { studio: StudioController; doc: Comi
       );
     }
   }
-  if (editions && paintedCover(doc)) {
+  if (editions && bookHasCover(doc) && paintedCover(doc)) {
     const usd = priceOf(doc, 'cover', 1, byok, prices);
     notices.push(
       <div key="cover" className="space-y-2">

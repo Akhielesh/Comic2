@@ -23,9 +23,11 @@
 import { isPageStale, type ComicDoc, type Page, type RenderState } from './doc.js';
 import { needsYouOf } from './attention.js';
 import type { CreditPayer } from './credit.js';
+import { bookOfferStands } from './finish.js';
 import { progressState } from './renderOutcome.js';
 import { canServeToOwner } from './safety.js';
 import { benchStepOf } from './handmade/step.js';
+import { looksAsked } from './keptLook.js';
 
 export const COMIC_STAGES = ['story', 'style', 'plan', 'draw', 'publish'] as const;
 export type ComicStage = (typeof COMIC_STAGES)[number];
@@ -36,7 +38,8 @@ export type ComicStage = (typeof COMIC_STAGES)[number];
  */
 export type StagePlace = 'story' | 'style' | 'pages' | 'read' | 'approval' | 'draft' | 'composer' | 'share' | 'bench';
 
-export const STAGE_LABEL: Readonly<Record<ComicStage, string>> = { story: 'Story', style: 'Style', plan: 'Plan', draw: 'Draw', publish: 'Publish' };
+/** What each stage is called, everywhere it is named: what the person has when it is done. */
+export const STAGE_LABEL: Readonly<Record<ComicStage, string>> = { story: 'Story', style: 'Look', plan: 'Pages', draw: 'Draw', publish: 'Publish' };
 
 /** The board tab each stage is worked in (boardNavigation.tsx BOARD_TABS). */
 export const STAGE_PLACE: Readonly<Record<ComicStage, Extract<StagePlace, 'story' | 'style' | 'pages' | 'read'>>> = {
@@ -124,6 +127,12 @@ export interface StageFacts {
   paused: boolean;
   next: StageNextKey;
   /**
+   * Every page is drawn and only the cover is missing: the step reads "Make the cover" instead of "Read and publish". Set
+   * while the comic is not published and the person has not said it has no cover. Words only: the done stages, the counts
+   * and the step's key stay what they are (an older app rejects a summary whose key it does not know). Absent before it.
+   */
+  cover?: 'todo';
+  /**
    * top_up only: who pays for the run the live credit card stopped (credit.ts CreditPayer), so the step names what that
    * card offers: a top-up or a key switch is an own key's alone. Absent in summaries written before it.
    */
@@ -149,7 +158,7 @@ export interface StageView {
   /** Every stage is done: the comic is drawn and published. */
   complete: boolean;
   steps: StageStep[];
-  /** "Drawing", "Ready to publish", "Publishing paused", "Published". */
+  /** "Drawing", "Cover left", "Ready to publish", "Publishing paused", "Published". */
   word: string;
   /** "6 of 12 pages drawn". */
   progress: string;
@@ -179,6 +188,14 @@ const pagePicture = (render: RenderState | undefined): PagePicture => {
   if (state === 'drawing' || state === 'queued') return servable ? 'drawn' : 'drawing';
   if (state === 'failed') return servable ? 'drawn' : render?.asset ? 'withheld' : 'failed';
   return 'none';
+};
+
+/** Only the cover is left: not published, no cover picture and none on its way, and the person wants one. */
+const coverLeft = (doc: ComicDoc): boolean => {
+  if (doc?.book?.cover === 'none' || doc?.handmade) return false;
+  if (doc?.publication?.status === 'live' || doc?.publication?.status === 'suspended') return false;
+  const picture = pagePicture(doc?.cover?.render);
+  return picture !== 'drawn' && picture !== 'drawing';
 };
 
 const plannedPage = (page: Page | undefined): boolean => list(page?.panels).length > 0 || !!page?.render?.asset;
@@ -233,6 +250,11 @@ export interface StageOptions {
    * youngPersonIn), so the credit step reads "Ask a grown-up for more" (owner decision #3). Lists have no such reader.
    */
   young?: boolean;
+  /**
+   * The pages are being written right now (the studio's own live word: the doc does not say). A book on offer waits for
+   * them, so there is nothing to say yes to yet: the step is to follow the writing.
+   */
+  planning?: boolean;
 }
 
 /** The stage facts of a doc. Never throws: an older or partial doc reads as far as its fields go. */
@@ -285,9 +307,11 @@ export function stageFacts(doc: ComicDoc, options: StageOptions = {}): StageFact
     // Waits come first, whatever the stage: an open approval, and the Director planning a draft (changes made meanwhile
     // are kept, but the plan about to land is the next thing to look at).
     if (doc?.gate?.status === 'open') return 'review_estimate';
+    if (options.planning) return 'follow_planning';
     // A plan of work waiting for its one Approve: its card in the conversation is the approval (never the Pages tab,
-    // whose buttons would spend outside the plan).
-    if (doc?.workPlan?.status === 'proposed') return 'review_work_plan';
+    // whose buttons would spend outside the plan). A book whose pages are all drawn waits on nothing (finish.ts).
+    // While drawn looks wait to be compared, its card waits for them too (workPlan.ts offerWaits): the look comes first.
+    if (doc && bookOfferStands(doc)) return looks > 0 && doc.workPlan?.kind === 'book' && looksAsked(doc) ? 'pick_look' : 'review_work_plan';
     if (doc?.directorDraft?.status === 'planning') return 'follow_planning';
     // An interrupted draft is resumed from its own control only while it has no pages yet; with pages the person
     // carries on from the plan, so the stage's own step leads. A handmade book's draft is its storyboard, made on the
@@ -349,6 +373,7 @@ export function stageFacts(doc: ComicDoc, options: StageOptions = {}): StageFact
     looks,
     paused,
     next,
+    ...(isDone.draw && coverLeft(doc) ? { cover: 'todo' as const } : {}),
     ...(payer ? { payer } : {}),
     ...(young ? { young: true as const } : {})
   };
@@ -485,7 +510,9 @@ export function readStageFacts(value: unknown): StageFacts | null {
   if (next === 'resume_draft' && pages > 0) return null;
   // Who pays only ever rides the credit step; anything else there is dropped, never a reason to distrust the counts.
   const payer = next === 'top_up' ? payerOf(raw.payer) : undefined;
-  return { v: 1, stage, done, pages, planned, drawn, current, outOfDate, drawing, withheld, failed, redrawing, redrawFailed, looks, paused, next, ...(payer ? { payer } : {}) };
+  // The missing cover is words only: a value this version does not know is dropped, and never rejects the counts.
+  const cover = raw.cover === 'todo' ? { cover: 'todo' as const } : {};
+  return { v: 1, stage, done, pages, planned, drawn, current, outOfDate, drawing, withheld, failed, redrawing, redrawFailed, looks, paused, next, ...cover, ...(payer ? { payer } : {}) };
 }
 
 // ── Words ────────────────────────────────────────────────────────────────────
@@ -541,14 +568,20 @@ export const creditStepLabel = (payer: CreditPayer | undefined, young = false): 
   return 'See how to keep drawing';
 };
 
+/** The step before publishing is the cover: every page is drawn, and the cover is not. */
+const coverNext = (facts: StageFacts): boolean => facts.next === 'publish' && facts.cover === 'todo';
+
+const nextPlace = (facts: StageFacts): StagePlace => (coverNext(facts) ? 'pages' : NEXT_PLACE[facts.next]);
+
 const nextLabel = (facts: StageFacts): string => {
+  if (coverNext(facts)) return 'Make the cover';
   switch (facts.next) {
     case 'review_estimate':
-      return 'Review the estimate';
+      return 'Check the price';
     case 'review_work_plan':
-      return 'Review the plan of work';
+      return 'See your book';
     case 'resume_work_plan':
-      return 'Resume the plan of work';
+      return 'Resume your comic';
     case 'answer_director':
       return 'Answer the Director';
     case 'top_up':
@@ -652,11 +685,12 @@ const progressWords = (facts: StageFacts): string => {
   }
 };
 
-const WORD: Readonly<Record<ComicStage, string>> = { story: 'Story', style: 'Style', plan: 'Planning', draw: 'Drawing', publish: 'Ready to publish' };
+const WORD: Readonly<Record<ComicStage, string>> = { story: 'Story', style: 'Look', plan: 'Pages', draw: 'Drawing', publish: 'Ready to publish' };
 
 const wordOf = (facts: StageFacts, complete: boolean): string => {
   if (complete) return 'Published';
   if (facts.stage === 'publish' && facts.paused) return 'Publishing paused';
+  if (facts.stage === 'publish' && facts.cover === 'todo') return 'Cover left';
   return WORD[facts.stage];
 };
 
@@ -678,7 +712,7 @@ export function stageView(facts: StageFacts): StageView {
     steps,
     word,
     progress,
-    next: { key: facts.next, label, place: NEXT_PLACE[facts.next] },
+    next: { key: facts.next, label, place: nextPlace(facts) },
     summary,
     line: `${summary} · Next: ${lowerFirst(label)}`
   };

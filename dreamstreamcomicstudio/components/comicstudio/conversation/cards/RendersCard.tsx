@@ -1,15 +1,19 @@
-// "renders" card: one run of images (pages, the cover, sheets, style options) as ONE compact progress card
+// "renders" card: one run of pictures (pages, the cover, characters, looks) as ONE compact progress card
 // (quick2 Q-PROG). Before, a run of eight pages put eight loading tiles in the chat, each with its own shimmer, pill,
 // clock and model line: a wall of spinners as tall as a phone. Now, while the run draws:
 //
 //   Drawing pages · 3 of 8 · pages 4 and 5 · 12s                    Details
 //   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  (thin, determinate)
 //   [p1][p2][p3][ 4 ][ 5 ][ 6 ][ 7 ][ 8 ]   one strip of small thumbnails that fill in as pages land
-//   Page 5 didn't draw · rate limited                       Retry ≈ $0.06
+//   Page 5 didn't draw · rate limited                       Try again ≈ $0.06
 //
 // "Details" (collapsed by default) lists every target with its state and time; one run of one page reads "Drawing
-// page 3 · 12s" with just that page (no "1 of 1", no bar). Once nothing is queued or drawing, the card is one line:
-// "8 pages drawn · View" (no picture, no spinner, no clock), plus the failure line when something didn't draw. Only a
+// page 3 · 12s" with just that page (no "1 of 1", no bar).
+//
+// Once nothing is queued or drawing, the card is the result (§ One calm reply): the same strip, still, or the one
+// picture alone and large; a page to look at carries a mark on its picture (RendersCard.attention) and a tap opens it.
+// The reply's words say how many were drawn, so the card's own line ("8 pages drawn · View") shows only under words that
+// don't (an older message), and its Try again line only when the reply has no Try again chip. Only a
 // picture this run drew and the owner can see counts as drawn: "7 of 8 pages drawn · 1 withheld", "5 of 8 pages drawn ·
 // 3 show earlier pictures" (a stopped redraw), "3 pages not drawn" (stopped before anything landed; no View).
 //
@@ -21,16 +25,17 @@
 // and Details never disagree with the clock that decides whether to keep ticking.
 //
 // Failures read calm (reliability.md §3): one quiet line names what didn't draw and the main reason; the provider's
-// words are under Details. Its Retry covers EVERY failed kind in the card — pages, sheets, places, style options and the
-// cover (the 2026-10-22 outage left three failed style tests with no way to retry them together) — and carries its
+// words are under Details. Its Try again covers EVERY failed kind in the card (pages, characters, places, looks and the
+// cover: the 2026-10-22 outage left three failed style tests with no way to retry them together) and carries its
 // honest quote (quotedUsd), so a stale card re-quotes instead of overspending. It works while the rest of the run still
 // draws: the server queues the retry behind the comic's image slots. Thumbnails load the ≤ 480w variant (lazy), never
 // the original (perf F2).
 
 import React, { useId, useState } from 'react';
 import { Check, ChevronDown, CircleAlert, EyeOff, ImageIcon, ImageOff, RotateCcw } from 'lucide-react';
-import type { Card, ComicDoc, RenderState, RenderTarget } from '../../../../shared/comic/doc';
-import type { SpendAction } from '../../../../shared/comic/ops';
+import type { Card, ComicDoc, Msg, RenderState, RenderTarget } from '../../../../shared/comic/doc';
+import { SPEND_ACTION_TYPES, type SpendAction } from '../../../../shared/comic/ops';
+import { lookRetries } from '../../../../shared/comic/keptLook';
 import { estimateDocJobs, quoteRenderPages } from '../../../../shared/comic/plan';
 import { canServeToOwner } from '../../../../shared/comic/safety';
 import { cn } from '../../../../lib/utils';
@@ -47,6 +52,7 @@ import type { PriceBook } from '../../../../shared/comic/modelLock';
 import { useStudioPrices } from '../../usage/useStudioPrices';
 import { failureCaption, failureFacts, failureReason, formatFailedAt } from './failure';
 import {
+  attentionOf,
   capitalize,
   doneLine,
   failedNames,
@@ -55,6 +61,7 @@ import {
   itemName,
   runHeadline,
   runProgress,
+  saysTheResult,
   stateWord,
   type ProgressItem,
   type RunProgress
@@ -114,14 +121,13 @@ export const retryAllFailed = (
     usd += est.usd;
   }
 
-  const directions = failed
+  const looks = failed
     .filter((f) => f.target.kind === 'style_option')
     .map((f) => doc.style.options.find((o) => o.id === (f.target as { id: string }).id))
-    .filter((o): o is NonNullable<typeof o> => !!o)
-    .map((o) => ({ name: o.name, spec: o.spec }));
-  if (directions.length) {
-    const est = estimateDocJobs(doc, [{ kind: 'style_option', count: directions.length }], { byok, tier, modelOverride: override, ...priced });
-    actions.push({ type: 'render_style_options', directions, quotedUsd: est.usd });
+    .filter((o): o is NonNullable<typeof o> => !!o);
+  for (const retry of lookRetries(looks)) {
+    const est = estimateDocJobs(doc, [{ kind: retry.kind, count: retry.count }], { byok, tier, modelOverride: override, ...priced });
+    actions.push({ ...retry.action, quotedUsd: est.usd });
     usd += est.usd;
   }
 
@@ -146,9 +152,9 @@ export const failureSummary = (failed: FailedItem[], now: number = Date.now()): 
   }
   const top = [...reasons.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
   const when = formatFailedAt(latest, now);
-  const what = failed.length === 1 ? '1 image didn’t finish' : `${failed.length} images didn’t finish`;
+  const what = failed.length === 1 ? '1 picture didn’t finish' : `${failed.length} pictures didn’t finish`;
   const detail = [when, top].filter(Boolean).join(' · ');
-  return `${what}${detail ? ` (${detail})` : ''}. Retry when you’re ready — only ${failed.length === 1 ? 'that one is' : 'these are'} redrawn.`;
+  return `${what}${detail ? ` (${detail})` : ''}. Try again when you’re ready: only ${failed.length === 1 ? 'that one is' : 'these are'} redrawn.`;
 };
 
 // ── The card ──────────────────────────────────────────────────────────────────
@@ -196,7 +202,7 @@ const viewFor = (studio: ComicStudioController, p: RunProgress): { run: () => vo
     case 'cast':
       return { run: () => studio.setTab('cast'), label: 'View the cast' };
     case 'styles':
-      return { run: () => studio.setTab('style'), label: 'View the style options' };
+      return { run: () => studio.setTab('style'), label: 'See the looks' };
     default:
       return { run: () => studio.setTab('pages'), label: 'View the pages' };
   }
@@ -211,8 +217,16 @@ const thumbReady = (): void => {
 const THUMB_SIZES = '64px';
 const THUMB = cn('relative h-14 min-w-11 shrink-0 overflow-hidden bg-[var(--ds-well)]', RADIUS_CONTROL, HAIRLINE);
 
-/** One target in the strip: its picture once drawn (tap to open), else a still placeholder with its page number. */
-const ProgressThumb: React.FC<{ item: ProgressItem; src: TileSources; onOpen?: () => void }> = ({ item, src, onOpen }) => {
+/** One picture alone is the result: big enough to say yes or try again without leaving the chat. */
+const PICTURE_SIZES = '160px';
+const PICTURE = cn('relative h-48 max-w-full shrink-0 overflow-hidden bg-[var(--ds-well)]', RADIUS_CONTROL, HAIRLINE);
+
+/**
+ * One target in the strip: its picture once drawn (tap to open), else a still placeholder with its page number. `mark`:
+ * why the person should look at this page (it sits on the picture, and a tap opens the page). `large`: the one picture of
+ * a finished run.
+ */
+const ProgressThumb: React.FC<{ item: ProgressItem; src: TileSources; onOpen?: () => void; mark?: string | null; large?: boolean }> = ({ item, src, onOpen, mark, large }) => {
   const render = item.render;
   const name = capitalize(itemName(item));
   const blocked = !!render?.asset?.path && !canServeToOwner(render.asset);
@@ -234,7 +248,7 @@ const ProgressThumb: React.FC<{ item: ProgressItem; src: TileSources; onOpen?: (
         <img
           src={src.url}
           srcSet={src.srcSet}
-          sizes={src.srcSet ? THUMB_SIZES : undefined}
+          sizes={src.srcSet ? (large ? PICTURE_SIZES : THUMB_SIZES) : undefined}
           alt={name}
           loading="lazy"
           decoding="async"
@@ -262,23 +276,30 @@ const ProgressThumb: React.FC<{ item: ProgressItem; src: TileSources; onOpen?: (
       );
   }
   const frame = cn(
-    THUMB,
+    large && drawn ? PICTURE : THUMB,
     'grid place-items-center',
     item.state === 'drawing' ? 'border-[var(--ds-ink)] text-[var(--ds-ink)]' : MUTED,
     (item.state === 'queued' || item.state === 'idle') && 'border-dashed'
   );
-  if (drawn && !blocked && onOpen) {
+  const badge = mark ? (
+    <span aria-hidden data-attention="" style={{ insetInlineEnd: 2 }} className={cn('absolute top-0.5 grid size-4 place-items-center rounded-full bg-[var(--ds-surface)]', TONE_TEXT.warning)}>
+      <CircleAlert className="size-3.5" />
+    </span>
+  ) : null;
+  // A marked page opens whatever became of it: its page shows what to do.
+  if (onOpen && ((drawn && !blocked) || mark)) {
     return (
       <button
         type="button"
         data-progress-thumb=""
-        data-state="drawn"
+        data-state={drawn && !blocked ? 'drawn' : item.state}
         onClick={onOpen}
-        aria-label={`Open ${itemName(item)}${src.unavailable ? ' (preview unavailable here)' : ''}`}
+        aria-label={`Open ${itemName(item)}${drawn && !blocked && src.unavailable ? ' (preview unavailable here)' : ''}${mark ? `. ${mark}` : ''}`}
         className={cn(frame, 'p-0', FOCUS_RING)}
         style={style}
       >
         {body}
+        {badge}
       </button>
     );
   }
@@ -307,7 +328,8 @@ const DetailRow: React.FC<{ item: ProgressItem; now: number; withModel: boolean 
       {facts && (facts.error || facts.facts) && (
         <span className="block">
           {facts.error}
-          {facts.facts ? ` — ${facts.facts}` : ''}
+          {facts.error && facts.facts ? ' · ' : ''}
+          {facts.facts}
           {facts.attempts && facts.attempts > 1 ? ` (${facts.attempts} tries)` : ''}
         </span>
       )}
@@ -327,7 +349,7 @@ interface FailureLineProps {
   prices?: PriceBook;
 }
 
-/** "Page 5 didn’t draw · rate limited      Retry ≈ $0.06": one quiet line for every failure in the run. */
+/** "Page 5 didn’t draw · rate limited      Try again ≈ $0.06": one quiet line for every failure in the run. */
 const FailureLine: React.FC<FailureLineProps> = ({ p, doc, byok, onRetry, retrying, approx, details, prices }) => {
   const retry = retryAllFailed(
     doc,
@@ -336,7 +358,7 @@ const FailureLine: React.FC<FailureLineProps> = ({ p, doc, byok, onRetry, retryi
     prices
   );
   const reason = failedReason(p.failed);
-  const label = p.failed.length === 1 ? `Retry ${itemName(p.failed[0])}` : `Retry ${p.failed.length} failed ${p.kind === 'pages' ? 'pages' : 'images'}`;
+  const label = p.failed.length === 1 ? `Try again: ${itemName(p.failed[0])}` : `Try again: ${p.failed.length} ${p.kind === 'pages' ? 'pages' : 'pictures'}`;
   return (
     <div data-renders-failed="" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] leading-snug">
       <CircleAlert className={cn('size-3.5 shrink-0', MUTED)} aria-hidden />
@@ -345,12 +367,12 @@ const FailureLine: React.FC<FailureLineProps> = ({ p, doc, byok, onRetry, retryi
         {reason && <span className={MUTED}> · {reason}</span>}
       </span>
       {retry.actions.length > 0 && (
-        // Never wider than the line: a long label truncates inside Retry and the price wraps under it.
+        // Never wider than the line: a long label truncates inside the button and the price wraps under it.
         <span className="inline-flex max-w-full shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1">
           {/* Usable mid-run: the server draws the retry once one of the comic's image slots is free. */}
           <Button variant="outline" size="sm" loading={retrying} aria-label={label} onClick={() => onRetry(retry.actions)}>
             <RotateCcw aria-hidden />
-            Retry
+            Try again
           </Button>
           <span className={cn('tabular-nums', MUTED)}>{approx(retry.usd)}</span>
         </span>
@@ -360,7 +382,13 @@ const FailureLine: React.FC<FailureLineProps> = ({ p, doc, byok, onRetry, retryi
   );
 };
 
-export const RendersCard: React.FC<{ card: RendersCardData; studio: ComicStudioController }> = ({ card, studio }) => {
+/** The reply's own chip already offers these pictures again, with its price (jobs.ts finishProgress): once is enough. */
+const chipOffersAgain = (doc: ComicDoc, message: Msg | undefined): boolean => {
+  if (!message || doc.conversation[doc.conversation.length - 1]?.id !== message.id) return false;
+  return !!message.nextSteps?.some((s) => /^try again\b/i.test(s.label) && !!s.action && SPEND_ACTION_TYPES.has(s.action.type));
+};
+
+export const RendersCard: React.FC<{ card: RendersCardData; studio: ComicStudioController; message?: Msg }> = ({ card, studio, message }) => {
   const doc = studio.doc;
   // Retry runs one spend per failed kind; it stops at the first one that didn't go through.
   const guard = useStudioSequenceGuard(studio);
@@ -379,7 +407,7 @@ export const RendersCard: React.FC<{ card: RendersCardData; studio: ComicStudioC
   if (!doc || !p) return null;
 
   if (p.total === 0) {
-    return <p className={cn('m-0 text-[13px]', MUTED)}>These images were removed from the comic.</p>;
+    return <p className={cn('m-0 text-[13px]', MUTED)}>These pictures were removed from the comic.</p>;
   }
 
   const toggle = () => {
@@ -398,7 +426,7 @@ export const RendersCard: React.FC<{ card: RendersCardData; studio: ComicStudioC
   const detailsList = (items: ProgressItem[], now: number) => (
     <Collapse open={open} id={detailsId}>
       <ul
-        aria-label={pages ? 'Each page' : 'Each image'}
+        aria-label={pages ? 'Each page' : 'Each picture'}
         className={cn('m-0 max-h-64 space-y-1 overflow-y-auto border-s border-[var(--ds-hairline)] ps-3 text-[12px] leading-5', MUTED)}
       >
         {items.map((item) => (
@@ -409,7 +437,21 @@ export const RendersCard: React.FC<{ card: RendersCardData; studio: ComicStudioC
   );
 
   const isUnsignable = unsignableOf(studio);
-  const sourcesOf = (item: ProgressItem) => tileSources(studio.urlFor, item.render?.asset, THUMB_SIZES, isUnsignable);
+  const sourcesOf = (item: ProgressItem, large = false) => tileSources(studio.urlFor, item.render?.asset, large ? PICTURE_SIZES : THUMB_SIZES, isUnsignable);
+  // One row that scrolls sideways, never a grid that wraps; the padding keeps focus rings inside the scroll box.
+  const strip = (
+    <ul
+      role="list"
+      aria-label={pages ? 'Pages in this run' : 'Pictures in this run'}
+      className="-m-1 flex flex-nowrap gap-1.5 overflow-x-auto overscroll-x-contain p-1 [scrollbar-width:thin]"
+    >
+      {p.items.map((item) => (
+        <li key={item.key} className="shrink-0">
+          <ProgressThumb item={item} src={sourcesOf(item)} onOpen={openerFor(studio, item.target)} mark={p.busy ? null : attentionOf(item, card.attention, message?.at)} />
+        </li>
+      ))}
+    </ul>
+  );
   // The finished card's Details: every target that wasn't drawn as asked (failed, withheld, earlier picture, not drawn).
   // Not for a run that was stopped before anything started (the line names them all), nor one target without a failure.
   const missed = p.busy ? [] : p.items.filter((i) => i.state !== 'drawn');
@@ -427,15 +469,31 @@ export const RendersCard: React.FC<{ card: RendersCardData; studio: ComicStudioC
     />
   );
 
-  // ── Finished: one line, nothing moving ──
+  // ── Finished: the pictures, and one line when the reply's own words don't say it already. Nothing moves. ──
   if (!p.busy) {
     const done = doneLine(p);
     // View only when the run left a picture to look at.
     const view = p.drawn + p.kept + p.withheld > 0 ? viewFor(studio, p) : null;
     const all = p.drawn === p.total;
+    const said = saysTheResult(message?.text);
+    const again = retryLine && !chipOffersAgain(doc, message) ? retryLine : null;
+    // A run stopped before anything landed has no picture to show: its line says so.
+    const pictures = p.total === 1 ? (view ? <ProgressThumb item={p.items[0]} src={sourcesOf(p.items[0], true)} onOpen={openerFor(studio, p.items[0].target)} mark={attentionOf(p.items[0], card.attention, message?.at)} large /> : null) : view || p.failed.length ? strip : null;
+    const spare = missedDetails && !again;
     return (
-      <div data-renders-card="" className="min-w-0 space-y-1" aria-label={card.label || 'Drawing'} role="group">
-        {done && (
+      <div data-renders-card="" className="min-w-0 space-y-1.5" aria-label={card.label || 'Drawing'} role="group">
+        {pictures}
+        {said && (view && p.total > 1 || spare) && (
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1">
+            {view && p.total > 1 && (
+              <Button variant="ghost" size="sm" onClick={view.run} className="-ms-2">
+                {view.label}
+              </Button>
+            )}
+            {spare && detailsButton}
+          </div>
+        )}
+        {done && !said && (
           <div data-renders-done="" className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 coarse:min-h-11">
             <span aria-hidden className="grid size-3.5 shrink-0 place-items-center">
               {all ? <Check className={cn('size-3.5', TONE_TEXT.success)} strokeWidth={2.5} /> : <ImageIcon className={cn('size-3.5', MUTED)} />}
@@ -450,10 +508,10 @@ export const RendersCard: React.FC<{ card: RendersCardData; studio: ComicStudioC
               </Button>
             )}
             {/* With a failure, Details sits in its line instead. */}
-            {missedDetails && !retryLine && detailsButton}
+            {spare && detailsButton}
           </div>
         )}
-        {retryLine}
+        {again}
         {missedDetails && detailsList(missed, at)}
       </div>
     );
@@ -492,18 +550,7 @@ export const RendersCard: React.FC<{ card: RendersCardData; studio: ComicStudioC
         <>
           {headline}
           <Progress size="sm" value={p.drawn} max={p.total} label={h.what} valueText={`${p.drawn} of ${p.total} drawn`} />
-          {/* One row that scrolls sideways, never a grid that wraps; the padding keeps focus rings inside the scroll box. */}
-          <ul
-            role="list"
-            aria-label={pages ? 'Pages in this run' : 'Images in this run'}
-            className="-m-1 flex flex-nowrap gap-1.5 overflow-x-auto overscroll-x-contain p-1 [scrollbar-width:thin]"
-          >
-            {p.items.map((item) => (
-              <li key={item.key} className="shrink-0">
-                <ProgressThumb item={item} src={sourcesOf(item)} onOpen={openerFor(studio, item.target)} />
-              </li>
-            ))}
-          </ul>
+          {strip}
         </>
       ) : (
         // One page: no "1 of 1" and no bar — just the page beside what it is doing.

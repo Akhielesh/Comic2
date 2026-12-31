@@ -11,7 +11,7 @@
 //    is still running past its grace, "Offline — showing what you had" while the device is offline, and once, what
 //    changed while the person was away ("While you were away: pages 3–5 finished"). Never an error, never a colour.
 //  - SavedByEditorNote: after a turn or job in which software did the work, one subtle line:
-//    "Free — done by the editor, no AI cost" (decisions-final #6), with the amount it saved in
+//    "Free. The studio did this without AI" (decisions-final #6), with the amount it saved in
 //    the user's terms (dollars for admins / own key, a share of usage for everyone else).
 
 import { openApiKeysLink } from '../../account/accountNav';
@@ -334,7 +334,7 @@ export const ResumeLine: React.FC<{ studio: Pick<ComicStudioController, 'resumeL
 };
 
 /**
- * "Free — done by the editor, no AI cost": shown once after a turn/job that saved something,
+ * "Free. The studio did this without AI": shown once after a turn/job that saved something,
  * hidden while the studio is busy again, after a few seconds, or when dismissed.
  */
 export const SavedByEditorNote: React.FC<{
@@ -370,8 +370,8 @@ export const SavedByEditorNote: React.FC<{
       )}
     >
       <CircleCheck className="h-3.5 w-3.5 shrink-0" aria-hidden />
-      <span className="min-w-0 flex-1 truncate" title="Free — done by the editor, no AI cost">
-        Free — done by the editor, no AI cost{amount !== 'No AI cost' ? ` · ${amount.replace(/^Saved /, 'saved ')}` : ''}
+      <span className="min-w-0 flex-1 truncate" title="Free. The studio did this without AI.">
+        Free. The studio did this without AI{amount !== 'No AI cost' ? ` · ${amount.replace(/^Saved /, 'saved ')}` : ''}
       </span>
       <button type="button" onClick={() => setDismissed(shownFor)} aria-label="Dismiss" className={CLOSE_BTN}>
         <X className="h-3 w-3" aria-hidden />

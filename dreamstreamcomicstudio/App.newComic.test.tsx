@@ -96,9 +96,10 @@ vi.mock('./components/comicstudio/ComicStudio', async () => {
     )
   };
 });
-vi.mock('./components/UniversalAssistant', () => ({ UniversalAssistant: () => null }));
+// The two floating buttons, as App shows or hides them.
+vi.mock('./components/UniversalAssistant', () => ({ UniversalAssistant: ({ hideLauncher }: { hideLauncher?: boolean }) => (hideLauncher ? null : <button type="button">Open assistant</button>) }));
 vi.mock('./components/QuickFinder', () => ({ QuickFinder: () => null }));
-vi.mock('./components/feedback/FeedbackWidget', () => ({ FeedbackWidget: () => null }));
+vi.mock('./components/feedback/FeedbackWidget', () => ({ FeedbackWidget: ({ showLauncher }: { showLauncher?: boolean }) => (showLauncher ? <button type="button">Send feedback</button> : null) }));
 vi.mock('./components/DataRescue', () => ({ DataRescue: () => null }));
 vi.mock('./components/ReadinessChecklist', () => ({ ReadinessChecklist: () => null }));
 vi.mock('./components/common/SmartImage', () => ({ SmartImage: ({ alt }: { alt: string }) => <span aria-label={alt} /> }));
@@ -174,5 +175,17 @@ describe('App: New comic', { timeout: 60_000 }, () => {
     await settle();
     expect(studio.create).not.toHaveBeenCalled();
     expect(studio.send).not.toHaveBeenCalled();
+  });
+
+  it('nothing floats over the form: the assistant and Send feedback step aside while it is open, and come back after', async () => {
+    window.history.replaceState({}, '', '/?view=dashboard#idea=A%20fox%20who%20paints');
+    render(<App />);
+    await box();
+    await settle();
+    expect(screen.queryByRole('button', { name: 'Open assistant' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send feedback' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^(?:Back|My comics|Cancel)/ }));
+    expect(await screen.findByRole('button', { name: 'Open assistant' }, SLOW)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send feedback' })).toBeInTheDocument();
   });
 });

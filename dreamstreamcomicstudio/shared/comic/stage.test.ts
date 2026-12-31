@@ -58,8 +58,10 @@ const planned = (count: number, patch: (doc: ComicDoc) => void = () => undefined
     patch(doc);
   });
 
+/** `count` pages drawn, and the cover with them once that is every page (a whole comic). */
 const drawnPages = (doc: ComicDoc, count: number) => {
   for (const p of doc.pages.slice(0, count)) p.render = render('ready', picture());
+  if (count >= doc.pages.length) doc.cover.render = render('ready', picture());
 };
 
 const live = (doc: ComicDoc, publishedAt = NOW + 10) => {
@@ -113,7 +115,7 @@ describe('stage boundaries', () => {
   it('a look is set by its spec (what drawing uses), not by a name, refs or undrawn options', () => {
     const doc = withLook((d) => (d.style = { status: 'drafted', name: 'Noir', refs: [], options: [] }));
     expect(comicStage(doc).stage).toBe('style');
-    expect(comicStage(doc).line).toBe('Style · Not chosen yet · Next: choose a look');
+    expect(comicStage(doc).line).toBe('Look · Not chosen yet · Next: choose a look');
     doc.style.spec = 'Hard shadows';
     expect(comicStage(doc).stage).toBe('plan');
   });
@@ -132,22 +134,22 @@ describe('stage boundaries', () => {
     });
     const view = comicStage(doc);
     expect(view.stage).toBe('style');
-    expect(view.line).toBe('Style · 2 looks to compare · Next: pick a look');
+    expect(view.line).toBe('Look · 2 looks to compare · Next: pick a look');
     expect(view.next.place).toBe('style');
   });
 
   it('Plan waits until pages exist, every page is planned and the plan is approved (or drawing began)', () => {
     const none = withLook();
-    expect(comicStage(none).line).toBe('Planning · No pages planned yet · Next: plan the pages');
+    expect(comicStage(none).line).toBe('Pages · No pages planned yet · Next: plan the pages');
     expect(comicStage(none).next.place).toBe('pages');
 
     const draft = planned(12, (d) => (d.planStatus = 'draft'));
     expect(comicStage(draft).stage).toBe('plan');
-    expect(comicStage(draft).line).toBe('Planning · 12 pages planned · Next: review the plan');
+    expect(comicStage(draft).line).toBe('Pages · 12 pages planned · Next: review the plan');
 
     const blank = planned(13, (d) => (d.pages[12] = page(13, render('none'), 0)));
     expect(comicStage(blank).stage).toBe('plan');
-    expect(comicStage(blank).line).toBe('Planning · 12 of 13 pages planned · Next: plan the rest');
+    expect(comicStage(blank).line).toBe('Pages · 12 of 13 pages planned · Next: plan the rest');
 
     expect(comicStage(planned(12)).stage).toBe('draw');
   });
@@ -155,7 +157,7 @@ describe('stage boundaries', () => {
   it('the Director planning a draft says so and points at the draft in the conversation', () => {
     const doc = withLook((d) => (d.directorDraft = { status: 'planning', idea: 'A ferry' }));
     const view = comicStage(doc);
-    expect(view.line).toBe('Planning · The Director is planning · Next: follow the Director');
+    expect(view.line).toBe('Pages · The Director is planning · Next: follow the Director');
     expect(view.next.place).toBe('draft');
   });
 
@@ -169,7 +171,7 @@ describe('stage boundaries', () => {
     const view = comicStage(doc);
     expect(view.stage).toBe('style');
     expect(view.next).toEqual({ key: 'follow_planning', label: 'Follow the Director', place: 'draft' });
-    expect(view.line).toBe('Style · The Director is planning · Next: follow the Director');
+    expect(view.line).toBe('Look · The Director is planning · Next: follow the Director');
     expect(roundTrip(stageFacts(doc))).toEqual(stageFacts(doc));
   });
 
@@ -233,6 +235,7 @@ describe('stage boundaries', () => {
     const doc = planned(2);
     doc.pages[0].render = { ...render('ready', picture()), origin: 'reused' };
     doc.pages[1].render = render('stale', picture());
+    doc.cover.render = render('ready', picture());
     expect(comicStage(doc).stage).toBe('publish');
     // The board's count (1 of 2 ready) and the reader's words ("1 of 2 pages drawn · 1 out of date"), never "All 2".
     expect(comicStage(doc).line).toBe('Ready to publish · 1 of 2 pages drawn · 1 out of date · Next: read and publish');
@@ -291,6 +294,60 @@ describe('stage boundaries', () => {
     expect(readStageFacts({ ...older, redrawing: 1, current: 2, next: 'watch_drawing' })).toMatchObject({ redrawing: 1 });
     expect(readStageFacts({ ...older, redrawing: 4 })).toBeNull(); // more than the drawn pages
     expect(readStageFacts({ ...older, redrawFailed: -1 })).toBeNull();
+  });
+
+  it('every page drawn and no cover: the cover is what is left, and the step makes it on the Pages tab', () => {
+    const doc = planned(3);
+    drawnPages(doc, 3);
+    doc.cover.render = render('none');
+    const facts = stageFacts(doc);
+    expect(facts).toMatchObject({ stage: 'publish', done: ['story', 'style', 'plan', 'draw'], next: 'publish', cover: 'todo' });
+    expect(comicStage(doc)).toMatchObject({ word: 'Cover left', line: 'Cover left · All 3 pages drawn · Next: make the cover', next: { key: 'publish', label: 'Make the cover', place: 'pages' } });
+    expect(readStageFacts(JSON.parse(JSON.stringify(facts)))).toEqual(facts);
+    // A cover that failed or is withheld is still missing; one on its way, or drawn, is not.
+    doc.cover.render = render('failed');
+    expect(stageFacts(doc).cover).toBe('todo');
+    doc.cover.render = render('rendering');
+    expect(stageFacts(doc)).not.toHaveProperty('cover');
+    doc.cover.render = render('ready', picture());
+    expect(stageFacts(doc)).not.toHaveProperty('cover');
+    expect(comicStage(doc).line).toBe('Ready to publish · All 3 pages drawn · Next: read and publish');
+  });
+
+  it('a comic the person said has no cover, a published one and one with pages to draw never ask for a cover', () => {
+    const none = planned(3);
+    drawnPages(none, 3);
+    none.cover.render = render('none');
+    none.book = { titlePage: false, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true, cover: 'none' };
+    expect(comicStage(none).line).toBe('Ready to publish · All 3 pages drawn · Next: read and publish');
+    const published = planned(3);
+    drawnPages(published, 3);
+    published.cover.render = render('none');
+    live(published);
+    expect(comicStage(published)).toMatchObject({ complete: true, word: 'Published', next: { key: 'read' } });
+    const half = planned(3);
+    drawnPages(half, 2);
+    expect(stageFacts(half)).not.toHaveProperty('cover');
+  });
+
+  it('a stored cover fact this version does not know is dropped, and never costs the comic its stage', () => {
+    const doc = planned(3);
+    drawnPages(doc, 3);
+    const facts = stageFacts(doc);
+    for (const cover of ['later', true, null, 7]) {
+      const read = readStageFacts({ ...facts, cover });
+      expect(read).toEqual(facts);
+      expect(read).not.toHaveProperty('cover');
+    }
+  });
+
+  it('a book offer stops leading once every page is drawn, and leads while one is missing', () => {
+    const plan = { id: 'wp_1', kind: 'book' as const, status: 'proposed' as const, createdAt: NOW, steps: [{ id: 's1', kind: 'pages' as const, label: 'Draw 2 pages', count: 2, usd: 0.16, status: 'todo' as const }] };
+    const doc = planned(2, (d) => (d.workPlan = plan));
+    drawnPages(doc, 1);
+    expect(stageFacts(doc).next).toBe('review_work_plan');
+    drawnPages(doc, 2);
+    expect(comicStage(doc).line).toBe('Ready to publish · All 2 pages drawn · Next: read and publish');
   });
 
   it('a drawn comic is ready to publish; the next step opens Read', () => {
@@ -363,7 +420,7 @@ describe('stage boundaries', () => {
     doc.gate = { id: 'g1', action: { type: 'render_pages' }, title: 'Draw', summary: '', estimateUsd: 0.4, imageCount: 6, model: 'm', createdAt: NOW, status: 'open', reason: 'plan_review' };
     const view = comicStage(doc);
     expect(view.stage).toBe('plan');
-    expect(view.line).toBe('Planning · 6 pages planned · Next: review the estimate');
+    expect(view.line).toBe('Pages · 6 pages planned · Next: check the price');
     expect(view.next.place).toBe('approval');
     expect(view.line).not.toMatch(/\$|¢|cent/);
   });
@@ -376,7 +433,7 @@ describe('stage boundaries', () => {
       d.planStatus = 'draft';
       d.directorDraft = { status: 'interrupted', idea: 'A ferry' };
     });
-    expect(comicStage(plannedDraft).line).toBe('Planning · 3 pages planned · Next: review the plan');
+    expect(comicStage(plannedDraft).line).toBe('Pages · 3 pages planned · Next: review the plan');
     // Carried on by hand: drawn, then published. Nothing to resume, ever.
     const drawn = planned(3, (d) => (d.directorDraft = { status: 'interrupted', idea: 'A ferry' }));
     drawnPages(drawn, 3);
@@ -469,14 +526,14 @@ describe('what waits on the person is the next step, whatever the stage', () => 
     const doc = comparing();
     const view = comicStage(doc);
     expect(view.stage).toBe('style');
-    expect(view.line).toBe('Style · 2 looks to compare · Next: pick a look');
+    expect(view.line).toBe('Look · 2 looks to compare · Next: pick a look');
     expect(view.next.place).toBe('style');
     expect(roundTrip(stageFacts(doc))).toEqual(stageFacts(doc));
     // The panel's row and My comics' card read the same wait from the same summary.
     expect(summarizeComicWork(doc).attention).toBe('style');
     // Picked (the look locks) or moved past (a new message): the drafted spec stands again and the stage moves on.
     const locked = comparing((d) => (d.style.status = 'locked'));
-    expect(comicStage(locked).line).toBe('Planning · No pages planned yet · Next: plan the pages');
+    expect(comicStage(locked).line).toBe('Pages · No pages planned yet · Next: plan the pages');
     const moved = comparing((d) => d.conversation.push(msg('u2', 'user')));
     expect(comicStage(moved).stage).toBe('plan');
   });
@@ -497,7 +554,7 @@ describe('what waits on the person is the next step, whatever the stage', () => 
     const doc = withLook((d) => (d.conversation = [msg('u1', 'user'), msg('a1', 'assistant', [{ type: 'style_presets', id: 'sp', presetIds: ['noir-ink'] }])]));
     const facts = stageFacts(doc);
     expect(facts).toMatchObject({ stage: 'plan', next: 'choose_look', looks: 0 });
-    expect(comicStage(doc).line).toBe('Planning · No pages planned yet · Next: choose a look');
+    expect(comicStage(doc).line).toBe('Pages · No pages planned yet · Next: choose a look');
     expect(roundTrip(facts)).toEqual(facts);
   });
 
@@ -505,7 +562,7 @@ describe('what waits on the person is the next step, whatever the stage', () => 
     const question: Card = { type: 'options', id: 'o1', question: 'Which ending?', choices: [{ id: 'a', label: 'Happy' }, { id: 'b', label: 'Sad' }] };
     const doc = withLook((d) => (d.conversation = [msg('u1', 'user'), msg('a1', 'assistant', [question])]));
     const view = comicStage(doc);
-    expect(view.line).toBe('Planning · No pages planned yet · Next: answer the Director');
+    expect(view.line).toBe('Pages · No pages planned yet · Next: answer the Director');
     expect(view.next.place).toBe('composer');
     expect(roundTrip(stageFacts(doc))).toEqual(stageFacts(doc));
     // Answered: the stage's own step again.
@@ -519,7 +576,7 @@ describe('what waits on the person is the next step, whatever the stage', () => 
     const view = comicStage(doc);
     // The strip, the card and the side panel's row all name the same step (the panel says "Top up or switch key").
     expect(view.next).toMatchObject({ key: 'top_up', label: 'Top up or switch key', place: 'composer' });
-    expect(view.line).toBe('Planning · No pages planned yet · Next: top up or switch key');
+    expect(view.line).toBe('Pages · No pages planned yet · Next: top up or switch key');
     expect(roundTrip(stageFacts(doc))).toEqual(stageFacts(doc));
     // Moved past (a later message of theirs): the stage's own step again.
     doc.conversation.push(msg('u2', 'user'));
@@ -556,7 +613,7 @@ describe('what waits on the person is the next step, whatever the stage', () => 
     });
     const facts = stageFacts(doc);
     expect(facts).toMatchObject({ stage: 'style', next: 'review_plan' });
-    expect(comicStage(doc).line).toBe('Style · Not chosen yet · Next: review the plan');
+    expect(comicStage(doc).line).toBe('Look · Not chosen yet · Next: review the plan');
     expect(roundTrip(facts)).toEqual(facts);
   });
 
@@ -567,11 +624,41 @@ describe('what waits on the person is the next step, whatever the stage', () => 
     expect(stageFacts(doc).next).toBe('review_estimate');
   });
 
+  it('while the pages are being written the step is to follow them, never a yes to give; an open price still comes first', () => {
+    const doc = createEmptyDoc('c_plan', 'Night ferry', 1);
+    doc.brief.premise = 'A ferry after midnight.';
+    doc.workPlan = { id: 'wp', kind: 'book', status: 'proposed', createdAt: 1, steps: [{ id: 'a', kind: 'pages', label: 'Draw', usd: 0.3, count: 4, status: 'todo' }] };
+    expect(stageFacts(doc).next).toBe('review_work_plan');
+    expect(stageFacts(doc, { planning: true }).next).toBe('follow_planning');
+    const gated = { ...doc, gate: { id: 'g', action: { type: 'render_cover' }, title: 'Draw the cover?', summary: '', estimateUsd: 0.1, imageCount: 1, model: 'm', createdAt: 1, status: 'open', reason: 'policy' } } as unknown as ComicDoc;
+    expect(stageFacts(gated, { planning: true }).next).toBe('review_estimate');
+  });
+
+  it('a book on offer waits for the looks to be compared: the step is the look, then the book again', () => {
+    const book = { id: 'wp_1', kind: 'book' as const, status: 'proposed' as const, createdAt: NOW, steps: [{ id: 's1', kind: 'pages' as const, label: 'Draw 2 pages', count: 2, usd: 0.16, status: 'todo' as const }] };
+    const doc = comparing((d) => {
+      d.workPlan = book;
+      d.style = { ...d.style, chosen: false };
+    });
+    expect(stageFacts(doc)).toMatchObject({ next: 'pick_look', looks: 2 });
+    expect(roundTrip(stageFacts(doc))).toEqual(stageFacts(doc));
+    // Chosen, or the chat moved on: the book waits for its yes.
+    expect(stageFacts(comparing((d) => {
+      d.workPlan = book;
+      d.style = { ...d.style, chosen: true };
+    })).next).toBe('review_work_plan');
+    expect(stageFacts(comparing((d) => {
+      d.workPlan = book;
+      d.style = { ...d.style, chosen: false };
+      d.conversation.push(msg('u2', 'user'));
+    })).next).toBe('review_work_plan');
+  });
+
   it('a plan of work offered is the approval: the strip opens its card, never Plan or Draw on the Pages tab', () => {
     const plan = { id: 'wp_1', kind: 'run' as const, status: 'proposed' as const, createdAt: NOW, steps: [{ id: 's1', kind: 'pages' as const, label: 'Draw 2 pages', count: 2, usd: 0.16, status: 'todo' as const }] };
     const offered = planned(2, (d) => (d.workPlan = plan));
     expect(stageFacts(offered).next).toBe('review_work_plan');
-    expect(comicStage(offered).next).toMatchObject({ key: 'review_work_plan', place: 'approval', label: 'Review the plan of work' });
+    expect(comicStage(offered).next).toMatchObject({ key: 'review_work_plan', place: 'approval', label: 'See your book' });
     expect(roundTrip(stageFacts(offered))).toEqual(stageFacts(offered));
     // Running, it draws the pages itself: there is nothing to start, only to watch.
     const running = planned(2, (d) => (d.workPlan = { ...plan, status: 'running' }));
@@ -586,7 +673,7 @@ describe('what waits on the person is the next step, whatever the stage', () => 
     const plan = { id: 'wp_1', kind: 'run' as const, status: 'paused' as const, createdAt: NOW, stop: { reason: 'budget' as const, stepId: 's1', at: NOW }, steps: [{ id: 's1', kind: 'pages' as const, label: 'Draw 2 pages', count: 2, usd: 0.16, status: 'todo' as const }] };
     const paused = planned(2, (d) => (d.workPlan = plan));
     expect(stageFacts(paused).next).toBe('resume_work_plan');
-    expect(comicStage(paused).next).toMatchObject({ key: 'resume_work_plan', place: 'approval', label: 'Resume the plan of work' });
+    expect(comicStage(paused).next).toMatchObject({ key: 'resume_work_plan', place: 'approval', label: 'Resume your comic' });
     expect(roundTrip(stageFacts(paused))).toEqual(stageFacts(paused));
     // An open approval still comes first, and a plan done or declined is no step at all.
     const gated = planned(2, (d) => {
@@ -666,18 +753,18 @@ describe('a handmade book follows its Book bench', () => {
   it('Cast & look: the words checked tick Story, and the bench builds the look (not the Style tab)', () => {
     const doc = confirmed();
     expect(stageFacts(doc)).toMatchObject({ stage: 'style', done: ['story'] });
-    expectStep(doc, 'see_cast', 'See the cast and look', 'Style · Words checked · Next: see the cast and look');
+    expectStep(doc, 'see_cast', 'See the cast and look', 'Look · Words checked · Next: see the cast and look');
   });
 
   it('Storyboard: the cast built asks for the storyboard; made, it is reviewed on the bench, not approved on the Pages tab', () => {
-    expectStep(built(), 'make_storyboard', 'Make the storyboard', 'Planning · No pages planned yet · Next: make the storyboard');
+    expectStep(built(), 'make_storyboard', 'Make the storyboard', 'Pages · No pages planned yet · Next: make the storyboard');
     const doc = storyboard();
     expect(stageFacts(doc)).toMatchObject({ stage: 'plan', next: 'review_storyboard' });
     expect(stageFacts(doc).next).not.toBe('review_plan');
-    expectStep(doc, 'review_storyboard', 'Review the storyboard', 'Planning · 3 pages planned · Next: review the storyboard');
+    expectStep(doc, 'review_storyboard', 'Review the storyboard', 'Pages · 3 pages planned · Next: review the storyboard');
     // Once the chat has moved past its card, the storyboard is still the bench's step (never "Draw the pages" on the Pages tab).
     const moved = storyboard((d) => d.conversation.push(msg('u2', 'user')));
-    expectStep(moved, 'review_storyboard', 'Review the storyboard', 'Planning · 3 pages planned · Next: review the storyboard');
+    expectStep(moved, 'review_storyboard', 'Review the storyboard', 'Pages · 3 pages planned · Next: review the storyboard');
   });
 
   it('Draw: page 1 offered is the approval; page 1 drawn asks for the rest on the bench', () => {
@@ -688,7 +775,7 @@ describe('a handmade book follows its Book bench', () => {
     expect(comicStage(offered).next).toMatchObject({ key: 'review_estimate', place: 'approval' });
     // The card declined: the bench's Draw step still offers page 1 first.
     const declined = storyboard((d) => (d.handmade = { ...d.handmade!, pilot: { pageId: 'pg_1' } }));
-    expectStep(declined, 'draw_book', 'Draw page 1 first', 'Planning · 3 pages planned · Next: draw page 1 first');
+    expectStep(declined, 'draw_book', 'Draw page 1 first', 'Pages · 3 pages planned · Next: draw page 1 first');
     const first = storyboard((d) => {
       d.handmade = { ...d.handmade!, pilot: { pageId: 'pg_1' } };
       d.planStatus = 'approved';
@@ -723,16 +810,16 @@ describe('a handmade book follows its Book bench', () => {
       });
     expect(comicStage(offered((b) => b)).next).toEqual({ key: 'answer_director', label: 'Answer the Director', place: 'composer' });
     const changed = offered((b) => ({ ...b, text: { ...b.text!, hash: 'not-these-words' } }));
-    expectStep(changed, 'make_storyboard', 'Make the storyboard', 'Planning · No pages planned yet · Next: make the storyboard');
+    expectStep(changed, 'make_storyboard', 'Make the storyboard', 'Pages · No pages planned yet · Next: make the storyboard');
     const emptied = offered((b) => ({ ...b, photos: b.photos.map((p) => (p.read ? { ...p, read: { ...p.read, lines: [] } } : p)) }));
-    expectStep(emptied, 'make_storyboard', 'Make the storyboard', 'Planning · No pages planned yet · Next: make the storyboard');
+    expectStep(emptied, 'make_storyboard', 'Make the storyboard', 'Pages · No pages planned yet · Next: make the storyboard');
   });
 
   // Drafting mode only opens the bench for a book, so "Resume the draft" would lead nowhere new: the bench's step leads.
   it('a handmade draft stopped before any page leads with the bench’s step, never “Resume the draft”', () => {
     const stopped = built((d) => (d.directorDraft = { status: 'interrupted', idea: 'Make the storyboard' }));
     expect(stageFacts(stopped).next).not.toBe('resume_draft');
-    expectStep(stopped, 'make_storyboard', 'Make the storyboard', 'Planning · No pages planned yet · Next: make the storyboard');
+    expectStep(stopped, 'make_storyboard', 'Make the storyboard', 'Pages · No pages planned yet · Next: make the storyboard');
   });
 
   it('a stored bench step reads back in any stage before Publish, never in Publish', () => {

@@ -303,6 +303,8 @@ export type StreamRequest =
 export interface StudioLive {
   turn: boolean;
   jobs: number;
+  /** The pages are being written right now: nothing priced for the old ones may be approved (absent = no). */
+  planning?: true;
 }
 
 /**
@@ -322,9 +324,9 @@ export const isStreamAttachRequest = (body: unknown): body is StreamAttachReques
 /** `live` from a project response, or undefined when absent or malformed (an older server sends none). */
 export const liveWorkOf = (v: unknown): StudioLive | undefined => {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
-  const { turn, jobs } = v as { turn?: unknown; jobs?: unknown };
+  const { turn, jobs, planning } = v as { turn?: unknown; jobs?: unknown; planning?: unknown };
   if (typeof turn !== 'boolean' || typeof jobs !== 'number' || !Number.isFinite(jobs) || jobs < 0) return undefined;
-  return { turn, jobs: Math.min(Math.floor(jobs), 10_000) };
+  return { turn, jobs: Math.min(Math.floor(jobs), 10_000), ...(planning === true ? { planning: true as const } : {}) };
 };
 
 /** Something is running on the comic (a turn or at least one job). */

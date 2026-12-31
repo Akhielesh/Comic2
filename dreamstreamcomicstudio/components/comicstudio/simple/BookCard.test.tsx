@@ -1,7 +1,7 @@
 // KID-4 (docs/features/simple-creation.md § The Book card): a Simple start's whole book on one card. The work_plan card
-// shows it while the 'book' plan is offered; Look, Length and Friends are free pickers (a patch or a free look, with an
-// Undo), Make it! is the one Approve and sends the total it shows; a short balance offers the shorter book that fits and,
-// for a young creator, "Ask a grown-up for more" (never a top-up). Synthetic data only.
+// shows it while the 'book' plan is offered; Look, Length, Characters and In your book are free pickers (a patch with an
+// Undo), Approve ("Make it!") is the one Approve and sends the total it shows; a short balance offers the shorter book that
+// fits and, for a young creator, "Ask a grown-up for more" (never a top-up). Synthetic data only.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -15,20 +15,22 @@ vi.mock('../../chat/DictationButton', () => ({
 }));
 
 import type { StudioCaps } from '../../../shared/comic/capabilities';
-import { emptyRender, type Character, type ComicDoc, type WorkPlan, type WorkPlanCard as WorkPlanCardData, type WorkStep } from '../../../shared/comic/doc';
+import { bookOf as bookSettings, emptyRender, type Character, type ComicDoc, type StyleOption, type WorkPlan, type WorkPlanCard as WorkPlanCardData, type WorkStep } from '../../../shared/comic/doc';
 import { applyOps, type DocOp } from '../../../shared/comic/ops';
 import { stepLabel } from '../../../shared/comic/workPlan';
 import { WorkPlanCard } from '../conversation/cards/WorkPlanCard';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices, showUsagePrices } from '../conversation/testing/fixtures';
 import { makeUndoEntry, type UndoEntry } from '../useUndo';
-import { BOOK_LENGTHS } from '../../../shared/comic/bookShape';
-import { BookCard, drawingLookOps, friendsWords, lengthWords, lookChoicesFor } from './BookCard';
+import { BOOK_LENGTHS, minutesWords, pagesWords } from '../../../shared/comic/bookShape';
+import { BookCard, charactersWords, drawingLookOps, lookChoicesFor } from './BookCard';
 
 const SIMPLE = { simple: true } as Partial<StudioCaps> as StudioCaps;
 const YOUNG = {
   simple: true,
   youngCreator: true
 } as Partial<StudioCaps> as StudioCaps;
+/** A Length tile's name. */
+const lengthWords = (n: number) => `${pagesWords(n)} · ${minutesWords(n)}`;
 const NO_DOLLARS = /\$\s?\d/;
 
 beforeEach(() => {
@@ -70,6 +72,9 @@ const cardOf = (plan: WorkPlan): WorkPlanCardData => ({
   steps: plan.steps
 });
 const friend = (id: string, name: string, tier: Character['tier']): Character => ({ ...makeSampleDoc().cast[0], id, name, tier, refs: [] });
+/** The sample comic's Style with no drawn looks waiting (one that is still being drawn would hold the card back). */
+const sampleStyle = (): ComicDoc['style'] => ({ ...makeSampleDoc().style, options: [] });
+/** A new comic: a story, its cast and a look, no page written yet. */
 const docWith = (plan: WorkPlan | undefined, over: Partial<ComicDoc> = {}): ComicDoc => {
   const base = makeSampleDoc();
   return {
@@ -80,8 +85,11 @@ const docWith = (plan: WorkPlan | undefined, over: Partial<ComicDoc> = {}): Comi
       logline: 'Bo builds a kite that flies to the moon.'
     },
     format: { ...base.format, pageCount: 4 },
-    style: { ...base.style, presetId: 'watercolor-storybook', refs: [] },
+    // A start draws no looks of its own; a book that has some is "the drawn looks in the Look picker" below.
+    style: { ...sampleStyle(), presetId: 'watercolor-storybook', refs: [], options: [] },
     cast: [friend('c_bo', 'Bo', 'lead'), friend('c_pip', 'Pip', 'support')],
+    pages: [],
+    planStatus: 'none',
     workPlan: plan,
     ...over
   };
@@ -127,11 +135,11 @@ describe('Book card words', () => {
   it('a length reads its pages and its reading minutes', () => {
     expect(lengthWords(4)).toBe('4 pages · about 3 minutes');
   });
-  it('friends read as the lead and how many more', () => {
-    expect(friendsWords([])).toBe('No friends yet');
-    expect(friendsWords([{ name: 'Bo', tier: 'lead' }])).toBe('Bo');
+  it('characters read as the lead and how many more', () => {
+    expect(charactersWords([])).toBe('None yet');
+    expect(charactersWords([{ name: 'Bo', tier: 'lead' }])).toBe('Bo');
     expect(
-      friendsWords([
+      charactersWords([
         { name: 'Pip', tier: 'support' },
         { name: 'Bo', tier: 'lead' },
         { name: 'Zed', tier: 'support' }
@@ -148,54 +156,131 @@ describe('Book card words', () => {
   });
 });
 
-describe('Book card', () => {
-  it('the work_plan card shows an offered book as the Book card: title, story, three tiles, the total, one Approve', () => {
-    const studio = makeFakeStudio({
-      doc: docWith(bookOf({ left: { usd: 4.2 } })),
-      byok: true,
-      caps: YOUNG
+describe('the drawn looks in the Look picker', () => {
+  const drawnDoc = (): ComicDoc => {
+    const doc = docWith(bookOf());
+    const look = (id: string, name: string, ready = true): StyleOption => ({
+      id,
+      name,
+      spec: `${name} words`,
+      ...(doc.pages[0] ? { pageId: doc.pages[0].id } : {}),
+      render: ready ? { status: 'ready', history: [], asset: { path: `u/x/${id}.webp`, source: 'generated', at: 1 } } : { status: 'failed', history: [], error: 'busy' }
     });
-    render(<WorkPlanCard card={cardOf(bookOf())} studio={studio} />);
+    return { ...doc, style: { ...doc.style, presetId: undefined, lead: undefined, refs: [], status: 'drafted', options: [look('lk_1', 'Noir ink'), look('lk_2', 'Webtoon'), look('lk_3', 'Retro pop', false)] } };
+  };
+  const looksOf = (doc: ComicDoc, extra: Parameters<typeof makeFakeStudio>[0] = {}) => {
+    const studio = makeFakeStudio({ doc, byok: true, ...extra });
+    render(<BookCard plan={doc.workPlan!} studio={studio} pickerPresentation="popover" initialPicker="look" />);
+    return { studio, tiles: within(screen.getByRole('radiogroup', { name: 'Looks' })).getAllByRole('radio') };
+  };
+
+  it('come first, the ones that came out; a tap is the look card’s own free choice, said on the card', async () => {
+    const { studio, tiles } = looksOf(drawnDoc());
+    expect(tiles.map((t) => t.getAttribute('data-picker-tile')).slice(0, 2)).toEqual(['lk_1', 'lk_2']);
+    expect(tiles.some((t) => t.getAttribute('data-picker-tile') === 'lk_3')).toBe(false);
+    fireEvent.click(tiles[1]);
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'lk_2' }));
+    expect(await screen.findByText(/Your book now uses Webtoon/)).toBeInTheDocument();
+  });
+
+  it('a refused choice is never said to have happened', async () => {
+    const act = vi.fn(async () => ({ ok: false, gated: false, aborted: false, retryable: false, error: 'That look is no longer available.' }));
+    const { tiles } = looksOf(drawnDoc(), { act: act as never });
+    fireEvent.click(tiles[0]);
+    await waitFor(() => expect(act).toHaveBeenCalled());
+    expect(screen.queryByText(/Your book now uses/)).toBeNull();
+  });
+
+  it('the chosen one shows its picture beside the rows and is checked', () => {
+    const doc = drawnDoc();
+    const [one] = doc.style.options;
+    const { tiles } = looksOf({ ...doc, style: { ...doc.style, status: 'locked', name: one.name, spec: one.spec, board: one.render.asset, chosen: true } });
+    expect(tiles[0]).toHaveAttribute('aria-checked', 'true');
+    expect(document.querySelector('[data-book-look-art] img')).toHaveAttribute('src', expect.stringContaining('lk_1'));
+  });
+});
+
+describe('Book card', () => {
+  it('the work_plan card shows an offered book as the Book card: a picture of the look, three rows, what is in it, one Approve', () => {
+    const studio = makeFakeStudio({ doc: docWith(bookOf({ left: { usd: 4.2 } })), byok: true, caps: YOUNG });
+    render(<WorkPlanCard card={cardOf(bookOf({ left: { usd: 4.2 } }))} studio={studio} />);
     const card = screen.getByRole('region', { name: 'Your book' });
     expect(card.querySelector('[data-book-card]')).not.toBeNull();
     expect(within(card).getByText('Bo and the Moon Kite')).toBeInTheDocument();
-    expect(within(card).getByText('Bo builds a kite that flies to the moon.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Look: .*\. Change$/ })).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', {
-        name: /^Length: 4 pages\. about 3 minutes\. Change$/
-      })
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Friends: Bo \+ 1\. Change$/ })).toBeInTheDocument();
-    expect(screen.getByTestId('work-plan-total').textContent).toMatch(/\$0\.50/);
-    expect(screen.getByTestId('work-plan-left').textContent).toBe('$4.20 left on your key');
-    // A young or simple voice reads Make it!; the stepper's checkpoints and its "Plan of work" are not here.
-    const make = screen.getByRole('button', {
-      name: /^Make it! · .*, the whole book$/
-    });
-    expect(make).toHaveAttribute('aria-describedby', screen.getByTestId('work-plan-total').id);
+    // The story is told in the chat, never again here.
+    expect(within(card).queryByText('Bo builds a kite that flies to the moon.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Look: Storybook watercolor. Change' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Length: 4 pages. Change' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Characters: Bo + 1. Change' })).toBeInTheDocument();
+    expect(card.querySelector('[data-book-look-art]')).toHaveAttribute('aria-hidden');
+    expect(screen.getByTestId('book-parts-row')).toHaveTextContent('4 pages');
+    // A young or simple voice reads Make it!, with the whole price on it, and nothing else says a total.
+    const make = screen.getByRole('button', { name: /^Make it! · .*, the whole book$/ });
+    expect(make).toHaveTextContent('Make it! · ≈ $0.50');
+    expect(within(card).queryByText(/total/i)).toBeNull();
+    // Under it, one small line: the look it is drawn in and what is left. It describes the button.
+    const facts = screen.getByTestId('book-facts');
+    expect(facts).toHaveTextContent('Drawn in Storybook watercolor · $4.20 left on your key.');
+    expect(make).toHaveAttribute('aria-describedby', facts.id);
+    // Six controls: Look, Length, Characters, Change, the Approve and Not now.
+    expect(within(card).getAllByRole('button')).toHaveLength(6);
     expect(screen.queryByRole('checkbox')).toBeNull();
-    expect(screen.queryByText('Plan of work')).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
   });
 
-  it('the tiles name themselves in their own words, and sit three across only where their words fit', () => {
-    const studio = makeFakeStudio({ doc: docWith(bookOf()), byok: true, caps: YOUNG });
-    render(<WorkPlanCard card={cardOf(bookOf())} studio={studio} />);
-    const tokens = (el: Element | null) => (el?.getAttribute('class') || '').split(/\s+/);
-    // Voice control can say what the tile shows: no written-out name over its own words.
-    for (const tile of Array.from(document.querySelectorAll('[data-book-tile]'))) expect(tile).not.toHaveAttribute('aria-label');
-    // A phone's conversation column is too narrow for three tiles' words: each tile is a row of its own there, and the
-    // row of tiles (the size container) puts them three across from 19rem.
-    const grid = document.querySelector('[data-book-tiles]');
-    expect(tokens(grid)).toEqual(expect.arrayContaining(['grid', 'grid-cols-1', '[@container(min-width:19rem)]:grid-cols-3']));
-    expect(tokens(grid?.parentElement ?? null)).toContain('[container-type:inline-size]');
-    const look = document.querySelector('[data-book-tile="look"]');
-    expect(tokens(look)).toEqual(expect.arrayContaining(['flex-row', '[@container(min-width:19rem)]:flex-col']));
-    // The picture never sizes the tile: it fills a box that is 4:3 above the words, or as tall as the words beside them.
-    const art = look?.firstElementChild ?? null;
-    expect(art).toHaveAttribute('aria-hidden');
-    expect(tokens(art)).toEqual(expect.arrayContaining(['w-24', 'self-stretch', '[@container(min-width:19rem)]:aspect-[4/3]', '[@container(min-width:19rem)]:w-full']));
-    expect(tokens(art?.firstElementChild ?? null)).toEqual(expect.arrayContaining(['absolute', 'inset-0']));
+  it('the rows name themselves in their own words and are 44 px tall for a finger', () => {
+    render(<WorkPlanCard card={cardOf(bookOf())} studio={makeFakeStudio({ doc: docWith(bookOf()), byok: true, caps: YOUNG })} />);
+    const rows = Array.from(document.querySelectorAll('[data-book-row]'));
+    expect(rows.map((r) => r.getAttribute('data-book-row'))).toEqual(['look', 'length', 'characters']);
+    for (const row of rows) {
+      // Voice control can say what the row shows: no written-out name over its own words.
+      expect(row).not.toHaveAttribute('aria-label');
+      expect((row.getAttribute('class') || '').split(/\s+/)).toContain('min-h-11');
+    }
+  });
+
+  it('while a look or a question is still open the card is one line without a price or a button, and comes back by itself', () => {
+    const looks = docWith(bookOf(), {
+      conversation: [{ id: 'm1', role: 'assistant', text: '', at: 1, cards: [{ type: 'style_presets', id: 'sp1', presetIds: ['noir-ink', 'watercolor-storybook'] }] }]
+    });
+    const studio = makeFakeStudio({ doc: looks, byok: true, caps: SIMPLE });
+    const view = render(<WorkPlanCard card={cardOf(bookOf())} studio={studio} />);
+    const card = screen.getByRole('region', { name: 'Your book' });
+    expect(card).toHaveTextContent('Your book waits for your look');
+    expect(within(card).queryAllByRole('button')).toHaveLength(0);
+    expect(card.textContent).not.toMatch(NO_DOLLARS);
+    // The strip's "next" never lands on a card that has nothing to approve.
+    expect(card).not.toHaveAttribute('data-approval-open');
+    view.rerender(<WorkPlanCard card={cardOf(bookOf())} studio={{ ...studio, doc: docWith(bookOf()) }} />);
+    expect(screen.getByRole('button', { name: /^Approve · / })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Your book' })).toHaveAttribute('data-approval-open');
+  });
+
+  it('while the pages are being written the card says so, without a price', () => {
+    const doc = docWith(bookOf(), { directorDraft: { status: 'planning', idea: 'Bo builds a kite.' } });
+    render(<BookCard plan={bookOf()} studio={makeFakeStudio({ doc, byok: true, caps: SIMPLE })} />);
+    expect(screen.getByRole('region', { name: 'Your book' })).toHaveTextContent(/writing the pages/);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('a card a reply moved says how the price moved, once; a card that did not move says nothing about it', () => {
+    const moved = bookOf({ was: { usd: 0.3, reason: 'pages', n: 4 } });
+    const { unmount } = render(<BookCard plan={moved} studio={makeFakeStudio({ doc: docWith(moved), byok: true, caps: SIMPLE })} />);
+    expect(document.querySelector('[data-book-moved]')).toHaveTextContent(/^4 pages now, so it went from .*\$0\.30 to .*\$0\.50\.$/);
+    unmount();
+    render(<BookCard plan={bookOf()} studio={makeFakeStudio({ doc: docWith(bookOf()), byok: true, caps: SIMPLE })} />);
+    expect(document.querySelector('[data-book-moved]')).toBeNull();
+  });
+
+  it('a person on their included usage never reads a dollar anywhere on the card, the parts and the step prices included', async () => {
+    showUsagePrices();
+    const plan = bookOf({ left: { pct: 40 }, was: { usd: 0.3, reason: 'pages', n: 4 } });
+    render(<BookCard plan={plan} studio={makeFakeStudio({ doc: docWith(plan), caps: null })} pickerPresentation="popover" />);
+    expect(document.body.textContent).not.toMatch(NO_DOLLARS);
+    fireEvent.click(screen.getByRole('button', { name: 'Change what is in your book' }));
+    const dialog = await screen.findByRole('dialog', { name: 'In your book' });
+    expect(within(dialog).getAllByTestId('work-step-price').length).toBe(4);
+    expect(dialog.textContent).not.toMatch(NO_DOLLARS);
   });
 
   it('Make it! sends the one approval with the total it shows; Not now spends nothing', async () => {
@@ -319,7 +404,8 @@ describe('Book card', () => {
     cleanup();
     const drawn = docWith(bookOf(), {
       style: {
-        ...makeSampleDoc().style,
+        ...sampleStyle(),
+        options: [],
         presetId: undefined,
         refs: [drawingRef]
       }
@@ -327,7 +413,7 @@ describe('Book card', () => {
     render(<BookCard plan={bookOf()} studio={makeFakeStudio({ doc: drawn, byok: true, caps: SIMPLE })} />);
     expect(
       screen.getByRole('button', {
-        name: 'Look: Your drawing. Your drawing guides the look. Change'
+        name: 'Look: Your drawing. Change'
       })
     ).toBeInTheDocument();
   });
@@ -356,7 +442,7 @@ describe('Book card', () => {
   it('"Your drawing" is a real pick: it takes the sample look away (the drawings stay), with its own Undo', async () => {
     const seen: { doc?: ComicDoc } = {};
     const start = docWith(bookOf(), {
-      style: { ...makeSampleDoc().style, status: 'drafted', presetId: 'watercolor-storybook', name: 'Watercolor', spec: 'Soft washes', refs: [drawingRef] }
+      style: { ...sampleStyle(), options: [], status: 'drafted', presetId: 'watercolor-storybook', name: 'Watercolor', spec: 'Soft washes', refs: [drawingRef] }
     });
     render(<LiveBook start={start} caps={SIMPLE} seen={seen} />);
     fireEvent.click(screen.getByRole('button', { name: /^Look: / }));
@@ -367,7 +453,7 @@ describe('Book card', () => {
     await waitFor(() => expect(seen.doc?.style.presetId ?? undefined).toBeUndefined());
     expect(seen.doc?.style.refs).toHaveLength(1);
     expect(seen.doc?.style.spec ?? undefined).toBeUndefined();
-    expect(screen.getByRole('button', { name: 'Look: Your drawing. Your drawing guides the look. Change' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Look: Your drawing. Change' })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Changed the look to your drawing · Undo'));
     fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(seen.doc?.style.presetId).toBe('watercolor-storybook'));
@@ -380,10 +466,10 @@ describe('Book card', () => {
     const ON = { ...SIMPLE, styleSamples: true } as StudioCaps;
     // As the Simple start leaves it: the drawing in Style, leading, the look drafted (no preset).
     const start = docWith(bookOf(), {
-      style: { ...makeSampleDoc().style, status: 'drafted', presetId: undefined, name: undefined, spec: '', board: undefined, refs: [drawingRef], lead: 'samples', strength: 'exact' }
+      style: { ...sampleStyle(), options: [], status: 'drafted', presetId: undefined, name: undefined, spec: '', board: undefined, refs: [drawingRef], lead: 'samples', strength: 'exact' }
     });
     render(<LiveBook start={start} caps={ON} seen={seen} />);
-    expect(screen.getByRole('button', { name: 'Look: Like your drawing. Your drawing guides the look. Change' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Look: Like your drawing. Change' })).toBeInTheDocument();
     // A sample look: the words lead again (the drawing stays in Style).
     fireEvent.click(screen.getByRole('button', { name: /^Look: / }));
     let dialog = await screen.findByRole('dialog', { name: 'Pick a look' });
@@ -405,7 +491,7 @@ describe('Book card', () => {
     expect(seen.doc?.style.strength).toBe('exact');
     expect(seen.doc?.style.presetId ?? undefined).toBeUndefined();
     expect(seen.doc?.style.status).toBe('drafted');
-    expect(screen.getByRole('button', { name: 'Look: Like your drawing. Your drawing guides the look. Change' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Look: Like your drawing. Change' })).toBeInTheDocument();
     // Flag off: today's patch, op for op (no lead).
     expect(drawingLookOps({ style: { ...start.style, lead: undefined, presetId: 'watercolor-storybook' } }).map((op) => op.op)).toEqual(['style']);
     // Even on a comic left led when the switch went off: nothing chosen, as today.
@@ -428,11 +514,11 @@ describe('Book card', () => {
       }) as never;
     // As the create route leaves it (styleSource): the kit's crops in Style, leading at Inspired, no preset.
     const start = docWith(bookOf(), {
-      style: { ...makeSampleDoc().style, status: 'drafted', presetId: undefined, name: undefined, spec: '', board: undefined, refs: [crop(1), crop(2)], lead: 'samples', strength: 'inspired' }
+      style: { ...sampleStyle(), options: [], status: 'drafted', presetId: undefined, name: undefined, spec: '', board: undefined, refs: [crop(1), crop(2)], lead: 'samples', strength: 'inspired' }
     });
     render(<LiveBook start={start} caps={ON} seen={seen} />);
-    const tile = screen.getByRole('button', { name: "Look: West of the Glass Hills. A Studio Original's look. Change" });
-    expect(tile.querySelector('[data-kit-art="glass-hills"]')).not.toBeNull();
+    const tile = screen.getByRole('button', { name: 'Look: West of the Glass Hills. Change' });
+    expect(document.querySelector('[data-book-look-art] [data-kit-art="glass-hills"]')).not.toBeNull();
     expect(screen.queryByText(/your drawing/i)).toBeNull();
     fireEvent.click(tile);
     let dialog = await screen.findByRole('dialog', { name: 'Pick a look' });
@@ -453,22 +539,22 @@ describe('Book card', () => {
     await waitFor(() => expect(seen.doc?.style.lead).toBe('samples'));
     expect(seen.doc?.style.strength).toBe('inspired');
     expect(seen.doc?.style.presetId ?? undefined).toBeUndefined();
-    expect(screen.getByRole('button', { name: "Look: West of the Glass Hills. A Studio Original's look. Change" })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Look: West of the Glass Hills. Change' })).toBeInTheDocument();
   });
 
-  it('Friends: rename, add and take out a friend, each a free patch', async () => {
+  it('Characters: rename, add and take out a character, each a free patch', async () => {
     const studio = makeFakeStudio({
       doc: docWith(bookOf()),
       byok: true,
       caps: SIMPLE
     });
     render(<BookCard plan={bookOf()} studio={studio} pickerPresentation="popover" />);
-    fireEvent.click(screen.getByRole('button', { name: /^Friends: / }));
-    const dialog = await screen.findByRole('dialog', { name: 'Friends' });
-    fireEvent.change(within(dialog).getByLabelText('A new friend’s name'), {
+    fireEvent.click(screen.getByRole('button', { name: /^Characters: / }));
+    const dialog = await screen.findByRole('dialog', { name: 'Characters' });
+    fireEvent.change(within(dialog).getByLabelText('A new character’s name'), {
       target: { value: 'Zed' }
     });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add a friend' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add a character' }));
     await waitFor(() =>
       expect(studio.patch).toHaveBeenCalledWith(
         [
@@ -481,13 +567,13 @@ describe('Book card', () => {
         { label: 'add Zed' }
       )
     );
-    // Edits inside Friends keep the picker open for the next one.
+    // Edits inside Characters keep the picker open for the next one.
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Remove Pip' })).not.toBeDisabled());
-    expect(screen.getByRole('dialog', { name: 'Friends' })).toBe(dialog);
+    expect(screen.getByRole('dialog', { name: 'Characters' })).toBe(dialog);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remove Pip' }));
-    await waitFor(() => expect(studio.patch).toHaveBeenCalledWith([{ op: 'character_remove', id: 'c_pip' }], { label: 'remove a friend' }));
+    await waitFor(() => expect(studio.patch).toHaveBeenCalledWith([{ op: 'character_remove', id: 'c_pip' }], { label: 'remove a character' }));
     await waitFor(() => expect(within(dialog).getByLabelText('Name of Bo')).not.toBeDisabled());
-    const third = screen.getByRole('dialog', { name: 'Friends' });
+    const third = screen.getByRole('dialog', { name: 'Characters' });
     const name = within(third).getByLabelText('Name of Bo');
     fireEvent.change(name, { target: { value: 'Bobo' } });
     fireEvent.keyDown(name, { key: 'Enter' });
@@ -495,11 +581,11 @@ describe('Book card', () => {
     expect(studio.act).not.toHaveBeenCalled();
   });
 
-  it('a friend’s name field follows the stored name when it is not being typed in (a trimmed rename, an Undo)', async () => {
+  it('a character’s name field follows the stored name when it is not being typed in (a trimmed rename, an Undo)', async () => {
     const seen: { doc?: ComicDoc } = {};
     render(<LiveBook start={docWith(bookOf())} caps={SIMPLE} seen={seen} />);
-    fireEvent.click(screen.getByRole('button', { name: /^Friends: / }));
-    const dialog = await screen.findByRole('dialog', { name: 'Friends' });
+    fireEvent.click(screen.getByRole('button', { name: /^Characters: / }));
+    const dialog = await screen.findByRole('dialog', { name: 'Characters' });
     const field = within(dialog).getByLabelText('Name of Bo') as HTMLInputElement;
     fireEvent.focus(field);
     fireEvent.change(field, { target: { value: 'Bobo' } });
@@ -512,32 +598,96 @@ describe('Book card', () => {
     await waitFor(() => expect((within(dialog).getByLabelText('Name of Bo') as HTMLInputElement).value).toBe('Bo'));
   });
 
-  it('"What happens" names only the friends who get a picture', async () => {
-    // Bo still needs his picture; the crowd (an extra) never gets one.
-    const undrawn = (c: Character): Character => ({ ...c, sheet: emptyRender() });
-    const plan = bookOf({ steps: [STEPS[0], { ...STEPS[1], count: 1 }, STEPS[2], STEPS[3]] });
-    const studio = makeFakeStudio({
-      doc: docWith(plan, { cast: [undrawn(friend('c_bo', 'Bo', 'lead')), undrawn(friend('c_crowd', 'Crowd', 'extra'))] }),
-      byok: true,
-      caps: SIMPLE
-    });
-    render(<BookCard plan={plan} studio={studio} />);
-    const happens = document.querySelector('[data-book-happens]') as HTMLElement;
-    expect(happens).toHaveTextContent('I write the story · I draw Bo · I draw 4 pages and a cover');
-    expect(happens.textContent).not.toMatch(/0 friends/);
-  });
-
-  it('with the drawings leading, "What happens" starts with studying the drawing, its own priced row of the one Approve', () => {
+  it('In your book: what each step costs, the drawing\'s study a row of its own, all inside the one Approve', async () => {
     const plan = bookOf({ steps: [step('b_read', 'read', 0.01, { count: 1 }), ...STEPS] });
     const studio = makeFakeStudio({ doc: docWith(plan), byok: true, caps: { ...SIMPLE, styleSamples: true } as StudioCaps });
-    render(<BookCard plan={plan} studio={studio} />);
-    const happens = document.querySelector('[data-book-happens]') as HTMLElement;
-    expect(happens.querySelector('p')!.textContent).toMatch(/^I study your drawing · I write the story/);
-    const rows = within(happens).getByRole('list', { name: 'Steps' }).querySelectorAll('li');
+    render(<BookCard plan={plan} studio={studio} pickerPresentation="popover" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Change what is in your book' }));
+    const dialog = await screen.findByRole('dialog', { name: 'In your book' });
+    const rows = within(within(dialog).getByRole('list', { name: 'What each step costs' })).getAllByRole('listitem');
+    expect(rows).toHaveLength(5);
     expect(rows[0]).toHaveTextContent('Study your drawing');
-    expect(rows[0].querySelector('[data-testid="work-step-price"]')!.textContent).toMatch(/\$0\.0/);
-    // The total is the one Approve's, the read included.
-    expect(screen.getByTestId('work-plan-total').textContent).toMatch(/\$0\.5/);
+    expect(within(rows[0]).getByTestId('work-step-price').textContent).toMatch(/\$0\.0/);
+    expect(document.querySelector('[data-book-approve]')).toHaveTextContent('$0.51');
+  });
+
+  it('In your book: a part is one free change with its Undo, sent alone, and the panel stays open for the next one', async () => {
+    const seen: { doc?: ComicDoc } = {};
+    render(<LiveBook start={docWith(bookOf())} caps={SIMPLE} seen={seen} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Change what is in your book' }));
+    const dialog = await screen.findByRole('dialog', { name: 'In your book' });
+    const was = bookSettings(seen.doc!);
+    fireEvent.click(within(dialog).getByRole('switch', { name: /Back cover/ }));
+    await waitFor(() => expect(bookSettings(seen.doc!).backCover).not.toBe(was.backCover));
+    expect({ ...bookSettings(seen.doc!), backCover: was.backCover }).toEqual(was);
+    expect(screen.getByRole('dialog', { name: 'In your book' })).toBeInTheDocument();
+    fireEvent.click(within(document.querySelector('[data-book-status]') as HTMLElement).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(bookSettings(seen.doc!)).toEqual(was));
+  });
+
+  it('In your book: who it is for is one tap; a young creator and a picture book are never offered "Teens and up"', async () => {
+    const studio = makeFakeStudio({ doc: docWith(bookOf()), byok: true, caps: SIMPLE });
+    const { unmount } = render(<BookCard plan={bookOf()} studio={studio} pickerPresentation="popover" initialPicker="parts" />);
+    let group = within(await screen.findByRole('dialog', { name: 'In your book' })).getByRole('radiogroup', { name: 'Who it’s for' });
+    expect(within(group).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Little kids', 'Kids', 'Teens and up']);
+    fireEvent.click(within(group).getByRole('radio', { name: 'Little kids' }));
+    await waitFor(() => expect(studio.patch).toHaveBeenCalledWith([{ op: 'brief', patch: { audience: 'Little kids' } }], { label: 'for little kids' }));
+    unmount();
+    const young = makeFakeStudio({ doc: docWith(bookOf()), byok: true, caps: YOUNG });
+    const again = render(<BookCard plan={bookOf()} studio={young} pickerPresentation="popover" initialPicker="parts" />);
+    group = within(await screen.findByRole('dialog', { name: 'In your book' })).getByRole('radiogroup', { name: 'Who it’s for' });
+    expect(within(group).queryByRole('radio', { name: 'Teens and up' })).toBeNull();
+    again.unmount();
+    const base = makeSampleDoc();
+    const picture = makeFakeStudio({ doc: docWith(bookOf(), { format: { ...base.format, kind: 'storybook', pageCount: 4 } }), byok: true, caps: SIMPLE });
+    render(<BookCard plan={bookOf()} studio={picture} pickerPresentation="popover" initialPicker="parts" />);
+    group = within(await screen.findByRole('dialog', { name: 'In your book' })).getByRole('radiogroup', { name: 'Who it’s for' });
+    expect(within(group).queryByRole('radio', { name: 'Teens and up' })).toBeNull();
+  });
+
+  it('"Show me the pages before you draw" sends its stop with the one Approve, says what it does and is remembered', async () => {
+    const doc = docWith(bookOf(), { id: 'comic_first' });
+    const studio = makeFakeStudio({ doc, byok: true, caps: SIMPLE });
+    const { unmount } = render(<BookCard plan={bookOf()} studio={studio} pickerPresentation="popover" initialPicker="parts" />);
+    const flag = within(await screen.findByRole('dialog', { name: 'In your book' })).getByRole('switch', { name: /Show me the pages before you draw/ });
+    // The server's tick is the start: off here.
+    expect(flag).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(flag);
+    expect(screen.getByTestId('book-facts')).toHaveTextContent(/I write the pages first \(.*0\.02\), then ask you before I draw\.$/);
+    unmount();
+    // The card moved into a newer reply: the choice stays with the comic.
+    render(<BookCard plan={bookOf({ id: 'wp_moved' })} studio={{ ...studio, doc: { ...doc, workPlan: bookOf({ id: 'wp_moved' }) } }} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Approve · / }));
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'approve_work_plan', planId: 'wp_moved', quotedUsd: 0.5, checkpoints: ['b_sheets'] }));
+  });
+
+  it('a balanced book comes with the stop on: the Approve sends the server’s own tick back', async () => {
+    const plan = bookOf({ steps: [STEPS[0], { ...STEPS[1], checkpoint: true }, STEPS[2], STEPS[3]] });
+    const studio = makeFakeStudio({ doc: docWith(plan, { id: 'comic_balanced' }), byok: true, caps: null });
+    render(<BookCard plan={plan} studio={studio} />);
+    expect(screen.getByTestId('book-facts')).toHaveTextContent('then ask you before I draw.');
+    fireEvent.click(screen.getByRole('button', { name: /^Approve · / }));
+    await waitFor(() => expect(studio.act).toHaveBeenCalledWith(expect.objectContaining({ type: 'approve_work_plan', checkpoints: ['b_sheets'] })));
+  });
+
+  it('once the pages are written, Length is their real number: it opens the list, never changes the count, and offers no shorter book', async () => {
+    const base = makeSampleDoc();
+    const pages = base.pages.slice(0, 2).map((p, i) => ({ ...p, n: i + 1, summary: `Beat ${i + 1}` }));
+    const plan = bookOf({ steps: STEPS.slice(1), short: {} });
+    // The count asked for (6) is not the count written (2).
+    const doc = docWith(plan, { pages, format: { ...base.format, pageCount: 6 } });
+    const studio = makeFakeStudio({ doc, byok: true, caps: SIMPLE });
+    render(<BookCard plan={plan} studio={studio} pickerPresentation="popover" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Length: 2 pages. Change' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Your pages' });
+    expect(dialog).toHaveTextContent('Want it longer or shorter? Tell me in the chat.');
+    expect(within(dialog).queryByRole('radio')).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Page 2 Beat 2$/ }));
+    expect(studio.openPage).toHaveBeenCalledWith(pages[1].id);
+    expect(studio.patch).not.toHaveBeenCalled();
+    // Short on money: what it needs, without a shorter book that would throw written pages away.
+    expect(document.querySelector('[data-book-short]')).toHaveTextContent(/^This needs/);
+    expect(document.querySelector('[data-book-fits]')).toBeNull();
   });
 
   it('a young creator who is short: the shorter book that fits as a free tile and Ask a grown-up, never a top-up or dollars', async () => {

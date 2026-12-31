@@ -105,7 +105,9 @@ describe('every top-level key is assigned or excluded', () => {
       // A plan of work (excluded: a forward-only record of approved spending).
       workPlan: { id: 'wp_1', kind: 'run', status: 'done', steps: [{ id: 'ws_1', kind: 'cover', label: 'Cover', usd: 0.06, status: 'done' }], createdAt: 1 },
       // The Director's turn record (RES-1; excluded: private, forward-only, never restored).
-      lastTurn: { status: 'failed', text: 'Draw pages 2 and 3', msgId: 'm_1', at: 1, done: ['page 2 drawn'] }
+      lastTurn: { status: 'failed', text: 'Draw pages 2 and 3', msgId: 'm_1', at: 1, done: ['page 2 drawn'] },
+      // The plan before this one (excluded: words kept for one free "Bring back").
+      keptPlan: { id: 'kp_1', at: 1, pageCount: 1, castAdded: [], pages: [{ ...historyV5Doc().pages[0], render: { status: 'none', history: [] } }] }
     });
     expect(unassignedKeys(full)).toEqual([]);
     expect(unassignedKeys(createEmptyDoc('x'))).toEqual([]);

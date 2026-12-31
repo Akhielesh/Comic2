@@ -28,7 +28,7 @@ beforeEach(showDollarPrices);
 afterEach(resetUsageStatus);
 
 describe('a Pro-locked comic is quoted on Pro in the chat cards', () => {
-  it('breakdown card: "Approve & render all" carries the Pro price', () => {
+  it('breakdown card: "Approve and draw all" carries the Pro price', () => {
     const doc = proLocked();
     const studio = makeFakeStudio({ doc });
     // Which pages and sheets would be drawn does not depend on the model; the price does.
@@ -50,11 +50,11 @@ describe('a Pro-locked comic is quoted on Pro in the chat cards', () => {
     expect(screen.queryAllByRole('button', { name: priced(unlockedUsd) })).toHaveLength(0);
   });
 
-  it('cast card: "Draw 1 sheet" is quoted on Pro', () => {
+  it('cast card: "Draw 1 character" is quoted on Pro', () => {
     const doc = proLocked();
     const studio = makeFakeStudio({ doc });
     render(<CastCard card={{ type: 'cast', id: 'card_c', characterIds: ['c_maya', 'c_arjun'] }} studio={studio} />);
     const sheet = estimateJobs([{ kind: 'sheet', count: 1 }], doc.settings.quality, { lock: PRO }).usd;
-    expect(screen.getByRole('button', { name: new RegExp(`^Draw 1 sheet ≈ ?${formatUsd(sheet).replace('$', '\\$')}$`) })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: new RegExp(`^Draw 1 character ≈ ?${formatUsd(sheet).replace('$', '\\$')}$`) })).toBeInTheDocument();
   });
 });

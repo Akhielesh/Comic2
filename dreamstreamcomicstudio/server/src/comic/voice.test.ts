@@ -179,19 +179,34 @@ describe('VOICE block', () => {
 });
 
 describe('studio lines', () => {
-  it('reads variant 0, the studio’s original wording, with no seed', () => {
-    expect(studioLine('gate_stale', 'balanced', { what: '2 pages', price: '≈ $0.24', was: '≈ $0.20' })).toBe(
-      'The price changed since that button was shown: 2 pages is now ≈ $0.24 (was ≈ $0.20). Approve to go ahead.'
-    );
-    expect(studioLine('style_locked', 'balanced', { name: 'Ink' })).toBe('Locked “Ink”. Every sheet and page now follows it.');
-    expect(studioLine('estimate_ready', 'balanced')).toBe('Your drawing estimate is ready. Approve it when you’re ready to use your allowance.');
-    expect(studioLine('refusal', 'balanced')).toBe("That one tripped the AI's filter — I can try a toned-down version that keeps the idea.");
-    expect(phaseHint(createEmptyDoc('p'))).toBe('Tell me about your story — who is in it and what happens?');
+  it('reads variant 0 with no seed', () => {
+    expect(studioLine('gate_stale', 'balanced', { what: '2 pages', price: '≈ $0.24', was: '≈ $0.20' })).toBe('Drawing 2 pages now costs ≈ $0.24, not ≈ $0.20. Approve to go ahead.');
+    expect(studioLine('gate_added', 'balanced', { what: '6 pages', price: '≈ $0.60', added: 'the cover' })).toBe('Drawing 6 pages costs ≈ $0.60. That includes the cover, which the button left out.');
+    expect(studioLine('style_locked', 'balanced', { name: 'Ink' })).toBe('The look is now “Ink”.');
+    expect(studioLine('estimate_ready', 'balanced')).toBe('The price is ready. Approve it to start.');
+    expect(studioLine('refusal', 'balanced')).toBe('The AI’s filter stopped that one. I can try a gentler version that keeps the idea.');
+    expect(phaseHint(createEmptyDoc('p'))).toBe('Tell me about your story. Who is in it, and what happens?');
+  });
+
+  it('reads plainly in every voice: no long dash, no studio terms, one “!” at most, no price beside an Approve card', () => {
+    const TERMS = /\b(?:sheets?|render\w*|gates?|breakdowns?|tokens?|lock(?:ed|s)?|estimate|plan of work|quoted?)\b/i;
+    for (const [voice, pool] of Object.entries(LINE_POOLS)) {
+      for (const [key, variants] of Object.entries(pool) as [LineKey, readonly string[]][]) {
+        for (const v of variants) {
+          const line = `${voice}.${key}: ${v}`;
+          expect(v, line).not.toMatch(/[—–]/);
+          expect(v, line).not.toMatch(TERMS);
+          expect((v.match(/!/g) ?? []).length, line).toBeLessThanOrEqual(1);
+          // The card under the reply says the price: only the lines about the price itself name it.
+          if (/^(?:gate_(?!stale|added)|plan_|approve_price|estimate_ready)/.test(key)) expect(v, line).not.toContain('{price}');
+        }
+      }
+    }
   });
 
   it('picks a variant per seed, the same one every time for the same seed', () => {
     const seeds = Array.from({ length: 40 }, (_, i) => `msg_${i}`);
-    const picked = new Set(seeds.map((s) => variantIndex('gate_ready', 3, s)));
+    const picked = new Set(seeds.map((s) => variantIndex('gate_ready', lineVariants('gate_ready', 'balanced').length, s)));
     expect(picked.size).toBeGreaterThan(1);
     for (const s of seeds) expect(studioLine('gate_ready', 'balanced', SAMPLE_VARS, s)).toBe(studioLine('gate_ready', 'balanced', SAMPLE_VARS, s));
   });
@@ -275,7 +290,7 @@ describe('studio lines', () => {
     });
 
     it('runs filled-in words through the kid glossary too', () => {
-      expect(studioLine('done', 'young', { list: 'the panel lettering' })).not.toMatch(/\bpanel\b|\blettering\b/i);
+      expect(studioLine('gate_ready', 'young', { what: 'panel 2 and its lettering' })).not.toMatch(/\bpanel\b|\blettering\b/i);
     });
 
     it('never rewords the person’s own words, a name or a link', () => {

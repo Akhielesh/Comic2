@@ -12,46 +12,41 @@ export const YOUNG_LINES: LinePool = {
   voice_balanced: ['Alright, I will talk the usual way now.', 'Back to the usual way of talking!'],
   voice_auto: ['I will pick how to talk, just for you.', 'Got it! I will choose the best way to talk.'],
 
-  gate_budget: [
-    'This goes past your budget. It needs {price} for {what}. Tap Approve to go on, or raise the budget.',
-    'Your budget is too small for this one. It needs {price} for {what}. Tap Approve, or raise the budget.'
-  ],
-  gate_first_render: [
-    'Before I draw, look: {what}, {price}. Tap Approve to start, or change things first.',
-    'Here is my first drawing idea: {what}, {price}. Tap Approve, or change it first.'
-  ],
-  gate_plan_review: ['Here is what I will draw: {what}, {price}. Tap Approve to start, or fix a page first.', 'This is my drawing list: {what}, {price}. Tap Approve, or change a page first.'],
+  gate_budget: ['This goes past your budget: {what}. Tap Approve to go on, or raise the budget.', 'Your budget is too small for {what}. Tap Approve to go on, or raise the budget.'],
+  gate_first_render: ['Before I draw, look: {what}. Tap Approve to start, or change things first.', 'Here is my first drawing: {what}. Tap Approve, or change it first.'],
+  gate_plan_review: ['Here is what I will draw: {what}. Tap Approve to start, or fix a page first.', 'This is my drawing list: {what}. Tap Approve, or change a page first.'],
   gate_plan_review_handmade: [
-    'Still to draw: {what}, {price}. Your drawn pages stay the same. I wait for your Approve.',
-    'What is left to draw: {what}, {price}. Drawn pages stay put until you tap Approve.'
+    'Still to draw: {what}. Your drawn pages stay the same. Tap Approve for the rest.',
+    'What is left to draw: {what}. Drawn pages stay put. Tap Approve for the rest.'
   ],
-  gate_redraw: ['Already drawn! A new try at {what} uses {price}. Tap Approve to draw it again.', 'It is already done! One more go at {what} uses {price}. Tap Approve if you want that.'],
-  gate_no_intent: ['I can draw {what} for {price}. Tap Approve if you want it.', 'Want me to draw {what}? It uses {price}. Tap Approve to start.'],
+  gate_redraw: ['Already drawn: {what}. Tap Approve to draw it again.', 'We have a drawing of {what}. Tap Approve if you want a new one.'],
+  gate_no_intent: ['I can draw {what}. Tap Approve if you want it.', 'Want me to draw {what}? Tap Approve to start.'],
   gate_stale: ['The price moved. {what} now uses {price}, not {was}. Tap Approve to go on.', 'New price! It is {price} for {what} now, not {was}. Tap Approve to go on.'],
-  gate_ready: ['Ready when you are! It is {price} for {what}. Tap Approve.', 'All set to draw. {what} uses {price}. Tap Approve to start.'],
+  gate_added: ['One more thing is in it. {what} uses {price}, with {added} too. The button left that out.', 'It uses {price} for {what}. The button left out {added}.'],
+  gate_ready: ['I can start on {what} now! Tap Approve to go.', 'All set to draw {what}. Tap Approve to start.'],
 
   plan_ready: ['Your plan is ready: {pages}{cast}.', 'Look, a plan! {pages}{cast}.'],
   plan_next: ['Read it and change what you like. Then we draw!', 'Have a look. Fix anything, then we can draw.'],
-  plan_next_price: ['Drawing it uses {price}: {what}. Tap Approve, or tell me what to change.', 'To draw it: {what}, {price}. Tap Approve to start, or change it first.'],
-  plan_next_draft: ['I picked the look and who is in it. Check the drawing price to start.', 'The look and the friends are picked. Look at the drawing price to start.'],
-  plan_next_step: ['Read it here. Your plan keeps going to the next step.', 'Here it is! Your plan goes on to the next step now.'],
-  style_locked: ['Locked in “{name}”! All your pages use it now.', 'Yes, “{name}” it is. Every page follows it now.'],
-  style_set: ['Your style is now “{name}”.', 'Now the look is “{name}”.'],
-  estimate_ready: ['Your drawing price is ready. Tap Approve when you want to start.', 'The price to draw is just below. Tap Approve to start.'],
+  plan_next_price: ['Tap Approve to start, or tell me what to change.', 'Do you like it? Tap Approve, or change it first.'],
+  plan_next_draft: ['I picked the look and who is in it. Check the price to start.', 'The look and the friends are picked. Check the price to start.'],
+  plan_next_step: ['I am drawing the next part now.', 'The next part is on its way!'],
+  style_locked: ['Your look is “{name}” now!', 'Yes, “{name}” it is.'],
+  style_set: ['Your comic looks like “{name}” now.', 'Now the look is “{name}”.'],
+  estimate_ready: ['Your price is ready. Tap Approve when you want to start.', 'The price is just below. Tap Approve to start.'],
 
   recap: ['So your story is {recap}.', 'Fun! {recap}.'],
-  style_is: ['We use the {name} style.', 'The look is {name}.'],
+  style_is: ['We use the {name} look.', 'The look is {name}.'],
   cast_is: ['In your story: {list}.', 'Who is in it: {list}.'],
-  plan_is: ['Here is the plan: {pages} with {pictures}{first}.', 'My plan is {pages} with {pictures}{first}.'],
+  plan_is: ['Our plan is {pages}{first}.', 'My plan is {pages}{first}.'],
   companions: ['I picked some friends for them. You can change them any time.', 'I chose a few pals. Swap them any time you like.'],
-  drawing_now: ['Drawing {what} now ({price}). Watch it show up!', 'On it! I am drawing {what} ({price}). It shows up when done.'],
-  approve_price: ['That uses {price} for {what}. Tap Approve when you are ready.', 'To draw {what}, it uses {price}. Tap Approve to start.'],
-  done: ['Done! {list}.', 'All done: {list}.'],
+  drawing_now: ['Drawing {what} now for {price}. You can keep talking!', 'On it! I am drawing {what} for {price}. We can talk while I draw.'],
+  approve_price: ['I am set to draw {what}. Tap Approve when you are ready.', 'To draw {what}, tap Approve.'],
+  many_changes: ['I made {count} changes! They are listed below.', 'That is {count} changes. You can see them below.'],
   couldnt_err: ['I could not do that: {err}', 'Oops, that did not work: {err}'],
   couldnt: ['Oh no, I could not do that. Can you say it another way?', 'Hmm, that did not work. Can you try other words?'],
 
   phase_story: ['Tell me your story! Who is in it, and what happens?', 'What is your story about? Who is in it?'],
-  phase_style: ['Want to pick a style next?', 'Shall we pick how it looks?'],
+  phase_style: ['Want to pick a look next?', 'Shall we pick how it looks?'],
   phase_plan: ['Should I plan the pages?', 'Shall I plan the pages next?'],
   phase_draw: ['Ready to draw the pages?', 'Should I draw the pages now?'],
   phase_cover: ['How about a cover next?', 'Want a cover for it?'],
@@ -62,8 +57,8 @@ export const YOUNG_LINES: LinePool = {
   model_kept: ['I use one art helper for all your pages, so they match. A grown-up can change it.', 'Your comic sticks with one art helper, so the pages all match. Ask a grown-up to change it.'],
   source: ['I found this at: {source}'],
   library_unavailable: ['I can’t do that one yet. Your characters stay in this comic, and I can use them on any page.', 'Not ready yet! I can bring your characters back on any page.'],
-  book_set: ['I made it {book}!', 'Your book is {book}. Tap a size to change it.'],
-  book_clamped: ['Wow, {asked} pages is a lot! I made it {pages}, so it is ready soon.', 'That is a big book! I made it {pages} instead of {asked}.'],
+  book_set: ['I made it {book}!', 'Your book is {book}. You can change the size.'],
+  book_clamped: ['Wow, {asked} pages is a lot! I made it {pages}, so it is ready soon.', 'That is a big book! I made it {pages} instead of {asked}.']
 };
 
 const NEW_IDEA = { label: 'Something else', reply: "Let's try a new idea." };

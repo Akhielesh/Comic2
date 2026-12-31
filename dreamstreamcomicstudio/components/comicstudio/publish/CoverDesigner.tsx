@@ -9,6 +9,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import type { ComicDoc } from '../../../shared/comic/doc';
+import { bookHasCover } from '../../../shared/comic/book';
 import { MASTHEAD_PRESET_IDS, MASTHEAD_PRESETS, mastheadPreset, type CoverThird, type MastheadPresetId } from '../../../shared/comic/lettering/masthead';
 import { RELEASE_LIMITS } from '../../../shared/comic/release/card';
 import { fontString } from '../../../shared/comic/lettering/fonts';
@@ -75,11 +76,13 @@ export interface CoverDesignerProps {
   pick?: number;
   /** An open approval already draws the cover: its price is there, so none is shown here. */
   waiting?: boolean;
+  /** The place around it already says "no cover" with the way back, so this never says it a second time. */
+  noCoverSaid?: boolean;
   /** Title looks in a row (4): a wide, low place asks for all of them in one. */
   columns?: number;
 }
 
-export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disabled, pick = 0, waiting = false, columns = 4 }) => {
+export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disabled, pick = 0, waiting = false, noCoverSaid = false, columns = 4 }) => {
   const cost = useCostFormat(studio.caps);
   const prices = useStudioPrices(studio);
   const byok = studioByok(studio, doc);
@@ -111,6 +114,7 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
   const title = doc.cover?.title || doc.brief?.title || 'Your comic';
   const preset = (doc.cover?.titleStyle?.preset ?? 'classic') as MastheadPresetId;
   const colour = doc.cover?.titleStyle?.title?.textColor?.toLowerCase();
+  const noCover = !bookHasCover(doc);
   const drawing = doc.cover?.render?.status === 'queued' || doc.cover?.render?.status === 'rendering';
   const coverUsd = estimateOne(doc, 'cover', byok, 1, prices).usd;
   const patch = (ops: ReturnType<typeof kickerOps>, label: string) => ops.length && void studio.patch(ops, { label });
@@ -130,49 +134,60 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
 
   return (
     <div className="min-w-0 space-y-4">
-      <section aria-label="Cover picture" className="min-w-0 space-y-2">
-        <div className={OVERLINE}>Cover picture</div>
-        <div className="flex min-w-0 flex-wrap gap-2">
-          {source && asset && (
-            <Button variant="outline" size="sm" disabled={disabled || !!busy || drawing} onClick={() => act('undo', () => studio.act({ type: 'cover_from_page_undo', path: asset.path }))}>
-              Back to the cover you had
-            </Button>
-          )}
-          <Button variant="outline" size="sm" aria-expanded={picking} disabled={disabled || drawing} onClick={() => setPicking((v) => !v)}>
-            From a picture in the book · Free
-          </Button>
-          {/* A direct tap: it starts at once and says what it costs (no colour beside the price). */}
-          {!waiting && <Button variant="outline" size="sm" disabled={disabled || !!busy || drawing} onClick={() => act('draw', () => studio.act({ type: 'render_cover', quotedUsd: coverUsd }))}>
-            {asset ? 'Paint another cover' : 'Draw a cover'} · {cost.quote(coverUsd)}
-          </Button>}
-        </div>
-        {waiting && <p className="m-0 text-[12px] text-[var(--ds-muted)]">Drawing the cover is waiting for your OK above.</p>}
-        {drawing && <p className="m-0 text-[12px] text-[var(--ds-muted)]">The cover is being drawn. The choices come back when it’s done.</p>}
-        {picking && (
-          <div className="min-w-0 space-y-2">
-            <CropPicker doc={doc} urlFor={studio.urlFor} picks={picks} aspect={aspect} value={crop} onChange={setCrop} label="Pick a picture for the cover" disabled={disabled} />
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                disabled={disabled || !crop || !!busy}
-                loading={busy === 'cut'}
-                onClick={() =>
-                  crop &&
-                  act('cut', async () => {
-                    await studio.act({ type: 'cover_from_page', pageId: crop.pageId, box: crop.box });
-                    setPicking(false);
-                  })
-                }
-              >
-                Use this picture · Free
-              </Button>
-              <Button variant="ghost" size="sm" onClick={() => setPicking(false)}>
-                Not now
+      {!(noCover && noCoverSaid && !drawing) && (
+        <section aria-label="Cover picture" className="min-w-0 space-y-2">
+          <div className={OVERLINE}>Cover picture</div>
+          {/* "No cover" is their choice: nothing here draws one the book would leave out, and one tap brings it back. */}
+          {noCover && !noCoverSaid && (
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+              <p className="m-0 min-w-0 flex-1 text-[13px] text-[var(--ds-ink)]">Your book has no cover. Readers start on page 1.</p>
+              <Button variant="outline" size="sm" disabled={disabled || !!busy} onClick={() => act('back', () => Promise.resolve(studio.patch([{ op: 'book', patch: { cover: null } }], { label: 'Put the cover back' })))}>
+                Put the cover back
               </Button>
             </div>
-          </div>
-        )}
-      </section>
+          )}
+          {!noCover && <div className="flex min-w-0 flex-wrap gap-2">
+            {source && asset && (
+              <Button variant="outline" size="sm" disabled={disabled || !!busy || drawing} onClick={() => act('undo', () => studio.act({ type: 'cover_from_page_undo', path: asset.path }))}>
+                Back to the cover you had
+              </Button>
+            )}
+            <Button variant="outline" size="sm" aria-expanded={picking} disabled={disabled || drawing} onClick={() => setPicking((v) => !v)}>
+              From a picture in the book · Free
+            </Button>
+            {/* A direct tap: it starts at once and says what it costs (no colour beside the price). */}
+            {!waiting && <Button variant="outline" size="sm" disabled={disabled || !!busy || drawing} onClick={() => act('draw', () => studio.act({ type: 'render_cover', quotedUsd: coverUsd }))}>
+              {asset ? 'Paint another cover' : 'Draw a cover'} · {cost.quote(coverUsd)}
+            </Button>}
+          </div>}
+          {waiting && !noCover && <p className="m-0 text-[12px] text-[var(--ds-muted)]">Drawing the cover is waiting for your OK above.</p>}
+          {drawing && <p className="m-0 text-[12px] text-[var(--ds-muted)]">The cover is being drawn. The choices come back when it’s done.</p>}
+          {picking && !noCover && (
+            <div className="min-w-0 space-y-2">
+              <CropPicker doc={doc} urlFor={studio.urlFor} picks={picks} aspect={aspect} value={crop} onChange={setCrop} label="Pick a picture for the cover" disabled={disabled} />
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  disabled={disabled || !crop || !!busy}
+                  loading={busy === 'cut'}
+                  onClick={() =>
+                    crop &&
+                    act('cut', async () => {
+                      await studio.act({ type: 'cover_from_page', pageId: crop.pageId, box: crop.box });
+                      setPicking(false);
+                    })
+                  }
+                >
+                  Use this picture · Free
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setPicking(false)}>
+                  Not now
+                </Button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {overlay ? (
         <>
@@ -215,7 +230,7 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
         asset && (
           <div className="min-w-0 space-y-2">
             <p className="m-0 text-[13px] text-[var(--ds-muted)]">The title is painted into this cover. The line above it and the badge sit on top.</p>
-            {!waiting && <Button variant="outline" size="sm" disabled={disabled || !!busy || drawing} onClick={() => act('textless', () => studio.act({ type: 'render_cover', textless: true, quotedUsd: coverUsd }))}>
+            {!waiting && !noCover && <Button variant="outline" size="sm" disabled={disabled || !!busy || drawing} onClick={() => act('textless', () => studio.act({ type: 'render_cover', textless: true, quotedUsd: coverUsd }))}>
               Make the title editable · {cost.quote(coverUsd)}
             </Button>}
           </div>

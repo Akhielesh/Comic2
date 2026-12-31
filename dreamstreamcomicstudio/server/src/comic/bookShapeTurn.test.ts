@@ -176,8 +176,8 @@ describe('the end of a Director turn', () => {
     expect(plan!.steps.find((st) => st.kind === 'plan')?.count).toBe(4);
     expect(plan!.steps.find((st) => st.kind === 'pages')?.count).toBe(4);
     expect(reply.text).toContain('4-page picture book');
-    // One set-up only, with its Picked length card.
-    expect((reply.cards || []).filter((c) => c.type === 'options' && c.about === 'pages')).toHaveLength(1);
+    // One place to change the length: the Book card's own row, so no Picked length card beside it.
+    expect((reply.cards || []).filter((c) => c.type === 'options' && c.about === 'pages')).toHaveLength(0);
   });
 
   it('never overrides a format the Director changed in the same turn', async () => {
