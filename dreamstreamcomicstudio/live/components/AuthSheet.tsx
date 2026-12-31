@@ -157,7 +157,7 @@ function AuthSheet({
         <div className="sheet-head">
           <div className="sheet-icon"><Icon name={mode === 'code' ? 'lock' : 'user'} size={18} /></div>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h2 id="auth-title" className="sheet-title serif">{title}</h2>
+            <h2 id="auth-title" className="sheet-title heading">{title}</h2>
             <div className="sheet-sub">{reason && mode !== 'code' ? reason : sub}</div>
           </div>
           <button type="button" className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="x" size={17} /></button>
@@ -363,7 +363,7 @@ function ConfirmEmail({
         <div className="sheet-head">
           <div className="sheet-icon"><Icon name="mail" size={18} /></div>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h2 id="confirm-title" className="sheet-title serif">Check your email</h2>
+            <h2 id="confirm-title" className="sheet-title heading">Check your email</h2>
             <div className="sheet-sub">We sent a confirmation link to <b className="confirm-email">{email}</b>.</div>
           </div>
           <button type="button" className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="x" size={17} /></button>

@@ -44,7 +44,7 @@ before looks were shared have no time, so the first address opened shares its ow
 
 `services/look.test.ts` runs 1 and 2 together for every arrival and expects one answer, so a page cannot flash.
 
-**Stream Studio** reads the same look through `live/theme.ts` and keeps only its own accent, density, corners and layout in
+**Stream Studio** reads the same look through `live/theme.ts` and keeps only its own density, corners and layout in
 `ds-live-appearance`. An old Stream Studio dark is carried over once, where nobody had chosen a look. An old light is not:
 Stream Studio saved `light` on every visit, so it was never a choice.
 

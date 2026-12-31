@@ -34,4 +34,11 @@ describe('CallScreen · modal over the app', () => {
     expect(screen.getByRole('dialog', { name: 'Call with Sam' })).not.toHaveAttribute('aria-modal');
     expect(isModalOpen()).toBe(false);
   });
+
+  it('until somebody is connected the screen is marked waiting, so a tile’s own face gives way to the big one (calls.css)', () => {
+    const { rerender } = render(<CallScreen a={active({ state: 'connecting' })} push={vi.fn()} />);
+    expect(screen.getByRole('dialog')).toHaveClass('waiting');
+    rerender(<CallScreen a={active({ state: 'connected', since: 1 })} push={vi.fn()} />);
+    expect(screen.getByRole('dialog')).not.toHaveClass('waiting');
+  });
 });

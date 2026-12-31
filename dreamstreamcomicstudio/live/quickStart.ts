@@ -10,12 +10,14 @@
  *  - share-or-copy for links (native share sheet on phones, clipboard elsewhere).
  */
 
+import { INK_COVER } from './theme';
+
 export type QuickKind = 'meeting' | 'live';
 /** What the studio should do once, right after a quick start. */
 export type StudioIntent = QuickKind;
 
 /** Settings a quick start uses unless the host changed them under Advanced. */
-export const QUICK_DEFAULTS = { access: 'open', maxViewers: 100, cover: 0 } as const;
+export const QUICK_DEFAULTS = { access: 'open', maxViewers: 100, cover: INK_COVER } as const;
 
 /** First word of a display name, for friendly titles ("Akhil Srirangam" → "Akhil"). */
 export function firstName(name: string | null | undefined): string {

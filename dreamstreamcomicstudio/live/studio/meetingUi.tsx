@@ -57,7 +57,7 @@ export function InviteSheet({
         <div className="sheet-head">
           <span className="sheet-icon"><Icon name="users" size={19} /></span>
           <div style={{ flex: 1 }}>
-            <h2 id="invite-title" className="sheet-title serif">Invite people</h2>
+            <h2 id="invite-title" className="sheet-title heading">Invite people</h2>
             <div className="sheet-sub">
               Anyone with this link joins on camera (up to {maxGuests}). Make a new link anytime to cut off old ones.
             </div>

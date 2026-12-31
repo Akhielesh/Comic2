@@ -317,7 +317,7 @@ export function openConsentWindow(): Window | null {
     try {
       popup.document.title = 'Connect Google Drive';
       popup.document.body.style.cssText =
-        'margin:0;height:100vh;display:grid;place-items:center;font:14px system-ui,-apple-system,sans-serif;color:#6e6a60;background:#faf9f5';
+        'margin:0;height:100vh;display:grid;place-items:center;font:14px system-ui,-apple-system,sans-serif;color:#5c5c5c;background:#ffffff';
       popup.document.body.textContent = 'Opening Google…';
     } catch { /* already on another origin (re-used window) */ }
   }

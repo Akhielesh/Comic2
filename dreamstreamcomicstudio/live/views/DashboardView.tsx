@@ -2,7 +2,7 @@
 // worker — cloud truth) and your recording downloads.
 import React, { useEffect, useMemo, useState } from 'react';
 import { probeLiveWorker, type LiveWorkerProbeResult } from '../api';
-import { addMyEvent, findMyEvent, hydrateMyEvents, listMyRecordings, type MyEvent } from '../events';
+import { addMyEvent, findMyEvent, hydrateMyEvents, listMyEvents, listMyRecordings, type MyEvent } from '../events';
 import { SaveSheet } from '../components/SaveSheet';
 import { listUnsavedRecordings, openUnsavedRecording, type FinishedRecording, type UnsavedRecording } from '../recorder';
 import { fetchStudioAccess, pushEventToCloud, syncMyEvents, type StudioAccess } from '../sync';
@@ -28,14 +28,14 @@ const fmtWhen = (ev: MyEvent): string => {
 const evDuration = (ev: MyEvent): string =>
   ev.startedAt && ev.endedAt ? fmtDuration((ev.endedAt - ev.startedAt) / 1000) : '—';
 
-function StatTile({ label, value, sub, spark, color, icon }: { label: string; value: string; sub: string; spark?: number[]; color?: string; icon: string }) {
+function StatTile({ label, value, sub, spark, icon }: { label: string; value: string; sub: string; spark?: number[]; icon: string }) {
   return (
-    <div className="stat-tile" style={{ '--st-c': color || 'var(--accent)' } as React.CSSProperties}>
+    <div className="stat-tile">
       <div className="st-label"><span className="st-ic"><Icon name={icon} size={14} /></span>{label}</div>
       <div className="st-value">{value}</div>
       <div className="st-row">
         <span className="st-sub">{sub}</span>
-        {spark && spark.length > 1 && <Sparkline data={spark} color={color || 'var(--accent)'} w={64} h={22} />}
+        {spark && spark.length > 1 && <Sparkline data={spark} w={64} h={22} />}
       </div>
     </div>
   );
@@ -92,7 +92,7 @@ function EventCard({ ev, nav, push }: { ev: MyEvent; nav: Nav; push: PushToast }
     <div className={cx('event-card', live && 'is-live')}>
       <button
         className="ec-thumb"
-        style={{ background: coverGradient(ev.cover ?? 0) }}
+        style={{ background: coverGradient(ev.cover) }}
         aria-label={ended ? 'Open recap' : 'Open studio'}
         onClick={() => (ended ? nav.summary(ev.id, ev.hostKey) : nav.studio(ev.id, ev.hostKey))}
       >
@@ -136,7 +136,10 @@ function EventCard({ ev, nav, push }: { ev: MyEvent; nav: Nav; push: PushToast }
 
 export function DashboardView({ nav, push }: { nav: Nav; push: PushToast }) {
   const [tab, setTab] = useState('all');
-  const [events, setEvents] = useState<MyEvent[]>([]);
+  // First paint = this browser's registry with its last cloud snapshot (status, viewers…), so the
+  // page arrives in its final layout (the live hero, the stats) instead of an empty state that jumps
+  // when the cloud answers; the hydrate below then refreshes the numbers in place.
+  const [events, setEvents] = useState<MyEvent[]>(listMyEvents);
   const [loaded, setLoaded] = useState(false);
   const [access, setAccess] = useState<StudioAccess | null>(null);
   const [backendProbe, setBackendProbe] = useState<LiveWorkerProbeResult | null>(null);
@@ -329,13 +332,13 @@ export function DashboardView({ nav, push }: { nav: Nav; push: PushToast }) {
       {live.map((ev) => (
         <div className="live-hero" key={ev.id}>
           <div className="lh-preview">
-            <div className="lh-cover" style={{ background: coverGradient(ev.cover ?? 0) }} />
+            <div className="lh-cover" style={{ background: coverGradient(ev.cover) }} />
             <Icon name="broadcast" size={36} />
             <span className="lh-live"><span className="pill-dot pulse" />LIVE</span>
           </div>
           <div className="lh-body">
             <div className="lh-eyebrow"><Icon name="broadcast" size={14} />On air now</div>
-            <h2 className="lh-title serif">{ev.title}</h2>
+            <h2 className="lh-title heading">{ev.title}</h2>
             <div className="lh-stats">
               <span><b>{ev.viewers ?? 0}</b> watching</span>
               {ev.startedAt && (
@@ -365,9 +368,9 @@ export function DashboardView({ nav, push }: { nav: Nav; push: PushToast }) {
       {/* stats */}
       <div className="stats-grid">
         <StatTile icon="broadcast" label="Streams" value={String(events.length)} sub={`${past.length} finished`} />
-        <StatTile icon="clock" label="Hours streamed" value={(totalSec / 3600).toFixed(1)} sub="all time" color="var(--green)" />
-        <StatTile icon="eye" label="Peak viewers" value={String(peak)} sub="best session" spark={peaksSpark} color="var(--blue)" />
-        <StatTile icon="calendar" label="Scheduled" value={String(scheduled.length)} sub="upcoming" color="var(--amber)" />
+        <StatTile icon="clock" label="Hours streamed" value={(totalSec / 3600).toFixed(1)} sub="all time" />
+        <StatTile icon="eye" label="Peak viewers" value={String(peak)} sub="best session" spark={peaksSpark} />
+        <StatTile icon="calendar" label="Scheduled" value={String(scheduled.length)} sub="upcoming" />
       </div>
 
       <div className="dash-cols">
@@ -392,7 +395,7 @@ export function DashboardView({ nav, push }: { nav: Nav; push: PushToast }) {
                     </div>
                   ) : events.length === 0 ? (
                     <>
-                      <div className="serif">No streams yet</div>
+                      <div className="heading">No streams yet</div>
                       Start a meeting or go live — the people you invite join with just a name, no account needed.
                       <div style={{ marginTop: 14, display: 'flex', justifyContent: 'center' }}>
                         {quickButtons('empty')}

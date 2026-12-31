@@ -162,6 +162,9 @@ Auth: reuse Supabase sessions. Roles per event: `host`, `moderator`, `viewer`
 
 ## 6. Design language (see mockup)
 
+> **Current look: §13.** What follows is the original v1 brief; the shipped surface moved to
+> "calm studio" (§9) and then to the look every DreamStream studio shares (§13).
+
 Minimalist and quiet: Inter, hairline borders, 12 px radii, generous whitespace, one
 accent per state (red = live/record, brand yellow reserved for primary CTAs), true
 light + dark themes via CSS variables (`data-theme`), no chrome that competes with the
@@ -553,3 +556,64 @@ defaulted, meeting end log, `ice` STUN-only vs STUN+TURN, never for viewers).
 **Real-device QA still owed:** iOS Safari (audio unlock, share sheet), Android Chrome, a
 guest on mobile data (needs TURN), a 3-person meeting where guests hear each other with
 no echo.
+
+## 13. One look with the rest of DreamStream (2026-12-30)
+
+Stream Studio looks like the main site, Chat Studio and Comic Studio: white or near-black pages, ink as the accent,
+IBM Plex Sans for words, Space Grotesk 600 for page and sign-in titles, large numbers and the stage slates, hairlines, 8 px
+controls, 12 px cards, 16 px dialogs. One red means LIVE and REC. Any other hue is a status and always comes with a word or
+an icon. The cream and clay look is gone: there is one design, no switch back and no accent choice.
+
+**Light or dark** is the look every studio shares (`docs/features/one-look.md`). `live/theme.ts` reads and changes it through
+`services/theme.ts`, which also draws the one cross-fade; `public/theme-boot.js` sets it, and the colour of the browser's own
+bar, before the first frame. Stream Studio keeps only density, corners and the studio layout, in `ds-live-appearance`. A
+value this build does not know reads as the default. An accent saved before stays in storage and is not read. The browser's
+own bar takes the page colour.
+
+**Getting around** is the studio menu, top left on the rail, the slim rail, the phone header and the sign-in page
+(`docs/features/studio-switcher.md`). A phone has one header (menu, light or dark, account) and six tabs, Help among them. The
+bars are 56 px, and 48 px on a phone, like the other studios. Under 360 px the event and viewer bars show the mark alone
+(under 400 px when the bar also says "Ended"); screen readers still hear the name.
+
+**The mark** is the one Stream Studio already had (`live/ui/logo.tsx`), on the boot splash too.
+
+**Colours** live in `live/styles/tokens.css`: `:root` is light, `.dark` is dark, and the values are the `--ds-*` ones of the
+Atlas block in `index.css`. No sheet asks for the system's scheme or a `data-*` theme. `--green`, `--amber`, `--blue` and
+`--live` are for words and icons; a fill with white words on it uses `--live-fill`, `--green-solid` or `--amber-solid`. The
+stage behind a picture is near-black in both looks. Tracker tiles and nursery charts are ink and greys, told apart by icon,
+step and legend.
+
+What is drawn on the stage brings its own colours, because the page's are for the page: status words and dots use
+`--stage-green`, `--stage-amber`, `--stage-info` and `--stage-live`, the one button is a light one, and the focus ring is
+light. The box that is dark sets them (`.cam-panel`, `.bedside`, `.viewer-slate`); a light sheet over it sets the page's back.
+
+**Which styles load when.** `live/main.tsx` imports what the first screens need. The rest arrives with its screen, which is
+drawn once they are in. Fetch such a screen with `lazyScreen` (`live/ui/lazyScreen.ts`), never `React.lazy`: the build waits
+for a sheet only the first time somebody asks for it, so a second screen could open bare. `lazyScreen` also asks once more for
+a sheet that failed; if that fails too, the screen offers a reload, and the Invite sheet closes with a message. The studio
+menu, which is no screen, uses `withStyles` beside it:
+
+| Sheet | Arrives with |
+| --- | --- |
+| `tokens`, `app`, `studio`, `screens`, `features`, `calls`, `meeting` | the page |
+| `monitor` | the baby monitor, its camera, viewer, join page and invites |
+| `callsPage` | the Calls page (`calls` holds the call itself, which can ring anywhere) |
+| `settings`, `usage` | Settings, the Usage card |
+| `views/account/account` | sign-in, security and two-step |
+| `components/studioList` | the studio menu, when it opens |
+
+**Fonts** are our own files in `public/fonts`, with `font-display: swap`. Hanken Grotesk still comes from Google Fonts because
+the compositor draws it into broadcasts and recordings: that is content and looks as it did. The compositor asks for its
+weights when it starts and redraws once they arrive. The ring it draws around whoever is talking is its own colour too, not
+the page's accent. JetBrains Mono is for codes and links.
+
+**Events.** A new event starts on the ink cover, and an event with no cover saved shows it. Every saved cover stays.
+
+**Boot.** `live.html` draws the mark, the name, a progress line after 400 ms and "Still loading" after 12 s, with no script.
+The account splash uses the same rules, so the hand-over moves nothing. Without JavaScript it says so.
+
+**Tests:** `live/styles/tokensParity.unit.test.ts` (the colours are the other studios'), `contrast.unit.test.ts` (every token
+pair and every rule that colours words, AA in both looks, and what is drawn on the stage), `sheets.unit.test.ts` (every class is styled by a sheet its screen
+brings; no cream, no serif, no second theme switch), `live/ui/lazyScreen.unit.test.tsx`, `live/theme.unit.test.tsx`, `live/liveHtml.unit.test.ts`,
+`live/bootSplash.unit.test.ts`, `live/LiveApp.nav.unit.test.tsx`, `live/views/EventPage.test.tsx` (the bar fits a phone), and
+on the built page `tests/edge/liveCsp.built.test.ts` and `tests/config/platformChunks.test.ts` (first-load weight).

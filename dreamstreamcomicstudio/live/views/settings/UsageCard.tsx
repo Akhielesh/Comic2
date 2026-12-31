@@ -36,6 +36,7 @@ import {
   type NurseryUsage,
   type QueryLike,
 } from '../../usage/usageClient';
+import '../../styles/usage.css';
 
 const MIN = 60_000;
 

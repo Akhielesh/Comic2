@@ -3,7 +3,9 @@
    script, so this cannot be inline. It puts `.dark` on <html> when the person's look is dark, or "system" on a dark OS,
    so a dark page never flashes light while the bundle loads; initTheme() then finds the class already right. The look
    is the one shared by every DreamStream address (ds_look), unless this address's saved one was chosen later: a later time
-   in its stamp (ds.look.at.v1), or a stamp that names another look, because an older copy of the app chose since. A page whose <html> carries data-theme (Stream Studio, live.html) gets light or dark there too.
+   in its stamp (ds.look.at.v1), or a stamp that names another look, because an older copy of the app chose since. A page
+   whose <html> carries data-theme (Stream Studio, live.html) gets light or dark there too, and in its
+   <meta name="theme-color" media> above this script, so the browser's own bar is the page's colour from the start.
    Inside the DreamStream iOS app (its message handler, the same sign as services/appHost.ts) a studio where nobody has
    chosen a look follows the device; a browser stays light. Every storage, cookie, handler and media-query access is
    guarded: a blocked localStorage (private mode, a sandboxed frame) or an old browser leaves the page light. Nothing is
@@ -55,7 +57,11 @@
   }
   try {
     if (dark) html.classList.add('dark');
-    if (html.getAttribute('data-theme')) html.setAttribute('data-theme', dark ? 'dark' : 'light');
+    if (html.getAttribute('data-theme')) {
+      html.setAttribute('data-theme', dark ? 'dark' : 'light');
+      var bars = document.querySelectorAll('meta[name="theme-color"][media]');
+      for (var i = 0; i < bars.length; i++) bars[i].setAttribute('content', dark ? '#0a0a0a' : '#ffffff');
+    }
   } catch (e) {
     /* nothing to do: the app applies the theme once it loads */
   }

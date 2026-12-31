@@ -539,7 +539,7 @@ export function SaveSheet({
         <div className="sheet-head">
           <div className="sheet-icon"><Icon name="record" size={18} /></div>
           <div style={{ minWidth: 0, flex: 1 }}>
-            <h2 id="save-title" className="sheet-title serif">{saved.length ? 'Saved' : 'Your recording is ready'}</h2>
+            <h2 id="save-title" className="sheet-title heading">{saved.length ? 'Saved' : 'Your recording is ready'}</h2>
             <div className="sheet-sub">
               {fmtBytes(rec.bytes)} · {fmtDuration(rec.durMs / 1000)} · {rec.mime.includes('mp4') ? 'MP4' : 'WebM'}
             </div>

@@ -22,6 +22,7 @@ import { Avatar, Btn, IconBtn, type PushToast } from '../../ui/primitives';
 import { StudioSwitch } from '../../components/StudioSwitch';
 import { flipLook, useLiveTheme } from '../../theme';
 import { askForCode } from './StepUp';
+import { bootLineStyles } from '../../bootSplash';
 import './account.css';
 
 export type GateScreen = Exclude<Gate, 'open'>;
@@ -53,12 +54,20 @@ export function SignInGate({ gate, view, finishing, push }: {
   return <SignIn view={view} />;
 }
 
+/**
+ * The same layout as live.html's boot splash (its .boot-* rules), so the boot splash hands over to
+ * this one without anything moving: the mark, the wordmark, the progress line, which carries on
+ * from the boot splash's (live/bootSplash.ts), and the line that says what's happening.
+ */
 function GateSplash({ finishing }: { finishing?: boolean }) {
+  const [line] = useState(bootLineStyles);
   return (
-    <main className="gate-page" aria-busy="true">
-      <div className="gate-splash" role="status">
-        <span aria-hidden="true"><StreamStudioMark size={44} /></span>
-        <span className="gate-splash-text">{finishing ? 'Finishing sign-in…' : 'Checking your account…'}</span>
+    <main className="gate-page boot-page" aria-busy="true">
+      <div className="boot">
+        <span className="boot-mark" aria-hidden="true"><StreamStudioMark size={44} /></span>
+        <span className="boot-word" aria-hidden="true">Stream <span>Studio</span></span>
+        <span className="boot-bar" aria-hidden="true" style={line.bar}><i style={line.sweep} /></span>
+        <p className="boot-note gate-splash-text" role="status">{finishing ? 'Finishing sign-in…' : 'Checking your account…'}</p>
       </div>
     </main>
   );
@@ -81,7 +90,7 @@ function GatePage({ title, children, linkNote = true }: { title: string; childre
         <IconBtn name={dark ? 'sun' : 'moon'} label={dark ? 'Light mode' : 'Dark mode'} onClick={flipLook} />
       </header>
       <main className="card card-pad gate-card" aria-labelledby="gate-title">
-        <h1 id="gate-title" ref={heading} tabIndex={-1} className="serif">{title}</h1>
+        <h1 id="gate-title" ref={heading} tabIndex={-1} className="heading">{title}</h1>
         {children}
         {linkNote && (
           <p className="gate-links">
@@ -146,7 +155,7 @@ function NeedsCode({ push }: { push: PushToast }) {
   return (
     <GatePage title="One more step">
       <div className="gate-who">
-        <Avatar name={name || account.email || 'You'} size={36} />
+        <Avatar name={name || account.email || 'You'} size={36} self />
         <div className="gate-who-text">
           <span className="faint">Signed in as</span>
           <b>{name || account.email || 'your DreamStream account'}</b>

@@ -374,7 +374,7 @@ export function ViewerView({ eventId, nav, push }: { eventId: string; nav: Nav; 
 
   // ----------------------------------------------------------------- render
   const liveFor = startedAt && status === 'live' ? fmtDuration((Date.now() - startedAt) / 1000) : null;
-  const cover = coverGradient(meta?.cover ?? 0);
+  const cover = coverGradient(meta?.cover);
 
   const metricRows: [string, string][] = useMemo(() => {
     const player = playerRef.current;
@@ -427,7 +427,7 @@ export function ViewerView({ eventId, nav, push }: { eventId: string; nav: Nav; 
               {live && <span className="vj-live"><span className="pill-dot pulse" />LIVE</span>}
             </div>
             <div className="vj-body">
-              <h1 className="vj-title serif">{meta?.title ?? 'Join the stream'}</h1>
+              <h1 className="vj-title heading">{meta?.title ?? 'Join the stream'}</h1>
               <div className="vj-host">
                 {meta && <Avatar name={meta.host} size={26} />}
                 <span>
@@ -512,7 +512,7 @@ export function ViewerView({ eventId, nav, push }: { eventId: string; nav: Nav; 
       {status === 'paused' && <BrbSlate sub="Starting again in a moment — stay tuned" />}
       {status === 'idle' && (
         <div className="viewer-slate" style={{ background: cover }}>
-          <div className="vs-title serif">Starting soon</div>
+          <div className="vs-title heading">Starting soon</div>
           {meta?.scheduledAt && meta.scheduledAt > Date.now() ? (
             <>
               <div className="vs-count">{formatCountdown(meta.scheduledAt - Date.now())}</div>
@@ -527,7 +527,7 @@ export function ViewerView({ eventId, nav, push }: { eventId: string; nav: Nav; 
       )}
       {status === 'ended' && (
         <div className="viewer-slate">
-          <div className="vs-title serif">This stream has ended</div>
+          <div className="vs-title heading">This stream has ended</div>
           {replayOffered && replayOpen && meta && (
             <Btn
               variant="solid"
@@ -584,7 +584,7 @@ export function ViewerView({ eventId, nav, push }: { eventId: string; nav: Nav; 
         <div className="fs-chatpeek" aria-hidden>
           {chat.slice(-3).map((m) => (
             <div className="fs-peek-msg" key={m.id}>
-              <span className="fs-peek-name" style={{ color: m.role === 'host' ? 'var(--accent-2)' : '#d9d4cb' }}>{m.name}</span>
+              <span className={cx('fs-peek-name', m.role === 'host' && 'host')}>{m.name}</span>
               <span>{m.text}</span>
             </div>
           ))}
@@ -714,7 +714,7 @@ export function ViewerView({ eventId, nav, push }: { eventId: string; nav: Nav; 
             <div className="row" style={{ alignItems: 'flex-start' }}>
               {meta && <Avatar name={meta.host} size={46} />}
               <div style={{ flex: 1, minWidth: 0 }}>
-                <h1 className="vd-title serif">{meta?.title}</h1>
+                <h1 className="vd-title heading">{meta?.title}</h1>
                 <div className="vd-by">{meta?.host}</div>
               </div>
               <Btn variant="ghost" icon="maximize" onClick={() => setImmersiveMode(true)}>Theater</Btn>

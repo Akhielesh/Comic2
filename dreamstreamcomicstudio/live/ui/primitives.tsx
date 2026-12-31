@@ -7,29 +7,26 @@ import { Icon } from './icons';
 export const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ');
 
 /* ----------------------------------------------------------------- avatars */
-const AVATAR_GRADS: [string, string][] = [
-  ['#60a5fa', '#a78bfa'], ['#34d399', '#22d3ee'], ['#f472b6', '#fb7185'],
-  ['#fbbf24', '#f97316'], ['#c084fc', '#818cf8'], ['#2dd4bf', '#22d3ee'],
-  ['#f87171', '#fb923c'], ['#a3e635', '#22c55e'],
-];
-
-export function gradFor(name: string): string {
+/** Avatar tones (tokens.css --avatar-*): 0 is the ink disc, the signed-in person's own (`self`); everyone else gets one of
+ *  the two greys by name, so faces in a list still tell apart and nobody else wears your disc. Hue never decorates. */
+export const avatarTone = (name: string): number => {
   let x = 0;
   for (let i = 0; i < name.length; i++) x = (x * 31 + name.charCodeAt(i)) >>> 0;
-  const [a, b] = AVATAR_GRADS[x % AVATAR_GRADS.length];
-  return `linear-gradient(135deg, ${a}, ${b})`;
-}
+  return 1 + (x % 2);
+};
 
 export function initials(name: string): string {
   const p = name.trim().split(/\s+/);
   return ((p[0]?.[0] || '') + (p[1]?.[0] || '')).toUpperCase() || name.slice(0, 2).toUpperCase();
 }
 
-export function Avatar({ name, size = 30, className, ring }: { name: string; size?: number; className?: string; ring?: boolean }) {
+/** `self`: the signed-in person's own avatar. */
+export function Avatar({ name, size = 30, className, ring, self }: { name: string; size?: number; className?: string; ring?: boolean; self?: boolean }) {
   return (
     <span
       className={cx('avatar', ring && 'avatar-ring', className)}
-      style={{ width: size, height: size, background: gradFor(name), fontSize: size * 0.38 }}
+      style={{ width: size, height: size, fontSize: size * 0.38 }}
+      data-tone={self ? 0 : avatarTone(name)}
       aria-hidden
     >
       {initials(name)}
@@ -177,11 +174,21 @@ export interface TabDef {
   badge?: number;
 }
 
+/**
+ * For an item in a sideways-scrolling row (the phone's settings categories, the dashboard's tabs):
+ * on focus, scroll it fully into view. Browsers leave a partly visible element where it is, so Tab
+ * could land on a category whose label and most of its ring sit past the edge of a row with no
+ * scrollbar. `nearest` moves nothing when it already fits.
+ */
+export function revealOnFocus(e: React.FocusEvent<HTMLElement>): void {
+  e.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+}
+
 export function Tabs({ tabs, value, onChange, className }: { tabs: TabDef[]; value: string; onChange: (id: string) => void; className?: string }) {
   return (
     <div className={cx('tabs', className)} role="tablist">
       {tabs.map((t) => (
-        <button key={t.id} className={cx('tab', value === t.id && 'active')} onClick={() => onChange(t.id)} role="tab" aria-selected={value === t.id}>
+        <button key={t.id} className={cx('tab', value === t.id && 'active')} onClick={() => onChange(t.id)} onFocus={revealOnFocus} role="tab" aria-selected={value === t.id}>
           {t.icon && <Icon name={t.icon} size={15} />}
           {t.label}
           {t.badge != null && t.badge > 0 && <span className="tab-badge">{t.badge}</span>}

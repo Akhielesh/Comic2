@@ -79,6 +79,31 @@ export function fitCanvasToSource(srcW: number, srcH: number, presetW: number, p
   return portrait ? { w: short, h: long } : { w: long, h: short };
 }
 
+/** The faces the program draws (tile labels, "+N more in Grid", the empty-seat slate). They are
+ *  content, burned into the broadcast and the recording; nothing in the page's own UI uses them, so
+ *  nothing else asks for them and a canvas-only face would load on its first draw — those first
+ *  frames would go out in the fallback face. */
+export const PROGRAM_FONTS = ["500 16px 'Hanken Grotesk'", "600 16px 'Hanken Grotesk'"] as const;
+
+/** Ask for the program's faces now; `onReady` runs once they are in (or never, if the browser can't
+ *  say — the draws then fall back as before). Never throws. */
+export function warmProgramFonts(onReady?: () => void): void {
+  try {
+    const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
+    if (!fonts?.load) return;
+    void Promise.all(PROGRAM_FONTS.map((f) => fonts.load(f))).then(
+      () => onReady?.(),
+      () => {},
+    );
+  } catch {
+    /* no FontFaceSet: nothing to warm */
+  }
+}
+
+/** The ring around whoever is talking. Content too, on the near-black program: it never takes the page's accent, which is
+ *  ink in light and would not show there. */
+export const TALKING_RING = '#c2603f';
+
 export class ProgramCompositor {
   readonly canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -100,7 +125,6 @@ export class ProgramCompositor {
   private remoteTiles: ProgramTile[] = [];
   private focusId: string | null = null;
   private speaking = new Set<string>();
-  private accent = '#c2603f';
   private lastMultiSig = -1;
   /** Empty-seat hint drawn beside the host in Grid while nobody has joined (meetings). */
   private placeholder: string | null = null;
@@ -121,6 +145,10 @@ export class ProgramCompositor {
     this.camVideo = document.createElement('video');
     this.camVideo.muted = true;
     this.camVideo.playsInline = true;
+    // Redraw once the faces are in, so a label first drawn in the fallback is replaced at once.
+    warmProgramFonts(() => {
+      this.dirty = true;
+    });
   }
 
   /** Resize the program before going live (e.g. once the camera reports its
@@ -250,16 +278,10 @@ export class ProgramCompositor {
     }
   }
 
-  /** Tiles whose source is talking right now — they get the accent ring. */
+  /** Tiles whose source is talking right now — they get the ring. */
   setSpeaking(ids: Set<string>): void {
     if (ids.size === this.speaking.size && [...ids].every((i) => this.speaking.has(i))) return;
     this.speaking = new Set(ids);
-    try {
-      const v = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
-      if (v) this.accent = v;
-    } catch {
-      /* keep default */
-    }
     this.dirty = true;
   }
 
@@ -484,7 +506,7 @@ export class ProgramCompositor {
     ctx.restore();
     ctx.filter = 'none';
     const talking = t.kind === 'cam' && this.speaking.has(t.id);
-    ctx.strokeStyle = talking ? this.accent : 'rgba(255,255,255,0.16)';
+    ctx.strokeStyle = talking ? TALKING_RING : 'rgba(255,255,255,0.16)';
     ctx.lineWidth = talking ? Math.max(2, this.width / 480) : Math.max(1, this.width / 960);
     this.roundRectPath(x, y, tw, th, r);
     ctx.stroke();

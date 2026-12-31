@@ -209,6 +209,9 @@ All notable user-facing changes. Format loosely follows
   by the server (`GET /api/account/studios`) so the apps can't disagree.
 
 ### Changed
+- **Stream Studio looks like the rest of DreamStream.** White or near-black pages, black or white buttons, the same
+  lettering and the same height of header as the main site, Chat Studio and Comic Studio, in light and in dark. Red now only
+  means live or recording. Your events, covers and recordings look as they did. The choice of an accent colour is gone.
 - **Python in chat is paused for a short while (2026-12-31).** It is moving to a runtime of its own and comes back with the
   next chat update. A file only Python could open is now said to be unread, instead of being guessed at.
 - **Stream Studio needs your DreamStream account (2026-10-29):** signed out, Stream Studio now
@@ -243,6 +246,9 @@ All notable user-facing changes. Format loosely follows
   battery and data on your phone, less load on ours.
 
 ### Fixed
+- **Stream Studio on small screens and slow connections.** End meeting and End stream stay on the screen on a small laptop,
+  and the baby monitor fits a small phone, with Exit always in reach. If the connection drops while a monitor page or the
+  Invite sheet is opening, it tries again by itself, and an Invite that still can't open says so instead of closing the page.
 - **Light and dark now stay in step everywhere.** Choose Light, Dark, Paper or System once and every studio shows it: the
   main site, Chat, Comic Studio and Stream Studio, in every open tab. Leaving Chat no longer turns a dark page light, and
   Stream Studio no longer keeps a separate setting or flashes light before going dark. If you had picked different looks in

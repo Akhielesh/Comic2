@@ -18,7 +18,7 @@ import { chime, startRing, unlockCallAudio } from '../../calls/ringtone';
 import { callReceiptText } from '../../costCopy';
 import { dueRelayNotice, requestAccountUsage } from '../../usage/usageClient';
 import { Icon } from '../../ui/icons';
-import { Avatar, cx, gradFor, type PushToast } from '../../ui/primitives';
+import { Avatar, cx, type PushToast } from '../../ui/primitives';
 import { CallScreen } from './CallScreen';
 
 /** Who's calling, as the ring screen says it (a family label first). */
@@ -64,7 +64,7 @@ function IncomingCall({ r, busy, push }: { r: Ringing; busy: boolean; push: Push
     );
   }
   return (
-    <div className={cx('call-ring', stranger && 'stranger')} role="alertdialog" aria-modal="true" aria-label={`${who} is calling`} style={{ background: `radial-gradient(120% 90% at 50% 0%, rgba(0,0,0,.15), #0b0a09 70%), ${gradFor(r.call.from.name)}` }}>
+    <div className={cx('call-ring', stranger && 'stranger')} role="alertdialog" aria-modal="true" aria-label={`${who} is calling`}>
       <div className="call-ring-who">
         <div className="call-ring-face"><Avatar name={r.call.from.name} size={112} /></div>
         <b>{who}</b>

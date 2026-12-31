@@ -26,12 +26,13 @@ import { SCENES } from '../studio/compositor';
 import { SceneSketch } from '../components/scenes';
 import { Icon } from '../ui/icons';
 import { isImeComposing } from '../ui/hotkeys';
-import { Btn, Field, Segmented, Slider, Toggle, cx, type PushToast } from '../ui/primitives';
+import { Btn, Field, Segmented, Slider, Toggle, cx, revealOnFocus, type PushToast } from '../ui/primitives';
 import { fetchStudioAccess, pullPrefsFromCloud, pushPrefsToCloud, syncMyEvents, type StudioAccess } from '../sync';
 import { cloudCopySettingDesc } from '../costCopy';
 import { AccountUsageCard } from './settings/UsageCard';
 import { SecurityPanel, confirmAndSignOutEverywhere } from './account/SecurityPanel';
 import { askForCode } from './account/StepUp';
+import '../styles/settings.css';
 
 const SET_CATS = [
   { id: 'account', label: 'Account & sync', icon: 'user' },
@@ -233,7 +234,7 @@ export function SettingsView({ nav, push }: { nav: Nav; push: PushToast }) {
       <div className="settings-layout">
         <nav ref={sections} className="settings-nav" aria-label="Settings sections">
           {SET_CATS.map((c) => (
-            <button key={c.id} className={cx('set-nav-item', cat === c.id && 'active')} onClick={() => setCat(c.id)}>
+            <button key={c.id} className={cx('set-nav-item', cat === c.id && 'active')} onClick={() => setCat(c.id)} onFocus={revealOnFocus}>
               <Icon name={c.icon} size={17} />
               {c.label}
             </button>
@@ -243,7 +244,7 @@ export function SettingsView({ nav, push }: { nav: Nav; push: PushToast }) {
         <div className="card card-pad settings-content">
           {cat === 'account' && (
             <>
-              <div className="set-head"><h2 className="serif">Account &amp; sync</h2></div>
+              <div className="set-head"><h2 className="heading">Account &amp; sync</h2></div>
               <p className="set-intro">
                 Stream Studio uses your DreamStream account — the same one as Comic Studio and Chat Studio — and your
                 events, recaps and settings follow it to every device. Watching from a link someone sent never needs an account.
@@ -332,7 +333,7 @@ export function SettingsView({ nav, push }: { nav: Nav; push: PushToast }) {
           )}
           {cat === 'security' && (
             <>
-              <div className="set-head"><h2 className="serif">Security</h2></div>
+              <div className="set-head"><h2 className="heading">Security</h2></div>
               <p className="set-intro">
                 Keep your account — and the nurseries it can see — yours: two-step sign-in, the devices signed in to it, and what
                 happened recently. Everything here applies to your whole DreamStream account.
@@ -356,7 +357,7 @@ export function SettingsView({ nav, push }: { nav: Nav; push: PushToast }) {
           )}
           {cat === 'usage' && (
             <>
-              <div className="set-head"><h2 className="serif">Usage</h2></div>
+              <div className="set-head"><h2 className="heading">Usage</h2></div>
               <p className="set-intro">
                 What you used this month. Most of Stream Studio is free — it runs on your devices, your Wi-Fi and
                 direct links. What goes through our servers is shown here with its fair-use allowance. You’re never
@@ -367,7 +368,7 @@ export function SettingsView({ nav, push }: { nav: Nav; push: PushToast }) {
           )}
           {cat === 'recording' && (
             <>
-              <div className="set-head"><h2 className="serif">Recording &amp; saving</h2></div>
+              <div className="set-head"><h2 className="heading">Recording &amp; saving</h2></div>
               <p className="set-intro">
                 Recordings are written to this device’s disk while you record — even long sessions don’t slow the stream down —
                 and when they stop you choose where they go.
@@ -481,7 +482,7 @@ export function SettingsView({ nav, push }: { nav: Nav; push: PushToast }) {
           )}
           {cat === 'scenes' && (
             <>
-              <div className="set-head"><h2 className="serif">Scenes</h2></div>
+              <div className="set-head"><h2 className="heading">Scenes</h2></div>
               <p className="set-intro">
                 The layouts you cut between while live — the number is the hotkey. Cuts are seamless: the encoder records the program mixer, so switching never interrupts the stream. Grid, Spotlight and Sidebar mix your on-air guests (invite up to 4 from the studio's People panel — their cams, mics and screen shares join the program live).
               </p>
@@ -516,7 +517,7 @@ export function SettingsView({ nav, push }: { nav: Nav; push: PushToast }) {
 
           {cat === 'camera' && (
             <>
-              <div className="set-head"><h2 className="serif">Camera &amp; looks</h2></div>
+              <div className="set-head"><h2 className="heading">Camera &amp; looks</h2></div>
               <p className="set-intro">A light grade burned into the program feed — viewers and the recording see it. Zoom and lens switching live in the studio's camera bar.</p>
               <Field label="Look">
                 <div className="look-row" role="radiogroup" aria-label="Camera look">
@@ -539,7 +540,7 @@ export function SettingsView({ nav, push }: { nav: Nav; push: PushToast }) {
 
           {cat === 'chat' && (
             <>
-              <div className="set-head"><h2 className="serif">Chat &amp; reactions</h2></div>
+              <div className="set-head"><h2 className="heading">Chat &amp; reactions</h2></div>
               <p className="set-intro">How chat looks and behaves for you and your viewers.</p>
               <Row title="Show chat when the studio opens" desc="The right-hand rail while you're live.">
                 <Toggle on={prefs.chatOpen} onChange={(v) => set('chatOpen', v)} label="Show chat" />
@@ -569,7 +570,7 @@ export function SettingsView({ nav, push }: { nav: Nav; push: PushToast }) {
 
           {cat === 'encoding' && (
             <>
-              <div className="set-head"><h2 className="serif">Quality &amp; encoding</h2></div>
+              <div className="set-head"><h2 className="heading">Quality &amp; encoding</h2></div>
               <p className="set-intro">Tune what you send to the edge. Higher quality needs more uplink.</p>
               <Row title="Default resolution" desc={`${preset.label} · needs ≥ ${preset.minUplinkMbps} Mbps uplink`}>
                 <Segmented label="Resolution" options={QUALITY_PRESETS.map((p) => ({ value: p.id, label: p.id }))} value={prefs.qualityId} onChange={(v) => { set('qualityId', v); }} />
@@ -599,7 +600,7 @@ export function SettingsView({ nav, push }: { nav: Nav; push: PushToast }) {
 
           {cat === 'alerts' && (
             <>
-              <div className="set-head"><h2 className="serif">Alerts</h2></div>
+              <div className="set-head"><h2 className="heading">Alerts</h2></div>
               <p className="set-intro">Quiet toasts inside the studio while you're live. Here's how one looks:</p>
               <div className="alert-preview">
                 <div className="alert-toast">
@@ -627,7 +628,7 @@ export function SettingsView({ nav, push }: { nav: Nav; push: PushToast }) {
 
           {cat === 'hotkeys' && (
             <>
-              <div className="set-head"><h2 className="serif">Hotkeys</h2></div>
+              <div className="set-head"><h2 className="heading">Hotkeys</h2></div>
               <p className="set-intro">Drive the studio without touching the mouse. Plain keys only — browser shortcuts like ⌘G or Ctrl+R never trigger them — and they rest while you type or a sheet is open.</p>
               <div className="hotkey-list">
                 {HOTKEYS.map((h, i) => (

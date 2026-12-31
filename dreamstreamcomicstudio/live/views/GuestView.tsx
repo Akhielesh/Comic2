@@ -319,7 +319,7 @@ export function GuestView({ eventId, guestKey, nav, push }: { eventId: string; g
       <div className="viewer-root">
         <div className="center-screen">
           <div className="gv-card">
-            <StreamStudioLogo size={22} />
+            <StreamStudioLogo />
             <div className="banner err" style={{ marginTop: 14 }}><Icon name="alert" size={15} />{err}</div>
           </div>
         </div>
@@ -337,7 +337,7 @@ export function GuestView({ eventId, guestKey, nav, push }: { eventId: string; g
       <div className="viewer-root">
         <div className="center-screen">
           <div className="gv-card">
-            <StreamStudioLogo size={22} />
+            <StreamStudioLogo />
             <p className="muted" style={{ margin: '14px 0 16px' }}>{text}</p>
             <div className="row" style={{ gap: 8 }}>
               {gone === 'failed' && <Btn variant="solid" onClick={() => location.reload()}>Try again</Btn>}
@@ -354,7 +354,7 @@ export function GuestView({ eventId, guestKey, nav, push }: { eventId: string; g
       <div className="viewer-root">
         <div className="center-screen">
           <div className="gv-card">
-            <StreamStudioLogo size={22} />
+            <StreamStudioLogo />
             <p className="muted" style={{ margin: '14px 0 16px' }}>
               {meeting ? 'You left the meeting.' : 'You left the guest seat. The stream carries on without you.'}
             </p>
@@ -374,8 +374,8 @@ export function GuestView({ eventId, guestKey, nav, push }: { eventId: string; g
       <div className="viewer-root">
         <div className="center-screen">
           <div className="gv-card gv-setup">
-            <StreamStudioLogo size={22} />
-            <h2 className="serif" style={{ margin: '12px 0 2px' }}>
+            <StreamStudioLogo />
+            <h2 className="heading" style={{ margin: '12px 0 2px' }}>
               {meeting ? `Join “${title}”` : `Join “${title}” as a guest`}
             </h2>
             <p className="muted" style={{ margin: '0 0 14px', fontSize: 13.5 }}>
@@ -394,13 +394,13 @@ export function GuestView({ eventId, guestKey, nav, push }: { eventId: string; g
                 </div>
               )}
             </div>
-            <div className="row" style={{ gap: 8, marginTop: 14 }}>
+            <div className="row" style={{ gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
               <input
                 className="input"
-                style={{ flex: 1 }}
+                style={{ flex: '1 1 200px' }}
                 value={name}
                 maxLength={24}
-                placeholder={meeting ? 'Your name' : 'Your name (shown on the program)'}
+                placeholder={meeting ? 'Your name' : 'Your name on the program'}
                 aria-label={meeting ? 'Your name' : 'Guest name'}
                 onChange={(e) => setName(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && join()}
@@ -427,7 +427,7 @@ export function GuestView({ eventId, guestKey, nav, push }: { eventId: string; g
   return (
     <div className="gv-stage">
       <div className="gv-top">
-        <StreamStudioLogo size={20} wordmark={!isPhone} />
+        <StreamStudioLogo wordmark={!isPhone} />
         <span className="gv-title">{meta?.title ?? ''}</span>
         <span className="spacer" />
         {status === 'live' && <Pill tone="live" dot pulse>{meeting ? 'Live — you’re being broadcast' : 'LIVE'}</Pill>}
@@ -450,7 +450,7 @@ export function GuestView({ eventId, guestKey, nav, push }: { eventId: string; g
           {(!hostStream || status === 'ended') && (
             <div className="gv-waiting">
               <div className="brb-orb"><span /></div>
-              <div className="serif" style={{ fontSize: 18, marginTop: 10 }}>{waitingText}</div>
+              <div className="heading" style={{ fontSize: 18, marginTop: 10 }}>{waitingText}</div>
               {slow && status !== 'ended' && rtcState !== 'failed' && (
                 <p className="gv-slow" role="status">
                   Still connecting… Some networks (mobile data, office Wi-Fi) block direct video. It keeps retrying — switching to Wi-Fi usually fixes it.
@@ -488,11 +488,11 @@ export function GuestView({ eventId, guestKey, nav, push }: { eventId: string; g
         <button className={cx('pv-ctl', !camOn && 'off')} onClick={toggleCam} aria-label="Camera"><Icon name={camOn ? 'video' : 'videoOff'} size={18} /></button>
         <button className="pv-ctl" onClick={() => void flip()} aria-label="Flip camera"><Icon name="flip" size={18} /></button>
         {!isPhone && (
-          <button className="pv-ctl" style={sharing ? { background: 'var(--accent)' } : undefined} onClick={() => void toggleShare()} aria-label="Share screen">
+          <button className={cx('pv-ctl', sharing && 'active')} onClick={() => void toggleShare()} aria-label="Share screen">
             <Icon name="screen" size={18} />
           </button>
         )}
-        <button className={cx('pv-ctl', chatOpen && 'off')} onClick={() => setChatOpen((o) => !o)} aria-label="Chat"><Icon name="chat" size={18} /></button>
+        <button className={cx('pv-ctl', chatOpen && 'active')} onClick={() => setChatOpen((o) => !o)} aria-label="Chat"><Icon name="chat" size={18} /></button>
         <button className="pv-ctl gv-leave" onClick={leave} aria-label="Leave"><Icon name="x" size={18} /></button>
       </div>
     </div>

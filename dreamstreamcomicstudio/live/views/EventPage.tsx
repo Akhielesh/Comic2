@@ -154,7 +154,9 @@ export function EventPage({ eventId, nav, push }: { eventId: string; nav: Nav; p
 
   return (
     <div className="event-page-root">
-      <div className="event-topbar">
+      {/* has-pill: an ended event's bar also holds the "Ended" pill — too wide for a phone with the
+          wordmark (features.css shows the mark only there). */}
+      <div className={cx('event-topbar', meta.status === 'ended' && 'has-pill')}>
         <span className="rail-logo" style={{ cursor: 'default' }}><StreamStudioLogo /></span>
         <span className="spacer" />
         <LiveLegalLinks compact />
@@ -171,7 +173,7 @@ export function EventPage({ eventId, nav, push }: { eventId: string; nav: Nav; p
         </div>
 
         <div className="ev-body">
-          <h1 className="ev-title serif">{meta.title}</h1>
+          <h1 className="ev-title heading">{meta.title}</h1>
 
           {meta.scheduledAt != null && (
             <div className="ev-when">
@@ -215,7 +217,7 @@ export function EventPage({ eventId, nav, push }: { eventId: string; nav: Nav; p
               <div className="ev-join-row">
                 <input
                   className="input"
-                  placeholder="Enter your name"
+                  placeholder="Your name"
                   value={name}
                   maxLength={24}
                   aria-label="Your name"

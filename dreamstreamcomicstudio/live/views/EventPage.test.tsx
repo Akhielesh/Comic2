@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Nav } from '../nav';
@@ -115,5 +117,50 @@ describe('EventPage — push, not poll (ADR 0007 C2)', () => {
     expect(vi.mocked(getEvent).mock.calls.length).toBeGreaterThan(1);
     expect(screen.queryByText('Event not found')).toBeNull();
     expect(screen.getByText('Launch party')).toBeTruthy();
+  });
+});
+
+describe('EventPage — the top bar fits a phone', () => {
+  // Widths jsdom can't measure: the narrowest window each bar fits on one line with the wordmark, in a real browser on
+  // the built page, for an ended event (mark, wordmark, legal links, "Ended") and for any other.
+  const ENDED_BAR_NEEDS = 391;
+  const PLAIN_BAR_NEEDS = 324;
+  const css = (file: string) => readFileSync(path.join(process.cwd(), 'live/styles', file), 'utf8');
+  /** The widest `max-width` media block that hides the wordmark for `selector` (the mark beside it carries the name). */
+  const hidesWordUnder = (selector: RegExp) => {
+    let widest = 0;
+    for (const m of css('features.css').matchAll(/@media \(max-width: (\d+)px\) \{ ([^{]*)\.logo-text \{ display: none; \} \}/g)) {
+      if (selector.test(m[2])) widest = Math.max(widest, Number(m[1]) + 1);
+    }
+    return widest;
+  };
+
+  it('marks the bar of an ended event, which also holds the "Ended" pill', async () => {
+    vi.mocked(getEvent).mockResolvedValue(meta({ status: 'ended', endedAt: T0 - MIN }));
+    renderPage();
+    await act(async () => undefined);
+    const bar = document.querySelector('.event-topbar')!;
+    expect(bar.classList.contains('has-pill')).toBe(true);
+    expect(bar.querySelector(':scope > .pill')?.textContent).toBe('Ended');
+    expect(bar.querySelector('.logo-text')?.textContent).toBe('Stream Studio');
+    expect(screen.getByRole('img', { name: 'Stream Studio' })).toBeTruthy();
+  });
+
+  it('leaves a scheduled event’s bar unmarked (no pill)', async () => {
+    vi.mocked(getEvent).mockResolvedValue(meta());
+    renderPage();
+    await act(async () => undefined);
+    const bar = document.querySelector('.event-topbar')!;
+    expect(bar.classList.contains('has-pill')).toBe(false);
+    expect(bar.querySelector('.pill')).toBeNull();
+  });
+
+  it('drops the wordmark from view wherever the bar would run off a touch screen', () => {
+    // On touch screens the bar's legal links never wrap (app.css), so the wordmark must go first.
+    expect(css('app.css')).toMatch(/\(pointer: coarse\)[\s\S]*\.event-topbar[^{]*\.legal-links\.compact\s*\{\s*flex-wrap:\s*nowrap/);
+    expect(hidesWordUnder(/\.event-topbar\.has-pill/)).toBeGreaterThanOrEqual(ENDED_BAR_NEEDS);
+    expect(hidesWordUnder(/\.event-topbar(?![.\w-])/)).toBeGreaterThanOrEqual(PLAIN_BAR_NEEDS); // any event bar
+    // The pill's 12 px is part of the measured width.
+    expect(css('screens.css')).toMatch(/\.event-topbar > \.pill\s*\{\s*margin-left:\s*12px/);
   });
 });

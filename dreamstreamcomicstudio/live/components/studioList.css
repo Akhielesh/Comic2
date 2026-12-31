@@ -1,16 +1,20 @@
-/* The studio menu's list (StudioList.tsx): the account menu's surface, opened under the button at the top left. */
+/* The studio menu's list (StudioList.tsx), set exactly as in the other studios (components/nav/HeaderPanel.tsx and
+   StudioPanel.tsx): the same width, rows, icons, tick and hairline before the browsing places. */
 .studio-list {
   position: fixed; z-index: 70; width: 288px; max-width: calc(100vw - 16px); overflow-y: auto; overscroll-behavior: contain;
-  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-lg); padding: 6px;
+  background: var(--raised); color: var(--text); border: 1px solid var(--overlay-edge); border-radius: var(--r-lg); box-shadow: var(--shadow-lg); padding: 4px;
+  transform-origin: top left; animation: scaleIn var(--motion-enter-quick) var(--ease-enter) backwards;
 }
-.studio-list a { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 7px 10px; border-radius: var(--r-xs); color: var(--text); text-decoration: none; }
-.studio-list a:hover { background: var(--hover); }
+.studio-list a { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 8px 12px; border-radius: var(--r-sm); color: inherit; text-decoration: none; }
+.studio-list a:hover { background: var(--row-hover); }
+.studio-list a:focus-visible { outline-offset: -2px; border-radius: var(--r-sm); }
 .studio-list a.browse { margin-top: 9px; position: relative; }
 .studio-list a.browse::before { content: ''; position: absolute; left: 0; right: 0; top: -5px; border-top: 1px solid var(--line); }
 .studio-list a > svg { flex: none; color: var(--muted); }
 .studio-list a > svg:last-child { color: var(--text); }
 .studio-list span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.studio-list b { font-size: 14px; font-weight: 600; }
-.studio-list small, .studio-list p { font-size: 12px; line-height: 1.4; color: var(--muted); }
-.studio-list p { margin: 4px 10px 6px; }
+.studio-list b { font-size: 14px; font-weight: 500; line-height: 20px; }
+.studio-list small, .studio-list p { font-size: 11px; line-height: 16px; color: var(--muted); }
+.studio-list p { margin: 4px 12px 8px; }
+@media (pointer: coarse) { .studio-list a { min-height: 44px; } }
 .studio-list a[aria-disabled] { opacity: .45; pointer-events: none; }

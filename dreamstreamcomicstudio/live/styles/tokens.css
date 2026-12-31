@@ -1,81 +1,179 @@
 /* ============================================================================
-   Stream Studio — design tokens
-   Minimal, warm, paper-clean. Cream canvas, soft clay accent, warm-gray ink.
-   Flat surfaces, hairline borders, generous space. Light is the default room;
-   dark is a warm espresso, never neon.
+   Stream Studio: design tokens and base rules.
+   The same design as the main site, Chat Studio and Comic Studio (docs/features/stream-studio.md §13):
+   white or near-black pages, ink as the accent, hairlines, one red for LIVE and REC. The values mirror
+   the --ds-* tokens in ../../index.css; tokensParity.unit.test.ts fails if the two drift, and
+   contrast.unit.test.ts measures every text on every surface in both themes (WCAG AA).
+
+   Light is :root, dark is .dark on <html>: the class every DreamStream studio uses (services/theme.ts,
+   public/theme-boot.js), so a change of look flips the colours inside its one cross-fade. A token built
+   with var() from others is written once: it resolves on <html> with whichever values are in force.
+
+   Hue never decorates: green, amber and red only say a status, always with a word or an icon. --green,
+   --amber, --blue and --live are the readable status inks (the hue mixed toward the ink) because they are
+   used as text; a fill that carries white uses the -solid tokens or --live-fill.
    ========================================================================== */
 
-:root,
-[data-theme='light'] {
-  --bg:        #f4f2ea;
-  --panel:     #fbfaf6;
-  --panel-2:   #f1efe6;
-  --panel-3:   #e9e6da;
-  --hover:     #efece2;
-  --line:      #e4e0d4;
-  --line-soft: #ece9df;
-  --text:      #29261f;
-  --muted:     #6f6a5f;
-  --faint:     #a39d8f;
+/* Self-hosted (SIL OFL, public/fonts/LICENSE-OFL.md); live.html preloads the first two weights and the
+   display face. What a broadcast or recording draws keeps its own font (live/studio/compositor.ts). */
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 400; font-display: swap; src: url(/fonts/ibm-plex-sans-latin-400-normal.woff2) format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 500; font-display: swap; src: url(/fonts/ibm-plex-sans-latin-500-normal.woff2) format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 600; font-display: swap; src: url(/fonts/ibm-plex-sans-latin-600-normal.woff2) format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 700; font-display: swap; src: url(/fonts/ibm-plex-sans-latin-700-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Space Grotesk'; font-weight: 600; font-display: swap; src: url(/fonts/space-grotesk-latin-600-normal.woff2) format('woff2'); }
 
-  --accent:     #c2603f;   /* clay — deep enough for text-on-bg */
-  --accent-2:   #d8795a;   /* warmer hover */
-  --accent-ink: #a64e30;
-  --accent-wash:#f3e3d8;   /* soft tint fill */
+:root {
+  color-scheme: light;
 
-  --green:  #5f8a5a;
-  --green-wash: #e2ebdc;
-  --amber:  #b5832c;
-  --amber-wash: #f1e6cf;
-  --blue:   #4f7396;
-  --blue-wash:  #dfe7ee;
-  --live:   #c5402f;       /* warm brick red for LIVE / REC */
-  --live-wash: #f4ddd6;
+  --bg:        #ffffff;
+  --panel:     #ffffff;
+  --panel-2:   #f4f4f4;
+  --panel-3:   #efefef;
+  --hover:     #f2f2f2;
+  --line:      rgba(0,0,0,0.10);
+  --line-soft: rgba(0,0,0,0.06);
+  --text:      #0a0a0a;
+  --muted:     #5c5c5c;
+  --faint:     #6b6b6b;                 /* small text too, so it stays readable on every surface */
+  --sidebar:   #fafafa;
+  --raised:    #ffffff;                 /* menus, sheets, popovers */
 
-  --on-accent: #fdfbf7;
-  --chip:      var(--accent-wash);
+  --accent:      #0a0a0a;
+  --accent-2:    #2f2f2f;
+  --accent-ink:  var(--accent);
+  --accent-wash: #efefef;
+  --on-accent:   #ffffff;
 
-  --shadow-sm: 0 1px 2px rgba(41,38,31,.05);
-  --shadow:    0 1px 2px rgba(41,38,31,.04), 0 8px 24px rgba(41,38,31,.06);
-  --shadow-lg: 0 24px 60px rgba(41,38,31,.12);
-  --ring:      0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  /* Status: the hue (dots, edges), the readable ink (text), the tint (surfaces). There is no blue: info is grey. */
+  --green-mark: #16a34a;
+  --amber-mark: #f59e0b;
+  --blue-mark:  #262626;
+  --live-mark:  #d4183d;
+  --green: color-mix(in srgb, var(--green-mark) 60%, var(--text));
+  --amber: color-mix(in srgb, var(--amber-mark) 57%, var(--text));
+  --blue:  color-mix(in srgb, var(--blue-mark) 60%, var(--text));
+  --live:  color-mix(in srgb, var(--live-mark) 60%, var(--text));
+  --green-wash: color-mix(in srgb, var(--green-mark) 10%, var(--panel));
+  --amber-wash: color-mix(in srgb, var(--amber-mark) 10%, var(--panel));
+  --blue-wash:  color-mix(in srgb, var(--blue-mark) 10%, var(--panel));
+  --live-wash:  color-mix(in srgb, var(--live-mark) 10%, var(--panel));
+  /* Fills that carry white. LIVE and REC are the one red fill, the same in both themes (white on it is 5.25:1). */
+  --live-fill:   #d4183d;
+  --green-solid: var(--green);
+  --amber-solid: var(--amber);
+  --call-fill:   #15803d;                                                     /* answer a call (white on it is 5.02:1) */
+  /* The video stage is a dark room in both themes, so what is drawn on it has its own status inks: the dark theme's. */
+  --stage: #0a0a0a;
+  --slate: linear-gradient(160deg, #1f1f1f, #0a0a0a);
+  --stage-green: #78ab74;
+  --stage-amber: #dcbd64;
+  --stage-info:  #ededed;
+  --stage-live:  #fa747b;
 
-  --r-xs: 6px; --r-sm: 9px; --r-md: 12px; --r-lg: 18px; --r-xl: 26px;
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --shadow:    0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --shadow-lg: var(--shadow);           /* menus, sheets, popovers */
+  /* A focused field: the ink ring with the page between. */
+  --ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--text);
+  --focus: var(--accent);               /* the keyboard outline; light on the dark stage (studio.css) */
+
+  /* Badges 4, controls 8, tiles 10, cards 12, dialogs 16. */
+  --r-xs: 4px; --r-sm: 8px; --r-md: 10px; --r-lg: 12px; --r-xl: 16px;
+
+  --nav-active:           rgba(0,0,0,0.07);
+  --control-border:       color-mix(in srgb, var(--text) 45%, transparent);   /* a field's edge, at least 3:1 */
+  --control-border-hover: color-mix(in srgb, var(--text) 60%, transparent);
+  --switch-off:           #d4d4d4;
+  --overlay-edge:         rgba(0,0,0,0.08);
+  --soft:                 rgba(0,0,0,0.045);  /* a quiet button's fill: see-through, so it shows on a page, a card or a grey row */
+  --soft-hover:           rgba(0,0,0,0.075);
+  --row-hover:            var(--panel-3);     /* a row under the pointer in a menu */
+  --scrim:                rgba(0,0,0,0.40);
+  --segment-pill:         #ffffff;
+  --segment-pill-shadow:  0 1px 2px rgb(0 0 0 / 0.08), 0 0 0 1px rgb(0 0 0 / 0.06);
+  --tile-dark:            linear-gradient(160deg, #525252, #262626);          /* a camera that is off */
+  /* Avatars: the ink disc is the signed-in person; two greys tell other people apart. */
+  --avatar-0: var(--accent);
+  --avatar-1: #525252;
+  --avatar-2: #737373;
+  --avatar-ink: var(--on-accent);
+
+  --font-sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --motion-fast: 100ms;
+  --motion-panel: 220ms;
+  --motion-enter: 240ms;
+  --motion-enter-quick: 200ms;
+  --motion-stagger: 24ms;
+  --motion-theme: 260ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
 }
 
-[data-theme='dark'] {
-  --bg:        #211e1a;
-  --panel:     #2a2622;
-  --panel-2:   #312d28;
-  --panel-3:   #393530;
-  --hover:     #37322c;
-  --line:      #3c372f;
-  --line-soft: #332e29;
-  --text:      #ede9e0;
-  --muted:     #a8a294;
-  --faint:     #716b5f;
+.dark {
+  color-scheme: dark;
 
-  --accent:     #d8795a;
-  --accent-2:   #e08a6d;
-  --accent-ink: #e89c80;
-  --accent-wash:#3a2c25;
+  --bg:        #0a0a0a;
+  --panel:     #111111;
+  --panel-2:   #1a1a1a;
+  --panel-3:   #1f1f1f;
+  --hover:     #1f1f1f;
+  --line:      rgba(255,255,255,0.12);
+  --line-soft: rgba(255,255,255,0.072);
+  --text:      #fafafa;
+  --muted:     #a3a3a3;
+  --faint:     #8a8a8a;
+  --sidebar:   #0d0d0d;
+  --raised:    #1a1a1a;                 /* one step above the cards */
 
-  --green:  #7ca874;
-  --green-wash: #2c352a;
-  --amber:  #d0a253;
-  --amber-wash: #3a3120;
-  --blue:   #7ea0bf;
-  --blue-wash:  #28323c;
-  --live:   #e05a47;
-  --live-wash: #3c2723;
+  --accent:      #fafafa;
+  --accent-2:    #d6d6d6;
+  --accent-wash: #1f1f1f;
+  --on-accent:   #0a0a0a;
 
-  --on-accent: #211e1a;
-  --chip:      var(--accent-wash);
+  --green-mark: oklch(0.5 0.15 142);
+  --amber-mark: oklch(0.7 0.15 85);
+  --blue-mark:  #e5e5e5;
+  --live-mark:  oklch(0.637 0.237 25.331);
+  --amber: color-mix(in srgb, var(--amber-mark) 60%, var(--text));
+  --live:  color-mix(in srgb, var(--live-mark) 65%, var(--text));
+  --green-solid: var(--green-mark);     /* the readable inks are too pale here to carry white */
+  --amber-solid: #905e0b;
 
-  --shadow-sm: 0 1px 2px rgba(0,0,0,.3);
-  --shadow:    0 1px 2px rgba(0,0,0,.3), 0 10px 30px rgba(0,0,0,.34);
-  --shadow-lg: 0 26px 64px rgba(0,0,0,.5);
-  --ring:      0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.4);
+  --shadow:    0 16px 36px -16px rgb(0 0 0 / 0.7);
+  --shadow-lg: inset 0 1px 0 0 rgb(255 255 255 / 0.06), 0 18px 40px -12px rgb(0 0 0 / 0.75);
+
+  --nav-active:   #262626;
+  --switch-off:   #3a3a3a;
+  --overlay-edge: rgba(255,255,255,0.14);
+  --soft:         rgba(255,255,255,0.07);
+  --soft-hover:   rgba(255,255,255,0.11);
+  --row-hover:    rgba(255,255,255,0.08);
+  --scrim:        rgba(0,0,0,0.60);
+  --segment-pill: #1f1f1f;
+  --segment-pill-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 0 0 1px rgb(255 255 255 / 0.08);
+  --tile-dark:    linear-gradient(160deg, #262626, #111111);
+  --avatar-1: #b8b8b8;
+  --avatar-2: #8a8a8a;
+}
+
+[data-corners='sharp'] { --r-xs: 2px; --r-sm: 3px; --r-md: 4px; --r-lg: 5px; --r-xl: 6px; }
+
+/* The system asks for more contrast: hairlines become edges, secondary text darkens. */
+@media (prefers-contrast: more) {
+  :root {
+    --line: rgba(0,0,0,0.32);
+    --line-soft: color-mix(in srgb, var(--line) 60%, transparent);
+    --muted: #404040;
+    --faint: #525252;
+    --control-border: color-mix(in srgb, var(--text) 70%, transparent);
+    --control-border-hover: var(--text);
+  }
+  .dark { --line: oklch(0.52 0 0); --muted: #d4d4d4; --faint: #b8b8b8; }
 }
 
 * { box-sizing: border-box; }
@@ -84,28 +182,45 @@ html, body { height: 100%; }
 
 body {
   margin: 0;
-  font-family: 'Hanken Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: var(--font-sans);
+  font-size: 14px;
   background: var(--bg);
   color: var(--text);
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  -webkit-tap-highlight-color: transparent;
+  scrollbar-color: color-mix(in srgb, var(--text) 22%, transparent) transparent;
 }
 
-.serif { font-family: 'Newsreader', Georgia, serif; font-weight: 500; letter-spacing: -.01em; }
-.mono  { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+/* Titles are the chrome face, semibold; the display face is for page titles, big numbers and the slates (app.css). */
+.heading { font-weight: 600; letter-spacing: -.015em; }
+h1, h2, h3, h4 { text-wrap-style: balance; }
+p, li, dd, figcaption, blockquote { text-wrap-style: pretty; }
 
-::selection { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+/* Dates, times, sizes and counts: the chrome face with even-width figures. The monospace is only where the
+   characters are the point: codes, passcodes, links, file names, keys. */
+.mono { font-variant-numeric: tabular-nums; }
+.input.mono, .lb-url, .invite-link { font-family: var(--font-mono); }
+
+::selection { background: var(--text); color: var(--bg); }
 
 /* Keyboard focus is always visible; pointer focus stays quiet. */
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 :focus:not(:focus-visible) { outline: none; }
+@media (prefers-contrast: more) { :focus-visible { outline-width: 3px; } }
+@media (forced-colors: active) { :focus-visible { outline-color: Highlight; } }
 
-/* Scrollbars — quiet */
+/* Scrollbars: quiet (older Safari; the rest read scrollbar-color above). */
 *::-webkit-scrollbar { width: 10px; height: 10px; }
-*::-webkit-scrollbar-thumb { background: var(--line); border-radius: 99px; border: 3px solid transparent; background-clip: content-box; }
-*::-webkit-scrollbar-thumb:hover { background: var(--faint); background-clip: content-box; }
+*::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 22%, transparent); border-radius: 99px; border: 3px solid transparent; background-clip: content-box; }
+*::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--text) 38%, transparent); background-clip: content-box; }
 *::-webkit-scrollbar-track { background: transparent; }
 
-/* corner radius tweak hook */
-[data-corners='sharp'] { --r-xs: 2px; --r-sm: 3px; --r-md: 4px; --r-lg: 5px; --r-xl: 6px; }
+/* A change of look is one cross-fade of the page (services/dsSkin.ts sets these two classes on <html>), with every
+   element's own colour transition held for that moment. The same rules as index.css. */
+.ds-theme-transition::view-transition-old(root), .ds-theme-transition::view-transition-new(root) {
+  animation-duration: var(--motion-theme); animation-timing-function: cubic-bezier(.4, 0, .2, 1);
+}
+.ds-no-transitions, .ds-no-transitions *, .ds-no-transitions *::before, .ds-no-transitions *::after { transition: none !important; }

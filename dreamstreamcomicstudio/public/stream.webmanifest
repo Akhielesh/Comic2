@@ -7,8 +7,8 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#f4f2ea",
-  "theme_color": "#f4f2ea",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
   "icons": [
     { "src": "/stream-studio.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ]

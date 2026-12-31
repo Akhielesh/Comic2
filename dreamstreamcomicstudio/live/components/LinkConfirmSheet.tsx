@@ -76,7 +76,7 @@ export function LinkConfirmSheet({
         <div className="sheet-head">
           <div className="sheet-icon"><Icon name="user" size={18} /></div>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h2 id="link-confirm-title" className="sheet-title serif">Finish signing in?</h2>
+            <h2 id="link-confirm-title" className="sheet-title heading">Finish signing in?</h2>
             <div id="link-confirm-sub" className="sheet-sub">
               <p style={{ margin: 0 }}>
                 This link signs this browser in to Stream Studio{email ? <> as {strong(email)}</> : null}. Continue only if you asked for it.

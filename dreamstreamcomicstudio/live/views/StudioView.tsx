@@ -1325,7 +1325,7 @@ export function StudioView({ eventId, hostKey, nav, push }: { eventId: string; h
     return (
       <div className="studio">
         <div className="studio-top">
-          <button className="rail-logo" onClick={() => nav.dashboard()} aria-label="Back to dashboard"><StreamStudioMark size={26} /></button>
+          <button className="rail-logo" onClick={() => nav.dashboard()} aria-label="Back to dashboard"><StreamStudioMark /></button>
           <div className="st-title">Studio</div>
         </div>
         <div style={{ padding: 24 }}>
@@ -1440,7 +1440,7 @@ export function StudioView({ eventId, hostKey, nav, push }: { eventId: string; h
             nav.dashboard();
           }}
         >
-          <StreamStudioMark size={26} />
+          <StreamStudioMark />
         </button>
         <div className="st-title">{title || 'Untitled stream'}</div>
         <div className="st-meta">
@@ -1556,8 +1556,7 @@ export function StudioView({ eventId, hostKey, nav, push }: { eventId: string; h
                     <Icon name={camOn ? 'video' : 'videoOff'} size={18} />
                   </button>
                   <button
-                    className="pv-ctl"
-                    style={scene === 'screen' ? { background: 'var(--accent)' } : undefined}
+                    className={cx('pv-ctl', scene === 'screen' && 'active')}
                     onClick={() => void cutScene(scene === 'screen' ? 'solo' : 'screen')}
                     aria-label="Share screen"
                     title="Share screen (2)"
@@ -1905,7 +1904,7 @@ function MobileStudio({ ctl }: { ctl: MobileCtl }) {
       <div className="ms-chatpeek" aria-hidden>
         {ctl.chat.slice(-3).map((m) => (
           <div className="ms-peek-msg" key={m.id}>
-            <span className="ms-peek-name" style={{ color: m.role === 'host' ? 'var(--accent-2)' : '#d9d4cb' }}>{m.name}</span>
+            <span className={cx('ms-peek-name', m.role === 'host' && 'host')}>{m.name}</span>
             <span>{m.text}</span>
           </div>
         ))}

@@ -1,7 +1,7 @@
 // Stream Studio — app shell. Owns the URL (query = event identity, hash =
-// screen), the appearance (theme / accent), the collapsible side rail (a
-// bottom tab bar on phones), the account + sign-in sheet, help & tours and
-// toasts. Screen contract:
+// screen), the appearance (density, corners and the shared look), the
+// collapsible side rail (a bottom tab bar on phones), the account + sign-in
+// sheet, help & tours and toasts. Screen contract:
 //   ?e=ID#/studio?k=KEY    → Host Studio        (legacy ?e=ID&k=KEY accepted)
 //   ?e=ID#/summary?k=KEY   → private recap
 //   ?e=ID                  → invite page or watch page (meta decides)
@@ -9,7 +9,7 @@
 //                            #/account, #/monitor[/NURSERY[/camera|/watch|/invite]],
 //                            #/calls, #/call/NURSERY/CALL or #/call/d/CALL (a call notification → Calls),
 //                            #/secure/TOKEN ("Not you? Secure my account" from a new-sign-in email)
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { consumeAuthReturn, hasAuthReturn, openAuth, refreshAccount, signOutThisDevice, useAccount, type AuthReturn, type AuthReturnConfirm } from './account';
 import { OWNER_KEY as LIVE_OWNER_KEY } from './accountPurge';
 import { getEvent } from './api';
@@ -20,19 +20,19 @@ import { sweepDiscardedRecordings } from './components/SaveSheet';
 import { findMyEvent } from './events';
 import type { Nav } from './nav';
 import { pullPrefsFromCloud } from './sync';
-import { ACCENTS, applyAppearance, flipLook, loadAppearance, saveAppearance, useLiveTheme, type Appearance } from './theme';
+import { applyAppearance, flipLook, loadAppearance, saveAppearance, useLiveTheme } from './theme';
 import { CreateView } from './views/CreateView';
 import { DashboardView } from './views/DashboardView';
 import { EventPage } from './views/EventPage';
 import { GuestView } from './views/GuestView';
-// Baby monitor screens load on demand — stream viewers never download them.
-const MonitorHome = lazy(() => import('./views/MonitorHome').then((m) => ({ default: m.MonitorHome })));
-const NurseryHub = lazy(() => import('./views/MonitorHome').then((m) => ({ default: m.NurseryHub })));
-const MonitorCamera = lazy(() => import('./views/MonitorCamera').then((m) => ({ default: m.MonitorCamera })));
-const MonitorViewer = lazy(() => import('./views/MonitorViewer').then((m) => ({ default: m.MonitorViewer })));
-const MonitorJoin = lazy(() => import('./views/MonitorJoin').then((m) => ({ default: m.MonitorJoin })));
-const CallsView = lazy(() => import('./views/CallsView').then((m) => ({ default: m.CallsView })));
-const SettingsView = lazy(() => import('./views/SettingsView').then((m) => ({ default: m.SettingsView })));
+// Baby monitor screens load on demand — stream viewers never download them — each with its stylesheet (ui/lazyScreen.ts).
+const MonitorHome = lazyScreen(() => import('./views/MonitorHome').then((m) => m.MonitorHome));
+const NurseryHub = lazyScreen(() => import('./views/MonitorHome').then((m) => m.NurseryHub));
+const MonitorCamera = lazyScreen(() => import('./views/MonitorCamera').then((m) => m.MonitorCamera));
+const MonitorViewer = lazyScreen(() => import('./views/MonitorViewer').then((m) => m.MonitorViewer));
+const MonitorJoin = lazyScreen(() => import('./views/MonitorJoin').then((m) => m.MonitorJoin));
+const CallsView = lazyScreen(() => import('./views/CallsView').then((m) => m.CallsView));
+const SettingsView = lazyScreen(() => import('./views/SettingsView').then((m) => m.SettingsView));
 // Only for somebody signed in. When it can't load, the page goes on without it: a stream or a camera matters more.
 const DeletionNotice = lazy<React.ComponentType<{ push: PushToast }>>(() =>
   import('./views/account/DeletionNotice').then((m) => ({ default: m.DeletionNotice }), () => ({ default: () => null })),
@@ -48,6 +48,7 @@ import { SummaryView } from './views/SummaryView';
 import { ViewerView } from './views/ViewerView';
 import { Icon } from './ui/icons';
 import { LiveLegalLinks } from './ui/legalLinks';
+import { lazyScreen } from './ui/lazyScreen';
 import { ScreenBoundary } from './ui/ScreenBoundary';
 import { useDismiss } from './ui/useDismiss';
 import { Avatar, Btn, cx, useToasts, type PushToast } from './ui/primitives';
@@ -164,6 +165,15 @@ const NAV_ITEMS = [
   { id: 'settings', label: 'Customize', icon: 'sliders' },
 ] as const;
 
+/** The phone tab bar's short labels: with Help that is six tabs, so each has to fit a sixth of 360 px. */
+export const TAB_LABELS: Record<(typeof NAV_ITEMS)[number]['id'], string> = {
+  dashboard: 'Dashboard',
+  create: 'Go live',
+  monitor: 'Monitor',
+  calls: 'Calls',
+  settings: 'Settings',
+};
+
 const TOUR_FOR: Partial<Record<Route['view'], TourId>> = {
   dashboard: 'welcome',
   create: 'create',
@@ -179,7 +189,6 @@ const TOUR_FOR: Partial<Record<Route['view'], TourId>> = {
 /** Avatar button + menu: sign in / create, or who you are + sign out. */
 function AccountButton({ push, compact }: { push: PushToast; compact?: boolean }) {
   const account = useAccount();
-  const theme = useLiveTheme();
   const [menu, setMenu] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   useDismiss(menu, () => setMenu(false), wrap);
@@ -220,7 +229,7 @@ function AccountButton({ push, compact }: { push: PushToast; compact?: boolean }
   return (
     <div ref={wrap} className={cx('acct-wrap', compact && 'compact')}>
       <button className="rail-user" data-tour="account" onClick={() => setMenu((m) => !m)} aria-expanded={menu} aria-label="Account menu">
-        <Avatar name={name} size={32} />
+        <Avatar name={name} size={32} self />
         <div className="ru-txt">
           <div className="ru-name">{name}</div>
           <div className="ru-meta">{account.status === 'needs_code' ? 'Enter welcome code' : 'Signed in'}</div>
@@ -236,10 +245,6 @@ function AccountButton({ push, compact }: { push: PushToast; compact?: boolean }
             <button role="menuitem" onClick={() => { setMenu(false); openAuth('code'); }}><Icon name="lock" size={15} />Enter welcome code</button>
           )}
           <button role="menuitem" onClick={() => { setMenu(false); openSettingsAt('account'); }}><Icon name="user" size={15} />Account &amp; sync</button>
-          {/* The rail has this switch; phones have no rail. */}
-          {compact && (
-            <button role="menuitem" onClick={() => { setMenu(false); flipLook(); }}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={15} />{theme === 'dark' ? 'Light mode' : 'Dark mode'}</button>
-          )}
           <button role="menuitem" onClick={() => { setMenu(false); openHelp(); }}><Icon name="help" size={15} />Help &amp; tours</button>
           <button role="menuitem" onClick={() => { setMenu(false); openSettingsAt('security'); }}><Icon name="shield" size={15} />Security</button>
           <button role="menuitem" onClick={() => {
@@ -281,7 +286,7 @@ function WelcomeTour({ ready }: { ready: boolean }) {
 
 export function LiveApp() {
   const [route, setRoute] = useState<Route>(parseRoute);
-  const [appearance, setAppearance] = useState<Appearance>(loadAppearance);
+  const [appearance] = useState(loadAppearance);
   const theme = useLiveTheme();
   const [railOpen, setRailOpen] = useState(true);
   const [push, toastNode] = useToasts();
@@ -359,10 +364,12 @@ export function LiveApp() {
     applyAppearance(appearance, theme);
   }, [appearance, theme]);
   // Saved only when it changes here: the look also changes by itself in every open tab, and a tab that was idle must not
-  // write its older accent over the one just chosen in another.
+  // write its older settings over the ones just chosen in another.
   useEffect(() => {
     saveAppearance(appearance);
   }, [appearance]);
+  const lookLabel = theme === 'dark' ? 'Light mode' : 'Dark mode';
+  const lookIcon = theme === 'dark' ? 'sun' : 'moon';
 
   // Account settings follow the user: adopt cloud prefs when they're newer.
   // Also purge disk copies of recordings that were downloaded a while ago.
@@ -527,33 +534,26 @@ export function LiveApp() {
             </button>
           </div>
           <div className="rail-foot">
-            <button
-              className="nav-item"
-              onClick={flipLook}
-            >
-              <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
-              <span className="nav-label">{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
+            <button className="nav-item" onClick={flipLook}>
+              <Icon name={lookIcon} size={18} />
+              <span className="nav-label">{lookLabel}</span>
             </button>
-            {railOpen && (
-              <div className="accent-swatches" role="radiogroup" aria-label="Accent color">
-                {Object.entries(ACCENTS).map(([k, a]) => (
-                  <button
-                    key={k}
-                    role="radio"
-                    aria-checked={appearance.accent === k}
-                    aria-label={`${a.label} accent`}
-                    className={cx('acc-sw', appearance.accent === k && 'sel')}
-                    style={{ background: a.sw }}
-                    onClick={() => setAppearance((ap) => ({ ...ap, accent: k }))}
-                  />
-                ))}
-              </div>
-            )}
             <hr className="divider" />
             {railOpen && <LiveLegalLinks />}
             <AccountButton push={push} />
           </div>
         </nav>
+      )}
+
+      {/* Phones: one top bar (the studio menu, light or dark, the account) and a thumb-reach bottom tab bar. The top bar
+          comes before the page here, so Tab reaches it first, as it is drawn, then the page, then the tab bar. */}
+      {!fullBleed && (
+        <header className="mtop">
+          <StudioSwitch onHome={() => nav.dashboard()} />
+          <span className="spacer" />
+          <button className="iconbtn" onClick={flipLook} aria-label={lookLabel} title={lookLabel}><Icon name={lookIcon} size={20} /></button>
+          <AccountButton push={push} compact />
+        </header>
       )}
 
       <div className={cx('content', !fullBleed && 'has-tabbar')} style={fullBleed ? { minHeight: '100vh' } : undefined}>
@@ -571,24 +571,19 @@ export function LiveApp() {
         )}
       </div>
 
-      {/* Phones: compact top bar (brand + account) and a thumb-reach bottom tab bar. */}
-      {!fullBleed && (
-        <header className="mtop">
-          <StudioSwitch onHome={() => nav.dashboard()} />
-          <span className="spacer" />
-          <AccountButton push={push} compact />
-        </header>
-      )}
       {!fullBleed && (
         <nav className="tabbar" aria-label="Main">
           {NAV_ITEMS.map((n) => (
-            <button key={n.id} className={cx('tab-item', activeNav === n.id && 'active')} aria-current={activeNav === n.id ? 'page' : undefined} onClick={() => nav[n.id]()}>
-              <Icon name={n.icon} size={20} />
-              <span>{n.id === 'create' ? 'Go live' : n.id === 'monitor' ? 'Monitor' : n.label === 'Customize' ? 'Settings' : n.label}</span>
-              {n.id === 'calls' && missed > 0 && <span className="nav-badge">{missed}</span>}
+            <button key={n.id} className={cx('tab-item', activeNav === n.id && 'active')} aria-current={activeNav === n.id ? 'page' : undefined} onClick={() => nav[n.id]()} data-tour={`nav-${n.id}`}>
+              <span className="tab-ic"><Icon name={n.icon} size={20} /></span>
+              <span className="tab-label">{TAB_LABELS[n.id]}</span>
+              {n.id === 'calls' && missed > 0 && <span className="nav-badge" aria-label={`${missed} missed`}>{missed}</span>}
             </button>
           ))}
-          <button className="tab-item" onClick={openHelp} data-tour="help"><Icon name="help" size={20} /><span>Help</span></button>
+          <button className="tab-item" onClick={openHelp} data-tour="help">
+            <span className="tab-ic"><Icon name="help" size={20} /></span>
+            <span className="tab-label">Help</span>
+          </button>
         </nav>
       )}
 

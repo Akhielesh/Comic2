@@ -16,10 +16,10 @@ import { broadcastRecap } from '../usage/recap';
 import { Icon } from '../ui/icons';
 import { AreaChart, Avatar, Btn, Pill, cx, type PushToast } from '../ui/primitives';
 
-function BigStat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
+function BigStat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div className="bigstat">
-      <div className="bs-value" style={tone ? { color: `var(--${tone})` } : undefined}>{value}</div>
+      <div className="bs-value">{value}</div>
       <div className="bs-label">{label}</div>
       {sub && <div className="bs-sub">{sub}</div>}
     </div>
@@ -123,8 +123,8 @@ export function SummaryView({ eventId, hostKey, nav, push }: { eventId: string; 
 
       {/* headline stats */}
       <div className="bigstats">
-        <BigStat label="Peak viewers" value={String(stats.peakViewers)} sub={stats.peakAt ? `at ${fmtClockShort(stats.peakAt)}` : undefined} tone="accent" />
-        <BigStat label="Unique viewers" value={String(stats.uniqueViewers)} tone="green" />
+        <BigStat label="Peak viewers" value={String(stats.peakViewers)} sub={stats.peakAt ? `at ${fmtClockShort(stats.peakAt)}` : undefined} />
+        <BigStat label="Unique viewers" value={String(stats.uniqueViewers)} />
         <BigStat label="Chat messages" value={String(stats.chatTotal)} sub={`${topChatters.length} chatters`} />
         <BigStat label="Reactions" value={String(stats.emojiTotal)} />
         <BigStat label="RSVPs" value={String(meta.rsvpCount)} sub="saved a spot" />
@@ -140,7 +140,7 @@ export function SummaryView({ eventId, hostKey, nav, push }: { eventId: string; 
               <span className="spacer" />
               <div className="row" style={{ gap: 14 }}>
                 <span className="legend"><span className="lg-dot" style={{ background: 'var(--accent)' }} />Viewers</span>
-                <span className="legend"><span className="lg-dot" style={{ background: 'var(--blue)' }} />Chat / min</span>
+                <span className="legend"><span className="lg-dot" style={{ background: 'var(--faint)' }} />Chat / min</span>
               </div>
             </div>
             <div className="card-pad">
@@ -150,7 +150,7 @@ export function SummaryView({ eventId, hostKey, nav, push }: { eventId: string; 
                     <AreaChart data={viewerData} h={210} color="var(--accent)" id="sum1" />
                     {chatData.length > 1 && (
                       <div className="chart-overlay">
-                        <AreaChart data={chatData} h={210} color="var(--blue)" fill={false} stroke={1.6} id="sum2" />
+                        <AreaChart data={chatData} h={210} color="var(--faint)" fill={false} stroke={1.6} id="sum2" />
                       </div>
                     )}
                   </div>
@@ -171,12 +171,12 @@ export function SummaryView({ eventId, hostKey, nav, push }: { eventId: string; 
             <div className="card-head">
               <h3>Network health</h3>
               <span className="spacer" />
-              <span className="legend"><span className="lg-dot" style={{ background: 'var(--green)' }} />Uplink (Mbps)</span>
+              <span className="legend"><span className="lg-dot" style={{ background: 'var(--accent)' }} />Uplink (Mbps)</span>
             </div>
             <div className="card-pad">
               {healthUp.length > 1 ? (
                 <>
-                  <AreaChart data={healthUp} h={120} color="var(--green)" id="health-up" />
+                  <AreaChart data={healthUp} h={120} color="var(--accent)" id="health-up" />
                   <div className="row" style={{ gap: 14, marginTop: 10, fontSize: 12.5, color: 'var(--muted)' }}>
                     <span>avg {fmtBps((stats.healthCurve.reduce((s, p) => s + p.up, 0) / stats.healthCurve.length) || null)}</span>
                     <span className="dotsep">·</span>

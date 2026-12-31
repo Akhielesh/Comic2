@@ -44,6 +44,7 @@ import { Icon } from '../../ui/icons';
 import { Avatar, Btn, Segmented, cx, type PushToast } from '../../ui/primitives';
 import { PersonRow } from './PeopleRows';
 import { QrCode } from './QrCode';
+import '../../styles/monitor.css';
 
 const MAX_PEOPLE = 20;
 const INVITE_ROLES: MonRole[] = ['viewer', 'caregiver', 'parent'];
@@ -333,7 +334,7 @@ export function InviteSheet({ nid, initialTab, tabRequest, onClose, push }: {
         <div className="sheet-head">
           <div className="sheet-icon"><Icon name={isParent ? 'userPlus' : 'users'} size={18} /></div>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h2 id={`${ids}-title`} className="sheet-title serif">{isParent ? `Invite to ${name}` : guest ? name : `People in ${name}`}</h2>
+            <h2 id={`${ids}-title`} className="sheet-title heading">{isParent ? `Invite to ${name}` : guest ? name : `People in ${name}`}</h2>
             <div id={`${ids}-sub`} className="sheet-sub">{baby}’s family can watch live — never recorded.</div>
           </div>
           <button type="button" className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="x" size={17} /></button>

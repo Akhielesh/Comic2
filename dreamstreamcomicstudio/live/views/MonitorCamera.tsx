@@ -45,6 +45,7 @@ import { keepAwakeAdvice, ScreenWakeLock, type WakeState } from '../wakeLock';
 import { MonitorGate } from './MonitorHome';
 import { HelpButton, useFirstVisitTour } from '../components/Guide';
 import { ZoneEditor } from './monitor/ZoneEditor';
+import '../styles/monitor.css';
 
 const LENS_KEY = 'ds-monitor-lens';
 /** The last event sequence this phone used (eids keep rising even if the clock steps back across reloads). */

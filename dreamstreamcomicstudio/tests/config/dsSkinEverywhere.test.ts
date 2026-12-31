@@ -2,8 +2,8 @@
 /**
  * Bridge D5, "Atlas everywhere" (docs/design/atlas-skin.md "Wave 9 (bridge)"): index.html ships
  * `data-ds-skin="atlas"` on <html>, and the build kill switch VITE_DS_SKIN_EVERYWHERE=off strips it from
- * EVERY HTML entry (vite.config.ts dsSkinEverywherePlugin; no file-name filter, so live.html rolls back with
- * the same switch once it carries the attribute). Any other value keeps it. The no-flash theme script is
+ * EVERY HTML entry (vite.config.ts dsSkinEverywherePlugin; no file-name filter, so live.html, which carries
+ * the attribute too, loses it with the same switch; its stylesheets don't read it). Any other value keeps it. The no-flash theme script is
  * external (the CSP hashes the page's one inline script, which must not change; tests/edge/securityHeaders).
  */
 import { readFileSync } from 'node:fs';
@@ -19,8 +19,6 @@ import { APP_ROOT } from './cssTokens';
 
 const INDEX_HTML = readFileSync(path.join(APP_ROOT, 'index.html'), 'utf8');
 const LIVE_HTML = readFileSync(path.join(APP_ROOT, 'live.html'), 'utf8');
-/** live.html as the other session ships it: the same attribute on its <html>. */
-const LIVE_SKINNED = LIVE_HTML.replace(/<html\b([^>]*)>/i, '<html$1 data-ds-skin="atlas">');
 const htmlTag = (html: string) => html.match(/<html\b[^>]*>/i)?.[0] ?? '';
 
 type Handler = (html: string, ctx: { path: string; filename: string }) => string;
@@ -89,20 +87,20 @@ describe('the kill switch (vite.config.ts)', () => {
     ]) expect(stripDsSkinAttribute(input), input).toBe(out);
   });
 
-  it('applies to EVERY HTML entry (no file-name filter): index.html and a live.html-shaped page alike', () => {
-    expect(htmlTag(LIVE_SKINNED)).toContain('data-ds-skin="atlas"');
+  it('applies to EVERY HTML entry (no file-name filter): index.html and live.html alike', () => {
+    expect(htmlTag(LIVE_HTML)).toBe('<html lang="en" data-theme="light" data-density="calm" data-corners="soft" data-ds-skin="atlas">');
     const off = handlerOf('off');
-    for (const [html, file] of [[INDEX_HTML, 'index.html'], [LIVE_SKINNED, 'live.html'], [INDEX_HTML, 'qa/comic-qa.html']] as const) {
+    for (const [html, file] of [[INDEX_HTML, 'index.html'], [LIVE_HTML, 'live.html'], [INDEX_HTML, 'qa/comic-qa.html']] as const) {
       const out = off(html, { path: `/${file}`, filename: path.join(APP_ROOT, file) });
       expect(htmlTag(out), file).not.toContain('data-ds-skin');
     }
     // live.html keeps its own attributes.
-    expect(htmlTag(off(LIVE_SKINNED, { path: '/live.html', filename: 'live.html' }))).toBe(htmlTag(LIVE_HTML));
+    expect(htmlTag(off(LIVE_HTML, { path: '/live.html', filename: 'live.html' }))).toBe('<html lang="en" data-theme="light" data-density="calm" data-corners="soft">');
     // Switch on (or unset): every page is returned unchanged.
     for (const v of [undefined, 'on']) {
       const on = handlerOf(v);
       expect(on(INDEX_HTML, { path: '/index.html', filename: 'index.html' })).toBe(INDEX_HTML);
-      expect(on(LIVE_SKINNED, { path: '/live.html', filename: 'live.html' })).toBe(LIVE_SKINNED);
+      expect(on(LIVE_HTML, { path: '/live.html', filename: 'live.html' })).toBe(LIVE_HTML);
     }
   });
 

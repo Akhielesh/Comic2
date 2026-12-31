@@ -175,9 +175,9 @@ export function TrackerPanel({
     <div className="tk" data-tour="tk">
       {/* Who, how old, units */}
       <div className="card card-pad tk-head">
-        <div className="row" style={{ gap: 10, alignItems: 'center' }}>
+        <div className="row tk-who">
           <Icon name="baby" size={18} />
-          <div style={{ flex: 1, minWidth: 0 }}>
+          <div>
             <b className="tk-name">{babyName}</b>
             <small className="faint">{baby?.birth ? ageLabel(baby, now, tz) : isParent ? 'Add a birthday for age-based guidance' : 'Tracker'}{snap.pending ? ` · ${snap.pending} waiting to sync` : ''}</small>
           </div>

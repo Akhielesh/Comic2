@@ -11,7 +11,7 @@
 @media (max-width: 700px) { .qs-grid { grid-template-columns: 1fr; } }
 
 .quick-card {
-  display: grid; grid-template-columns: auto 1fr; grid-template-areas: 'icon title' 'icon body' 'icon cta';
+  display: grid; grid-template-columns: auto 1fr; grid-template-areas: 'icon title' 'icon body' 'icon cost' 'icon cta';
   column-gap: 14px; row-gap: 4px; align-items: start; text-align: left; width: 100%;
   padding: 16px 16px 14px; border-radius: var(--r-lg); border: 1px solid var(--line);
   background: var(--panel); color: var(--text); font: inherit; cursor: pointer;
@@ -21,12 +21,11 @@
 .quick-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .quick-card:disabled { cursor: default; opacity: .6; }
 .quick-card.is-busy { opacity: 1; border-color: var(--accent); }
-.qc-icon { grid-area: icon; width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; background: var(--accent-wash); color: var(--accent-ink); }
-.qc-live .qc-icon { background: var(--live-wash); color: var(--live); }
+.qc-icon { grid-area: icon; width: 44px; height: 44px; border-radius: var(--r-lg); display: grid; place-items: center; background: var(--accent-wash); color: var(--accent-ink); }
 .qc-title { grid-area: title; font-weight: 700; font-size: 16px; }
 .qc-body { grid-area: body; color: var(--muted); font-size: 13px; line-height: 1.45; }
 .qc-cta { grid-area: cta; margin-top: 8px; display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13.5px; color: var(--accent-ink); }
-.qc-live .qc-cta { color: var(--live); }
+.qc-cost { grid-area: cost; margin-top: 2px; line-height: 1.4; }
 .qc-spin, .rc-spin {
   width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent;
   display: inline-block; animation: mtSpin .8s linear infinite;
@@ -85,7 +84,7 @@
 .ready-check {
   position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 8;
   width: min(340px, calc(100% - 24px)); padding: 12px 14px; border-radius: var(--r-lg);
-  background: var(--panel); color: var(--text); border: 1px solid var(--line); box-shadow: var(--shadow-lg);
+  background: var(--raised); color: var(--text); border: 1px solid var(--overlay-edge); box-shadow: var(--shadow-lg);
   animation: mtRise .22s ease;
 }
 @keyframes mtRise { from { opacity: 0; transform: translate(-50%, 8px); } }
@@ -112,13 +111,13 @@
 .cam-issue {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 7;
   width: min(380px, calc(100% - 24px)); padding: 16px; border-radius: var(--r-lg); text-align: center;
-  background: var(--panel); color: var(--text); border: 1px solid var(--line); box-shadow: var(--shadow-lg);
+  background: var(--raised); color: var(--text); border: 1px solid var(--overlay-edge); box-shadow: var(--shadow-lg);
   display: flex; flex-direction: column; align-items: center; gap: 6px;
 }
 .cam-issue b { font-size: 15px; }
 .cam-issue p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
 .cam-issue small { color: var(--faint); font-size: 11.5px; line-height: 1.4; }
-.ci-icon { width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; background: var(--accent-wash); color: var(--accent-ink); }
+.ci-icon { width: 42px; height: 42px; border-radius: var(--r-lg); display: grid; place-items: center; background: var(--accent-wash); color: var(--accent-ink); }
 .cam-issue[role='alert'] .ci-icon { background: var(--live-wash); color: var(--live); }
 .ci-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin: 6px 0 2px; }
 
@@ -128,10 +127,10 @@
 .ms-banners .share-live .sl-more { display: none; }
 .ms-topbtn {
   height: 30px; padding: 0 10px; border-radius: 99px; border: none; display: inline-flex; align-items: center; gap: 5px;
-  background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--text); font: inherit; font-size: 12px; font-weight: 700;
+  background: rgba(0,0,0,.45); color: #fff; font: inherit; font-size: 12px; font-weight: 700;
   cursor: pointer; backdrop-filter: blur(6px); flex: none;
 }
-.ms-topbtn:hover { background: var(--panel); }
+.ms-topbtn:hover { background: rgba(0,0,0,.65); }
 @media (max-width: 400px) { .ms-topbtn { width: 30px; padding: 0; justify-content: center; } .ms-topbtn span { display: none; } }
 .ms-react:disabled, .ms-golive:disabled { opacity: .5; cursor: default; }
 
