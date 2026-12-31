@@ -133,7 +133,7 @@ describe('D. confirm before the lock', () => {
   it('title, body (with the required words) and buttons', () => {
     expect(copy.confirmTitleUnlocked('Nano Banana Pro')).toBe('Draw this comic with Nano Banana Pro?');
     expect(copy.confirmBodyUnlocked('Nano Banana Pro')).toBe(
-      'One model draws every picture in a comic, so characters stay the same. Once Nano Banana Pro has drawn the first one, it draws the rest too. If you change it later, characters may look different.'
+      'Every image in a comic uses one model so characters stay consistent. Nano Banana Pro will be used for all of them once the first image is drawn. If you change it later, character consistency can be affected.'
     );
     expect(copy.useButton('Nano Banana Pro')).toBe('Use Nano Banana Pro');
   });

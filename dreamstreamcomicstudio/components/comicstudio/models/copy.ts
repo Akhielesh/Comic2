@@ -233,7 +233,7 @@ export const redrawDetailLine = (label: string, count: number, price: string | n
 
 export const confirmTitleUnlocked = (next: string) => `Draw this comic with ${next}?`;
 export const confirmBodyUnlocked = (next: string) =>
-  `One model draws every picture in a comic, so characters stay the same. Once ${next} has drawn the first one, it draws the rest too. If you change it later, characters may look different.`;
+  `Every image in a comic uses one model so characters stay consistent. ${next} will be used for all of them once the first image is drawn. If you change it later, character consistency can be affected.`;
 export const useButton = (next: string) => `Use ${next}`;
 
 // ── E. Tier change after the lock (light confirm in QualityPanel) ───────────────────────────────────────────

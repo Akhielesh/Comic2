@@ -271,7 +271,7 @@ describe('D — before the lock', () => {
     const { dialog, patch, act: send, onDone } = open({ doc: freshDoc() });
     expect(dialog).toHaveAccessibleName('Draw this comic with Nano Banana Pro?');
     expect(dialog.querySelector('[data-confirm="body"]')).toHaveTextContent(
-      'One model draws every picture in a comic, so characters stay the same. Once Nano Banana Pro has drawn the first one, it draws the rest too. If you change it later, characters may look different.'
+      'Every image in a comic uses one model so characters stay consistent. Nano Banana Pro will be used for all of them once the first image is drawn. If you change it later, character consistency can be affected.'
     );
     expect(screen.queryByRole('radiogroup')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep Nano Banana 3' }));
