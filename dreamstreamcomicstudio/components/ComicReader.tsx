@@ -14,6 +14,7 @@ import { submitReview } from '../services/db';
 import { useAuth } from '../contexts/AuthContext';
 import { StaticSiteHeader } from './layout/StaticSiteHeader';
 import { LegalMicroLinks } from './layout/LegalMicroLinks';
+import { SUPPORT_EMAIL } from './legal/contacts';
 import { isStudioV4Project } from '../services/studioDeepLink';
 import { lazyImportWithRetry } from '../services/lazyImportWithRetry';
 import { halftone } from './comicstudio/library/procedural/textures';
@@ -1198,7 +1199,7 @@ const ClassicComicReader: React.FC<ComicReaderProps> = ({
               <button type="button" onClick={leaveTo(onOpenPrivacy)} className={`min-h-[44px] ${RADIUS_CONTROL} px-2 hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] ${FOCUS_RING}`}>Privacy Policy</button>
               <button type="button" onClick={leaveTo(onOpenTerms)} className={`min-h-[44px] ${RADIUS_CONTROL} px-2 hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] ${FOCUS_RING}`}>Terms &amp; Conditions</button>
               <button type="button" onClick={leaveTo(onOpenFaq)} className={`min-h-[44px] ${RADIUS_CONTROL} px-2 hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] ${FOCUS_RING}`}>FAQs</button>
-              <a href="mailto:contact@dreamstreamstudio.ai" className={`inline-flex min-h-[44px] items-center ${RADIUS_CONTROL} px-2 hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] ${FOCUS_RING}`}>Contact</a>
+              <a href={`mailto:${SUPPORT_EMAIL}`} className={`inline-flex min-h-[44px] items-center ${RADIUS_CONTROL} px-2 hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] ${FOCUS_RING}`}>Contact</a>
             </div>
           </div>
         </PhoneSheet>

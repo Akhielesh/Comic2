@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { SUPPORT_EMAIL } from './legal/contacts';
 import { PrivacyPolicy } from './PrivacyPolicy';
 import { TermsOfService } from './TermsOfService';
 
@@ -15,11 +16,31 @@ describe('launch legal copy', () => {
     expect(screen.getByText(/replay segments are designed to expire after about 24 hours/i)).toBeInTheDocument();
   });
 
-  it('names OpenRouter, which routes every Comic Studio image request, among the providers', () => {
+  it('names OpenRouter, which passes on the words and the pictures, among the providers', () => {
     render(<PrivacyPolicy onBack={vi.fn()} />);
 
     const item = screen.getByText('OpenRouter:').closest('li');
-    expect(item).toHaveTextContent('OpenRouter: Routes Comic Studio image requests to the model you pick.');
+    // Text goes through it too (server/src/comic/textModels.ts), not only pictures (imageClient.ts).
+    expect(item).toHaveTextContent('OpenRouter: Passes text and picture requests from Comic Studio, most of Chat and part of Image Studio to the company that makes the model.');
+  });
+
+  it('says what the AI companies receive from Comic Studio, and who they are', () => {
+    render(<PrivacyPolicy onBack={vi.fn()} />);
+
+    const comic = screen.getByText(/^In Comic Studio, stories, messages/).closest('p');
+    // The makers of the text models (textModels.ts) and of the picture models (shared/comic/models.ts).
+    for (const company of ['Google', 'Anthropic', 'OpenAI', 'Black Forest Labs', 'ByteDance']) expect(comic).toHaveTextContent(company);
+    expect(comic).toHaveTextContent(/photos of a handmade book you ask us to read/i);
+    expect(comic).toHaveTextContent(/lines of a Table read go to Google/i);
+    expect(comic).toHaveTextContent(/checks them for unsafe content/i);
+  });
+
+  it('gives an address to write to, and says that a picked photo loses its hidden data', () => {
+    render(<PrivacyPolicy onBack={vi.fn()} />);
+
+    expect(screen.getByRole('link', { name: SUPPORT_EMAIL })).toHaveAttribute('href', `mailto:${SUPPORT_EMAIL}`);
+    // services/photoPrivacy.ts in the browser, server/src/comic/assets.ts for the photos of a comic.
+    expect(screen.getByText(/its location and other hidden data are removed before it is saved/i)).toBeInTheDocument();
   });
 
   it('covers interest registration, optional receipts, consent to updates and the front-page cookie', () => {

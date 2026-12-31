@@ -71,6 +71,7 @@ import { useProfileForm } from './account/profileDraft';
 import { identityKey } from '../services/sessionIdentity';
 import { isComicsHost } from '../services/productHost';
 import { NAME_MAX, cleanName, updateAccountName } from '../services/accountName';
+import { photoDataUrl } from '../services/photoPrivacy';
 
 /** Security and session buttons sit in narrow cards: their labels wrap onto a second line instead of being cut. */
 const WRAP_BUTTON = 'h-auto min-h-9 whitespace-normal py-2 text-left';
@@ -447,18 +448,15 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
         e.target.value = '';
         // A Discard or a sign-out while it uploads drops the photo too.
         const keepPhoto = profileForm.editLater();
-        const reader = new FileReader();
-        reader.onloadend = async () => {
-            try {
-                const path = await saveAvatarImage(reader.result as string);
-                const { data } = supabase.storage.from('comic-assets').getPublicUrl(path);
-                keepPhoto({ avatarUrl: normalizeText(data.publicUrl) });
-            } catch (err) {
-                const reason = err instanceof Error && err.message ? ` ${err.message}` : '';
-                alert(`Upload failed.${reason}`);
-            }
-        };
-        reader.readAsDataURL(file);
+        try {
+            // Everyone can see a profile photo: where and when it was taken stays on this device.
+            const path = await saveAvatarImage(await photoDataUrl(file));
+            const { data } = supabase.storage.from('comic-assets').getPublicUrl(path);
+            keepPhoto({ avatarUrl: normalizeText(data.publicUrl) });
+        } catch (err) {
+            const reason = err instanceof Error && err.message ? ` ${err.message}` : '';
+            alert(`Upload failed.${reason}`);
+        }
     };
 
     const validateDob = (value: string) => {
