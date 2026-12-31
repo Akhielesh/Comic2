@@ -237,6 +237,27 @@ describe('the cover', () => {
     expect([coverOutOfDate(after), coverNeedsDraw(after), coverStatus(after)]).toEqual([true, true, 'stale']);
   });
 
+  it('so it is with all six people a cover can have, and with a crowd nobody leads', () => {
+    for (const tier of ['lead', 'extra'] as const) {
+      const doc = drawn((d) => {
+        const [first] = d.cast;
+        d.cast = [1, 2, 3, 4, 5, 6].map((n) => ({ ...first, id: `ch_${n}`, name: `Person ${n}`, tier, companionOf: undefined, look: { ...first.look, outfit: `coat number ${n}` } }));
+        d.pages = d.pages.map((p) => ({ ...p, panels: p.panels.map((x, i) => ({ ...x, castIds: d.cast.slice(i % 2).map((c) => c.id) })) }));
+      });
+      const ids = (d: ComicDoc) => coverCastOf(d).map((c) => c.id);
+      const pages = doc.pages.map((p) => ({ ...p, panels: p.panels.map((x, i) => ({ ...x, castIds: [...doc.cast].reverse().slice(0, i === 0 ? 6 : 6 - i).map((c) => c.id) })) }));
+      const moved: ComicDoc = { ...doc, pages };
+      expect(ids(moved)).toHaveLength(6);
+      expect(ids(moved)).not.toEqual(ids(doc));
+      expect([coverOutOfDate(moved), coverStatus(moved)]).toEqual([false, 'ready']);
+      // Another person's coat is another cover, and a screen may ask as often as it likes.
+      const cast = moved.cast.map((c) => (c.id === 'ch_5' ? { ...c, look: { ...c.look, outfit: 'a raincoat' } } : c));
+      const at = performance.now();
+      for (let i = 0; i < 50; i += 1) expect(coverOutOfDate({ ...moved, cast })).toBe(true);
+      expect(performance.now() - at).toBeLessThan(1000);
+    }
+  });
+
   it('two takes of the same words are no such choice: the first is out of date like any other after a change', () => {
     const doc = drawn();
     const back = goBack(redrawCover(doc, 'u/proj/cover-v2.png', LATER), 'u/proj/cover-v1.png');
