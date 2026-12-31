@@ -148,9 +148,10 @@ export function DirectorDraftControl({ studio, readComposerDraft }: Props) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const doc = studio.doc;
-  // The stage strip's count (shared/comic/stage.ts): drawn, current and shown to you. A withheld picture is never ready.
+  // The stage strip's count (shared/comic/stage.ts): pages with a picture shown to you, changed since or not. A withheld
+  // picture is never counted.
   // Once per doc: the facts also read what waits on the person (a pass over the conversation).
-  const readyPages = useMemo(() => (doc && ledByDirector(doc) ? stageFacts(doc).current : 0), [doc]);
+  const readyPages = useMemo(() => (doc && ledByDirector(doc) ? stageFacts(doc).drawn : 0), [doc]);
   if (!doc || !ledByDirector(doc)) return null;
 
   const status = doc.directorDraft?.status;

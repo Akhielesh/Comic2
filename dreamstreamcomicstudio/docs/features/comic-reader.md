@@ -116,8 +116,8 @@ since the flip runs no per-frame JS to sample), `immersive/ReaderSettingsSheet.t
 - `window.__comicReaderPerf.blankTurns` counts blank turns (the QA log, `leafEngine.ts`).
 - Room-side focus and progress use `--ds-reader-hud-focus` / `--ds-reader-accent` (Night `#fafafa`, Day `#3b3026`).
   The fit:width ring is two-tone.
-- "Drawn" means drawn and current, plus "· N out of date", in the board and in the studio's Read tab: that line is the
-  author's working status, so only the owner sees it (`ComicReaderView` `showDrawnStatus`); a shared or public reader
+- "Drawn" means the page has a picture, then what is left to do ("· N changed · N redrawing · N redraw failed"), in the
+  board and in the studio's Read tab: that line is the author's working status, so only the owner sees it (`ComicReaderView` `showDrawnStatus`); a shared or public reader
   never renders it. Below 560 px the inline toolbar keeps one row (the leading controls scroll sideways), so the menus
   and Full screen stay on it at 360 px.
 

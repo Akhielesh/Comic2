@@ -174,6 +174,8 @@ describe('a studio comic with a saved stage', () => {
     }));
     // The saved facts are what they always were: the look is done, and the step is the pick.
     expect(row.stage).toMatchObject({ next: 'pick_look', looks: 2 });
+    // So it is found there too.
+    expect([matchesStageFilter(row.stage, 'style'), matchesStageFilter(row.stage, 'draw')]).toEqual([true, false]);
     expect(row.stage?.done).toContain('style');
     const model = card(studio('s'), row);
     expect(model).toMatchObject({ stageWord: 'Look', status: '2 looks to compare · edited 2 hours ago', next: { label: 'Next: pick a look', destination: 'style' } });

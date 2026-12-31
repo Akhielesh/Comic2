@@ -168,9 +168,8 @@ specific so casual "what is X" questions don't trigger it (`chat.ts:140-142`).
 ## In Comic Studio: the first-comic coach
 
 Learning inside Comic Studio is not a course card: a first-time creator learns by making. The first-comic coach
-(`docs/features/first-comic-coach.md`) gives one plain sentence for each stage of their first comic under the header,
-one-time tips at the first drawn page, the first balloon (inside the page editor), the first Read and the first Share,
-and the Studio guide
-inside the comic (the five steps, each a way there, and the tips again). Seen tips follow the account; Skip turns it
+(`docs/features/first-comic-coach.md`) gives one plain sentence for where their first comic stands while the board has the
+screen to itself, one-time tips about Read and Share in the same line, two more inside the page editor (balloons, fixing
+one panel), and the Studio guide inside the comic (the five steps, each a way there, and the tips again). Seen tips follow the account; Skip turns it
 off and the guide turns it back on.
 

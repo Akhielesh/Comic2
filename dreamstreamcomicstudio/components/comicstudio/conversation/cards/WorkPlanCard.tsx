@@ -36,7 +36,7 @@ import { useAction } from './useAction';
 import { leftText, spendButtonName, stepPriceText } from './workPlanWords';
 
 // The Book card's pickers patch the comic (Look, Length, Characters), undo a pick and open a page; the stepper only acts.
-type Studio = Pick<ComicStudioController, 'act' | 'doc' | 'byok' | 'caps' | 'patch' | 'undo' | 'canUndo' | 'urlFor' | 'openPage' | 'writingPages'>;
+type Studio = Pick<ComicStudioController, 'act' | 'doc' | 'byok' | 'caps' | 'patch' | 'undo' | 'canUndo' | 'urlFor' | 'openPage' | 'writingPages' | 'setTab'>;
 
 /** The plan this card shows live, or null once it is no longer the comic's plan (or the card is stamped). */
 export const livePlanOf = (card: Pick<WorkPlanCardData, 'planId' | 'closed'>, doc: Studio['doc']): WorkPlan | null => {

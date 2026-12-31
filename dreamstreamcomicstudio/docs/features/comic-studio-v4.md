@@ -628,9 +628,11 @@ One word for it, "look", and one verb, "use". Two ways, depending on whether the
   (`jobs.ts lookStepFor`), the same offer in the Style panel and the Style tab, and the Director's `propose_styles` when
   someone asks for it in words. The reply that wrote the pages carries it beside the Book card, in the seat of **Read the
   pages** (`chipPolicy.ts`); once a look is chosen, Read the pages has its seat back, under older replies too. `shared/comic/pageLooks.ts` names the page and the four looks by one rule for all of
-  them: the comic's own look first, then the best fits. Never in a handmade book, or while the person's drawings lead.
+  them: the comic's own look first, then the looks the app has a picture of, best fit first, then the rest. Never in a handmade book, or while the person's drawings lead.
 - **Before Approve** the card names the four looks with their sample pictures (`LooksInGate.tsx`). Any of them can be
-  swapped, which is free and keeps the price; Approve sends the looks the card shows. An offer always opens this card:
+  swapped, which is free and keeps the price; Approve sends the looks the card shows. The tiles stand in one row (two by
+  two on a 320 px phone or with larger text), and the price is on Approve only, unless the approval is over budget. With a
+  look in the person's own words among them the card names them all in its sentence instead. An offer always opens this card:
   its `quotedUsd` is 0, which no price passes.
 - **What is drawn is the page itself**: the page's own prompt with each look in it, on the comic's own page model, at the
   page's size and price, with the page's checks. The option keeps `pageId` and `pageSig`.
@@ -638,12 +640,17 @@ One word for it, "look", and one verb, "use". Two ways, depending on whether the
   at the book's shape, each under its look's name. A tap opens a picture large with previous, next and **Use this look**
   (`LookViewer.tsx`, loaded on the first tap); looking never chooses. Looks that did not come out are tried again
   together, as what they were (`lookRetries`). "See 4 other looks" shows the ones this page was not shown in yet.
+- **It works the same everywhere.** On the Look tab a picture drawn for this comic opens large too, with **Use this look**
+  there. In the Book card's small list a tap uses a look, with Undo. A look over the comic's rating stays behind the veil:
+  it never opens large, and only the small Use this look beside it chooses it. One that failed or is still drawing has
+  nothing to open or choose. With pages or the cover already drawn each place asks once (Switch to Noir ink?, Switch look,
+  Keep); with nothing drawn a look applies at once, with Undo.
 - **Choosing posts nothing.** The card marks the look, and one line under it says "Your book now uses Noir ink · Undo";
   another choice rewrites that line. Undo shows only while the newest thing it would take back is that choice.
 - **The picture becomes page 1** in the same commit, so it is not drawn or paid again, while the page is still what the
   picture shows (`keptLook.ts pageSigOf`: its panels, who is on it, where it happens and its shape; never the look, its
   colours or the characters' pictures). When the characters' first pictures land later, the page stays current
-  (`restampKeptPage`); the card says beforehand that faces may change a little once they are drawn. Characters already
+  (`restampKeptPage`); after the choice the card says that faces may change a little once they are drawn. Characters already
   drawn in the look before get new pictures with the rest of the book, at the price shown ("A change reaches its
   picture"), and the page stays current then as well. If the page changed
   since, or the comic would draw it at another size or on another model, only the look is used and the page is drawn with
