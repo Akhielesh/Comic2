@@ -103,7 +103,7 @@ These are product rules, not web details. An iOS build that breaks one does not 
   - `GET /api/account/deletion` → `{ available, state: 'none' | 'scheduled' | 'purging', requestedAt?, purgeAfter?,
     keptPrivate? }` (`?details=1` adds `{ paidPlan, nurseries, classicPublic }` for the sheet's extra lines;
     `keptPrivate`, scheduled only, feeds `welcomeBackCopy`). The web shows its Settings row only while `available` is true
-    (false until the server's SQL is applied); the app's row is always there for somebody signed in, and says "Deleting an
+    (it is since 2026-12-30); the app's row is always there for somebody signed in, and says "Deleting an
     account isn't available yet." with a way to support until then.
   - `POST /api/account/deletion` with `{ "confirm": "DELETE" }`, sent only after the person typed DELETE (any case,
     and any width: the server folds a full-width ＤＥＬＥＴＥ from a Japanese, Chinese or Korean keyboard) on the sheet. The answer is the status (`scheduled`). The server has already revoked every session, the app's
@@ -248,7 +248,7 @@ the studio drew.
 
 **Block this creator** is asked of the database directly, like reading sync (`rpc/comic_reader_library`), so it never
 wakes the backend: `POST <Supabase URL>/rest/v1/rpc/<function>` with the public key and the person's access token. The
-SQL is `server/sql/comic_creator_blocks.sql`. **It is not applied yet**; the owner's yes comes first.
+SQL is `server/sql/comic_creator_blocks.sql`. It is applied (2026-12-30).
 
 | Function | Body | Answer |
 | --- | --- | --- |
@@ -630,7 +630,7 @@ comic.
 | Buying usage or top-ups | Launch in the US App Store first with a "Buy on the web" link to the existing web checkout (no Apple fee). Add In-App Purchase before launching in any other country. Governed people never see a way to buy. | iOS: the link and the return to the app. Web: nothing new for the US launch. |
 | Sign in with Apple | Approved. Apple joins email and Google as a sign-in option on the web and in the app; existing sign-ins are unchanged. Hidden until the owner configures the Apple keys. | Web/backend: the provider, plus an exchange for the identity token the native Sign in with Apple sheet returns. iOS: the native sheet. |
 | Google sign-in in the app (decided 2026-12-11) | Approved. The native sign-in screen offers Continue with Google in the system's secure browser sheet, which returns to the app through the backend's existing Google callback; the web's Google rules apply exactly. Google stays hidden in the embedded web view. | Web/backend: built (the routes in § 2). iOS: the button, the browser sheet and the profile step. |
-| Deleting an account | "Delete my account" in Settings on the web and in the app: you are signed out and your public comics are hidden at once; signing back in within 30 days shows Keep my account / Continue deleting, and Keep my account cancels it; after 30 days the account and its data are permanently deleted. | Web/backend: built (the routes in § 2, the grace period and the purge; shown once its SQL is applied). iOS: the Settings row, the sheet and the welcome-back screen that call them. |
+| Deleting an account | "Delete my account" in Settings on the web and in the app: you are signed out and your public comics are hidden at once; signing back in within 30 days shows Keep my account / Continue deleting, and Keep my account cancels it; after 30 days the account and its data are permanently deleted. | Web/backend: built (the routes in § 2, the grace period and the purge) and switched on (2026-12-30). iOS: the Settings row, the sheet and the welcome-back screen that call them. |
 | App shape | Native Library, reading, My comics, notifications and sign-in; the Comic Studio as the web studio inside the app at first. | iOS: native screens and the web view bridge. Web: whatever the bridge needs (agreed in the coordination log). |
 | User-generated comics | The public Library needs report and block. Report exists on the web; blocking is still to plan. | To plan. |
 | Age rating and the Kids category | Stay out of the Kids category; the young-creator mode stays as on the web. | Proposed. |

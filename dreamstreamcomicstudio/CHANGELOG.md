@@ -11,7 +11,7 @@ All notable user-facing changes. Format loosely follows
   phone, ask for changes, and download the file. Slides come designed, with charts, timelines, your pictures, speaker
   notes and a PowerPoint file. You can ask for them in your own language, and decks in Arabic and Hebrew run from the
   right.
-- **Builds use everything the chat has.** Live data, web research, Python, your own pictures and, with your own image
+- **Builds use everything the chat has.** Live data, web research, your own pictures and, with your own image
   key, up to three drawn for the page go into what it builds. 3D scenes work too. A change always goes into the newest
   version of the page you name, and "undo" or "the first one" brings an earlier one back.
 - **Every tool is within reach of every chat.** The AI used to see the few tools closest to your words. Now it can find
@@ -19,10 +19,19 @@ All notable user-facing changes. Format loosely follows
 - **New pages and games are tried out before you get them.** The chat opens them, presses start, the keys and the
   buttons, and tells you what it tried. If something breaks it says so, and Fix it asks for the repair. Trying a page
   out never moves the chat, and older versions fall silent when you scroll on.
-- **Files a script makes reach you.** A spreadsheet, PDF or zip written by Python in the chat comes with a Download
-  button.
 - **Browser Use as a ready-made choice** in Settings → API configuration → Custom MCP servers, with your own key. Its
   runs are billed by browser-use.com to your account there.
+- **Design a physical thing in 3D, by talking.** Ask the chat for an object (a drone, a bracket, a boat hull, or a
+  picture of one) and the answer is a 3D design made of named parts with real sizes and materials. Turn it, pull it
+  apart, cut it open, measure it, and pick any part to read about it, ask about it or change it. Keep talking and the
+  same design changes part by part, with what changed marked.
+  - **It is checked as it is built.** Engines work out how it stands, whether its battery lasts, whether it flies or
+    floats, how strong its wing is and how hot it runs, and say what they assumed. The AI reads the same reports and
+    fixes its design before it answers.
+  - **Four ways to look at it:** a hologram, a lit solid, an x-ray and a blueprint with its overall sizes.
+  - **Take it with you:** download it for a 3D printer (.stl), as a 3D model (.glb), as a picture, or as its data.
+  - Sizes, mass and checks are estimates from simple shapes: check a design before you build from it. It costs
+    nothing beyond the chat message.
 
 ### Changed
 - **Chat notices stand where they help.** What to know first is above the answer, "not finished" is at its end with
@@ -31,9 +40,9 @@ All notable user-facing changes. Format loosely follows
   not be read.
 - **Asking for a picture is enough.** The chat no longer needs the picture tool switched on first; it uses your own
   image key, or says which one to add.
-- **Every person gets a Python of their own.** Scripts written as programs work, the last printed line is always kept, a
-  script that needs too much memory says so, and one that stops on an error after it made a file says the file may not
-  be complete.
+- **Ready for when Python comes back to the chat** (it is paused, see below). Every person gets a Python of their own, a
+  spreadsheet, PDF or zip it writes comes with a Download button, and a script that stops on an error after it made a
+  file says the file may not be complete.
 
 ### Fixed
 - Long answers that used all their steps stopped without a word; pages were cut half-way; raw tool code and dead file
@@ -226,6 +235,8 @@ All notable user-facing changes. Format loosely follows
   by the server (`GET /api/account/studios`) so the apps can't disagree.
 
 ### Changed
+- **Python in chat is paused for a short while (2026-12-31).** It is moving to a runtime of its own and comes back with the
+  next chat update. A file only Python could open is now said to be unread, instead of being guessed at.
 - **Stream Studio needs your DreamStream account (2026-10-29):** signed out, Stream Studio now
   shows one screen — sign in or create your DreamStream account, the same one as Comic Studio
   and Chat Studio — instead of the whole studio. Nothing sits behind it: no dashboard, events,

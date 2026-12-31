@@ -78,11 +78,13 @@ import { EmailDraftCard } from './EmailDraftCard';
 import { DeckDraftCard } from './DeckDraftCard';
 import { ComicIdeaCard } from './ComicIdeaCard';
 import { ComicStatusCard } from './ComicStatusCard';
-import type { ComicIdeaArtifact, ComicStatusArtifact } from '../../../apiTypes';
+import { Design3DCard } from './Design3DCard';
+import type { ComicIdeaArtifact, ComicStatusArtifact, Design3DArtifact } from '../../../apiTypes';
 import type { ClarifyArtifact, GameArtifact, EmailInboxArtifact, EmailComposeArtifact, AgentActivityArtifact, CalendarAgendaArtifact, CalendarEventDraftArtifact, FlightResultsArtifact } from '../../../apiTypes';
 import type { EmailDraftArtifact, DeckDraftArtifact } from '../../../apiTypes';
 import type { ChatArtifactState } from '../../../services/chatStorage';
 import { artifactWriteKey, isArtifactWriteInFlight, subscribeChatStreams } from '../../../services/chatStreams';
+import { drawnCards } from '../../../services/chatDesign3d';
 import { cardIdentity, outcomeOfCard, type OutcomeSource } from './cardOutcomes';
 
 // --- The turn an artifact sits on (CHAT-0, settle §6) ----------------------------------------------
@@ -247,7 +249,10 @@ const ARTIFACT_RENDERERS: Record<string, (data: unknown, key: number, turn?: Art
   deck_draft: (d, k) => <DeckDraftCard key={k} data={d as DeckDraftArtifact} />,
   // Chat and Comic Studio as one (dr-chatlink; server: ai/tools/comicLink.ts): free cards that only open Comic Studio.
   comic_idea: (d, k) => <ComicIdeaCard key={k} data={d as ComicIdeaArtifact} />,
-  comic_status: (d, k) => <ComicStatusCard key={k} data={d as ComicStatusArtifact} />
+  comic_status: (d, k) => <ComicStatusCard key={k} data={d as ComicStatusArtifact} />,
+  // An object as named parts, turned and pulled apart in 3D (server: ai/tools/design3d.ts; shared/design3d). The card
+  // loads its viewer when it is shown, so this import carries no 3D code.
+  design_3d: (d, k) => <Design3DCard key={k} data={d as Design3DArtifact} />
 };
 
 /** Render an artifact's bare card via the registry (no frame/boundary). Used by the
@@ -320,7 +325,8 @@ export const DENSITY_AWARE_TYPES = new Set([
   'email_draft',
   'deck_draft',
   'comic_idea',
-  'comic_status'
+  'comic_status',
+  'design_3d'
 ]);
 
 /** True when two artifacts say the same thing: a synced or restored chat hands over equal copies. */
@@ -491,7 +497,7 @@ const renderArtifact = (artifact: ChatArtifact, index: number, key: string, turn
 // KPI boards, news) ride a narrower column so several pack into view at once — e.g.
 // "compare gold, oil and the S&P" → three quote cards you swipe through instead of a
 // tall stack you scroll past.
-const WIDE_IN_GALLERY = new Set(['weather', 'map', 'directions', 'places_results', 'video_results', 'image_results', 'swarm_trace', 'agent_activity', 'recipe_card', 'recipe_run', 'research_report', 'quiz', 'document', 'flashcards', 'sql_exercise', 'resource_bundle', 'made_files', 'code_exercise', 'generative_ui', 'dashboard', 'learning_path', 'itinerary', 'ticker_tape', 'portfolio', 'goal_tracker', 'code_review', 'live_monitor', 'macro_tiles', 'econ_calendar', 'earnings_calendar', 'central_bank_watch', 'pnl_calendar', 'flight_status', 'flight_results', 'local_cheatsheet', 'widget_stack', 'stock_comparison', 'react_component', 'code_studio', 'game', 'email_inbox', 'email_unread', 'email_compose', 'calendar_agenda', 'calendar_event_draft', 'email_draft', 'deck_draft']);
+const WIDE_IN_GALLERY = new Set(['weather', 'map', 'directions', 'places_results', 'video_results', 'image_results', 'swarm_trace', 'agent_activity', 'recipe_card', 'recipe_run', 'research_report', 'quiz', 'document', 'flashcards', 'sql_exercise', 'resource_bundle', 'made_files', 'code_exercise', 'generative_ui', 'dashboard', 'learning_path', 'itinerary', 'ticker_tape', 'portfolio', 'goal_tracker', 'code_review', 'live_monitor', 'macro_tiles', 'econ_calendar', 'earnings_calendar', 'central_bank_watch', 'pnl_calendar', 'flight_status', 'flight_results', 'local_cheatsheet', 'widget_stack', 'stock_comparison', 'react_component', 'code_studio', 'game', 'email_inbox', 'email_unread', 'email_compose', 'calendar_agenda', 'calendar_event_draft', 'email_draft', 'deck_draft', 'design_3d']);
 
 // When an assistant turn produces several cards, present them as a horizontal
 // scrolling gallery (snap + edge fades + arrows + dots) rather than a tall vertical
@@ -516,11 +522,11 @@ export const ChatArtifacts: React.FC<{ artifacts?: ChatArtifact[] }> = ({ artifa
   };
   const keys = artifactKeys(artifacts);
   if (artifacts.length === 1) return <>{renderArtifact(artifacts[0], 0, keys[0], turnOf(0))}</>;
-  // Keys and turn state follow each artifact's index in the TURN (not in the filtered list).
-  const items = artifacts
-    .map((a, i) => ({ a, i }))
-    .filter(({ a }) => ARTIFACT_RENDERERS[a.type])
-    .map(({ a, i }) => ({ key: keys[i], node: renderArtifact(a, i, keys[i], turnOf(i)), wide: WIDE_IN_GALLERY.has(a.type) }));
+  // Keys and turn state follow each artifact's index in the TURN (not in the filtered list). A 3D design the model
+  // built and then fixed in the same answer is one card, the last (services/chatDesign3d.ts): the turn keeps them all.
+  const items = drawnCards(artifacts)
+    .filter(({ artifact: a }) => ARTIFACT_RENDERERS[a.type])
+    .map(({ artifact: a, index: i }) => ({ key: keys[i], node: renderArtifact(a, i, keys[i], turnOf(i)), wide: WIDE_IN_GALLERY.has(a.type) }));
   if (items.length === 0) return null;
   if (items.length === 1) return <>{items[0].node}</>;
   return <WidgetGallery items={items} />;

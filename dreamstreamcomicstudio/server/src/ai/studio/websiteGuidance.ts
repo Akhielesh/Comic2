@@ -5,6 +5,7 @@
 // refero_skill, MIT). Modified by DreamStream: condensed, and rewritten for one answer in a chat. The looks are in
 // websiteStyles.ts. Attribution and licence: docs/chat/CREDITS-OPEN-DESIGN.md.
 
+import { DESIGN3D_TOOL_NAME } from '../../../../shared/design3d/spec.js';
 import { PAGE_MODULES } from '../../../../shared/pageModules.js';
 import { isWholePage, PAGE_EDIT_LANG } from '../../../../shared/websitePage.js';
 import type { WebsiteTurn } from './websiteBuilder.js';
@@ -159,7 +160,7 @@ ${
 The app puts the change into the page and shows the result. A named change: make exactly that and leave the rest alone. An open one ("better", "cooler", "surprise me", "more like …"): that is an invitation, so bring one new idea that people see in the first screen as soon as the page opens, without pressing anything, not a nudged colour. For a new look, replace the :root block and the font link. Send the whole page in an \`\`\`html block instead only when most of it changes. If they only want this version back, one pair with the same line in both halves shows it again.`
     : 'It was cut off before its end. Send the complete page again in ONE ```html block, a little shorter, with any change they ask for.'
 }
-Use tools when the change needs something real (a picture, data, a fact, a calculation): the result goes into the page. The change itself is written in the answer, never inside a tool call. When they say it does not work, find the cause in the code and mend that; do not say that you tested it. Keep to the rules it was built with: colours from :root, real copy, no made-up facts (a clear placeholder in square brackets instead), pictures only from addresses you were given, nothing that scrolls sideways on a phone. three.js can be imported from 'three' in a <script type="module">.${styleBlock(asked, turn.page)}`;
+Use tools when the change needs something real (a picture, data, a fact, a calculation): the result goes into the page. The change itself is written in the answer, never inside a tool call. When they say it does not work, find the cause in the code and mend that; do not say that you tested it. Keep to the rules it was built with: colours from :root, real copy, no made-up facts (a clear placeholder in square brackets instead), pictures only from addresses you were given, nothing that scrolls sideways on a phone. three.js can be imported from 'three' in a <script type="module">.${designRule(tools)}${styleBlock(asked, turn.page)}`;
 };
 
 /**
@@ -167,7 +168,13 @@ Use tools when the change needs something real (a picture, data, a fact, a calcu
  * Without it a model that has tools builds the page inside a tool, where nobody can open it, and slides asked for in a
  * language or in words that slideBuilder.ts does not know come out as plain text.
  */
-export const buildRule = (tools: ReadonlySet<string>): string => PAGE_RULE + (tools.has('deck_create') ? '' : SLIDES_RULE);
+export const buildRule = (tools: ReadonlySet<string>): string => PAGE_RULE + designRule(tools) + (tools.has('deck_create') ? '' : SLIDES_RULE);
+
+/** A thing with sizes and parts has a card of its own that can be measured, checked and changed part by part (tools/design3d.ts). */
+const designRule = (tools: ReadonlySet<string>): string =>
+  tools.has(DESIGN3D_TOOL_NAME)
+    ? ` A physical object to design in 3D (a product, a vehicle, a machine, a part, furniture) is not a page: build it with ${DESIGN3D_TOOL_NAME}. A page, a game or a scene stays a page, in 3D too.`
+    : '';
 
 const PAGE_RULE =
   "\n\nWhen the user wants something that runs in a browser (a website, a game, an app, a small tool, an interactive scene, an interface mockup) and names no other language, write it as one complete page, <!doctype html> to </html> with its CSS and script inside, in ONE ```html block in your answer. The app runs it there and offers it as a file. Be daring with it: canvas, WebGL, sound, and three.js, which a <script type=\"module\"> can import from 'three'. Never build it in Python or in a tool call. Never say you tested or verified code unless a tool ran it.";

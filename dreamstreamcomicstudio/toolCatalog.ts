@@ -684,6 +684,15 @@ export const TOOL_CATALOG: ToolMeta[] = [
     keywords: ['react', 'component', 'custom widget', 'tsx', 'jsx', 'interactive', 'code widget', 'build component', 'bespoke', 'simulator', 'calculator', 'sandbox', '21st.dev', 'shadcn', 'build an app', 'make an app', 'mini app', 'prototype', 'mockup']
   },
   {
+    name: 'build_3d_design', label: '3D design', category: 'dataviz', kind: 'builtin', provider: 'DreamStream (in-app 3D)',
+    description: 'Build or change an interactive 3D model of a physical object (a product, device, drone, robot, enclosure, piece of furniture, mechanism) from named parts with real sizes in millimetres and a material each. The person can turn it, zoom in, pull it apart and click any part; later messages change it part by part. Sizes and mass are estimates from simple shapes, not an engineering drawing.',
+    auth: 'none', rateLimit: 'Unlimited (placed and checked in-app, no API, no model call of its own)',
+    dataShape: 'An interactive 3D model card: named parts with sizes and materials, the overall size, the estimated mass and what the checks found.', docsUrl: 'https://dreamstream.app',
+    // Phrases and words that mean a physical thing in 3D. Left out on purpose: bare "cad" (the Canadian dollar),
+    // "stl" (an airport code), "prototype" (apps: render_react) and everyday words such as model, design, build, part.
+    keywords: ['3d', '3d model', '3-d model', 'three dimensional', '3d print', 'cad model', 'cad drawing', 'cad file', 'stl file', 'hologram', 'holographic', 'exploded view', 'product design', 'industrial design', 'physical prototype', 'hardware prototype', 'enclosure', 'drone', 'quadcopter', 'robot arm']
+  },
+  {
     name: 'convert_data', label: 'Convert data', category: 'dataviz', kind: 'builtin', provider: 'DreamStream (in-app, deterministic)',
     description: 'Deterministically parse and convert raw tabular data (CSV / TSV / JSON) between formats and preview it as a table — no hand-transcription. For "turn this into a CSV", "parse this data", "convert this JSON to a table", or reshaping pasted data before charting.',
     auth: 'none', rateLimit: 'Unlimited (parses locally, no API)',

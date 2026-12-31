@@ -84,7 +84,9 @@ describe('every tool is within reach', () => {
     const all = [...names(p.tools), ...names(p.spareTools)];
     expect(names(p.tools).length).toBeLessThanOrEqual(14);
     expect(new Set(all).size).toBe(all.length);
-    expect(ROUTABLE_TOOL_NAMES.filter((n) => !isConnectorToolName(n) && !all.includes(n))).toEqual([]);
+    // Paused for everyone (tools/registry.ts resolveTools): take it off this list when Python is back.
+    const paused = ['run_python'];
+    expect(ROUTABLE_TOOL_NAMES.filter((n) => !isConnectorToolName(n) && !all.includes(n))).toEqual(paused);
     expect(all).toContain('deep_research');
   });
 
@@ -123,9 +125,9 @@ describe('connected accounts', () => {
 });
 
 describe('a new page', () => {
-  it('starts with facts, pictures and computing, and without cards that would stay outside it', async () => {
+  it('starts with facts and pictures, and without cards that would stay outside it', async () => {
     const p = await prepared(SITE);
-    expect(names(p.tools)).toEqual(expect.arrayContaining(['web_search', 'read_url', 'image_search', 'run_python']));
+    expect(names(p.tools)).toEqual(expect.arrayContaining(['web_search', 'read_url', 'image_search']));
     expect(names(p.tools).filter((n) => /^(render_|show_|build_|play_game|ask_user)/.test(n))).toEqual([]);
     expect(names(p.spareTools)).toContain('render_chart');
   });

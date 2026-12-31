@@ -30,9 +30,10 @@ const APP = makeIntent(
     // Things to watch and touch.
     '(?:music |audio |sound )?visuali[sz]ers?|screen ?savers?|star ?fields?|particle (?:effects?|animations?|systems?|fountains?|playgrounds?)|firework (?:shows?|displays?)|fireworks (?:shows?|displays?|animations?)|virtual (?:pets?|pianos?|aquariums?|gardens?|museums?|galler(?:y|ies)|tours?|worlds?|escape rooms?|fireplaces?)',
     '(?:physics|particles?|gravity|flock(?:ing)?|fluid|solar system|orbit(?:al)?|pendulum|rocket|water|fire|traffic|flight|driving) simulations?',
-    `(?:interactive|clickable|playable|explorable|immersive)\\s+(?:[\\p{L}\\p{N}-]+\\s+){0,3}?(?:${LOOKED_THROUGH}|pages?|stor(?:y|ies)|story ?books?|explainers?|posters?|cards?|invitations?|infographics?|timelines?|lessons?|art|artworks?|toys?|pianos?|keyboards?|periodic tables?|models?|resumes?|cvs?|menus?)`,
+    `(?:interactive|clickable|playable|explorable|immersive)\\s+(?:[\\p{L}\\p{N}-]+\\s+){0,3}?(?:${LOOKED_THROUGH}|pages?|stor(?:y|ies)|story ?books?|explainers?|posters?|cards?|invitations?|infographics?|timelines?|lessons?|art|artworks?|toys?|pianos?|keyboards?|periodic tables?|(?<!3-?d )models?|resumes?|cvs?|menus?)`,
     `(?:animated)\\s+(?:[\\p{L}\\p{N}-]+\\s+){0,3}?(?:${LOOKED_THROUGH}|pages?|cards?|greetings?|invitations?|backgrounds?|explainers?|infographics?|timelines?|stor(?:y|ies)|poems?|(?:love )?letters?|hearts?|fireworks)`,
-    `3-?d\\s+(?:[\\p{L}\\p{N}-]+\\s+){0,3}?(?:${LOOKED_THROUGH}|models?|viewers?|cubes?|cars?|spaceships?|ocean|forest)`,
+    // A model of a thing ("a 3D model of a chess piece", "a 3D car") is no page: tools/design3d.ts builds those.
+    `3-?d\\s+(?:[\\p{L}\\p{N}-]+\\s+){0,3}?(?:${LOOKED_THROUGH}|viewers?|ocean|forest)`,
     '(?:html5?|css|canvas|svg|web ?gl|three\\.?js) (?:animations?|demos?|effects?|art|scenes?|pages?|version|file|code)',
     // "a visualisation of the solar system I can fly through"
     '\\p{L}+(?=\\s[^.!?\\n]{0,80}\\b(?:i|we|you|people|users|kids|they|she|he) can (?:fly|click|drag|rotate|spin|zoom|steer|interact|poke|play (?:online|here|in (?:the|my|a) browser|with (?:the|my) (?:keyboard|mouse)))\\b)'

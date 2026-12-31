@@ -118,10 +118,10 @@ Where each part comes from, so you can check it on your own phone:
 | Report and hide | `Safety` |
 
 Left out on purpose, because the build does not do it yet: notifications, Sign in with Apple, Google sign-in, links that
-open the app, blocking a creator, widgets. Two-step sign-in is left out because the app shows whether it is on but cannot
-turn it on or off, and Delete my account because it waits for row 5 of the [blocking
-list](#what-still-blocks-approval-today). The words “for kids” and “for children” stay out too: Apple keeps them for the
-Kids category (EXPERIENCE 10.6). Apple also wants no amounts of money in these fields.
+open the app, widgets. Two-step sign-in is left out because the app shows whether it is on but cannot turn it on or off.
+Blocking a creator and Delete my account work, and are left out because nobody chooses an app for them. The words “for
+kids” and “for children” stay out too: Apple keeps them for the Kids category (EXPERIENCE 10.6). Apple also wants no
+amounts of money in these fields.
 
 ### Keywords (limit 100, commas and no spaces)
 
@@ -580,26 +580,24 @@ iPhone](../../../apple/ComicStudio/README.md#put-it-on-your-iphone-from-a-mac-fr
 - Leaves the test-only editor and PDF tools out of the store build, and checks that they are out.
 - Has a native Library, search, reader, My comics, sign-in and Account, so it is not only a website (guideline 4.2).
 - Lets anybody report a published comic, and hide one on their device.
-- Has the app’s half of blocking a creator and of reporting a picture in one’s own comic. Neither shows until the server
-  can do it (rows 1 and 2 below).
-- Has the whole of Delete my account, waiting for one step on the server (row 5 below). The row is always there; until
-  that step it offers an email to support.
+- Lets a person block a creator, and report a picture in their own comic.
+- Has the whole of Delete my account, in the last row of Account.
 - Hides Apple and Google sign-in, links into the app, password AutoFill and notifications, because the TestFlight build
   is not signed for them.
 
 ### What still blocks approval today
 
 The risks of EXPERIENCE 10.1 and 10.2, checked against the code as it is, not as planned. Rows 1 to 5 go straight
-against a guideline, so expect a rejection while one of them is open. App Store Connect does not let you submit without
-row 6.
+against a guideline, so expect a rejection while one of them is open: 1, 2 and 5 are done, 3 and 4 are not. App Store
+Connect does not let you submit without row 6.
 
 | # | What is missing | Apple’s guideline | Today | Who |
 | --- | --- | --- | --- | --- |
-| 1 | A way to **block a creator** | 1.2 | The app’s half is built and stays out of sight until the server can block. That needs a new table, your yes to it, and its SQL applied. Hide this comic hides one comic on one device, which is not the same | You, then server |
-| 2 | A way to **report an AI picture** | 1.2 | The app’s half is built for the reader of one’s own comics and stays out of sight until the server takes such reports. The Studio’s is not built | Studio and server |
+| 1 | A way to **block a creator** | 1.2 | **Done** (2026-12-30): Block this creator is in every menu that has Hide, with Undo and a page in Account | Nobody |
+| 2 | A way to **report an AI picture** | 1.2 | **Done** (#371): Report this picture is in the reader of one’s own comics and in the Studio, for every picture the Studio drew | Nobody |
 | 3 | **Asking first** before sending words and pictures to AI services | 5.1.2(i) | Not built. The terms at sign-up are not enough | App, Studio and server; you approve the words |
 | 4 | **A grown-up’s yes** for somebody under 13 | 5.1.4 | Not built | You with legal advice, then app and server |
-| 5 | **Delete my account** in the app | 5.1.1(v) | Built. It works only once `server/sql/account_deletion.sql` has been applied; until then the row says that it isn’t available yet and offers an email to support, which somebody has to read. The repository cannot say whether the SQL has been applied: sign in to the app and tap the last row of Account | You |
+| 5 | **Delete my account** in the app | 5.1.1(v) | **Done** (2026-12-30): the last row of Account. Try it once with a test account before the app is sent for review | You, once |
 | 6 | The **age rating** and the **privacy answers** | 2.3.6, 5.1.1 | Ready above, not sent | You |
 | 7 | **How fast you answer reports**, on a support page | 1.2 | Not published. The plan recommends within 24 hours (O14) | You, then the website |
 | 8 | A **privacy policy** that covers the app | 5.1.1(i) | It does not mention the app, and its list of AI services is not complete ([part 3](#the-privacy-policy-itself)) | You, with legal advice |

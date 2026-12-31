@@ -31,9 +31,11 @@ export interface AccountDeletionGateProps {
   initialStatus?: DeletionStatus | null;
   /** The view the app shows: moving to another one is a moment to try a failed read again. */
   view?: string;
+  /** After Keep my account: what is on screen was read while the comics were hidden. */
+  onKept?(): void;
 }
 
-export default function AccountDeletionGate({ initialStatus, view }: AccountDeletionGateProps) {
+export default function AccountDeletionGate({ initialStatus, view, onKept }: AccountDeletionGateProps) {
   const { user, signOutAll } = useAuth();
   const [status, setStatus] = useState<DeletionStatus | null>(initialStatus ?? null);
   const [busy, setBusy] = useState<'keep' | 'leave' | null>(null);
@@ -94,6 +96,7 @@ export default function AccountDeletionGate({ initialStatus, view }: AccountDele
       const kept = await keepAccount(user.id);
       setStatus(kept);
       toast(keepAccountCopy(kept));
+      onKept?.();
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         setStatus({ ...status, state: 'purging' });

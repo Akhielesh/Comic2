@@ -312,6 +312,9 @@ describe('asks for something to build', () => {
     come creare un sito web
     website kaise banaye
     quiero jugar un juego
+    make a 3D model of a chess piece
+    build me a 3d car
+    make an interactive 3D model of an engine
     crea un logo para mi app
     hazme un resumen del juego
     crea una lista de juegos

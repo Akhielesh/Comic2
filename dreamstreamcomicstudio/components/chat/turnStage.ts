@@ -63,6 +63,7 @@ const TOOLS: Record<string, ToolWords> = {
   render_table: T('Laying out a table', 'Table', 'chart'),
   render_ui: T('Laying out the answer', 'Layout', 'board'),
   render_react: T('Building a component', 'Component', 'code'),
+  build_3d_design: T('Building the 3D design', '3D design', 'tool'),
   generate_document: T('Writing a document', 'Document', 'file'),
   deck_create: T('Drafting slides', 'Slides', 'file'),
   calendar_agenda: T('Reading your calendar', 'Calendar', 'calendar'),

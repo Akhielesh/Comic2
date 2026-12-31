@@ -65,6 +65,10 @@ describe('toolsLine', () => {
   ])('reads the tool of a connected server as words: %s', (tool, name) => {
     expect(toolWords(tool).name).toBe(name);
   });
+  it('says a 3D design is being built, and counts the calls that fix it', () => {
+    expect(toolWords('build_3d_design')).toEqual({ doing: 'Building the 3D design', name: '3D design', icon: 'tool' });
+    expect(toolsLine([step('build_3d_design', 'done'), step('build_3d_design')])).toBe('Building the 3D design, 2 of 2');
+  });
 });
 
 describe('durations', () => {

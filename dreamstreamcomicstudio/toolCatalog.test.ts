@@ -57,6 +57,32 @@ describe('scoreTools (smart routing)', () => {
     expect(topNames('fly from SFO to London nonstop', 3)).toContain('search_flights');
   });
 
+  it('routes a physical thing in 3D to build_3d_design, and not on everyday, money or airport words', () => {
+    const routed = (text: string) => scoreTools(text).map((s) => s.name);
+    for (const text of [
+      'make a 3d model of a phone stand',
+      'show me an exploded view of the gearbox',
+      'I need a CAD model of this bracket',
+      'a quadcopter that can lift 2 kg',
+      'can I get an STL file for it',
+      'turn it into a hologram'
+    ]) {
+      expect(routed(text), text).toContain('build_3d_design');
+    }
+    expect(topNames('make a 3d model of a phone stand')).toEqual(['build_3d_design']);
+    for (const text of [
+      // CAD is also the Canadian dollar, and STL an airport.
+      'convert 100 usd to cad',
+      'cheapest flights from STL to JFK next week',
+      'which phone model should I buy',
+      'help me design a database table for orders',
+      'build me a prototype of the signup page',
+      'what part of the brain handles memory'
+    ]) {
+      expect(routed(text), text).not.toContain('build_3d_design');
+    }
+  });
+
   it('returns nothing for a message with no tool intent', () => {
     expect(scoreTools('please rewrite this paragraph to be more concise')).toEqual([]);
   });

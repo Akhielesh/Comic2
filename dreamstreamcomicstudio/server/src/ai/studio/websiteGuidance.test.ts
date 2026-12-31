@@ -61,6 +61,14 @@ describe('what the model is told when it builds', () => {
     expect(buildRule(new Set(['deck_create']))).not.toContain('```slides');
   });
 
+  it('a thing with sizes and parts goes to the 3D design tool, where it is on the table', () => {
+    const edit = (tools: Set<string>) => websiteGuidance({ mode: 'edit', page: '<!doctype html><html></html>' }, 'design a drone in 3D', tools);
+    for (const say of [buildRule, edit]) {
+      expect(say(new Set(['build_3d_design']))).toContain('build it with build_3d_design');
+      expect(say(new Set())).not.toContain('build_3d_design');
+    }
+  });
+
   it('stays small enough to ride on every step', () => {
     expect(Math.max(site().length, game().length)).toBeLessThan(13_000);
     expect(buildRule(new Set()).length).toBeLessThan(1_100);
